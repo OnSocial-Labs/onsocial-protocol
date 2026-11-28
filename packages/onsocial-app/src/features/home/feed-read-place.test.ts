@@ -59,6 +59,7 @@ describe('feed read place', () => {
     expect(feedLayer).toContain('holding={face.holding}');
     expect(layer).toContain('feedReadOpen');
     expect(layer).toContain('closeFeedRead');
+    expect(layer).toContain('schedulePlaceHistoryGo(-steps, finish)');
     expect(layer).toContain(
       'const matchIndex = liveStack.findIndex((entry) => sameFeedRead(entry, face))'
     );

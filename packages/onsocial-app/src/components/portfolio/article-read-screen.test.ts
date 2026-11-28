@@ -45,7 +45,7 @@ describe('article reader core', () => {
   it('keeps feed post controls on the feed overlay footer', () => {
     expect(feed).toContain('engagement');
     expect(feed).toContain('commerce');
-    expect(feed).toContain('holding');
+    expect(feed).toContain('!hasSocial && holding');
     expect(feed).toContain('articles !== undefined ? undefined : null');
   });
 

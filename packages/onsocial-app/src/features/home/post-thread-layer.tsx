@@ -342,8 +342,8 @@ type PostThreadLayerValue = {
   /** True while a feed Read for this post key is still on the stack (any depth). */
   feedReadOpen: (key: string) => boolean;
   /**
-   * Close that feed Read when it is still open. Top → one Back. Buried → drop
-   * the blank hold from the stack so Back does not revive it.
+   * Close that feed Read when it is still open. Top → one Back. Buried → step
+   * its history entry off and re-push the screens above so Back stays live.
    */
   closeFeedRead: (key: string) => void;
   closePostThread: () => void;
@@ -1634,17 +1634,50 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         closePostThread();
         return;
       }
-      // Buried blank hold — drop it so Back through the trail cannot revive it.
-      // History depth stays with the screens still painted above.
-      const next = liveStack.filter((_, index) => index !== matchIndex);
-      closingIdRef.current = null;
-      setClosingId(null);
-      stackRef.current = next;
-      setStack(next);
-      const top = next[next.length - 1];
-      setOpenFeedReadKey(
-        top?.kind === 'read' && top.feed ? postKey(top.feed.post) : null
-      );
+      // Buried blank hold — step its history entry off, then re-push the
+      // screens that were above so the next Back still closes the top.
+      const below = liveStack.slice(0, matchIndex);
+      const above = liveStack.slice(matchIndex + 1);
+      const next = [...below, ...above];
+      const steps = above.length + 1;
+      const finish = () => {
+        closingIdRef.current = null;
+        setClosingId(null);
+        stackRef.current = next;
+        setStack(next);
+        const guard = getPlaceHistoryGuard();
+        if (next.length === 0) {
+          const underlay = underlayPathRef.current ?? '/home';
+          underlayPathRef.current = null;
+          setUnderlayPath(null);
+          setOpenFeedReadKey(null);
+          if (typeof window !== 'undefined' && historyHasPlaceLayer()) {
+            clearPlaceLayer(underlay);
+          } else {
+            guard.depth = 0;
+          }
+          return;
+        }
+        guard.depth = below.length;
+        for (let i = 0; i < above.length; i++) {
+          const entry = above[i]!;
+          pushPlaceLayerAt(placeLayerHref(entry), below.length + i + 1);
+        }
+        const top = next[next.length - 1];
+        setOpenFeedReadKey(
+          top?.kind === 'read' && top.feed ? postKey(top.feed.post) : null
+        );
+      };
+      if (typeof window === 'undefined') {
+        finish();
+        return;
+      }
+      const guard = getPlaceHistoryGuard();
+      if (guard.depth > 0 && historyHasPlaceLayer()) {
+        schedulePlaceHistoryGo(-steps, finish);
+        return;
+      }
+      finish();
     },
     [closePostThread]
   );

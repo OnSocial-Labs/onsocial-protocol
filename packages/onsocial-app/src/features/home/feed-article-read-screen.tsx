@@ -69,15 +69,17 @@ export function FeedArticleReadScreen({
   const hasSocial = Boolean(commerce || engagement);
   // Feed without a bridge must keep footer={null}. Shelf / Discover catalog
   // pass articles so ArticleReadOverlay paints the default writing footer.
-  // Holding stubs hide the footer until the essay resolves.
-  const footer = holding
-    ? null
-    : hasSocial ? (
-        <div className="scarce-post-medium-chrome">
-          {commerce}
-          {engagement}
-        </div>
-      ) : articles !== undefined ? undefined : null;
+  // Catalog holding stubs hide that writing footer; drop-backed shells keep
+  // engagement / commerce while the essay loads.
+  const footer =
+    !hasSocial && holding
+      ? null
+      : hasSocial ? (
+          <div className="scarce-post-medium-chrome">
+            {commerce}
+            {engagement}
+          </div>
+        ) : articles !== undefined ? undefined : null;
 
   return (
     <ArticleReadOverlay
