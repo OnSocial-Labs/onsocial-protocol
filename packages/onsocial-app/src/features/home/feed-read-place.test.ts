@@ -29,6 +29,8 @@ describe('feed read place', () => {
     const home = readFileSync(join(here, 'home-feed.tsx'), 'utf8');
     const layer = readFileSync(join(here, 'post-thread-layer.tsx'), 'utf8');
     const card = readFileSync(join(here, 'post-card.tsx'), 'utf8');
+    const face = readFileSync(join(here, 'feed-read-face.ts'), 'utf8');
+    const feedLayer = readFileSync(join(here, 'feed-read-layer.tsx'), 'utf8');
 
     expect(home).toContain('usePlaceDepth');
     expect(home).toContain('feedColumnSession(placeDepth)');
@@ -49,6 +51,11 @@ describe('feed read place', () => {
     expect(card).toContain('publishFeedReadBridge');
     expect(card).toContain('feedReadResumeDue');
     expect(card).toContain('feedReadLateResultApplies');
+    expect(face).toContain('list?: FeedReadList | null');
+    expect(feedLayer).toContain('const list = shelf ?? face.list');
+    expect(feedLayer).toContain(
+      'onReturnToShelf={shelf ? onClose : undefined}'
+    );
   });
 
   it('resumes a drop-backed shell only while that reader is open', () => {

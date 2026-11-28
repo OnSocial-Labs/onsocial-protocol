@@ -16,12 +16,15 @@ export type FeedReadBook = {
   writingFormat: CollectionView['writingFormat'];
 };
 
-/** Writing-shelf extras for More by / covers. Feed opens omit this. */
-export type FeedReadShelf = {
+/** More by / covers list for a catalog or shelf Read. Feed card opens omit this. */
+export type FeedReadList = {
   coverHint: WritingArticleCoverHint | null;
   articles: readonly PostRow[];
   coverHints: Record<string, WritingArticleCoverHint>;
 };
+
+/** Writing-shelf extras — list plus underlay close on byline Writing. */
+export type FeedReadShelf = FeedReadList;
 
 /** Snapshot the feed reader paints. `holding` is the shell before the essay resolves. */
 export type FeedReadFace = {
@@ -31,8 +34,13 @@ export type FeedReadFace = {
   holding: boolean;
   documentTitle: string | null;
   book: FeedReadBook | null;
-  /** Present when opened from the Writing shelf. */
+  /** Present when opened from the Writing shelf (byline Writing closes onto it). */
   shelf?: FeedReadShelf | null;
+  /**
+   * Discover catalog (and similar): More by / writing footer without treating
+   * Writing as the page underneath.
+   */
+  list?: FeedReadList | null;
 };
 
 /** Resume a drop-backed shell only while that card's reader is still open. */

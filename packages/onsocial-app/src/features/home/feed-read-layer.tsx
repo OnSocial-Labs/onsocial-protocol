@@ -52,6 +52,7 @@ export function FeedReadLayerScreen({
       : undefined);
   const book = face.book;
   const shelf = face.shelf;
+  const list = shelf ?? face.list;
   const engagement: PostEngagementRowBaseProps | null = bridge
     ? {
         post: face.post,
@@ -83,9 +84,9 @@ export function FeedReadLayerScreen({
         post={face.body}
         authorProfile={authorProfile}
         documentTitle={face.documentTitle ?? undefined}
-        coverHint={shelf?.coverHint ?? null}
-        articles={shelf?.articles}
-        coverHints={shelf?.coverHints}
+        coverHint={list?.coverHint ?? null}
+        articles={list?.articles}
+        coverHints={list?.coverHints}
         threadOpen={threadOpen}
         onDismissThread={() => setThreadOpen(false)}
         threadAuthor={face.post.accountId}

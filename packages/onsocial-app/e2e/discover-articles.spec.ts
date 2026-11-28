@@ -7,8 +7,8 @@ import {
 } from './helpers';
 
 /**
- * Discover search keeps the article list, and the reader sits on top of it.
- * Back returns to that list, then to the search.
+ * Discover search keeps the article list, and the place-stack reader sits on
+ * top of it. Back returns to that list, then to the search.
  */
 test.describe('discover articles', () => {
   test('opens an essay over the search and the rest of the list', async ({
@@ -131,10 +131,39 @@ test.describe('discover articles', () => {
     await expect(
       page.getByRole('dialog', { name: 'Harbor light' })
     ).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
     await page.getByRole('button', { name: 'Back from article' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Harbor light' })
+    ).toHaveCount(0);
     await expect(list).toBeVisible();
     await list.getByRole('button', { name: 'Back' }).click();
     await expect(list).toHaveCount(0);
+    await expect(night).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
+  });
+
+  test('browser back closes the reader onto Discover', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+
+    const night = page
+      .getByRole('region', { name: 'Search results' })
+      .getByRole('link', { name: 'Night drive' });
+    await expect(night).toBeVisible();
+    await night.click();
+    await expect(
+      page.getByRole('dialog', { name: 'Night drive' })
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
+
+    await page.goBack();
+    await expect(
+      page.getByRole('dialog', { name: 'Night drive' })
+    ).toHaveCount(0);
     await expect(night).toBeVisible();
     await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
   });

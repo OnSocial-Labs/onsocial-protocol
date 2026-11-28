@@ -45,7 +45,7 @@ describe('article reader core', () => {
   it('keeps feed post controls on the feed overlay footer', () => {
     expect(feed).toContain('engagement');
     expect(feed).toContain('commerce');
-    expect(feed).toContain('onReturnToShelf ? undefined : null');
+    expect(feed).toContain('articles !== undefined ? undefined : null');
   });
 
   it('exports ArticleReadFooter for the drop writing overlay', () => {

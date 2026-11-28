@@ -64,14 +64,14 @@ export function FeedArticleReadScreen({
 }) {
   const authorName = displayName(post.accountId, authorProfile?.displayName);
   const hasSocial = Boolean(commerce || engagement);
-  // Feed without a bridge must keep footer={null}. Shelf passes no footer so
-  // ArticleReadOverlay paints the default writing footer.
+  // Feed without a bridge must keep footer={null}. Shelf / Discover catalog
+  // pass articles so ArticleReadOverlay paints the default writing footer.
   const footer = hasSocial ? (
     <div className="scarce-post-medium-chrome">
       {commerce}
       {engagement}
     </div>
-  ) : onReturnToShelf ? undefined : null;
+  ) : articles !== undefined ? undefined : null;
 
   return (
     <ArticleReadOverlay
