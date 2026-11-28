@@ -309,16 +309,17 @@ export function OsSlideOverScreen({
   }, [layerOpen]);
 
   useEffect(() => {
-    if (!layerOpen || parked || yielded) return;
+    if (!layerOpen || parked || yielded || !overlay.top) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (event.defaultPrevented) return;
       event.preventDefault();
+      event.stopImmediatePropagation();
       requestClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [layerOpen, parked, requestClose, yielded]);
+  }, [layerOpen, overlay.top, parked, requestClose, yielded]);
 
   useOsScreenChromeHeightSync({ enabled: renderOpen, headerRef });
 

@@ -37,11 +37,8 @@ import {
   isArticlePost,
   parseArticleSnapshot,
 } from '@/lib/article-post-payload';
-import { readOpenFeedReadKey } from '@/features/home/feed-read-bridge';
 import type { FeedReadList } from '@/features/home/feed-read-face';
-import {
-  usePostThreadLayer,
-} from '@/features/home/post-thread-layer';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { usePostEngagement } from '@/hooks/use-post-engagement';
 import { fetchPersonalPost } from '@/lib/fetch-personal-post';
@@ -250,7 +247,7 @@ function findArticlePost(
 
 export function DiscoverCatalogResults({ query }: { query: string }) {
   const { setTab } = useDiscoverPanel();
-  const { openFeedRead } = usePostThreadLayer();
+  const { openFeedRead, feedReadOpen, closeFeedRead } = usePostThreadLayer();
   const [results, setResults] = useState<DiscoverCatalogResults | null>(null);
   const [loading, setLoading] = useState(true);
   const [articlesOpen, setArticlesOpen] = useState(false);
@@ -335,8 +332,12 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
         postId: article.postId,
       })
         .then((loaded) => {
-          if (!loaded || !isArticlePost(loaded)) return;
-          if (readOpenFeedReadKey() !== stubKey) return;
+          // Soft-fill while buried under a post/quotes; only drop if closed.
+          if (!feedReadOpen(stubKey)) return;
+          if (!loaded || !isArticlePost(loaded)) {
+            closeFeedRead(stubKey);
+            return;
+          }
           const title =
             parseArticleSnapshot(loaded.value)?.title?.trim() ||
             article.title.trim() ||
@@ -351,10 +352,18 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
           });
         })
         .catch(() => {
-          // Stay on the holding shell. The permalink remains on the row.
+          if (!feedReadOpen(stubKey)) return;
+          closeFeedRead(stubKey);
         });
     },
-    [articleCovers, articlePosts, catalogList, openFeedRead]
+    [
+      articleCovers,
+      articlePosts,
+      catalogList,
+      closeFeedRead,
+      feedReadOpen,
+      openFeedRead,
+    ]
   );
 
   const openArticleFromRow = (

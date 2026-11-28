@@ -56,6 +56,12 @@ describe('feed read place', () => {
     expect(feedLayer).toContain(
       'onReturnToShelf={shelf ? onClose : undefined}'
     );
+    expect(feedLayer).toContain('holding={face.holding}');
+    expect(layer).toContain('feedReadOpen');
+    expect(layer).toContain('closeFeedRead');
+    expect(layer).toContain(
+      'const matchIndex = liveStack.findIndex((entry) => sameFeedRead(entry, face))'
+    );
   });
 
   it('resumes a drop-backed shell only while that reader is open', () => {

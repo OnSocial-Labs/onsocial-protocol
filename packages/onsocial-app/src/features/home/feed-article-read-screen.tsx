@@ -29,6 +29,7 @@ export function FeedArticleReadScreen({
   coverHint = null,
   articles,
   coverHints,
+  holding = false,
   threadOpen = false,
   onDismissThread,
   threadAuthor = null,
@@ -55,6 +56,8 @@ export function FeedArticleReadScreen({
   coverHint?: WritingArticleCoverHint | null;
   articles?: readonly PostRow[];
   coverHints?: Record<string, WritingArticleCoverHint>;
+  /** Holding shell — no writing footer until the essay lands. */
+  holding?: boolean;
   /** Reply opens the same thread drawer as a photo. */
   threadOpen?: boolean;
   onDismissThread?: () => void;
@@ -66,12 +69,15 @@ export function FeedArticleReadScreen({
   const hasSocial = Boolean(commerce || engagement);
   // Feed without a bridge must keep footer={null}. Shelf / Discover catalog
   // pass articles so ArticleReadOverlay paints the default writing footer.
-  const footer = hasSocial ? (
-    <div className="scarce-post-medium-chrome">
-      {commerce}
-      {engagement}
-    </div>
-  ) : articles !== undefined ? undefined : null;
+  // Holding stubs hide the footer until the essay resolves.
+  const footer = holding
+    ? null
+    : hasSocial ? (
+        <div className="scarce-post-medium-chrome">
+          {commerce}
+          {engagement}
+        </div>
+      ) : articles !== undefined ? undefined : null;
 
   return (
     <ArticleReadOverlay

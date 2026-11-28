@@ -22,14 +22,18 @@ describe('discover place read', () => {
     );
 
     expect(catalog).toContain('openFeedRead');
+    expect(catalog).toContain('feedReadOpen(stubKey)');
+    expect(catalog).toContain('closeFeedRead(stubKey)');
     expect(catalog).toContain('list:');
     expect(catalog).not.toContain('ArticleReadOverlay');
     expect(catalog).not.toContain('setReading');
+    expect(catalog).not.toContain('readOpenFeedReadKey');
     expect(panel).toContain('usePlaceDepth');
     expect(panel).toContain('feedColumnSession(placeDepth)');
     expect(panel).toContain('feedSession={columnSession}');
     expect(face).toContain('list?: FeedReadList | null');
     expect(layer).toContain('const list = shelf ?? face.list');
     expect(layer).toContain('onReturnToShelf={shelf ? onClose : undefined}');
+    expect(layer).toContain('holding={face.holding}');
   });
 });

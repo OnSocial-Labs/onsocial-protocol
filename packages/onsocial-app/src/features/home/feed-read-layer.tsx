@@ -87,6 +87,7 @@ export function FeedReadLayerScreen({
         coverHint={list?.coverHint ?? null}
         articles={list?.articles}
         coverHints={list?.coverHints}
+        holding={face.holding}
         threadOpen={threadOpen}
         onDismissThread={() => setThreadOpen(false)}
         threadAuthor={face.post.accountId}
