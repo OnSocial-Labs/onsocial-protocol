@@ -274,8 +274,9 @@ describe('Drop place openers', () => {
       /drop-sheet-panel\s*\)\s*\.portfolio-os-layer\s*>\s*\.portfolio-summon-dock/
     );
     // Writing / article Read faces keep dock while soft drop is up.
+    // WritingReadSheet uses replyOpen (caller thread or local drop Reply).
     expect(src('features/scarces/scarce-writing-read-sheet.tsx')).toContain(
-      'writePinned || threadOpen || dropSheetOpen'
+      'writePinned || replyOpen || dropSheetOpen'
     );
     expect(src('components/portfolio/article-read-screen.tsx')).toContain(
       'writePinned || threadOpen || dropSheetOpen'
