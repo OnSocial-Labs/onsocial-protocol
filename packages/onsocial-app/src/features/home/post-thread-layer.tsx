@@ -38,6 +38,7 @@ import {
   readPlaceHref,
   type FeedReadFace,
 } from '@/features/home/feed-read-face';
+import { DiscoverArticlesList } from '@/features/discover/discover-articles-list';
 import { FeedReadLayerScreen } from '@/features/home/feed-read-layer';
 import { PlaceLayerDockClaim } from '@/features/home/place-layer-dock-claim';
 import { topReadThreadOpen } from '@/features/home/reader-dock-back';
@@ -127,6 +128,7 @@ import {
   getPlaceHistoryGuard,
   historyHasPlaceLayer,
   inFlightPopRepair,
+  nativeHistoryReplaceState,
   pushPlaceLayer,
   pushPlaceLayerAt,
   readPlaceLayerDepth,
@@ -137,9 +139,11 @@ import {
   shouldZeroPlaceDepthOnSheetClosed,
   stepOverReloadedPlaceEntry,
   withoutClosingLayer,
+  withoutPlaceLayerHistoryState,
 } from '@/lib/place-history';
 import {
   appendTrailEntry,
+  type ArticlesStackEntry,
   dropTapRevealsOpenDrop,
   replyOpenedOverMediaFace,
   isSameReaderTarget,
@@ -300,7 +304,8 @@ type PlaceLayerTarget =
   | PostThreadLayerTarget
   | DropLayerTarget
   | QuotesLayerTarget
-  | ReadLayerTarget;
+  | ReadLayerTarget
+  | ArticlesStackEntry;
 
 type ReaderLayerTarget = PostThreadLayerTarget | QuotesLayerTarget;
 
@@ -352,6 +357,13 @@ type PostThreadLayerValue = {
    * its history entry off and re-push the screens above so Back stays live.
    */
   closeFeedRead: (key: string) => void;
+  /** More articles. One history step on the current Discover search. */
+  openDiscoverArticles: (query: string) => boolean;
+  /**
+   * Close that list when the catalog query changes. Top → one Back. Buried
+   * under an essay → step its history entry off and re-push the screens above.
+   */
+  closeDiscoverArticles: () => void;
   closePostThread: () => void;
 };
 
@@ -366,6 +378,8 @@ const NOOP_LAYER: PostThreadLayerValue = {
   openFeedRead: () => false,
   feedReadOpen: () => false,
   closeFeedRead: () => {},
+  openDiscoverArticles: () => false,
+  closeDiscoverArticles: () => {},
   closePostThread: () => {},
 };
 
@@ -452,6 +466,7 @@ function commitTrailPlaceLayer(
 }
 
 function placeLayerHref(layer: PlaceLayerTarget): string {
+  if (layer.kind === 'articles') return layer.historyHref;
   if (layer.kind === 'read') {
     return readPlaceHref({
       historyHref: layer.historyHref,
@@ -1000,6 +1015,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const closingIdRef = useRef<string | null>(closingId);
   /** `history.back()` from a close whose popstate has not landed yet. */
   const closePopPendingRef = useRef(false);
+  /**
+   * Catalog query already rewrote the place entry. After that entry is
+   * stepped off, put the same URL back on the entry we landed on.
+   */
+  const discoverQueryRepairRef = useRef<string | null>(null);
   /** Canonical of the layer that replaced a close, query included. */
   const overlayCanonicalRef = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -1125,8 +1145,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const top = stack[stack.length - 1];
     const live = top != null && top.id !== closingId && !onProfileHop;
     const aboveFace =
-      Boolean(top?.openedAboveMediaFace) ||
-      (top?.kind === 'drop' && isOsMediaFaceOpen());
+      Boolean(
+        top && 'openedAboveMediaFace' in top && top.openedAboveMediaFace
+      ) || (top?.kind === 'drop' && isOsMediaFaceOpen());
     const rendered =
       live && top ? resolveGlassSheetZIndex(top.zIndex, aboveFace) : null;
     let dock = postLayerOverlayZ(rendered).dock;
@@ -1628,28 +1649,56 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const closeFeedRead = useCallback(
-    (key: string) => {
+  const applyDiscoverQueryRepair = useCallback(() => {
+    const repair = discoverQueryRepairRef.current;
+    if (!repair || typeof window === 'undefined') return;
+    discoverQueryRepairRef.current = null;
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current === repair) return;
+    const state = window.history.state;
+    nativeHistoryReplaceState(
+      state && typeof state === 'object' ? state : {},
+      repair
+    );
+  }, []);
+
+  /**
+   * Drop one stack entry. The top screen is one Back. A buried entry steps
+   * off, then the screens that were above are pushed again so Back stays live.
+   * `repairHref` is the catalog URL already on the address bar — after the
+   * step, that URL is written onto the entry we landed on.
+   */
+  const closePlaceEntry = useCallback(
+    (
+      match: (entry: PlaceLayerTarget) => boolean,
+      repairHref: string | null
+    ) => {
       const liveStack = withoutClosingLayer(
         stackRef.current,
         closingIdRef.current
       );
-      const matchIndex = liveStack.findIndex(
-        (entry) =>
-          entry.kind === 'read' &&
-          entry.feed != null &&
-          postKey(entry.feed.post) === key
-      );
+      const matchIndex = liveStack.findIndex(match);
       if (matchIndex < 0) return;
       if (matchIndex === liveStack.length - 1) {
-        closePostThread();
+        if (repairHref) discoverQueryRepairRef.current = repairHref;
+        const closed = closePostThread();
+        if (!closed) {
+          discoverQueryRepairRef.current = null;
+          return;
+        }
+        if (!closePopPendingRef.current) applyDiscoverQueryRepair();
         return;
       }
-      // Buried blank hold — step its history entry off, then re-push the
-      // screens that were above so the next Back still closes the top.
       const below = liveStack.slice(0, matchIndex);
       const above = liveStack.slice(matchIndex + 1);
-      const next = [...below, ...above];
+      const fixedAbove = repairHref
+        ? above.map((entry) =>
+            entry.kind === 'read' && entry.historyHref != null
+              ? { ...entry, historyHref: repairHref }
+              : entry
+          )
+        : above;
+      const next = [...below, ...fixedAbove];
       const steps = above.length + 1;
       const finish = () => {
         closingIdRef.current = null;
@@ -1663,16 +1712,34 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           setUnderlayPath(null);
           setOpenFeedReadKey(null);
           if (typeof window !== 'undefined' && historyHasPlaceLayer()) {
-            clearPlaceLayer(underlay);
+            clearPlaceLayer(repairHref ?? underlay);
           } else {
             guard.depth = 0;
           }
+          if (repairHref) {
+            discoverQueryRepairRef.current = repairHref;
+            applyDiscoverQueryRepair();
+          }
           return;
         }
-        guard.depth = below.length;
-        for (let i = 0; i < above.length; i++) {
-          const entry = above[i]!;
+        if (repairHref && below.length === 0 && typeof window !== 'undefined') {
+          nativeHistoryReplaceState(
+            withoutPlaceLayerHistoryState(),
+            repairHref
+          );
+          guard.depth = 0;
+        } else {
+          guard.depth = below.length;
+        }
+        for (let i = 0; i < fixedAbove.length; i++) {
+          const entry = fixedAbove[i]!;
           pushPlaceLayerAt(placeLayerHref(entry), below.length + i + 1);
+        }
+        if (repairHref && typeof window !== 'undefined') {
+          const current = `${window.location.pathname}${window.location.search}`;
+          if (current !== repairHref && historyHasPlaceLayer()) {
+            replacePlaceLayer(repairHref);
+          }
         }
         const top = next[next.length - 1];
         setOpenFeedReadKey(
@@ -1690,8 +1757,29 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
       finish();
     },
-    [closePostThread]
+    [applyDiscoverQueryRepair, closePostThread]
   );
+
+  const closeFeedRead = useCallback(
+    (key: string) => {
+      closePlaceEntry(
+        (entry) =>
+          entry.kind === 'read' &&
+          entry.feed != null &&
+          postKey(entry.feed.post) === key,
+        null
+      );
+    },
+    [closePlaceEntry]
+  );
+
+  const closeDiscoverArticles = useCallback(() => {
+    const repairHref =
+      typeof window === 'undefined'
+        ? null
+        : `${window.location.pathname}${window.location.search}`;
+    closePlaceEntry((entry) => entry.kind === 'articles', repairHref);
+  }, [closePlaceEntry]);
 
   const openFeedRead = useCallback(
     (face: FeedReadFace) => {
@@ -1781,6 +1869,53 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return true;
       }
       // Already on this page. Still push, so Back closes the reader.
+      pushPlaceLayer(historyHref);
+      return true;
+    },
+    [pathname, publishClosingHistory]
+  );
+
+  const openDiscoverArticles = useCallback(
+    (query: string) => {
+      const historyHref =
+        typeof window === 'undefined'
+          ? pathname
+          : `${window.location.pathname}${window.location.search}`;
+      const liveStack = withoutClosingLayer(
+        stackRef.current,
+        closingIdRef.current
+      );
+      const droppedClosing = liveStack !== stackRef.current;
+      if (liveStack.some((entry) => entry.kind === 'articles')) return true;
+
+      const next: ArticlesStackEntry = {
+        id: `articles-layer-${++seqRef.current}`,
+        kind: 'articles',
+        query,
+        historyHref,
+        zIndex: SHEET_Z.discover,
+      };
+
+      if (underlayPathRef.current == null) {
+        underlayPathRef.current = pathname;
+        setUnderlayPath(pathname);
+        if (typeof window !== 'undefined') {
+          underlayScrollRef.current = captureUnderlayScroll();
+        }
+      }
+      closingIdRef.current = null;
+      setClosingId(null);
+      stackRef.current = [next];
+      setStack([next]);
+      if (typeof window === 'undefined') return true;
+      if (droppedClosing) {
+        publishClosingHistory(historyHref, 1);
+        return true;
+      }
+      if (liveStack.length > 0) {
+        alignPlaceHistory(1, historyHref);
+        return true;
+      }
       pushPlaceLayer(historyHref);
       return true;
     },
@@ -1952,6 +2087,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         canonical: overlayCanonicalRef.current,
       });
       if (repair.swallow) {
+        discoverQueryRepairRef.current = null;
         if (repair.pushHref) {
           const depth = Math.max(stackRef.current.length, 1);
           pushPlaceLayerAt(repair.pushHref, depth);
@@ -1963,6 +2099,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const top = stackRef.current[stackRef.current.length - 1];
       if (!top) {
         guard.depth = 0;
+        applyDiscoverQueryRepair();
         return;
       }
       guard.depth = readPlaceLayerDepth();
@@ -1977,11 +2114,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             ? postKey(nextTop.feed.post)
             : null
         );
+        applyDiscoverQueryRepair();
         return;
       }
       beginCloseTop();
+      applyDiscoverQueryRepair();
     };
-  }, [beginCloseTop, closePostThread]);
+  }, [applyDiscoverQueryRepair, beginCloseTop, closePostThread]);
 
   const handleSheetClosed = useCallback((id: string) => {
     if (closingIdRef.current !== id) return;
@@ -2099,12 +2238,16 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       openFeedRead,
       feedReadOpen,
       closeFeedRead,
+      openDiscoverArticles,
+      closeDiscoverArticles,
       closePostThread,
     }),
     [
+      closeDiscoverArticles,
       closeFeedRead,
       closePostThread,
       feedReadOpen,
+      openDiscoverArticles,
       openDrop,
       openFeedRead,
       openPostQuotes,
@@ -2162,7 +2305,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   return (
     <PostThreadLayerContext.Provider value={value}>
       <PlaceLayerDockClaim
-        kind={topPlace?.kind ?? null}
+        kind={
+          topPlace == null || topPlace.kind === 'articles'
+            ? null
+            : topPlace.kind
+        }
         topOpen={topOpen}
         onProfileHop={onProfileHop}
         readDockVisible={readDockVisible}
@@ -2187,6 +2334,18 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               zIndex={entry.zIndex}
               moodId={viewerMood.moodId ?? undefined}
               moodStyle={viewerMood.style}
+            />
+          );
+        }
+        if (entry.kind === 'articles') {
+          return (
+            <DiscoverArticlesList
+              key={entry.id}
+              query={entry.query}
+              open={entry.id !== closingId}
+              parked={onProfileHop || !isTop}
+              onClose={closePostThread}
+              onClosed={() => handleSheetClosed(entry.id)}
             />
           );
         }

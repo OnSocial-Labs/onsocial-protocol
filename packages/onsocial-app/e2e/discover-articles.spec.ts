@@ -1,10 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { setE2eGraphArticles } from './helpers/e2e-graph';
 import {
   dismissNextDevOverlay,
   gotoApp,
   typeDiscoverPeopleSearch,
 } from './helpers';
+
+test.describe.configure({ retries: 0 });
 
 /**
  * Discover search keeps the article list, and the place-stack reader sits on
@@ -162,9 +164,9 @@ test.describe('discover articles', () => {
     await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
 
     await page.goBack();
-    await expect(
-      page.getByRole('dialog', { name: 'Night drive' })
-    ).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Night drive' })).toHaveCount(
+      0
+    );
     await expect(night).toBeVisible();
     await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
 
@@ -206,9 +208,10 @@ test.describe('discover articles', () => {
       .getByRole('link', { name: 'Night drive' });
     await expect(night).toBeVisible();
     await night.click();
-    await expect(
-      page.getByRole('dialog', { name: 'Night drive' })
-    ).toHaveCount(0, { timeout: 8000 });
+    await expect(page.getByRole('dialog', { name: 'Night drive' })).toHaveCount(
+      0,
+      { timeout: 8000 }
+    );
     await expect(night).toBeVisible();
     await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
   });
@@ -231,7 +234,9 @@ test.describe('discover articles', () => {
     await harbor.click();
     const essay = page.getByRole('dialog', { name: 'Harbor light' });
     await expect(essay).toBeVisible();
-    await expect(list).toBeVisible();
+    await expect(
+      page.locator('.os-slide-over.is-yielded .discover-articles-list')
+    ).toHaveCount(1);
 
     await page.keyboard.press('Escape');
     await expect(essay).toHaveCount(0);
@@ -248,4 +253,291 @@ test.describe('discover articles', () => {
     await expect(list).toBeVisible();
     await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
   });
+
+  test('header, escape, and browser back close the articles list', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/home');
+    const before = await historyLength(page);
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+    const onSearch = await historyLength(page);
+
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+    await expect.poll(() => placeDepth(page)).toBe(1);
+    expect(await historyLength(page)).toBe(onSearch + 1);
+
+    await list.getByRole('button', { name: 'Back' }).click();
+    await expect(list).toHaveCount(0);
+    await expect.poll(() => placeDepth(page)).toBe(0);
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+
+    await page.getByRole('button', { name: 'More articles' }).click();
+    await expect(list).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await expect.poll(() => placeDepth(page)).toBe(0);
+
+    await page.getByRole('button', { name: 'More articles' }).click();
+    await expect(list).toBeVisible();
+    expect(await historyLength(page)).toBeGreaterThan(before);
+    await page.goBack();
+    await expect(list).toHaveCount(0);
+    await expect.poll(() => placeDepth(page)).toBe(0);
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+    await expect(
+      page.getByRole('region', { name: 'Search results' })
+    ).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/home\/?(\?|$)/);
+  });
+
+  test('one back from the essay returns to the list at the same scroll', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 520 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+    const scroller = list.locator('.os-app-screen-body');
+    const marker = list.getByRole('link', { name: 'Quiet print' });
+    await scroller.evaluate((node) => {
+      const max = Math.max(0, node.scrollHeight - node.clientHeight);
+      node.scrollTop = Math.max(1, Math.floor(max / 2));
+    });
+    const beforeTop = await scroller.evaluate((node) => node.scrollTop);
+    const before = await marker.boundingBox();
+    expect(beforeTop).toBeGreaterThan(0);
+    expect(before).not.toBeNull();
+    expect(before!.y).toBeGreaterThan(0);
+    await expect.poll(() => placeDepth(page)).toBe(1);
+
+    await list.getByRole('link', { name: 'Harbor light' }).click();
+    const essay = page.getByRole('dialog', { name: 'Harbor light' });
+    await expect(essay).toBeVisible();
+    await expect(page.locator('.discover-articles-list')).toHaveCount(1);
+    await expect.poll(() => placeDepth(page)).toBe(2);
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+
+    await page.goBack();
+    await expect(essay).toHaveCount(0);
+    await expect(list).toBeVisible();
+    await expect.poll(() => placeDepth(page)).toBe(1);
+    const afterTop = await scroller.evaluate((node) => node.scrollTop);
+    const after = await marker.boundingBox();
+    expect(after).not.toBeNull();
+    expect(afterTop).toBe(beforeTop);
+    expect(Math.abs(after!.y - before!.y)).toBeLessThan(8);
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+
+    await page.goBack();
+    await expect(list).toHaveCount(0);
+    await expect.poll(() => placeDepth(page)).toBe(0);
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+  });
+
+  test('the list search does not close the sheet or change the catalog query', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+    const articlesSearch = list.getByRole('textbox', {
+      name: 'Search articles',
+    });
+    await articlesSearch.fill('boats');
+    await expect(articlesSearch).toHaveValue('boats');
+    await expect(list).toBeVisible();
+    await expect.poll(() => placeDepth(page)).toBe(1);
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+  });
+
+  test('a catalog query change closes the list and leaves no history ghost', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/home');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+    await expect.poll(() => placeDepth(page)).toBe(1);
+
+    await setCoveredDiscoverQuery(page, 'harbor');
+    await expect(list).toHaveCount(0);
+    await expect.poll(() => placeDepth(page)).toBe(0);
+    await expect(page).toHaveURL(/\/discover\/?\?q=harbor/);
+    await expect(page.locator('.discover-articles-list')).toHaveCount(0);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/home\/?(\?|$)/);
+  });
+
+  test('a catalog query change removes a buried list and keeps the essay', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/home');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+    await list.getByRole('link', { name: 'Harbor light' }).click();
+    const essay = page.getByRole('dialog', { name: 'Harbor light' });
+    await expect(essay).toBeVisible();
+    await expect(page.locator('.discover-articles-list')).toHaveCount(1);
+    await expect.poll(() => placeDepth(page)).toBe(2);
+
+    await setCoveredDiscoverQuery(page, 'harbor');
+    await expect(page.locator('.discover-articles-list')).toHaveCount(0);
+    await expect(essay).toBeVisible();
+    await expect.poll(() => placeDepth(page)).toBe(1);
+    await expect(page).toHaveURL(/\/discover\/?\?q=harbor/);
+
+    await page.goBack();
+    await expect(essay).toHaveCount(0);
+    await expect(page.locator('.discover-articles-list')).toHaveCount(0);
+    await expect.poll(() => placeDepth(page)).toBe(0);
+    await expect(page).toHaveURL(/\/discover\/?\?q=harbor/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/home\/?(\?|$)/);
+  });
+
+  test('reload with the list open steps over that discover entry', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/home');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+    await page.getByRole('button', { name: 'More articles' }).click();
+    await expect(page.getByRole('dialog', { name: 'Articles' })).toBeVisible();
+    await expect.poll(() => placeDepth(page)).toBe(1);
+
+    await page.reload();
+    await dismissNextDevOverlay(page);
+    await expect(page.getByRole('dialog', { name: 'Articles' })).toHaveCount(0);
+    await expect.poll(() => placeDepth(page)).toBe(0);
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/home\/?(\?|$)/);
+  });
+
+  test('reload with the list and essay does not restore either screen', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/home');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+    await list.getByRole('link', { name: 'Harbor light' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Harbor light' })
+    ).toBeVisible();
+    await expect.poll(() => placeDepth(page)).toBe(2);
+
+    await page.reload();
+    await dismissNextDevOverlay(page);
+    await expect(page.getByRole('dialog', { name: 'Articles' })).toHaveCount(0);
+    await expect(
+      page.getByRole('dialog', { name: 'Harbor light' })
+    ).toHaveCount(0);
+    await expect(page.locator('.discover-articles-list')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+    await expect.poll(() => placeDepth(page)).toBe(1);
+
+    await page.goBack();
+    await expect(page.getByRole('dialog', { name: 'Articles' })).toHaveCount(0);
+    await expect(
+      page.getByRole('dialog', { name: 'Harbor light' })
+    ).toHaveCount(0);
+    await expect.poll(() => placeDepth(page)).toBe(0);
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/home\/?(\?|$)/);
+  });
+
+  test('a modified click keeps the writing href', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+    const harbor = list.getByRole('link', { name: 'Harbor light' });
+    await expect(harbor).toHaveAttribute(
+      'href',
+      /\/@alice\.testnet\/writing\/harbor$/
+    );
+    await harbor.click({ modifiers: ['Control'] });
+    await expect(
+      page.getByRole('dialog', { name: 'Harbor light' })
+    ).toHaveCount(0);
+    await expect(list).toBeVisible();
+    await expect(harbor).toHaveAttribute(
+      'href',
+      /\/@alice\.testnet\/writing\/harbor$/
+    );
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+    await expect.poll(() => placeDepth(page)).toBe(1);
+  });
 });
+
+async function historyLength(page: Page): Promise<number> {
+  return page.evaluate(() => window.history.length);
+}
+
+async function placeDepth(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const state = window.history.state as {
+      onsocialPostLayer?: boolean;
+      onsocialPostLayerDepth?: number;
+    } | null;
+    if (!state || state.onsocialPostLayer !== true) return 0;
+    return typeof state.onsocialPostLayerDepth === 'number'
+      ? state.onsocialPostLayerDepth
+      : 1;
+  });
+}
+
+async function setCoveredDiscoverQuery(page: Page, value: string) {
+  const field = page.locator('.discover-omni-search input');
+  await field.evaluate((el, next) => {
+    const input = el as HTMLInputElement;
+    const proto = Object.getPrototypeOf(input);
+    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    desc?.set?.call(input, next);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, value);
+}

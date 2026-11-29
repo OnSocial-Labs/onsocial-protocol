@@ -21,6 +21,7 @@ import {
   replaceStackWith,
   retabTopQuotes,
   walkBackOneStep,
+  type ArticlesStackEntry,
   type DropStackEntry,
   type PostStackEntry,
   type QuotesStackEntry,
@@ -68,6 +69,17 @@ function dropEntry(collectionId: string): DropStackEntry {
 function readEntry(collectionId: string): ReadStackEntry {
   seq += 1;
   return { id: `read-${seq}`, kind: 'read', collectionId, zIndex: 120 };
+}
+
+function articlesEntry(query: string): ArticlesStackEntry {
+  seq += 1;
+  return {
+    id: `articles-${seq}`,
+    kind: 'articles',
+    query,
+    historyHref: `/discover?q=${encodeURIComponent(query)}`,
+    zIndex: 72,
+  };
 }
 
 describe('thread trail stack', () => {
@@ -159,6 +171,7 @@ describe('thread trail stack', () => {
     expect(isReaderLayerKind('quotes')).toBe(true);
     expect(isReaderLayerKind('read')).toBe(true);
     expect(isReaderLayerKind('drop')).toBe(false);
+    expect(isReaderLayerKind('articles')).toBe(false);
 
     const drop = dropEntry('writers-chest');
     expect(replaceStackWith(drop)).toEqual([drop]);
@@ -265,13 +278,34 @@ describe('thread trail stack', () => {
 });
 
 describe('article place layer discipline', () => {
-  it('stacks post readers, quotes, drops, and Read', () => {
+  it('stacks post readers, quotes, drops, Read, and the articles list', () => {
     expect([...PLACE_LAYER_KINDS].sort()).toEqual([
+      'articles',
       'drop',
       'post',
       'quotes',
       'read',
     ]);
+  });
+
+  it('steps back from a Read onto the articles list, then closes the list', () => {
+    const list = articlesEntry('night');
+    const read = readEntry('chapter-one');
+    const trail = appendTrailEntry([list], read);
+
+    expect(trail).toEqual([list, read]);
+    expect(walkBackOneStep(trail)).toEqual([list]);
+    expect(walkBackOneStep([list])).toBeNull();
+    expect(isReaderLayerKind(list.kind)).toBe(false);
+  });
+
+  it('a drop over the articles list replaces it, and a drop over its Read unmounts the list', () => {
+    const list = articlesEntry('night');
+    const read = readEntry('chapter-one');
+    const drop = dropEntry('other-drop');
+
+    expect(replaceStackWith(drop)).toEqual([drop]);
+    expect(appendTrailEntry([list, read], drop)).toEqual([read, drop]);
   });
 
   it('Drop from a reader that covers that drop closes the reader', () => {
@@ -355,7 +389,22 @@ describe('seeded thread open chunks', () => {
       'utf8'
     );
     const parked = source.match(/parked=\{onProfileHop \|\| !isTop\}/g);
-    expect(parked).toHaveLength(4);
+    expect(parked).toHaveLength(5);
+    expect(source).toContain("layer.kind === 'articles'");
+    expect(source).toContain('return layer.historyHref');
+    expect(source).toContain('zIndex: SHEET_Z.discover');
+    expect(source).not.toContain('articlesOpen');
     expect(source).not.toContain('parked={onProfileHop}');
+  });
+
+  it('yields a parked articles list and keeps its dock so the node does not tuck', () => {
+    const source = readFileSync(
+      join(layerSrc, '../discover/discover-articles-list.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('yielded={parked}');
+    expect(source).toContain('keepDock={parked}');
+    expect(source).toContain('zIndex={SHEET_Z.discover}');
+    expect(source).not.toContain('SHEET_Z.overlayHost');
   });
 });
