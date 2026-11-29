@@ -19,6 +19,7 @@ const playing = {
   active: true,
   audible: true,
   playing: true,
+  covered: false,
   time: 12.4,
   stage: false,
 };
@@ -90,6 +91,7 @@ describe('resolveSingleMediaPlayback', () => {
           active: true,
           audible: false,
           playing: true,
+          covered: false,
           time: 3,
           stage: false,
         },
@@ -105,9 +107,34 @@ describe('resolveSingleMediaPlayback', () => {
         selfMuted: true,
         atStart: true,
         savedTime: 1,
-        owner: { ...playing, active: false, audible: false, playing: true },
+        owner: {
+          ...playing,
+          active: false,
+          audible: false,
+          playing: true,
+          covered: true,
+        },
       })
     ).toEqual({ allow: true, pauseOwner: true, seekTo: 12.4 });
+  });
+
+  it('keeps a nested reply quiet when list IO paused the same-key owner', () => {
+    expect(
+      resolveSingleMediaPlayback({
+        intent: 'passive',
+        selfQuiet: false,
+        selfMuted: true,
+        atStart: true,
+        savedTime: 12.4,
+        owner: {
+          ...playing,
+          active: false,
+          audible: false,
+          playing: false,
+          covered: false,
+        },
+      })
+    ).toEqual({ allow: false, pauseOwner: false, seekTo: null });
   });
 
   it('refuses passive autoplay from under a covering drawer', () => {
