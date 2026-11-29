@@ -98,9 +98,11 @@ describe('PostScarceCtaPending', () => {
   });
 
   it('passes sourcePostPath into the feed folio reader', () => {
-    expect(postCard).toContain('WritingReadDocument');
+    expect(postCard).toContain(
+      'book: next?.book ? feedReadBook(next.coverSvg ?? null) : null'
+    );
     expect(postCard).toMatch(
-      /WritingReadDocument[\s\S]*sourcePostPath=\{[\s\S]*collectionSourcePostPath/
+      /const feedReadBook = \(coverSvg: string \| null\): FeedReadBook => \(\{[\s\S]*sourcePostPath:\s*collectionSourcePostPath \?\? dropPaint\?\.sourcePostPath/
     );
   });
 });

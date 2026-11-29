@@ -83,6 +83,8 @@ vi.mock('@/features/home/post-thread-layer', async () => {
       closePostThread: () => undefined,
       openDrop: () => false,
       openPostQuotes: () => false,
+      openFeedRead: () => true,
+      feedReadOpen: () => false,
     }),
   };
 });
