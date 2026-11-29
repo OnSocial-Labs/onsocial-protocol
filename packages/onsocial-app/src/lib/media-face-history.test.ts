@@ -142,8 +142,33 @@ describe('media face occupying history', () => {
     expect(
       (historyBag.state as { onsocialPostLayer?: boolean }).onsocialPostLayer
     ).toBe(true);
+    expect(
+      (historyBag.state as { onsocialMediaFace?: boolean }).onsocialMediaFace
+    ).toBeUndefined();
     expect(place.getPlaceHistoryGuard().depth).toBe(1);
     await Promise.resolve();
     expect(back).not.toHaveBeenCalled();
+  });
+
+  it('does not history.back on a leaked media-face flag it never pushed', async () => {
+    vi.resetModules();
+    const { back, historyBag } = stubUnderlayHistory();
+    // Prior drop entry still carries a media-face flag after place cleared.
+    historyBag.state = {
+      __NA: true,
+      onsocialMediaFace: true,
+      onsocialMediaFaceKey: 'stale',
+    };
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    history.claimMediaFaceHistory('face:feed-audio');
+    // Replace onto leaked seat — must not mark a push we would later peel.
+    expect(back).not.toHaveBeenCalled();
+    history.releaseMediaFaceHistory('face:feed-audio');
+    await Promise.resolve();
+    expect(back).not.toHaveBeenCalled();
+    expect(
+      (historyBag.state as { onsocialMediaFace?: boolean }).onsocialMediaFace
+    ).toBe(true);
   });
 });

@@ -271,6 +271,10 @@ export function withPlaceLayerHistoryState(depth: number): object {
     prev && typeof prev === 'object' && !Array.isArray(prev)
       ? { ...(prev as Record<string, unknown>) }
       : {};
+  // Place owns this seat — never keep a media-face flag that would make a
+  // later face release history.back() into a prior drop route.
+  delete base.onsocialMediaFace;
+  delete base.onsocialMediaFaceKey;
   return {
     ...base,
     // Next popstate hard-reloads when __NA is missing. Overlay entries copy
@@ -289,6 +293,8 @@ export function withoutPlaceLayerHistoryState(): object {
       : {};
   delete base[PLACE_LAYER_STATE_KEY];
   delete base[PLACE_LAYER_DEPTH_KEY];
+  delete base.onsocialMediaFace;
+  delete base.onsocialMediaFaceKey;
   return base;
 }
 

@@ -19,6 +19,12 @@ const claimed = new Set<string>();
 let suppressReleaseBack = false;
 /** Place is taking / keeping the history seat — drop claims without back(). */
 let absorbReleaseBack = false;
+/**
+ * True only after this module pushState'd the media-face seat. Claim under a
+ * place layer, or replace onto an already-flagged seat, must not history.back()
+ * on release — that peels a real prior route (often a Drop) off the stack.
+ */
+let mediaFaceSeatPushed = false;
 
 export function mediaFaceHistoryClaimCount(): number {
   return claimed.size;
@@ -71,6 +77,7 @@ export function claimMediaFaceHistory(key: string): void {
     return;
   }
   nativeHistoryPushState(withMediaFaceHistoryState(id), currentHref());
+  mediaFaceSeatPushed = true;
 }
 
 /**
@@ -79,13 +86,15 @@ export function claimMediaFaceHistory(key: string): void {
  */
 export function noteMediaFaceHistoryPop(): void {
   suppressReleaseBack = true;
+  mediaFaceSeatPushed = false;
 }
 
 /** Place is about to write — clear claims without popping history. */
 export function absorbMediaFaceHistoryClaims(): void {
-  if (claimed.size === 0) return;
+  if (claimed.size === 0 && !mediaFaceSeatPushed) return;
   absorbReleaseBack = true;
   claimed.clear();
+  mediaFaceSeatPushed = false;
 }
 
 setAbsorbMediaFaceOnPlaceTake(absorbMediaFaceHistoryClaims);
@@ -107,12 +116,22 @@ export function releaseMediaFaceHistory(key: string): void {
    * Strict Mode remount: cleanup releases then the effect re-claims. Defer
    * the history pop so a same-key re-claim cancels it. A key change on the
    * same open face re-claims under replace — do not back().
+   * Only back when this module pushState'd the seat — never peel a prior
+   * Drop / App Router entry that merely still carried a leaked flag.
    */
   queueMicrotask(() => {
     if (claimed.has(id)) return;
     if (claimed.size > 0) return;
-    if (historyHasPlaceLayer()) return;
-    if (!historyHasMediaFace()) return;
+    if (!mediaFaceSeatPushed) return;
+    if (historyHasPlaceLayer()) {
+      mediaFaceSeatPushed = false;
+      return;
+    }
+    if (!historyHasMediaFace()) {
+      mediaFaceSeatPushed = false;
+      return;
+    }
+    mediaFaceSeatPushed = false;
     window.history.back();
   });
 }
@@ -127,4 +146,5 @@ export function clearMediaFaceHistoryClaimsForTests(): void {
   claimed.clear();
   suppressReleaseBack = false;
   absorbReleaseBack = false;
+  mediaFaceSeatPushed = false;
 }
