@@ -40,6 +40,12 @@ describe('remaining place reads', () => {
     expect(sheet).not.toContain('FeedFaceThreadPane');
     expect(sheet).toContain('ScarceClipPlayer');
     expect(sheet).toContain('OsMediaFaceShell');
+    const face = src('../../components/os/os-media-face-shell.tsx');
+    expect(face).toContain('claimMediaFaceHistory');
+    expect(face).toContain('releaseMediaFaceHistory');
+    const layer = src('post-thread-layer.tsx');
+    expect(layer).toContain('requestCloseTopOsMediaFace');
+    expect(layer).toContain('mediaFaceOwnsBack');
 
     expect(card).toContain("if (mode === 'writing')");
     expect(card).toContain('openDropWriting(coverSvg)');
@@ -78,6 +84,21 @@ describe('remaining place reads', () => {
     expect(card).toContain('setDropReadPack(null)');
     expect(card).toContain('setPhotoThreadOpen(false)');
     expect(card).toContain('dropReadTicket.current += 1');
+  });
+
+  it('opens drop Writing Reply in place over the essay', () => {
+    const sheet = src('../scarces/scarce-writing-read-sheet.tsx');
+    const layer = src('post-thread-layer.tsx');
+    expect(sheet).toContain('FeedFaceThreadPane');
+    expect(sheet).toContain('onReply=');
+    expect(sheet).toContain('ownsLocalThread');
+    expect(sheet).toContain('usePublishReadThread');
+    expect(sheet).toContain('onBeforeClose={beforeClose}');
+    expect(layer).toContain('layerId={entry.id}');
+    expect(layer).toContain('onReadThread={reportReadThread}');
+    expect(layer).toContain(
+      'topOpen && topPlace?.kind === \'read\' ? topPlace.id : null'
+    );
   });
 
   it('pins Chapter One on the book-face fixture', () => {

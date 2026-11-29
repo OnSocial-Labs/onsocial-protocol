@@ -34,6 +34,8 @@ import { useRegisterImmersiveChromeQuiet } from '@/contexts/dock-chrome-context'
 import { useOsDropSheetOpen } from '@/hooks/use-os-drop-sheet-open';
 import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import { useArticleReadChrome } from '@/hooks/use-article-read-chrome';
+import { usePublishReadThread } from '@/features/home/place-layer-dock-claim';
+import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
 import { CollectionWritingReader } from '@/features/scarces/collection-writing-reader';
 import {
   collectionCurrentRowToView,
@@ -71,6 +73,8 @@ import {
   formatWritingShelfTimestamp,
   postTimestampIso,
 } from '@/lib/post-display';
+
+function noopReadThread(_id: string, _open: boolean) {}
 
 function visibleWorkTitle(value: string): string {
   const next = value.trim();
@@ -457,6 +461,8 @@ export function WritingReadSheet({
   pane = null,
   sourcePostPath = null,
   parked = false,
+  layerId = null,
+  onReadThread = null,
   onClickCapture,
 }: {
   open: boolean;
@@ -482,16 +488,22 @@ export function WritingReadSheet({
   lockedHint?: string;
   /**
    * Feed passes post chrome. Drop / Collectibles omit it — we fill the same
-   * ArticleReadFooter once the source essay is known.
+   * ArticleReadFooter once the source essay is known, with in-place Reply.
    */
   footer?: ReactNode;
-  /** Feed reply drawer. A Drop or profile reader leaves these unset. */
+  /**
+   * Reply drawer. Feed can own these; Drop / Collectibles leave them unset
+   * and this sheet opens the same face thread over the essay.
+   */
   threadOpen?: boolean;
   onDismissThread?: () => void;
   pane?: ReactNode;
   sourcePostPath?: string | null;
   /** Place stack parked under a profile. Stay mounted, leave the screen. */
   parked?: boolean;
+  /** Place-stack id when this sheet owns Reply — dock Back stays live. */
+  layerId?: string | null;
+  onReadThread?: ((id: string, open: boolean) => void) | null;
   /** Profile and other in-app links inside the page. */
   onClickCapture?: (event: MouseEvent<HTMLElement>) => void;
 }) {
@@ -522,6 +534,18 @@ export function WritingReadSheet({
   const [essay, setEssay] = useState<PostRow | null>(
     () => peekDropRead(collectionId)?.essay ?? null
   );
+  /** Drop / Collectibles reply when the caller did not pass a pane. */
+  const [localThreadOpen, setLocalThreadOpen] = useState(false);
+  const ownsLocalThread = pane == null && onDismissThread == null;
+  const replyOpen = ownsLocalThread ? localThreadOpen : threadOpen;
+  const dismissReply = ownsLocalThread
+    ? () => setLocalThreadOpen(false)
+    : onDismissThread;
+  usePublishReadThread(
+    layerId ?? '',
+    Boolean(ownsLocalThread && layerId && open && localThreadOpen),
+    onReadThread ?? noopReadThread
+  );
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -535,6 +559,7 @@ export function WritingReadSheet({
       setHydratedCreatorId(null);
       setHydratedSourcePostPath(null);
       setEssay(peekDropRead(collectionId)?.essay ?? null);
+      setLocalThreadOpen(false);
     }
   }
 
@@ -640,7 +665,12 @@ export function WritingReadSheet({
   const connectLocked = !canRead && !isConnected;
   const articleFooter =
     footer == null && essay && !connectLocked ? (
-      <ArticleReadFooter post={essay} />
+      <ArticleReadFooter
+        post={essay}
+        onReply={
+          ownsLocalThread ? () => setLocalThreadOpen(true) : undefined
+        }
+      />
     ) : null;
   const postFooter = footer != null && !connectLocked ? footer : articleFooter;
   const connectFooter = connectLocked ? (
@@ -662,19 +692,31 @@ export function WritingReadSheet({
   ) : null;
   const resolvedFooter = connectFooter ?? postFooter;
   const showWakeFooter = Boolean(resolvedFooter) && wakeFooter && !writePinned;
-  const requestClose = useCallback(() => {
-    if (threadOpen) {
-      onDismissThread?.();
-      return;
+  const replyPane =
+    pane ??
+    (ownsLocalThread && essay ? (
+      <FeedFaceThreadPane
+        open={replyOpen}
+        onDismiss={() => setLocalThreadOpen(false)}
+        author={essay.accountId}
+        postId={essay.postId}
+        initialRoot={essay}
+      />
+    ) : null);
+  const beforeClose = useCallback(() => {
+    if (replyOpen) {
+      dismissReply?.();
+      return false;
     }
-    onClose();
-  }, [onClose, onDismissThread, threadOpen]);
+    return true;
+  }, [dismissReply, replyOpen]);
 
   return (
     <OsSlideOverScreen
       open={open}
       yielded={parked}
-      onClose={requestClose}
+      onClose={onClose}
+      onBeforeClose={beforeClose}
       onClosed={onClosed}
       title={dialogName}
       heading={<></>}
@@ -691,16 +733,16 @@ export function WritingReadSheet({
         ) : null
       }
       zIndex={faceZ}
-      keepDock={parked || writePinned || threadOpen || dropSheetOpen}
+      keepDock={parked || writePinned || replyOpen || dropSheetOpen}
       scrollRootRef={scrollRootRef}
       className={`${ARTICLE_READ_CLASS}${quiet ? ' is-chrome-quiet' : ''}${
         showWakeFooter ? ' is-wake-footer' : ''
       }${connectLocked ? ' is-connect-locked' : ''}${
-        threadOpen ? ' feed-face-thread' : ''
+        replyOpen ? ' feed-face-thread' : ''
       }`}
       contentClassName="feed-article-slide-body"
       footer={resolvedFooter}
-      pane={pane}
+      pane={replyPane}
     >
       <ArticleReadProgress progress={progress} />
       <div className="feed-article-read" onClickCapture={onClickCapture}>

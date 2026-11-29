@@ -190,6 +190,33 @@ export function onCloseThisMediaFace(
 }
 
 /**
+ * Close only the top painted media face (listen above cover, then cover).
+ * Place stack empty + this owns browser / dock Back.
+ */
+export function requestCloseTopOsMediaFace(): boolean {
+  if (typeof document === 'undefined') return false;
+  const faces = [
+    ...document.querySelectorAll<HTMLElement>(
+      '.os-media-face[data-os-slide-over="true"]:not(.is-closing)'
+    ),
+  ].filter((face) => !face.classList.contains('is-yielded') && !face.inert);
+  if (faces.length === 0) return false;
+  let top: HTMLElement | null = null;
+  let topZ = -Infinity;
+  for (const face of faces) {
+    const z = Number(getComputedStyle(face).zIndex);
+    const rank = Number.isFinite(z) ? z : 0;
+    if (rank >= topZ) {
+      topZ = rank;
+      top = face;
+    }
+  }
+  if (!top) return false;
+  top.dispatchEvent(new Event(CLOSE_MEDIA_FACE_EVENT));
+  return true;
+}
+
+/**
  * Leave the film for good — the post on screen is the destination.
  * A reply opened from the film does not use this. The film stays, and
  * back returns to it.

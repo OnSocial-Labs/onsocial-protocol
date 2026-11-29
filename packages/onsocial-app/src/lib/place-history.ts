@@ -1,8 +1,12 @@
 /**
- * One history writer for the place stack (posts, quotes, drops).
+ * One history writer for the place stack (posts, quotes, drops, Reads).
  * Native History only — App Router push remounts the underlay and kills the feed.
  * Each opened screen is its own entry. One Back closes only the top screen.
  * Pushes go through `History.prototype` so `browser-path` subscribers stay quiet.
+ *
+ * The top place entry is owned while depth > 0. Next App Router may
+ * `replaceState` that entry (URL back to the underlay, place keys wiped).
+ * Ownership reclaim restamps that same entry — never a second push.
  */
 
 const PLACE_LAYER_STATE_KEY = 'onsocialPostLayer';
@@ -17,6 +21,11 @@ export type OverlayHistoryOp = 'push' | 'replace' | 'none';
 export type PlaceHistoryGuard = {
   /** Overlay entries above the underlay. 0 means this popstate is not ours. */
   depth: number;
+  /**
+   * Canonical href for the current top place entry. Foreign replaceState must
+   * not leave a different URL or strip place keys while this is set.
+   */
+  topHref: string | null;
   onPop: () => void;
   /**
    * Dock / in-app Back. False when no screen is open or this call closed nothing,
@@ -39,16 +48,125 @@ export type PlaceHistoryGuard = {
   jumpTimer: ReturnType<typeof setTimeout> | null;
 };
 
+/** True when the live top entry lost its place URL or keys. */
+export function topPlaceEntryNeedsReclaim(input: {
+  depth: number;
+  topHref: string | null;
+  currentUrl: string;
+  hasLayer: boolean;
+  storedDepth: number;
+}): boolean {
+  if (input.depth <= 0 || !input.topHref) return false;
+  if (input.currentUrl !== input.topHref) return true;
+  if (!input.hasLayer) return true;
+  return input.storedDepth !== input.depth;
+}
+
 type GuardWindow = Window & {
   [PLACE_LAYER_GUARD_KEY]?: PlaceHistoryGuard;
 };
 
+/** Place writers set this so ownership reclaim does not re-enter. */
+let placeHistoryWriteDepth = 0;
+let ownershipPatched = false;
+
+function beginPlaceHistoryWrite(): void {
+  placeHistoryWriteDepth += 1;
+}
+
+function endPlaceHistoryWrite(): void {
+  placeHistoryWriteDepth = Math.max(0, placeHistoryWriteDepth - 1);
+}
+
+function currentBrowserHref(): string {
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+/**
+ * Restamp the current history entry when Next (or anyone) clobbered it.
+ * Same entry — replaceState only. Never push a twin.
+ */
+export function reclaimTopPlaceEntry(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (placeHistoryWriteDepth > 0) return false;
+  const guard = getPlaceHistoryGuard();
+  const topHref = guard.topHref;
+  if (
+    !topPlaceEntryNeedsReclaim({
+      depth: guard.depth,
+      topHref,
+      currentUrl: currentBrowserHref(),
+      hasLayer: historyHasPlaceLayer(),
+      storedDepth: readPlaceLayerDepth(),
+    })
+  ) {
+    return false;
+  }
+  if (!topHref) return false;
+  beginPlaceHistoryWrite();
+  try {
+    nativeHistoryReplaceState(
+      withPlaceLayerHistoryState(guard.depth),
+      topHref
+    );
+  } finally {
+    endPlaceHistoryWrite();
+  }
+  return true;
+}
+
+function wrapHistoryReplace(
+  target: History,
+  original: History['replaceState']
+): void {
+  target.replaceState = function patchedPlaceReplaceState(
+    data: unknown,
+    unused: string,
+    url?: string | URL | null
+  ) {
+    const result = original.call(this, data, unused, url);
+    if (placeHistoryWriteDepth === 0) reclaimTopPlaceEntry();
+    return result;
+  };
+}
+
+/**
+ * Own the top entry across both `History.prototype` and the instance method
+ * Next / `browser-path` call. Place writes skip reclaim via write depth.
+ */
+function ensurePlaceOwnershipPatch(): void {
+  if (ownershipPatched || typeof window === 'undefined') return;
+  if (typeof History === 'undefined' || !History.prototype?.replaceState) {
+    return;
+  }
+  ownershipPatched = true;
+  const proto = History.prototype;
+  wrapHistoryReplace(proto, proto.replaceState);
+  const instance = window.history.replaceState;
+  if (typeof instance === 'function' && instance !== proto.replaceState) {
+    wrapHistoryReplace(window.history, instance.bind(window.history));
+  }
+}
+
+/** Point ownership at the live top place entry (or clear when depth is 0). */
+export function setPlaceHistoryTop(href: string | null, depth: number): void {
+  const guard = getPlaceHistoryGuard();
+  guard.depth = depth;
+  guard.topHref = depth > 0 ? href : null;
+}
+
+function noteTopPlaceHref(href: string, depth: number): void {
+  setPlaceHistoryTop(href, depth);
+}
+
 export function getPlaceHistoryGuard(): PlaceHistoryGuard {
+  ensurePlaceOwnershipPatch();
   const w = window as GuardWindow;
   let guard = w[PLACE_LAYER_GUARD_KEY];
   if (!guard) {
     guard = {
       depth: 0,
+      topHref: null,
       onPop: () => {},
       closeTop: () => false,
       suppressPops: 0,
@@ -91,11 +209,21 @@ export function closePlaceLayerIfOpen(): boolean {
 }
 
 export function nativeHistoryPushState(state: object, url: string): void {
-  History.prototype.pushState.call(window.history, state, '', url);
+  beginPlaceHistoryWrite();
+  try {
+    History.prototype.pushState.call(window.history, state, '', url);
+  } finally {
+    endPlaceHistoryWrite();
+  }
 }
 
 export function nativeHistoryReplaceState(state: object, url: string): void {
-  History.prototype.replaceState.call(window.history, state, '', url);
+  beginPlaceHistoryWrite();
+  try {
+    History.prototype.replaceState.call(window.history, state, '', url);
+  } finally {
+    endPlaceHistoryWrite();
+  }
 }
 
 export function historyHasPlaceLayer(): boolean {
@@ -171,7 +299,7 @@ export function pushPlaceLayer(href: string): void {
   const guard = getPlaceHistoryGuard();
   const next = guard.depth + 1;
   nativeHistoryPushState(withPlaceLayerHistoryState(next), href);
-  guard.depth = next;
+  noteTopPlaceHref(href, next);
 }
 
 export function replacePlaceLayer(href: string): void {
@@ -181,32 +309,33 @@ export function replacePlaceLayer(href: string): void {
     pushPlaceLayer(href);
     return;
   }
-  const current = `${window.location.pathname}${window.location.search}`;
+  const current = currentBrowserHref();
   if (current !== href || !historyHasPlaceLayer()) {
     nativeHistoryReplaceState(withPlaceLayerHistoryState(guard.depth), href);
   }
+  noteTopPlaceHref(href, guard.depth);
 }
 
 /** Push an overlay entry at an exact depth. Waits out an in-flight jump. */
 export function pushPlaceLayerAt(href: string, depth: number): void {
   if (deferPlaceWrite(() => pushPlaceLayerAt(href, depth))) return;
-  const guard = getPlaceHistoryGuard();
   nativeHistoryPushState(withPlaceLayerHistoryState(depth), href);
-  guard.depth = depth;
+  noteTopPlaceHref(href, depth);
 }
 
 /** Relabel the current overlay entry at an exact depth. Waits out an in-flight jump. */
 export function replacePlaceLayerAt(href: string, depth: number): void {
   if (deferPlaceWrite(() => replacePlaceLayerAt(href, depth))) return;
-  const guard = getPlaceHistoryGuard();
   nativeHistoryReplaceState(withPlaceLayerHistoryState(depth), href);
-  guard.depth = depth;
+  noteTopPlaceHref(href, depth);
 }
 
 /** Remember overlay depth. Waits out an in-flight jump so a later go uses the landing depth. */
 export function setPlaceLayerDepth(depth: number): void {
   if (deferPlaceWrite(() => setPlaceLayerDepth(depth))) return;
-  getPlaceHistoryGuard().depth = depth;
+  const guard = getPlaceHistoryGuard();
+  guard.depth = depth;
+  if (depth <= 0) guard.topHref = null;
 }
 
 /** Drop the overlay flag and return history to the underlay. Waits out an in-flight jump. */
@@ -215,6 +344,7 @@ export function clearPlaceLayer(href: string): void {
   const guard = getPlaceHistoryGuard();
   nativeHistoryReplaceState(withoutPlaceLayerHistoryState(), href);
   guard.depth = 0;
+  guard.topHref = null;
 }
 
 function clearPlaceJumpTimer(guard: PlaceHistoryGuard): void {
@@ -324,11 +454,11 @@ export function alignPlaceHistory(nextDepth: number, href: string): void {
     const extra = guard.depth;
     if (extra > 0) {
       schedulePlaceHistoryGo(-extra, () => {
-        guard.depth = 0;
+        setPlaceHistoryTop(null, 0);
       });
       return;
     }
-    guard.depth = 0;
+    setPlaceHistoryTop(null, 0);
     return;
   }
   if (guard.depth <= 0) {
@@ -339,7 +469,7 @@ export function alignPlaceHistory(nextDepth: number, href: string): void {
   if (delta > 0) {
     schedulePlaceHistoryGo(-delta, () => {
       nativeHistoryReplaceState(withPlaceLayerHistoryState(nextDepth), href);
-      guard.depth = nextDepth;
+      noteTopPlaceHref(href, nextDepth);
     });
     return;
   }
@@ -348,7 +478,6 @@ export function alignPlaceHistory(nextDepth: number, href: string): void {
     return;
   }
   replacePlaceLayer(href);
-  guard.depth = nextDepth;
 }
 
 /**
@@ -363,7 +492,7 @@ export function slidePlaceHistory(parentHref: string, topHref: string): void {
   }
   schedulePlaceHistoryGo(-1, () => {
     nativeHistoryReplaceState(withPlaceLayerHistoryState(1), parentHref);
-    guard.depth = 1;
+    noteTopPlaceHref(parentHref, 1);
     pushPlaceLayer(topHref);
   });
 }
@@ -471,13 +600,13 @@ export function stepOverReloadedPlaceEntry(
       withoutPlaceLayerHistoryState(),
       `${window.location.pathname}${window.location.search}`
     );
-    guard.depth = 0;
+    setPlaceHistoryTop(null, 0);
     return repair;
   }
   if (repair === 'back') {
     guard.depth = readPlaceLayerDepth();
     schedulePlaceHistoryGo(-1, () => {
-      guard.depth = 0;
+      setPlaceHistoryTop(null, 0);
     });
   }
   return repair;

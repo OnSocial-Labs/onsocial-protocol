@@ -5,6 +5,7 @@ import {
   placeHistoryOpForTrail,
   reloadedPlaceEntryRepair,
   repairClosingLayerHistory,
+  topPlaceEntryNeedsReclaim,
   withoutClosingLayer,
 } from '@/lib/place-history';
 
@@ -509,6 +510,120 @@ describe('native place push bypasses patched history', () => {
     };
     expect(state.onsocialPostLayer).toBe(true);
     expect(state.onsocialPostLayerDepth).toBe(1);
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+});
+
+describe('top place entry ownership', () => {
+  it('reclaims when Next wipes keys or rewrites the URL', () => {
+    expect(
+      topPlaceEntryNeedsReclaim({
+        depth: 1,
+        topHref: '/collection/night',
+        currentUrl: '/home',
+        hasLayer: false,
+        storedDepth: 0,
+      })
+    ).toBe(true);
+    expect(
+      topPlaceEntryNeedsReclaim({
+        depth: 1,
+        topHref: '/home',
+        currentUrl: '/home',
+        hasLayer: false,
+        storedDepth: 0,
+      })
+    ).toBe(true);
+    expect(
+      topPlaceEntryNeedsReclaim({
+        depth: 1,
+        topHref: '/collection/night',
+        currentUrl: '/collection/night',
+        hasLayer: true,
+        storedDepth: 1,
+      })
+    ).toBe(false);
+    expect(
+      topPlaceEntryNeedsReclaim({
+        depth: 0,
+        topHref: '/collection/night',
+        currentUrl: '/home',
+        hasLayer: false,
+        storedDepth: 0,
+      })
+    ).toBe(false);
+  });
+
+  it('restamps the same entry after a foreign replaceState', async () => {
+    vi.resetModules();
+    const protoReplace = vi.fn(
+      (state: object, _title: string, url?: string | URL | null) => {
+        historyBag.state = state;
+        if (typeof url === 'string') {
+          const [path, search = ''] = url.split('?');
+          locationBag.pathname = path || '/';
+          locationBag.search = search ? `?${search}` : '';
+        }
+      }
+    );
+    const locationBag = { pathname: '/home', search: '' };
+    const historyBag: { state: object | null } = { state: { __NA: true } };
+    const proto = {
+      pushState: vi.fn(
+        (state: object, _title: string, url?: string | URL | null) => {
+          historyBag.state = state;
+          if (typeof url === 'string') {
+            const [path, search = ''] = url.split('?');
+            locationBag.pathname = path || '/';
+            locationBag.search = search ? `?${search}` : '';
+          }
+        }
+      ),
+      replaceState: protoReplace,
+    };
+    vi.stubGlobal('History', { prototype: proto });
+    vi.stubGlobal('window', {
+      location: locationBag,
+      history: {
+        get state() {
+          return historyBag.state;
+        },
+        set state(value: object | null) {
+          historyBag.state = value;
+        },
+        pushState: proto.pushState,
+        replaceState: protoReplace,
+        back: vi.fn(),
+        go: vi.fn(),
+      },
+      addEventListener: vi.fn(),
+    });
+
+    const { getPlaceHistoryGuard, pushPlaceLayer, reclaimTopPlaceEntry } =
+      await import('@/lib/place-history');
+    pushPlaceLayer('/collection/night');
+    expect(locationBag.pathname).toBe('/collection/night');
+    expect(
+      (historyBag.state as { onsocialPostLayer?: boolean }).onsocialPostLayer
+    ).toBe(true);
+
+    // Next App Router clobber: underlay URL, place keys gone.
+    protoReplace({ __NA: true }, '', '/home');
+    locationBag.pathname = '/home';
+    historyBag.state = { __NA: true };
+    expect(getPlaceHistoryGuard().depth).toBe(1);
+
+    expect(reclaimTopPlaceEntry()).toBe(true);
+    expect(locationBag.pathname).toBe('/collection/night');
+    expect(
+      (historyBag.state as { onsocialPostLayer?: boolean }).onsocialPostLayer
+    ).toBe(true);
+    expect(
+      (historyBag.state as { onsocialPostLayerDepth?: number })
+        .onsocialPostLayerDepth
+    ).toBe(1);
+
     vi.unstubAllGlobals();
     vi.resetModules();
   });

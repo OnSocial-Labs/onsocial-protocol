@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeftIcon, OsIconAction } from '@onsocial/ui';
 import { onCloseMediaFaces } from '@/lib/media-face-session';
+import {
+  claimMediaFaceHistory,
+  releaseMediaFaceHistory,
+} from '@/lib/media-face-history';
 import {
   OsSlideOverScreen,
   useOsSlideOverClose,
@@ -190,6 +194,24 @@ export function OsMediaFaceShell({
     if (!open) return;
     return onCloseMediaFaces(leaveFace);
   }, [leaveFace, open]);
+
+  /*
+   * Occupying screen: one native history entry while the face is open.
+   * Yielded faces keep that entry under a place layer (deps ignore yield).
+   * Keyed claim + deferred release survive Strict Mode remount.
+   */
+  const historyKey =
+    mediaPostKey?.trim() ||
+    faceOwnerId?.trim() ||
+    `face:${dialogName}`;
+  useLayoutEffect(() => {
+    if (!open) {
+      releaseMediaFaceHistory(historyKey);
+      return;
+    }
+    claimMediaFaceHistory(historyKey);
+    return () => releaseMediaFaceHistory(historyKey);
+  }, [historyKey, open]);
 
   const faceBodyClass = [
     'os-media-face-body',
