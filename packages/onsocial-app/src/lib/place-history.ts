@@ -48,7 +48,10 @@ export type PlaceHistoryGuard = {
   jumpTimer: ReturnType<typeof setTimeout> | null;
 };
 
-/** True when the live top entry lost its place URL or keys. */
+/**
+ * True when Next wiped our keys / drifted our URL on the entry we still own.
+ * Never rewrite a foreign soft-nav (e.g. `/discover`) onto this seat.
+ */
 export function topPlaceEntryNeedsReclaim(input: {
   depth: number;
   topHref: string | null;
@@ -57,8 +60,9 @@ export function topPlaceEntryNeedsReclaim(input: {
   storedDepth: number;
 }): boolean {
   if (input.depth <= 0 || !input.topHref) return false;
+  // Keys gone: only restamp when we are still on the place URL we own.
+  if (!input.hasLayer) return input.currentUrl === input.topHref;
   if (input.currentUrl !== input.topHref) return true;
-  if (!input.hasLayer) return true;
   return input.storedDepth !== input.depth;
 }
 
@@ -83,26 +87,34 @@ function currentBrowserHref(): string {
 }
 
 /**
- * Restamp the current history entry when Next (or anyone) clobbered it.
- * Same entry — replaceState only. Never push a twin.
+ * Restamp the current history entry when Next clobbered our place keys.
+ * Same entry — replaceState only. Never push a twin. Never rewrite a
+ * foreign route; drop ownership instead so the next Back leaves cleanly.
  */
 export function reclaimTopPlaceEntry(): boolean {
   if (typeof window === 'undefined') return false;
   if (placeHistoryWriteDepth > 0) return false;
   const guard = getPlaceHistoryGuard();
   const topHref = guard.topHref;
+  if (!topHref || guard.depth <= 0) return false;
+  const currentUrl = currentBrowserHref();
+  const hasLayer = historyHasPlaceLayer();
   if (
     !topPlaceEntryNeedsReclaim({
       depth: guard.depth,
       topHref,
-      currentUrl: currentBrowserHref(),
-      hasLayer: historyHasPlaceLayer(),
+      currentUrl,
+      hasLayer,
       storedDepth: readPlaceLayerDepth(),
     })
   ) {
+    // Depth claimed but a foreign soft-nav owns the entry — stop owning it.
+    if (!hasLayer && currentUrl !== topHref) {
+      guard.depth = 0;
+      guard.topHref = null;
+    }
     return false;
   }
-  if (!topHref) return false;
   beginPlaceHistoryWrite();
   try {
     nativeHistoryReplaceState(
@@ -191,7 +203,15 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           }
           return;
         }
-        if (guard!.depth <= 0) return;
+        if (guard!.depth <= 0) {
+          // Media-face seat is not place depth. closeTop closes the face and
+          // swallows App Router when a claim is live.
+          if (guard!.closeTop()) {
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+          }
+          return;
+        }
         event.stopImmediatePropagation();
         event.stopPropagation();
         guard!.onPop();
@@ -273,9 +293,10 @@ export function withoutPlaceLayerHistoryState(): object {
 }
 
 /**
- * Mounted trail is parent + top. A longer open slides that window:
- * push when the stack grows, slide when the parked parent changes,
- * replace when the same depth only changes URL.
+ * Mounted trail is parent + top (and optional Read host under them).
+ * Push when the stack grows, slide when the parked parent changes
+ * (including a same-length window that drops a middle post), replace when
+ * only the top URL changes.
  */
 export function placeHistoryOpForTrail(input: {
   prevLength: number;
@@ -287,6 +308,19 @@ export function placeHistoryOpForTrail(input: {
   return 'replace';
 }
 
+/**
+ * After a profile / post hop stepped history to the underlay, push one
+ * entry per still-mounted screen so Back peels one screen at a time.
+ */
+export function restorePlaceStackHistory(hrefs: readonly string[]): void {
+  if (typeof window === 'undefined' || hrefs.length === 0) return;
+  for (let index = 0; index < hrefs.length; index += 1) {
+    const href = hrefs[index];
+    if (!href) continue;
+    pushPlaceLayerAt(href, index + 1);
+  }
+}
+
 function deferPlaceWrite(run: () => void): boolean {
   const guard = getPlaceHistoryGuard();
   if (guard.suppressPops <= 0) return false;
@@ -294,9 +328,29 @@ function deferPlaceWrite(run: () => void): boolean {
   return true;
 }
 
+/** Optional absorb when place takes a media-face history seat (avoids a cycle). */
+let absorbMediaFaceOnPlaceTake: (() => void) | null = null;
+
+export function setAbsorbMediaFaceOnPlaceTake(fn: (() => void) | null): void {
+  absorbMediaFaceOnPlaceTake = fn;
+}
+
 export function pushPlaceLayer(href: string): void {
   if (deferPlaceWrite(() => pushPlaceLayer(href))) return;
   const guard = getPlaceHistoryGuard();
+  // A media-face seat under an empty place stack becomes this place entry.
+  if (
+    guard.depth <= 0 &&
+    typeof window !== 'undefined' &&
+    window.history.state &&
+    typeof window.history.state === 'object' &&
+    (window.history.state as { onsocialMediaFace?: unknown }).onsocialMediaFace
+  ) {
+    absorbMediaFaceOnPlaceTake?.();
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), href);
+    noteTopPlaceHref(href, 1);
+    return;
+  }
   const next = guard.depth + 1;
   nativeHistoryPushState(withPlaceLayerHistoryState(next), href);
   noteTopPlaceHref(href, next);
@@ -481,8 +535,8 @@ export function alignPlaceHistory(nextDepth: number, href: string): void {
 }
 
 /**
- * Grandparent unmounted. History was [underlay, grandparent, parent].
- * Become [underlay, parent, top] so Back returns to the parked parent.
+ * Parked parent changed. Pop the old top, relabel the parent seat at its
+ * real depth (keeps a Read host under a two-post window), then push top.
  */
 export function slidePlaceHistory(parentHref: string, topHref: string): void {
   const guard = getPlaceHistoryGuard();
@@ -490,9 +544,13 @@ export function slidePlaceHistory(parentHref: string, topHref: string): void {
     pushPlaceLayer(topHref);
     return;
   }
+  const parentDepth = guard.depth - 1;
   schedulePlaceHistoryGo(-1, () => {
-    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), parentHref);
-    noteTopPlaceHref(parentHref, 1);
+    nativeHistoryReplaceState(
+      withPlaceLayerHistoryState(parentDepth),
+      parentHref
+    );
+    noteTopPlaceHref(parentHref, parentDepth);
     pushPlaceLayer(topHref);
   });
 }

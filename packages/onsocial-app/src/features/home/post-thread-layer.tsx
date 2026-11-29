@@ -122,6 +122,7 @@ import {
 import {
   alignPlaceHistory,
   applyPlaceTrailHistory,
+  restorePlaceStackHistory,
   schedulePlaceHistoryGo,
   beginHistoryBack,
   clearPlaceLayer,
@@ -144,6 +145,7 @@ import {
   withoutPlaceLayerHistoryState,
 } from '@/lib/place-history';
 import {
+  absorbMediaFaceHistoryClaims,
   mediaFaceOwnsBack,
   noteMediaFaceHistoryPop,
 } from '@/lib/media-face-history';
@@ -458,18 +460,26 @@ function commitFirstPlaceLayer(canonical: string): void {
   pushPlaceLayer(canonical);
 }
 
+function trailParkedParent<T extends { id: string }>(
+  stack: readonly T[]
+): T | null {
+  if (stack.length < 2) return null;
+  return stack[stack.length - 2] ?? null;
+}
+
 function commitTrailPlaceLayer(
   prev: readonly { id: string }[],
   next: readonly PlaceLayerTarget[],
   canonical: string
 ): void {
   if (typeof window === 'undefined') return;
-  const parent = next[0];
+  const parked = trailParkedParent(next);
+  const prevParked = trailParkedParent(prev);
   applyPlaceTrailHistory({
     prevLength: prev.length,
     nextLength: next.length,
-    parentChanged: parent != null && parent.id !== prev[0]?.id,
-    parentHref: parent ? placeLayerHref(parent) : canonical,
+    parentChanged: parked != null && parked.id !== prevParked?.id,
+    parentHref: parked ? placeLayerHref(parked) : canonical,
     topHref: canonical,
   });
 }
@@ -1329,6 +1339,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             setClosingId(null);
             stackRef.current = revealed.stack;
             setStack(revealed.stack);
+            // Absorb face claims before align — closing faces must not history.back
+            // while place rewrites the same seat (would skip a screen).
+            absorbMediaFaceHistoryClaims();
             requestCloseMediaFaces();
             if (typeof window === 'undefined') return true;
             alignPlaceHistory(revealed.stack.length, canonical);
@@ -1363,7 +1376,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             closingIdRef.current = null;
             setClosingId(null);
             stackRef.current = nextStack;
-            setStack(nextStack);
+            absorbMediaFaceHistoryClaims();
             requestCloseMediaFaces();
             if (typeof window === 'undefined') return true;
             alignPlaceHistory(nextStack.length, canonical);
@@ -2111,9 +2124,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // The sheet is already animating closed. Another Back must not leave the page.
       if (closingIdRef.current) return true;
       if (stackRef.current.length > 0) return closePostThread();
-      // Media face (video / play-audio) is an occupying screen on this writer.
+      // Media face (video / play-audio) is an occupying screen — not place depth.
       // Claim stays through the exit slide — swallow Back until open flips.
-      if (mediaFaceOwnsBack(0)) {
+      if (mediaFaceOwnsBack(stackRef.current.length)) {
+        noteMediaFaceHistoryPop();
         requestCloseTopOsMediaFace();
         return true;
       }
@@ -2280,9 +2294,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return;
     const top = stack[stack.length - 1];
     if (!top) return;
+    const guard = getPlaceHistoryGuard();
+    // Returned from a profile / post hop: history is the underlay again.
+    // Restore one native entry per open screen (contract: one Back, one screen).
+    if (guard.depth <= 0 && !historyHasPlaceLayer()) {
+      restorePlaceStackHistory(stack.map((entry) => placeLayerHref(entry)));
+      return;
+    }
     // Own this entry: if Next wiped URL/keys, replace in place — never push twins.
     const href = placeLayerHref(top);
-    const guard = getPlaceHistoryGuard();
     setPlaceHistoryTop(href, Math.max(guard.depth, stack.length));
     reclaimTopPlaceEntry();
   }, [pathname, profileHop, stack, underlayPath]);

@@ -69,6 +69,7 @@ export function ScarceClipListenSheet({
   onCommit,
   footer = null,
   keepDock = false,
+  faceOwnerId = null,
   threadOpen = false,
   onDismissThread,
   threadAuthor = null,
@@ -113,6 +114,8 @@ export function ScarceClipListenSheet({
   footer?: ReactNode;
   /** True only while Reply has the compose dock up. */
   keepDock?: boolean;
+  /** Stable per-open id for media-face history (not the track title). */
+  faceOwnerId?: string | null;
   /** Feed reply drawer. The track keeps playing; transport stays above it. */
   threadOpen?: boolean;
   onDismissThread?: () => void;
@@ -157,6 +160,7 @@ export function ScarceClipListenSheet({
         onClose();
       }}
       title={screenTitle}
+      faceOwnerId={faceOwnerId}
       closeAriaLabel="Back from listen"
       zIndex={faceZ}
       keepDock={keepDock || threadActive || dropSheetOpen}

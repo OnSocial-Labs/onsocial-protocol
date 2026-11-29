@@ -198,11 +198,12 @@ export function OsMediaFaceShell({
   /*
    * Occupying screen: one native history entry while the face is open.
    * Yielded faces keep that entry under a place layer (deps ignore yield).
-   * Keyed claim + deferred release survive Strict Mode remount.
+   * Stable per-open key (faceOwnerId) — never the track title, or skip
+   * would release + push and Back could close the wrong screen.
    */
   const historyKey =
-    mediaPostKey?.trim() ||
     faceOwnerId?.trim() ||
+    mediaPostKey?.trim() ||
     `face:${dialogName}`;
   useLayoutEffect(() => {
     if (!open) {

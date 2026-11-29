@@ -43,9 +43,18 @@ describe('remaining place reads', () => {
     const face = src('../../components/os/os-media-face-shell.tsx');
     expect(face).toContain('claimMediaFaceHistory');
     expect(face).toContain('releaseMediaFaceHistory');
+    // Stable per-open key before title — Listen skip must not re-key on track.
+    expect(face.indexOf('faceOwnerId?.trim()')).toBeLessThan(
+      face.indexOf('mediaPostKey?.trim()')
+    );
+    const listen = src('../scarces/scarce-clip-listen-sheet.tsx');
+    expect(listen).toContain('faceOwnerId={faceOwnerId}');
     const layer = src('post-thread-layer.tsx');
     expect(layer).toContain('requestCloseTopOsMediaFace');
     expect(layer).toContain('mediaFaceOwnsBack');
+    expect(layer).toContain('restorePlaceStackHistory');
+    expect(layer).toContain('absorbMediaFaceHistoryClaims');
+    expect(layer).toContain('noteMediaFaceHistoryPop');
 
     expect(card).toContain("if (mode === 'writing')");
     expect(card).toContain('openDropWriting(coverSvg)');
