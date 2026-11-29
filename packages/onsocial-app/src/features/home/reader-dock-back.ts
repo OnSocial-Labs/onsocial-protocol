@@ -2,8 +2,8 @@
  * Dock Back on a place screen.
  *
  * A post or quotes sheet keeps the pill. A Read keeps it only while the
- * write dock or a reply thread is open — otherwise the pill is tucked and
- * header Back is the leave control.
+ * write dock or that Read's reply thread is open — otherwise the pill is
+ * tucked and header Back is the leave control.
  */
 
 export type ReaderDockPlaceKind = 'post' | 'quotes' | 'read' | 'drop';
@@ -12,7 +12,7 @@ export function readerDockBackLive(input: {
   kind: ReaderDockPlaceKind | null;
   topOpen: boolean;
   onProfileHop: boolean;
-  /** Write dock or reply thread. The pill is on screen for this Read. */
+  /** Write dock, or the top Read's reply thread. The pill is on screen. */
   readDockVisible: boolean;
 }): boolean {
   if (!input.topOpen || input.onProfileHop || input.kind == null) return false;
@@ -21,23 +21,11 @@ export function readerDockBackLive(input: {
   return false;
 }
 
-let readReplyDock = false;
-const readReplyListeners = new Set<() => void>();
-
-/** Place-stack Read has its reply thread open. */
-export function setReadReplyDock(open: boolean): void {
-  if (readReplyDock === open) return;
-  readReplyDock = open;
-  for (const listener of readReplyListeners) listener();
-}
-
-export function readReplyDockNow(): boolean {
-  return readReplyDock;
-}
-
-export function subscribeReadReplyDock(listener: () => void): () => void {
-  readReplyListeners.add(listener);
-  return () => {
-    readReplyListeners.delete(listener);
-  };
+/** Reply thread of the Read that is the top place. Buried Reads do not count. */
+export function topReadThreadOpen(
+  topId: string | null,
+  threads: ReadonlyMap<string, boolean>
+): boolean {
+  if (topId == null) return false;
+  return threads.get(topId) === true;
 }

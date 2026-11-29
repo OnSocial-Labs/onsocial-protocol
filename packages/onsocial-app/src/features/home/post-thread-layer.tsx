@@ -31,7 +31,6 @@ import { OsRouteSettle } from '@/components/app/os-route-settle';
 import {
   DockScrollHoldProvider,
   useClaimDropSheetDockBack,
-  useClaimPlaceLayerDockBack,
 } from '@/contexts/dock-chrome-context';
 import { isWritingShelfHref } from '@/components/portfolio/account-place-link';
 import { setOpenFeedReadKey } from '@/features/home/feed-read-bridge';
@@ -40,8 +39,8 @@ import {
   type FeedReadFace,
 } from '@/features/home/feed-read-face';
 import { FeedReadLayerScreen } from '@/features/home/feed-read-layer';
-import { readerDockBackLive } from '@/features/home/reader-dock-back';
-import { useReadReplyDock } from '@/hooks/use-read-reply-dock';
+import { PlaceLayerDockClaim } from '@/features/home/place-layer-dock-claim';
+import { topReadThreadOpen } from '@/features/home/reader-dock-back';
 import { PostQuotesTrackHostProvider } from '@/features/home/post-quotes-track-host';
 import { PostQuotesPageSkeleton } from '@/features/home/post-quotes-skeleton';
 import { PostThreadPageSkeleton } from '@/features/home/post-skeleton';
@@ -2119,26 +2118,34 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     return () => setOpenFeedReadKey(null);
   }, [feedReadKey]);
   const writePinned = useWriteDockPinned();
-  const readReplyDock = useReadReplyDock();
-  const readerDockLive = readerDockBackLive({
-    kind: topPlace?.kind ?? null,
-    topOpen,
-    onProfileHop,
-    readDockVisible: writePinned || readReplyDock,
-  });
-  useClaimPlaceLayerDockBack(
-    readerDockLive,
-    readerDockLive
-      ? {
-          fallbackHref: underlayPath ?? '/home',
-          ariaLabel: 'Back',
-          onBack: closePostThread,
-        }
-      : null
-  );
+  const readThreadsRef = useRef(new Map<string, boolean>());
+  const [readThreadTick, setReadThreadTick] = useState(0);
+  const reportReadThread = useCallback((id: string, open: boolean) => {
+    const threads = readThreadsRef.current;
+    const had = threads.get(id) === true;
+    if (had === open) return;
+    if (open) threads.set(id, true);
+    else threads.delete(id);
+    setReadThreadTick((tick) => tick + 1);
+  }, []);
+  const topReadId =
+    topOpen && topPlace?.kind === 'read' && topPlace.feed != null
+      ? topPlace.id
+      : null;
+  const readDockVisible =
+    writePinned || topReadThreadOpen(topReadId, readThreadsRef.current);
+  void readThreadTick;
 
   return (
     <PostThreadLayerContext.Provider value={value}>
+      <PlaceLayerDockClaim
+        kind={topPlace?.kind ?? null}
+        topOpen={topOpen}
+        onProfileHop={onProfileHop}
+        readDockVisible={readDockVisible}
+        fallbackHref={underlayPath ?? '/home'}
+        onBack={closePostThread}
+      />
       <PlaceDepthContext.Provider value={stack.length}>
         {children}
       </PlaceDepthContext.Provider>
@@ -2170,6 +2177,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
                 openedAboveMediaFace={entry.openedAboveMediaFace}
                 parked={onProfileHop}
                 open={entry.id !== closingId}
+                layerId={entry.id}
+                onReadThread={reportReadThread}
                 onClose={closePostThread}
                 onClosed={() => handleSheetClosed(entry.id)}
                 onLeave={leaveFeedRead}
