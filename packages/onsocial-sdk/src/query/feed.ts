@@ -962,21 +962,30 @@ export class FeedQuery {
       ...chronoKeysetVars,
     };
 
-    const conditions: string[] = [];
-    if (hasAuthor) conditions.push('accountId: {_eq: $author}');
-    if (kind) conditions.push('kind: {_eq: $kind}');
+    const fieldConditions: string[] = [];
+    if (hasAuthor) fieldConditions.push('accountId: {_eq: $author}');
+    if (kind) fieldConditions.push('kind: {_eq: $kind}');
     if (opts.section === 'posts') {
-      conditions.push('parentPath: {_eq: ""}', 'refType: {_neq: "repost"}');
+      fieldConditions.push(
+        'parentPath: {_eq: ""}',
+        'refType: {_neq: "repost"}'
+      );
     } else if (opts.section === 'replies') {
-      conditions.push('parentPath: {_neq: ""}');
+      fieldConditions.push('parentPath: {_neq: ""}');
     } else if (opts.section === 'reposts') {
-      conditions.push('refType: {_eq: "repost"}');
+      fieldConditions.push('refType: {_eq: "repost"}');
     }
-    if (before !== undefined && beforePostKey && !hot) {
-      conditions.push(chronoContentPathKeysetAnd());
-    }
-    const whereClause =
-      conditions.length > 0 ? `where: {${conditions.join(', ')}}, ` : '';
+    // chronoContentPathKeysetAnd() is already `{_or: ...}`. Wrapping that
+    // fragment in another `{...}` is not a GraphQL input object.
+    const chronoKeyset = before !== undefined && Boolean(beforePostKey) && !hot;
+    const whereClause = chronoKeyset
+      ? `where: {_and: [${[
+          ...fieldConditions.map((condition) => `{${condition}}`),
+          chronoContentPathKeysetAnd(),
+        ].join(', ')}]}, `
+      : fieldConditions.length > 0
+        ? `where: {${fieldConditions.join(', ')}}, `
+        : '';
     const params = [
       ...(hasAuthor ? ['$author: String!'] : []),
       ...(kind ? ['$kind: String!'] : []),
