@@ -337,10 +337,8 @@ test.describe('discover articles', () => {
     const afterTop = await scroller.evaluate((node) => node.scrollTop);
     const after = await marker.boundingBox();
     expect(after).not.toBeNull();
-    // The list stays mounted. Anchor drift of a few pixels is not a remount.
-    expect(Math.abs(afterTop - beforeTop)).toBeLessThan(16);
-    expect(afterTop).toBeGreaterThan(0);
-    expect(Math.abs(after!.y - before!.y)).toBeLessThan(16);
+    expect(afterTop).toBe(beforeTop);
+    expect(Math.abs(after!.y - before!.y)).toBeLessThan(8);
     await expect(page).toHaveURL(/\/discover\/?\?q=night/);
 
     await page.goBack();
