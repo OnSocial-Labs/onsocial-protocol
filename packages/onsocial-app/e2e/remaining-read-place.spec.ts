@@ -1,10 +1,4 @@
-import {
-  expect,
-  test,
-  type Locator,
-  type Page,
-  type TestInfo,
-} from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { E2E_PROFILE_ACCOUNT } from '../src/lib/e2e-graph-stubs';
 import {
   dismissNextDevOverlay,
@@ -130,7 +124,10 @@ async function expectDockShown(page: Page) {
     .toBe('1');
 }
 
-async function still(page: Page, testInfo: TestInfo, name: string) {
+/** Evidence only. Same opt-in as the other walkthrough stills. */
+async function still(page: Page, name: string) {
+  const dir = process.env.E2E_WALKTHROUGH_DIR;
+  if (!dir) return;
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(
     () =>
@@ -139,7 +136,7 @@ async function still(page: Page, testInfo: TestInfo, name: string) {
       })
   );
   await page.screenshot({
-    path: testInfo.outputPath(`${name}.png`),
+    path: `${dir}/${name}.png`,
     animations: 'disabled',
   });
 }
@@ -151,9 +148,7 @@ async function expectOnlyThisRead(page: Page) {
 }
 
 test.describe('remaining reads on the place stack', () => {
-  test('portfolio book Read stays on the profile', async ({
-    page,
-  }, testInfo) => {
+  test('portfolio book Read stays on the profile', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await setE2eGraphProfile(page, 'book');
     await gotoApp(page, '/discover');
@@ -176,7 +171,7 @@ test.describe('remaining reads on the place stack', () => {
     };
 
     await openBook();
-    await still(page, testInfo, 'portfolio-read-390');
+    await still(page, 'portfolio-read-390');
     await page.getByRole('button', { name: 'Back from article' }).click();
     await expect(
       page.getByRole('button', { name: 'Back from article' })
@@ -188,7 +183,7 @@ test.describe('remaining reads on the place stack', () => {
       page.getByRole('button', { name: 'Open Chapter One' })
     ).toBeVisible();
     await expectDockShown(page);
-    await still(page, testInfo, 'portfolio-place-390');
+    await still(page, 'portfolio-place-390');
 
     await openBook();
     await page.keyboard.press('Escape');
@@ -214,12 +209,10 @@ test.describe('remaining reads on the place stack', () => {
     await gotoApp(page, `/@${E2E_PROFILE_ACCOUNT}`);
     await dismissNextDevOverlay(page);
     await openBook();
-    await still(page, testInfo, 'portfolio-read-1280');
+    await still(page, 'portfolio-read-1280');
   });
 
-  test('collection Read and ?read=1 stay on the drop', async ({
-    page,
-  }, testInfo) => {
+  test('collection Read and ?read=1 stay on the drop', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await setE2eGraphDrop(page, 'default');
     await stubCollectionPageGraph(page);
@@ -234,14 +227,14 @@ test.describe('remaining reads on the place stack', () => {
     await expect(page).toHaveURL(/\/collection\/chapter-one\/?$/);
     await expect(page).not.toHaveURL(/read=1/);
     await expectDockTucked(page);
-    await still(page, testInfo, 'collection-read-390');
+    await still(page, 'collection-read-390');
 
     await readerBack.click();
     await expect(readerBack).toHaveCount(0);
     await expect(page).toHaveURL(/\/collection\/chapter-one\/?$/);
     await expect(page.locator('h1.collection-title')).toHaveText('Chapter One');
     await expectDockShown(page);
-    await still(page, testInfo, 'collection-place-390');
+    await still(page, 'collection-place-390');
 
     const read = collectionPageRoot(page)
       .locator('.collection-use-actions')
@@ -269,10 +262,10 @@ test.describe('remaining reads on the place stack', () => {
     await read.click();
     await expect(readerBack).toBeVisible();
     await expectDockTucked(page);
-    await still(page, testInfo, 'collection-read-1280');
+    await still(page, 'collection-read-1280');
   });
 
-  test('feed Read stays on /home', async ({ page }, testInfo) => {
+  test('feed Read stays on /home', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await stubFeedGraph(page);
     await gotoApp(page, '/discover');
@@ -296,13 +289,13 @@ test.describe('remaining reads on the place stack', () => {
     };
 
     await openArticle();
-    await still(page, testInfo, 'feed-read-390');
+    await still(page, 'feed-read-390');
     await readerBack.click();
     await expect(readerBack).toHaveCount(0);
     await expect(page).toHaveURL(/\/home\/?$/);
     await expect(page.locator('.home-feed-list')).toBeVisible();
     await expectDockShown(page);
-    await still(page, testInfo, 'feed-place-390');
+    await still(page, 'feed-place-390');
 
     await openArticle();
     await page.keyboard.press('Escape');
@@ -321,6 +314,6 @@ test.describe('remaining reads on the place stack', () => {
     await dismissNextDevOverlay(page);
     if ((await globalTab.count()) > 0) await globalTab.click();
     await openArticle();
-    await still(page, testInfo, 'feed-read-1280');
+    await still(page, 'feed-read-1280');
   });
 });
