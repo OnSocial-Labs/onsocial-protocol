@@ -2246,6 +2246,8 @@ export function ScarceClipPlayer({
             footer={listenFooter}
             keepDock={listenKeepDock}
             faceOwnerId={faceOwnerId}
+            // Feed cover already owns the history seat; Listen is nested UI.
+            historySeat={!feedEnlarge}
             threadOpen={Boolean(threadOpen) && (!feedEnlarge || listenOpen)}
             onDismissThread={onDismissThread}
             threadAuthor={threadAuthor}

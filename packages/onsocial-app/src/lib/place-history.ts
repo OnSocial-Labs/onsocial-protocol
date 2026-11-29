@@ -49,8 +49,9 @@ export type PlaceHistoryGuard = {
 };
 
 /**
- * True when Next wiped our keys / drifted our URL on the entry we still own.
- * Never rewrite a foreign soft-nav (e.g. `/discover`) onto this seat.
+ * True when Next wiped our keys / depth on the entry we still own.
+ * Never rewrite a foreign soft-nav (path or query) back onto this seat —
+ * e.g. Discover `?q=harbor` must not be restamped to `?q=night`.
  */
 export function topPlaceEntryNeedsReclaim(input: {
   depth: number;
@@ -60,9 +61,10 @@ export function topPlaceEntryNeedsReclaim(input: {
   storedDepth: number;
 }): boolean {
   if (input.depth <= 0 || !input.topHref) return false;
-  // Keys gone: only restamp when we are still on the place URL we own.
-  if (!input.hasLayer) return input.currentUrl === input.topHref;
-  if (input.currentUrl !== input.topHref) return true;
+  // Foreign URL (with or without leftover keys) — caller abandons ownership.
+  if (input.currentUrl !== input.topHref) return false;
+  // Same URL, keys gone — restamp place keys.
+  if (!input.hasLayer) return true;
   return input.storedDepth !== input.depth;
 }
 
@@ -108,10 +110,22 @@ export function reclaimTopPlaceEntry(): boolean {
       storedDepth: readPlaceLayerDepth(),
     })
   ) {
-    // Depth claimed but a foreign soft-nav owns the entry — stop owning it.
-    if (!hasLayer && currentUrl !== topHref) {
+    // Foreign soft-nav owns the entry (keys may still be present). Drop
+    // ownership and strip place keys so Back does not stay trapped.
+    if (currentUrl !== topHref) {
       guard.depth = 0;
       guard.topHref = null;
+      if (hasLayer) {
+        beginPlaceHistoryWrite();
+        try {
+          nativeHistoryReplaceState(
+            withoutPlaceLayerHistoryState(),
+            currentUrl
+          );
+        } finally {
+          endPlaceHistoryWrite();
+        }
+      }
     }
     return false;
   }

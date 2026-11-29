@@ -43,18 +43,30 @@ describe('remaining place reads', () => {
     const face = src('../../components/os/os-media-face-shell.tsx');
     expect(face).toContain('claimMediaFaceHistory');
     expect(face).toContain('releaseMediaFaceHistory');
-    // Stable per-open key before title — Listen skip must not re-key on track.
-    expect(face.indexOf('faceOwnerId?.trim()')).toBeLessThan(
-      face.indexOf('mediaPostKey?.trim()')
+    // Post cover key before owner id before title — Listen skip uses faceOwnerId.
+    expect(face.indexOf('mediaPostKey?.trim()')).toBeLessThan(
+      face.indexOf('faceOwnerId?.trim()')
     );
+    expect(face).toContain('historySeat');
     const listen = src('../scarces/scarce-clip-listen-sheet.tsx');
     expect(listen).toContain('faceOwnerId={faceOwnerId}');
+    expect(listen).toContain('historySeat={historySeat}');
+    const player = src('../scarces/scarce-clip-player.tsx');
+    // Nested Listen under feed cover does not own the history seat.
+    expect(player).toContain('historySeat={!feedEnlarge}');
     const layer = src('post-thread-layer.tsx');
     expect(layer).toContain('requestCloseTopOsMediaFace');
     expect(layer).toContain('mediaFaceOwnsBack');
     expect(layer).toContain('restorePlaceStackHistory');
     expect(layer).toContain('absorbMediaFaceHistoryClaims');
     expect(layer).toContain('noteMediaFaceHistoryPop');
+    // return-to-post with a Read host must paint via setStack, not only the ref.
+    const returnToPost = layer.slice(
+      layer.indexOf('// A Read underlay stays'),
+      layer.indexOf('// One sheet. Replies you open are a trail')
+    );
+    expect(returnToPost).toContain('setStack(nextStack)');
+    expect(returnToPost).toContain('stackRef.current = nextStack');
 
     expect(card).toContain("if (mode === 'writing')");
     expect(card).toContain('openDropWriting(coverSvg)');

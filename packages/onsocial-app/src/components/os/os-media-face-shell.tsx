@@ -107,6 +107,12 @@ export type OsMediaFaceShellProps = {
   mediaPostKey?: string | null;
   /** The player that owns this film. The sound element stays in the card. */
   faceOwnerId?: string | null;
+  /**
+   * Own a native history seat while open. Nested Listen over a feed cover
+   * leaves this false — the cover already holds the seat; Listen release
+   * must not history.back() it.
+   */
+  historySeat?: boolean;
   children: ReactNode;
 };
 
@@ -146,6 +152,7 @@ export function OsMediaFaceShell({
   yielded = false,
   mediaPostKey = null,
   faceOwnerId = null,
+  historySeat = true,
   children,
 }: OsMediaFaceShellProps) {
   const frostStyle = osChromeFrostStyle();
@@ -198,21 +205,23 @@ export function OsMediaFaceShell({
   /*
    * Occupying screen: one native history entry while the face is open.
    * Yielded faces keep that entry under a place layer (deps ignore yield).
-   * Stable per-open key (faceOwnerId) — never the track title, or skip
-   * would release + push and Back could close the wrong screen.
+   * Post-keyed cover uses mediaPostKey; Listen uses faceOwnerId — never the
+   * track title (skip must not re-key). Nested Listen over feed cover sets
+   * historySeat false so one seat stays with the cover for the session.
    */
   const historyKey =
-    faceOwnerId?.trim() ||
     mediaPostKey?.trim() ||
+    faceOwnerId?.trim() ||
     `face:${dialogName}`;
   useLayoutEffect(() => {
+    if (!historySeat) return;
     if (!open) {
       releaseMediaFaceHistory(historyKey);
       return;
     }
     claimMediaFaceHistory(historyKey);
     return () => releaseMediaFaceHistory(historyKey);
-  }, [historyKey, open]);
+  }, [historyKey, historySeat, open]);
 
   const faceBodyClass = [
     'os-media-face-body',

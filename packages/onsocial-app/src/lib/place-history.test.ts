@@ -670,7 +670,17 @@ describe('top place entry ownership', () => {
         storedDepth: 0,
       })
     ).toBe(true);
-    // Foreign soft-nav owns the entry — do not rewrite /discover or underlay.
+    // Depth drift on the owned URL — restamp.
+    expect(
+      topPlaceEntryNeedsReclaim({
+        depth: 2,
+        topHref: '/collection/night',
+        currentUrl: '/collection/night',
+        hasLayer: true,
+        storedDepth: 1,
+      })
+    ).toBe(true);
+    // Foreign soft-nav owns the entry — do not rewrite path or query.
     expect(
       topPlaceEntryNeedsReclaim({
         depth: 1,
@@ -678,6 +688,15 @@ describe('top place entry ownership', () => {
         currentUrl: '/discover',
         hasLayer: false,
         storedDepth: 0,
+      })
+    ).toBe(false);
+    expect(
+      topPlaceEntryNeedsReclaim({
+        depth: 1,
+        topHref: '/discover?q=night',
+        currentUrl: '/discover?q=harbor',
+        hasLayer: true,
+        storedDepth: 1,
       })
     ).toBe(false);
     expect(
@@ -904,6 +923,72 @@ describe('top place entry ownership', () => {
     expect(getPlaceHistoryGuard().depth).toBe(0);
     expect(getPlaceHistoryGuard().topHref).toBeNull();
     expect(locationBag.pathname).toBe('/discover');
+
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('does not restamp a Discover query soft-nav back to the owned query', async () => {
+    vi.resetModules();
+    const locationBag = { pathname: '/discover', search: '?q=night' };
+    const historyBag: { state: object | null } = { state: { __NA: true } };
+    const protoReplace = vi.fn(
+      (state: object, _title: string, url?: string | URL | null) => {
+        historyBag.state = state;
+        if (typeof url === 'string') {
+          const [path, search = ''] = url.split('?');
+          locationBag.pathname = path || '/';
+          locationBag.search = search ? `?${search}` : '';
+        }
+      }
+    );
+    const protoPush = vi.fn(
+      (state: object, _title: string, url?: string | URL | null) => {
+        historyBag.state = state;
+        if (typeof url === 'string') {
+          const [path, search = ''] = url.split('?');
+          locationBag.pathname = path || '/';
+          locationBag.search = search ? `?${search}` : '';
+        }
+      }
+    );
+    vi.stubGlobal('History', {
+      prototype: { pushState: protoPush, replaceState: protoReplace },
+    });
+    vi.stubGlobal('window', {
+      location: locationBag,
+      history: {
+        get state() {
+          return historyBag.state;
+        },
+        set state(value: object | null) {
+          historyBag.state = value;
+        },
+        pushState: protoPush,
+        replaceState: protoReplace,
+        back: vi.fn(),
+        go: vi.fn(),
+      },
+      addEventListener: vi.fn(),
+    });
+
+    const { getPlaceHistoryGuard, pushPlaceLayer, reclaimTopPlaceEntry } =
+      await import('@/lib/place-history');
+    pushPlaceLayer('/discover?q=night');
+    // Soft-nav keeps place keys but changes the query.
+    locationBag.search = '?q=harbor';
+    historyBag.state = {
+      __NA: true,
+      onsocialPostLayer: true,
+      onsocialPostLayerDepth: 1,
+    };
+    expect(reclaimTopPlaceEntry()).toBe(false);
+    expect(locationBag.search).toBe('?q=harbor');
+    expect(
+      (historyBag.state as { onsocialPostLayer?: boolean }).onsocialPostLayer
+    ).toBeUndefined();
+    expect(getPlaceHistoryGuard().depth).toBe(0);
+    expect(getPlaceHistoryGuard().topHref).toBeNull();
 
     vi.unstubAllGlobals();
     vi.resetModules();

@@ -70,6 +70,7 @@ export function ScarceClipListenSheet({
   footer = null,
   keepDock = false,
   faceOwnerId = null,
+  historySeat = true,
   threadOpen = false,
   onDismissThread,
   threadAuthor = null,
@@ -116,6 +117,11 @@ export function ScarceClipListenSheet({
   keepDock?: boolean;
   /** Stable per-open id for media-face history (not the track title). */
   faceOwnerId?: string | null;
+  /**
+   * False when Listen is nested under a feed cover that already holds the
+   * history seat. Drop-page Listen keeps the default (true).
+   */
+  historySeat?: boolean;
   /** Feed reply drawer. The track keeps playing; transport stays above it. */
   threadOpen?: boolean;
   onDismissThread?: () => void;
@@ -161,6 +167,7 @@ export function ScarceClipListenSheet({
       }}
       title={screenTitle}
       faceOwnerId={faceOwnerId}
+      historySeat={historySeat}
       closeAriaLabel="Back from listen"
       zIndex={faceZ}
       keepDock={keepDock || threadActive || dropSheetOpen}

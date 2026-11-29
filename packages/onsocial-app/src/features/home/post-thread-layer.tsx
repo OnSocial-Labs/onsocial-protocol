@@ -1376,6 +1376,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             closingIdRef.current = null;
             setClosingId(null);
             stackRef.current = nextStack;
+            setStack(nextStack);
             absorbMediaFaceHistoryClaims();
             requestCloseMediaFaces();
             if (typeof window === 'undefined') return true;
