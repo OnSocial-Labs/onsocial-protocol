@@ -9,11 +9,12 @@ import {
 } from 'react';
 import { BookTextFillIcon } from '@onsocial/ui';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import {
   fetchCollectionPreferIndexer,
   type CollectionView,
 } from '@/features/scarces/collections-data';
-import { WritingReadSheet } from '@/features/scarces/scarce-writing-read-sheet';
+import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
 import { accountIdsEqual } from '@/lib/account-match';
 import { pinnedBookMarkFormat } from '@/lib/pinned-book-choices';
 import { accountHoldsCollection } from '@/lib/pinned-song-catalog';
@@ -112,11 +113,11 @@ export function usePortfolioBookMark(): PortfolioBookMarkModel | null {
   };
 }
 
-/** Glyph opens the hug drawer. Read on that drawer opens the reader. */
+/** Glyph opens the hug drawer. Read on that drawer opens the place-stack reader. */
 export function PortfolioBookMark({ book }: { book: PortfolioBookMarkModel }) {
   const { accountId } = useAppWallet();
+  const { openRead } = usePostThreadLayer();
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [readerOpen, setReaderOpen] = useState(false);
 
   return (
     <>
@@ -136,22 +137,29 @@ export function PortfolioBookMark({ book }: { book: PortfolioBookMarkModel }) {
         onClose={() => setSheetOpen(false)}
         onRead={() => {
           setSheetOpen(false);
-          setReaderOpen(true);
+          const seed = seedCollectionViewFromPeek({
+            collectionId: book.collectionId,
+            title: book.title,
+            coverUrl: book.cover,
+            creatorId: book.creatorId,
+            kind: 'writing',
+          });
+          if (!seed) return;
+          openRead({
+            view: {
+              ...seed,
+              creatorId: book.creatorId,
+              readables: book.readables,
+              bookPdf: book.bookPdf,
+              writingFormat: book.writingFormat,
+              textAlign: book.textAlign ?? null,
+              createdAtMs: book.createdAtMs,
+            },
+            cover: book.cover,
+            accountId,
+            historyHref: `${window.location.pathname}${window.location.search}`,
+          });
         }}
-      />
-      <WritingReadSheet
-        open={readerOpen}
-        onClose={() => setReaderOpen(false)}
-        title={book.title}
-        cover={book.cover}
-        collectionId={book.collectionId}
-        accountId={accountId}
-        creatorId={book.creatorId}
-        readables={book.readables}
-        bookPdf={book.bookPdf}
-        writingFormat={book.writingFormat}
-        textAlign={book.textAlign ?? null}
-        publishedAt={book.createdAtMs > 0 ? book.createdAtMs : null}
       />
     </>
   );

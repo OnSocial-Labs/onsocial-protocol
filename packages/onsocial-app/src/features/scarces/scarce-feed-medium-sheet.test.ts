@@ -28,11 +28,26 @@ describe('ScarceFeedMediumSheet listen open', () => {
     );
     expect(source).toContain('PENDING_FEED_AUDIO_CLIP');
     expect(source).toContain(
-      'const immersiveAudio = mode === \'audio\' && open && clip != null'
+      "const immersiveAudio = mode === 'audio' && open && clip != null"
     );
-    expect(source).toContain('const isOverlay = mode === \'viewer\'');
+    expect(source).toContain("const isOverlay = mode === 'viewer'");
     expect(source).not.toContain("mode === 'audio' && !clip");
     expect(source).not.toContain('Loading audio…');
+  });
+
+  it('hands writing to the place-stack reader and does not paint a local sheet', () => {
+    const source = readFileSync(
+      join(here, 'scarce-feed-medium-sheet.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('openRead({');
+    expect(source).toContain('historyHref:');
+    expect(source).toContain('onOpenChange(false)');
+    expect(source).not.toContain('WritingReadSheet');
+    expect(source).not.toContain('lockedHint');
+    expect(source).not.toContain('FeedFaceThreadPane');
+    expect(source).toContain('ScarceClipPlayer');
+    expect(source).toContain('OsMediaFaceShell');
   });
 
   it('cold shared-drop autoplay reads the live track when the URL lands', () => {

@@ -49,10 +49,6 @@ import { useAppWallet } from '@/contexts/app-wallet-context';
 import { isArticlePost } from '@/lib/article-post-payload';
 import { type WriteDockSubmit } from '@/contexts/compose-launcher-context';
 import { fetchPersonalPost } from '@/lib/fetch-personal-post';
-import {
-  arePostAuthorProfilesResolved,
-  usePostAuthorProfiles,
-} from '@/hooks/use-post-author-profiles';
 import { guildPath } from '@/features/guilds/guilds-data';
 import { PostIdentityMeta } from '@/features/home/post-identity-meta';
 import {
@@ -74,8 +70,6 @@ import { warmGuildChannelTitles } from '@/lib/guild-channel-titles';
 import { warmThreadOpen } from '@/lib/thread-first-page';
 import { pointerOpensThisPost } from '@/lib/post-row-pointer';
 import { ProtocolNameTrailing } from '@/features/protocol/protocol-name-trailing';
-import { WritingReadDocument } from '@/features/scarces/scarce-writing-read-sheet';
-import { FeedArticleReadScreen } from '@/features/home/feed-article-read-screen';
 import { FeedPhotoEnlargeScreen } from '@/features/home/feed-photo-enlarge-screen';
 import {
   zoomOriginFromTile,
@@ -378,7 +372,7 @@ function PostCardImpl({
   const { accountId: viewerAccountId, isConnected } = useAppWallet();
   const { getClient } = useAppOnSocialClient();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
-  const { openPostThread, openFeedRead } = usePostThreadLayer();
+  const { openPostThread, openFeedRead, feedReadOpen } = usePostThreadLayer();
   const openFeedReadKey = useOpenFeedReadKey();
   const ownerZ = usePostLayerOwnerZ();
   const actionZ = postLayerOverlayZ(ownerZ).sheet;
@@ -462,8 +456,6 @@ function PostCardImpl({
   /** Tapped thumbnail the enlarge face zooms out of (still photos only). */
   const [photoZoomOrigin, setPhotoZoomOrigin] =
     useState<FeedPhotoZoomOrigin | null>(null);
-  /** Mood / craft article — slide-over reader (stays on feed). */
-  const [articleOpen, setArticleOpen] = useState(false);
   // Overlays mount on open and drop after leave — idle cards keep zero trees.
   const amplifySheet = useSheetMounted(amplifyOpen);
   const listScarceSheet = useSheetMounted(listScarceOpen);
@@ -473,18 +465,11 @@ function PostCardImpl({
   const sellScarceSheet = useSheetMounted(sellScarceOpen);
   const feedMediumSheet = useSheetMounted(feedMediumOpen);
   const photoScreen = useSheetMounted(photoOpen);
-  const articleScreen = useSheetMounted(articleOpen);
-  /** Shared drop whose essay lives on another post. */
-  const [feedReadEssay, setFeedReadEssay] = useState<PostRow | null>(null);
-  const [feedBookRead, setFeedBookRead] = useState(false);
   const [feedBookCoverSvg, setFeedBookCoverSvg] = useState<string | null>(null);
-  /** Reader is up; the drop's writing record has not chosen essay vs book yet. */
+  /** Drop Read is up before writing meta lands — keep this card's fetch. */
   const [feedReadPending, setFeedReadPending] = useState(false);
   /** Chapters for a resale book, loaded with the card. */
   const [dropReadPack, setDropReadPack] = useState<DropReadAhead | null>(null);
-  const feedReadAuthors = usePostAuthorProfiles(
-    feedReadEssay ? [feedReadEssay.accountId] : []
-  );
   const dropReadTicket = useRef(0);
   const stackReadOwnedRef = useRef(false);
   /** Collection card already asked for writing. The open reader waits for that. */
@@ -961,7 +946,6 @@ function PostCardImpl({
       book: null,
     });
     if (opened) stackReadOwnedRef.current = true;
-    if (!opened) setArticleOpen(true);
   };
   const openFeedPostReader = (next?: {
     essay?: PostRow | null;
@@ -970,8 +954,6 @@ function PostCardImpl({
   }) => {
     dropReadAwaitingMeta.current = false;
     setFeedReadPending(false);
-    setFeedReadEssay(next?.essay ?? null);
-    setFeedBookRead(Boolean(next?.book));
     setFeedBookCoverSvg(next?.coverSvg ?? null);
     const opened = openFeedRead({
       post,
@@ -981,7 +963,6 @@ function PostCardImpl({
       book: next?.book ? feedReadBook(next.coverSvg ?? null) : null,
     });
     if (opened) stackReadOwnedRef.current = true;
-    if (!opened) setArticleOpen(true);
   };
   openFeedPostReaderRef.current = openFeedPostReader;
   const applyDropReadRef = useRef<
@@ -1023,8 +1004,6 @@ function PostCardImpl({
       return;
     }
     setFeedReadPending(true);
-    setFeedBookRead(false);
-    setFeedReadEssay(null);
     openFeedReadShell();
     void (async () => {
       try {
@@ -1122,8 +1101,6 @@ function PostCardImpl({
     }
 
     setFeedBookCoverSvg(coverSvg);
-    setFeedReadEssay(null);
-    setFeedBookRead(false);
     setFeedReadPending(true);
     openFeedReadShell();
 
@@ -1156,16 +1133,28 @@ function PostCardImpl({
         finishDropReadRef.current(null, coverSvg, ticket);
       });
   };
-  const feedReadLive = openFeedReadKey === postKey(post);
+  const feedReadOnStack = feedReadOpen(postKey(post));
+  const feedReadWasOnStackRef = useRef(false);
   useEffect(() => {
-    if (!feedReadPending || feedReadLive) return;
+    if (feedReadOnStack) {
+      feedReadWasOnStackRef.current = true;
+      return;
+    }
+    if (!feedReadWasOnStackRef.current) return;
+    feedReadWasOnStackRef.current = false;
+    stackReadOwnedRef.current = false;
+    dropReadTicket.current += 1;
+    dropReadAwaitingMeta.current = false;
     setFeedReadPending(false);
-  }, [feedReadLive, feedReadPending]);
+    setFeedBookCoverSvg(null);
+    setDropReadPack(null);
+    setPhotoThreadOpen(false);
+  }, [feedReadOnStack]);
   useEffect(() => {
     if (
       !feedReadResumeDue({
-        articleOpen,
-        feedReadLive,
+        articleOpen: false,
+        feedReadLive: feedReadOnStack,
         awaitingMeta: dropReadAwaitingMeta.current,
       })
     ) {
@@ -1197,8 +1186,7 @@ function PostCardImpl({
         finishDropReadRef.current(null, coverSvg, ticket);
       });
   }, [
-    articleOpen,
-    feedReadLive,
+    feedReadOnStack,
     collectionEmbedStatus,
     collectionSourcePostPath,
     collectionWritingFormat,
@@ -1343,39 +1331,6 @@ function PostCardImpl({
     },
     [onUndoRepost]
   );
-  const articleQuote = useCallback(
-    (target: PostRow) => {
-      dropReadTicket.current += 1;
-      dropReadAwaitingMeta.current = false;
-      setFeedReadPending(false);
-      setDropReadPack(null);
-      setArticleOpen(false);
-      onQuote?.(target);
-    },
-    [onQuote]
-  );
-  const articleRepost = useCallback(
-    (target: PostRow) => {
-      dropReadTicket.current += 1;
-      dropReadAwaitingMeta.current = false;
-      setFeedReadPending(false);
-      setDropReadPack(null);
-      setArticleOpen(false);
-      onRepost?.(target);
-    },
-    [onRepost]
-  );
-  const articleUndoRepost = useCallback(
-    (target: PostRow) => {
-      dropReadTicket.current += 1;
-      dropReadAwaitingMeta.current = false;
-      setFeedReadPending(false);
-      setDropReadPack(null);
-      setArticleOpen(false);
-      onUndoRepost?.(target);
-    },
-    [onUndoRepost]
-  );
   const mediumQuote = useCallback(
     (target: PostRow) => {
       setFeedMediumOpen(false);
@@ -1435,8 +1390,7 @@ function PostCardImpl({
     dropPaint?.title?.trim() ||
     null;
   // Same as Drops list: pass the painted author face when they are the creator.
-  const scarceDropCreatorId =
-    scarceEmbed?.creatorId?.trim() || post.accountId;
+  const scarceDropCreatorId = scarceEmbed?.creatorId?.trim() || post.accountId;
   const scarceDropCreator =
     authorProfile &&
     accountIdsEqual(scarceDropCreatorId, post.accountId) &&
@@ -1593,13 +1547,6 @@ function PostCardImpl({
       ) : null}
     </div>
   );
-
-  const dropEssayAuthorReady =
-    !feedReadEssay || arePostAuthorProfilesResolved([feedReadEssay.accountId]);
-  const showDropEssay = Boolean(feedReadEssay) && dropEssayAuthorReady;
-  /** Shell is up. The essay page waits until its author face is known. */
-  const dropReaderHolding =
-    feedReadPending || (Boolean(feedReadEssay) && !dropEssayAuthorReady);
 
   return (
     <article className={cardClassName} ref={scarceEmbedMergedRef}>
@@ -2085,90 +2032,6 @@ function PostCardImpl({
                 onQuote={onQuote ? photoQuote : undefined}
                 onRepost={onRepost ? photoRepost : undefined}
                 onUndoRepost={onUndoRepost ? photoUndoRepost : undefined}
-                onAmplify={openAmplify}
-                shareDrawerZIndex={actionZ}
-              />
-            ) : null
-          }
-        />
-      ) : null}
-      {articleScreen.mounted ? (
-        <FeedArticleReadScreen
-          open={articleOpen}
-          onOpenChange={(next) => {
-            setArticleOpen(next);
-            if (!next) {
-              dropReadTicket.current += 1;
-              dropReadAwaitingMeta.current = false;
-              setFeedReadPending(false);
-              setFeedReadEssay(null);
-              setFeedBookRead(false);
-              setFeedBookCoverSvg(null);
-              setDropReadPack(null);
-              setPhotoThreadOpen(false);
-            }
-          }}
-          onClosed={articleScreen.onClosed}
-          post={showDropEssay ? feedReadEssay! : post}
-          authorProfile={
-            showDropEssay
-              ? feedReadAuthors[feedReadEssay!.accountId]
-              : authorProfile
-          }
-          documentTitle={
-            feedBookRead || dropReaderHolding ? dropListenTitle : undefined
-          }
-          threadOpen={photoThreadOpen}
-          onDismissThread={dismissPhotoThread}
-          threadAuthor={post.accountId}
-          threadPostId={post.postId}
-          threadRoot={post}
-          renderBody={
-            feedBookRead
-              ? ({ onChromeTap }) => (
-                  <WritingReadDocument
-                    open={articleOpen}
-                    title={dropListenTitle}
-                    cover={scarceCoverUrl}
-                    coverSvg={feedBookCoverSvg}
-                    collectionId={scarceEmbed?.collectionId?.trim() || ''}
-                    accountId={viewerAccountId}
-                    creatorId={scarceEmbed?.creatorId ?? post.accountId}
-                    sourcePostPath={
-                      collectionSourcePostPath ??
-                      dropPaint?.sourcePostPath ??
-                      null
-                    }
-                    readables={dropReadables}
-                    bookPdf={dropBookPdf}
-                    writingFormat={dropWritingFormat}
-                    hydrateSettled
-                    onChromeTap={onChromeTap}
-                  />
-                )
-              : dropReaderHolding
-                ? () => null
-                : undefined
-          }
-          commerce={
-            scarceCtaLive ? (
-              <PostScarceCta {...scarceCtaActions} />
-            ) : scarceCtaSeat ? (
-              <PostScarceCtaPending />
-            ) : null
-          }
-          engagement={
-            engagement ? (
-              <PostEngagementRow
-                {...engagementActions}
-                engagement={engagement}
-                countsReady={countsReady}
-                shareHref={shareHref}
-                shareTitle={name}
-                onReply={openPhotoThread}
-                onQuote={onQuote ? articleQuote : undefined}
-                onRepost={onRepost ? articleRepost : undefined}
-                onUndoRepost={onUndoRepost ? articleUndoRepost : undefined}
                 onAmplify={openAmplify}
                 shareDrawerZIndex={actionZ}
               />
