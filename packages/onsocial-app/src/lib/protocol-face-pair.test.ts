@@ -84,4 +84,15 @@ describe('protocol face pair chrome', () => {
     expect(css).toContain('.protocol-face-pair .portfolio-hero-band');
     expect(css).toContain('--portfolio-hero-height: min(30svh, 15rem)');
   });
+
+  it('does not resurrect the off-screen face kind switch', () => {
+    const css = read('../app/globals.css');
+    expect(css).toContain(
+      '.protocol-face-page:not(.is-active) .portfolio-os-layer'
+    );
+    // visibility:visible on the switch undoes the parent hide (both tabs stack).
+    expect(css).not.toMatch(
+      /\.protocol-face-pair\s+\.protocol-face-page\s+\.portfolio-entity-kind-switch\s*\{[^}]*visibility:\s*visible/
+    );
+  });
 });

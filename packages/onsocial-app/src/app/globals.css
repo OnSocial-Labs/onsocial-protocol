@@ -1111,12 +1111,12 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   z-index: 2;
 }
 
-/* In-flow kind switch — never the old absolute-pill spacer hide. */
-.protocol-face-pair .protocol-face-page .portfolio-entity-kind-switch {
-  visibility: visible;
-  pointer-events: auto;
-}
-
+/*
+ * Do not force visibility on `.portfolio-entity-kind-switch` here.
+ * Inactive faces hide via `.protocol-face-page:not(.is-active) .portfolio-os-layer
+ * { visibility: hidden }`. A child with `visibility: visible` resurrects and
+ * stacks both Governance/Treasury switches on top of the active page.
+ */
 .protocol-face-pair-switch {
   position: relative;
 }
