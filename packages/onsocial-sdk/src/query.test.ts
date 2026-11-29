@@ -111,6 +111,102 @@ function makeThreadGraph(opts: {
   });
 }
 
+/** Index of the `}` that closes the `{` at `openIndex`. */
+function matchingBrace(source: string, openIndex: number): number {
+  let depth = 0;
+  for (let i = openIndex; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/** Index of the `]` that closes the `[` at `openIndex`. */
+function matchingBracket(source: string, openIndex: number): number {
+  let depth = 0;
+  for (let i = openIndex; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === '[') depth += 1;
+    else if (ch === ']') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Direct children of a GraphQL input object: a field binding (`name: value`)
+ * or an anonymous object. A `{_or` beside `accountId: …` is an anonymous
+ * sibling, which is not a valid input object.
+ */
+function whereDirectChildren(objectLiteral: string): Array<'field' | 'anon'> {
+  const inner = objectLiteral.slice(1, -1);
+  const children: Array<'field' | 'anon'> = [];
+  let i = 0;
+  const skipSpace = () => {
+    while (i < inner.length && /\s/.test(inner[i] ?? '')) i += 1;
+  };
+  while (i < inner.length) {
+    skipSpace();
+    if (i >= inner.length) break;
+    if (inner[i] === ',') {
+      i += 1;
+      continue;
+    }
+    if (inner[i] === '{') {
+      children.push('anon');
+      const close = matchingBrace(inner, i);
+      if (close < 0) break;
+      i = close + 1;
+      continue;
+    }
+    const nameMatch = /^[_A-Za-z][_0-9A-Za-z]*/.exec(inner.slice(i));
+    if (!nameMatch) break;
+    children.push('field');
+    i += nameMatch[0].length;
+    skipSpace();
+    if (inner[i] !== ':') break;
+    i += 1;
+    skipSpace();
+    if (inner[i] === '{') {
+      const close = matchingBrace(inner, i);
+      if (close < 0) break;
+      i = close + 1;
+    } else if (inner[i] === '[') {
+      const close = matchingBracket(inner, i);
+      if (close < 0) break;
+      i = close + 1;
+    } else {
+      while (i < inner.length && inner[i] !== ',') i += 1;
+    }
+  }
+  return children;
+}
+
+/**
+ * A keyset `where` is one input object: `_and: [ {field}, {_or: …} ]`.
+ * `where: {{_or` and `where: {accountId: …, {_or` are the broken shapes.
+ */
+function expectValidKeysetWhere(query: string) {
+  expect(query).not.toContain('where: {{');
+  expect(query).not.toMatch(/where:\s*\{\s*\{/);
+  const start = query.search(/where\s*:/);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const brace = query.indexOf('{', start);
+  const end = matchingBrace(query, brace);
+  expect(end).toBeGreaterThan(brace);
+  const where = query.slice(brace, end + 1);
+  expect(whereDirectChildren(where)).not.toContain('anon');
+  expect(where).toMatch(/^\{_and:\s*\[/);
+  expect(where).toContain('{_or:');
+  expect(where).toContain('contentPath: {_lt: $beforePostKey}');
+}
+
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('QueryModule', () => {
@@ -1135,12 +1231,69 @@ describe('QueryModule', () => {
       });
       const body = JSON.parse(String(fetch.mock.calls[0][1].body));
       expect(body.query).toContain('contentPath: {_lt: $beforePostKey}');
+      expectValidKeysetWhere(body.query);
       expect(body.variables.beforeBlockHeight).toBe(101);
       expect(body.variables.beforePostKey).toBe('a.near/post/edge');
       expect(body.variables.offset).toBe(0);
       expect(page.nextBeforeBlockHeight).toBe(96);
       expect(page.nextBeforeEventKey).toBe('a.near/post/p4');
       expect(page.nextOffset).toBeUndefined();
+    });
+
+    it('emits a valid where for a bare keyset page and an author keyset page', async () => {
+      const rows = Array.from({ length: 5 }, (_, i) => ({
+        accountId: 'a.near',
+        postId: `p${i}`,
+        value: '{}',
+        blockHeight: 100 - i,
+        blockTimestamp: 0,
+      }));
+
+      // Author pages try feed_recent first. The postsFeed where is the
+      // fallback Hasura parses, so surface that query.
+      const author = makeOsWithGraph((body) => {
+        const query = String(body.query ?? '');
+        if (query.includes('feedRecent')) {
+          return {
+            errors: [
+              {
+                message: "field 'feedRecent' not found in type: 'query_root'",
+              },
+            ],
+            data: null,
+          };
+        }
+        return { data: { postsFeed: rows } };
+      });
+      const page = await author.os.query.feed.recent({
+        author: 'a.near',
+        limit: 5,
+        beforeBlockHeight: 101,
+        beforePostKey: 'a.near/post/edge',
+      });
+      const postsFeed = author.fetch.mock.calls
+        .map(
+          (call) =>
+            JSON.parse(String(call[1].body)) as {
+              query: string;
+            }
+        )
+        .find((body) => body.query.includes('postsFeed('));
+      expect(postsFeed).toBeTruthy();
+      expect(postsFeed!.query).toContain('accountId: {_eq: $author}');
+      expectValidKeysetWhere(postsFeed!.query);
+      expect(page.items).toHaveLength(5);
+
+      const bare = makeOs({ data: { postsFeed: rows } });
+      await bare.os.query.feed.recent({
+        limit: 5,
+        beforeBlockHeight: 101,
+        beforePostKey: 'a.near/post/edge',
+      });
+      const bareBody = JSON.parse(String(bare.fetch.mock.calls[0][1].body));
+      expect(bareBody.query).toContain('postsFeed(');
+      expect(bareBody.query).not.toContain('accountId:');
+      expectValidKeysetWhere(bareBody.query);
     });
 
     it('rejects incomplete chrono keysets', async () => {
