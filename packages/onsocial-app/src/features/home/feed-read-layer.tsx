@@ -36,7 +36,7 @@ export function FeedReadLayerScreen({
   face: FeedReadFace;
   zIndex: number;
   openedAboveMediaFace: boolean;
-  /** Profile or post is the screen. Keep this reader mounted underneath. */
+  /** Profile, post, or a drop above this reader. Keep it mounted. */
   parked: boolean;
   open: boolean;
   /** Place-stack id. Reply state is reported under this key. */

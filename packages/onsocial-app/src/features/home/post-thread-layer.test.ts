@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseInAppDropLayerHref } from '@/lib/app-routes';
+import { placeHistoryOpForTrail } from '@/lib/place-history';
 import {
   parseInAppPostLayerHref,
   parseInAppPostQuotesHref,
@@ -118,6 +119,39 @@ describe('thread trail stack', () => {
     const read = readEntry('chapter-one');
     expect(walkBackOneStep([drop, read])).toEqual([drop]);
     expect(walkBackOneStep([read])).toBeNull();
+  });
+
+  it('steps back from a drop onto the Read it covered', () => {
+    const read = readEntry('chapter-one');
+    const other = dropEntry('other-drop');
+    expect(walkBackOneStep([read, other])).toEqual([read]);
+    expect(
+      walkBackOneStep([postEntry('a.testnet', '1'), dropEntry('c1')])
+    ).toBeNull();
+    expect(
+      walkBackOneStep([quotesEntry('a.testnet', '1'), dropEntry('c1')])
+    ).toBeNull();
+
+    const drop = dropEntry('chapter-one');
+    const parked = appendTrailEntry([drop, read], other);
+    // Only the previous top stays. [drop, read] + another drop is [read, drop].
+    expect(parked).toEqual([read, other]);
+    expect(walkBackOneStep(parked)).toEqual([read]);
+    // [read] grows by one history entry. Replacing the drop under a Read slides.
+    expect(
+      placeHistoryOpForTrail({
+        prevLength: 1,
+        nextLength: 2,
+        parentChanged: false,
+      })
+    ).toBe('push');
+    expect(
+      placeHistoryOpForTrail({
+        prevLength: 2,
+        nextLength: 2,
+        parentChanged: true,
+      })
+    ).toBe('slide');
   });
 
   it('a drop takes over the host instead of stacking over readers', () => {
@@ -313,5 +347,15 @@ describe('seeded thread open chunks', () => {
     expect(source).not.toContain('warmFeedOpenChunksIdle');
     expect(source).toContain('ensurePostPanelChunk');
     expect(source).toContain('warmDropPanel');
+  });
+
+  it('parks a Read under the top layer the same way a drop or post does', () => {
+    const source = readFileSync(
+      join(layerSrc, 'post-thread-layer.tsx'),
+      'utf8'
+    );
+    const parked = source.match(/parked=\{onProfileHop \|\| !isTop\}/g);
+    expect(parked).toHaveLength(4);
+    expect(source).not.toContain('parked={onProfileHop}');
   });
 });

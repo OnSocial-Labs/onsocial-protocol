@@ -130,18 +130,27 @@ export function appendTrailEntry<S extends unknown[], E>(
   return [parent, next];
 }
 
-/** Header back walks one step: a reply, then quotes, then the post. Browser Back uses the same step. Returns null when one entry remains — the sheet itself should close. */
+/**
+ * One step. A reply, quotes, or Read steps off. A drop opened over a Read
+ * steps back to that Read. A drop over a post or quotes host returns null
+ * so the sheet closes. One entry left returns null.
+ */
 export function walkBackOneStep<S extends { kind: PlaceLayerKind }[]>(
   stack: S
 ): S | null {
   const top = stack[stack.length - 1];
-  if (stack.length > 1 && top && isReaderLayerKind(top.kind)) {
+  if (!top || stack.length <= 1) return null;
+  if (isReaderLayerKind(top.kind)) {
+    return stack.slice(0, -1) as S;
+  }
+  const parent = stack[stack.length - 2];
+  if (top.kind === 'drop' && parent?.kind === 'read') {
     return stack.slice(0, -1) as S;
   }
   return null;
 }
 
-/** A drop takes over the whole host — any reader trail unmounts. */
+/** A drop opened over a post or quotes host replaces that trail. */
 export function replaceStackWith<T>(next: T): T[] {
   return [next];
 }
