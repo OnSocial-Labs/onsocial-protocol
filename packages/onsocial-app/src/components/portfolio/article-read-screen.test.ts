@@ -39,7 +39,9 @@ describe('article reader core', () => {
     expect(screen).toContain(
       'if (parentReturnToShelf && isWritingShelfIndexHref(href))'
     );
-    expect(screen).not.toContain('if (!href || !isWritingShelfHref(href)) return');
+    expect(screen).not.toContain(
+      'if (!href || !isWritingShelfHref(href)) return'
+    );
   });
 
   it('keeps feed post controls on the feed overlay footer', () => {
@@ -68,7 +70,9 @@ describe('writing list to article', () => {
   });
 
   it('expands More on the solid permalink instead of pushing the shelf', () => {
-    const pageFn = screen.slice(screen.indexOf('export function ArticleReadPage'));
+    const pageFn = screen.slice(
+      screen.indexOf('export function ArticleReadPage')
+    );
     expect(pageFn).toContain('onReturnToShelf={undefined}');
     expect(pageFn).not.toContain('router.push(shelfHref)');
   });
@@ -78,9 +82,9 @@ describe('overlay-idle leave', () => {
   it('holds article and medium trees until onClosed after the close slide', () => {
     expect(screen).toContain('onClosed={onClosed}');
     expect(feed).toContain('onClosed={onClosed}');
-    expect(postCard).toContain('onClosed={articleScreen.onClosed}');
+    expect(postCard).not.toContain('FeedArticleReadScreen');
+    expect(postCard).not.toContain('articleScreen');
     expect(postCard).toContain('onClosed={feedMediumSheet.onClosed}');
-    expect(postCard).not.toContain('articleScreen.onClosed()');
     expect(postCard).not.toContain('feedMediumSheet.onClosed()');
     expect(medium).toContain('onClosed={onClosed}');
     expect(medium).toContain('onListenClosed={onClosed}');

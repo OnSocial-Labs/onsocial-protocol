@@ -36,8 +36,8 @@ export type E2eGraphDrop = 'default' | 'held' | 'missing';
 export type E2eGraphDrops = 'covers' | 'events' | 'window';
 export type E2eGraphWriting = 'shelf' | 'reader' | 'empty';
 export type E2eGraphArticles = 'list' | 'window';
-/** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. */
-export type E2eGraphProfile = 'banner' | 'links';
+/** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. */
+export type E2eGraphProfile = 'banner' | 'links' | 'book';
 export type E2eDropCollectionId =
   | 'night-drive'
   | 'chapter-one'
@@ -142,7 +142,9 @@ export function parseE2eGraphCookie(
   const articles = params.get('articles');
   if (articles === 'list' || articles === 'window') parsed.articles = articles;
   const profile = params.get('profile');
-  if (profile === 'banner' || profile === 'links') parsed.profile = profile;
+  if (profile === 'banner' || profile === 'links' || profile === 'book') {
+    parsed.profile = profile;
+  }
   if (params.get('thread') === 'alpha') parsed.thread = 'alpha';
   return parsed;
 }
@@ -717,6 +719,22 @@ export function e2eProfileLinkRows(accountId: string) {
         telegram: 'onsocial',
       })
     ),
+  ];
+}
+
+/** Banner face with `page/main.face.bookId` so the dock book mark can open. */
+export function e2eProfileBookRows(accountId: string) {
+  const row = (field: string, value: string) => ({
+    accountId,
+    field,
+    value,
+    blockHeight: 1,
+    blockTimestamp: 1,
+    operation: 'add' as const,
+  });
+  return [
+    row('name', 'Book Face'),
+    row('banner', `ipfs://${E2E_PROFILE_BANNER_CID}`),
   ];
 }
 
@@ -1505,6 +1523,53 @@ export function resolveE2eGraphStub(opts: {
 
   if (parsed.profile === 'banner' && isProfileGetQuery(opts.query)) {
     return { data: { profilesCurrent: e2eProfileBannerRows() } };
+  }
+  if (parsed.profile === 'book' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return { data: { profilesCurrent: e2eProfileBookRows(id) } };
+  }
+  if (parsed.profile === 'book' && opts.query.includes('query PageConfig(')) {
+    const id =
+      typeof variables.accountId === 'string' && variables.accountId.trim()
+        ? variables.accountId
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        pagesCurrent: [
+          {
+            accountId: id,
+            dataId: 'main',
+            value: JSON.stringify({
+              template: 'creator',
+              face: { bookId: 'chapter-one', heroSource: 'banner' },
+            }),
+            blockHeight: 1,
+            blockTimestamp: 1,
+            operation: 'set',
+          },
+        ],
+      },
+    };
+  }
+  if (parsed.profile === 'book' && isCollectionCurrentQuery(opts.query)) {
+    const collectionId =
+      typeof variables.collectionId === 'string' ? variables.collectionId : '';
+    if (collectionId !== 'chapter-one') {
+      return { data: { scarcesCollectionsCurrent: [] } };
+    }
+    return {
+      data: {
+        scarcesCollectionsCurrent: [
+          {
+            ...e2eDropCollectionRow('chapter-one'),
+            creatorId: E2E_PROFILE_ACCOUNT,
+          },
+        ],
+      },
+    };
   }
   if (parsed.profile === 'links' && isProfileGetQuery(opts.query)) {
     const id =

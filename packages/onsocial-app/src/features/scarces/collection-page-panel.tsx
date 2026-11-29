@@ -151,7 +151,6 @@ import { listedArticleReaderHref } from '@/features/scarces/drop-writing';
 import { ScarceBuySheet } from '@/features/scarces/scarce-buy-sheet';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
 import { ScarceClipPlayer } from '@/features/scarces/scarce-clip-player';
-import { WritingReadSheet } from '@/features/scarces/scarce-writing-read-sheet';
 import {
   isPassMediumKind,
   passStaffVoice,
@@ -556,7 +555,6 @@ export function CollectionPagePanel({
   const [doorLogOpen, setDoorLogOpen] = useState(false);
   const [factsOpen, setFactsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [writingReadOpen, setWritingReadOpen] = useState(false);
   const [coverListenOpen, setCoverListenOpen] = useState(false);
   const [showPassOpen, setShowPassOpen] = useState(false);
   const [showPassTokenId, setShowPassTokenId] = useState<string | null>(null);
@@ -812,31 +810,37 @@ export function CollectionPagePanel({
       hasReadables: (view?.readables.length ?? 0) > 0 || view?.bookPdf != null,
     });
     if (!hasWriting) return;
+    if (!view) return;
     consumedCollectionReadLinks.add(collectionId);
     params.delete(COLLECTION_READ_QUERY);
     replaceBrowserQueryUrl(window.location.pathname, params);
-    const openFolioReader = () => {
-      queueMicrotask(() => {
-        setWritingReadOpen(true);
+    const openFolioReader = (nextView: CollectionView = view) => {
+      const cover =
+        nextView === view
+          ? coverSrc
+          : editionCoverUrl(nextView, faceEditionToken || null);
+      openRead({
+        view: nextView,
+        cover,
+        editionToken,
+        accountId: viewerAccountId,
       });
     };
-    if (view) {
-      const listedHref = listedArticleReaderHref({
-        writingFormat: view.writingFormat,
-        sourcePostPath: view.sourcePostPath,
+    const listedHref = listedArticleReaderHref({
+      writingFormat: view.writingFormat,
+      sourcePostPath: view.sourcePostPath,
+    });
+    const needsBody =
+      Boolean(listedHref) &&
+      (view.readables.length ?? 0) === 0 &&
+      !view.bookPdf &&
+      Boolean(view.sourcePostPath?.trim());
+    if (needsBody) {
+      void hydrateWritingManifest(view).then((next) => {
+        setView((prev) => mergeHydratedWriting(prev, next));
+        openFolioReader(next);
       });
-      const needsBody =
-        Boolean(listedHref) &&
-        (view.readables.length ?? 0) === 0 &&
-        !view.bookPdf &&
-        Boolean(view.sourcePostPath?.trim());
-      if (needsBody) {
-        void hydrateWritingManifest(view).then((next) => {
-          setView((prev) => mergeHydratedWriting(prev, next));
-          openFolioReader();
-        });
-        return;
-      }
+      return;
     }
     openFolioReader();
   }, [
@@ -847,6 +851,11 @@ export function CollectionPagePanel({
     view?.bookPdf,
     view?.sourcePostPath,
     view?.writingFormat,
+    coverSrc,
+    editionToken,
+    faceEditionToken,
+    openRead,
+    viewerAccountId,
   ]);
 
   // Share deep-link ?pass=1&t=… → open pass in this turn (no event-face flash).
@@ -1382,16 +1391,14 @@ export function CollectionPagePanel({
         nextView === view
           ? coverSrc
           : editionCoverUrl(nextView, faceEditionToken || null);
-      const opened = openRead({
+      openRead({
         view: nextView,
         cover,
         editionToken,
         accountId: viewerAccountId,
       });
-      if (opened) return;
-      queueMicrotask(() => setWritingReadOpen(true));
     };
-    // Same WritingReadSheet as Book/Issue — stay on the drop, no article route hop.
+    // Place-stack Read — stay on the drop, no article route hop.
     const listedNeedsBody =
       Boolean(listedArticleHref) &&
       readables.length === 0 &&
@@ -2246,23 +2253,6 @@ export function CollectionPagePanel({
             onClose={() => setFactsOpen(false)}
             view={view}
             nowMs={nowMs}
-          />
-
-          <WritingReadSheet
-            open={writingReadOpen}
-            onClose={() => setWritingReadOpen(false)}
-            title={view.title}
-            cover={coverSrc}
-            collectionId={view.collectionId}
-            tokenId={editionToken}
-            accountId={viewerAccountId}
-            creatorId={view.creatorId}
-            readables={readables}
-            bookPdf={view.bookPdf}
-            writingFormat={view.writingFormat}
-            textAlign={view.textAlign ?? null}
-            publishedAt={view.createdAtMs > 0 ? view.createdAtMs : null}
-            sourcePostPath={view.sourcePostPath}
           />
 
           {coverListenOpen && playables[0] ? (

@@ -71,6 +71,10 @@ describe('feed read place', () => {
     expect(card).toContain('openFeedRead');
     expect(card).toContain('publishFeedReadBridge');
     expect(card).toContain('feedReadResumeDue');
+    expect(card).toContain('articleOpen: false');
+    expect(card).toContain('feedReadOnStack');
+    expect(card).not.toContain('FeedArticleReadScreen');
+    expect(card).not.toContain('setArticleOpen');
     expect(card).toContain('feedReadLateResultApplies');
     expect(face).toContain('list?: FeedReadList | null');
     expect(feedLayer).toContain('const list = shelf ?? face.list');

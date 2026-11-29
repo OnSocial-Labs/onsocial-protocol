@@ -1,0 +1,110 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  E2E_PROFILE_ACCOUNT,
+  resolveE2eGraphStub,
+} from '@/lib/e2e-graph-stubs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+function src(path: string): string {
+  return readFileSync(join(here, path), 'utf8');
+}
+
+describe('remaining place reads', () => {
+  it('opens the portfolio book from the hug drawer on the place stack', () => {
+    const mark = src('../../components/portfolio/portfolio-book-mark.tsx');
+    expect(mark).toContain('PortfolioBookSheet');
+    expect(mark).toContain('openRead({');
+    expect(mark).toContain('historyHref:');
+    expect(mark).toContain('setSheetOpen(false)');
+    expect(mark).not.toContain('WritingReadSheet');
+    expect(mark).not.toContain('readerOpen');
+    expect(mark).not.toContain('setReaderOpen');
+  });
+
+  it('hands scarce writing to openRead and keeps audio and the viewer', () => {
+    const sheet = src('../scarces/scarce-feed-medium-sheet.tsx');
+    const card = src('post-card.tsx');
+    const quote = src('post-card-quote.tsx');
+    const strip = src('../../components/panels/endorsement-media-strip.tsx');
+
+    expect(sheet).toContain("mode === 'writing' && open");
+    expect(sheet).toContain('openRead({');
+    expect(sheet).toContain('historyHref:');
+    expect(sheet).toContain('onOpenChange(false)');
+    expect(sheet).not.toContain('WritingReadSheet');
+    expect(sheet).not.toContain('lockedHint');
+    expect(sheet).not.toContain('FeedFaceThreadPane');
+    expect(sheet).toContain('ScarceClipPlayer');
+    expect(sheet).toContain('OsMediaFaceShell');
+
+    expect(card).toContain("if (mode === 'writing')");
+    expect(card).toContain('openDropWriting(coverSvg)');
+    expect(quote).toContain('mode="audio"');
+    expect(quote).not.toContain('mode="writing"');
+    expect(strip).toContain('mode="audio"');
+    expect(strip).not.toContain('mode="writing"');
+  });
+
+  it('opens collection Read and ?read=1 only through openRead', () => {
+    const panel = src('../scarces/collection-page-panel.tsx');
+    const deepLink = panel.slice(
+      panel.indexOf('Old Read links used ?read=1'),
+      panel.indexOf('Share deep-link ?pass=1')
+    );
+    expect(deepLink).toContain('openRead({');
+    expect(deepLink).not.toContain('setWritingReadOpen');
+    expect(panel).toContain('openRead({');
+    expect(panel).not.toContain('WritingReadSheet');
+    expect(panel).not.toContain('writingReadOpen');
+    expect(panel).not.toContain('setWritingReadOpen');
+  });
+
+  it('drops the feed card local reader and cleans up when the stack read closes', () => {
+    const card = src('post-card.tsx');
+    expect(card).toContain('openFeedRead({');
+    expect(card).not.toContain('if (!opened) setArticleOpen');
+    expect(card).not.toContain('FeedArticleReadScreen');
+    expect(card).not.toContain('setArticleOpen');
+    expect(card).not.toContain('articleOpen,');
+    expect(card).toContain('articleOpen: false');
+    expect(card).toContain('feedReadOnStack');
+    expect(card).toContain('feedReadWasOnStackRef');
+    expect(card).toContain('setFeedReadPending(false)');
+    expect(card).toContain('setFeedBookCoverSvg(null)');
+    expect(card).toContain('setDropReadPack(null)');
+    expect(card).toContain('setPhotoThreadOpen(false)');
+    expect(card).toContain('dropReadTicket.current += 1');
+  });
+
+  it('pins Chapter One on the book-face fixture', () => {
+    const cookie = 'profile=book';
+    const page = resolveE2eGraphStub({
+      query:
+        'query PageConfig($accountId: String!, $dataId: String!) { pagesCurrent { value } }',
+      variables: { accountId: E2E_PROFILE_ACCOUNT },
+      cookieValue: cookie,
+    });
+    const row = (
+      page?.data.pagesCurrent as Array<{ value: string }> | undefined
+    )?.[0];
+    expect(JSON.parse(row?.value ?? '{}')).toMatchObject({
+      face: { bookId: 'chapter-one' },
+    });
+    const collection = resolveE2eGraphStub({
+      query:
+        'query ScarcesCollectionCurrent($collectionId: String!) { scarcesCollectionsCurrent { collectionId creatorId } }',
+      variables: { collectionId: 'chapter-one' },
+      cookieValue: cookie,
+    });
+    const drop = (
+      collection?.data.scarcesCollectionsCurrent as Array<{
+        creatorId: string;
+      }>
+    )?.[0];
+    expect(drop?.creatorId).toBe(E2E_PROFILE_ACCOUNT);
+  });
+});

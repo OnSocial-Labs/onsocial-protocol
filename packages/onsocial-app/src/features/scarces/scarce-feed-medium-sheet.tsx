@@ -15,27 +15,22 @@ import { SCARCE_HERO_WIDTHS, SQUARE_ART_SIZES } from '@/lib/hero-img-variants';
 import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import { useRegisterImmersiveChromeQuiet } from '@/contexts/dock-chrome-context';
 import { useOsDropSheetOpen } from '@/hooks/use-os-drop-sheet-open';
-import {
-  FeedFaceThreadPane,
-  FeedMediaThreadSheet,
-} from '@/features/home/feed-media-thread-sheet';
+import { FeedMediaThreadSheet } from '@/features/home/feed-media-thread-sheet';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import {
   threadJacketT,
   useFeedThreadBand,
 } from '@/features/home/use-feed-thread-band';
 import type { ScarcePlayableMedia } from '@/features/market/market-listings';
 import { fetchScarceTokenMeta } from '@/features/market/market-listings';
-import {
-  collectionCurrentRowToView,
-  hydrateWritingManifest,
-} from '@/features/scarces/collections-data';
+import { collectionCurrentRowToView } from '@/features/scarces/collections-data';
+import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
 import type {
   ScarceReadableMedia,
   WritingReleaseFormat,
 } from '@/features/scarces/drop-writing';
 import { ScarceClipPlayer } from '@/features/scarces/scarce-clip-player';
 import { scarcePlaybackSessionId } from '@/features/scarces/scarce-playback-session';
-import { WritingReadSheet } from '@/features/scarces/scarce-writing-read-sheet';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
 import { postLayerOverlayZ } from '@/lib/sheet-z';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
@@ -134,39 +129,26 @@ export function ScarceFeedMediumSheet({
   coverPlayNonce?: number;
 }) {
   const faceZ = postLayerOverlayZ(usePostLayerOwnerZ()).face;
+  const { openRead } = usePostThreadLayer();
   const [wasOpen, setWasOpen] = useState(open);
   const writePinned = useWriteDockPinned();
   const dropSheetOpen = useOsDropSheetOpen();
   const [hydratedPlayables, setHydratedPlayables] = useState<
     ScarcePlayableMedia[]
   >([]);
-  const [hydratedReadables, setHydratedReadables] = useState<
-    ScarceReadableMedia[]
-  >([]);
-  const [hydratedWritingFormat, setHydratedWritingFormat] =
-    useState<WritingReleaseFormat | null>(null);
-  const [hydratedBookPdf, setHydratedBookPdf] =
-    useState<ScarceReadableMedia | null>(null);
-  const [hydratedTextAlign, setHydratedTextAlign] = useState<
-    'left' | 'center' | 'justify' | null
-  >(null);
   const [hydrateSettled, setHydrateSettled] = useState(false);
   const playables =
     playablesProp.length > 0 ? playablesProp : hydratedPlayables;
-  const readables =
-    readablesProp.length > 0 ? readablesProp : hydratedReadables;
-  const writingFormat = writingFormatProp ?? hydratedWritingFormat;
-  const bookPdf = bookPdfProp ?? hydratedBookPdf;
+  const readables = readablesProp;
+  const writingFormat = writingFormatProp;
+  const bookPdf = bookPdfProp;
   const resolvedClip = playables[0] ?? null;
   const hasPlayableUrl = Boolean(resolvedClip?.url?.trim());
   /** Listen always mounts the real face — never a Loading shell that remounts. */
   const clip =
-    resolvedClip ??
-    (mode === 'audio' && open ? PENDING_FEED_AUDIO_CLIP : null);
+    resolvedClip ?? (mode === 'audio' && open ? PENDING_FEED_AUDIO_CLIP : null);
   const playbackSessionId = scarcePlaybackSessionId({ collectionId, tokenId });
   const immersiveAudio = mode === 'audio' && open && clip != null;
-  /** Writing uses the dedicated read screen. */
-  const immersiveWriting = mode === 'writing' && open;
   const isOverlay = mode === 'viewer';
   const audioUnavailable =
     mode === 'audio' && open && hydrateSettled && !hasPlayableUrl;
@@ -175,10 +157,6 @@ export function ScarceFeedMediumSheet({
     setWasOpen(open);
     if (open) {
       setHydratedPlayables([]);
-      setHydratedReadables([]);
-      setHydratedWritingFormat(null);
-      setHydratedBookPdf(null);
-      setHydratedTextAlign(null);
       setHydrateSettled(false);
     }
   }
@@ -187,13 +165,8 @@ export function ScarceFeedMediumSheet({
     if (!open) return;
     const needsAudio =
       mode === 'audio' && playables.length === 0 && (collectionId || tokenId);
-    const needsWriting =
-      mode === 'writing' &&
-      readables.length === 0 &&
-      !bookPdf &&
-      Boolean(collectionId);
 
-    if (!needsAudio && !needsWriting) {
+    if (!needsAudio) {
       setHydrateSettled(true);
       return;
     }
@@ -207,24 +180,10 @@ export function ScarceFeedMediumSheet({
             .catch(() => []);
           if (cancelled) return;
           const view = rows[0] ? collectionCurrentRowToView(rows[0]) : null;
-          if (view) {
-            if (needsAudio && view.playables.length > 0) {
-              setHydratedPlayables(view.playables);
-            }
-            if (needsWriting) {
-              const hydrated = await hydrateWritingManifest(view);
-              if (cancelled) return;
-              if (hydrated.readables.length > 0) {
-                setHydratedReadables(hydrated.readables);
-              }
-              if (hydrated.writingFormat) {
-                setHydratedWritingFormat(hydrated.writingFormat);
-              }
-              if (hydrated.bookPdf) setHydratedBookPdf(hydrated.bookPdf);
-              setHydratedTextAlign(hydrated.textAlign ?? null);
-            }
+          if (view && view.playables.length > 0) {
+            setHydratedPlayables(view.playables);
           }
-        } else if (needsAudio && tokenId) {
+        } else if (tokenId) {
           const meta = await fetchScarceTokenMeta(tokenId);
           if (!cancelled && meta?.playables?.length) {
             setHydratedPlayables(meta.playables);
@@ -240,14 +199,56 @@ export function ScarceFeedMediumSheet({
     return () => {
       cancelled = true;
     };
+  }, [open, mode, playables.length, collectionId, tokenId]);
+
+  const writingHandoffRef = useRef(false);
+  useEffect(() => {
+    if (!(mode === 'writing' && open)) {
+      writingHandoffRef.current = false;
+      return;
+    }
+    if (writingHandoffRef.current) return;
+    writingHandoffRef.current = true;
+    const id = collectionId?.trim() || '';
+    const seed = id
+      ? seedCollectionViewFromPeek({
+          collectionId: id,
+          title,
+          coverUrl: cover,
+          creatorId,
+          kind: 'writing',
+        })
+      : null;
+    if (seed) {
+      openRead({
+        view: {
+          ...seed,
+          creatorId: creatorId?.trim() || seed.creatorId,
+          readables,
+          bookPdf: bookPdf ?? null,
+          writingFormat,
+        },
+        cover: cover?.trim() || null,
+        editionToken: tokenId,
+        accountId: viewerAccountId,
+        historyHref: `${window.location.pathname}${window.location.search}`,
+      });
+    }
+    onOpenChange(false);
   }, [
-    open,
-    mode,
-    playables.length,
-    readables.length,
     bookPdf,
     collectionId,
+    cover,
+    creatorId,
+    mode,
+    onOpenChange,
+    open,
+    openRead,
+    readables,
+    title,
     tokenId,
+    viewerAccountId,
+    writingFormat,
   ]);
 
   const dismissThread = useCallback(() => {
@@ -293,7 +294,6 @@ export function ScarceFeedMediumSheet({
   }, [threadOpen, onDismissThread]);
 
   const name = title.trim() || 'Drop';
-  const canReadWriting = true;
   const inlineSvg = coverSvg?.trim() ? inlineSvgMarkup(coverSvg.trim()) : null;
   const rasterCover = cover?.trim() || null;
   const rasterCoverSrcSet = ipfsImgSrcSet(rasterCover, SCARCE_HERO_WIDTHS);
@@ -366,43 +366,6 @@ export function ScarceFeedMediumSheet({
     );
   }
 
-  if (immersiveWriting) {
-    return (
-      <WritingReadSheet
-        open={open}
-        onClose={() => onOpenChange(false)}
-        onClosed={onClosed}
-        title={name}
-        cover={rasterCover}
-        coverSvg={coverSvg}
-        collectionId={collectionId?.trim() || ''}
-        tokenId={tokenId}
-        accountId={viewerAccountId}
-        creatorId={creatorId}
-        readables={readables}
-        bookPdf={bookPdf}
-        writingFormat={writingFormat}
-        textAlign={hydratedTextAlign}
-        canRead={canReadWriting}
-        lockedHint={
-          !collectionId?.trim() ? 'Open the Drop to read this release.' : ''
-        }
-        footer={postChrome}
-        threadOpen={threadOpen}
-        onDismissThread={dismissThread}
-        pane={
-          <FeedFaceThreadPane
-            open={Boolean(open && threadOpen)}
-            onDismiss={dismissThread}
-            author={threadAuthor}
-            postId={threadPostId}
-            initialRoot={threadRoot}
-          />
-        }
-      />
-    );
-  }
-
   if (isOverlay) {
     const threadActive = Boolean(open && threadOpen);
     const slideClass = [
@@ -437,7 +400,7 @@ export function ScarceFeedMediumSheet({
             : undefined
         }
       >
-        { }
+        {}
         <div className="scarce-thought-body" onClick={handleArtTap}>
           <div className="scarce-thought-stage">{coverArt}</div>
         </div>

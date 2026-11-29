@@ -46,10 +46,11 @@ describe('drop cover expand wiring', () => {
   });
 
   it('opens listed-article Read in the folio reader on the drop', () => {
-    expect(panel).toContain('WritingReadSheet');
     expect(panel).toContain('hydrateWritingManifest(view)');
     expect(panel).toContain('openRead({');
-    expect(panel).toContain('setWritingReadOpen(true)');
+    expect(panel).not.toContain('WritingReadSheet');
+    expect(panel).not.toContain('setWritingReadOpen');
+    expect(panel).toContain('COLLECTION_READ_QUERY');
     expect(panel).toContain('prefetchDropRead');
     expect(panel).not.toContain('router.push(listedArticleHref)');
     expect(panel).not.toContain('openPostThread({ href: listedArticleHref })');
