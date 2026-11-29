@@ -15966,7 +15966,9 @@ a.os-surface-row,
    * The page drawer keeps the dock via keepDock (data-keep-dock) — any sheet
    * without it tucks the dock, including sheets opened above the drawer.
    * A media face keeps the dock only after Reply opens (data-keep-dock).
-   * An article left open on the hidden Home feed is not a sheet on this page.
+   * Bare place Read is a real slide-over without keepDock, so the CSS tuck
+   * above owns the pill; covered underlays are excluded via
+   * [data-feed-session=covered].
    */
 
   /* Video transport / reply write — above media-face slide (z ~80). */

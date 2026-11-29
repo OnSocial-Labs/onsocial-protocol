@@ -30,6 +30,22 @@ describe('feed scroll clearance', () => {
     );
   });
 
+  it('kills pill hits while the dock CSS-tucks; dock PE alone is not enough', () => {
+    // .portfolio-summon sets pointer-events: auto, so the tuck rule on the
+    // dock leaves Back/compose tappable unless these pill selectors remain.
+    expect(globalsCss).toMatch(
+      /\.portfolio-summon \{\s*pointer-events:\s*auto;/
+    );
+    const peNoneBlock = globalsCss.match(
+      /\.portfolio-about-still-open img,\s*\n\s*\.leaderboard-row--skeleton,[\s\S]*?pointer-events:\s*none;/
+    )?.[0];
+    expect(peNoneBlock).toBeTruthy();
+    expect(peNoneBlock).toContain("data-os-slide-over='true'");
+    expect(peNoneBlock).toContain('glass-sheet-root:not([data-keep-dock');
+    expect(peNoneBlock).toContain('os-launcher-root');
+    expect(peNoneBlock).toContain('.portfolio-summon');
+  });
+
   it('reserves collage and quote frames before the file arrives', () => {
     expect(globalsCss).toMatch(
       /\.post-media-strip\.is-collage \.post-media-element \{[^}]*position:\s*absolute;/
