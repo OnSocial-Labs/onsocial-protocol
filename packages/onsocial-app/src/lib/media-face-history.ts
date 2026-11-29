@@ -9,6 +9,8 @@ import {
   nativeHistoryPushState,
   nativeHistoryReplaceState,
   setAbsorbMediaFaceOnPlaceTake,
+  setMediaFaceClaimCountReader,
+  setNoteMediaFaceHistoryPop,
 } from '@/lib/place-history';
 
 const MEDIA_FACE_STATE_KEY = 'onsocialMediaFace';
@@ -70,12 +72,12 @@ export function claimMediaFaceHistory(key: string): void {
   const id = key.trim();
   if (!id || claimed.has(id)) return;
   claimed.add(id);
-  // Place already owns the top entry — stay under it without a twin push.
-  if (historyHasPlaceLayer()) return;
   if (historyHasMediaFace()) {
     nativeHistoryReplaceState(withMediaFaceHistoryState(id), currentHref());
     return;
   }
+  // Push on top of a place layer when the face is the visual top, or on the
+  // underlay when the place stack is empty. Never silently skip the seat.
   nativeHistoryPushState(withMediaFaceHistoryState(id), currentHref());
   mediaFaceSeatPushed = true;
 }
@@ -98,6 +100,8 @@ export function absorbMediaFaceHistoryClaims(): void {
 }
 
 setAbsorbMediaFaceOnPlaceTake(absorbMediaFaceHistoryClaims);
+setMediaFaceClaimCountReader(() => claimed.size);
+setNoteMediaFaceHistoryPop(noteMediaFaceHistoryPop);
 
 export function releaseMediaFaceHistory(key: string): void {
   if (typeof window === 'undefined') return;
@@ -136,9 +140,14 @@ export function releaseMediaFaceHistory(key: string): void {
   });
 }
 
-/** True when a media face owns the top Back and the place stack is empty. */
+/**
+ * True when a media face owns the top of history. Place stack length is
+ * ignored when the history top is a media-face seat (face over place).
+ */
 export function mediaFaceOwnsBack(placeStackLength: number): boolean {
-  return placeStackLength === 0 && claimed.size > 0;
+  if (claimed.size === 0) return false;
+  if (historyHasMediaFace()) return true;
+  return placeStackLength === 0;
 }
 
 /** Test hook — claims must not leak between specs. */

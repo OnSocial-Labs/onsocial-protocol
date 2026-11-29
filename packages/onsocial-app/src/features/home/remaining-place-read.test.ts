@@ -67,6 +67,14 @@ describe('remaining place reads', () => {
     );
     expect(returnToPost).toContain('setStack(nextStack)');
     expect(returnToPost).toContain('stackRef.current = nextStack');
+    // closeTop peels a media face above a place before the place stack.
+    const closeTop = layer.slice(
+      layer.indexOf('guard.closeTop = () => {'),
+      layer.indexOf('guard.onPop = () => {')
+    );
+    expect(closeTop.indexOf('mediaFaceOwnsBack')).toBeLessThan(
+      closeTop.indexOf('stackRef.current.length > 0')
+    );
 
     expect(card).toContain("if (mode === 'writing')");
     expect(card).toContain('openDropWriting(coverSvg)');

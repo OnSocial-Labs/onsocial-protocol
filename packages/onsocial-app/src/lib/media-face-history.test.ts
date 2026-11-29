@@ -45,9 +45,23 @@ describe('media face occupying history', () => {
     vi.resetModules();
   });
 
-  it('owns Back only when the place stack is empty', () => {
+  it('owns Back when a claim is live, including over a place stack', async () => {
     expect(mediaFaceOwnsBack(0)).toBe(false);
     expect(mediaFaceOwnsBack(1)).toBe(false);
+    vi.resetModules();
+    const { historyBag } = stubUnderlayHistory();
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    history.claimMediaFaceHistory('face:over-place');
+    expect(history.mediaFaceOwnsBack(0)).toBe(true);
+    expect(history.mediaFaceOwnsBack(2)).toBe(true);
+    historyBag.state = {
+      __NA: true,
+      onsocialPostLayer: true,
+      onsocialPostLayerDepth: 1,
+    };
+    // Place on top — face claim alone does not own Back without a media flag.
+    expect(history.mediaFaceOwnsBack(1)).toBe(false);
   });
 
   it('claims a seat without bumping place depth', async () => {
@@ -69,33 +83,30 @@ describe('media face occupying history', () => {
     expect(history.mediaFaceOwnsBack(0)).toBe(true);
   });
 
-  it('claims once per key and releases without a second twin push', async () => {
+  it('pushes a media seat on top of an open place layer', async () => {
     vi.resetModules();
-    const { protoPush, back } = stubUnderlayHistory();
-    // Place already owns the entry — face claims without a push.
-    const historyBagState = {
+    const { protoPush, historyBag } = stubUnderlayHistory();
+    historyBag.state = {
       __NA: true,
       onsocialPostLayer: true,
       onsocialPostLayerDepth: 1,
     };
-    (
-      window as unknown as { history: { state: object } }
-    ).history.state = historyBagState;
-
+    const place = await import('./place-history');
     const history = await import('./media-face-history');
     history.clearMediaFaceHistoryClaimsForTests();
+    place.getPlaceHistoryGuard().depth = 1;
     history.claimMediaFaceHistory('alice.near/1');
     history.claimMediaFaceHistory('alice.near/1');
     expect(history.mediaFaceHistoryClaimCount()).toBe(1);
-    expect(protoPush).not.toHaveBeenCalled();
-    expect(history.mediaFaceOwnsBack(0)).toBe(true);
-    expect(history.mediaFaceOwnsBack(1)).toBe(false);
-
-    history.noteMediaFaceHistoryPop();
-    history.releaseMediaFaceHistory('alice.near/1');
-    expect(history.mediaFaceHistoryClaimCount()).toBe(0);
-    await Promise.resolve();
-    expect(back).not.toHaveBeenCalled();
+    expect(protoPush).toHaveBeenCalledTimes(1);
+    expect(
+      (historyBag.state as { onsocialMediaFace?: boolean }).onsocialMediaFace
+    ).toBe(true);
+    expect(
+      (historyBag.state as { onsocialPostLayer?: boolean }).onsocialPostLayer
+    ).toBeUndefined();
+    expect(history.mediaFaceOwnsBack(1)).toBe(true);
+    expect(place.getPlaceHistoryGuard().depth).toBe(1);
   });
 
   it('replaces the media-face key in place — never a twin push on re-key', async () => {
@@ -127,9 +138,9 @@ describe('media face occupying history', () => {
     expect(protoPush).toHaveBeenCalledTimes(1);
   });
 
-  it('lets place take the media-face seat without a queued back', async () => {
+  it('pushes place on top of a live face seat (yield) without absorbing', async () => {
     vi.resetModules();
-    const { back, historyBag } = stubUnderlayHistory();
+    const { back, historyBag, protoPush } = stubUnderlayHistory();
     const place = await import('./place-history');
     const history = await import('./media-face-history');
     history.clearMediaFaceHistoryClaimsForTests();
@@ -138,7 +149,34 @@ describe('media face occupying history', () => {
       (historyBag.state as { onsocialMediaFace?: boolean }).onsocialMediaFace
     ).toBe(true);
     place.pushPlaceLayer('/@a.near/posts/1');
+    // Face claim stays; place is a new entry on top.
+    expect(history.mediaFaceHistoryClaimCount()).toBe(1);
+    expect(protoPush).toHaveBeenCalledTimes(2);
+    expect(
+      (historyBag.state as { onsocialPostLayer?: boolean }).onsocialPostLayer
+    ).toBe(true);
+    expect(
+      (historyBag.state as { onsocialMediaFace?: boolean }).onsocialMediaFace
+    ).toBeUndefined();
+    expect(place.getPlaceHistoryGuard().depth).toBe(1);
+    await Promise.resolve();
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('converts an orphan media flag into a place seat', async () => {
+    vi.resetModules();
+    const { back, historyBag, protoReplace } = stubUnderlayHistory();
+    historyBag.state = {
+      __NA: true,
+      onsocialMediaFace: true,
+      onsocialMediaFaceKey: 'stale',
+    };
+    const place = await import('./place-history');
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    place.pushPlaceLayer('/@a.near/posts/1');
     expect(history.mediaFaceHistoryClaimCount()).toBe(0);
+    expect(protoReplace).toHaveBeenCalled();
     expect(
       (historyBag.state as { onsocialPostLayer?: boolean }).onsocialPostLayer
     ).toBe(true);
@@ -153,7 +191,6 @@ describe('media face occupying history', () => {
   it('does not history.back on a leaked media-face flag it never pushed', async () => {
     vi.resetModules();
     const { back, historyBag } = stubUnderlayHistory();
-    // Prior drop entry still carries a media-face flag after place cleared.
     historyBag.state = {
       __NA: true,
       onsocialMediaFace: true,
@@ -162,7 +199,6 @@ describe('media face occupying history', () => {
     const history = await import('./media-face-history');
     history.clearMediaFaceHistoryClaimsForTests();
     history.claimMediaFaceHistory('face:feed-audio');
-    // Replace onto leaked seat — must not mark a push we would later peel.
     expect(back).not.toHaveBeenCalled();
     history.releaseMediaFaceHistory('face:feed-audio');
     await Promise.resolve();

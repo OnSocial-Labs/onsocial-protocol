@@ -2124,14 +2124,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     guard.closeTop = () => {
       // The sheet is already animating closed. Another Back must not leave the page.
       if (closingIdRef.current) return true;
-      if (stackRef.current.length > 0) return closePostThread();
-      // Media face (video / play-audio) is an occupying screen — not place depth.
-      // Claim stays through the exit slide — swallow Back until open flips.
+      // Topmost surface owns Back. A media face above a place peels first.
+      // In-app Back: releaseMediaFaceHistory peels the seat. Browser popstate
+      // must call noteMediaFaceHistoryPop before closeTop (already peeled).
       if (mediaFaceOwnsBack(stackRef.current.length)) {
-        noteMediaFaceHistoryPop();
         requestCloseTopOsMediaFace();
         return true;
       }
+      if (stackRef.current.length > 0) return closePostThread();
       return false;
     };
     guard.onPop = () => {

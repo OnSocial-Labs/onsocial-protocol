@@ -217,9 +217,29 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           }
           return;
         }
+        /*
+         * After Back, event.state is the landing entry. A live face claim with
+         * no media flag on the landing means the peeled entry was the face
+         * (including a face that sat above a place). Close the face only.
+         * Landing on a media flag with place depth still owed means the
+         * peeled entry was the place above a yielded face — onPop below.
+         */
+        const landing = event.state;
+        const landingHasMedia = Boolean(
+          landing &&
+            typeof landing === 'object' &&
+            (landing as { onsocialMediaFace?: unknown }).onsocialMediaFace
+        );
+        if (readMediaFaceClaimCount() > 0 && !landingHasMedia) {
+          // Browser already peeled the media seat — suppress release back.
+          noteMediaFacePop?.();
+          if (guard!.closeTop()) {
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+          }
+          return;
+        }
         if (guard!.depth <= 0) {
-          // Media-face seat is not place depth. closeTop closes the face and
-          // swallows App Router when a claim is live.
           if (guard!.closeTop()) {
             event.stopImmediatePropagation();
             event.stopPropagation();
@@ -348,24 +368,39 @@ function deferPlaceWrite(run: () => void): boolean {
   return true;
 }
 
-/** Optional absorb when place takes a media-face history seat (avoids a cycle). */
+/** Optional hooks from media-face-history (avoids an import cycle). */
 let absorbMediaFaceOnPlaceTake: (() => void) | null = null;
+let readMediaFaceClaimCount: () => number = () => 0;
+let noteMediaFacePop: (() => void) | null = null;
 
 export function setAbsorbMediaFaceOnPlaceTake(fn: (() => void) | null): void {
   absorbMediaFaceOnPlaceTake = fn;
 }
 
+export function setMediaFaceClaimCountReader(fn: () => number): void {
+  readMediaFaceClaimCount = fn;
+}
+
+export function setNoteMediaFaceHistoryPop(fn: (() => void) | null): void {
+  noteMediaFacePop = fn;
+}
+
 export function pushPlaceLayer(href: string): void {
   if (deferPlaceWrite(() => pushPlaceLayer(href))) return;
   const guard = getPlaceHistoryGuard();
-  // A media-face seat under an empty place stack becomes this place entry.
-  if (
-    guard.depth <= 0 &&
+  const mediaOnTop =
     typeof window !== 'undefined' &&
     window.history.state &&
     typeof window.history.state === 'object' &&
-    (window.history.state as { onsocialMediaFace?: unknown }).onsocialMediaFace
-  ) {
+    Boolean(
+      (window.history.state as { onsocialMediaFace?: unknown }).onsocialMediaFace
+    );
+  /*
+   * Contract: place above a face closes first; the face keeps its entry
+   * underneath. Push on top while claims are live. Convert (replace) only
+   * when the face already released and left an orphan media flag.
+   */
+  if (guard.depth <= 0 && mediaOnTop && readMediaFaceClaimCount() === 0) {
     absorbMediaFaceOnPlaceTake?.();
     nativeHistoryReplaceState(withPlaceLayerHistoryState(1), href);
     noteTopPlaceHref(href, 1);
