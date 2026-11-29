@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { setE2eGraphWriting } from './helpers/e2e-graph';
 import {
   dismissNextDevOverlay,
@@ -61,6 +61,7 @@ test.describe('article reader commerce', () => {
         })
       )
       .toBe(true);
+    expect(await dockBackHit(dock)).not.toBe('back');
 
     await page.goBack();
     await expect(reader).toHaveCount(0);
@@ -70,6 +71,13 @@ test.describe('article reader commerce', () => {
     await expect
       .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
       .toBe('1');
+    await expect.poll(() => dockBackHit(dock)).toBe('back');
+    await expect(
+      dock.getByRole('button', { name: 'Back', exact: true })
+    ).toBeVisible();
+    await expect(
+      dock.getByRole('button', { name: 'Mint', exact: true })
+    ).toBeVisible();
 
     await page.goBack();
     await expect(drop).toHaveCount(0);
@@ -126,6 +134,21 @@ async function openNightRead(page: Page) {
   const reader = page.locator('[data-os-slide-over="true"].feed-article-slide');
   await expect(reader).toBeVisible({ timeout: 15_000 });
   return { drop, reader };
+}
+
+/** 'back' when the centre of dock Back is the button or a child of it. */
+async function dockBackHit(dock: Locator): Promise<'back' | 'other'> {
+  return dock.evaluate((el) => {
+    const back = el.querySelector('.portfolio-summon-back');
+    if (!(back instanceof HTMLElement)) return 'other';
+    const rect = back.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2
+    );
+    if (!top) return 'other';
+    return top === back || back.contains(top) ? 'back' : 'other';
+  });
 }
 
 function accountPattern(accountId: string): string {

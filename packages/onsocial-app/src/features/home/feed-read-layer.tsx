@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
+import { setReadReplyDock } from '@/features/home/reader-dock-back';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { FeedArticleReadScreen } from '@/features/home/feed-article-read-screen';
 import { useFeedReadBridge } from '@/features/home/feed-read-bridge';
@@ -44,6 +45,10 @@ export function FeedReadLayerScreen({
   const profiles = usePostAuthorProfiles([face.body.accountId]);
   const { accountId: viewerAccountId } = useAppWallet();
   const [threadOpen, setThreadOpen] = useState(false);
+  useLayoutEffect(() => {
+    setReadReplyDock(open && !parked && threadOpen);
+    return () => setReadReplyDock(false);
+  }, [open, parked, threadOpen]);
   const renderedZ = resolveGlassSheetZIndex(zIndex, openedAboveMediaFace);
   const authorProfile =
     profiles[face.body.accountId] ??

@@ -17,6 +17,7 @@ import {
 } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
+import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import type { PostRow } from '@onsocial/sdk';
 import {
   ChevronLeftIcon,
@@ -39,6 +40,8 @@ import {
   type FeedReadFace,
 } from '@/features/home/feed-read-face';
 import { FeedReadLayerScreen } from '@/features/home/feed-read-layer';
+import { readerDockBackLive } from '@/features/home/reader-dock-back';
+import { useReadReplyDock } from '@/hooks/use-read-reply-dock';
 import { PostQuotesTrackHostProvider } from '@/features/home/post-quotes-track-host';
 import { PostQuotesPageSkeleton } from '@/features/home/post-quotes-skeleton';
 import { PostThreadPageSkeleton } from '@/features/home/post-skeleton';
@@ -2115,11 +2118,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     setOpenFeedReadKey(feedReadKey);
     return () => setOpenFeedReadKey(null);
   }, [feedReadKey]);
-  const readerDockLive =
-    ((topPlace?.kind === 'post' || topPlace?.kind === 'quotes') ||
-      topPlace?.kind === 'read') &&
-    topOpen &&
-    !onProfileHop;
+  const writePinned = useWriteDockPinned();
+  const readReplyDock = useReadReplyDock();
+  const readerDockLive = readerDockBackLive({
+    kind: topPlace?.kind ?? null,
+    topOpen,
+    onProfileHop,
+    readDockVisible: writePinned || readReplyDock,
+  });
   useClaimPlaceLayerDockBack(
     readerDockLive,
     readerDockLive

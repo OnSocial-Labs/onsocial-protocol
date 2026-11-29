@@ -7,6 +7,7 @@ import {
   feedReadResumeDue,
   readPlaceHref,
 } from './feed-read-face';
+import { readerDockBackLive } from './reader-dock-back';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -20,10 +21,29 @@ describe('feed read place', () => {
     ).toBe('/collection/night-essay');
   });
 
-  it('claims dock Back for every place Read', () => {
-    const layer = readFileSync(join(here, 'post-thread-layer.tsx'), 'utf8');
-    expect(layer).toContain("topPlace?.kind === 'read'");
-    expect(layer).toContain('historyHref?: string | null');
+  it('claims dock Back for a Read only while the pill is on screen', () => {
+    const bare = {
+      kind: 'read' as const,
+      topOpen: true,
+      onProfileHop: false,
+      readDockVisible: false,
+    };
+    expect(readerDockBackLive(bare)).toBe(false);
+    expect(readerDockBackLive({ ...bare, readDockVisible: true })).toBe(true);
+    expect(
+      readerDockBackLive({ ...bare, readDockVisible: true, topOpen: false })
+    ).toBe(false);
+    expect(
+      readerDockBackLive({
+        ...bare,
+        readDockVisible: true,
+        onProfileHop: true,
+      })
+    ).toBe(false);
+    expect(readerDockBackLive({ ...bare, kind: 'post' })).toBe(true);
+    expect(readerDockBackLive({ ...bare, kind: 'quotes' })).toBe(true);
+    expect(readerDockBackLive({ ...bare, kind: 'drop' })).toBe(false);
+    expect(readerDockBackLive({ ...bare, kind: null })).toBe(false);
   });
 
   it('covers the home column from place depth and paints the feed reader on the stack', () => {
