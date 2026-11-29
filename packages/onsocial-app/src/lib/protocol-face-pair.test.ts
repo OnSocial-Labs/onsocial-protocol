@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { GOVERNANCE_DAO_ACCOUNT, TREASURY_DAO_ACCOUNT } from '@/lib/app-config';
 import {
   protocolFacePairIndex,
   protocolFacePairKindFromPager,
-  protocolFacePairLayoutTop,
   protocolFacePairProgress,
   protocolFacePairSibling,
   protocolFacePairThumbBox,
@@ -30,7 +32,7 @@ describe('protocol face pair', () => {
     expect(protocolFacePairKindFromPager(195, 390)).toBe('treasury');
   });
 
-  it('slides the pill fill between the two words', () => {
+  it('slides the fill between the two words', () => {
     const boxes = [
       { left: 2, width: 80 },
       { left: 86, width: 70 },
@@ -46,15 +48,51 @@ describe('protocol face pair', () => {
     });
     expect(protocolFacePairThumbBox(0, [])).toBeNull();
   });
+});
 
-  it('measures pill top from layout, ignoring a transformed ancestor', () => {
-    const pair = { offsetTop: 0, offsetParent: null };
-    const identity = { offsetTop: 120, offsetParent: pair };
-    const spacer = { offsetTop: 48, offsetParent: identity };
-    expect(protocolFacePairLayoutTop(spacer, pair)).toBe(168);
-    expect(protocolFacePairLayoutTop(spacer, spacer)).toBe(0);
-    expect(
-      protocolFacePairLayoutTop(spacer, { offsetTop: 0, offsetParent: null })
-    ).toBeNull();
+describe('protocol face pair chrome', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const read = (rel: string) =>
+    readFileSync(join(here, rel), 'utf8');
+
+  it('kills focus on the off-screen face and moves it with the kind tab', () => {
+    const pair = read('../components/portfolio/protocol-face-pair.tsx');
+    const kind = read('../components/portfolio/portfolio-dao-kind-switch.tsx');
+    expect(pair).toContain('page.inert = !on');
+    expect(pair).toContain('inert={settled === \'governance\' ? undefined : true}');
+    expect(pair).toContain(
+      '`.protocol-face-page[data-face="${next}"] [role="tab"][data-kind="${next}"]`'
+    );
+    expect(pair).toContain('focus({ preventScroll: true })');
+    expect(kind).toContain('tabIndex={settledGovernance ? 0 : -1}');
+    expect(kind).toContain('tabIndex={!settledGovernance ? 0 : -1}');
+  });
+
+  it('keeps pair hero height inside components so short-screen caps can shrink', () => {
+    const css = read('../app/globals.css');
+    // Fixed rem outside @layer would beat min(30svh, 15rem) and clip identity.
+    expect(css).not.toMatch(
+      /\.protocol-face-pair[^{]*\{[\s\S]*?--portfolio-hero-height:\s*17rem/
+    );
+    const unlayeredPairHero = css.split('@layer components')[0];
+    expect(unlayeredPairHero).not.toContain(
+      '.protocol-face-pair .portfolio-frame[data-mood-only'
+    );
+    expect(unlayeredPairHero).not.toContain(
+      '.protocol-face-pair .portfolio-hero-band'
+    );
+    expect(css).toContain('.protocol-face-pair .portfolio-hero-band');
+    expect(css).toContain('--portfolio-hero-height: min(30svh, 15rem)');
+  });
+
+  it('does not resurrect the off-screen face kind switch', () => {
+    const css = read('../app/globals.css');
+    expect(css).toContain(
+      '.protocol-face-page:not(.is-active) .portfolio-os-layer'
+    );
+    // visibility:visible on the switch undoes the parent hide (both tabs stack).
+    expect(css).not.toMatch(
+      /\.protocol-face-pair\s+\.protocol-face-page\s+\.portfolio-entity-kind-switch\s*\{[^}]*visibility:\s*visible/
+    );
   });
 });

@@ -17,19 +17,15 @@ import type { ProtocolFaceDaoKind } from '@/lib/portfolio-dao-entity';
 import {
   protocolFacePairIndex,
   protocolFacePairKindFromPager,
-  protocolFacePairLayoutTop,
   protocolFacePairProgress,
   protocolFacePairThumbBox,
 } from '@/lib/protocol-face-pair';
 import { replaceBrowserUrl } from '@/lib/sync-browser-url-query';
 
-const ProtocolFacePairInsetContext = createContext(false);
 const ProtocolFacePairActiveContext = createContext<string | null>(null);
-
-/** True while this face is sliding inside the Governance / Treasury pair. */
-export function useProtocolFacePairInset(): boolean {
-  return useContext(ProtocolFacePairInsetContext);
-}
+const ProtocolFacePairSelectContext = createContext<
+  ((kind: ProtocolFaceDaoKind) => void) | null
+>(null);
 
 /**
  * Account id of the face currently settled in the pair.
@@ -37,6 +33,15 @@ export function useProtocolFacePairInset(): boolean {
  */
 export function useProtocolFacePairActiveAccount(): string | null {
   return useContext(ProtocolFacePairActiveContext);
+}
+
+/**
+ * Soft-switch faces without a full navigation. Null outside the pair.
+ */
+export function useProtocolFacePairSelect():
+  | ((kind: ProtocolFaceDaoKind) => void)
+  | null {
+  return useContext(ProtocolFacePairSelectContext);
 }
 
 const PAIR_ACCOUNT: Record<ProtocolFaceDaoKind, string> = {
@@ -56,13 +61,14 @@ function placeProtocolFaceChrome(pair: HTMLElement, pager: HTMLElement): void {
     pager.scrollLeft,
     pager.clientWidth
   );
-  const pill = pair.querySelector<HTMLElement>('.protocol-face-pair-pill');
-  const buttons = pill
-    ? [...pill.querySelectorAll<HTMLElement>('[role="tab"]')]
-    : [];
-  const thumb = pill?.querySelector<HTMLElement>('.protocol-face-pair-thumb');
-  const sample = buttons[0];
-  if (pill && thumb && sample) {
+  const switches = [
+    ...pair.querySelectorAll<HTMLElement>('.portfolio-entity-kind-switch'),
+  ];
+  for (const track of switches) {
+    const buttons = [...track.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const thumb = track.querySelector<HTMLElement>('.protocol-face-pair-thumb');
+    const sample = buttons[0];
+    if (!thumb || !sample) continue;
     const box = protocolFacePairThumbBox(
       progress,
       buttons.map((button) => ({
@@ -70,31 +76,10 @@ function placeProtocolFaceChrome(pair: HTMLElement, pager: HTMLElement): void {
         width: button.offsetWidth,
       }))
     );
-    if (box) {
-      thumb.style.width = `${box.width}px`;
-      thumb.style.height = `${sample.offsetHeight}px`;
-      thumb.style.transform = `translate3d(${box.left}px, ${sample.offsetTop}px, 0)`;
-    }
-  }
-
-  const pages = [...pair.querySelectorAll<HTMLElement>('.protocol-face-page')];
-  const tops = pages.map((page) => {
-    const spacer = page.querySelector<HTMLElement>(
-      '.portfolio-entity-kind-switch'
-    );
-    if (!spacer || spacer.offsetWidth <= 0 || spacer.offsetHeight <= 0) {
-      return null;
-    }
-    return protocolFacePairLayoutTop(spacer, pair);
-  });
-  const from = tops[0];
-  const to = tops[1];
-  // Either face can still be streaming. Place from the one that is here.
-  const start = from ?? to;
-  const end = to ?? from;
-  if (pill && start != null && end != null) {
-    pill.style.top = `${start + (end - start) * progress}px`;
-    pill.dataset.placed = 'true';
+    if (!box) continue;
+    thumb.style.width = `${box.width}px`;
+    thumb.style.height = `${sample.offsetHeight}px`;
+    thumb.style.transform = `translate3d(${box.left}px, ${sample.offsetTop}px, 0)`;
   }
 
   const settled = protocolFacePairKindFromPager(
@@ -116,10 +101,12 @@ function placeProtocolFaceChrome(pair: HTMLElement, pager: HTMLElement): void {
       computed.getPropertyValue('--mood-muted')
     );
   }
-  for (const page of pages) {
+  for (const page of pair.querySelectorAll<HTMLElement>('.protocol-face-page')) {
     const on = page.dataset.face === settled;
     page.classList.toggle('is-active', on);
     page.setAttribute('aria-hidden', on ? 'false' : 'true');
+    // Off-screen face must leave the tab order; aria-hidden alone does not.
+    page.inert = !on;
   }
 }
 
@@ -132,9 +119,9 @@ export function ProtocolFacePairFallback() {
 }
 
 /**
- * Governance and Treasury stay mounted side by side. The words stay; the
- * faces slide. The address updates when the slide settles, without a new
- * page load, so each face keeps its place.
+ * Governance and Treasury stay mounted side by side. The kind switch lives
+ * in each face's identity line (with avatar and name). Faces slide; the
+ * address updates when the slide settles, without a new page load.
  */
 export function ProtocolFacePair({
   activeAccountId,
@@ -246,58 +233,30 @@ export function ProtocolFacePair({
       selectingRef.current = true;
       sourceRef.current = 'select';
       publishSettled(next);
+      // Focus the on-screen tab so the next Tab cannot slide back via the
+      // off-screen control that still held focus after the click.
+      requestAnimationFrame(() => {
+        pairRef.current
+          ?.querySelector<HTMLElement>(
+            `.protocol-face-page[data-face="${next}"] [role="tab"][data-kind="${next}"]`
+          )
+          ?.focus({ preventScroll: true });
+      });
     },
     [publishSettled]
   );
 
   return (
-    <ProtocolFacePairInsetContext.Provider value={true}>
+    <ProtocolFacePairSelectContext.Provider value={selectKind}>
       <ProtocolFacePairActiveContext.Provider value={PAIR_ACCOUNT[settled]}>
         <div ref={pairRef} className="protocol-face-pair">
-          <div
-            className="portfolio-entity-kind portfolio-entity-kind-switch protocol-face-pair-pill"
-            role="tablist"
-            aria-label="Protocol DAO"
-            onKeyDown={(event) => {
-              if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') {
-                return;
-              }
-              event.preventDefault();
-              selectKind(
-                event.key === 'ArrowRight' ? 'treasury' : 'governance'
-              );
-            }}
-          >
-            <span className="protocol-face-pair-thumb" aria-hidden />
-            <button
-              type="button"
-              role="tab"
-              id="protocol-face-tab-governance"
-              aria-selected={settled === 'governance'}
-              aria-controls="protocol-face-governance"
-              className={`portfolio-entity-kind-option${settled === 'governance' ? ' is-active' : ''}`}
-              onClick={() => selectKind('governance')}
-            >
-              Governance
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="protocol-face-tab-treasury"
-              aria-selected={settled === 'treasury'}
-              aria-controls="protocol-face-treasury"
-              className={`portfolio-entity-kind-option${settled === 'treasury' ? ' is-active' : ''}`}
-              onClick={() => selectKind('treasury')}
-            >
-              Treasury
-            </button>
-          </div>
           <div ref={pagerRef} className="protocol-face-pager os-scrollbar-none">
             <div
               id="protocol-face-governance"
               className={`protocol-face-page${settled === 'governance' ? ' is-active' : ''}`}
               data-face="governance"
               aria-hidden={settled === 'governance' ? undefined : true}
+              inert={settled === 'governance' ? undefined : true}
             >
               {governance}
             </div>
@@ -306,12 +265,13 @@ export function ProtocolFacePair({
               className={`protocol-face-page${settled === 'treasury' ? ' is-active' : ''}`}
               data-face="treasury"
               aria-hidden={settled === 'treasury' ? undefined : true}
+              inert={settled === 'treasury' ? undefined : true}
             >
               {treasury}
             </div>
           </div>
         </div>
       </ProtocolFacePairActiveContext.Provider>
-    </ProtocolFacePairInsetContext.Provider>
+    </ProtocolFacePairSelectContext.Provider>
   );
 }

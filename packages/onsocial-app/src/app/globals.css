@@ -725,8 +725,7 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
 }
 
 .glass-sheet-root.post-thread-sheet-parked,
-.protocol-face-page:not(.is-active) .portfolio-os-layer,
-.protocol-face-page .portfolio-entity-kind-switch {
+.protocol-face-page:not(.is-active) .portfolio-os-layer {
   visibility: hidden;
   pointer-events: none;
 }
@@ -1071,9 +1070,9 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   pointer-events: auto;
 }
 
-/* Governance / Treasury — one pair, words stay, faces slide.
-   Desktop width lives with the other phone-card rules so the next
-   face enters from the card edge, not the browser gutter. */
+/* Governance / Treasury — one pair, faces slide; kind switch is in the
+   identity line with avatar and name. Desktop width lives with the other
+   phone-card rules so the next face enters from the card edge. */
 .protocol-face-pair {
   position: relative;
   height: var(--portfolio-viewport-height, 100dvh);
@@ -1102,31 +1101,27 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   scroll-snap-stop: always;
 }
 
-.protocol-face-pair-pill {
-  position: absolute;
-  z-index: 1;
-  left: 50%;
-  transform: translateX(-50%);
-  visibility: hidden;
-}
-
 /*
- * Pill is a sibling of the pager; sheets portal into `.portfolio-frame`
- * inside the pager. Any pill z-index above the pager buries drawers and
- * overlay pages. Keep the pill above identity chrome only; lift the pager
- * for the whole mount of a hosted sheet or slide-over, including enter,
- * hug settle, and exit. `.is-visible` is absent for those paints.
+ * Sheets portal into `.portfolio-frame` inside the pager. Lift the pager
+ * for the whole mount of a hosted sheet or slide-over so drawers stay
+ * above identity chrome. `.is-visible` is absent for those paints.
  */
 .protocol-face-pair:has(.glass-sheet-root) .protocol-face-pager,
 .protocol-face-pair:has([data-os-slide-over='true']) .protocol-face-pager {
   z-index: 2;
 }
 
-.protocol-face-pair-pill[data-placed='true'] {
-  visibility: visible;
+/*
+ * Do not force visibility on `.portfolio-entity-kind-switch` here.
+ * Inactive faces hide via `.protocol-face-page:not(.is-active) .portfolio-os-layer
+ * { visibility: hidden }`. A child with `visibility: visible` resurrects and
+ * stacks both Governance/Treasury switches on top of the active page.
+ */
+.protocol-face-pair-switch {
+  position: relative;
 }
 
-.protocol-face-pair-pill .protocol-face-pair-thumb {
+.protocol-face-pair-switch .protocol-face-pair-thumb {
   position: absolute;
   z-index: 0;
   left: 0;
@@ -1136,7 +1131,7 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   background: var(--os-surface-fill);
 }
 
-.protocol-face-pair[data-mood] .protocol-face-pair-pill {
+.protocol-face-pair[data-mood] .protocol-face-pair-switch {
   background: transparent;
   box-shadow: none;
   color: color-mix(in srgb, var(--mood-muted) 72%, var(--mood-text));
@@ -1147,18 +1142,18 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
 }
 
 .protocol-face-pair[data-mood]
-  .protocol-face-pair-pill
+  .protocol-face-pair-switch
   .portfolio-entity-kind-option {
   color: color-mix(in srgb, var(--mood-muted) 58%, transparent);
 }
 
 .protocol-face-pair[data-mood]
-  .protocol-face-pair-pill
+  .protocol-face-pair-switch
   .portfolio-entity-kind-option.is-active {
   color: var(--mood-text);
 }
 
-.protocol-face-pair-pill .portfolio-entity-kind-option {
+.protocol-face-pair-switch .portfolio-entity-kind-option {
   position: relative;
   z-index: 1;
   border: 0;
@@ -1166,7 +1161,7 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   cursor: pointer;
 }
 
-.protocol-face-pair-pill .portfolio-entity-kind-option.is-active {
+.protocol-face-pair-switch .portfolio-entity-kind-option.is-active {
   background: transparent;
 }
 
@@ -5310,6 +5305,17 @@ a.os-surface-row,
       --portfolio-hero-height: min(40svh, 20rem);
       --portfolio-cover-content-lift: 1.25rem;
     }
+  }
+
+  /*
+   * Pair faces share the layered hero tokens above (including short-screen
+   * caps). Lock the band to content-start so the kind line stays put while
+   * the pager slides — stay inside this layer so the cap can still shrink.
+   */
+  .protocol-face-pair .portfolio-hero-band {
+    flex: 0 0 var(--portfolio-content-start);
+    min-height: var(--portfolio-content-start);
+    max-height: var(--portfolio-content-start);
   }
 
   /*
