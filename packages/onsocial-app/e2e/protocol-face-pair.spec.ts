@@ -33,8 +33,33 @@ async function parkFaceScroll(
     }, top);
 }
 
+/**
+ * Soft-slide the pair pager. Kind switch lives in the scrolled identity line,
+ * so while a face is parked the pager — not an off-screen tab — changes faces.
+ */
+async function slideProtocolFace(
+  page: Page,
+  kind: 'governance' | 'treasury'
+): Promise<void> {
+  const index = kind === 'governance' ? 0 : 1;
+  const account = kind === 'governance' ? GOVERNANCE : TREASURY;
+  await page.locator('.protocol-face-pager').evaluate((node, i) => {
+    (node as HTMLElement).style.scrollSnapType = 'none';
+    node.scrollLeft = i * node.clientWidth;
+  }, index);
+  await expect(page.getByRole('main')).toHaveAttribute(
+    'data-page-account',
+    account,
+    { timeout: 30_000 }
+  );
+}
+
+function faceSwitch(page: Page, face: 'governance' | 'treasury') {
+  return page.locator(`#protocol-face-${face} .protocol-face-pair-switch`);
+}
+
 test.describe('protocol face pair', () => {
-  test('click slides between Governance and Treasury on this page', async ({
+  test('slides between Governance and Treasury on this page', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -46,13 +71,12 @@ test.describe('protocol face pair', () => {
 
     const pair = page.locator('.protocol-face-pair');
     await expect(pair).toBeVisible();
+    await expect(faceSwitch(page, 'governance')).toBeVisible();
     await expect(
-      page.locator(
-        '#protocol-face-governance .protocol-face-pair-switch'
-      )
-    ).toBeVisible();
-    await expect(
-      page.getByRole('tab', { name: 'Governance', exact: true })
+      faceSwitch(page, 'governance').getByRole('tab', {
+        name: 'Governance',
+        exact: true,
+      })
     ).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('main')).toHaveAttribute(
       'data-page-account',
@@ -67,21 +91,20 @@ test.describe('protocol face pair', () => {
       node.dataset.e2eStay = '1';
     });
 
-    const governanceScroll = page.locator(
-      '#protocol-face-governance .portfolio-page'
-    );
-    expect(
-      await parkFaceScroll(page, 'protocol-face-governance', 200)
-    ).toBeGreaterThan(40);
-
-    await page.getByRole('tab', { name: 'Treasury', exact: true }).click();
+    // Tab click at rest — identity switch is on screen.
+    await faceSwitch(page, 'governance')
+      .getByRole('tab', { name: 'Treasury', exact: true })
+      .click();
     await expect(page).toHaveURL(
       new RegExp(`/@${TREASURY.replaceAll('.', '\\.')}/?$`)
     );
     await expect(pair).toHaveAttribute('data-e2e-stay', '1');
     expect(await page.evaluate(() => history.length)).toBe(historyBefore);
     await expect(
-      page.getByRole('tab', { name: 'Treasury', exact: true })
+      faceSwitch(page, 'treasury').getByRole('tab', {
+        name: 'Treasury',
+        exact: true,
+      })
     ).toHaveAttribute('aria-selected', 'true');
     await expect(
       page.locator('#protocol-face-treasury .portfolio-name')
@@ -93,6 +116,23 @@ test.describe('protocol face pair', () => {
     await expect(
       page.getByRole('navigation', { name: 'DAO tools' })
     ).toHaveCount(1);
+
+    await faceSwitch(page, 'treasury')
+      .getByRole('tab', { name: 'Governance', exact: true })
+      .click();
+    await expect(page).toHaveURL(
+      new RegExp(`/@${GOVERNANCE.replaceAll('.', '\\.')}/?$`)
+    );
+
+    const governanceScroll = page.locator(
+      '#protocol-face-governance .portfolio-page'
+    );
+    expect(
+      await parkFaceScroll(page, 'protocol-face-governance', 200)
+    ).toBeGreaterThan(40);
+
+    // Parked identity is off-screen — pager swipe keeps face scroll.
+    await slideProtocolFace(page, 'treasury');
     expect(
       await governanceScroll.evaluate((node) => Math.round(node.scrollTop))
     ).toBeGreaterThan(40);
@@ -104,10 +144,7 @@ test.describe('protocol face pair', () => {
       await parkFaceScroll(page, 'protocol-face-treasury', 240)
     ).toBeGreaterThan(40);
 
-    await page.getByRole('tab', { name: 'Governance', exact: true }).click();
-    await expect(page).toHaveURL(
-      new RegExp(`/@${GOVERNANCE.replaceAll('.', '\\.')}/?$`)
-    );
+    await slideProtocolFace(page, 'governance');
     await expect
       .poll(() =>
         governanceScroll.evaluate((node) => Math.round(node.scrollTop))
@@ -119,7 +156,7 @@ test.describe('protocol face pair', () => {
 
     const pager = page.locator('.protocol-face-pager');
     const midThumb = await pager.evaluate(async (node) => {
-      node.style.scrollSnapType = 'none';
+      (node as HTMLElement).style.scrollSnapType = 'none';
       node.scrollLeft = node.clientWidth / 2;
       await new Promise((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)));
@@ -197,11 +234,12 @@ test.describe('protocol face pair', () => {
 
     const pair = page.locator('.protocol-face-pair');
     await expect(pair).toBeVisible();
+    await expect(faceSwitch(page, 'treasury')).toBeVisible({ timeout: 30_000 });
     await expect(
-      page.locator('#protocol-face-treasury .protocol-face-pair-switch')
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(
-      page.getByRole('tab', { name: 'Treasury', exact: true })
+      faceSwitch(page, 'treasury').getByRole('tab', {
+        name: 'Treasury',
+        exact: true,
+      })
     ).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('main')).toHaveAttribute(
       'data-page-account',
