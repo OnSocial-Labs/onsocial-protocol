@@ -47,7 +47,9 @@ test.describe('protocol face pair', () => {
     const pair = page.locator('.protocol-face-pair');
     await expect(pair).toBeVisible();
     await expect(
-      page.locator('.protocol-face-pair-pill[data-placed="true"]')
+      page.locator(
+        '#protocol-face-governance .protocol-face-pair-switch'
+      )
     ).toBeVisible();
     await expect(
       page.getByRole('tab', { name: 'Governance', exact: true })
@@ -122,11 +124,12 @@ test.describe('protocol face pair', () => {
       await new Promise((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)));
       });
-      const thumb = document.querySelector('.protocol-face-pair-thumb');
-      const governance = document.getElementById(
-        'protocol-face-tab-governance'
+      const track = document.querySelector(
+        '#protocol-face-governance .protocol-face-pair-switch'
       );
-      const treasury = document.getElementById('protocol-face-tab-treasury');
+      const thumb = track?.querySelector('.protocol-face-pair-thumb');
+      const governance = track?.querySelector('[data-kind="governance"]');
+      const treasury = track?.querySelector('[data-kind="treasury"]');
       const fill = thumb?.getBoundingClientRect();
       const from = governance?.getBoundingClientRect();
       const to = treasury?.getBoundingClientRect();
@@ -194,9 +197,8 @@ test.describe('protocol face pair', () => {
 
     const pair = page.locator('.protocol-face-pair');
     await expect(pair).toBeVisible();
-    // The pill stays hidden until the face spacer is measured.
     await expect(
-      page.locator('.protocol-face-pair-pill[data-placed="true"]')
+      page.locator('#protocol-face-treasury .protocol-face-pair-switch')
     ).toBeVisible({ timeout: 30_000 });
     await expect(
       page.getByRole('tab', { name: 'Treasury', exact: true })
