@@ -30,6 +30,22 @@ describe('feed scroll clearance', () => {
     );
   });
 
+  it('tucks the dock via one :has() policy, not a PE mega-list twin', () => {
+    // Authoritative tuck already sets pointer-events: none on the dock.
+    expect(globalsCss).toMatch(
+      /\.portfolio-summon-dock\.is-scroll-hidden(?=[^{}]*\{[^}]*?pointer-events:\s*none)/
+    );
+    const peNoneBlock = globalsCss.match(
+      /\.portfolio-about-still-open img,\s*\n\s*\.leaderboard-row--skeleton,[\s\S]*?pointer-events:\s*none;/
+    )?.[0];
+    expect(peNoneBlock).toBeTruthy();
+    expect(peNoneBlock).not.toContain("data-os-slide-over='true'");
+    expect(peNoneBlock).not.toContain(
+      'glass-sheet-root:not([data-keep-dock'
+    );
+    expect(peNoneBlock).not.toContain('os-launcher-root');
+  });
+
   it('reserves collage and quote frames before the file arrives', () => {
     expect(globalsCss).toMatch(
       /\.post-media-strip\.is-collage \.post-media-element \{[^}]*position:\s*absolute;/

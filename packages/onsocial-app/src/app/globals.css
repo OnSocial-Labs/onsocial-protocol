@@ -11156,46 +11156,6 @@ a.os-surface-row,
   .portfolio-about-still-open img,
   .leaderboard-row--skeleton,
   .lenis.lenis-scrolling iframe,
-  body:has(
-      [data-os-slide-over='true']:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
-    .portfolio-os-layer
-    > .portfolio-summon-dock
-    .portfolio-summon,
-  body:has(
-      [data-os-slide-over='true']:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
-    .os-app-screen
-    > .portfolio-summon-dock
-    .portfolio-summon,
-  body:has(
-      .os-slide-over[data-viewport='true']:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
-    .portfolio-summon-dock
-    .portfolio-summon,
-  body:has(
-      .glass-sheet-root:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
-    .portfolio-os-layer
-    > .portfolio-summon-dock
-    .portfolio-summon,
-  body:has(
-      .glass-sheet-root:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
-    .os-app-screen
-    > .portfolio-summon-dock
-    .portfolio-summon,
-  body:has(.os-launcher-root) .portfolio-summon-dock .portfolio-summon,
   .page-drawer-media-cover video {
     pointer-events: none;
   }
@@ -15966,7 +15926,9 @@ a.os-surface-row,
    * The page drawer keeps the dock via keepDock (data-keep-dock) — any sheet
    * without it tucks the dock, including sheets opened above the drawer.
    * A media face keeps the dock only after Reply opens (data-keep-dock).
-   * An article left open on the hidden Home feed is not a sheet on this page.
+   * Bare place Read is a real slide-over without keepDock, so the CSS tuck
+   * above owns the pill; covered underlays are excluded via
+   * [data-feed-session=covered].
    */
 
   /* Video transport / reply write — above media-face slide (z ~80). */
