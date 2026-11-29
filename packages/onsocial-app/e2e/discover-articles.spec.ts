@@ -7,8 +7,8 @@ import {
 } from './helpers';
 
 /**
- * Discover search keeps the article list, and the reader sits on top of it.
- * Back returns to that list, then to the search.
+ * Discover search keeps the article list, and the place-stack reader sits on
+ * top of it. Back returns to that list, then to the search.
  */
 test.describe('discover articles', () => {
   test('opens an essay over the search and the rest of the list', async ({
@@ -131,11 +131,121 @@ test.describe('discover articles', () => {
     await expect(
       page.getByRole('dialog', { name: 'Harbor light' })
     ).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
     await page.getByRole('button', { name: 'Back from article' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Harbor light' })
+    ).toHaveCount(0);
     await expect(list).toBeVisible();
     await list.getByRole('button', { name: 'Back' }).click();
     await expect(list).toHaveCount(0);
     await expect(night).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
+  });
+
+  test('browser back closes the reader onto Discover', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/home');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+
+    const night = page
+      .getByRole('region', { name: 'Search results' })
+      .getByRole('link', { name: 'Night drive' });
+    await expect(night).toBeVisible();
+    await night.click();
+    await expect(
+      page.getByRole('dialog', { name: 'Night drive' })
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
+
+    await page.goBack();
+    await expect(
+      page.getByRole('dialog', { name: 'Night drive' })
+    ).toHaveCount(0);
+    await expect(night).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/home\/?(\?|$)/);
+  });
+
+  test('a failed essay fetch closes the blank hold onto the list', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      const raw = route.request().postData() ?? '';
+      if (raw.includes('IndexedPostsByRefs')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: { postsCurrent: [] } }),
+        });
+        return;
+      }
+      if (raw.includes('PersonalPost')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: { postsCurrent: [] } }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+
+    const night = page
+      .getByRole('region', { name: 'Search results' })
+      .getByRole('link', { name: 'Night drive' });
+    await expect(night).toBeVisible();
+    await night.click();
+    await expect(
+      page.getByRole('dialog', { name: 'Night drive' })
+    ).toHaveCount(0, { timeout: 8000 });
+    await expect(night).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
+  });
+
+  test('escape and browser back close the reader over More articles', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+
+    const harbor = list.getByRole('link', { name: 'Harbor light' });
+    await expect(harbor).toBeVisible();
+    await harbor.click();
+    const essay = page.getByRole('dialog', { name: 'Harbor light' });
+    await expect(essay).toBeVisible();
+    await expect(list).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(essay).toHaveCount(0);
+    await expect(list).toBeVisible();
+
+    await harbor.click();
+    await expect(
+      page.getByRole('dialog', { name: 'Harbor light' })
+    ).toBeVisible();
+    await page.goBack();
+    await expect(
+      page.getByRole('dialog', { name: 'Harbor light' })
+    ).toHaveCount(0);
+    await expect(list).toBeVisible();
     await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
   });
 });

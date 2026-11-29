@@ -339,6 +339,13 @@ type PostThreadLayerValue = {
    * paints the feed reader. A later snapshot of the same post does not push.
    */
   openFeedRead: (face: FeedReadFace) => boolean;
+  /** True while a feed Read for this post key is still on the stack (any depth). */
+  feedReadOpen: (key: string) => boolean;
+  /**
+   * Close that feed Read when it is still open. Top → one Back. Buried → step
+   * its history entry off and re-push the screens above so Back stays live.
+   */
+  closeFeedRead: (key: string) => void;
   closePostThread: () => void;
 };
 
@@ -351,6 +358,8 @@ const NOOP_LAYER: PostThreadLayerValue = {
   openDrop: () => false,
   openRead: () => false,
   openFeedRead: () => false,
+  feedReadOpen: () => false,
+  closeFeedRead: () => {},
   closePostThread: () => {},
 };
 
@@ -1595,6 +1604,84 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     [pathname, publishClosingHistory]
   );
 
+  const feedReadOpen = useCallback((key: string) => {
+    const liveStack = withoutClosingLayer(
+      stackRef.current,
+      closingIdRef.current
+    );
+    return liveStack.some(
+      (entry) =>
+        entry.kind === 'read' &&
+        entry.feed != null &&
+        postKey(entry.feed.post) === key
+    );
+  }, []);
+
+  const closeFeedRead = useCallback(
+    (key: string) => {
+      const liveStack = withoutClosingLayer(
+        stackRef.current,
+        closingIdRef.current
+      );
+      const matchIndex = liveStack.findIndex(
+        (entry) =>
+          entry.kind === 'read' &&
+          entry.feed != null &&
+          postKey(entry.feed.post) === key
+      );
+      if (matchIndex < 0) return;
+      if (matchIndex === liveStack.length - 1) {
+        closePostThread();
+        return;
+      }
+      // Buried blank hold — step its history entry off, then re-push the
+      // screens that were above so the next Back still closes the top.
+      const below = liveStack.slice(0, matchIndex);
+      const above = liveStack.slice(matchIndex + 1);
+      const next = [...below, ...above];
+      const steps = above.length + 1;
+      const finish = () => {
+        closingIdRef.current = null;
+        setClosingId(null);
+        stackRef.current = next;
+        setStack(next);
+        const guard = getPlaceHistoryGuard();
+        if (next.length === 0) {
+          const underlay = underlayPathRef.current ?? '/home';
+          underlayPathRef.current = null;
+          setUnderlayPath(null);
+          setOpenFeedReadKey(null);
+          if (typeof window !== 'undefined' && historyHasPlaceLayer()) {
+            clearPlaceLayer(underlay);
+          } else {
+            guard.depth = 0;
+          }
+          return;
+        }
+        guard.depth = below.length;
+        for (let i = 0; i < above.length; i++) {
+          const entry = above[i]!;
+          pushPlaceLayerAt(placeLayerHref(entry), below.length + i + 1);
+        }
+        const top = next[next.length - 1];
+        setOpenFeedReadKey(
+          top?.kind === 'read' && top.feed ? postKey(top.feed.post) : null
+        );
+      };
+      if (typeof window === 'undefined') {
+        finish();
+        return;
+      }
+      const guard = getPlaceHistoryGuard();
+      if (guard.depth > 0 && historyHasPlaceLayer()) {
+        schedulePlaceHistoryGo(-steps, finish);
+        return;
+      }
+      finish();
+    },
+    [closePostThread]
+  );
+
   const openFeedRead = useCallback(
     (face: FeedReadFace) => {
       const historyHref =
@@ -1606,10 +1693,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         closingIdRef.current
       );
       const droppedClosing = liveStack !== stackRef.current;
-      const top = liveStack[liveStack.length - 1];
-      if (top && sameFeedRead(top, face)) {
+      const matchIndex = liveStack.findIndex((entry) => sameFeedRead(entry, face));
+      if (matchIndex >= 0) {
         const updated = liveStack.map((entry, index) =>
-          index === liveStack.length - 1 && entry.kind === 'read'
+          index === matchIndex && entry.kind === 'read'
             ? { ...entry, feed: face }
             : entry
         );
@@ -1617,7 +1704,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         setClosingId(null);
         stackRef.current = updated;
         setStack(updated);
-        setOpenFeedReadKey(postKey(face.post));
+        const top = updated[updated.length - 1];
+        setOpenFeedReadKey(
+          top?.kind === 'read' && top.feed
+            ? postKey(top.feed.post)
+            : postKey(face.post)
+        );
         return true;
       }
 
@@ -1974,10 +2066,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       openDrop,
       openRead,
       openFeedRead,
+      feedReadOpen,
+      closeFeedRead,
       closePostThread,
     }),
     [
+      closeFeedRead,
       closePostThread,
+      feedReadOpen,
       openDrop,
       openFeedRead,
       openPostQuotes,

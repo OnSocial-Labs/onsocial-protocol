@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
+import type { PostRow } from '@onsocial/sdk';
 import { IpfsImg, ipfsImgSrcSet } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { MarketListSkeleton } from '@/features/market/market-list-skeleton';
@@ -13,10 +14,12 @@ import {
 import { DiscoverArticleRow } from '@/features/discover/discover-article-row';
 import {
   discoverArticleCoverKey,
+  type DiscoverArticleCover,
   useDiscoverArticleCovers,
 } from '@/features/discover/use-discover-article-covers';
 import {
   loadDiscoverCatalog,
+  type DiscoverCatalogArticle,
   type DiscoverCatalogResults,
 } from '@/features/discover/discover-catalog-search';
 import { useDiscoverPanel } from '@/features/discover/discover-panel-context';
@@ -29,14 +32,19 @@ import {
 import { collectionCreatorFaceSeed } from '@/features/scarces/collection-creator-face';
 import { DropPlaceLink } from '@/features/scarces/drop-place-open';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
-import { ArticleReadOverlay } from '@/components/portfolio/article-read-screen';
 import { DiscoverArticlesList } from '@/features/discover/discover-articles-list';
-import { isArticlePost } from '@/lib/article-post-payload';
+import {
+  isArticlePost,
+  parseArticleSnapshot,
+} from '@/lib/article-post-payload';
+import type { FeedReadList } from '@/features/home/feed-read-face';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { usePostEngagement } from '@/hooks/use-post-engagement';
 import { fetchPersonalPost } from '@/lib/fetch-personal-post';
+import type { WritingArticleCoverHint } from '@/lib/hydrate-writing-article-covers';
 import { portfolioPath } from '@/lib/overlay-routes';
-import type { PostRow } from '@onsocial/sdk';
+import { postKey } from '@/lib/post-display';
 
 const SECTION_LABEL: Record<DiscoverCatalogSectionId, string> = {
   people: 'People',
@@ -192,44 +200,181 @@ function MoreLink({ href, label }: { href: string; label: string }) {
   );
 }
 
+function coverHintFromDiscover(
+  cover: DiscoverArticleCover | undefined
+): WritingArticleCoverHint | null {
+  if (!cover) return null;
+  return {
+    mediaUrl: cover.coverUrl,
+    cardBg: cover.cardBg,
+  };
+}
+
+function coverHintsFromDiscover(
+  covers: Record<string, DiscoverArticleCover>,
+  posts: readonly PostRow[]
+): Record<string, WritingArticleCoverHint> {
+  const out: Record<string, WritingArticleCoverHint> = {};
+  for (const post of posts) {
+    const cover =
+      covers[discoverArticleCoverKey(post.accountId, post.postId)];
+    const hint = coverHintFromDiscover(cover);
+    if (hint) out[postKey(post)] = hint;
+  }
+  return out;
+}
+
+function discoverHoldingPost(article: DiscoverCatalogArticle): PostRow {
+  return {
+    accountId: article.accountId,
+    postId: article.postId,
+    value: JSON.stringify({ type: 'md', title: article.title }),
+    blockHeight: article.blockHeight,
+    blockTimestamp: article.blockTimestamp,
+  };
+}
+
+function findArticlePost(
+  posts: readonly PostRow[],
+  article: { accountId: string; postId: string }
+): PostRow | null {
+  const match = posts.find(
+    (post) =>
+      post.accountId === article.accountId && post.postId === article.postId
+  );
+  return match && isArticlePost(match) ? match : null;
+}
+
 export function DiscoverCatalogResults({ query }: { query: string }) {
   const { setTab } = useDiscoverPanel();
+  const { openFeedRead, feedReadOpen, closeFeedRead } = usePostThreadLayer();
   const [results, setResults] = useState<DiscoverCatalogResults | null>(null);
   const [loading, setLoading] = useState(true);
   const [articlesOpen, setArticlesOpen] = useState(false);
-  const [reading, setReading] = useState<PostRow | null>(null);
-  const articleAuthors = usePostAuthorProfiles([
-    ...(results?.articles ?? []).map((article) => article.accountId),
-    reading?.accountId ?? '',
-  ]);
+  const articleAuthors = usePostAuthorProfiles(
+    (results?.articles ?? []).map((article) => article.accountId)
+  );
   const { covers: articleCovers, posts: articlePosts } =
     useDiscoverArticleCovers(results?.articles ?? []);
   const { engagement: articleEngagement } = usePostEngagement(articlePosts);
 
+  const catalogList = useMemo((): Omit<FeedReadList, 'coverHint'> => {
+    const articles = articlePosts.filter(isArticlePost);
+    return {
+      articles,
+      coverHints: coverHintsFromDiscover(articleCovers, articles),
+    };
+  }, [articleCovers, articlePosts]);
+
   const openArticle = useCallback(
-    async (article: { accountId: string; postId: string }) => {
-      try {
-        const post = await fetchPersonalPost({
-          author: article.accountId,
-          postId: article.postId,
+    (
+      article: DiscoverCatalogArticle,
+      knownPost: PostRow | null = null,
+      listPosts: readonly PostRow[] = articlePosts
+    ) => {
+      const hydrated =
+        (knownPost && isArticlePost(knownPost) ? knownPost : null) ??
+        findArticlePost(listPosts, article) ??
+        findArticlePost(articlePosts, article);
+      const listArticles = (() => {
+        const fromList = listPosts.filter(isArticlePost);
+        if (fromList.length > 0) return fromList;
+        if (hydrated) return [hydrated];
+        return catalogList.articles;
+      })();
+      const coverHints =
+        listArticles === catalogList.articles
+          ? catalogList.coverHints
+          : coverHintsFromDiscover(
+              articleCovers,
+              listArticles
+            );
+      const listFor = (post: PostRow): FeedReadList => ({
+        coverHint:
+          coverHints[postKey(post)] ??
+          coverHintFromDiscover(
+            articleCovers[
+              discoverArticleCoverKey(post.accountId, post.postId)
+            ]
+          ),
+        articles: listArticles.length > 0 ? listArticles : [post],
+        coverHints,
+      });
+
+      if (hydrated) {
+        const title =
+          parseArticleSnapshot(hydrated.value)?.title?.trim() ||
+          article.title.trim() ||
+          null;
+        openFeedRead({
+          post: hydrated,
+          body: hydrated,
+          holding: false,
+          documentTitle: title,
+          book: null,
+          list: listFor(hydrated),
         });
-        if (post && isArticlePost(post)) setReading(post);
-      } catch {
-        // Stay on the list. The permalink remains on the row.
+        return;
       }
+
+      const stub = discoverHoldingPost(article);
+      const stubKey = postKey(stub);
+      openFeedRead({
+        post: stub,
+        body: stub,
+        holding: true,
+        documentTitle: article.title.trim() || null,
+        book: null,
+        list: listFor(stub),
+      });
+      void fetchPersonalPost({
+        author: article.accountId,
+        postId: article.postId,
+      })
+        .then((loaded) => {
+          // Soft-fill while buried under a post/quotes; only drop if closed.
+          if (!feedReadOpen(stubKey)) return;
+          if (!loaded || !isArticlePost(loaded)) {
+            closeFeedRead(stubKey);
+            return;
+          }
+          const title =
+            parseArticleSnapshot(loaded.value)?.title?.trim() ||
+            article.title.trim() ||
+            null;
+          openFeedRead({
+            post: loaded,
+            body: loaded,
+            holding: false,
+            documentTitle: title,
+            book: null,
+            list: listFor(loaded),
+          });
+        })
+        .catch(() => {
+          if (!feedReadOpen(stubKey)) return;
+          closeFeedRead(stubKey);
+        });
     },
-    []
+    [
+      articleCovers,
+      articlePosts,
+      catalogList,
+      closeFeedRead,
+      feedReadOpen,
+      openFeedRead,
+    ]
   );
 
   const openArticleFromRow = (
-    article: { accountId: string; postId: string },
+    article: DiscoverCatalogArticle,
     event: MouseEvent<HTMLAnchorElement>
   ) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
     }
     event.preventDefault();
-    void openArticle(article);
+    openArticle(article);
   };
 
   useEffect(() => {
@@ -238,7 +383,6 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
     let cancelled = false;
     const handle = window.setTimeout(() => {
       setArticlesOpen(false);
-      setReading(null);
       setLoading(true);
       setResults(null);
       void loadDiscoverCatalog(trimmed)
@@ -419,21 +563,6 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
         onClose={() => setArticlesOpen(false)}
         onOpenArticle={openArticle}
       />
-      {reading ? (
-        <ArticleReadOverlay
-          open
-          onOpenChange={(next) => {
-            if (!next) setReading(null);
-          }}
-          accountId={reading.accountId}
-          titleLabel={
-            articleAuthors[reading.accountId]?.displayName?.trim() ||
-            reading.accountId
-          }
-          avatarUrl={articleAuthors[reading.accountId]?.avatarUrl ?? null}
-          post={reading}
-        />
-      ) : null}
     </div>
   );
 }

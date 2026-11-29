@@ -8,6 +8,7 @@ import {
   useState,
   type MouseEvent,
 } from 'react';
+import type { PostRow } from '@onsocial/sdk';
 import { ChevronLeftIcon, NoteTextFillIcon, PulsingDots } from '@onsocial/ui';
 import { OsAppChromeNavSearch } from '@/components/app/os-app-chrome-nav-search';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
@@ -49,7 +50,11 @@ export function DiscoverArticlesList({
   query: string;
   open: boolean;
   onClose: () => void;
-  onOpenArticle: (article: DiscoverCatalogArticle) => void;
+  onOpenArticle: (
+    article: DiscoverCatalogArticle,
+    knownPost?: PostRow | null,
+    listPosts?: readonly PostRow[]
+  ) => void;
 }) {
   const [draft, setDraft] = useState(query);
   const [trackedQuery, setTrackedQuery] = useState(query);
@@ -167,7 +172,12 @@ export function DiscoverArticlesList({
       return;
     }
     event.preventDefault();
-    onOpenArticle(article);
+    const known =
+      posts.find(
+        (post) =>
+          post.accountId === article.accountId && post.postId === article.postId
+      ) ?? null;
+    onOpenArticle(article, known, posts);
   };
 
   return (
