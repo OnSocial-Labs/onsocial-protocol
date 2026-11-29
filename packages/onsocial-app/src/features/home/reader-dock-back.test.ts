@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement, useCallback, useRef, useState } from 'react';
+import { createElement, useCallback, useState } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -58,16 +58,16 @@ function Stack({
   buriedThread: boolean;
   onBack: () => void;
 }) {
-  const threads = useRef(new Map<string, boolean>());
-  const [tick, setTick] = useState(0);
+  const [threads, setThreads] = useState(() => new Map<string, boolean>());
   const onChange = useCallback((id: string, open: boolean) => {
-    const map = threads.current;
-    if ((map.get(id) === true) === open) return;
-    if (open) map.set(id, true);
-    else map.delete(id);
-    setTick((n) => n + 1);
+    setThreads((current) => {
+      if ((current.get(id) === true) === open) return current;
+      const next = new Map(current);
+      if (open) next.set(id, true);
+      else next.delete(id);
+      return next;
+    });
   }, []);
-  void tick;
   return createElement(
     DockChromeProvider,
     null,
@@ -85,7 +85,7 @@ function Stack({
       kind: 'read',
       topOpen: true,
       onProfileHop: false,
-      readDockVisible: topReadThreadOpen(topId, threads.current),
+      readDockVisible: topReadThreadOpen(topId, threads),
       fallbackHref: '/home',
       onBack,
     }),

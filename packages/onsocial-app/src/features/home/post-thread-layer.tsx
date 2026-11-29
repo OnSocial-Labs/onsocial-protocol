@@ -2118,23 +2118,25 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     return () => setOpenFeedReadKey(null);
   }, [feedReadKey]);
   const writePinned = useWriteDockPinned();
-  const readThreadsRef = useRef(new Map<string, boolean>());
-  const [readThreadTick, setReadThreadTick] = useState(0);
+  const [readThreads, setReadThreads] = useState(
+    () => new Map<string, boolean>()
+  );
   const reportReadThread = useCallback((id: string, open: boolean) => {
-    const threads = readThreadsRef.current;
-    const had = threads.get(id) === true;
-    if (had === open) return;
-    if (open) threads.set(id, true);
-    else threads.delete(id);
-    setReadThreadTick((tick) => tick + 1);
+    setReadThreads((current) => {
+      const had = current.get(id) === true;
+      if (had === open) return current;
+      const next = new Map(current);
+      if (open) next.set(id, true);
+      else next.delete(id);
+      return next;
+    });
   }, []);
   const topReadId =
     topOpen && topPlace?.kind === 'read' && topPlace.feed != null
       ? topPlace.id
       : null;
   const readDockVisible =
-    writePinned || topReadThreadOpen(topReadId, readThreadsRef.current);
-  void readThreadTick;
+    writePinned || topReadThreadOpen(topReadId, readThreads);
 
   return (
     <PostThreadLayerContext.Provider value={value}>
