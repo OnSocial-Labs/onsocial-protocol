@@ -142,7 +142,6 @@ import {
   appendTrailEntry,
   dropTapRevealsOpenDrop,
   replyOpenedOverMediaFace,
-  isReaderLayerKind,
   isSameReaderTarget,
   revealTrailReader,
   replaceStackWith,
@@ -920,7 +919,7 @@ function ReadLayerScreen({
 }: {
   layer: ReadLayerTarget;
   open: boolean;
-  /** Profile is the screen. Keep Read mounted underneath it. */
+  /** Profile, or a drop above this Read. Keep it mounted. */
   parked: boolean;
   onClose: () => void;
   onClosed: () => void;
@@ -1148,19 +1147,21 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const current = stackRef.current;
     // The film comes back with this step, including the last sheet.
     setMediaFacesYielded(false);
-    const top = current[current.length - 1];
     const guard = typeof window === 'undefined' ? null : getPlaceHistoryGuard();
     // One history entry per screen. Back pops it; popstate walks one layer.
-    if (current.length > 1 && top && isReaderLayerKind(top.kind)) {
+    // A drop over a Read is that same step. A drop over a post closes the host.
+    const walked = walkBackOneStep(current);
+    if (walked) {
       if (guard && guard.depth > 1 && historyHasPlaceLayer()) {
         window.history.back();
         return true;
       }
-      const walked = walkBackOneStep(current);
-      if (!walked) return false;
       const prev = walked[walked.length - 1];
       stackRef.current = walked;
       setStack(walked);
+      setOpenFeedReadKey(
+        prev?.kind === 'read' && prev.feed ? postKey(prev.feed.post) : null
+      );
       if (prev && guard) replacePlaceLayer(placeLayerHref(prev));
       return true;
     }
@@ -1703,7 +1704,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         closingIdRef.current
       );
       const droppedClosing = liveStack !== stackRef.current;
-      const matchIndex = liveStack.findIndex((entry) => sameFeedRead(entry, face));
+      const matchIndex = liveStack.findIndex((entry) =>
+        sameFeedRead(entry, face)
+      );
       if (matchIndex >= 0) {
         const updated = liveStack.map((entry, index) =>
           index === matchIndex && entry.kind === 'read'
@@ -1831,7 +1834,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           : null;
       const seededCreator = seeded ? (initialCreator ?? null) : null;
 
-      const nextDrop = (): DropLayerTarget => ({
+      const nextDrop = (zIndex: number): DropLayerTarget => ({
         id: `drop-layer-${++seqRef.current}`,
         kind: 'drop',
         collectionId: parsed.collectionId,
@@ -1841,12 +1844,32 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           href,
           parsed.collectionId
         ),
-        zIndex: liveStack[0]?.zIndex ?? nextStackedLayerZ(liveStack),
+        zIndex,
         openedAboveMediaFace: isOsMediaFaceOpen(),
       });
 
+      // A Read stays mounted under the drop, at the same scroll. Post and
+      // quotes hosts still give the drop the whole sheet.
+      if (top?.kind === 'read') {
+        const next = nextDrop(nextStackedLayerZ(liveStack));
+        const trail = appendTrailEntry(liveStack, next);
+        closingIdRef.current = null;
+        setClosingId(null);
+        stackRef.current = trail;
+        setStack(trail);
+        if (typeof window === 'undefined') return true;
+        if (droppedClosing) {
+          publishClosingHistory(canonical, trail.length);
+          return true;
+        }
+        commitTrailPlaceLayer(liveStack, trail, canonical);
+        return true;
+      }
+
       if (liveStack.length > 0) {
-        const next = nextDrop();
+        const next = nextDrop(
+          liveStack[0]?.zIndex ?? nextStackedLayerZ(liveStack)
+        );
         const replacement = replaceStackWith(next);
         closingIdRef.current = null;
         setClosingId(null);
@@ -1861,7 +1884,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return true;
       }
 
-      const next = nextDrop();
+      const next = nextDrop(nextStackedLayerZ(liveStack));
       if (underlayPathRef.current == null) {
         underlayPathRef.current = pathname;
         setUnderlayPath(pathname);
@@ -1943,20 +1966,18 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       guard.depth = readPlaceLayerDepth();
-      // One Back, one screen. The parked parent stays.
-      if (stackRef.current.length > 1 && isReaderLayerKind(top.kind)) {
-        const walked = walkBackOneStep(stackRef.current);
-        if (walked) {
-          stackRef.current = walked;
-          setStack(walked);
-          const nextTop = walked[walked.length - 1];
-          setOpenFeedReadKey(
-            nextTop?.kind === 'read' && nextTop.feed
-              ? postKey(nextTop.feed.post)
-              : null
-          );
-          return;
-        }
+      // One Back, one screen. A drop over a Read steps back to that Read.
+      const walked = walkBackOneStep(stackRef.current);
+      if (walked) {
+        stackRef.current = walked;
+        setStack(walked);
+        const nextTop = walked[walked.length - 1];
+        setOpenFeedReadKey(
+          nextTop?.kind === 'read' && nextTop.feed
+            ? postKey(nextTop.feed.post)
+            : null
+        );
+        return;
       }
       beginCloseTop();
     };
@@ -2152,8 +2173,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         {children}
       </PlaceDepthContext.Provider>
       {stack.map((entry) => {
+        const isTop = entry.id === topPlace?.id;
         if (entry.kind === 'drop') {
-          const isTop = entry.id === topPlace?.id;
           return (
             <DropLayerSheet
               key={entry.id}
@@ -2177,7 +2198,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
                 face={entry.feed}
                 zIndex={entry.zIndex}
                 openedAboveMediaFace={entry.openedAboveMediaFace}
-                parked={onProfileHop}
+                parked={onProfileHop || !isTop}
                 open={entry.id !== closingId}
                 layerId={entry.id}
                 onReadThread={reportReadThread}
@@ -2191,7 +2212,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             <ReadLayerScreen
               key={entry.id}
               layer={entry}
-              parked={onProfileHop}
+              parked={onProfileHop || !isTop}
               open={entry.id !== closingId}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
@@ -2203,7 +2224,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         // Trail entries below the top stay mounted (parked), so header back
         // unparks the previous panel with its scroll, sort, and fold state
         // intact instead of remounting it.
-        const isTop = entry.id === topPlace?.id;
         return (
           <PostThreadSheet
             key={entry.id}
