@@ -30,20 +30,20 @@ describe('feed scroll clearance', () => {
     );
   });
 
-  it('tucks the dock via one :has() policy, not a PE mega-list twin', () => {
-    // Authoritative tuck already sets pointer-events: none on the dock.
+  it('kills pill hits while the dock CSS-tucks; dock PE alone is not enough', () => {
+    // .portfolio-summon sets pointer-events: auto, so the tuck rule on the
+    // dock leaves Back/compose tappable unless these pill selectors remain.
     expect(globalsCss).toMatch(
-      /\.portfolio-summon-dock\.is-scroll-hidden(?=[^{}]*\{[^}]*?pointer-events:\s*none)/
+      /\.portfolio-summon \{\s*pointer-events:\s*auto;/
     );
     const peNoneBlock = globalsCss.match(
       /\.portfolio-about-still-open img,\s*\n\s*\.leaderboard-row--skeleton,[\s\S]*?pointer-events:\s*none;/
     )?.[0];
     expect(peNoneBlock).toBeTruthy();
-    expect(peNoneBlock).not.toContain("data-os-slide-over='true'");
-    expect(peNoneBlock).not.toContain(
-      'glass-sheet-root:not([data-keep-dock'
-    );
-    expect(peNoneBlock).not.toContain('os-launcher-root');
+    expect(peNoneBlock).toContain("data-os-slide-over='true'");
+    expect(peNoneBlock).toContain('glass-sheet-root:not([data-keep-dock');
+    expect(peNoneBlock).toContain('os-launcher-root');
+    expect(peNoneBlock).toContain('.portfolio-summon');
   });
 
   it('reserves collage and quote frames before the file arrives', () => {
