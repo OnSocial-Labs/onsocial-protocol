@@ -11,6 +11,10 @@ describe('discover place read', () => {
       join(here, 'discover-catalog-results.tsx'),
       'utf8'
     );
+    const opener = readFileSync(
+      join(here, 'use-open-discover-article.ts'),
+      'utf8'
+    );
     const panel = readFileSync(join(here, 'discover-page-panel.tsx'), 'utf8');
     const face = readFileSync(
       join(here, '../home/feed-read-face.ts'),
@@ -21,10 +25,11 @@ describe('discover place read', () => {
       'utf8'
     );
 
-    expect(catalog).toContain('openFeedRead');
-    expect(catalog).toContain('feedReadOpen(stubKey)');
-    expect(catalog).toContain('closeFeedRead(stubKey)');
-    expect(catalog).toContain('list:');
+    expect(catalog).toContain('useOpenDiscoverArticle');
+    expect(opener).toContain('openFeedRead');
+    expect(opener).toContain('feedReadOpen(stubKey)');
+    expect(opener).toContain('closeFeedRead(stubKey)');
+    expect(opener).toContain('list:');
     expect(catalog).not.toContain('ArticleReadOverlay');
     expect(catalog).not.toContain('setReading');
     expect(catalog).not.toContain('readOpenFeedReadKey');

@@ -3,11 +3,17 @@ import type { PostQuotesTab } from '@/lib/post-routes';
 
 /**
  * Every layer kind the thread host can stack: post readers, quotes screens,
- * drops, and a Read opened from a drop. A guest Writing permalink opens as a
- * plain post layer; a portfolio face never layers (it parks the sheet and
- * navigates the underlay).
+ * drops, a Read, and the Discover More articles list. A guest Writing
+ * permalink opens as a plain post layer; a portfolio face never layers (it
+ * parks the sheet and navigates the underlay).
  */
-export const PLACE_LAYER_KINDS = ['post', 'quotes', 'drop', 'read'] as const;
+export const PLACE_LAYER_KINDS = [
+  'post',
+  'quotes',
+  'drop',
+  'read',
+  'articles',
+] as const;
 export type PlaceLayerKind = (typeof PLACE_LAYER_KINDS)[number];
 
 export interface PostStackEntry {
@@ -44,11 +50,24 @@ export interface ReadStackEntry {
   zIndex: number;
 }
 
+/**
+ * Discover More articles. The sheet stays on the search URL it opened from.
+ * Not a reader: Back from this screen closes onto the search.
+ */
+export interface ArticlesStackEntry {
+  id: string;
+  kind: 'articles';
+  query: string;
+  historyHref: string;
+  zIndex: number;
+}
+
 export type PlaceStackEntry =
   | PostStackEntry
   | QuotesStackEntry
   | DropStackEntry
-  | ReadStackEntry;
+  | ReadStackEntry
+  | ArticlesStackEntry;
 
 export interface ReaderStackTarget {
   kind: 'post' | 'quotes';
@@ -57,7 +76,11 @@ export interface ReaderStackTarget {
   groupId: string | null;
 }
 
-/** Reader layers step back one at a time; drops close the whole host. */
+/**
+ * Reader layers step back one at a time. Drops close the whole host.
+ * The articles list is not a reader: a Read opened over it still steps off,
+ * and the list itself closes the host.
+ */
 export function isReaderLayerKind(
   kind: PlaceLayerKind
 ): kind is 'post' | 'quotes' | 'read' {
@@ -88,7 +111,13 @@ export function isSameReaderTarget(
   entry: PlaceStackEntry,
   target: ReaderStackTarget
 ): boolean {
-  if (entry.kind === 'drop' || entry.kind === 'read') return false;
+  if (
+    entry.kind === 'drop' ||
+    entry.kind === 'read' ||
+    entry.kind === 'articles'
+  ) {
+    return false;
+  }
   if (entry.kind !== target.kind) return false;
   return (
     (entry.groupId ?? null) === target.groupId &&

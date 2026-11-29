@@ -8,11 +8,11 @@ import {
   useState,
   type MouseEvent,
 } from 'react';
-import type { PostRow } from '@onsocial/sdk';
 import { ChevronLeftIcon, NoteTextFillIcon, PulsingDots } from '@onsocial/ui';
 import { OsAppChromeNavSearch } from '@/components/app/os-app-chrome-nav-search';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { DiscoverArticleRow } from '@/features/discover/discover-article-row';
+import { useOpenDiscoverArticle } from '@/features/discover/use-open-discover-article';
 import { OsSlideOverScreen } from '@/components/app/os-slide-over-screen';
 import { MarketListSkeleton } from '@/features/market/market-list-skeleton';
 import {
@@ -44,17 +44,16 @@ import { SHEET_Z } from '@/lib/sheet-z';
 export function DiscoverArticlesList({
   query,
   open,
+  parked = false,
   onClose,
-  onOpenArticle,
+  onClosed,
 }: {
   query: string;
   open: boolean;
+  /** Covered by a Read or a profile hop. Stay mounted, leave the screen. */
+  parked?: boolean;
   onClose: () => void;
-  onOpenArticle: (
-    article: DiscoverCatalogArticle,
-    knownPost?: PostRow | null,
-    listPosts?: readonly PostRow[]
-  ) => void;
+  onClosed?: () => void;
 }) {
   const [draft, setDraft] = useState(query);
   const [trackedQuery, setTrackedQuery] = useState(query);
@@ -72,6 +71,7 @@ export function DiscoverArticlesList({
   const authors = usePostAuthorProfiles(rows.map((row) => row.accountId));
   const { covers, posts } = useDiscoverArticleCovers(rows);
   const { engagement } = usePostEngagement(posts);
+  const openArticle = useOpenDiscoverArticle(posts, covers);
   const listRef = useRef<HTMLDivElement | null>(null);
   const rowKeys = useMemo(
     () => rows.map((row) => `${row.accountId}/${row.postId}`),
@@ -177,13 +177,18 @@ export function DiscoverArticlesList({
         (post) =>
           post.accountId === article.accountId && post.postId === article.postId
       ) ?? null;
-    onOpenArticle(article, known, posts);
+    openArticle(article, known, posts);
   };
 
   return (
     <OsSlideOverScreen
       open={open}
+      yielded={parked}
+      // A yielded sheet still has data-os-slide-over. keepDock stops that
+      // hidden node from matching the tuck :has() while a Read wants the dock.
+      keepDock={parked}
       onClose={onClose}
+      onClosed={onClosed}
       title="Articles"
       compactChrome
       heading={
