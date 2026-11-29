@@ -9,24 +9,23 @@ import {
   nativeHistoryPushState,
   nativeHistoryReplaceState,
   setAbsorbMediaFaceOnPlaceTake,
+  setCloseTopMediaFaceUi,
   setMediaFaceClaimCountReader,
   setNoteMediaFaceHistoryPop,
+  setExpectMediaFaceSeatPop,
 } from '@/lib/place-history';
+import { requestCloseTopOsMediaFace } from '@/lib/media-face-session';
 
 const MEDIA_FACE_STATE_KEY = 'onsocialMediaFace';
 const MEDIA_FACE_KEY_STATE = 'onsocialMediaFaceKey';
 
 const claimed = new Set<string>();
+/** Keys that pushState'd their own seat (nested Listen over cover). */
+const seatPushedKeys = new Set<string>();
 /** Browser Back already popped the entry — release must not back again. */
 let suppressReleaseBack = false;
 /** Place is taking / keeping the history seat — drop claims without back(). */
 let absorbReleaseBack = false;
-/**
- * True only after this module pushState'd the media-face seat. Claim under a
- * place layer, or replace onto an already-flagged seat, must not history.back()
- * on release — that peels a real prior route (often a Drop) off the stack.
- */
-let mediaFaceSeatPushed = false;
 
 export function mediaFaceHistoryClaimCount(): number {
   return claimed.size;
@@ -44,6 +43,16 @@ export function historyHasMediaFace(): boolean {
       typeof state === 'object' &&
       (state as { [MEDIA_FACE_STATE_KEY]?: unknown })[MEDIA_FACE_STATE_KEY]
   );
+}
+
+function readMediaFaceStateKey(): string | null {
+  if (typeof window === 'undefined') return null;
+  const state = window.history.state;
+  if (!state || typeof state !== 'object') return null;
+  const key = (state as { [MEDIA_FACE_KEY_STATE]?: unknown })[
+    MEDIA_FACE_KEY_STATE
+  ];
+  return typeof key === 'string' && key.trim() ? key.trim() : null;
 }
 
 function currentHref(): string {
@@ -71,15 +80,24 @@ export function claimMediaFaceHistory(key: string): void {
   if (typeof window === 'undefined') return;
   const id = key.trim();
   if (!id || claimed.has(id)) return;
+  absorbReleaseBack = false;
   claimed.add(id);
   if (historyHasMediaFace()) {
-    nativeHistoryReplaceState(withMediaFaceHistoryState(id), currentHref());
+    const topKey = readMediaFaceStateKey();
+    // Same key (Strict remount / restamp) — replace in place.
+    if (topKey === id) {
+      nativeHistoryReplaceState(withMediaFaceHistoryState(id), currentHref());
+      return;
+    }
+    // Nested face with a distinct key — own seat on top of the cover.
+    nativeHistoryPushState(withMediaFaceHistoryState(id), currentHref());
+    seatPushedKeys.add(id);
     return;
   }
   // Push on top of a place layer when the face is the visual top, or on the
-  // underlay when the place stack is empty. Never silently skip the seat.
+  // underlay when the place stack is empty.
   nativeHistoryPushState(withMediaFaceHistoryState(id), currentHref());
-  mediaFaceSeatPushed = true;
+  seatPushedKeys.add(id);
 }
 
 /**
@@ -88,20 +106,21 @@ export function claimMediaFaceHistory(key: string): void {
  */
 export function noteMediaFaceHistoryPop(): void {
   suppressReleaseBack = true;
-  mediaFaceSeatPushed = false;
 }
 
 /** Place is about to write — clear claims without popping history. */
 export function absorbMediaFaceHistoryClaims(): void {
-  if (claimed.size === 0 && !mediaFaceSeatPushed) return;
-  absorbReleaseBack = true;
+  const hadClaims = claimed.size > 0;
   claimed.clear();
-  mediaFaceSeatPushed = false;
+  seatPushedKeys.clear();
+  // Only arm when a mounted face may still run release for a cleared key.
+  absorbReleaseBack = hadClaims;
 }
 
 setAbsorbMediaFaceOnPlaceTake(absorbMediaFaceHistoryClaims);
 setMediaFaceClaimCountReader(() => claimed.size);
 setNoteMediaFaceHistoryPop(noteMediaFaceHistoryPop);
+setCloseTopMediaFaceUi(requestCloseTopOsMediaFace);
 
 export function releaseMediaFaceHistory(key: string): void {
   if (typeof window === 'undefined') return;
@@ -110,39 +129,36 @@ export function releaseMediaFaceHistory(key: string): void {
   claimed.delete(id);
   if (suppressReleaseBack) {
     suppressReleaseBack = false;
+    seatPushedKeys.delete(id);
     return;
   }
   if (absorbReleaseBack) {
+    seatPushedKeys.delete(id);
     if (claimed.size === 0) absorbReleaseBack = false;
     return;
   }
+  const ownedSeat = seatPushedKeys.has(id);
   /*
    * Strict Mode remount: cleanup releases then the effect re-claims. Defer
-   * the history pop so a same-key re-claim cancels it. A key change on the
-   * same open face re-claims under replace — do not back().
-   * Only back when this module pushState'd the seat — never peel a prior
-   * Drop / App Router entry that merely still carried a leaked flag.
+   * the history pop so a same-key re-claim cancels it.
+   * Nested Listen peels its own seat even while the cover claim remains.
    */
   queueMicrotask(() => {
     if (claimed.has(id)) return;
-    if (claimed.size > 0) return;
-    if (!mediaFaceSeatPushed) return;
-    if (historyHasPlaceLayer()) {
-      mediaFaceSeatPushed = false;
-      return;
-    }
-    if (!historyHasMediaFace()) {
-      mediaFaceSeatPushed = false;
-      return;
-    }
-    mediaFaceSeatPushed = false;
+    if (!ownedSeat) return;
+    seatPushedKeys.delete(id);
+    if (historyHasPlaceLayer()) return;
+    if (!historyHasMediaFace()) return;
+    // In-app peel onto a place must not run place onPop.
+    setExpectMediaFaceSeatPop(true);
     window.history.back();
   });
 }
 
 /**
- * True when a media face owns the top of history. Place stack length is
- * ignored when the history top is a media-face seat (face over place).
+ * True when a media face owns the top of history (media flag on the current
+ * entry). After browser Back has already peeled that entry, popstate closes
+ * the face directly — it must not ask this predicate against the landing place.
  */
 export function mediaFaceOwnsBack(placeStackLength: number): boolean {
   if (claimed.size === 0) return false;
@@ -153,7 +169,8 @@ export function mediaFaceOwnsBack(placeStackLength: number): boolean {
 /** Test hook — claims must not leak between specs. */
 export function clearMediaFaceHistoryClaimsForTests(): void {
   claimed.clear();
+  seatPushedKeys.clear();
   suppressReleaseBack = false;
   absorbReleaseBack = false;
-  mediaFaceSeatPushed = false;
+  setExpectMediaFaceSeatPop(false);
 }

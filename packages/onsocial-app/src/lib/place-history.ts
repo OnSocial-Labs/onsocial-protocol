@@ -218,25 +218,33 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           return;
         }
         /*
-         * After Back, event.state is the landing entry. A live face claim with
-         * no media flag on the landing means the peeled entry was the face
-         * (including a face that sat above a place). Close the face only.
-         * Landing on a media flag with place depth still owed means the
-         * peeled entry was the place above a yielded face — onPop below.
+         * After Back, event.state is the landing entry.
+         * In-app face close already dismissed the UI and only needs the peel
+         * swallowed — never onPop the place underneath.
          */
+        if (expectMediaFaceSeatPop) {
+          expectMediaFaceSeatPop = false;
+          event.stopImmediatePropagation();
+          event.stopPropagation();
+          return;
+        }
         const landing = event.state;
         const landingHasMedia = Boolean(
           landing &&
             typeof landing === 'object' &&
             (landing as { onsocialMediaFace?: unknown }).onsocialMediaFace
         );
+        /*
+         * Browser peeled a face over a place: landing is the place (no media
+         * flag) with a live claim. Close the face UI only — do not call
+         * closeTop (mediaFaceOwnsBack is false against the landing place and
+         * would closePostThread).
+         */
         if (readMediaFaceClaimCount() > 0 && !landingHasMedia) {
-          // Browser already peeled the media seat — suppress release back.
           noteMediaFacePop?.();
-          if (guard!.closeTop()) {
-            event.stopImmediatePropagation();
-            event.stopPropagation();
-          }
+          closeTopMediaFaceUi?.();
+          event.stopImmediatePropagation();
+          event.stopPropagation();
           return;
         }
         if (guard!.depth <= 0) {
@@ -372,6 +380,9 @@ function deferPlaceWrite(run: () => void): boolean {
 let absorbMediaFaceOnPlaceTake: (() => void) | null = null;
 let readMediaFaceClaimCount: () => number = () => 0;
 let noteMediaFacePop: (() => void) | null = null;
+let closeTopMediaFaceUi: (() => boolean) | null = null;
+/** In-app face release already closed the UI; the next pop only peels history. */
+let expectMediaFaceSeatPop = false;
 
 export function setAbsorbMediaFaceOnPlaceTake(fn: (() => void) | null): void {
   absorbMediaFaceOnPlaceTake = fn;
@@ -383,6 +394,14 @@ export function setMediaFaceClaimCountReader(fn: () => number): void {
 
 export function setNoteMediaFaceHistoryPop(fn: (() => void) | null): void {
   noteMediaFacePop = fn;
+}
+
+export function setCloseTopMediaFaceUi(fn: (() => boolean) | null): void {
+  closeTopMediaFaceUi = fn;
+}
+
+export function setExpectMediaFaceSeatPop(next: boolean): void {
+  expectMediaFaceSeatPop = next;
 }
 
 export function pushPlaceLayer(href: string): void {

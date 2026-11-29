@@ -109,8 +109,7 @@ export type OsMediaFaceShellProps = {
   faceOwnerId?: string | null;
   /**
    * Own a native history seat while open. Nested Listen over a feed cover
-   * leaves this false — the cover already holds the seat; Listen release
-   * must not history.back() it.
+   * keeps this true and pushes a distinct seat (faceOwnerId vs mediaPostKey).
    */
   historySeat?: boolean;
   children: ReactNode;
@@ -206,8 +205,7 @@ export function OsMediaFaceShell({
    * Occupying screen: one native history entry while the face is open.
    * Yielded faces keep that entry under a place layer (deps ignore yield).
    * Post-keyed cover uses mediaPostKey; Listen uses faceOwnerId — never the
-   * track title (skip must not re-key). Nested Listen over feed cover sets
-   * historySeat false so one seat stays with the cover for the session.
+   * track title (skip must not re-key). Distinct keys push nested seats.
    */
   const historyKey =
     mediaPostKey?.trim() ||

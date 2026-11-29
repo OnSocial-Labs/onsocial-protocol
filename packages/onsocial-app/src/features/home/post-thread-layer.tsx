@@ -146,6 +146,7 @@ import {
 } from '@/lib/place-history';
 import {
   absorbMediaFaceHistoryClaims,
+  historyHasMediaFace,
   mediaFaceOwnsBack,
   noteMediaFaceHistoryPop,
 } from '@/lib/media-face-history';
@@ -482,6 +483,14 @@ function commitTrailPlaceLayer(
     parentHref: parked ? placeLayerHref(parked) : canonical,
     topHref: canonical,
   });
+}
+
+/** Prefer the live URL when clearing back onto the same underlay path. */
+function underlayClearHref(underlay: string): string {
+  if (typeof window === 'undefined') return underlay;
+  const underlayPathOnly = underlay.split(/[?#]/)[0] ?? underlay;
+  if (window.location.pathname !== underlayPathOnly) return underlay;
+  return `${window.location.pathname}${window.location.search}`;
 }
 
 function placeLayerHref(layer: PlaceLayerTarget): string {
@@ -1141,7 +1150,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (historyHasPlaceLayer()) {
-        clearPlaceLayer(underlay);
+        clearPlaceLayer(underlayClearHref(underlay));
       } else {
         setPlaceHistoryTop(null, 0);
       }
@@ -1224,7 +1233,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       window.history.back();
       return true;
     }
-    clearPlaceLayer(underlay);
+    // Place keys already gone. Never replaceState a live media-face seat
+    // onto the underlay — that orphans the face without a history entry.
+    if (historyHasMediaFace()) {
+      setPlaceHistoryTop(null, 0);
+      return true;
+    }
+    clearPlaceLayer(underlayClearHref(underlay));
     return true;
   }, [beginCloseTop]);
 
@@ -1752,7 +1767,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           setUnderlayPath(null);
           setOpenFeedReadKey(null);
           if (typeof window !== 'undefined' && historyHasPlaceLayer()) {
-            clearPlaceLayer(repairHref ?? underlay);
+            clearPlaceLayer(repairHref ?? underlayClearHref(underlay));
           } else {
             setPlaceHistoryTop(null, 0);
           }
@@ -2236,7 +2251,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (typeof window !== 'undefined' && historyHasPlaceLayer()) {
-        clearPlaceLayer(underlay ?? path);
+        clearPlaceLayer(underlayClearHref(underlay ?? path));
       } else {
         setPlaceHistoryTop(null, 0);
       }
@@ -2296,9 +2311,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const top = stack[stack.length - 1];
     if (!top) return;
     const guard = getPlaceHistoryGuard();
-    // Returned from a profile / post hop: history is the underlay again.
-    // Restore one native entry per open screen (contract: one Back, one screen).
-    if (guard.depth <= 0 && !historyHasPlaceLayer()) {
+    // Only after a profile / post hop — not after reclaim abandoned a soft-nav
+    // (e.g. Discover ?q=harbor must not restore ?q=night on top).
+    if (
+      sawProfileHop &&
+      guard.depth <= 0 &&
+      !historyHasPlaceLayer()
+    ) {
+      setSawProfileHop(false);
       restorePlaceStackHistory(stack.map((entry) => placeLayerHref(entry)));
       return;
     }
@@ -2306,7 +2326,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const href = placeLayerHref(top);
     setPlaceHistoryTop(href, Math.max(guard.depth, stack.length));
     reclaimTopPlaceEntry();
-  }, [pathname, profileHop, stack, underlayPath]);
+  }, [pathname, profileHop, sawProfileHop, stack, underlayPath]);
 
   const value = useMemo(
     () => ({

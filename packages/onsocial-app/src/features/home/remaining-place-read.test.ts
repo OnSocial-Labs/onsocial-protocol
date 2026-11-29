@@ -50,10 +50,10 @@ describe('remaining place reads', () => {
     expect(face).toContain('historySeat');
     const listen = src('../scarces/scarce-clip-listen-sheet.tsx');
     expect(listen).toContain('faceOwnerId={faceOwnerId}');
-    expect(listen).toContain('historySeat={historySeat}');
     const player = src('../scarces/scarce-clip-player.tsx');
-    // Nested Listen under feed cover does not own the history seat.
-    expect(player).toContain('historySeat={!feedEnlarge}');
+    // Nested Listen uses faceOwnerId; cover uses mediaPostKey — distinct seats.
+    expect(player).toContain('faceOwnerId={faceOwnerId}');
+    expect(player).not.toContain('historySeat={!feedEnlarge}');
     const layer = src('post-thread-layer.tsx');
     expect(layer).toContain('requestCloseTopOsMediaFace');
     expect(layer).toContain('mediaFaceOwnsBack');
@@ -75,6 +75,9 @@ describe('remaining place reads', () => {
     expect(closeTop.indexOf('mediaFaceOwnsBack')).toBeLessThan(
       closeTop.indexOf('stackRef.current.length > 0')
     );
+    expect(layer).toContain('sawProfileHop');
+    expect(layer).toContain('underlayClearHref');
+    expect(layer).toContain('restorePlaceStackHistory');
 
     expect(card).toContain("if (mode === 'writing')");
     expect(card).toContain('openDropWriting(coverSvg)');
