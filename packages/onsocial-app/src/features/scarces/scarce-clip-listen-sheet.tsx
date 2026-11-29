@@ -167,6 +167,11 @@ export function ScarceClipListenSheet({
       }}
       title={screenTitle}
       faceOwnerId={faceOwnerId}
+      // Never share the cover key — keyless feedEnlarge covers also use
+      // faceOwnerId; Listen must claim/release its own seat only.
+      mediaPostKey={
+        faceOwnerId?.trim() ? `listen:${faceOwnerId.trim()}` : null
+      }
       historySeat={historySeat}
       closeAriaLabel="Back from listen"
       zIndex={faceZ}

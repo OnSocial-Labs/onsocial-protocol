@@ -108,8 +108,8 @@ export type OsMediaFaceShellProps = {
   /** The player that owns this film. The sound element stays in the card. */
   faceOwnerId?: string | null;
   /**
-   * Own a native history seat while open. Nested Listen over a feed cover
-   * keeps this true and pushes a distinct seat (faceOwnerId vs mediaPostKey).
+   * Own a native history seat while open. Listen passes mediaPostKey
+   * `listen:${faceOwnerId}` so it never shares a keyless cover's faceOwnerId.
    */
   historySeat?: boolean;
   children: ReactNode;

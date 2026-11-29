@@ -50,10 +50,13 @@ describe('remaining place reads', () => {
     expect(face).toContain('historySeat');
     const listen = src('../scarces/scarce-clip-listen-sheet.tsx');
     expect(listen).toContain('faceOwnerId={faceOwnerId}');
+    // Listen history key is listen:${faceOwnerId} — never the bare cover key.
+    expect(listen).toContain('listen:${faceOwnerId.trim()}');
     const player = src('../scarces/scarce-clip-player.tsx');
-    // Nested Listen uses faceOwnerId; cover uses mediaPostKey — distinct seats.
     expect(player).toContain('faceOwnerId={faceOwnerId}');
     expect(player).not.toContain('historySeat={!feedEnlarge}');
+    expect(quote).toContain('feedEnlarge');
+    expect(strip).toContain('feedEnlarge');
     const layer = src('post-thread-layer.tsx');
     expect(layer).toContain('requestCloseTopOsMediaFace');
     expect(layer).toContain('mediaFaceOwnsBack');
@@ -85,6 +88,7 @@ describe('remaining place reads', () => {
     expect(quote).not.toContain('mode="writing"');
     expect(strip).toContain('mode="audio"');
     expect(strip).not.toContain('mode="writing"');
+    expect(layer).toContain('beginHistoryBack');
   });
 
   it('opens collection Read and ?read=1 only through openRead', () => {

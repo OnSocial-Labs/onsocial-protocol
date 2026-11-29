@@ -270,8 +270,8 @@ describe('overlay history after a closing layer', () => {
       armPending: true,
     });
     expect(beginHistoryBack({ depth: 1, historyHasLayer: false })).toEqual({
-      back: false,
-      armPending: false,
+      back: true,
+      armPending: true,
     });
   });
 });

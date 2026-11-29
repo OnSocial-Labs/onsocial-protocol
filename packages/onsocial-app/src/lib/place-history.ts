@@ -76,6 +76,29 @@ type GuardWindow = Window & {
 let placeHistoryWriteDepth = 0;
 let ownershipPatched = false;
 
+/**
+ * Kind of the current history top. Popstate decides by the *peeled* kind
+ * (this value before the pop), not by whether the landing still has a media flag.
+ */
+export type HistorySeatKind = 'underlay' | 'place' | 'media';
+let topSeatKind: HistorySeatKind = 'underlay';
+
+export function noteHistorySeatKind(kind: HistorySeatKind): void {
+  topSeatKind = kind;
+}
+
+export function readHistorySeatKind(): HistorySeatKind {
+  return topSeatKind;
+}
+
+function seatKindFromState(state: unknown): HistorySeatKind {
+  if (!state || typeof state !== 'object') return 'underlay';
+  const s = state as Record<string, unknown>;
+  if (s.onsocialMediaFace) return 'media';
+  if (s[PLACE_LAYER_STATE_KEY]) return 'place';
+  return 'underlay';
+}
+
 function beginPlaceHistoryWrite(): void {
   placeHistoryWriteDepth += 1;
 }
@@ -126,6 +149,7 @@ export function reclaimTopPlaceEntry(): boolean {
           endPlaceHistoryWrite();
         }
       }
+      topSeatKind = seatKindFromState(window.history.state);
     }
     return false;
   }
@@ -179,6 +203,13 @@ export function setPlaceHistoryTop(href: string | null, depth: number): void {
   const guard = getPlaceHistoryGuard();
   guard.depth = depth;
   guard.topHref = depth > 0 ? href : null;
+  if (depth > 0) {
+    topSeatKind = 'place';
+    return;
+  }
+  if (typeof window !== 'undefined') {
+    topSeatKind = seatKindFromState(window.history.state);
+  }
 }
 
 function noteTopPlaceHref(href: string, depth: number): void {
@@ -224,23 +255,19 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
          */
         if (expectMediaFaceSeatPop) {
           expectMediaFaceSeatPop = false;
+          topSeatKind = seatKindFromState(event.state);
           event.stopImmediatePropagation();
           event.stopPropagation();
           return;
         }
-        const landing = event.state;
-        const landingHasMedia = Boolean(
-          landing &&
-            typeof landing === 'object' &&
-            (landing as { onsocialMediaFace?: unknown }).onsocialMediaFace
-        );
         /*
-         * Browser peeled a face over a place: landing is the place (no media
-         * flag) with a live claim. Close the face UI only — do not call
-         * closeTop (mediaFaceOwnsBack is false against the landing place and
-         * would closePostThread).
+         * Decide by the peeled seat, not the landing's media flag.
+         * Media peel → close that face only. Place peel → onPop the place
+         * even when a yielded face claim is still live underneath.
          */
-        if (readMediaFaceClaimCount() > 0 && !landingHasMedia) {
+        const peeled = topSeatKind;
+        topSeatKind = seatKindFromState(event.state);
+        if (peeled === 'media') {
           noteMediaFacePop?.();
           closeTopMediaFaceUi?.();
           event.stopImmediatePropagation();
@@ -473,6 +500,7 @@ export function clearPlaceLayer(href: string): void {
   nativeHistoryReplaceState(withoutPlaceLayerHistoryState(), href);
   guard.depth = 0;
   guard.topHref = null;
+  topSeatKind = seatKindFromState(window.history.state);
 }
 
 function clearPlaceJumpTimer(guard: PlaceHistoryGuard): void {
@@ -780,10 +808,15 @@ export function beginHistoryBack(input: {
   depth: number;
   historyHasLayer: boolean;
 }): { back: boolean; armPending: boolean } {
+  // Depth still owed — pop the place entry. Never replaceState the live
+  // catalog query onto an unpopped seat (Discover ?q=harbor).
+  if (input.depth > 0) {
+    return { back: true, armPending: true };
+  }
   if (!input.historyHasLayer) {
     return { back: false, armPending: false };
   }
-  return { back: true, armPending: input.depth > 0 };
+  return { back: true, armPending: false };
 }
 
 /**

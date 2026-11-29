@@ -43,6 +43,15 @@ function stubUnderlayHistory(back = vi.fn()) {
   return { protoPush, protoReplace, back, historyBag, listeners };
 }
 
+function firePop(
+  listeners: Array<(event: PopStateEvent) => void>,
+  state: object | null
+) {
+  const pop = new Event('popstate') as PopStateEvent;
+  Object.defineProperty(pop, 'state', { value: state });
+  listeners[0]?.(pop);
+}
+
 describe('media face occupying history', () => {
   afterEach(() => {
     clearMediaFaceHistoryClaimsForTests();
@@ -76,18 +85,37 @@ describe('media face occupying history', () => {
     ).toBe(true);
   });
 
+  it('keyless cover and Listen use distinct keys so Listen chevron keeps the cover seat', async () => {
+    vi.resetModules();
+    const { protoPush, back } = stubUnderlayHistory();
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    const ownerId = ':r0:';
+    // Quote / endorsement feedEnlarge cover — no mediaPostKey, key = faceOwnerId.
+    history.claimMediaFaceHistory(ownerId);
+    // Listen claims listen:${faceOwnerId} — never the bare owner id.
+    history.claimMediaFaceHistory(`listen:${ownerId}`);
+    expect(protoPush).toHaveBeenCalledTimes(2);
+    expect(history.mediaFaceHistoryClaimCount()).toBe(2);
+    history.releaseMediaFaceHistory(`listen:${ownerId}`);
+    await Promise.resolve();
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(history.mediaFaceHistoryHasClaim(ownerId)).toBe(true);
+    expect(history.mediaFaceHistoryClaimCount()).toBe(1);
+  });
+
   it('pushes a nested face with a distinct key instead of replacing', async () => {
     vi.resetModules();
     const { protoPush, historyBag } = stubUnderlayHistory();
     const history = await import('./media-face-history');
     history.clearMediaFaceHistoryClaimsForTests();
     history.claimMediaFaceHistory('cover-post');
-    history.claimMediaFaceHistory('listen-owner');
+    history.claimMediaFaceHistory('listen:owner');
     expect(protoPush).toHaveBeenCalledTimes(2);
     expect(history.mediaFaceHistoryClaimCount()).toBe(2);
     expect(
       (historyBag.state as { onsocialMediaFaceKey?: string }).onsocialMediaFaceKey
-    ).toBe('listen-owner');
+    ).toBe('listen:owner');
   });
 
   it('peels only the nested listen seat while the cover claim remains', async () => {
@@ -96,8 +124,8 @@ describe('media face occupying history', () => {
     const history = await import('./media-face-history');
     history.clearMediaFaceHistoryClaimsForTests();
     history.claimMediaFaceHistory('cover-post');
-    history.claimMediaFaceHistory('listen-owner');
-    history.releaseMediaFaceHistory('listen-owner');
+    history.claimMediaFaceHistory('listen:owner');
+    history.releaseMediaFaceHistory('listen:owner');
     await Promise.resolve();
     expect(back).toHaveBeenCalledTimes(1);
     expect(history.mediaFaceHistoryClaimCount()).toBe(1);
@@ -112,24 +140,100 @@ describe('media face occupying history', () => {
     history.clearMediaFaceHistoryClaimsForTests();
     const closeFace = vi.fn(() => true);
     const closePlace = vi.fn(() => true);
-    // Override after media-face-history wires the default session closer.
     place.setCloseTopMediaFaceUi(closeFace);
     place.getPlaceHistoryGuard().depth = 1;
     place.getPlaceHistoryGuard().closeTop = () => closePlace();
     place.getPlaceHistoryGuard().onPop = vi.fn();
     history.claimMediaFaceHistory('face:video');
-    // Browser already peeled: landing is the place entry.
     historyBag.state = {
       __NA: true,
       onsocialPostLayer: true,
       onsocialPostLayerDepth: 1,
     };
-    const pop = new Event('popstate') as PopStateEvent;
-    Object.defineProperty(pop, 'state', { value: historyBag.state });
-    listeners[0]?.(pop);
+    firePop(listeners, historyBag.state);
     expect(closeFace).toHaveBeenCalledTimes(1);
     expect(closePlace).not.toHaveBeenCalled();
     expect(place.getPlaceHistoryGuard().onPop).not.toHaveBeenCalled();
+  });
+
+  it('nested Listen over cover over a place: browser Back closes Listen only', async () => {
+    vi.resetModules();
+    const { historyBag, listeners } = stubUnderlayHistory();
+    const place = await import('./place-history');
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    const closeFace = vi.fn(() => true);
+    place.setCloseTopMediaFaceUi(closeFace);
+    place.getPlaceHistoryGuard().onPop = vi.fn();
+    place.pushPlaceLayer('/@a.near/posts/1');
+    history.claimMediaFaceHistory('alice.near/1');
+    history.claimMediaFaceHistory('listen:owner');
+    place.getPlaceHistoryGuard().depth = 1;
+    // Peel Listen → landing is the cover (media).
+    historyBag.state = {
+      __NA: true,
+      onsocialMediaFace: true,
+      onsocialMediaFaceKey: 'alice.near/1',
+    };
+    firePop(listeners, historyBag.state);
+    expect(closeFace).toHaveBeenCalledTimes(1);
+    expect(place.getPlaceHistoryGuard().onPop).not.toHaveBeenCalled();
+  });
+
+  it('place over place while a face is claimed: browser Back onPops the place', async () => {
+    vi.resetModules();
+    const { historyBag, listeners } = stubUnderlayHistory();
+    const place = await import('./place-history');
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    const closeFace = vi.fn(() => true);
+    const onPop = vi.fn();
+    place.setCloseTopMediaFaceUi(closeFace);
+    place.getPlaceHistoryGuard().onPop = onPop;
+    history.claimMediaFaceHistory('face:yielded');
+    place.pushPlaceLayer('/@a.near/posts/1');
+    place.pushPlaceLayer('/@a.near/posts/2');
+    expect(place.readHistorySeatKind()).toBe('place');
+    place.getPlaceHistoryGuard().depth = 2;
+    // Peel p2 → landing is p1 (place). Yielded face claim still live.
+    historyBag.state = {
+      __NA: true,
+      onsocialPostLayer: true,
+      onsocialPostLayerDepth: 1,
+    };
+    firePop(listeners, historyBag.state);
+    expect(onPop).toHaveBeenCalledTimes(1);
+    expect(closeFace).not.toHaveBeenCalled();
+  });
+
+  it('depth-0 Listen over keyed cover: browser Back notes pop so release does not peel cover', async () => {
+    vi.resetModules();
+    const { back, historyBag, listeners } = stubUnderlayHistory();
+    const place = await import('./place-history');
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    const closeFace = vi.fn(() => {
+      // Session closer: release Listen without a second browser peel.
+      history.releaseMediaFaceHistory('listen:owner');
+      return true;
+    });
+    place.setCloseTopMediaFaceUi(closeFace);
+    place.getPlaceHistoryGuard().closeTop = vi.fn(() => true);
+    history.claimMediaFaceHistory('alice.near/9');
+    history.claimMediaFaceHistory('listen:owner');
+    // Peel Listen → landing is cover.
+    historyBag.state = {
+      __NA: true,
+      onsocialMediaFace: true,
+      onsocialMediaFaceKey: 'alice.near/9',
+    };
+    firePop(listeners, historyBag.state);
+    await Promise.resolve();
+    expect(closeFace).toHaveBeenCalledTimes(1);
+    expect(place.getPlaceHistoryGuard().closeTop).not.toHaveBeenCalled();
+    // noteMediaFaceHistoryPop suppressed Listen release's history.back().
+    expect(back).not.toHaveBeenCalled();
+    expect(history.mediaFaceHistoryHasClaim('alice.near/9')).toBe(true);
   });
 
   it('in-app face release peels history without place onPop', async () => {
@@ -145,15 +249,12 @@ describe('media face occupying history', () => {
     history.releaseMediaFaceHistory('face:video');
     await Promise.resolve();
     expect(back).toHaveBeenCalledTimes(1);
-    // Simulate the peel landing on the place entry.
     historyBag.state = {
       __NA: true,
       onsocialPostLayer: true,
       onsocialPostLayerDepth: 1,
     };
-    const pop = new Event('popstate') as PopStateEvent;
-    Object.defineProperty(pop, 'state', { value: historyBag.state });
-    listeners[0]?.(pop);
+    firePop(listeners, historyBag.state);
     expect(place.getPlaceHistoryGuard().onPop).not.toHaveBeenCalled();
     expect(place.getPlaceHistoryGuard().closeTop).not.toHaveBeenCalled();
   });
@@ -213,6 +314,7 @@ describe('media face occupying history', () => {
     };
     const place = await import('./place-history');
     await import('./media-face-history');
+    place.noteHistorySeatKind('media');
     place.pushPlaceLayer('/@a.near/posts/1');
     expect(protoReplace).toHaveBeenCalled();
     expect(
@@ -234,7 +336,6 @@ describe('media face occupying history', () => {
     history.claimMediaFaceHistory('fresh');
     history.releaseMediaFaceHistory('fresh');
     await Promise.resolve();
-    // Claim after empty absorb cleared the sticky flag — release peels.
     expect(back).toHaveBeenCalledTimes(1);
     expect(history.mediaFaceHistoryClaimCount()).toBe(0);
   });

@@ -8,6 +8,7 @@ import {
   historyHasPlaceLayer,
   nativeHistoryPushState,
   nativeHistoryReplaceState,
+  noteHistorySeatKind,
   setAbsorbMediaFaceOnPlaceTake,
   setCloseTopMediaFaceUi,
   setMediaFaceClaimCountReader,
@@ -87,17 +88,20 @@ export function claimMediaFaceHistory(key: string): void {
     // Same key (Strict remount / restamp) — replace in place.
     if (topKey === id) {
       nativeHistoryReplaceState(withMediaFaceHistoryState(id), currentHref());
+      noteHistorySeatKind('media');
       return;
     }
     // Nested face with a distinct key — own seat on top of the cover.
     nativeHistoryPushState(withMediaFaceHistoryState(id), currentHref());
     seatPushedKeys.add(id);
+    noteHistorySeatKind('media');
     return;
   }
   // Push on top of a place layer when the face is the visual top, or on the
   // underlay when the place stack is empty.
   nativeHistoryPushState(withMediaFaceHistoryState(id), currentHref());
   seatPushedKeys.add(id);
+  noteHistorySeatKind('media');
 }
 
 /**
@@ -173,4 +177,5 @@ export function clearMediaFaceHistoryClaimsForTests(): void {
   suppressReleaseBack = false;
   absorbReleaseBack = false;
   setExpectMediaFaceSeatPop(false);
+  noteHistorySeatKind('underlay');
 }
