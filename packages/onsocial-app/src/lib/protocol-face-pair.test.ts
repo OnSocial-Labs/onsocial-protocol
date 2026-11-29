@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { GOVERNANCE_DAO_ACCOUNT, TREASURY_DAO_ACCOUNT } from '@/lib/app-config';
 import {
@@ -44,5 +47,41 @@ describe('protocol face pair', () => {
       width: 70,
     });
     expect(protocolFacePairThumbBox(0, [])).toBeNull();
+  });
+});
+
+describe('protocol face pair chrome', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const read = (rel: string) =>
+    readFileSync(join(here, rel), 'utf8');
+
+  it('kills focus on the off-screen face and moves it with the kind tab', () => {
+    const pair = read('../components/portfolio/protocol-face-pair.tsx');
+    const kind = read('../components/portfolio/portfolio-dao-kind-switch.tsx');
+    expect(pair).toContain('page.inert = !on');
+    expect(pair).toContain('inert={settled === \'governance\' ? undefined : true}');
+    expect(pair).toContain(
+      '`.protocol-face-page[data-face="${next}"] [role="tab"][data-kind="${next}"]`'
+    );
+    expect(pair).toContain('focus({ preventScroll: true })');
+    expect(kind).toContain('tabIndex={settledGovernance ? 0 : -1}');
+    expect(kind).toContain('tabIndex={!settledGovernance ? 0 : -1}');
+  });
+
+  it('keeps pair hero height inside components so short-screen caps can shrink', () => {
+    const css = read('../app/globals.css');
+    // Fixed rem outside @layer would beat min(30svh, 15rem) and clip identity.
+    expect(css).not.toMatch(
+      /\.protocol-face-pair[^{]*\{[\s\S]*?--portfolio-hero-height:\s*17rem/
+    );
+    const unlayeredPairHero = css.split('@layer components')[0];
+    expect(unlayeredPairHero).not.toContain(
+      '.protocol-face-pair .portfolio-frame[data-mood-only'
+    );
+    expect(unlayeredPairHero).not.toContain(
+      '.protocol-face-pair .portfolio-hero-band'
+    );
+    expect(css).toContain('.protocol-face-pair .portfolio-hero-band');
+    expect(css).toContain('--portfolio-hero-height: min(30svh, 15rem)');
   });
 });

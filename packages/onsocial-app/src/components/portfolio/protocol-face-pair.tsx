@@ -105,6 +105,8 @@ function placeProtocolFaceChrome(pair: HTMLElement, pager: HTMLElement): void {
     const on = page.dataset.face === settled;
     page.classList.toggle('is-active', on);
     page.setAttribute('aria-hidden', on ? 'false' : 'true');
+    // Off-screen face must leave the tab order; aria-hidden alone does not.
+    page.inert = !on;
   }
 }
 
@@ -231,6 +233,15 @@ export function ProtocolFacePair({
       selectingRef.current = true;
       sourceRef.current = 'select';
       publishSettled(next);
+      // Focus the on-screen tab so the next Tab cannot slide back via the
+      // off-screen control that still held focus after the click.
+      requestAnimationFrame(() => {
+        pairRef.current
+          ?.querySelector<HTMLElement>(
+            `.protocol-face-page[data-face="${next}"] [role="tab"][data-kind="${next}"]`
+          )
+          ?.focus({ preventScroll: true });
+      });
     },
     [publishSettled]
   );
@@ -245,6 +256,7 @@ export function ProtocolFacePair({
               className={`protocol-face-page${settled === 'governance' ? ' is-active' : ''}`}
               data-face="governance"
               aria-hidden={settled === 'governance' ? undefined : true}
+              inert={settled === 'governance' ? undefined : true}
             >
               {governance}
             </div>
@@ -253,6 +265,7 @@ export function ProtocolFacePair({
               className={`protocol-face-page${settled === 'treasury' ? ' is-active' : ''}`}
               data-face="treasury"
               aria-hidden={settled === 'treasury' ? undefined : true}
+              inert={settled === 'treasury' ? undefined : true}
             >
               {treasury}
             </div>

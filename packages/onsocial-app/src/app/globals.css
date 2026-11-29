@@ -1080,38 +1080,6 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   overflow: hidden;
 }
 
-/*
- * Same hero rem on both faces so the kind line sits at the same distance
- * from the crest while the pager slides. Height does not ride svh.
- */
-.protocol-face-pair .portfolio-frame[data-mood-only='true'],
-.protocol-face-pair
-  .portfolio-frame[data-has-banner='true']:not([data-avatar-cover='true']) {
-  --portfolio-hero-height: 17rem;
-}
-
-.protocol-face-pair .portfolio-frame[data-avatar-cover='true'] {
-  --portfolio-hero-height: 26rem;
-}
-
-@media (min-width: 768px) {
-  .protocol-face-pair .portfolio-frame[data-mood-only='true'],
-  .protocol-face-pair
-    .portfolio-frame[data-has-banner='true']:not([data-avatar-cover='true']) {
-    --portfolio-hero-height: 18rem;
-  }
-
-  .protocol-face-pair .portfolio-frame[data-avatar-cover='true'] {
-    --portfolio-hero-height: 27rem;
-  }
-}
-
-.protocol-face-pair .portfolio-hero-band {
-  flex: 0 0 var(--portfolio-content-start);
-  min-height: var(--portfolio-content-start);
-  max-height: var(--portfolio-content-start);
-}
-
 .protocol-face-pager {
   position: relative;
   z-index: 0;
@@ -5337,6 +5305,17 @@ a.os-surface-row,
       --portfolio-hero-height: min(40svh, 20rem);
       --portfolio-cover-content-lift: 1.25rem;
     }
+  }
+
+  /*
+   * Pair faces share the layered hero tokens above (including short-screen
+   * caps). Lock the band to content-start so the kind line stays put while
+   * the pager slides — stay inside this layer so the cap can still shrink.
+   */
+  .protocol-face-pair .portfolio-hero-band {
+    flex: 0 0 var(--portfolio-content-start);
+    min-height: var(--portfolio-content-start);
+    max-height: var(--portfolio-content-start);
   }
 
   /*

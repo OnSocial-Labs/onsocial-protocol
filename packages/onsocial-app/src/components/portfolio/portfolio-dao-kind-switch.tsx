@@ -42,6 +42,7 @@ export function PortfolioDaoKindSwitch({ accountId }: { accountId: string }) {
           data-kind="governance"
           aria-selected={settledGovernance}
           aria-controls="protocol-face-governance"
+          tabIndex={settledGovernance ? 0 : -1}
           className={`portfolio-entity-kind-option${settledGovernance ? ' is-active' : ''}`}
           onClick={() => selectKind('governance')}
         >
@@ -53,6 +54,7 @@ export function PortfolioDaoKindSwitch({ accountId }: { accountId: string }) {
           data-kind="treasury"
           aria-selected={!settledGovernance}
           aria-controls="protocol-face-treasury"
+          tabIndex={!settledGovernance ? 0 : -1}
           className={`portfolio-entity-kind-option${!settledGovernance ? ' is-active' : ''}`}
           onClick={() => selectKind('treasury')}
         >
