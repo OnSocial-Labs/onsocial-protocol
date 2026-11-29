@@ -237,12 +237,20 @@ test.describe('collectibles shell', () => {
     await chapterRow.getByRole('button', { name: /Read Chapter One/ }).click();
     const bookShare = page.getByRole('button', { name: 'Share this book' });
     await expect(bookShare).toBeVisible();
+    await expect(page).toHaveURL(/\/collectibles\/?(\?|$)|\/@.+\/collectibles/);
+    await expect(
+      page.locator('main.os-app-screen-body[data-feed-session="covered"]')
+    ).toHaveCount(1);
     await bookShare.click();
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toContain('t=chapter-one');
     await page.getByRole('button', { name: 'Back from article' }).click();
     await expect(bookShare).toBeHidden();
+    await expect(page).toHaveURL(/\/collectibles\/?(\?|$)|\/@.+\/collectibles/);
+    await expect(
+      page.locator('main.os-app-screen-body[data-feed-session="covered"]')
+    ).toHaveCount(0);
     const aliceHeading = page.locator('#collectibles-from-alice-near');
     const bobHeading = page.locator('#collectibles-from-bob-near');
     await expect(aliceHeading).toBeVisible();

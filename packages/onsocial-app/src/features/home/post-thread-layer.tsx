@@ -327,12 +327,17 @@ type PostThreadLayerValue = {
     initial?: CollectionView | null;
     initialCreator?: CollectionCreatorFace | null;
   }) => boolean;
-  /** Read from a drop. Slide-over stays; one history step sits on the drop. */
+  /**
+   * Read from a drop or vault folio. Slide-over stays. Omit `historyHref` on
+   * the drop page (history is the collection). Vault / series pass the page
+   * URL so Back closes the reader without leaving Collectibles.
+   */
   openRead: (input: {
     view: CollectionView;
     cover?: string | null;
     editionToken?: string | null;
     accountId?: string | null;
+    historyHref?: string | null;
   }) => boolean;
   /**
    * Read from a feed post. One history step on the current page. The stack
@@ -1522,15 +1527,18 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       cover = null,
       editionToken = null,
       accountId = null,
+      historyHref = null,
     }: {
       view: CollectionView;
       cover?: string | null;
       editionToken?: string | null;
       accountId?: string | null;
+      historyHref?: string | null;
     }) => {
       const collectionId = view.collectionId.trim();
       if (!collectionId) return false;
-      const canonical = collectionPath(collectionId);
+      const stay = historyHref?.trim() || null;
+      const placeHref = stay ?? collectionPath(collectionId);
       const liveStack = withoutClosingLayer(
         stackRef.current,
         closingIdRef.current
@@ -1561,7 +1569,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         sourcePostPath: view.sourcePostPath?.trim() || null,
         zIndex: nextStackedLayerZ(liveStack),
         openedAboveMediaFace: isOsMediaFaceOpen(),
-        historyHref: null,
+        historyHref: stay,
         feed: null,
       };
 
@@ -1573,10 +1581,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         setStack(trail);
         if (typeof window === 'undefined') return true;
         if (droppedClosing) {
-          publishClosingHistory(canonical, trail.length);
+          publishClosingHistory(placeHref, trail.length);
           return true;
         }
-        commitTrailPlaceLayer(liveStack, trail, canonical);
+        commitTrailPlaceLayer(liveStack, trail, placeHref);
         return true;
       }
 
@@ -1593,12 +1601,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       setStack([next]);
       if (typeof window === 'undefined') return true;
       if (droppedClosing) {
-        publishClosingHistory(canonical, 1);
+        publishClosingHistory(placeHref, 1);
         return true;
       }
-      // The collection route is already this URL. Still push, so Back closes
-      // the reader instead of leaving the drop.
-      pushPlaceLayer(canonical);
+      // Drop page: collection URL. Vault: stay on Collectibles. Still push so
+      // Back closes the reader instead of leaving the underlay.
+      pushPlaceLayer(placeHref);
       return true;
     },
     [pathname, publishClosingHistory]
@@ -2109,7 +2117,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   }, [feedReadKey]);
   const readerDockLive =
     ((topPlace?.kind === 'post' || topPlace?.kind === 'quotes') ||
-      (topPlace?.kind === 'read' && Boolean(topPlace.feed))) &&
+      topPlace?.kind === 'read') &&
     topOpen &&
     !onProfileHop;
   useClaimPlaceLayerDockBack(

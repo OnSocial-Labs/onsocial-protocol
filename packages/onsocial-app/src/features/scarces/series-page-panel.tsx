@@ -23,8 +23,10 @@ import { StandingIdentity } from '@/components/profile/standing-identity';
 import { collectionCreatorNameLine } from '@/features/scarces/collection-creator-face';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { feedColumnSession } from '@/components/providers/feed-column-session';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { usePlaceDepth } from '@/features/home/post-thread-layer';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
 import { CollectiblesHoldingRow } from '@/features/collectibles/collectibles-holding-row';
 import { HeldEditionFollow } from '@/features/collectibles/held-edition-follow';
@@ -151,6 +153,8 @@ export function SeriesPagePanel({
   creatorHasMore = false,
 }: SeriesPagePanelProps) {
   const { accountId } = useAppWallet();
+  const placeDepth = usePlaceDepth();
+  const columnSession = feedColumnSession(placeDepth);
   const clientMounted = useSyncExternalStore(
     clientMountedSubscribe,
     getClientMountedSnapshot,
@@ -384,6 +388,7 @@ export function SeriesPagePanel({
         dockBack
         backFallbackHref={seriesBackHref}
         glassChrome
+        feedSession={columnSession}
       >
         <div className={MARKET_PAGE_CLASS}>
           <SeriesPageSkeleton />
@@ -399,6 +404,7 @@ export function SeriesPagePanel({
       dockBack
       backFallbackHref={seriesBackHref}
       glassChrome
+      feedSession={columnSession}
       scrollRootRef={scrollRootRef}
       actions={
         <>

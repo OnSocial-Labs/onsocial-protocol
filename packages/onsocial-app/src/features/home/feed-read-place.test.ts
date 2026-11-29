@@ -20,9 +20,10 @@ describe('feed read place', () => {
     ).toBe('/collection/night-essay');
   });
 
-  it('claims dock Back for a feed or Writing-shelf Read', () => {
+  it('claims dock Back for every place Read', () => {
     const layer = readFileSync(join(here, 'post-thread-layer.tsx'), 'utf8');
-    expect(layer).toContain("topPlace?.kind === 'read' && Boolean(topPlace.feed)");
+    expect(layer).toContain("topPlace?.kind === 'read'");
+    expect(layer).toContain('historyHref?: string | null');
   });
 
   it('covers the home column from place depth and paints the feed reader on the stack', () => {
