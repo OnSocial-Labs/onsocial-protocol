@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
 import { IpfsImg, ipfsImgSrcSet } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
@@ -193,8 +193,6 @@ function MoreLink({ href, label }: { href: string; label: string }) {
 export function DiscoverCatalogResults({ query }: { query: string }) {
   const { setTab } = useDiscoverPanel();
   const { openDiscoverArticles, closeDiscoverArticles } = usePostThreadLayer();
-  const closeDiscoverArticlesRef = useRef(closeDiscoverArticles);
-  closeDiscoverArticlesRef.current = closeDiscoverArticles;
   const [results, setResults] = useState<DiscoverCatalogResults | null>(null);
   const [loading, setLoading] = useState(true);
   const articleAuthors = usePostAuthorProfiles(
@@ -221,7 +219,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
     if (!isDiscoverCatalogQuery(trimmed)) return;
     let cancelled = false;
     const handle = window.setTimeout(() => {
-      closeDiscoverArticlesRef.current();
+      closeDiscoverArticles();
       setLoading(true);
       setResults(null);
       void loadDiscoverCatalog(trimmed)
@@ -236,7 +234,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [query]);
+  }, [closeDiscoverArticles, query]);
 
   const counts = {
     people: results?.people.length ?? 0,
