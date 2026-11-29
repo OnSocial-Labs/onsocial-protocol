@@ -79,15 +79,17 @@ describe('OsSlideOverScreen close', () => {
     fireEvent.click(view.getByRole('button', { name: 'Dismiss' }));
     expect(document.querySelector('.os-slide-over.is-closing')).toBeTruthy();
 
-    // 100ms parent renders restart a timer that waits on callback identity.
-    // 280ms is enough for one close and not enough if that timer keeps resetting.
+    // One close finishes in 280ms while the parent re-renders every 100ms.
+    // 900ms is the bound when that exit timer keeps resetting.
+    // finishExit bumps the counters before React commits the unmount, and a
+    // parent timer can poll in that window. Wait until the dialog is gone.
     await vi.waitFor(
       () => {
         expect(calls.closed).toBe(1);
+        expect(calls.close).toBe(1);
+        expect(document.querySelector('.os-slide-over')).toBeNull();
       },
       { timeout: 900, interval: 20 }
     );
-    expect(calls.close).toBe(1);
-    expect(document.querySelector('.os-slide-over')).toBeNull();
   });
 });
