@@ -75,7 +75,7 @@ describe('remaining place reads', () => {
     expect(closeTop.indexOf('mediaFaceOwnsBack')).toBeLessThan(
       closeTop.indexOf('stackRef.current.length > 0')
     );
-    expect(layer).toContain('sawProfileHop');
+    expect(layer).toContain('pendingHopRestoreRef');
     expect(layer).toContain('underlayClearHref');
     expect(layer).toContain('restorePlaceStackHistory');
 

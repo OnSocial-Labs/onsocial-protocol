@@ -1040,6 +1040,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   /** Portfolio face opened from the post. The post stays mounted underneath. */
   const [profileHop, setProfileHop] = useState<string | null>(null);
   const [sawProfileHop, setSawProfileHop] = useState(false);
+  /** Set while a profile hop is live; consumed once to restore place history. */
+  const pendingHopRestoreRef = useRef(false);
   const underlayPathRef = useRef<string | null>(null);
   const underlayScrollRef = useRef<{ el: HTMLElement; top: number } | null>(
     null
@@ -1131,6 +1133,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       setMediaFacesHeld(false);
       setProfileHop(null);
       setSawProfileHop(false);
+      pendingHopRestoreRef.current = false;
       if (stackRef.current.length === 0) return;
       closingIdRef.current = null;
       setClosingId(null);
@@ -2218,6 +2221,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     if (next.length === 0) {
       setProfileHop(null);
       setSawProfileHop(false);
+      pendingHopRestoreRef.current = false;
       underlayPathRef.current = null;
       setUnderlayPath(null);
       const saved = underlayScrollRef.current;
@@ -2239,6 +2243,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const underlay = underlayPathRef.current;
       ensurePostThreadParkedStyle();
       setProfileHop(path);
+      pendingHopRestoreRef.current = true;
       // Keep the post mounted. Drop only its history flag so the portfolio
       // sits on the feed entry; Back lands here and the post is shown again.
       const guard = getPlaceHistoryGuard();
@@ -2269,6 +2274,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       if (!writing) {
         ensurePostThreadParkedStyle();
         setProfileHop(path);
+        pendingHopRestoreRef.current = true;
       }
       const go = () => {
         if (writing) {
@@ -2303,6 +2309,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     if (repair !== 'keep') steppedOrphanRef.current = true;
   }, [pathname, stack.length]);
 
+  // Drop a stale hop-restore mark when the place stack is gone (left the page).
+  useLayoutEffect(() => {
+    if (stack.length === 0) pendingHopRestoreRef.current = false;
+  }, [stack.length]);
+
   useLayoutEffect(() => {
     // While a profile hop is in flight, do not restamp — a late essay must not
     // mint an extra history entry under the parked reader.
@@ -2314,11 +2325,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     // Only after a profile / post hop — not after reclaim abandoned a soft-nav
     // (e.g. Discover ?q=harbor must not restore ?q=night on top).
     if (
-      sawProfileHop &&
+      pendingHopRestoreRef.current &&
       guard.depth <= 0 &&
       !historyHasPlaceLayer()
     ) {
-      setSawProfileHop(false);
+      pendingHopRestoreRef.current = false;
       restorePlaceStackHistory(stack.map((entry) => placeLayerHref(entry)));
       return;
     }
@@ -2326,7 +2337,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const href = placeLayerHref(top);
     setPlaceHistoryTop(href, Math.max(guard.depth, stack.length));
     reclaimTopPlaceEntry();
-  }, [pathname, profileHop, sawProfileHop, stack, underlayPath]);
+  }, [pathname, profileHop, stack, underlayPath]);
 
   const value = useMemo(
     () => ({
