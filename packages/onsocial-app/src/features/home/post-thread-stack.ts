@@ -149,14 +149,34 @@ export function replyOpenedOverMediaFace(input: {
  * Opening over an open reader trail parks the previous top only. Deeper
  * sheets unmount — long reply chains used to keep every LivePersonalPostPanel
  * mounted and made the next open sluggish.
+ *
+ * A Read under that trail stays put (same role as a media face outside the
+ * place stack) so Back returns to the reply drawer over the essay.
  */
-export function appendTrailEntry<S extends unknown[], E>(
-  stack: S,
-  next: E
-): (S[number] | E)[] {
+export function appendTrailEntry<
+  S extends { kind: PlaceLayerKind }[],
+  E extends { kind: PlaceLayerKind },
+>(stack: S, next: E): (S[number] | E)[] {
   if (stack.length === 0) return [next];
-  const parent = stack[stack.length - 1] as S[number];
+  const parent = stack[stack.length - 1];
+  const readHost = stack.find((entry) => entry.kind === 'read');
+  if (readHost && readHost !== parent && next.kind !== 'read') {
+    return [readHost, parent, next];
+  }
   return [parent, next];
+}
+
+/**
+ * Ancestor / return-to-post opens one sheet. When a Read is already the
+ * drawer host, keep it under that sheet so Back lands on the reply face.
+ */
+export function replaceTrailKeepingReadHost<
+  T extends { kind: PlaceLayerKind },
+  E extends { kind: PlaceLayerKind },
+>(stack: readonly T[], next: E): (T | E)[] {
+  const readHost = stack.find((entry) => entry.kind === 'read');
+  if (readHost && next.kind !== 'read') return [readHost, next];
+  return [next];
 }
 
 /**

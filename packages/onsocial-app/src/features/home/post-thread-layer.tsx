@@ -156,6 +156,7 @@ import {
   isSameReaderTarget,
   revealTrailReader,
   replaceStackWith,
+  replaceTrailKeepingReadHost,
   retabTopQuotes,
   walkBackOneStep,
 } from './post-thread-stack';
@@ -1335,7 +1336,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           }
 
           // An ancestor is not a new step. One sheet, the same as the feed.
+          // A Read underlay stays — Back returns to the reply drawer (media parity).
           if (returnToPost && stackRef.current.length > 0) {
+            const readHost = stackRef.current.find(
+              (entry) => entry.kind === 'read'
+            );
             const only: PostThreadLayerTarget = {
               id: `post-layer-${++seqRef.current}`,
               kind: 'post',
@@ -1346,16 +1351,22 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               root,
               rootEngagement,
               seedReplies,
-              zIndex: nextPostLayerZIndex(null, false),
+              zIndex: readHost
+                ? nextStackedLayerZ([readHost])
+                : nextPostLayerZIndex(null, false),
               openedAboveMediaFace: false,
             };
+            const nextStack = replaceTrailKeepingReadHost(
+              stackRef.current,
+              only
+            );
             closingIdRef.current = null;
             setClosingId(null);
-            stackRef.current = [only];
-            setStack([only]);
+            stackRef.current = nextStack;
+            setStack(nextStack);
             requestCloseMediaFaces();
             if (typeof window === 'undefined') return true;
-            alignPlaceHistory(1, canonical);
+            alignPlaceHistory(nextStack.length, canonical);
             return true;
           }
 
