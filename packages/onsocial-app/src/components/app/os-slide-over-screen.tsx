@@ -309,12 +309,13 @@ export function OsSlideOverScreen({
   }, [layerOpen]);
 
   useEffect(() => {
+    // Only the top painted slide-over takes Escape. Media faces (photo chrome)
+    // register first and preventDefault when they consume Escape; honor that.
     if (!layerOpen || parked || yielded || !overlay.top) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (event.defaultPrevented) return;
       event.preventDefault();
-      event.stopImmediatePropagation();
       requestClose();
     };
     window.addEventListener('keydown', onKey);
