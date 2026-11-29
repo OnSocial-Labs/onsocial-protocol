@@ -1143,6 +1143,12 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   z-index: 2;
 }
 
+/* In-flow kind switch — never the old absolute-pill spacer hide. */
+.protocol-face-pair .protocol-face-page .portfolio-entity-kind-switch {
+  visibility: visible;
+  pointer-events: auto;
+}
+
 .protocol-face-pair-switch {
   position: relative;
 }
