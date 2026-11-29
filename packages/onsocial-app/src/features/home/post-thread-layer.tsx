@@ -362,8 +362,9 @@ type PostThreadLayerValue = {
   /**
    * Close that list when the catalog query changes. Top → one Back. Buried
    * under an essay → step its history entry off and re-push the screens above.
+   * A mount or remount with the same query does not close it.
    */
-  closeDiscoverArticles: () => void;
+  closeDiscoverArticles: (catalogQuery: string) => void;
   closePostThread: () => void;
 };
 
@@ -1147,7 +1148,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const aboveFace =
       Boolean(
         top && 'openedAboveMediaFace' in top && top.openedAboveMediaFace
-      ) || (top?.kind === 'drop' && isOsMediaFaceOpen());
+      ) ||
+      (top?.kind === 'drop' && isOsMediaFaceOpen());
     const rendered =
       live && top ? resolveGlassSheetZIndex(top.zIndex, aboveFace) : null;
     let dock = postLayerOverlayZ(rendered).dock;
@@ -1773,13 +1775,24 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     [closePlaceEntry]
   );
 
-  const closeDiscoverArticles = useCallback(() => {
-    const repairHref =
-      typeof window === 'undefined'
-        ? null
-        : `${window.location.pathname}${window.location.search}`;
-    closePlaceEntry((entry) => entry.kind === 'articles', repairHref);
-  }, [closePlaceEntry]);
+  const closeDiscoverArticles = useCallback(
+    (catalogQuery: string) => {
+      const trimmed = catalogQuery.trim();
+      const liveStack = withoutClosingLayer(
+        stackRef.current,
+        closingIdRef.current
+      );
+      const open = liveStack.find((entry) => entry.kind === 'articles');
+      if (!open || open.kind !== 'articles') return;
+      if (open.query.trim() === trimmed) return;
+      const repairHref =
+        typeof window === 'undefined'
+          ? null
+          : `${window.location.pathname}${window.location.search}`;
+      closePlaceEntry((entry) => entry.kind === 'articles', repairHref);
+    },
+    [closePlaceEntry]
+  );
 
   const openFeedRead = useCallback(
     (face: FeedReadFace) => {

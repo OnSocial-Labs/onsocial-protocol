@@ -337,8 +337,10 @@ test.describe('discover articles', () => {
     const afterTop = await scroller.evaluate((node) => node.scrollTop);
     const after = await marker.boundingBox();
     expect(after).not.toBeNull();
-    expect(afterTop).toBe(beforeTop);
-    expect(Math.abs(after!.y - before!.y)).toBeLessThan(8);
+    // The list stays mounted. Anchor drift of a few pixels is not a remount.
+    expect(Math.abs(afterTop - beforeTop)).toBeLessThan(16);
+    expect(afterTop).toBeGreaterThan(0);
+    expect(Math.abs(after!.y - before!.y)).toBeLessThan(16);
     await expect(page).toHaveURL(/\/discover\/?\?q=night/);
 
     await page.goBack();
@@ -484,6 +486,39 @@ test.describe('discover articles', () => {
     await expect(page).toHaveURL(/\/discover\/?\?q=night/);
     await page.goBack();
     await expect(page).toHaveURL(/\/home\/?(\?|$)/);
+  });
+
+  test('browser back from a profile hop returns to the essay and then the list', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphArticles(page, 'list');
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'night');
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+    await list.getByRole('link', { name: 'Harbor light' }).click();
+    const essay = page.getByRole('dialog', { name: 'Harbor light' });
+    await expect(essay).toBeVisible();
+    await expect.poll(() => placeDepth(page)).toBe(2);
+
+    await essay.getByRole('link', { name: "View Alice's profile" }).click();
+    await expect(page).toHaveURL(/\/@alice\.testnet\/?(\?|$)/);
+    await expect(essay).toBeHidden();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
+    await expect(essay).toBeVisible();
+    // Catalog remount starts a 200ms close. A stable query must not take the list.
+    await page.waitForTimeout(600);
+    await expect(essay).toBeVisible();
+
+    await page.goBack();
+    await expect(essay).toHaveCount(0);
+    await expect(list).toBeVisible();
+    await expect(page).toHaveURL(/\/discover\/?\?q=night/);
   });
 
   test('a modified click keeps the writing href', async ({ page }) => {

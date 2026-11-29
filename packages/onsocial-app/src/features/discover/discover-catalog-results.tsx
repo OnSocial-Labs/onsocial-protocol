@@ -219,7 +219,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
     if (!isDiscoverCatalogQuery(trimmed)) return;
     let cancelled = false;
     const handle = window.setTimeout(() => {
-      closeDiscoverArticles();
+      closeDiscoverArticles(trimmed);
       setLoading(true);
       setResults(null);
       void loadDiscoverCatalog(trimmed)
