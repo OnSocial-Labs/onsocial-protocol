@@ -17,6 +17,7 @@ import {
 } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
+import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import type { PostRow } from '@onsocial/sdk';
 import {
   ChevronLeftIcon,
@@ -30,7 +31,6 @@ import { OsRouteSettle } from '@/components/app/os-route-settle';
 import {
   DockScrollHoldProvider,
   useClaimDropSheetDockBack,
-  useClaimPlaceLayerDockBack,
 } from '@/contexts/dock-chrome-context';
 import { isWritingShelfHref } from '@/components/portfolio/account-place-link';
 import { setOpenFeedReadKey } from '@/features/home/feed-read-bridge';
@@ -39,6 +39,8 @@ import {
   type FeedReadFace,
 } from '@/features/home/feed-read-face';
 import { FeedReadLayerScreen } from '@/features/home/feed-read-layer';
+import { PlaceLayerDockClaim } from '@/features/home/place-layer-dock-claim';
+import { topReadThreadOpen } from '@/features/home/reader-dock-back';
 import { PostQuotesTrackHostProvider } from '@/features/home/post-quotes-track-host';
 import { PostQuotesPageSkeleton } from '@/features/home/post-quotes-skeleton';
 import { PostThreadPageSkeleton } from '@/features/home/post-skeleton';
@@ -327,12 +329,17 @@ type PostThreadLayerValue = {
     initial?: CollectionView | null;
     initialCreator?: CollectionCreatorFace | null;
   }) => boolean;
-  /** Read from a drop. Slide-over stays; one history step sits on the drop. */
+  /**
+   * Read from a drop or vault folio. Slide-over stays. Omit `historyHref` on
+   * the drop page (history is the collection). Vault / series pass the page
+   * URL so Back closes the reader without leaving Collectibles.
+   */
   openRead: (input: {
     view: CollectionView;
     cover?: string | null;
     editionToken?: string | null;
     accountId?: string | null;
+    historyHref?: string | null;
   }) => boolean;
   /**
    * Read from a feed post. One history step on the current page. The stack
@@ -1522,15 +1529,18 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       cover = null,
       editionToken = null,
       accountId = null,
+      historyHref = null,
     }: {
       view: CollectionView;
       cover?: string | null;
       editionToken?: string | null;
       accountId?: string | null;
+      historyHref?: string | null;
     }) => {
       const collectionId = view.collectionId.trim();
       if (!collectionId) return false;
-      const canonical = collectionPath(collectionId);
+      const stay = historyHref?.trim() || null;
+      const placeHref = stay ?? collectionPath(collectionId);
       const liveStack = withoutClosingLayer(
         stackRef.current,
         closingIdRef.current
@@ -1561,7 +1571,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         sourcePostPath: view.sourcePostPath?.trim() || null,
         zIndex: nextStackedLayerZ(liveStack),
         openedAboveMediaFace: isOsMediaFaceOpen(),
-        historyHref: null,
+        historyHref: stay,
         feed: null,
       };
 
@@ -1573,10 +1583,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         setStack(trail);
         if (typeof window === 'undefined') return true;
         if (droppedClosing) {
-          publishClosingHistory(canonical, trail.length);
+          publishClosingHistory(placeHref, trail.length);
           return true;
         }
-        commitTrailPlaceLayer(liveStack, trail, canonical);
+        commitTrailPlaceLayer(liveStack, trail, placeHref);
         return true;
       }
 
@@ -1593,12 +1603,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       setStack([next]);
       if (typeof window === 'undefined') return true;
       if (droppedClosing) {
-        publishClosingHistory(canonical, 1);
+        publishClosingHistory(placeHref, 1);
         return true;
       }
-      // The collection route is already this URL. Still push, so Back closes
-      // the reader instead of leaving the drop.
-      pushPlaceLayer(canonical);
+      // Drop page: collection URL. Vault: stay on Collectibles. Still push so
+      // Back closes the reader instead of leaving the underlay.
+      pushPlaceLayer(placeHref);
       return true;
     },
     [pathname, publishClosingHistory]
@@ -2107,24 +2117,37 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     setOpenFeedReadKey(feedReadKey);
     return () => setOpenFeedReadKey(null);
   }, [feedReadKey]);
-  const readerDockLive =
-    ((topPlace?.kind === 'post' || topPlace?.kind === 'quotes') ||
-      (topPlace?.kind === 'read' && Boolean(topPlace.feed))) &&
-    topOpen &&
-    !onProfileHop;
-  useClaimPlaceLayerDockBack(
-    readerDockLive,
-    readerDockLive
-      ? {
-          fallbackHref: underlayPath ?? '/home',
-          ariaLabel: 'Back',
-          onBack: closePostThread,
-        }
-      : null
+  const writePinned = useWriteDockPinned();
+  const [readThreads, setReadThreads] = useState(
+    () => new Map<string, boolean>()
   );
+  const reportReadThread = useCallback((id: string, open: boolean) => {
+    setReadThreads((current) => {
+      const had = current.get(id) === true;
+      if (had === open) return current;
+      const next = new Map(current);
+      if (open) next.set(id, true);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  const topReadId =
+    topOpen && topPlace?.kind === 'read' && topPlace.feed != null
+      ? topPlace.id
+      : null;
+  const readDockVisible =
+    writePinned || topReadThreadOpen(topReadId, readThreads);
 
   return (
     <PostThreadLayerContext.Provider value={value}>
+      <PlaceLayerDockClaim
+        kind={topPlace?.kind ?? null}
+        topOpen={topOpen}
+        onProfileHop={onProfileHop}
+        readDockVisible={readDockVisible}
+        fallbackHref={underlayPath ?? '/home'}
+        onBack={closePostThread}
+      />
       <PlaceDepthContext.Provider value={stack.length}>
         {children}
       </PlaceDepthContext.Provider>
@@ -2156,6 +2179,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
                 openedAboveMediaFace={entry.openedAboveMediaFace}
                 parked={onProfileHop}
                 open={entry.id !== closingId}
+                layerId={entry.id}
+                onReadThread={reportReadThread}
                 onClose={closePostThread}
                 onClosed={() => handleSheetClosed(entry.id)}
                 onLeave={leaveFeedRead}

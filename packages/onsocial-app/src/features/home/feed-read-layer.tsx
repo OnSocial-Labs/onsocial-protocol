@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { usePublishReadThread } from '@/features/home/place-layer-dock-claim';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { FeedArticleReadScreen } from '@/features/home/feed-article-read-screen';
 import { useFeedReadBridge } from '@/features/home/feed-read-bridge';
@@ -26,6 +27,8 @@ export function FeedReadLayerScreen({
   openedAboveMediaFace,
   parked,
   open,
+  layerId,
+  onReadThread,
   onClose,
   onClosed,
   onLeave,
@@ -36,6 +39,9 @@ export function FeedReadLayerScreen({
   /** Profile or post is the screen. Keep this reader mounted underneath. */
   parked: boolean;
   open: boolean;
+  /** Place-stack id. Reply state is reported under this key. */
+  layerId: string;
+  onReadThread: (id: string, open: boolean) => void;
   onClose: () => void;
   onClosed: () => void;
   onLeave: (href: string) => void;
@@ -44,6 +50,7 @@ export function FeedReadLayerScreen({
   const profiles = usePostAuthorProfiles([face.body.accountId]);
   const { accountId: viewerAccountId } = useAppWallet();
   const [threadOpen, setThreadOpen] = useState(false);
+  usePublishReadThread(layerId, open && threadOpen, onReadThread);
   const renderedZ = resolveGlassSheetZIndex(zIndex, openedAboveMediaFace);
   const authorProfile =
     profiles[face.body.accountId] ??

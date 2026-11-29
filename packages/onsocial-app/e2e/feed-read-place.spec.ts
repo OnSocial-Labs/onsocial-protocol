@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { dismissNextDevOverlay, gotoApp } from './helpers';
+import { dismissNextDevOverlay, gotoApp, settledNode } from './helpers';
 
 /**
  * A feed article is a place screen. Back closes only that reader and
@@ -126,6 +126,22 @@ test.describe('feed read on the place stack', () => {
 
   // Regression: header Back must stay on /home (not about:blank) after the
   // exit slide's history.back. Fail-before: 237483a6e CI; pass-after: 83306aa62.
+  test('a reply shows dock Back and that Back closes the reader', async ({
+    page,
+  }) => {
+    const reader = await openFeedRead(page);
+    await reader.getByRole('button', { name: 'Reply to this post' }).click();
+    const dock = settledNode(page, '.portfolio-summon-dock');
+    await expect
+      .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
+      .toBe('1');
+    const back = dock.getByRole('button', { name: 'Back', exact: true });
+    await expect(back).toBeVisible();
+    await back.click();
+    await expect(reader).toHaveCount(0);
+    await expect(page).toHaveURL(/\/home\/?$/);
+  });
+
   test('header back and escape close the reader', async ({ page }) => {
     const reader = await openFeedRead(page);
     await page.getByRole('button', { name: 'Back from article' }).click();

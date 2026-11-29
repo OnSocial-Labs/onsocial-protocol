@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { feedColumnSession } from '@/components/providers/feed-column-session';
 import { CollectiblesHeaderActions } from '@/features/collectibles/collectibles-header-actions';
+import { usePlaceDepth } from '@/features/home/post-thread-layer';
 import { CollectiblesHoldingRowMenu } from '@/features/collectibles/collectibles-holding-row-menu';
 import { CollectiblesVaultLibrary } from '@/features/collectibles/collectibles-vault-library';
 import {
@@ -208,6 +210,8 @@ export function CollectiblesPagePanel({
     isConnected,
     connect,
   } = useAppWallet();
+  const placeDepth = usePlaceDepth();
+  const columnSession = feedColumnSession(placeDepth);
   const router = useRouter();
   const seedKey = collectiblesSeedParamsKey(seedQuery);
   const [pageQuery, setPageQuery] = useState<CollectiblesPageQuery>(seedQuery);
@@ -1140,6 +1144,7 @@ export function CollectiblesPagePanel({
         onDockBack={onDockBack}
         backFallbackHref={dockBackHref}
         glassChrome
+        feedSession={columnSession}
         scrollRootRef={scrollRootRef}
         actions={<CollectiblesHeaderActions pageAccountId={ownerAccountId} />}
         heading={

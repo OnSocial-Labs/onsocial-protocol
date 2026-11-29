@@ -9,12 +9,11 @@ import {
   collectionIdFromTokenId,
   type OwnedScarceItem,
 } from '@/features/market/market-listings';
-import { fetchCollectionPreferIndexer } from '@/features/scarces/collections-data';
 import { useDropPlaceOpen } from '@/features/scarces/drop-place-open';
 import { OwnedShowPassSheet } from '@/features/scarces/owned-show-pass-sheet';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
 import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
-import { WritingReadSheet } from '@/features/scarces/scarce-writing-read-sheet';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { parseInAppDropLayerHref } from '@/lib/app-routes';
 import {
   heldEditionBrowseHref,
@@ -45,12 +44,8 @@ export function HeldEditionFollow({
   const router = useRouter();
   const openDrop = useDropPlaceOpen();
   const { accountId } = useAppWallet();
+  const { openRead } = usePostThreadLayer();
   const [pass, setPass] = useState<OwnedScarceItem | null>(null);
-  const [reader, setReader] = useState<OwnedScarceItem | null>(null);
-  const [readerCreatorId, setReaderCreatorId] = useState<string | null>(null);
-  const [readerSourcePostPath, setReaderSourcePostPath] = useState<
-    string | null
-  >(null);
 
   const openOwnedDrop = (item: OwnedScarceItem, href: string) => {
     openDrop({
@@ -123,19 +118,30 @@ export function HeldEditionFollow({
         collectionIdFromTokenId(item.tokenId) ||
         '';
       if (!collectionId) return;
-      setReaderCreatorId(item.creatorId?.trim() || null);
-      setReaderSourcePostPath(item.sourcePostPath?.trim() || null);
-      setReader(item);
-      void fetchCollectionPreferIndexer(collectionId)
-        .then((view) => {
-          const nextCreator = view?.creatorId?.trim() || null;
-          const nextPath = view?.sourcePostPath?.trim() || null;
-          if (nextCreator) setReaderCreatorId(nextCreator);
-          if (nextPath) setReaderSourcePostPath(nextPath);
-        })
-        .catch(() => {
-          /* byline still uses edition creator / path */
-        });
+      const seed = seedCollectionViewFromOwnedPass({
+        collectionId,
+        title: item.title,
+        mediaUrl: item.mediaUrl,
+        creatorId: item.creatorId,
+        mediumKind: item.mediumKind,
+        audioFormat: item.audioFormat ?? null,
+      });
+      if (!seed) return;
+      openRead({
+        view: {
+          ...seed,
+          creatorId: item.creatorId?.trim() || seed.creatorId,
+          sourcePostPath: item.sourcePostPath?.trim() || undefined,
+          createdAtMs:
+            item.mintedAtMs != null && item.mintedAtMs > 0
+              ? item.mintedAtMs
+              : seed.createdAtMs,
+        },
+        cover: item.mediaUrl,
+        editionToken: item.tokenId,
+        accountId,
+        historyHref: `${window.location.pathname}${window.location.search}`,
+      });
       return;
     }
     if (destination.type === 'play') {
@@ -152,11 +158,6 @@ export function HeldEditionFollow({
     }
     router.push(href);
   };
-
-  const readerId =
-    reader?.collectionId?.trim() ||
-    (reader ? collectionIdFromTokenId(reader.tokenId) : '') ||
-    '';
 
   return (
     <>
@@ -190,25 +191,6 @@ export function HeldEditionFollow({
             ''
           }
           tokenId={pass.tokenId}
-        />
-      ) : null}
-      {reader && readerId ? (
-        <WritingReadSheet
-          open
-          onClose={() => setReader(null)}
-          title={reader.title}
-          cover={reader.mediaUrl}
-          collectionId={readerId}
-          tokenId={reader.tokenId}
-          accountId={accountId}
-          creatorId={readerCreatorId ?? reader.creatorId}
-          sourcePostPath={readerSourcePostPath ?? reader.sourcePostPath}
-          readables={[]}
-          publishedAt={
-            reader.mintedAtMs != null && reader.mintedAtMs > 0
-              ? reader.mintedAtMs
-              : null
-          }
         />
       ) : null}
     </>

@@ -9,10 +9,8 @@ import {
   collectionIdFromTokenId,
   formatMarketVerbStamp,
 } from '@/features/market/market-listings';
-import { fetchCollectionPreferIndexer } from '@/features/scarces/collections-data';
 import { OwnedShowPassSheet } from '@/features/scarces/owned-show-pass-sheet';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
-import { WritingReadSheet } from '@/features/scarces/scarce-writing-read-sheet';
 import {
   appendEach,
   quantityMark,
@@ -32,6 +30,7 @@ import {
   useDropPlaceOpen,
 } from '@/features/scarces/drop-place-open';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { collectionPath } from '@/lib/app-routes';
 import { OsRowAction } from '@/lib/os-row-action';
 import { scarceRowPartyLead } from '@/lib/scarce-row-kind';
@@ -142,6 +141,7 @@ export function CollectiblesHoldingRow({
   authorAvatarUrl = null,
 }: CollectiblesHoldingRowProps) {
   const { accountId: viewerAccountId } = useAppWallet();
+  const { openRead } = usePostThreadLayer();
   const creatorId = item.creatorId?.trim() || null;
   const mintedRel =
     item.mintedAtMs != null && item.mintedAtMs > 0
@@ -150,12 +150,6 @@ export function CollectiblesHoldingRow({
   const [brokenMediaUrl, setBrokenMediaUrl] = useState<string | null>(null);
   const [passOpen, setPassOpen] = useState(false);
   const [passMounted, setPassMounted] = useState(false);
-  const [readOpen, setReadOpen] = useState(false);
-  const [readMounted, setReadMounted] = useState(false);
-  const [readCreatorId, setReadCreatorId] = useState<string | null>(null);
-  const [readSourcePostPath, setReadSourcePostPath] = useState<string | null>(
-    null
-  );
   const openDrop = useDropPlaceOpen();
   const showThumb = Boolean(item.mediaUrl) && brokenMediaUrl !== item.mediaUrl;
   // Token fallback — missing collectionId must not fall through to ?pass=1.
@@ -326,20 +320,30 @@ export function CollectiblesHoldingRow({
                 aria-label={`${item.actionLabel} ${item.title}`}
                 onClick={() => {
                   if (!collectionId) return;
-                  setReadCreatorId(creatorId);
-                  setReadSourcePostPath(item.sourcePostPath?.trim() || null);
-                  setReadMounted(true);
-                  setReadOpen(true);
-                  void fetchCollectionPreferIndexer(collectionId)
-                    .then((view) => {
-                      const nextCreator = view?.creatorId?.trim() || null;
-                      const nextPath = view?.sourcePostPath?.trim() || null;
-                      if (nextCreator) setReadCreatorId(nextCreator);
-                      if (nextPath) setReadSourcePostPath(nextPath);
-                    })
-                    .catch(() => {
-                      /* shelf byline still uses row creator / path */
-                    });
+                  const seed = seedCollectionViewFromPeek({
+                    collectionId,
+                    title: item.title,
+                    coverUrl: item.mediaUrl,
+                    creatorId,
+                    kind: item.mediumKind,
+                  });
+                  if (!seed) return;
+                  openRead({
+                    view: {
+                      ...seed,
+                      creatorId: creatorId ?? seed.creatorId,
+                      sourcePostPath:
+                        item.sourcePostPath?.trim() || undefined,
+                      createdAtMs:
+                        item.mintedAtMs != null && item.mintedAtMs > 0
+                          ? item.mintedAtMs
+                          : seed.createdAtMs,
+                    },
+                    cover: item.mediaUrl,
+                    editionToken: item.tokenId,
+                    accountId: viewerAccountId,
+                    historyHref: `${window.location.pathname}${window.location.search}`,
+                  });
                 }}
               >
                 {item.actionLabel}
@@ -378,25 +382,6 @@ export function CollectiblesHoldingRow({
           </div>
         </div>
       </div>
-      {opensInPlaceRead && readMounted ? (
-        <WritingReadSheet
-          open={readOpen}
-          onClose={() => setReadOpen(false)}
-          title={item.title}
-          cover={item.mediaUrl}
-          collectionId={collectionId}
-          tokenId={item.tokenId}
-          accountId={viewerAccountId}
-          creatorId={readCreatorId ?? creatorId}
-          readables={[]}
-          sourcePostPath={readSourcePostPath ?? item.sourcePostPath}
-          publishedAt={
-            item.mintedAtMs != null && item.mintedAtMs > 0
-              ? item.mintedAtMs
-              : null
-          }
-        />
-      ) : null}
       {opensPass && passMounted ? (
         <OwnedShowPassSheet
           open={passOpen}
