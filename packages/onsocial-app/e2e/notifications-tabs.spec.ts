@@ -391,7 +391,7 @@ test.describe('activity inbox tabs', () => {
       type: 'mention,reply',
     });
     expect(stub.readBodies()[0]?.excludeType).toContain('dm');
-    expect(page.locator('.notifications-activity-pip')).toHaveCount(0);
+    await expect(page.locator('.notifications-activity-pip')).toHaveCount(0);
 
     await page.getByRole('tab', { name: 'All', exact: true }).click();
     await expect(page.getByText('First update', { exact: true })).toBeVisible();

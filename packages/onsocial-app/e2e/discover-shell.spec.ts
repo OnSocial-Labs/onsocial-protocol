@@ -52,11 +52,12 @@ test.describe('discover shell', () => {
   });
 
   test('Hubs is the hub directory', async ({ page }) => {
+    await stubHubDirectory(page);
     await gotoApp(page, '/discover?tab=hubs');
     await expectTabSelected(page, 'Discover', 'Hubs');
     await expect(
-      page.locator('#discover-panel-hubs').getByText('Creator hubs')
-    ).toBeVisible();
+      page.locator('#discover-panel-hubs .dao-discover-status')
+    ).toHaveText('Creator hubs');
     await expect(
       page.getByRole('heading', { name: 'Most traded' })
     ).toHaveCount(0);

@@ -290,6 +290,11 @@ export type SingleMediaOwnerView = {
   audible: boolean;
   /** The element has not been paused, even if a drawer is covering it. */
   playing: boolean;
+  /**
+   * Owner sits under a parked trail / covered feed / overlapping drawer.
+   * Only then may a visible same-key copy take the clock (cover handoff).
+   */
+  covered: boolean;
   time: number;
   /**
    * Enlarged face player still on screen. Passive copies stay quiet until
@@ -335,8 +340,10 @@ export function resolveSingleMediaPlayback(input: {
     return { allow: false, pauseOwner: false, seekTo: null };
   }
 
-  // Same file is already playing where the viewer can hear or see it.
-  if (owner.sameKey && owner.active && input.intent === 'passive') {
+  // Same file already owns this session on a co-present surface. List IO
+  // pause must not let a nested reply copy start — only a real cover
+  // handoff (owner.covered) may.
+  if (owner.sameKey && !owner.covered && input.intent === 'passive') {
     return { allow: false, pauseOwner: false, seekTo: null };
   }
 
@@ -572,22 +579,22 @@ function ownerView(
   key: string
 ): SingleMediaOwnerView | null {
   if (!owner || owner.node === node) {
-    return owner
-      ? {
-          sameElement: true,
-          sameKey: owner.key === key,
-          active: !owner.node.paused && !mediaElementIsQuiet(owner.node),
-          audible:
-            !owner.node.paused &&
-            !owner.node.muted &&
-            owner.node.volume > 0 &&
-            !mediaElementIsQuiet(owner.node),
-          playing: !owner.node.paused,
-          time: owner.node.currentTime,
-          stage:
-            mediaElementIsStage(owner.node) && !mediaElementIsQuiet(owner.node),
-        }
-      : null;
+    if (!owner) return null;
+    const quiet = mediaElementIsQuiet(owner.node);
+    return {
+      sameElement: true,
+      sameKey: owner.key === key,
+      active: !owner.node.paused && !quiet,
+      audible:
+        !owner.node.paused &&
+        !owner.node.muted &&
+        owner.node.volume > 0 &&
+        !quiet,
+      playing: !owner.node.paused,
+      covered: quiet,
+      time: owner.node.currentTime,
+      stage: mediaElementIsStage(owner.node) && !quiet,
+    };
   }
   const quiet = mediaElementIsQuiet(owner.node);
   const active = !owner.node.paused && !quiet;
@@ -599,6 +606,7 @@ function ownerView(
     active,
     audible: active && !owner.node.muted && owner.node.volume > 0,
     playing: !owner.node.paused && !ownerIsDock,
+    covered: quiet,
     time: ownerIsDock
       ? 0
       : Number.isFinite(owner.node.currentTime)
