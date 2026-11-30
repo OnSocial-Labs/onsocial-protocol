@@ -222,12 +222,12 @@ test.describe('guild page', () => {
     });
     await gotoApp(page, GUILD_E2E_PATH);
 
-    const feed = settledNode(page, '.home-feed-list');
+    const post = page
+      .getByRole('article')
+      .filter({ hasText: GUILD_E2E_FEED_TEXT });
     const dock = settledNode(page, '.portfolio-summon-dock');
     const dockBack = dock.getByRole('button', { name: 'Back', exact: true });
-    await expect(feed.getByText(GUILD_E2E_FEED_TEXT)).toBeVisible({
-      timeout: E2E_CHROME_TIMEOUT_MS,
-    });
+    await expect(post).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect
       .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
       .toBe('1');
@@ -235,7 +235,7 @@ test.describe('guild page', () => {
     await expect(page).toHaveURL(new RegExp(`${GUILD_E2E_PATH}/?$`));
     await stillDockWidths(page, 'guild-rest-dock');
 
-    await feed.getByRole('button', { name: 'Reply to this post' }).click();
+    await post.getByRole('button', { name: 'Reply to this post' }).click();
     const field = dock.getByRole('textbox', { name: /^Reply to / });
     await expect(field).toBeVisible();
     await expect(dock.locator('.os-dock-pill.is-crossfading')).toHaveCount(0);
