@@ -46,10 +46,10 @@ test.describe('collectibles vault leave', () => {
     await gotoApp(page, '/drops');
     await dismissNextDevOverlay(page);
 
-    // Role label — the open hit sits under the byline; center-click misses.
+    // Role label + corner hit — creator byline covers the link center.
     const openDrop = page.getByRole('link', { name: 'Open Night Drive' });
     await expect(openDrop).toBeVisible({ timeout: 30_000 });
-    await openDrop.click();
+    await openDrop.click({ position: { x: 16, y: 16 } });
     await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(1);
 
     const openCollectibles = page
