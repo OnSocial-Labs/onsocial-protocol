@@ -59,7 +59,9 @@ test.describe('collectibles vault leave', () => {
     await openCollectibles.click();
     await expect(page).toHaveURL(new RegExp(`${VAULT}/?$`));
     // The drop stays mounted under the vault so one Back can restore it.
-    await expect(page.locator('[data-drop-layer-sheet]')).not.toBeVisible();
+    const parkedDrop = page.locator('[data-drop-layer-sheet]');
+    await expect(parkedDrop).toHaveCount(1);
+    await expect(parkedDrop).not.toBeVisible();
     await expectCollectiblesChrome(page);
 
     // Second Open Collectibles from a drop already seated on this vault.

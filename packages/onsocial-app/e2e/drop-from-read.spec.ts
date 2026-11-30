@@ -224,10 +224,24 @@ test.describe('drop opened over a Read', () => {
       `${vaultPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?$`
     );
     await expect(page).toHaveURL(vaultUrl);
-    // Parked under the vault so one Back restores the drop, then the Read.
-    await expect(page.locator('[data-os-slide-over="true"]')).not.toBeVisible();
-    await expect(page.locator('[data-drop-layer-sheet]')).not.toBeVisible();
+    const parkedRead = page.locator('[data-os-slide-over="true"]');
+    const parkedDrop = page.locator('[data-drop-layer-sheet]');
+    await expect(parkedRead).toHaveCount(1);
+    await expect(parkedDrop).toHaveCount(1);
+    await expect(parkedRead).not.toBeVisible();
+    await expect(parkedDrop).not.toBeVisible();
     await expectCollectiblesChrome(page);
+
+    await page.locator('button.portfolio-summon-back:visible').first().click();
+    await expect(parkedDrop).toBeVisible();
+    await expect(page).toHaveURL(/\/collection\/night-essay/);
+    expect(page.url()).not.toContain('tab=collection');
+
+    await page.locator('button.portfolio-summon-back:visible').first().click();
+    await expect(page.locator('.feed-article-read')).toBeVisible();
+    await expect(parkedDrop).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${writingPath}/?$`));
+    expect(page.url()).not.toContain('tab=collection');
 
     if (process.env.E2E_WALKTHROUGH_DIR) {
       await expect(page.locator('[data-collectibles-loading]')).toHaveCount(0);

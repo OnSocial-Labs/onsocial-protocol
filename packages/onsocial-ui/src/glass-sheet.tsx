@@ -422,9 +422,10 @@ function mediaFaceAlreadyOpen(): boolean {
 
 /** Highest visible glass sheet — nested Escape should not dismiss the parent. */
 export function isTopmostVisibleGlassSheet(root: HTMLElement): boolean {
+  if (root.classList.contains('post-thread-sheet-parked')) return false;
   const roots = Array.from(
     root.ownerDocument.querySelectorAll<HTMLElement>(
-      '.glass-sheet-root.is-visible'
+      '.glass-sheet-root.is-visible:not(.post-thread-sheet-parked)'
     )
   );
   if (roots.length === 0) return true;
@@ -666,7 +667,8 @@ function useSheetGesture(
   peekRatio: number,
   initialDetent: GlassSheetDetent,
   panelRef: React.RefObject<HTMLDivElement | null>,
-  panelHeightPx: number
+  panelHeightPx: number,
+  closeOnEscape = true
 ) {
   const dragState = useRef<{
     startY: number;
@@ -717,7 +719,7 @@ function useSheetGesture(
   }, [open]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || !closeOnEscape) {
       return;
     }
 
@@ -733,7 +735,7 @@ function useSheetGesture(
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, open]);
+  }, [closeOnEscape, onClose, open]);
 
   const isMobile = useCallback(
     () =>
@@ -1425,7 +1427,8 @@ export function GlassSheet({
     peekRatio,
     initialDetent,
     panelRef,
-    panelHeightPx
+    panelHeightPx,
+    !rootClassName?.includes('post-thread-sheet-parked')
   );
   bodyPullApi.current = {
     keyboardOpen: keyboard.keyboardOpen,

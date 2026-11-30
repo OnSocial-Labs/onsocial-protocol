@@ -2322,14 +2322,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       };
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
-      // One pop per open place, then the next page. Replacing the only
-      // place entry duplicates the underlay, so the following Back stays
-      // on that page. Collectibles uses the pop so Back is the drop.
+      // Pop every open place seat, then open the next page. Replacing the
+      // only seat copies the underlay, so the Back after that page stays there.
       const popPlaceSeats =
         typeof window !== 'undefined' &&
         depth > 0 &&
-        historyHasPlaceLayer() &&
-        (depth > 1 || vaultLeave);
+        historyHasPlaceLayer();
       if (popPlaceSeats) {
         schedulePlaceHistoryGo(-depth, () => {
           setPlaceHistoryTop(null, 0);

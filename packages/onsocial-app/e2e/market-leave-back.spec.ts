@@ -134,12 +134,22 @@ for (const viewport of VIEWPORTS) {
       await page.setViewportSize(viewport);
     });
 
-    test('dock Back from shop returns to the drop, then home', async ({
+    test('dock Back from shop returns to the drop, then home, then the prior screen', async ({
       page,
     }) => {
       await setE2eGraphDrop(page, 'default');
-      await gotoApp(page, '/home');
+      await gotoApp(page, '/discover');
       await dismissNextDevOverlay(page);
+      await page.getByRole('button', { name: 'Open launcher' }).click();
+      await page
+        .getByRole('dialog', { name: 'OnSocial launcher' })
+        .getByRole('button', { name: 'Home', exact: true })
+        .click();
+      await page.waitForURL(/\/home\/?$/);
+      await expect(page.locator('.home-feed-list')).toBeVisible();
+      await expect(
+        page.getByRole('dialog', { name: 'OnSocial launcher' })
+      ).toHaveCount(0);
       await openUncachedDrop(page, 'night-drive');
 
       const drop = page.locator('[data-drop-layer-sheet]');
@@ -153,7 +163,13 @@ for (const viewport of VIEWPORTS) {
 
       await pressDockBack(page);
       await expect(page).toHaveURL(/\/home\/?$/);
+      await expect(page.locator('.home-feed-list')).toBeVisible();
       await expect(drop).toHaveCount(0);
+
+      await page.goBack();
+      await expect(page).toHaveURL(/\/discover\/?$/);
+      await expect(page.getByRole('tab', { name: 'Moving' })).toBeVisible();
+      await expect(page.locator('.home-feed-list')).toHaveCount(0);
     });
 
     test('dock Back from shop on a stacked drop returns to the drop, then the reader', async ({
@@ -224,6 +240,61 @@ for (const viewport of VIEWPORTS) {
       await page.goBack();
       await expect(reader).toBeVisible();
       await expect(page).toHaveURL(new RegExp(`${SHELF}/?`));
+    });
+
+    test('escape on market keeps the parked drop', async ({ page }) => {
+      await setE2eGraphDrop(page, 'default');
+      await gotoApp(page, '/home');
+      await dismissNextDevOverlay(page);
+      await openUncachedDrop(page, 'night-drive');
+      const drop = page.locator('[data-drop-layer-sheet]');
+      await expect(drop).toBeVisible({ timeout: 15_000 });
+      await page.getByRole('link', { name: 'Shop this creator' }).click();
+      await page.waitForURL(/\/market\?creator=/);
+      await expect(drop).toHaveCount(1);
+      await expect(drop).not.toBeVisible();
+
+      await page.keyboard.press('Escape');
+      await expect(page).toHaveURL(/\/market\?creator=/);
+      await expect(drop).toHaveCount(1);
+
+      await pressDockBack(page);
+      await expect(page).toHaveURL(/\/collection\/night-drive/);
+      await expect(drop).toBeVisible();
+    });
+
+    test('escape on the vault keeps the parked drop', async ({ page }) => {
+      await setE2eGraphDrop(page, 'default');
+      await setE2eGraphVault(page, 'default');
+      await stubCollectiblesVaultGraph(page);
+      await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+      await gotoApp(page, '/home');
+      await dismissNextDevOverlay(page);
+      await page.getByRole('button', { name: 'Open launcher' }).click();
+      await page
+        .getByRole('dialog', { name: 'OnSocial launcher' })
+        .getByRole('button', { name: 'Market', exact: true })
+        .click();
+      await page.waitForURL(/\/market\/?$/);
+      await openUncachedDrop(page, 'night-drive');
+      const drop = page.locator('[data-drop-layer-sheet]');
+      await expect(drop).toBeVisible({ timeout: 15_000 });
+      await drop.getByRole('link', { name: 'Open Collectibles' }).click();
+      await page.waitForURL(
+        new RegExp(`/@${COLLECTIBLES_VAULT_OWNER}/collectibles/?$`)
+      );
+      await expect(drop).toHaveCount(1);
+      await expect(drop).not.toBeVisible();
+
+      await page.keyboard.press('Escape');
+      await expect(page).toHaveURL(/\/collectibles\/?$/);
+      await expect(drop).toHaveCount(1);
+      expect(page.url()).not.toContain('tab=collection');
+
+      await pressDockBack(page);
+      await expect(page).toHaveURL(/\/collection\/night-drive/);
+      await expect(drop).toBeVisible();
+      expect(page.url()).not.toContain('tab=collection');
     });
 
     test('dock Back walks collectibles, the drop, market, then home', async ({
