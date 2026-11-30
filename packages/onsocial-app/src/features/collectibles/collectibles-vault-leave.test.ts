@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   isPortfolioVaultHref,
   portfolioCollectionDrawerPath,
+  peekVaultPlaceHold,
   portfolioVaultLeaveHref,
+  setVaultPlaceHold,
+  vaultBackPopsHeldDrop,
 } from '@/features/collectibles/collectibles-vault-leave';
 
 describe('portfolio vault leave', () => {
@@ -125,5 +128,27 @@ describe('portfolio vault leave', () => {
         drawer
       )
     ).toBe('/collectibles/play?play=night');
+  });
+
+  it('pops Back only while this vault is holding the drop', () => {
+    setVaultPlaceHold('/@ada.near/collectibles');
+    expect(peekVaultPlaceHold()).toBe('/@ada.near/collectibles');
+    expect(
+      vaultBackPopsHeldDrop(
+        peekVaultPlaceHold(),
+        '/@ada.near/collectibles'
+      )
+    ).toBe(true);
+    expect(
+      vaultBackPopsHeldDrop(peekVaultPlaceHold(), '/@ada.near/collectibles/')
+    ).toBe(true);
+    expect(vaultBackPopsHeldDrop(peekVaultPlaceHold(), '/market')).toBe(
+      false
+    );
+    setVaultPlaceHold(null);
+    expect(peekVaultPlaceHold()).toBeNull();
+    expect(
+      vaultBackPopsHeldDrop(peekVaultPlaceHold(), '/@ada.near/collectibles')
+    ).toBe(false);
   });
 });

@@ -408,7 +408,7 @@ describe('seeded thread open chunks', () => {
       join(layerSrc, 'post-thread-layer.tsx'),
       'utf8'
     );
-    const parked = source.match(/parked=\{onProfileHop \|\| !isTop\}/g);
+    const parked = source.match(/parked=\{placeParked\(entry\.id, isTop\)\}/g);
     expect(parked).toHaveLength(5);
     expect(source).toContain("layer.kind === 'articles'");
     expect(source).toContain('return layer.historyHref');

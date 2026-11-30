@@ -6,7 +6,11 @@ import {
   useOsInAppBeginPop,
   useOsInAppHrefs,
 } from '@/components/providers/os-face-leave-provider';
-import { portfolioVaultLeaveHref } from '@/features/collectibles/collectibles-vault-leave';
+import {
+  peekVaultPlaceHold,
+  portfolioVaultLeaveHref,
+  vaultBackPopsHeldDrop,
+} from '@/features/collectibles/collectibles-vault-leave';
 
 /**
  * Portfolio vault dock Back.
@@ -31,6 +35,14 @@ export function usePortfolioVaultDockBack(
   }, [accountId, fallbackHref]);
 
   return useCallback(() => {
+    if (
+      typeof window !== 'undefined' &&
+      vaultBackPopsHeldDrop(peekVaultPlaceHold(), window.location.pathname)
+    ) {
+      beginPop();
+      router.back();
+      return;
+    }
     const href = portfolioVaultLeaveHref(
       accountRef.current,
       trail(),

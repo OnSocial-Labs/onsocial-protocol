@@ -80,3 +80,37 @@ export function portfolioVaultLeaveHref(
   }
   return fallback;
 }
+
+function vaultPathname(href: string): string {
+  const path = href.split(/[?#]/)[0] ?? href;
+  return path.length > 1 ? path.replace(/\/$/, '') : path;
+}
+
+export function vaultPathsMatch(left: string, right: string): boolean {
+  return vaultPathname(left) === vaultPathname(right);
+}
+
+/**
+ * Drop (or other place screen) held under the vault route.
+ * Dock Back pops one history step instead of opening the Collectibles drawer.
+ */
+let holdVaultPath: string | null = null;
+
+export function setVaultPlaceHold(path: string | null): void {
+  const next = path?.trim() || '';
+  holdVaultPath = next || null;
+}
+
+export function peekVaultPlaceHold(): string | null {
+  return holdVaultPath;
+}
+
+export function vaultBackPopsHeldDrop(
+  holdPath: string | null | undefined,
+  currentPath: string | null | undefined
+): boolean {
+  const hold = holdPath?.trim() || '';
+  const current = currentPath?.trim() || '';
+  if (!hold || !current) return false;
+  return vaultPathsMatch(hold, current);
+}

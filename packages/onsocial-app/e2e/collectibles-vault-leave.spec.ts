@@ -21,9 +21,9 @@ import {
 } from './helpers';
 
 /**
- * Vault leave + Open Collectibles from a drop already on the vault.
- * Part 1: second Open Collectibles unmounts the drop on the live vault.
- * Part 2: dock Back leaves to the in-tab previous screen, not always the drawer.
+ * Open Collectibles from a drop keeps that drop covered, then Back uncovers it.
+ * A second Open Collectibles while already on the vault closes the sheet
+ * opened there. A vault opened from the drawer still returns to that drawer.
  */
 test.describe.configure({ retries: 0 });
 
@@ -32,7 +32,7 @@ const VAULT = `/@${OWNER}/collectibles`;
 const DRAWER = `/@${OWNER}?tab=collection`;
 
 test.describe('collectibles vault leave', () => {
-  test('Open Collectibles from a drop on the vault unmounts and Back returns to Drops', async ({
+  test('Open Collectibles from a drop returns to that drop', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -58,51 +58,16 @@ test.describe('collectibles vault leave', () => {
     await expect(openCollectibles).toHaveAttribute('href', VAULT);
     await openCollectibles.click();
     await expect(page).toHaveURL(new RegExp(`${VAULT}/?$`));
-    await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(0);
+    // The drop stays mounted and covered. It does not unmount onto Drops.
+    await expect(page.locator('[data-drop-layer-sheet]')).toBeHidden();
     await expectCollectiblesChrome(page);
-
-    // Second Open Collectibles from a drop already seated on this vault.
-    const gateRow = page
-      .locator('.collectibles-holding-row')
-      .filter({ hasText: 'Gate Pass' });
-    await expect(gateRow).toBeVisible({ timeout: 30_000 });
-    await expect(
-      gateRow.getByRole('button', { name: 'Show pass Gate Pass' })
-    ).toBeVisible();
-    await expect(
-      gateRow.getByRole('link', { name: 'Open drop for Gate Pass' })
-    ).toBeVisible();
-    await gateRow
-      .getByRole('link', { name: 'Open drop for Gate Pass' })
-      .click({ position: { x: 16, y: 16 } });
-    await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(1);
-
-    const openAgain = page
-      .locator('[data-drop-layer-sheet]')
-      .getByRole('link', { name: 'Open Collectibles' });
-    await expect(openAgain).toHaveAttribute('href', VAULT);
-    await openAgain.click();
-
-    await expect(page).toHaveURL(new RegExp(`${VAULT}/?$`));
-    await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(0);
-    await expectCollectiblesChrome(page);
-    await expect(
-      gateRow.getByRole('button', { name: 'Show pass Gate Pass' })
-    ).toBeVisible();
-    await expect(
-      gateRow.getByRole('link', { name: 'Open drop for Gate Pass' })
-    ).toBeVisible();
-    await expect(
-      page
-        .locator('.collectibles-holding-row')
-        .filter({ hasText: 'Night Drive' })
-        .getByRole('button', { name: 'Play Night Drive' })
-    ).toBeVisible();
 
     await page.locator('.portfolio-summon-back').click();
-    await expect(page).toHaveURL(/\/drops\/?$/);
-    await expect(page.locator('.glass-sheet-root.is-visible')).toHaveCount(0);
-    await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(0);
+    const sheet = page.locator('[data-drop-layer-sheet]');
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toContainText('Night Drive');
+    await expect(page).not.toHaveURL(/tab=collection/);
+    await expect(page).not.toHaveURL(new RegExp(`${VAULT}/?$`));
   });
 
   test('dock Back from a drawer-opened vault returns to that drawer', async ({

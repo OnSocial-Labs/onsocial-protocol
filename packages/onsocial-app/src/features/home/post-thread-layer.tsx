@@ -147,6 +147,10 @@ import {
   withoutPlaceLayerHistoryState,
 } from '@/lib/place-history';
 import {
+  setVaultPlaceHold,
+  vaultPathsMatch,
+} from '@/features/collectibles/collectibles-vault-leave';
+import {
   absorbMediaFaceHistoryClaims,
   historyHasMediaFace,
   mediaFaceOwnsBack,
@@ -1044,6 +1048,19 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const [sawProfileHop, setSawProfileHop] = useState(false);
   /** Set while a profile hop is live; consumed once to restore place history. */
   const pendingHopRestoreRef = useRef(false);
+  /**
+   * Place screens kept mounted across a vault route.
+   * Hidden while that route is showing; uncovered on Back. Not remounted.
+   */
+  const [vaultHoldPath, setVaultHoldPath] = useState<string | null>(null);
+  const [vaultHeldIds, setVaultHeldIds] = useState<ReadonlySet<string> | null>(
+    null
+  );
+  const vaultHeldIdsRef = useRef<ReadonlySet<string> | null>(null);
+  /** leaving until the vault paints, away until Back returns to the page. */
+  const [vaultPhase, setVaultPhase] = useState<'leaving' | 'away' | null>(null);
+  /** Set in the click. The return effect restores history once, then clears it. */
+  const pendingVaultRestoreRef = useRef(false);
   const underlayPathRef = useRef<string | null>(null);
   const underlayScrollRef = useRef<{ el: HTMLElement; top: number } | null>(
     null
@@ -1064,7 +1081,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     stackRef.current = stack;
     closingIdRef.current = closingId;
     underlayPathRef.current = underlayPath;
-  }, [closingId, stack, underlayPath]);
+    vaultHeldIdsRef.current = vaultHeldIds;
+  }, [closingId, stack, underlayPath, vaultHeldIds]);
 
   // Next left the page we opened over — drop the overlay without an effect.
   // A profile opened from this post is the next screen, not a reason to drop it.
@@ -1083,18 +1101,39 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     setSawProfileHop(false);
     setProfileHop(null);
   }
+  const coverVault =
+    vaultHoldPath != null && vaultPathsMatch(pathname, vaultHoldPath);
+  if (vaultPhase === 'leaving' && coverVault) {
+    setVaultPhase('away');
+  }
+  if (
+    vaultPhase === 'away' &&
+    underlayPath != null &&
+    pathname === underlayPath &&
+    stack.length > 0
+  ) {
+    setVaultPhase(null);
+    setVaultHoldPath(null);
+    setVaultHeldIds(null);
+  }
   if (
     stack.length > 0 &&
     underlayPath != null &&
     pathname !== underlayPath &&
     !isOverlayPlacePathname(pathname) &&
-    !onProfileHop
+    !onProfileHop &&
+    !coverVault
   ) {
     if (sawProfileHop) setSawProfileHop(false);
     setProfileHop(null);
     setStack([]);
     setClosingId(null);
     setUnderlayPath(null);
+    if (vaultHoldPath != null || vaultPhase != null) {
+      setVaultHoldPath(null);
+      setVaultHeldIds(null);
+      setVaultPhase(null);
+    }
     if (typeof window !== 'undefined') {
       setPlaceHistoryTop(null, 0);
     }
@@ -1102,6 +1141,26 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
 
   const mediaFaceCovered =
     stack.some((entry) => entry.id !== closingId) && isOsMediaFaceOpen();
+
+  useLayoutEffect(() => {
+    if (vaultHoldPath != null || vaultPhase != null) return;
+    if (
+      pendingVaultRestoreRef.current &&
+      underlayPath != null &&
+      pathname === underlayPath &&
+      stack.length > 0
+    ) {
+      pendingVaultRestoreRef.current = false;
+      setVaultPlaceHold(null);
+      const guard = getPlaceHistoryGuard();
+      if (guard.depth <= 0 && !historyHasPlaceLayer()) {
+        restorePlaceStackHistory(stack.map((entry) => placeLayerHref(entry)));
+      }
+      return;
+    }
+    pendingVaultRestoreRef.current = false;
+    setVaultPlaceHold(null);
+  }, [pathname, stack, underlayPath, vaultHoldPath, vaultPhase]);
 
   // Eager prefetch — first tap should hit a cached chunk; open still awaits.
   useEffect(() => {
@@ -2255,38 +2314,88 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const path = href.split(/[?#]/)[0] ?? href;
       const underlay = underlayPathRef.current;
       ensurePostThreadParkedStyle();
-      // Full-page `/@id/collectibles` is the next screen, not a parked hop.
       const vaultLeave = /^\/@[^/]+\/collectibles\/?$/.test(path);
-      if (!vaultLeave) {
-        setProfileHop(path);
-        pendingHopRestoreRef.current = true;
-      }
-      // Drop the place history flag, then open the next page. A profile hop
-      // stays mounted underneath. A vault leave skips that hop. When the
-      // vault is the underlay, clearPlaceLayer lands on that same path so the
-      // pathname≠underlay unmount never runs (and Next’s pathname can lag the
-      // history replace). Always clear the place stack on a vault leave.
-      const finishVaultOrPush = () => {
-        if (vaultLeave) {
-          setStack([]);
-          setClosingId(null);
-          underlayPathRef.current = null;
-          setUnderlayPath(null);
-          setProfileHop(null);
-          setSawProfileHop(false);
-          pendingHopRestoreRef.current = false;
-          if (typeof window !== 'undefined') {
-            setPlaceHistoryTop(null, 0);
-          }
-        }
-        if (path !== pathname) router.push(href);
-      };
+      // Already on this vault: the route will not change, so close the sheet
+      // that was opened here. A drop held from the page underneath stays.
+      const vaultOnThisPage = vaultLeave && vaultPathsMatch(path, pathname);
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
+
+      if (vaultOnThisPage) {
+        const held = vaultHeldIdsRef.current;
+        const keep = held
+          ? stackRef.current.filter((layer) => held.has(layer.id))
+          : [];
+        const finish = () => {
+          setClosingId(null);
+          if (keep.length > 0) {
+            stackRef.current = keep;
+            setStack(keep);
+            return;
+          }
+          stackRef.current = [];
+          setStack([]);
+          underlayPathRef.current = null;
+          setUnderlayPath(null);
+          vaultHeldIdsRef.current = null;
+          pendingVaultRestoreRef.current = false;
+          setVaultPhase(null);
+          setVaultHoldPath(null);
+          setVaultHeldIds(null);
+          setVaultPlaceHold(null);
+          if (typeof window !== 'undefined') setPlaceHistoryTop(null, 0);
+        };
+        if (typeof window !== 'undefined' && depth > 0) {
+          schedulePlaceHistoryGo(-depth, () => {
+            setPlaceHistoryTop(null, 0);
+            finish();
+          });
+          return;
+        }
+        finish();
+        return;
+      }
+
+      if (vaultLeave) {
+        const layers = stackRef.current.filter(
+          (entry) => entry.id !== closingIdRef.current
+        );
+        if (layers.length > 0) {
+          const ids = new Set(layers.map((layer) => layer.id));
+          vaultHeldIdsRef.current = ids;
+          pendingVaultRestoreRef.current = true;
+          setVaultPhase('leaving');
+          setVaultHeldIds(ids);
+          setVaultHoldPath(path);
+          setVaultPlaceHold(path);
+          const go = () => {
+            if (path !== pathname) router.push(href);
+          };
+          // Pop the drop's own entry so the page underneath keeps ?creator=.
+          // The sheet stays mounted and is hidden once the vault paints.
+          if (typeof window !== 'undefined' && depth > 0) {
+            schedulePlaceHistoryGo(-depth, () => {
+              setPlaceHistoryTop(null, 0);
+              go();
+            });
+            return;
+          }
+          go();
+          return;
+        }
+        if (path !== pathname) router.push(href);
+        return;
+      }
+
+      setProfileHop(path);
+      pendingHopRestoreRef.current = true;
+      const finishProfile = () => {
+        if (path !== pathname) router.push(href);
+      };
       if (typeof window !== 'undefined' && depth > 1) {
         schedulePlaceHistoryGo(-depth, () => {
           setPlaceHistoryTop(null, 0);
-          finishVaultOrPush();
+          finishProfile();
         });
         return;
       }
@@ -2295,7 +2404,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       } else {
         setPlaceHistoryTop(null, 0);
       }
-      finishVaultOrPush();
+      finishProfile();
     },
     [pathname, router]
   );
@@ -2403,7 +2512,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
 
   const topPlace = stack[stack.length - 1] ?? null;
   const topOpen = topPlace != null && topPlace.id !== closingId;
-  const dropDockLive = topPlace?.kind === 'drop' && topOpen && !onProfileHop;
+  const topHeld =
+    coverVault && topPlace != null && vaultHeldIds?.has(topPlace.id) === true;
+  const dropDockLive =
+    topPlace?.kind === 'drop' && topOpen && !onProfileHop && !topHeld;
+  const placeParked = (id: string, isTop: boolean) =>
+    onProfileHop ||
+    (coverVault && vaultHeldIds?.has(id) === true) ||
+    !isTop;
   useLayoutEffect(() => {
     setOsDropSheetOpen(dropDockLive);
     return () => setOsDropSheetOpen(false);
@@ -2468,7 +2584,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             <DropLayerSheet
               key={entry.id}
               layer={entry}
-              parked={onProfileHop || !isTop}
+              parked={placeParked(entry.id, isTop)}
               open={entry.id !== closingId}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
@@ -2485,7 +2601,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               key={entry.id}
               query={entry.query}
               open={entry.id !== closingId}
-              parked={onProfileHop || !isTop}
+              parked={placeParked(entry.id, isTop)}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
             />
@@ -2499,7 +2615,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
                 face={entry.feed}
                 zIndex={entry.zIndex}
                 openedAboveMediaFace={entry.openedAboveMediaFace}
-                parked={onProfileHop || !isTop}
+                parked={placeParked(entry.id, isTop)}
                 open={entry.id !== closingId}
                 layerId={entry.id}
                 onReadThread={reportReadThread}
@@ -2513,7 +2629,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             <ReadLayerScreen
               key={entry.id}
               layer={entry}
-              parked={onProfileHop || !isTop}
+              parked={placeParked(entry.id, isTop)}
               open={entry.id !== closingId}
               layerId={entry.id}
               onReadThread={reportReadThread}
@@ -2531,7 +2647,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           <PostThreadSheet
             key={entry.id}
             layer={entry}
-            parked={onProfileHop || !isTop}
+            parked={placeParked(entry.id, isTop)}
             onOpenProfile={openProfileFromLayer}
             open={entry.id !== closingId}
             onClose={closePostThread}

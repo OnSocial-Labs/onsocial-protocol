@@ -239,14 +239,15 @@ describe('Drop place openers', () => {
     expect(layer).toContain('keepDock');
     expect(layer).toContain('useClaimDropSheetDockBack');
     expect(layer).toContain('data-drop-layer-sheet');
-    // Open Collectibles while already on the vault must clear the place stack
-    // when clearPlaceLayer lands on the same path (no pathname≠underlay unmount).
+    // Already on the vault: clear the sheet opened here. A drop from another
+    // page stays mounted (vaultHoldPath) until Back uncovers it.
     const vaultLeave = layer.slice(
       layer.indexOf('const openProfileFromLayer = useCallback'),
       layer.indexOf('const leaveFeedRead = useCallback')
     );
     expect(vaultLeave).toContain('vaultLeave');
-    expect(vaultLeave).toContain('finishVaultOrPush');
+    expect(vaultLeave).toContain('vaultOnThisPage');
+    expect(vaultLeave).toContain('setVaultHoldPath');
     expect(vaultLeave).toContain('setStack([])');
     expect(vaultLeave).toContain("setUnderlayPath(null)");
     // Drop above a keep-dock media face (reply drawer) must publish dock z —
