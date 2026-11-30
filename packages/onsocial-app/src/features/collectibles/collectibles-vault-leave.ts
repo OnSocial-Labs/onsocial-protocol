@@ -1,5 +1,9 @@
 import { accountIdsEqual } from '@/lib/account-match';
-import { parseInAppDropLayerHref } from '@/lib/app-routes';
+import {
+  APP_COLLECTIBLES_PATH,
+  APP_COLLECTIBLES_PLAY_PATH,
+  parseInAppDropLayerHref,
+} from '@/lib/app-routes';
 import {
   normalizeOsLeaveHref,
   portfolioAccountFromHref,
@@ -27,6 +31,23 @@ export function isPortfolioVaultHref(
 }
 
 /**
+ * OS `/collectibles` entry — Launch replaces it to `/@you/collectibles`.
+ * Leaving to it bounces straight back into the vault. Not play.
+ */
+export function isOsCollectiblesEntryHref(
+  href: string | null | undefined
+): boolean {
+  const normalized = normalizeOsLeaveHref(href);
+  if (!normalized) return false;
+  const path = normalized.split('?')[0] ?? normalized;
+  if (path === APP_COLLECTIBLES_PLAY_PATH) return false;
+  if (path.startsWith(`${APP_COLLECTIBLES_PLAY_PATH}/`)) return false;
+  return (
+    path === APP_COLLECTIBLES_PATH || path === `${APP_COLLECTIBLES_PATH}/`
+  );
+}
+
+/**
  * Place overlays sit on the trail while a drop/post is open over the vault.
  * Dock Back must skip them to reach the screen that opened the vault.
  */
@@ -39,10 +60,9 @@ function isPlaceOverlayHref(href: string): boolean {
 
 /**
  * Vault dock Back target from this tab’s in-app trail.
- * Walks under the vault, skipping the vault itself and place overlays
- * (drop/post URLs left after Open Collectibles). Cold open → fallback
- * (this face’s Collectibles drawer). Another face that opened the vault
- * stays the leave — never force this vault’s drawer.
+ * Walks under the vault, skipping the vault itself, OS `/collectibles`, and
+ * place overlays. Cold open / launcher-only trail → fallback (drawer or Home).
+ * Another face that opened the vault stays the leave.
  */
 export function portfolioVaultLeaveHref(
   vaultAccountId: string | null | undefined,
@@ -54,6 +74,7 @@ export function portfolioVaultLeaveHref(
     const href = normalizeOsLeaveHref(trail[i]);
     if (!href) continue;
     if (isPortfolioVaultHref(vaultAccountId, href)) continue;
+    if (isOsCollectiblesEntryHref(href)) continue;
     if (isPlaceOverlayHref(href)) continue;
     return href;
   }

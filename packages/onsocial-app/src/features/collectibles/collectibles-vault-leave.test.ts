@@ -97,4 +97,33 @@ describe('portfolio vault leave', () => {
     ).toBe(drawer);
     expect(portfolioVaultLeaveHref(null, ['/drops'], drawer)).toBe('/drops');
   });
+
+  it('skips OS /collectibles so launcher Back does not bounce into the vault', () => {
+    expect(
+      portfolioVaultLeaveHref(
+        'ada.near',
+        ['/home', '/collectibles', '/@ada.near/collectibles'],
+        drawer
+      )
+    ).toBe('/home');
+    expect(
+      portfolioVaultLeaveHref(
+        'ada.near',
+        ['/collectibles?kind=audio', '/@ada.near/collectibles'],
+        drawer
+      )
+    ).toBe(drawer);
+    // Signed-out vault fallback is Home — a lone OS entry must not win.
+    expect(portfolioVaultLeaveHref(null, ['/collectibles'], '/home')).toBe(
+      '/home'
+    );
+    // Play is a real leave, not the OS entry hop.
+    expect(
+      portfolioVaultLeaveHref(
+        'ada.near',
+        ['/collectibles/play?play=night', '/@ada.near/collectibles'],
+        drawer
+      )
+    ).toBe('/collectibles/play?play=night');
+  });
 });
