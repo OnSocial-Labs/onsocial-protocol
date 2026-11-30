@@ -58,6 +58,9 @@ export function isInterceptMisfireSegment(segment: string): boolean {
 
 export async function resolveAccountId(params: AccountParams): Promise<string> {
   const { accountId: routeSegment } = await params;
+  // Canonical id is lowercase. Mixed-case `/@` URLs 308 in `proxy.ts` so the
+  // address bar and path suffix stay aligned; this still lowercases if a
+  // request reaches the page without that hop.
   const accountId = normalizeAccountRoute(routeSegment);
 
   if (!accountId) {

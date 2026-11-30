@@ -74,7 +74,7 @@ describe('collectibles held-kinds cookie', () => {
   it('parses the portfolio vault path and ignores play / OS', () => {
     expect(
       collectiblesVaultAccountFromPathname('/@Alice.near/collectibles')
-    ).toBe('Alice.near');
+    ).toBe('alice.near');
     expect(
       collectiblesVaultAccountFromPathname(
         '/@greenghost.onsocial.testnet/collectibles/'
