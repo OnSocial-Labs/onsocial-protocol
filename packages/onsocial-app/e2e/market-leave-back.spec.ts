@@ -149,10 +149,12 @@ for (const viewport of VIEWPORTS) {
       await expect(
         page.getByRole('dialog', { name: 'OnSocial launcher' })
       ).toHaveCount(0);
-      // Client Home paints the column before the post list. The list waits
-      // on the feed fetch, which is still the skeleton inside this shell.
-      const home = page.locator('.home-feed');
-      await expect(home).toBeVisible({ timeout: 15_000 });
+      // Home's Discover mark stays in the toolbar when the feed is empty,
+      // stubbed, or an auth alert. Discover itself does not render it.
+      const homeDiscover = page.locator('.home-feed-discover-link');
+      const homeTitle = page.getByRole('heading', { name: 'Home', level: 1 });
+      await expect(homeDiscover).toBeVisible();
+      await expect(homeTitle).toBeVisible();
       await openUncachedDrop(page, 'night-drive');
 
       const drop = page.locator('[data-drop-layer-sheet]');
@@ -166,13 +168,15 @@ for (const viewport of VIEWPORTS) {
 
       await pressDockBack(page);
       await expect(page).toHaveURL(/\/home\/?$/);
-      await expect(home).toBeVisible();
+      await expect(homeDiscover).toBeVisible();
+      await expect(homeTitle).toBeVisible();
       await expect(drop).toHaveCount(0);
 
       await page.goBack();
       await expect(page).toHaveURL(/\/discover\/?$/);
       await expect(page.getByRole('tab', { name: 'Moving' })).toBeVisible();
-      await expect(home).toHaveCount(0);
+      await expect(homeDiscover).toHaveCount(0);
+      await expect(homeTitle).toHaveCount(0);
     });
 
     test('dock Back from shop on a stacked drop returns to the drop, then the reader', async ({
