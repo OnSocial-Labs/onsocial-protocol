@@ -1041,8 +1041,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const [underlayPath, setUnderlayPath] = useState<string | null>(null);
   /** Portfolio face opened from the post. The post stays mounted underneath. */
   const [profileHop, setProfileHop] = useState<string | null>(null);
-  const profileHopRef = useRef<string | null>(profileHop);
-  profileHopRef.current = profileHop;
+  const profileHopRef = useRef<string | null>(null);
   const [sawProfileHop, setSawProfileHop] = useState(false);
   /** Set while a profile hop is live; consumed once to restore place history. */
   const pendingHopRestoreRef = useRef(false);
@@ -1066,7 +1065,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     stackRef.current = stack;
     closingIdRef.current = closingId;
     underlayPathRef.current = underlayPath;
-  }, [closingId, stack, underlayPath]);
+    profileHopRef.current = profileHop;
+  }, [closingId, profileHop, stack, underlayPath]);
 
   // Next left the page we opened over — drop the overlay without an effect.
   // A profile opened from this post is the next screen, not a reason to drop it.
