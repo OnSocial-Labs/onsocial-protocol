@@ -25,6 +25,8 @@ describe('Drop place openers', () => {
     expect(open).toContain('usePostThreadLayer');
     expect(open).toContain('openDrop');
     expect(open).toContain('rememberCollectionView');
+    expect(open).toContain('notePlaceRow');
+    expect(open).toContain('placeMemoryKey');
     expect(open).toMatch(/<a\b/);
     expect(open).not.toMatch(/from 'next\/link'/);
     expect(open).not.toContain('armDropPlaceInstant');

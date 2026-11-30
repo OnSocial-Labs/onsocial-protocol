@@ -2081,6 +2081,7 @@ export function MarketPagePanel({
       listingsState.hasMore &&
       !showEmptyFilter);
 
+  const placeMemoryKey = `market:${catalogCacheKey}`;
   const renderBrowseListingRow = (item: MarketListingItem) => {
     const rowKey = marketListingRowKey(item);
     const offerSummary = item.tokenId
@@ -2093,6 +2094,7 @@ export function MarketPagePanel({
         nowMs={nowMs}
         highestOfferNear={offerSummary?.highestAmountNear ?? null}
         alreadyOwnsEdition={viewerOwnsRelatedEdition(item, owned)}
+        placeMemoryKey={placeMemoryKey}
         isOwnListing={(() => {
           if (
             !viewerAccountId ||

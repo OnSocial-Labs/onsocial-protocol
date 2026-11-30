@@ -261,6 +261,7 @@ function DropRow({
   savePending = false,
   nowMs,
   omitKind = false,
+  placeMemoryKey = null,
   onToggleSave,
   onOwnerManaged,
 }: {
@@ -272,6 +273,8 @@ function DropRow({
   nowMs: number;
   /** Medium tab already names the kind — keep the stamp as plain `by`. */
   omitKind?: boolean;
+  /** Catalog place-scroll key — remount leave lands on this row id. */
+  placeMemoryKey?: string | null;
   onToggleSave: () => void;
   onOwnerManaged?: (change: 'paused' | 'resumed' | 'deleted') => void;
 }) {
@@ -336,6 +339,7 @@ function DropRow({
         initialCreator={dropCreator}
         fanCount={fanCount}
         fanIds={item.fanIds}
+        placeMemoryKey={placeMemoryKey}
         className="market-listing-row-open"
         aria-label={`Open ${item.title}`}
       />
@@ -1152,6 +1156,7 @@ export function DropsPagePanel({
     ? resolveAppLoadingPresentation('error', { hasPaintedRows })
     : null;
 
+  const placeMemoryKey = `drops:${activeCatalogKey}`;
   const renderRow = (item: DropDiscoveryItem) => (
     <DropRow
       key={item.collectionId}
@@ -1162,6 +1167,7 @@ export function DropsPagePanel({
       savePending={isSavePending(item.collectionId)}
       nowMs={nowMs}
       omitKind={medium !== 'all'}
+      placeMemoryKey={placeMemoryKey}
       onToggleSave={() => {
         void toggleSave(item.collectionId);
       }}
