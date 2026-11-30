@@ -4,12 +4,13 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 import {
   CATALOG_ANCHOR_QUERY,
   captureVisibleFeedAnchor,
+  feedRowAnchorTopInRoot,
   restoreFeedAnchor,
   type FeedScrollAnchor,
 } from '@/features/home/home-feed-scroll-anchor';
 import {
+  applyCatalogPlacePersist,
   peekPlaceMemory,
-  writePlaceMemory,
 } from '@/lib/catalog-place-memory';
 import {
   applyListScrollRestore,
@@ -181,13 +182,25 @@ function persistPlace(
     ? memory.landed
     : scrollLineOnLeave(Math.max(live, lenisTop), memory.landed);
   const top = scrollTopToPersist(memory, line);
-  const visible = node
-    ? captureVisibleFeedAnchor(node, CATALOG_ANCHOR_QUERY)
-    : null;
-  writePlaceMemory(key, {
+  const prev = peekPlaceMemory(key);
+  const noted =
+    prev?.anchorKey != null && prev.anchorKey
+      ? { key: prev.anchorKey, top: prev.anchorTop }
+      : null;
+  const notedMountedTop =
+    noted && node
+      ? feedRowAnchorTopInRoot(node, noted.key, CATALOG_ANCHOR_QUERY)
+      : null;
+  const visible =
+    !noted && node
+      ? captureVisibleFeedAnchor(node, CATALOG_ANCHOR_QUERY)
+      : null;
+  applyCatalogPlacePersist(key, {
     top,
-    ...(visible
-      ? { anchorKey: visible.key, anchorTop: visible.top }
-      : {}),
+    noted,
+    notedMountedTop,
+    visible: visible
+      ? { key: visible.key, top: visible.top }
+      : null,
   });
 }

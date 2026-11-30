@@ -6,7 +6,7 @@ export type CatalogPlaceMemory = {
   top: number;
   /** Catalog row id (`data-catalog-key`) — preferred restore. */
   anchorKey: string | null;
-  /** Viewport offset of that row when remembered (0 = pin under chrome). */
+  /** Viewport offset of that row when remembered. */
   anchorTop: number;
   at: number;
 };
@@ -86,26 +86,89 @@ export function writePlaceScroll(
 
 /**
  * Remember the catalog row this leave opened (drop / listing).
- * Restore prefers this id over a bare scrollTop.
+ * Pass the row’s viewport offset at tap when known; 0 only when unread.
  */
 export function notePlaceRow(
   placeKey: string,
   rowKey: string,
-  now: number = Date.now()
+  opts?: {
+    anchorTop?: number | null;
+    top?: number;
+    now?: number;
+  }
 ): void {
   const place = placeKey.trim();
   const row = rowKey.trim();
   if (!place || !row) return;
+  const now = opts?.now ?? Date.now();
   const prev = peekPlaceMemory(place, now);
+  const raw = opts?.anchorTop;
+  const anchorTop =
+    typeof raw === 'number' && Number.isFinite(raw)
+      ? Math.max(0, Math.round(raw))
+      : 0;
   writePlaceMemory(
     place,
     {
-      top: prev?.top ?? 0,
+      top: opts?.top ?? prev?.top ?? 0,
       anchorKey: row,
-      anchorTop: prev?.anchorKey === row ? prev.anchorTop : 0,
+      anchorTop,
     },
     now
   );
+}
+
+/**
+ * Persist catalog place on leave / remount.
+ * Never replaces a noted row with a different visible row. May refresh the
+ * noted row’s own offset when it is still mounted; otherwise keeps it.
+ */
+export function applyCatalogPlacePersist(
+  key: string,
+  args: {
+    top: number;
+    noted: { key: string; top: number } | null;
+    /** Viewport top of the noted row if still under the scroller. */
+    notedMountedTop: number | null;
+    /** First visible row when nothing was noted yet. */
+    visible: { key: string; top: number } | null;
+  },
+  now: number = Date.now()
+): void {
+  const top = Number.isFinite(args.top) ? Math.max(0, Math.round(args.top)) : 0;
+  if (args.noted) {
+    if (
+      typeof args.notedMountedTop === 'number' &&
+      Number.isFinite(args.notedMountedTop)
+    ) {
+      writePlaceMemory(
+        key,
+        {
+          top,
+          anchorKey: args.noted.key,
+          anchorTop: Math.max(0, Math.round(args.notedMountedTop)),
+        },
+        now
+      );
+      return;
+    }
+    // Node gone or row off-DOM — keep noted key + offset; refresh pixel only.
+    writePlaceMemory(key, { top }, now);
+    return;
+  }
+  if (args.visible) {
+    writePlaceMemory(
+      key,
+      {
+        top,
+        anchorKey: args.visible.key,
+        anchorTop: args.visible.top,
+      },
+      now
+    );
+    return;
+  }
+  writePlaceMemory(key, { top }, now);
 }
 
 /**

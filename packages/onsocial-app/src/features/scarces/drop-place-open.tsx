@@ -28,6 +28,7 @@ import { peekViewerAccountId } from '@/features/scarces/collection-page-view';
 import { fetchOwnedCollectionTokenId } from '@/features/scarces/collections-data';
 import { warmOwnedCollectionHold } from '@/features/scarces/owned-collection-hold-cache';
 import { seedDropLoveFaceFromList } from '@/hooks/use-scarce-drop-loves';
+import { readFeedRowAnchorTop } from '@/features/home/home-feed-scroll-anchor';
 import { collectionPath, parseInAppDropLayerHref } from '@/lib/app-routes';
 import { notePlaceRow } from '@/lib/catalog-place-memory';
 import type { ProfileStoreDrop } from '@/lib/profile-store-types';
@@ -130,10 +131,12 @@ export function navigateDropPlace(
   if (!parsed) return false;
   const placeMemoryKey = input.placeMemoryKey?.trim() || '';
   if (placeMemoryKey) {
-    notePlaceRow(
-      placeMemoryKey,
-      input.placeMemoryRowKey?.trim() || parsed.collectionId
-    );
+    const rowKey =
+      input.placeMemoryRowKey?.trim() || parsed.collectionId;
+    // Tap-time offset — remount leave lands here. Do not restore here.
+    notePlaceRow(placeMemoryKey, rowKey, {
+      anchorTop: readFeedRowAnchorTop(rowKey),
+    });
   }
   const seed = warmDropPlaceOpen({
     collectionId: parsed.collectionId,

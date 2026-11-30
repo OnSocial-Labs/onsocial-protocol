@@ -170,6 +170,43 @@ export function captureVisibleFeedAnchor(
 }
 
 /**
+ * Viewport offset of one keyed row under its catalog scroller.
+ * Null when the row or scroller is not in the document (caller may use 0).
+ */
+export function readFeedRowAnchorTop(
+  rowKey: string,
+  query: FeedAnchorQuery = CATALOG_ANCHOR_QUERY
+): number | null {
+  const id = rowKey.trim();
+  if (!id || typeof document === 'undefined') return null;
+  const block = document.querySelector<HTMLElement>(
+    query.rowSelectorForKey(id)
+  );
+  if (!block) return null;
+  const root = block.closest<HTMLElement>('.os-app-screen-body');
+  if (!root) return null;
+  return Math.round(
+    block.getBoundingClientRect().top - root.getBoundingClientRect().top
+  );
+}
+
+/** Viewport offset of a keyed row already under a known scroller. */
+export function feedRowAnchorTopInRoot(
+  root: HTMLElement | null,
+  rowKey: string,
+  query: FeedAnchorQuery = CATALOG_ANCHOR_QUERY
+): number | null {
+  if (!root) return null;
+  const id = rowKey.trim();
+  if (!id) return null;
+  const block = root.querySelector<HTMLElement>(query.rowSelectorForKey(id));
+  if (!block) return null;
+  return Math.round(
+    block.getBoundingClientRect().top - root.getBoundingClientRect().top
+  );
+}
+
+/**
  * Scroll so the anchored row sits at its captured viewport offset.
  * Returns false when the row is not mounted yet (caller may retry after pin).
  */
