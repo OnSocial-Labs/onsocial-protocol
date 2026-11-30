@@ -29,6 +29,7 @@ import { fetchOwnedCollectionTokenId } from '@/features/scarces/collections-data
 import { warmOwnedCollectionHold } from '@/features/scarces/owned-collection-hold-cache';
 import { seedDropLoveFaceFromList } from '@/hooks/use-scarce-drop-loves';
 import { collectionPath, parseInAppDropLayerHref } from '@/lib/app-routes';
+import { notePlaceRow } from '@/lib/catalog-place-memory';
 import type { ProfileStoreDrop } from '@/lib/profile-store-types';
 
 /** Warm catalog on press when cache is cold — open resolve prefers the read. */
@@ -100,6 +101,13 @@ export type DropPlaceOpenInput = {
   initialCreator?: CollectionCreatorFace | null;
   fanCount?: number | null;
   fanIds?: string[] | null;
+  /**
+   * Catalog place-scroll key (`drops:…` / `market:…`). Remembers this row id
+   * so a remount leave lands on it without a scroll ease.
+   */
+  placeMemoryKey?: string | null;
+  /** `data-catalog-key` for that list — defaults to the drop collection id. */
+  placeMemoryRowKey?: string | null;
 };
 
 type DropSheetOpen = (input: {
@@ -120,6 +128,13 @@ export function navigateDropPlace(
 ): boolean {
   const parsed = parseInAppDropLayerHref(input.href);
   if (!parsed) return false;
+  const placeMemoryKey = input.placeMemoryKey?.trim() || '';
+  if (placeMemoryKey) {
+    notePlaceRow(
+      placeMemoryKey,
+      input.placeMemoryRowKey?.trim() || parsed.collectionId
+    );
+  }
   const seed = warmDropPlaceOpen({
     collectionId: parsed.collectionId,
     initial: input.initial,
@@ -169,6 +184,10 @@ type DropPlaceLinkProps = Omit<
   initialCreator?: CollectionCreatorFace | null;
   fanCount?: number | null;
   fanIds?: string[] | null;
+  /** See {@link DropPlaceOpenInput.placeMemoryKey}. */
+  placeMemoryKey?: string | null;
+  /** See {@link DropPlaceOpenInput.placeMemoryRowKey}. */
+  placeMemoryRowKey?: string | null;
   children?: ReactNode;
 };
 
@@ -183,6 +202,8 @@ export function DropPlaceLink({
   initialCreator = null,
   fanCount = null,
   fanIds = null,
+  placeMemoryKey = null,
+  placeMemoryRowKey = null,
   children,
   onClick,
   className,
@@ -228,6 +249,8 @@ export function DropPlaceLink({
           initialCreator,
           fanCount,
           fanIds,
+          placeMemoryKey,
+          placeMemoryRowKey,
         });
       }}
     >

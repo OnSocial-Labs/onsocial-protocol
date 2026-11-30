@@ -1,10 +1,17 @@
 /** In-tab only. A hard refresh starts from the server again. */
 export const CATALOG_PLACE_MEMORY_TTL_MS = 30 * 60 * 1000;
 
-type ScrollEntry = {
+export type CatalogPlaceMemory = {
+  /** Fallback pixel line when the row is not mounted yet. */
   top: number;
+  /** Catalog row id (`data-catalog-key`) — preferred restore. */
+  anchorKey: string | null;
+  /** Viewport offset of that row when remembered (0 = pin under chrome). */
+  anchorTop: number;
   at: number;
 };
+
+type ScrollEntry = CatalogPlaceMemory;
 
 const scrollByKey = new Map<string, ScrollEntry>();
 
@@ -12,27 +19,93 @@ export function clearCatalogPlaceMemory(): void {
   scrollByKey.clear();
 }
 
-export function peekPlaceScroll(key: string, now: number = Date.now()): number {
-  const id = key.trim();
-  if (!id) return 0;
-  const hit = scrollByKey.get(id);
-  if (!hit) return 0;
-  if (now - hit.at > CATALOG_PLACE_MEMORY_TTL_MS) {
-    scrollByKey.delete(id);
-    return 0;
-  }
-  return hit.top;
+function expired(hit: ScrollEntry, now: number): boolean {
+  return now - hit.at > CATALOG_PLACE_MEMORY_TTL_MS;
 }
 
+export function peekPlaceMemory(
+  key: string,
+  now: number = Date.now()
+): CatalogPlaceMemory | null {
+  const id = key.trim();
+  if (!id) return null;
+  const hit = scrollByKey.get(id);
+  if (!hit) return null;
+  if (expired(hit, now)) {
+    scrollByKey.delete(id);
+    return null;
+  }
+  return hit;
+}
+
+/** @deprecated Prefer peekPlaceMemory — kept for scrollTop-only callers. */
+export function peekPlaceScroll(key: string, now: number = Date.now()): number {
+  return peekPlaceMemory(key, now)?.top ?? 0;
+}
+
+export function writePlaceMemory(
+  key: string,
+  next: {
+    top?: number;
+    anchorKey?: string | null;
+    anchorTop?: number;
+  },
+  now: number = Date.now()
+): void {
+  const id = key.trim();
+  if (!id) return;
+  const prev = peekPlaceMemory(id, now);
+  const topRaw = next.top;
+  const top =
+    typeof topRaw === 'number' && Number.isFinite(topRaw)
+      ? Math.max(0, Math.round(topRaw))
+      : (prev?.top ?? 0);
+  const anchorKeyRaw = next.anchorKey;
+  const anchorKey =
+    anchorKeyRaw === undefined
+      ? (prev?.anchorKey ?? null)
+      : anchorKeyRaw?.trim() || null;
+  const anchorTopRaw = next.anchorTop;
+  const anchorTop =
+    typeof anchorTopRaw === 'number' && Number.isFinite(anchorTopRaw)
+      ? Math.max(0, Math.round(anchorTopRaw))
+      : anchorKey && prev?.anchorKey === anchorKey
+        ? prev.anchorTop
+        : 0;
+  scrollByKey.set(id, { top, anchorKey, anchorTop, at: now });
+}
+
+/** @deprecated Prefer writePlaceMemory. */
 export function writePlaceScroll(
   key: string,
   top: number,
   now: number = Date.now()
 ): void {
-  const id = key.trim();
-  if (!id) return;
-  const line = Number.isFinite(top) ? Math.max(0, Math.round(top)) : 0;
-  scrollByKey.set(id, { top: line, at: now });
+  writePlaceMemory(key, { top }, now);
+}
+
+/**
+ * Remember the catalog row this leave opened (drop / listing).
+ * Restore prefers this id over a bare scrollTop.
+ */
+export function notePlaceRow(
+  placeKey: string,
+  rowKey: string,
+  now: number = Date.now()
+): void {
+  const place = placeKey.trim();
+  const row = rowKey.trim();
+  if (!place || !row) return;
+  const prev = peekPlaceMemory(place, now);
+  writePlaceMemory(
+    place,
+    {
+      top: prev?.top ?? 0,
+      anchorKey: row,
+      anchorTop: prev?.anchorKey === row ? prev.anchorTop : 0,
+    },
+    now
+  );
 }
 
 /**

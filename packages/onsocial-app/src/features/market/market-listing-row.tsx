@@ -40,6 +40,8 @@ interface MarketListingRowProps {
   highestOfferNear?: string | null;
   /** Viewer already owns an edition of this drop / source post. */
   alreadyOwnsEdition?: boolean;
+  /** Catalog place-scroll key — remount leave lands on this row id. */
+  placeMemoryKey?: string | null;
   onBuy: (item: MarketListingItem) => void;
   onCancel?: (item: MarketListingItem) => void;
 }
@@ -93,6 +95,7 @@ export function MarketListingRow({
   nowMs,
   highestOfferNear = null,
   alreadyOwnsEdition = false,
+  placeMemoryKey = null,
   onBuy,
   onCancel,
 }: MarketListingRowProps) {
@@ -217,6 +220,8 @@ export function MarketListingRow({
           initial={dropInitial}
           initialCreator={dropCreator}
           fanCount={item.fanCount}
+          placeMemoryKey={placeMemoryKey}
+          placeMemoryRowKey={rowKey}
           className="market-listing-row-open"
           aria-label={`Open drop for ${item.title}`}
         />

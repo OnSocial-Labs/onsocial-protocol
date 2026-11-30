@@ -3,7 +3,10 @@ import {
   CATALOG_PLACE_MEMORY_TTL_MS,
   clearCatalogPlaceMemory,
   mergeCatalogHead,
+  notePlaceRow,
+  peekPlaceMemory,
   peekPlaceScroll,
+  writePlaceMemory,
   writePlaceScroll,
 } from './catalog-place-memory';
 
@@ -18,6 +21,35 @@ describe('catalog place memory', () => {
     expect(
       peekPlaceScroll('market|all', 1_000 + CATALOG_PLACE_MEMORY_TTL_MS + 1)
     ).toBe(0);
+  });
+
+  it('remembers a catalog row id for remount leave', () => {
+    notePlaceRow('drops:live', 'night-drive', 1_000);
+    expect(peekPlaceMemory('drops:live', 1_000)).toMatchObject({
+      anchorKey: 'night-drive',
+      anchorTop: 0,
+      top: 0,
+    });
+    writePlaceMemory(
+      'drops:live',
+      { top: 420, anchorKey: 'night-drive', anchorTop: 12 },
+      1_100
+    );
+    expect(peekPlaceMemory('drops:live', 1_100)).toEqual({
+      top: 420,
+      anchorKey: 'night-drive',
+      anchorTop: 12,
+      at: 1_100,
+    });
+  });
+
+  it('keeps the row id when only the pixel line is updated', () => {
+    notePlaceRow('market:all', 'listing:1', 1_000);
+    writePlaceMemory('market:all', { top: 880 }, 1_050);
+    expect(peekPlaceMemory('market:all', 1_050)).toMatchObject({
+      top: 880,
+      anchorKey: 'listing:1',
+    });
   });
 
   it('keeps paged rows behind a refreshed first page', () => {
