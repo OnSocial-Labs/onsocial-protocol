@@ -43,9 +43,8 @@ export const config = {
   matcher: [
     '/collectibles',
     '/collectibles/',
-    // First segment may be `@alice…` (profile) or an app route — the handler
-    // only redirects when `canonicalAtAccountPathname` matches.
-    '/:accountId',
-    '/:accountId/:path*',
+    // Only `/@…` account routes need the case 308 — not `/home`, `/api`, etc.
+    '/@:accountId',
+    '/@:accountId/:path*',
   ],
 };
