@@ -47582,8 +47582,7 @@ button.messages-bubble-quote:focus-visible {
   opacity: 0.55;
 }
 
-.ticket-show-pass-code
-  .ticket-show-pass-code-icon:not(.ticket-show-pass-code-tick) {
+.ticket-show-pass-code .ticket-show-pass-code-icon:not(.ticket-show-pass-code-tick) {
   color: rgb(var(--fg-rgb));
   opacity: 0.48;
 }
