@@ -9,10 +9,10 @@ describe('DAO drawer sheets', () => {
   it('lifts the protocol pager for the whole mounted sheet and slide-over', () => {
     const css = readFileSync(join(here, '../../app/globals.css'), 'utf8');
     expect(css).toContain(
-      '.protocol-face-pair:has(.glass-sheet-root) .protocol-face-pager'
+      '.protocol-face-pair:has(.glass-sheet-root:not(.post-thread-sheet-parked))'
     );
     expect(css).toContain(
-      ".protocol-face-pair:has([data-os-slide-over='true']) .protocol-face-pager"
+      "[data-os-slide-over='true']:not(.is-yielded):not(.is-covered)"
     );
     expect(css).not.toContain(
       '.glass-sheet-root.is-visible) .protocol-face-pager'
