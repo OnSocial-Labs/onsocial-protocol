@@ -1,16 +1,19 @@
 import type { Page } from '@playwright/test';
 import {
+  E2E_GUILD_FEED_TEXT,
   E2E_GUILD_ID,
   E2E_GUILD_OWNER,
   E2E_GUILD_STORED_NAME,
   E2E_GUILD_TITLE,
   e2eGuildBannedRows,
   e2eGuildCurrentRows,
+  e2eGuildFeedStubRows,
   e2eGuildMemberCountRows,
   e2eGuildMemberRows,
   e2eGuildMembershipRows,
   type E2eGraphGuild,
 } from '../../src/lib/e2e-graph-stubs';
+import { setE2eGraphGuildFeed } from './e2e-graph';
 
 export const GUILD_E2E_ID = E2E_GUILD_ID;
 export const GUILD_E2E_TITLE = E2E_GUILD_TITLE;
@@ -21,19 +24,8 @@ export const GUILD_E2E_PATH = `/groups/${encodeURIComponent(GUILD_E2E_ID)}`;
 export const GUILD_E2E_EMPTY_FEED = 'No guild posts yet.';
 export const GUILD_E2E_BANNED_HINT =
   "This guild banned you. You can't join or post.";
-export const GUILD_E2E_FEED_TEXT = 'Guild update from Alice.';
-
-const STUB_GUILD_POST = {
-  accountId: 'alice.testnet',
-  postId: 'guild-loading',
-  value: JSON.stringify({ text: GUILD_E2E_FEED_TEXT }),
-  blockHeight: 1,
-  blockTimestamp: 1_700_000_000_000,
-  receiptId: 'guild-loading-e2e',
-  isGroupContent: true,
-  groupId: E2E_GUILD_ID,
-};
-export const GUILD_E2E_FEED_ROWS = [STUB_GUILD_POST];
+export const GUILD_E2E_FEED_TEXT = E2E_GUILD_FEED_TEXT;
+export const GUILD_E2E_FEED_ROWS = e2eGuildFeedStubRows();
 
 const CREATED_AT_NS = 1_700_000_000_000_000_000;
 
@@ -162,6 +154,9 @@ export async function stubGuildPage(
   const feedDelayMs = opts?.feedDelayMs ?? 0;
   const feedRefreshDelayMs = opts?.feedRefreshDelayMs ?? 0;
   const feedRows = opts?.feedRows ?? [];
+  if (feedRows.length > 0) {
+    await setE2eGraphGuildFeed(page);
+  }
   let feedCallCount = 0;
   const ownerId = opts?.ownerId?.trim() || GUILD_E2E_OWNER;
   const memberId = opts?.memberId?.trim() || null;

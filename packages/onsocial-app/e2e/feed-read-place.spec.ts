@@ -124,22 +124,26 @@ test.describe('feed read on the place stack', () => {
     await expect(page.locator('.home-feed-list')).toBeVisible();
   });
 
-  // Regression: header Back must stay on /home (not about:blank) after the
-  // exit slide's history.back. Fail-before: 237483a6e CI; pass-after: 83306aa62.
-  test('a reply shows dock Back and that Back closes the reader', async ({
+  test('a reply hides dock Back and the reader stays open', async ({
     page,
   }) => {
     const reader = await openFeedRead(page);
     await reader.getByRole('button', { name: 'Reply to this post' }).click();
+    await expect(page.getByRole('dialog', { name: 'Post' })).toBeVisible();
     const dock = settledNode(page, '.portfolio-summon-dock');
     await expect
       .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
       .toBe('1');
-    const back = dock.getByRole('button', { name: 'Back', exact: true });
-    await expect(back).toBeVisible();
-    await back.click();
-    await expect(reader).toHaveCount(0);
+    await expect(
+      dock.getByRole('textbox', { name: 'Add a reply…' })
+    ).toBeVisible();
+    await expect(dock.locator('.os-dock-pill.is-crossfading')).toHaveCount(0);
+    await expect(
+      dock.getByRole('button', { name: 'Back', exact: true })
+    ).toHaveCount(0);
+    await expect(reader).toBeVisible();
     await expect(page).toHaveURL(/\/home\/?$/);
+    await stillDockWidths(page, 'read-reply-thread');
   });
 
   test('header back and escape close the reader', async ({ page }) => {
@@ -288,6 +292,37 @@ test.describe('feed read on the place stack', () => {
     await expect(page).toHaveURL(/\/discover\/?$/);
   });
 });
+
+/** Evidence only. Same opt-in as the other walkthrough stills. */
+async function stillDockWidths(page: Page, name: string) {
+  const dir = process.env.E2E_WALKTHROUGH_DIR;
+  if (!dir) return;
+  const previous = page.viewportSize();
+  const sizes = [
+    { width: 390, height: 844 },
+    { width: 1280, height: 800 },
+  ] as const;
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    const dock = settledNode(page, '.portfolio-summon-dock');
+    await expect
+      .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
+      .toBe('1');
+    await expect(dock.locator('.os-dock-pill.is-crossfading')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        })
+    );
+    await page.screenshot({
+      path: `${dir}/${name}-${size.width}.png`,
+      animations: 'disabled',
+    });
+  }
+  if (previous) await page.setViewportSize(previous);
+}
 
 /** Evidence only. Same opt-in as the other walkthrough stills. */
 async function stillParkedProfile(page: Page) {

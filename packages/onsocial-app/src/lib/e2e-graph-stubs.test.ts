@@ -6,6 +6,7 @@ import {
   e2eDropsCoverCatalogRows,
   e2eEventsCatalogRows,
   e2eGuildCurrentRows,
+  e2eGuildFeedStubRows,
   e2eGuildMemberRows,
   e2eHubCatalogRows,
   e2eMarketShopCatalogRows,
@@ -23,6 +24,7 @@ import {
   isCreatorCatalogQuery,
   isE2eWritingShelfCookie,
   isGraphQueryRequest,
+  isGroupFeedQuery,
   isGroupsByIdsQuery,
   isMarketShopCatalogQuery,
   parseE2eGraphCookie,
@@ -113,6 +115,20 @@ describe('parseE2eGraphCookie', () => {
     expect(serializeE2eGraphCookie({ catalog: 'empty', guild: 'member' })).toBe(
       'catalog=empty&guild=member'
     );
+  });
+
+  it('reads guildFeed=alice only as that fixture', () => {
+    expect(parseE2eGraphCookie('guildFeed=alice')).toEqual({
+      guildFeed: 'alice',
+    });
+    expect(parseE2eGraphCookie('guild=member&guildFeed=alice')).toEqual({
+      guild: 'member',
+      guildFeed: 'alice',
+    });
+    expect(parseE2eGraphCookie('guildFeed=rows')).toEqual({});
+    expect(
+      serializeE2eGraphCookie({ guild: 'member', guildFeed: 'alice' })
+    ).toBe('guild=member&guildFeed=alice');
   });
 
   it('reads writing=shelf', () => {
@@ -278,6 +294,30 @@ describe('resolveE2eGraphStub', () => {
         cookieValue: 'guild=member',
       })?.data.groupMembersCurrent
     ).toEqual(e2eGuildMemberRows('member'));
+  });
+
+  it('keeps GroupFeed empty for guild=member unless guildFeed=alice is set', () => {
+    const feedQuery =
+      'query GroupFeed($groupId: String!) { postsCurrent { postId } }';
+    expect(isGroupFeedQuery(feedQuery)).toBe(true);
+    expect(
+      resolveE2eGraphStub({
+        query: feedQuery,
+        cookieValue: 'guild=member',
+      })
+    ).toEqual({ data: { postsCurrent: [] } });
+    expect(
+      resolveE2eGraphStub({
+        query: feedQuery,
+        cookieValue: 'guild=member&guildFeed=alice',
+      })?.data.postsCurrent
+    ).toEqual(e2eGuildFeedStubRows());
+    expect(
+      resolveE2eGraphStub({
+        query: feedQuery,
+        cookieValue: 'guildFeed=alice',
+      })
+    ).toBeNull();
   });
 
   it('returns Night Drive shop rows for the market creator catalog', () => {

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { E2E_CHROME_TIMEOUT_MS, gotoApp } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { E2E_CHROME_TIMEOUT_MS, gotoApp, settledNode } from './helpers';
 import { seedE2eWallet } from './helpers/collection-page';
 import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
 import {
@@ -17,6 +17,37 @@ import {
   GUILD_E2E_TITLE,
   stubGuildPage,
 } from './helpers/guild-page';
+
+/** Evidence only. Same opt-in as the other walkthrough stills. */
+async function stillDockWidths(page: Page, name: string) {
+  const dir = process.env.E2E_WALKTHROUGH_DIR;
+  if (!dir) return;
+  const previous = page.viewportSize();
+  const sizes = [
+    { width: 390, height: 844 },
+    { width: 1280, height: 800 },
+  ] as const;
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    const dock = settledNode(page, '.portfolio-summon-dock');
+    await expect
+      .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
+      .toBe('1');
+    await expect(dock.locator('.os-dock-pill.is-crossfading')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        })
+    );
+    await page.screenshot({
+      path: `${dir}/${name}-${size.width}.png`,
+      animations: 'disabled',
+    });
+  }
+  if (previous) await page.setViewportSize(previous);
+}
 
 test.describe('guild page', () => {
   test('guest paints a cleaned hero and Connect, not Connect wallet', async ({
@@ -180,6 +211,56 @@ test.describe('guild page', () => {
       .filter({ hasText: 'Guild posts could not refresh' });
     await expect(feedError).toBeVisible();
     await expect(page.getByText(GUILD_E2E_FEED_TEXT)).toBeVisible();
+  });
+
+  test('a reply hides dock Back until Cancel reply', async ({ page }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphGuild(page, 'member');
+    await stubGuildPage(page, {
+      memberId: COLLECTIBLES_VAULT_OWNER,
+      feedRows: GUILD_E2E_FEED_ROWS,
+    });
+    await gotoApp(page, GUILD_E2E_PATH);
+
+    const post = page
+      .locator('.home-feed-list article')
+      .filter({ hasText: GUILD_E2E_FEED_TEXT })
+      .first();
+    const dock = settledNode(page, '.portfolio-summon-dock');
+    const dockBack = dock.getByRole('button', { name: 'Back', exact: true });
+    await expect(post).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      page.getByRole('button', { name: 'Leave guild' })
+    ).toBeVisible();
+    await expect
+      .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
+      .toBe('1');
+    await expect(dockBack).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${GUILD_E2E_PATH}/?$`));
+    await stillDockWidths(page, 'guild-rest-dock');
+
+    await post.getByRole('button', { name: 'Reply to this post' }).click();
+    const field = dock.getByRole('textbox', { name: /^Reply to / });
+    await expect(field).toBeVisible();
+    await expect(dock.locator('.os-dock-pill.is-crossfading')).toHaveCount(0);
+    await expect(dockBack).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${GUILD_E2E_PATH}/?$`));
+    // Empty reply hides Cancel until there is a draft to keep.
+    await field.fill('Hi');
+    await expect(
+      dock.getByRole('button', { name: 'Cancel reply' })
+    ).toBeVisible();
+    await expect(dockBack).toHaveCount(0);
+    await stillDockWidths(page, 'guild-compact-reply');
+
+    await dock.getByRole('button', { name: 'Cancel reply' }).click();
+    await expect(field).toHaveCount(0);
+    await expect(
+      dock.getByRole('button', { name: 'Cancel reply' })
+    ).toHaveCount(0);
+    await expect(dock.locator('.os-dock-pill.is-crossfading')).toHaveCount(0);
+    await expect(dockBack).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${GUILD_E2E_PATH}/?$`));
   });
 
   test('member sees Joined, leave, and proposals inside settings', async ({
