@@ -89,6 +89,10 @@ describe('remaining place reads', () => {
     expect(strip).toContain('mode="audio"');
     expect(strip).not.toContain('mode="writing"');
     expect(layer).toContain('beginHistoryBack');
+    expect(layer).toContain('readHistorySeatKind');
+    expect(layer).toContain(
+      'schedulePlaceHistoryGo(-steps, finish, liveStack.length)'
+    );
   });
 
   it('opens collection Read and ?read=1 only through openRead', () => {

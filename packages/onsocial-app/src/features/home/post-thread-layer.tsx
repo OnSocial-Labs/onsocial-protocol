@@ -133,6 +133,7 @@ import {
   pushPlaceLayer,
   pushPlaceLayerAt,
   readPlaceLayerDepth,
+  readHistorySeatKind,
   reclaimTopPlaceEntry,
   repairClosingLayerHistory,
   replacePlaceLayer,
@@ -1243,10 +1244,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     }
     /*
      * Soft-nav abandoned ownership on the place-pushed entry (Discover
-     * ?q=harbor on the articles seat). Peel that entry — never
-     * replaceState the live query onto the unpopped ghost.
+     * ?q=harbor on the articles seat). Peel that place seat only — never
+     * history.back() through a live media face, and never replaceState the
+     * live query onto the unpopped ghost.
      */
-    if (underlayPathRef.current != null) {
+    if (
+      underlayPathRef.current != null &&
+      !historyHasMediaFace() &&
+      readHistorySeatKind() === 'place'
+    ) {
       closePopPendingRef.current = true;
       window.history.back();
       return true;
@@ -1772,7 +1778,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         setClosingId(null);
         stackRef.current = next;
         setStack(next);
-        const guard = getPlaceHistoryGuard();
         if (next.length === 0) {
           const underlay = underlayPathRef.current ?? '/home';
           underlayPathRef.current = null;
@@ -1819,9 +1824,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         finish();
         return;
       }
-      const guard = getPlaceHistoryGuard();
-      if (guard.depth > 0 && historyHasPlaceLayer()) {
-        schedulePlaceHistoryGo(-steps, finish);
+      // One history entry per mounted place seat. After reclaim abandons
+      // ownership (depth 0), those seats still exist — pop them by count.
+      if (steps > 0) {
+        schedulePlaceHistoryGo(-steps, finish, liveStack.length);
         return;
       }
       finish();

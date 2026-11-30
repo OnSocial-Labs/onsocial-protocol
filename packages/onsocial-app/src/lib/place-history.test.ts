@@ -270,9 +270,64 @@ describe('overlay history after a closing layer', () => {
       armPending: true,
     });
     expect(beginHistoryBack({ depth: 1, historyHasLayer: false })).toEqual({
-      back: true,
-      armPending: true,
+      back: false,
+      armPending: false,
     });
+  });
+
+  it('pops buried place seats by stack count after reclaim abandoned depth', async () => {
+    vi.resetModules();
+    const go = vi.fn();
+    const listeners: EventListener[] = [];
+    const historyBag: { state: object | null; length: number } = {
+      state: { __NA: true },
+      length: 5,
+    };
+    vi.stubGlobal('History', {
+      prototype: {
+        pushState: vi.fn((state: object) => {
+          historyBag.state = state;
+        }),
+        replaceState: vi.fn((state: object) => {
+          historyBag.state = state;
+        }),
+      },
+    });
+    vi.stubGlobal('window', {
+      location: { pathname: '/discover', search: '?q=harbor' },
+      history: {
+        get state() {
+          return historyBag.state;
+        },
+        set state(value: object | null) {
+          historyBag.state = value;
+        },
+        get length() {
+          return historyBag.length;
+        },
+        go,
+        back: vi.fn(),
+        pushState: vi.fn(),
+        replaceState: vi.fn(),
+      },
+      addEventListener: (type: string, listener: EventListener) => {
+        if (type === 'popstate') listeners.push(listener);
+      },
+    });
+    const { getPlaceHistoryGuard, schedulePlaceHistoryGo } = await import(
+      '@/lib/place-history'
+    );
+    const guard = getPlaceHistoryGuard();
+    guard.depth = 0;
+    const finish = vi.fn();
+    // Buried articles + essay: two seats, ownership abandoned.
+    schedulePlaceHistoryGo(-2, finish, 2);
+    expect(go).toHaveBeenCalledWith(-2);
+    expect(finish).not.toHaveBeenCalled();
+    listeners[0]?.(new Event('popstate'));
+    expect(finish).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+    vi.resetModules();
   });
 });
 

@@ -9,6 +9,7 @@ import {
   nativeHistoryPushState,
   nativeHistoryReplaceState,
   noteHistorySeatKind,
+  syncHistorySeatKindFromState,
   setAbsorbMediaFaceOnPlaceTake,
   setCloseTopMediaFaceUi,
   setMediaFaceClaimCountReader,
@@ -134,6 +135,7 @@ export function releaseMediaFaceHistory(key: string): void {
   if (suppressReleaseBack) {
     suppressReleaseBack = false;
     seatPushedKeys.delete(id);
+    if (claimed.size === 0) syncHistorySeatKindFromState();
     return;
   }
   if (absorbReleaseBack) {

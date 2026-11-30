@@ -173,6 +173,65 @@ describe('media face occupying history', () => {
     expect(onPop).not.toHaveBeenCalled();
   });
 
+  it('stale media seat kind with 0 claims does not swallow browser Back', async () => {
+    vi.resetModules();
+    const { historyBag, listeners } = stubUnderlayHistory();
+    const place = await import('./place-history');
+    await import('./media-face-history');
+    const closeFace = vi.fn(() => true);
+    const onPop = vi.fn();
+    place.setCloseTopMediaFaceUi(closeFace);
+    place.getPlaceHistoryGuard().depth = 0;
+    place.getPlaceHistoryGuard().onPop = onPop;
+    place.noteHistorySeatKind('media');
+    historyBag.state = { __NA: true };
+    firePop(listeners, historyBag.state);
+    expect(closeFace).not.toHaveBeenCalled();
+    expect(onPop).not.toHaveBeenCalled();
+  });
+
+  it('foreign pushState syncs seat kind off a live media claim', async () => {
+    vi.resetModules();
+    const { protoPush, historyBag, listeners } = stubUnderlayHistory();
+    // Ensure ownership patch wraps prototype push.
+    const place = await import('./place-history');
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    const closeFace = vi.fn(() => true);
+    place.setCloseTopMediaFaceUi(closeFace);
+    place.getPlaceHistoryGuard().onPop = vi.fn();
+    history.claimMediaFaceHistory('face:video');
+    expect(place.readHistorySeatKind()).toBe('media');
+    // App Router profile Link — foreign push (write depth 0).
+    History.prototype.pushState.call(
+      window.history,
+      { __NA: true },
+      '',
+      '/@alice.near'
+    );
+    expect(place.readHistorySeatKind()).toBe('underlay');
+    historyBag.state = { __NA: true };
+    firePop(listeners, historyBag.state);
+    expect(closeFace).not.toHaveBeenCalled();
+    expect(protoPush).toHaveBeenCalled();
+  });
+
+  it('beginHistoryBack does not peel when the current entry is a media seat', async () => {
+    vi.resetModules();
+    stubUnderlayHistory();
+    const place = await import('./place-history');
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    history.claimMediaFaceHistory('face:video');
+    place.getPlaceHistoryGuard().depth = 1;
+    expect(
+      place.beginHistoryBack({
+        depth: 1,
+        historyHasLayer: false,
+      })
+    ).toEqual({ back: false, armPending: false });
+  });
+
   it('catalog soft-nav abandon keeps place seat kind so Back onPops the ghost', async () => {
     vi.resetModules();
     const locationBag = { pathname: '/discover', search: '?q=night' };
