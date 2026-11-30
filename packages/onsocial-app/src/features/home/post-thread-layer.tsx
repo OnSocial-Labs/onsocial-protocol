@@ -1226,7 +1226,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     }
     if (!beginCloseTop()) return false;
     if (!guard) return true;
-    const underlay = underlayPathRef.current ?? '/home';
     const back = beginHistoryBack({
       depth: guard.depth,
       historyHasLayer: historyHasPlaceLayer(),
@@ -1242,7 +1241,17 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       setPlaceHistoryTop(null, 0);
       return true;
     }
-    clearPlaceLayer(underlayClearHref(underlay));
+    /*
+     * Soft-nav abandoned ownership on the place-pushed entry (Discover
+     * ?q=harbor on the articles seat). Peel that entry — never
+     * replaceState the live query onto the unpopped ghost.
+     */
+    if (underlayPathRef.current != null) {
+      closePopPendingRef.current = true;
+      window.history.back();
+      return true;
+    }
+    setPlaceHistoryTop(null, 0);
     return true;
   }, [beginCloseTop]);
 

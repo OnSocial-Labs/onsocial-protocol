@@ -989,6 +989,8 @@ describe('top place entry ownership', () => {
     ).toBeUndefined();
     expect(getPlaceHistoryGuard().depth).toBe(0);
     expect(getPlaceHistoryGuard().topHref).toBeNull();
+    const { readHistorySeatKind } = await import('@/lib/place-history');
+    expect(readHistorySeatKind()).toBe('place');
 
     vi.unstubAllGlobals();
     vi.resetModules();

@@ -149,7 +149,9 @@ export function reclaimTopPlaceEntry(): boolean {
           endPlaceHistoryWrite();
         }
       }
-      topSeatKind = seatKindFromState(window.history.state);
+      // Still sitting on the place-pushed entry (catalog soft-nav). Keep
+      // seat kind so close/Back peels it instead of writing onto it.
+      topSeatKind = 'place';
     }
     return false;
   }
@@ -274,16 +276,18 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           event.stopPropagation();
           return;
         }
-        if (guard!.depth <= 0) {
-          if (guard!.closeTop()) {
-            event.stopImmediatePropagation();
-            event.stopPropagation();
-          }
+        /*
+         * Place peel (including after reclaim abandoned ownership on a
+         * soft-nav): onPop the place. Depth may already be 0.
+         * Underlay / App Router peel: leave a parked hop stack alone —
+         * never closeTop a reader that is waiting for restore.
+         */
+        if (peeled === 'place' || guard!.depth > 0) {
+          event.stopImmediatePropagation();
+          event.stopPropagation();
+          guard!.onPop();
           return;
         }
-        event.stopImmediatePropagation();
-        event.stopPropagation();
-        guard!.onPop();
       },
       true
     );

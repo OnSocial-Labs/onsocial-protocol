@@ -156,6 +156,85 @@ describe('media face occupying history', () => {
     expect(place.getPlaceHistoryGuard().onPop).not.toHaveBeenCalled();
   });
 
+  it('App Router back onto a parked hop stack does not closeTop the place', async () => {
+    vi.resetModules();
+    const { historyBag, listeners } = stubUnderlayHistory();
+    const place = await import('./place-history');
+    await import('./media-face-history');
+    const closeTop = vi.fn(() => true);
+    const onPop = vi.fn();
+    place.getPlaceHistoryGuard().depth = 0;
+    place.getPlaceHistoryGuard().closeTop = closeTop;
+    place.getPlaceHistoryGuard().onPop = onPop;
+    place.noteHistorySeatKind('underlay');
+    historyBag.state = { __NA: true };
+    firePop(listeners, historyBag.state);
+    expect(closeTop).not.toHaveBeenCalled();
+    expect(onPop).not.toHaveBeenCalled();
+  });
+
+  it('catalog soft-nav abandon keeps place seat kind so Back onPops the ghost', async () => {
+    vi.resetModules();
+    const locationBag = { pathname: '/discover', search: '?q=night' };
+    const historyBag: { state: object | null } = { state: { __NA: true } };
+    const listeners: Array<(event: PopStateEvent) => void> = [];
+    const protoPush = vi.fn(
+      (state: object, _title: string, url?: string | URL | null) => {
+        historyBag.state = state;
+        if (typeof url === 'string') {
+          const [path, search = ''] = url.split('?');
+          locationBag.pathname = path || '/';
+          locationBag.search = search ? `?${search}` : '';
+        }
+      }
+    );
+    const protoReplace = vi.fn(
+      (state: object, _title: string, url?: string | URL | null) => {
+        historyBag.state = state;
+        if (typeof url === 'string') {
+          const [path, search = ''] = url.split('?');
+          locationBag.pathname = path || '/';
+          locationBag.search = search ? `?${search}` : '';
+        }
+      }
+    );
+    vi.stubGlobal('History', {
+      prototype: { pushState: protoPush, replaceState: protoReplace },
+    });
+    vi.stubGlobal('window', {
+      location: locationBag,
+      history: {
+        get state() {
+          return historyBag.state;
+        },
+        set state(value: object | null) {
+          historyBag.state = value;
+        },
+        pushState: vi.fn(),
+        replaceState: vi.fn(),
+        back: vi.fn(),
+        go: vi.fn(),
+      },
+      addEventListener: (type: string, listener: EventListener) => {
+        if (type === 'popstate') {
+          listeners.push(listener as (event: PopStateEvent) => void);
+        }
+      },
+    });
+    const place = await import('./place-history');
+    await import('./media-face-history');
+    const onPop = vi.fn();
+    place.pushPlaceLayer('/discover?q=night');
+    place.getPlaceHistoryGuard().onPop = onPop;
+    locationBag.search = '?q=harbor';
+    historyBag.state = { __NA: true };
+    expect(place.reclaimTopPlaceEntry()).toBe(false);
+    expect(place.getPlaceHistoryGuard().depth).toBe(0);
+    expect(place.readHistorySeatKind()).toBe('place');
+    firePop(listeners, { __NA: true });
+    expect(onPop).toHaveBeenCalledTimes(1);
+  });
+
   it('nested Listen over cover over a place: browser Back closes Listen only', async () => {
     vi.resetModules();
     const { historyBag, listeners } = stubUnderlayHistory();
