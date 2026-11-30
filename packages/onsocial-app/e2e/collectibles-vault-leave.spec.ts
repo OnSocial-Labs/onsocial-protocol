@@ -15,7 +15,9 @@ import {
 import {
   dismissNextDevOverlay,
   expectCollectiblesChrome,
+  expectGlassSheetVisible,
   gotoApp,
+  waitForPortfolioClientReady,
 } from './helpers';
 
 /**
@@ -44,12 +46,10 @@ test.describe('collectibles vault leave', () => {
     await gotoApp(page, '/drops');
     await dismissNextDevOverlay(page);
 
-    const row = page
-      .locator('.drops-discovery-row:not(.drops-discovery-row--skeleton)')
-      .filter({ has: page.locator('a[href="/collection/night-drive"]') })
-      .first();
-    await expect(row).toBeVisible({ timeout: 30_000 });
-    await row.locator('a.market-listing-row-open').click();
+    // Role label — the open hit sits under the byline; center-click misses.
+    const openDrop = page.getByRole('link', { name: 'Open Night Drive' });
+    await expect(openDrop).toBeVisible({ timeout: 30_000 });
+    await openDrop.click();
     await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(1);
 
     const openCollectibles = page
@@ -99,7 +99,7 @@ test.describe('collectibles vault leave', () => {
         .getByRole('button', { name: 'Play Night Drive' })
     ).toBeVisible();
 
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('.portfolio-summon-back').click();
     await expect(page).toHaveURL(/\/drops\/?$/);
     await expect(page.locator('.glass-sheet-root.is-visible')).toHaveCount(0);
     await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(0);
@@ -115,19 +115,20 @@ test.describe('collectibles vault leave', () => {
 
     await gotoApp(page, DRAWER);
     await dismissNextDevOverlay(page);
+    await waitForPortfolioClientReady(page);
     await expect(page).toHaveURL(new RegExp(`tab=collection`));
+    await expectGlassSheetVisible(page);
 
-    const openVault = page.getByRole('link', {
-      name: /^(See all|Open vault)$/,
-    });
+    // Accessible name is "See all · N" / "Open vault · N", not the bare verb.
+    const openVault = page.getByRole('link', { name: /See all|Open vault/ });
     await expect(openVault).toBeVisible({ timeout: 30_000 });
     await expect(openVault).toHaveAttribute('href', VAULT);
     await openVault.click();
     await expect(page).toHaveURL(new RegExp(`${VAULT}/?$`));
     await expectCollectiblesChrome(page);
 
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('.portfolio-summon-back').click();
     await expect(page).toHaveURL(new RegExp(`/@${OWNER}/?\\?tab=collection`));
-    await expect(page.locator('.glass-sheet-root.is-visible')).toHaveCount(1);
+    await expectGlassSheetVisible(page);
   });
 });
