@@ -86,9 +86,12 @@ export function collectiblesVaultAccountFromPathname(
   const match = pathname.match(/^\/(@[^/]+)\/collectibles\/?$/);
   if (!match?.[1]) return null;
   try {
-    return decodeURIComponent(match[1]).replace(/^@/, '').trim() || null;
+    return (
+      decodeURIComponent(match[1]).replace(/^@/, '').trim().toLowerCase() ||
+      null
+    );
   } catch {
-    return match[1].replace(/^@/, '').trim() || null;
+    return match[1].replace(/^@/, '').trim().toLowerCase() || null;
   }
 }
 

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { canonicalAtAccountPathname } from '@/lib/account-route';
 import {
   COLLECTIBLES_ACCOUNT_HEADER,
   COLLECTIBLES_HELD_KINDS_COOKIE,
@@ -8,11 +9,21 @@ import {
 } from '@/lib/collectibles-held-kinds';
 
 /**
- * Copy the Collectibles URL + last held-kinds cookie onto request headers so
- * `loading.tsx` can paint query chrome without a hydrate hop.
+ * Edge entry: canonical `/@account` URLs, then Collectibles loading headers.
+ * NEAR account ids are case-insensitive — mixed-case `/@` links 308 to the
+ * lowercase path so `fetchPublicPageData` and the address bar agree.
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  const canonicalPath = canonicalAtAccountPathname(pathname);
+  if (canonicalPath) {
+    const url = request.nextUrl.clone();
+    url.pathname = canonicalPath;
+    // 308 keeps method + query; permanent canonical for shared / pasted links.
+    return NextResponse.redirect(url, 308);
+  }
+
   const account = collectiblesVaultAccountFromPathname(pathname);
   if (pathname !== '/collectibles' && pathname !== '/collectibles/' && !account) {
     return NextResponse.next();
@@ -32,7 +43,9 @@ export const config = {
   matcher: [
     '/collectibles',
     '/collectibles/',
-    '/:accountId/collectibles',
-    '/:accountId/collectibles/',
+    // First segment may be `@alice…` (profile) or an app route — the handler
+    // only redirects when `canonicalAtAccountPathname` matches.
+    '/:accountId',
+    '/:accountId/:path*',
   ],
 };
