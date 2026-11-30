@@ -206,8 +206,40 @@ test.describe('DAO manage shell', () => {
 
     const close = bio.getByRole('button', { name: 'Close bio' });
     await expect(close).toBeVisible();
-    await close.click();
+    // Close is portaled into the horizontal face pager. locator.click()
+    // centers that control, and the mandatory snap settles on Treasury.
+    const hit: {
+      box: { x: number; y: number; width: number; height: number } | null;
+    } = { box: null };
+    let previous = '';
+    await expect
+      .poll(async () => {
+        const next = await close.boundingBox();
+        if (!next) {
+          previous = '';
+          return false;
+        }
+        const key = `${Math.round(next.x)}:${Math.round(next.y)}`;
+        const same = key === previous;
+        previous = key;
+        if (same) hit.box = next;
+        return same;
+      })
+      .toBe(true);
+    const closeBox = hit.box;
+    if (!closeBox) throw new Error('Close bio is not on screen');
+    await page.mouse.click(
+      closeBox.x + closeBox.width / 2,
+      closeBox.y + closeBox.height / 2
+    );
     await expect(bio).toHaveCount(0, { timeout: 10_000 });
+    await expect(page).toHaveURL((url) => url.pathname === `/@${DAO_ACCOUNT}`);
+    await expect(
+      page.getByRole('button', { name: 'Back', exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('tab', { name: 'Governance', selected: true })
+    ).toBeVisible();
     await expect(expand).toBeVisible();
   });
 
