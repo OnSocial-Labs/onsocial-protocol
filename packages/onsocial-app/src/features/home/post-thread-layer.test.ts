@@ -19,6 +19,7 @@ import {
   PLACE_LAYER_KINDS,
   dropTapRevealsOpenDrop,
   replaceStackWith,
+  replaceTrailKeepingReadHost,
   retabTopQuotes,
   walkBackOneStep,
   type ArticlesStackEntry,
@@ -149,6 +150,25 @@ describe('thread trail stack', () => {
     // Only the previous top stays. [drop, read] + another drop is [read, drop].
     expect(parked).toEqual([read, other]);
     expect(walkBackOneStep(parked)).toEqual([read]);
+  });
+
+  it('keeps a Read under post trail so Back returns to the reply drawer', () => {
+    const read = readEntry('chapter-one');
+    const first = postEntry('alice.testnet', '1');
+    const second = postEntry('bob.testnet', '9');
+    const overRead = appendTrailEntry([read], first);
+    expect(overRead).toEqual([read, first]);
+    const deeper = appendTrailEntry(overRead, second);
+    // Read stays; only the previous post parks (media-face parity).
+    expect(deeper).toEqual([read, first, second]);
+    expect(walkBackOneStep(deeper)).toEqual([read, first]);
+    expect(walkBackOneStep([read, first])).toEqual([read]);
+    expect(walkBackOneStep([read])).toBeNull();
+    expect(replaceTrailKeepingReadHost([read, first], second)).toEqual([
+      read,
+      second,
+    ]);
+    expect(replaceTrailKeepingReadHost([first], second)).toEqual([second]);
     // [read] grows by one history entry. Replacing the drop under a Read slides.
     expect(
       placeHistoryOpForTrail({

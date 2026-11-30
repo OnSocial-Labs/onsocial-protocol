@@ -40,6 +40,47 @@ describe('remaining place reads', () => {
     expect(sheet).not.toContain('FeedFaceThreadPane');
     expect(sheet).toContain('ScarceClipPlayer');
     expect(sheet).toContain('OsMediaFaceShell');
+    const face = src('../../components/os/os-media-face-shell.tsx');
+    expect(face).toContain('claimMediaFaceHistory');
+    expect(face).toContain('releaseMediaFaceHistory');
+    // Post cover key before owner id before title — Listen skip uses faceOwnerId.
+    expect(face.indexOf('mediaPostKey?.trim()')).toBeLessThan(
+      face.indexOf('faceOwnerId?.trim()')
+    );
+    expect(face).toContain('historySeat');
+    const listen = src('../scarces/scarce-clip-listen-sheet.tsx');
+    expect(listen).toContain('faceOwnerId={faceOwnerId}');
+    // Listen history key is listen:${faceOwnerId} — never the bare cover key.
+    expect(listen).toContain('listen:${faceOwnerId.trim()}');
+    const player = src('../scarces/scarce-clip-player.tsx');
+    expect(player).toContain('faceOwnerId={faceOwnerId}');
+    expect(player).not.toContain('historySeat={!feedEnlarge}');
+    expect(quote).toContain('feedEnlarge');
+    expect(strip).toContain('feedEnlarge');
+    const layer = src('post-thread-layer.tsx');
+    expect(layer).toContain('requestCloseTopOsMediaFace');
+    expect(layer).toContain('mediaFaceOwnsBack');
+    expect(layer).toContain('restorePlaceStackHistory');
+    expect(layer).toContain('absorbMediaFaceHistoryClaims');
+    expect(layer).toContain('noteMediaFaceHistoryPop');
+    // return-to-post with a Read host must paint via setStack, not only the ref.
+    const returnToPost = layer.slice(
+      layer.indexOf('// A Read underlay stays'),
+      layer.indexOf('// One sheet. Replies you open are a trail')
+    );
+    expect(returnToPost).toContain('setStack(nextStack)');
+    expect(returnToPost).toContain('stackRef.current = nextStack');
+    // closeTop peels a media face above a place before the place stack.
+    const closeTop = layer.slice(
+      layer.indexOf('guard.closeTop = () => {'),
+      layer.indexOf('guard.onPop = () => {')
+    );
+    expect(closeTop.indexOf('mediaFaceOwnsBack')).toBeLessThan(
+      closeTop.indexOf('stackRef.current.length > 0')
+    );
+    expect(layer).toContain('pendingHopRestoreRef');
+    expect(layer).toContain('underlayClearHref');
+    expect(layer).toContain('restorePlaceStackHistory');
 
     expect(card).toContain("if (mode === 'writing')");
     expect(card).toContain('openDropWriting(coverSvg)');
@@ -47,6 +88,11 @@ describe('remaining place reads', () => {
     expect(quote).not.toContain('mode="writing"');
     expect(strip).toContain('mode="audio"');
     expect(strip).not.toContain('mode="writing"');
+    expect(layer).toContain('beginHistoryBack');
+    expect(layer).toContain('readHistorySeatKind');
+    expect(layer).toContain(
+      'scheduleBuriedPlaceClose(steps, liveStack.length, finish)'
+    );
   });
 
   it('opens collection Read and ?read=1 only through openRead', () => {
@@ -78,6 +124,21 @@ describe('remaining place reads', () => {
     expect(card).toContain('setDropReadPack(null)');
     expect(card).toContain('setPhotoThreadOpen(false)');
     expect(card).toContain('dropReadTicket.current += 1');
+  });
+
+  it('opens drop Writing Reply in place over the essay', () => {
+    const sheet = src('../scarces/scarce-writing-read-sheet.tsx');
+    const layer = src('post-thread-layer.tsx');
+    expect(sheet).toContain('FeedFaceThreadPane');
+    expect(sheet).toContain('onReply=');
+    expect(sheet).toContain('ownsLocalThread');
+    expect(sheet).toContain('usePublishReadThread');
+    expect(sheet).toContain('onBeforeClose={beforeClose}');
+    expect(layer).toContain('layerId={entry.id}');
+    expect(layer).toContain('onReadThread={reportReadThread}');
+    expect(layer).toContain(
+      'topOpen && topPlace?.kind === \'read\' ? topPlace.id : null'
+    );
   });
 
   it('pins Chapter One on the book-face fixture', () => {

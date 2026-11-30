@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeftIcon, OsIconAction } from '@onsocial/ui';
 import { onCloseMediaFaces } from '@/lib/media-face-session';
+import {
+  claimMediaFaceHistory,
+  releaseMediaFaceHistory,
+} from '@/lib/media-face-history';
 import {
   OsSlideOverScreen,
   useOsSlideOverClose,
@@ -103,6 +107,11 @@ export type OsMediaFaceShellProps = {
   mediaPostKey?: string | null;
   /** The player that owns this film. The sound element stays in the card. */
   faceOwnerId?: string | null;
+  /**
+   * Own a native history seat while open. Listen passes mediaPostKey
+   * `listen:${faceOwnerId}` so it never shares a keyless cover's faceOwnerId.
+   */
+  historySeat?: boolean;
   children: ReactNode;
 };
 
@@ -142,6 +151,7 @@ export function OsMediaFaceShell({
   yielded = false,
   mediaPostKey = null,
   faceOwnerId = null,
+  historySeat = true,
   children,
 }: OsMediaFaceShellProps) {
   const frostStyle = osChromeFrostStyle();
@@ -190,6 +200,26 @@ export function OsMediaFaceShell({
     if (!open) return;
     return onCloseMediaFaces(leaveFace);
   }, [leaveFace, open]);
+
+  /*
+   * Occupying screen: one native history entry while the face is open.
+   * Yielded faces keep that entry under a place layer (deps ignore yield).
+   * Post-keyed cover uses mediaPostKey; Listen uses faceOwnerId — never the
+   * track title (skip must not re-key). Distinct keys push nested seats.
+   */
+  const historyKey =
+    mediaPostKey?.trim() ||
+    faceOwnerId?.trim() ||
+    `face:${dialogName}`;
+  useLayoutEffect(() => {
+    if (!historySeat) return;
+    if (!open) {
+      releaseMediaFaceHistory(historyKey);
+      return;
+    }
+    claimMediaFaceHistory(historyKey);
+    return () => releaseMediaFaceHistory(historyKey);
+  }, [historyKey, historySeat, open]);
 
   const faceBodyClass = [
     'os-media-face-body',

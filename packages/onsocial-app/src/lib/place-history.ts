@@ -1,8 +1,12 @@
 /**
- * One history writer for the place stack (posts, quotes, drops).
+ * One history writer for the place stack (posts, quotes, drops, Reads).
  * Native History only — App Router push remounts the underlay and kills the feed.
  * Each opened screen is its own entry. One Back closes only the top screen.
  * Pushes go through `History.prototype` so `browser-path` subscribers stay quiet.
+ *
+ * The top place entry is owned while depth > 0. Next App Router may
+ * `replaceState` that entry (URL back to the underlay, place keys wiped).
+ * Ownership reclaim restamps that same entry — never a second push.
  */
 
 const PLACE_LAYER_STATE_KEY = 'onsocialPostLayer';
@@ -17,6 +21,11 @@ export type OverlayHistoryOp = 'push' | 'replace' | 'none';
 export type PlaceHistoryGuard = {
   /** Overlay entries above the underlay. 0 means this popstate is not ours. */
   depth: number;
+  /**
+   * Canonical href for the current top place entry. Foreign replaceState must
+   * not leave a different URL or strip place keys while this is set.
+   */
+  topHref: string | null;
   onPop: () => void;
   /**
    * Dock / in-app Back. False when no screen is open or this call closed nothing,
@@ -39,16 +48,237 @@ export type PlaceHistoryGuard = {
   jumpTimer: ReturnType<typeof setTimeout> | null;
 };
 
+/**
+ * True when Next wiped our keys / depth on the entry we still own.
+ * Never rewrite a foreign soft-nav (path or query) back onto this seat —
+ * e.g. Discover `?q=harbor` must not be restamped to `?q=night`.
+ */
+export function topPlaceEntryNeedsReclaim(input: {
+  depth: number;
+  topHref: string | null;
+  currentUrl: string;
+  hasLayer: boolean;
+  storedDepth: number;
+}): boolean {
+  if (input.depth <= 0 || !input.topHref) return false;
+  // Foreign URL (with or without leftover keys) — caller abandons ownership.
+  if (input.currentUrl !== input.topHref) return false;
+  // Same URL, keys gone — restamp place keys.
+  if (!input.hasLayer) return true;
+  return input.storedDepth !== input.depth;
+}
+
 type GuardWindow = Window & {
   [PLACE_LAYER_GUARD_KEY]?: PlaceHistoryGuard;
 };
 
+/** Place writers set this so ownership reclaim does not re-enter. */
+let placeHistoryWriteDepth = 0;
+let ownershipPatched = false;
+
+/**
+ * Kind of the current history top. Popstate decides by the *peeled* kind
+ * (this value before the pop), not by whether the landing still has a media flag.
+ */
+export type HistorySeatKind = 'underlay' | 'place' | 'media';
+let topSeatKind: HistorySeatKind = 'underlay';
+
+export function noteHistorySeatKind(kind: HistorySeatKind): void {
+  topSeatKind = kind;
+}
+
+export function readHistorySeatKind(): HistorySeatKind {
+  return topSeatKind;
+}
+
+/** Sync kind from the live history entry (after release or foreign nav). */
+export function syncHistorySeatKindFromState(): void {
+  if (typeof window === 'undefined') return;
+  topSeatKind = seatKindFromState(window.history.state);
+}
+
+function seatKindFromState(state: unknown): HistorySeatKind {
+  if (!state || typeof state !== 'object') return 'underlay';
+  const s = state as Record<string, unknown>;
+  if (s.onsocialMediaFace) return 'media';
+  if (s[PLACE_LAYER_STATE_KEY]) return 'place';
+  return 'underlay';
+}
+
+function beginPlaceHistoryWrite(): void {
+  placeHistoryWriteDepth += 1;
+}
+
+function endPlaceHistoryWrite(): void {
+  placeHistoryWriteDepth = Math.max(0, placeHistoryWriteDepth - 1);
+}
+
+function currentBrowserHref(): string {
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+/**
+ * Restamp the current history entry when Next clobbered our place keys.
+ * Same entry — replaceState only. Never push a twin. Never rewrite a
+ * foreign route; drop ownership instead so the next Back leaves cleanly.
+ */
+export function reclaimTopPlaceEntry(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (placeHistoryWriteDepth > 0) return false;
+  const guard = getPlaceHistoryGuard();
+  const topHref = guard.topHref;
+  if (!topHref || guard.depth <= 0) return false;
+  const currentUrl = currentBrowserHref();
+  const hasLayer = historyHasPlaceLayer();
+  if (
+    !topPlaceEntryNeedsReclaim({
+      depth: guard.depth,
+      topHref,
+      currentUrl,
+      hasLayer,
+      storedDepth: readPlaceLayerDepth(),
+    })
+  ) {
+    // Foreign soft-nav owns the entry (keys may still be present). Drop
+    // ownership and strip place keys so Back does not stay trapped.
+    if (currentUrl !== topHref) {
+      guard.depth = 0;
+      guard.topHref = null;
+      if (hasLayer) {
+        beginPlaceHistoryWrite();
+        try {
+          nativeHistoryReplaceState(
+            withoutPlaceLayerHistoryState(),
+            currentUrl
+          );
+        } finally {
+          endPlaceHistoryWrite();
+        }
+      }
+      // Still sitting on the place-pushed entry (catalog soft-nav). Keep
+      // seat kind so close/Back peels it instead of writing onto it.
+      topSeatKind = 'place';
+    }
+    return false;
+  }
+  beginPlaceHistoryWrite();
+  try {
+    nativeHistoryReplaceState(
+      withPlaceLayerHistoryState(guard.depth),
+      topHref
+    );
+  } finally {
+    endPlaceHistoryWrite();
+  }
+  // Foreign replace synced kind from the keyless entry (underlay). This seat
+  // is ours again — Back must peel it as place, not fall through to routing.
+  topSeatKind = 'place';
+  return true;
+}
+
+function wrapHistoryReplace(
+  target: History,
+  original: History['replaceState']
+): void {
+  target.replaceState = function patchedPlaceReplaceState(
+    data: unknown,
+    unused: string,
+    url?: string | URL | null
+  ) {
+    const result = original.call(this, data, unused, url);
+    if (placeHistoryWriteDepth === 0) {
+      // Sync from the new entry first. Reclaim may then mark 'place' when it
+      // abandons a soft-nav on a seat we still owe a peel (catalog query).
+      topSeatKind = seatKindFromState(window.history.state);
+      reclaimTopPlaceEntry();
+    }
+    return result;
+  };
+}
+
+function wrapHistoryPush(
+  target: History,
+  original: History['pushState']
+): void {
+  target.pushState = function patchedPlacePushState(
+    data: unknown,
+    unused: string,
+    url?: string | URL | null
+  ) {
+    const result = original.call(this, data, unused, url);
+    // Foreign App Router push (profile Link, etc.) — sync seat kind from
+    // the new entry so a later Back is not mistaken for a media peel.
+    if (placeHistoryWriteDepth === 0) {
+      topSeatKind = seatKindFromState(window.history.state);
+    }
+    return result;
+  };
+}
+
+/**
+ * Own the top entry across both `History.prototype` and the instance method
+ * Next / `browser-path` call. Place writes skip reclaim via write depth.
+ */
+function ensurePlaceOwnershipPatch(): void {
+  if (ownershipPatched || typeof window === 'undefined') return;
+  if (typeof History === 'undefined' || !History.prototype?.replaceState) {
+    return;
+  }
+  ownershipPatched = true;
+  const proto = History.prototype;
+  wrapHistoryReplace(proto, proto.replaceState);
+  if (typeof proto.pushState === 'function') {
+    wrapHistoryPush(proto, proto.pushState);
+  }
+  const instanceReplace = window.history.replaceState;
+  if (
+    typeof instanceReplace === 'function' &&
+    instanceReplace !== proto.replaceState
+  ) {
+    wrapHistoryReplace(window.history, instanceReplace.bind(window.history));
+  }
+  const instancePush = window.history.pushState;
+  if (
+    typeof instancePush === 'function' &&
+    instancePush !== proto.pushState
+  ) {
+    wrapHistoryPush(window.history, instancePush.bind(window.history));
+  }
+}
+
+/** Point ownership at the live top place entry (or clear when depth is 0). */
+export function setPlaceHistoryTop(href: string | null, depth: number): void {
+  const guard = getPlaceHistoryGuard();
+  guard.depth = depth;
+  guard.topHref = depth > 0 ? href : null;
+  if (depth > 0) {
+    topSeatKind = 'place';
+    return;
+  }
+  if (typeof window === 'undefined') {
+    topSeatKind = 'underlay';
+    return;
+  }
+  const kind = seatKindFromState(window.history.state);
+  // Depth 0 means we no longer own a place seat. A leftover place flag on
+  // the current entry is orphaned (stack already dropped; App Router may
+  // still replace). Do not keep 'place' — that would swallow the next Back.
+  // Reclaim-abandon keeps 'place' on its own path for catalog peel.
+  topSeatKind = kind === 'place' ? 'underlay' : kind;
+}
+
+function noteTopPlaceHref(href: string, depth: number): void {
+  setPlaceHistoryTop(href, depth);
+}
+
 export function getPlaceHistoryGuard(): PlaceHistoryGuard {
+  ensurePlaceOwnershipPatch();
   const w = window as GuardWindow;
   let guard = w[PLACE_LAYER_GUARD_KEY];
   if (!guard) {
     guard = {
       depth: 0,
+      topHref: null,
       onPop: () => {},
       closeTop: () => false,
       suppressPops: 0,
@@ -73,10 +303,49 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           }
           return;
         }
-        if (guard!.depth <= 0) return;
-        event.stopImmediatePropagation();
-        event.stopPropagation();
-        guard!.onPop();
+        /*
+         * After Back, event.state is the landing entry.
+         * In-app face close already dismissed the UI and only needs the peel
+         * swallowed — never onPop the place underneath.
+         */
+        if (expectMediaFaceSeatPop) {
+          expectMediaFaceSeatPop = false;
+          topSeatKind = seatKindFromState(event.state);
+          event.stopImmediatePropagation();
+          event.stopPropagation();
+          return;
+        }
+        /*
+         * Decide by the peeled seat, not the landing's media flag.
+         * Media peel → close that face only. Place peel → onPop the place
+         * even when a yielded face claim is still live underneath.
+         */
+        const peeled = topSeatKind;
+        topSeatKind = seatKindFromState(event.state);
+        /*
+         * Media peel only when a face still claims. A stale 'media' kind
+         * after App Router push (or a released face) must not swallow Back.
+         */
+        if (peeled === 'media' && readMediaFaceClaimCount() > 0) {
+          noteMediaFacePop?.();
+          closeTopMediaFaceUi?.();
+          event.stopImmediatePropagation();
+          event.stopPropagation();
+          return;
+        }
+        /*
+         * Live place ownership, or an abandoned place seat we still owe a
+         * peel for (catalog soft-nav). Depth may already be 0.
+         * Underlay / App Router peel: leave a parked hop stack alone —
+         * never closeTop a reader that is waiting for restore, and never
+         * swallow routing when peeled 'place' was only a leftover flag.
+         */
+        if (guard!.depth > 0 || peeled === 'place') {
+          event.stopImmediatePropagation();
+          event.stopPropagation();
+          guard!.onPop();
+          return;
+        }
       },
       true
     );
@@ -91,11 +360,21 @@ export function closePlaceLayerIfOpen(): boolean {
 }
 
 export function nativeHistoryPushState(state: object, url: string): void {
-  History.prototype.pushState.call(window.history, state, '', url);
+  beginPlaceHistoryWrite();
+  try {
+    History.prototype.pushState.call(window.history, state, '', url);
+  } finally {
+    endPlaceHistoryWrite();
+  }
 }
 
 export function nativeHistoryReplaceState(state: object, url: string): void {
-  History.prototype.replaceState.call(window.history, state, '', url);
+  beginPlaceHistoryWrite();
+  try {
+    History.prototype.replaceState.call(window.history, state, '', url);
+  } finally {
+    endPlaceHistoryWrite();
+  }
 }
 
 export function historyHasPlaceLayer(): boolean {
@@ -123,6 +402,10 @@ export function withPlaceLayerHistoryState(depth: number): object {
     prev && typeof prev === 'object' && !Array.isArray(prev)
       ? { ...(prev as Record<string, unknown>) }
       : {};
+  // Place owns this seat — never keep a media-face flag that would make a
+  // later face release history.back() into a prior drop route.
+  delete base.onsocialMediaFace;
+  delete base.onsocialMediaFaceKey;
   return {
     ...base,
     // Next popstate hard-reloads when __NA is missing. Overlay entries copy
@@ -141,13 +424,16 @@ export function withoutPlaceLayerHistoryState(): object {
       : {};
   delete base[PLACE_LAYER_STATE_KEY];
   delete base[PLACE_LAYER_DEPTH_KEY];
+  delete base.onsocialMediaFace;
+  delete base.onsocialMediaFaceKey;
   return base;
 }
 
 /**
- * Mounted trail is parent + top. A longer open slides that window:
- * push when the stack grows, slide when the parked parent changes,
- * replace when the same depth only changes URL.
+ * Mounted trail is parent + top (and optional Read host under them).
+ * Push when the stack grows, slide when the parked parent changes
+ * (including a same-length window that drops a middle post), replace when
+ * only the top URL changes.
  */
 export function placeHistoryOpForTrail(input: {
   prevLength: number;
@@ -159,6 +445,19 @@ export function placeHistoryOpForTrail(input: {
   return 'replace';
 }
 
+/**
+ * After a profile / post hop stepped history to the underlay, push one
+ * entry per still-mounted screen so Back peels one screen at a time.
+ */
+export function restorePlaceStackHistory(hrefs: readonly string[]): void {
+  if (typeof window === 'undefined' || hrefs.length === 0) return;
+  for (let index = 0; index < hrefs.length; index += 1) {
+    const href = hrefs[index];
+    if (!href) continue;
+    pushPlaceLayerAt(href, index + 1);
+  }
+}
+
 function deferPlaceWrite(run: () => void): boolean {
   const guard = getPlaceHistoryGuard();
   if (guard.suppressPops <= 0) return false;
@@ -166,12 +465,58 @@ function deferPlaceWrite(run: () => void): boolean {
   return true;
 }
 
+/** Optional hooks from media-face-history (avoids an import cycle). */
+let absorbMediaFaceOnPlaceTake: (() => void) | null = null;
+let readMediaFaceClaimCount: () => number = () => 0;
+let noteMediaFacePop: (() => void) | null = null;
+let closeTopMediaFaceUi: (() => boolean) | null = null;
+/** In-app face release already closed the UI; the next pop only peels history. */
+let expectMediaFaceSeatPop = false;
+
+export function setAbsorbMediaFaceOnPlaceTake(fn: (() => void) | null): void {
+  absorbMediaFaceOnPlaceTake = fn;
+}
+
+export function setMediaFaceClaimCountReader(fn: () => number): void {
+  readMediaFaceClaimCount = fn;
+}
+
+export function setNoteMediaFaceHistoryPop(fn: (() => void) | null): void {
+  noteMediaFacePop = fn;
+}
+
+export function setCloseTopMediaFaceUi(fn: (() => boolean) | null): void {
+  closeTopMediaFaceUi = fn;
+}
+
+export function setExpectMediaFaceSeatPop(next: boolean): void {
+  expectMediaFaceSeatPop = next;
+}
+
 export function pushPlaceLayer(href: string): void {
   if (deferPlaceWrite(() => pushPlaceLayer(href))) return;
   const guard = getPlaceHistoryGuard();
+  const mediaOnTop =
+    typeof window !== 'undefined' &&
+    window.history.state &&
+    typeof window.history.state === 'object' &&
+    Boolean(
+      (window.history.state as { onsocialMediaFace?: unknown }).onsocialMediaFace
+    );
+  /*
+   * Contract: place above a face closes first; the face keeps its entry
+   * underneath. Push on top while claims are live. Convert (replace) only
+   * when the face already released and left an orphan media flag.
+   */
+  if (guard.depth <= 0 && mediaOnTop && readMediaFaceClaimCount() === 0) {
+    absorbMediaFaceOnPlaceTake?.();
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), href);
+    noteTopPlaceHref(href, 1);
+    return;
+  }
   const next = guard.depth + 1;
   nativeHistoryPushState(withPlaceLayerHistoryState(next), href);
-  guard.depth = next;
+  noteTopPlaceHref(href, next);
 }
 
 export function replacePlaceLayer(href: string): void {
@@ -181,32 +526,33 @@ export function replacePlaceLayer(href: string): void {
     pushPlaceLayer(href);
     return;
   }
-  const current = `${window.location.pathname}${window.location.search}`;
+  const current = currentBrowserHref();
   if (current !== href || !historyHasPlaceLayer()) {
     nativeHistoryReplaceState(withPlaceLayerHistoryState(guard.depth), href);
   }
+  noteTopPlaceHref(href, guard.depth);
 }
 
 /** Push an overlay entry at an exact depth. Waits out an in-flight jump. */
 export function pushPlaceLayerAt(href: string, depth: number): void {
   if (deferPlaceWrite(() => pushPlaceLayerAt(href, depth))) return;
-  const guard = getPlaceHistoryGuard();
   nativeHistoryPushState(withPlaceLayerHistoryState(depth), href);
-  guard.depth = depth;
+  noteTopPlaceHref(href, depth);
 }
 
 /** Relabel the current overlay entry at an exact depth. Waits out an in-flight jump. */
 export function replacePlaceLayerAt(href: string, depth: number): void {
   if (deferPlaceWrite(() => replacePlaceLayerAt(href, depth))) return;
-  const guard = getPlaceHistoryGuard();
   nativeHistoryReplaceState(withPlaceLayerHistoryState(depth), href);
-  guard.depth = depth;
+  noteTopPlaceHref(href, depth);
 }
 
 /** Remember overlay depth. Waits out an in-flight jump so a later go uses the landing depth. */
 export function setPlaceLayerDepth(depth: number): void {
   if (deferPlaceWrite(() => setPlaceLayerDepth(depth))) return;
-  getPlaceHistoryGuard().depth = depth;
+  const guard = getPlaceHistoryGuard();
+  guard.depth = depth;
+  if (depth <= 0) guard.topHref = null;
 }
 
 /** Drop the overlay flag and return history to the underlay. Waits out an in-flight jump. */
@@ -215,6 +561,8 @@ export function clearPlaceLayer(href: string): void {
   const guard = getPlaceHistoryGuard();
   nativeHistoryReplaceState(withoutPlaceLayerHistoryState(), href);
   guard.depth = 0;
+  guard.topHref = null;
+  topSeatKind = seatKindFromState(window.history.state);
 }
 
 function clearPlaceJumpTimer(guard: PlaceHistoryGuard): void {
@@ -237,17 +585,23 @@ function armPlaceJumpTimer(guard: PlaceHistoryGuard): void {
 
 /**
  * Steps we can actually pop. Overlay depth is the stack we pushed.
+ * `seatCount` covers reclaim-abandoned stacks (depth 0, seats still there).
  * `history.length` stops a reload or deep link from going past the session.
  * Null means this environment did not say, so the caller's delta stands.
  */
-function overlayBackCeiling(depth: number): number | null {
+function overlayBackCeiling(depth: number, seatCount?: number): number | null {
   const length = window.history.length;
   const fromSession =
     typeof length === 'number' && length >= 1 ? Math.max(length - 1, 0) : null;
-  const fromDepth = depth > 0 ? depth : null;
-  if (fromSession == null) return fromDepth;
-  if (fromDepth == null) return fromSession;
-  return Math.min(fromSession, fromDepth);
+  const owed =
+    seatCount != null && seatCount > 0
+      ? seatCount
+      : depth > 0
+        ? depth
+        : null;
+  if (fromSession == null) return owed;
+  if (owed == null) return fromSession;
+  return Math.min(fromSession, owed);
 }
 
 /**
@@ -290,14 +644,34 @@ function settlePlaceHistoryPop(guard: PlaceHistoryGuard): void {
 }
 
 /**
+ * Buried place-entry close (catalog list under essay, etc.).
+ * Always jump when `steps > 0` — including after reclaim abandoned ownership
+ * (depth 0, keys gone). Returns false only when there is nothing to peel.
+ */
+export function scheduleBuriedPlaceClose(
+  steps: number,
+  seatCount: number,
+  apply: () => void
+): boolean {
+  if (steps <= 0) return false;
+  schedulePlaceHistoryGo(-steps, apply, seatCount);
+  return true;
+}
+
+/**
  * One in-flight `history.go`. A later rewrite replaces the apply step.
  * A longer jump in the same direction is issued when this pop lands —
  * a second `go` from the same entry would walk past the underlay.
  * push/replace wait until the full jump has landed so they label that entry.
+ * `seatCount` is the mounted place seats when depth was abandoned (catalog).
  */
-export function schedulePlaceHistoryGo(delta: number, apply: () => void): void {
+export function schedulePlaceHistoryGo(
+  delta: number,
+  apply: () => void,
+  seatCount?: number
+): void {
   const guard = getPlaceHistoryGuard();
-  const ceiling = overlayBackCeiling(guard.depth);
+  const ceiling = overlayBackCeiling(guard.depth, seatCount);
   const capped =
     delta < 0 && ceiling != null ? Math.max(delta, -ceiling) : delta;
   guard.afterJump = apply;
@@ -324,11 +698,11 @@ export function alignPlaceHistory(nextDepth: number, href: string): void {
     const extra = guard.depth;
     if (extra > 0) {
       schedulePlaceHistoryGo(-extra, () => {
-        guard.depth = 0;
+        setPlaceHistoryTop(null, 0);
       });
       return;
     }
-    guard.depth = 0;
+    setPlaceHistoryTop(null, 0);
     return;
   }
   if (guard.depth <= 0) {
@@ -339,7 +713,7 @@ export function alignPlaceHistory(nextDepth: number, href: string): void {
   if (delta > 0) {
     schedulePlaceHistoryGo(-delta, () => {
       nativeHistoryReplaceState(withPlaceLayerHistoryState(nextDepth), href);
-      guard.depth = nextDepth;
+      noteTopPlaceHref(href, nextDepth);
     });
     return;
   }
@@ -348,12 +722,11 @@ export function alignPlaceHistory(nextDepth: number, href: string): void {
     return;
   }
   replacePlaceLayer(href);
-  guard.depth = nextDepth;
 }
 
 /**
- * Grandparent unmounted. History was [underlay, grandparent, parent].
- * Become [underlay, parent, top] so Back returns to the parked parent.
+ * Parked parent changed. Pop the old top, relabel the parent seat at its
+ * real depth (keeps a Read host under a two-post window), then push top.
  */
 export function slidePlaceHistory(parentHref: string, topHref: string): void {
   const guard = getPlaceHistoryGuard();
@@ -361,9 +734,13 @@ export function slidePlaceHistory(parentHref: string, topHref: string): void {
     pushPlaceLayer(topHref);
     return;
   }
+  const parentDepth = guard.depth - 1;
   schedulePlaceHistoryGo(-1, () => {
-    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), parentHref);
-    guard.depth = 1;
+    nativeHistoryReplaceState(
+      withPlaceLayerHistoryState(parentDepth),
+      parentHref
+    );
+    noteTopPlaceHref(parentHref, parentDepth);
     pushPlaceLayer(topHref);
   });
 }
@@ -471,13 +848,13 @@ export function stepOverReloadedPlaceEntry(
       withoutPlaceLayerHistoryState(),
       `${window.location.pathname}${window.location.search}`
     );
-    guard.depth = 0;
+    setPlaceHistoryTop(null, 0);
     return repair;
   }
   if (repair === 'back') {
     guard.depth = readPlaceLayerDepth();
     schedulePlaceHistoryGo(-1, () => {
-      guard.depth = 0;
+      setPlaceHistoryTop(null, 0);
     });
   }
   return repair;
@@ -511,14 +888,16 @@ export function inFlightPopRepair(input: {
 }
 
 /**
- * Arm the pending flag only when this Back will reach `onPop`.
- * Depth 0 returns before `onPop`, so a flag set here would stay true and
- * swallow a later Back.
+ * Pop the current place seat. Arm pending only when depth > 0 so onPop runs.
+ * Without place keys on the current entry, the caller must not history.back()
+ * (a media face may own the top).
  */
 export function beginHistoryBack(input: {
   depth: number;
   historyHasLayer: boolean;
 }): { back: boolean; armPending: boolean } {
+  // Pop only when the current entry is a place seat. Depth alone must not
+  // peel a media face that sits above the place stack.
   if (!input.historyHasLayer) {
     return { back: false, armPending: false };
   }

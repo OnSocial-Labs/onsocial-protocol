@@ -49,28 +49,63 @@ export function readOpenFeedReadKey(): string | null {
   return state.openKey;
 }
 
+export function readFeedReadBridge(): FeedReadBridge | null {
+  return state.bridge;
+}
+
 export function setOpenFeedReadKey(key: string | null) {
   if (state.openKey === key) return;
-  state = { ...state, openKey: key };
+  // Drop a stale footer when the Read closes or another post takes the seat.
+  const bridge =
+    key != null && state.bridge?.key === key ? state.bridge : null;
+  state = { openKey: key, bridge };
   emit();
 }
 
+function sameBridge(a: FeedReadBridge, b: FeedReadBridge): boolean {
+  return (
+    a.key === b.key &&
+    a.countsReady === b.countsReady &&
+    a.reactionPending === b.reactionPending &&
+    a.savePending === b.savePending &&
+    a.sharePending === b.sharePending &&
+    a.shareHref === b.shareHref &&
+    a.shareTitle === b.shareTitle &&
+    a.engagement === b.engagement &&
+    a.authorProfile === b.authorProfile &&
+    a.commerce === b.commerce &&
+    a.onQuote === b.onQuote &&
+    a.onRepost === b.onRepost &&
+    a.onUndoRepost === b.onUndoRepost &&
+    a.onToggleReaction === b.onToggleReaction &&
+    a.onToggleSave === b.onToggleSave &&
+    a.onAmplify === b.onAmplify
+  );
+}
+
 export function publishFeedReadBridge(bridge: FeedReadBridge) {
+  if (state.bridge && sameBridge(state.bridge, bridge)) return;
   state = { ...state, bridge };
   emit();
 }
 
 export function clearFeedReadBridge(key: string) {
   if (state.bridge?.key !== key) return;
+  // Feed windowing may unmount the underlay card while this Read is open.
+  if (state.openKey === key) return;
   state = { ...state, bridge: null };
   emit();
 }
 
-export function useOpenFeedReadKey(): string | null {
+/**
+ * True only for the underlay card whose Read is open. Boolean snapshot so
+ * sibling cards do not re-render when the open key changes.
+ */
+export function useFeedReadOpen(key: string): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => state.openKey,
-    () => null
+    () => state.openKey === key,
+    () => false
   );
 }
 

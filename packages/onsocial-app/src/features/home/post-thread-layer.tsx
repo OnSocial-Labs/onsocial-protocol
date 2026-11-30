@@ -122,6 +122,8 @@ import {
 import {
   alignPlaceHistory,
   applyPlaceTrailHistory,
+  restorePlaceStackHistory,
+  scheduleBuriedPlaceClose,
   schedulePlaceHistoryGo,
   beginHistoryBack,
   clearPlaceLayer,
@@ -132,15 +134,25 @@ import {
   pushPlaceLayer,
   pushPlaceLayerAt,
   readPlaceLayerDepth,
+  readHistorySeatKind,
+  reclaimTopPlaceEntry,
   repairClosingLayerHistory,
   replacePlaceLayer,
   replacePlaceLayerAt,
+  setPlaceHistoryTop,
   setPlaceLayerDepth,
   shouldZeroPlaceDepthOnSheetClosed,
   stepOverReloadedPlaceEntry,
   withoutClosingLayer,
   withoutPlaceLayerHistoryState,
 } from '@/lib/place-history';
+import {
+  absorbMediaFaceHistoryClaims,
+  historyHasMediaFace,
+  mediaFaceOwnsBack,
+  noteMediaFaceHistoryPop,
+} from '@/lib/media-face-history';
+import { requestCloseTopOsMediaFace } from '@/lib/media-face-session';
 import {
   appendTrailEntry,
   type ArticlesStackEntry,
@@ -149,6 +161,7 @@ import {
   isSameReaderTarget,
   revealTrailReader,
   replaceStackWith,
+  replaceTrailKeepingReadHost,
   retabTopQuotes,
   walkBackOneStep,
 } from './post-thread-stack';
@@ -443,11 +456,18 @@ function commitFirstPlaceLayer(canonical: string): void {
   const currentUrl = `${window.location.pathname}${window.location.search}`;
   if (currentUrl === canonical) {
     if (historyHasPlaceLayer()) {
-      getPlaceHistoryGuard().depth = readPlaceLayerDepth();
+      setPlaceHistoryTop(canonical, readPlaceLayerDepth());
     }
     return;
   }
   pushPlaceLayer(canonical);
+}
+
+function trailParkedParent<T extends { id: string }>(
+  stack: readonly T[]
+): T | null {
+  if (stack.length < 2) return null;
+  return stack[stack.length - 2] ?? null;
 }
 
 function commitTrailPlaceLayer(
@@ -456,14 +476,23 @@ function commitTrailPlaceLayer(
   canonical: string
 ): void {
   if (typeof window === 'undefined') return;
-  const parent = next[0];
+  const parked = trailParkedParent(next);
+  const prevParked = trailParkedParent(prev);
   applyPlaceTrailHistory({
     prevLength: prev.length,
     nextLength: next.length,
-    parentChanged: parent != null && parent.id !== prev[0]?.id,
-    parentHref: parent ? placeLayerHref(parent) : canonical,
+    parentChanged: parked != null && parked.id !== prevParked?.id,
+    parentHref: parked ? placeLayerHref(parked) : canonical,
     topHref: canonical,
   });
+}
+
+/** Prefer the live URL when clearing back onto the same underlay path. */
+function underlayClearHref(underlay: string): string {
+  if (typeof window === 'undefined') return underlay;
+  const underlayPathOnly = underlay.split(/[?#]/)[0] ?? underlay;
+  if (window.location.pathname !== underlayPathOnly) return underlay;
+  return `${window.location.pathname}${window.location.search}`;
 }
 
 function placeLayerHref(layer: PlaceLayerTarget): string {
@@ -929,6 +958,8 @@ function ReadLayerScreen({
   layer,
   open,
   parked,
+  layerId,
+  onReadThread,
   onClose,
   onClosed,
   onLeave,
@@ -937,6 +968,8 @@ function ReadLayerScreen({
   open: boolean;
   /** Profile, or a drop above this Read. Keep it mounted. */
   parked: boolean;
+  layerId: string;
+  onReadThread: (id: string, open: boolean) => void;
   onClose: () => void;
   onClosed: () => void;
   onLeave: (href: string) => void;
@@ -953,6 +986,8 @@ function ReadLayerScreen({
       <WritingReadSheet
         open={open}
         parked={parked}
+        layerId={layerId}
+        onReadThread={onReadThread}
         onClickCapture={leaveFromRead}
         onClose={onClose}
         onClosed={onClosed}
@@ -1007,6 +1042,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   /** Portfolio face opened from the post. The post stays mounted underneath. */
   const [profileHop, setProfileHop] = useState<string | null>(null);
   const [sawProfileHop, setSawProfileHop] = useState(false);
+  /** Set while a profile hop is live; consumed once to restore place history. */
+  const pendingHopRestoreRef = useRef(false);
   const underlayPathRef = useRef<string | null>(null);
   const underlayScrollRef = useRef<{ el: HTMLElement; top: number } | null>(
     null
@@ -1059,7 +1096,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     setClosingId(null);
     setUnderlayPath(null);
     if (typeof window !== 'undefined') {
-      getPlaceHistoryGuard().depth = 0;
+      setPlaceHistoryTop(null, 0);
     }
   }
 
@@ -1098,6 +1135,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       setMediaFacesHeld(false);
       setProfileHop(null);
       setSawProfileHop(false);
+      pendingHopRestoreRef.current = false;
       if (stackRef.current.length === 0) return;
       closingIdRef.current = null;
       setClosingId(null);
@@ -1112,14 +1150,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const depth = guard.depth;
       if (depth > 1) {
         schedulePlaceHistoryGo(-depth, () => {
-          guard.depth = 0;
+          setPlaceHistoryTop(null, 0);
         });
         return;
       }
       if (historyHasPlaceLayer()) {
-        clearPlaceLayer(underlay);
+        clearPlaceLayer(underlayClearHref(underlay));
       } else {
-        guard.depth = 0;
+        setPlaceHistoryTop(null, 0);
       }
     });
   }, []);
@@ -1190,7 +1228,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     }
     if (!beginCloseTop()) return false;
     if (!guard) return true;
-    const underlay = underlayPathRef.current ?? '/home';
     const back = beginHistoryBack({
       depth: guard.depth,
       historyHasLayer: historyHasPlaceLayer(),
@@ -1200,7 +1237,28 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       window.history.back();
       return true;
     }
-    clearPlaceLayer(underlay);
+    // Place keys already gone. Never replaceState a live media-face seat
+    // onto the underlay — that orphans the face without a history entry.
+    if (historyHasMediaFace()) {
+      setPlaceHistoryTop(null, 0);
+      return true;
+    }
+    /*
+     * Soft-nav abandoned ownership on the place-pushed entry (Discover
+     * ?q=harbor on the articles seat). Peel that place seat only — never
+     * history.back() through a live media face, and never replaceState the
+     * live query onto the unpopped ghost.
+     */
+    if (
+      underlayPathRef.current != null &&
+      !historyHasMediaFace() &&
+      readHistorySeatKind() === 'place'
+    ) {
+      closePopPendingRef.current = true;
+      window.history.back();
+      return true;
+    }
+    setPlaceHistoryTop(null, 0);
     return true;
   }, [beginCloseTop]);
 
@@ -1315,6 +1373,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             setClosingId(null);
             stackRef.current = revealed.stack;
             setStack(revealed.stack);
+            // Absorb face claims before align — closing faces must not history.back
+            // while place rewrites the same seat (would skip a screen).
+            absorbMediaFaceHistoryClaims();
             requestCloseMediaFaces();
             if (typeof window === 'undefined') return true;
             alignPlaceHistory(revealed.stack.length, canonical);
@@ -1322,7 +1383,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           }
 
           // An ancestor is not a new step. One sheet, the same as the feed.
+          // A Read underlay stays — Back returns to the reply drawer (media parity).
           if (returnToPost && stackRef.current.length > 0) {
+            const readHost = stackRef.current.find(
+              (entry) => entry.kind === 'read'
+            );
             const only: PostThreadLayerTarget = {
               id: `post-layer-${++seqRef.current}`,
               kind: 'post',
@@ -1333,16 +1398,23 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               root,
               rootEngagement,
               seedReplies,
-              zIndex: nextPostLayerZIndex(null, false),
+              zIndex: readHost
+                ? nextStackedLayerZ([readHost])
+                : nextPostLayerZIndex(null, false),
               openedAboveMediaFace: false,
             };
+            const nextStack = replaceTrailKeepingReadHost(
+              stackRef.current,
+              only
+            );
             closingIdRef.current = null;
             setClosingId(null);
-            stackRef.current = [only];
-            setStack([only]);
+            stackRef.current = nextStack;
+            setStack(nextStack);
+            absorbMediaFaceHistoryClaims();
             requestCloseMediaFaces();
             if (typeof window === 'undefined') return true;
-            alignPlaceHistory(1, canonical);
+            alignPlaceHistory(nextStack.length, canonical);
             return true;
           }
 
@@ -1707,16 +1779,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         setClosingId(null);
         stackRef.current = next;
         setStack(next);
-        const guard = getPlaceHistoryGuard();
         if (next.length === 0) {
           const underlay = underlayPathRef.current ?? '/home';
           underlayPathRef.current = null;
           setUnderlayPath(null);
           setOpenFeedReadKey(null);
           if (typeof window !== 'undefined' && historyHasPlaceLayer()) {
-            clearPlaceLayer(repairHref ?? underlay);
+            clearPlaceLayer(repairHref ?? underlayClearHref(underlay));
           } else {
-            guard.depth = 0;
+            setPlaceHistoryTop(null, 0);
           }
           if (repairHref) {
             discoverQueryRepairRef.current = repairHref;
@@ -1729,9 +1800,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             withoutPlaceLayerHistoryState(),
             repairHref
           );
-          guard.depth = 0;
+          setPlaceHistoryTop(null, 0);
+        } else if (below.length === 0) {
+          setPlaceHistoryTop(null, 0);
         } else {
-          guard.depth = below.length;
+          setPlaceHistoryTop(placeLayerHref(below[below.length - 1]!), below.length);
         }
         for (let i = 0; i < fixedAbove.length; i++) {
           const entry = fixedAbove[i]!;
@@ -1752,11 +1825,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         finish();
         return;
       }
-      const guard = getPlaceHistoryGuard();
-      if (guard.depth > 0 && historyHasPlaceLayer()) {
-        schedulePlaceHistoryGo(-steps, finish);
-        return;
-      }
+      // One history entry per mounted place seat. After reclaim abandons
+      // ownership (depth 0), those seats still exist — pop them by count.
+      if (scheduleBuriedPlaceClose(steps, liveStack.length, finish)) return;
       finish();
     },
     [applyDiscoverQueryRepair, closePostThread]
@@ -2084,8 +2155,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     guard.closeTop = () => {
       // The sheet is already animating closed. Another Back must not leave the page.
       if (closingIdRef.current) return true;
-      if (stackRef.current.length === 0) return false;
-      return closePostThread();
+      // Topmost surface owns Back. A media face above a place peels first.
+      // In-app Back: releaseMediaFaceHistory peels the seat. Browser popstate
+      // must call noteMediaFaceHistoryPop before closeTop (already peeled).
+      if (mediaFaceOwnsBack(stackRef.current.length)) {
+        requestCloseTopOsMediaFace();
+        return true;
+      }
+      if (stackRef.current.length > 0) return closePostThread();
+      return false;
     };
     guard.onPop = () => {
       const pendingClosePop = closePopPendingRef.current;
@@ -2105,23 +2183,34 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           const depth = Math.max(stackRef.current.length, 1);
           pushPlaceLayerAt(repair.pushHref, depth);
         } else {
-          guard.depth = readPlaceLayerDepth();
+          const depth = readPlaceLayerDepth();
+          const liveTop = stackRef.current[stackRef.current.length - 1];
+          setPlaceHistoryTop(
+            liveTop ? placeLayerHref(liveTop) : null,
+            depth
+          );
         }
         return;
       }
       const top = stackRef.current[stackRef.current.length - 1];
       if (!top) {
-        guard.depth = 0;
+        if (requestCloseTopOsMediaFace()) {
+          noteMediaFaceHistoryPop();
+        }
+        setPlaceHistoryTop(null, 0);
         applyDiscoverQueryRepair();
         return;
       }
-      guard.depth = readPlaceLayerDepth();
       // One Back, one screen. A drop over a Read steps back to that Read.
       const walked = walkBackOneStep(stackRef.current);
       if (walked) {
         stackRef.current = walked;
         setStack(walked);
         const nextTop = walked[walked.length - 1];
+        setPlaceHistoryTop(
+          nextTop ? placeLayerHref(nextTop) : null,
+          walked.length
+        );
         setOpenFeedReadKey(
           nextTop?.kind === 'read' && nextTop.feed
             ? postKey(nextTop.feed.post)
@@ -2145,6 +2234,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     if (next.length === 0) {
       setProfileHop(null);
       setSawProfileHop(false);
+      pendingHopRestoreRef.current = false;
       underlayPathRef.current = null;
       setUnderlayPath(null);
       const saved = underlayScrollRef.current;
@@ -2155,7 +2245,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         typeof window !== 'undefined' &&
         shouldZeroPlaceDepthOnSheetClosed(closePopPendingRef.current)
       ) {
-        getPlaceHistoryGuard().depth = 0;
+        setPlaceHistoryTop(null, 0);
       }
     }
   }, []);
@@ -2166,21 +2256,22 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const underlay = underlayPathRef.current;
       ensurePostThreadParkedStyle();
       setProfileHop(path);
+      pendingHopRestoreRef.current = true;
       // Keep the post mounted. Drop only its history flag so the portfolio
       // sits on the feed entry; Back lands here and the post is shown again.
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
       if (typeof window !== 'undefined' && depth > 1) {
         schedulePlaceHistoryGo(-depth, () => {
-          guard.depth = 0;
+          setPlaceHistoryTop(null, 0);
           if (path !== pathname) router.push(href);
         });
         return;
       }
       if (typeof window !== 'undefined' && historyHasPlaceLayer()) {
-        clearPlaceLayer(underlay ?? path);
+        clearPlaceLayer(underlayClearHref(underlay ?? path));
       } else {
-        guard.depth = 0;
+        setPlaceHistoryTop(null, 0);
       }
       if (path !== pathname) router.push(href);
     },
@@ -2196,6 +2287,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       if (!writing) {
         ensurePostThreadParkedStyle();
         setProfileHop(path);
+        pendingHopRestoreRef.current = true;
       }
       const go = () => {
         if (writing) {
@@ -2212,7 +2304,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       ) {
         const steps = guard.depth;
         schedulePlaceHistoryGo(-steps, () => {
-          guard.depth = 0;
+          setPlaceHistoryTop(null, 0);
           go();
         });
         return;
@@ -2230,16 +2322,34 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     if (repair !== 'keep') steppedOrphanRef.current = true;
   }, [pathname, stack.length]);
 
+  // Drop a stale hop-restore mark when the place stack is gone (left the page).
   useLayoutEffect(() => {
-    // While a profile hop is in flight, do not re-push — a late essay must not
+    if (stack.length === 0) pendingHopRestoreRef.current = false;
+  }, [stack.length]);
+
+  useLayoutEffect(() => {
+    // While a profile hop is in flight, do not restamp — a late essay must not
     // mint an extra history entry under the parked reader.
     if (profileHop || stack.length === 0 || pathname !== underlayPath) return;
-    if (typeof window === 'undefined' || historyHasPlaceLayer()) return;
-    let depth = 0;
-    for (const entry of stack) {
-      depth += 1;
-      pushPlaceLayerAt(placeLayerHref(entry), depth);
+    if (typeof window === 'undefined') return;
+    const top = stack[stack.length - 1];
+    if (!top) return;
+    const guard = getPlaceHistoryGuard();
+    // Only after a profile / post hop — not after reclaim abandoned a soft-nav
+    // (e.g. Discover ?q=harbor must not restore ?q=night on top).
+    if (
+      pendingHopRestoreRef.current &&
+      guard.depth <= 0 &&
+      !historyHasPlaceLayer()
+    ) {
+      pendingHopRestoreRef.current = false;
+      restorePlaceStackHistory(stack.map((entry) => placeLayerHref(entry)));
+      return;
     }
+    // Own this entry: if Next wiped URL/keys, replace in place — never push twins.
+    const href = placeLayerHref(top);
+    setPlaceHistoryTop(href, Math.max(guard.depth, stack.length));
+    reclaimTopPlaceEntry();
   }, [pathname, profileHop, stack, underlayPath]);
 
   const value = useMemo(
@@ -2309,9 +2419,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const topReadId =
-    topOpen && topPlace?.kind === 'read' && topPlace.feed != null
-      ? topPlace.id
-      : null;
+    topOpen && topPlace?.kind === 'read' ? topPlace.id : null;
   const readDockVisible =
     writePinned || topReadThreadOpen(topReadId, readThreads);
 
@@ -2386,6 +2494,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               layer={entry}
               parked={onProfileHop || !isTop}
               open={entry.id !== closingId}
+              layerId={entry.id}
+              onReadThread={reportReadThread}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
               onLeave={openProfileFromLayer}

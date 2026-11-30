@@ -2245,6 +2245,7 @@ export function ScarceClipPlayer({
             onCommit={(time) => commitScrub(time)}
             footer={listenFooter}
             keepDock={listenKeepDock}
+            faceOwnerId={faceOwnerId}
             threadOpen={Boolean(threadOpen) && (!feedEnlarge || listenOpen)}
             onDismissThread={onDismissThread}
             threadAuthor={threadAuthor}

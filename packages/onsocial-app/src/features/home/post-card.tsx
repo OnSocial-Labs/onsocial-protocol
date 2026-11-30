@@ -55,7 +55,7 @@ import {
   clearFeedReadBridge,
   publishFeedReadBridge,
   readOpenFeedReadKey,
-  useOpenFeedReadKey,
+  useFeedReadOpen,
 } from '@/features/home/feed-read-bridge';
 import {
   feedReadLateResultApplies,
@@ -373,7 +373,8 @@ function PostCardImpl({
   const { getClient } = useAppOnSocialClient();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const { openPostThread, openFeedRead, feedReadOpen } = usePostThreadLayer();
-  const openFeedReadKey = useOpenFeedReadKey();
+  const feedReadKey = postKey(post);
+  const feedReadLive = useFeedReadOpen(feedReadKey);
   const ownerZ = usePostLayerOwnerZ();
   const actionZ = postLayerOverlayZ(ownerZ).sheet;
   const resolvedMenuZ =
@@ -1133,7 +1134,7 @@ function PostCardImpl({
         finishDropReadRef.current(null, coverSvg, ticket);
       });
   };
-  const feedReadOnStack = feedReadOpen(postKey(post));
+  const feedReadOnStack = feedReadOpen(feedReadKey);
   const feedReadWasOnStackRef = useRef(false);
   useEffect(() => {
     if (feedReadOnStack) {
@@ -1391,15 +1392,19 @@ function PostCardImpl({
     null;
   // Same as Drops list: pass the painted author face when they are the creator.
   const scarceDropCreatorId = scarceEmbed?.creatorId?.trim() || post.accountId;
-  const scarceDropCreator =
-    authorProfile &&
-    accountIdsEqual(scarceDropCreatorId, post.accountId) &&
-    (authorProfile.displayName?.trim() || authorProfile.avatarUrl?.trim())
-      ? {
-          displayName: authorProfile.displayName?.trim() || null,
-          avatarUrl: authorProfile.avatarUrl?.trim() || null,
-        }
-      : null;
+  const scarceDropCreator = useMemo(() => {
+    if (
+      !authorProfile ||
+      !accountIdsEqual(scarceDropCreatorId, post.accountId) ||
+      !(authorProfile.displayName?.trim() || authorProfile.avatarUrl?.trim())
+    ) {
+      return null;
+    }
+    return {
+      displayName: authorProfile.displayName?.trim() || null,
+      avatarUrl: authorProfile.avatarUrl?.trim() || null,
+    };
+  }, [authorProfile, post.accountId, scarceDropCreatorId]);
   const scarceCtaActions = useMemo<PostScarceCtaActionProps>(
     () => ({
       embed: scarceEmbed ?? EMPTY_SCARCE_EMBED,
@@ -1436,7 +1441,6 @@ function PostCardImpl({
       openBidScarce,
     ]
   );
-  const feedReadKey = postKey(post);
   const feedReadCommerce = useMemo(
     () =>
       scarceCtaLive ? (
@@ -1446,8 +1450,9 @@ function PostCardImpl({
       ) : null,
     [scarceCtaActions, scarceCtaLive, scarceCtaSeat]
   );
+  // Covered feed card owns commerce sheets; thread roots (detailLayout) do not.
   useLayoutEffect(() => {
-    if (openFeedReadKey !== feedReadKey) return;
+    if (detailLayout || !feedReadLive) return;
     publishFeedReadBridge({
       key: feedReadKey,
       authorProfile,
@@ -1469,9 +1474,11 @@ function PostCardImpl({
   }, [
     authorProfile,
     countsReady,
+    detailLayout,
     engagement,
     feedReadCommerce,
     feedReadKey,
+    feedReadLive,
     name,
     onQuote,
     onRepost,
@@ -1479,13 +1486,18 @@ function PostCardImpl({
     onToggleSave,
     onUndoRepost,
     openAmplify,
-    openFeedReadKey,
     reactionPending,
     savePending,
     shareHref,
     sharePending,
   ]);
-  useLayoutEffect(() => () => clearFeedReadBridge(feedReadKey), [feedReadKey]);
+  useLayoutEffect(
+    () => () => {
+      if (detailLayout) return;
+      clearFeedReadBridge(feedReadKey);
+    },
+    [detailLayout, feedReadKey]
+  );
 
   const menuPostProps = useMemo<PostCardMenuPostProps>(
     () => ({

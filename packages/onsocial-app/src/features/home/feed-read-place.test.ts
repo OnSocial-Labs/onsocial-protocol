@@ -68,8 +68,14 @@ describe('feed read place', () => {
     expect(layer).toContain(
       'if (profileHop || stack.length === 0 || pathname !== underlayPath) return;'
     );
+    expect(layer).toContain('reclaimTopPlaceEntry');
+    expect(layer).not.toContain(
+      'pushPlaceLayerAt(placeLayerHref(entry), depth)'
+    );
     expect(card).toContain('openFeedRead');
     expect(card).toContain('publishFeedReadBridge');
+    expect(card).toContain('useFeedReadOpen');
+    expect(card).toContain('detailLayout || !feedReadLive');
     expect(card).toContain('feedReadResumeDue');
     expect(card).toContain('articleOpen: false');
     expect(card).toContain('feedReadOnStack');
@@ -84,7 +90,9 @@ describe('feed read place', () => {
     expect(feedLayer).toContain('holding={face.holding}');
     expect(layer).toContain('feedReadOpen');
     expect(layer).toContain('closeFeedRead');
-    expect(layer).toContain('schedulePlaceHistoryGo(-steps, finish)');
+    expect(layer).toContain(
+      'scheduleBuriedPlaceClose(steps, liveStack.length, finish)'
+    );
     expect(layer).toContain(
       'const matchIndex = liveStack.findIndex((entry) =>\n        sameFeedRead(entry, face)\n      );'
     );
