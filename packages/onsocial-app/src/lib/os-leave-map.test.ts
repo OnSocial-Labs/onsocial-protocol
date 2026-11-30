@@ -63,11 +63,12 @@ describe('os leave map', () => {
     });
   });
 
-  it('leaves a portfolio vault to that Collectibles drawer', () => {
+  it('leaves a portfolio vault to the in-tab previous screen, else the drawer', () => {
     expect(row('collectibles-vault')).toMatchObject({
       dockBack: true,
       parent: '/@[accountId]?tab=collection',
       verdict: 'matches',
+      note: expect.stringMatching(/previous screen in this tab/),
     });
   });
 

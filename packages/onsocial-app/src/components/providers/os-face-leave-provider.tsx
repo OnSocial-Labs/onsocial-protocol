@@ -212,6 +212,16 @@ export function useOsInAppPop(): () => boolean {
   }, [beginPop, router]);
 }
 
+/**
+ * Arm the in-app trail for a typed leave (`router.push` to a known href).
+ * Use when history.back() is unreliable (e.g. vault after clearPlaceLayer).
+ * No-ops on a cold open (depth ≤ 1); the caller still pushes the parent.
+ */
+export function useOsInAppBeginPop(): () => boolean {
+  const beginPop = useContext(OsFaceLeaveContext)?.beginPop;
+  return useCallback(() => beginPop?.() ?? false, [beginPop]);
+}
+
 export function useOsFaceLeave(): OsFaceLeaveContextValue {
   const value = useContext(OsFaceLeaveContext);
   if (!value) return FALLBACK_LEAVE;

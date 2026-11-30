@@ -3,23 +3,25 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  useOsInAppPop,
-  useOsPreviousInAppHref,
+  useOsInAppBeginPop,
+  useOsInAppHrefs,
 } from '@/components/providers/os-face-leave-provider';
-import { portfolioVaultBackPops } from '@/features/collectibles/collectibles-vault-leave';
+import { portfolioVaultLeaveHref } from '@/features/collectibles/collectibles-vault-leave';
 
 /**
  * Portfolio vault dock Back.
- * Same face: one step back (the Collectibles drawer, when that opened it).
- * Another face or a cold open: the drawer for this vault.
+ * Leaves to the previous screen in this tab’s trail (Drops, Home, the
+ * Collectibles drawer, another face). Cold open uses the drawer fallback.
+ * Pushes the trail href — does not rely on history.back() after a vault
+ * clearPlaceLayer that may have left the vault under itself.
  */
 export function usePortfolioVaultDockBack(
   accountId: string | null | undefined,
   fallbackHref: string
 ): () => void {
   const router = useRouter();
-  const popInApp = useOsInAppPop();
-  const previousHref = useOsPreviousInAppHref();
+  const trail = useOsInAppHrefs();
+  const beginPop = useOsInAppBeginPop();
   const accountRef = useRef(accountId);
   const fallbackRef = useRef(fallbackHref);
 
@@ -29,12 +31,13 @@ export function usePortfolioVaultDockBack(
   }, [accountId, fallbackHref]);
 
   return useCallback(() => {
-    const sameFace = portfolioVaultBackPops(
+    const href = portfolioVaultLeaveHref(
       accountRef.current,
-      previousHref()
+      trail(),
+      fallbackRef.current
     );
-    if (sameFace && popInApp()) return;
-    const href = fallbackRef.current.trim();
-    if (href) router.push(href);
-  }, [popInApp, previousHref, router]);
+    if (!href) return;
+    beginPop();
+    router.push(href);
+  }, [beginPop, router, trail]);
 }
