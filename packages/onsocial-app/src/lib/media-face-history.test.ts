@@ -216,6 +216,77 @@ describe('media face occupying history', () => {
     expect(protoPush).toHaveBeenCalled();
   });
 
+  it('foreign replaceState after stack drop does not leave a stale place peel', async () => {
+    vi.resetModules();
+    const locationBag = { pathname: '/home', search: '' };
+    const historyBag: { state: object | null } = {
+      state: {
+        __NA: true,
+        onsocialPostLayer: true,
+        onsocialPostLayerDepth: 1,
+      },
+    };
+    const listeners: Array<(event: PopStateEvent) => void> = [];
+    const protoReplace = vi.fn(
+      (state: object, _title: string, url?: string | URL | null) => {
+        historyBag.state = state;
+        if (typeof url === 'string') {
+          const [path, search = ''] = url.split('?');
+          locationBag.pathname = path || '/';
+          locationBag.search = search ? `?${search}` : '';
+        }
+      }
+    );
+    vi.stubGlobal('History', {
+      prototype: {
+        pushState: vi.fn((state: object) => {
+          historyBag.state = state;
+        }),
+        replaceState: protoReplace,
+      },
+    });
+    vi.stubGlobal('window', {
+      location: locationBag,
+      history: {
+        get state() {
+          return historyBag.state;
+        },
+        set state(value: object | null) {
+          historyBag.state = value;
+        },
+        pushState: vi.fn(),
+        replaceState: vi.fn(),
+        back: vi.fn(),
+        go: vi.fn(),
+      },
+      addEventListener: (type: string, listener: EventListener) => {
+        if (type === 'popstate') {
+          listeners.push(listener as (event: PopStateEvent) => void);
+        }
+      },
+    });
+    const place = await import('./place-history');
+    await import('./media-face-history');
+    place.pushPlaceLayer('/@a.near/posts/1');
+    expect(place.readHistorySeatKind()).toBe('place');
+    // Stack drop clears ownership while the place flag is still on the entry.
+    place.setPlaceHistoryTop(null, 0);
+    expect(place.readHistorySeatKind()).toBe('underlay');
+    const onPop = vi.fn();
+    place.getPlaceHistoryGuard().onPop = onPop;
+    // App Router replace navigates away (depth already 0).
+    locationBag.pathname = '/discover';
+    History.prototype.replaceState.call(
+      window.history,
+      { __NA: true },
+      '',
+      '/discover'
+    );
+    expect(place.readHistorySeatKind()).toBe('underlay');
+    firePop(listeners, { __NA: true });
+    expect(onPop).not.toHaveBeenCalled();
+  });
+
   it('beginHistoryBack does not peel when the current entry is a media seat', async () => {
     vi.resetModules();
     stubUnderlayHistory();

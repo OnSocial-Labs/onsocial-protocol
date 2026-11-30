@@ -183,7 +183,12 @@ function wrapHistoryReplace(
     url?: string | URL | null
   ) {
     const result = original.call(this, data, unused, url);
-    if (placeHistoryWriteDepth === 0) reclaimTopPlaceEntry();
+    if (placeHistoryWriteDepth === 0) {
+      // Sync from the new entry first. Reclaim may then mark 'place' when it
+      // abandons a soft-nav on a seat we still owe a peel (catalog query).
+      topSeatKind = seatKindFromState(window.history.state);
+      reclaimTopPlaceEntry();
+    }
     return result;
   };
 }
@@ -247,9 +252,16 @@ export function setPlaceHistoryTop(href: string | null, depth: number): void {
     topSeatKind = 'place';
     return;
   }
-  if (typeof window !== 'undefined') {
-    topSeatKind = seatKindFromState(window.history.state);
+  if (typeof window === 'undefined') {
+    topSeatKind = 'underlay';
+    return;
   }
+  const kind = seatKindFromState(window.history.state);
+  // Depth 0 means we no longer own a place seat. A leftover place flag on
+  // the current entry is orphaned (stack already dropped; App Router may
+  // still replace). Do not keep 'place' — that would swallow the next Back.
+  // Reclaim-abandon keeps 'place' on its own path for catalog peel.
+  topSeatKind = kind === 'place' ? 'underlay' : kind;
 }
 
 function noteTopPlaceHref(href: string, depth: number): void {
@@ -319,12 +331,13 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           return;
         }
         /*
-         * Place peel (including after reclaim abandoned ownership on a
-         * soft-nav): onPop the place. Depth may already be 0.
+         * Live place ownership, or an abandoned place seat we still owe a
+         * peel for (catalog soft-nav). Depth may already be 0.
          * Underlay / App Router peel: leave a parked hop stack alone —
-         * never closeTop a reader that is waiting for restore.
+         * never closeTop a reader that is waiting for restore, and never
+         * swallow routing when peeled 'place' was only a leftover flag.
          */
-        if (peeled === 'place' || guard!.depth > 0) {
+        if (guard!.depth > 0 || peeled === 'place') {
           event.stopImmediatePropagation();
           event.stopPropagation();
           guard!.onPop();
@@ -857,9 +870,9 @@ export function inFlightPopRepair(input: {
 }
 
 /**
- * Arm the pending flag only when this Back will reach `onPop`.
- * Depth 0 returns before `onPop`, so a flag set here would stay true and
- * swallow a later Back.
+ * Pop the current place seat. Arm pending only when depth > 0 so onPop runs.
+ * Without place keys on the current entry, the caller must not history.back()
+ * (a media face may own the top).
  */
 export function beginHistoryBack(input: {
   depth: number;

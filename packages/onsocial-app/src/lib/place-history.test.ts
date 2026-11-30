@@ -275,6 +275,51 @@ describe('overlay history after a closing layer', () => {
     });
   });
 
+  it('clearing place ownership does not keep an orphaned place seat kind', async () => {
+    vi.resetModules();
+    const historyBag: { state: object | null } = {
+      state: {
+        __NA: true,
+        onsocialPostLayer: true,
+        onsocialPostLayerDepth: 1,
+      },
+    };
+    vi.stubGlobal('History', {
+      prototype: {
+        pushState: vi.fn((state: object) => {
+          historyBag.state = state;
+        }),
+        replaceState: vi.fn((state: object) => {
+          historyBag.state = state;
+        }),
+      },
+    });
+    vi.stubGlobal('window', {
+      location: { pathname: '/home', search: '' },
+      history: {
+        get state() {
+          return historyBag.state;
+        },
+        set state(value: object | null) {
+          historyBag.state = value;
+        },
+        pushState: vi.fn(),
+        replaceState: vi.fn(),
+        back: vi.fn(),
+        go: vi.fn(),
+      },
+      addEventListener: vi.fn(),
+    });
+    const { pushPlaceLayer, readHistorySeatKind, setPlaceHistoryTop } =
+      await import('@/lib/place-history');
+    pushPlaceLayer('/@a.near/posts/1');
+    expect(readHistorySeatKind()).toBe('place');
+    setPlaceHistoryTop(null, 0);
+    expect(readHistorySeatKind()).toBe('underlay');
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
   it('pops buried place seats by stack count after reclaim abandoned depth', async () => {
     vi.resetModules();
     const go = vi.fn();
