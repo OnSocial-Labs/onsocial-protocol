@@ -1,9 +1,15 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { setE2eGraphWriting } from './helpers/e2e-graph';
+import { setE2eGraphVault, setE2eGraphWriting } from './helpers/e2e-graph';
+import {
+  COLLECTION_E2E_VIEWER,
+  seedE2eWallet,
+} from './helpers/collection-page';
 import {
   dismissNextDevOverlay,
   E2E_CHROME_TIMEOUT_MS,
+  e2ePaintAccountId,
   e2ePortfolioAccountId,
+  expectCollectiblesChrome,
   gotoApp,
   settledNode,
   waitForPortfolioClientReady,
@@ -47,6 +53,18 @@ async function dockBackHit(dock: Locator): Promise<'back' | 'other'> {
     if (!top) return 'other';
     return top === back || back.contains(top) ? 'back' : 'other';
   });
+}
+
+/** Finite entrance motion on the vault column has finished. */
+function vaultEntranceSettled(): boolean {
+  const root = document.querySelector('main.os-app-screen-body');
+  if (!(root instanceof HTMLElement)) return false;
+  const pending = root.getAnimations({ subtree: true }).some((anim) => {
+    if (anim.playState !== 'running') return false;
+    const iterations = anim.effect?.getComputedTiming().iterations;
+    return iterations !== Infinity;
+  });
+  return !pending;
 }
 
 /** Evidence only. Same opt-in as the other walkthrough stills. */
@@ -181,5 +199,43 @@ test.describe('drop opened over a Read', () => {
     await wide.dock.getByRole('button', { name: 'Back', exact: true }).click();
     await expectReadAgain(page, wide.reader, wide.scrolled);
     await still(page, 'read-after-back-1280');
+  });
+
+  test('Open Collectibles from a stacked drop unmounts Read and Drop', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const viewer = e2ePaintAccountId(COLLECTION_E2E_VIEWER);
+    const vaultPath = `/@${viewer}/collectibles`;
+    await setE2eGraphVault(page, 'default');
+    await seedE2eWallet(page, viewer);
+
+    const { drop } = await openDropOnRead(page);
+    await expect(page.locator('[data-os-slide-over="true"]')).toHaveCount(1);
+    await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(1);
+    const openCollectibles = drop.getByRole('link', {
+      name: 'Open Collectibles',
+    });
+    await expect(openCollectibles).toBeVisible();
+    await expect(openCollectibles).toHaveAttribute('href', vaultPath);
+
+    await openCollectibles.click();
+    const vaultUrl = new RegExp(
+      `${vaultPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?$`
+    );
+    await expect(page).toHaveURL(vaultUrl);
+    await expect(page.locator('[data-os-slide-over="true"]')).toHaveCount(0);
+    await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(0);
+    await expectCollectiblesChrome(page);
+
+    if (process.env.E2E_WALKTHROUGH_DIR) {
+      await expect(page.locator('[data-collectibles-loading]')).toHaveCount(0);
+      await expect.poll(() => page.evaluate(vaultEntranceSettled)).toBe(true);
+      await still(page, 'collectibles-after-open-390');
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expectCollectiblesChrome(page);
+      await expect.poll(() => page.evaluate(vaultEntranceSettled)).toBe(true);
+      await still(page, 'collectibles-after-open-1280');
+    }
   });
 });
