@@ -232,7 +232,6 @@ import {
   usePlaceDepth,
   usePostThreadLayer,
 } from '@/features/home/post-thread-layer';
-import { ThreadFoldLink } from '@/features/home/thread-fold-button';
 import {
   getPlaceHistoryGuard,
   nativeHistoryReplaceState,
@@ -284,7 +283,7 @@ function LayerProbe({ apiRef }: { apiRef: { current: LayerApi | null } }) {
 
 /** Mirrors post-card Read then Reply onto the place trail. */
 function CardReplyProbe({ post }: { post: PostRow }) {
-  const { openFeedRead, openPostThread, feedReadOpen } = usePostThreadLayer();
+  const { openFeedRead, openPostThread } = usePostThreadLayer();
   const href = personalPostPath(post.accountId, post.postId);
   const [replyError, setReplyError] = useState<string | null>(null);
   return createElement(
@@ -317,20 +316,6 @@ function CardReplyProbe({ post }: { post: PostRow }) {
         },
       },
       'Reply'
-    ),
-    createElement(ThreadFoldLink, {
-      href,
-      root: post,
-      children: createElement(
-        'span',
-        { 'data-testid': 'card-fold' },
-        'Open thread'
-      ),
-    }),
-    createElement(
-      'span',
-      { 'data-testid': 'card-read-open' },
-      feedReadOpen(`${post.accountId}:${post.postId}`) ? 'yes' : 'no'
     ),
     replyError
       ? createElement('span', { 'data-testid': 'card-reply-error' }, replyError)
