@@ -91,7 +91,7 @@ describe('remaining place reads', () => {
     expect(layer).toContain('beginHistoryBack');
     expect(layer).toContain('readHistorySeatKind');
     expect(layer).toContain(
-      'schedulePlaceHistoryGo(-steps, finish, liveStack.length)'
+      'scheduleBuriedPlaceClose(steps, liveStack.length, finish)'
     );
   });
 

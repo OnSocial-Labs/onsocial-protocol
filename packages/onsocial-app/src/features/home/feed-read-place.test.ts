@@ -91,7 +91,7 @@ describe('feed read place', () => {
     expect(layer).toContain('feedReadOpen');
     expect(layer).toContain('closeFeedRead');
     expect(layer).toContain(
-      'schedulePlaceHistoryGo(-steps, finish, liveStack.length)'
+      'scheduleBuriedPlaceClose(steps, liveStack.length, finish)'
     );
     expect(layer).toContain(
       'const matchIndex = liveStack.findIndex((entry) =>\n        sameFeedRead(entry, face)\n      );'

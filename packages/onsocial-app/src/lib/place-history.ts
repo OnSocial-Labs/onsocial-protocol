@@ -641,6 +641,21 @@ function settlePlaceHistoryPop(guard: PlaceHistoryGuard): void {
 }
 
 /**
+ * Buried place-entry close (catalog list under essay, etc.).
+ * Always jump when `steps > 0` — including after reclaim abandoned ownership
+ * (depth 0, keys gone). Returns false only when there is nothing to peel.
+ */
+export function scheduleBuriedPlaceClose(
+  steps: number,
+  seatCount: number,
+  apply: () => void
+): boolean {
+  if (steps <= 0) return false;
+  schedulePlaceHistoryGo(-steps, apply, seatCount);
+  return true;
+}
+
+/**
  * One in-flight `history.go`. A later rewrite replaces the apply step.
  * A longer jump in the same direction is issued when this pop lands —
  * a second `go` from the same entry would walk past the underlay.

@@ -123,6 +123,7 @@ import {
   alignPlaceHistory,
   applyPlaceTrailHistory,
   restorePlaceStackHistory,
+  scheduleBuriedPlaceClose,
   schedulePlaceHistoryGo,
   beginHistoryBack,
   clearPlaceLayer,
@@ -1826,10 +1827,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
       // One history entry per mounted place seat. After reclaim abandons
       // ownership (depth 0), those seats still exist — pop them by count.
-      if (steps > 0) {
-        schedulePlaceHistoryGo(-steps, finish, liveStack.length);
-        return;
-      }
+      if (scheduleBuriedPlaceClose(steps, liveStack.length, finish)) return;
       finish();
     },
     [applyDiscoverQueryRepair, closePostThread]
