@@ -204,6 +204,7 @@ test.describe('feed read on the place stack', () => {
     await reader.getByRole('link', { name: "View Alice's profile" }).click();
     await expect(page).toHaveURL(/\/@alice\.near/);
     await expect(reader).toBeHidden();
+    await stillParkedProfile(page);
     await page.goBack();
     await expect(page).toHaveURL(/\/home\/?$/);
     await expect(reader).toBeVisible();
@@ -287,6 +288,23 @@ test.describe('feed read on the place stack', () => {
     await expect(page).toHaveURL(/\/discover\/?$/);
   });
 });
+
+/** Evidence only. Same opt-in as the other walkthrough stills. */
+async function stillParkedProfile(page: Page) {
+  const dir = process.env.E2E_WALKTHROUGH_DIR;
+  if (!dir) return;
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      })
+  );
+  await page.screenshot({
+    path: `${dir}/profile-hop-parked-390.png`,
+    animations: 'disabled',
+  });
+}
 
 async function placeLayerFlag(page: Page): Promise<boolean> {
   return page.evaluate(

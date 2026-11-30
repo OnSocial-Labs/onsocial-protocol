@@ -1804,7 +1804,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         } else if (below.length === 0) {
           setPlaceHistoryTop(null, 0);
         } else {
-          setPlaceHistoryTop(placeLayerHref(below[below.length - 1]!), below.length);
+          setPlaceHistoryTop(
+            placeLayerHref(below[below.length - 1]!),
+            below.length
+          );
         }
         for (let i = 0; i < fixedAbove.length; i++) {
           const entry = fixedAbove[i]!;
@@ -2185,10 +2188,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         } else {
           const depth = readPlaceLayerDepth();
           const liveTop = stackRef.current[stackRef.current.length - 1];
-          setPlaceHistoryTop(
-            liveTop ? placeLayerHref(liveTop) : null,
-            depth
-          );
+          setPlaceHistoryTop(liveTop ? placeLayerHref(liveTop) : null, depth);
         }
         return;
       }
@@ -2255,10 +2255,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const path = href.split(/[?#]/)[0] ?? href;
       const underlay = underlayPathRef.current;
       ensurePostThreadParkedStyle();
-      setProfileHop(path);
-      pendingHopRestoreRef.current = true;
-      // Keep the post mounted. Drop only its history flag so the portfolio
-      // sits on the feed entry; Back lands here and the post is shown again.
+      // Full-page `/@id/collectibles` is the next screen, not a parked hop.
+      if (!/^\/@[^/]+\/collectibles\/?$/.test(path)) {
+        setProfileHop(path);
+        pendingHopRestoreRef.current = true;
+      }
+      // Drop the place history flag, then open the next page. A profile hop
+      // stays mounted underneath. A vault leave skips that hop, so the
+      // underlay clear unmounts Read and Drop.
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
       if (typeof window !== 'undefined' && depth > 1) {
@@ -2418,8 +2422,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       return next;
     });
   }, []);
-  const topReadId =
-    topOpen && topPlace?.kind === 'read' ? topPlace.id : null;
+  const topReadId = topOpen && topPlace?.kind === 'read' ? topPlace.id : null;
   const readDockVisible =
     writePinned || topReadThreadOpen(topReadId, readThreads);
 
