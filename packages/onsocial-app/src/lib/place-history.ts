@@ -170,6 +170,9 @@ export function reclaimTopPlaceEntry(): boolean {
   } finally {
     endPlaceHistoryWrite();
   }
+  // Foreign replace synced kind from the keyless entry (underlay). This seat
+  // is ours again — Back must peel it as place, not fall through to routing.
+  topSeatKind = 'place';
   return true;
 }
 
