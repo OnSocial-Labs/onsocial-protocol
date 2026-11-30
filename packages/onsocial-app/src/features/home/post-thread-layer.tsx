@@ -2256,19 +2256,37 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const underlay = underlayPathRef.current;
       ensurePostThreadParkedStyle();
       // Full-page `/@id/collectibles` is the next screen, not a parked hop.
-      if (!/^\/@[^/]+\/collectibles\/?$/.test(path)) {
+      const vaultLeave = /^\/@[^/]+\/collectibles\/?$/.test(path);
+      if (!vaultLeave) {
         setProfileHop(path);
         pendingHopRestoreRef.current = true;
       }
       // Drop the place history flag, then open the next page. A profile hop
-      // stays mounted underneath. A vault leave skips that hop, so the
-      // underlay clear unmounts Read and Drop.
+      // stays mounted underneath. A vault leave skips that hop. When the
+      // vault is the underlay, clearPlaceLayer lands on that same path so the
+      // pathname≠underlay unmount never runs (and Next’s pathname can lag the
+      // history replace). Always clear the place stack on a vault leave.
+      const finishVaultOrPush = () => {
+        if (vaultLeave) {
+          setStack([]);
+          setClosingId(null);
+          underlayPathRef.current = null;
+          setUnderlayPath(null);
+          setProfileHop(null);
+          setSawProfileHop(false);
+          pendingHopRestoreRef.current = false;
+          if (typeof window !== 'undefined') {
+            setPlaceHistoryTop(null, 0);
+          }
+        }
+        if (path !== pathname) router.push(href);
+      };
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
       if (typeof window !== 'undefined' && depth > 1) {
         schedulePlaceHistoryGo(-depth, () => {
           setPlaceHistoryTop(null, 0);
-          if (path !== pathname) router.push(href);
+          finishVaultOrPush();
         });
         return;
       }
@@ -2277,7 +2295,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       } else {
         setPlaceHistoryTop(null, 0);
       }
-      if (path !== pathname) router.push(href);
+      finishVaultOrPush();
     },
     [pathname, router]
   );

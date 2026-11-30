@@ -237,7 +237,7 @@ export const OS_LEAVE_MAP = [
     dockBack: true,
     parent: '/@[accountId]?tab=collection',
     verdict: 'matches',
-    note: 'Opened from this face, dock Back returns to that screen (the Collectibles drawer when that opened the vault). Otherwise this face’s Collectibles drawer. A vault opened from another face does not return there.',
+    note: 'Dock Back leaves to the previous screen in this tab (Drops, Home, the Collectibles drawer, or another face). Cold open falls back to this face’s Collectibles drawer. Place overlays on the trail are skipped. A live drop keeps closePostThread for dock Back.',
   },
   {
     id: 'collectibles-play-loading',
