@@ -223,8 +223,9 @@ test.describe('guild page', () => {
     await gotoApp(page, GUILD_E2E_PATH);
 
     const post = page
-      .getByRole('article')
-      .filter({ hasText: GUILD_E2E_FEED_TEXT });
+      .locator('.home-feed-list article')
+      .filter({ hasText: GUILD_E2E_FEED_TEXT })
+      .first();
     const dock = settledNode(page, '.portfolio-summon-dock');
     const dockBack = dock.getByRole('button', { name: 'Back', exact: true });
     await expect(post).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
