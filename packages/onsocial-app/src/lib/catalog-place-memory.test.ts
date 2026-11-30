@@ -110,6 +110,29 @@ describe('catalog place memory', () => {
     });
   });
 
+  it('persist keeps a negative offset when the noted row was scrolled past', () => {
+    notePlaceRow('drops:live', 'night-drive', {
+      anchorTop: 96,
+      top: 200,
+      now: 1_000,
+    });
+    applyCatalogPlacePersist(
+      'drops:live',
+      {
+        top: 600,
+        noted: { key: 'night-drive', top: 96 },
+        notedMountedTop: -304,
+        visible: { key: 'gate-pass', top: 12 },
+      },
+      1_100
+    );
+    expect(peekPlaceMemory('drops:live', 1_100)).toMatchObject({
+      top: 600,
+      anchorKey: 'night-drive',
+      anchorTop: -304,
+    });
+  });
+
   it('persist with no scroller node keeps the noted row and offset', () => {
     notePlaceRow('drops:live', 'night-drive', {
       anchorTop: 88,

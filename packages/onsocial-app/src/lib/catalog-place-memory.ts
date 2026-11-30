@@ -6,7 +6,10 @@ export type CatalogPlaceMemory = {
   top: number;
   /** Catalog row id (`data-catalog-key`) — preferred restore. */
   anchorKey: string | null;
-  /** Viewport offset of that row when remembered. */
+  /**
+   * Viewport offset of that row when remembered.
+   * Negative means the row sits above the scroller (scrolled past).
+   */
   anchorTop: number;
   at: number;
 };
@@ -68,7 +71,7 @@ export function writePlaceMemory(
   const anchorTopRaw = next.anchorTop;
   const anchorTop =
     typeof anchorTopRaw === 'number' && Number.isFinite(anchorTopRaw)
-      ? Math.max(0, Math.round(anchorTopRaw))
+      ? Math.round(anchorTopRaw)
       : anchorKey && prev?.anchorKey === anchorKey
         ? prev.anchorTop
         : 0;
@@ -86,7 +89,7 @@ export function writePlaceScroll(
 
 /**
  * Remember the catalog row this leave opened (drop / listing).
- * Pass the row’s viewport offset at tap when known; 0 only when unread.
+ * Pass the row’s viewport offset at tap when known (signed); 0 only when unread.
  */
 export function notePlaceRow(
   placeKey: string,
@@ -104,9 +107,7 @@ export function notePlaceRow(
   const prev = peekPlaceMemory(place, now);
   const raw = opts?.anchorTop;
   const anchorTop =
-    typeof raw === 'number' && Number.isFinite(raw)
-      ? Math.max(0, Math.round(raw))
-      : 0;
+    typeof raw === 'number' && Number.isFinite(raw) ? Math.round(raw) : 0;
   writePlaceMemory(
     place,
     {
@@ -121,7 +122,8 @@ export function notePlaceRow(
 /**
  * Persist catalog place on leave / remount.
  * Never replaces a noted row with a different visible row. May refresh the
- * noted row’s own offset when it is still mounted; otherwise keeps it.
+ * noted row’s own offset when it is still mounted, including a negative
+ * offset after the reader scrolls past it. Otherwise keeps the stored offset.
  */
 export function applyCatalogPlacePersist(
   key: string,
@@ -146,7 +148,7 @@ export function applyCatalogPlacePersist(
         {
           top,
           anchorKey: args.noted.key,
-          anchorTop: Math.max(0, Math.round(args.notedMountedTop)),
+          anchorTop: Math.round(args.notedMountedTop),
         },
         now
       );
