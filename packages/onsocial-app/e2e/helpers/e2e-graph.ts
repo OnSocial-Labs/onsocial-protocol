@@ -75,6 +75,18 @@ export async function setE2eGraphGuild(
   await setE2eGraphCookie(page, { guild });
 }
 
+/**
+ * Alice GroupFeed rows. No-op unless a guild cookie is already set, so a
+ * guest feed still SSR-misses and `page.route` owns the rows.
+ */
+export async function setE2eGraphGuildFeed(page: Page): Promise<void> {
+  const existing = (await page.context().cookies()).find(
+    (cookie) => cookie.name === E2E_GRAPH_COOKIE
+  );
+  if (!parseE2eGraphCookie(existing?.value).guild) return;
+  await setE2eGraphCookie(page, { guildFeed: 'alice' });
+}
+
 /** Opt SSR + BFF into a market fixture. Omit for the shop SSR-miss test. */
 export async function setE2eGraphMarket(
   page: Page,

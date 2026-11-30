@@ -5,7 +5,7 @@
  *
  * Tests opt in with cookie `onsocial.e2e.graph`
  * (`catalog=night-roads`, `vault=default`, `hub=catalog`, `guild=empty`,
- * `market=shop`, `market=window`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `articles=window`, or combined).
+ * `market=shop`, `market=window`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `articles=window`, `guildFeed=alice`, or combined).
  * No cookie → live indexer / existing `page.route` only (SSR miss still works).
  */
 
@@ -61,6 +61,11 @@ export type E2eGraphCookieValue = {
    * the app (`E2E_GRAPH_STUBS=1`).
    */
   thread?: 'alpha';
+  /**
+   * Alice guild post on GroupFeed. Only applies together with `guild`.
+   * `guild` alone keeps the empty SSR feed.
+   */
+  guildFeed?: 'alice';
 };
 
 const TWO_NEAR_YOCTO = '2000000000000000000000000';
@@ -146,6 +151,7 @@ export function parseE2eGraphCookie(
     parsed.profile = profile;
   }
   if (params.get('thread') === 'alpha') parsed.thread = 'alpha';
+  if (params.get('guildFeed') === 'alice') parsed.guildFeed = 'alice';
   return parsed;
 }
 
@@ -169,6 +175,7 @@ export function serializeE2eGraphCookie(opts: E2eGraphCookieValue): string {
   if (opts.articles) params.set('articles', opts.articles);
   if (opts.profile) params.set('profile', opts.profile);
   if (opts.thread) params.set('thread', opts.thread);
+  if (opts.guildFeed) params.set('guildFeed', opts.guildFeed);
   return params.toString();
 }
 
@@ -228,6 +235,24 @@ export function isGroupsByIdsQuery(query: string): boolean {
 
 export function isGroupFeedQuery(query: string): boolean {
   return query.includes('GroupFeed') || query.includes('FilteredGroupFeed');
+}
+
+/** Same card as `GUILD_E2E_FEED_ROWS`. One row so SSR and the helper cannot drift. */
+export const E2E_GUILD_FEED_TEXT = 'Guild update from Alice.';
+
+export function e2eGuildFeedStubRows() {
+  return [
+    {
+      accountId: 'alice.testnet',
+      postId: 'guild-loading',
+      value: JSON.stringify({ text: E2E_GUILD_FEED_TEXT }),
+      blockHeight: 1,
+      blockTimestamp: 1_700_000_000_000,
+      receiptId: 'guild-loading-e2e',
+      isGroupContent: true,
+      groupId: E2E_GUILD_ID,
+    },
+  ];
 }
 
 export function isGroupMembershipForQuery(query: string): boolean {
@@ -1618,7 +1643,12 @@ export function resolveE2eGraphStub(opts: {
     return { data: { groupsCurrent: e2eGuildCurrentRows(parsed.guild) } };
   }
   if (parsed.guild && isGroupFeedQuery(opts.query)) {
-    return { data: { postsCurrent: [] } };
+    return {
+      data: {
+        postsCurrent:
+          parsed.guildFeed === 'alice' ? e2eGuildFeedStubRows() : [],
+      },
+    };
   }
   if (parsed.guild && isGroupMembershipForQuery(opts.query)) {
     const viewerId =

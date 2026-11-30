@@ -229,6 +229,9 @@ test.describe('guild page', () => {
     const dock = settledNode(page, '.portfolio-summon-dock');
     const dockBack = dock.getByRole('button', { name: 'Back', exact: true });
     await expect(post).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      page.getByRole('button', { name: 'Leave guild' })
+    ).toBeVisible();
     await expect
       .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
       .toBe('1');
