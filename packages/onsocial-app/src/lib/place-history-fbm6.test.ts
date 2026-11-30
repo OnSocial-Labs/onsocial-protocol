@@ -272,7 +272,9 @@ type LayerApi = ReturnType<typeof usePostThreadLayer> & { depth: number };
 function LayerProbe({ apiRef }: { apiRef: { current: LayerApi | null } }) {
   const layer = usePostThreadLayer();
   const depth = usePlaceDepth();
-  apiRef.current = { ...layer, depth };
+  useEffect(() => {
+    apiRef.current = { ...layer, depth };
+  }, [apiRef, layer, depth]);
   return createElement(
     'div',
     { 'data-testid': 'layer-probe' },
