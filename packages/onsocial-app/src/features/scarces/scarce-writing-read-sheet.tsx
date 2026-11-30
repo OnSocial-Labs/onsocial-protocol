@@ -667,9 +667,7 @@ export function WritingReadSheet({
     footer == null && essay && !connectLocked ? (
       <ArticleReadFooter
         post={essay}
-        onReply={
-          ownsLocalThread ? () => setLocalThreadOpen(true) : undefined
-        }
+        onReply={ownsLocalThread ? () => setLocalThreadOpen(true) : undefined}
       />
     ) : null;
   const postFooter = footer != null && !connectLocked ? footer : articleFooter;
@@ -741,7 +739,15 @@ export function WritingReadSheet({
         replyOpen ? ' feed-face-thread' : ''
       }`}
       contentClassName="feed-article-slide-body"
-      footer={resolvedFooter}
+      footer={
+        onClickCapture && resolvedFooter ? (
+          <div style={{ display: 'contents' }} onClickCapture={onClickCapture}>
+            {resolvedFooter}
+          </div>
+        ) : (
+          resolvedFooter
+        )
+      }
       pane={replyPane}
     >
       <ArticleReadProgress progress={progress} />

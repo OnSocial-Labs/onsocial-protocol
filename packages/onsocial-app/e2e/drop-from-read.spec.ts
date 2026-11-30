@@ -201,7 +201,7 @@ test.describe('drop opened over a Read', () => {
     await still(page, 'read-after-back-1280');
   });
 
-  test('Open Collectibles from a stacked drop unmounts Read and Drop', async ({
+  test('Open Collectibles from a stacked drop parks Read and Drop', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -224,8 +224,9 @@ test.describe('drop opened over a Read', () => {
       `${vaultPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?$`
     );
     await expect(page).toHaveURL(vaultUrl);
-    await expect(page.locator('[data-os-slide-over="true"]')).toHaveCount(0);
-    await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(0);
+    // Parked under the vault so one Back restores the drop, then the Read.
+    await expect(page.locator('[data-os-slide-over="true"]')).not.toBeVisible();
+    await expect(page.locator('[data-drop-layer-sheet]')).not.toBeVisible();
     await expectCollectiblesChrome(page);
 
     if (process.env.E2E_WALKTHROUGH_DIR) {

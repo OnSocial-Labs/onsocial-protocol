@@ -32,7 +32,7 @@ const VAULT = `/@${OWNER}/collectibles`;
 const DRAWER = `/@${OWNER}?tab=collection`;
 
 test.describe('collectibles vault leave', () => {
-  test('Open Collectibles from a drop on the vault unmounts and Back returns to Drops', async ({
+  test('Open Collectibles parks a drop from Drops, and Back returns to Drops', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -58,7 +58,8 @@ test.describe('collectibles vault leave', () => {
     await expect(openCollectibles).toHaveAttribute('href', VAULT);
     await openCollectibles.click();
     await expect(page).toHaveURL(new RegExp(`${VAULT}/?$`));
-    await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(0);
+    // The drop stays mounted under the vault so one Back can restore it.
+    await expect(page.locator('[data-drop-layer-sheet]')).not.toBeVisible();
     await expectCollectiblesChrome(page);
 
     // Second Open Collectibles from a drop already seated on this vault.

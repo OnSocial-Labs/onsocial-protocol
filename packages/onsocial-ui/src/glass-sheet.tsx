@@ -1719,13 +1719,16 @@ export function GlassSheet({
     // Only a closed or covered sheet leaves the tree. Waiting for the hug
     // slide made the name field inert while Playwright typed, then the
     // controlled value was wiped.
-    if (!open || !overlayTop) {
+    // A place sheet parked under the next page stays mounted and must not
+    // take clicks or the accessibility tree from that page.
+    const parked = root.classList.contains('post-thread-sheet-parked');
+    if (!open || !overlayTop || parked) {
       root.inert = true;
       return;
     }
     if (root.style.visibility === 'hidden') return;
     root.inert = false;
-  }, [band, open, overlayTop]);
+  }, [band, open, overlayTop, rootClassName]);
 
   useLayoutEffect(() => {
     if (!mounted) {
@@ -1771,7 +1774,12 @@ export function GlassSheet({
       data-sizing={sizing}
       data-sheet-leaving={!open && mounted ? 'true' : undefined}
       data-sheet-top={open && overlayTop ? 'true' : undefined}
-      inert={!open && mounted ? true : undefined}
+      inert={
+        (!open && mounted) ||
+        rootClassName?.includes('post-thread-sheet-parked')
+          ? true
+          : undefined
+      }
       ref={rootRef}
       data-keep-dock={keepDock ? 'true' : undefined}
       style={{
@@ -1819,7 +1827,11 @@ export function GlassSheet({
       <div
         ref={panelRef}
         role="dialog"
-        aria-modal={band ? undefined : true}
+        aria-modal={
+          band || rootClassName?.includes('post-thread-sheet-parked')
+            ? undefined
+            : true
+        }
         aria-labelledby={ariaLabelledBy}
         className={cn(
           'glass-sheet-panel',
