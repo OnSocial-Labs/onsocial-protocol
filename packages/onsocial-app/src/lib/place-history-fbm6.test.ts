@@ -318,11 +318,15 @@ function CardReplyProbe({ post }: { post: PostRow }) {
       },
       'Reply'
     ),
-    createElement(
-      ThreadFoldLink,
-      { href, root: post },
-      createElement('span', { 'data-testid': 'card-fold' }, 'Open thread')
-    ),
+    createElement(ThreadFoldLink, {
+      href,
+      root: post,
+      children: createElement(
+        'span',
+        { 'data-testid': 'card-fold' },
+        'Open thread'
+      ),
+    }),
     createElement(
       'span',
       { 'data-testid': 'card-read-open' },
