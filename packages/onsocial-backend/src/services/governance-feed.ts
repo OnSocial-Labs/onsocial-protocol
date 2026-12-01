@@ -1057,10 +1057,15 @@ async function fetchDaoGovernanceFeed(daoAccountId: string): Promise<{
 
     void indexDaoMembershipsFromPolicy(daoAccountId, daoPolicy);
 
+    // Sputnik's get_last_proposal_id returns the next id (count). Highest
+    // existing on-chain proposal id is lastProposalId - 1.
+    const highestProposalId =
+      typeof lastProposalId === 'number' && lastProposalId > 0
+        ? lastProposalId - 1
+        : null;
     const behindChain =
-      typeof lastProposalId === 'number' &&
-      lastProposalId >= 0 &&
-      (maxPersistedId === null || maxPersistedId < lastProposalId);
+      highestProposalId !== null &&
+      (maxPersistedId === null || maxPersistedId < highestProposalId);
     const syncing =
       !syncCompleted || behindChain || isDaoProposalsSyncInFlight(daoAccountId);
 
@@ -1098,11 +1103,11 @@ async function fetchDaoGovernanceFeed(daoAccountId: string): Promise<{
       .filter((item): item is PublicGovernanceApplication => item !== null);
 
     const gapItems =
-      typeof lastProposalId === 'number' && lastProposalId >= 0
+      highestProposalId !== null
         ? buildMissingProposalFeedItems(
             daoAccountId,
             snapshotsById,
-            lastProposalId
+            highestProposalId
           )
         : [];
 
@@ -1119,8 +1124,12 @@ async function fetchDaoGovernanceFeed(daoAccountId: string): Promise<{
         )
     );
 
-    if (typeof lastProposalId === 'number' && lastProposalId >= 0) {
-      for (let proposalId = 0; proposalId <= lastProposalId; proposalId += 1) {
+    if (highestProposalId !== null) {
+      for (
+        let proposalId = 0;
+        proposalId <= highestProposalId;
+        proposalId += 1
+      ) {
         scannedProposalIds.add(proposalId);
       }
     }

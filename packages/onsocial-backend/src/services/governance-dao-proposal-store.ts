@@ -40,6 +40,9 @@ export type StoredDaoProposalRow = {
 };
 
 function normalizeProposalId(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
   const proposalId = typeof value === 'number' ? value : Number(value);
   if (!Number.isInteger(proposalId) || proposalId < 0) {
     return null;
@@ -119,8 +122,7 @@ export async function getMaxPersistedProposalId(
     [daoAccountId]
   );
 
-  const maxId = Number(result.rows[0]?.max_id);
-  return Number.isInteger(maxId) && maxId >= 0 ? maxId : null;
+  return normalizeProposalId(result.rows[0]?.max_id);
 }
 
 export async function loadAllDaoProposalSnapshots(
