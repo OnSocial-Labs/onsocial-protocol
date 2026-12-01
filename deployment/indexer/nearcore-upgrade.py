@@ -67,6 +67,35 @@ def with_swap_hold(decision: str, held: bool) -> str:
     return decision
 
 
+def is_protocol_behind(local: int | None, public: int | None) -> bool:
+    """True when both RPCs answered and the public chain protocol is ahead."""
+    return (
+        local is not None
+        and public is not None
+        and public > local
+    )
+
+
+def cargo_build_uses_locked(*, pin_rewritten: bool) -> bool:
+    """``--locked`` only when Cargo.toml already matched the target tag.
+
+    Rewriting ``rev`` invalidates Cargo.lock until the next resolve; forcing
+    ``--locked`` would fail every auto-bump before the lock is regenerated.
+    """
+    return not pin_rewritten
+
+
+def staged_database_upgrade(meta: dict) -> bool:
+    """Fail closed: a missing key means hold (legacy staged meta).
+
+    Older builds wrote STAGED_META without ``database_upgrade``. Treating that
+    as False would auto-swap a DATABASE_UPGRADE binary that was meant to wait.
+    """
+    if "database_upgrade" not in meta:
+        return True
+    return bool(meta["database_upgrade"])
+
+
 def should_swap(
     running: str | None,
     staged: str | None,
@@ -93,12 +122,7 @@ def should_swap(
     # One-way DB schema: never auto-swap. Stage for a watched human swap.
     if database_upgrade:
         return "staged"
-    behind = (
-        local_protocol is not None
-        and public_protocol is not None
-        and public_protocol > local_protocol
-    )
-    if behind:
+    if is_protocol_behind(local_protocol, public_protocol):
         return "swap"
     if not protocol_upgrade and not security_upgrade:
         return "staged"
@@ -191,6 +215,19 @@ def _self_test() -> None:
     assert with_swap_hold("swap", True) == "held"
     assert with_swap_hold("swap", False) == "swap"
     assert with_swap_hold("staged", True) == "staged"
+    # --protocol-check uses local (not a stale local_protocol name).
+    assert is_protocol_behind(88, 89) is True
+    assert is_protocol_behind(89, 89) is False
+    assert is_protocol_behind(None, 89) is False
+    assert is_protocol_behind(88, None) is False
+    # Pin rewrite must unlock cargo; already-at-tag builds stay --locked.
+    assert cargo_build_uses_locked(pin_rewritten=True) is False
+    assert cargo_build_uses_locked(pin_rewritten=False) is True
+    # Legacy STAGED_META without the key must not auto-swap.
+    assert staged_database_upgrade({}) is True
+    assert staged_database_upgrade({"tag": "2.15.0-rc.1"}) is True
+    assert staged_database_upgrade({"database_upgrade": True}) is True
+    assert staged_database_upgrade({"database_upgrade": False}) is False
     releases = [
         {
             "tag_name": "2.14.0-rc.4",
@@ -322,6 +359,11 @@ def _start_build(
     if not CARGO_TOML.exists():
         print("indexer source is missing, cannot build")
         return
+    pins = re.findall(r'rev = "(2\.[^"]+)"', CARGO_TOML.read_text())
+    pin_rewritten = bool(pins) and any(pin != tag for pin in pins)
+    locked_flag = (
+        "--locked " if cargo_build_uses_locked(pin_rewritten=pin_rewritten) else ""
+    )
     script = f"""
 set -euo pipefail
 cd {SRC}
@@ -340,7 +382,7 @@ print(f"nearcore pin {{pins[0]}} -> {tag}")
 PY
 export PATH="/root/.cargo/bin:$PATH"
 export CARGO_TERM_COLOR=never
-cargo build --locked --release --features nearcore
+cargo build {locked_flag}--release --features nearcore
 install -d -m 755 {STAGED_DIR}
 install -m 755 target/release/{BINARY_NAME} {STAGED_DIR}/{BINARY_NAME}-{tag}
 python3 - <<'PY'
@@ -404,6 +446,7 @@ def _maybe_swap() -> str:
     running = _running_rev()
     _, public_protocol = _rpc_protocol(PUBLIC_RPC_URL)
     local_protocol = _local_protocol()
+    db_upgrade = staged_database_upgrade(meta) if staged else False
     decision = should_swap(
         str(running) if running else None,
         str(staged) if staged else None,
@@ -412,17 +455,17 @@ def _maybe_swap() -> str:
         _lag(),
         bool(meta.get("protocol_upgrade")),
         bool(meta.get("security_upgrade")),
-        bool(meta.get("database_upgrade")),
+        db_upgrade,
     )
     print(
         f"swap={decision} running={running} staged={staged} "
         f"protocol={local_protocol}/{public_protocol} lag={_lag()} "
-        f"db_upgrade={bool(meta.get('database_upgrade'))}"
+        f"db_upgrade={db_upgrade}"
     )
     decision = with_swap_hold(decision, SWAP_HOLD.exists())
     if decision == "held":
         print("swap held until the hold file is removed")
-    elif decision == "staged" and bool(meta.get("database_upgrade")):
+    elif decision == "staged" and db_upgrade:
         print(
             "database upgrade staged only; swap after a near-home snapshot "
             "(or accept the one-way DB_VERSION bump)"
@@ -448,12 +491,7 @@ def main() -> None:
     if args.protocol_check:
         local = _local_protocol()
         _, public_protocol = _rpc_protocol(PUBLIC_RPC_URL)
-        behind = (
-            local is not None
-            and public_protocol is not None
-            and public_protocol > local_protocol
-        )
-        if not behind:
+        if not is_protocol_behind(local, public_protocol):
             print("protocol current")
             return
         decision = _maybe_swap()
