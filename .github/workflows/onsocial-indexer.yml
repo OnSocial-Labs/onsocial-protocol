@@ -70,18 +70,18 @@ jobs:
           echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
 
       - name: Cargo check (default features)
-        run: cargo check --all-targets
+        run: cargo check --locked --all-targets
 
       - name: Cargo test (default features)
-        run: cargo test
+        run: cargo test --locked
 
       # The nearcore-enabled build: embeds neard via near-indexer. Verifies
       # the pinned nearcore rev still compiles with our runner and that the
       # rustls pin keeps the dependency graph resolvable.
       - name: Cargo check (nearcore feature)
-        run: cargo check --features nearcore --all-targets
+        run: cargo check --locked --features nearcore --all-targets
 
       # Includes the fixture round-trip: a real testnet block must decode
       # identically through the neardata codec and the StreamerMessage shim.
       - name: Cargo test (nearcore feature)
-        run: cargo test --features nearcore
+        run: cargo test --locked --features nearcore

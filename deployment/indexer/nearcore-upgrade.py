@@ -3,10 +3,14 @@
 
 Every newer testnet release is compiled and staged. The running binary is
 replaced when the staged release says PROTOCOL_UPGRADE or SECURITY_UPGRADE
-and the node is within MAX_SWAP_LAG of the tip, or when the public chain
-protocol is already ahead of this node and a staged binary exists. A
-bugfix release stays staged. A large catch-up is not interrupted unless
-the chain has already moved to a protocol this node cannot speak.
+(and not DATABASE_UPGRADE), the node is within MAX_SWAP_LAG of the tip, or
+when the public chain protocol is already ahead of this node and a staged
+binary exists. DATABASE_UPGRADE releases stay staged: the RocksDB schema
+bump is one-way without the official neard rollback path, so a person must
+swap after a snapshot (or accepting the migration). A bugfix release
+stays staged. A large catch-up is not interrupted unless the chain has
+already moved to a protocol this node cannot speak and the staged release
+has no database upgrade.
 """
 
 from __future__ import annotations
@@ -71,17 +75,24 @@ def should_swap(
     lag: int | None,
     protocol_upgrade: bool,
     security_upgrade: bool = False,
+    database_upgrade: bool = False,
 ) -> str:
     """Return swap, wait_for_sync, staged, or current.
 
     ``staged`` means a newer binary is built and left unused. Bugfix
-    releases stay there until a person swaps them. A protocol or
-    security upgrade waits out a large hole, then swaps on its own
-    once the node is caught up. A chain that has already moved swaps
-    immediately.
+    releases stay there until a person swaps them. DATABASE_UPGRADE
+    releases also stay staged: swapping raises RocksDB DB_VERSION, and
+    restoring ``.previous`` does not undo that without the official neard
+    column drop / set-version / state_snapshot steps. A protocol or
+    security upgrade without a database bump waits out a large hole, then
+    swaps on its own once the node is caught up. A chain that has already
+    moved swaps immediately when there is no database upgrade.
     """
     if not staged or not running or not is_newer(staged, running):
         return "current"
+    # One-way DB schema: never auto-swap. Stage for a watched human swap.
+    if database_upgrade:
+        return "staged"
     behind = (
         local_protocol is not None
         and public_protocol is not None
@@ -108,10 +119,12 @@ def select_testnet_release(releases: list[dict]) -> dict | None:
             continue
         upgrade = bool(re.search(r"PROTOCOL_UPGRADE:\s*TRUE", body))
         security = bool(re.search(r"SECURITY_UPGRADE:\s*TRUE", body))
+        database = bool(re.search(r"DATABASE_UPGRADE:\s*TRUE", body))
         row = {
             "tag": tag,
             "protocol_upgrade": upgrade,
             "security_upgrade": security,
+            "database_upgrade": database,
         }
         if chosen is None or is_newer(tag, chosen["tag"]):
             chosen = row
@@ -147,6 +160,33 @@ def _self_test() -> None:
         should_swap("2.14.0-rc.5", "2.14.0-rc.6", 88, 88, 60_000, False, True)
         == "wait_for_sync"
     )
+    # DATABASE_UPGRADE never auto-swaps, even when the chain protocol is ahead.
+    assert (
+        should_swap(
+            "2.14.0-rc.5",
+            "2.15.0-rc.1",
+            88,
+            89,
+            10,
+            True,
+            False,
+            True,
+        )
+        == "staged"
+    )
+    assert (
+        should_swap(
+            "2.14.0-rc.5",
+            "2.15.0-rc.1",
+            88,
+            88,
+            20,
+            True,
+            False,
+            True,
+        )
+        == "staged"
+    )
     assert should_swap("2.14.0-rc.5", "2.14.0-rc.5", 88, 88, 10, True) == "current"
     assert with_swap_hold("swap", True) == "held"
     assert with_swap_hold("swap", False) == "swap"
@@ -164,12 +204,21 @@ def _self_test() -> None:
             "tag_name": "2.14.0",
             "body": "CODE_COLOR: CODE_GREEN_MAINNET\nPROTOCOL_UPGRADE: FALSE\n",
         },
+        {
+            "tag_name": "2.15.0-rc.1",
+            "body": (
+                "CODE_COLOR: CODE_YELLOW_TESTNET\n"
+                "PROTOCOL_UPGRADE: TRUE\n"
+                "DATABASE_UPGRADE: TRUE\n"
+            ),
+        },
     ]
     chosen = select_testnet_release(releases)
     assert chosen is not None
-    assert chosen["tag"] == "2.14.0-rc.5"
-    assert chosen["protocol_upgrade"] is False
-    assert chosen["security_upgrade"] is True
+    assert chosen["tag"] == "2.15.0-rc.1"
+    assert chosen["protocol_upgrade"] is True
+    assert chosen["database_upgrade"] is True
+    assert chosen["security_upgrade"] is False
     print("self-test ok")
 
 
@@ -261,7 +310,12 @@ def _build_running() -> bool:
     return True
 
 
-def _start_build(tag: str, protocol_upgrade: bool, security_upgrade: bool) -> None:
+def _start_build(
+    tag: str,
+    protocol_upgrade: bool,
+    security_upgrade: bool,
+    database_upgrade: bool = False,
+) -> None:
     if _build_running():
         print(f"build already running for a release, want {tag}")
         return
@@ -286,7 +340,7 @@ print(f"nearcore pin {{pins[0]}} -> {tag}")
 PY
 export PATH="/root/.cargo/bin:$PATH"
 export CARGO_TERM_COLOR=never
-cargo build --release --features nearcore
+cargo build --locked --release --features nearcore
 install -d -m 755 {STAGED_DIR}
 install -m 755 target/release/{BINARY_NAME} {STAGED_DIR}/{BINARY_NAME}-{tag}
 python3 - <<'PY'
@@ -296,6 +350,7 @@ meta = {{
     "tag": "{tag}",
     "protocol_upgrade": {str(protocol_upgrade).lower()},
     "security_upgrade": {str(security_upgrade).lower()},
+    "database_upgrade": {str(database_upgrade).lower()},
     "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     "path": "{STAGED_DIR}/{BINARY_NAME}-{tag}",
 }}
@@ -357,14 +412,21 @@ def _maybe_swap() -> str:
         _lag(),
         bool(meta.get("protocol_upgrade")),
         bool(meta.get("security_upgrade")),
+        bool(meta.get("database_upgrade")),
     )
     print(
         f"swap={decision} running={running} staged={staged} "
-        f"protocol={local_protocol}/{public_protocol} lag={_lag()}"
+        f"protocol={local_protocol}/{public_protocol} lag={_lag()} "
+        f"db_upgrade={bool(meta.get('database_upgrade'))}"
     )
     decision = with_swap_hold(decision, SWAP_HOLD.exists())
     if decision == "held":
         print("swap held until the hold file is removed")
+    elif decision == "staged" and bool(meta.get("database_upgrade")):
+        print(
+            "database upgrade staged only; swap after a near-home snapshot "
+            "(or accept the one-way DB_VERSION bump)"
+        )
     elif decision == "swap":
         _swap(str(staged), Path(str(meta.get("path"))))
     return decision
@@ -389,7 +451,7 @@ def main() -> None:
         behind = (
             local is not None
             and public_protocol is not None
-            and public_protocol > local
+            and public_protocol > local_protocol
         )
         if not behind:
             print("protocol current")
@@ -403,7 +465,8 @@ def main() -> None:
                     "nearcore-upgrade",
                     "-p",
                     "user.err",
-                    f"protocol {local} behind {public_protocol}, no staged swap",
+                    f"protocol {local} behind {public_protocol}, no staged swap "
+                    f"(decision={decision})",
                 ],
                 check=False,
             )
@@ -421,7 +484,8 @@ def main() -> None:
     running = _running_rev()
     print(
         f"latest={latest['tag']} upgrade={latest['protocol_upgrade']} "
-        f"security={latest['security_upgrade']} running={running}"
+        f"security={latest['security_upgrade']} "
+        f"database={latest['database_upgrade']} running={running}"
     )
     if running and not is_newer(latest["tag"], running):
         print("already on the latest testnet release")
@@ -434,6 +498,7 @@ def main() -> None:
         latest["tag"],
         bool(latest["protocol_upgrade"]),
         bool(latest["security_upgrade"]),
+        bool(latest["database_upgrade"]),
     )
 
 
