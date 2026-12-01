@@ -12355,6 +12355,7 @@ a.os-surface-row,
 
   /* DAO org tools — tighter on mobile; trailing · avoids orphaned dots on wrap. */
   .portfolio-dao-tools-inline {
+    container-type: inline-size;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -12404,6 +12405,15 @@ a.os-surface-row,
   .portfolio-dao-tools-link:focus-visible {
     color: rgb(var(--fg-rgb) / 0.96);
     outline: none;
+  }
+
+  .portfolio-dao-tools-gift {
+    /* Same size formula as `.portfolio-payout-mark-icon` (--payout-mark-size). */
+    width: clamp(0.8125rem, 3.6cqi, 1rem);
+    height: clamp(0.8125rem, 3.6cqi, 1rem);
+    margin-right: 0.24rem;
+    flex-shrink: 0;
+    color: var(--signal-reputation, var(--protocol-green, #22c55e));
   }
 
   @media (min-width: 390px) {
@@ -45220,6 +45230,22 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   align-items: center;
 }
 
+.dao-treasury-claim-row {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+}
+
+.dao-treasury-claim-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  flex-shrink: 0;
+  color: var(--signal-reputation, var(--protocol-green, #22c55e));
+}
+
 .dao-edit-publish {
   width: 100%;
   margin-top: 0.55rem;
@@ -47582,7 +47608,8 @@ button.messages-bubble-quote:focus-visible {
   opacity: 0.55;
 }
 
-.ticket-show-pass-code .ticket-show-pass-code-icon:not(.ticket-show-pass-code-tick) {
+.ticket-show-pass-code
+  .ticket-show-pass-code-icon:not(.ticket-show-pass-code-tick) {
   color: rgb(var(--fg-rgb));
   opacity: 0.48;
 }

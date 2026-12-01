@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import {
+  clickPortaledSheetControl,
   expectGlassSheetVisible,
   expectPortfolioIdentityOrSkip,
   gotoApp,
@@ -114,9 +115,10 @@ test.describe('DAO manage shell', () => {
       manageDialog.getByRole('menuitem', { name: /Edit profile/ })
     ).toHaveCount(0);
 
-    await manageDialog
-      .getByRole('button', { name: 'Close', exact: true })
-      .click();
+    await clickPortaledSheetControl(
+      page,
+      manageDialog.getByRole('button', { name: 'Close', exact: true })
+    );
     await expect(manageButton).toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -205,33 +207,8 @@ test.describe('DAO manage shell', () => {
     await expect(page).not.toHaveURL(/\/about(?:\/|$|\?)/);
 
     const close = bio.getByRole('button', { name: 'Close bio' });
-    await expect(close).toBeVisible();
-    // Close is portaled into the horizontal face pager. locator.click()
-    // centers that control, and the mandatory snap settles on Treasury.
-    const hit: {
-      box: { x: number; y: number; width: number; height: number } | null;
-    } = { box: null };
-    let previous = '';
-    await expect
-      .poll(async () => {
-        const next = await close.boundingBox();
-        if (!next) {
-          previous = '';
-          return false;
-        }
-        const key = `${Math.round(next.x)}:${Math.round(next.y)}`;
-        const same = key === previous;
-        previous = key;
-        if (same) hit.box = next;
-        return same;
-      })
-      .toBe(true);
-    const closeBox = hit.box;
-    if (!closeBox) throw new Error('Close bio is not on screen');
-    await page.mouse.click(
-      closeBox.x + closeBox.width / 2,
-      closeBox.y + closeBox.height / 2
-    );
+    // Close is portaled into the horizontal face pager — see clickPortaledSheetControl.
+    await clickPortaledSheetControl(page, close);
     await expect(bio).toHaveCount(0, { timeout: 10_000 });
     await expect(page).toHaveURL((url) => url.pathname === `/@${DAO_ACCOUNT}`);
     await expect(
@@ -283,7 +260,7 @@ test.describe('DAO manage shell', () => {
     await expect(page.locator('.dao-members-slide')).toHaveCount(0);
     await expect(page.locator('[data-os-slide-over="true"]')).toHaveCount(0);
 
-    await membersClose.click();
+    await clickPortaledSheetControl(page, membersClose);
     await expect(membersSheet).toHaveCount(0, { timeout: 10_000 });
 
     await tools.getByRole('button', { name: 'Treasury' }).click();
