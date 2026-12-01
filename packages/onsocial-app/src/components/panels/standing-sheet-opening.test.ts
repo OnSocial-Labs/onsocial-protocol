@@ -20,6 +20,17 @@ describe('StandingSheetOpening soft-open handoff', () => {
     expect(opening).toContain('requestAnimationFrame');
     expect(opening).toContain('listPreview={!live}');
     expect(opening).not.toMatch(/listPreview\s*\n\s*\/>/);
+    // Address bar before layout prop — soft face switch leaves prop on the
+    // landing DAO while /@treasury/standing/… is already in history.
+    expect(opening).toContain(
+      'accountIdFromPath(pathname) || accountIdProp'
+    );
+    expect(opening).not.toContain(
+      'accountIdProp || accountIdFromPath(pathname)'
+    );
+    expect(host).toContain(
+      'accountIdFromPath(pathname) ?? accountId'
+    );
     expect(host).toContain(
       '<StandingSheetOpening accountId={accountId} />'
     );

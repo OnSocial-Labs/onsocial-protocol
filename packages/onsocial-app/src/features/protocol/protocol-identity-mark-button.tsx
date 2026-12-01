@@ -1,6 +1,12 @@
 'use client';
 
-import { useCallback, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   OsHugSheet,
@@ -15,6 +21,11 @@ import {
   GOVERNANCE_DAO_ACCOUNT,
   TREASURY_DAO_ACCOUNT,
 } from '@/lib/app-config';
+import {
+  getBrowserPath,
+  getBrowserPathServerSnapshot,
+  subscribeBrowserPath,
+} from '@/lib/browser-path';
 import { portfolioPath } from '@/lib/overlay-routes';
 import type { ProtocolDaoProposerFlags } from '@/lib/protocol-dao-memberships';
 
@@ -24,7 +35,7 @@ export type ProtocolIdentityMarkTone =
   | 'treasury'
   | 'proposer';
 
-function isAlreadyOnPortfolio(pathname: string, href: string): boolean {
+export function isAlreadyOnPortfolio(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -49,7 +60,15 @@ export function ProtocolIdentityMarkButton({
   actionLabel?: string | null;
 }) {
   const router = useRouter();
-  const pathname = usePathname();
+  const routerPath = usePathname();
+  const browserPath = useSyncExternalStore(
+    subscribeBrowserPath,
+    getBrowserPath,
+    getBrowserPathServerSnapshot
+  );
+  // Soft Governance ↔ Treasury replaceState does not remount the layout;
+  // address bar is the settled face for hiding "View …" on this page.
+  const pathname = browserPath || routerPath;
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const showAction =

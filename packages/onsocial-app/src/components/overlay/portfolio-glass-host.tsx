@@ -29,7 +29,7 @@ import {
   getBrowserPathServerSnapshot,
   subscribeBrowserPath,
 } from '@/lib/browser-path';
-import { parseOverlayPanelKey } from '@/lib/overlay-routes';
+import { accountIdFromPath, parseOverlayPanelKey } from '@/lib/overlay-routes';
 import {
   isOverlayInterceptSlot,
   type OverlaySlotMode,
@@ -238,6 +238,9 @@ export function PortfolioGlassHost({
   );
   // Soft nav updates the address bar before usePathname / @overlay RSC settle.
   const pathname = browserPath || routerPathname;
+  // Protocol face soft-switch replaces history without remounting the layout,
+  // so the prop can lag the settled DAO. Path is source of truth for peeks.
+  const hostAccountId = accountIdFromPath(pathname) ?? accountId;
   const layoutSegments = useSelectedLayoutSegments();
   const panelKey = parseOverlayPanelKey(pathname);
   const overlayPresent = shouldMountPortfolioGlassHost({
@@ -311,14 +314,17 @@ export function PortfolioGlassHost({
   return (
     <OverlayChromeProvider>
       <PortfolioGlassSheet
-        accountId={accountId}
+        accountId={hostAccountId}
         overlayPresent={overlayPresent}
         panelKey={panelKey}
         presentation={sheetPresentation}
       >
         {overlayPresent ? (
           facePeekCover && panelKey ? (
-            <FacePeekOverlayCover accountId={accountId} panelKey={panelKey} />
+            <FacePeekOverlayCover
+              accountId={hostAccountId}
+              panelKey={panelKey}
+            />
           ) : (
             overlay
           )

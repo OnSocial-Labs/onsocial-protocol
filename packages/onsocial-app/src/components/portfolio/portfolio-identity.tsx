@@ -70,6 +70,8 @@ interface PortfolioIdentityProps {
   initialOffers?: OfferRecord[];
   /** First Writing window. Null when that read failed. */
   articlePresence?: boolean | null;
+  /** Protocol pair URL face — SSR both switches to the same kind. */
+  pairActiveAccountId?: string | null;
 }
 
 export function PortfolioIdentity({
@@ -92,6 +94,7 @@ export function PortfolioIdentity({
   openJobs = [],
   initialOffers = [],
   articlePresence = null,
+  pairActiveAccountId = null,
 }: PortfolioIdentityProps) {
   const moodPreview = usePortfolioMoodPreviewOptional();
   const mood = moodPreview?.effectiveMood ?? savedMood;
@@ -167,7 +170,10 @@ export function PortfolioIdentity({
 
       <div className="portfolio-identity-copy">
         {displayKind !== 'org' && isDao && isProtocolFacePairDao(accountId) ? (
-          <PortfolioDaoKindSwitch accountId={accountId} />
+          <PortfolioDaoKindSwitch
+            accountId={accountId}
+            pairActiveAccountId={pairActiveAccountId}
+          />
         ) : displayKind !== 'org' && isDao && kindLabel ? (
           <p className="portfolio-entity-kind">{kindLabel}</p>
         ) : displayKind === 'dao' && profileKindLabel ? (

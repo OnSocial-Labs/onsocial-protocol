@@ -226,6 +226,56 @@ test.describe('protocol face pair', () => {
     ).toBeLessThan(2);
   });
 
+  test('standing after a soft switch names the settled DAO', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoApp(page, `/@${GOVERNANCE}`);
+    await expectPortfolioIdentityOrSkip(page, GOVERNANCE);
+    await waitForPortfolioClientReady(page);
+
+    await faceSwitch(page, 'governance')
+      .getByRole('tab', { name: 'Treasury', exact: true })
+      .click();
+    await expect(page).toHaveURL(
+      new RegExp(`/@${TREASURY.replaceAll('.', '\\.')}/?$`)
+    );
+
+    const stand = page
+      .locator('#protocol-face-treasury')
+      .getByRole('link', { name: /stand with them/i });
+    await expect(stand).toBeVisible({ timeout: 30_000 });
+    await stand.click();
+    await expect(page).toHaveURL(
+      new RegExp(`/@${TREASURY.replaceAll('.', '\\.')}/standing/incoming`)
+    );
+    const sheet = page.getByRole('dialog').or(page.locator('.standing-panel'));
+    await expect(sheet.getByText(/OnSocial Treasury/i).first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(sheet.getByText(/OnSocial Governance/i)).toHaveCount(0);
+  });
+
+  test('sliding away dismisses an open Members drawer', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoApp(page, `/@${GOVERNANCE}`);
+    await expectPortfolioIdentityOrSkip(page, GOVERNANCE);
+    await waitForPortfolioClientReady(page);
+
+    const tools = page.getByRole('navigation', { name: 'DAO tools' });
+    await tools.getByRole('button', { name: 'Members' }).click();
+    const members = page.getByRole('dialog', { name: 'Members' });
+    await expect(members).toBeVisible({ timeout: 30_000 });
+    await expect(members.getByText(/OnSocial Governance/i)).toBeVisible();
+
+    await slideProtocolFace(page, 'treasury');
+    await expect(members).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByRole('main')).toHaveAttribute(
+      'data-page-account',
+      TREASURY
+    );
+  });
+
   test('a shared Treasury link opens Treasury', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoApp(page, `/@${TREASURY}`);

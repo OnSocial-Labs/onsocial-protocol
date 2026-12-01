@@ -40,6 +40,7 @@ export async function PortfolioAccountFace({
   strict = true,
   showEssayLeave = true,
   honorDeepLinks = true,
+  pairActiveAccountId = null,
 }: {
   accountId: string;
   search?: PortfolioAccountFaceSearch;
@@ -48,6 +49,8 @@ export async function PortfolioAccountFace({
   showEssayLeave?: boolean;
   /** `?kind=` / `?proposal=` open Proposals on the landing face only. */
   honorDeepLinks?: boolean;
+  /** Protocol pair URL face — SSR both kind switches to the same selection. */
+  pairActiveAccountId?: string | null;
 }) {
   // Signals and offers share the shell wait so they cannot insert above links.
   const [data, shell, signals, offers, profileRow, articlePresence] =
@@ -174,6 +177,7 @@ export async function PortfolioAccountFace({
           openJobs={openJobs}
           initialOffers={offers}
           articlePresence={articlePresence}
+          pairActiveAccountId={pairActiveAccountId}
         />
 
         {daoEntity.isDao ? null : (

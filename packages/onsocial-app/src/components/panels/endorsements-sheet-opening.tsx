@@ -25,8 +25,8 @@ export function EndorsementsPanelSeat() {
  * Soft-open chrome while `@overlay/(.)endorsements` RSC lags or aborts.
  * Paint the seat on the gesture, then hand off to the live client panel so
  * Endorse / menu / stubbed rows work even when OverlayInterceptRoot never
- * lands. Prefer an explicit accountId from the glass host so the seat
- * paints even when the router pathname still lags the address bar.
+ * lands. Address bar wins over the layout accountId — same soft-URL rule as
+ * StandingSheetOpening (face pair replaceState does not remount layout).
  */
 export function EndorsementsSheetOpening({
   accountId: accountIdProp,
@@ -40,7 +40,7 @@ export function EndorsementsSheetOpening({
     getBrowserPathServerSnapshot
   );
   const pathname = browserPath || routerPath;
-  const accountId = accountIdProp || accountIdFromPath(pathname);
+  const accountId = accountIdFromPath(pathname) || accountIdProp;
   const [live, setLive] = useState(false);
   useEffect(() => {
     const frame = requestAnimationFrame(() => setLive(true));
