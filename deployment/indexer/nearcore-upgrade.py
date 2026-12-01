@@ -86,15 +86,17 @@ def cargo_build_uses_locked(*, pin_rewritten: bool) -> bool:
 
 
 def loosen_rustls_exact_pin(text: str) -> tuple[str, bool]:
-    """Drop a hard ``rustls = "=x.y.z"`` pin to ``"x.y"``.
+    """Drop a hard ``rustls = "=x.y.z"`` (or ``"x.y…"``) pin to ``"*"``.
 
-    Nearcore bumps often move the locked rustls patch; an exact ``=`` pin from
-    the previous release then fails the unlock resolve. Keeping major.minor
-    still rejects a rustls major jump (that still needs a human).
+    The rustls line is only a lockmate for the *current* nearcore rev. On a
+    rev bump the unlock resolve must follow nearcore even across a rustls
+    major (0.23 → 0.24). Already-at-tag builds never call this, so the
+    exact pin stays for ``--locked`` rebuilds. Re-pin from Cargo.lock after
+    a successful bump lands in git.
     """
     updated, count = re.subn(
-        r'(rustls\s*=\s*\{\s*version\s*=\s*")=(\d+)\.(\d+)\.[^"]+(")',
-        r"\1\2.\3\4",
+        r'(rustls\s*=\s*\{\s*version\s*=\s*")=?[^"]+(")',
+        r"\1*\2",
         text,
         count=1,
     )
@@ -269,7 +271,7 @@ def _self_test() -> None:
     assert rewritten is True
     assert bumped.count('rev = "2.15.0-rc.1"') == 2
     assert "2.14.0-rc.5" not in bumped
-    assert 'rustls = { version = "0.23", optional = true }' in bumped
+    assert 'rustls = { version = "*", optional = true }' in bumped
     assert "=0.23.46" not in bumped
     same, again = rewrite_nearcore_pin(bumped, "2.15.0-rc.1")
     assert again is False
@@ -287,7 +289,7 @@ def _self_test() -> None:
         'rustls = { version = "=0.23.46", optional = true }\n'
     )
     assert did is True
-    assert loosened == 'rustls = { version = "0.23", optional = true }\n'
+    assert loosened == 'rustls = { version = "*", optional = true }\n'
     try:
         rewrite_nearcore_pin("no nearcore pins", "2.15.0-rc.1")
         raise AssertionError("expected missing pin to raise")
