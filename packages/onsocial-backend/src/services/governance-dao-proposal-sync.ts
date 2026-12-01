@@ -25,6 +25,7 @@ const BACKFILL_BATCH_PAUSE_MS = 250;
 const LIVE_SYNC_COALESCE_MS = 4_000;
 const OPEN_PROPOSAL_FEED_REFRESH_TTL_MS = 30_000;
 const OPEN_PROPOSAL_BACKGROUND_REFRESH_MS = 60_000;
+const DAO_PROPOSAL_SYNC_SLOW_WARN_MS = 30_000;
 /** Feed first paint: wait this long for sync, then return DB state + syncing. */
 export const DAO_FEED_SYNC_BUDGET_MS = 750;
 
@@ -346,7 +347,15 @@ async function syncProposalRange(
 
     await Promise.all(
       proposals.map((proposal) =>
-        enrichAndPersistProposal(daoAccountId, proposal, { emitNotifications })
+        enrichAndPersistProposal(daoAccountId, proposal, {
+          emitNotifications,
+        }).catch((error: unknown) => {
+          logger.warn(
+            { err: error, daoAccountId, proposalId: proposal.id },
+            'DAO proposal persist failed'
+          );
+          throw error;
+        })
       )
     );
 
@@ -481,8 +490,28 @@ export function kickDaoProposalsSync(daoAccountId: string): Promise<void> {
   const key = daoAccountId.trim().toLowerCase();
   let inFlight = incrementalSyncInFlight.get(key);
   if (!inFlight) {
+    const startedAt = Date.now();
+    logger.info({ daoAccountId: key }, 'DAO proposal incremental sync started');
+    // Observability only: flags a pass that never settles, which otherwise
+    // looks identical to "still syncing" from the outside.
+    const slowTimer = setTimeout(() => {
+      logger.warn(
+        { daoAccountId: key, elapsedMs: Date.now() - startedAt },
+        'DAO proposal incremental sync still running'
+      );
+    }, DAO_PROPOSAL_SYNC_SLOW_WARN_MS);
+    slowTimer.unref();
     inFlight = syncDaoProposalsIncremental(key)
       .then(({ synced, lastProposalId }) => {
+        logger.info(
+          {
+            daoAccountId: key,
+            synced,
+            lastProposalId,
+            ms: Date.now() - startedAt,
+          },
+          'DAO proposal incremental sync finished'
+        );
         if (synced > 0) {
           logger.info(
             { daoAccountId: key, synced, lastProposalId },
@@ -492,11 +521,12 @@ export function kickDaoProposalsSync(daoAccountId: string): Promise<void> {
       })
       .catch((error) => {
         logger.warn(
-          { err: error, daoAccountId: key },
+          { err: error, daoAccountId: key, ms: Date.now() - startedAt },
           'DAO proposal incremental sync failed'
         );
       })
       .finally(() => {
+        clearTimeout(slowTimer);
         incrementalSyncInFlight.delete(key);
       });
     incrementalSyncInFlight.set(key, inFlight);
