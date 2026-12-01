@@ -230,10 +230,10 @@ test.describe('protocol face pair', () => {
   test('standing after a soft switch names the settled DAO', async ({
     page,
   }) => {
-    // The stubbed profile lookup returns an incoming standing count only for
-    // the `links` profile fixture. Without it the Treasury face has no
-    // Standing link to open.
-    await setE2eGraphProfile(page, 'links');
+    // CI runs with a placeholder API key so live graph standing counts 401.
+    // Seed StandingCounts only (leaving DAO names from Sputnik config intact)
+    // so the Treasury face renders its Standing link deterministically.
+    await setE2eGraphProfile(page, 'dao-standing');
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoApp(page, `/@${GOVERNANCE}`);
     await expectPortfolioIdentityOrSkip(page, GOVERNANCE);
