@@ -12407,9 +12407,9 @@ a.os-surface-row,
   }
 
   .portfolio-dao-tools-gift {
-    width: 0.78rem;
-    height: 0.78rem;
-    margin-right: 0.24rem;
+    width: 0.7em;
+    height: 0.7em;
+    margin-right: 0.2em;
     flex-shrink: 0;
     color: var(--signal-reputation, var(--protocol-green, #22c55e));
   }
