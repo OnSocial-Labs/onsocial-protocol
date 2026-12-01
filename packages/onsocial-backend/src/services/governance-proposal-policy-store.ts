@@ -8,6 +8,9 @@ export type PersistedProposalPolicySnapshot = {
 };
 
 function normalizeProposalId(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
   const proposalId = typeof value === 'number' ? value : Number(value);
   if (!Number.isInteger(proposalId) || proposalId < 0) {
     return null;

@@ -436,14 +436,20 @@ export async function syncDaoProposalsIncremental(
     {}
   );
 
-  if (typeof lastProposalId !== 'number' || lastProposalId < 0) {
-    return { synced: 0, lastProposalId: null };
+  // Sputnik's get_last_proposal_id returns the next proposal id (exclusive count).
+  // Valid on-chain proposal ids are 0 .. lastProposalId - 1.
+  if (typeof lastProposalId !== 'number' || lastProposalId <= 0) {
+    return {
+      synced: 0,
+      lastProposalId: lastProposalId === 0 ? 0 : null,
+    };
   }
 
+  const highestProposalId = lastProposalId - 1;
   const maxPersistedId = await getMaxPersistedProposalId(daoAccountId);
   const fromIndex = maxPersistedId === null ? 0 : maxPersistedId + 1;
 
-  if (fromIndex > lastProposalId) {
+  if (fromIndex > highestProposalId) {
     await refreshOpenDaoProposals(daoAccountId);
     await refreshTerminalProposalsMissingResolvedAt(daoAccountId);
     return { synced: 0, lastProposalId };
@@ -456,7 +462,7 @@ export async function syncDaoProposalsIncremental(
   const synced = await syncProposalRange(
     daoAccountId,
     fromIndex,
-    lastProposalId,
+    highestProposalId,
     { emitNotifications }
   );
   await refreshOpenDaoProposals(daoAccountId);
@@ -473,11 +479,14 @@ export async function syncDaoProposalsBackfill(
     {}
   );
 
-  if (typeof lastProposalId !== 'number' || lastProposalId < 0) {
-    return { synced: 0, lastProposalId: null };
+  if (typeof lastProposalId !== 'number' || lastProposalId <= 0) {
+    return {
+      synced: 0,
+      lastProposalId: lastProposalId === 0 ? 0 : null,
+    };
   }
 
-  const synced = await syncProposalRange(daoAccountId, 0, lastProposalId, {
+  const synced = await syncProposalRange(daoAccountId, 0, lastProposalId - 1, {
     emitNotifications: false,
   });
   return { synced, lastProposalId };
@@ -618,8 +627,8 @@ export function startDaoProposalBackfillInBackground(
 
     if (
       typeof lastProposalId !== 'number' ||
-      lastProposalId < 0 ||
-      existingCount >= lastProposalId + 1
+      lastProposalId <= 0 ||
+      existingCount >= lastProposalId
     ) {
       await refreshTerminalProposalsMissingResolvedAt(daoAccountId);
       return;
