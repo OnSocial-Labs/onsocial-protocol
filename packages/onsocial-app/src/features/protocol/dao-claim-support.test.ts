@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/app-config', () => ({
@@ -54,5 +56,32 @@ describe('buildDaoClaimSupportProposalPayload', () => {
       Buffer.from(kind.FunctionCall.actions[0]!.args, 'base64').toString('utf8')
     ) as { amount?: string };
     expect(decoded.amount).toBe('1000000000000000000000000');
+  });
+});
+
+describe('DAO support pot UX contract', () => {
+  const treasurySrc = readFileSync(
+    path.join(process.cwd(), 'src/features/protocol/dao-treasury-sheet.tsx'),
+    'utf8'
+  );
+  const chromeSrc = readFileSync(
+    path.join(
+      process.cwd(),
+      'src/components/portfolio/portfolio-dao-org-chrome.tsx'
+    ),
+    'utf8'
+  );
+
+  it('makes the Support pot row directly clickable for eligible proposers and read-only for visitors', () => {
+    expect(treasurySrc).toContain('canProposeClaim && onProposeClaim');
+    expect(treasurySrc).toContain('Visitor Support · Propose claim');
+    expect(treasurySrc).toContain('Visitor Support · unclaimed');
+    expect(treasurySrc).not.toContain('claim via Manage');
+  });
+
+  it('gates the mount support-balance fetch on canProposeCall and shows a quiet gift cue on Treasury', () => {
+    expect(chromeSrc).toContain('if (!canProposeCall) {');
+    expect(chromeSrc).toContain('portfolio-dao-tools-gift');
+    expect(chromeSrc).toContain('canProposeClaim={canProposeCall}');
   });
 });

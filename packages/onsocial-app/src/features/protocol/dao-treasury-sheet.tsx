@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Divider } from '@onsocial/ui';
+import { Divider, GiftIcon } from '@onsocial/ui';
 import { DaoOrgHugSheet } from '@/features/protocol/dao-org-hug-sheet';
 import {
   formatTreasuryAssetCompact,
@@ -38,11 +38,15 @@ export function DaoTreasurySheet({
   open,
   daoAccountId,
   daoName,
+  canProposeClaim = false,
+  onProposeClaim,
   onClose,
 }: {
   open: boolean;
   daoAccountId: string;
   daoName?: string;
+  canProposeClaim?: boolean;
+  onProposeClaim?: () => void;
   onClose: () => void;
 }) {
   const cachedTreasury = readDaoTreasuryCache(daoAccountId);
@@ -145,23 +149,51 @@ export function DaoTreasurySheet({
         <section className="dao-treasury-section" aria-label="Support pot">
           <h2 className="dao-treasury-section-title">Support pot</h2>
           <div className="standing-list dao-treasury-list">
-            <div className="standing-row">
-              <div className="standing-row-main">
-                <div className="standing-row-copy">
-                  <div className="standing-row-head">
-                    <span className="standing-row-name">SOCIAL</span>
-                    <span className="standing-row-handle">
-                      Visitor Support · claim via Manage
+            {canProposeClaim && onProposeClaim ? (
+              <button
+                type="button"
+                className="standing-row dao-treasury-token-row dao-treasury-claim-row"
+                onClick={onProposeClaim}
+              >
+                <span className="standing-row-main">
+                  <span className="standing-row-copy">
+                    <span className="standing-row-head dao-treasury-claim-head">
+                      <GiftIcon
+                        className="dao-treasury-claim-icon"
+                        aria-hidden
+                      />
+                      <span className="standing-row-name">SOCIAL</span>
+                      <span className="standing-row-handle">
+                        Visitor Support · Propose claim
+                      </span>
                     </span>
+                  </span>
+                </span>
+                <span className="standing-row-aside">
+                  <span className="dao-treasury-balance">
+                    {formatSocialCompact(supportYocto!.toString())}
+                  </span>
+                </span>
+              </button>
+            ) : (
+              <div className="standing-row">
+                <div className="standing-row-main">
+                  <div className="standing-row-copy">
+                    <div className="standing-row-head">
+                      <span className="standing-row-name">SOCIAL</span>
+                      <span className="standing-row-handle">
+                        Visitor Support · unclaimed
+                      </span>
+                    </div>
                   </div>
                 </div>
+                <div className="standing-row-aside">
+                  <span className="dao-treasury-balance">
+                    {formatSocialCompact(supportYocto!.toString())}
+                  </span>
+                </div>
               </div>
-              <div className="standing-row-aside">
-                <span className="dao-treasury-balance">
-                  {formatSocialCompact(supportYocto!.toString())}
-                </span>
-              </div>
-            </div>
+            )}
           </div>
         </section>
       ) : null}

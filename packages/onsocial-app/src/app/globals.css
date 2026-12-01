@@ -12406,6 +12406,14 @@ a.os-surface-row,
     outline: none;
   }
 
+  .portfolio-dao-tools-gift {
+    width: 0.78rem;
+    height: 0.78rem;
+    margin-right: 0.24rem;
+    flex-shrink: 0;
+    color: var(--signal-reputation, var(--protocol-green, #22c55e));
+  }
+
   @media (min-width: 390px) {
     .portfolio-dao-tools-inline {
       font-size: var(--os-control-label-compact-size, 0.8125rem);
@@ -45220,6 +45228,28 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   align-items: center;
 }
 
+.dao-treasury-claim-row {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+}
+
+.dao-treasury-claim-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dao-treasury-claim-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  flex-shrink: 0;
+  color: var(--signal-reputation, var(--protocol-green, #22c55e));
+}
+
 .dao-edit-publish {
   width: 100%;
   margin-top: 0.55rem;
@@ -47582,7 +47612,8 @@ button.messages-bubble-quote:focus-visible {
   opacity: 0.55;
 }
 
-.ticket-show-pass-code .ticket-show-pass-code-icon:not(.ticket-show-pass-code-tick) {
+.ticket-show-pass-code
+  .ticket-show-pass-code-icon:not(.ticket-show-pass-code-tick) {
   color: rgb(var(--fg-rgb));
   opacity: 0.48;
 }

@@ -7,7 +7,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { replaceSheet } from '@onsocial/ui';
+import { GiftIcon, replaceSheet } from '@onsocial/ui';
 import { useProtocolFacePairActiveAccount } from '@/components/portfolio/protocol-face-pair';
 import { rememberCommunityDao } from '@/features/protocol/dao-accounts';
 import { accountIdsEqual } from '@/lib/account-match';
@@ -186,7 +186,14 @@ function PortfolioDaoOrgChromeInner({
     };
   }, [daoAccountId]);
 
+  const canEdit = Boolean(liveEligibility?.canChangeConfig);
+  const canProposeCall = Boolean(liveEligibility?.canProposeCall);
+
   useEffect(() => {
+    if (!canProposeCall) {
+      setClaimableYocto(null);
+      return;
+    }
     let cancelled = false;
     void fetchProfileSupportBalanceYocto(daoAccountId, { fresh: true })
       .then((next) => {
@@ -198,7 +205,7 @@ function PortfolioDaoOrgChromeInner({
     return () => {
       cancelled = true;
     };
-  }, [daoAccountId]);
+  }, [canProposeCall, daoAccountId]);
 
   const openStakeFromFace = useCallback(() => {
     setOverlay('tools');
@@ -210,8 +217,6 @@ function PortfolioDaoOrgChromeInner({
     return () => unregisterDaoStakeRequest();
   }, [openStakeFromFace, registerDaoStakeRequest, unregisterDaoStakeRequest]);
 
-  const canEdit = Boolean(liveEligibility?.canChangeConfig);
-  const canProposeCall = Boolean(liveEligibility?.canProposeCall);
   const claimSupportLabel =
     canProposeCall && claimableYocto != null && claimableYocto > 0n
       ? formatSocialCompact(claimableYocto.toString())
@@ -361,17 +366,29 @@ function PortfolioDaoOrgChromeInner({
   return (
     <>
       <nav className="portfolio-dao-tools-inline" aria-label="DAO tools">
-        {tools.map((tool) => (
-          <button
-            key={tool.id}
-            type="button"
-            className="portfolio-dao-tools-link"
-            aria-expanded={overlay === tool.id}
-            onClick={() => openDaoTool(tool.id)}
-          >
-            {tool.label}
-          </button>
-        ))}
+        {tools.map((tool) => {
+          const showTreasuryGift =
+            tool.id === 'treasury' && Boolean(claimSupportLabel);
+          return (
+            <button
+              key={tool.id}
+              type="button"
+              className="portfolio-dao-tools-link"
+              aria-expanded={overlay === tool.id}
+              aria-label={
+                showTreasuryGift
+                  ? `Treasury, ${claimSupportLabel} unclaimed support`
+                  : undefined
+              }
+              onClick={() => openDaoTool(tool.id)}
+            >
+              {showTreasuryGift ? (
+                <GiftIcon className="portfolio-dao-tools-gift" aria-hidden />
+              ) : null}
+              {tool.label}
+            </button>
+          );
+        })}
       </nav>
 
       <DaoManageSheet
@@ -450,6 +467,11 @@ function PortfolioDaoOrgChromeInner({
         open={overlay === 'treasury'}
         daoAccountId={daoAccountId}
         daoName={title}
+        canProposeClaim={canProposeCall}
+        onProposeClaim={() => {
+          setOverlay(null);
+          setClaimConfirmOpen(true);
+        }}
         onClose={() =>
           setOverlay((current) => (current === 'treasury' ? null : current))
         }
