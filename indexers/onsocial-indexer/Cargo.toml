@@ -24,8 +24,9 @@ near-indexer-primitives = { git = "https://github.com/near/nearcore", rev = "2.1
 # alongside a separate neard on the same home) and yields StreamerMessages.
 # Same pinned rev as the primitives.
 near-indexer = { git = "https://github.com/near/nearcore", rev = "2.15.0-rc.1", optional = true }
-# Mirror nearcore 2.15's locked rustls (0.23.46 → aws-lc-rs 1.18.2). An
-# unpinned resolve can still drift; keep the exact lockmate.
+# Mirror nearcore 2.15's locked rustls (0.23.46). Keep the exact lockmate
+# while this rev is current; nearcore-upgrade loosens ``=x.y.z`` → ``x.y``
+# on the next rev bump so unlock resolve can move with nearcore.
 rustls = { version = "=0.23.46", optional = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"], optional = true }
 tokio-postgres = { version = "0.7", optional = true }

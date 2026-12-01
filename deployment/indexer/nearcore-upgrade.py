@@ -85,18 +85,39 @@ def cargo_build_uses_locked(*, pin_rewritten: bool) -> bool:
     return not pin_rewritten
 
 
+def loosen_rustls_exact_pin(text: str) -> tuple[str, bool]:
+    """Drop a hard ``rustls = "=x.y.z"`` pin to ``"x.y"``.
+
+    Nearcore bumps often move the locked rustls patch; an exact ``=`` pin from
+    the previous release then fails the unlock resolve. Keeping major.minor
+    still rejects a rustls major jump (that still needs a human).
+    """
+    updated, count = re.subn(
+        r'(rustls\s*=\s*\{\s*version\s*=\s*")=(\d+)\.(\d+)\.[^"]+(")',
+        r"\1\2.\3\4",
+        text,
+        count=1,
+    )
+    return updated, count > 0
+
+
 def rewrite_nearcore_pin(text: str, tag: str) -> tuple[str, bool]:
     """Rewrite every ``rev = "2.…\"`` pin to ``tag``.
 
     Returns ``(updated_text, rewritten)``. Already-at-tag leaves the text
     unchanged and ``rewritten=False`` so the build can stay ``--locked``.
-    Raises ``ValueError`` when no nearcore rev pin is present.
+    When the rev moves, also loosen an exact rustls pin so cargo can resolve
+    against the new nearcore graph. Raises ``ValueError`` when no nearcore
+    rev pin is present.
     """
     pins = re.findall(r'rev = "(2\.[^"]+)"', text)
     if not pins:
         raise ValueError("nearcore rev pin not found")
     updated = re.sub(r'rev = "2\.[^"]+"', f'rev = "{tag}"', text)
-    return updated, updated != text
+    rewritten = updated != text
+    if rewritten:
+        updated, _ = loosen_rustls_exact_pin(updated)
+    return updated, rewritten
 
 
 def staged_database_upgrade(meta: dict) -> bool:
@@ -242,14 +263,31 @@ def _self_test() -> None:
         'rev = "2.14.0-rc.5" }\n'
         'near-indexer = { git = "https://github.com/near/nearcore", '
         'rev = "2.14.0-rc.5" }\n'
+        'rustls = { version = "=0.23.46", optional = true }\n'
     )
     bumped, rewritten = rewrite_nearcore_pin(sample, "2.15.0-rc.1")
     assert rewritten is True
     assert bumped.count('rev = "2.15.0-rc.1"') == 2
     assert "2.14.0-rc.5" not in bumped
+    assert 'rustls = { version = "0.23", optional = true }' in bumped
+    assert "=0.23.46" not in bumped
     same, again = rewrite_nearcore_pin(bumped, "2.15.0-rc.1")
     assert again is False
     assert same == bumped
+    # Already-at-tag must not touch a still-exact rustls pin.
+    at_tag = (
+        'near-indexer = { git = "https://github.com/near/nearcore", '
+        'rev = "2.15.0-rc.1" }\n'
+        'rustls = { version = "=0.23.46", optional = true }\n'
+    )
+    kept, no_op = rewrite_nearcore_pin(at_tag, "2.15.0-rc.1")
+    assert no_op is False
+    assert kept == at_tag
+    loosened, did = loosen_rustls_exact_pin(
+        'rustls = { version = "=0.23.46", optional = true }\n'
+    )
+    assert did is True
+    assert loosened == 'rustls = { version = "0.23", optional = true }\n'
     try:
         rewrite_nearcore_pin("no nearcore pins", "2.15.0-rc.1")
         raise AssertionError("expected missing pin to raise")
