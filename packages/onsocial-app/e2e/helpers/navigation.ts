@@ -126,6 +126,40 @@ export async function expectGlassSheetHidden(page: Page): Promise<void> {
   await expect(glassSheetVisible(page)).toHaveCount(0);
 }
 
+/**
+ * Protocol face sheets portal into the horizontal face pager. Playwright's
+ * locator.click() scrolls the control into view, which can snap Governance →
+ * Treasury and detach the button mid-click (`<div>` intercepts / not stable).
+ * Wait for a stable box, then mouse-click without scrolling the pager.
+ */
+export async function clickPortaledSheetControl(
+  page: Page,
+  control: Locator
+): Promise<void> {
+  await expect(control).toBeVisible();
+  const hit: {
+    box: { x: number; y: number; width: number; height: number } | null;
+  } = { box: null };
+  let previous = '';
+  await expect
+    .poll(async () => {
+      const next = await control.boundingBox();
+      if (!next) {
+        previous = '';
+        return false;
+      }
+      const key = `${Math.round(next.x)}:${Math.round(next.y)}`;
+      const same = key === previous;
+      previous = key;
+      if (same) hit.box = next;
+      return same;
+    })
+    .toBe(true);
+  const box = hit.box;
+  if (!box) throw new Error('Portaled sheet control is not on screen');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 /** Logged-out chrome: at least one Connect, never “Connect wallet”. */
 export async function expectConnectVoice(page: Page): Promise<void> {
   await expect(page.getByText('Connect wallet')).toHaveCount(0);
