@@ -14,21 +14,21 @@ serde_json = "1"
 tracing = "0.1"
 
 # Optional: the self-hosted-node rail. `rev` is the nearcore build testnet
-# validators run. 2.14.0-rc.5 speaks protocol 88 (the 21 Oct 2026 testnet
-# upgrade). rc.2 was protocol 87 and panics once the network is on 88.
+# validators run. 2.15.0-rc.1 speaks protocol 89 (vote opened 1 Dec 2026).
+# 2.14.0-rc.5 was protocol 88 and stalls once the network is on 89.
 # Default builds (and all existing CI) never fetch or compile nearcore; the
 # nearcore-enabled build gets its own CI job with a dedicated cache (cold
 # build is tens of minutes).
-near-indexer-primitives = { git = "https://github.com/near/nearcore", rev = "2.14.0-rc.5", optional = true }
+near-indexer-primitives = { git = "https://github.com/near/nearcore", rev = "2.15.0-rc.1", optional = true }
 # The framework crate: embeds a full neard (it owns the RocksDB — never run
 # alongside a separate neard on the same home) and yields StreamerMessages.
 # Same pinned rev as the primitives.
-near-indexer = { git = "https://github.com/near/nearcore", rev = "2.14.0-rc.5", optional = true }
-# Fresh resolution grabs rustls 0.23.46 (via near-client's reqwest ^0.13),
-# whose aws-lc-rs ^1.18 requirement conflicts with near-crypto's exact
-# `=1.16.2` pin. nearcore's own committed lock holds rustls 0.23.28, which
-# accepts 1.16.2 — mirror that exact pin so the union graph resolves.
-rustls = { version = "=0.23.28", optional = true }
+near-indexer = { git = "https://github.com/near/nearcore", rev = "2.15.0-rc.1", optional = true }
+# Mirror nearcore 2.15's locked rustls (0.23.46). Keep the exact lockmate
+# while this rev is current; nearcore-upgrade loosens it to ``"*"`` on the
+# next rev bump so unlock resolve can follow nearcore across rustls majors.
+# Re-pin from Cargo.lock when that bump lands in git.
+rustls = { version = "=0.23.46", optional = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"], optional = true }
 tokio-postgres = { version = "0.7", optional = true }
 anyhow = { version = "1", optional = true }

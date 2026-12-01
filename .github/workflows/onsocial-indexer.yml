@@ -8,12 +8,14 @@ on:
       # The shared decode path (codec, writer, pipeline) feeds the indexer
       # too — a drift there must run this job.
       - 'indexers/chain-index/**'
+      - 'deployment/indexer/nearcore-upgrade.py'
       - '.github/workflows/onsocial-indexer.yml'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'indexers/onsocial-indexer/**'
       - 'indexers/chain-index/**'
+      - 'deployment/indexer/nearcore-upgrade.py'
       - '.github/workflows/onsocial-indexer.yml'
 
 defaults:
@@ -69,19 +71,25 @@ jobs:
           echo "LLVM_CONFIG_PATH=$(command -v llvm-config)" >> "$GITHUB_ENV"
           echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
 
+      # Pure decision tests for stage/swap/hold, including DATABASE_UPGRADE.
+      # Runs before the multi-GB nearcore compile so a policy regression fails fast.
+      - name: nearcore-upgrade --self-test
+        working-directory: ${{ github.workspace }}
+        run: python3 deployment/indexer/nearcore-upgrade.py --self-test
+
       - name: Cargo check (default features)
-        run: cargo check --all-targets
+        run: cargo check --locked --all-targets
 
       - name: Cargo test (default features)
-        run: cargo test
+        run: cargo test --locked
 
       # The nearcore-enabled build: embeds neard via near-indexer. Verifies
       # the pinned nearcore rev still compiles with our runner and that the
       # rustls pin keeps the dependency graph resolvable.
       - name: Cargo check (nearcore feature)
-        run: cargo check --features nearcore --all-targets
+        run: cargo check --locked --features nearcore --all-targets
 
       # Includes the fixture round-trip: a real testnet block must decode
       # identically through the neardata codec and the StreamerMessage shim.
       - name: Cargo test (nearcore feature)
-        run: cargo test --features nearcore
+        run: cargo test --locked --features nearcore

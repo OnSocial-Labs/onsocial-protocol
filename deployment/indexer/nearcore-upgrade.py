@@ -3,10 +3,14 @@
 
 Every newer testnet release is compiled and staged. The running binary is
 replaced when the staged release says PROTOCOL_UPGRADE or SECURITY_UPGRADE
-and the node is within MAX_SWAP_LAG of the tip, or when the public chain
-protocol is already ahead of this node and a staged binary exists. A
-bugfix release stays staged. A large catch-up is not interrupted unless
-the chain has already moved to a protocol this node cannot speak.
+(and not DATABASE_UPGRADE), the node is within MAX_SWAP_LAG of the tip, or
+when the public chain protocol is already ahead of this node and a staged
+binary exists. DATABASE_UPGRADE releases stay staged: the RocksDB schema
+bump is one-way without the official neard rollback path, so a person must
+swap after a snapshot (or accepting the migration). A bugfix release
+stays staged. A large catch-up is not interrupted unless the chain has
+already moved to a protocol this node cannot speak and the staged release
+has no database upgrade.
 """
 
 from __future__ import annotations
@@ -63,6 +67,72 @@ def with_swap_hold(decision: str, held: bool) -> str:
     return decision
 
 
+def is_protocol_behind(local: int | None, public: int | None) -> bool:
+    """True when both RPCs answered and the public chain protocol is ahead."""
+    return (
+        local is not None
+        and public is not None
+        and public > local
+    )
+
+
+def cargo_build_uses_locked(*, pin_rewritten: bool) -> bool:
+    """``--locked`` only when Cargo.toml already matched the target tag.
+
+    Rewriting ``rev`` invalidates Cargo.lock until the next resolve; forcing
+    ``--locked`` would fail every auto-bump before the lock is regenerated.
+    """
+    return not pin_rewritten
+
+
+def loosen_rustls_exact_pin(text: str) -> tuple[str, bool]:
+    """Drop a hard ``rustls = "=x.y.z"`` (or ``"x.y…"``) pin to ``"*"``.
+
+    The rustls line is only a lockmate for the *current* nearcore rev. On a
+    rev bump the unlock resolve must follow nearcore even across a rustls
+    major (0.23 → 0.24). Already-at-tag builds never call this, so the
+    exact pin stays for ``--locked`` rebuilds. Re-pin from Cargo.lock after
+    a successful bump lands in git.
+    """
+    updated, count = re.subn(
+        r'(rustls\s*=\s*\{\s*version\s*=\s*")=?[^"]+(")',
+        r"\1*\2",
+        text,
+        count=1,
+    )
+    return updated, count > 0
+
+
+def rewrite_nearcore_pin(text: str, tag: str) -> tuple[str, bool]:
+    """Rewrite every ``rev = "2.…\"`` pin to ``tag``.
+
+    Returns ``(updated_text, rewritten)``. Already-at-tag leaves the text
+    unchanged and ``rewritten=False`` so the build can stay ``--locked``.
+    When the rev moves, also loosen an exact rustls pin so cargo can resolve
+    against the new nearcore graph. Raises ``ValueError`` when no nearcore
+    rev pin is present.
+    """
+    pins = re.findall(r'rev = "(2\.[^"]+)"', text)
+    if not pins:
+        raise ValueError("nearcore rev pin not found")
+    updated = re.sub(r'rev = "2\.[^"]+"', f'rev = "{tag}"', text)
+    rewritten = updated != text
+    if rewritten:
+        updated, _ = loosen_rustls_exact_pin(updated)
+    return updated, rewritten
+
+
+def staged_database_upgrade(meta: dict) -> bool:
+    """Fail closed: a missing key means hold (legacy staged meta).
+
+    Older builds wrote STAGED_META without ``database_upgrade``. Treating that
+    as False would auto-swap a DATABASE_UPGRADE binary that was meant to wait.
+    """
+    if "database_upgrade" not in meta:
+        return True
+    return bool(meta["database_upgrade"])
+
+
 def should_swap(
     running: str | None,
     staged: str | None,
@@ -71,23 +141,25 @@ def should_swap(
     lag: int | None,
     protocol_upgrade: bool,
     security_upgrade: bool = False,
+    database_upgrade: bool = False,
 ) -> str:
     """Return swap, wait_for_sync, staged, or current.
 
     ``staged`` means a newer binary is built and left unused. Bugfix
-    releases stay there until a person swaps them. A protocol or
-    security upgrade waits out a large hole, then swaps on its own
-    once the node is caught up. A chain that has already moved swaps
-    immediately.
+    releases stay there until a person swaps them. DATABASE_UPGRADE
+    releases also stay staged: swapping raises RocksDB DB_VERSION, and
+    restoring ``.previous`` does not undo that without the official neard
+    column drop / set-version / state_snapshot steps. A protocol or
+    security upgrade without a database bump waits out a large hole, then
+    swaps on its own once the node is caught up. A chain that has already
+    moved swaps immediately when there is no database upgrade.
     """
     if not staged or not running or not is_newer(staged, running):
         return "current"
-    behind = (
-        local_protocol is not None
-        and public_protocol is not None
-        and public_protocol > local_protocol
-    )
-    if behind:
+    # One-way DB schema: never auto-swap. Stage for a watched human swap.
+    if database_upgrade:
+        return "staged"
+    if is_protocol_behind(local_protocol, public_protocol):
         return "swap"
     if not protocol_upgrade and not security_upgrade:
         return "staged"
@@ -108,10 +180,12 @@ def select_testnet_release(releases: list[dict]) -> dict | None:
             continue
         upgrade = bool(re.search(r"PROTOCOL_UPGRADE:\s*TRUE", body))
         security = bool(re.search(r"SECURITY_UPGRADE:\s*TRUE", body))
+        database = bool(re.search(r"DATABASE_UPGRADE:\s*TRUE", body))
         row = {
             "tag": tag,
             "protocol_upgrade": upgrade,
             "security_upgrade": security,
+            "database_upgrade": database,
         }
         if chosen is None or is_newer(tag, chosen["tag"]):
             chosen = row
@@ -147,10 +221,85 @@ def _self_test() -> None:
         should_swap("2.14.0-rc.5", "2.14.0-rc.6", 88, 88, 60_000, False, True)
         == "wait_for_sync"
     )
+    # DATABASE_UPGRADE never auto-swaps, even when the chain protocol is ahead.
+    assert (
+        should_swap(
+            "2.14.0-rc.5",
+            "2.15.0-rc.1",
+            88,
+            89,
+            10,
+            True,
+            False,
+            True,
+        )
+        == "staged"
+    )
+    assert (
+        should_swap(
+            "2.14.0-rc.5",
+            "2.15.0-rc.1",
+            88,
+            88,
+            20,
+            True,
+            False,
+            True,
+        )
+        == "staged"
+    )
     assert should_swap("2.14.0-rc.5", "2.14.0-rc.5", 88, 88, 10, True) == "current"
     assert with_swap_hold("swap", True) == "held"
     assert with_swap_hold("swap", False) == "swap"
     assert with_swap_hold("staged", True) == "staged"
+    # --protocol-check uses local (not a stale local_protocol name).
+    assert is_protocol_behind(88, 89) is True
+    assert is_protocol_behind(89, 89) is False
+    assert is_protocol_behind(None, 89) is False
+    assert is_protocol_behind(88, None) is False
+    # Pin rewrite must unlock cargo; already-at-tag builds stay --locked.
+    assert cargo_build_uses_locked(pin_rewritten=True) is False
+    assert cargo_build_uses_locked(pin_rewritten=False) is True
+    sample = (
+        'near-o11y = { git = "https://github.com/near/nearcore", '
+        'rev = "2.14.0-rc.5" }\n'
+        'near-indexer = { git = "https://github.com/near/nearcore", '
+        'rev = "2.14.0-rc.5" }\n'
+        'rustls = { version = "=0.23.46", optional = true }\n'
+    )
+    bumped, rewritten = rewrite_nearcore_pin(sample, "2.15.0-rc.1")
+    assert rewritten is True
+    assert bumped.count('rev = "2.15.0-rc.1"') == 2
+    assert "2.14.0-rc.5" not in bumped
+    assert 'rustls = { version = "*", optional = true }' in bumped
+    assert "=0.23.46" not in bumped
+    same, again = rewrite_nearcore_pin(bumped, "2.15.0-rc.1")
+    assert again is False
+    assert same == bumped
+    # Already-at-tag must not touch a still-exact rustls pin.
+    at_tag = (
+        'near-indexer = { git = "https://github.com/near/nearcore", '
+        'rev = "2.15.0-rc.1" }\n'
+        'rustls = { version = "=0.23.46", optional = true }\n'
+    )
+    kept, no_op = rewrite_nearcore_pin(at_tag, "2.15.0-rc.1")
+    assert no_op is False
+    assert kept == at_tag
+    loosened, did = loosen_rustls_exact_pin(
+        'rustls = { version = "=0.23.46", optional = true }\n'
+    )
+    assert did is True
+    assert loosened == 'rustls = { version = "*", optional = true }\n'
+    try:
+        rewrite_nearcore_pin("no nearcore pins", "2.15.0-rc.1")
+        raise AssertionError("expected missing pin to raise")
+    except ValueError:
+        pass
+    # Legacy STAGED_META without the key must not auto-swap.
+    assert staged_database_upgrade({}) is True
+    assert staged_database_upgrade({"tag": "2.15.0-rc.1"}) is True
+    assert staged_database_upgrade({"database_upgrade": True}) is True
+    assert staged_database_upgrade({"database_upgrade": False}) is False
     releases = [
         {
             "tag_name": "2.14.0-rc.4",
@@ -164,12 +313,21 @@ def _self_test() -> None:
             "tag_name": "2.14.0",
             "body": "CODE_COLOR: CODE_GREEN_MAINNET\nPROTOCOL_UPGRADE: FALSE\n",
         },
+        {
+            "tag_name": "2.15.0-rc.1",
+            "body": (
+                "CODE_COLOR: CODE_YELLOW_TESTNET\n"
+                "PROTOCOL_UPGRADE: TRUE\n"
+                "DATABASE_UPGRADE: TRUE\n"
+            ),
+        },
     ]
     chosen = select_testnet_release(releases)
     assert chosen is not None
-    assert chosen["tag"] == "2.14.0-rc.5"
-    assert chosen["protocol_upgrade"] is False
-    assert chosen["security_upgrade"] is True
+    assert chosen["tag"] == "2.15.0-rc.1"
+    assert chosen["protocol_upgrade"] is True
+    assert chosen["database_upgrade"] is True
+    assert chosen["security_upgrade"] is False
     print("self-test ok")
 
 
@@ -261,28 +419,36 @@ def _build_running() -> bool:
     return True
 
 
-def _start_build(tag: str, protocol_upgrade: bool, security_upgrade: bool) -> None:
+def _start_build(
+    tag: str,
+    protocol_upgrade: bool,
+    security_upgrade: bool,
+    database_upgrade: bool = False,
+) -> None:
     if _build_running():
         print(f"build already running for a release, want {tag}")
         return
     if not CARGO_TOML.exists():
         print("indexer source is missing, cannot build")
         return
+    try:
+        updated, pin_rewritten = rewrite_nearcore_pin(CARGO_TOML.read_text(), tag)
+    except ValueError as exc:
+        print(exc)
+        return
+    # Already at the target tag still needs a build (pin bump alone stages nothing).
+    if pin_rewritten:
+        CARGO_TOML.write_text(updated)
+    print(f"nearcore pin -> {tag} rewritten={pin_rewritten}")
+    locked_flag = (
+        "--locked " if cargo_build_uses_locked(pin_rewritten=pin_rewritten) else ""
+    )
     script = f"""
 set -euo pipefail
 cd {SRC}
-python3 - <<'PY'
-import pathlib, re
-path = pathlib.Path("Cargo.toml")
-text = path.read_text()
-updated = re.sub(r'rev = "2\\.[^"]+"', 'rev = "{tag}"', text)
-if updated == text:
-    raise SystemExit("nearcore rev pin not found")
-path.write_text(updated)
-PY
 export PATH="/root/.cargo/bin:$PATH"
 export CARGO_TERM_COLOR=never
-cargo build --release --features nearcore
+cargo build {locked_flag}--release --features nearcore
 install -d -m 755 {STAGED_DIR}
 install -m 755 target/release/{BINARY_NAME} {STAGED_DIR}/{BINARY_NAME}-{tag}
 python3 - <<'PY'
@@ -292,6 +458,7 @@ meta = {{
     "tag": "{tag}",
     "protocol_upgrade": {str(protocol_upgrade).lower()},
     "security_upgrade": {str(security_upgrade).lower()},
+    "database_upgrade": {str(database_upgrade).lower()},
     "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     "path": "{STAGED_DIR}/{BINARY_NAME}-{tag}",
 }}
@@ -345,6 +512,7 @@ def _maybe_swap() -> str:
     running = _running_rev()
     _, public_protocol = _rpc_protocol(PUBLIC_RPC_URL)
     local_protocol = _local_protocol()
+    db_upgrade = staged_database_upgrade(meta) if staged else False
     decision = should_swap(
         str(running) if running else None,
         str(staged) if staged else None,
@@ -353,14 +521,21 @@ def _maybe_swap() -> str:
         _lag(),
         bool(meta.get("protocol_upgrade")),
         bool(meta.get("security_upgrade")),
+        db_upgrade,
     )
     print(
         f"swap={decision} running={running} staged={staged} "
-        f"protocol={local_protocol}/{public_protocol} lag={_lag()}"
+        f"protocol={local_protocol}/{public_protocol} lag={_lag()} "
+        f"db_upgrade={db_upgrade}"
     )
     decision = with_swap_hold(decision, SWAP_HOLD.exists())
     if decision == "held":
         print("swap held until the hold file is removed")
+    elif decision == "staged" and db_upgrade:
+        print(
+            "database upgrade staged only; swap after a near-home snapshot "
+            "(or accept the one-way DB_VERSION bump)"
+        )
     elif decision == "swap":
         _swap(str(staged), Path(str(meta.get("path"))))
     return decision
@@ -382,12 +557,7 @@ def main() -> None:
     if args.protocol_check:
         local = _local_protocol()
         _, public_protocol = _rpc_protocol(PUBLIC_RPC_URL)
-        behind = (
-            local is not None
-            and public_protocol is not None
-            and public_protocol > local
-        )
-        if not behind:
+        if not is_protocol_behind(local, public_protocol):
             print("protocol current")
             return
         decision = _maybe_swap()
@@ -399,7 +569,8 @@ def main() -> None:
                     "nearcore-upgrade",
                     "-p",
                     "user.err",
-                    f"protocol {local} behind {public_protocol}, no staged swap",
+                    f"protocol {local} behind {public_protocol}, no staged swap "
+                    f"(decision={decision})",
                 ],
                 check=False,
             )
@@ -417,7 +588,8 @@ def main() -> None:
     running = _running_rev()
     print(
         f"latest={latest['tag']} upgrade={latest['protocol_upgrade']} "
-        f"security={latest['security_upgrade']} running={running}"
+        f"security={latest['security_upgrade']} "
+        f"database={latest['database_upgrade']} running={running}"
     )
     if running and not is_newer(latest["tag"], running):
         print("already on the latest testnet release")
@@ -430,6 +602,7 @@ def main() -> None:
         latest["tag"],
         bool(latest["protocol_upgrade"]),
         bool(latest["security_upgrade"]),
+        bool(latest["database_upgrade"]),
     )
 
 
