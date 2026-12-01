@@ -12355,6 +12355,7 @@ a.os-surface-row,
 
   /* DAO org tools — tighter on mobile; trailing · avoids orphaned dots on wrap. */
   .portfolio-dao-tools-inline {
+    container-type: inline-size;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -12407,9 +12408,10 @@ a.os-surface-row,
   }
 
   .portfolio-dao-tools-gift {
-    width: 0.7em;
-    height: 0.7em;
-    margin-right: 0.2em;
+    /* Same size formula as `.portfolio-payout-mark-icon` (--payout-mark-size). */
+    width: clamp(0.8125rem, 3.6cqi, 1rem);
+    height: clamp(0.8125rem, 3.6cqi, 1rem);
+    margin-right: 0.24rem;
     flex-shrink: 0;
     color: var(--signal-reputation, var(--protocol-green, #22c55e));
   }

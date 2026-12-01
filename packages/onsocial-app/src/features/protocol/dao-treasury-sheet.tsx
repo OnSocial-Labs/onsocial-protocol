@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Divider, GiftIcon } from '@onsocial/ui';
+import { Divider, GiftFillIcon } from '@onsocial/ui';
 import { DaoOrgHugSheet } from '@/features/protocol/dao-org-hug-sheet';
 import {
   formatTreasuryAssetCompact,
@@ -159,7 +159,7 @@ export function DaoTreasurySheet({
                   <span className="standing-row-copy">
                     <span className="standing-row-head">
                       <span className="standing-row-name-row">
-                        <GiftIcon
+                        <GiftFillIcon
                           className="dao-treasury-claim-icon"
                           aria-hidden
                         />

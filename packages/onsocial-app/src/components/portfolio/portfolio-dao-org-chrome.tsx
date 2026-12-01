@@ -7,7 +7,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { GiftIcon, replaceSheet } from '@onsocial/ui';
+import { GiftFillIcon, replaceSheet } from '@onsocial/ui';
 import { useProtocolFacePairActiveAccount } from '@/components/portfolio/protocol-face-pair';
 import { rememberCommunityDao } from '@/features/protocol/dao-accounts';
 import { accountIdsEqual } from '@/lib/account-match';
@@ -383,7 +383,7 @@ function PortfolioDaoOrgChromeInner({
               onClick={() => openDaoTool(tool.id)}
             >
               {showTreasuryGift ? (
-                <GiftIcon className="portfolio-dao-tools-gift" aria-hidden />
+                <GiftFillIcon className="portfolio-dao-tools-gift" aria-hidden />
               ) : null}
               {tool.label}
             </button>
