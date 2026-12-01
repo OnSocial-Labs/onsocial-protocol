@@ -85,6 +85,20 @@ def cargo_build_uses_locked(*, pin_rewritten: bool) -> bool:
     return not pin_rewritten
 
 
+def rewrite_nearcore_pin(text: str, tag: str) -> tuple[str, bool]:
+    """Rewrite every ``rev = "2.…\"`` pin to ``tag``.
+
+    Returns ``(updated_text, rewritten)``. Already-at-tag leaves the text
+    unchanged and ``rewritten=False`` so the build can stay ``--locked``.
+    Raises ``ValueError`` when no nearcore rev pin is present.
+    """
+    pins = re.findall(r'rev = "(2\.[^"]+)"', text)
+    if not pins:
+        raise ValueError("nearcore rev pin not found")
+    updated = re.sub(r'rev = "2\.[^"]+"', f'rev = "{tag}"', text)
+    return updated, updated != text
+
+
 def staged_database_upgrade(meta: dict) -> bool:
     """Fail closed: a missing key means hold (legacy staged meta).
 
@@ -223,6 +237,24 @@ def _self_test() -> None:
     # Pin rewrite must unlock cargo; already-at-tag builds stay --locked.
     assert cargo_build_uses_locked(pin_rewritten=True) is False
     assert cargo_build_uses_locked(pin_rewritten=False) is True
+    sample = (
+        'near-o11y = { git = "https://github.com/near/nearcore", '
+        'rev = "2.14.0-rc.5" }\n'
+        'near-indexer = { git = "https://github.com/near/nearcore", '
+        'rev = "2.14.0-rc.5" }\n'
+    )
+    bumped, rewritten = rewrite_nearcore_pin(sample, "2.15.0-rc.1")
+    assert rewritten is True
+    assert bumped.count('rev = "2.15.0-rc.1"') == 2
+    assert "2.14.0-rc.5" not in bumped
+    same, again = rewrite_nearcore_pin(bumped, "2.15.0-rc.1")
+    assert again is False
+    assert same == bumped
+    try:
+        rewrite_nearcore_pin("no nearcore pins", "2.15.0-rc.1")
+        raise AssertionError("expected missing pin to raise")
+    except ValueError:
+        pass
     # Legacy STAGED_META without the key must not auto-swap.
     assert staged_database_upgrade({}) is True
     assert staged_database_upgrade({"tag": "2.15.0-rc.1"}) is True
@@ -359,27 +391,21 @@ def _start_build(
     if not CARGO_TOML.exists():
         print("indexer source is missing, cannot build")
         return
-    pins = re.findall(r'rev = "(2\.[^"]+)"', CARGO_TOML.read_text())
-    pin_rewritten = bool(pins) and any(pin != tag for pin in pins)
+    try:
+        updated, pin_rewritten = rewrite_nearcore_pin(CARGO_TOML.read_text(), tag)
+    except ValueError as exc:
+        print(exc)
+        return
+    # Already at the target tag still needs a build (pin bump alone stages nothing).
+    if pin_rewritten:
+        CARGO_TOML.write_text(updated)
+    print(f"nearcore pin -> {tag} rewritten={pin_rewritten}")
     locked_flag = (
         "--locked " if cargo_build_uses_locked(pin_rewritten=pin_rewritten) else ""
     )
     script = f"""
 set -euo pipefail
 cd {SRC}
-python3 - <<'PY'
-import pathlib, re
-path = pathlib.Path("Cargo.toml")
-text = path.read_text()
-pins = re.findall(r'rev = "(2\\.[^"]+)"', text)
-if not pins:
-    raise SystemExit("nearcore rev pin not found")
-# Already at the target tag still needs a build (pin bump alone stages nothing).
-updated = re.sub(r'rev = "2\\.[^"]+"', 'rev = "{tag}"', text)
-if updated != text:
-    path.write_text(updated)
-print(f"nearcore pin {{pins[0]}} -> {tag}")
-PY
 export PATH="/root/.cargo/bin:$PATH"
 export CARGO_TERM_COLOR=never
 cargo build {locked_flag}--release --features nearcore
