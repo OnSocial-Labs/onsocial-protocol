@@ -45237,12 +45237,6 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   font: inherit;
 }
 
-.dao-treasury-claim-head {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
 .dao-treasury-claim-icon {
   width: 0.9rem;
   height: 0.9rem;

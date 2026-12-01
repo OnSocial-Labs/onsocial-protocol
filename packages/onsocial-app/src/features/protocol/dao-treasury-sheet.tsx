@@ -157,12 +157,14 @@ export function DaoTreasurySheet({
               >
                 <span className="standing-row-main">
                   <span className="standing-row-copy">
-                    <span className="standing-row-head dao-treasury-claim-head">
-                      <GiftIcon
-                        className="dao-treasury-claim-icon"
-                        aria-hidden
-                      />
-                      <span className="standing-row-name">SOCIAL</span>
+                    <span className="standing-row-head">
+                      <span className="standing-row-name-row">
+                        <GiftIcon
+                          className="dao-treasury-claim-icon"
+                          aria-hidden
+                        />
+                        <span className="standing-row-name">SOCIAL</span>
+                      </span>
                       <span className="standing-row-handle">
                         Visitor Support · Propose claim
                       </span>
