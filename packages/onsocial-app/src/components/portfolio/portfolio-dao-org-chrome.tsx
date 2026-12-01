@@ -8,7 +8,9 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { replaceSheet } from '@onsocial/ui';
+import { useProtocolFacePairActiveAccount } from '@/components/portfolio/protocol-face-pair';
 import { rememberCommunityDao } from '@/features/protocol/dao-accounts';
+import { accountIdsEqual } from '@/lib/account-match';
 import type { DaoBranding } from '@/features/protocol/dao-branding';
 import { DaoEditSheet } from '@/features/protocol/dao-edit-sheet';
 import { DaoBoostSheet } from '@/features/protocol/dao-boost-sheet';
@@ -92,6 +94,7 @@ function PortfolioDaoOrgChromeInner({
 }: PortfolioDaoOrgChromeProps) {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const activePairAccount = useProtocolFacePairActiveAccount();
   const { getSigningWallet } = useAppWalletActions();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const {
@@ -133,6 +136,23 @@ function PortfolioDaoOrgChromeInner({
     softIndexDaoMemberships(daoAccountId);
     return scheduleDaoWorkspacePrefetch(daoAccountId);
   }, [daoAccountId]);
+
+  // Leaving this face (pager swipe / kind tab) must drop its drawers — the
+  // portal host moves with the settled face, so an open sheet would keep the
+  // previous DAO's data over the next face. Match Proposals X-close side
+  // effects so Approved ChangeConfig still refreshes without a hard reload.
+  useEffect(() => {
+    if (activePairAccount == null) return;
+    if (accountIdsEqual(activePairAccount, daoAccountId)) return;
+    const leavingProposals = overlay === 'proposals';
+    setOverlay(null);
+    setToolRequest(null);
+    setClaimConfirmOpen(false);
+    if (!leavingProposals) return;
+    clearDaoProposalDeepLink(daoAccountId);
+    invalidateDaoPortfolioFaceCaches(daoAccountId);
+    router.refresh();
+  }, [activePairAccount, daoAccountId, overlay, router]);
 
   useEffect(() => {
     if (!honorDeepLinks || !hasDaoProposalsDeepLink(searchParams)) return;

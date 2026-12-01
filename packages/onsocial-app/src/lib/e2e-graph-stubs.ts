@@ -37,7 +37,7 @@ export type E2eGraphDrops = 'covers' | 'events' | 'window';
 export type E2eGraphWriting = 'shelf' | 'reader' | 'empty';
 export type E2eGraphArticles = 'list' | 'window';
 /** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. */
-export type E2eGraphProfile = 'banner' | 'links' | 'book';
+export type E2eGraphProfile = 'banner' | 'links' | 'book' | 'dao-standing';
 export type E2eDropCollectionId =
   | 'night-drive'
   | 'chapter-one'
@@ -147,7 +147,12 @@ export function parseE2eGraphCookie(
   const articles = params.get('articles');
   if (articles === 'list' || articles === 'window') parsed.articles = articles;
   const profile = params.get('profile');
-  if (profile === 'banner' || profile === 'links' || profile === 'book') {
+  if (
+    profile === 'banner' ||
+    profile === 'links' ||
+    profile === 'book' ||
+    profile === 'dao-standing'
+  ) {
     parsed.profile = profile;
   }
   if (params.get('thread') === 'alpha') parsed.thread = 'alpha';
@@ -1635,6 +1640,37 @@ export function resolveE2eGraphStub(opts: {
           },
         ],
         profileKinds: [],
+      },
+    };
+  }
+  if (
+    parsed.profile === 'dao-standing' &&
+    opts.query.includes('query StandingCounts(')
+  ) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        standingCounts: [
+          {
+            accountId: id,
+            standingWithCount: 2,
+            lastStandingBlock: 1,
+          },
+        ],
+        standingOutCounts: [],
+      },
+    };
+  }
+  if (
+    parsed.profile === 'dao-standing' &&
+    opts.query.includes('query ProfileMutualCount(')
+  ) {
+    return {
+      data: {
+        profileSearch: [{ mutualStandingCount: 0 }],
       },
     };
   }

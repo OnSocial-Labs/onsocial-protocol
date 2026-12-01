@@ -16,8 +16,9 @@ import { parseStandingKindFromPathname } from '@/lib/profile-social-standings';
  * Soft-open chrome while `@overlay/(.)standing` RSC lags or aborts.
  * Paint the preview seat on the gesture, then hand off to the live client
  * panel so the list can settle even when OverlayInterceptRoot never lands.
- * Prefer an explicit accountId from the glass host so the seat paints even
- * when the router pathname still lags the address bar.
+ * Address bar wins over the layout accountId — protocol face soft-switch
+ * updates history without remounting `[accountId]`, so the host prop can
+ * still name the landing DAO after Governance ↔ Treasury.
  */
 export function StandingSheetOpening({
   accountId: accountIdProp,
@@ -31,7 +32,7 @@ export function StandingSheetOpening({
     getBrowserPathServerSnapshot
   );
   const pathname = browserPath || routerPath;
-  const accountId = accountIdProp || accountIdFromPath(pathname);
+  const accountId = accountIdFromPath(pathname) || accountIdProp;
   const kind = parseStandingKindFromPathname(pathname) ?? 'incoming';
   const [live, setLive] = useState(false);
   useEffect(() => {

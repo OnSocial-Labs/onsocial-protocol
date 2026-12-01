@@ -128,6 +128,64 @@ describe('dao branding', () => {
     expect(branding.kind).toBe('community');
   });
 
+  it('paints hero media from Sputnik metadata before a profile is published', () => {
+    const metadata = buildDaoBrandingMetadata('', {
+      name: 'New DAO',
+      avatar: 'ipfs://bafyavatar',
+      banner: 'ipfs://bafybanner',
+    });
+    const branding = composeDaoBranding({
+      daoAccountId: 'new.sputnikv2.testnet',
+      profile: null,
+      config: { name: 'New DAO', purpose: 'Purpose', metadata },
+    });
+    expect(branding.source).toBe('metadata');
+    expect(branding.bannerMedia).toEqual({
+      kind: 'image',
+      url: expect.stringContaining('bafybanner'),
+    });
+    expect(branding.avatarMedia).toEqual({
+      kind: 'image',
+      url: expect.stringContaining('bafyavatar'),
+    });
+  });
+
+  it('keeps the metadata banner when the profile only has an avatar', () => {
+    const metadata = buildDaoBrandingMetadata('', {
+      banner: 'ipfs://bafybanner',
+    });
+    const branding = composeDaoBranding({
+      daoAccountId: 'new.sputnikv2.testnet',
+      profile: {
+        accountId: 'new.sputnikv2.testnet',
+        name: 'New DAO',
+        location: null,
+        industry: null,
+        kind: null,
+        bio: null,
+        about: null,
+        lead: null,
+        aboutAlign: 'left',
+        avatarUrl: 'https://cdn.example/a.png',
+        bannerUrl: null,
+        avatarMedia: { kind: 'image', url: 'https://cdn.example/a.png' },
+        bannerMedia: null,
+        links: {},
+        tags: [],
+        photos: [],
+        hashtags: [],
+        tickers: [],
+        mentions: [],
+      },
+      config: { name: 'New DAO', purpose: '', metadata },
+    });
+    expect(branding.avatarMedia?.url).toBe('https://cdn.example/a.png');
+    expect(branding.bannerMedia).toEqual({
+      kind: 'image',
+      url: expect.stringContaining('bafybanner'),
+    });
+  });
+
   it('falls back to sputnik config and labels kinds', () => {
     const branding = composeDaoBranding({
       daoAccountId: 'orphan.sputnik-dao.near',

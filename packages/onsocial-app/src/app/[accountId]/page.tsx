@@ -79,6 +79,7 @@ export default async function AccountPage({
       search={search}
       strict
       showEssayLeave
+      pairActiveAccountId={accountId}
     />
   );
   const siblingFace = (
@@ -89,6 +90,7 @@ export default async function AccountPage({
         strict={false}
         showEssayLeave={false}
         honorDeepLinks={false}
+        pairActiveAccountId={accountId}
       />
     </Suspense>
   );

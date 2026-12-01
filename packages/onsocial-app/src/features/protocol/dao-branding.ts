@@ -54,6 +54,8 @@ export interface DaoBranding {
   links: Record<string, string> | null;
   avatarUrl: string | null;
   bannerUrl: string | null;
+  /** Hero media for the face — profile first, then Sputnik metadata. */
+  avatarMedia: ResolvedPageHero | null;
   bannerMedia: ResolvedPageHero | null;
   source: 'profile' | 'metadata' | 'config';
 }
@@ -411,6 +413,11 @@ export function composeDaoBranding(opts: {
     profile?.bannerUrl ||
     metaBannerUrl;
 
+  const avatarMedia =
+    (source === 'metadata' ? mediaFromUrl(metaAvatarUrl) : null) ||
+    profile?.avatarMedia ||
+    mediaFromUrl(avatarUrl);
+
   const bannerMedia =
     (source === 'metadata' ? mediaFromUrl(metaBannerUrl) : null) ||
     profile?.bannerMedia ||
@@ -437,6 +444,7 @@ export function composeDaoBranding(opts: {
 
     avatarUrl,
     bannerUrl,
+    avatarMedia,
     bannerMedia,
     source,
   };

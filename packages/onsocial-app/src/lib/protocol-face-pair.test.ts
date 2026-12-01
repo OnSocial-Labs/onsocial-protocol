@@ -68,6 +68,35 @@ describe('protocol face pair chrome', () => {
     expect(kind).toContain('tabIndex={!settledGovernance ? 0 : -1}');
   });
 
+  it('uses one Link markup so pair RSC children hydrate without a branch', () => {
+    const kind = read('../components/portfolio/portfolio-dao-kind-switch.tsx');
+    expect(kind).not.toMatch(/if\s*\(\s*selectKind\s*\)/);
+    expect(kind).toContain('softSelect');
+    expect(kind).toContain('event.preventDefault()');
+    expect(kind).toContain('pairActiveAccountId');
+    expect(kind).toContain(
+      'activePairAccount ?? pairActiveAccountId ?? accountId'
+    );
+    // Buttons were the hydrate fork vs SSR Links.
+    expect(kind).not.toContain('<button');
+    expect(kind).toContain('href={daoPath(GOVERNANCE_DAO_ACCOUNT)}');
+    expect(kind).toContain('href={daoPath(TREASURY_DAO_ACCOUNT)}');
+  });
+
+  it('dismisses leaving-face DAO drawers when the pair settles elsewhere', () => {
+    const chrome = read(
+      '../components/portfolio/portfolio-dao-org-chrome.tsx'
+    );
+    expect(chrome).toContain('useProtocolFacePairActiveAccount');
+    expect(chrome).toContain(
+      'if (accountIdsEqual(activePairAccount, daoAccountId)) return'
+    );
+    expect(chrome).toContain('setOverlay(null)');
+    expect(chrome).toContain('setClaimConfirmOpen(false)');
+    expect(chrome).toContain("leavingProposals = overlay === 'proposals'");
+    expect(chrome).toContain('invalidateDaoPortfolioFaceCaches(daoAccountId)');
+  });
+
   it('keeps pair hero height inside components so short-screen caps can shrink', () => {
     const css = read('../app/globals.css');
     // Fixed rem outside @layer would beat min(30svh, 15rem) and clip identity.
