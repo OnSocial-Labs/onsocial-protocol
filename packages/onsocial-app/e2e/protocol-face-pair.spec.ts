@@ -6,6 +6,7 @@ import {
   gotoApp,
   waitForPortfolioClientReady,
 } from './helpers';
+import { setE2eGraphProfile } from './helpers/e2e-graph';
 
 const GOVERNANCE = process.env.E2E_DAO_ACCOUNT ?? 'governance.onsocial.testnet';
 const TREASURY =
@@ -229,6 +230,10 @@ test.describe('protocol face pair', () => {
   test('standing after a soft switch names the settled DAO', async ({
     page,
   }) => {
+    // The stubbed profile lookup returns an incoming standing count only for
+    // the `links` profile fixture. Without it the Treasury face has no
+    // Standing link to open.
+    await setE2eGraphProfile(page, 'links');
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoApp(page, `/@${GOVERNANCE}`);
     await expectPortfolioIdentityOrSkip(page, GOVERNANCE);
@@ -244,13 +249,7 @@ test.describe('protocol face pair', () => {
     const stand = page
       .locator('#protocol-face-treasury')
       .getByRole('link', { name: /stand with them/i });
-    // A DAO face only offers Standing once someone stands with it, so a stubbed
-    // CI graph with no incoming standing has nothing to open.
-    const hasStanding = await stand
-      .waitFor({ state: 'visible', timeout: 15_000 })
-      .then(() => true)
-      .catch(() => false);
-    test.skip(!hasStanding, 'Treasury has no incoming standing in this graph');
+    await expect(stand).toBeVisible({ timeout: 30_000 });
     await stand.click();
     await expect(page).toHaveURL(
       new RegExp(`/@${TREASURY.replaceAll('.', '\\.')}/standing/incoming`)
