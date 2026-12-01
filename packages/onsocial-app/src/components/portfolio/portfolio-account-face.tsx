@@ -130,8 +130,12 @@ export async function PortfolioAccountFace({
         pageAccountId={accountId}
         isDao={daoEntity.isDao}
         profileKind={shell?.kind ?? null}
-        avatarMedia={shell?.avatarMedia ?? null}
-        bannerMedia={shell?.bannerMedia ?? null}
+        avatarMedia={
+          shell?.avatarMedia ?? daoPage?.branding.avatarMedia ?? null
+        }
+        bannerMedia={
+          shell?.bannerMedia ?? daoPage?.branding.bannerMedia ?? null
+        }
         committedAvatarMode={committedAvatarMode}
         committedHeroSource={committedHeroSource}
         initialAvatarMode={avatarMode}
