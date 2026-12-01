@@ -1106,8 +1106,12 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
  * for the whole mount of a hosted sheet or slide-over so drawers stay
  * above identity chrome. `.is-visible` is absent for those paints.
  */
-.protocol-face-pair:has(.glass-sheet-root) .protocol-face-pager,
-.protocol-face-pair:has([data-os-slide-over='true']) .protocol-face-pager {
+.protocol-face-pair:has(.glass-sheet-root:not(.post-thread-sheet-parked))
+  .protocol-face-pager,
+.protocol-face-pair:has(
+    [data-os-slide-over='true']:not(.is-yielded):not(.is-covered)
+  )
+  .protocol-face-pager {
   z-index: 2;
 }
 
@@ -32822,8 +32826,9 @@ a.os-surface-row,
     overflow-clip-margin: 1px;
   }
 
-  /* Glass underlay chrome can stack above a portaled slide (absolute + z-index). */
-  .app-surface:has(> .os-slide-over)
+  /* Glass underlay chrome can stack above a portaled slide (absolute + z-index).
+     A yielded reader stays mounted for Back and must not hide this header. */
+  .app-surface:has(> .os-slide-over:not(.is-yielded):not(.is-covered))
     > .os-app-screen-column
     > .os-app-screen-header {
     visibility: hidden;
@@ -32833,9 +32838,9 @@ a.os-surface-row,
   /* GlassSheet / hug drawers — clip for the whole mount (incl. exit), not only
    * `.is-visible`. Dropping overflow when `is-visible` clears mid-close flashes
    * the OS page scrollbar for the exit duration. */
-  .app-surface:has(> .glass-sheet-root),
-  .portfolio-frame:has(> .glass-sheet-root),
-  .frame:has(> .glass-sheet-root) {
+  .app-surface:has(> .glass-sheet-root:not(.post-thread-sheet-parked)),
+  .portfolio-frame:has(> .glass-sheet-root:not(.post-thread-sheet-parked)),
+  .frame:has(> .glass-sheet-root:not(.post-thread-sheet-parked)) {
     overflow: hidden;
     overflow-clip-margin: 1px;
     scrollbar-width: none;

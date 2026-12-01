@@ -216,7 +216,7 @@ function ensurePostThreadParkedStyle(): void {
   const style = document.createElement('style');
   style.id = 'post-thread-sheet-parked-style';
   style.textContent =
-    '.glass-sheet-root.post-thread-sheet-parked{visibility:hidden!important;pointer-events:none!important}';
+    '.glass-sheet-root.post-thread-sheet-parked,.glass-sheet-root.post-thread-sheet-parked *{visibility:hidden!important;pointer-events:none!important}';
   document.head.appendChild(style);
 }
 
@@ -1041,6 +1041,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const [underlayPath, setUnderlayPath] = useState<string | null>(null);
   /** Portfolio face opened from the post. The post stays mounted underneath. */
   const [profileHop, setProfileHop] = useState<string | null>(null);
+  const profileHopRef = useRef<string | null>(null);
   const [sawProfileHop, setSawProfileHop] = useState(false);
   /** Set while a profile hop is live; consumed once to restore place history. */
   const pendingHopRestoreRef = useRef(false);
@@ -1064,7 +1065,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     stackRef.current = stack;
     closingIdRef.current = closingId;
     underlayPathRef.current = underlayPath;
-  }, [closingId, stack, underlayPath]);
+    profileHopRef.current = profileHop;
+  }, [closingId, profileHop, stack, underlayPath]);
 
   // Next left the page we opened over — drop the overlay without an effect.
   // A profile opened from this post is the next screen, not a reason to drop it.
@@ -1283,6 +1285,26 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  /**
+   * A hop parks the place stack under the next page so Back can restore it.
+   * Opening a new place from that page starts there — the parked stack is
+   * only for Back, and must not stay hidden over the new sheet.
+   */
+  const releaseParkedHop = useCallback(() => {
+    if (!profileHopRef.current) return;
+    profileHopRef.current = null;
+    setProfileHop(null);
+    setSawProfileHop(false);
+    pendingHopRestoreRef.current = false;
+    closingIdRef.current = null;
+    setClosingId(null);
+    stackRef.current = [];
+    setStack([]);
+    underlayPathRef.current = null;
+    setUnderlayPath(null);
+    if (typeof window !== 'undefined') setPlaceHistoryTop(null, 0);
+  }, []);
+
   const openPostThread = useCallback(
     ({
       href,
@@ -1299,6 +1321,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       seedReplies?: PostRow[] | null;
       returnToPost?: boolean;
     }) => {
+      releaseParkedHop();
       const personal = parseInAppPostLayerHref(href);
       const guild = personal ? null : parseGuildPostLayerHref(href);
       const parsed = personal
@@ -1503,7 +1526,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       );
       return true;
     },
-    [pathname, publishClosingHistory]
+    [pathname, publishClosingHistory, releaseParkedHop]
   );
 
   const openPostQuotes = useCallback(
@@ -1516,6 +1539,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       root?: PostRow | null;
       rootEngagement?: PostEngagement | null;
     }) => {
+      releaseParkedHop();
       const personal = parseInAppPostQuotesHref(href);
       const guild = personal ? null : parseGuildPostQuotesHref(href);
       const parsed = personal
@@ -1616,7 +1640,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       });
       return true;
     },
-    [pathname, publishClosingHistory]
+    [pathname, publishClosingHistory, releaseParkedHop]
   );
 
   const openRead = useCallback(
@@ -1633,6 +1657,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       accountId?: string | null;
       historyHref?: string | null;
     }) => {
+      releaseParkedHop();
       const collectionId = view.collectionId.trim();
       if (!collectionId) return false;
       const stay = historyHref?.trim() || null;
@@ -1707,7 +1732,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       pushPlaceLayer(placeHref);
       return true;
     },
-    [pathname, publishClosingHistory]
+    [pathname, publishClosingHistory, releaseParkedHop]
   );
 
   const feedReadOpen = useCallback((key: string) => {
@@ -1870,6 +1895,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
 
   const openFeedRead = useCallback(
     (face: FeedReadFace) => {
+      releaseParkedHop();
       const historyHref =
         typeof window === 'undefined'
           ? pathname
@@ -1959,11 +1985,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       pushPlaceLayer(historyHref);
       return true;
     },
-    [pathname, publishClosingHistory]
+    [pathname, publishClosingHistory, releaseParkedHop]
   );
 
   const openDiscoverArticles = useCallback(
     (query: string) => {
+      releaseParkedHop();
       const historyHref =
         typeof window === 'undefined'
           ? pathname
@@ -2006,7 +2033,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       pushPlaceLayer(historyHref);
       return true;
     },
-    [pathname, publishClosingHistory]
+    [pathname, publishClosingHistory, releaseParkedHop]
   );
 
   const openDrop = useCallback(
@@ -2019,6 +2046,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       initial?: CollectionView | null;
       initialCreator?: CollectionCreatorFace | null;
     }) => {
+      releaseParkedHop();
       const parsed = parseInAppDropLayerHref(href);
       if (!parsed) return false;
       const canonical = canonicalizeDropLayerHref(href);
@@ -2131,7 +2159,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       commitFirstPlaceLayer(canonical);
       return true;
     },
-    [closePostThread, pathname, publishClosingHistory]
+    [closePostThread, pathname, publishClosingHistory, releaseParkedHop]
   );
 
   // E2E: open a cold drop sheet without a list seed (was InstantHost).
@@ -2165,6 +2193,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         requestCloseTopOsMediaFace();
         return true;
       }
+      // Parked under the next screen (Market, a profile, Collectibles).
+      // That screen's Back pops one history step. Closing here deletes the
+      // sheet and leaves the address bar where it is.
+      if (profileHopRef.current) return false;
       if (stackRef.current.length > 0) return closePostThread();
       return false;
     };
@@ -2190,6 +2222,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           const liveTop = stackRef.current[stackRef.current.length - 1];
           setPlaceHistoryTop(liveTop ? placeLayerHref(liveTop) : null, depth);
         }
+        return;
+      }
+      // Hop peel. The sheet stays mounted for the restore on the way back.
+      if (profileHopRef.current) {
+        setPlaceHistoryTop(null, 0);
         return;
       }
       const top = stackRef.current[stackRef.current.length - 1];
@@ -2255,19 +2292,21 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const path = href.split(/[?#]/)[0] ?? href;
       const underlay = underlayPathRef.current;
       ensurePostThreadParkedStyle();
-      // Full-page `/@id/collectibles` is the next screen, not a parked hop.
+      // Full-page `/@id/collectibles` is the next screen. Park the place
+      // under it so one Back restores that screen. When the vault is already
+      // the underlay, clearPlaceLayer lands on that same path — clear the
+      // stack so the pathname≠underlay unmount is not required.
       const vaultLeave = /^\/@[^/]+\/collectibles\/?$/.test(path);
-      if (!vaultLeave) {
+      const vaultIsUnderlay =
+        vaultLeave && (underlay ?? '').split(/[?#]/)[0] === path;
+      if (!vaultIsUnderlay) {
+        profileHopRef.current = path;
         setProfileHop(path);
         pendingHopRestoreRef.current = true;
       }
-      // Drop the place history flag, then open the next page. A profile hop
-      // stays mounted underneath. A vault leave skips that hop. When the
-      // vault is the underlay, clearPlaceLayer lands on that same path so the
-      // pathname≠underlay unmount never runs (and Next’s pathname can lag the
-      // history replace). Always clear the place stack on a vault leave.
       const finishVaultOrPush = () => {
-        if (vaultLeave) {
+        if (vaultIsUnderlay) {
+          profileHopRef.current = null;
           setStack([]);
           setClosingId(null);
           underlayPathRef.current = null;
@@ -2283,7 +2322,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       };
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
-      if (typeof window !== 'undefined' && depth > 1) {
+      // Pop every open place seat, then open the next page. Replacing the
+      // only seat copies the underlay, so the Back after that page stays there.
+      const popPlaceSeats =
+        typeof window !== 'undefined' &&
+        depth > 0 &&
+        historyHasPlaceLayer();
+      if (popPlaceSeats) {
         schedulePlaceHistoryGo(-depth, () => {
           setPlaceHistoryTop(null, 0);
           finishVaultOrPush();
@@ -2308,6 +2353,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Relabeling the Read's own entry leaves a Back that does nothing.
       if (!writing) {
         ensurePostThreadParkedStyle();
+        profileHopRef.current = path;
         setProfileHop(path);
         pendingHopRestoreRef.current = true;
       }
@@ -2458,7 +2504,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         fallbackHref={underlayPath ?? '/home'}
         onBack={closePostThread}
       />
-      <PlaceDepthContext.Provider value={stack.length}>
+      <PlaceDepthContext.Provider value={onProfileHop ? 0 : stack.length}>
         {children}
       </PlaceDepthContext.Provider>
       {stack.map((entry) => {

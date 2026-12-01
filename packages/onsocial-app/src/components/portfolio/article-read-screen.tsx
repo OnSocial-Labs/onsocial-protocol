@@ -446,7 +446,15 @@ export function ArticleReadOverlay({
         showWakeFooter ? ' is-wake-footer' : ''
       }${threadOpen ? ' feed-face-thread' : ''}`}
       contentClassName="feed-article-slide-body"
-      footer={resolvedFooter}
+      footer={
+        onPlaceLeave && resolvedFooter ? (
+          <div style={{ display: 'contents' }} onClickCapture={onClickCapture}>
+            {resolvedFooter}
+          </div>
+        ) : (
+          resolvedFooter
+        )
+      }
       pane={pane}
       onBeforeClose={() => {
         if (threadOpen) {

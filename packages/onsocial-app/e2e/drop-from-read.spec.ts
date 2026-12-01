@@ -201,7 +201,7 @@ test.describe('drop opened over a Read', () => {
     await still(page, 'read-after-back-1280');
   });
 
-  test('Open Collectibles from a stacked drop unmounts Read and Drop', async ({
+  test('Open Collectibles from a stacked drop parks Read and Drop', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -224,9 +224,24 @@ test.describe('drop opened over a Read', () => {
       `${vaultPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?$`
     );
     await expect(page).toHaveURL(vaultUrl);
-    await expect(page.locator('[data-os-slide-over="true"]')).toHaveCount(0);
-    await expect(page.locator('[data-drop-layer-sheet]')).toHaveCount(0);
+    const parkedRead = page.locator('[data-os-slide-over="true"]');
+    const parkedDrop = page.locator('[data-drop-layer-sheet]');
+    await expect(parkedRead).toHaveCount(1);
+    await expect(parkedDrop).toHaveCount(1);
+    await expect(parkedRead).not.toBeVisible();
+    await expect(parkedDrop).not.toBeVisible();
     await expectCollectiblesChrome(page);
+
+    await page.locator('button.portfolio-summon-back:visible').first().click();
+    await expect(parkedDrop).toBeVisible();
+    await expect(page).toHaveURL(/\/collection\/night-essay/);
+    expect(page.url()).not.toContain('tab=collection');
+
+    await page.locator('button.portfolio-summon-back:visible').first().click();
+    await expect(page.locator('.feed-article-read')).toBeVisible();
+    await expect(parkedDrop).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${writingPath}/?$`));
+    expect(page.url()).not.toContain('tab=collection');
 
     if (process.env.E2E_WALKTHROUGH_DIR) {
       await expect(page.locator('[data-collectibles-loading]')).toHaveCount(0);

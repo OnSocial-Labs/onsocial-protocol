@@ -237,7 +237,7 @@ export const OS_LEAVE_MAP = [
     dockBack: true,
     parent: '/@[accountId]?tab=collection',
     verdict: 'matches',
-    note: 'Dock Back leaves to the previous screen in this tab (Drops, Home, the Collectibles drawer, or another face). Cold open falls back to this face’s Collectibles drawer. Place overlays on the trail are skipped. A live drop keeps closePostThread for dock Back.',
+    note: 'Dock Back pops one previous screen in this tab when there is a trail (the drop, Market, Home, or the Collectibles drawer). A cold open falls back to this face’s Collectibles drawer. A live drop keeps closePostThread for dock Back.',
   },
   {
     id: 'collectibles-play-loading',

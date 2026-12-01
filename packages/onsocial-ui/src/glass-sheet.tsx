@@ -422,9 +422,10 @@ function mediaFaceAlreadyOpen(): boolean {
 
 /** Highest visible glass sheet — nested Escape should not dismiss the parent. */
 export function isTopmostVisibleGlassSheet(root: HTMLElement): boolean {
+  if (root.classList.contains('post-thread-sheet-parked')) return false;
   const roots = Array.from(
     root.ownerDocument.querySelectorAll<HTMLElement>(
-      '.glass-sheet-root.is-visible'
+      '.glass-sheet-root.is-visible:not(.post-thread-sheet-parked)'
     )
   );
   if (roots.length === 0) return true;
@@ -666,7 +667,8 @@ function useSheetGesture(
   peekRatio: number,
   initialDetent: GlassSheetDetent,
   panelRef: React.RefObject<HTMLDivElement | null>,
-  panelHeightPx: number
+  panelHeightPx: number,
+  closeOnEscape = true
 ) {
   const dragState = useRef<{
     startY: number;
@@ -717,7 +719,7 @@ function useSheetGesture(
   }, [open]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || !closeOnEscape) {
       return;
     }
 
@@ -733,7 +735,7 @@ function useSheetGesture(
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, open]);
+  }, [closeOnEscape, onClose, open]);
 
   const isMobile = useCallback(
     () =>
@@ -1425,7 +1427,8 @@ export function GlassSheet({
     peekRatio,
     initialDetent,
     panelRef,
-    panelHeightPx
+    panelHeightPx,
+    !rootClassName?.includes('post-thread-sheet-parked')
   );
   bodyPullApi.current = {
     keyboardOpen: keyboard.keyboardOpen,
@@ -1719,13 +1722,16 @@ export function GlassSheet({
     // Only a closed or covered sheet leaves the tree. Waiting for the hug
     // slide made the name field inert while Playwright typed, then the
     // controlled value was wiped.
-    if (!open || !overlayTop) {
+    // A place sheet parked under the next page stays mounted and must not
+    // take clicks or the accessibility tree from that page.
+    const parked = root.classList.contains('post-thread-sheet-parked');
+    if (!open || !overlayTop || parked) {
       root.inert = true;
       return;
     }
     if (root.style.visibility === 'hidden') return;
     root.inert = false;
-  }, [band, open, overlayTop]);
+  }, [band, open, overlayTop, rootClassName]);
 
   useLayoutEffect(() => {
     if (!mounted) {
@@ -1771,7 +1777,12 @@ export function GlassSheet({
       data-sizing={sizing}
       data-sheet-leaving={!open && mounted ? 'true' : undefined}
       data-sheet-top={open && overlayTop ? 'true' : undefined}
-      inert={!open && mounted ? true : undefined}
+      inert={
+        (!open && mounted) ||
+        rootClassName?.includes('post-thread-sheet-parked')
+          ? true
+          : undefined
+      }
       ref={rootRef}
       data-keep-dock={keepDock ? 'true' : undefined}
       style={{
@@ -1819,7 +1830,11 @@ export function GlassSheet({
       <div
         ref={panelRef}
         role="dialog"
-        aria-modal={band ? undefined : true}
+        aria-modal={
+          band || rootClassName?.includes('post-thread-sheet-parked')
+            ? undefined
+            : true
+        }
         aria-labelledby={ariaLabelledBy}
         className={cn(
           'glass-sheet-panel',
