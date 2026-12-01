@@ -17,6 +17,35 @@ export type DaoProposeBondGate = {
 };
 
 /**
+ * One-line status under the proposal body. Bond first, then the spendable NEAR
+ * the submit draws from; shortfall names the gap in the same terms.
+ */
+export function daoProposeConfirmDetail(
+  gate: DaoProposeBondGate,
+  opts: { loading: boolean; deniedDetail: string }
+): string {
+  if (opts.loading) return 'Checking propose rights and bond…';
+  if (gate.needsStake) {
+    return gate.bondLabel
+      ? `Stake enough SOCIAL to propose. Bond ${gate.bondLabel} on submit.`
+      : 'Stake enough SOCIAL to propose on this DAO.';
+  }
+  if (gate.needsForeignStake) {
+    return `Need ${gate.foreignStakeTokenLabel ?? "this DAO's token"} stake to propose.`;
+  }
+  if (!gate.canPropose) return opts.deniedDetail;
+  if (!gate.bondOk) {
+    return gate.shortfallNearLabel
+      ? `Need ${gate.shortfallNearLabel} more to cover the ${gate.bondLabel} bond.`
+      : `Need ${gate.bondLabel ?? 'the proposal bond'} to propose.`;
+  }
+  if (!gate.bondLabel) return 'Ready to submit.';
+  return gate.nearLabel
+    ? `Bond ${gate.bondLabel} · ${gate.nearLabel} available.`
+    : `Bond ${gate.bondLabel}.`;
+}
+
+/**
  * Gate a DAO `add_proposal` confirm hug — this DAO's policy + spendable NEAR.
  * SOCIAL stake only when the DAO has a Member path and staking contract.
  */
@@ -55,8 +84,7 @@ export function resolveDaoProposeBondGate(
   const near = BigInt(eligibility.nearBalance || '0');
   const bondOk = near >= bond;
   const shortfall = bond > near ? bond - near : 0n;
-  const canPropose =
-    opts?.canPropose ?? viewerCanProposeOnDao(eligibility);
+  const canPropose = opts?.canPropose ?? viewerCanProposeOnDao(eligibility);
   const allowStakeUnlock = opts?.allowStakeUnlock !== false;
   const unitLabel = `${formatNearCompact(unitBond)} NEAR`;
   const bondLabel =
