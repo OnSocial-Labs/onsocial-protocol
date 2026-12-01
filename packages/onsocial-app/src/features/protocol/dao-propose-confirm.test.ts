@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDaoProposeBondGate } from './dao-propose-confirm';
+import {
+  daoProposeConfirmDetail,
+  resolveDaoProposeBondGate,
+} from './dao-propose-confirm';
 import type { ProtocolGovernanceEligibility } from '@/features/protocol/protocol-eligibility';
 
 function eligibility(
@@ -176,5 +179,52 @@ describe('resolveDaoProposeBondGate', () => {
         { bondCount: 2 }
       ).canSubmit
     ).toBe(true);
+  });
+});
+
+describe('daoProposeConfirmDetail', () => {
+  const denied = 'You are not on a proposing role on this DAO.';
+
+  it('states bond then available NEAR when submit is covered', () => {
+    const gate = resolveDaoProposeBondGate(
+      eligibility({ nearBalance: '22125100000000000000000000' })
+    );
+    expect(
+      daoProposeConfirmDetail(gate, { loading: false, deniedDetail: denied })
+    ).toBe('Bond 0.10 NEAR · 22.1251 NEAR available.');
+  });
+
+  it('names the shortfall in plain NEAR, not spendable jargon', () => {
+    const gate = resolveDaoProposeBondGate(
+      eligibility({ nearBalance: '10000000000000000000000' }) // 0.01
+    );
+    const detail = daoProposeConfirmDetail(gate, {
+      loading: false,
+      deniedDetail: denied,
+    });
+    expect(detail).toBe('Need 0.09 NEAR more to cover the 0.10 NEAR bond.');
+    expect(detail).not.toMatch(/spendable|wallet/i);
+  });
+
+  it('shows the checking copy while eligibility loads', () => {
+    const gate = resolveDaoProposeBondGate(null, true);
+    expect(
+      daoProposeConfirmDetail(gate, { loading: true, deniedDetail: denied })
+    ).toBe('Checking propose rights and bond…');
+  });
+
+  it('shows the denied copy when the viewer cannot propose', () => {
+    const gate = resolveDaoProposeBondGate(
+      eligibility({
+        canProposeCall: false,
+        canAddProposal: false,
+        hasStakeProposePath: false,
+      }),
+      false,
+      { canPropose: false, allowStakeUnlock: false }
+    );
+    expect(
+      daoProposeConfirmDetail(gate, { loading: false, deniedDetail: denied })
+    ).toBe(denied);
   });
 });
