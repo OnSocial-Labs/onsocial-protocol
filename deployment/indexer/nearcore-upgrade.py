@@ -275,10 +275,14 @@ python3 - <<'PY'
 import pathlib, re
 path = pathlib.Path("Cargo.toml")
 text = path.read_text()
-updated = re.sub(r'rev = "2\\.[^"]+"', 'rev = "{tag}"', text)
-if updated == text:
+pins = re.findall(r'rev = "(2\\.[^"]+)"', text)
+if not pins:
     raise SystemExit("nearcore rev pin not found")
-path.write_text(updated)
+# Already at the target tag still needs a build (pin bump alone stages nothing).
+updated = re.sub(r'rev = "2\\.[^"]+"', 'rev = "{tag}"', text)
+if updated != text:
+    path.write_text(updated)
+print(f"nearcore pin {{pins[0]}} -> {tag}")
 PY
 export PATH="/root/.cargo/bin:$PATH"
 export CARGO_TERM_COLOR=never

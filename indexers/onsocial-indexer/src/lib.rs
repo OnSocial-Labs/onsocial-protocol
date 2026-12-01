@@ -15,8 +15,8 @@
 //! bit-identical regardless of source. The only source-specific code in this
 //! crate is the compatibility shim below plus the `onsocial-indexer` runner bin.
 //!
-//! The nearcore pin is `2.14.0-rc.5`, which is what testnet validators run
-//! (protocol 88 as of 21 Oct 2026). Bump with nearcore releases; keep the
+//! The nearcore pin is `2.15.0-rc.1`, which is what testnet validators run
+//! (protocol 89 as of 1 Dec 2026). Bump with nearcore releases; keep the
 //! two pins in lockstep.
 
 #[cfg(feature = "nearcore")]
