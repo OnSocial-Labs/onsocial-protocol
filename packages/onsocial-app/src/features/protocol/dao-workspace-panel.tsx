@@ -10,9 +10,6 @@ import {
 } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
-  ChevronLeftIcon,
-  MultiplyIcon,
-  OsIconAction,
   OsPageSheet,
   OsProposalCardList,
   replaceSheet,
@@ -2144,28 +2141,7 @@ export function DaoWorkspacePanel({
             dockBack
             onDockBack={handleSheetBack}
             backFallbackHref={daoPortfolioPath(daoAccountId)}
-            leading={
-              <OsIconAction
-                ariaLabel={
-                  inProposalDetail
-                    ? 'Back to proposals'
-                    : (sheet.closeAriaLabel ?? 'Close proposals')
-                }
-                onClick={handleSheetBack}
-              >
-                {inProposalDetail ? (
-                  <ChevronLeftIcon
-                    className="glass-sheet-close-icon"
-                    aria-hidden
-                  />
-                ) : (
-                  <MultiplyIcon
-                    className="glass-sheet-close-icon"
-                    aria-hidden
-                  />
-                )}
-              </OsIconAction>
-            }
+            leading={null}
             moodId={pageMood.moodId}
             moodStyle={pageMood.moodStyle}
             scrollRootRef={scrollRootRef}

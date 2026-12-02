@@ -58,15 +58,12 @@ describe('DAO org hug drawers', () => {
     expect(proposals).toContain('OsAppScreen');
     expect(proposals).toContain('keepDock');
     expect(proposals).toContain('dockBack');
-    expect(proposals).toContain('MultiplyIcon');
-    expect(proposals).toContain('ChevronLeftIcon');
-    expect(proposals).toContain('Back to proposals');
-    expect(proposals).toContain('onClick={handleSheetBack}');
-    expect(proposals).toContain('Close proposals');
-    expect(proposals).not.toContain('leading={null}');
-    expect(proposals).not.toContain(
-      'onClick={() => requestCloseSheet?.()}'
-    );
+    expect(proposals).toContain('onDockBack={handleSheetBack}');
+    expect(proposals).toContain('leading={null}');
+    expect(proposals).toContain('Back from proposals');
+    expect(proposals).not.toContain('MultiplyIcon');
+    expect(proposals).not.toContain('ChevronLeftIcon');
+    expect(proposals).not.toContain('OsIconAction');
   });
 
   it('leaves Edit on portfolio page sheet; Boost on GlassSheet commerce drawer', () => {
