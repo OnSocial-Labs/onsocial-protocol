@@ -1945,6 +1945,34 @@ describe('protocol proposal conclude + monotonic merge', () => {
     expect(sumVoteCounts(next.vote_counts, 0)).toBe(1);
   });
 
+  it('keeps 2-of-2 in review after a single remove', () => {
+    const next = applyOptimisticVote(
+      openProposal({ Transfer: {} }),
+      'alice.testnet',
+      'Remove',
+      twoCouncil
+    );
+    expect(next.status).toBe('InProgress');
+    expect(sumVoteCounts(next.vote_counts, 2)).toBe(1);
+  });
+
+  it('concludes 2-of-2 remove when the second remove lands', () => {
+    const first = applyOptimisticVote(
+      openProposal({ Transfer: {} }),
+      'alice.testnet',
+      'Remove',
+      twoCouncil
+    );
+    const next = applyOptimisticVote(
+      first,
+      'bob.testnet',
+      'Remove',
+      twoCouncil
+    );
+    expect(next.status).toBe('Removed');
+    expect(sumVoteCounts(next.vote_counts, 2)).toBe(2);
+  });
+
   it('does not conclude TokenWeight proposals locally', () => {
     const tokenPolicy: ProtocolDaoPolicy = {
       ...soloCouncil,

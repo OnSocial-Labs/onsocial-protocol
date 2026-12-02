@@ -1299,7 +1299,11 @@ export function concludeProtocolProposal(
     status = 'Removed';
   } else if (tallies.approvals >= threshold) {
     status = 'Approved';
-  } else if (tallies.approvals + remaining < threshold) {
+  } else if (
+    tallies.approvals + remaining < threshold &&
+    tallies.removes + remaining < threshold
+  ) {
+    // Reject only when neither Approve nor Remove can still reach threshold.
     status = 'Rejected';
   }
   if (status === proposal.status) return proposal;
