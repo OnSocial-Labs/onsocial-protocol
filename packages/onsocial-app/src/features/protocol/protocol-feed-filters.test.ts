@@ -244,6 +244,44 @@ describe('sortProtocolApplicationsForFeed', () => {
       'Neon Echo Collective'
     );
   });
+
+  it('attaches live dao policy when the prior row has no freeze', () => {
+    const prior = live(18);
+    prior.governance_proposal!.snapshot = {
+      ...prior.governance_proposal!.snapshot!,
+      status: 'InProgress',
+      votes: { 'alice.testnet': 'Remove' },
+      vote_counts: { council: ['0', '0', '1'] },
+      policy_snapshot: null,
+    };
+    const daoPolicy = {
+      default_vote_policy: {
+        quorum: '0',
+        threshold: [1, 1] as [number, number],
+        weight_kind: 'RoleWeight' as const,
+      },
+      roles: [
+        {
+          name: 'council',
+          kind: { Group: ['alice.testnet', 'bob.testnet'] },
+          permissions: ['*:VoteApprove', '*:VoteReject', '*:VoteRemove'],
+          vote_policy: {},
+        },
+      ],
+    };
+    const built = buildProtocolRemovedFromChainApplication(
+      18,
+      'dao.testnet',
+      prior,
+      daoPolicy
+    );
+    expect(built.governance_proposal?.snapshot?.policy_snapshot?.roles).toEqual(
+      daoPolicy.roles
+    );
+    expect(
+      Object.keys(built.governance_proposal?.snapshot?.votes ?? {}).length
+    ).toBe(1);
+  });
 });
 
 function votedProposal(
