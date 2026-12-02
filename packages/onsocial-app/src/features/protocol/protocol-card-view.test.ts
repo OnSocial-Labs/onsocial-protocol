@@ -2189,7 +2189,7 @@ describe('protocol proposal conclude + monotonic merge', () => {
     expect(view.headline).toContain('neon-echo-collective');
   });
 
-  it('shows 2/2 on a snapshot-less Removed stub as soon as live policy is passed', () => {
+  it('shows 2/2 pool on a snapshot-less Removed stub once live policy is passed', () => {
     const stub = buildProtocolRemovedFromChainApplication(
       15,
       GOVERNANCE_DAO_ACCOUNT,
@@ -2230,6 +2230,8 @@ describe('protocol proposal conclude + monotonic merge', () => {
     });
     expect(view.votingProgress.totalWeight).toBe(2);
     expect(view.votingProgress.threshold).toBe(2);
+    // Observed ballots only — never invent the second Remove seat.
     expect(view.removeVotes).toBe(1);
+    expect(view.voteEntries).toHaveLength(1);
   });
 });

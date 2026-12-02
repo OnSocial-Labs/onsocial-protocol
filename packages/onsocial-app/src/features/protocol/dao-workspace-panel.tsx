@@ -45,6 +45,7 @@ import {
   resolveLiveProposal,
 } from '@/features/protocol/protocol-card-view';
 import {
+  overlayConfirmedProtocolApplication,
   overlayConfirmedProtocolApplications,
   overlayConfirmedProtocolProposal,
   recordConfirmedProtocolProposal,
@@ -994,10 +995,17 @@ export function DaoWorkspacePanel({
         if (match.protocol_target_method?.trim().toLowerCase() === 'removed') {
           return current;
         }
+        // Prefer locked optimistic ballots over a thin in-memory row so a
+        // decisive Remove is not frozen as 1-of-N when the second seat already
+        // confirmed locally.
+        const prior = overlayConfirmedProtocolApplication(
+          daoAccountId,
+          match
+        );
         const placeholder = buildProtocolRemovedFromChainApplication(
           proposalId,
           daoAccountId,
-          match,
+          prior,
           daoPolicy
         );
         const snapshot = placeholder.governance_proposal?.snapshot;
@@ -1220,10 +1228,14 @@ export function DaoWorkspacePanel({
               if (!match || isProtocolRemovedFromChainPlaceholder(match)) {
                 return current;
               }
+              const prior = overlayConfirmedProtocolApplication(
+                daoAccountId,
+                match
+              );
               const placeholder = buildProtocolRemovedFromChainApplication(
                 proposalId,
                 daoAccountId,
-                match,
+                prior,
                 daoPolicy
               );
               const snapshot = placeholder.governance_proposal?.snapshot;
