@@ -4,6 +4,7 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
 import { IpfsImg, ipfsImgSrcSet } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
+import { usePersonPeekPress } from '@/components/profile/person-peek-host';
 import { MarketListSkeleton } from '@/features/market/market-list-skeleton';
 import {
   isDiscoverCatalogQuery,
@@ -115,6 +116,19 @@ function CatalogRow({
     face ? ' discover-catalog-row--face' : ''
   }`;
   const drop = parseInAppDropLayerHref(href);
+  const personPeek = Boolean(face && !drop);
+  const peekPress = usePersonPeekPress(
+    personPeek && face
+      ? {
+          accountId: face.accountId,
+          name: face.name?.trim() || title,
+          avatarUrl: face.avatarUrl,
+        }
+      : null,
+    () => {
+      /* Tap keeps Link navigation for people. */
+    }
+  );
   const dropInitial = drop
     ? seedCollectionViewFromPeek({
         collectionId: drop.collectionId,
@@ -157,6 +171,23 @@ function CatalogRow({
       >
         {body}
       </DropPlaceLink>
+    );
+  }
+  if (personPeek) {
+    return (
+      <Link
+        href={href}
+        scroll={false}
+        className={className}
+        onPointerDown={peekPress.onPointerDown}
+        onPointerMove={peekPress.onPointerMove}
+        onPointerUp={peekPress.onPointerUp}
+        onPointerCancel={peekPress.onPointerCancel}
+        onClick={peekPress.onClick}
+        onContextMenu={peekPress.onContextMenu}
+      >
+        {body}
+      </Link>
     );
   }
   return (
@@ -285,6 +316,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
                         }
                         face={{
                           accountId: person.accountId,
+                          name: person.name,
                           avatarUrl: person.avatarUrl,
                         }}
                       />

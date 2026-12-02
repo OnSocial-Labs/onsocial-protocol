@@ -11,11 +11,13 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { OrbitSeatEnterGate } from '@/components/panels/network-orbit-seat-enter';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import {
   markNetworkOrbitReady,
   unmarkNetworkOrbitReady,
 } from '@/lib/e2e-portfolio-ready';
+import { networkAccountIdFromPath, networkPath } from '@/lib/overlay-routes';
 import {
   isProfileSearchQuery,
   normalizeProfileSearchQuery,
@@ -38,7 +40,6 @@ import {
   type OrbitPlacedNode,
 } from '@/lib/profile-network-layout';
 import { standingPath } from '@/lib/profile-social-standings';
-import { networkAccountIdFromPath, networkPath } from '@/lib/overlay-routes';
 
 export interface NetworkOrbitProviderProps {
   accountId: string;
@@ -91,6 +92,8 @@ interface NetworkOrbitContextValue {
   ringsFading: boolean;
   /** Put this face in the center now. Rings fill when their sample arrives. */
   openSubject: (account: NetworkAccount) => void;
+  /** Whether a newly mounting seat should run the cold enter stagger. */
+  takeSeatEntering: (seatId: string) => boolean;
   /** List view matching the current orbit filter (+ search). */
   listHref: string;
 }
@@ -186,6 +189,11 @@ export function NetworkOrbitProvider({
   const [wrapHeight, setWrapHeight] = useState<number | null>(null);
   const stageWrapRef = useRef<HTMLDivElement>(null);
   const latestSearchLoadRef = useRef(0);
+  const seatEnterGateRef = useRef(new OrbitSeatEnterGate());
+  const takeSeatEntering = useCallback(
+    (seatId: string) => seatEnterGateRef.current.takeEntering(seatId),
+    []
+  );
 
   const normalizedSearchQuery = normalizeProfileSearchQuery(query);
   const searchActive = isProfileSearchQuery(normalizedSearchQuery);
@@ -279,6 +287,8 @@ export function NetworkOrbitProvider({
     if (personalizeAttemptedRef.current === viewerAccountId) return;
     const controller = new AbortController();
     setPersonalizing(true);
+    // Keep the painted seats; viewer ranking must not replay cold enter.
+    seatEnterGateRef.current.beginReconcile();
     void fetchNetworkOrbit(
       { accountId, viewerAccountId },
       { signal: controller.signal, skipMemoryCache: true }
@@ -313,6 +323,7 @@ export function NetworkOrbitProvider({
     const loadId = latestSearchLoadRef.current + 1;
     latestSearchLoadRef.current = loadId;
     setSearchFetching(true);
+    seatEnterGateRef.current.beginReconcile();
     const controller = new AbortController();
     let fetchStarted = false;
 
@@ -365,6 +376,7 @@ export function NetworkOrbitProvider({
     ) => {
       if (id === subjectIdRef.current) return;
       facesRef.current.set(id, { name, avatarUrl: avatar });
+      seatEnterGateRef.current.beginSubject();
       setSubjectId(id);
       setSubjectName(name);
       setSubjectAvatar(avatar);
@@ -463,6 +475,14 @@ export function NetworkOrbitProvider({
     [displayAccounts, stageSize]
   );
 
+  // After the cold wave commits, further seat mounts (viewer reconcile, search)
+  // stay quiet. Skip while rings are fading so the next subject can enter.
+  useEffect(() => {
+    if (ringsFading) return;
+    if (placedNodes.length === 0) return;
+    seatEnterGateRef.current.markPainted();
+  }, [placedNodes, ringsFading, subjectId]);
+
   const normalizedQuery = query.trim().toLowerCase();
   const matchesFilter = (account: NetworkAccount): boolean => {
     if (filter === 'all') return true;
@@ -500,6 +520,7 @@ export function NetworkOrbitProvider({
     avatarUrl: subjectAvatar,
     ringsFading,
     openSubject,
+    takeSeatEntering,
     viewerAccountId,
     isSelf,
     centerMood,

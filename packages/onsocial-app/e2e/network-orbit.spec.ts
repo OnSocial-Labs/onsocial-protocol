@@ -216,7 +216,9 @@ test.describe('network orbit', () => {
     // The subject's endorsed connection carries the gold vouch pip.
     await expect(page.locator('.network-orbit-node-endorsed')).toHaveCount(1);
     await expect(
-      page.getByRole('link', { name: /Open Carol's network, endorsed by / })
+      page.getByRole('link', {
+        name: /Open Carol's network\. Long press for profile, endorsed by /,
+      })
     ).toBeVisible();
   });
 
@@ -235,9 +237,9 @@ test.describe('network orbit', () => {
     await dismissNextDevOverlay(page);
 
     await openStandingSheet(page);
-    await expect(
-      page.getByRole('button', { name: 'Close Standing' })
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
 
     await page.getByRole('link', { name: 'Open network map' }).click();
     await expect(page).toHaveURL(
@@ -256,19 +258,19 @@ test.describe('network orbit', () => {
 
     await page.goBack();
     await expect(page).toHaveURL(/\/standing\/incoming$/);
-    await expect(
-      page.getByRole('button', { name: 'Close Standing' })
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
 
     await page.getByRole('link', { name: 'Open network map' }).click();
     await expect(
       page.getByRole('button', { name: 'Open network menu' })
     ).toBeVisible({ timeout: 15_000 });
-    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/\/standing\/incoming$/);
-    await expect(
-      page.getByRole('button', { name: 'Close Standing' })
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
 
     await page.getByRole('link', { name: 'Open network map' }).click();
     await expect(
@@ -289,9 +291,9 @@ test.describe('network orbit', () => {
       ),
       viewAll.click(),
     ]);
-    await expect(
-      page.getByRole('button', { name: 'Close Standing' })
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(
       page.getByRole('textbox', { name: 'Search standing' })
     ).toHaveValue('bo');

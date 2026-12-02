@@ -6,18 +6,23 @@ import {
 export const ORBIT_STAGE_SIZE = 460;
 export const ORBIT_MIN_STAGE_SIZE = 260;
 
-const INNER_RADIUS = 108;
-const MID_RADIUS = 146;
-const OUTER_RADIUS = 184;
-const CENTER_AVATAR = 84;
-const INNER_AVATAR = 40;
-const MID_AVATAR = 34;
-const OUTER_AVATAR = 30;
-const NODE_RING_PADDING_PX = 10;
+/* Design stage: enlarged faces (phone-readable), rings pushed out to the
+ * stage edge so a full 12-cap still clears neighbors. Pad/float are the
+ * minimum air that keeps that size without overlap. */
+const INNER_RADIUS = 114;
+const MID_RADIUS = 168;
+const OUTER_RADIUS = 212;
+const CENTER_AVATAR = 96;
+const INNER_AVATAR = 48;
+const MID_AVATAR = 42;
+const OUTER_AVATAR = 36;
+const NODE_RING_PADDING_PX = 6;
 /** Air a farther spoke keeps from a closer face, at the design stage size. */
 const SPOKE_AIR_PX = 8;
 /** Max radial drift (px at design stage size); scaled with the stage. */
-export const ORBIT_IDLE_FLOAT = 2;
+export const ORBIT_IDLE_FLOAT = 1.5;
+/** Inset from the wrap when sizing the stage square. */
+const ORBIT_FIT_PAD_PX = 16;
 
 export interface OrbitStageLayout {
   stageSize: number;
@@ -39,8 +44,7 @@ export interface OrbitStageLayout {
  * when the wrap is tighter than the smallest readable ring.
  */
 export function orbitFitStageSize(width: number, height: number): number {
-  const pad = 24;
-  const room = Math.min(width, height) - pad;
+  const room = Math.min(width, height) - ORBIT_FIT_PAD_PX;
   if (!Number.isFinite(room)) return ORBIT_STAGE_SIZE;
   return Math.max(ORBIT_MIN_STAGE_SIZE, Math.round(room));
 }

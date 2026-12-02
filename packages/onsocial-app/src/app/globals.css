@@ -47649,6 +47649,126 @@ button.messages-bubble-quote:focus-visible {
 }
 
 @layer components {
+  .person-peek {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.85rem;
+  }
+
+  .person-peek-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+    text-align: center;
+  }
+
+  .person-peek-handle {
+    margin: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--os-surface-muted);
+  }
+
+  /* Peek acts — rem rhythm, clear middots (not face cqi strip). */
+  .person-peek-gestures {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+  }
+
+  .person-peek-gesture-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem 0;
+    max-width: 100%;
+    min-height: 2rem;
+  }
+
+  .person-peek-gesture-sep {
+    flex: none;
+    width: 0.75rem;
+    text-align: center;
+    color: rgb(var(--fg-rgb) / 0.28);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 2rem;
+    user-select: none;
+    pointer-events: none;
+  }
+
+  .person-peek-gesture {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 0.28rem;
+    height: 2rem;
+    padding: 0 0.55rem;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: rgb(var(--fg-rgb) / 0.78);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background 160ms ease,
+      color 160ms ease;
+  }
+
+  .person-peek-gesture:hover:not(:disabled),
+  .person-peek-gesture:focus-visible:not(:disabled) {
+    background: rgb(var(--fg-rgb) / 0.06);
+    color: rgb(var(--fg-rgb) / 0.94);
+  }
+
+  .person-peek-gesture:focus-visible:not(:disabled) {
+    outline: none;
+    box-shadow: var(
+      --os-focus-ring,
+      0 0 0 2px color-mix(in srgb, var(--protocol-blue) 35%, transparent)
+    );
+  }
+
+  .person-peek-gesture:disabled {
+    cursor: default;
+  }
+
+  .person-peek-gesture-arrow {
+    width: 0.55rem;
+    height: 0.55rem;
+  }
+
+  .person-peek-gesture-arrow--stand {
+    color: var(--signal-standing);
+  }
+
+  .person-peek-gesture-arrow--step-back {
+    color: var(--signal-error, var(--protocol-red));
+  }
+
+  .person-peek-gesture--endorse .signal-metric-arrow {
+    width: 0.55rem;
+    height: 0.55rem;
+  }
+
+  .person-peek-gesture--support .signal-metric-arrow {
+    width: 0.55rem;
+    height: 0.55rem;
+  }
+
   /* ── Network orbit (@/account/network) — three-ring standing map ─ */
 
   .network-orbit-panel {
@@ -47763,6 +47883,15 @@ button.messages-bubble-quote:focus-visible {
     pointer-events: none;
   }
 
+
+  .network-orbit-seat.is-entering .network-orbit-spoke {
+    animation-name: network-orbit-fade-in;
+    animation-duration: 0.22s;
+    animation-timing-function: ease-out;
+    animation-fill-mode: backwards;
+    animation-delay: var(--enter-delay, 0s);
+  }
+
   /* Spokes — rotated wrapper at the stage center, line inside. */
 
   .network-orbit-spoke {
@@ -47815,6 +47944,16 @@ button.messages-bubble-quote:focus-visible {
     opacity: var(--orbit-rest-opacity);
     pointer-events: auto;
     transition: opacity 0.22s ease;
+    animation-name: network-orbit-fade-in, network-orbit-idle-node;
+    animation-duration: 0.22s, var(--idle-duration, 5.5s);
+    animation-timing-function: ease-out, ease-in-out;
+    animation-fill-mode: backwards, none;
+    animation-iteration-count: 1, infinite;
+    animation-delay: var(--enter-delay, 0s), var(--idle-delay, 0s);
+  }
+
+
+  .network-orbit-seat.is-entering .network-orbit-node {
     animation-name: network-orbit-fade-in, network-orbit-idle-node;
     animation-duration: 0.22s, var(--idle-duration, 5.5s);
     animation-timing-function: ease-out, ease-in-out;
