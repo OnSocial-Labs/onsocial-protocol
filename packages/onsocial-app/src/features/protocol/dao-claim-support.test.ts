@@ -88,9 +88,50 @@ describe('DAO support pot UX contract', () => {
     expect(chromeSrc).toContain('No unclaimed Support to collect.');
   });
 
-  it('gates the mount support-balance fetch on canProposeCall and shows a quiet gift cue on Treasury', () => {
+  it('gates the mount support-balance fetch on canProposeCall without a Treasury-tool gift cue', () => {
     expect(chromeSrc).toContain('if (!canProposeCall) {');
-    expect(chromeSrc).toContain('portfolio-dao-tools-gift');
+    expect(chromeSrc).not.toContain('portfolio-dao-tools-gift');
     expect(chromeSrc).toContain('canProposeClaim={canProposeCall}');
+    expect(chromeSrc).toContain('DAO_OPEN_CLAIM_CONFIRM_EVENT');
+    expect(chromeSrc).toContain('DAO_OPEN_BOOST_EVENT');
+  });
+});
+
+describe('DAO council face marks + Boost drawer', () => {
+  const marksSrc = readFileSync(
+    path.join(
+      process.cwd(),
+      'src/components/portfolio/portfolio-dao-council-marks.tsx'
+    ),
+    'utf8'
+  );
+  const gesturesSrc = readFileSync(
+    path.join(
+      process.cwd(),
+      'src/components/portfolio/portfolio-identity-gestures.tsx'
+    ),
+    'utf8'
+  );
+  const boostSrc = readFileSync(
+    path.join(process.cwd(), 'src/features/protocol/dao-boost-sheet.tsx'),
+    'utf8'
+  );
+
+  it('renders Gift · Boost for council and opens history + Boost via face actions', () => {
+    expect(gesturesSrc).toContain('PortfolioDaoCouncilMarks');
+    expect(gesturesSrc).toContain('canProposeCall');
+    expect(marksSrc).toContain('Propose claim');
+    expect(marksSrc).toContain('requestDaoClaimConfirm');
+    expect(marksSrc).toContain('requestDaoBoostOpen');
+    expect(marksSrc).toContain('GiftFillIcon');
+    expect(marksSrc).toContain('FireFillIcon');
+  });
+
+  it('hosts DAO Boost in the person Boost commerce drawer family with Propose actions', () => {
+    expect(boostSrc).toContain('GlassSheet');
+    expect(boostSrc).toContain('CommerceSheetFooter');
+    expect(boostSrc).toContain('Propose collect');
+    expect(boostSrc).toContain('Propose Boost');
+    expect(boostSrc).not.toContain('DaoPageSlideOverScreen');
   });
 });

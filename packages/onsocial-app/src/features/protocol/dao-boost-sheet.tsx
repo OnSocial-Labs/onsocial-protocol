@@ -15,16 +15,22 @@ import {
 } from 'react';
 import type { BoostLockPeriod } from '@onsocial/sdk/advanced';
 import {
+  GlassSheet,
   OsField,
-  OsSheetAction,
-  OsSheetActions,
   osFieldBorderedClassName,
+  osGestureSheetBodyClassName,
 } from '@onsocial/ui';
+import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { ListLoadError } from '@/components/panels/list-load-error';
-import { DaoPageSlideOverScreen } from '@/features/protocol/dao-page-slide-over-screen';
+import { SheetChromeHeader } from '@/components/panels/sheet-chrome-header';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWalletActions } from '@/contexts/app-wallet-context';
 import { usePortfolioMoodPreviewOptional } from '@/contexts/portfolio-mood-preview-context';
+import {
+  CommerceSheetFooter,
+  type CommerceSheetFooterState,
+} from '@/features/scarces/commerce-sheet-footer';
+import { useCommerceSheetKeyboard } from '@/features/scarces/commerce-sheet-keyboard';
 import {
   BOOST_CLAIM_DUST_YOCTO,
   BOOST_DEFAULT_LOCK_MONTHS,
@@ -57,6 +63,7 @@ import {
   formatSocialCompact,
   yoctoToSocial,
 } from '@/lib/format-social-balance';
+import { supportSheetPanelStyle } from '@/lib/moods/resolve';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
   SOCIAL_SPEND_AMOUNT_INPUT_DECIMALS,
@@ -104,9 +111,21 @@ export function DaoBoostSheet({
   onProposed?: (proposalId: number | null) => void;
 }) {
   const formId = useId();
+  const titleId = useId();
+  const [closing, setClosing] = useState(false);
   const { getSigningWallet } = useAppWalletActions();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const moodPreview = usePortfolioMoodPreviewOptional();
+  const mood = moodPreview?.effectiveMood ?? null;
+  const sheetOpen = open && !closing;
+  const { keyboardStyle, keyboardOpen } = useCommerceSheetKeyboard(sheetOpen);
+  const panelStyle = useMemo((): CSSProperties | undefined => {
+    const moodStyle = mood
+      ? (supportSheetPanelStyle(mood.cssVars) as CSSProperties)
+      : undefined;
+    if (!moodStyle && !keyboardStyle) return undefined;
+    return { ...moodStyle, ...keyboardStyle };
+  }, [keyboardStyle, mood]);
   const {
     loaded,
     status,
@@ -136,6 +155,10 @@ export function DaoBoostSheet({
 
   const currentLockMonths = resolveCurrentLockMonths(account, lockStatus);
   const extendOptions = longerLockPeriodOptions(currentLockMonths);
+
+  useEffect(() => {
+    if (open) setClosing(false);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -388,48 +411,115 @@ export function DaoBoostSheet({
 
   const showAmountForm = mode === 'lock' || mode === 'increase';
   const showPeriodForNewLock = mode === 'lock';
-  const subtitle = !loaded
-    ? 'Loading Boost position…'
-    : status === 'error'
-      ? 'Boost unavailable'
-      : hasPosition
-        ? `${formatSocialCompact(lockedYocto)} SOCIAL locked · live after approval`
-        : 'Lock treasury SOCIAL into Boost — live after approval.';
+
+  const footerState = ((): CommerceSheetFooterState | null => {
+    if (!footer) return null;
+    return {
+      visible: true,
+      primaryLabel: footer.label,
+      primaryPendingLabel: 'Proposing…',
+      canSubmit: footer.ready && !pending,
+      pending,
+      disabled: !footer.ready || pending,
+      primaryType: 'submit',
+    };
+  })();
+
+  const requestClose = () => {
+    if (pending) return;
+    setClosing(true);
+  };
 
   return (
     <>
-      <DaoPageSlideOverScreen
-        pageAccountId={daoAccountId}
-        open={open}
-        onClose={onClose}
-        title="Boost as DAO"
-        subtitle={subtitle}
-        closeAriaLabel="Back from DAO Boost"
-        closeDisabled={pending}
+      <GlassSheet
+        open={sheetOpen}
+        onClose={requestClose}
+        onClosed={() => {
+          setClosing(false);
+          onClose();
+        }}
+        tone="os"
+        sizing="hug"
+        moodId={mood?.id}
+        panelStyle={panelStyle}
+        panelClassName={`os-gesture-sheet-panel os-gesture-sheet-panel--tall profile-support-sheet-panel${
+          keyboardOpen ? ' is-keyboard-open' : ''
+        }`}
+        initialDetent="full"
+        peekRatio={1}
         zIndex={SHEET_Z.overShell}
-        className="hub-manage-slide"
-        contentClassName="hub-manage-slide-body"
-        footer={
-          footer ? (
-            <div className="hub-manage-sheet-footer">
-              <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-                <OsSheetAction
-                  type="submit"
-                  form={formId}
-                  ready={footer.ready}
-                  pending={pending}
-                  pendingLabel="Proposing…"
-                  disabled={!footer.ready || pending}
+        ariaLabelledBy={titleId}
+        backdropLabel="Close boost"
+        bodyClassName={`profile-support-sheet-body ${osGestureSheetBodyClassName}`}
+        header={
+          <SheetChromeHeader
+            className="portfolio-support-collect-info-header"
+            actionsClassName="standing-sheet-actions--payout"
+            onClose={requestClose}
+            closeAriaLabel="Close boost"
+          >
+            <div className="standing-sheet-subject">
+              <div className="standing-sheet-subject-copy">
+                <p className="portfolio-payout-sheet-eyebrow">Boost as DAO</p>
+                <h2
+                  id={titleId}
+                  className="portfolio-payout-sheet-total portfolio-boost-sheet-title"
+                  aria-label={
+                    !loaded
+                      ? 'Loading boost'
+                      : status === 'error'
+                        ? 'Boost unavailable'
+                        : hasPosition
+                          ? `${formatSocialCompact(lockedYocto)} SOCIAL locked`
+                          : 'Lock treasury SOCIAL'
+                  }
                 >
-                  {footer.label}
-                </OsSheetAction>
-              </OsSheetActions>
+                  {!loaded ? (
+                    <span
+                      className="standing-row-shimmer portfolio-boost-shimmer-title"
+                      aria-hidden
+                    />
+                  ) : status === 'error' ? (
+                    <span aria-hidden>Boost unavailable</span>
+                  ) : hasPosition ? (
+                    <>
+                      <span
+                        className="portfolio-boost-sheet-title-amount"
+                        aria-hidden
+                      >
+                        {formatSocialCompact(lockedYocto)}
+                      </span>
+                      <span className="portfolio-payout-sheet-unit" aria-hidden>
+                        SOCIAL locked
+                      </span>
+                    </>
+                  ) : (
+                    <span aria-hidden>Lock treasury SOCIAL</span>
+                  )}
+                </h2>
+              </div>
             </div>
-          ) : null
+          </SheetChromeHeader>
+        }
+        footer={
+          footerState ? (
+            <CommerceSheetFooter
+              formId={formId}
+              keyboardOpen={keyboardOpen}
+              state={footerState}
+            />
+          ) : undefined
         }
       >
-        <form id={formId} className="hub-manage-form" onSubmit={requestConfirm}>
-          {status === 'error' ? (
+        <form
+          id={formId}
+          className="portfolio-boost-sheet-body"
+          onSubmit={requestConfirm}
+        >
+          {!loaded ? (
+            <p className="dao-edit-footnote">Loading Boost position…</p>
+          ) : status === 'error' ? (
             <ListLoadError
               message="Couldn’t load the DAO’s lock."
               onRetry={() => {
@@ -437,12 +527,9 @@ export function DaoBoostSheet({
               }}
             />
           ) : (
-            <>
+            <OsPageBodyAppear>
               {hasPosition ? (
                 <div className="dao-boost-position" aria-live="polite">
-                  <p className="dao-boost-position-line">
-                    Locked {formatSocialCompact(lockedYocto)} SOCIAL
-                  </p>
                   <p className="dao-boost-position-line">
                     Claimable {formatSocialCompact(claimableYocto)} SOCIAL
                   </p>
@@ -453,7 +540,11 @@ export function DaoBoostSheet({
                     </p>
                   ) : null}
                 </div>
-              ) : null}
+              ) : (
+                <p className="dao-edit-footnote">
+                  Lock treasury SOCIAL into Boost — live after approval.
+                </p>
+              )}
 
               {modeChips.length > 0 ? (
                 <div
@@ -629,10 +720,10 @@ export function DaoBoostSheet({
                   to the DAO after council approval.
                 </p>
               ) : null}
-            </>
+            </OsPageBodyAppear>
           )}
         </form>
-      </DaoPageSlideOverScreen>
+      </GlassSheet>
 
       <DaoProposeConfirmSheet
         open={confirm != null}

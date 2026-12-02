@@ -12407,15 +12407,6 @@ a.os-surface-row,
     outline: none;
   }
 
-  .portfolio-dao-tools-gift {
-    /* Same size formula as `.portfolio-payout-mark-icon` (--payout-mark-size). */
-    width: clamp(0.8125rem, 3.6cqi, 1rem);
-    height: clamp(0.8125rem, 3.6cqi, 1rem);
-    margin-right: 0.24rem;
-    flex-shrink: 0;
-    color: var(--signal-reputation, var(--protocol-green, #22c55e));
-  }
-
   @media (min-width: 390px) {
     .portfolio-dao-tools-inline {
       font-size: var(--os-control-label-compact-size, 0.8125rem);

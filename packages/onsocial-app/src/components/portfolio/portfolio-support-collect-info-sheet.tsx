@@ -51,6 +51,9 @@ interface PortfolioSupportCollectInfoSheetProps {
   accountId: string;
   claimableLabel: string;
   collectPending?: boolean;
+  /** Footer primary label — default Collect (DAO claim uses Propose claim). */
+  collectLabel?: string;
+  collectPendingLabel?: string;
   onCollect?: () => void;
   onOpenChange: (open: boolean) => void;
 }
@@ -127,6 +130,8 @@ export function PortfolioSupportCollectInfoSheet({
   accountId,
   claimableLabel,
   collectPending = false,
+  collectLabel = APP_COLLECT_ACTION_LABEL,
+  collectPendingLabel = 'Collecting…',
   onCollect,
   onOpenChange,
 }: PortfolioSupportCollectInfoSheetProps) {
@@ -312,8 +317,8 @@ export function PortfolioSupportCollectInfoSheet({
     if (!onCollect) return null;
     return {
       visible: true,
-      primaryLabel: APP_COLLECT_ACTION_LABEL,
-      primaryPendingLabel: 'Collecting…',
+      primaryLabel: collectLabel,
+      primaryPendingLabel: collectPendingLabel,
       canSubmit: !collectPending,
       pending: collectPending,
       disabled: collectPending,

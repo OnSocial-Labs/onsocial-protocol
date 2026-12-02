@@ -7,13 +7,19 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { GiftFillIcon, replaceSheet } from '@onsocial/ui';
+import { replaceSheet } from '@onsocial/ui';
 import { useProtocolFacePairActiveAccount } from '@/components/portfolio/protocol-face-pair';
 import { rememberCommunityDao } from '@/features/protocol/dao-accounts';
 import { accountIdsEqual } from '@/lib/account-match';
 import type { DaoBranding } from '@/features/protocol/dao-branding';
 import { DaoEditSheet } from '@/features/protocol/dao-edit-sheet';
 import { DaoBoostSheet } from '@/features/protocol/dao-boost-sheet';
+import {
+  DAO_OPEN_BOOST_EVENT,
+  DAO_OPEN_CLAIM_CONFIRM_EVENT,
+  type DaoOpenBoostDetail,
+  type DaoOpenClaimConfirmDetail,
+} from '@/features/protocol/dao-council-face-actions';
 import {
   DaoManageSheet,
   type DaoManageAction,
@@ -267,6 +273,39 @@ function PortfolioDaoOrgChromeInner({
     [daoAccountId, refreshClaimableSupport, setTxResult]
   );
 
+  useEffect(() => {
+    const onOpenClaim = (event: Event) => {
+      const detail = (event as CustomEvent<DaoOpenClaimConfirmDetail>).detail;
+      if (
+        detail?.daoAccountId?.trim().toLowerCase() !==
+        daoAccountId.trim().toLowerCase()
+      ) {
+        return;
+      }
+      const amount =
+        detail.amountYocto != null && detail.amountYocto !== ''
+          ? BigInt(detail.amountYocto)
+          : undefined;
+      void openClaimConfirm(amount);
+    };
+    const onOpenBoost = (event: Event) => {
+      const detail = (event as CustomEvent<DaoOpenBoostDetail>).detail;
+      if (
+        detail?.daoAccountId?.trim().toLowerCase() !==
+        daoAccountId.trim().toLowerCase()
+      ) {
+        return;
+      }
+      setOverlay('boost');
+    };
+    window.addEventListener(DAO_OPEN_CLAIM_CONFIRM_EVENT, onOpenClaim);
+    window.addEventListener(DAO_OPEN_BOOST_EVENT, onOpenBoost);
+    return () => {
+      window.removeEventListener(DAO_OPEN_CLAIM_CONFIRM_EVENT, onOpenClaim);
+      window.removeEventListener(DAO_OPEN_BOOST_EVENT, onOpenBoost);
+    };
+  }, [daoAccountId, openClaimConfirm]);
+
   const openSubmittedProposal = useCallback(
     (proposalId: number | null) => {
       bumpDaoWorkspacePrefetch(daoAccountId);
@@ -421,29 +460,17 @@ function PortfolioDaoOrgChromeInner({
   return (
     <>
       <nav className="portfolio-dao-tools-inline" aria-label="DAO tools">
-        {tools.map((tool) => {
-          const showTreasuryGift =
-            tool.id === 'treasury' && Boolean(claimSupportLabel);
-          return (
-            <button
-              key={tool.id}
-              type="button"
-              className="portfolio-dao-tools-link"
-              aria-expanded={overlay === tool.id}
-              aria-label={
-                showTreasuryGift
-                  ? `Treasury, ${claimSupportLabel} unclaimed support`
-                  : undefined
-              }
-              onClick={() => openDaoTool(tool.id)}
-            >
-              {showTreasuryGift ? (
-                <GiftFillIcon className="portfolio-dao-tools-gift" aria-hidden />
-              ) : null}
-              {tool.label}
-            </button>
-          );
-        })}
+        {tools.map((tool) => (
+          <button
+            key={tool.id}
+            type="button"
+            className="portfolio-dao-tools-link"
+            aria-expanded={overlay === tool.id}
+            onClick={() => openDaoTool(tool.id)}
+          >
+            {tool.label}
+          </button>
+        ))}
       </nav>
 
       <DaoManageSheet

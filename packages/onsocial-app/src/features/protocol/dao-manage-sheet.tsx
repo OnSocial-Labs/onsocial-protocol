@@ -5,7 +5,7 @@ import {
   Box3dIcon,
   EditPenIcon,
   FireIcon,
-  GiftIcon,
+  GiftFillIcon,
   GlobeIcon,
   InformationCircleIcon,
   NoteTextIcon,
@@ -227,7 +227,7 @@ export function DaoManageSheet({
             label: 'Claim support',
             description: `Propose collecting ${claimSupportLabel} to the DAO wallet`,
             leading: (
-              <GiftIcon className="os-action-drawer-icon" aria-hidden />
+              <GiftFillIcon className="os-action-drawer-icon" aria-hidden />
             ),
             onSelect: () => run('claim-support'),
           } satisfies ActionDrawerItem,

@@ -4,12 +4,14 @@ import { useState } from 'react';
 import { ProtocolMotionArrow } from '@onsocial/ui';
 import { EndorseToggle } from '@/components/ui/endorse-toggle';
 import { StandingToggle } from '@/components/ui/standing-toggle';
+import { PortfolioDaoCouncilMarks } from '@/components/portfolio/portfolio-dao-council-marks';
 import { PortfolioOwnerPayoutMarks } from '@/components/portfolio/portfolio-owner-payout-marks';
 import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
 import { ProfileSupportSheet } from '@/components/portfolio/profile-support-sheet';
 import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { useDaoPageCapability } from '@/hooks/use-dao-page-capability';
 import { useViewerMute } from '@/hooks/use-viewer-mute';
 import { useViewerRelationship } from '@/hooks/use-viewer-relationship';
 import { useViewerEndorsement } from '@/hooks/use-viewer-endorsement';
@@ -45,9 +47,9 @@ interface PortfolioIdentityGesturesProps {
  * Face gesture slot under bio.
  * Connected visitor: Stand · Endorse · Support · Message.
  * DAO visitor: Stand · Support.
- * Owner: payout marks (Activity lives on the dock bell). DAO self: hidden
- * (org tools row owns Manage). Mute/block live on post overflow and wallet
- * lists — not here.
+ * Owner: payout marks (Activity lives on the dock bell).
+ * DAO council (canProposeCall): Gift · Boost marks — claim + Boost drawer.
+ * Mute/block live on post overflow and wallet lists — not here.
  */
 export function PortfolioIdentityGestures({
   pageAccountId,
@@ -59,6 +61,10 @@ export function PortfolioIdentityGestures({
   incomingStandingCount = 0,
 }: PortfolioIdentityGesturesProps) {
   const { accountId: viewerAccountId, isConnected, isLoading } = useAppWallet();
+  const daoCapability = useDaoPageCapability(pageAccountId, isDao);
+  const canProposeCall = Boolean(
+    daoCapability.eligibility?.canProposeCall
+  );
 
   const isSelf =
     Boolean(viewerAccountId) &&
@@ -89,10 +95,27 @@ export function PortfolioIdentityGestures({
     );
   }
 
-  if (isSelf) {
-    if (isDao) {
-      return null;
+  if (isDao) {
+    if (daoCapability.isLoading) {
+      return <GestureSlotHold />;
     }
+    if (canProposeCall || isSelf) {
+      return <PortfolioDaoCouncilMarks daoAccountId={pageAccountId} />;
+    }
+    return (
+      <PortfolioIdentityGesturesVisitor
+        pageAccountId={pageAccountId}
+        profileName={profileName}
+        bio={bio}
+        avatarUrl={avatarUrl}
+        mood={mood}
+        isDao
+        incomingStandingCount={incomingStandingCount}
+      />
+    );
+  }
+
+  if (isSelf) {
     // Marks render their own .portfolio-identity-gestures wrapper.
     return <PortfolioOwnerPayoutMarks accountId={pageAccountId} />;
   }
@@ -104,7 +127,7 @@ export function PortfolioIdentityGestures({
       bio={bio}
       avatarUrl={avatarUrl}
       mood={mood}
-      isDao={isDao}
+      isDao={false}
       incomingStandingCount={incomingStandingCount}
     />
   );
