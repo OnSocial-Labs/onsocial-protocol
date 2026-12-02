@@ -19,6 +19,7 @@ import { publishDaoProposalUpdated } from './governance-proposal-events.js';
 import { scheduleDaoMembershipSyncAfterProposal } from './governance-dao-membership-sync.js';
 import { scheduleProtocolDaoCatalogSyncAfterProposal } from './governance-dao-catalog-sync.js';
 import { emitDaoProposalNotifications } from './governance-dao-notification-emit.js';
+import { reconstructDaoProposalVotesFromTxHistory } from './governance-dao-proposal-tx-history.js';
 
 const SYNC_BATCH_SIZE = 50;
 const BACKFILL_BATCH_PAUSE_MS = 250;
@@ -80,6 +81,84 @@ function isMissingDaoProposalError(error: unknown): boolean {
   return /ERR_NO_PROPOSAL|get_proposal|no.?proposal/i.test(msg);
 }
 
+function mergeDaoProposalVoteMaps(
+  current: Record<string, string> | null | undefined,
+  incoming: Record<string, string> | null | undefined
+): Record<string, string> {
+  return { ...(current ?? {}), ...(incoming ?? {}) };
+}
+
+function mergeDaoProposalVoteCounts(
+  current: Record<string, [string, string, string]> | null | undefined,
+  incoming: Record<string, [string, string, string]> | null | undefined
+): Record<string, [string, string, string]> {
+  const roles = new Set([
+    ...Object.keys(current ?? {}),
+    ...Object.keys(incoming ?? {}),
+  ]);
+  const merged: Record<string, [string, string, string]> = {};
+  for (const role of roles) {
+    const left = current?.[role] ?? (['0', '0', '0'] as const);
+    const right = incoming?.[role] ?? (['0', '0', '0'] as const);
+    merged[role] = [
+      String(Math.max(Number.parseInt(left[0], 10) || 0, Number.parseInt(right[0], 10) || 0)),
+      String(Math.max(Number.parseInt(left[1], 10) || 0, Number.parseInt(right[1], 10) || 0)),
+      String(Math.max(Number.parseInt(left[2], 10) || 0, Number.parseInt(right[2], 10) || 0)),
+    ];
+  }
+  return merged;
+}
+
+/**
+ * Sputnik deletes Removed proposals. Rebuild ballots from receiver tx history
+ * (FastNear transactions API + same RPC stack) and freeze a Removed snapshot.
+ */
+async function recoverPrunedDaoProposalFromChain(
+  daoAccountId: string,
+  proposalId: number,
+  opts: { publishUpdate?: boolean; emitNotifications?: boolean } = {}
+): Promise<PersistedDaoProposalSnapshot | null> {
+  const previous = await loadPersistedProposalSnapshot(daoAccountId, proposalId);
+  const reconstructed = await reconstructDaoProposalVotesFromTxHistory(
+    daoAccountId,
+    proposalId
+  );
+  if (!previous && !reconstructed) {
+    return null;
+  }
+
+  const votes = mergeDaoProposalVoteMaps(
+    previous?.votes,
+    reconstructed?.votes
+  );
+  const vote_counts = mergeDaoProposalVoteCounts(
+    previous?.vote_counts,
+    reconstructed?.vote_counts
+  );
+
+  const proposal: GovernanceDaoProposalRecord = {
+    id: proposalId,
+    proposer: previous?.proposer ?? '',
+    description: previous?.description ?? '',
+    kind: previous?.kind ?? { Removed: null },
+    status: 'Removed',
+    vote_counts,
+    votes,
+    submission_time: previous?.submission_time ?? '',
+    last_actions_log: previous?.last_actions_log,
+  };
+
+  const persisted = await enrichAndPersistProposal(daoAccountId, proposal, {
+    emitNotifications: opts.emitNotifications ?? false,
+  });
+
+  if (persisted && opts.publishUpdate) {
+    publishDaoProposalUpdated({ daoAccountId, proposalId });
+  }
+
+  return persisted;
+}
+
 async function fetchAndPersistDaoProposalFromChain(
   daoAccountId: string,
   proposalId: number,
@@ -95,7 +174,7 @@ async function fetchAndPersistDaoProposalFromChain(
   } catch (error) {
     // Removed proposals are pruned from Sputnik storage.
     if (isMissingDaoProposalError(error)) {
-      return null;
+      return recoverPrunedDaoProposalFromChain(daoAccountId, proposalId, opts);
     }
     throw error;
   }
