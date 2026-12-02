@@ -5,7 +5,7 @@
  * Replaces the separate `/dao` workspace shell.
  */
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { GiftFillIcon, replaceSheet } from '@onsocial/ui';
 import { useProtocolFacePairActiveAccount } from '@/components/portfolio/protocol-face-pair';
@@ -35,6 +35,7 @@ import { useDaoPageCapability } from '@/hooks/use-dao-page-capability';
 import { softIndexDaoMemberships } from '@/features/protocol/my-daos-client';
 import {
   bumpDaoWorkspacePrefetch,
+  invalidateDaoWorkspaceCache,
   scheduleDaoWorkspacePrefetch,
 } from '@/lib/dao-workspace-prefetch';
 import { invalidateDaoPortfolioFaceCaches } from '@/lib/invalidate-dao-portfolio-face';
@@ -116,6 +117,8 @@ function PortfolioDaoOrgChromeInner({
   const [claimableYocto, setClaimableYocto] = useState<bigint | null>(null);
   const [claimPending, setClaimPending] = useState(false);
   const [claimConfirmOpen, setClaimConfirmOpen] = useState(false);
+  const daoAccountIdRef = useRef(daoAccountId);
+  daoAccountIdRef.current = daoAccountId;
 
   const title = initialBranding?.name?.trim() || daoName;
 
@@ -189,6 +192,23 @@ function PortfolioDaoOrgChromeInner({
   const canEdit = Boolean(liveEligibility?.canChangeConfig);
   const canProposeCall = Boolean(liveEligibility?.canProposeCall);
 
+  const refreshClaimableSupport = useCallback(
+    async (options: { fresh?: boolean } = {}) => {
+      try {
+        const next = await fetchProfileSupportBalanceYocto(
+          daoAccountId,
+          options
+        );
+        setClaimableYocto(next);
+        return next;
+      } catch {
+        setClaimableYocto(0n);
+        return 0n;
+      }
+    },
+    [daoAccountId]
+  );
+
   useEffect(() => {
     if (!canProposeCall) {
       setClaimableYocto(null);
@@ -222,6 +242,31 @@ function PortfolioDaoOrgChromeInner({
       ? formatSocialCompact(claimableYocto.toString())
       : null;
 
+  /** Treasury passes its live pot; Manage refetches so confirm never uses a stale mount value. */
+  const openClaimConfirm = useCallback(
+    async (amount?: bigint) => {
+      setOverlay(null);
+      if (amount != null && amount > 0n) {
+        setClaimableYocto(amount);
+        setClaimConfirmOpen(true);
+        return;
+      }
+      const forDao = daoAccountId;
+      const next = await refreshClaimableSupport({ fresh: true });
+      // Soft-switch can leave this face while the refetch is in flight.
+      if (daoAccountIdRef.current !== forDao) return;
+      if (next <= 0n) {
+        setTxResult({
+          type: 'info',
+          msg: 'No unclaimed Support to collect.',
+        });
+        return;
+      }
+      setClaimConfirmOpen(true);
+    },
+    [daoAccountId, refreshClaimableSupport, setTxResult]
+  );
+
   const openSubmittedProposal = useCallback(
     (proposalId: number | null) => {
       bumpDaoWorkspacePrefetch(daoAccountId);
@@ -240,7 +285,15 @@ function PortfolioDaoOrgChromeInner({
   );
 
   const handleClaimSupport = useCallback(async () => {
-    if (claimPending || !claimableYocto || claimableYocto <= 0n) return;
+    if (claimPending) return;
+    if (!claimableYocto || claimableYocto <= 0n) {
+      setClaimConfirmOpen(false);
+      setTxResult({
+        type: 'info',
+        msg: 'No unclaimed Support to collect.',
+      });
+      return;
+    }
     setClaimPending(true);
     try {
       const { accountId: signerId, wallet } = await getSigningWallet();
@@ -264,7 +317,9 @@ function PortfolioDaoOrgChromeInner({
         failureMessage: txToastGovError.actionFailed('Claim support proposal'),
       });
       if (confirmed) {
-        bumpDaoWorkspacePrefetch(daoAccountId);
+        // Pot stays until approve+execute. openSubmittedProposal bumps workspace
+        // cache; refetch claimable so the gift cue stays honest without a hard refresh.
+        void refreshClaimableSupport({ fresh: true });
         setClaimConfirmOpen(false);
         openSubmittedProposal(response.proposalId);
       }
@@ -295,6 +350,7 @@ function PortfolioDaoOrgChromeInner({
     title,
     trackTransaction,
     openSubmittedProposal,
+    refreshClaimableSupport,
   ]);
 
   const handleToolsHostClose = useCallback(() => {
@@ -328,8 +384,7 @@ function PortfolioDaoOrgChromeInner({
         return;
       }
       if (action === 'claim-support') {
-        setOverlay(null);
-        setClaimConfirmOpen(true);
+        void openClaimConfirm();
         return;
       }
       if (action === 'boost') {
@@ -339,7 +394,7 @@ function PortfolioDaoOrgChromeInner({
       setOverlay('tools');
       setToolRequest(action as DaoWorkspaceTool);
     },
-    [requestOpenMoodSheet]
+    [openClaimConfirm, requestOpenMoodSheet]
   );
 
   const tools = [
@@ -441,6 +496,10 @@ function PortfolioDaoOrgChromeInner({
           // Soft-nav keeps SSR face props — revalidate when leaving proposals
           // so Approved ChangeConfig / OnSocial profile show without hard refresh.
           invalidateDaoPortfolioFaceCaches(daoAccountId);
+          invalidateDaoWorkspaceCache(daoAccountId);
+          if (canProposeCall) {
+            void refreshClaimableSupport({ fresh: true });
+          }
           router.refresh();
           setOverlay((current) => (current === 'proposals' ? null : current));
         }}
@@ -468,9 +527,8 @@ function PortfolioDaoOrgChromeInner({
         daoAccountId={daoAccountId}
         daoName={title}
         canProposeClaim={canProposeCall}
-        onProposeClaim={() => {
-          setOverlay(null);
-          setClaimConfirmOpen(true);
+        onProposeClaim={(supportYocto) => {
+          void openClaimConfirm(supportYocto);
         }}
         onClose={() =>
           setOverlay((current) => (current === 'treasury' ? null : current))
