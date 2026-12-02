@@ -445,7 +445,7 @@ export function resolvePostCardOpenHref(opts: {
   return opts.actionHref ?? opts.articleHref;
 }
 
-/** Empty Writing shelf copy + whether the owner compose CTA can show. */
+/** Empty Writing shelf copy + whether the compose CTA can show. */
 export function resolveWritingEmptyState(opts: {
   isOwner: boolean;
   articleCount: number;
@@ -454,8 +454,10 @@ export function resolveWritingEmptyState(opts: {
 }): 'owner-cta' | 'owner-copy' | 'visitor' | 'no-match' | null {
   if (opts.matchCount > 0) return null;
   if (opts.articleCount === 0) {
-    if (!opts.isOwner) return 'visitor';
-    return opts.canCompose ? 'owner-cta' : 'owner-copy';
+    // Owner or DAO council (`canCompose` via registered pen) get the CTA.
+    if (opts.canCompose) return 'owner-cta';
+    if (opts.isOwner) return 'owner-copy';
+    return 'visitor';
   }
   return 'no-match';
 }

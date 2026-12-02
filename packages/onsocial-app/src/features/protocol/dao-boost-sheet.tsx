@@ -70,6 +70,7 @@ import { submitProtocolProposal } from '@/features/protocol/protocol-create';
 import type { ProtocolGovernanceEligibility } from '@/features/protocol/protocol-eligibility';
 import { finalizeAmountInput, normalizeAmountInput } from '@/lib/amount-input';
 import { bumpDaoWorkspacePrefetch } from '@/lib/dao-workspace-prefetch';
+import { daoBoostProposeAllowed } from '@/lib/portfolio-dao-entity';
 import {
   formatSocialCompact,
   yoctoToSocial,
@@ -128,7 +129,8 @@ export function DaoBoostSheet({
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const moodPreview = usePortfolioMoodPreviewOptional();
   const mood = moodPreview?.effectiveMood ?? null;
-  const sheetOpen = open && !closing;
+  // Governance / Treasury must not mount Propose Boost (fairness gate).
+  const sheetOpen = open && !closing && daoBoostProposeAllowed(daoAccountId);
   const { keyboardStyle, keyboardOpen } = useCommerceSheetKeyboard(sheetOpen);
   const panelStyle = useMemo((): CSSProperties | undefined => {
     const moodStyle = mood
@@ -283,6 +285,7 @@ export function DaoBoostSheet({
                 : `Lock ${amountLabel} SOCIAL for ${period} from the DAO treasury into Boost.`,
             actionLabel: 'DAO Boost',
             payload: buildDaoBoostLockProposalPayload({
+              daoAccountId,
               amountYocto: amountYocto.toString(),
               months: lockMonths,
               daoLabel: daoName,
@@ -306,6 +309,7 @@ export function DaoBoostSheet({
             body: `Collect ${claimLabel} SOCIAL Boost rewards into the DAO wallet.`,
             actionLabel: 'DAO Boost collect',
             payload: buildDaoBoostCollectProposalPayload({
+              daoAccountId,
               daoLabel: daoName,
               amountLabel: claimLabel,
             }),
@@ -322,7 +326,10 @@ export function DaoBoostSheet({
             title: 'Propose unlock?',
             body: `Unlock the DAO Boost position and return principal to the DAO wallet.`,
             actionLabel: 'DAO Boost unlock',
-            payload: buildDaoBoostUnlockProposalPayload({ daoLabel: daoName }),
+            payload: buildDaoBoostUnlockProposalPayload({
+              daoAccountId,
+              daoLabel: daoName,
+            }),
           });
         },
       };
@@ -336,7 +343,10 @@ export function DaoBoostSheet({
             title: 'Propose renew?',
             body: `Renew the DAO Boost lock for another period of the same length.`,
             actionLabel: 'DAO Boost renew',
-            payload: buildDaoBoostRenewProposalPayload({ daoLabel: daoName }),
+            payload: buildDaoBoostRenewProposalPayload({
+              daoAccountId,
+              daoLabel: daoName,
+            }),
           });
         },
       };
@@ -360,6 +370,7 @@ export function DaoBoostSheet({
             body: `Extend the DAO Boost lock to ${lockPeriodOption(extendMonths)?.label ?? `${extendMonths} months`}.`,
             actionLabel: 'DAO Boost extend',
             payload: buildDaoBoostExtendProposalPayload({
+              daoAccountId,
               months: extendMonths,
               daoLabel: daoName,
             }),
@@ -387,12 +398,8 @@ export function DaoBoostSheet({
         submittedMessage: txToastGovPending.actionSubmitted(
           confirm.actionLabel
         ),
-        successMessage:
-          txToastGovSuccess.actionConfirmed(`${confirm.actionLabel} proposal`) +
-          ' Approve to execute.',
-        failureMessage: txToastGovError.actionFailed(
-          `${confirm.actionLabel} proposal`
-        ),
+          successMessage: txToastGovSuccess.actionProposed(confirm.actionLabel),
+        failureMessage: txToastGovError.actionFailed(confirm.actionLabel),
       });
       if (confirmed) {
         bumpDaoWorkspacePrefetch(daoAccountId);
@@ -409,7 +416,7 @@ export function DaoBoostSheet({
         msg:
           cause instanceof Error
             ? cause.message
-            : txToastGovError.actionFailed('DAO Boost proposal'),
+            : txToastGovError.actionFailed('Boost'),
       });
     } finally {
       setPending(false);

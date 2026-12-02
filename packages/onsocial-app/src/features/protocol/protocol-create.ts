@@ -21,10 +21,19 @@ import type {
   ProtocolDaoRole,
 } from '@/features/protocol/types';
 import { normalizeNearAccountId } from '@/lib/app-near-account';
+import { isProtocolFacePairDao } from '@/lib/portfolio-dao-entity';
 
-const ADD_PROPOSAL_GAS = '300000000000000';
-/** Per-action gas when batching multiple `add_proposal` (tx total ≤ ~300 TGas). */
-const ADD_PROPOSAL_BATCH_GAS = '120000000000000';
+/**
+ * Outer `add_proposal` only stores the proposal + takes the bond — it does not
+ * run FunctionCall actions. 100 TGas clears the wallet High Gas banner
+ * (same band as storage share); unused prepaid is refunded.
+ */
+export const ADD_PROPOSAL_GAS = '100000000000000';
+/**
+ * Per-action gas when batching multiple `add_proposal` (N=2 → 240 TGas total).
+ * Keep N small so the tx stays under the wallet High Gas UX ceiling (~300).
+ */
+export const ADD_PROPOSAL_BATCH_GAS = '120000000000000';
 
 export type ProtocolCreateKind =
   | 'signal'
@@ -127,10 +136,31 @@ export const PROTOCOL_CREATE_KIND_OPTIONS: Array<{
   },
 ];
 
-/** Everyday kinds pinned at the top of the propose drawer. */
+/**
+ * Protocol-board-only compose kinds (Governance / Treasury).
+ * Community DAO pickers omit these — chain filter alone is not the catalog.
+ */
+export const PROTOCOL_BOARD_CREATE_KINDS: ReadonlySet<ProtocolCreateKind> =
+  new Set([
+    'fund_season_pool',
+    'season_config',
+    'withdraw_boost_infra',
+    'set_boost_infra_authority',
+    'transfer_ownership',
+    'contract_upgrade',
+    'contract_config',
+  ]);
+
+/** Everyday kinds pinned for community DAOs. */
 export const PROTOCOL_CREATE_KIND_COMMON: ProtocolCreateKind[] = [
   'signal',
   'join_self',
+  'transfer',
+];
+
+/** Everyday kinds pinned for Governance / Treasury boards. */
+export const PROTOCOL_CREATE_KIND_COMMON_PROTOCOL: ProtocolCreateKind[] = [
+  'signal',
   'transfer',
   'season_config',
 ];
@@ -144,6 +174,27 @@ export const PROTOCOL_CREATE_KIND_GROUPS: Array<{
   { id: 'treasury', label: 'Treasury' },
   { id: 'contracts', label: 'Contracts' },
 ];
+
+/** Catalog for this DAO — community vs protocol board. */
+export function resolveProtocolCreateKindOptions(
+  daoAccountId: string | null | undefined
+): Array<(typeof PROTOCOL_CREATE_KIND_OPTIONS)[number]> {
+  const protocolBoard = Boolean(
+    daoAccountId && isProtocolFacePairDao(daoAccountId)
+  );
+  if (protocolBoard) return PROTOCOL_CREATE_KIND_OPTIONS;
+  return PROTOCOL_CREATE_KIND_OPTIONS.filter(
+    (option) => !PROTOCOL_BOARD_CREATE_KINDS.has(option.id)
+  );
+}
+
+export function resolveProtocolCreateKindCommon(
+  daoAccountId: string | null | undefined
+): ProtocolCreateKind[] {
+  return daoAccountId && isProtocolFacePairDao(daoAccountId)
+    ? PROTOCOL_CREATE_KIND_COMMON_PROTOCOL
+    : PROTOCOL_CREATE_KIND_COMMON;
+}
 
 export function protocolCreateKindLabel(kind: ProtocolCreateKind): string {
   return (

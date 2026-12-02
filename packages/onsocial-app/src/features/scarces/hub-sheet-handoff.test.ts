@@ -28,4 +28,38 @@ describe('hub drawer handoff wiring', () => {
     expect(facts).toContain('UserPlusFillIcon');
     expect(facts).toContain('HubAddRosterSheet');
   });
+
+  it('keeps Access & sales as a hug drawer like transfer / request', () => {
+    const manage = readFileSync(
+      join(scarcesDir, 'hub-manage-sheets.tsx'),
+      'utf8'
+    );
+    const accessStart = manage.indexOf('export function HubAccessSheet');
+    const accessEnd = manage.indexOf('export function HubTransferSheet');
+    expect(accessStart).toBeGreaterThan(-1);
+    expect(accessEnd).toBeGreaterThan(accessStart);
+    const access = manage.slice(accessStart, accessEnd);
+    expect(access).toContain('OsHugSheet');
+    expect(access).toContain('hub-manage-sheet-panel--hug');
+    expect(access).toContain('os-sheet-cap-short');
+    expect(access).toContain('Propose settings');
+    expect(access).toContain('hub-manage-form');
+    expect(access).not.toContain('HubManageSheetChrome');
+    expect(access).not.toContain('footer={');
+  });
+
+  it('keeps Transfer CTA in the hug form body', () => {
+    const manage = readFileSync(
+      join(scarcesDir, 'hub-manage-sheets.tsx'),
+      'utf8'
+    );
+    const transferStart = manage.indexOf('export function HubTransferSheet');
+    expect(transferStart).toBeGreaterThan(-1);
+    const transfer = manage.slice(transferStart);
+    expect(transfer).toContain('OsHugSheet');
+    expect(transfer).toContain('hub-manage-form');
+    expect(transfer).toContain('Propose transfer');
+    expect(transfer).not.toContain('OsSheetFooter');
+    expect(transfer).not.toContain('footer={');
+  });
 });

@@ -139,13 +139,12 @@ export async function submitDaoPostProposal(args: {
     payload: proposalPayload,
   });
 
+  const actionLabel = article ? 'Article' : 'Post';
   const confirmed = await args.trackTransaction({
     txHashes: response.txHashes,
-    submittedMessage: txToastGovPending.actionSubmitted('DAO post'),
-    successMessage:
-      txToastGovSuccess.actionConfirmed('DAO post proposal') +
-      ' Approve to publish.',
-    failureMessage: txToastGovError.actionFailed('DAO post proposal'),
+    submittedMessage: txToastGovPending.actionSubmitted(actionLabel),
+    successMessage: txToastGovSuccess.actionProposed(actionLabel),
+    failureMessage: txToastGovError.actionFailed(actionLabel),
   });
 
   return { confirmed, postId: confirmed ? postId : null };

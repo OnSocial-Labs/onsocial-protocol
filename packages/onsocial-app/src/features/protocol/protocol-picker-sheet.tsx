@@ -305,7 +305,10 @@ export function buildProtocolPickerActionItems<T extends string>({
         description: lockReason ?? option.hint,
         section: section.label,
         disabled: Boolean(lockReason),
-        trailing: highlightedId === option.id ? 'Last used' : undefined,
+        trailing:
+          highlightedId === option.id ? (
+            <span className="os-surface-row-badge">Last used</span>
+          ) : undefined,
         onSelect: () => onSelect(option.id),
       };
     })

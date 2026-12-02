@@ -48,7 +48,8 @@ interface PortfolioIdentityGesturesProps {
  * Connected visitor: Stand · Endorse · Support · Message.
  * DAO visitor: Stand · Support.
  * Owner: payout marks (Activity lives on the dock bell).
- * DAO council (canProposeCall): Stand · count · Support, then Gift · Boost marks.
+ * DAO council (canProposeCall): Stand · count · Support, then Gift · Boost marks
+ * (Boost hidden on Governance / Treasury).
  * Mute/block live on post overflow and wallet lists — not here.
  */
 export function PortfolioIdentityGestures({

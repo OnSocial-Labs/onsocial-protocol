@@ -168,6 +168,7 @@ Prefer `OsSheetAction` / `OsSheetPrimaryAction`:
 - Color on the status icon + dismiss hairline (green/red); glass fill stays stable
 - One-line body; **green/red icon only** — no pending/blue state
 - Copy from `@/lib/transaction-toast-copy`
+- DAO `add_proposal` success: short `txToastGovSuccess.actionProposed(label)` (`Hub proposed.`) — Proposals owns approve; never append `Approve to …`
 
 ## “Confirm” in labels
 

@@ -53,6 +53,7 @@ import { buildDaoClaimSupportProposalPayload } from '@/features/protocol/dao-cla
 import { DaoProposeConfirmSheet } from '@/features/protocol/dao-propose-confirm-sheet';
 import { submitProtocolProposal } from '@/features/protocol/protocol-create';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
+import { daoBoostProposeAllowed } from '@/lib/portfolio-dao-entity';
 import {
   useAppWalletActions,
   WalletConnectedReviewError,
@@ -116,6 +117,8 @@ function PortfolioDaoOrgChromeInner({
   const [overlay, setOverlay] = useState<PortfolioOverlay>(() =>
     honorDeepLinks && hasDaoProposalsDeepLink(searchParams) ? 'proposals' : null
   );
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
   const [toolRequest, setToolRequest] = useState<DaoWorkspaceTool>(null);
   const {
     canPropose,
@@ -209,6 +212,7 @@ function PortfolioDaoOrgChromeInner({
 
   const canEdit = Boolean(liveEligibility?.canChangeConfig);
   const canProposeCall = Boolean(liveEligibility?.canProposeCall);
+  const canBoostPropose = daoBoostProposeAllowed(daoAccountId);
 
   const refreshClaimableSupport = useCallback(
     async (options: { fresh?: boolean } = {}) => {
@@ -308,6 +312,7 @@ function PortfolioDaoOrgChromeInner({
       ) {
         return;
       }
+      if (!daoBoostProposeAllowed(daoAccountId)) return;
       setOverlay('boost');
     };
     window.addEventListener(DAO_OPEN_CLAIM_CONFIRM_EVENT, onOpenClaim);
@@ -361,11 +366,9 @@ function PortfolioDaoOrgChromeInner({
       });
       const confirmed = await trackTransaction({
         txHashes: response.txHashes,
-        submittedMessage: txToastGovPending.actionSubmitted('Claim support'),
-        successMessage:
-          txToastGovSuccess.actionConfirmed('Claim support proposal') +
-          ' Approve to collect.',
-        failureMessage: txToastGovError.actionFailed('Claim support proposal'),
+        submittedMessage: txToastGovPending.actionSubmitted('Claim'),
+        successMessage: txToastGovSuccess.actionProposed('Claim'),
+        failureMessage: txToastGovError.actionFailed('Claim'),
       });
       if (confirmed) {
         // Pot stays until approve+execute. openSubmittedProposal bumps workspace
@@ -386,7 +389,7 @@ function PortfolioDaoOrgChromeInner({
           msg:
             cause instanceof Error
               ? cause.message
-              : txToastGovError.actionFailed('Claim support proposal'),
+              : txToastGovError.actionFailed('Claim'),
         });
       }
     } finally {
@@ -439,13 +442,14 @@ function PortfolioDaoOrgChromeInner({
         return;
       }
       if (action === 'boost') {
+        if (!canBoostPropose) return;
         setOverlay('boost');
         return;
       }
       setOverlay('tools');
       setToolRequest(action as DaoWorkspaceTool);
     },
-    [openClaimConfirm, requestOpenMoodSheet]
+    [canBoostPropose, openClaimConfirm, requestOpenMoodSheet]
   );
 
   const tools = [
@@ -491,6 +495,7 @@ function PortfolioDaoOrgChromeInner({
         canEdit={canEdit}
         canPropose={canPropose}
         canProposeCall={canProposeCall}
+        canBoostPropose={canBoostPropose}
         showStake={hasStakeProposePath}
         stakePathReady={stakePathReady}
         claimSupportLabel={claimSupportLabel}
@@ -537,9 +542,22 @@ function PortfolioDaoOrgChromeInner({
           setOverlay((current) => (current === 'proposals' ? null : current));
         }}
         onClosed={() => {
-          // Sync Next searchParams to the clean face URL, then refresh face
-          // caches — after exit so the portfolio does not flash under Proposals.
-          void router.replace(daoPath(daoAccountId), { scroll: false });
+          // Sync Next to the live bar — a raise may have replaced
+          // `?proposal=N` after onClose cleared queries; never force a bare
+          // face path over that land.
+          const liveHref =
+            typeof window !== 'undefined'
+              ? `${window.location.pathname}${window.location.search}`
+              : daoPath(daoAccountId);
+          void router.replace(liveHref || daoPath(daoAccountId), {
+            scroll: false,
+          });
+          if (
+            overlayRef.current === 'proposals' ||
+            hasDaoProposalsDeepLink(liveDaoProposalsSearchParams())
+          ) {
+            return;
+          }
           invalidateDaoPortfolioFaceCaches(daoAccountId);
           invalidateDaoWorkspaceCache(daoAccountId);
           invalidateBoostPositionReads(daoAccountId);
@@ -615,18 +633,20 @@ function PortfolioDaoOrgChromeInner({
         />
       ) : null}
 
-      <DaoBoostSheet
-        open={overlay === 'boost'}
-        daoAccountId={daoAccountId}
-        daoName={title}
-        eligibility={liveEligibility}
-        eligibilityLoading={councilAccessPending}
-        onClose={() =>
-          setOverlay((current) => (current === 'boost' ? null : current))
-        }
-        onRequestStake={openStakeFromFace}
-        onProposed={handleProposed}
-      />
+      {canBoostPropose ? (
+        <DaoBoostSheet
+          open={overlay === 'boost'}
+          daoAccountId={daoAccountId}
+          daoName={title}
+          eligibility={liveEligibility}
+          eligibilityLoading={councilAccessPending}
+          onClose={() =>
+            setOverlay((current) => (current === 'boost' ? null : current))
+          }
+          onRequestStake={openStakeFromFace}
+          onProposed={handleProposed}
+        />
+      ) : null}
     </>
   );
 }

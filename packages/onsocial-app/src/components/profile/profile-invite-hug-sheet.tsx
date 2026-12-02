@@ -39,12 +39,17 @@ export interface ProfileInviteHugSheetProps {
   label: string;
   copy: string;
   closeAriaLabel: string;
-  /** Existing seats / self — excluded from results. */
+  /** Existing seats — excluded from results. */
   excludeAccountIds?: readonly string[];
   viewerAccountId?: string | null;
+  /**
+   * Hub roster manage may add the viewer. Guild invite / transfer stay false
+   * so you cannot invite or hand ownership to yourself.
+   */
+  allowSelf?: boolean;
   idleActionLabel: string;
-  /** CTA when a recipient is ready — receives spoken display name. */
-  selectedActionLabel: (spokenName: string) => string;
+  /** CTA when a recipient is ready — spoken name + account id. */
+  selectedActionLabel: (spokenName: string, accountId: string) => string;
   pending: boolean;
   /** Return true to close after a successful confirm. */
   onConfirm: (account: ProfileInviteAccount) => Promise<boolean>;
@@ -67,6 +72,7 @@ export function ProfileInviteHugSheet({
   closeAriaLabel,
   excludeAccountIds = [],
   viewerAccountId = null,
+  allowSelf = false,
   idleActionLabel,
   selectedActionLabel,
   pending,
@@ -85,11 +91,12 @@ export function ProfileInviteHugSheet({
   const isSelf =
     Boolean(viewerAccountId) &&
     accountIdsEqual(normalizedTo, viewerAccountId ?? '');
+  const selfBlocked = isSelf && !allowSelf;
   const isExcluded = excludeAccountIds.some((id) =>
     accountIdsEqual(id, normalizedTo)
   );
   const accountStatus = useNearAccountStatus(transferTo);
-  const statusClass = isSelf
+  const statusClass = selfBlocked
     ? 'is-taken'
     : nearAccountStatusClass(accountStatus);
   const searchActive = profileAccountSearchActive(
@@ -97,12 +104,12 @@ export function ProfileInviteHugSheet({
     accountStatus === 'found'
   );
   const recipientProfiles = usePostAuthorProfiles(
-    accountStatus === 'found' && !isSelf ? [normalizedTo] : []
+    accountStatus === 'found' && !selfBlocked ? [normalizedTo] : []
   );
   const recipientProfile = recipientProfiles[normalizedTo];
 
   const selected = useMemo((): ProfileInviteAccount | null => {
-    if (!normalizedTo || isSelf || isExcluded) return null;
+    if (!normalizedTo || selfBlocked || isExcluded) return null;
     if (picked && accountIdsEqual(picked.accountId, normalizedTo)) {
       return picked;
     }
@@ -116,12 +123,12 @@ export function ProfileInviteHugSheet({
   }, [
     accountStatus,
     isExcluded,
-    isSelf,
     normalizedTo,
     picked,
     recipientProfile?.avatarUrl,
     recipientProfile?.displayName,
     recipientProfile?.kind,
+    selfBlocked,
   ]);
 
   const [wasOpen, setWasOpen] = useState(open);
@@ -179,10 +186,10 @@ export function ProfileInviteHugSheet({
             value={transferTo}
             disabled={pending}
             placeholder={nearAccountPlaceholder()}
-            status={isSelf ? 'found' : accountStatus}
+            status={selfBlocked ? 'found' : accountStatus}
             statusClass={statusClass}
             aria-invalid={
-              isSelf ||
+              selfBlocked ||
               isExcluded ||
               accountStatus === 'missing' ||
               accountStatus === 'invalid'
@@ -202,7 +209,7 @@ export function ProfileInviteHugSheet({
               disabled={pending}
               excludeAccountIds={[
                 ...excludeAccountIds,
-                ...(viewerAccountId ? [viewerAccountId] : []),
+                ...(viewerAccountId && !allowSelf ? [viewerAccountId] : []),
               ]}
               viewerAccountId={viewerAccountId}
               onPick={(accountId) => {
@@ -213,10 +220,10 @@ export function ProfileInviteHugSheet({
           </div>
         ) : null}
 
-        {!searchActive && isSelf ? (
+        {!searchActive && selfBlocked ? (
           <p className="hub-manage-hint">Choose another account.</p>
         ) : null}
-        {!searchActive && isExcluded && !isSelf ? (
+        {!searchActive && isExcluded && !selfBlocked ? (
           <p className="hub-manage-hint">Already on this roster.</p>
         ) : null}
         {!searchActive && accountStatus === 'missing' ? (
@@ -235,7 +242,7 @@ export function ProfileInviteHugSheet({
             onClick={() => void handleConfirm()}
           >
             {selected
-              ? selectedActionLabel(selectedName)
+              ? selectedActionLabel(selectedName, selected.accountId)
               : idleActionLabel}
           </OsSheetAction>
         </OsSheetActions>

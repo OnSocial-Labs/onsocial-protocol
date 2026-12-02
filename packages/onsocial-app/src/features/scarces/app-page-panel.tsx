@@ -80,6 +80,7 @@ import {
 import { HubPublishAccessSheet } from '@/features/scarces/hub-publish-access-sheet';
 import { HubPublishRequestsSheet } from '@/features/scarces/hub-publish-requests-sheet';
 import { HubSettingsSheet } from '@/features/scarces/hub-settings-sheet';
+import { useHubDaoOwnerPropose } from '@/hooks/use-hub-dao-owner-propose';
 import {
   fetchCollectionsByAppPage,
   type CollectionView,
@@ -290,13 +291,21 @@ export function AppPagePanel({
     app?.appId ?? null
   );
 
-  const owner = useMemo(
+  const walletOwner = useMemo(
     () => (app ? isAppOwner(app, viewerAccountId ?? null) : false),
     [app, viewerAccountId]
   );
+  const { canProposeAsOwner, propose: hubDaoPropose } = useHubDaoOwnerPropose(
+    app?.ownerId,
+    viewerAccountId
+  );
+  // DAO council Call path uses the same owner/authority tools as wallet owner.
+  const owner = walletOwner || canProposeAsOwner;
   const authority = useMemo(
-    () => (app ? isAppAuthority(app, viewerAccountId ?? null) : false),
-    [app, viewerAccountId]
+    () =>
+      (app ? isAppAuthority(app, viewerAccountId ?? null) : false) ||
+      canProposeAsOwner,
+    [app, canProposeAsOwner, viewerAccountId]
   );
   const rosterManageContext = useMemo(
     () =>
@@ -860,6 +869,7 @@ export function AppPagePanel({
           onClose={() => setCreatorsOpen(false)}
           app={app}
           manageContext={rosterManageContext}
+          daoPropose={hubDaoPropose}
           onRosterChanged={onManaged}
           onRequestTransfer={owner ? openHubTransferTo : undefined}
         />
@@ -887,6 +897,7 @@ export function AppPagePanel({
           <HubPublishRequestsSheet
             open={manageSheet === 'publish-requests'}
             appId={app.appId}
+            daoPropose={hubDaoPropose}
             onClose={() => setManageSheet(null)}
             onChanged={onManaged}
           />
@@ -897,6 +908,7 @@ export function AppPagePanel({
             open={manageSheet === 'transfer'}
             app={app}
             initialRecipient={transferPrefill}
+            daoPropose={hubDaoPropose}
             onClose={() => {
               setManageSheet(null);
               setTransferPrefill('');
@@ -910,6 +922,7 @@ export function AppPagePanel({
         <HubLookSheet
           open={manageSheet === 'look'}
           app={app}
+          daoPropose={hubDaoPropose}
           onClose={() => setManageSheet(null)}
           onChanged={onManaged}
         />
@@ -919,6 +932,7 @@ export function AppPagePanel({
         <HubAccessSheet
           open={manageSheet === 'access'}
           app={app}
+          daoPropose={hubDaoPropose}
           onClose={() => setManageSheet(null)}
           onChanged={onManaged}
         />

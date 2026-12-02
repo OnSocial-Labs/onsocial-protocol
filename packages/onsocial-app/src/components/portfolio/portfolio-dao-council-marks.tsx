@@ -13,18 +13,20 @@ import {
   type DaoClaimableSupportInvalidateDetail,
 } from '@/features/protocol/dao-council-face-actions';
 import { formatSocialCompact } from '@/lib/format-social-balance';
+import { daoBoostProposeAllowed } from '@/lib/portfolio-dao-entity';
 import { fetchProfileSupportBalanceYocto } from '@/lib/social-spend-profile';
 
 /**
  * DAO council face — Gift · Boost in the same payout-mark chrome as a person
  * owner. Gift opens support history (Propose claim); Boost opens the DAO
- * Boost drawer hosted by org chrome.
+ * Boost drawer hosted by org chrome. Boost is hidden on Governance / Treasury.
  */
 export function PortfolioDaoCouncilMarks({
   daoAccountId,
 }: {
   daoAccountId: string;
 }) {
+  const allowBoost = daoBoostProposeAllowed(daoAccountId);
   const [claimableYocto, setClaimableYocto] = useState<bigint | null>(null);
   const [supportOpen, setSupportOpen] = useState(false);
   const boost = useBoostPosition(daoAccountId);
@@ -71,16 +73,23 @@ export function PortfolioDaoCouncilMarks({
   }, [daoAccountId, refreshSupport]);
 
   const showSupport = claimableYocto != null && claimableYocto > 0n;
-  const marksReady = claimableYocto != null && boost.loaded;
+  const marksReady =
+    claimableYocto != null && (!allowBoost || boost.loaded);
   const supportLabel = showSupport
     ? formatSocialCompact(claimableYocto!.toString())
     : '';
-  const boostLabel = boost.hasPosition
-    ? formatSocialCompact(boost.lockedYocto)
-    : '';
+  const boostLabel =
+    allowBoost && boost.hasPosition
+      ? formatSocialCompact(boost.lockedYocto)
+      : '';
   const boostActionable =
+    allowBoost &&
     boost.hasPosition &&
     (boost.canUnlock || boost.claimableYocto >= BOOST_CLAIM_DUST_YOCTO);
+
+  if (marksReady && !showSupport && !allowBoost) {
+    return null;
+  }
 
   return (
     <>
@@ -91,7 +100,9 @@ export function PortfolioDaoCouncilMarks({
           <div
             className="portfolio-identity-gesture-row"
             role="group"
-            aria-label="DAO support and Boost"
+            aria-label={
+              allowBoost ? 'DAO support and Boost' : 'DAO support'
+            }
           >
             {showSupport ? (
               <button
@@ -114,39 +125,43 @@ export function PortfolioDaoCouncilMarks({
               </button>
             ) : null}
 
-            {showSupport ? (
+            {showSupport && allowBoost ? (
               <span className="portfolio-identity-gesture-sep" aria-hidden>
                 ·
               </span>
             ) : null}
 
-            <button
-              type="button"
-              className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
-              onClick={() => requestDaoBoostOpen(daoAccountId)}
-              aria-label={
-                boost.status === 'error'
-                  ? 'Boost'
-                  : boost.hasPosition
-                    ? `${boostLabel} SOCIAL boosting — manage`
-                    : 'Boost — lock treasury SOCIAL'
-              }
-            >
-              <span className="signal-group signal-group-standing" aria-hidden>
-                <span
-                  className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--boost${
-                    boostActionable ? ' portfolio-payout-mark-icon--nudge' : ''
-                  }`}
-                >
-                  <FireFillIcon className="portfolio-payout-mark-svg" />
+            {allowBoost ? (
+              <button
+                type="button"
+                className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
+                onClick={() => requestDaoBoostOpen(daoAccountId)}
+                aria-label={
+                  boost.status === 'error'
+                    ? 'Boost'
+                    : boost.hasPosition
+                      ? `${boostLabel} SOCIAL boosting — manage`
+                      : 'Boost — lock treasury SOCIAL'
+                }
+              >
+                <span className="signal-group signal-group-standing" aria-hidden>
+                  <span
+                    className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--boost${
+                      boostActionable
+                        ? ' portfolio-payout-mark-icon--nudge'
+                        : ''
+                    }`}
+                  >
+                    <FireFillIcon className="portfolio-payout-mark-svg" />
+                  </span>
                 </span>
-              </span>
-              {boostLabel ? (
-                <span className="portfolio-payout-mark-amount">
-                  {boostLabel}
-                </span>
-              ) : null}
-            </button>
+                {boostLabel ? (
+                  <span className="portfolio-payout-mark-amount">
+                    {boostLabel}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
           </div>
         )}
       </div>

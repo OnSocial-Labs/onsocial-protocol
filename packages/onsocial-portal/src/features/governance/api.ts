@@ -22,8 +22,50 @@ import type {
   GovernanceDaoProposal,
 } from '@/features/governance/types';
 
-const DAO_ACT_PROPOSAL_GAS = '300000000000000';
-const DAO_ADD_PROPOSAL_GAS = '300000000000000';
+/** Store-only submit — matches app `ADD_PROPOSAL_GAS` (clears High Gas banner). */
+const DAO_ADD_PROPOSAL_GAS = '100000000000000';
+/** Matches app `ACT_PROPOSAL_GAS_VOTE` / kind-aware Approve budget. */
+const ACT_PROPOSAL_GAS_VOTE = '100000000000000';
+const ACT_PROPOSAL_GAS_MAX = '280000000000000';
+const ACT_PROPOSAL_EXECUTE_OVERHEAD = 50_000_000_000_000n;
+
+function nestedFunctionCallGas(kind: Record<string, unknown>): bigint {
+  const fc = kind.FunctionCall;
+  if (!fc || typeof fc !== 'object') return 0n;
+  const actions = (fc as { actions?: unknown }).actions;
+  if (!Array.isArray(actions)) return 0n;
+  let sum = 0n;
+  for (const action of actions) {
+    if (!action || typeof action !== 'object') continue;
+    const gas = (action as { gas?: unknown }).gas;
+    if (typeof gas === 'string' && /^\d+$/.test(gas)) {
+      sum += BigInt(gas);
+      continue;
+    }
+    if (typeof gas === 'number' && Number.isFinite(gas) && gas >= 0) {
+      sum += BigInt(Math.trunc(gas));
+    }
+  }
+  return sum;
+}
+
+/** Kind-aware outer gas — matches app `resolveActProposalGas`. */
+function resolveActProposalGas(
+  action: GovernanceDaoAction,
+  proposalKind: Record<string, unknown>
+): string {
+  if (action === 'VoteReject' || action === 'VoteRemove') {
+    return ACT_PROPOSAL_GAS_VOTE;
+  }
+  const nested = nestedFunctionCallGas(proposalKind);
+  if (nested === 0n) return ACT_PROPOSAL_GAS_VOTE;
+  const needed = nested + ACT_PROPOSAL_EXECUTE_OVERHEAD;
+  const max = BigInt(ACT_PROPOSAL_GAS_MAX);
+  const min = BigInt(ACT_PROPOSAL_GAS_VOTE);
+  if (needed > max) return ACT_PROPOSAL_GAS_MAX;
+  if (needed < min) return ACT_PROPOSAL_GAS_VOTE;
+  return needed.toString();
+}
 
 function decodeProposalId(result: unknown): number | null {
   const successValue = (result as { status?: { SuccessValue?: string } })
@@ -229,6 +271,7 @@ export async function actOnGovernanceProposal(
   daoAccountId = governanceDaoAccount()
 ): Promise<string | null> {
   const signerId = await getVerifiedSignerId(wallet, accountId);
+  const gas = resolveActProposalGas(action, proposalKind);
   const result = await wallet.signAndSendTransaction({
     network: requirePortalCapability('governance'),
     signerId,
@@ -243,7 +286,7 @@ export async function actOnGovernanceProposal(
             action,
             proposal: proposalKind,
           },
-          gas: DAO_ACT_PROPOSAL_GAS,
+          gas,
           deposit: '0',
         },
       },

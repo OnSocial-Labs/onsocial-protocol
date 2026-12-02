@@ -13,7 +13,49 @@ import type {
 /** Confirmed vote/finalize snapshots until live `get_proposal` agrees. */
 export type ProtocolProposalLedger = Map<string, ProtocolDaoProposal>;
 
+const STORAGE_KEY = 'onsocial.protocol.proposal-ledger.v1';
+
 const confirmedProposals: ProtocolProposalLedger = new Map();
+
+function canUseSessionStorage(): boolean {
+  return typeof sessionStorage !== 'undefined';
+}
+
+function persistLedger(): void {
+  if (!canUseSessionStorage()) return;
+  try {
+    const entries = Array.from(confirmedProposals.entries());
+    if (entries.length === 0) {
+      sessionStorage.removeItem(STORAGE_KEY);
+      return;
+    }
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Quota / private mode — keep in-memory only.
+  }
+}
+
+function hydrateLedger(): void {
+  if (!canUseSessionStorage() || confirmedProposals.size > 0) return;
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return;
+    for (const entry of parsed) {
+      if (!Array.isArray(entry) || entry.length !== 2) continue;
+      const [key, proposal] = entry;
+      if (typeof key !== 'string' || !proposal || typeof proposal !== 'object') {
+        continue;
+      }
+      confirmedProposals.set(key, proposal as ProtocolDaoProposal);
+    }
+  } catch {
+    // Ignore corrupt storage.
+  }
+}
+
+hydrateLedger();
 
 export function protocolProposalLedgerKey(
   daoAccountId: string,
@@ -26,6 +68,7 @@ function readLockedProposal(
   daoAccountId: string,
   proposalId: number
 ): ProtocolDaoProposal | undefined {
+  hydrateLedger();
   return confirmedProposals.get(
     protocolProposalLedgerKey(daoAccountId, proposalId)
   );
@@ -43,6 +86,7 @@ export function recordConfirmedProtocolProposal(
     key,
     mergeProtocolProposalSnapshot(previous, proposal) ?? proposal
   );
+  persistLedger();
 }
 
 export function overlayConfirmedProtocolProposal(
@@ -54,13 +98,24 @@ export function overlayConfirmedProtocolProposal(
   const locked = readLockedProposal(daoAccountId, proposalId);
   if (!locked) return proposal;
   if (protocolProposalCaughtUp(locked, proposal)) {
-    confirmedProposals.delete(
-      protocolProposalLedgerKey(daoAccountId, proposalId)
-    );
-    if (proposal.policy_snapshot?.roles?.length || !locked.policy_snapshot) {
-      return proposal;
+    // Removed proposals are pruned on-chain — never drop the lock on a
+    // transient live snapshot or indexer lag will resurrect In review.
+    if (locked.status !== 'Removed') {
+      confirmedProposals.delete(
+        protocolProposalLedgerKey(daoAccountId, proposalId)
+      );
+      persistLedger();
     }
-    return { ...proposal, policy_snapshot: locked.policy_snapshot };
+    if (proposal.policy_snapshot?.roles?.length || !locked.policy_snapshot) {
+      return locked.status === 'Removed'
+        ? { ...proposal, status: 'Removed' }
+        : proposal;
+    }
+    return {
+      ...proposal,
+      status: locked.status === 'Removed' ? 'Removed' : proposal.status,
+      policy_snapshot: locked.policy_snapshot,
+    };
   }
   const merged = mergeProtocolProposalSnapshot(locked, proposal) ?? locked;
   if (!isTerminalProtocolProposalStatus(locked.status)) return merged;
@@ -95,4 +150,11 @@ export function overlayConfirmedProtocolApplications(
 /** Test helper — drop all confirmed proposal locks. */
 export function clearConfirmedProtocolProposalLedger(): void {
   confirmedProposals.clear();
+  if (canUseSessionStorage()) {
+    try {
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
 }

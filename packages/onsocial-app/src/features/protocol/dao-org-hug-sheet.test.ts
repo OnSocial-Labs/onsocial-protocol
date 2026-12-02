@@ -16,6 +16,34 @@ const chrome = readFileSync(
   'utf8'
 );
 const globalsCss = readFileSync(join(here, '../../app/globals.css'), 'utf8');
+const feedMetaCss = readFileSync(join(here, '../../app/feed-meta.css'), 'utf8');
+
+describe('DAO face tools shelf', () => {
+  it('matches gesture hit height and signals shelf-pull into links', () => {
+    const toolsStart = globalsCss.indexOf(
+      '/*\n   * DAO org tools — face mid-shelf'
+    );
+    expect(toolsStart).toBeGreaterThan(0);
+    const toolsBlock = globalsCss.slice(
+      toolsStart,
+      globalsCss.indexOf('/* ── Profile signals line', toolsStart)
+    );
+    expect(toolsBlock).toContain(
+      'margin-bottom: calc(var(--portfolio-shelf-pull, 0.44rem) * -1);'
+    );
+    expect(toolsBlock).toContain(
+      '--dao-tools-row-height: clamp(1.4rem, 6cqi, 1.65rem);'
+    );
+    expect(toolsBlock).toContain(
+      'min-height: var(--dao-tools-row-height, 1.65rem);'
+    );
+    expect(toolsBlock).not.toContain('min-height: 2.25rem');
+    expect(toolsBlock).not.toContain('min-height: 2.5rem');
+    expect(globalsCss).toContain(
+      '.portfolio-hero .portfolio-dao-tools-inline + .portfolio-links-scroll'
+    );
+  });
+});
 
 describe('DAO org hug drawers', () => {
   it('wraps Members / Treasury / Info in a full-detent OsHugSheet', () => {
@@ -59,8 +87,15 @@ describe('DAO org hug drawers', () => {
     expect(proposals).toContain('keepDock');
     expect(proposals).toContain('dockBack');
     expect(proposals).toContain('onDockBack={handleSheetBack}');
-    expect(proposals).toContain('leading={null}');
+    // List keeps `leading={null}`; detail omits it so the title band paints.
+    expect(proposals).toContain(
+      'leading={inProposalDetail ? undefined : null}'
+    );
     expect(proposals).toContain('Back from proposals');
+    expect(proposals).toContain('protocol-proposal-detail-shell');
+    expect(globalsCss).toMatch(
+      /\.protocol-proposal-detail-shell\s*\{[^}]*padding-top:\s*var\(--os-post-open-pad-top\)/s
+    );
     expect(proposals).not.toContain('MultiplyIcon');
     expect(proposals).not.toContain('ChevronLeftIcon');
     expect(proposals).not.toContain('OsIconAction');
@@ -112,10 +147,16 @@ describe('DAO org hug drawers', () => {
     expect(edit).toContain('DAO_CREATE_PUBLISH');
     expect(edit).toContain('DAO_EDIT_PUBLISH_HINT');
     expect(edit).toContain('bondCount');
-    expect(edit).toContain('clampProfileBioFace');
+    expect(edit).toContain('seedDaoFaceFromPurpose');
+    expect(edit).toContain('faceTouched');
+    expect(edit).toContain('socialFieldsDirty');
     expect(edit).toContain('label="Face"');
     expect(edit).toContain('ProfileAboutEditorSheet');
     expect(edit).toContain('account-editor-about-trigger');
+    const create = readFileSync(join(here, 'dao-create-panel.tsx'), 'utf8');
+    expect(create).toContain('seedDaoFaceFromPurpose');
+    expect(create).toContain('DAO_CREATE_PUBLISH_HINT');
+    expect(create).toContain("fieldId('face')");
   });
 
   it('pads Members / Treasury / Info as a hug list, not a page overlay', () => {
@@ -173,12 +214,69 @@ describe('DAO org hug drawers', () => {
     );
   });
 
+  it('opens Vote from the list without jumping to proposal detail', () => {
+    const openActions = proposals.match(
+      /onOpenActions=\{\(\) => \{([\s\S]*?)\}\}/
+    )?.[1];
+    expect(openActions).toContain('setActionAppId(application.app_id)');
+    expect(openActions).not.toContain('navigateToProposalDetail');
+  });
+
+  it('keeps list/detail put after vote; detail focus is session-owned', () => {
+    expect(proposals).toContain('Stay put — list keeps the pulse');
+    expect(proposals).toContain('adoptDetailFromLiveUrl');
+    expect(proposals).toContain('syncFiltersFromLiveUrl');
+    expect(proposals).not.toContain('detailFocusIntentRef');
+    const afterPulse = proposals.slice(
+      proposals.indexOf('setConfirmedVotePulse({')
+    );
+    const voteTail = afterPulse.slice(
+      0,
+      afterPulse.indexOf('} else if (action === \'Finalize\')')
+    );
+    expect(voteTail).not.toContain('navigateToProposalDetail');
+    expect(proposals).toContain('replaceBrowserUrl(');
+    expect(proposals).not.toContain('pushBrowserUrl(');
+  });
+
+  it('keeps Votes / On-chain muted; Show more uses feed-meta reputation', () => {
+    const metaBlock = globalsCss.slice(
+      globalsCss.indexOf('* Quiet card meta chrome — no underline')
+    );
+    const quietRule = metaBlock.slice(
+      0,
+      metaBlock.indexOf('.protocol-card-votes')
+    );
+    expect(quietRule).toContain('.protocol-card-description-more');
+    expect(quietRule).toContain('.protocol-card-voters-toggle');
+    expect(quietRule).toContain('.protocol-card-onchain');
+    expect(quietRule).toContain('text-decoration: none');
+    expect(quietRule).not.toContain('text-decoration: underline');
+    expect(quietRule).toMatch(
+      /\.protocol-card-voters-toggle,\s*\n\.protocol-card-onchain \{\s*\n\s*color: rgb\(var\(--fg-rgb\) \/ 0\.55\);/
+    );
+    expect(quietRule).not.toMatch(
+      /\.protocol-card-description-more,\s*\n\.protocol-card-voters-toggle,\s*\n\.protocol-card-onchain \{[^}]*color:/
+    );
+    expect(feedMetaCss).toContain(
+      '/* Proposal card Show more — reputation ink only'
+    );
+    expect(feedMetaCss).toContain('.protocol-card-description-more');
+    expect(feedMetaCss).toContain('--signal-reputation');
+    expect(feedMetaCss).toMatch(
+      /\.protocol-card-description-more\s*\n\s*\) \{\s*\n\s*color: var\(\s*\n\s*--signal-reputation/
+    );
+  });
+
   it('dismisses Proposals via live URL clear then post-exit Next sync', () => {
     expect(chrome).toContain('clearDaoProposalsOverlayDeepLink');
     expect(chrome).toContain('liveDaoProposalsSearchParams');
-    expect(chrome).toContain('router.replace(daoPath(daoAccountId)');
+    expect(chrome).toContain('hasDaoProposalsDeepLink(liveDaoProposalsSearchParams())');
+    expect(chrome).toContain('overlayRef.current === \'proposals\'');
+    expect(chrome).toContain('window.location.pathname');
     expect(chrome).toContain('onClosed={() => {');
     expect(proposals).toContain('liveDaoProposalsSearchParams');
     expect(proposals).toContain('syncFeedFromLiveUrl');
+    expect(proposals).toContain('adoptDetailFromLiveUrl');
   });
 });

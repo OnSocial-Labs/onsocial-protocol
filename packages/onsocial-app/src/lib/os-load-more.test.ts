@@ -20,7 +20,6 @@ describe('os load more', () => {
       'features/market/market-page-panel.tsx',
       'features/collectibles/collectibles-page-panel.tsx',
       'components/portfolio/page-drawer-store.tsx',
-      'features/protocol/dao-workspace-panel.tsx',
       'features/protocol/dao-discover-sheet.tsx',
       // Personal thread: OsLoadMore only on load-more error retry.
       'features/home/live-personal-post-panel.tsx',
@@ -44,6 +43,19 @@ describe('os load more', () => {
       expect(source).not.toContain('>More<');
       expect(source).not.toContain('Show more');
     }
+  });
+
+  it('pages DAO proposals by scroll without a Load more button', () => {
+    const source = readFileSync(
+      join(appSrc, 'features/protocol/dao-workspace-panel.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('useInfiniteScrollSentinel');
+    expect(source).toMatch(
+      /useInfiniteScrollSentinel\(\{\s*\n\s*scrollRootRef,/
+    );
+    expect(source).not.toContain('OsLoadMore');
+    expect(source).not.toContain('Load more');
   });
 
   it('pages thread replies by scroll with footer dots', () => {

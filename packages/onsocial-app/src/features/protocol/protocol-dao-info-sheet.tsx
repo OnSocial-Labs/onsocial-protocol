@@ -19,18 +19,19 @@ import {
   viewerCanProposeOnDao,
   type ProtocolGovernanceEligibility,
 } from '@/features/protocol/protocol-eligibility';
-import { fetchProtocolDaoTransferAssets } from '@/features/protocol/protocol-dao-context-client';
 import { proposalPeriodNsToDays } from '@/features/protocol/protocol-policy';
-import type { ProtocolDaoPolicy } from '@/features/protocol/types';
 import {
-  ACTIVE_NEAR_EXPLORER_URL,
-  SOCIAL_TOKEN_CONTRACT,
-} from '@/lib/app-config';
+  buildVoteQuorumNameLabel,
+  resolveCouncilVotePoolSize,
+} from '@/features/protocol/protocol-policy-presets';
+import type { ProtocolDaoPolicy } from '@/features/protocol/types';
+import { ACTIVE_NEAR_EXPLORER_URL } from '@/lib/app-config';
 import { yoctoToNear } from '@/lib/app-near-rpc';
 import { formatNearCompact } from '@/lib/format-near-balance';
 import { formatSocialCompact } from '@/lib/format-social-balance';
 import { formatDaoRoleLabel } from '@/lib/page-drawer-meta';
 
+/** Approval threshold — percent only (no redundant fraction). */
 export function formatDaoVotePolicySummary(
   policy: ProtocolDaoPolicy | null
 ): string {
@@ -46,10 +47,31 @@ export function formatDaoVotePolicySummary(
     return 'Unknown';
   }
   const pct = Math.round((num / den) * 100);
-  return `${num}/${den} · ${pct}%`;
+  return `${pct}%`;
 }
 
-/** Guardian/Council size note — label matches the role that supplied the count. */
+/** Quorum — reuse Settings labels (None / At least N). */
+export function formatDaoInfoQuorumLabel(
+  policy: ProtocolDaoPolicy | null
+): string {
+  const raw = policy?.default_vote_policy?.quorum?.trim() || '0';
+  const weightKind = policy?.default_vote_policy?.weight_kind ?? 'RoleWeight';
+  if (weightKind === 'RoleWeight' && /^\d+$/.test(raw)) {
+    const quorum = Number(raw);
+    if (Number.isInteger(quorum) && quorum >= 0) {
+      return buildVoteQuorumNameLabel(
+        quorum,
+        resolveCouncilVotePoolSize(policy)
+      );
+    }
+  }
+  if (/^\d+$/.test(raw) && raw !== '0') {
+    return formatSocialCompact(raw);
+  }
+  return raw === '0' ? 'None' : raw;
+}
+
+/** Guardian/Council size — for Roles meta, not mashed into Quorum. */
 export function resolveDaoCouncilNote(
   policy: ProtocolDaoPolicy | null
 ): string | null {
@@ -59,7 +81,7 @@ export function resolveDaoCouncilNote(
     );
     const group = role ? daoRoleGroupMembers(role) : [];
     if (group.length > 0) {
-      return `${formatDaoRoleLabel(roleId)} ${group.length}`;
+      return `${formatDaoRoleLabel(roleId)} · ${group.length}`;
     }
   }
   return null;
@@ -83,6 +105,7 @@ export function shouldShowDaoInfoStake(
 
 /**
  * DAO policy snapshot — same hug family as Members / Treasury.
+ * Rules + who you are — not a second treasury sheet.
  */
 export function ProtocolDaoInfoSheet({
   open,
@@ -114,10 +137,6 @@ export function ProtocolDaoInfoSheet({
   const [configPurpose, setConfigPurpose] = useState('');
   const [fetchedEligibility, setFetchedEligibility] =
     useState<ProtocolGovernanceEligibility | null>(null);
-  const [treasuryBalances, setTreasuryBalances] = useState<{
-    nearYocto: string;
-    socialYocto: string;
-  } | null>(null);
 
   useEffect(() => {
     if (!open || !daoAccountId) return;
@@ -125,31 +144,19 @@ export function ProtocolDaoInfoSheet({
     let cancelled = false;
     void (async () => {
       setLoadState('loading');
-      setTreasuryBalances(null);
       try {
-        const [config, nextEligibility, assets] = await Promise.all([
+        const [config, nextEligibility] = await Promise.all([
           getProtocolDaoConfig(daoAccountId),
           face || !accountId
             ? Promise.resolve(null)
             : getProtocolGovernanceEligibility(accountId, daoAccountId).catch(
                 () => null
               ),
-          fetchProtocolDaoTransferAssets(daoAccountId).catch(() => []),
         ]);
         if (cancelled) return;
-        const nearAsset = assets.find((asset) => asset.tokenId === '');
-        const socialAsset = assets.find(
-          (asset) =>
-            asset.tokenId.trim().toLowerCase() ===
-            SOCIAL_TOKEN_CONTRACT.toLowerCase()
-        );
         setConfigName(config?.name?.trim() || '');
         setConfigPurpose(config?.purpose?.trim() || '');
         setFetchedEligibility(nextEligibility);
-        setTreasuryBalances({
-          nearYocto: nearAsset?.balanceSmallest ?? '0',
-          socialYocto: socialAsset?.balanceSmallest ?? '0',
-        });
         setLoadState('ready');
       } catch {
         if (cancelled) return;
@@ -176,15 +183,15 @@ export function ProtocolDaoInfoSheet({
     ? yoctoToNear(daoPolicy.proposal_bond)
     : null;
   const periodDays = proposalPeriodNsToDays(daoPolicy?.proposal_period);
-  const councilNote = resolveDaoCouncilNote(daoPolicy);
-  const quorum = daoPolicy?.default_vote_policy?.quorum?.trim() || '0';
+  const quorumLabel = formatDaoInfoQuorumLabel(daoPolicy);
   const voteSummary = formatDaoVotePolicySummary(daoPolicy);
   const explorerHref = daoAccountId
     ? `${ACTIVE_NEAR_EXPLORER_URL}/address/${daoAccountId}`
     : null;
 
+  const canPropose = viewerCanProposeOnDao(eligibility);
   const positionValue = eligibility
-    ? viewerCanProposeOnDao(eligibility)
+    ? canPropose
       ? 'Can propose'
       : eligibility.hasStakeProposePath
         ? `Need ${formatSocialCompact(eligibility.remainingToThreshold)} more SOCIAL`
@@ -193,9 +200,11 @@ export function ProtocolDaoInfoSheet({
           : 'Not on a proposing role'
     : null;
 
-  const positionDetail = eligibility
-    ? `Delegated ${formatSocialCompact(eligibility.delegatedWeight)} · wallet ${formatSocialCompact(eligibility.walletBalance)} SOCIAL · ${formatNearCompact(eligibility.nearBalance)} NEAR`
-    : null;
+  // Stake/wallet detail only when this DAO has a SOCIAL Member propose path.
+  const positionDetail =
+    eligibility && eligibility.hasStakeProposePath
+      ? `Delegated ${formatSocialCompact(eligibility.delegatedWeight)} · wallet ${formatSocialCompact(eligibility.walletBalance)} SOCIAL · ${formatNearCompact(eligibility.nearBalance)} NEAR`
+      : null;
 
   const infoLoading =
     !factsReady || loadState === 'idle' || loadState === 'loading';
@@ -204,22 +213,25 @@ export function ProtocolDaoInfoSheet({
     daoPolicy != null &&
     (loadState === 'ready' || loadState === 'error');
   const showStake = shouldShowDaoInfoStake(eligibility);
+  const showSettings = Boolean(eligibility && canPropose);
 
   if (!daoAccountId) return null;
 
   const footer = (
     <OsSheetFooter>
       <OsSheetActions layout="row" tone="frosted-primary" borderless>
-        <OsSheetAction
-          type="button"
-          variant="ghost"
-          onClick={() => {
-            onClose();
-            onOpenSettings();
-          }}
-        >
-          Settings
-        </OsSheetAction>
+        {showSettings ? (
+          <OsSheetAction
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              onClose();
+              onOpenSettings();
+            }}
+          >
+            Settings
+          </OsSheetAction>
+        ) : null}
         {showStake ? (
           <OsSheetAction
             type="button"
@@ -259,7 +271,7 @@ export function ProtocolDaoInfoSheet({
       contentClassName="dao-info-sheet os-sheet-facts"
       footer={footer}
     >
-      <p className="dao-info-lead">On-chain policy snapshot for this board.</p>
+      <p className="dao-info-lead">On-chain policy for this DAO.</p>
 
       {infoLoading ? <p className="dao-info-empty">Loading DAO info…</p> : null}
 
@@ -269,7 +281,7 @@ export function ProtocolDaoInfoSheet({
 
       {showFacts && configPurpose ? (
         <>
-          <SheetFactSection title="About">
+          <SheetFactSection title="Purpose">
             <SheetFactCopy>{configPurpose}</SheetFactCopy>
           </SheetFactSection>
           <Divider variant="detail" />
@@ -286,27 +298,8 @@ export function ProtocolDaoInfoSheet({
             label="Period"
             value={periodDays ? `${periodDays}d` : '—'}
           />
-          <SheetFactRow
-            label="NEAR treasury"
-            value={
-              treasuryBalances
-                ? `${formatNearCompact(treasuryBalances.nearYocto)} NEAR`
-                : '—'
-            }
-          />
-          <SheetFactRow
-            label="SOCIAL treasury"
-            value={
-              treasuryBalances
-                ? `${formatSocialCompact(treasuryBalances.socialYocto)} SOCIAL`
-                : '—'
-            }
-          />
-          <SheetFactRow label="Vote policy" value={voteSummary} />
-          <SheetFactCopy>
-            Quorum {quorum}
-            {councilNote ? ` · ${councilNote}` : ''}
-          </SheetFactCopy>
+          <SheetFactRow label="Approval" value={voteSummary} />
+          <SheetFactRow label="Quorum" value={quorumLabel} />
           {roleList ? <SheetFactRow label="Roles" value={roleList} /> : null}
         </SheetFactSection>
       ) : null}
@@ -323,7 +316,7 @@ export function ProtocolDaoInfoSheet({
         </>
       ) : !accountId ? (
         <p className="dao-info-empty">
-          Connect a wallet to see your stake position.
+          Connect a wallet to see your position.
         </p>
       ) : null}
     </DaoOrgHugSheet>

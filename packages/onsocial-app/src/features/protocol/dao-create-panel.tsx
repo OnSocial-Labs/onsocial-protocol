@@ -41,6 +41,7 @@ import {
   DAO_CREATE_DEFAULT_POLICY,
   DAO_CREATE_FORM_ID,
   DAO_CREATE_PUBLISH,
+  DAO_CREATE_PUBLISH_HINT,
   DAO_CREATE_REMOVE_COVER,
   DAO_CREATE_REMOVE_CREST,
   DAO_CREATE_TITLE,
@@ -102,7 +103,12 @@ import {
   profileLinksInputFromRecord,
   type ProfileLinksInput,
 } from '@/lib/profile-links';
-import { clampProfileBioFace } from '@/lib/profile-bio-face';
+import {
+  FACE_BIO_LIMIT_WARN,
+  FACE_BIO_WRAP_CHARS,
+  clampFaceEditorInput,
+  seedDaoFaceFromPurpose,
+} from '@/lib/profile-bio-face';
 import {
   txToastGovError,
   txToastGovPending,
@@ -195,6 +201,8 @@ export function DaoCreatePanel() {
   const [linksOpen, setLinksOpen] = useState(false);
   const [purposeOpen, setPurposeOpen] = useState(false);
   const [publishSocial, setPublishSocial] = useState(false);
+  const [face, setFace] = useState('');
+  const [faceTouched, setFaceTouched] = useState(false);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
@@ -234,6 +242,12 @@ export function DaoCreatePanel() {
         URL.revokeObjectURL(bannerPreviewRef.current);
     };
   }, []);
+
+  // Keep Face synced to purpose until the user edits Face.
+  useEffect(() => {
+    if (!publishSocial || faceTouched) return;
+    setFace(seedDaoFaceFromPurpose(purpose));
+  }, [publishSocial, faceTouched, purpose]);
 
   const leaveToDaos = useCallback(() => {
     router.push(APP_DAOS_PATH);
@@ -498,7 +512,7 @@ export function DaoCreatePanel() {
         try {
           const socialPayload = buildDaoSocialProfileProposalPayload({
             name: name.trim(),
-            bio: clampProfileBioFace(purpose) || undefined,
+            bio: face.trim() || undefined,
             avatar,
             banner,
             links:
@@ -694,16 +708,54 @@ export function DaoCreatePanel() {
           type="button"
           className="dao-create-publish"
           role="switch"
+          aria-label={DAO_CREATE_PUBLISH}
           aria-checked={publishSocial}
           disabled={pending || discardConfirmOpen}
-          onClick={() => setPublishSocial((on) => !on)}
+          onClick={() => {
+            setPublishSocial((on) => {
+              if (on) return false;
+              setFaceTouched(false);
+              return true;
+            });
+          }}
         >
-          <span>{DAO_CREATE_PUBLISH}</span>
+          <span className="dao-create-publish-copy" aria-hidden>
+            <span>{DAO_CREATE_PUBLISH}</span>
+            <span className="dao-create-publish-hint">
+              {DAO_CREATE_PUBLISH_HINT}
+            </span>
+          </span>
           <span
             className={`account-safe-mode-switch${publishSocial ? ' is-on' : ''}`}
             aria-hidden
           />
         </button>
+
+        {publishSocial ? (
+          <label className="guild-field" htmlFor={fieldId('face')}>
+            <span>
+              Face
+              {face.length >= FACE_BIO_LIMIT_WARN
+                ? ` · ${face.length}/${FACE_BIO_WRAP_CHARS}`
+                : ''}
+            </span>
+            <textarea
+              id={fieldId('face')}
+              value={face}
+              rows={3}
+              maxLength={FACE_BIO_WRAP_CHARS}
+              disabled={pending || discardConfirmOpen}
+              placeholder="Short line on the OnSocial page…"
+              onFocus={scrollFieldIntoView}
+              onChange={(event) => {
+                setFaceTouched(true);
+                setFace(clampFaceEditorInput(event.target.value));
+                setError(null);
+              }}
+              className={osFieldBorderedClassName}
+            />
+          </label>
+        ) : null}
 
         <div className="os-sheet-facts dao-create-policy">
           <SheetFactSection title={DAO_CREATE_DEFAULT_POLICY}>

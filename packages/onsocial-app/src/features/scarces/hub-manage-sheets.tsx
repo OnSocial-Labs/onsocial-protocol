@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   ChevronLeftIcon,
   DiscardConfirmSheet,
@@ -17,7 +18,6 @@ import {
   OsPageSheet,
   OsSheetAction,
   OsSheetActions,
-  OsSheetFooter,
   SuffixField,
   osFieldBorderedClassName,
   useDiscardConfirm,
@@ -33,6 +33,10 @@ import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-c
 import { useAppWalletActions } from '@/contexts/app-wallet-context';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import {
+  buildDaoHubSetConfigProposalPayload,
+  buildDaoHubTransferProposalPayload,
+} from '@/features/protocol/dao-hub-scarces-proposal';
+import {
   HUB_MAX_APPROVED_CREATORS,
   HUB_MAX_MODERATORS,
   creatorAccessLabel,
@@ -42,11 +46,17 @@ import {
   type CreatorAccess,
   type TransferStayAs,
 } from '@/features/scarces/apps-data';
+import type { HubDaoOwnerPropose } from '@/features/scarces/hub-dao-owner';
+import {
+  HubDaoProposeConfirmSheet,
+  landHubDaoProposed,
+} from '@/features/scarces/hub-dao-propose-confirm';
 import { hubCategoriesMetadataFields } from '@/features/scarces/hub-categories';
 import { HubCategoriesEditor } from '@/features/scarces/hub-categories-editor';
 import { HubLookPreview } from '@/features/scarces/hub-look-preview';
 import { commerceSheetKeyboardPanelStyle } from '@/features/scarces/commerce-sheet-keyboard';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
+import { submitHubDaoProposal } from '@/features/scarces/submit-hub-dao-proposal';
 import {
   isMediaFramePanCentered,
   MEDIA_FRAME_PAN_CENTER,
@@ -76,6 +86,7 @@ import { topicsEqual } from '@/lib/topic-slug';
 import {
   txToastConfirming,
   txToastError,
+  txToastGovError,
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
@@ -227,15 +238,19 @@ function HubManageSheetChrome({
 export function HubLookSheet({
   open,
   app,
+  daoPropose = null,
   onClose,
   onChanged,
 }: {
   open: boolean;
   app: AppView;
+  daoPropose?: HubDaoOwnerPropose | null;
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const router = useRouter();
   const withWallet = useHubManageWallet();
+  const { getSigningWallet } = useAppWalletActions();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const scrollFieldIntoView = useMobileFieldFocusScroll();
   const [name, setName] = useState(app.title);
@@ -250,7 +265,9 @@ export function HubLookSheet({
     MEDIA_FRAME_PAN_CENTER
   );
   const [pending, setPending] = useState(false);
+  const [proposeConfirmOpen, setProposeConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const proposingAsDao = Boolean(daoPropose);
 
   const logoPreview = useObjectUrl(logoFile);
   const bannerPreview = useObjectUrl(bannerFile);
@@ -287,68 +304,125 @@ export function HubLookSheet({
     !isMediaFramePanCentered(logoPan) ||
     !isMediaFramePanCentered(bannerPan);
 
-  const save = async () => {
-    if (!dirty || pending) return;
+  const buildLookMetadata = async () => {
     const trimmed = name.trim();
     if (trimmed.length < 2) {
-      setError('Hub name needs at least 2 characters.');
-      return;
+      throw new Error('Hub name needs at least 2 characters.');
     }
     if (categories.length < 1) {
-      setError('Pick or type a category for this hub.');
-      return;
+      throw new Error('Pick or type a category for this hub.');
     }
-    setPending(true);
-    setError(null);
+    const client = await withWallet();
+    let image: string | undefined;
+    let banner: string | undefined;
     try {
-      const client = await withWallet();
-      let image: string | undefined;
-      let banner: string | undefined;
-      try {
-        if (app.metadataRaw) {
-          const parsed = JSON.parse(app.metadataRaw) as {
-            image?: string;
-            media?: string;
-            banner?: string;
-          };
-          image = parsed.image ?? parsed.media;
-          banner = parsed.banner;
-        }
-      } catch {
-        // ignore malformed metadata
+      if (app.metadataRaw) {
+        const parsed = JSON.parse(app.metadataRaw) as {
+          image?: string;
+          media?: string;
+          banner?: string;
+        };
+        image = parsed.image ?? parsed.media;
+        banner = parsed.banner;
       }
-      const logoPrepared = await prepareProfileAvatarForSave({
-        file: logoFile,
-        displayUrl: displayLogoUrl,
-        pan: logoPan,
-        removed: logoRemoved,
-      });
-      if (logoPrepared === null) {
-        image = undefined;
-      } else if (logoPrepared) {
-        const uploaded = await client.storage.upload(logoPrepared);
-        image = `ipfs://${uploaded.cid}`;
-      }
-      const bannerPrepared = await prepareProfileBannerForSave({
-        file: bannerFile,
-        displayUrl: displayBannerUrl,
-        pan: bannerPan,
-        removed: bannerRemoved,
-        isVideo: false,
-      });
-      if (bannerPrepared === null) {
-        banner = undefined;
-      } else if (bannerPrepared) {
-        const uploaded = await client.storage.upload(bannerPrepared);
-        banner = `ipfs://${uploaded.cid}`;
-      }
-      const metadata = JSON.stringify({
+    } catch {
+      // ignore malformed metadata
+    }
+    const logoPrepared = await prepareProfileAvatarForSave({
+      file: logoFile,
+      displayUrl: displayLogoUrl,
+      pan: logoPan,
+      removed: logoRemoved,
+    });
+    if (logoPrepared === null) {
+      image = undefined;
+    } else if (logoPrepared) {
+      const uploaded = await client.storage.upload(logoPrepared);
+      image = `ipfs://${uploaded.cid}`;
+    }
+    const bannerPrepared = await prepareProfileBannerForSave({
+      file: bannerFile,
+      displayUrl: displayBannerUrl,
+      pan: bannerPan,
+      removed: bannerRemoved,
+      isVideo: false,
+    });
+    if (bannerPrepared === null) {
+      banner = undefined;
+    } else if (bannerPrepared) {
+      const uploaded = await client.storage.upload(bannerPrepared);
+      banner = `ipfs://${uploaded.cid}`;
+    }
+    return {
+      client,
+      metadata: JSON.stringify({
         name: trimmed,
         ...hubCategoriesMetadataFields(categories),
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(image ? { image } : {}),
         ...(banner ? { banner } : {}),
+      }),
+    };
+  };
+
+  const submitDaoLook = async () => {
+    if (!daoPropose || !dirty || pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      const { metadata } = await buildLookMetadata();
+      const { accountId, wallet } = await getSigningWallet();
+      const payload = buildDaoHubSetConfigProposalPayload({
+        appId: app.appId,
+        metadata,
       });
+      const result = await submitHubDaoProposal({
+        daoAccountId: daoPropose.daoAccountId,
+        accountId,
+        wallet,
+        payload,
+        actionLabel: 'Hub look',
+        trackTransaction,
+      });
+      if (!result.confirmed) return;
+      setProposeConfirmOpen(false);
+      onChanged();
+      onClose();
+      landHubDaoProposed(router, daoPropose.daoAccountId, result.proposalId);
+    } catch (cause) {
+      if (isWalletUserCancellation(cause)) return;
+      setTxResult({
+        type: 'error',
+        msg:
+          cause instanceof Error
+            ? cause.message
+            : txToastGovError.actionFailed('Hub look'),
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const save = async () => {
+    if (!dirty || pending) return;
+    if (proposingAsDao) {
+      const trimmed = name.trim();
+      if (trimmed.length < 2) {
+        setError('Hub name needs at least 2 characters.');
+        return;
+      }
+      if (categories.length < 1) {
+        setError('Pick or type a category for this hub.');
+        return;
+      }
+      setError(null);
+      setProposeConfirmOpen(true);
+      return;
+    }
+    setPending(true);
+    setError(null);
+    try {
+      const { client, metadata } = await buildLookMetadata();
       const response = await client.scarces.apps.setConfig(app.appId, {
         metadata,
       });
@@ -374,6 +448,7 @@ export function HubLookSheet({
   };
 
   return (
+    <>
     <HubManageSheetChrome
       open={open}
       title="Edit hub"
@@ -386,11 +461,11 @@ export function HubLookSheet({
             type="button"
             ready={dirty}
             pending={pending}
-            pendingLabel="Saving…"
+            pendingLabel={proposingAsDao ? 'Opening…' : 'Saving…'}
             disabled={!dirty || pending}
             onClick={() => void save()}
           >
-            Save changes
+            {proposingAsDao ? 'Propose changes' : 'Save changes'}
           </OsSheetAction>
         </OsSheetActions>
       }
@@ -502,33 +577,64 @@ export function HubLookSheet({
         {error ? <p className="guild-form-error">{error}</p> : null}
       </form>
     </HubManageSheetChrome>
+    {daoPropose ? (
+      <HubDaoProposeConfirmSheet
+        open={proposeConfirmOpen}
+        title="Propose hub look?"
+        body="Council reviews a Call that updates this hub’s name, about, look, and categories."
+        daoPropose={daoPropose}
+        pending={pending}
+        onDiscard={() => setProposeConfirmOpen(false)}
+        onPropose={() => {
+          void submitDaoLook();
+        }}
+      />
+    ) : null}
+    </>
   );
 }
 
 export function HubAccessSheet({
   open,
   app,
+  daoPropose = null,
   onClose,
   onChanged,
 }: {
   open: boolean;
   app: AppView;
+  daoPropose?: HubDaoOwnerPropose | null;
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const router = useRouter();
   const withWallet = useHubManageWallet();
+  const { getSigningWallet } = useAppWalletActions();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
+  const [closing, setClosing] = useState(false);
   const [commissionInput, setCommissionInput] = useState(app.commissionPct);
   const [creatorAccess, setCreatorAccess] = useState(app.creatorAccess);
   const [pending, setPending] = useState(false);
+  const [proposeConfirmOpen, setProposeConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const proposingAsDao = Boolean(daoPropose);
+  const sheetOpen = open && !closing;
+  const viewport = useVisualViewportSheetMetrics(sheetOpen);
+  const panelStyle = useMemo(
+    () => commerceSheetKeyboardPanelStyle(viewport),
+    [viewport]
+  );
+  const keyboardOpen = viewport.isMobile && viewport.lift > 0;
 
-  useEffect(() => {
-    if (!open) return;
+  useLayoutEffect(() => {
+    if (!open) {
+      setClosing(false);
+      return;
+    }
     setCommissionInput(app.commissionPct);
     setCreatorAccess(app.creatorAccess);
     setError(null);
-  }, [open, app]);
+  }, [open, app.appId, app.commissionPct, app.creatorAccess]);
 
   const commission = Number.parseFloat(commissionInput);
   const commissionValid =
@@ -540,6 +646,73 @@ export function HubAccessSheet({
     (commissionValid && commission !== Number.parseFloat(app.commissionPct)) ||
     (!commissionValid && commissionInput.trim() !== app.commissionPct);
 
+  const {
+    discardConfirmOpen,
+    requestCloseOrConfirm,
+    clearDiscardConfirm,
+    keepEditing,
+    discard,
+  } = useDiscardConfirm({
+    open: sheetOpen,
+    dirty,
+    pending,
+    onClose: () => setClosing(true),
+  });
+
+  const requestClose = useCallback(() => {
+    if (pending || closing) return;
+    if (!requestCloseOrConfirm()) return;
+    setClosing(true);
+  }, [closing, pending, requestCloseOrConfirm]);
+
+  const handleClosed = useCallback(() => {
+    setClosing(false);
+    clearDiscardConfirm();
+    onClose();
+  }, [clearDiscardConfirm, onClose]);
+
+  const finishClose = useCallback(() => {
+    setProposeConfirmOpen(false);
+    setClosing(true);
+  }, []);
+
+  const submitDaoAccess = async () => {
+    if (!daoPropose || pending || !commissionValid || !dirty) return;
+    setPending(true);
+    setError(null);
+    try {
+      const { accountId, wallet } = await getSigningWallet();
+      const payload = buildDaoHubSetConfigProposalPayload({
+        appId: app.appId,
+        primarySaleBps: Math.round(commission * 100),
+        creatorAccess,
+      });
+      const result = await submitHubDaoProposal({
+        daoAccountId: daoPropose.daoAccountId,
+        accountId,
+        wallet,
+        payload,
+        actionLabel: 'Hub access',
+        trackTransaction,
+      });
+      if (!result.confirmed) return;
+      onChanged();
+      finishClose();
+      landHubDaoProposed(router, daoPropose.daoAccountId, result.proposalId);
+    } catch (cause) {
+      if (isWalletUserCancellation(cause)) return;
+      setTxResult({
+        type: 'error',
+        msg:
+          cause instanceof Error
+            ? cause.message
+            : txToastGovError.actionFailed('Hub access'),
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+
   const save = async () => {
     if (pending) return;
     if (!commissionValid) {
@@ -547,6 +720,11 @@ export function HubAccessSheet({
       return;
     }
     if (!dirty) return;
+    if (proposingAsDao) {
+      setError(null);
+      setProposeConfirmOpen(true);
+      return;
+    }
     setPending(true);
     setError(null);
     try {
@@ -563,7 +741,7 @@ export function HubAccessSheet({
       });
       if (!confirmed) return;
       onChanged();
-      onClose();
+      finishClose();
     } catch (cause) {
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
@@ -577,124 +755,156 @@ export function HubAccessSheet({
   };
 
   return (
-    <HubManageSheetChrome
-      open={open}
-      title="Access & sales"
-      subtitle="Commission and who can create drops"
-      onClose={onClose}
-      pending={pending}
-      dirty={dirty}
-      footer={
-        <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-          <OsSheetAction
-            type="button"
-            ready={dirty && commissionValid}
-            pending={pending}
-            pendingLabel="Saving…"
-            disabled={!dirty || !commissionValid || pending}
-            onClick={() => void save()}
-          >
-            Save settings
-          </OsSheetAction>
-        </OsSheetActions>
-      }
-    >
-      <form
-        className="hub-manage-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
+    <>
+      <OsHugSheet
+        open={sheetOpen}
+        onClose={requestClose}
+        onClosed={handleClosed}
+        label="Access & sales"
+        copy="Commission and who can create drops"
+        closeAriaLabel="Close access and sales"
+        backdropLabel="Close access and sales"
+        showClose={!pending}
+        zIndex={SHEET_Z.list}
+        panelClassName={`hub-manage-sheet-panel hub-manage-sheet-panel--hug hub-access-sheet-panel os-sheet-cap-short${
+          keyboardOpen ? ' is-keyboard-open' : ''
+        }`}
+        panelStyle={panelStyle}
+        bodyClassName="hub-manage-sheet-body"
       >
-        <label className="guild-field" htmlFor="hub-access-commission">
-          <span>Your commission</span>
-          <div
-            className="app-storage-presets"
-            role="group"
-            aria-label="Commission presets"
-          >
-            {COMMISSION_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                className={`os-surface-chip${
-                  commission === preset ? ' is-selected' : ''
-                }`}
-                disabled={pending}
-                onClick={() => {
-                  setCommissionInput(String(preset));
-                  setError(null);
-                }}
-              >
-                {preset}%
-              </button>
-            ))}
-          </div>
-          <SuffixField
-            id="hub-access-commission"
-            value={commissionInput}
-            inputMode="decimal"
-            onValueChange={(value) => {
-              setCommissionInput(value.replace(/[^\d.]/g, ''));
-              setError(null);
-            }}
-            placeholder="2.5"
-            aria-label="Commission percentage"
-            suffix="% per sale"
-            disabled={pending}
-          />
-          <small>
-            Only affects drops created after you save · max {MAX_COMMISSION_PCT}
-            %.
-          </small>
-        </label>
+        <form
+          className="hub-manage-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <label className="guild-field" htmlFor="hub-access-commission">
+            <span>Your commission</span>
+            <div
+              className="app-storage-presets"
+              role="group"
+              aria-label="Commission presets"
+            >
+              {COMMISSION_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`os-surface-chip${
+                    commission === preset ? ' is-selected' : ''
+                  }`}
+                  disabled={pending}
+                  onClick={() => {
+                    setCommissionInput(String(preset));
+                    setError(null);
+                  }}
+                >
+                  {preset}%
+                </button>
+              ))}
+            </div>
+            <SuffixField
+              id="hub-access-commission"
+              value={commissionInput}
+              inputMode="decimal"
+              onValueChange={(value) => {
+                setCommissionInput(value.replace(/[^\d.]/g, ''));
+                setError(null);
+              }}
+              placeholder="2.5"
+              aria-label="Commission percentage"
+              suffix="% per sale"
+              disabled={pending}
+            />
+            <small>
+              Only affects drops created after{' '}
+              {proposingAsDao ? 'approve' : 'you save'} · max{' '}
+              {MAX_COMMISSION_PCT}%.
+            </small>
+          </label>
 
-        <div className="guild-field">
-          <span>Who can create drops</span>
-          <div
-            className="app-storage-presets"
-            role="radiogroup"
-            aria-label="Who can create drops"
-          >
-            {ACCESS_MODES.map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                role="radio"
-                aria-checked={creatorAccess === mode}
-                className={`os-surface-chip${
-                  creatorAccess === mode ? ' is-selected' : ''
-                }`}
-                disabled={pending}
-                onClick={() => setCreatorAccess(mode)}
-              >
-                {creatorAccessShort(mode)}
-              </button>
-            ))}
+          <div className="guild-field">
+            <span>Who can create drops</span>
+            <div
+              className="app-storage-presets"
+              role="radiogroup"
+              aria-label="Who can create drops"
+            >
+              {ACCESS_MODES.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={creatorAccess === mode}
+                  className={`os-surface-chip${
+                    creatorAccess === mode ? ' is-selected' : ''
+                  }`}
+                  disabled={pending}
+                  onClick={() => setCreatorAccess(mode)}
+                >
+                  {creatorAccessShort(mode)}
+                </button>
+              ))}
+            </div>
+            <small>{creatorAccessLabel(creatorAccess)}</small>
           </div>
-          <small>{creatorAccessLabel(creatorAccess)}</small>
-        </div>
-        {error ? <p className="guild-form-error">{error}</p> : null}
-      </form>
-    </HubManageSheetChrome>
+          {error ? <p className="guild-form-error">{error}</p> : null}
+          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+            <OsSheetAction
+              type="submit"
+              ready={dirty && commissionValid}
+              pending={pending}
+              pendingLabel={proposingAsDao ? 'Opening…' : 'Saving…'}
+              disabled={!dirty || !commissionValid || pending}
+            >
+              {proposingAsDao ? 'Propose settings' : 'Save settings'}
+            </OsSheetAction>
+          </OsSheetActions>
+        </form>
+      </OsHugSheet>
+      <DiscardConfirmSheet
+        open={discardConfirmOpen}
+        onDiscard={discard}
+        onKeepEditing={keepEditing}
+      />
+      {daoPropose ? (
+        <HubDaoProposeConfirmSheet
+          open={proposeConfirmOpen}
+          title="Propose hub access?"
+          body="Council reviews a Call that updates commission and who can create drops."
+          daoPropose={daoPropose}
+          pending={pending}
+          onDiscard={() => setProposeConfirmOpen(false)}
+          onPropose={() => {
+            void submitDaoAccess();
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
 export function HubTransferSheet({
   open,
   app,
+  daoPropose = null,
   onClose,
   onChanged,
   initialRecipient = '',
 }: {
   open: boolean;
   app: AppView;
+  daoPropose?: HubDaoOwnerPropose | null;
   onClose: () => void;
   onChanged: () => void;
   initialRecipient?: string;
 }) {
+  const router = useRouter();
   const withWallet = useHubManageWallet();
+  const { getSigningWallet } = useAppWalletActions();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
+  const proposingAsDao = Boolean(daoPropose);
+  const [proposeConfirmOpen, setProposeConfirmOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [transferTo, setTransferTo] = useState('');
   const [stayAs, setStayAs] = useState<TransferStayAs | 'none'>('moderator');
@@ -776,9 +986,53 @@ export function HubTransferSheet({
     !isPrefillRecipient &&
     profileAccountSearchActive(transferTo, accountStatus === 'found');
 
+  const submitDaoTransfer = async () => {
+    const nextOwner = normalizedTo;
+    if (!daoPropose || !canTransfer || !nextOwner) return;
+    setPending(true);
+    setError(null);
+    try {
+      const { accountId, wallet } = await getSigningWallet();
+      const payload = buildDaoHubTransferProposalPayload({
+        appId: app.appId,
+        newOwner: nextOwner,
+        stayAs: selectedStay === 'none' ? undefined : selectedStay,
+      });
+      const result = await submitHubDaoProposal({
+        daoAccountId: daoPropose.daoAccountId,
+        accountId,
+        wallet,
+        payload,
+        actionLabel: 'Hub transfer',
+        trackTransaction,
+      });
+      if (!result.confirmed) return;
+      setProposeConfirmOpen(false);
+      onChanged();
+      setClosing(true);
+      landHubDaoProposed(router, daoPropose.daoAccountId, result.proposalId);
+    } catch (cause) {
+      if (isWalletUserCancellation(cause)) return;
+      setTxResult({
+        type: 'error',
+        msg:
+          cause instanceof Error
+            ? cause.message
+            : txToastGovError.actionFailed('Hub transfer'),
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+
   const transfer = async () => {
     const nextOwner = normalizedTo;
     if (!canTransfer || !nextOwner) return;
+    if (proposingAsDao) {
+      setError(null);
+      setProposeConfirmOpen(true);
+      return;
+    }
     setPending(true);
     setError(null);
     try {
@@ -812,6 +1066,7 @@ export function HubTransferSheet({
   };
 
   return (
+    <>
     <OsHugSheet
       open={sheetOpen}
       onClose={requestClose}
@@ -827,23 +1082,6 @@ export function HubTransferSheet({
       }`}
       panelStyle={panelStyle}
       bodyClassName="hub-manage-sheet-body"
-      footer={
-        <OsSheetFooter keyboardOpen={keyboardOpen}>
-          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-            <OsSheetAction
-              type="button"
-              variant="danger"
-              ready={canTransfer}
-              pending={pending}
-              pendingLabel="Transferring…"
-              disabled={!canTransfer}
-              onClick={() => void transfer()}
-            >
-              {canTransfer ? `Transfer to ${recipientLabel}` : 'Transfer hub'}
-            </OsSheetAction>
-          </OsSheetActions>
-        </OsSheetFooter>
-      }
     >
       <div className="hub-manage-form">
         <label className="guild-field" htmlFor="hub-transfer-owner">
@@ -956,7 +1194,40 @@ export function HubTransferSheet({
           ) : null}
           {error ? <p className="guild-form-error">{error}</p> : null}
         </div>
+        <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+          <OsSheetAction
+            type="button"
+            variant="danger"
+            ready={canTransfer}
+            pending={pending}
+            pendingLabel={proposingAsDao ? 'Opening…' : 'Transferring…'}
+            disabled={!canTransfer}
+            onClick={() => void transfer()}
+          >
+            {canTransfer
+              ? proposingAsDao
+                ? `Propose transfer to ${recipientLabel}`
+                : `Transfer to ${recipientLabel}`
+              : proposingAsDao
+                ? 'Propose transfer'
+                : 'Transfer hub'}
+          </OsSheetAction>
+        </OsSheetActions>
       </div>
     </OsHugSheet>
+    {daoPropose ? (
+      <HubDaoProposeConfirmSheet
+        open={proposeConfirmOpen}
+        title="Propose hub transfer?"
+        body="Council reviews a Call that hands this hub to the new owner."
+        daoPropose={daoPropose}
+        pending={pending}
+        onDiscard={() => setProposeConfirmOpen(false)}
+        onPropose={() => {
+          void submitDaoTransfer();
+        }}
+      />
+    ) : null}
+    </>
   );
 }

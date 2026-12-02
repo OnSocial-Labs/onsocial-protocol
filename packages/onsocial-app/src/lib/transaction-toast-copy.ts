@@ -489,15 +489,17 @@ export const txToastGovPending = {
 } as const;
 
 export const txToastGovSuccess = {
+  /** Immediate on-chain settle (vote, finalize, stake). */
   actionConfirmed: (actionLabel: string) => `${actionLabel} confirmed.`,
+  /** add_proposal raised — guild-style one-liner; Proposals owns approve. */
+  actionProposed: (actionLabel: string) => `${actionLabel} proposed.`,
   daoCreated: 'DAO created.',
-  daoChangeConfigProposed:
-    'Change proposal submitted. Profile updates after approval.',
-  daoProfileProposed: 'OnSocial profile proposal submitted.',
+  daoChangeConfigProposed: 'Profile change proposed.',
+  daoProfileProposed: 'Profile proposed.',
 } as const;
 
 export const txToastGovError = {
   actionFailed: (actionLabel: string) => `${actionLabel} failed.`,
   daoCreateFailed: 'Could not create DAO.',
-  daoProfilePublishFailed: 'Could not propose OnSocial profile.',
+  daoProfilePublishFailed: 'Could not propose profile.',
 } as const;

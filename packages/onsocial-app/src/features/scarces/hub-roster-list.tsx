@@ -5,6 +5,7 @@ import { Divider } from '@onsocial/ui';
 import { standingIdentityLabel } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { RosterRoleBadge } from '@/features/guilds/roster-role-badge';
+import type { HubDaoOwnerPropose } from '@/features/scarces/hub-dao-owner';
 import type { HubRosterRow } from '@/features/scarces/hub-roster';
 import { HubRosterRowMenu } from '@/features/scarces/hub-roster-row-menu';
 import type {
@@ -23,6 +24,7 @@ interface HubRosterListProps {
   rows: HubRosterRow[];
   profiles: Record<string, PostAuthorProfile>;
   manageContext?: HubRosterManageContext | null;
+  daoPropose?: HubDaoOwnerPropose | null;
   onRosterChanged?: (input?: {
     accountId: string;
     actionId: HubRosterRowActionId;
@@ -36,6 +38,7 @@ export function HubRosterList({
   rows,
   profiles,
   manageContext,
+  daoPropose = null,
   onRosterChanged,
   onRequestTransfer,
   onRowNavigate,
@@ -103,6 +106,7 @@ export function HubRosterList({
                     appId={appId}
                     row={row}
                     manageContext={manageContext}
+                    daoPropose={daoPropose}
                     memberLabel={label}
                     onActionComplete={onRosterChanged}
                     onRequestTransfer={onRequestTransfer}

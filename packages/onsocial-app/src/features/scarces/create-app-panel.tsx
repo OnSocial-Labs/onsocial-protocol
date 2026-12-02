@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useEffect,
   useMemo,
   useState,
   type ChangeEvent,
@@ -11,6 +12,7 @@ import {
 import { useRouter } from 'next/navigation';
 import {
   ChevronLeftIcon,
+  ChoiceDrawerMenu,
   DiscardConfirmSheet,
   InfoDrawer,
   OsIconAction,
@@ -18,6 +20,7 @@ import {
   SuffixField,
   osFieldBorderedClassName,
   useDiscardConfirm,
+  type ChoiceOption,
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import {
@@ -38,6 +41,15 @@ import {
   useEntityIdAvailability,
 } from '@/hooks/use-entity-id-availability';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
+import {
+  COMPOSER_AUTHOR_DAO,
+  COMPOSER_AUTHOR_ME,
+  useComposerDaoAuthors,
+  type ComposerAuthorMode,
+} from '@/features/guilds/use-composer-dao-authors';
+import { DaoProposeConfirmSheet } from '@/features/protocol/dao-propose-confirm-sheet';
+import { buildDaoHubRegisterProposalPayload } from '@/features/protocol/dao-hub-register-proposal';
+import { submitProtocolProposal } from '@/features/protocol/protocol-create';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
 import type { CreatorAccess } from '@/features/scarces/apps-data';
 import {
@@ -56,11 +68,16 @@ import {
   HUB_CREATE_HELP_DETAIL,
   HUB_CREATE_HELP_SUMMARY,
   HUB_CREATE_HELP_TITLE,
+  HUB_CREATE_PROPOSE,
   HUB_CREATE_SUBMIT,
   hubCreateAboutToggle,
 } from '@/features/scarces/hub-create-voice';
 import { HubLookPreview } from '@/features/scarces/hub-look-preview';
-import { APP_APPS_PATH, appPath } from '@/lib/app-routes';
+import {
+  APP_APPS_PATH,
+  appPath,
+  daoPortfolioPath,
+} from '@/lib/app-routes';
 import {
   MEDIA_FRAME_PAN_CENTER,
   type MediaFramePan,
@@ -77,6 +94,9 @@ import { normalizeTopicList } from '@/lib/topic-slug';
 import {
   txToastConfirming,
   txToastError,
+  txToastGovError,
+  txToastGovPending,
+  txToastGovSuccess,
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
@@ -118,7 +138,7 @@ function isFormFieldTarget(target: EventTarget | null): boolean {
 
 export function CreateAppPanel() {
   const router = useRouter();
-  const { isConnected, connect, getSigningWallet } = useAppWallet();
+  const { isConnected, connect, accountId, getSigningWallet } = useAppWallet();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -139,10 +159,47 @@ export function CreateAppPanel() {
   const [error, setError] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [formFieldFocused, setFormFieldFocused] = useState(false);
+  const [authorMode, setAuthorMode] =
+    useState<ComposerAuthorMode>(COMPOSER_AUTHOR_ME);
+  const [selectedDaoId, setSelectedDaoId] = useState<string | null>(null);
+  const [proposeConfirmOpen, setProposeConfirmOpen] = useState(false);
   const scrollFieldIntoView = useMobileFieldFocusScroll();
   const formViewport = useVisualViewportSheetMetrics(formFieldFocused);
   const formKeyboardOpen =
     formFieldFocused && formViewport.isMobile && formViewport.lift > 0;
+
+  const {
+    loading: daoAuthorsLoading,
+    eligible: daoAuthors,
+    eligibilityByDao,
+    hasEligible: hasEligibleDaos,
+  } = useComposerDaoAuthors({
+    active: isConnected && Boolean(accountId),
+    accountId,
+  });
+
+  useEffect(() => {
+    if (!hasEligibleDaos && authorMode === COMPOSER_AUTHOR_DAO) {
+      setAuthorMode(COMPOSER_AUTHOR_ME);
+      setSelectedDaoId(null);
+      setProposeConfirmOpen(false);
+    }
+  }, [authorMode, hasEligibleDaos]);
+
+  useEffect(() => {
+    if (authorMode !== COMPOSER_AUTHOR_DAO) return;
+    if (
+      selectedDaoId &&
+      daoAuthors.some((row) => row.daoAccountId === selectedDaoId)
+    ) {
+      return;
+    }
+    setSelectedDaoId(daoAuthors[0]?.daoAccountId ?? null);
+  }, [authorMode, daoAuthors, selectedDaoId]);
+
+  const selectedDaoEligibility =
+    selectedDaoId != null ? (eligibilityByDao[selectedDaoId] ?? null) : null;
+  const postingAsDao = authorMode === COMPOSER_AUTHOR_DAO;
 
   const leaveToHubs = useCallback(() => {
     router.push(APP_APPS_PATH);
@@ -307,14 +364,154 @@ export function CreateAppPanel() {
     }
     return {
       visible: true,
-      primaryLabel: HUB_CREATE_SUBMIT,
+      primaryLabel: postingAsDao ? HUB_CREATE_PROPOSE : HUB_CREATE_SUBMIT,
       primaryPendingLabel: 'Opening…',
       canSubmit,
       pending,
       disabled: !canSubmit,
       primaryType: 'submit',
     };
-  }, [isConnected, connect, canSubmit, pending]);
+  }, [isConnected, connect, canSubmit, pending, postingAsDao]);
+
+  const buildHubMetadata = useCallback(
+    async (opts: {
+      signerId: string;
+      wallet: Awaited<ReturnType<typeof getSigningWallet>>['wallet'];
+      normalizedCategories: string[];
+    }) => {
+      const client = createAppScarcesWalletClient(opts.signerId, opts.wallet);
+      let image: string | undefined;
+      let banner: string | undefined;
+      const logoPrepared = await prepareProfileAvatarForSave({
+        file: logoFile,
+        displayUrl: logoPreview,
+        pan: logoPan,
+        removed: false,
+      });
+      if (logoPrepared) {
+        const uploaded = await client.storage.upload(logoPrepared);
+        image = `ipfs://${uploaded.cid}`;
+      }
+      const bannerPrepared = await prepareProfileBannerForSave({
+        file: bannerFile,
+        displayUrl: bannerPreview,
+        pan: bannerPan,
+        removed: false,
+        isVideo: false,
+      });
+      if (bannerPrepared) {
+        const uploaded = await client.storage.upload(bannerPrepared);
+        banner = `ipfs://${uploaded.cid}`;
+      }
+      return {
+        client,
+        metadata: JSON.stringify({
+          name: name.trim(),
+          ...hubCategoriesMetadataFields(opts.normalizedCategories),
+          ...(description.trim() ? { description: description.trim() } : {}),
+          ...(image ? { image } : {}),
+          ...(banner ? { banner } : {}),
+        }),
+      };
+    },
+    [
+      bannerFile,
+      bannerPan,
+      bannerPreview,
+      description,
+      logoFile,
+      logoPan,
+      logoPreview,
+      name,
+    ]
+  );
+
+  const submitDaoHubProposal = useCallback(async () => {
+    if (!selectedDaoId || pending) return;
+    if (derivedSlug.length < MIN_SLUG) {
+      setError(`Hub ID must be at least ${MIN_SLUG} characters.`);
+      return;
+    }
+    if (!commissionValid) {
+      setError(`Commission must be between 0 and ${MAX_COMMISSION_PCT}%.`);
+      return;
+    }
+    const normalizedCategories = normalizeTopicList(categories);
+    if (normalizedCategories.length < 1) {
+      setError('Pick or type a category for this hub.');
+      return;
+    }
+
+    const daoLabel =
+      daoAuthors.find((row) => row.daoAccountId === selectedDaoId)?.label ??
+      selectedDaoId;
+
+    setPending(true);
+    setError(null);
+    try {
+      const { accountId: signerId, wallet } = await getSigningWallet();
+      const { metadata } = await buildHubMetadata({
+        signerId,
+        wallet,
+        normalizedCategories,
+      });
+      const payload = buildDaoHubRegisterProposalPayload({
+        appId: derivedSlug,
+        primarySaleBps: pctToBps(commission),
+        creatorAccess,
+        metadata,
+        daoLabel,
+      });
+      const response = await submitProtocolProposal({
+        daoAccountId: selectedDaoId,
+        accountId: signerId,
+        wallet,
+        payload,
+      });
+      const confirmed = await trackTransaction({
+        txHashes: response.txHashes,
+        submittedMessage: txToastGovPending.actionSubmitted('Hub'),
+        successMessage: txToastGovSuccess.actionProposed('Hub'),
+        failureMessage: txToastGovError.actionFailed('Hub'),
+      });
+      if (!confirmed) return;
+      setProposeConfirmOpen(false);
+      router.push(
+        daoPortfolioPath(selectedDaoId, {
+          proposal: response.proposalId,
+        })
+      );
+    } catch (cause) {
+      if (isWalletUserCancellation(cause)) return;
+      const detail =
+        cause instanceof Error && cause.message.trim()
+          ? cause.message.trim()
+          : null;
+      setTxResult({
+        type: 'error',
+        msg:
+          detail && !detail.startsWith('{') && detail.length < 160
+            ? detail
+            : txToastGovError.actionFailed('Hub'),
+      });
+    } finally {
+      setPending(false);
+    }
+  }, [
+    buildHubMetadata,
+    categories,
+    commission,
+    commissionValid,
+    creatorAccess,
+    daoAuthors,
+    derivedSlug,
+    getSigningWallet,
+    pending,
+    router,
+    selectedDaoId,
+    setTxResult,
+    trackTransaction,
+  ]);
 
   const handleSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
@@ -339,39 +536,22 @@ export function CreateAppPanel() {
         return;
       }
 
+      if (postingAsDao) {
+        if (!selectedDaoId) {
+          setError('Choose a DAO to propose as.');
+          return;
+        }
+        setProposeConfirmOpen(true);
+        return;
+      }
+
       setPending(true);
       try {
-        const { accountId, wallet } = await getSigningWallet();
-        const client = createAppScarcesWalletClient(accountId, wallet);
-        let image: string | undefined;
-        let banner: string | undefined;
-        const logoPrepared = await prepareProfileAvatarForSave({
-          file: logoFile,
-          displayUrl: logoPreview,
-          pan: logoPan,
-          removed: false,
-        });
-        if (logoPrepared) {
-          const uploaded = await client.storage.upload(logoPrepared);
-          image = `ipfs://${uploaded.cid}`;
-        }
-        const bannerPrepared = await prepareProfileBannerForSave({
-          file: bannerFile,
-          displayUrl: bannerPreview,
-          pan: bannerPan,
-          removed: false,
-          isVideo: false,
-        });
-        if (bannerPrepared) {
-          const uploaded = await client.storage.upload(bannerPrepared);
-          banner = `ipfs://${uploaded.cid}`;
-        }
-        const metadata = JSON.stringify({
-          name: name.trim(),
-          ...hubCategoriesMetadataFields(normalizedCategories),
-          ...(description.trim() ? { description: description.trim() } : {}),
-          ...(image ? { image } : {}),
-          ...(banner ? { banner } : {}),
+        const { accountId: signerId, wallet } = await getSigningWallet();
+        const { client, metadata } = await buildHubMetadata({
+          signerId,
+          wallet,
+          normalizedCategories,
         });
         const response = await client.scarces.apps.register(derivedSlug, {
           primarySaleBps: pctToBps(commission),
@@ -404,25 +584,20 @@ export function CreateAppPanel() {
       }
     },
     [
-      isConnected,
-      connect,
-      derivedSlug,
-      commissionValid,
-      commission,
-      name,
-      description,
-      logoFile,
-      bannerFile,
-      logoPreview,
-      bannerPreview,
-      logoPan,
-      bannerPan,
-      creatorAccess,
+      buildHubMetadata,
       categories,
+      commission,
+      commissionValid,
+      connect,
+      creatorAccess,
+      derivedSlug,
       getSigningWallet,
-      trackTransaction,
-      setTxResult,
+      isConnected,
+      postingAsDao,
       router,
+      selectedDaoId,
+      setTxResult,
+      trackTransaction,
     ]
   );
 
@@ -483,6 +658,80 @@ export function CreateAppPanel() {
           onRemoveBanner={clearBanner}
           onRemoveLogo={clearLogo}
         />
+
+        {hasEligibleDaos ? (
+          <div
+            className="guild-composer-destination-menus"
+            role="group"
+            aria-label="Hub owner"
+          >
+            <ChoiceDrawerMenu
+              label="As"
+              value={authorMode}
+              options={[
+                { value: COMPOSER_AUTHOR_ME, label: 'Me' },
+                {
+                  value: COMPOSER_AUTHOR_DAO,
+                  label: 'DAO',
+                  disabled:
+                    Boolean(daoAuthorsLoading) || daoAuthors.length === 0,
+                },
+              ]}
+              onChange={(value) => {
+                setError(null);
+                setProposeConfirmOpen(false);
+                if (value === COMPOSER_AUTHOR_DAO) {
+                  setAuthorMode(COMPOSER_AUTHOR_DAO);
+                  return;
+                }
+                setAuthorMode(COMPOSER_AUTHOR_ME);
+                setSelectedDaoId(null);
+              }}
+              disabled={pending}
+              copy="Who owns this hub"
+              ariaLabel={`As ${postingAsDao ? 'DAO' : 'Me'}`}
+              className="standing-view-menu guild-composer-dest-menu"
+            />
+            {postingAsDao ? (
+              <ChoiceDrawerMenu
+                label="DAO"
+                value={selectedDaoId ?? ''}
+                options={
+                  daoAuthorsLoading && daoAuthors.length === 0
+                    ? [
+                        {
+                          value: '__loading__',
+                          label: 'Checking…',
+                          disabled: true,
+                        },
+                      ]
+                    : daoAuthors.map(
+                        (option): ChoiceOption<string> => ({
+                          value: option.daoAccountId,
+                          label: option.label,
+                        })
+                      )
+                }
+                onChange={(daoAccountId) => {
+                  setError(null);
+                  setSelectedDaoId(daoAccountId);
+                }}
+                disabled={
+                  pending ||
+                  Boolean(daoAuthorsLoading) ||
+                  daoAuthors.length === 0
+                }
+                copy={
+                  daoAuthors.find(
+                    (option) => option.daoAccountId === selectedDaoId
+                  )?.label ?? 'Choose DAO'
+                }
+                ariaLabel="DAO that will own this hub"
+                className="standing-view-menu guild-composer-dest-menu"
+              />
+            ) : null}
+          </div>
+        ) : null}
 
         <label className="guild-field" htmlFor={fieldId('name')}>
           <span>Name</span>
@@ -645,6 +894,29 @@ export function CreateAppPanel() {
         onKeepEditing={keepEditing}
         title="Discard hub?"
         body="Name, ID, look, and about won’t be saved."
+      />
+      <DaoProposeConfirmSheet
+        open={proposeConfirmOpen}
+        title="Propose hub as DAO?"
+        body="Council reviews a Call that registers this hub with the DAO as owner."
+        eligibility={selectedDaoEligibility}
+        eligibilityLoading={
+          Boolean(selectedDaoId) &&
+          !selectedDaoEligibility &&
+          daoAuthorsLoading
+        }
+        pending={pending}
+        proposeLabel="Propose"
+        onDiscard={() => setProposeConfirmOpen(false)}
+        onPropose={() => {
+          void submitDaoHubProposal();
+        }}
+        onStake={() => {
+          setProposeConfirmOpen(false);
+          if (selectedDaoId) {
+            router.push(daoPortfolioPath(selectedDaoId));
+          }
+        }}
       />
       <InfoDrawer
         open={helpOpen}

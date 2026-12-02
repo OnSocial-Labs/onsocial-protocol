@@ -273,6 +273,13 @@ export function proposalDescription(
   );
 }
 
+/** Auto hub-register proposal line (slug-only or name + id). */
+export function isHubRegisterAutoDescription(
+  value: string | null | undefined
+): boolean {
+  return /^Register hub .+/i.test(value?.trim() || '');
+}
+
 export function statusLabel(
   status: ProtocolDaoProposalStatus | null | undefined
 ): string {
@@ -300,6 +307,7 @@ export type ProtocolStatusTone =
   | 'review'
   | 'approved'
   | 'rejected'
+  | 'removed'
   | 'expired'
   | 'neutral';
 
@@ -313,8 +321,9 @@ export function statusTone(
     case 'Approved':
       return 'approved';
     case 'Rejected':
-    case 'Removed':
       return 'rejected';
+    case 'Removed':
+      return 'removed';
     case 'Expired':
     case 'Failed':
       return 'expired';
@@ -1034,14 +1043,24 @@ export function deriveProtocolProposalView(opts: {
     }
   ) as Array<[string, ProtocolDaoVote]>;
 
+  const onChainDescription = proposalDescription(application, proposal);
+  const actionBadge =
+    presentation.actionBadge ??
+    proposalActionBadge(proposal, application.protocol_kind);
+  // Hub register: upgraded headline replaces the auto on-chain line — keep one copy.
+  const description =
+    actionBadge === 'Hub' &&
+    isHubRegisterAutoDescription(onChainDescription) &&
+    isHubRegisterAutoDescription(presentation.headline)
+      ? presentation.headline
+      : onChainDescription;
+
   return {
     proposal,
     proposalId,
     headline: presentation.headline,
-    description: proposalDescription(application, proposal),
-    actionBadge:
-      presentation.actionBadge ??
-      proposalActionBadge(proposal, application.protocol_kind),
+    description,
+    actionBadge,
     status,
     statusLabel: votesIn ? 'Votes in' : statusLabel(effectiveStatus),
     statusTone: votesIn ? 'approved' : statusTone(status, expired),

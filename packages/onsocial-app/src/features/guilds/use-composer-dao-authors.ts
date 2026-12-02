@@ -8,7 +8,6 @@ import {
 } from '@/features/protocol/my-daos-client';
 import {
   getProtocolGovernanceEligibility,
-  viewerCanProposeOnDao,
   type ProtocolGovernanceEligibility,
 } from '@/features/protocol/protocol-eligibility';
 
@@ -23,8 +22,8 @@ export type ComposerDaoAuthorOption = {
 export type ComposerAuthorMode = typeof COMPOSER_AUTHOR_ME | typeof COMPOSER_AUTHOR_DAO;
 
 /**
- * DAOs the viewer can propose on — for composer “As DAO” author picker.
- * Membership from my-daos (Group roles), then weight OR group propose rights.
+ * DAOs the viewer can post As DAO — Call propose (`canProposeCall`).
+ * Membership from my-daos (Group roles); eligibility filters Call path.
  */
 export function useComposerDaoAuthors(args: {
   active: boolean;
@@ -100,8 +99,9 @@ export function useComposerDaoAuthors(args: {
       // my-daos rows are Group memberships; treat indexed roles as group path
       // even before eligibility returns, once eligibility loads use the helper.
       const groupHint = row.roleNames.length > 0;
+      // As-DAO posts are Calls — require call propose, not any AddProposal.
       const canPropose = eligibility
-        ? viewerCanProposeOnDao(eligibility)
+        ? Boolean(eligibility.canProposeCall)
         : groupHint;
       if (!canPropose) continue;
       options.push({

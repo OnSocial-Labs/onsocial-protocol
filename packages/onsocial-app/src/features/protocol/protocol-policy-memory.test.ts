@@ -35,16 +35,27 @@ describe('rememberProtocolPolicyAction', () => {
   });
 
   it('keeps the highlighted settings action on the DAO that chose it', () => {
-    rememberProtocolPolicyAction('alpha.sputnik-dao.near', 'update_config');
+    rememberProtocolPolicyAction(
+      'alpha.sputnik-dao.near',
+      'update_vote_policy'
+    );
     rememberProtocolPolicyAction('beta.sputnik-dao.near', 'add_role');
 
     expect(readLastProtocolPolicyAction('alpha.sputnik-dao.near')).toBe(
-      'update_config'
+      'update_vote_policy'
     );
     expect(readLastProtocolPolicyAction('BETA.sputnik-dao.near')).toBe(
       'add_role'
     );
     expect(readLastProtocolPolicyAction('gamma.sputnik-dao.near')).toBeNull();
+  });
+
+  it('ignores a remembered Config action after Settings dropped it', () => {
+    window.localStorage.setItem(
+      'onsocial.protocol.lastPolicyAction.alpha.sputnik-dao.near',
+      'update_config'
+    );
+    expect(readLastProtocolPolicyAction('alpha.sputnik-dao.near')).toBeNull();
   });
 
   it('ignores a missing DAO id', () => {

@@ -473,6 +473,17 @@ describe('resolveWritingEmptyState', () => {
       })
     ).toBeNull();
   });
+
+  it('shows the compose CTA for DAO council without page ownership', () => {
+    expect(
+      resolveWritingEmptyState({
+        isOwner: false,
+        articleCount: 0,
+        matchCount: 0,
+        canCompose: true,
+      })
+    ).toBe('owner-cta');
+  });
 });
 
 describe('shouldShowWritingSearch', () => {

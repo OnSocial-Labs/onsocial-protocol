@@ -2128,11 +2128,14 @@ export function CreateDropPanel({
           setUploadLabel('Uploading…');
         } catch (cause) {
           setConfirmPhase('review');
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : txToastError.createCollectionFailed
-          );
+          setError(null);
+          setTxResult({
+            type: 'error',
+            msg:
+              cause instanceof Error
+                ? cause.message
+                : txToastError.createCollectionFailed,
+          });
         } finally {
           setPending(false);
           setPendingLabel('Publishing…');
@@ -2202,11 +2205,14 @@ export function CreateDropPanel({
           setUploadLabel('Uploading…');
         } catch (cause) {
           setConfirmPhase('review');
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : txToastError.createCollectionFailed
-          );
+          setError(null);
+          setTxResult({
+            type: 'error',
+            msg:
+              cause instanceof Error
+                ? cause.message
+                : txToastError.createCollectionFailed,
+          });
         } finally {
           setPending(false);
           setPendingLabel('Publishing…');
@@ -2244,11 +2250,14 @@ export function CreateDropPanel({
           setUploadLabel('Uploading…');
         } catch (cause) {
           setConfirmPhase('review');
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : txToastError.createCollectionFailed
-          );
+          setError(null);
+          setTxResult({
+            type: 'error',
+            msg:
+              cause instanceof Error
+                ? cause.message
+                : txToastError.createCollectionFailed,
+          });
         } finally {
           setPending(false);
           setPendingLabel('Publishing…');
@@ -2308,11 +2317,14 @@ export function CreateDropPanel({
               throw new Error('Cover upload returned no CID.');
             }
           } catch (cause) {
-            setError(
-              cause instanceof Error
-                ? cause.message
-                : 'Could not upload the drop cover. Try again.'
-            );
+            setError(null);
+            setTxResult({
+              type: 'error',
+              msg:
+                cause instanceof Error
+                  ? cause.message
+                  : 'Could not upload the drop cover. Try again.',
+            });
             setPending(false);
             setPendingLabel('Publishing…');
             setConfirmPhase(hasMatchingPin ? 'ready' : 'review');
@@ -2471,11 +2483,14 @@ export function CreateDropPanel({
           setConfirmPhase(hasMatchingPin ? 'ready' : 'review');
           return;
         }
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : txToastError.createCollectionFailed
-        );
+        setError(null);
+        setTxResult({
+          type: 'error',
+          msg:
+            cause instanceof Error
+              ? cause.message
+              : txToastError.createCollectionFailed,
+        });
         setConfirmPhase(hasMatchingPin ? 'ready' : 'review');
       } finally {
         setPending(false);
@@ -2541,6 +2556,7 @@ export function CreateDropPanel({
     resolvedRoyaltyShares,
     appId,
     trackTransaction,
+    setTxResult,
     draftAllowlist,
     router,
   ]);

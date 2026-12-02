@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PROTOCOL_BOARD_CREATE_KINDS,
   PROTOCOL_CREATE_KIND_COMMON,
+  PROTOCOL_CREATE_KIND_COMMON_PROTOCOL,
   PROTOCOL_CREATE_KIND_OPTIONS,
+  resolveProtocolCreateKindCommon,
+  resolveProtocolCreateKindOptions,
   isProtocolCreateCompactKind,
   isProtocolCreateKind,
   isProtocolCreateMembershipKind,
@@ -44,6 +48,7 @@ import {
   parseProtocolFeedStatus,
   parseProtocolProposalId,
 } from '@/lib/app-routes';
+import { GOVERNANCE_DAO_ACCOUNT } from '@/lib/app-config';
 
 function app(partial: {
   proposalId: number;
@@ -213,6 +218,7 @@ describe('protocol proposal family', () => {
     expect(protocolProposalFamilyFromBadge('Mood')).toBe('face');
     expect(protocolProposalFamilyFromBadge('Boost')).toBe('boost');
     expect(protocolProposalFamilyFromBadge('Support')).toBe('support');
+    expect(protocolProposalFamilyFromBadge('Hub')).toBe('config');
     expect(parseProtocolProposalFamily('members')).toBe('membership');
     expect(parseProtocolProposalFamily('face')).toBe('face');
     expect(parseProtocolProposalFamily(null)).toBe('all');
@@ -397,6 +403,73 @@ describe('protocol proposal presentation', () => {
       deriveProtocolProposalPresentation({
         kind: {
           FunctionCall: {
+            receiver_id: 'scarces.onsocial.testnet',
+            actions: [
+              {
+                method_name: 'execute',
+                args: encodeArgs({
+                  request: {
+                    action: {
+                      type: 'register_app',
+                      app_id: 'neon-echo-collective',
+                      metadata: JSON.stringify({ name: 'Neon Echo' }),
+                    },
+                  },
+                }),
+              },
+            ],
+          },
+        },
+        description:
+          'Register hub Neon Echo (neon-echo-collective) for Test DAO 21.',
+        proposer: 'alice.near',
+      })
+    ).toMatchObject({
+      actionBadge: 'Hub',
+      family: 'config',
+      headline:
+        'Register hub Neon Echo (neon-echo-collective) for Test DAO 21.',
+    });
+
+    // Weak on-chain auto line + metadata name → card uses Call args (fixes #16).
+    expect(
+      deriveProtocolProposalPresentation({
+        kind: {
+          FunctionCall: {
+            receiver_id: 'scarces.onsocial.testnet',
+            actions: [
+              {
+                method_name: 'execute',
+                args: encodeArgs({
+                  request: {
+                    action: {
+                      type: 'register_app',
+                      app_id: 'neon-echo-collective',
+                      metadata: JSON.stringify({
+                        name: 'Neon Echo Collective',
+                      }),
+                    },
+                  },
+                }),
+              },
+            ],
+          },
+        },
+        description: 'Register hub neon-echo-collective for Test DAO 21.',
+        proposer: 'alice.near',
+      })
+    ).toMatchObject({
+      actionBadge: 'Hub',
+      family: 'config',
+      headline:
+        'Register hub Neon Echo Collective (neon-echo-collective) for Test DAO 21.',
+    });
+
+
+    expect(
+      deriveProtocolProposalPresentation({
+        kind: {
+          FunctionCall: {
             receiver_id: 'boost.onsocial.testnet',
             actions: [
               {
@@ -483,13 +556,34 @@ describe('protocol propose kind UX helpers', () => {
     expect(isProtocolCreateCompactKind('add_member')).toBe(false);
   });
 
-  it('pins common kinds first and buries power contracts', () => {
+  it('pins common kinds and scopes protocol-board ops off community DAOs', () => {
     expect(PROTOCOL_CREATE_KIND_COMMON).toEqual([
       'signal',
       'join_self',
       'transfer',
+    ]);
+    expect(PROTOCOL_CREATE_KIND_COMMON_PROTOCOL).toEqual([
+      'signal',
+      'transfer',
       'season_config',
     ]);
+    expect(resolveProtocolCreateKindCommon('guild.sputnik-dao.testnet')).toEqual(
+      PROTOCOL_CREATE_KIND_COMMON
+    );
+    expect(resolveProtocolCreateKindCommon(GOVERNANCE_DAO_ACCOUNT)).toEqual(
+      PROTOCOL_CREATE_KIND_COMMON_PROTOCOL
+    );
+
+    const communityIds = resolveProtocolCreateKindOptions(
+      'guild.sputnik-dao.testnet'
+    ).map((option) => option.id);
+    for (const id of PROTOCOL_BOARD_CREATE_KINDS) {
+      expect(communityIds).not.toContain(id);
+    }
+    expect(
+      resolveProtocolCreateKindOptions(GOVERNANCE_DAO_ACCOUNT).map((o) => o.id)
+    ).toEqual(PROTOCOL_CREATE_KIND_OPTIONS.map((o) => o.id));
+
     const contractIds = PROTOCOL_CREATE_KIND_OPTIONS.filter(
       (option) => option.group === 'contracts'
     ).map((option) => option.id);
@@ -628,10 +722,24 @@ describe('protocol settings action UX helpers', () => {
       'update_vote_policy',
       'update_permissions',
       'update_parameters',
-      'update_config',
       'add_role',
       'remove_role',
     ]);
+    expect(
+      PROTOCOL_POLICY_ACTION_OPTIONS.find(
+        (option) => option.id === 'update_permissions'
+      )?.hint
+    ).toMatch(/public role/i);
+    expect(
+      PROTOCOL_POLICY_ACTION_OPTIONS.find(
+        (option) => option.id === 'remove_role'
+      )?.hint
+    ).toMatch(/approve proposals/i);
+    expect(
+      PROTOCOL_POLICY_ACTION_OPTIONS.find(
+        (option) => option.id === 'remove_role'
+      )?.hint.toLowerCase()
+    ).not.toContain('full-access');
   });
 
   it('explains locked settings actions with short copy', () => {

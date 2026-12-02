@@ -310,7 +310,7 @@ export function findProtocolApplicationByProposalId(
   );
 }
 
-/** Pruned on-chain ids — keep at the bottom; real proposals newest first. */
+/** Pruned on-chain id — Removed status / kind (still listed in All by id). */
 export function isProtocolRemovedFromChainPlaceholder(
   application: ProtocolApplication
 ): boolean {
@@ -322,16 +322,63 @@ export function isProtocolRemovedFromChainPlaceholder(
   return Object.keys(proposal.kind)[0] === 'Removed';
 }
 
+/**
+ * Sputnik deletes Removed proposals from storage (`get_proposal` → missing).
+ * Keep a stable feed row so indexer lag cannot resurrect In review.
+ */
+export function buildProtocolRemovedFromChainApplication(
+  proposalId: number,
+  daoAccountId: string,
+  previous?: ProtocolApplication | null
+): ProtocolApplication {
+  const prior = resolveLiveProposal(previous ?? null);
+  const description =
+    prior?.description?.trim() ||
+    previous?.governance_proposal?.description?.trim() ||
+    previous?.description?.trim() ||
+    'Removed from chain';
+  const snapshot: ProtocolDaoProposal = {
+    id: proposalId,
+    proposer: prior?.proposer ?? previous?.governance_proposal?.proposer ?? '',
+    description,
+    kind: { Removed: null },
+    status: 'Removed',
+    vote_counts: prior?.vote_counts ?? {},
+    votes: prior?.votes ?? {},
+    submission_time:
+      prior?.submission_time ??
+      previous?.governance_proposal?.submitted_at ??
+      '',
+    policy_snapshot: prior?.policy_snapshot ?? null,
+  };
+  return {
+    app_id: previous?.app_id ?? buildProtocolProposalAppId(proposalId),
+    label: previous?.label ?? `#${proposalId}`,
+    status: 'rejected',
+    description,
+    created_at: previous?.created_at ?? new Date(0).toISOString(),
+    protocol_target_method: 'removed',
+    governance_scope: previous?.governance_scope,
+    governance_proposal: {
+      proposal_id: proposalId,
+      status: 'Removed',
+      proposer: snapshot.proposer || null,
+      description,
+      dao_account:
+        previous?.governance_proposal?.dao_account?.trim() || daoAccountId,
+      tx_hash: previous?.governance_proposal?.tx_hash ?? null,
+      submitted_at: snapshot.submission_time || null,
+      kind: { Removed: null },
+      snapshot,
+    },
+  };
+}
+
+/** All statuses — newest proposal id first (Removed stays in sequence). */
 export function sortProtocolApplicationsForFeed(
   applications: ProtocolApplication[]
 ): ProtocolApplication[] {
   return [...applications].sort((left, right) => {
-    const leftPlaceholder = isProtocolRemovedFromChainPlaceholder(left);
-    const rightPlaceholder = isProtocolRemovedFromChainPlaceholder(right);
-    if (leftPlaceholder !== rightPlaceholder) {
-      return leftPlaceholder ? 1 : -1;
-    }
-
     const leftId =
       resolveLiveProposal(left)?.id ??
       left.governance_proposal?.proposal_id ??

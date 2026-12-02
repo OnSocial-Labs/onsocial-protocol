@@ -13,10 +13,7 @@ import {
   parseProtocolFeedStatus,
   parseProtocolSearchQuery,
 } from '@/lib/app-routes';
-import {
-  pushBrowserUrl,
-  replaceBrowserUrl,
-} from '@/lib/sync-browser-url-query';
+import { replaceBrowserUrl } from '@/lib/sync-browser-url-query';
 
 export type ProtocolProposalFamily =
   | 'all'
@@ -66,6 +63,7 @@ export function protocolProposalFamilyFromBadge(
     case 'vote policy':
     case 'staking':
       return 'membership';
+    case 'hub':
     case 'config':
     case 'season':
     case 'upgrade':
@@ -134,7 +132,7 @@ export function clearDaoProposalDeepLink(daoAccountId: string): boolean {
 /**
  * Leave the Proposals overlay — strip every feed deep-link query so the face
  * URL is clean. `history.replaceState` alone leaves Next `searchParams` stale;
- * callers should `router.replace(daoPath)` after close (see org chrome).
+ * callers should `router.replace` the live href after close (see org chrome).
  */
 export function clearDaoProposalsOverlayDeepLink(daoAccountId: string): boolean {
   if (typeof window === 'undefined') return false;
@@ -166,6 +164,8 @@ export type DaoSubmittedProposalDetail = {
 /**
  * After add_proposal confirms: shareable `/@dao?proposal=N` and open Proposals
  * on that card. `proposalId` null still opens the feed.
+ * Uses replace (not push) — dock Back owns leave; an extra history entry was
+ * getting popped and bouncing detail back to the list.
  */
 export function openDaoSubmittedProposal(
   daoAccountId: string,
@@ -173,7 +173,7 @@ export function openDaoSubmittedProposal(
 ): void {
   if (typeof window === 'undefined') return;
   if (proposalId != null && Number.isInteger(proposalId)) {
-    pushBrowserUrl(daoPortfolioPath(daoAccountId, { proposal: proposalId }));
+    replaceBrowserUrl(daoPortfolioPath(daoAccountId, { proposal: proposalId }));
   }
   window.dispatchEvent(
     new CustomEvent<DaoSubmittedProposalDetail>(DAO_SUBMITTED_PROPOSAL_EVENT, {

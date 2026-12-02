@@ -845,22 +845,11 @@ function classifyProtocolProposal(
   return null;
 }
 
-function isRemovedFromChainFeedPlaceholder(
-  item: PublicGovernanceApplication
-): boolean {
-  return item.protocol_target_method?.trim().toLowerCase() === 'removed';
-}
-
 function compareProtocolFeedItems(
   left: PublicGovernanceApplication,
   right: PublicGovernanceApplication
 ): number {
-  const leftPlaceholder = isRemovedFromChainFeedPlaceholder(left);
-  const rightPlaceholder = isRemovedFromChainFeedPlaceholder(right);
-  if (leftPlaceholder !== rightPlaceholder) {
-    return leftPlaceholder ? 1 : -1;
-  }
-
+  // Newest id first for every status — Removed stays in sequence on All.
   const leftId =
     normalizeProposalId(left.governance_proposal?.proposal_id) ?? -1;
   const rightId =

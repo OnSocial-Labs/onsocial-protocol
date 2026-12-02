@@ -54,7 +54,9 @@ export interface OsAppScreenProps {
   glassChrome?: boolean;
   /**
    * Slim header — toolbar-only when possible; pairs with frosted glass chrome.
-   * Hides the nav row when there is no heading/actions content.
+   * Hides the nav row when there is no heading/actions/subtitle and
+   * `leading={null}` (toolbar-only). Omit `leading` with `dockBack` when the
+   * title itself must stay visible.
    */
   compactChrome?: boolean;
   /**
