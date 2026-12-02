@@ -2105,9 +2105,9 @@ export function DaoWorkspacePanel({
   );
 
   const sheetTitle = sheet?.title ?? 'Proposals';
-  const sheetSubtitle = sheet?.subtitle?.trim() || undefined;
+  // Detail: DAO name only — `#id` already lives on the proposal card.
   const detailTitle =
-    focusedProposalId != null ? `#${focusedProposalId}` : 'Proposal';
+    sheet?.subtitle?.trim() || daoAccountId.trim() || 'Proposal';
 
   return (
     <DaoWorkspaceChromeProvider value={chromeValue}>
@@ -2133,7 +2133,6 @@ export function DaoWorkspacePanel({
         >
           <OsAppScreen
             title={inProposalDetail ? detailTitle : sheetTitle}
-            subtitle={inProposalDetail ? sheetSubtitle : undefined}
             glassChrome
             compactChrome
             scrollTuck="search"
