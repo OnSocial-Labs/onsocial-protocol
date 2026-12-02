@@ -23,6 +23,30 @@ const BOOST_LIVE_TICK_MS = 100;
 /** Focus resync only after the tab was hidden at least this long. */
 const BOOST_FOCUS_RESYNC_MS = BOOST_LIVE_RESYNC_MS;
 
+/** Force mounted hooks to take chain truth (allow claimable to drop). */
+export const BOOST_POSITION_INVALIDATE_EVENT =
+  'onsocial:boost-position-invalidate';
+
+export type BoostPositionInvalidateDetail = {
+  /** Omit to refresh every mounted boost position hook. */
+  accountId?: string;
+};
+
+/**
+ * After an on-chain boost change outside this sheet (DAO proposal execute,
+ * another tab). Soft refresh alone never lowers the live counter.
+ */
+export function invalidateBoostPositionReads(accountId?: string): void {
+  if (typeof window === 'undefined') return;
+  const id = accountId?.trim();
+  window.dispatchEvent(
+    new CustomEvent<BoostPositionInvalidateDetail>(
+      BOOST_POSITION_INVALIDATE_EVENT,
+      { detail: id ? { accountId: id } : {} }
+    )
+  );
+}
+
 export type BoostReadStatus = 'loading' | 'ready' | 'error';
 
 export interface BoostPositionRefreshOptions {
@@ -336,10 +360,35 @@ export function useBoostPosition(
   useEffect(() => {
     const becameLive = live && !wasLiveRef.current;
     wasLiveRef.current = live;
-    if (becameLive && status === 'error') {
+    if (!becameLive) return;
+    // Sheet open — take chain truth (DAO approve/execute, other-tab collect).
+    // Soft refresh alone never lowers the live counter.
+    allowDecreaseRef.current = true;
+    void refresh();
+  }, [live, refresh]);
+
+  useEffect(() => {
+    const onInvalidate = (event: Event) => {
+      const detail = (event as CustomEvent<BoostPositionInvalidateDetail>)
+        .detail;
+      const target = detail?.accountId?.trim();
+      if (
+        target &&
+        target.toLowerCase() !== accountId.trim().toLowerCase()
+      ) {
+        return;
+      }
+      allowDecreaseRef.current = true;
       void refresh();
-    }
-  }, [live, refresh, status]);
+    };
+    window.addEventListener(BOOST_POSITION_INVALIDATE_EVENT, onInvalidate);
+    return () => {
+      window.removeEventListener(
+        BOOST_POSITION_INVALIDATE_EVENT,
+        onInvalidate
+      );
+    };
+  }, [accountId, refresh]);
 
   // Periodic / focus resync only — refresh() applies its own snapshot.
   useEffect(() => {

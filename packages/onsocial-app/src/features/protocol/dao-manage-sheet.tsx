@@ -5,7 +5,7 @@ import {
   Box3dIcon,
   EditPenIcon,
   FireIcon,
-  GiftIcon,
+  GiftFillIcon,
   GlobeIcon,
   InformationCircleIcon,
   NoteTextIcon,
@@ -64,6 +64,7 @@ export function DaoManageSheet({
   canEdit,
   canPropose = false,
   canProposeCall = false,
+  canBoostPropose = true,
   showStake = false,
   stakePathReady = false,
   claimSupportLabel,
@@ -79,6 +80,8 @@ export function DaoManageSheet({
   canPropose?: boolean;
   /** FunctionCall — Publish OnSocial / mood / Boost / claim. */
   canProposeCall?: boolean;
+  /** Treasury → Boost propose. Off for Governance / Treasury boards. */
+  canBoostPropose?: boolean;
   /** Confirmed SOCIAL stake path. Shown only after `stakePathReady`. */
   showStake?: boolean;
   /** Stake-path check has settled, including an RPC error. */
@@ -155,19 +158,23 @@ export function DaoManageSheet({
           } satisfies ActionDrawerItem,
         ]
       : []),
-    {
-      id: 'settings',
-      label: 'Settings',
-      description: 'Change policy via proposal',
-      leading: (
-        <SettingsIcon className="os-action-drawer-icon" aria-hidden />
-      ),
-      onSelect: () => run('settings'),
-    },
+    ...(canPropose
+      ? [
+          {
+            id: 'settings',
+            label: 'Settings',
+            description: 'Change policy via proposal',
+            leading: (
+              <SettingsIcon className="os-action-drawer-icon" aria-hidden />
+            ),
+            onSelect: () => run('settings'),
+          } satisfies ActionDrawerItem,
+        ]
+      : []),
     {
       id: 'info',
       label: 'Info',
-      description: 'Policy, bond, and treasury snapshot',
+      description: 'Purpose, policy, roles, and your position',
       leading: (
         <InformationCircleIcon
           className="os-action-drawer-icon"
@@ -209,15 +216,19 @@ export function DaoManageSheet({
             ),
             onSelect: () => run('propose-mood'),
           },
-          {
-            id: 'boost',
-            label: 'Boost',
-            description: 'Lock treasury SOCIAL into Boost',
-            leading: (
-              <FireIcon className="os-action-drawer-icon" aria-hidden />
-            ),
-            onSelect: () => run('boost'),
-          },
+          ...(canBoostPropose
+            ? [
+                {
+                  id: 'boost',
+                  label: 'Boost',
+                  description: 'Lock treasury SOCIAL into Boost',
+                  leading: (
+                    <FireIcon className="os-action-drawer-icon" aria-hidden />
+                  ),
+                  onSelect: () => run('boost'),
+                } satisfies ActionDrawerItem,
+              ]
+            : []),
         ]
       : []),
     ...(showClaimSupport
@@ -227,7 +238,7 @@ export function DaoManageSheet({
             label: 'Claim support',
             description: `Propose collecting ${claimSupportLabel} to the DAO wallet`,
             leading: (
-              <GiftIcon className="os-action-drawer-icon" aria-hidden />
+              <GiftFillIcon className="os-action-drawer-icon" aria-hidden />
             ),
             onSelect: () => run('claim-support'),
           } satisfies ActionDrawerItem,

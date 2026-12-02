@@ -18,6 +18,7 @@ import {
   splitBioAtWrapBudget,
   splitProfileBioFaceAbout,
   partitionDaoPurposeFaceAbout,
+  seedDaoFaceFromPurpose,
   daoFaceBioOverflows,
   isLegacyDaoPurposeRemainder,
 } from './profile-bio-face';
@@ -234,6 +235,18 @@ describe('resolveStoredProfileFaceAbout', () => {
       face: 'Hello',
       about: 'More on About.\nEssay.',
     });
+  });
+});
+
+describe('seedDaoFaceFromPurpose', () => {
+  it('seeds Face from purpose without filling About', () => {
+    const long =
+      'We’re a community DAO that stewards shared infrastructure, funds public goods, and keeps the square crest honest for every builder who shows up to ship with us across seasons.';
+    const face = seedDaoFaceFromPurpose(long);
+    expect(faceFlatLen(face)).toBeLessThanOrEqual(FACE_BIO_WRAP_CHARS);
+    expect(face).toBe(partitionDaoPurposeFaceAbout(long).face);
+    expect(seedDaoFaceFromPurpose('Short purpose')).toBe('Short purpose');
+    expect(seedDaoFaceFromPurpose('')).toBe('');
   });
 });
 

@@ -16,14 +16,19 @@ const soloCouncil: ProtocolDaoPolicy = {
   proposal_period: String(7n * 24n * 60n * 60n * 1_000_000_000n),
   default_vote_policy: {
     quorum: '0',
-    threshold: [1, 2],
+    threshold: [1, 1],
     weight_kind: 'RoleWeight',
   },
   roles: [
     {
       name: 'council',
       kind: { Group: ['alice.testnet'] },
-      permissions: ['*:VoteApprove', '*:VoteReject', '*:Finalize'],
+      permissions: [
+        '*:VoteApprove',
+        '*:VoteReject',
+        '*:VoteRemove',
+        '*:Finalize',
+      ],
     },
   ],
 };
@@ -74,6 +79,30 @@ describe('protocol proposal ledger', () => {
     );
     expect(after.status).toBe('InProgress');
     expect(after.votes).toEqual({});
+  });
+
+  it('keeps Removed locked after catch-up so prune cannot resurrect In review', () => {
+    const locked = applyOptimisticVote(
+      openProposal(),
+      'alice.testnet',
+      'Remove',
+      soloCouncil
+    );
+    expect(locked.status).toBe('Removed');
+    recordConfirmedProtocolProposal('dao.testnet', locked);
+
+    const liveAgree = overlayConfirmedProtocolProposal('dao.testnet', {
+      ...locked,
+      status: 'Removed',
+    });
+    expect(liveAgree.status).toBe('Removed');
+
+    const staleOpen = overlayConfirmedProtocolProposal(
+      'dao.testnet',
+      openProposal()
+    );
+    expect(staleOpen.status).toBe('Removed');
+    expect(staleOpen.votes['alice.testnet']).toBe('Remove');
   });
 
   it('keeps the live council on a caught-up approval that has no chain snapshot yet', () => {

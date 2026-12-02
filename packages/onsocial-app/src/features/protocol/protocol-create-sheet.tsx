@@ -18,7 +18,7 @@ import {
   type ProtocolContractConfigOpId,
 } from '@/features/protocol/protocol-contracts';
 import {
-  PROTOCOL_CREATE_KIND_OPTIONS,
+  resolveProtocolCreateKindOptions,
   buildProtocolCreatePayload,
   getCreatableProtocolRoleOptions,
   getProtocolRoleMemberOptions,
@@ -191,14 +191,18 @@ export function ProtocolCreateSheet({
     () => getCreatableProtocolRoleOptions(daoPolicy),
     [daoPolicy]
   );
+  const catalogOptions = useMemo(
+    () => resolveProtocolCreateKindOptions(daoAccountId),
+    [daoAccountId]
+  );
   const availableKinds = useMemo(() => {
     if (!accountId || loadState !== 'ready') {
-      return PROTOCOL_CREATE_KIND_OPTIONS;
+      return catalogOptions;
     }
-    return PROTOCOL_CREATE_KIND_OPTIONS.filter((option) =>
+    return catalogOptions.filter((option) =>
       viewerHasCreateKindPermission(daoPolicy, accountId, option.id)
     );
-  }, [accountId, loadState, daoPolicy]);
+  }, [accountId, catalogOptions, loadState, daoPolicy]);
 
   const hasKindPermission = useMemo(
     () => viewerHasCreateKindPermission(daoPolicy, accountId, kind),

@@ -2,12 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  isPageMoodUnlocked,
-  PAGE_MOOD_CATALOG,
-  type PageMoodId,
-  type PremiumPageMoodId,
-} from '@onsocial/sdk';
-import {
   OsSheetAction,
   OsSheetActions,
   osFloatingPanelClassName,
@@ -15,6 +9,7 @@ import {
 } from '@onsocial/ui';
 import { useApplyMood } from '@/hooks/use-apply-mood';
 import { useApplyPageMoodTint } from '@/hooks/use-apply-page-mood-tint';
+import { useDaoTreasurySocialBalance } from '@/hooks/use-dao-treasury-social-balance';
 import { useUnlockPremiumMood } from '@/hooks/use-unlock-premium-mood';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { usePortfolioCustomize } from '@/contexts/portfolio-customize-context';
@@ -22,9 +17,10 @@ import { usePortfolioFacePreview } from '@/contexts/portfolio-face-preview-conte
 import { usePortfolioMoodPreview } from '@/contexts/portfolio-mood-preview-context';
 import { DaoProposeConfirmSheet } from '@/features/protocol/dao-propose-confirm-sheet';
 import {
-  PAGE_MOOD_CATALOG as APP_MOOD_CATALOG,
-  PREMIUM_MOOD_PRESETS,
-} from '@/lib/moods/presets';
+  daoPageMoodNeedsUnlock,
+  daoPageMoodUnlockPriceYocto,
+} from '@/features/protocol/dao-page-mood';
+import { PAGE_MOOD_CATALOG as APP_MOOD_CATALOG } from '@/lib/moods/presets';
 import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
 import { nearExplorerTxHref } from '@/lib/app-config';
 import type { PublicPageConfig } from '@/lib/page-data';
@@ -43,10 +39,6 @@ interface PortfolioMoodPreviewBarProps {
 interface MoodPreviewBarSnapshot {
   previewLabel: string;
   kind: 'mood' | 'ink';
-}
-
-function isPremiumMoodId(moodId: PageMoodId): moodId is PremiumPageMoodId {
-  return moodId in PREMIUM_MOOD_PRESETS;
 }
 
 export function PortfolioMoodPreviewBar({
@@ -75,6 +67,7 @@ export function PortfolioMoodPreviewBar({
     isApplying,
     isOwner,
     isAccountOwner,
+    canProposeCall,
     error: applyError,
     eligibility,
     eligibilityLoading,
@@ -95,6 +88,45 @@ export function PortfolioMoodPreviewBar({
   const [proposeConfirmOpen, setProposeConfirmOpen] = useState(false);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const proposeOnly = isDao && isOwner && !isAccountOwner;
+  const inkPreview = previewTint !== null && previewMoodId === null;
+  const isOpen = isPreviewingMood || farewellSnapshot !== null;
+  const error = applyError ?? unlockError ?? tintError;
+  const isBusy = isApplying || isUnlocking || isApplyingTint;
+
+  const activePreviewId = previewMoodId;
+  const priceSocial = activePreviewId
+    ? APP_MOOD_CATALOG[activePreviewId]?.priceSocial
+    : undefined;
+  const needsUnlock =
+    activePreviewId != null &&
+    daoPageMoodNeedsUnlock(
+      { moodUnlocks: config.moodUnlocks },
+      activePreviewId
+    );
+
+  const { treasuryYocto, loading: treasuryLoading } =
+    useDaoTreasurySocialBalance(
+      pageAccountId,
+      proposeOnly && needsUnlock && isOpen
+    );
+
+  let treasuryShort = false;
+  let treasuryReady = !needsUnlock || !proposeOnly;
+  if (proposeOnly && needsUnlock && activePreviewId) {
+    try {
+      const amountYocto = BigInt(daoPageMoodUnlockPriceYocto(activePreviewId));
+      if (treasuryLoading || treasuryYocto == null) {
+        treasuryReady = false;
+      } else {
+        treasuryShort = treasuryYocto < amountYocto;
+        treasuryReady = !treasuryShort;
+      }
+    } catch {
+      treasuryReady = false;
+    }
+  }
+
   useEffect(
     () => () => {
       if (dismissTimerRef.current) {
@@ -103,12 +135,6 @@ export function PortfolioMoodPreviewBar({
     },
     []
   );
-
-  const inkPreview = previewTint !== null && previewMoodId === null;
-  const isOpen = isPreviewingMood || farewellSnapshot !== null;
-  const error = applyError ?? unlockError ?? tintError;
-  const isBusy = isApplying || isUnlocking || isApplyingTint;
-  const proposeOnly = isDao && isOwner && !isAccountOwner;
 
   useEffect(() => {
     if (!error) return;
@@ -140,19 +166,6 @@ export function PortfolioMoodPreviewBar({
           kind: 'mood',
         });
   const savingInk = snapshot.kind === 'ink';
-  const activePreviewId = previewMoodId;
-  const unlocked = activePreviewId
-    ? isPageMoodUnlocked(
-        { moodUnlocks: config.moodUnlocks },
-        activePreviewId,
-        PAGE_MOOD_CATALOG
-      )
-    : true;
-  const priceSocial = activePreviewId
-    ? APP_MOOD_CATALOG[activePreviewId]?.priceSocial
-    : undefined;
-  const needsUnlock =
-    activePreviewId != null && !unlocked && isPremiumMoodId(activePreviewId);
 
   async function commitInk() {
     if (!previewTint) {
@@ -187,14 +200,7 @@ export function PortfolioMoodPreviewBar({
 
     let explorerHref: string | null = null;
 
-    if (needsUnlock) {
-      if (!isAccountOwner) {
-        setTxResult({
-          type: 'error',
-          msg: 'Premium mood unlocks for DAOs are not available yet.',
-        });
-        return;
-      }
+    if (needsUnlock && isAccountOwner) {
       const unlockTxHash = await unlockMood(activePreviewId);
       if (unlockTxHash === null) {
         return;
@@ -233,6 +239,15 @@ export function PortfolioMoodPreviewBar({
       return;
     }
     if (proposeOnly) {
+      if (needsUnlock && !treasuryReady) {
+        setTxResult({
+          type: 'error',
+          msg: priceSocial
+            ? `DAO treasury needs ${priceSocial} SOCIAL to unlock this mood.`
+            : 'DAO treasury does not hold enough SOCIAL to unlock this mood.',
+        });
+        return;
+      }
       setProposeConfirmOpen(true);
       return;
     }
@@ -251,6 +266,25 @@ export function PortfolioMoodPreviewBar({
       requestOpenMoodSheet();
     }, 0);
   }
+
+  const primaryLabel = savingInk
+    ? 'Save'
+    : needsUnlock && priceSocial && isAccountOwner
+      ? `Unlock · ${priceSocial}`
+      : needsUnlock && priceSocial && proposeOnly
+        ? treasuryShort
+          ? `Need ${priceSocial} SOCIAL`
+          : treasuryLoading
+            ? 'Checking treasury…'
+            : `Propose unlock · ${priceSocial}`
+        : isAccountOwner
+          ? 'Save'
+          : 'Propose mood';
+
+  const primaryReady =
+    !isBusy &&
+    (!proposeOnly || !needsUnlock || treasuryReady) &&
+    !(proposeOnly && needsUnlock && treasuryLoading);
 
   return (
     <>
@@ -279,27 +313,23 @@ export function PortfolioMoodPreviewBar({
             <OsSheetAction
               type="button"
               variant="primary"
-              ready={!isBusy}
-              pending={isBusy}
+              ready={primaryReady}
+              pending={isBusy || (proposeOnly && needsUnlock && treasuryLoading)}
               pendingLabel={
                 savingInk
                   ? 'Saving…'
                   : needsUnlock
-                    ? 'Unlocking…'
+                    ? proposeOnly
+                      ? 'Submitting…'
+                      : 'Unlocking…'
                     : isAccountOwner
                       ? 'Saving…'
                       : 'Submitting…'
               }
-              disabled={isBusy}
+              disabled={!primaryReady}
               onClick={handlePrimary}
             >
-              {savingInk
-                ? 'Save'
-                : needsUnlock && priceSocial && isAccountOwner
-                  ? `Unlock · ${priceSocial}`
-                  : isAccountOwner
-                    ? 'Save'
-                    : 'Propose mood'}
+              {primaryLabel}
             </OsSheetAction>
           </OsSheetActions>
         </div>
@@ -308,12 +338,20 @@ export function PortfolioMoodPreviewBar({
       {proposeOnly ? (
         <DaoProposeConfirmSheet
           open={proposeConfirmOpen}
-          title="Propose mood?"
-          body={`Submit a proposal to set this DAO’s mood to ${snapshot.previewLabel}.`}
+          title={
+            needsUnlock ? 'Propose unlock & mood?' : 'Propose mood?'
+          }
+          body={
+            needsUnlock && priceSocial
+              ? `Spend ${priceSocial} SOCIAL from the DAO treasury to unlock ${snapshot.previewLabel}, then set it as the page mood. Two proposals.`
+              : `Submit a proposal to set this DAO’s mood to ${snapshot.previewLabel}.`
+          }
           eligibility={eligibility}
           eligibilityLoading={eligibilityLoading}
           pending={isApplying}
           proposeLabel="Propose"
+          canPropose={canProposeCall}
+          bondCount={needsUnlock ? 2 : 1}
           onDiscard={() => setProposeConfirmOpen(false)}
           onPropose={() => {
             setProposeConfirmOpen(false);

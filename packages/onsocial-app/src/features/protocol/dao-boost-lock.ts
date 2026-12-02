@@ -16,6 +16,7 @@ import {
   SOCIAL_TOKEN_CONTRACT,
 } from '@/lib/app-config';
 import { formatSocialCompact } from '@/lib/format-social-balance';
+import { daoBoostProposeAllowed } from '@/lib/portfolio-dao-entity';
 
 function encodeJsonArgs(args: unknown): string {
   const json = JSON.stringify(args);
@@ -32,13 +33,23 @@ function encodeJsonArgs(args: unknown): string {
 
 const VALID_MONTHS = new Set([1, 6, 12, 24, 48]);
 
+function assertDaoBoostProposeAllowed(daoAccountId: string) {
+  if (!daoBoostProposeAllowed(daoAccountId)) {
+    throw new Error(
+      'Governance and Treasury DAOs cannot propose Boost locks.'
+    );
+  }
+}
+
 function buildDaoBoostContractCallPayload(opts: {
   methodName: string;
   args: Record<string, unknown>;
   gas: string;
   deposit?: string;
   description: string;
+  daoAccountId: string;
 }): ProtocolProposalPayload {
+  assertDaoBoostProposeAllowed(opts.daoAccountId);
   return {
     proposal: {
       description: opts.description,
@@ -65,10 +76,12 @@ function buildDaoBoostContractCallPayload(opts: {
  * the boost position is credited to the DAO, not the human proposer.
  */
 export function buildDaoBoostLockProposalPayload(opts: {
+  daoAccountId: string;
   amountYocto: string;
   months: BoostLockPeriod;
   daoLabel?: string;
 }): ProtocolProposalPayload {
+  assertDaoBoostProposeAllowed(opts.daoAccountId);
   const amountYocto = opts.amountYocto.trim();
   if (!/^\d+$/.test(amountYocto) || amountYocto === '0') {
     throw new Error('Enter a valid SOCIAL amount to boost.');
@@ -108,13 +121,15 @@ export function buildDaoBoostLockProposalPayload(opts: {
 }
 
 /** Claim accrued Boost rewards into the DAO wallet (predecessor = DAO). */
-export function buildDaoBoostCollectProposalPayload(opts?: {
+export function buildDaoBoostCollectProposalPayload(opts: {
+  daoAccountId: string;
   daoLabel?: string;
   amountLabel?: string;
 }): ProtocolProposalPayload {
-  const label = opts?.daoLabel?.trim() || 'DAO';
-  const amount = opts?.amountLabel?.trim();
+  const label = opts.daoLabel?.trim() || 'DAO';
+  const amount = opts.amountLabel?.trim();
   return buildDaoBoostContractCallPayload({
+    daoAccountId: opts.daoAccountId,
     methodName: 'claim_rewards',
     args: {},
     gas: BOOST_CLAIM_GAS,
@@ -125,11 +140,13 @@ export function buildDaoBoostCollectProposalPayload(opts?: {
 }
 
 /** Unlock principal (+ collect) when the DAO lock has matured. */
-export function buildDaoBoostUnlockProposalPayload(opts?: {
+export function buildDaoBoostUnlockProposalPayload(opts: {
+  daoAccountId: string;
   daoLabel?: string;
 }): ProtocolProposalPayload {
-  const label = opts?.daoLabel?.trim() || 'DAO';
+  const label = opts.daoLabel?.trim() || 'DAO';
   return buildDaoBoostContractCallPayload({
+    daoAccountId: opts.daoAccountId,
     methodName: 'unlock',
     args: {},
     gas: BOOST_UNLOCK_GAS,
@@ -138,11 +155,13 @@ export function buildDaoBoostUnlockProposalPayload(opts?: {
 }
 
 /** Renew the DAO lock for another period of the same length. */
-export function buildDaoBoostRenewProposalPayload(opts?: {
+export function buildDaoBoostRenewProposalPayload(opts: {
+  daoAccountId: string;
   daoLabel?: string;
 }): ProtocolProposalPayload {
-  const label = opts?.daoLabel?.trim() || 'DAO';
+  const label = opts.daoLabel?.trim() || 'DAO';
   return buildDaoBoostContractCallPayload({
+    daoAccountId: opts.daoAccountId,
     methodName: 'renew_lock',
     args: {},
     gas: BOOST_ADJUST_GAS,
@@ -152,6 +171,7 @@ export function buildDaoBoostRenewProposalPayload(opts?: {
 
 /** Extend the DAO lock to a longer period (no unlock gap). */
 export function buildDaoBoostExtendProposalPayload(opts: {
+  daoAccountId: string;
   months: BoostLockPeriod;
   daoLabel?: string;
 }): ProtocolProposalPayload {
@@ -160,6 +180,7 @@ export function buildDaoBoostExtendProposalPayload(opts: {
   }
   const label = opts.daoLabel?.trim() || 'DAO';
   return buildDaoBoostContractCallPayload({
+    daoAccountId: opts.daoAccountId,
     methodName: 'extend_lock',
     args: { months: opts.months },
     gas: BOOST_ADJUST_GAS,

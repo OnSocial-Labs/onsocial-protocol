@@ -2,11 +2,11 @@
 
 import { useMemo } from 'react';
 import {
-  PROTOCOL_CREATE_KIND_COMMON,
   PROTOCOL_CREATE_KIND_GROUPS,
-  PROTOCOL_CREATE_KIND_OPTIONS,
   readLastProtocolCreateKind,
   rememberProtocolCreateKind,
+  resolveProtocolCreateKindCommon,
+  resolveProtocolCreateKindOptions,
   type ProtocolCreateKind,
 } from '@/features/protocol/protocol-create';
 import {
@@ -86,11 +86,20 @@ export function ProtocolProposeKindSheet({
     !pickerLoading &&
     (eligibility.loadState === 'error' || chainContext.loadState === 'error');
 
+  const catalogOptions = useMemo(
+    () => resolveProtocolCreateKindOptions(daoAccountId),
+    [daoAccountId]
+  );
+  const catalogCommon = useMemo(
+    () => resolveProtocolCreateKindCommon(daoAccountId),
+    [daoAccountId]
+  );
+
   const { common, grouped, hasVisible } = useMemo(
     () =>
       buildProtocolPickerSections({
-        allOptions: PROTOCOL_CREATE_KIND_OPTIONS,
-        commonIds: PROTOCOL_CREATE_KIND_COMMON,
+        allOptions: catalogOptions,
+        commonIds: catalogCommon,
         groups: PROTOCOL_CREATE_KIND_GROUPS,
         filterReady: pickerReady,
         hasPermission: (id) => {
@@ -101,7 +110,14 @@ export function ProtocolProposeKindSheet({
           return isProtocolCreateKindChainAvailable(id, chainContext.chain);
         },
       }),
-    [accountId, chainContext.chain, daoPolicy, pickerReady]
+    [
+      accountId,
+      catalogCommon,
+      catalogOptions,
+      chainContext.chain,
+      daoPolicy,
+      pickerReady,
+    ]
   );
 
   const sections = useMemo(

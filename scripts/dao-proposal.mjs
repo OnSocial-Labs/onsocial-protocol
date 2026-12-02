@@ -128,6 +128,41 @@ async function getProposalBond(provider, daoId) {
   return BigInt(bond);
 }
 
+/** Outer add_proposal only — 100 TGas (matches app; clears High Gas banner). */
+const DAO_ADD_PROPOSAL_GAS = 100_000_000_000_000n;
+/** Matches app kind-aware act_proposal budget. */
+const ACT_PROPOSAL_GAS_VOTE = 100_000_000_000_000n;
+const ACT_PROPOSAL_GAS_MAX = 280_000_000_000_000n;
+const ACT_PROPOSAL_EXECUTE_OVERHEAD = 50_000_000_000_000n;
+
+function nestedFunctionCallGas(kind) {
+  const fc = kind?.FunctionCall;
+  if (!fc || typeof fc !== 'object') return 0n;
+  const actions = fc.actions;
+  if (!Array.isArray(actions)) return 0n;
+  let sum = 0n;
+  for (const action of actions) {
+    const gas = action?.gas;
+    if (typeof gas === 'string' && /^\d+$/.test(gas)) sum += BigInt(gas);
+    else if (typeof gas === 'number' && Number.isFinite(gas) && gas >= 0) {
+      sum += BigInt(Math.trunc(gas));
+    }
+  }
+  return sum;
+}
+
+function resolveActProposalGas(action, proposalKind) {
+  if (action === 'VoteReject' || action === 'VoteRemove') {
+    return ACT_PROPOSAL_GAS_VOTE;
+  }
+  const nested = nestedFunctionCallGas(proposalKind);
+  if (nested === 0n) return ACT_PROPOSAL_GAS_VOTE;
+  const needed = nested + ACT_PROPOSAL_EXECUTE_OVERHEAD;
+  if (needed > ACT_PROPOSAL_GAS_MAX) return ACT_PROPOSAL_GAS_MAX;
+  if (needed < ACT_PROPOSAL_GAS_VOTE) return ACT_PROPOSAL_GAS_VOTE;
+  return needed;
+}
+
 async function addProposal(account, daoId, proposal, bond) {
   return account.signAndSendTransaction({
     receiverId: daoId,
@@ -136,7 +171,7 @@ async function addProposal(account, daoId, proposal, bond) {
         functionCall: {
           methodName: 'add_proposal',
           args: Buffer.from(JSON.stringify(proposal)),
-          gas: BigInt('300000000000000'),
+          gas: DAO_ADD_PROPOSAL_GAS,
           deposit: bond,
         },
       },
@@ -145,10 +180,11 @@ async function addProposal(account, daoId, proposal, bond) {
 }
 
 async function voteProposal(account, daoId, proposalId, proposal, action) {
+  const kind = proposal.proposal.kind;
   const args = {
     id: Number(proposalId),
     action,
-    proposal: proposal.proposal.kind,
+    proposal: kind,
   };
 
   return account.signAndSendTransaction({
@@ -158,7 +194,7 @@ async function voteProposal(account, daoId, proposalId, proposal, action) {
         functionCall: {
           methodName: 'act_proposal',
           args: Buffer.from(JSON.stringify(args)),
-          gas: BigInt('300000000000000'),
+          gas: resolveActProposalGas(action, kind),
           deposit: BigInt(0),
         },
       },

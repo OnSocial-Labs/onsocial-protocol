@@ -65,8 +65,12 @@ export function ProtocolActionSheet({
   const title = protocolVoteSheetTitle(view);
   const lede = view ? protocolVoteSheetLede(view) : null;
   const actionsLayout = view ? protocolVoteSheetActionsLayout(view) : 'stack';
-  const rowVoteActions = actionsLayout === 'row-compact';
   const actionsReady = !pendingAction;
+  const canRemoveVote = Boolean(view?.canRemove && !view.canFinalize);
+  const showVoteFooter = Boolean(
+    view &&
+      (view.canApprove || view.canReject || view.canFinalize || canRemoveVote)
+  );
 
   const requestRemove = () => setConfirmingRemove(true);
 
@@ -77,6 +81,21 @@ export function ProtocolActionSheet({
     }
     onClose();
   };
+
+  const removeAction = canRemoveVote ? (
+    <OsSheetAction
+      type="button"
+      variant="danger"
+      className="protocol-vote-remove"
+      ready={actionsReady}
+      disabled={Boolean(pendingAction)}
+      pending={pendingAction === 'VoteRemove'}
+      pendingLabel="Removing…"
+      onClick={requestRemove}
+    >
+      Remove
+    </OsSheetAction>
+  ) : null;
 
   return (
     <OsHugSheet
@@ -92,9 +111,7 @@ export function ProtocolActionSheet({
       peekRatio={0.38}
       bodyClassName="protocol-action-sheet-body"
       footer={
-        !confirmingRemove &&
-        view &&
-        (view.canApprove || view.canReject || view.canFinalize) ? (
+        view && !confirmingRemove && showVoteFooter ? (
           <div className="protocol-action-sheet-footer">
             <OsSheetActions
               layout={actionsLayout}
@@ -102,7 +119,7 @@ export function ProtocolActionSheet({
               borderless
               className="protocol-vote-sheet-actions protocol-vote-actions"
             >
-              {rowVoteActions && view.canReject ? (
+              {view.canReject ? (
                 <OsSheetAction
                   type="button"
                   variant="danger"
@@ -115,6 +132,7 @@ export function ProtocolActionSheet({
                   Reject
                 </OsSheetAction>
               ) : null}
+              {removeAction}
               {view.canApprove ? (
                 <OsSheetAction
                   type="button"
@@ -126,19 +144,6 @@ export function ProtocolActionSheet({
                   onClick={() => onAct('VoteApprove')}
                 >
                   Approve
-                </OsSheetAction>
-              ) : null}
-              {!rowVoteActions && view.canReject ? (
-                <OsSheetAction
-                  type="button"
-                  variant="danger"
-                  ready={actionsReady}
-                  disabled={Boolean(pendingAction)}
-                  pending={pendingAction === 'VoteReject'}
-                  pendingLabel="Rejecting…"
-                  onClick={() => onAct('VoteReject')}
-                >
-                  Reject
                 </OsSheetAction>
               ) : null}
               {view.canFinalize ? (
@@ -161,7 +166,7 @@ export function ProtocolActionSheet({
     >
       {confirmingRemove ? (
         <OsActionDrawerConfirm
-          body="Remove this proposal from the board? This cannot be undone from the vote sheet."
+          body="This votes Remove and cannot be undone. Deletes only if enough Remove votes; otherwise Rejected."
           confirmLabel="Remove"
           variant="danger"
           pending={pendingAction === 'VoteRemove'}
@@ -175,16 +180,6 @@ export function ProtocolActionSheet({
             <SheetFactCopy className="protocol-action-lede">{lede}</SheetFactCopy>
           ) : null}
           <p className="protocol-action-meta">{protocolVoteSheetMeta(view)}</p>
-          {view.canRemove && !view.canFinalize ? (
-            <button
-              type="button"
-              className="protocol-action-remove"
-              disabled={Boolean(pendingAction)}
-              onClick={requestRemove}
-            >
-              {pendingAction === 'VoteRemove' ? 'Removing…' : 'Remove from board'}
-            </button>
-          ) : null}
         </div>
       ) : (
         <p className="protocol-empty">Nothing to act on.</p>

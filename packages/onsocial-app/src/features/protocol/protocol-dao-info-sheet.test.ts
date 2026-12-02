@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  formatDaoInfoQuorumLabel,
   formatDaoInfoRoleList,
   formatDaoVotePolicySummary,
   resolveDaoCouncilNote,
@@ -8,10 +12,21 @@ import {
 import type { ProtocolGovernanceEligibility } from '@/features/protocol/protocol-eligibility';
 import type { ProtocolDaoPolicy } from '@/features/protocol/types';
 
+const infoSrc = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), 'protocol-dao-info-sheet.tsx'),
+  'utf8'
+);
+
 const basePolicy = {
   proposal_bond: '100000000000000000000000',
   proposal_period: '604800000000000',
   roles: [
+    {
+      name: 'all',
+      kind: 'Everyone',
+      permissions: ['*:AddProposal'],
+      vote_policy: {},
+    },
     {
       name: 'guardians',
       kind: { Group: ['a.near', 'b.near', 'c.near'] },
@@ -33,15 +48,19 @@ const basePolicy = {
 } as ProtocolDaoPolicy;
 
 describe('protocol-dao-info-sheet copy', () => {
-  it('formats vote policy and council note from the guardian role', () => {
-    expect(formatDaoVotePolicySummary(basePolicy)).toBe('50/100 · 50%');
-    expect(resolveDaoCouncilNote(basePolicy)).toBe('Guardian 3');
+  it('formats approval percent and Settings-style quorum', () => {
+    expect(formatDaoVotePolicySummary(basePolicy)).toBe('50%');
+    expect(formatDaoInfoQuorumLabel(basePolicy)).toBe('None');
+    expect(resolveDaoCouncilNote(basePolicy)).toBe('Guardians · 3');
   });
 
-  it('labels roles like Members', () => {
+  it('labels factory all as Everyone', () => {
+    expect(formatDaoInfoRoleList(['all', 'council'])).toBe(
+      'Everyone · Council'
+    );
     expect(
       formatDaoInfoRoleList(['guardians', 'delegated_proposers'])
-    ).toBe('Guardian · Proposers');
+    ).toBe('Guardians · Proposers');
   });
 
   it('shows Stake only when the DAO has a SOCIAL Member stake path', () => {
@@ -56,5 +75,19 @@ describe('protocol-dao-info-sheet copy', () => {
         hasStakeProposePath: true,
       } as ProtocolGovernanceEligibility)
     ).toBe(true);
+  });
+
+  it('keeps Info lean — Purpose, no board, no treasury duplicate', () => {
+    expect(infoSrc).toContain('On-chain policy for this DAO.');
+    expect(infoSrc).toContain('title="Purpose"');
+    expect(infoSrc).toContain('label="Approval"');
+    expect(infoSrc).toContain('hasStakeProposePath');
+    expect(infoSrc).toContain('showSettings');
+    expect(infoSrc).not.toContain('this board');
+    expect(infoSrc).not.toContain('NEAR treasury');
+    expect(infoSrc).not.toContain('SOCIAL treasury');
+    expect(infoSrc).not.toContain('fetchProtocolDaoTransferAssets');
+    expect(infoSrc).not.toContain('title="About"');
+    expect(infoSrc).not.toContain('stake position');
   });
 });

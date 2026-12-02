@@ -43,7 +43,7 @@ Covers the face. Not a second portfolio or a chapter list. Mood-thread chrome + 
 
 Header: **name** + **Joined Mon YYYY ›**. **Joined** opens a slim facts sheet, not a second face card. OnSocial: Joined · fused `Updated Mar 12 · Name · Banner` (omit when the same day as Joined) · activity/roles/tags when present. NEAR: Network · Account · Created. Posts, guilds, and scarces stay in the rail tabs and in that sheet. DAO roles / tags live in that sheet.
 
-Rail under the facts: Posts · Replies · Reposts · Media, plus Scarces and Collectibles only when the account has them. Open tab is the body (`?tab=`). One scroller. Collectibles peeks holdings. **See all** is `/@account/collectibles` for owner and visitor. Connected `/collectibles` soft-redirects to `/@you/collectibles`.
+Rail under the facts: Posts · Replies · Reposts · Media, plus Scarces, Collectibles, and Hubs only when the account has them. Open tab is the body (`?tab=`). One scroller. Collectibles peeks holdings. **See all** is `/@account/collectibles` for owner and visitor. Connected `/collectibles` soft-redirects to `/@you/collectibles`. Hubs lists apps with `ownerId` = this page account (DAO or person) — same mine cards as My hubs; membership stays on the Hubs launcher.
 
 ## Mood
 

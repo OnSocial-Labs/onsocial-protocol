@@ -90,6 +90,12 @@ interface UsePersonalComposerOptions {
    * it live. Omitted callers stay on the home path.
    */
   replyDockEnabled?: boolean;
+  /**
+   * DAO face the viewer can propose Call on — seeds As DAO + defaults the
+   * author menu to that DAO (Writing shelf + face pen).
+   */
+  faceDaoAccountId?: string | null;
+  faceDaoLabel?: string | null;
   onConfirmed?: (post: PostRow, parent?: PostRow | null) => void;
   onUnreposted?: (target: PostRow) => void;
 }
@@ -104,6 +110,8 @@ export function usePersonalComposer({
   dockPen = 'post',
   authorProfiles,
   replyDockEnabled,
+  faceDaoAccountId = null,
+  faceDaoLabel = null,
   onConfirmed,
   onUnreposted,
 }: UsePersonalComposerOptions) {
@@ -154,13 +162,34 @@ export function usePersonalComposer({
 
   const {
     loading: daoAuthorsLoading,
-    eligible: daoAuthors,
+    eligible: fetchedDaoAuthors,
     eligibilityByDao,
-    hasEligible: hasEligibleDaos,
+    hasEligible: hasFetchedEligibleDaos,
   } = useComposerDaoAuthors({
     active: composingPost && Boolean(accountId),
     accountId,
   });
+
+  const faceDaoId = faceDaoAccountId?.trim() || null;
+  const daoAuthors = useMemo(() => {
+    if (!faceDaoId) return fetchedDaoAuthors;
+    if (
+      fetchedDaoAuthors.some(
+        (row) =>
+          row.daoAccountId.trim().toLowerCase() === faceDaoId.toLowerCase()
+      )
+    ) {
+      return fetchedDaoAuthors;
+    }
+    return [
+      {
+        daoAccountId: faceDaoId,
+        label: faceDaoLabel?.trim() || faceDaoId,
+      },
+      ...fetchedDaoAuthors,
+    ];
+  }, [faceDaoId, faceDaoLabel, fetchedDaoAuthors]);
+  const hasEligibleDaos = hasFetchedEligibleDaos || Boolean(faceDaoId);
 
   useEffect(() => {
     if (!hasEligibleDaos && authorMode === COMPOSER_AUTHOR_DAO) {
@@ -177,8 +206,15 @@ export function usePersonalComposer({
     ) {
       return;
     }
-    setSelectedDaoId(daoAuthors[0]?.daoAccountId ?? null);
-  }, [authorMode, daoAuthors, selectedDaoId]);
+    setSelectedDaoId(
+      (faceDaoId &&
+      daoAuthors.some((row) => row.daoAccountId === faceDaoId)
+        ? faceDaoId
+        : null) ??
+        daoAuthors[0]?.daoAccountId ??
+        null
+    );
+  }, [authorMode, daoAuthors, faceDaoId, selectedDaoId]);
 
   useEffect(() => {
     if (authorMode === COMPOSER_AUTHOR_DAO) {
@@ -236,31 +272,39 @@ export function usePersonalComposer({
     resetGuildState();
   }, [resetGuildState]);
 
-  const openPost = useCallback((opts?: { article?: boolean }) => {
-    setError(null);
-    setTargetId(COMPOSER_PERSONAL_TARGET);
-    setAuthorMode(COMPOSER_AUTHOR_ME);
-    setSelectedDaoId(null);
-    setProposeConfirmOpen(false);
-    setPendingDaoPayload(null);
-    resetGuildState();
-    clearReply();
-    if (opts?.article) {
+  const openPost = useCallback(
+    (opts?: { article?: boolean }) => {
+      setError(null);
+      setTargetId(COMPOSER_PERSONAL_TARGET);
+      if (faceDaoId) {
+        setAuthorMode(COMPOSER_AUTHOR_DAO);
+        setSelectedDaoId(faceDaoId);
+      } else {
+        setAuthorMode(COMPOSER_AUTHOR_ME);
+        setSelectedDaoId(null);
+      }
+      setProposeConfirmOpen(false);
+      setPendingDaoPayload(null);
+      resetGuildState();
+      clearReply();
+      if (opts?.article) {
+        setComposer({
+          mode: 'post',
+          target: null,
+          initialArticleMode: true,
+          skipNewPostDraft: true,
+        });
+        return;
+      }
+      const draft = readComposerThreadDraft(newPostDraftKey);
       setComposer({
         mode: 'post',
         target: null,
-        initialArticleMode: true,
-        skipNewPostDraft: true,
+        ...(draft.length > 0 ? { initialBeats: draft } : {}),
       });
-      return;
-    }
-    const draft = readComposerThreadDraft(newPostDraftKey);
-    setComposer({
-      mode: 'post',
-      target: null,
-      ...(draft.length > 0 ? { initialBeats: draft } : {}),
-    });
-  }, [clearReply, newPostDraftKey, resetGuildState]);
+    },
+    [clearReply, faceDaoId, newPostDraftKey, resetGuildState]
+  );
 
   const openReply = startReply;
 
@@ -636,8 +680,16 @@ export function usePersonalComposer({
       />
       <DaoProposeConfirmSheet
         open={proposeConfirmOpen}
-        title="Propose post as DAO?"
-        body="Council reviews a Call that publishes this post under the DAO account."
+        title={
+          composer.initialArticleMode
+            ? 'Propose article as DAO?'
+            : 'Propose post as DAO?'
+        }
+        body={
+          composer.initialArticleMode
+            ? 'Council reviews a Call that publishes this article under the DAO account.'
+            : 'Council reviews a Call that publishes this post under the DAO account.'
+        }
         eligibility={selectedDaoEligibility}
         eligibilityLoading={
           Boolean(selectedDaoId) && !selectedDaoEligibility && daoAuthorsLoading

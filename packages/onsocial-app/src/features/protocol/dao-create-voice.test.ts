@@ -9,6 +9,7 @@ import {
   DAO_CREATE_DEFAULT_POLICY,
   DAO_CREATE_FORM_ID,
   DAO_CREATE_PUBLISH,
+  DAO_CREATE_PUBLISH_HINT,
   DAO_CREATE_REMOVE_COVER,
   DAO_CREATE_REMOVE_CREST,
   DAO_CREATE_TITLE,
@@ -45,6 +46,11 @@ describe('DAO create Connect voice', () => {
     expect(DAO_CREATE_PUBLISH).toBe('Publish OnSocial profile');
     expect(DAO_CREATE_PUBLISH.toLowerCase()).not.toContain('call');
     expect(DAO_CREATE_PUBLISH.toLowerCase()).not.toContain('bond');
+    expect(DAO_CREATE_PUBLISH_HINT).toBe(
+      'Edit Face · purpose can stay longer'
+    );
+    expect(DAO_CREATE_PUBLISH_HINT.toLowerCase()).toContain('face');
+    expect(DAO_CREATE_PUBLISH_HINT.toLowerCase()).toContain('purpose');
   });
 
   it('hints Edit batch publish as face outcome with two proposals', () => {

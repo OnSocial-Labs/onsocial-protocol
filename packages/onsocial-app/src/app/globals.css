@@ -8023,8 +8023,10 @@ a.os-surface-row,
   /* Connected visitor gestures — even trio: Stand · Endorse · Support.
    * Owner collect — gift · amount · Collect (same slot, when balance > 0). */
   .portfolio-identity-gestures {
-    /* Same arrow size token as `.portfolio-signals` so face arrows match metrics. */
+    /* Same arrow + digit tokens as `.portfolio-signals` so DAO standing
+       matches the person metrics strip. */
     --signals-arrow-size: clamp(0.5625rem, 2.6cqi, 0.625rem);
+    --signals-value-size: clamp(0.62rem, 4.7cqi, 0.92rem);
     container-type: inline-size;
     container-name: portfolio-gestures;
     width: 100%;
@@ -8049,6 +8051,7 @@ a.os-surface-row,
   @supports not (width: 1cqi) {
     .portfolio-identity-gestures {
       --signals-arrow-size: 0.59375rem;
+      --signals-value-size: 0.9rem;
       --gestures-font-size: 0.72rem;
       --gestures-pad-x: 0.55rem;
       --gestures-gap: 0.22rem;
@@ -8142,8 +8145,7 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.92);
   }
 
-  .portfolio-identity-gesture:focus-visible:not(:disabled),
-  .dao-boost-mode-chip:focus-visible {
+  .portfolio-identity-gesture:focus-visible:not(:disabled) {
     outline: none;
     box-shadow: var(
       --os-focus-ring,
@@ -8544,54 +8546,6 @@ a.os-surface-row,
     width: 100%;
     max-width: 20rem;
     margin-inline: auto;
-  }
-
-  .dao-boost-position {
-    display: grid;
-    gap: 0.2rem;
-    margin-bottom: 0.75rem;
-  }
-
-  .dao-boost-position-line {
-    margin: 0;
-    font-size: var(--os-identity-name-size, 0.9375rem);
-    font-weight: 600;
-  }
-
-  .dao-boost-position-meta {
-    margin: 0;
-    font-size: var(--os-stamp-size, 0.75rem);
-    color: var(--muted, inherit);
-    opacity: 0.85;
-  }
-
-  .dao-boost-mode-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    margin-bottom: 0.85rem;
-  }
-
-  .dao-boost-mode-chip {
-    appearance: none;
-    border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-    background: transparent;
-    color: inherit;
-    border-radius: 999px;
-    padding: 0.35rem 0.7rem;
-    font: inherit;
-    font-size: var(--os-identity-meta-size, 0.875rem);
-    cursor: pointer;
-    transition: background 160ms ease;
-  }
-
-  .dao-boost-mode-chip:hover:not(:disabled):not(.is-selected) {
-    background: color-mix(in srgb, currentColor 6%, transparent);
-  }
-
-  .dao-boost-mode-chip.is-selected {
-    border-color: color-mix(in srgb, currentColor 42%, transparent);
-    background: color-mix(in srgb, currentColor 10%, transparent);
   }
 
   .portfolio-boost-periods .os-surface-chip {
@@ -9431,7 +9385,7 @@ a.os-surface-row,
   }
 
   .portfolio-identity-gesture-standing-count .signal-value {
-    font-size: var(--gestures-font-size, 0.72rem);
+    font-size: var(--signals-value-size, 0.9rem);
     font-weight: 700;
     color: inherit;
   }
@@ -12353,7 +12307,10 @@ a.os-surface-row,
     text-transform: none;
   }
 
-  /* DAO org tools — tighter on mobile; trailing · avoids orphaned dots on wrap. */
+  /*
+   * DAO org tools — face mid-shelf (signals slot). Hit matches gestures;
+   * shelf-pull matches person signals → links. Trailing · avoids orphan dots.
+   */
   .portfolio-dao-tools-inline {
     container-type: inline-size;
     display: flex;
@@ -12365,11 +12322,20 @@ a.os-surface-row,
     width: 100%;
     max-width: var(--portfolio-content-width);
     margin: 0;
+    margin-bottom: calc(var(--portfolio-shelf-pull, 0.44rem) * -1);
     font-size: var(--os-stamp-size, 0.75rem);
     font-weight: 500;
     letter-spacing: -0.01em;
     line-height: 1.2;
     color: rgb(var(--fg-rgb) / 0.48);
+    /* Same clamp as `.portfolio-identity-gestures` --gestures-row-height. */
+    --dao-tools-row-height: clamp(1.4rem, 6cqi, 1.65rem);
+  }
+
+  @supports not (width: 1cqi) {
+    .portfolio-dao-tools-inline {
+      --dao-tools-row-height: 1.65rem;
+    }
   }
 
   .portfolio-dao-tools-link {
@@ -12379,12 +12345,13 @@ a.os-surface-row,
     font: inherit;
     font-weight: inherit;
     letter-spacing: inherit;
-    line-height: inherit;
+    line-height: 1;
     cursor: pointer;
-    min-height: 2.25rem;
+    min-height: var(--dao-tools-row-height, 1.65rem);
+    height: var(--dao-tools-row-height, 1.65rem);
     display: inline-flex;
     align-items: center;
-    padding: 0.06rem 0.16rem;
+    padding: 0 0.16rem;
     color: rgb(var(--fg-rgb) / 0.72);
     white-space: nowrap;
     transition: color 160ms ease;
@@ -12407,23 +12374,13 @@ a.os-surface-row,
     outline: none;
   }
 
-  .portfolio-dao-tools-gift {
-    /* Same size formula as `.portfolio-payout-mark-icon` (--payout-mark-size). */
-    width: clamp(0.8125rem, 3.6cqi, 1rem);
-    height: clamp(0.8125rem, 3.6cqi, 1rem);
-    margin-right: 0.24rem;
-    flex-shrink: 0;
-    color: var(--signal-reputation, var(--protocol-green, #22c55e));
-  }
-
   @media (min-width: 390px) {
     .portfolio-dao-tools-inline {
       font-size: var(--os-control-label-compact-size, 0.8125rem);
     }
 
     .portfolio-dao-tools-link {
-      min-height: 2.5rem;
-      padding: 0.08rem 0.22rem;
+      padding: 0 0.22rem;
     }
 
     .portfolio-dao-tools-link:not(:last-child)::after {
@@ -13450,8 +13407,9 @@ a.os-surface-row,
     background: transparent;
   }
 
-  /* Meta shelf — links sit under signals without a tags band. */
-  .portfolio-hero .portfolio-signals + .portfolio-links-scroll {
+  /* Meta shelf — links sit under signals / DAO tools without a tags band. */
+  .portfolio-hero .portfolio-signals + .portfolio-links-scroll,
+  .portfolio-hero .portfolio-dao-tools-inline + .portfolio-links-scroll {
     margin-top: calc(var(--portfolio-shelf-pull, 0.44rem) * -0.45);
     margin-bottom: calc(var(--portfolio-shelf-meta-gap, 0.22rem) * -1);
   }
@@ -39250,6 +39208,7 @@ a.os-surface-row,
     flex: 1 1 auto;
   }
 
+  /* Same quiet muted stamp as protocol Votes / On-chain. */
   .guild-proposal-card-voters-toggle {
     display: inline;
     border: 0;
@@ -39257,11 +39216,11 @@ a.os-surface-row,
     padding: 0;
     background: transparent;
     font: inherit;
+    font-size: var(--os-stamp-size, 0.75rem);
     font-weight: 650;
-    color: rgb(var(--fg-rgb) / 0.58);
+    color: rgb(var(--fg-rgb) / 0.55);
     cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 0.12em;
+    text-decoration: none;
     white-space: nowrap;
   }
 
@@ -43543,11 +43502,11 @@ a.protocol-board-chip {
   font-weight: 700;
 }
 
+/* Quiet meta — no underline (same family as Votes / On-chain / Change type). */
 .protocol-tool.is-ghost {
   background: transparent;
   color: var(--os-surface-muted-strong);
-  text-decoration: underline;
-  text-underline-offset: 0.12em;
+  text-decoration: none;
   padding-inline: 0.35rem;
 }
 
@@ -43601,47 +43560,6 @@ a.protocol-board-chip {
   font-variant-numeric: normal;
 }
 
-.protocol-policy-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.55rem;
-  margin: 0 0 0.15rem;
-}
-
-@media (min-width: 640px) {
-  .protocol-policy-summary {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-}
-
-.protocol-policy-summary-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-width: 0;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid rgb(var(--fg-rgb) / 0.1);
-  border-radius: 0.75rem;
-  background: rgb(var(--fg-rgb) / 0.03);
-}
-
-.protocol-policy-summary-label {
-  font-size: var(--os-stamp-size, 0.75rem);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgb(var(--fg-rgb) / 0.48);
-}
-
-.protocol-policy-summary-value {
-  font-size: var(--os-identity-name-size, 0.9375rem);
-  font-weight: 700;
-  color: rgb(var(--fg-rgb) / 0.9);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .dao-info-lead {
   margin: 0;
   font-size: var(--os-identity-meta-size, 0.875rem);
@@ -43683,7 +43601,8 @@ a.protocol-board-chip {
   box-shadow: var(--protocol-card-status-lip);
 }
 
-.protocol-card.is-expired {
+.protocol-card.is-expired,
+.protocol-card.is-removed {
   --protocol-card-status-lip: inset 0 1px 0
     color-mix(in srgb, var(--protocol-amber) 48%, transparent);
   border-top-color: var(--protocol-amber-border);
@@ -43714,7 +43633,8 @@ a.protocol-board-chip {
     color-mix(in srgb, var(--protocol-red) 62%, transparent);
 }
 
-.protocol-card.is-focused.is-expired {
+.protocol-card.is-focused.is-expired,
+.protocol-card.is-focused.is-removed {
   border-top-color: var(--protocol-amber-border-strong);
   box-shadow: inset 0 1px 0
     color-mix(in srgb, var(--protocol-amber) 62%, transparent);
@@ -43776,7 +43696,8 @@ a.protocol-board-chip {
   color: var(--protocol-red);
 }
 
-.protocol-card-strip-status.is-expired {
+.protocol-card-strip-status.is-expired,
+.protocol-card-strip-status.is-removed {
   color: var(--protocol-amber);
 }
 
@@ -43971,7 +43892,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 }
 
 .protocol-account-chip-name-row .protocol-account-chip-name,
-.dao-create-form .dao-create-publish > span:first-child {
+.dao-create-form .dao-create-publish-copy {
   min-width: 0;
 }
 
@@ -44016,22 +43937,36 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   white-space: pre-wrap;
 }
 
-.protocol-card-description-more {
+/*
+ * Quiet card meta chrome — no underline. Votes / On-chain stay muted stamp.
+ * Show more color/hover lives in feed-meta.css (same reputation ink as posts).
+ */
+.protocol-card-description-more,
+.protocol-card-voters-toggle,
+.protocol-card-onchain {
   align-self: flex-start;
   margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
-  color: rgb(var(--fg-rgb) / 0.55);
   font: inherit;
   font-size: var(--os-stamp-size, 0.75rem);
   font-weight: 650;
   cursor: pointer;
+  text-decoration: none;
 }
 
-.protocol-card-description-more:hover,
-.protocol-card-description-more:focus-visible {
+.protocol-card-voters-toggle,
+.protocol-card-onchain {
+  color: rgb(var(--fg-rgb) / 0.55);
+}
+
+.protocol-card-voters-toggle:hover,
+.protocol-card-voters-toggle:focus-visible,
+.protocol-card-onchain:hover,
+.protocol-card-onchain:focus-visible {
   color: rgb(var(--fg-rgb) / 0.82);
+  outline: none;
 }
 
 .protocol-card-votes {
@@ -44219,25 +44154,6 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   line-height: 1;
 }
 
-.protocol-card-voters-toggle,
-.protocol-card-onchain {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  font: inherit;
-  font-size: var(--os-stamp-size, 0.75rem);
-  font-weight: 650;
-  color: rgb(var(--fg-rgb) / 0.58);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 0.12em;
-}
-
-.protocol-card-voters-toggle:hover,
-.protocol-card-voters-toggle:focus-visible,
-.protocol-card-onchain:hover,
-.protocol-card-onchain:focus-visible,
 .protocol-card-share:hover,
 .protocol-card-share:focus-visible {
   color: rgb(var(--fg-rgb) / 0.82);
@@ -44352,6 +44268,8 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* Focused open — same air under chrome as opening a post. */
+  padding-top: var(--os-post-open-pad-top);
 }
 
 .protocol-card-footer-actions.os-proposal-card-actions {
@@ -44389,52 +44307,19 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   min-height: 2.75rem;
 }
 
+/*
+ * Vote sheet CTAs — app action solids (primary / danger).
+ * Remove keeps danger chrome with expire-amber tokens (not red).
+ */
 .protocol-vote-sheet-actions.protocol-vote-actions
-  .os-sheet-action--primary.is-ready:not(:disabled):not(.is-succeeded),
-.protocol-vote-sheet-actions.protocol-vote-actions
-  .os-sheet-action--primary.is-ready:not(:disabled):not(.is-succeeded):hover {
-  border-color: color-mix(in srgb, var(--protocol-green) 32%, transparent);
-  background: color-mix(in srgb, var(--protocol-green) 10%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  backdrop-filter: blur(12px) saturate(140%);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--protocol-green) 14%, transparent),
-    0 3px 8px -2px color-mix(in srgb, var(--protocol-green) 12%, transparent);
-  color: var(--protocol-green-ink, var(--protocol-green));
-}
-
-.protocol-vote-sheet-actions.protocol-vote-actions
-  .os-sheet-action--primary.is-ready:not(:disabled):not(.is-succeeded):hover {
-  border-color: color-mix(in srgb, var(--protocol-green) 42%, transparent);
-  background: color-mix(in srgb, var(--protocol-green) 14%, transparent);
-  color: var(--protocol-green-ink, var(--protocol-green));
-}
-
-.protocol-action-remove {
-  align-self: flex-start;
-  margin: 0.35rem 0 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: var(--os-stamp-size, 0.75rem);
-  font-weight: 550;
-  color: rgb(var(--fg-rgb) / 0.38);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 0.12em;
-}
-
-.protocol-action-remove:hover:not(:disabled),
-.protocol-action-remove:focus-visible:not(:disabled) {
-  color: rgb(var(--fg-rgb) / 0.58);
-  outline: none;
-}
-
-.protocol-action-remove:disabled {
-  cursor: default;
-  opacity: 1;
-  color: rgb(var(--fg-rgb) / 0.26);
+  .os-sheet-action--danger.protocol-vote-remove {
+  --os-action-danger-solid: var(--protocol-amber, #fbbf24);
+  --os-action-danger-solid-hover: color-mix(
+    in srgb,
+    var(--protocol-amber, #fbbf24) 88%,
+    white
+  );
+  --os-action-danger-solid-ink: #111827;
 }
 
 .protocol-card-act {
@@ -44484,7 +44369,8 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 }
 
 .protocol-pill.is-vote.is-remove,
-.protocol-pill.is-status.is-expired {
+.protocol-pill.is-status.is-expired,
+.protocol-pill.is-status.is-removed {
   background: color-mix(in srgb, var(--protocol-amber) 16%, transparent);
   color: var(--protocol-amber);
 }
@@ -44890,8 +44776,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   line-height: var(--os-field-line-height, 1.35);
 }
 
-.protocol-task-form .guild-field.protocol-compose-amount .os-token-icon,
-.protocol-permission-item input {
+.protocol-task-form .guild-field.protocol-compose-amount .os-token-icon {
   width: 1rem;
   height: 1rem;
 }
@@ -44979,60 +44864,10 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   color: color-mix(in srgb, var(--protocol-red) 82%, transparent);
 }
 
-.protocol-policy-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.55rem;
-  margin: 0 0 0.15rem;
-}
-
-.protocol-policy-summary-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-width: 0;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid rgb(var(--fg-rgb) / 0.1);
-  border-radius: 0.75rem;
-  background: rgb(var(--fg-rgb) / 0.03);
-}
-
-.protocol-policy-summary-label {
-  font-size: var(--os-stamp-size, 0.75rem);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgb(var(--fg-rgb) / 0.48);
-}
-
-.protocol-policy-summary-value {
-  font-size: var(--os-identity-name-size, 0.9375rem);
-  font-weight: 700;
-  color: rgb(var(--fg-rgb) / 0.9);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .protocol-preset-rail {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
-}
-
-.protocol-permission-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.protocol-permission-item {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  font-size: var(--os-identity-meta-size, 0.875rem);
-  font-weight: 600;
-  color: rgb(var(--fg-rgb) / 0.82);
 }
 
 .protocol-compose-note {
@@ -45568,6 +45403,20 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   font-weight: 600;
   text-align: left;
   cursor: pointer;
+}
+
+.dao-create-form .dao-create-publish-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.dao-create-form .dao-create-publish-hint {
+  font-size: var(--os-stamp-size, 0.75rem);
+  font-weight: 500;
+  line-height: 1.35;
+  color: rgb(var(--fg-rgb) / 0.48);
 }
 
 .dao-create-form .dao-create-publish .account-safe-mode-switch {

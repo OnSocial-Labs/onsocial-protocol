@@ -14,6 +14,13 @@ export const PROPOSAL_DESCRIPTION_LIMITS: BoundedNoteLimits = {
   warning: 240,
 };
 
+/** Settings / policy rationale — optional (min 0); same max chrome as Create. */
+export const POLICY_PROPOSAL_DESCRIPTION_LIMITS: BoundedNoteLimits = {
+  min: 0,
+  max: 280,
+  warning: 240,
+};
+
 export function normalizeBoundedNote(value: string): string {
   return value
     .replace(/\r\n?/g, '\n')

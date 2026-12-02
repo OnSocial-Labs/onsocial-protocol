@@ -35,6 +35,7 @@ import {
   type HubAddRosterKind,
 } from '@/features/scarces/hub-add-roster-sheet';
 import { hubCategoryLabel } from '@/features/scarces/hub-categories';
+import type { HubDaoOwnerPropose } from '@/features/scarces/hub-dao-owner';
 import { HubRosterList } from '@/features/scarces/hub-roster-list';
 import {
   hubRosterIsOwnerOnly,
@@ -261,6 +262,7 @@ export function HubCreatorsSheet({
   onClose,
   app,
   manageContext = null,
+  daoPropose = null,
   onRosterChanged,
   onRequestTransfer,
 }: {
@@ -268,6 +270,7 @@ export function HubCreatorsSheet({
   onClose: () => void;
   app: AppView;
   manageContext?: HubRosterManageContext | null;
+  daoPropose?: HubDaoOwnerPropose | null;
   onRosterChanged?: () => void;
   onRequestTransfer?: (accountId: string) => void;
 }) {
@@ -401,6 +404,7 @@ export function HubCreatorsSheet({
           rows={roster}
           profiles={profiles}
           manageContext={manageContext}
+          daoPropose={daoPropose}
           onRosterChanged={onRosterChanged}
           onRequestTransfer={onRequestTransfer}
           onRowNavigate={requestClose}
@@ -434,6 +438,7 @@ export function HubCreatorsSheet({
         appId={app.appId}
         ownerId={app.ownerId}
         occupiedIds={occupiedIds}
+        daoPropose={daoPropose}
         onClose={() => setAddKind(null)}
         onAdded={onRosterChanged}
       />

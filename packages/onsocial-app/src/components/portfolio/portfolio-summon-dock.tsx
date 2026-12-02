@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -30,6 +31,10 @@ import { useOsFaceLeave } from '@/components/providers/os-face-leave-provider';
 import { usePageContentDrawer } from '@/contexts/page-content-drawer-context';
 import { usePortfolioFacePreview } from '@/contexts/portfolio-face-preview-context';
 import { usePortfolioMoodPreview } from '@/contexts/portfolio-mood-preview-context';
+import {
+  getDaoProposalsOverlayOpen,
+  subscribeDaoProposalsOverlayOpen,
+} from '@/features/protocol/dao-proposals-overlay-open';
 import { useDockAutoHide } from '@/hooks/use-dock-auto-hide';
 import { useSummonDockOccupiedHeight } from '@/hooks/use-summon-dock-occupied-height';
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
@@ -65,6 +70,13 @@ export function PortfolioSummonDock({
     closing: pageDrawerClosing,
     scrollNode,
   } = usePageContentDrawer();
+  const daoProposalsOpen = useSyncExternalStore(
+    subscribeDaoProposalsOverlayOpen,
+    getDaoProposalsOverlayOpen,
+    () => false
+  );
+  const concealPageChevron =
+    daoProposalsOpen || (pageDrawerOpen && !pageDrawerClosing);
   const { accountId, isConnected } = useAppWallet();
   const compose = useComposeLauncher();
   const dockRef = useRef<HTMLDivElement>(null);
@@ -175,7 +187,7 @@ export function PortfolioSummonDock({
     (event: ReactPointerEvent<HTMLButtonElement>) => {
       const start = pointerStart.current;
       pointerStart.current = null;
-      if (!start || pageDrawerOpen) return;
+      if (!start || pageDrawerOpen || daoProposalsOpen) return;
 
       const dx = Math.abs(event.clientX - start.x);
       const dy = start.y - event.clientY;
@@ -184,7 +196,7 @@ export function PortfolioSummonDock({
         openPageDrawer();
       }
     },
-    [openPageDrawer, pageDrawerOpen, swipeOpens]
+    [daoProposalsOpen, openPageDrawer, pageDrawerOpen, swipeOpens]
   );
 
   const handleGripClick = useCallback(
@@ -206,7 +218,7 @@ export function PortfolioSummonDock({
         className={`portfolio-summon-dock${osOpen ? ' is-launcher-open' : ''}${
           scrollHidden ? ' is-scroll-hidden' : ''
         }${pageDrawerOpen ? ' is-drawer-overlay' : ''}${
-          pageDrawerOpen && !pageDrawerClosing ? ' is-chevron-concealed' : ''
+          concealPageChevron ? ' is-chevron-concealed' : ''
         }${write ? ' is-writing' : ''}`}
         data-mood={dockMoodId ?? undefined}
         style={dockMoodStyle}
@@ -215,7 +227,7 @@ export function PortfolioSummonDock({
           {write || !swipeOpens ? null : (
             <PortfolioPageContentEntry
               open={pageDrawerOpen}
-              concealed={pageDrawerOpen && !pageDrawerClosing}
+              concealed={concealPageChevron}
               onOpen={openPageDrawer}
             />
           )}

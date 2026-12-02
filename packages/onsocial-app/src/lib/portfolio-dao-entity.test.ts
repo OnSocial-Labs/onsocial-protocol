@@ -4,6 +4,7 @@ import {
   TREASURY_DAO_ACCOUNT,
 } from '@/lib/app-config';
 import {
+  daoBoostProposeAllowed,
   isProtocolFacePairDao,
   resolveProtocolFaceDaoKind,
 } from '@/lib/portfolio-dao-entity';
@@ -24,5 +25,15 @@ describe('resolveProtocolFaceDaoKind', () => {
     expect(
       resolveProtocolFaceDaoKind('some-community.sputnik-dao.testnet')
     ).toBe(null);
+  });
+});
+
+describe('daoBoostProposeAllowed', () => {
+  it('blocks Governance and Treasury only', () => {
+    expect(daoBoostProposeAllowed(GOVERNANCE_DAO_ACCOUNT)).toBe(false);
+    expect(daoBoostProposeAllowed(TREASURY_DAO_ACCOUNT)).toBe(false);
+    expect(
+      daoBoostProposeAllowed('some-community.sputnik-dao.testnet')
+    ).toBe(true);
   });
 });

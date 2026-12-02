@@ -99,8 +99,8 @@ import {
   PROFILE_BIO_LIMIT_WARN,
   PROFILE_BIO_MAX,
   clampFaceEditorInput,
-  clampProfileBioFace,
   profileAboutHasMoreThanFace,
+  seedDaoFaceFromPurpose,
 } from '@/lib/profile-bio-face';
 import {
   parseProfileAboutPhotoRefs,
@@ -184,6 +184,8 @@ export function DaoEditSheet({
   const [aboutOpen, setAboutOpen] = useState(false);
   const { keyboardOpen, panelStyle } = usePageKeyboardLift(open && !aboutOpen);
   const [publishSocial, setPublishSocial] = useState(false);
+  /** False while Face tracks purpose seed; true after the user edits Face. */
+  const [faceTouched, setFaceTouched] = useState(false);
   const [links, setLinks] = useState<ProfileLinksInput>(() =>
     profileLinksInputFromRecord(baseline.links)
   );
@@ -218,6 +220,7 @@ export function DaoEditSheet({
     setPhotos(baseline.photos.map((photo) => ({ ...photo })));
     setAboutOpen(false);
     setPublishSocial(false);
+    setFaceTouched(false);
     setLinks(profileLinksInputFromRecord(baseline.links));
     setLinkErrors({});
     setAvatarFile(null);
@@ -240,10 +243,48 @@ export function DaoEditSheet({
     [avatarPreview, bannerPreview]
   );
 
+  // Config batch: keep Face synced to purpose until the user edits Face.
+  useEffect(() => {
+    if (!open || isSocial || !publishSocial || faceTouched) return;
+    setFace(seedDaoFaceFromPurpose(purpose));
+  }, [open, isSocial, publishSocial, faceTouched, purpose]);
+
   const baselineLinks = useMemo(
     () => profileLinksInputFromRecord(baseline.links),
     [baseline.links]
   );
+
+  const socialFieldsDirty = useMemo(() => {
+    const publishedFace = (branding.description ?? '').trim();
+    const faceBaseline = isSocial ? baseline.face.trim() : publishedFace;
+    return (
+      face.trim() !== faceBaseline ||
+      about.trim() !== baseline.about.trim() ||
+      normalizeProfileLeadInput(lead) !==
+        normalizeProfileLeadInput(baseline.lead) ||
+      aboutAlign !== baseline.aboutAlign ||
+      photos.some(
+        (photo) => Boolean(photo.file) || !isMediaFramePanCentered(photo.pan)
+      ) ||
+      !profileAboutPhotoRefsEqual(
+        photos.map((photo) => photo.ref.trim()).filter(Boolean),
+        baseline.photos.map((photo) => photo.ref)
+      )
+    );
+  }, [
+    about,
+    aboutAlign,
+    baseline.about,
+    baseline.aboutAlign,
+    baseline.face,
+    baseline.lead,
+    baseline.photos,
+    branding.description,
+    face,
+    isSocial,
+    lead,
+    photos,
+  ]);
 
   const isDirty = useMemo(() => {
     const baselineName = baseline.name.trim();
@@ -253,19 +294,8 @@ export function DaoEditSheet({
       (field) => links[field.key].trim() !== baselineLinks[field.key].trim()
     );
     const onSocialDirty = isSocial
-      ? face.trim() !== baseline.face.trim() ||
-        about.trim() !== baseline.about.trim() ||
-        normalizeProfileLeadInput(lead) !==
-          normalizeProfileLeadInput(baseline.lead) ||
-        aboutAlign !== baseline.aboutAlign ||
-        photos.some(
-          (photo) => Boolean(photo.file) || !isMediaFramePanCentered(photo.pan)
-        ) ||
-        !profileAboutPhotoRefsEqual(
-          photos.map((photo) => photo.ref.trim()).filter(Boolean),
-          baseline.photos.map((photo) => photo.ref)
-        )
-      : publishSocial;
+      ? socialFieldsDirty
+      : publishSocial && socialFieldsDirty;
     return (
       name.trim() !== baselineName ||
       purpose.trim() !== baselinePurpose ||
@@ -279,30 +309,21 @@ export function DaoEditSheet({
       !isMediaFramePanCentered(coverPan)
     );
   }, [
-    about,
-    aboutAlign,
     avatarFile,
     avatarRemoved,
     bannerFile,
     bannerRemoved,
+    baseline.name,
+    baseline.purpose,
+    baselineLinks,
     coverPan,
     crestPan,
-    baseline.about,
-    baseline.aboutAlign,
-    baseline.face,
-    baseline.lead,
-    baseline.photos,
-    baseline.purpose,
-    baseline.name,
-    baselineLinks,
-    face,
     isSocial,
-    lead,
     links,
     name,
-    photos,
     publishSocial,
     purpose,
+    socialFieldsDirty,
   ]);
 
   const hasInvalidLinks = useMemo(
@@ -314,7 +335,9 @@ export function DaoEditSheet({
     ? Boolean(eligibility?.canProposeCall)
     : Boolean(eligibility?.canChangeConfig);
   const canBatchSocial = !isSocial && Boolean(eligibility?.canProposeCall);
-  const batchSocial = canBatchSocial && publishSocial;
+  // Toggle alone is not enough — only batch when Face/About would change.
+  const batchSocial =
+    canBatchSocial && publishSocial && socialFieldsDirty;
   const bondCount = batchSocial ? 2 : 1;
 
   const {
@@ -586,9 +609,9 @@ export function DaoEditSheet({
       });
       const confirmed = await trackTransaction({
         txHashes: response.txHashes,
-        submittedMessage: txToastGovPending.actionSubmitted('Change proposal'),
+        submittedMessage: txToastGovPending.actionSubmitted('Profile change'),
         successMessage: txToastGovSuccess.daoChangeConfigProposed,
-        failureMessage: txToastGovError.actionFailed('Change proposal'),
+        failureMessage: txToastGovError.actionFailed('Profile change'),
       });
       if (!confirmed) return;
 
@@ -646,9 +669,10 @@ export function DaoEditSheet({
           disabled={pending}
           placeholder="Short line on the OnSocial page…"
           onFocus={scrollFieldIntoView}
-          onChange={(event) =>
-            setFace(clampFaceEditorInput(event.target.value))
-          }
+          onChange={(event) => {
+            setFaceTouched(true);
+            setFace(clampFaceEditorInput(event.target.value));
+          }}
           className={osFieldBorderedClassName}
         />
       </OsField>
@@ -859,15 +883,15 @@ export function DaoEditSheet({
                       type="button"
                       className="account-action-toggle os-disabled-ink dao-edit-publish"
                       role="switch"
+                      aria-label={DAO_CREATE_PUBLISH}
                       aria-checked={publishSocial}
                       disabled={pending}
                       onClick={() => {
-                        if (!publishSocial) {
-                          setFace(
-                            clampFaceEditorInput(clampProfileBioFace(purpose))
-                          );
-                        }
-                        setPublishSocial((on) => !on);
+                        setPublishSocial((on) => {
+                          if (on) return false;
+                          setFaceTouched(false);
+                          return true;
+                        });
                       }}
                     >
                       <span className="account-action-toggle-copy">

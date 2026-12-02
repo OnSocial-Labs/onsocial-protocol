@@ -22,7 +22,6 @@ import { emitDaoProposalNotifications } from './governance-dao-notification-emit
 
 const SYNC_BATCH_SIZE = 50;
 const BACKFILL_BATCH_PAUSE_MS = 250;
-const LIVE_SYNC_COALESCE_MS = 4_000;
 const OPEN_PROPOSAL_FEED_REFRESH_TTL_MS = 30_000;
 const OPEN_PROPOSAL_BACKGROUND_REFRESH_MS = 60_000;
 const DAO_PROPOSAL_SYNC_SLOW_WARN_MS = 30_000;
@@ -76,16 +75,30 @@ async function loadPersistedProposalSnapshot(
   return cached?.proposalSnapshot ?? null;
 }
 
+function isMissingDaoProposalError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  return /ERR_NO_PROPOSAL|get_proposal|no.?proposal/i.test(msg);
+}
+
 async function fetchAndPersistDaoProposalFromChain(
   daoAccountId: string,
   proposalId: number,
   opts: { publishUpdate?: boolean; emitNotifications?: boolean } = {}
 ): Promise<PersistedDaoProposalSnapshot | null> {
-  const proposal = await viewContractAt<GovernanceDaoProposalRecord>(
-    daoAccountId,
-    'get_proposal',
-    { id: proposalId }
-  );
+  let proposal: GovernanceDaoProposalRecord | null;
+  try {
+    proposal = await viewContractAt<GovernanceDaoProposalRecord>(
+      daoAccountId,
+      'get_proposal',
+      { id: proposalId }
+    );
+  } catch (error) {
+    // Removed proposals are pruned from Sputnik storage.
+    if (isMissingDaoProposalError(error)) {
+      return null;
+    }
+    throw error;
+  }
 
   if (!proposal) {
     return null;
@@ -298,19 +311,8 @@ export async function syncDaoProposalById(
     }
   } else {
     const syncKey = proposalSyncKey(daoAccountId, proposalId);
-    const now = Date.now();
-    const lastSyncedAt = lastLiveSyncAt.get(syncKey) ?? 0;
-
-    if (now - lastSyncedAt < LIVE_SYNC_COALESCE_MS) {
-      const cached = await loadPersistedProposalSnapshot(
-        daoAccountId,
-        proposalId
-      );
-      if (cached) {
-        return cached;
-      }
-    }
-
+    // Coalesce in-flight only — never return a stale DB row for live=true.
+    // Removed proposals are pruned on-chain; a cached InProgress would resurrect them.
     const inFlight = liveSyncInFlight.get(syncKey);
     if (inFlight) {
       return inFlight;

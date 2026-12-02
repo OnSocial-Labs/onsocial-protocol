@@ -84,9 +84,8 @@ function joinClassNames(
  *
  * Sanctioned off-rail recipes (kept for product reasons, do not copy):
  * guild room rail (`guild-feed-filter-list` — re-tap facts + add room),
- * protocol board pills (`dao-workspace-panel` fallback), DAO boost mode
- * chips (`dao-boost-sheet` — bordered form chips), payout kind text filters
- * (`portfolio-payout-kind-filters`).
+ * protocol board pills (`dao-workspace-panel` fallback), payout kind text
+ * filters (`portfolio-payout-kind-filters`).
  */
 export function OsChipRail<TId extends string | null = string>(
   props: OsChipRailProps<TId>

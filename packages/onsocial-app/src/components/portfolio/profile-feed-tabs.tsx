@@ -8,6 +8,7 @@ import {
   MessageRoundIcon,
   NoteTextIcon,
   RepeatIcon,
+  StarMovingIcon,
   StarsCIcon,
 } from '@onsocial/ui';
 import { OsChipRail } from '@/components/os/os-chip-rail';
@@ -27,11 +28,12 @@ export function isProfileFeedTab(
   );
 }
 
-/** Full portfolio rail — feed plus commerce tabs only. */
+/** Full portfolio rail — feed plus commerce / hubs tabs only. */
 export type PortfolioRailTab =
   | ProfileFeedTab
   | 'scarces'
-  | 'collection';
+  | 'collection'
+  | 'hubs';
 
 /** Legacy commerce tabs → unified Scarces drawer. Identity tabs live on the face. */
 export function normalizePortfolioRailTab(
@@ -46,7 +48,8 @@ function isPortfolioRailTab(value: string | null): value is PortfolioRailTab {
   return (
     isProfileFeedTab(value) ||
     value === 'scarces' ||
-    value === 'collection'
+    value === 'collection' ||
+    value === 'hubs'
   );
 }
 
@@ -186,12 +189,14 @@ const PORTFOLIO_RAIL_ITEMS: readonly PortfolioRailItem[] = [
   ...FEED_TAB_ITEMS,
   { id: 'scarces', label: 'Scarces', Icon: StarsCIcon },
   { id: 'collection', label: 'Collectibles', Icon: GiftIcon },
+  { id: 'hubs', label: 'Hubs', Icon: StarMovingIcon },
 ];
 
-/** Commerce tabs only render when the account has content behind them. */
+/** Commerce / hubs tabs only render when the account has content behind them. */
 export interface PortfolioRailAvailability {
   scarces: boolean;
   collection: boolean;
+  hubs: boolean;
 }
 
 /**
@@ -220,7 +225,7 @@ export function resolvePortfolioRailItems(
   });
 }
 
-/** Sticky portfolio rail — feed sections + Scarces / Collectibles. */
+/** Sticky portfolio rail — feed sections + Scarces / Collectibles / Hubs. */
 export function PortfolioRailTabs({
   tab,
   onTabChange,

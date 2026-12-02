@@ -180,7 +180,10 @@ function PortfolioShellPreviewBridge({
                   config={config}
                   mood={committedMood}
                 />
-                <PortfolioPersonalComposer pageAccountId={pageAccountId} />
+                <PortfolioPersonalComposer
+                  pageAccountId={pageAccountId}
+                  isDao={isDao}
+                />
                 <PortfolioDrawerScrollTrigger />
                 <PortfolioPageDock pageAccountId={pageAccountId} />
                 <PageContentDrawer

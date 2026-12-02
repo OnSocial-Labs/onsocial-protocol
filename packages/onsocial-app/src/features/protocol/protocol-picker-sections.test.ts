@@ -126,9 +126,15 @@ describe('buildProtocolPickerActionItems', () => {
         description: 'One',
         section: 'Common',
         disabled: false,
-        trailing: 'Last used',
       },
     ]);
+    expect(rows[0]?.trailing).toMatchObject({
+      type: 'span',
+      props: {
+        className: 'os-surface-row-badge',
+        children: 'Last used',
+      },
+    });
     expect(
       protocolPickerItemLockReason({
         accountId: 'alice.near',

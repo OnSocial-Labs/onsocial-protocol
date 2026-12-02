@@ -3,6 +3,7 @@ import { findProtocolRole } from '@/features/protocol/protocol-create';
 import {
   daoRoleGroupMembers,
   daoRoleMemberThreshold,
+  isEveryoneDaoRole,
 } from '@/features/protocol/protocol-dao-role-kind';
 import type {
   ProtocolDaoPolicy,
@@ -36,7 +37,7 @@ export const PROTOCOL_POLICY_ACTION_OPTIONS: Array<{
     id: 'update_permissions',
     label: 'Permissions',
     group: 'policy',
-    hint: 'Change which proposal kinds a public role can submit.',
+    hint: 'Change which proposal kinds a public role can submit. Council stays under Members.',
   },
   {
     id: 'update_parameters',
@@ -44,12 +45,7 @@ export const PROTOCOL_POLICY_ACTION_OPTIONS: Array<{
     group: 'policy',
     hint: 'Change proposal bond or voting period.',
   },
-  {
-    id: 'update_config',
-    label: 'Config',
-    group: 'policy',
-    hint: 'Change the DAO name and on-chain purpose.',
-  },
+  // Name / purpose ChangeConfig lives on Manage → Edit profile (not Settings).
   {
     id: 'add_role',
     label: 'Add role',
@@ -60,7 +56,7 @@ export const PROTOCOL_POLICY_ACTION_OPTIONS: Array<{
     id: 'remove_role',
     label: 'Remove role',
     group: 'roles',
-    hint: 'Remove a role. Keep at least one full-access role.',
+    hint: 'Remove a role. Keep at least one role that can approve proposals.',
   },
 ];
 
@@ -139,14 +135,22 @@ export const PROTOCOL_ADD_ROLE_ACCESS_OPTIONS: Array<{
   {
     id: 'full_access',
     label: 'Full access',
-    hint: 'Council role with *:* — copies guardians/council membership',
+    hint: 'Council template — copies guardians/council vote rights and membership',
   },
   {
     id: 'custom',
     label: 'Choose permissions',
-    hint: 'Public proposer — copies SOCIAL gate and vote rules',
+    hint: 'Public proposer — SOCIAL gate when present, else Everyone',
   },
 ];
+
+/** Factory DAOs often have no Member gate — still allow Choose permissions. */
+const PROTOCOL_PUBLIC_PROPOSER_FALLBACK_ROLE: ProtocolDaoRole = {
+  name: 'all',
+  kind: 'Everyone',
+  permissions: ['*:AddProposal'],
+  vote_policy: {},
+};
 
 export const PROTOCOL_EDITABLE_PERMISSIONS = [
   { id: 'call:AddProposal', label: 'Function call' },
@@ -233,13 +237,46 @@ export function isFullAccessProtocolRole(role: ProtocolDaoRole): boolean {
   return roleHasWildcardPermissions(role);
 }
 
-function isProtocolCouncilRole(role: ProtocolDaoRole): boolean {
+/** VoteApprove (or *:* ) — removing the last of these locks the DAO. */
+export function protocolRolePermissionCanApprove(permission: string): boolean {
+  if (permission === '*:*') return true;
+  return (
+    permission === '*:VoteApprove' || permission.endsWith(':VoteApprove')
+  );
+}
+
+export function protocolRoleCanApproveProposals(
+  role: ProtocolDaoRole
+): boolean {
+  return (role.permissions ?? []).some(protocolRolePermissionCanApprove);
+}
+
+export function getVoteCapableProtocolRoleIds(
+  policy: ProtocolDaoPolicy | null | undefined
+): string[] {
+  const names =
+    policy?.roles
+      ?.filter(protocolRoleCanApproveProposals)
+      .map((role) => role.name?.trim())
+      .filter((name): name is string => Boolean(name)) ?? [];
+  return [...new Set(names)];
+}
+
+/**
+ * Council-like roles — named council/guardians, full-access Group, or any
+ * Group that can approve (factory council is VoteApprove without `*:*`).
+ */
+export function isProtocolCouncilRole(role: ProtocolDaoRole): boolean {
   const name = role.name?.trim().toLowerCase() ?? '';
   if (name === GUARDIANS_ROLE_ID || name === 'council') return true;
-  return (
+  if (
     roleHasWildcardPermissions(role) &&
     daoRoleGroupMembers(role).length > 0
-  );
+  ) {
+    return true;
+  }
+  if (daoRoleGroupMembers(role).length === 0) return false;
+  return protocolRoleCanApproveProposals(role);
 }
 
 export function isEditableProtocolPolicyRole(role: ProtocolDaoRole): boolean {
@@ -281,9 +318,12 @@ export function getRemoveProtocolPolicyRoleBlockReason(
   if (!normalizedRoleId) return 'Choose a role to remove.';
   const role = findProtocolRole(policy, normalizedRoleId);
   if (!role) return `Role ${normalizedRoleId} is not in DAO policy.`;
-  if (!isFullAccessProtocolRole(role)) return '';
-  if (getFullAccessProtocolRoleIds(policy).length <= 1) {
-    return 'Cannot remove the only full-access role. Add another council role with full access (*:*) first.';
+  // Last VoteApprove / *:* role — factory council has no `*:*` but still votes.
+  if (
+    protocolRoleCanApproveProposals(role) &&
+    getVoteCapableProtocolRoleIds(policy).length <= 1
+  ) {
+    return 'Cannot remove the only role that can approve proposals. Add another council with vote rights first.';
   }
   return '';
 }
@@ -304,6 +344,17 @@ export function findFullAccessProtocolRole(
   return policy?.roles?.find(isFullAccessProtocolRole) ?? null;
 }
 
+/** Prefer named council, then any vote-capable Group (factory default). */
+export function findVoteCapableProtocolRole(
+  policy: ProtocolDaoPolicy | null | undefined
+): ProtocolDaoRole | null {
+  const named =
+    findProtocolRole(policy, GUARDIANS_ROLE_ID) ??
+    findProtocolRole(policy, 'council');
+  if (named && protocolRoleCanApproveProposals(named)) return named;
+  return policy?.roles?.find(protocolRoleCanApproveProposals) ?? null;
+}
+
 export function findDelegatedProposersRole(
   policy: ProtocolDaoPolicy | null | undefined
 ): ProtocolDaoRole | null {
@@ -318,14 +369,30 @@ export function findDelegatedProposersRole(
   );
 }
 
+export function findEveryoneProtocolRole(
+  policy: ProtocolDaoPolicy | null | undefined
+): ProtocolDaoRole | null {
+  const byName = findProtocolRole(policy, 'all');
+  if (byName && isEveryoneDaoRole(byName)) return byName;
+  return policy?.roles?.find(isEveryoneDaoRole) ?? null;
+}
+
 export function resolveAddRoleSourceRole(
   policy: ProtocolDaoPolicy | null | undefined,
   accessMode: ProtocolAddRoleAccessMode
 ): ProtocolDaoRole | null {
   if (accessMode === 'full_access') {
-    return findFullAccessProtocolRole(policy);
+    // Factory council is VoteApprove without `*:*` — still the right template.
+    return (
+      findFullAccessProtocolRole(policy) ?? findVoteCapableProtocolRole(policy)
+    );
   }
-  return findDelegatedProposersRole(policy);
+  // Prefer SOCIAL gate; else Everyone (`all`); else a synthetic Everyone template.
+  return (
+    findDelegatedProposersRole(policy) ??
+    findEveryoneProtocolRole(policy) ??
+    PROTOCOL_PUBLIC_PROPOSER_FALLBACK_ROLE
+  );
 }
 
 export function getAddRoleAccessBlockReason(
@@ -333,15 +400,16 @@ export function getAddRoleAccessBlockReason(
   accessMode: ProtocolAddRoleAccessMode
 ): string {
   if (resolveAddRoleSourceRole(policy, accessMode)) return '';
-  if (accessMode === 'full_access') {
-    return 'No council role in policy to copy full access from.';
-  }
-  return 'No public proposer role in policy to copy the SOCIAL gate from.';
+  // Custom always resolves (Everyone fallback). Full access still needs a council.
+  return 'No council role in policy to copy vote rights from.';
 }
 
 function serializeProtocolRoleKind(
   role: ProtocolDaoRole
-): { Group: string[] } | { Member: string } {
+): 'Everyone' | { Group: string[] } | { Member: string } {
+  if (isEveryoneDaoRole(role)) {
+    return 'Everyone';
+  }
   const group = daoRoleGroupMembers(role);
   if (group.length > 0) {
     return { Group: group };
@@ -353,6 +421,22 @@ function serializeProtocolRoleKind(
   throw new Error(`Role ${role.name ?? 'unknown'} has no supported kind.`);
 }
 
+/** True when the picker selection is every editable propose kind. */
+function isFullEditableProposeSet(permissions: string[]): boolean {
+  if (permissions.length !== PROTOCOL_EDITABLE_PERMISSIONS.length) {
+    return false;
+  }
+  const selected = new Set(permissions);
+  return PROTOCOL_EDITABLE_PERMISSIONS.every((option) =>
+    selected.has(option.id)
+  );
+}
+
+/**
+ * Merge picker edits into on-chain perms.
+ * Full editable set → write `*:AddProposal` so kinds outside the picker
+ * (config / vote policy / remove role) stay open — same as factory `all`.
+ */
 export function preserveNonEditableRolePermissions(
   role: ProtocolDaoRole,
   nextEditablePermissions: string[]
@@ -362,6 +446,9 @@ export function preserveNonEditableRolePermissions(
       !PROTOCOL_EDITABLE_PERMISSION_IDS.has(permission) &&
       permission !== WILDCARD_ADD_PROPOSAL_PERMISSION
   );
+  if (isFullEditableProposeSet(nextEditablePermissions)) {
+    return [...new Set([...preserved, WILDCARD_ADD_PROPOSAL_PERMISSION])];
+  }
   return [...new Set([...preserved, ...nextEditablePermissions])];
 }
 
@@ -375,7 +462,11 @@ export function buildProtocolPolicyParametersPayload(opts: {
     proposal_period?: string;
   } = {};
   if (opts.proposalBondYocto?.trim()) {
-    parameters.proposal_bond = opts.proposalBondYocto.trim();
+    const bond = opts.proposalBondYocto.trim();
+    if (!/^\d+$/.test(bond) || BigInt(bond) <= 0n) {
+      throw new Error('Proposal bond must be greater than zero.');
+    }
+    parameters.proposal_bond = bond;
   }
   if (opts.proposalPeriodNs?.trim()) {
     parameters.proposal_period = opts.proposalPeriodNs.trim();
@@ -459,22 +550,31 @@ export function buildProtocolPolicyAddRolePayload(opts: {
   description?: string;
 }): ProtocolProposalPayload {
   const name = normalizeProtocolRoleName(opts.newRoleName);
+  if (findProtocolRole(opts.policy, name)) {
+    throw new Error(`Role ${name} already exists.`);
+  }
   const accessMode = opts.accessMode ?? 'full_access';
   const source = resolveAddRoleSourceRole(opts.policy, accessMode);
   if (!source) {
     throw new Error(getAddRoleAccessBlockReason(opts.policy, accessMode));
   }
 
-  const permissions = roleHasWildcardPermissions(source)
-    ? (source.permissions ?? ['*:*'])
-    : [...new Set(opts.permissions ?? [])];
+  // Full-access / council template copies the source perms (incl. factory vote).
+  // Custom mode uses the picker set.
+  const permissions =
+    accessMode === 'full_access' || roleHasWildcardPermissions(source)
+      ? (source.permissions ?? ['*:*'])
+      : [...new Set(opts.permissions ?? [])];
   if (permissions.length === 0) {
     throw new Error('Select at least one permission.');
   }
 
-  const accessLabel = roleHasWildcardPermissions(source)
-    ? 'full access'
-    : 'public permissions';
+  const accessLabel =
+    accessMode === 'full_access' || roleHasWildcardPermissions(source)
+      ? roleHasWildcardPermissions(source)
+        ? 'full access'
+        : 'council vote rights'
+      : 'public permissions';
 
   return {
     proposal: {

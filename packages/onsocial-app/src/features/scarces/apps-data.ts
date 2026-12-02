@@ -840,6 +840,59 @@ export function mergeLiveListingCounts(
   });
 }
 
+/** Hubs whose `ownerId` is this account (DAO or person). Indexer-only. */
+export async function fetchAppsOwnedByAccount(
+  ownerId: string,
+  opts: { limit?: number } = {}
+): Promise<AppView[]> {
+  const account = ownerId.trim();
+  if (!account) return [];
+  const limit = opts.limit ?? 40;
+
+  try {
+    const { createReadOnlyOnSocialClient } = await import(
+      '@/lib/create-readonly-onsocial-client'
+    );
+    const client = createReadOnlyOnSocialClient();
+    const res = await client.query.graphql<{
+      scarcesApps: Array<{
+        appId: string;
+        ownerId: string;
+        primarySaleBps: number | null;
+        creatorAccess: string | null;
+        metadata: string | null;
+      }>;
+    }>({
+      query: `query AppsOwnedByAccount($accountId: String!, $limit: Int!) {
+        scarcesApps(
+          where: {ownerId: {_eq: $accountId}}
+          limit: $limit
+          orderBy: [{updatedBlockTimestamp: DESC}]
+        ) {
+          appId
+          ownerId
+          primarySaleBps
+          creatorAccess
+          metadata
+        }
+      }`,
+      variables: { accountId: account, limit },
+    });
+
+    return (res.data?.scarcesApps ?? []).map((row) =>
+      toAppViewFromIndexer({
+        appId: row.appId,
+        ownerId: row.ownerId,
+        primarySaleBps: row.primarySaleBps,
+        creatorAccess: row.creatorAccess,
+        metadata: row.metadata,
+      })
+    );
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Stores the viewer can publish into (owned, moderating, or approved).
  * Indexer-only — used by List-to-store chips, not for ACL enforcement.

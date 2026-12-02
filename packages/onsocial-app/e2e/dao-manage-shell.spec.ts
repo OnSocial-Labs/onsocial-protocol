@@ -105,9 +105,10 @@ test.describe('DAO manage shell', () => {
     ).toBeVisible({
       timeout: 30_000,
     });
+    // Settings is council-only (canPropose) — visitors keep Info.
     await expect(
       manageDialog.getByRole('menuitem', { name: /Settings/ })
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
       manageDialog.getByRole('menuitem', { name: /Info/ })
     ).toBeVisible();
@@ -150,10 +151,10 @@ test.describe('DAO manage shell', () => {
     await expect(info).toBeVisible({ timeout: 30_000 });
     await expect(info).toHaveAttribute('data-sizing', 'hug');
     await expect(
-      info.getByText('On-chain policy snapshot for this board.')
+      info.getByText('On-chain policy for this DAO.')
     ).toBeVisible();
     await expect(
-      info.getByText('Connect a wallet to see your stake position.')
+      info.getByText('Connect a wallet to see your position.')
     ).toBeVisible({ timeout: 30_000 });
   });
 

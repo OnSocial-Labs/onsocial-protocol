@@ -22,8 +22,13 @@ const feedClient = readFileSync(
   'utf8'
 );
 const rail = readFileSync(join(here, 'page-drawer-rail.tsx'), 'utf8');
+const hubs = readFileSync(join(here, 'page-drawer-hubs.tsx'), 'utf8');
 const collection = readFileSync(
   join(here, 'page-drawer-collection.tsx'),
+  'utf8'
+);
+const appsData = readFileSync(
+  join(here, '../../features/scarces/apps-data.ts'),
   'utf8'
 );
 
@@ -207,6 +212,16 @@ describe('page drawer feed inset', () => {
     expect(globalsCss).toMatch(
       /\.page-drawer-scroll-end \{[\s\S]*?height: var\(--portfolio-dock-clearance, 5\.25rem\);/
     );
+  });
+
+  it('renders owned hubs on the Hubs rail tab', () => {
+    expect(rail).toContain("tab === 'hubs'");
+    expect(rail).toContain('PageDrawerHubsPanel');
+    expect(rail).toContain('ownedHubs');
+    expect(hubs).toContain('LauncherMineCard');
+    expect(hubs).toContain('appPath(app.appId)');
+    expect(appsData).toContain('export async function fetchAppsOwnedByAccount');
+    expect(appsData).toContain('where: {ownerId: {_eq: $accountId}}');
   });
 
   it('starts the collectibles preview on the vault row', () => {

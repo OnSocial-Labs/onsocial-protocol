@@ -113,7 +113,9 @@ export function MoodSheet({
             isApplying ||
             isUnlocking ||
             isActive ||
-            (!unlocked && !isAccountOwner)
+            // Person: locked premiums need owner unlock. DAO council: preview
+            // then Propose unlock from treasury (preview bar gates balance).
+            (!unlocked && !isAccountOwner && !proposeOnly)
           }
           aria-current={isActive ? 'true' : undefined}
           onClick={() => {
@@ -157,7 +159,9 @@ export function MoodSheet({
           titleId="mood-sheet-title"
           title={proposeOnly ? 'Propose mood' : 'Moods'}
           subtitle={
-            proposeOnly ? 'Preview, then propose for council.' : undefined
+            proposeOnly
+              ? 'Preview, then propose. Paid moods spend treasury SOCIAL.'
+              : undefined
           }
           onClose={onClose}
           closeAriaLabel="Close moods"

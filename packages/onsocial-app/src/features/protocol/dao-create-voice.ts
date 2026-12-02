@@ -22,6 +22,9 @@ export function daoCreateNearShortHint(nearLabel: string): string {
 /** Optional face publish — same create step, no Call / bond explainer. */
 export const DAO_CREATE_PUBLISH = 'Publish OnSocial profile';
 
+/** Create publish — Face field appears; purpose may stay longer. */
+export const DAO_CREATE_PUBLISH_HINT = 'Edit Face · purpose can stay longer';
+
 /** Edit config batch toggle — Face outcome + honest two-proposal count. */
 export const DAO_EDIT_PUBLISH_HINT = 'Also write Face · two proposals';
 

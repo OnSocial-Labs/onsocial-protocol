@@ -112,6 +112,8 @@ describe('portfolio page entry', () => {
     expect(dock).not.toContain('useChevronFaceClearance');
     expect(dock).not.toContain('useSwipeUpOpen');
     expect(dock).toContain('portfolioSwipeOpensPage');
+    expect(dock).toContain('getDaoProposalsOverlayOpen');
+    expect(dock).toContain('concealPageChevron');
     const trigger = readFileSync(
       join(appSrc, 'components/portfolio/portfolio-drawer-scroll-trigger.tsx'),
       'utf8'

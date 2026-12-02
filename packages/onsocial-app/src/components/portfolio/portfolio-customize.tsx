@@ -91,8 +91,14 @@ export function PortfolioCustomize({
     applyPinnedBook,
     applyPinnedSong,
   } = useApplyPageFace(pageAccountId, config);
-  const { canPropose } = useDaoPageCapability(pageAccountId, isDao);
-  const canEditMood = isAccountOwner || canPropose;
+  const { canPropose, eligibility } = useDaoPageCapability(
+    pageAccountId,
+    isDao
+  );
+  // DAO mood is a Call — gate like Manage → Propose mood / Boost.
+  const canEditMood =
+    isAccountOwner ||
+    (isDao ? Boolean(eligibility?.canProposeCall) : canPropose);
   const canCustomizeFace = isAccountOwner;
 
   const isApplying = isApplyingFace;

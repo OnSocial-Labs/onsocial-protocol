@@ -10,8 +10,6 @@ import {
 } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
-  MultiplyIcon,
-  OsIconAction,
   OsPageSheet,
   OsProposalCardList,
   replaceSheet,
@@ -67,11 +65,14 @@ import { ProtocolCreateSheet } from '@/features/protocol/protocol-create-sheet';
 import { ProtocolDaoInfoSheet } from '@/features/protocol/protocol-dao-info-sheet';
 import { ProtocolProposeKindSheet } from '@/features/protocol/protocol-propose-kind-sheet';
 import {
+  buildProtocolProposalAppId,
+  buildProtocolRemovedFromChainApplication,
   countProtocolApplicationsByFamily,
   countProtocolApplicationsByStatus,
   filterProtocolApplications,
   findProtocolApplicationByProposalId,
   getVisibleProtocolBatch,
+  isProtocolRemovedFromChainPlaceholder,
   proposalDrawerContentReady,
   resolveProposalDrawerBody,
   PROTOCOL_FEED_FAMILY_OPTIONS,
@@ -82,6 +83,7 @@ import {
   upsertProtocolProposalApplication,
 } from '@/features/protocol/protocol-feed-filters';
 import {
+  liveDaoProposalsSearchParams,
   openDaoSubmittedProposal,
   parseProtocolProposalFamily,
 } from '@/features/protocol/protocol-proposal-family';
@@ -127,7 +129,6 @@ import type {
 } from '@/features/protocol/types';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
 import { emptyCopy } from '@/lib/empty-copy';
-import { OsLoadMore } from '@/lib/os-load-more';
 import {
   PROTOCOL_FAMILY_PARAM,
   PROTOCOL_PROPOSAL_PARAM,
@@ -144,10 +145,7 @@ import {
   txToastGovPending,
   txToastGovSuccess,
 } from '@/lib/transaction-toast-copy';
-import {
-  pushBrowserUrl,
-  replaceBrowserUrl,
-} from '@/lib/sync-browser-url-query';
+import { replaceBrowserUrl } from '@/lib/sync-browser-url-query';
 import {
   bumpDaoWorkspacePrefetch,
   readDaoFeedCache,
@@ -165,6 +163,20 @@ const POST_ACTION_REFRESH_MS = 2_000;
 const POST_ACTION_REFRESH_WINDOW_MS = 20_000;
 /** Live filter while typing — same cadence as Market. */
 const SEARCH_DEBOUNCE_MS = 300;
+
+/** Soft feed often returns a new object with the same facts — keep the ref. */
+export function retainProtocolDaoPolicy(
+  prev: ProtocolDaoPolicy | null,
+  next: ProtocolDaoPolicy | null | undefined
+): ProtocolDaoPolicy | null {
+  if (next == null) return prev;
+  if (prev == null || prev === next) return next;
+  try {
+    return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+  } catch {
+    return next;
+  }
+}
 
 /** Tool the Manage sheet can ask `DaoWorkspacePanel` to open. */
 export type DaoWorkspaceTool = 'propose' | 'stake' | 'settings' | 'info' | null;
@@ -245,7 +257,12 @@ export function DaoWorkspacePanel({
   );
   const [votedOnly, setVotedOnly] = useState(false);
   const [focusedProposalId, setFocusedProposalId] = useState<number | null>(
-    () => parseProtocolProposalId(searchParams.get(PROTOCOL_PROPOSAL_PARAM))
+    () =>
+      parseProtocolProposalId(
+        typeof window !== 'undefined'
+          ? liveDaoProposalsSearchParams().get(PROTOCOL_PROPOSAL_PARAM)
+          : searchParams.get(PROTOCOL_PROPOSAL_PARAM)
+      )
   );
   const { accountId, isConnected, connect, getSigningWallet } = useAppWallet();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
@@ -369,52 +386,57 @@ export function DaoWorkspacePanel({
     setSearchDraft(searchQuery);
   }, [searchQuery]);
 
-  useEffect(() => {
+  /**
+   * Filters follow the live address bar (replaceState does not update Next
+   * searchParams). Detail focus is session-owned: card open / raise / dock Back
+   * write it; URL is a projection. Cold open + popstate may adopt from URL —
+   * searchParams churn must never clear an open detail.
+   */
+  const syncFiltersFromLiveUrl = useCallback(() => {
+    const params = liveDaoProposalsSearchParams();
     setStatusFilter(
-      parseProtocolFeedStatus(searchParams.get(PROTOCOL_STATUS_PARAM))
+      parseProtocolFeedStatus(params.get(PROTOCOL_STATUS_PARAM))
     );
     setFamilyFilter(
-      parseProtocolProposalFamily(searchParams.get(PROTOCOL_FAMILY_PARAM))
+      parseProtocolProposalFamily(params.get(PROTOCOL_FAMILY_PARAM))
     );
-    setSearchQuery(
-      parseProtocolSearchQuery(searchParams.get(PROTOCOL_SEARCH_PARAM))
-    );
-    setFocusedProposalId(
-      parseProtocolProposalId(searchParams.get(PROTOCOL_PROPOSAL_PARAM))
-    );
-  }, [searchParams]);
+    setSearchQuery(parseProtocolSearchQuery(params.get(PROTOCOL_SEARCH_PARAM)));
+  }, []);
 
-  // `replaceState` (clear shared proposal) does not update Next searchParams —
-  // re-read the address bar whenever the proposals page opens.
-  useEffect(() => {
-    if (!sheet?.open || typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    setFocusedProposalId(
-      parseProtocolProposalId(params.get(PROTOCOL_PROPOSAL_PARAM))
+  const adoptDetailFromLiveUrl = useCallback(() => {
+    const fromUrl = parseProtocolProposalId(
+      liveDaoProposalsSearchParams().get(PROTOCOL_PROPOSAL_PARAM)
     );
-  }, [sheet?.open]);
+    if (fromUrl != null) {
+      setFocusedProposalId(fromUrl);
+    }
+  }, []);
+
+  const syncFeedFromLiveUrl = useCallback(() => {
+    syncFiltersFromLiveUrl();
+    setFocusedProposalId(
+      parseProtocolProposalId(
+        liveDaoProposalsSearchParams().get(PROTOCOL_PROPOSAL_PARAM)
+      )
+    );
+  }, [syncFiltersFromLiveUrl]);
+
+  useEffect(() => {
+    syncFiltersFromLiveUrl();
+    adoptDetailFromLiveUrl();
+  }, [searchParams, syncFiltersFromLiveUrl, adoptDetailFromLiveUrl]);
+
+  useEffect(() => {
+    if (!sheet?.open) return;
+    syncFiltersFromLiveUrl();
+    adoptDetailFromLiveUrl();
+  }, [sheet?.open, syncFiltersFromLiveUrl, adoptDetailFromLiveUrl]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const syncFromUrl = () => {
-      const params = new URLSearchParams(window.location.search);
-      setStatusFilter(
-        parseProtocolFeedStatus(params.get(PROTOCOL_STATUS_PARAM))
-      );
-      setFamilyFilter(
-        parseProtocolProposalFamily(params.get(PROTOCOL_FAMILY_PARAM))
-      );
-      setSearchQuery(
-        parseProtocolSearchQuery(params.get(PROTOCOL_SEARCH_PARAM))
-      );
-      setFocusedProposalId(
-        parseProtocolProposalId(params.get(PROTOCOL_PROPOSAL_PARAM))
-      );
-    };
-
-    window.addEventListener('popstate', syncFromUrl);
-    return () => window.removeEventListener('popstate', syncFromUrl);
-  }, []);
+    window.addEventListener('popstate', syncFeedFromLiveUrl);
+    return () => window.removeEventListener('popstate', syncFeedFromLiveUrl);
+  }, [syncFeedFromLiveUrl]);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -517,7 +539,6 @@ export function DaoWorkspacePanel({
   const {
     visibleItems: paintedApplications,
     hasMore: hasMorePainted,
-    shownCount: paintedCount,
   } = useMemo(
     () => getVisibleProtocolBatch(filteredApplications, visibleCount),
     [filteredApplications, visibleCount]
@@ -549,9 +570,12 @@ export function DaoWorkspacePanel({
   }, [filteredApplications.length]);
 
   useInfiniteScrollSentinel({
+    scrollRootRef,
     sentinelRef: loadMoreSentinelRef,
     enabled: hasMorePainted && loadState === 'ready',
     onIntersect: loadMorePainted,
+    // Same lead as home — paint the next batch before the footer hits the fold.
+    rootMargin: '1400px 0px',
   });
 
   const feedEndSummary =
@@ -585,7 +609,7 @@ export function DaoWorkspacePanel({
         savedListScrollRef.current = scrollRoot.scrollTop;
       }
       setFocusedProposalId(proposalId);
-      pushBrowserUrl(
+      replaceBrowserUrl(
         daoPortfolioPath(daoAccountId, {
           status: statusFilter,
           family: familyFilter,
@@ -651,7 +675,7 @@ export function DaoWorkspacePanel({
             mergeProtocolFeedApplications(current, cached.applications)
           )
         );
-        setDaoPolicy((prev) => cached.daoPolicy ?? prev);
+        setDaoPolicy((prev) => retainProtocolDaoPolicy(prev, cached.daoPolicy));
         setFeedSyncing(Boolean(cached.syncing));
         setLoadState('ready');
         setLoadError(null);
@@ -669,7 +693,7 @@ export function DaoWorkspacePanel({
             mergeProtocolFeedApplications(current, feed.applications)
           )
         );
-        setDaoPolicy((prev) => feed.daoPolicy ?? prev);
+        setDaoPolicy((prev) => retainProtocolDaoPolicy(prev, feed.daoPolicy));
         setFeedSyncing(Boolean(feed.syncing));
         setLoadState('ready');
 
@@ -934,6 +958,51 @@ export function DaoWorkspacePanel({
     [daoAccountId]
   );
 
+  const markProposalRemovedFromChain = useCallback(
+    (appId: string, proposalId: number) => {
+      setApplications((current) => {
+        const match =
+          current.find((row) => row.app_id === appId) ??
+          findProtocolApplicationByProposalId(current, proposalId);
+        if (!match) return current;
+        // Chain missing (`get_proposal` null) means Sputnik pruned a Removed
+        // proposal — even if indexer/HMR already rewound the row to In review.
+        if (
+          match.protocol_target_method?.trim().toLowerCase() === 'removed'
+        ) {
+          return current;
+        }
+        const placeholder = buildProtocolRemovedFromChainApplication(
+          proposalId,
+          daoAccountId,
+          match
+        );
+        const snapshot = placeholder.governance_proposal?.snapshot;
+        if (snapshot) {
+          recordConfirmedProtocolProposal(daoAccountId, snapshot);
+        }
+        const next = overlayConfirmedProtocolApplications(
+          daoAccountId,
+          current.map((row) =>
+            row.app_id === match.app_id ||
+            protocolApplicationProposalId(row) === proposalId
+              ? placeholder
+              : row
+          )
+        );
+        const cached = readDaoFeedCache(daoAccountId);
+        if (cached) {
+          writeDaoFeedCache(daoAccountId, {
+            ...cached,
+            applications: next,
+          });
+        }
+        return next;
+      });
+    },
+    [daoAccountId]
+  );
+
   const refreshProposalLive = useCallback(
     async (appId: string, proposalId: number) => {
       const refreshed = await fetchProtocolProposal({
@@ -943,12 +1012,77 @@ export function DaoWorkspacePanel({
       });
       if (refreshed.proposal) {
         mergeProposal(appId, refreshed.proposal);
+      } else {
+        // Pruned after Remove — lock a placeholder so feed lag cannot rewind.
+        markProposalRemovedFromChain(appId, proposalId);
       }
-      if (refreshed.daoPolicy) setDaoPolicy(refreshed.daoPolicy);
+      if (refreshed.daoPolicy) {
+        setDaoPolicy((prev) =>
+          retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
+        );
+      }
       return refreshed.proposal;
     },
-    [daoAccountId, mergeProposal]
+    [daoAccountId, markProposalRemovedFromChain, mergeProposal]
   );
+
+  /** Live-check open rows once — pruned Removed ids must not stay In review. */
+  const prunedCheckedRef = useRef(new Set<string>());
+  useEffect(() => {
+    prunedCheckedRef.current = new Set();
+  }, [daoAccountId]);
+
+  useEffect(() => {
+    if (loadState !== 'ready') return;
+    let cancelled = false;
+    const candidates = applications
+      .filter((row) => {
+        const proposalId = protocolApplicationProposalId(row);
+        if (proposalId == null) return false;
+        const key = `${daoAccountId.trim().toLowerCase()}::${proposalId}`;
+        if (prunedCheckedRef.current.has(key)) return false;
+        if (isProtocolRemovedFromChainPlaceholder(row)) {
+          prunedCheckedRef.current.add(key);
+          return false;
+        }
+        const live = resolveLiveProposal(row);
+        return (
+          live != null && !isTerminalProtocolProposalStatus(live.status)
+        );
+      })
+      .slice(0, 25);
+
+    void (async () => {
+      for (const row of candidates) {
+        if (cancelled) return;
+        const proposalId = protocolApplicationProposalId(row);
+        if (proposalId == null) continue;
+        const key = `${daoAccountId.trim().toLowerCase()}::${proposalId}`;
+        prunedCheckedRef.current.add(key);
+        try {
+          const refreshed = await fetchProtocolProposal({
+            daoAccountId,
+            proposalId,
+            live: true,
+          });
+          if (!refreshed.proposal && !cancelled) {
+            markProposalRemovedFromChain(row.app_id, proposalId);
+          }
+        } catch {
+          // Best-effort prune reconcile.
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    applications,
+    daoAccountId,
+    loadState,
+    markProposalRemovedFromChain,
+  ]);
 
   const portfolioFaceRefreshIdsRef = useRef<Set<number>>(new Set());
 
@@ -1025,8 +1159,17 @@ export function DaoWorkspacePanel({
         });
         if (refreshed.proposal) {
           adoptLiveProposal(refreshed.proposal);
+        } else {
+          markProposalRemovedFromChain(
+            buildProtocolProposalAppId(proposalId),
+            proposalId
+          );
         }
-        if (refreshed.daoPolicy) setDaoPolicy(refreshed.daoPolicy);
+        if (refreshed.daoPolicy) {
+        setDaoPolicy((prev) =>
+          retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
+        );
+      }
       } catch {
         // Best-effort — detail shell can show until feed/indexer catches up.
       }
@@ -1034,7 +1177,13 @@ export function DaoWorkspacePanel({
       bumpDaoWorkspacePrefetch(daoAccountId);
       void loadFeed();
     },
-    [adoptLiveProposal, closeAllSheets, daoAccountId, loadFeed]
+    [
+      adoptLiveProposal,
+      closeAllSheets,
+      daoAccountId,
+      loadFeed,
+      markProposalRemovedFromChain,
+    ]
   );
 
   useEffect(() => {
@@ -1046,7 +1195,33 @@ export function DaoWorkspacePanel({
         live: true,
       })
         .then((refreshed) => {
-          if (!refreshed.proposal) return;
+          if (!refreshed.proposal) {
+            setApplications((current) => {
+              const match = findProtocolApplicationByProposalId(
+                current,
+                proposalId
+              );
+              if (!match || isProtocolRemovedFromChainPlaceholder(match)) {
+                return current;
+              }
+              const placeholder = buildProtocolRemovedFromChainApplication(
+                proposalId,
+                daoAccountId,
+                match
+              );
+              const snapshot = placeholder.governance_proposal?.snapshot;
+              if (snapshot) {
+                recordConfirmedProtocolProposal(daoAccountId, snapshot);
+              }
+              return overlayConfirmedProtocolApplications(
+                daoAccountId,
+                current.map((row) =>
+                  row.app_id === match.app_id ? placeholder : row
+                )
+              );
+            });
+            return;
+          }
           setApplications((current) => {
             const match = findProtocolApplicationByProposalId(
               current,
@@ -1072,7 +1247,11 @@ export function DaoWorkspacePanel({
               })
             );
           });
-          if (refreshed.daoPolicy) setDaoPolicy(refreshed.daoPolicy);
+          if (refreshed.daoPolicy) {
+        setDaoPolicy((prev) =>
+          retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
+        );
+      }
           refreshPortfolioFaceIfApproved(
             proposalId,
             overlayConfirmedProtocolProposal(daoAccountId, refreshed.proposal)
@@ -1157,7 +1336,7 @@ export function DaoWorkspacePanel({
                   : 'VoteRemove',
           });
           window.setTimeout(() => setConfirmedVotePulse(null), 3000);
-          navigateToProposalDetail(proposalId);
+          // Stay put — list keeps the pulse on the card; detail is already open.
         } else if (action === 'Finalize') {
           const live = resolveLiveProposal(actionApplication);
           if (live) {
@@ -1165,7 +1344,6 @@ export function DaoWorkspacePanel({
             recordConfirmedProtocolProposal(daoAccountId, optimistic);
             mergeProposal(actionApplication.app_id, optimistic);
           }
-          navigateToProposalDetail(proposalId);
         }
 
         try {
@@ -1201,8 +1379,17 @@ export function DaoWorkspacePanel({
             );
             mergeProposal(actionApplication.app_id, overlaid);
             refreshPortfolioFaceIfApproved(proposalId, overlaid.status);
+          } else if (voteChoice === 'Remove') {
+            markProposalRemovedFromChain(
+              actionApplication.app_id,
+              proposalId
+            );
           }
-          if (refreshed.daoPolicy) setDaoPolicy(refreshed.daoPolicy);
+          if (refreshed.daoPolicy) {
+        setDaoPolicy((prev) =>
+          retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
+        );
+      }
         } catch {
           // soft refresh best-effort
         }
@@ -1239,12 +1426,12 @@ export function DaoWorkspacePanel({
       isConnected,
       connect,
       getSigningWallet,
+      markProposalRemovedFromChain,
       mergeProposal,
       refreshPortfolioFaceIfApproved,
       schedulePostActionProposalRefresh,
       trackTransaction,
       setTxResult,
-      navigateToProposalDetail,
     ]
   );
 
@@ -1265,9 +1452,9 @@ export function DaoWorkspacePanel({
         });
         const confirmed = await trackTransaction({
           txHashes,
-          submittedMessage: txToastGovPending.actionSubmitted('proposal'),
-          successMessage: txToastGovSuccess.actionConfirmed('proposal'),
-          failureMessage: txToastGovError.actionFailed('proposal'),
+          submittedMessage: txToastGovPending.actionSubmitted('Proposal'),
+          successMessage: txToastGovSuccess.actionProposed('Proposal'),
+          failureMessage: txToastGovError.actionFailed('Proposal'),
         });
         if (!confirmed) return;
 
@@ -1284,7 +1471,7 @@ export function DaoWorkspacePanel({
             msg:
               error instanceof Error
                 ? error.message
-                : txToastGovError.actionFailed('proposal'),
+                : txToastGovError.actionFailed('Proposal'),
           });
         }
       } finally {
@@ -1319,11 +1506,9 @@ export function DaoWorkspacePanel({
         });
         const confirmed = await trackTransaction({
           txHashes,
-          submittedMessage:
-            txToastGovPending.actionSubmitted('settings proposal'),
-          successMessage:
-            txToastGovSuccess.actionConfirmed('settings proposal'),
-          failureMessage: txToastGovError.actionFailed('settings proposal'),
+          submittedMessage: txToastGovPending.actionSubmitted('Settings'),
+          successMessage: txToastGovSuccess.actionProposed('Settings'),
+          failureMessage: txToastGovError.actionFailed('Settings'),
         });
         if (!confirmed) return;
 
@@ -1340,7 +1525,7 @@ export function DaoWorkspacePanel({
             msg:
               error instanceof Error
                 ? error.message
-                : txToastGovError.actionFailed('settings proposal'),
+                : txToastGovError.actionFailed('Settings'),
           });
         }
       } finally {
@@ -1623,10 +1808,8 @@ export function DaoWorkspacePanel({
           proposalHref={shareHref}
           confirmedVoteAction={confirmedVoteAction}
           onOpenActions={() => {
+            // Vote / Finalize — drawer only. Card body opens detail.
             setActionAppId(application.app_id);
-            if (proposalId != null) {
-              navigateToProposalDetail(proposalId);
-            }
           }}
           onCopyLink={
             shareHref
@@ -2095,19 +2278,11 @@ export function DaoWorkspacePanel({
           {hasMorePainted || feedEndSummary ? (
             <div className="protocol-feed-load-more">
               {hasMorePainted ? (
-                <>
-                  <div
-                    ref={loadMoreSentinelRef}
-                    className="protocol-feed-sentinel"
-                    aria-hidden
-                  />
-                  <OsLoadMore onClick={loadMorePainted}>
-                    Load more
-                    <span className="protocol-status-count">
-                      {paintedCount}/{filteredApplications.length}
-                    </span>
-                  </OsLoadMore>
-                </>
+                <div
+                  ref={loadMoreSentinelRef}
+                  className="protocol-feed-sentinel"
+                  aria-hidden
+                />
               ) : null}
               {feedEndSummary ? (
                 <p className="protocol-feed-end">{feedEndSummary}</p>
@@ -2122,9 +2297,9 @@ export function DaoWorkspacePanel({
   );
 
   const sheetTitle = sheet?.title ?? 'Proposals';
-  const sheetSubtitle = sheet?.subtitle?.trim() || undefined;
+  // Detail: DAO name only — `#id` already lives on the proposal card.
   const detailTitle =
-    focusedProposalId != null ? `#${focusedProposalId}` : 'Proposal';
+    sheet?.subtitle?.trim() || daoAccountId.trim() || 'Proposal';
 
   return (
     <DaoWorkspaceChromeProvider value={chromeValue}>
@@ -2150,7 +2325,6 @@ export function DaoWorkspacePanel({
         >
           <OsAppScreen
             title={inProposalDetail ? detailTitle : sheetTitle}
-            subtitle={inProposalDetail ? sheetSubtitle : undefined}
             glassChrome
             compactChrome
             scrollTuck="search"
@@ -2158,14 +2332,10 @@ export function DaoWorkspacePanel({
             dockBack
             onDockBack={handleSheetBack}
             backFallbackHref={daoPortfolioPath(daoAccountId)}
-            leading={
-              <OsIconAction
-                ariaLabel={sheet.closeAriaLabel ?? 'Close proposals'}
-                onClick={() => requestCloseSheet?.()}
-              >
-                <MultiplyIcon className="glass-sheet-close-icon" aria-hidden />
-              </OsIconAction>
-            }
+            // List: `null` hides header leave (dock only). Detail: omit so
+            // compactChrome still paints the DAO-name title band — `null` +
+            // no heading/toolbar collapses the nav row entirely.
+            leading={inProposalDetail ? undefined : null}
             moodId={pageMood.moodId}
             moodStyle={pageMood.moodStyle}
             scrollRootRef={scrollRootRef}

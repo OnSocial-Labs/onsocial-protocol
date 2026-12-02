@@ -15,8 +15,11 @@ import {
   mergeProtocolProposalSnapshot,
   shouldAdoptProtocolProposalSnapshot,
   statusLabel,
+  statusTone,
   sumVoteCounts,
+  isHubRegisterAutoDescription,
 } from '@/features/protocol/protocol-card-view';
+import { scarcesContractIdForNetwork } from '@/features/scarces/drop-compose-draft';
 import {
   buildProtocolCreatePayload,
   buildProtocolMemberProposalPayload,
@@ -31,6 +34,8 @@ import {
 import {
   buildProtocolPolicyPayload,
   daysToProposalPeriodNs,
+  getEditableProtocolPolicyRoleOptions,
+  getRemovableProtocolPolicyRoleOptions,
   getRemoveProtocolPolicyRoleBlockReason,
   parseVoteThresholdInputs,
   preserveNonEditableRolePermissions,
@@ -222,6 +227,25 @@ describe('protocol create + stake helpers', () => {
     ]);
 
     expect(
+      preserveNonEditableRolePermissions(
+        {
+          name: 'all',
+          kind: 'Everyone',
+          permissions: ['*:AddProposal'],
+        },
+        [
+          'call:AddProposal',
+          'add_member_to_role:AddProposal',
+          'remove_member_from_role:AddProposal',
+          'vote:AddProposal',
+          'transfer:AddProposal',
+          'policy_add_or_update_role:AddProposal',
+          'policy_update_parameters:AddProposal',
+        ]
+      )
+    ).toEqual(['*:AddProposal']);
+
+    expect(
       buildProtocolPolicyPayload({
         actionId: 'update_permissions',
         policy,
@@ -242,16 +266,17 @@ describe('protocol create + stake helpers', () => {
       },
     });
 
-    expect(getRemoveProtocolPolicyRoleBlockReason(policy, 'guardians')).toMatch(
-      /only full-access role/
+    // proposers also has VoteApprove — either role may be removed.
+    expect(getRemoveProtocolPolicyRoleBlockReason(policy, 'guardians')).toBe(
+      ''
     );
-    expect(() =>
+    expect(
       buildProtocolPolicyPayload({
         actionId: 'remove_role',
         policy,
         removeRoleId: 'guardians',
-      })
-    ).toThrow(/only full-access role/);
+      }).proposal.kind
+    ).toEqual({ ChangePolicyRemoveRole: { role: 'guardians' } });
     expect(
       buildProtocolPolicyPayload({
         actionId: 'remove_role',
@@ -259,6 +284,107 @@ describe('protocol create + stake helpers', () => {
         removeRoleId: 'proposers',
       }).proposal.kind
     ).toEqual({ ChangePolicyRemoveRole: { role: 'proposers' } });
+  });
+
+  it('blocks removing factory council — the only VoteApprove role', () => {
+    const factoryPolicy: ProtocolDaoPolicy = {
+      roles: [
+        {
+          name: 'all',
+          kind: 'Everyone',
+          permissions: ['*:AddProposal'],
+        },
+        {
+          name: 'council',
+          kind: { Group: ['alice.testnet'] },
+          permissions: [
+            '*:AddProposal',
+            '*:VoteApprove',
+            '*:VoteReject',
+            '*:VoteRemove',
+            '*:Finalize',
+          ],
+        },
+      ],
+    };
+    expect(
+      getRemoveProtocolPolicyRoleBlockReason(factoryPolicy, 'council')
+    ).toMatch(/only role that can approve/);
+    expect(getRemovableProtocolPolicyRoleOptions(factoryPolicy)).toEqual([
+      'all',
+    ]);
+    // Permissions picker is public-only — council is vote/Members, not here.
+    expect(getEditableProtocolPolicyRoleOptions(factoryPolicy)).toEqual([
+      'all',
+    ]);
+    expect(() =>
+      buildProtocolPolicyPayload({
+        actionId: 'remove_role',
+        policy: factoryPolicy,
+        removeRoleId: 'council',
+      })
+    ).toThrow(/only role that can approve/);
+  });
+
+  it('rejects duplicate add-role names and zero proposal bond', () => {
+    const policy: ProtocolDaoPolicy = {
+      roles: [
+        {
+          name: 'council',
+          kind: { Group: ['alice.testnet'] },
+          permissions: ['*:VoteApprove', '*:Finalize'],
+        },
+      ],
+    };
+    expect(() =>
+      buildProtocolPolicyPayload({
+        actionId: 'add_role',
+        policy,
+        newRoleName: 'council',
+        addRoleAccessMode: 'full_access',
+      })
+    ).toThrow(/already exists/);
+    expect(() =>
+      buildProtocolPolicyPayload({
+        actionId: 'update_parameters',
+        policy: null,
+        proposalBondYocto: '0',
+      })
+    ).toThrow(/greater than zero/);
+  });
+
+  it('adds a custom public role on factory DAOs without a SOCIAL gate role', () => {
+    const factoryPolicy: ProtocolDaoPolicy = {
+      roles: [
+        {
+          name: 'all',
+          kind: 'Everyone',
+          permissions: ['*:AddProposal'],
+        },
+        {
+          name: 'council',
+          kind: { Group: ['alice.testnet'] },
+          permissions: ['*:VoteApprove', '*:Finalize'],
+        },
+      ],
+    };
+    expect(
+      buildProtocolPolicyPayload({
+        actionId: 'add_role',
+        policy: factoryPolicy,
+        newRoleName: 'writers',
+        addRoleAccessMode: 'custom',
+        addRolePermissions: ['vote:AddProposal', 'transfer:AddProposal'],
+      }).proposal.kind
+    ).toMatchObject({
+      ChangePolicyAddOrUpdateRole: {
+        role: {
+          name: 'writers',
+          kind: 'Everyone',
+          permissions: ['vote:AddProposal', 'transfer:AddProposal'],
+        },
+      },
+    });
   });
 
   it('gates create and settings actions by role permissions', () => {
@@ -447,6 +573,8 @@ describe('protocol card view', () => {
   it('sums votes and labels status', () => {
     expect(sumVoteCounts(proposal.vote_counts, 0)).toBe(1);
     expect(statusLabel('InProgress')).toBe('In review');
+    expect(statusTone('Rejected')).toBe('rejected');
+    expect(statusTone('Removed')).toBe('removed');
   });
 
   it('accepts numeric vote_counts buckets from chain snapshots', () => {
@@ -487,6 +615,74 @@ describe('protocol card view', () => {
     expect(view.votingProgress.totalWeight).toBe(2);
     expect(view.submission).not.toBeNull();
     expect(view.deadline).not.toBeNull();
+  });
+
+  it('collapses hub register body when headline upgrades the auto line', () => {
+    expect(
+      isHubRegisterAutoDescription(
+        'Register hub neon-echo-collective for Test DAO 21.'
+      )
+    ).toBe(true);
+    const args = Buffer.from(
+      JSON.stringify({
+        request: {
+          action: {
+            type: 'register_app',
+            app_id: 'neon-echo-collective',
+            metadata: JSON.stringify({ name: 'Neon Echo Collective' }),
+          },
+        },
+      }),
+      'utf8'
+    ).toString('base64');
+    const hubProposal: ProtocolDaoProposal = {
+      id: 16,
+      proposer: 'alice.testnet',
+      description: 'Register hub neon-echo-collective for Test DAO 21.',
+      kind: {
+        FunctionCall: {
+          receiver_id: scarcesContractIdForNetwork(),
+          actions: [
+            {
+              method_name: 'execute',
+              args,
+              deposit: '1',
+              gas: '100000000000000',
+            },
+          ],
+        },
+      },
+      status: 'InProgress',
+      vote_counts: { council: ['0', '0', '0'] },
+      votes: {},
+      submission_time: String(BigInt(Date.now()) * 1_000_000n),
+    };
+    const view = deriveProtocolProposalView({
+      application: {
+        app_id: 'protocol-proposal-16',
+        label: 'Hub',
+        status: 'pending',
+        description: hubProposal.description,
+        created_at: '1',
+        protocol_kind: 'call',
+        governance_proposal: {
+          proposal_id: 16,
+          status: 'InProgress',
+          description: hubProposal.description,
+          dao_account: GOVERNANCE_DAO_ACCOUNT,
+          tx_hash: null,
+          submitted_at: hubProposal.submission_time,
+          snapshot: hubProposal,
+        },
+      },
+      accountId: 'alice.testnet',
+      daoPolicy: policy,
+    });
+    expect(view.actionBadge).toBe('Hub');
+    expect(view.headline).toBe(
+      'Register hub Neon Echo Collective (neon-echo-collective) for Test DAO 21.'
+    );
+    expect(view.description).toBe(view.headline);
   });
 
   it('blocks a second vote for the same guardian', () => {

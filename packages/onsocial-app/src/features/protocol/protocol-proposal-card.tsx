@@ -221,10 +221,12 @@ export function ProtocolProposalCard({
     Boolean(view.subjectText) ||
     Boolean(view.targetValue) ||
     Boolean(view.targetAccount);
-  const description =
-    view.description && view.description.trim() !== view.headline.trim()
+  // With identity, headline is sr-only — description is the visible title.
+  const description = view.description?.trim()
+    ? hasIdentity || view.description.trim() !== view.headline.trim()
       ? view.description.trim()
-      : null;
+      : null
+    : null;
   const cardNavigable = Boolean(
     interactive && proposalHref && onNavigateToProposal
   );

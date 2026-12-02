@@ -28,7 +28,8 @@ import type {
   StatusResponse,
 } from '@/features/partners/types';
 
-const DAO_ADD_PROPOSAL_GAS = '300000000000000';
+/** Store-only submit — matches app `ADD_PROPOSAL_GAS` (clears High Gas banner). */
+const DAO_ADD_PROPOSAL_GAS = '100000000000000';
 const GOVERNANCE_STAKING_GAS = '80000000000000';
 const GOVERNANCE_TOKEN_TRANSFER_GAS = '100000000000000';
 

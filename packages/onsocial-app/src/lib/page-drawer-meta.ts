@@ -13,7 +13,7 @@ export interface PageDrawerMeta {
   guildCount: number;
   /** Scarces this account has minted (indexed events). */
   scarceMintCount: number;
-  /** Quiet protocol role labels — e.g. Guardian, Council. */
+  /** Quiet protocol role labels — e.g. Everyone, Guardians, Council. */
   daoRoleLabels: string[];
   tags: string[];
 }
@@ -90,7 +90,8 @@ export function formatPageDrawerCredentialsLine(meta: {
 
 export function formatDaoRoleLabel(roleId: string): string {
   const id = roleId.trim().toLowerCase();
-  if (id === 'guardians') return 'Guardian';
+  if (id === 'all') return 'Everyone';
+  if (id === 'guardians') return 'Guardians';
   if (id === 'council') return 'Council';
   if (id === 'delegated_proposers') return 'Proposers';
   if (!id) return '';

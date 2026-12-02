@@ -16,6 +16,7 @@ export const HUB_CREATE_REMOVE_BANNER = 'Remove banner';
 export const HUB_CREATE_REMOVE_LOGO = 'Remove logo';
 export const HUB_CREATE_CONNECT = 'Connect';
 export const HUB_CREATE_SUBMIT = 'Open hub';
+export const HUB_CREATE_PROPOSE = 'Propose hub';
 export const HUB_CREATE_FORM_ID = 'hub-create-form';
 
 export const HUB_CREATE_HELP_TITLE = 'Your hub';

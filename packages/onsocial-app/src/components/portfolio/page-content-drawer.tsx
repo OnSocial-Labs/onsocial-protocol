@@ -17,6 +17,7 @@ import {  GlassSheet,
 import { usePageContentDrawer } from '@/contexts/page-content-drawer-context';
 import { usePortfolioPostPeeks } from '@/contexts/portfolio-post-peeks-context';
 import { usePortfolioShelf } from '@/contexts/portfolio-shelf-context';
+import { PAGE_DRAWER_HUBS_PEEK } from '@/components/portfolio/page-drawer-hubs';
 import { PageDrawerRailPanels } from '@/components/portfolio/page-drawer-rail';
 import {
   PortfolioRailTabs,
@@ -27,26 +28,30 @@ import {
   type PortfolioRailAvailability,
 } from '@/components/portfolio/profile-feed-tabs';
 import { PageJoinedFactsSheet } from '@/components/portfolio/page-joined-facts-sheet';
-import { pageContentDrawerPanelStyle } from '@/lib/moods/resolve';
-import type { ResolvedMood } from '@/lib/moods/types';
+import { fetchOwnedScarcesPage } from '@/features/market/market-listings';
+import { peekOwnedVaultPage } from '@/features/market/owned-vault-cache';
+import {
+  fetchAppsOwnedByAccount,
+  type AppView,
+} from '@/features/scarces/apps-data';
+import type { PublicPageStats } from '@/lib/page-data';
 import {
   formatPageDrawerJoinedLabel,
   type PageDrawerMeta,
 } from '@/lib/page-drawer-meta';
-import type { PublicPageStats } from '@/lib/page-data';
 import type { ProfileCreatedPeek } from '@/lib/fetch-profile-peeks';
-import {
-  EMPTY_PROFILE_STORE,
-  type ProfileStoreShelf,
-} from '@/lib/profile-store-types';
-import { isScarcesTabVisible } from '@/lib/profile-store-available';
-import { fetchOwnedScarcesPage } from '@/features/market/market-listings';
-import { peekOwnedVaultPage } from '@/features/market/owned-vault-cache';
 import {
   PAGE_DRAWER_HOLDINGS_PEEK,
   toPortfolioHoldingPeek,
   type PortfolioHoldingPeek,
 } from '@/lib/portfolio-holdings';
+import { pageContentDrawerPanelStyle } from '@/lib/moods/resolve';
+import type { ResolvedMood } from '@/lib/moods/types';
+import { isScarcesTabVisible } from '@/lib/profile-store-available';
+import {
+  EMPTY_PROFILE_STORE,
+  type ProfileStoreShelf,
+} from '@/lib/profile-store-types';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 /** Covers the face. A short drag snaps back; past the dismiss gap the handle closes it. */
@@ -148,6 +153,10 @@ function PageContentDrawerInner({
   const [holdingsSettled, setHoldingsSettled] = useState(
     () => seedDrawerHoldings(pageAccountId, shelf.holdings).length > 0
   );
+  const [ownedHubsSnap, setOwnedHubsSnap] = useState<{
+    accountId: string;
+    apps: AppView[];
+  } | null>(null);
   const [joinedFactsOpen, setJoinedFactsOpen] = useState(false);
   const sheetOpen = isOpen && !closing;
 
@@ -189,6 +198,27 @@ function PageContentDrawerInner({
     };
   }, [pageAccountId, shelf.holdings]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void fetchAppsOwnedByAccount(pageAccountId, {
+      limit: PAGE_DRAWER_HUBS_PEEK,
+    })
+      .then((apps) => {
+        if (cancelled) return;
+        setOwnedHubsSnap({ accountId: pageAccountId, apps });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setOwnedHubsSnap({ accountId: pageAccountId, apps: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pageAccountId]);
+
+  const ownedHubs =
+    ownedHubsSnap?.accountId === pageAccountId ? ownedHubsSnap.apps : [];
+  const hubsSettled = ownedHubsSnap?.accountId === pageAccountId;
   const holdings =
     shelf.holdings.length > 0 ? shelf.holdings : ownedHoldings;
   const holdingsCount = holdings.length;
@@ -202,8 +232,9 @@ function PageContentDrawerInner({
     () => ({
       scarces: isScarcesTabVisible(storeShelfResolved, createdCount),
       collection: holdingsCount > 0,
+      hubs: ownedHubs.length > 0,
     }),
-    [createdCount, holdingsCount, storeShelfResolved]
+    [createdCount, holdingsCount, ownedHubs.length, storeShelfResolved]
   );
   // Holdings arrive after Back. Keep Collectibles until that list is known.
   const collectionPending =
@@ -211,10 +242,11 @@ function PageContentDrawerInner({
     shelf.holdings.length === 0 &&
     ownedHoldings.length === 0 &&
     !holdingsSettled;
+  const hubsPending = tab === 'hubs' && ownedHubs.length === 0 && !hubsSettled;
   const activeTab = resolvePortfolioRailTab(
     tab,
     availability,
-    collectionPending
+    collectionPending || hubsPending
   );
 
   useEffect(() => {
@@ -276,7 +308,13 @@ function PageContentDrawerInner({
                   tab={activeTab}
                   onTabChange={handleTabChange}
                   availability={availability}
-                  keep={collectionPending ? 'collection' : null}
+                  keep={
+                    collectionPending
+                      ? 'collection'
+                      : hubsPending
+                        ? 'hubs'
+                        : null
+                  }
                   className="page-drawer-rail-tabs"
                 />
               }
@@ -292,6 +330,8 @@ function PageContentDrawerInner({
           storeShelf={storeShelfResolved}
           createdPeeks={createdPeeksResolved}
           holdings={holdings}
+          ownedHubs={ownedHubs}
+          hubsPending={hubsPending}
         />
       </GlassSheet>
 

@@ -26,6 +26,15 @@ describe('DaoManageSheet chrome', () => {
     expect(src).toMatch(/canProposeCall[\s\S]*run\('publish-social'\)/);
   });
 
+  it('gates Boost behind canBoostPropose (off for Governance / Treasury)', () => {
+    expect(src).toContain('canBoostPropose');
+    expect(src).toMatch(/canBoostPropose[\s\S]*run\('boost'\)/);
+  });
+
+  it('hides Settings when the viewer cannot propose', () => {
+    expect(src).toMatch(/canPropose\s*\?[\s\S]*run\('settings'\)/);
+  });
+
   it('hides Propose until this DAO confirms the viewer can propose', () => {
     expect(src).toMatch(/canPropose\s*\?[\s\S]*run\('propose'\)/);
     expect(src).not.toMatch(

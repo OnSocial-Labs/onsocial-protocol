@@ -2,6 +2,10 @@
 
 import { useState } from 'react';
 import { PageDrawerCollectionList } from '@/components/portfolio/page-drawer-collection';
+import {
+  PageDrawerHubsPanel,
+  PageDrawerHubsSkeleton,
+} from '@/components/portfolio/page-drawer-hubs';
 import { PageDrawerScarcesPanel } from '@/components/portfolio/page-drawer-scarces';
 import {
   isProfileFeedTab,
@@ -11,6 +15,7 @@ import {
   ProfileFeedClient,
   type ProfileFeedTab,
 } from '@/features/home/profile-feed-client';
+import type { AppView } from '@/features/scarces/apps-data';
 import type { ProfileCreatedPeek } from '@/lib/fetch-profile-peeks';
 import type { PortfolioHoldingPeek } from '@/lib/portfolio-holdings';
 import type { ProfileStoreShelf as ProfileStoreShelfData } from '@/lib/profile-store-types';
@@ -24,6 +29,8 @@ export interface PageDrawerRailPanelsProps {
   storeShelf: ProfileStoreShelfData;
   createdPeeks: ProfileCreatedPeek[];
   holdings: PortfolioHoldingPeek[];
+  ownedHubs: AppView[];
+  hubsPending?: boolean;
 }
 
 function defaultFeedTab(tab: PortfolioRailTab): ProfileFeedTab {
@@ -40,6 +47,8 @@ export function PageDrawerRailPanels({
   storeShelf,
   createdPeeks,
   holdings,
+  ownedHubs,
+  hubsPending = false,
 }: PageDrawerRailPanelsProps) {
   const feedActive = isProfileFeedTab(tab);
   const [feedVisited, setFeedVisited] = useState(feedActive);
@@ -77,6 +86,13 @@ export function PageDrawerRailPanels({
           pageAccountId={pageAccountId}
           initialHoldings={holdings}
         />
+      ) : null}
+      {tab === 'hubs' ? (
+        hubsPending && ownedHubs.length === 0 ? (
+          <PageDrawerHubsSkeleton />
+        ) : (
+          <PageDrawerHubsPanel hubs={ownedHubs} />
+        )
       ) : null}
 
       <div className="page-drawer-scroll-end" aria-hidden />

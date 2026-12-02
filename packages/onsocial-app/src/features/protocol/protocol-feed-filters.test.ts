@@ -4,6 +4,7 @@ import {
   buildProtocolProposalAppId,
   filterProtocolApplications,
   getVisibleProtocolBatch,
+  buildProtocolRemovedFromChainApplication,
   isProtocolRemovedFromChainPlaceholder,
   proposalDrawerContentReady,
   resolveProposalDrawerBody,
@@ -202,18 +203,46 @@ describe('sortProtocolApplicationsForFeed', () => {
     },
   });
 
-  it('orders newest live proposals first and placeholders last', () => {
+  it('orders by newest proposal id, keeping Removed in sequence', () => {
     const sorted = sortProtocolApplicationsForFeed([
-      placeholder(16),
-      placeholder(17),
+      placeholder(54),
       live(53),
       live(56),
+      placeholder(16),
       live(55),
     ]);
     expect(sorted.map((row) => row.governance_proposal?.proposal_id)).toEqual([
-      56, 55, 53, 17, 16,
+      56, 55, 54, 53, 16,
     ]);
-    expect(isProtocolRemovedFromChainPlaceholder(placeholder(16))).toBe(true);
+    expect(isProtocolRemovedFromChainPlaceholder(placeholder(54))).toBe(true);
+  });
+
+  it('builds a Removed placeholder that keeps the prior description and votes', () => {
+    const prior = live(15);
+    prior.governance_proposal!.description =
+      'Register hub Neon Echo Collective (neon-echo-collective) for Test DAO 21.';
+    prior.governance_proposal!.snapshot = {
+      ...prior.governance_proposal!.snapshot!,
+      description:
+        'Register hub Neon Echo Collective (neon-echo-collective) for Test DAO 21.',
+      status: 'Removed',
+      votes: { 'alice.testnet': 'Remove', 'bob.testnet': 'Remove' },
+      vote_counts: { council: ['0', '0', '2'] },
+    };
+    const built = buildProtocolRemovedFromChainApplication(
+      15,
+      'dao.testnet',
+      prior
+    );
+    expect(isProtocolRemovedFromChainPlaceholder(built)).toBe(true);
+    expect(built.governance_proposal?.status).toBe('Removed');
+    expect(built.governance_proposal?.snapshot?.votes).toEqual({
+      'alice.testnet': 'Remove',
+      'bob.testnet': 'Remove',
+    });
+    expect(built.governance_proposal?.description).toContain(
+      'Neon Echo Collective'
+    );
   });
 });
 

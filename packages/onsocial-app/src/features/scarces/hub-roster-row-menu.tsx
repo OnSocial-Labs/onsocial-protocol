@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   CopyIcon,
   DotsVerticalIcon,
@@ -16,7 +17,13 @@ import {
 } from '@/components/ui/action-drawer';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWalletActions } from '@/contexts/app-wallet-context';
+import { buildDaoHubRosterProposalPayload } from '@/features/protocol/dao-hub-scarces-proposal';
 import { executeHubRosterAction } from '@/features/scarces/execute-hub-roster-action';
+import type { HubDaoOwnerPropose } from '@/features/scarces/hub-dao-owner';
+import {
+  HubDaoProposeConfirmSheet,
+  landHubDaoProposed,
+} from '@/features/scarces/hub-dao-propose-confirm';
 import {
   hubRosterActionConfirmCopy,
   hubRosterRowActions,
@@ -26,7 +33,9 @@ import {
 } from '@/features/scarces/hub-roster-row-actions';
 import type { HubRosterRow } from '@/features/scarces/hub-roster';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
+import { submitHubDaoProposal } from '@/features/scarces/submit-hub-dao-proposal';
 import { displayName, fallbackLabel } from '@/lib/profile-display';
+import { txToastGovError } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { hubRosterTransactionToastForAction } from '@/features/scarces/hub-roster-transaction-toast';
 
@@ -50,6 +59,7 @@ interface HubRosterRowMenuProps {
   appId: string;
   row: HubRosterRow;
   manageContext: HubRosterManageContext;
+  daoPropose?: HubDaoOwnerPropose | null;
   memberLabel?: string | null;
   onActionComplete?: (input: {
     accountId: string;
@@ -62,10 +72,12 @@ export function HubRosterRowMenu({
   appId,
   row,
   manageContext,
+  daoPropose = null,
   memberLabel,
   onActionComplete,
   onRequestTransfer,
 }: HubRosterRowMenuProps) {
+  const router = useRouter();
   const { getSigningWallet } = useAppWalletActions();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const [open, setOpen] = useState(false);
@@ -75,6 +87,7 @@ export function HubRosterRowMenu({
   );
   const [pending, setPending] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const proposingAsDao = Boolean(daoPropose);
 
   const sheetOpen = open && !closing;
   const actions = hubRosterRowActions(row, manageContext);
@@ -123,12 +136,49 @@ export function HubRosterRowMenu({
 
   const handleConfirm = useCallback(async () => {
     if (!confirmAction || pending) return;
+    if (
+      confirmAction.id === 'copy-handle' ||
+      confirmAction.id === 'transfer-ownership'
+    ) {
+      return;
+    }
 
     setPending(true);
     try {
+      const { accountId, wallet } = await getSigningWallet();
+      if (daoPropose) {
+        const payload = buildDaoHubRosterProposalPayload({
+          appId,
+          accountId: row.accountId,
+          actionId: confirmAction.id,
+        });
+        const result = await submitHubDaoProposal({
+          daoAccountId: daoPropose.daoAccountId,
+          accountId,
+          wallet,
+          payload,
+          actionLabel: 'Hub roster',
+          trackTransaction,
+        });
+        if (result.confirmed) {
+          onActionComplete?.({
+            accountId: row.accountId,
+            actionId: confirmAction.id,
+          });
+          setConfirmAction(null);
+          setClosing(false);
+          setOpen(false);
+          landHubDaoProposed(
+            router,
+            daoPropose.daoAccountId,
+            result.proposalId
+          );
+        }
+        return;
+      }
+
       // Scarces hub roster needs wallet broadcast + 1 yocto — not the core
       // FunctionCall session (receiver is core.onsocial.*, cannot attach NEAR).
-      const { accountId, wallet } = await getSigningWallet();
       const client = createAppScarcesWalletClient(accountId, wallet);
       const { txHashes } = await executeHubRosterAction(client, {
         appId,
@@ -158,7 +208,9 @@ export function HubRosterRowMenu({
         msg:
           cause instanceof Error && cause.message.trim()
             ? cause.message
-            : hubRosterTransactionToastForAction(confirmAction.id).failure,
+            : daoPropose
+              ? txToastGovError.actionFailed('Hub roster')
+              : hubRosterTransactionToastForAction(confirmAction.id).failure,
       });
     } finally {
       setPending(false);
@@ -166,9 +218,11 @@ export function HubRosterRowMenu({
   }, [
     appId,
     confirmAction,
+    daoPropose,
     getSigningWallet,
     onActionComplete,
     pending,
+    router,
     row.accountId,
     setTxResult,
     trackTransaction,
@@ -220,25 +274,39 @@ export function HubRosterRowMenu({
         closeAriaLabel="Close menu"
         items={menuItems}
       />
-      <ActionDrawer
-        open={confirmAction != null && confirmCopy != null}
-        stack="auto"
-        onClose={resetConfirm}
-        label={confirmCopy?.title ?? menuLabel}
-        copy={whoLabel}
-        closeAriaLabel="Close"
-      >
-        {confirmAction && confirmCopy ? (
-          <OsActionDrawerConfirm
-            body={confirmCopy.subtitle}
-            confirmLabel={confirmCopy.confirmLabel}
-            pending={pending}
-            pendingLabel="Updating…"
-            onConfirm={() => void handleConfirm()}
-            onCancel={resetConfirm}
-          />
-        ) : null}
-      </ActionDrawer>
+      {!proposingAsDao ? (
+        <ActionDrawer
+          open={confirmAction != null && confirmCopy != null}
+          stack="auto"
+          onClose={resetConfirm}
+          label={confirmCopy?.title ?? menuLabel}
+          copy={whoLabel}
+          closeAriaLabel="Close"
+        >
+          {confirmAction && confirmCopy ? (
+            <OsActionDrawerConfirm
+              body={confirmCopy.subtitle}
+              confirmLabel={confirmCopy.confirmLabel}
+              pending={pending}
+              pendingLabel="Updating…"
+              onConfirm={() => void handleConfirm()}
+              onCancel={resetConfirm}
+            />
+          ) : null}
+        </ActionDrawer>
+      ) : daoPropose && confirmAction && confirmCopy ? (
+        <HubDaoProposeConfirmSheet
+          open
+          title={`Propose ${confirmCopy.confirmLabel.toLowerCase()}?`}
+          body={confirmCopy.subtitle}
+          daoPropose={daoPropose}
+          pending={pending}
+          onDiscard={resetConfirm}
+          onPropose={() => {
+            void handleConfirm();
+          }}
+        />
+      ) : null}
 
       {copyError ? (
         <p className="guild-member-row-menu-error" role="alert">

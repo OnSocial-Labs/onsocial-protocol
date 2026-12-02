@@ -6,6 +6,11 @@ import {
 import { CORE_CONTRACT } from '@/lib/app-near-contract';
 import { yoctoToNear } from '@/lib/app-near-rpc';
 import { yoctoToSocial } from '@/lib/format-social-balance';
+import { scarcesContractIdForNetwork } from '@/features/scarces/drop-compose-draft';
+import {
+  formatDaoHubRegisterDescription,
+  hubNameFromMetadata,
+} from '@/features/protocol/dao-hub-scarces-proposal';
 import {
   protocolProposalFamilyFromBadge,
   type ProtocolProposalFamily,
@@ -247,6 +252,115 @@ function isCoreContract(accountId: string | null): boolean {
   return accountId.trim().toLowerCase() === CORE_CONTRACT.toLowerCase();
 }
 
+function isScarcesContract(accountId: string | null): boolean {
+  if (!accountId) return false;
+  return (
+    accountId.trim().toLowerCase() ===
+    scarcesContractIdForNetwork().trim().toLowerCase()
+  );
+}
+
+type ScarcesHubExecuteAction = {
+  type: string | null;
+  appId: string | null;
+  hubName: string | null;
+};
+
+/** Nested scarces `execute` → `{ request: { action } }` for DAO-owned hubs. */
+function readScarcesHubExecuteAction(
+  args: Record<string, unknown> | null
+): ScarcesHubExecuteAction {
+  const empty = { type: null, appId: null, hubName: null };
+  if (!args) return empty;
+  const request =
+    args.request && typeof args.request === 'object' && !Array.isArray(args.request)
+      ? (args.request as Record<string, unknown>)
+      : null;
+  const action =
+    request?.action &&
+    typeof request.action === 'object' &&
+    !Array.isArray(request.action)
+      ? (request.action as Record<string, unknown>)
+      : args.action && typeof args.action === 'object' && !Array.isArray(args.action)
+        ? (args.action as Record<string, unknown>)
+        : null;
+  if (!action) return empty;
+  const type = readStringField(action, 'type');
+  const appId =
+    readStringField(action, 'app_id') ?? readStringField(action, 'appId');
+  const metadata =
+    readStringField(action, 'metadata') ??
+    (typeof action.metadata === 'string' ? action.metadata : null);
+  return {
+    type,
+    appId,
+    hubName: hubNameFromMetadata(metadata),
+  };
+}
+
+/** Keep `for {DAO}.` from an on-chain register line when upgrading the headline. */
+function daoLabelFromRegisterDescription(
+  line: string | null | undefined
+): string | null {
+  if (!line?.trim()) return null;
+  const match = /^Register hub .+ for (.+)\.$/i.exec(line.trim());
+  const label = match?.[1]?.trim();
+  return label || null;
+}
+
+function scarcesHubActionHeadline(
+  action: ScarcesHubExecuteAction,
+  onChainDescription: string | null
+): string {
+  const fromChain = firstDescriptionLine(onChainDescription);
+  const appId = action.appId?.trim() || null;
+  const name = action.hubName?.trim() || null;
+
+  // Register: prefer Call metadata name over a weak slug-only on-chain line.
+  if (action.type === 'register_app' && (name || appId)) {
+    return formatDaoHubRegisterDescription({
+      appId: appId || 'hub',
+      hubName: name,
+      daoLabel: daoLabelFromRegisterDescription(fromChain) ?? undefined,
+    });
+  }
+
+  if (fromChain) return fromChain;
+
+  switch (action.type) {
+    case 'set_app_config':
+      return name && appId
+        ? `Update hub ${name} (${appId}).`
+        : appId
+          ? `Update hub ${appId}.`
+          : 'Update hub';
+    case 'transfer_app_ownership':
+      return appId ? `Transfer hub ${appId}.` : 'Transfer hub';
+    case 'add_moderator':
+      return appId ? `Add moderator on hub ${appId}.` : 'Add hub moderator';
+    case 'remove_moderator':
+      return appId ? `Remove moderator on hub ${appId}.` : 'Remove hub moderator';
+    case 'add_approved_creator':
+      return appId ? `Add creator on hub ${appId}.` : 'Add hub creator';
+    case 'remove_approved_creator':
+      return appId ? `Remove creator on hub ${appId}.` : 'Remove hub creator';
+    case 'decline_publish_request':
+      return appId
+        ? `Decline publish request on hub ${appId}.`
+        : 'Decline hub publish request';
+    case 'block_publish_requester':
+      return appId
+        ? `Block publish requester on hub ${appId}.`
+        : 'Block hub publish requester';
+    case 'unblock_publish_requester':
+      return appId
+        ? `Unblock publish requester on hub ${appId}.`
+        : 'Unblock hub publish requester';
+    default:
+      return appId ? `Hub action on ${appId}` : 'Hub action';
+  }
+}
+
 function isSocialSpendContract(accountId: string | null): boolean {
   if (!accountId) return false;
   return (
@@ -312,7 +426,9 @@ function getFunctionCallShape(kind: Record<string, unknown> | undefined): {
   executeSetKeys: string[];
   config: Record<string, unknown> | null;
   seasonLabel: string | null;
+  scarcesHubAction: ScarcesHubExecuteAction;
 } {
+  const emptyScarces = { type: null, appId: null, hubName: null };
   const empty = {
     receiverId: null,
     methodName: null,
@@ -327,6 +443,7 @@ function getFunctionCallShape(kind: Record<string, unknown> | undefined): {
     executeSetKeys: [] as string[],
     config: null,
     seasonLabel: null,
+    scarcesHubAction: emptyScarces,
   };
   const functionCall = kind?.FunctionCall;
   if (!functionCall || typeof functionCall !== 'object') return empty;
@@ -379,6 +496,7 @@ function getFunctionCallShape(kind: Record<string, unknown> | undefined): {
     config,
     seasonLabel:
       readStringField(args, 'label') ?? readStringField(config, 'label'),
+    scarcesHubAction: readScarcesHubExecuteAction(args),
   };
 }
 
@@ -818,6 +936,31 @@ export function deriveProtocolProposalPresentation({
           showProposerSeparately: false,
         });
       }
+    }
+
+    if (
+      isScarcesContract(shape.receiverId) &&
+      shape.methodName === 'execute' &&
+      shape.scarcesHubAction.type
+    ) {
+      const hubAppId = shape.scarcesHubAction.appId;
+      return finish({
+        headline: scarcesHubActionHeadline(
+          shape.scarcesHubAction,
+          onChainDescription
+        ),
+        actionBadge: 'Hub',
+        targetKind: null,
+        targetValue: null,
+        targetAccountId: null,
+        subjectAccount: hubAppId ?? normalizedProposer,
+        subjectEyebrow: hubAppId
+          ? 'Hub'
+          : normalizedProposer
+            ? 'Proposer'
+            : null,
+        showProposerSeparately: Boolean(normalizedProposer && hubAppId),
+      });
     }
 
     return finish({

@@ -14,32 +14,49 @@ import {
   type FormEvent,
 } from 'react';
 import type { BoostLockPeriod } from '@onsocial/sdk/advanced';
-import {
-  OsField,
-  OsSheetAction,
-  OsSheetActions,
-  osFieldBorderedClassName,
-} from '@onsocial/ui';
+import { GlassSheet, osGestureSheetBodyClassName } from '@onsocial/ui';
+import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { ListLoadError } from '@/components/panels/list-load-error';
-import { DaoPageSlideOverScreen } from '@/features/protocol/dao-page-slide-over-screen';
+import { SheetChromeHeader } from '@/components/panels/sheet-chrome-header';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWalletActions } from '@/contexts/app-wallet-context';
 import { usePortfolioMoodPreviewOptional } from '@/contexts/portfolio-mood-preview-context';
+import { BoostNetworkPulse } from '@/features/boost/boost-network-pulse';
 import {
   BOOST_CLAIM_DUST_YOCTO,
   BOOST_DEFAULT_LOCK_MONTHS,
   BOOST_LOCK_PERIOD_OPTIONS,
   BOOST_MIN_LOCK_SOCIAL_LABEL,
   BOOST_MIN_LOCK_YOCTO,
+  applyLockBonus,
   fetchWalletSocialBalanceYocto,
+  formatBoostSharePercent,
   formatTimeRemainingLabel,
   formatUnlockDateLabel,
+  formatYoctoSocialFixed,
   isLongerLockPeriod,
   longerLockPeriodOptions,
   lockPeriodOption,
+  parseYoctoOrZero,
+  previewBoostSharePercent,
+  previewUnlockDateLabel,
   resolveCurrentLockMonths,
 } from '@/features/boost/boost-position';
+import {
+  BoostAmountField,
+  BoostLiveClaimableAmount,
+  BoostModeSlot,
+  BoostSheetLoadingSkeleton,
+} from '@/features/boost/boost-sheet-ui';
+import { useBoostNetworkPulse } from '@/features/boost/use-boost-network';
 import { useBoostPosition } from '@/features/boost/use-boost-position';
+import { LeaderboardChartAction } from '@/features/leaderboard/leaderboard-chart-action';
+import {
+  CommerceSheetFooter,
+  type CommerceSheetFooterState,
+} from '@/features/scarces/commerce-sheet-footer';
+import { useCommerceSheetKeyboard } from '@/features/scarces/commerce-sheet-keyboard';
+import { useSocialTokenIcon } from '@/hooks/use-social-token-icon';
 import {
   buildDaoBoostCollectProposalPayload,
   buildDaoBoostExtendProposalPayload,
@@ -53,10 +70,12 @@ import { submitProtocolProposal } from '@/features/protocol/protocol-create';
 import type { ProtocolGovernanceEligibility } from '@/features/protocol/protocol-eligibility';
 import { finalizeAmountInput, normalizeAmountInput } from '@/lib/amount-input';
 import { bumpDaoWorkspacePrefetch } from '@/lib/dao-workspace-prefetch';
+import { daoBoostProposeAllowed } from '@/lib/portfolio-dao-entity';
 import {
   formatSocialCompact,
   yoctoToSocial,
 } from '@/lib/format-social-balance';
+import { supportSheetPanelStyle } from '@/lib/moods/resolve';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
   SOCIAL_SPEND_AMOUNT_INPUT_DECIMALS,
@@ -104,21 +123,36 @@ export function DaoBoostSheet({
   onProposed?: (proposalId: number | null) => void;
 }) {
   const formId = useId();
+  const titleId = useId();
+  const [closing, setClosing] = useState(false);
   const { getSigningWallet } = useAppWalletActions();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const moodPreview = usePortfolioMoodPreviewOptional();
+  const mood = moodPreview?.effectiveMood ?? null;
+  // Governance / Treasury must not mount Propose Boost (fairness gate).
+  const sheetOpen = open && !closing && daoBoostProposeAllowed(daoAccountId);
+  const { keyboardStyle, keyboardOpen } = useCommerceSheetKeyboard(sheetOpen);
+  const panelStyle = useMemo((): CSSProperties | undefined => {
+    const moodStyle = mood
+      ? (supportSheetPanelStyle(mood.cssVars) as CSSProperties)
+      : undefined;
+    if (!moodStyle && !keyboardStyle) return undefined;
+    return { ...moodStyle, ...keyboardStyle };
+  }, [keyboardStyle, mood]);
   const {
     loaded,
     status,
     hasPosition,
     lockedYocto,
     claimableYocto,
+    ratePerSecondYocto,
     canUnlock,
     account,
     lockStatus,
     refresh,
-    resetLiveCounterAfterClaim,
   } = useBoostPosition(daoAccountId, { live: open });
+  const network = useBoostNetworkPulse(sheetOpen);
+  const socialIcon = useSocialTokenIcon();
 
   const [mode, setMode] = useState<DaoBoostMode>('lock');
   const [amountInput, setAmountInput] = useState('');
@@ -136,6 +170,10 @@ export function DaoBoostSheet({
 
   const currentLockMonths = resolveCurrentLockMonths(account, lockStatus);
   const extendOptions = longerLockPeriodOptions(currentLockMonths);
+
+  useEffect(() => {
+    if (open) setClosing(false);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -247,6 +285,7 @@ export function DaoBoostSheet({
                 : `Lock ${amountLabel} SOCIAL for ${period} from the DAO treasury into Boost.`,
             actionLabel: 'DAO Boost',
             payload: buildDaoBoostLockProposalPayload({
+              daoAccountId,
               amountYocto: amountYocto.toString(),
               months: lockMonths,
               daoLabel: daoName,
@@ -270,6 +309,7 @@ export function DaoBoostSheet({
             body: `Collect ${claimLabel} SOCIAL Boost rewards into the DAO wallet.`,
             actionLabel: 'DAO Boost collect',
             payload: buildDaoBoostCollectProposalPayload({
+              daoAccountId,
               daoLabel: daoName,
               amountLabel: claimLabel,
             }),
@@ -286,7 +326,10 @@ export function DaoBoostSheet({
             title: 'Propose unlock?',
             body: `Unlock the DAO Boost position and return principal to the DAO wallet.`,
             actionLabel: 'DAO Boost unlock',
-            payload: buildDaoBoostUnlockProposalPayload({ daoLabel: daoName }),
+            payload: buildDaoBoostUnlockProposalPayload({
+              daoAccountId,
+              daoLabel: daoName,
+            }),
           });
         },
       };
@@ -300,7 +343,10 @@ export function DaoBoostSheet({
             title: 'Propose renew?',
             body: `Renew the DAO Boost lock for another period of the same length.`,
             actionLabel: 'DAO Boost renew',
-            payload: buildDaoBoostRenewProposalPayload({ daoLabel: daoName }),
+            payload: buildDaoBoostRenewProposalPayload({
+              daoAccountId,
+              daoLabel: daoName,
+            }),
           });
         },
       };
@@ -324,6 +370,7 @@ export function DaoBoostSheet({
             body: `Extend the DAO Boost lock to ${lockPeriodOption(extendMonths)?.label ?? `${extendMonths} months`}.`,
             actionLabel: 'DAO Boost extend',
             payload: buildDaoBoostExtendProposalPayload({
+              daoAccountId,
               months: extendMonths,
               daoLabel: daoName,
             }),
@@ -351,19 +398,14 @@ export function DaoBoostSheet({
         submittedMessage: txToastGovPending.actionSubmitted(
           confirm.actionLabel
         ),
-        successMessage:
-          txToastGovSuccess.actionConfirmed(`${confirm.actionLabel} proposal`) +
-          ' Approve to execute.',
-        failureMessage: txToastGovError.actionFailed(
-          `${confirm.actionLabel} proposal`
-        ),
+          successMessage: txToastGovSuccess.actionProposed(confirm.actionLabel),
+        failureMessage: txToastGovError.actionFailed(confirm.actionLabel),
       });
       if (confirmed) {
         bumpDaoWorkspacePrefetch(daoAccountId);
         setConfirm(null);
-        if (mode === 'collect' || mode === 'unlock') {
-          resetLiveCounterAfterClaim();
-        }
+        // Chain collect waits for approve/execute — sheet open / leave
+        // Proposals takes truth via allowDecrease (not here at propose).
         await refresh();
         onProposed?.(response.proposalId);
       }
@@ -374,7 +416,7 @@ export function DaoBoostSheet({
         msg:
           cause instanceof Error
             ? cause.message
-            : txToastGovError.actionFailed('DAO Boost proposal'),
+            : txToastGovError.actionFailed('Boost'),
       });
     } finally {
       setPending(false);
@@ -386,253 +428,504 @@ export function DaoBoostSheet({
     footer?.onClick();
   };
 
-  const showAmountForm = mode === 'lock' || mode === 'increase';
-  const showPeriodForNewLock = mode === 'lock';
-  const subtitle = !loaded
-    ? 'Loading Boost position…'
-    : status === 'error'
-      ? 'Boost unavailable'
-      : hasPosition
-        ? `${formatSocialCompact(lockedYocto)} SOCIAL locked · live after approval`
-        : 'Lock treasury SOCIAL into Boost — live after approval.';
+  const commitOption =
+    lockPeriodOption(months) ?? BOOST_LOCK_PERIOD_OPTIONS[0]!;
+  const currentOption = lockPeriodOption(currentLockMonths);
+  const extendOption = extendMonths ? lockPeriodOption(extendMonths) : null;
+
+  const footerState = ((): CommerceSheetFooterState | null => {
+    if (!footer) return null;
+    return {
+      visible: true,
+      primaryLabel: footer.label,
+      primaryPendingLabel: 'Proposing…',
+      canSubmit: footer.ready && !pending,
+      pending,
+      disabled: !footer.ready || pending,
+      primaryType: 'submit',
+    };
+  })();
+
+  const requestClose = () => {
+    if (pending) return;
+    setClosing(true);
+  };
+
+  const switchMode = (next: DaoBoostMode) => {
+    if (pending || next === mode) return;
+    setError(null);
+    setAmountInput('');
+    setExtendMonths(null);
+    setMode(next);
+  };
+
+  const applyAmountInput = (raw: string) => {
+    setAmountInput(
+      normalizeAmountInput(raw, SOCIAL_SPEND_AMOUNT_INPUT_DECIMALS)
+    );
+    setError(null);
+  };
+
+  const applyMaxAmount = () => {
+    if (treasuryYocto == null || treasuryYocto <= 0n) return;
+    setAmountInput(
+      finalizeAmountInput(
+        yoctoToSocial(treasuryYocto.toString()),
+        SOCIAL_SPEND_AMOUNT_INPUT_DECIMALS
+      )
+    );
+    setError(null);
+  };
+
+  const treasuryAvailableLabel = treasuryLoading
+    ? 'Loading treasury…'
+    : treasuryYocto != null
+      ? `Treasury ${formatSocialCompact(treasuryYocto)} available`
+      : 'Treasury balance unavailable';
+
+  const increaseInfluenceYocto =
+    mode === 'increase' && amountReady && currentOption
+      ? applyLockBonus(lockedYocto + amountYocto, currentOption.bonusPercent)
+      : null;
+  const extendInfluenceYocto =
+    mode === 'extend' && extendOption && account
+      ? applyLockBonus(
+          parseYoctoOrZero(account.locked_amount),
+          extendOption.bonusPercent
+        )
+      : null;
+  const summaryInfluenceYocto =
+    mode === 'extend' && extendInfluenceYocto != null
+      ? extendInfluenceYocto
+      : increaseInfluenceYocto;
+  const summaryUnlockPreviewMonths =
+    mode === 'extend' && extendOption
+      ? extendOption.months
+      : mode === 'renew' && currentOption
+        ? currentOption.months
+        : mode === 'increase' && amountReady && currentOption
+          ? currentOption.months
+          : null;
+  const currentEffectiveYocto = parseYoctoOrZero(account?.effective_boost);
+  const previewEffectiveYocto = summaryInfluenceYocto ?? currentEffectiveYocto;
+  const sharePercent = previewBoostSharePercent({
+    currentEffectiveYocto,
+    previewEffectiveYocto,
+    networkTotalEffectiveYocto: parseYoctoOrZero(
+      network.stats?.total_effective_boost
+    ),
+  });
+  const summaryBonusOption =
+    mode === 'extend' && extendOption
+      ? extendOption
+      : mode === 'increase' && currentOption
+        ? currentOption
+        : null;
+
+  const networkPulse = (
+    <BoostNetworkPulse
+      boosterCount={network.boosterCount}
+      totalLockedYocto={network.stats?.total_locked ?? null}
+      scheduledPoolYocto={network.stats?.scheduled_pool ?? null}
+      activeWeeklyRateBps={network.stats?.active_weekly_rate_bps ?? null}
+      loading={!network.loaded}
+      error={network.statsError}
+      onRetry={() => {
+        void network.refresh();
+      }}
+    />
+  );
 
   return (
     <>
-      <DaoPageSlideOverScreen
-        pageAccountId={daoAccountId}
-        open={open}
-        onClose={onClose}
-        title="Boost as DAO"
-        subtitle={subtitle}
-        closeAriaLabel="Back from DAO Boost"
-        closeDisabled={pending}
+      <GlassSheet
+        open={sheetOpen}
+        onClose={requestClose}
+        onClosed={() => {
+          setClosing(false);
+          onClose();
+        }}
+        tone="os"
+        sizing="hug"
+        moodId={mood?.id}
+        panelStyle={panelStyle}
+        panelClassName={`os-gesture-sheet-panel os-gesture-sheet-panel--tall profile-support-sheet-panel${
+          keyboardOpen ? ' is-keyboard-open' : ''
+        }`}
+        initialDetent="full"
+        peekRatio={1}
         zIndex={SHEET_Z.overShell}
-        className="hub-manage-slide"
-        contentClassName="hub-manage-slide-body"
-        footer={
-          footer ? (
-            <div className="hub-manage-sheet-footer">
-              <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-                <OsSheetAction
-                  type="submit"
-                  form={formId}
-                  ready={footer.ready}
-                  pending={pending}
-                  pendingLabel="Proposing…"
-                  disabled={!footer.ready || pending}
+        ariaLabelledBy={titleId}
+        backdropLabel="Close boost"
+        bodyClassName={`profile-support-sheet-body ${osGestureSheetBodyClassName}`}
+        header={
+          <SheetChromeHeader
+            className="portfolio-support-collect-info-header"
+            actionsClassName="standing-sheet-actions--payout"
+            actions={
+              <LeaderboardChartAction
+                track="influence"
+                ariaLabel="Open influence leaderboard"
+                zIndex={SHEET_Z.overShell + 2}
+              />
+            }
+            onClose={requestClose}
+            closeAriaLabel="Close boost"
+          >
+            <div className="standing-sheet-subject">
+              <div className="standing-sheet-subject-copy">
+                <p className="portfolio-payout-sheet-eyebrow">Boost</p>
+                <h2
+                  id={titleId}
+                  className="portfolio-payout-sheet-total portfolio-boost-sheet-title"
+                  aria-label={
+                    !loaded
+                      ? 'Loading boost'
+                      : status === 'error'
+                        ? 'Boost unavailable'
+                        : hasPosition
+                          ? `${formatSocialCompact(lockedYocto)} SOCIAL locked`
+                          : 'Lock SOCIAL'
+                  }
                 >
-                  {footer.label}
-                </OsSheetAction>
-              </OsSheetActions>
+                  {!loaded ? (
+                    <span
+                      className="standing-row-shimmer portfolio-boost-shimmer-title"
+                      aria-hidden
+                    />
+                  ) : status === 'error' ? (
+                    <span aria-hidden>Boost unavailable</span>
+                  ) : hasPosition ? (
+                    <>
+                      <span
+                        className="portfolio-boost-sheet-title-amount"
+                        aria-hidden
+                      >
+                        {formatSocialCompact(lockedYocto)}
+                      </span>
+                      <span className="portfolio-payout-sheet-unit" aria-hidden>
+                        SOCIAL locked
+                      </span>
+                    </>
+                  ) : (
+                    <span aria-hidden>Lock SOCIAL</span>
+                  )}
+                </h2>
+              </div>
             </div>
-          ) : null
+          </SheetChromeHeader>
+        }
+        footer={
+          footerState ? (
+            <CommerceSheetFooter
+              formId={formId}
+              keyboardOpen={keyboardOpen}
+              state={footerState}
+            />
+          ) : undefined
         }
       >
-        <form id={formId} className="hub-manage-form" onSubmit={requestConfirm}>
-          {status === 'error' ? (
-            <ListLoadError
-              message="Couldn’t load the DAO’s lock."
-              onRetry={() => {
-                void refresh();
-              }}
-            />
-          ) : (
-            <>
-              {hasPosition ? (
-                <div className="dao-boost-position" aria-live="polite">
-                  <p className="dao-boost-position-line">
-                    Locked {formatSocialCompact(lockedYocto)} SOCIAL
-                  </p>
-                  <p className="dao-boost-position-line">
-                    Claimable {formatSocialCompact(claimableYocto)} SOCIAL
-                  </p>
-                  {account?.unlock_at ? (
-                    <p className="dao-boost-position-meta">
-                      {formatUnlockDateLabel(account.unlock_at)} ·{' '}
-                      {formatTimeRemainingLabel(account.unlock_at)}
+        <div className="portfolio-boost-sheet-body">
+          <form id={formId} onSubmit={requestConfirm}>
+            {!loaded ? (
+              <BoostSheetLoadingSkeleton />
+            ) : status === 'error' ? (
+              <ListLoadError
+                message="Couldn’t load the DAO’s lock."
+                onRetry={() => {
+                  void refresh();
+                }}
+              />
+            ) : (
+              <OsPageBodyAppear>
+                {hasPosition && account ? (
+                  <div className="portfolio-boost-view">
+                    <section
+                      className="portfolio-boost-collect"
+                      aria-live="off"
+                    >
+                      <div className="portfolio-boost-collect-body">
+                        <p className="portfolio-payout-sheet-eyebrow">
+                          Ready to collect
+                        </p>
+                        <BoostLiveClaimableAmount valueYocto={claimableYocto} />
+                        {ratePerSecondYocto > 0n ? (
+                          <p className="portfolio-boost-collect-rate">
+                            +{formatYoctoSocialFixed(ratePerSecondYocto, 4)}
+                            /sec
+                          </p>
+                        ) : null}
+                      </div>
+                    </section>
+
+                    <div
+                      className="portfolio-boost-mode-row"
+                      role="group"
+                      aria-label="Boost actions"
+                    >
+                      {modeChips.map((chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          className={`os-surface-chip${
+                            mode === chip.id ? ' is-selected' : ''
+                          }`}
+                          aria-pressed={mode === chip.id}
+                          disabled={pending}
+                          onClick={() => switchMode(chip.id)}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <BoostModeSlot mode={mode}>
+                      {!canUnlock && mode === 'increase' ? (
+                        <BoostAmountField
+                          amountInput={amountInput}
+                          onAmountInput={applyAmountInput}
+                          onMax={applyMaxAmount}
+                          balanceYocto={treasuryYocto}
+                          tokenIconSrc={socialIcon}
+                          disabled={pending}
+                          availableLabel={treasuryAvailableLabel}
+                        />
+                      ) : null}
+
+                      {mode === 'extend' ? (
+                        extendOptions.length > 0 || currentOption ? (
+                          <div
+                            className="portfolio-boost-periods"
+                            role="group"
+                            aria-label="Extend lock period"
+                            style={
+                              {
+                                '--boost-period-cols': String(
+                                  Math.max(
+                                    (currentOption ? 1 : 0) +
+                                      extendOptions.length,
+                                    1
+                                  )
+                                ),
+                              } as CSSProperties
+                            }
+                          >
+                            {currentOption ? (
+                              <button
+                                type="button"
+                                className={`os-surface-chip${
+                                  extendMonths == null ? ' is-selected' : ''
+                                }`}
+                                disabled
+                                aria-current={
+                                  extendMonths == null ? 'true' : undefined
+                                }
+                              >
+                                {currentOption.short}
+                                <span className="portfolio-boost-period-bonus">
+                                  +{currentOption.bonusPercent}%
+                                </span>
+                              </button>
+                            ) : null}
+                            {extendOptions.map((option) => (
+                              <button
+                                key={option.months}
+                                type="button"
+                                className={`os-surface-chip${
+                                  extendMonths === option.months
+                                    ? ' is-selected'
+                                    : ''
+                                }`}
+                                aria-pressed={extendMonths === option.months}
+                                disabled={pending}
+                                onClick={() =>
+                                  setExtendMonths((current) =>
+                                    current === option.months
+                                      ? null
+                                      : option.months
+                                  )
+                                }
+                              >
+                                {option.short}
+                                <span className="portfolio-boost-period-bonus">
+                                  +{option.bonusPercent}%
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="portfolio-boost-note">
+                            You’re already on the longest commitment.
+                          </p>
+                        )
+                      ) : null}
+
+                      {mode === 'renew' ? (
+                        <p className="portfolio-boost-note portfolio-boost-note--center">
+                          Renews for another{' '}
+                          {currentOption?.label ??
+                            `${currentLockMonths} months`}{' '}
+                          without unlocking — live after approval.
+                        </p>
+                      ) : null}
+
+                      {mode === 'collect' && !canUnlock ? (
+                        <p className="portfolio-boost-note portfolio-boost-note--center">
+                          Into the DAO wallet — live after approval.
+                        </p>
+                      ) : null}
+
+                      {mode === 'unlock' ? (
+                        <p className="portfolio-boost-note portfolio-boost-note--center">
+                          Unlocks principal and rewards into the DAO wallet —
+                          live after approval.
+                        </p>
+                      ) : null}
+
+                      {error ? (
+                        <p className="profile-support-error" role="alert">
+                          {error}
+                        </p>
+                      ) : null}
+                    </BoostModeSlot>
+
+                    <section
+                      className="portfolio-boost-summary"
+                      aria-label="Commitment"
+                    >
+                      <div className="portfolio-boost-summary-row">
+                        <span className="portfolio-boost-summary-label">
+                          Influence
+                        </span>
+                        <span className="portfolio-boost-summary-value">
+                          {formatSocialCompact(
+                            summaryInfluenceYocto ?? account.effective_boost
+                          )}
+                        </span>
+                      </div>
+                      <div className="portfolio-boost-summary-row">
+                        <span className="portfolio-boost-summary-label">
+                          Share
+                        </span>
+                        {network.loaded ? (
+                          <span className="portfolio-boost-summary-value">
+                            {formatBoostSharePercent(sharePercent)}
+                          </span>
+                        ) : (
+                          <span
+                            className="standing-row-shimmer portfolio-boost-shimmer-value"
+                            aria-hidden
+                          />
+                        )}
+                      </div>
+                      {summaryBonusOption ? (
+                        <div className="portfolio-boost-summary-row">
+                          <span className="portfolio-boost-summary-label">
+                            Bonus
+                          </span>
+                          <span className="portfolio-boost-summary-value">
+                            +{summaryBonusOption.bonusPercent}%
+                          </span>
+                        </div>
+                      ) : null}
+                      <div className="portfolio-boost-summary-row">
+                        <span className="portfolio-boost-summary-label">
+                          Unlocks
+                        </span>
+                        <span className="portfolio-boost-summary-value">
+                          {summaryUnlockPreviewMonths != null ? (
+                            previewUnlockDateLabel(summaryUnlockPreviewMonths)
+                          ) : (
+                            <>
+                              {formatUnlockDateLabel(account.unlock_at)} ·{' '}
+                              {formatTimeRemainingLabel(account.unlock_at)}
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <div className="portfolio-boost-summary-row">
+                        <span className="portfolio-boost-summary-label">
+                          Collected
+                        </span>
+                        <span className="portfolio-boost-summary-value">
+                          {formatSocialCompact(account.rewards_claimed)}
+                        </span>
+                      </div>
+                    </section>
+                  </div>
+                ) : (
+                  <div className="portfolio-boost-view">
+                    <p className="portfolio-boost-intro">
+                      Longer commitments — more of the activity that drips
+                      back. Locks from the DAO treasury — live after approval.
                     </p>
-                  ) : null}
-                </div>
-              ) : null}
 
-              {modeChips.length > 0 ? (
-                <div
-                  className="dao-boost-mode-chips"
-                  role="tablist"
-                  aria-label="Boost actions"
-                >
-                  {modeChips.map((chip) => (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={mode === chip.id}
-                      className={`dao-boost-mode-chip os-disabled-ink${
-                        mode === chip.id ? ' is-selected' : ''
-                      }`}
-                      disabled={pending}
-                      onClick={() => {
-                        setMode(chip.id);
-                        setError(null);
-                        setAmountInput('');
-                        setExtendMonths(null);
-                      }}
+                    <div
+                      className="portfolio-boost-periods"
+                      role="group"
+                      aria-label="Lock period"
+                      style={
+                        {
+                          '--boost-period-cols': String(
+                            BOOST_LOCK_PERIOD_OPTIONS.length
+                          ),
+                        } as CSSProperties
+                      }
                     >
-                      {chip.label}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+                      {BOOST_LOCK_PERIOD_OPTIONS.map((option) => (
+                        <button
+                          key={option.months}
+                          type="button"
+                          className={`os-surface-chip${
+                            months === option.months ? ' is-selected' : ''
+                          }`}
+                          disabled={pending}
+                          onClick={() => setMonths(option.months)}
+                        >
+                          {option.short}
+                          <span className="portfolio-boost-period-bonus">
+                            +{option.bonusPercent}%
+                          </span>
+                        </button>
+                      ))}
+                    </div>
 
-              {showAmountForm ? (
-                <>
-                  <OsField
-                    label="Amount"
-                    htmlFor={`${formId}-amount`}
-                    hint={
-                      treasuryLoading
-                        ? 'Loading treasury…'
-                        : treasuryYocto != null
-                          ? `Treasury ${formatSocialCompact(treasuryYocto.toString())} SOCIAL`
-                          : 'Treasury balance unavailable'
-                    }
-                  >
-                    <input
-                      id={`${formId}-amount`}
-                      inputMode="decimal"
-                      value={amountInput}
-                      placeholder={BOOST_MIN_LOCK_SOCIAL_LABEL}
+                    <BoostAmountField
+                      amountInput={amountInput}
+                      onAmountInput={applyAmountInput}
+                      onMax={applyMaxAmount}
+                      balanceYocto={treasuryYocto}
+                      tokenIconSrc={socialIcon}
                       disabled={pending}
-                      onChange={(event) => {
-                        setAmountInput(
-                          normalizeAmountInput(
-                            event.target.value,
-                            SOCIAL_SPEND_AMOUNT_INPUT_DECIMALS
-                          )
-                        );
-                        setError(null);
-                      }}
-                      className={osFieldBorderedClassName}
+                      availableLabel={treasuryAvailableLabel}
                     />
-                  </OsField>
 
-                  {treasuryYocto != null && treasuryYocto > 0n ? (
-                    <button
-                      type="button"
-                      className="protocol-tool is-ghost"
-                      disabled={pending}
-                      onClick={() => {
-                        setAmountInput(
-                          finalizeAmountInput(
-                            yoctoToSocial(treasuryYocto.toString()),
-                            SOCIAL_SPEND_AMOUNT_INPUT_DECIMALS
+                    {amountReady ? (
+                      <p className="portfolio-boost-note">
+                        Influence{' '}
+                        {formatSocialCompact(
+                          applyLockBonus(
+                            amountYocto,
+                            commitOption.bonusPercent
                           )
-                        );
-                        setError(null);
-                      }}
-                    >
-                      Use full treasury
-                    </button>
-                  ) : null}
-                </>
-              ) : null}
+                        )}{' '}
+                        · Unlocks {previewUnlockDateLabel(commitOption.months)}
+                      </p>
+                    ) : null}
 
-              {showPeriodForNewLock ? (
-                <div
-                  className="portfolio-boost-periods"
-                  role="group"
-                  aria-label="Lock period"
-                  style={
-                    {
-                      '--boost-period-cols': String(
-                        BOOST_LOCK_PERIOD_OPTIONS.length
-                      ),
-                    } as CSSProperties
-                  }
-                >
-                  {BOOST_LOCK_PERIOD_OPTIONS.map((option) => (
-                    <button
-                      key={option.months}
-                      type="button"
-                      className={`os-surface-chip${
-                        months === option.months ? ' is-selected' : ''
-                      }`}
-                      disabled={pending}
-                      onClick={() => setMonths(option.months)}
-                    >
-                      {option.short}
-                      <span className="portfolio-boost-period-bonus">
-                        +{option.bonusPercent}%
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-
-              {mode === 'extend' ? (
-                <div
-                  className="portfolio-boost-periods"
-                  role="group"
-                  aria-label="Extend to"
-                  style={
-                    {
-                      '--boost-period-cols': String(
-                        Math.max(extendOptions.length, 1)
-                      ),
-                    } as CSSProperties
-                  }
-                >
-                  {extendOptions.map((option) => (
-                    <button
-                      key={option.months}
-                      type="button"
-                      className={`os-surface-chip${
-                        extendMonths === option.months ? ' is-selected' : ''
-                      }`}
-                      disabled={pending}
-                      onClick={() => setExtendMonths(option.months)}
-                    >
-                      {option.short}
-                      <span className="portfolio-boost-period-bonus">
-                        +{option.bonusPercent}%
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-
-              {mode === 'renew' ? (
-                <p className="dao-edit-footnote">
-                  Renews for another{' '}
-                  {lockPeriodOption(currentLockMonths)?.label ??
-                    `${currentLockMonths} months`}{' '}
-                  without unlocking.
-                </p>
-              ) : null}
-
-              {mode === 'collect' ? (
-                <p className="dao-edit-footnote">
-                  Rewards return to the DAO SOCIAL wallet after approval.
-                </p>
-              ) : null}
-
-              {mode === 'unlock' ? (
-                <p className="dao-edit-footnote">
-                  Unlocks principal and collects remaining rewards to the DAO.
-                </p>
-              ) : null}
-
-              {error ? <p className="guild-form-error">{error}</p> : null}
-              {mode === 'lock' ? (
-                <p className="dao-edit-footnote">
-                  Minimum {BOOST_MIN_LOCK_SOCIAL_LABEL} SOCIAL. Position belongs
-                  to the DAO after council approval.
-                </p>
-              ) : null}
-            </>
-          )}
-        </form>
-      </DaoPageSlideOverScreen>
+                    {error ? (
+                      <p className="profile-support-error" role="alert">
+                        {error}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </OsPageBodyAppear>
+            )}
+          </form>
+          {networkPulse}
+        </div>
+      </GlassSheet>
 
       <DaoProposeConfirmSheet
         open={confirm != null}

@@ -19,8 +19,17 @@ import {
   seedViewerCommittedMood,
 } from '@/hooks/use-viewer-wallet-mood-vars';
 import { useViewerWalletMoodContext } from '@/contexts/viewer-wallet-mood-context';
-import { buildDaoPageMoodProposalPayload } from '@/features/protocol/dao-page-mood';
-import { submitProtocolProposal } from '@/features/protocol/protocol-create';
+import { fetchWalletSocialBalanceYocto } from '@/features/boost/boost-position';
+import {
+  buildDaoPageMoodProposalPayload,
+  buildDaoPremiumMoodProposePayloads,
+  daoPageMoodNeedsUnlock,
+  daoPageMoodUnlockPriceYocto,
+} from '@/features/protocol/dao-page-mood';
+import {
+  submitProtocolProposal,
+  submitProtocolProposals,
+} from '@/features/protocol/protocol-create';
 import { accountIdsEqual } from '@/lib/account-match';
 import { fetchPageConfigFromBrowserProxy } from '@/lib/read-page-config';
 import { resolvePortfolioMood } from '@/lib/moods/resolve';
@@ -71,8 +80,10 @@ export function useApplyMood(
     isConnected &&
     Boolean(accountId) &&
     accountIdsEqual(accountId!, pageAccountId);
-  /** Person owner, or DAO council member who can propose. */
-  const isOwner = isAccountOwner || canPropose;
+  /** Mood write is Call — DAO needs `call:AddProposal`, not any propose path. */
+  const canProposeCall = Boolean(eligibility?.canProposeCall);
+  const isOwner =
+    isAccountOwner || (isDao ? canProposeCall : canPropose);
   const needsConnect = !isLoading && !isConnected;
 
   const applyMood = useCallback(
@@ -84,10 +95,10 @@ export function useApplyMood(
         const { client, accountId: signingAccountId } = await getClient();
         const asSelf = accountIdsEqual(signingAccountId, pageAccountId);
 
-        if (!asSelf && !(isDao && canPropose)) {
+        if (!asSelf && !(isDao && canProposeCall)) {
           throw new Error(
             isDao
-              ? 'Council members with propose rights can set this DAO mood.'
+              ? 'Needs call propose permission to set this DAO mood.'
               : `Connect as @${pageAccountId} to update this page's mood.`
           );
         }
@@ -114,13 +125,50 @@ export function useApplyMood(
           return collectRelayTxHashes(response)[0] ?? '';
         }
 
-        // DAO council — propose Call that writes page/main as the DAO.
+        // DAO council — propose Call(s) as the DAO (treasury pays unlock).
+        const { accountId: signerId, wallet } = await getSigningWallet();
+        if (daoPageMoodNeedsUnlock(current, moodId)) {
+          const amountYocto = daoPageMoodUnlockPriceYocto(moodId);
+          const priceSocial = PAGE_MOOD_CATALOG[moodId]?.priceSocial;
+          const treasuryYocto = await fetchWalletSocialBalanceYocto(
+            pageAccountId
+          );
+          if (treasuryYocto < BigInt(amountYocto)) {
+            throw new Error(
+              priceSocial
+                ? `DAO treasury needs ${priceSocial} SOCIAL to unlock this mood.`
+                : 'DAO treasury does not hold enough SOCIAL to unlock this mood.'
+            );
+          }
+          const payloads = buildDaoPremiumMoodProposePayloads({
+            moodId,
+            currentConfig: current,
+            daoAccountId: pageAccountId,
+            daoLabel: pageAccountId,
+          });
+          const batched = await submitProtocolProposals({
+            daoAccountId: pageAccountId,
+            accountId: signerId,
+            wallet,
+            payloads,
+          });
+          const confirmed = await trackTransaction({
+            txHashes: batched.txHashes,
+            submittedMessage: txToastGovPending.actionSubmitted('Mood unlock'),
+            successMessage:
+              txToastGovSuccess.actionProposed('Mood unlock'),
+            failureMessage: txToastGovError.actionFailed('Mood unlock'),
+          });
+          if (!confirmed) return null;
+          router.refresh();
+          return batched.txHashes[0] ?? '';
+        }
+
         const payload = buildDaoPageMoodProposalPayload({
           moodId,
           currentConfig: current,
           daoLabel: pageAccountId,
         });
-        const { accountId: signerId, wallet } = await getSigningWallet();
         const response = await submitProtocolProposal({
           daoAccountId: pageAccountId,
           accountId: signerId,
@@ -131,9 +179,8 @@ export function useApplyMood(
           txHashes: response.txHashes,
           submittedMessage: txToastGovPending.actionSubmitted('Mood'),
           successMessage:
-            txToastGovSuccess.actionConfirmed('Mood proposal') +
-            ' Approve to apply.',
-          failureMessage: txToastGovError.actionFailed('Mood proposal'),
+            txToastGovSuccess.actionProposed('Mood'),
+          failureMessage: txToastGovError.actionFailed('Mood'),
         });
         if (!confirmed) return null;
         router.refresh();
@@ -149,7 +196,7 @@ export function useApplyMood(
       }
     },
     [
-      canPropose,
+      canProposeCall,
       getClient,
       getSigningWallet,
       isDao,
@@ -167,6 +214,7 @@ export function useApplyMood(
     isApplying: isApplying || isBootstrappingSession,
     isOwner,
     isAccountOwner,
+    canProposeCall,
     needsConnect,
     walletAccountId: accountId,
     eligibility,

@@ -108,7 +108,7 @@ describe('enrichApplicationProposalSnapshot', () => {
 });
 
 describe('sortProtocolGovernanceFeedItems', () => {
-  it('keeps removed-from-chain placeholders after live proposals', () => {
+  it('orders by newest proposal id, keeping Removed in sequence', () => {
     const live = (proposalId: number) => ({
       app_id: `protocol-proposal-${proposalId}`,
       label: `#${proposalId}`,
@@ -158,15 +158,15 @@ describe('sortProtocolGovernanceFeedItems', () => {
     });
 
     const sorted = sortProtocolGovernanceFeedItems([
-      placeholder(16),
-      placeholder(17),
+      placeholder(54),
       live(53),
       live(56),
+      placeholder(16),
       live(55),
     ]);
 
     expect(sorted.map((row) => row.governance_proposal?.proposal_id)).toEqual([
-      56, 55, 53, 17, 16,
+      56, 55, 54, 53, 16,
     ]);
   });
 });

@@ -59,6 +59,15 @@ export async function fetchProtocolFeed(
   };
 }
 
+/** Sputnik deletes Removed proposals — live `get_proposal` fails with 400. */
+function isPrunedDaoProposalError(
+  status: number,
+  detail: string
+): boolean {
+  if (status !== 400 && status !== 404) return false;
+  return /get_proposal|ERR_NO_PROPOSAL|no.?proposal|not found/i.test(detail);
+}
+
 export async function fetchProtocolProposal(opts: {
   daoAccountId: string;
   proposalId: number;
@@ -73,18 +82,38 @@ export async function fetchProtocolProposal(opts: {
     proposalId: String(opts.proposalId),
   });
   if (opts.live) search.set('live', 'true');
-  const body = await readJson<{
+  const response = await fetch(`/api/governance/proposal?${search.toString()}`, {
+    cache: 'no-store',
+  });
+  const detail = await response.text().catch(() => '');
+  type ProposalDetailBody = {
+    success?: boolean;
     proposal?: ProtocolDaoProposal | null;
     daoPolicy?: ProtocolDaoPolicy | null;
     error?: string;
-  }>(
-    await fetch(`/api/governance/proposal?${search.toString()}`, {
-      cache: 'no-store',
-    })
-  );
+  };
+  let body: ProposalDetailBody | null = null;
+  try {
+    body = detail ? (JSON.parse(detail) as ProposalDetailBody) : null;
+  } catch {
+    body = null;
+  }
+
+  if (!response.ok) {
+    if (isPrunedDaoProposalError(response.status, detail)) {
+      return { proposal: null, daoPolicy: null };
+    }
+    throw new Error(detail || `Request failed (${response.status})`);
+  }
+  if (body?.success === false) {
+    if (isPrunedDaoProposalError(400, body.error || detail)) {
+      return { proposal: null, daoPolicy: null };
+    }
+    throw new Error(body.error || 'Proposal unavailable.');
+  }
   return {
-    proposal: body.proposal ?? null,
-    daoPolicy: body.daoPolicy ?? null,
+    proposal: body?.proposal ?? null,
+    daoPolicy: body?.daoPolicy ?? null,
   };
 }
 

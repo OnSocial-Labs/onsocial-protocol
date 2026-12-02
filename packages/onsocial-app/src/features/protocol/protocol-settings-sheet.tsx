@@ -12,14 +12,12 @@ import { findProtocolRole } from '@/features/protocol/protocol-create';
 import { ProtocolComposeChangeTypeRow } from '@/features/protocol/protocol-compose-change-type-row';
 import { useMatchingDaoFaceEligibility } from '@/contexts/dao-face-eligibility-context';
 import {
-  getProtocolDaoConfig,
   getProtocolGovernanceEligibility,
   viewerCanProposeOnDao,
   type ProtocolGovernanceEligibility,
 } from '@/features/protocol/protocol-eligibility';
 import {
   PROTOCOL_ADD_ROLE_ACCESS_OPTIONS,
-  PROTOCOL_EDITABLE_PERMISSIONS,
   PROTOCOL_POLICY_ACTION_OPTIONS,
   buildProtocolPolicyPayload,
   daysToProposalPeriodNs,
@@ -32,8 +30,19 @@ import {
   type ProtocolPolicyActionId,
 } from '@/features/protocol/protocol-policy';
 import {
+  protocolSettingsComposeKindHint,
+  protocolSettingsWhisper,
+} from '@/features/protocol/protocol-settings-compose';
+import {
+  ProtocolPolicyDescriptionField,
+  protocolPolicyDescriptionReady,
+} from '@/features/protocol/protocol-compose-description-field';
+import { ProtocolPermissionToggles } from '@/features/protocol/protocol-permission-toggles';
+import { normalizeBoundedNote } from '@/lib/bounded-note-field';
+import {
   PROTOCOL_ACTIONS_ONLY_PERMISSIONS,
   PROTOCOL_ALL_PUBLIC_PERMISSIONS,
+  PROTOCOL_PROPOSE_ALL_PERMISSIONS,
   PROTOCOL_VOTE_THRESHOLD_PRESETS,
   buildProtocolQuorumPresetOptions,
   formatProtocolPermissionPresetLabel,
@@ -41,7 +50,6 @@ import {
   formatVoteThresholdOptionLabel,
   matchProtocolPermissionPreset,
   protocolPermissionSetsEqual,
-  protocolPolicyRoleCount,
   protocolRoleEditablePermissionBaseline,
   readDefaultVotePolicyQuorum,
   readDefaultVotePolicyThreshold,
@@ -87,6 +95,38 @@ function tryPeriodNs(value: string): string | null {
   }
 }
 
+/** Policy-backed field seed for a Settings open — pure so soft feed churn can stay out of loadState. */
+export function seedProtocolSettingsPolicyFields(
+  daoPolicy: ProtocolDaoPolicy | null
+): {
+  voteThresholdPresetId: ProtocolVoteThresholdPresetId;
+  voteQuorum: string;
+  bondNear: string;
+  periodDays: string;
+} {
+  const threshold = readDefaultVotePolicyThreshold(
+    daoPolicy?.default_vote_policy
+  );
+  const voteThresholdPresetId =
+    resolveVoteThresholdPresetId(threshold) ?? 'pct_50';
+  const nextThreshold =
+    resolveProtocolVoteThresholdPreset(voteThresholdPresetId)?.threshold ??
+    threshold;
+  const quorum = readDefaultVotePolicyQuorum(daoPolicy?.default_vote_policy);
+  return {
+    voteThresholdPresetId,
+    voteQuorum: resolveSelectableVoteQuorum(
+      quorum,
+      resolveCouncilVotePoolSize(daoPolicy),
+      nextThreshold
+    ),
+    bondNear: daoPolicy?.proposal_bond
+      ? yoctoToNear(daoPolicy.proposal_bond)
+      : '',
+    periodDays: proposalPeriodNsToDays(daoPolicy?.proposal_period),
+  };
+}
+
 export function ProtocolSettingsSheet({
   open,
   onClose,
@@ -107,7 +147,7 @@ export function ProtocolSettingsSheet({
   daoAccountId: string | null;
   accountId: string | null;
   daoPolicy: ProtocolDaoPolicy | null;
-  /** False while DAO config or policy is still loading. */
+  /** False while DAO policy / face facts are still loading. */
   factsReady?: boolean;
   pending: boolean;
   initialAction?: ProtocolPolicyActionId;
@@ -125,10 +165,6 @@ export function ProtocolSettingsSheet({
   const [periodDays, setPeriodDays] = useState('');
   const [baselineBondNear, setBaselineBondNear] = useState('');
   const [baselinePeriodDays, setBaselinePeriodDays] = useState('');
-  const [configName, setConfigName] = useState('');
-  const [configPurpose, setConfigPurpose] = useState('');
-  const [baselineConfigName, setBaselineConfigName] = useState('');
-  const [baselineConfigPurpose, setBaselineConfigPurpose] = useState('');
   const [voteThresholdPresetId, setVoteThresholdPresetId] =
     useState<ProtocolVoteThresholdPresetId>('pct_50');
   const [voteQuorum, setVoteQuorum] = useState('0');
@@ -139,6 +175,8 @@ export function ProtocolSettingsSheet({
     'call:AddProposal',
   ]);
   const [removeRoleId, setRemoveRoleId] = useState('');
+  /** Seeded preview is not enough — user must pick before Propose is ready. */
+  const [removeRoleTouched, setRemoveRoleTouched] = useState(false);
   const [permissionsRoleId, setPermissionsRoleId] = useState('');
   const [permissions, setPermissions] = useState<string[]>([]);
   const [fetchedEligibility, setFetchedEligibility] =
@@ -236,6 +274,10 @@ export function ProtocolSettingsSheet({
     [permissions, permissionsBaseline]
   );
   const matchesPermissionsBaseline = !permissionsChanged;
+  const matchesProposeAll = protocolPermissionSetsEqual(
+    permissions,
+    PROTOCOL_PROPOSE_ALL_PERMISSIONS
+  );
   const matchesAllPublic = protocolPermissionSetsEqual(
     permissions,
     PROTOCOL_ALL_PUBLIC_PERMISSIONS
@@ -261,16 +303,11 @@ export function ProtocolSettingsSheet({
     baselinePeriodNs != null &&
     nextPeriodNs !== baselinePeriodNs;
   const parametersChanged = bondChanged || periodChanged;
-  const configChanged =
-    configName.trim() !== baselineConfigName.trim() ||
-    configPurpose.trim() !== baselineConfigPurpose.trim();
 
   const noChangesYet = useMemo(() => {
     switch (actionId) {
       case 'update_parameters':
         return !parametersChanged;
-      case 'update_config':
-        return !configChanged;
       case 'update_vote_policy':
         return !votePolicyChanged;
       case 'update_permissions':
@@ -278,125 +315,107 @@ export function ProtocolSettingsSheet({
       case 'add_role':
         return !newRoleName.trim();
       case 'remove_role':
-        return !removeRoleId.trim();
+        return !removeRoleTouched || !removeRoleId.trim();
+      case 'update_config':
+        // Not in Settings picker — Edit profile owns ChangeConfig.
+        return true;
       default:
         return false;
     }
   }, [
     actionId,
     parametersChanged,
-    configChanged,
     votePolicyChanged,
     permissionsChanged,
     newRoleName,
     removeRoleId,
+    removeRoleTouched,
   ]);
 
-  const roleCount = protocolPolicyRoleCount(daoPolicy);
-  const bondSummary = baselineBondNear.trim()
+  const composeBondLabel = baselineBondNear.trim()
     ? `${baselineBondNear.trim()} NEAR`
-    : '—';
-  const periodSummary = baselinePeriodDays.trim()
-    ? `${baselinePeriodDays.trim()}d`
-    : '—';
+    : null;
 
-  useEffect(
-    () => {
-      if (!open) {
-        setActionId(initialAction);
-        setDescription('');
-        setBondNear('');
-        setPeriodDays('');
-        setBaselineBondNear('');
-        setBaselinePeriodDays('');
-        setConfigName('');
-        setConfigPurpose('');
-        setBaselineConfigName('');
-        setBaselineConfigPurpose('');
-        setVoteThresholdPresetId('pct_50');
-        setVoteQuorum('0');
-        setNewRoleName('');
-        setAddRoleAccessMode('full_access');
-        setAddRolePermissions(['call:AddProposal']);
-        setRemoveRoleId('');
-        setPermissionsRoleId('');
-        setPermissions([]);
-        setFetchedEligibility(null);
-        setLoadState('idle');
-        setFormError(null);
-        setProposeConfirmOpen(false);
-        setPendingPayload(null);
-        return;
-      }
-
+  useEffect(() => {
+    if (!open) {
       setActionId(initialAction);
+      setDescription('');
+      setBondNear('');
+      setPeriodDays('');
+      setBaselineBondNear('');
+      setBaselinePeriodDays('');
+      setVoteThresholdPresetId('pct_50');
+      setVoteQuorum('0');
+      setNewRoleName('');
+      setAddRoleAccessMode('full_access');
+      setAddRolePermissions(['call:AddProposal']);
+      setRemoveRoleId('');
+      setRemoveRoleTouched(false);
+      setPermissionsRoleId('');
+      setPermissions([]);
+      setFetchedEligibility(null);
+      setLoadState('idle');
+      setFormError(null);
+      setProposeConfirmOpen(false);
+      setPendingPayload(null);
+      return;
+    }
 
-      const threshold = readDefaultVotePolicyThreshold(
-        daoPolicy?.default_vote_policy
-      );
-      const thresholdPresetId =
-        resolveVoteThresholdPresetId(threshold) ?? 'pct_50';
-      setVoteThresholdPresetId(thresholdPresetId);
-      const nextThreshold =
-        resolveProtocolVoteThresholdPreset(thresholdPresetId)?.threshold ??
-        threshold;
-      const quorum = readDefaultVotePolicyQuorum(
-        daoPolicy?.default_vote_policy
-      );
-      setVoteQuorum(
-        resolveSelectableVoteQuorum(
-          quorum,
-          resolveCouncilVotePoolSize(daoPolicy),
-          nextThreshold
-        )
-      );
+    setActionId(initialAction);
+    setRemoveRoleTouched(false);
+    setFormError(null);
 
-      const bond = daoPolicy?.proposal_bond
-        ? yoctoToNear(daoPolicy.proposal_bond)
-        : '';
-      const period = proposalPeriodNsToDays(daoPolicy?.proposal_period);
-      setBondNear(bond);
-      setPeriodDays(period);
-      setBaselineBondNear(bond);
-      setBaselinePeriodDays(period);
+    // Seed from the open-commit policy snapshot. Soft feed must not remount
+    // this form — `daoPolicy` stays out of deps (Create sheet pattern).
+    const seeded = seedProtocolSettingsPolicyFields(daoPolicy);
+    setVoteThresholdPresetId(seeded.voteThresholdPresetId);
+    setVoteQuorum(seeded.voteQuorum);
+    setBondNear(seeded.bondNear);
+    setPeriodDays(seeded.periodDays);
+    setBaselineBondNear(seeded.bondNear);
+    setBaselinePeriodDays(seeded.periodDays);
 
-      if (!daoAccountId) {
-        setLoadState('ready');
-        return;
-      }
+    if (!daoAccountId) {
+      setLoadState('ready');
+      return;
+    }
 
-      let cancelled = false;
+    // Face eligibility already known — stay ready (no blank flash).
+    const faceReady = Boolean(
+      face && !(face.isLoading && !face.eligibility)
+    );
+    if (faceReady) {
+      setFetchedEligibility(face?.eligibility ?? null);
+      setLoadState('ready');
+    } else if (!accountId) {
+      setFetchedEligibility(null);
+      setLoadState('ready');
+    } else {
       setLoadState('loading');
-      void Promise.all([
-        face || !accountId
-          ? Promise.resolve(face?.eligibility ?? null)
-          : getProtocolGovernanceEligibility(accountId, daoAccountId),
-        getProtocolDaoConfig(daoAccountId),
-      ])
-        .then(([nextEligibility, config]) => {
-          if (cancelled) return;
-          setFetchedEligibility(nextEligibility);
-          const name = config?.name ?? '';
-          const purpose = config?.purpose ?? '';
-          setConfigName(name);
-          setConfigPurpose(purpose);
-          setBaselineConfigName(name);
-          setBaselineConfigPurpose(purpose);
-          setLoadState('ready');
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setFetchedEligibility(null);
-          setLoadState('error');
-        });
-      return () => {
-        cancelled = true;
-      };
-    },
-    // Face snapshot is read at render so this form is not reset on arrival.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- face snapshot
-    [open, daoAccountId, accountId, daoPolicy, initialAction]
-  );
+    }
+
+    if (face || !accountId) {
+      return;
+    }
+
+    let cancelled = false;
+    void getProtocolGovernanceEligibility(accountId, daoAccountId)
+      .then((nextEligibility) => {
+        if (cancelled) return;
+        setFetchedEligibility(nextEligibility);
+        setLoadState('ready');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFetchedEligibility(null);
+        setLoadState('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Face + daoPolicy are open-commit snapshots — soft refresh must not remount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open-commit snapshots
+  }, [open, daoAccountId, accountId, initialAction]);
 
   // Action is chosen in ProtocolSettingsActionSheet — only fall back if the
   // selected action is no longer permissioned for this viewer.
@@ -422,15 +441,6 @@ export function ProtocolSettingsSheet({
         : (editableRoles[0] ?? '')
     );
   }, [open, removableRoles, editableRoles]);
-
-  useEffect(() => {
-    if (!open || availableActions.length === 0) return;
-    setActionId((current) =>
-      availableActions.some((option) => option.id === current)
-        ? current
-        : availableActions[0]!.id
-    );
-  }, [open, availableActions]);
 
   useEffect(() => {
     if (!open || !permissionsRoleId) return;
@@ -482,11 +492,19 @@ export function ProtocolSettingsSheet({
       ? getAddRoleAccessBlockReason(daoPolicy, addRoleAccessMode)
       : '';
 
+  const parametersBondInvalid =
+    actionId === 'update_parameters' &&
+    bondChanged &&
+    (nextBondYocto == null || BigInt(nextBondYocto) <= 0n);
+  const descriptionReady = protocolPolicyDescriptionReady(description);
+
   const formReady =
     settingsReady &&
     Boolean(accountId) &&
     hasActionPermission &&
     !addRoleBlock &&
+    !parametersBondInvalid &&
+    descriptionReady &&
     !noChangesYet;
 
   const footerState = useMemo((): CommerceSheetFooterState | null => {
@@ -503,6 +521,8 @@ export function ProtocolSettingsSheet({
         !accountId ||
         !hasActionPermission ||
         Boolean(addRoleBlock) ||
+        parametersBondInvalid ||
+        !descriptionReady ||
         noChangesYet,
       primaryType: 'submit',
     };
@@ -514,6 +534,8 @@ export function ProtocolSettingsSheet({
     accountId,
     hasActionPermission,
     addRoleBlock,
+    parametersBondInvalid,
+    descriptionReady,
     noChangesYet,
   ]);
 
@@ -525,7 +547,7 @@ export function ProtocolSettingsSheet({
         onClosed={onClosed}
         verb={protocolPolicyActionLabel(actionId)}
         handle={daoAccountId ?? undefined}
-        whisper="Fill the fields, then confirm bond and submit."
+        whisper={protocolSettingsWhisper(actionId, composeBondLabel)}
         closeAriaLabel="Close settings"
         backdropLabel="Close settings"
         formId={formId}
@@ -543,15 +565,13 @@ export function ProtocolSettingsSheet({
               const payload = buildProtocolPolicyPayload({
                 actionId,
                 policy: daoPolicy,
-                description,
+                description: normalizeBoundedNote(description),
                 proposalBondYocto: bondChanged
                   ? (nextBondYocto ?? undefined)
                   : undefined,
                 proposalPeriodNs: periodChanged
                   ? (nextPeriodNs ?? undefined)
                   : undefined,
-                configName,
-                configPurpose,
                 voteThreshold:
                   actionId === 'update_vote_policy'
                     ? (nextVoteThreshold ?? undefined)
@@ -633,37 +653,9 @@ export function ProtocolSettingsSheet({
 
           {settingsReady ? (
             <>
-              <div
-                className="protocol-policy-summary"
-                aria-label="Current policy"
-              >
-                <div className="protocol-policy-summary-cell">
-                  <span className="protocol-policy-summary-label">Bond</span>
-                  <span className="protocol-policy-summary-value">
-                    {bondSummary}
-                  </span>
-                </div>
-                <div className="protocol-policy-summary-cell">
-                  <span className="protocol-policy-summary-label">Period</span>
-                  <span className="protocol-policy-summary-value">
-                    {periodSummary}
-                  </span>
-                </div>
-                <div className="protocol-policy-summary-cell">
-                  <span className="protocol-policy-summary-label">Roles</span>
-                  <span className="protocol-policy-summary-value">
-                    {roleCount}
-                  </span>
-                </div>
-              </div>
-
               {onChangeAction ? (
                 <ProtocolComposeChangeTypeRow
-                  hint={
-                    PROTOCOL_POLICY_ACTION_OPTIONS.find(
-                      (option) => option.id === actionId
-                    )?.hint ?? ''
-                  }
+                  hint={protocolSettingsComposeKindHint(actionId)}
                   pending={pending}
                   onChangeKind={onChangeAction}
                 />
@@ -689,31 +681,6 @@ export function ProtocolSettingsSheet({
                       inputMode="numeric"
                       value={periodDays}
                       onChange={(event) => setPeriodDays(event.target.value)}
-                      disabled={pending}
-                      className={osFieldBorderedClassName}
-                    />
-                  </label>
-                </>
-              ) : null}
-
-              {actionId === 'update_config' ? (
-                <>
-                  <label className="guild-field">
-                    <span>Name</span>
-                    <input
-                      type="text"
-                      value={configName}
-                      onChange={(event) => setConfigName(event.target.value)}
-                      disabled={pending}
-                      className={osFieldBorderedClassName}
-                    />
-                  </label>
-                  <label className="guild-field">
-                    <span>Purpose</span>
-                    <textarea
-                      rows={3}
-                      value={configPurpose}
-                      onChange={(event) => setConfigPurpose(event.target.value)}
                       disabled={pending}
                       className={osFieldBorderedClassName}
                     />
@@ -780,10 +747,6 @@ export function ProtocolSettingsSheet({
                           zIndex={PROTOCOL_NESTED_CHOICE_Z}
                         />
                       </div>
-                      <p className="protocol-compose-note">
-                        Uses whichever is stricter: this floor or the approval
-                        threshold.
-                      </p>
                       {selectedVoteQuorumRisk.message ? (
                         <p className="protocol-compose-note is-warn">
                           Risk: {selectedVoteQuorumRisk.message}
@@ -795,10 +758,18 @@ export function ProtocolSettingsSheet({
               ) : null}
 
               {actionId === 'update_permissions' ? (
-                <>
-                  {editableRoles.length === 0 ? (
-                    <p className="protocol-compose-note">No editable roles.</p>
-                  ) : (
+                editableRoles.length === 0 ? (
+                  <p className="protocol-compose-note">
+                    No public roles to edit. Council vote rights stay with
+                    council — manage people under Members. Add a public role
+                    first to change propose kinds.
+                  </p>
+                ) : (
+                  <>
+                    <p className="protocol-compose-note">
+                      Public propose kinds only. Council vote rights stay with
+                      council — manage people under Members.
+                    </p>
                     <div className="guild-field">
                       <ChoiceDrawerField
                         label="Role"
@@ -814,80 +785,71 @@ export function ProtocolSettingsSheet({
                         zIndex={PROTOCOL_NESTED_CHOICE_Z}
                       />
                     </div>
-                  )}
 
-                  <div
-                    className="protocol-preset-rail"
-                    role="group"
-                    aria-label="Permission presets"
-                  >
-                    {permissionsBaseline.length > 0 ? (
+                    <div
+                      className="protocol-preset-rail"
+                      role="group"
+                      aria-label="Permission presets"
+                    >
+                      {permissionsBaseline.length > 0 ? (
+                        <button
+                          type="button"
+                          className={`protocol-board-chip${matchesPermissionsBaseline ? ' is-active' : ''}`}
+                          disabled={pending}
+                          onClick={() =>
+                            setPermissions([...permissionsBaseline])
+                          }
+                        >
+                          Reset
+                          <span className="sr-only">
+                            {matchesPermissionsBaseline
+                              ? ` · on-chain ${baselinePermissionPresetLabel}`
+                              : ` · restore on-chain ${baselinePermissionPresetLabel}`}
+                          </span>
+                        </button>
+                      ) : null}
                       <button
                         type="button"
-                        className={`protocol-board-chip${matchesPermissionsBaseline ? ' is-active' : ''}`}
+                        className={`protocol-board-chip${matchesProposeAll && !matchesPermissionsBaseline ? ' is-active' : ''}`}
                         disabled={pending}
-                        onClick={() => setPermissions([...permissionsBaseline])}
+                        onClick={() =>
+                          setPermissions([...PROTOCOL_PROPOSE_ALL_PERMISSIONS])
+                        }
                       >
-                        Reset
-                        <span className="sr-only">
-                          {matchesPermissionsBaseline
-                            ? ` · on-chain ${baselinePermissionPresetLabel}`
-                            : ` · restore on-chain ${baselinePermissionPresetLabel}`}
-                        </span>
+                        Propose all
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className={`protocol-board-chip${matchesAllPublic && !matchesPermissionsBaseline ? ' is-active' : ''}`}
-                      disabled={pending}
-                      onClick={() =>
-                        setPermissions([...PROTOCOL_ALL_PUBLIC_PERMISSIONS])
-                      }
-                    >
-                      All public
-                    </button>
-                    <button
-                      type="button"
-                      className={`protocol-board-chip${matchesActionsOnly && !matchesPermissionsBaseline ? ' is-active' : ''}`}
-                      disabled={pending}
-                      onClick={() =>
-                        setPermissions([...PROTOCOL_ACTIONS_ONLY_PERMISSIONS])
-                      }
-                    >
-                      Actions only
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        className={`protocol-board-chip${matchesAllPublic && !matchesPermissionsBaseline ? ' is-active' : ''}`}
+                        disabled={pending}
+                        onClick={() =>
+                          setPermissions([...PROTOCOL_ALL_PUBLIC_PERMISSIONS])
+                        }
+                      >
+                        All public
+                      </button>
+                      <button
+                        type="button"
+                        className={`protocol-board-chip${matchesActionsOnly && !matchesPermissionsBaseline ? ' is-active' : ''}`}
+                        disabled={pending}
+                        onClick={() =>
+                          setPermissions([
+                            ...PROTOCOL_ACTIONS_ONLY_PERMISSIONS,
+                          ])
+                        }
+                      >
+                        Actions only
+                      </button>
+                    </div>
 
-                  <div className="protocol-permission-list">
-                    {PROTOCOL_EDITABLE_PERMISSIONS.map((option) => {
-                      const checked = permissions.includes(option.id);
-                      const sole =
-                        checked &&
-                        permissions.length === 1 &&
-                        permissions[0] === option.id;
-                      return (
-                        <label
-                          key={option.id}
-                          className="protocol-permission-item"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={pending || sole}
-                            onChange={() => {
-                              setPermissions((current) =>
-                                checked
-                                  ? current.filter((id) => id !== option.id)
-                                  : [...current, option.id]
-                              );
-                            }}
-                          />
-                          <span>{option.label}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </>
+                    <ProtocolPermissionToggles
+                      selected={permissions}
+                      onChange={setPermissions}
+                      disabled={pending}
+                      lockSole
+                    />
+                  </>
+                )
               ) : null}
 
               {actionId === 'add_role' ? (
@@ -900,7 +862,6 @@ export function ProtocolSettingsSheet({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
-                      placeholder="reviewers"
                       onChange={(event) => setNewRoleName(event.target.value)}
                       disabled={pending}
                       className={osFieldBorderedClassName}
@@ -922,39 +883,12 @@ export function ProtocolSettingsSheet({
                       zIndex={PROTOCOL_NESTED_CHOICE_Z}
                     />
                   </div>
-                  <p className="protocol-compose-note">
-                    {
-                      PROTOCOL_ADD_ROLE_ACCESS_OPTIONS.find(
-                        (option) => option.id === addRoleAccessMode
-                      )?.hint
-                    }
-                  </p>
                   {addRoleAccessMode === 'custom' ? (
-                    <div className="protocol-permission-list">
-                      {PROTOCOL_EDITABLE_PERMISSIONS.map((option) => {
-                        const checked = addRolePermissions.includes(option.id);
-                        return (
-                          <label
-                            key={option.id}
-                            className="protocol-permission-item"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={pending}
-                              onChange={() => {
-                                setAddRolePermissions((current) =>
-                                  checked
-                                    ? current.filter((id) => id !== option.id)
-                                    : [...current, option.id]
-                                );
-                              }}
-                            />
-                            <span>{option.label}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
+                    <ProtocolPermissionToggles
+                      selected={addRolePermissions}
+                      onChange={setAddRolePermissions}
+                      disabled={pending}
+                    />
                   ) : null}
                   {addRoleBlock ? (
                     <p className="protocol-compose-note is-warn">
@@ -966,7 +900,10 @@ export function ProtocolSettingsSheet({
 
               {actionId === 'remove_role' ? (
                 removableRoles.length === 0 ? (
-                  <p className="protocol-compose-note">No removable roles.</p>
+                  <p className="protocol-compose-note">
+                    No removable roles. Keep at least one council that can
+                    approve proposals.
+                  </p>
                 ) : (
                   <div className="guild-field">
                     <ChoiceDrawerField
@@ -978,7 +915,10 @@ export function ProtocolSettingsSheet({
                           label: role,
                         })
                       )}
-                      onChange={setRemoveRoleId}
+                      onChange={(next) => {
+                        setRemoveRoleId(next);
+                        setRemoveRoleTouched(true);
+                      }}
                       disabled={pending}
                       zIndex={PROTOCOL_NESTED_CHOICE_Z}
                     />
@@ -986,24 +926,15 @@ export function ProtocolSettingsSheet({
                 )
               ) : null}
 
-              <label className="guild-field">
-                <span>Description</span>
-                <textarea
-                  rows={3}
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  placeholder="Optional rationale"
-                  disabled={pending}
-                  className={osFieldBorderedClassName}
-                />
-              </label>
-
-              {noChangesYet &&
-              loadState === 'ready' &&
-              accountId &&
-              hasActionPermission ? (
-                <p className="protocol-compose-note">No changes yet.</p>
-              ) : null}
+              <ProtocolPolicyDescriptionField
+                id={`${formId}-description`}
+                value={description}
+                onValueChange={(next) => {
+                  setDescription(next);
+                  setFormError(null);
+                }}
+                disabled={pending}
+              />
 
               {formError ? (
                 <p className="protocol-compose-note is-warn">{formError}</p>

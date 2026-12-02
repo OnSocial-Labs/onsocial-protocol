@@ -6,35 +6,48 @@ import type { ProtocolCreateKind } from '@/features/protocol/protocol-create';
 import {
   protocolCreateDescriptionLabel,
   protocolCreateDescriptionPlaceholder,
-  protocolCreateDescriptionReady,
 } from '@/features/protocol/protocol-create-compose';
 import {
   getBoundedNoteFieldCounter,
+  isBoundedNoteReady,
+  POLICY_PROPOSAL_DESCRIPTION_LIMITS,
   PROPOSAL_DESCRIPTION_LIMITS,
+  type BoundedNoteLimits,
 } from '@/lib/bounded-note-field';
 
-export function ProtocolComposeDescriptionField({
+function ProtocolBoundedDescriptionField({
   id,
-  kind,
+  label,
   value,
-  roleId = '',
+  placeholder,
+  limits,
+  rows,
+  requireMin,
   onValueChange,
   disabled = false,
 }: {
   id: string;
-  kind: ProtocolCreateKind;
+  label: string;
   value: string;
-  roleId?: string;
+  placeholder: string;
+  limits: BoundedNoteLimits;
+  rows: number;
+  /** Create requires min length; Settings policy rationale does not. */
+  requireMin: boolean;
   onValueChange: (value: string) => void;
   disabled?: boolean;
 }) {
   const counter = useMemo(
-    () => getBoundedNoteFieldCounter(value, PROPOSAL_DESCRIPTION_LIMITS),
-    [value]
+    () => getBoundedNoteFieldCounter(value, limits),
+    [limits, value]
   );
-  const ready = protocolCreateDescriptionReady(value);
-  const placeholder = protocolCreateDescriptionPlaceholder(kind, { roleId });
+  const ready = isBoundedNoteReady(value, limits);
   const showCounter = counter.length > 0;
+  const showUnderMin =
+    requireMin &&
+    !ready &&
+    value.trim().length > 0 &&
+    !counter.invalidCharacters;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
@@ -44,28 +57,30 @@ export function ProtocolComposeDescriptionField({
     el.style.height = '0px';
     el.style.height = `${el.scrollHeight}px`;
     el.style.overflowY = 'hidden';
-  }, [value, kind, showCounter, ready]);
+  }, [value, showCounter, ready, rows]);
 
   return (
     <label className="guild-field protocol-compose-description">
-      <span>{protocolCreateDescriptionLabel(kind)}</span>
+      <span>{label}</span>
       <span className="protocol-compose-description-shell">
         <textarea
           ref={textareaRef}
           id={id}
-          rows={kind === 'signal' ? 3 : 2}
+          rows={rows}
           value={value}
-          maxLength={PROPOSAL_DESCRIPTION_LIMITS.max}
+          maxLength={limits.max}
           placeholder={placeholder}
           disabled={disabled}
-          aria-invalid={!ready && value.trim().length > 0 ? true : undefined}
+          aria-invalid={
+            (!ready && value.trim().length > 0) || counter.invalidCharacters
+              ? true
+              : undefined
+          }
           className={[
             osFieldBorderedClassName,
             showCounter ? 'has-counter' : '',
             counter.invalidCharacters ? 'is-invalid-chars' : '',
-            !ready && value.trim().length > 0 && !counter.invalidCharacters
-              ? 'is-under-min'
-              : '',
+            showUnderMin ? 'is-under-min' : '',
           ]
             .filter(Boolean)
             .join(' ')}
@@ -93,4 +108,65 @@ export function ProtocolComposeDescriptionField({
       </span>
     </label>
   );
+}
+
+export function ProtocolComposeDescriptionField({
+  id,
+  kind,
+  value,
+  roleId = '',
+  onValueChange,
+  disabled = false,
+}: {
+  id: string;
+  kind: ProtocolCreateKind;
+  value: string;
+  roleId?: string;
+  onValueChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <ProtocolBoundedDescriptionField
+      id={id}
+      label={protocolCreateDescriptionLabel(kind)}
+      value={value}
+      placeholder={protocolCreateDescriptionPlaceholder(kind, { roleId })}
+      limits={PROPOSAL_DESCRIPTION_LIMITS}
+      rows={kind === 'signal' ? 3 : 2}
+      requireMin
+      onValueChange={onValueChange}
+      disabled={disabled}
+    />
+  );
+}
+
+/** Settings rationale — same shell/counter; empty stays valid (optional). */
+export function ProtocolPolicyDescriptionField({
+  id,
+  value,
+  onValueChange,
+  disabled = false,
+}: {
+  id: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <ProtocolBoundedDescriptionField
+      id={id}
+      label="Description"
+      value={value}
+      placeholder="Optional rationale"
+      limits={POLICY_PROPOSAL_DESCRIPTION_LIMITS}
+      rows={2}
+      requireMin={false}
+      onValueChange={onValueChange}
+      disabled={disabled}
+    />
+  );
+}
+
+export function protocolPolicyDescriptionReady(value: string): boolean {
+  return isBoundedNoteReady(value, POLICY_PROPOSAL_DESCRIPTION_LIMITS);
 }

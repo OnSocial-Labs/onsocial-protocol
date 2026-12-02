@@ -85,12 +85,78 @@ describe('DAO support pot UX contract', () => {
     expect(chromeSrc).toContain('void openClaimConfirm()');
     expect(chromeSrc).toContain('refreshClaimableSupport');
     expect(chromeSrc).toContain('invalidateDaoWorkspaceCache(daoAccountId)');
+    expect(chromeSrc).toContain('invalidateBoostPositionReads(daoAccountId)');
+    expect(chromeSrc).toContain('invalidateDaoClaimableSupportReads(daoAccountId)');
+    expect(chromeSrc).toContain('clearDaoProposalsOverlayDeepLink');
     expect(chromeSrc).toContain('No unclaimed Support to collect.');
   });
 
-  it('gates the mount support-balance fetch on canProposeCall and shows a quiet gift cue on Treasury', () => {
+  it('gates the mount support-balance fetch on canProposeCall without a Treasury-tool gift cue', () => {
     expect(chromeSrc).toContain('if (!canProposeCall) {');
-    expect(chromeSrc).toContain('portfolio-dao-tools-gift');
+    expect(chromeSrc).not.toContain('portfolio-dao-tools-gift');
     expect(chromeSrc).toContain('canProposeClaim={canProposeCall}');
+    expect(chromeSrc).toContain('DAO_OPEN_CLAIM_CONFIRM_EVENT');
+    expect(chromeSrc).toContain('DAO_OPEN_BOOST_EVENT');
+  });
+});
+
+describe('DAO council face marks + Boost drawer', () => {
+  const marksSrc = readFileSync(
+    path.join(
+      process.cwd(),
+      'src/components/portfolio/portfolio-dao-council-marks.tsx'
+    ),
+    'utf8'
+  );
+  const gesturesSrc = readFileSync(
+    path.join(
+      process.cwd(),
+      'src/components/portfolio/portfolio-identity-gestures.tsx'
+    ),
+    'utf8'
+  );
+  const boostSrc = readFileSync(
+    path.join(process.cwd(), 'src/features/protocol/dao-boost-sheet.tsx'),
+    'utf8'
+  );
+
+  it('keeps Stand · Support for council and appends Gift · Boost marks', () => {
+    expect(gesturesSrc).toContain('PortfolioIdentityGesturesVisitor');
+    expect(gesturesSrc).toContain('PortfolioDaoCouncilMarks');
+    expect(gesturesSrc).toContain('{canProposeCall ? (');
+    expect(gesturesSrc).not.toContain('canProposeCall || isSelf');
+    expect(gesturesSrc).toContain('Stand · count · Support');
+    expect(marksSrc).toContain('Propose claim');
+    expect(marksSrc).toContain('requestDaoClaimConfirm');
+    expect(marksSrc).toContain('requestDaoBoostOpen');
+    expect(marksSrc).toContain('DAO_CLAIMABLE_SUPPORT_INVALIDATE_EVENT');
+    expect(marksSrc).toContain('GiftFillIcon');
+    expect(marksSrc).toContain('FireFillIcon');
+  });
+
+  it('registers Proposals overlay open so the page-drawer chevron conceals', () => {
+    const proposalsSheet = readFileSync(
+      path.join(process.cwd(), 'src/features/protocol/dao-proposals-sheet.tsx'),
+      'utf8'
+    );
+    expect(proposalsSheet).toContain('setDaoProposalsOverlayOpen(open)');
+  });
+
+  it('hosts DAO Boost with the person Boost body and Propose actions', () => {
+    expect(boostSrc).toContain('GlassSheet');
+    expect(boostSrc).toContain('CommerceSheetFooter');
+    expect(boostSrc).toContain('BoostLiveClaimableAmount');
+    expect(boostSrc).toContain('portfolio-boost-view');
+    expect(boostSrc).toContain('BoostNetworkPulse');
+    expect(boostSrc).toContain('Propose collect');
+    expect(boostSrc).toContain('Propose Boost');
+    expect(boostSrc).toContain('Treasury');
+    expect(boostSrc).toContain(
+      'applyLockBonus(lockedYocto + amountYocto, currentOption.bonusPercent)'
+    );
+    expect(boostSrc).toContain(
+      'You’re already on the longest commitment.'
+    );
+    expect(boostSrc).not.toContain('DaoPageSlideOverScreen');
   });
 });

@@ -291,6 +291,14 @@ export function partitionDaoPurposeFaceAbout(purpose: string): {
   return { face: head.trim(), about: tail.trim() };
 }
 
+/**
+ * Publish / Create seed — purpose → OnSocial Face lede.
+ * Does not fill About (About stays authored).
+ */
+export function seedDaoFaceFromPurpose(purpose: string): string {
+  return clampFaceEditorInput(clampProfileBioFace(purpose));
+}
+
 /** Face shows an ellipsis + drawer when full purpose/bio is longer than the lede. */
 export function daoFaceBioOverflows(full: string, face: string): boolean {
   const fullText = normalizeBioNewlines(full).trim();

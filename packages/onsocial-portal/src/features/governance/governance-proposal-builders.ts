@@ -1068,6 +1068,26 @@ export function getFullAccessDaoRoleIds(
   return [...new Set(names)];
 }
 
+function daoRolePermissionCanApprove(permission: string): boolean {
+  if (permission === '*:*') return true;
+  return permission === '*:VoteApprove' || permission.endsWith(':VoteApprove');
+}
+
+function daoRoleCanApproveProposals(role: GovernanceDaoRole): boolean {
+  return (role.permissions ?? []).some(daoRolePermissionCanApprove);
+}
+
+function getVoteCapableDaoRoleIds(
+  policy: GovernanceDaoPolicy | null | undefined
+): string[] {
+  const names =
+    policy?.roles
+      ?.filter(daoRoleCanApproveProposals)
+      .map((role) => role.name?.trim())
+      .filter((name): name is string => Boolean(name)) ?? [];
+  return [...new Set(names)];
+}
+
 export function getRemoveDaoPolicyRoleBlockReason(
   policy: GovernanceDaoPolicy | null | undefined,
   roleId: string
@@ -1082,12 +1102,12 @@ export function getRemoveDaoPolicyRoleBlockReason(
     return `Role ${normalizedRoleId} is not in DAO policy.`;
   }
 
-  if (!isFullAccessDaoRole(role)) {
-    return '';
-  }
-
-  if (getFullAccessDaoRoleIds(policy?.roles).length <= 1) {
-    return 'Cannot remove the only full-access role. Add another council role with full access (*:*) first.';
+  // Last VoteApprove / *:* role — factory council has no `*:*` but still votes.
+  if (
+    daoRoleCanApproveProposals(role) &&
+    getVoteCapableDaoRoleIds(policy).length <= 1
+  ) {
+    return 'Cannot remove the only role that can approve proposals. Add another council with vote rights first.';
   }
 
   return '';

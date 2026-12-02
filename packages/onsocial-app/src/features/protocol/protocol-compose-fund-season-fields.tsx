@@ -69,7 +69,7 @@ export function ProtocolComposeFundSeasonFields({
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            placeholder="season2"
+            placeholder="season-three"
             onChange={(event) => onSeasonIdChange(event.target.value)}
             disabled={disabled}
             className={osFieldBorderedClassName}

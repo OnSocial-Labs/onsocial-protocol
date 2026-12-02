@@ -20,6 +20,14 @@ export function isProtocolFacePairDao(accountId: string): boolean {
   );
 }
 
+/**
+ * DAO treasury → Boost propose (face mark / Manage / Boost sheet).
+ * Off for Governance + Treasury — protocol boards must not farm the Boost pool.
+ */
+export function daoBoostProposeAllowed(accountId: string): boolean {
+  return !isProtocolFacePairDao(accountId);
+}
+
 export function isProtocolGovernanceFace(accountId: string): boolean {
   return (
     accountId.trim().toLowerCase() ===
