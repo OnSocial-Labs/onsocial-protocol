@@ -2188,4 +2188,48 @@ describe('protocol proposal conclude + monotonic merge', () => {
     expect(view.votingProgress.threshold).toBe(2);
     expect(view.headline).toContain('neon-echo-collective');
   });
+
+  it('shows 2/2 on a snapshot-less Removed stub as soon as live policy is passed', () => {
+    const stub = buildProtocolRemovedFromChainApplication(
+      15,
+      GOVERNANCE_DAO_ACCOUNT,
+      {
+        app_id: 'protocol-proposal-15',
+        label: '#15',
+        status: 'rejected',
+        description: 'Register hub neon-echo-collective for Test DAO 21.',
+        created_at: '1',
+        protocol_target_method: 'removed',
+        governance_proposal: {
+          proposal_id: 15,
+          status: 'Removed',
+          description: 'Register hub neon-echo-collective for Test DAO 21.',
+          dao_account: GOVERNANCE_DAO_ACCOUNT,
+          tx_hash: null,
+          submitted_at: '1',
+          kind: { Removed: null },
+          snapshot: {
+            id: 15,
+            proposer: 'test03.onsocial.testnet',
+            description: 'Register hub neon-echo-collective for Test DAO 21.',
+            kind: { Removed: null },
+            status: 'Removed',
+            vote_counts: { council: ['0', '0', '1'] },
+            votes: { 'alice.testnet': 'Remove' },
+            submission_time: '1',
+            policy_snapshot: null,
+          },
+        },
+      }
+    );
+    expect(stub.governance_proposal?.snapshot?.policy_snapshot).toBeNull();
+    const view = deriveProtocolProposalView({
+      application: stub,
+      accountId: 'alice.testnet',
+      daoPolicy: twoCouncil,
+    });
+    expect(view.votingProgress.totalWeight).toBe(2);
+    expect(view.votingProgress.threshold).toBe(2);
+    expect(view.removeVotes).toBe(1);
+  });
 });

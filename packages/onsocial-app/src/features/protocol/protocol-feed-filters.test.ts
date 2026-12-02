@@ -5,6 +5,7 @@ import {
   filterProtocolApplications,
   getVisibleProtocolBatch,
   buildProtocolRemovedFromChainApplication,
+  hydrateRemovedFromChainPolicySnapshots,
   isProtocolRemovedFromChainPlaceholder,
   proposalDrawerContentReady,
   resolveProposalDrawerBody,
@@ -281,6 +282,63 @@ describe('sortProtocolApplicationsForFeed', () => {
     expect(
       Object.keys(built.governance_proposal?.snapshot?.votes ?? {}).length
     ).toBe(1);
+  });
+
+  it('hydrates cached Removed stubs once live policy arrives', () => {
+    const stub = buildProtocolRemovedFromChainApplication(18, 'dao.testnet', {
+      app_id: buildProtocolProposalAppId(18),
+      label: '#18',
+      status: 'rejected',
+      description: 'Hub access',
+      created_at: '1',
+      protocol_target_method: 'removed',
+      governance_proposal: {
+        proposal_id: 18,
+        status: 'Removed',
+        description: 'Hub access',
+        dao_account: 'dao.testnet',
+        tx_hash: null,
+        submitted_at: '1',
+        kind: { Removed: null },
+        snapshot: {
+          id: 18,
+          proposer: 'alice.testnet',
+          description: 'Hub access',
+          kind: { Removed: null },
+          status: 'Removed',
+          vote_counts: { council: ['0', '0', '1'] },
+          votes: { 'alice.testnet': 'Remove' },
+          submission_time: '1',
+          policy_snapshot: null,
+        },
+      },
+    });
+    const daoPolicy = {
+      default_vote_policy: {
+        quorum: '0',
+        threshold: [1, 1] as [number, number],
+        weight_kind: 'RoleWeight' as const,
+      },
+      roles: [
+        {
+          name: 'council',
+          kind: { Group: ['alice.testnet', 'bob.testnet'] },
+          permissions: ['*:VoteRemove'],
+          vote_policy: {},
+        },
+      ],
+    };
+    const hydrated = hydrateRemovedFromChainPolicySnapshots(
+      [stub],
+      'dao.testnet',
+      daoPolicy
+    );
+    expect(
+      hydrated[0]?.governance_proposal?.snapshot?.policy_snapshot?.roles
+    ).toEqual(daoPolicy.roles);
+    expect(
+      hydrateRemovedFromChainPolicySnapshots(hydrated, 'dao.testnet', daoPolicy)
+    ).toBe(hydrated);
   });
 });
 

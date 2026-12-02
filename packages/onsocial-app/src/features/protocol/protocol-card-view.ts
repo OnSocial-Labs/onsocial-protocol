@@ -654,6 +654,12 @@ function resolveVoteTimePoolSize(
     return currentPoolSize;
   }
 
+  // Pruned Removed stubs often lack a freeze until policy hydrates. Use the
+  // effective council size (live or snapshot) — never collapse to votes cast.
+  if (proposalKindKey(proposal) === 'Removed') {
+    return currentPoolSize;
+  }
+
   const terminal =
     isTerminalProtocolProposalStatus(proposal.status) || votingClosed;
   if (!terminal || votesCast <= 0 || votesCast >= currentPoolSize) {

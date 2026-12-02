@@ -68,6 +68,7 @@ import {
   filterProtocolApplications,
   findProtocolApplicationByProposalId,
   getVisibleProtocolBatch,
+  hydrateRemovedFromChainPolicySnapshots,
   isProtocolRemovedFromChainPlaceholder,
   proposalDrawerContentReady,
   resolveProposalDrawerBody,
@@ -662,9 +663,13 @@ export function DaoWorkspacePanel({
       const cached = readDaoFeedCache(daoAccountId);
       if (!soft && cached) {
         setApplications((current) =>
-          overlayConfirmedProtocolApplications(
+          hydrateRemovedFromChainPolicySnapshots(
+            overlayConfirmedProtocolApplications(
+              daoAccountId,
+              mergeProtocolFeedApplications(current, cached.applications)
+            ),
             daoAccountId,
-            mergeProtocolFeedApplications(current, cached.applications)
+            cached.daoPolicy
           )
         );
         setDaoPolicy((prev) => retainProtocolDaoPolicy(prev, cached.daoPolicy));
@@ -680,9 +685,13 @@ export function DaoWorkspacePanel({
         const feed = await fetchProtocolFeed(daoAccountId, 'protocol');
         writeDaoFeedCache(daoAccountId, feed);
         setApplications((current) =>
-          overlayConfirmedProtocolApplications(
+          hydrateRemovedFromChainPolicySnapshots(
+            overlayConfirmedProtocolApplications(
+              daoAccountId,
+              mergeProtocolFeedApplications(current, feed.applications)
+            ),
             daoAccountId,
-            mergeProtocolFeedApplications(current, feed.applications)
+            feed.daoPolicy
           )
         );
         setDaoPolicy((prev) => retainProtocolDaoPolicy(prev, feed.daoPolicy));
@@ -724,6 +733,29 @@ export function DaoWorkspacePanel({
   useEffect(() => {
     void loadFeed();
   }, [loadFeed]);
+
+  // Policy often lands after a Removed stub — freeze the council before the
+  // next paint so 2/2 never flashes as 1/1.
+  useEffect(() => {
+    if (!daoPolicy?.roles?.length) return;
+    setApplications((current) => {
+      const next = hydrateRemovedFromChainPolicySnapshots(
+        current,
+        daoAccountId,
+        daoPolicy
+      );
+      if (next === current) return current;
+      const cached = readDaoFeedCache(daoAccountId);
+      if (cached) {
+        writeDaoFeedCache(daoAccountId, {
+          ...cached,
+          applications: next,
+          daoPolicy: retainProtocolDaoPolicy(cached.daoPolicy, daoPolicy),
+        });
+      }
+      return next;
+    });
+  }, [daoAccountId, daoPolicy]);
 
   useEffect(() => {
     let cancelled = false;

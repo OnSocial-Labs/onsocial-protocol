@@ -378,6 +378,37 @@ export function buildProtocolRemovedFromChainApplication(
   };
 }
 
+/**
+ * Attach live policy to Removed stubs that never froze a vote-time snapshot
+ * (cache / prune race). No-op when every stub already has roles.
+ */
+export function hydrateRemovedFromChainPolicySnapshots(
+  applications: ProtocolApplication[],
+  daoAccountId: string,
+  daoPolicy: ProtocolDaoPolicy | null | undefined
+): ProtocolApplication[] {
+  if (!daoPolicy?.roles?.length || applications.length === 0) {
+    return applications;
+  }
+  let changed = false;
+  const next = applications.map((row) => {
+    if (!isProtocolRemovedFromChainPlaceholder(row)) return row;
+    const prior = resolveLiveProposal(row);
+    if (prior?.policy_snapshot?.roles?.length) return row;
+    const proposalId =
+      prior?.id ?? row.governance_proposal?.proposal_id ?? null;
+    if (proposalId == null) return row;
+    changed = true;
+    return buildProtocolRemovedFromChainApplication(
+      proposalId,
+      daoAccountId,
+      row,
+      daoPolicy
+    );
+  });
+  return changed ? next : applications;
+}
+
 /** All statuses — newest proposal id first (Removed stays in sequence). */
 export function sortProtocolApplicationsForFeed(
   applications: ProtocolApplication[]
