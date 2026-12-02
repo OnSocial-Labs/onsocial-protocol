@@ -13,6 +13,8 @@ import {
   getProtocolProposalVotesCast,
   mergeProtocolFeedApplications,
   mergeProtocolProposalSnapshot,
+  protocolVotersPoolDenominatorVisible,
+  resolveProtocolVoterAbstainers,
   shouldAdoptProtocolProposalSnapshot,
   statusLabel,
   statusTone,
@@ -2233,5 +2235,78 @@ describe('protocol proposal conclude + monotonic merge', () => {
     // Observed ballots only — never invent the second Remove seat.
     expect(view.removeVotes).toBe(1);
     expect(view.voteEntries).toHaveLength(1);
+  });
+
+  it('does not invent Did not vote when a Removed stub is missing Remove ballots', () => {
+    const view = deriveProtocolProposalView({
+      application: {
+        app_id: 'protocol-proposal-15',
+        label: '#15',
+        status: 'rejected',
+        description: 'Register hub neon-echo-collective for Test DAO 21.',
+        created_at: '1',
+        protocol_target_method: 'removed',
+        governance_proposal: {
+          proposal_id: 15,
+          status: 'Removed',
+          description: 'Register hub neon-echo-collective for Test DAO 21.',
+          dao_account: GOVERNANCE_DAO_ACCOUNT,
+          tx_hash: null,
+          submitted_at: '1',
+          kind: { Removed: null },
+          snapshot: {
+            id: 15,
+            proposer: 'test03.onsocial.testnet',
+            description: 'Register hub neon-echo-collective for Test DAO 21.',
+            kind: { Removed: null },
+            status: 'Removed',
+            vote_counts: { council: ['0', '0', '1'] },
+            votes: { 'test03.onsocial.testnet': 'Remove' },
+            submission_time: '1',
+            policy_snapshot: null,
+          },
+        },
+      },
+      accountId: 'greenghost.onsocial.testnet',
+      daoPolicy: {
+        ...twoCouncil,
+        roles: [
+          {
+            name: 'council',
+            kind: {
+              Group: [
+                'greenghost.onsocial.testnet',
+                'test03.onsocial.testnet',
+              ],
+            },
+            permissions: [
+              '*:VoteApprove',
+              '*:VoteReject',
+              '*:VoteRemove',
+              '*:Finalize',
+            ],
+          },
+        ],
+      },
+    });
+    expect(view.status).toBe('Removed');
+    expect(view.votingProgress.threshold).toBe(2);
+    expect(
+      resolveProtocolVoterAbstainers({
+        status: view.status,
+        eligibleVoters: view.eligibleVoters,
+        voteEntries: view.voteEntries,
+        removeThreshold: view.votingProgress.threshold,
+      })
+    ).toEqual([]);
+    expect(
+      protocolVotersPoolDenominatorVisible({
+        status: view.status,
+        voteCount: view.voteEntries.length,
+        poolSize: view.votingProgress.totalWeight ?? 0,
+        removeThreshold: view.votingProgress.threshold,
+        removeBallots: 1,
+      })
+    ).toBe(false);
   });
 });

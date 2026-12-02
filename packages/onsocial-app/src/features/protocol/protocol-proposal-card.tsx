@@ -24,7 +24,9 @@ import { ProtocolAccountChip } from '@/features/protocol/protocol-account-chip';
 import {
   deriveProtocolProposalView,
   isTerminalProtocolProposalStatus,
+  protocolVotersPoolDenominatorVisible,
   protocolVoteBarModel,
+  resolveProtocolVoterAbstainers,
 } from '@/features/protocol/protocol-card-view';
 import { ProtocolOnChainSheet } from '@/features/protocol/protocol-on-chain-sheet';
 import { splitRoutingTargetDisplay } from '@/features/protocol/protocol-proposal-routing-display';
@@ -165,12 +167,12 @@ export function ProtocolProposalCard({
     showVoteRule && progress.totalWeight != null && progress.totalWeight > 0
       ? progress.totalWeight
       : view.eligibleVoters.length;
-  const votedAccounts = new Set(
-    view.voteEntries.map(([id]) => id.trim().toLowerCase())
-  );
-  const abstainersRaw = view.eligibleVoters.filter(
-    (id) => !votedAccounts.has(id.trim().toLowerCase())
-  );
+  const abstainersRaw = resolveProtocolVoterAbstainers({
+    status: view.status,
+    eligibleVoters: view.eligibleVoters,
+    voteEntries: view.voteEntries,
+    removeThreshold: progress.threshold,
+  });
   const subjectAccount = view.subjectAccount?.trim().toLowerCase() ?? null;
   const abstainers =
     subjectAccount != null
@@ -183,6 +185,16 @@ export function ProtocolProposalCard({
           ),
         ]
       : abstainersRaw;
+  const removeBallots = view.voteEntries.filter(
+    ([, vote]) => vote === 'Remove'
+  ).length;
+  const showVotersPool = protocolVotersPoolDenominatorVisible({
+    status: view.status,
+    voteCount: view.voteEntries.length,
+    poolSize: voterPoolSize,
+    removeThreshold: progress.threshold,
+    removeBallots,
+  });
   const votingClosed =
     isTerminalProtocolProposalStatus(view.status) ||
     Boolean(view.deadline?.expired);
@@ -556,7 +568,7 @@ export function ProtocolProposalCard({
                       onClick={() => setVotersOpen(true)}
                     >
                       Votes · {view.voteEntries.length}
-                      {voterPoolSize > 0 ? `/${voterPoolSize}` : ''}
+                      {showVotersPool ? `/${voterPoolSize}` : ''}
                     </button>
                   ) : null}
                   {showVoters && hasOnChain ? (

@@ -6,6 +6,7 @@ import {
   mergeProtocolProposalSnapshot,
   protocolVoteBarModel,
   resolveLiveProposal,
+  resolveProtocolVoterAbstainers,
 } from '@/features/protocol/protocol-card-view';
 import {
   clearConfirmedProtocolProposalLedger,
@@ -121,14 +122,16 @@ function screen(application: ProtocolApplication, policy: ProtocolDaoPolicy) {
     daoPolicy: policy,
   });
   const bar = protocolVoteBarModel(view.votingProgress);
-  const voted = new Set(view.voteEntries.map(([id]) => id.trim().toLowerCase()));
   return {
     status: view.status,
     bar,
     eligibleVoters: view.eligibleVoters,
-    abstainers: view.eligibleVoters.filter(
-      (id) => !voted.has(id.trim().toLowerCase())
-    ),
+    abstainers: resolveProtocolVoterAbstainers({
+      status: view.status,
+      eligibleVoters: view.eligibleVoters,
+      voteEntries: view.voteEntries,
+      removeThreshold: view.votingProgress.threshold,
+    }),
   };
 }
 
