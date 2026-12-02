@@ -347,6 +347,7 @@ describe('protocol create + stake helpers', () => {
     expect(() =>
       buildProtocolPolicyPayload({
         actionId: 'update_parameters',
+        policy: null,
         proposalBondYocto: '0',
       })
     ).toThrow(/greater than zero/);

@@ -331,7 +331,7 @@ export function buildProtocolRemovedFromChainApplication(
   daoAccountId: string,
   previous?: ProtocolApplication | null
 ): ProtocolApplication {
-  const prior = resolveLiveProposal(previous ?? null);
+  const prior = resolveLiveProposal(previous);
   const description =
     prior?.description?.trim() ||
     previous?.governance_proposal?.description?.trim() ||

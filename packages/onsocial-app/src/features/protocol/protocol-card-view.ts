@@ -209,8 +209,9 @@ export function resolveProposalPeriodMs(
 }
 
 export function resolveLiveProposal(
-  application: ProtocolApplication
+  application: ProtocolApplication | null | undefined
 ): ProtocolDaoProposal | null {
+  if (!application) return null;
   const snap = application.governance_proposal?.snapshot ?? null;
   if (snap && typeof snap === 'object') return snap;
   const gp = application.governance_proposal;

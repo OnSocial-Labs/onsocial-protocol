@@ -86,14 +86,15 @@ export async function fetchProtocolProposal(opts: {
     cache: 'no-store',
   });
   const detail = await response.text().catch(() => '');
-  let body: {
+  type ProposalDetailBody = {
     success?: boolean;
     proposal?: ProtocolDaoProposal | null;
     daoPolicy?: ProtocolDaoPolicy | null;
     error?: string;
-  } | null = null;
+  };
+  let body: ProposalDetailBody | null = null;
   try {
-    body = detail ? (JSON.parse(detail) as typeof body) : null;
+    body = detail ? (JSON.parse(detail) as ProposalDetailBody) : null;
   } catch {
     body = null;
   }
