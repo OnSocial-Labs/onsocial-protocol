@@ -33,11 +33,13 @@ import { DaoWorkspaceToolsHost } from '@/features/protocol/dao-workspace-tools-h
 import {
   DAO_SUBMITTED_PROPOSAL_EVENT,
   clearDaoProposalDeepLink,
+  clearDaoProposalsOverlayDeepLink,
   hasDaoProposalsDeepLink,
+  liveDaoProposalsSearchParams,
   openDaoSubmittedProposal,
   type DaoSubmittedProposalDetail,
 } from '@/features/protocol/protocol-proposal-family';
-import { PROTOCOL_PROPOSAL_PARAM } from '@/lib/app-routes';
+import { daoPath, PROTOCOL_PROPOSAL_PARAM } from '@/lib/app-routes';
 import { useDaoPageCapability } from '@/hooks/use-dao-page-capability';
 import { softIndexDaoMemberships } from '@/features/protocol/my-daos-client';
 import {
@@ -160,15 +162,19 @@ function PortfolioDaoOrgChromeInner({
     setToolRequest(null);
     setClaimConfirmOpen(false);
     if (!leavingProposals) return;
-    clearDaoProposalDeepLink(daoAccountId);
+    clearDaoProposalsOverlayDeepLink(daoAccountId);
+    void router.replace(daoPath(daoAccountId), { scroll: false });
     invalidateDaoPortfolioFaceCaches(daoAccountId);
     invalidateBoostPositionReads(daoAccountId);
     invalidateDaoClaimableSupportReads(daoAccountId);
     router.refresh();
   }, [activePairAccount, daoAccountId, overlay, router]);
 
+  // Prefer the live address bar — replaceState clears queries without updating
+  // Next searchParams, which previously re-opened Proposals after dismiss.
   useEffect(() => {
-    if (!honorDeepLinks || !hasDaoProposalsDeepLink(searchParams)) return;
+    if (!honorDeepLinks) return;
+    if (!hasDaoProposalsDeepLink(liveDaoProposalsSearchParams())) return;
     queueMicrotask(() => {
       setOverlay((current) => (current == null ? 'proposals' : current));
     });
@@ -176,7 +182,9 @@ function PortfolioDaoOrgChromeInner({
 
   useEffect(() => {
     if (!honorDeepLinks) return;
-    const proposal = searchParams.get(PROTOCOL_PROPOSAL_PARAM)?.trim();
+    const proposal = liveDaoProposalsSearchParams()
+      .get(PROTOCOL_PROPOSAL_PARAM)
+      ?.trim();
     if (!proposal) return;
     queueMicrotask(() => setOverlay('proposals'));
   }, [honorDeepLinks, searchParams]);
@@ -523,9 +531,15 @@ function PortfolioDaoOrgChromeInner({
         daoName={title}
         canPropose={canPropose}
         onClose={() => {
-          clearDaoProposalDeepLink(daoAccountId);
-          // Soft-nav keeps SSR face props — revalidate when leaving proposals
-          // so Approved ChangeConfig / OnSocial profile show without hard refresh.
+          // Strip all feed queries in the address bar immediately so live
+          // deep-link effects cannot reopen while the sheet exits.
+          clearDaoProposalsOverlayDeepLink(daoAccountId);
+          setOverlay((current) => (current === 'proposals' ? null : current));
+        }}
+        onClosed={() => {
+          // Sync Next searchParams to the clean face URL, then refresh face
+          // caches — after exit so the portfolio does not flash under Proposals.
+          void router.replace(daoPath(daoAccountId), { scroll: false });
           invalidateDaoPortfolioFaceCaches(daoAccountId);
           invalidateDaoWorkspaceCache(daoAccountId);
           invalidateBoostPositionReads(daoAccountId);
@@ -534,7 +548,6 @@ function PortfolioDaoOrgChromeInner({
             void refreshClaimableSupport({ fresh: true });
           }
           router.refresh();
-          setOverlay((current) => (current === 'proposals' ? null : current));
         }}
       />
 

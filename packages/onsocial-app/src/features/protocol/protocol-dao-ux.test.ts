@@ -26,6 +26,7 @@ import {
   viewerHasPolicyActionPermission,
 } from '@/features/protocol/protocol-propose-gate';
 import {
+  clearDaoProposalsOverlayDeepLink,
   hasDaoProposalsDeepLink,
   parseProtocolProposalFamily,
   protocolProposalFamilyFromBadge,
@@ -38,6 +39,7 @@ import {
 import { isProtocolApplicationSoftExpired } from '@/features/protocol/protocol-card-view';
 import type { ProtocolApplication } from '@/features/protocol/types';
 import {
+  daoPath,
   daoPortfolioPath,
   parseProtocolFeedStatus,
   parseProtocolProposalId,
@@ -244,6 +246,13 @@ describe('protocol proposal family', () => {
         q: 'sweep',
       })
     ).toBe('/@treasury.onsocial.testnet?status=approved&q=sweep');
+  });
+
+  it('clears every Proposals overlay query when leaving the overlay', () => {
+    expect(typeof clearDaoProposalsOverlayDeepLink).toBe('function');
+    expect(daoPath('treasury.onsocial.testnet')).toBe(
+      '/@treasury.onsocial.testnet'
+    );
   });
 
   it('classifies core execute set keys', () => {

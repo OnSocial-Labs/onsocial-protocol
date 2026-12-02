@@ -175,4 +175,13 @@ describe('DAO org hug drawers', () => {
       'openDaoSubmittedProposal(daoAccountId, proposalId)'
     );
   });
+
+  it('dismisses Proposals via live URL clear then post-exit Next sync', () => {
+    expect(chrome).toContain('clearDaoProposalsOverlayDeepLink');
+    expect(chrome).toContain('liveDaoProposalsSearchParams');
+    expect(chrome).toContain('router.replace(daoPath(daoAccountId)');
+    expect(chrome).toContain('onClosed={() => {');
+    expect(proposals).toContain('liveDaoProposalsSearchParams');
+    expect(proposals).toContain('syncFeedFromLiveUrl');
+  });
 });

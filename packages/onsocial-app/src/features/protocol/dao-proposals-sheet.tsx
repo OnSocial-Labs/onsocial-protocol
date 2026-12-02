@@ -23,6 +23,7 @@ export function DaoProposalsSheet({
   toolRequest = null,
   onToolRequestHandled,
   onClose,
+  onClosed,
 }: {
   open: boolean;
   daoAccountId: string;
@@ -31,6 +32,8 @@ export function DaoProposalsSheet({
   toolRequest?: DaoWorkspaceTool;
   onToolRequestHandled?: () => void;
   onClose: () => void;
+  /** After exit animation — sync Next URL / refresh face without a mid-close flash. */
+  onClosed?: () => void;
 }) {
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
@@ -44,7 +47,8 @@ export function DaoProposalsSheet({
 
   const handleClosed = useCallback(() => {
     setMounted(false);
-  }, []);
+    onClosed?.();
+  }, [onClosed]);
 
   if (!mounted) return null;
 

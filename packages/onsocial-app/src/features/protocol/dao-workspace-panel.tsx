@@ -83,6 +83,7 @@ import {
   upsertProtocolProposalApplication,
 } from '@/features/protocol/protocol-feed-filters';
 import {
+  liveDaoProposalsSearchParams,
   openDaoSubmittedProposal,
   parseProtocolProposalFamily,
 } from '@/features/protocol/protocol-proposal-family';
@@ -370,52 +371,36 @@ export function DaoWorkspacePanel({
     setSearchDraft(searchQuery);
   }, [searchQuery]);
 
-  useEffect(() => {
+  const syncFeedFromLiveUrl = useCallback(() => {
+    const params = liveDaoProposalsSearchParams();
     setStatusFilter(
-      parseProtocolFeedStatus(searchParams.get(PROTOCOL_STATUS_PARAM))
+      parseProtocolFeedStatus(params.get(PROTOCOL_STATUS_PARAM))
     );
     setFamilyFilter(
-      parseProtocolProposalFamily(searchParams.get(PROTOCOL_FAMILY_PARAM))
+      parseProtocolProposalFamily(params.get(PROTOCOL_FAMILY_PARAM))
     );
-    setSearchQuery(
-      parseProtocolSearchQuery(searchParams.get(PROTOCOL_SEARCH_PARAM))
-    );
-    setFocusedProposalId(
-      parseProtocolProposalId(searchParams.get(PROTOCOL_PROPOSAL_PARAM))
-    );
-  }, [searchParams]);
-
-  // `replaceState` (clear shared proposal) does not update Next searchParams —
-  // re-read the address bar whenever the proposals page opens.
-  useEffect(() => {
-    if (!sheet?.open || typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
+    setSearchQuery(parseProtocolSearchQuery(params.get(PROTOCOL_SEARCH_PARAM)));
     setFocusedProposalId(
       parseProtocolProposalId(params.get(PROTOCOL_PROPOSAL_PARAM))
     );
-  }, [sheet?.open]);
+  }, []);
+
+  // Prefer the live address bar — replaceState (detail back / dismiss) does not
+  // update Next searchParams, which would otherwise restore `?proposal=`.
+  useEffect(() => {
+    syncFeedFromLiveUrl();
+  }, [searchParams, syncFeedFromLiveUrl]);
+
+  useEffect(() => {
+    if (!sheet?.open) return;
+    syncFeedFromLiveUrl();
+  }, [sheet?.open, syncFeedFromLiveUrl]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const syncFromUrl = () => {
-      const params = new URLSearchParams(window.location.search);
-      setStatusFilter(
-        parseProtocolFeedStatus(params.get(PROTOCOL_STATUS_PARAM))
-      );
-      setFamilyFilter(
-        parseProtocolProposalFamily(params.get(PROTOCOL_FAMILY_PARAM))
-      );
-      setSearchQuery(
-        parseProtocolSearchQuery(params.get(PROTOCOL_SEARCH_PARAM))
-      );
-      setFocusedProposalId(
-        parseProtocolProposalId(params.get(PROTOCOL_PROPOSAL_PARAM))
-      );
-    };
-
-    window.addEventListener('popstate', syncFromUrl);
-    return () => window.removeEventListener('popstate', syncFromUrl);
-  }, []);
+    window.addEventListener('popstate', syncFeedFromLiveUrl);
+    return () => window.removeEventListener('popstate', syncFeedFromLiveUrl);
+  }, [syncFeedFromLiveUrl]);
 
   useEffect(() => {
     queueMicrotask(() => {
