@@ -511,8 +511,9 @@ describe('boost read status', () => {
     render(
       createElement(DaoBoostSheet, {
         open: true,
-        daoAccountId: 'governance.onsocial.testnet',
-        daoName: 'Governance',
+        // Community DAO — protocol Governance/Treasury sheets stay closed.
+        daoAccountId: 'test-dao.sputnikv2.testnet',
+        daoName: 'Test Dao',
         eligibility: null,
         onClose: () => {},
       })
