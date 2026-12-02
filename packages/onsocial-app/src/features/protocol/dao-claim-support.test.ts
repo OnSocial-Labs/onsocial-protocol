@@ -86,6 +86,7 @@ describe('DAO support pot UX contract', () => {
     expect(chromeSrc).toContain('refreshClaimableSupport');
     expect(chromeSrc).toContain('invalidateDaoWorkspaceCache(daoAccountId)');
     expect(chromeSrc).toContain('invalidateBoostPositionReads(daoAccountId)');
+    expect(chromeSrc).toContain('invalidateDaoClaimableSupportReads(daoAccountId)');
     expect(chromeSrc).toContain('No unclaimed Support to collect.');
   });
 
@@ -127,6 +128,7 @@ describe('DAO council face marks + Boost drawer', () => {
     expect(marksSrc).toContain('Propose claim');
     expect(marksSrc).toContain('requestDaoClaimConfirm');
     expect(marksSrc).toContain('requestDaoBoostOpen');
+    expect(marksSrc).toContain('DAO_CLAIMABLE_SUPPORT_INVALIDATE_EVENT');
     expect(marksSrc).toContain('GiftFillIcon');
     expect(marksSrc).toContain('FireFillIcon');
   });

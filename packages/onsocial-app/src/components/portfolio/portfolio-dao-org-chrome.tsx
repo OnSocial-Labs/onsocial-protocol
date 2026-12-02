@@ -17,6 +17,7 @@ import { DaoBoostSheet } from '@/features/protocol/dao-boost-sheet';
 import {
   DAO_OPEN_BOOST_EVENT,
   DAO_OPEN_CLAIM_CONFIRM_EVENT,
+  invalidateDaoClaimableSupportReads,
   type DaoOpenBoostDetail,
   type DaoOpenClaimConfirmDetail,
 } from '@/features/protocol/dao-council-face-actions';
@@ -162,6 +163,7 @@ function PortfolioDaoOrgChromeInner({
     clearDaoProposalDeepLink(daoAccountId);
     invalidateDaoPortfolioFaceCaches(daoAccountId);
     invalidateBoostPositionReads(daoAccountId);
+    invalidateDaoClaimableSupportReads(daoAccountId);
     router.refresh();
   }, [activePairAccount, daoAccountId, overlay, router]);
 
@@ -527,6 +529,7 @@ function PortfolioDaoOrgChromeInner({
           invalidateDaoPortfolioFaceCaches(daoAccountId);
           invalidateDaoWorkspaceCache(daoAccountId);
           invalidateBoostPositionReads(daoAccountId);
+          invalidateDaoClaimableSupportReads(daoAccountId);
           if (canProposeCall) {
             void refreshClaimableSupport({ fresh: true });
           }

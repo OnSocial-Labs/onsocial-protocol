@@ -7,8 +7,10 @@ import { PortfolioSupportCollectInfoSheet } from '@/components/portfolio/portfol
 import { BOOST_CLAIM_DUST_YOCTO } from '@/features/boost/boost-position';
 import { useBoostPosition } from '@/features/boost/use-boost-position';
 import {
+  DAO_CLAIMABLE_SUPPORT_INVALIDATE_EVENT,
   requestDaoBoostOpen,
   requestDaoClaimConfirm,
+  type DaoClaimableSupportInvalidateDetail,
 } from '@/features/protocol/dao-council-face-actions';
 import { formatSocialCompact } from '@/lib/format-social-balance';
 import { fetchProfileSupportBalanceYocto } from '@/lib/social-spend-profile';
@@ -46,6 +48,27 @@ export function PortfolioDaoCouncilMarks({
     setClaimableYocto(null);
     void refreshSupport({ fresh: true });
   }, [refreshSupport]);
+
+  useEffect(() => {
+    const onInvalidate = (event: Event) => {
+      const detail = (event as CustomEvent<DaoClaimableSupportInvalidateDetail>)
+        .detail;
+      if (
+        detail?.daoAccountId?.trim().toLowerCase() !==
+        daoAccountId.trim().toLowerCase()
+      ) {
+        return;
+      }
+      void refreshSupport({ fresh: true });
+    };
+    window.addEventListener(DAO_CLAIMABLE_SUPPORT_INVALIDATE_EVENT, onInvalidate);
+    return () => {
+      window.removeEventListener(
+        DAO_CLAIMABLE_SUPPORT_INVALIDATE_EVENT,
+        onInvalidate
+      );
+    };
+  }, [daoAccountId, refreshSupport]);
 
   const showSupport = claimableYocto != null && claimableYocto > 0n;
   const marksReady = claimableYocto != null && boost.loaded;

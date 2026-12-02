@@ -8023,8 +8023,10 @@ a.os-surface-row,
   /* Connected visitor gestures — even trio: Stand · Endorse · Support.
    * Owner collect — gift · amount · Collect (same slot, when balance > 0). */
   .portfolio-identity-gestures {
-    /* Same arrow size token as `.portfolio-signals` so face arrows match metrics. */
+    /* Same arrow + digit tokens as `.portfolio-signals` so DAO standing
+       matches the person metrics strip. */
     --signals-arrow-size: clamp(0.5625rem, 2.6cqi, 0.625rem);
+    --signals-value-size: clamp(0.62rem, 4.7cqi, 0.92rem);
     container-type: inline-size;
     container-name: portfolio-gestures;
     width: 100%;
@@ -8049,6 +8051,7 @@ a.os-surface-row,
   @supports not (width: 1cqi) {
     .portfolio-identity-gestures {
       --signals-arrow-size: 0.59375rem;
+      --signals-value-size: 0.9rem;
       --gestures-font-size: 0.72rem;
       --gestures-pad-x: 0.55rem;
       --gestures-gap: 0.22rem;
@@ -9382,7 +9385,7 @@ a.os-surface-row,
   }
 
   .portfolio-identity-gesture-standing-count .signal-value {
-    font-size: var(--gestures-font-size, 0.72rem);
+    font-size: var(--signals-value-size, 0.9rem);
     font-weight: 700;
     color: inherit;
   }

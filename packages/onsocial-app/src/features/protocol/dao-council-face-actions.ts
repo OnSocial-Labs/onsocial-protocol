@@ -6,6 +6,9 @@
 
 export const DAO_OPEN_CLAIM_CONFIRM_EVENT = 'onsocial:dao-open-claim-confirm';
 export const DAO_OPEN_BOOST_EVENT = 'onsocial:dao-open-boost';
+/** Gift mark + chrome pot — refetch after leave Proposals / claim execute. */
+export const DAO_CLAIMABLE_SUPPORT_INVALIDATE_EVENT =
+  'onsocial:dao-claimable-support-invalidate';
 
 export type DaoOpenClaimConfirmDetail = {
   daoAccountId: string;
@@ -14,6 +17,10 @@ export type DaoOpenClaimConfirmDetail = {
 };
 
 export type DaoOpenBoostDetail = {
+  daoAccountId: string;
+};
+
+export type DaoClaimableSupportInvalidateDetail = {
   daoAccountId: string;
 };
 
@@ -43,5 +50,22 @@ export function requestDaoBoostOpen(daoAccountId: string): void {
     new CustomEvent<DaoOpenBoostDetail>(DAO_OPEN_BOOST_EVENT, {
       detail: { daoAccountId: id },
     })
+  );
+}
+
+/**
+ * Face Gift mark keeps its own pot state — chrome refresh alone will not
+ * clear it after approve+execute. Dispatch when leaving Proposals (and any
+ * other path that must take chain truth for Support).
+ */
+export function invalidateDaoClaimableSupportReads(daoAccountId: string): void {
+  if (typeof window === 'undefined') return;
+  const id = daoAccountId.trim();
+  if (!id) return;
+  window.dispatchEvent(
+    new CustomEvent<DaoClaimableSupportInvalidateDetail>(
+      DAO_CLAIMABLE_SUPPORT_INVALIDATE_EVENT,
+      { detail: { daoAccountId: id } }
+    )
   );
 }
