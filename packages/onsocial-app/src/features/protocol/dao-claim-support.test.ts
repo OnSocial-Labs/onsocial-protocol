@@ -133,6 +133,14 @@ describe('DAO council face marks + Boost drawer', () => {
     expect(marksSrc).toContain('FireFillIcon');
   });
 
+  it('registers Proposals overlay open so the page-drawer chevron conceals', () => {
+    const proposalsSheet = readFileSync(
+      path.join(process.cwd(), 'src/features/protocol/dao-proposals-sheet.tsx'),
+      'utf8'
+    );
+    expect(proposalsSheet).toContain('setDaoProposalsOverlayOpen(open)');
+  });
+
   it('hosts DAO Boost with the person Boost body and Propose actions', () => {
     expect(boostSrc).toContain('GlassSheet');
     expect(boostSrc).toContain('CommerceSheetFooter');

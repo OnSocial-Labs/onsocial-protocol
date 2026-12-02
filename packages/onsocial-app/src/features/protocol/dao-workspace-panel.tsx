@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
+  ChevronLeftIcon,
   MultiplyIcon,
   OsIconAction,
   OsPageSheet,
@@ -2160,10 +2161,24 @@ export function DaoWorkspacePanel({
             backFallbackHref={daoPortfolioPath(daoAccountId)}
             leading={
               <OsIconAction
-                ariaLabel={sheet.closeAriaLabel ?? 'Close proposals'}
-                onClick={() => requestCloseSheet?.()}
+                ariaLabel={
+                  inProposalDetail
+                    ? 'Back to proposals'
+                    : (sheet.closeAriaLabel ?? 'Close proposals')
+                }
+                onClick={handleSheetBack}
               >
-                <MultiplyIcon className="glass-sheet-close-icon" aria-hidden />
+                {inProposalDetail ? (
+                  <ChevronLeftIcon
+                    className="glass-sheet-close-icon"
+                    aria-hidden
+                  />
+                ) : (
+                  <MultiplyIcon
+                    className="glass-sheet-close-icon"
+                    aria-hidden
+                  />
+                )}
               </OsIconAction>
             }
             moodId={pageMood.moodId}

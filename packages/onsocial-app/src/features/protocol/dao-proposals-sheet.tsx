@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   DaoWorkspacePanel,
   type DaoWorkspaceTool,
 } from '@/features/protocol/dao-workspace-panel';
+import { setDaoProposalsOverlayOpen } from '@/features/protocol/dao-proposals-overlay-open';
 
 /**
  * DAO proposals mood page — portfolio face mood, dock Propose when eligible.
@@ -33,6 +34,13 @@ export function DaoProposalsSheet({
 }) {
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
+
+  useEffect(() => {
+    setDaoProposalsOverlayOpen(open);
+    return () => {
+      setDaoProposalsOverlayOpen(false);
+    };
+  }, [open]);
 
   const handleClosed = useCallback(() => {
     setMounted(false);
