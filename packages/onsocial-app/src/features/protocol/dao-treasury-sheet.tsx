@@ -46,7 +46,8 @@ export function DaoTreasurySheet({
   daoAccountId: string;
   daoName?: string;
   canProposeClaim?: boolean;
-  onProposeClaim?: () => void;
+  /** Live Support pot from this sheet's fresh fetch — confirm must use this. */
+  onProposeClaim?: (supportYocto: bigint) => void;
   onClose: () => void;
 }) {
   const cachedTreasury = readDaoTreasuryCache(daoAccountId);
@@ -153,7 +154,7 @@ export function DaoTreasurySheet({
               <button
                 type="button"
                 className="standing-row dao-treasury-token-row dao-treasury-claim-row"
-                onClick={onProposeClaim}
+                onClick={() => onProposeClaim(supportYocto!)}
               >
                 <span className="standing-row-main">
                   <span className="standing-row-copy">

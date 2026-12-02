@@ -79,6 +79,15 @@ describe('DAO support pot UX contract', () => {
     expect(treasurySrc).not.toContain('claim via Manage');
   });
 
+  it('hands the live Support pot into confirm and refetches on Manage / after submit', () => {
+    expect(treasurySrc).toContain('onProposeClaim(supportYocto!)');
+    expect(chromeSrc).toContain('openClaimConfirm(supportYocto)');
+    expect(chromeSrc).toContain('void openClaimConfirm()');
+    expect(chromeSrc).toContain('refreshClaimableSupport');
+    expect(chromeSrc).toContain('invalidateDaoWorkspaceCache(daoAccountId)');
+    expect(chromeSrc).toContain('No unclaimed Support to collect.');
+  });
+
   it('gates the mount support-balance fetch on canProposeCall and shows a quiet gift cue on Treasury', () => {
     expect(chromeSrc).toContain('if (!canProposeCall) {');
     expect(chromeSrc).toContain('portfolio-dao-tools-gift');
