@@ -1070,9 +1070,7 @@ export function getFullAccessDaoRoleIds(
 
 function daoRolePermissionCanApprove(permission: string): boolean {
   if (permission === '*:*') return true;
-  return (
-    permission === '*:VoteApprove' || permission.endsWith(':VoteApprove')
-  );
+  return permission === '*:VoteApprove' || permission.endsWith(':VoteApprove');
 }
 
 function daoRoleCanApproveProposals(role: GovernanceDaoRole): boolean {
