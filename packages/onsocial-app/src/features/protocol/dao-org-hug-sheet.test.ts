@@ -63,7 +63,7 @@ describe('DAO org hug drawers', () => {
     expect(proposals).not.toContain('leading={null}');
   });
 
-  it('leaves Edit on portfolio page sheet; Boost on DAO slide-over', () => {
+  it('leaves Edit on portfolio page sheet; Boost on GlassSheet commerce drawer', () => {
     expect(edit).toContain('OsPageSheet');
     expect(edit).toContain('profile-edit-slide');
     expect(edit).toContain('PortfolioFaceEditorHero');
@@ -79,7 +79,9 @@ describe('DAO org hug drawers', () => {
     expect(edit).not.toContain('Publishes as a config proposal');
     expect(edit).not.toContain('dao-edit-footnote');
     expect(edit).not.toContain('DaoOrgHugSheet');
-    expect(boost).toContain('DaoPageSlideOverScreen');
+    expect(boost).toContain('GlassSheet');
+    expect(boost).toContain('CommerceSheetFooter');
+    expect(boost).not.toContain('DaoPageSlideOverScreen');
     expect(boost).not.toContain('DaoOrgHugSheet');
   });
 

@@ -111,7 +111,7 @@ export function PortfolioIdentityGestures({
           isDao
           incomingStandingCount={incomingStandingCount}
         />
-        {canProposeCall || isSelf ? (
+        {canProposeCall ? (
           <PortfolioDaoCouncilMarks daoAccountId={pageAccountId} />
         ) : null}
       </>

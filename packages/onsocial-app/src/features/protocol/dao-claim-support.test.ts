@@ -120,7 +120,8 @@ describe('DAO council face marks + Boost drawer', () => {
   it('keeps Stand · Support for council and appends Gift · Boost marks', () => {
     expect(gesturesSrc).toContain('PortfolioIdentityGesturesVisitor');
     expect(gesturesSrc).toContain('PortfolioDaoCouncilMarks');
-    expect(gesturesSrc).toContain('canProposeCall');
+    expect(gesturesSrc).toContain('{canProposeCall ? (');
+    expect(gesturesSrc).not.toContain('canProposeCall || isSelf');
     expect(gesturesSrc).toContain('Stand · count · Support');
     expect(marksSrc).toContain('Propose claim');
     expect(marksSrc).toContain('requestDaoClaimConfirm');
@@ -138,6 +139,12 @@ describe('DAO council face marks + Boost drawer', () => {
     expect(boostSrc).toContain('Propose collect');
     expect(boostSrc).toContain('Propose Boost');
     expect(boostSrc).toContain('Treasury');
+    expect(boostSrc).toContain(
+      'applyLockBonus(lockedYocto + amountYocto, currentOption.bonusPercent)'
+    );
+    expect(boostSrc).toContain(
+      'You’re already on the longest commitment.'
+    );
     expect(boostSrc).not.toContain('DaoPageSlideOverScreen');
   });
 });

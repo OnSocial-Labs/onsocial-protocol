@@ -480,8 +480,7 @@ export function DaoBoostSheet({
 
   const increaseInfluenceYocto =
     mode === 'increase' && amountReady && currentOption
-      ? parseYoctoOrZero(account?.effective_boost) +
-        applyLockBonus(amountYocto, currentOption.bonusPercent)
+      ? applyLockBonus(lockedYocto + amountYocto, currentOption.bonusPercent)
       : null;
   const extendInfluenceYocto =
     mode === 'extend' && extendOption && account
@@ -676,13 +675,6 @@ export function DaoBoostSheet({
                     </div>
 
                     <BoostModeSlot mode={mode}>
-                      {canUnlock && mode === 'collect' ? (
-                        <p className="portfolio-boost-note portfolio-boost-note--center">
-                          Release the DAO lock and collect everything after
-                          approval.
-                        </p>
-                      ) : null}
-
                       {!canUnlock && mode === 'increase' ? (
                         <BoostAmountField
                           amountInput={amountInput}
@@ -696,37 +688,71 @@ export function DaoBoostSheet({
                       ) : null}
 
                       {mode === 'extend' ? (
-                        <div
-                          className="portfolio-boost-periods"
-                          role="group"
-                          aria-label="Extend to"
-                          style={
-                            {
-                              '--boost-period-cols': String(
-                                Math.max(extendOptions.length, 1)
-                              ),
-                            } as CSSProperties
-                          }
-                        >
-                          {extendOptions.map((option) => (
-                            <button
-                              key={option.months}
-                              type="button"
-                              className={`os-surface-chip${
-                                extendMonths === option.months
-                                  ? ' is-selected'
-                                  : ''
-                              }`}
-                              disabled={pending}
-                              onClick={() => setExtendMonths(option.months)}
-                            >
-                              {option.short}
-                              <span className="portfolio-boost-period-bonus">
-                                +{option.bonusPercent}%
-                              </span>
-                            </button>
-                          ))}
-                        </div>
+                        extendOptions.length > 0 || currentOption ? (
+                          <div
+                            className="portfolio-boost-periods"
+                            role="group"
+                            aria-label="Extend lock period"
+                            style={
+                              {
+                                '--boost-period-cols': String(
+                                  Math.max(
+                                    (currentOption ? 1 : 0) +
+                                      extendOptions.length,
+                                    1
+                                  )
+                                ),
+                              } as CSSProperties
+                            }
+                          >
+                            {currentOption ? (
+                              <button
+                                type="button"
+                                className={`os-surface-chip${
+                                  extendMonths == null ? ' is-selected' : ''
+                                }`}
+                                disabled
+                                aria-current={
+                                  extendMonths == null ? 'true' : undefined
+                                }
+                              >
+                                {currentOption.short}
+                                <span className="portfolio-boost-period-bonus">
+                                  +{currentOption.bonusPercent}%
+                                </span>
+                              </button>
+                            ) : null}
+                            {extendOptions.map((option) => (
+                              <button
+                                key={option.months}
+                                type="button"
+                                className={`os-surface-chip${
+                                  extendMonths === option.months
+                                    ? ' is-selected'
+                                    : ''
+                                }`}
+                                aria-pressed={extendMonths === option.months}
+                                disabled={pending}
+                                onClick={() =>
+                                  setExtendMonths((current) =>
+                                    current === option.months
+                                      ? null
+                                      : option.months
+                                  )
+                                }
+                              >
+                                {option.short}
+                                <span className="portfolio-boost-period-bonus">
+                                  +{option.bonusPercent}%
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="portfolio-boost-note">
+                            You’re already on the longest commitment.
+                          </p>
+                        )
                       ) : null}
 
                       {mode === 'renew' ? (
