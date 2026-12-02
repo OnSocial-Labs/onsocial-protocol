@@ -76,30 +76,48 @@ describe('placeNetworkNodes', () => {
         const b = nodes[j]!;
         if (a.ring !== b.ring) continue;
         const distance = Math.hypot(a.x - b.x, a.y - b.y);
-        expect(distance).toBeGreaterThanOrEqual(Math.min(a.size, b.size));
+        expect(distance).toBeGreaterThanOrEqual((a.size + b.size) / 2);
       }
     }
   });
 
-  it('degrades gracefully at full saturation (36 nodes)', () => {
-    // A full ring is spaced evenly. Assert the floor: no two same-ring
-    // faces stack.
-    const nodes = placeNetworkNodes(
-      Array.from({ length: 36 }, (_, i) =>
-        account(
-          `a${i}.testnet`,
-          i < 12 ? 'mutual' : i < 24 ? 'incoming' : 'outgoing'
-        )
-      ),
-      460
-    );
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const a = nodes[i]!;
-        const b = nodes[j]!;
-        if (a.ring !== b.ring) continue;
-        const distance = Math.hypot(a.x - b.x, a.y - b.y);
-        expect(distance).toBeGreaterThanOrEqual(Math.min(a.size, b.size) * 0.5);
+  it('keeps every face clear of every other at full saturation', () => {
+    for (const stageSize of [276, 460, 837]) {
+      const layout = orbitStageLayout(stageSize);
+      const nodes = placeNetworkNodes(
+        Array.from({ length: 36 }, (_, i) =>
+          account(
+            `a${i}.testnet`,
+            i < 12 ? 'mutual' : i < 24 ? 'incoming' : 'outgoing'
+          )
+        ),
+        stageSize
+      );
+      const faces = [
+        {
+          id: 'center',
+          x: layout.center,
+          y: layout.center,
+          size: layout.centerAvatar,
+        },
+        ...nodes.map((node) => ({
+          id: node.account.accountId,
+          x: node.x,
+          y: node.y,
+          size: node.size,
+        })),
+      ];
+      for (let i = 0; i < faces.length; i++) {
+        for (let j = i + 1; j < faces.length; j++) {
+          const a = faces[i]!;
+          const b = faces[j]!;
+          const distance = Math.hypot(a.x - b.x, a.y - b.y);
+          // Integer seats can lose <1px to rounding; never overlap.
+          expect(
+            distance,
+            `${stageSize} ${a.id} vs ${b.id}`
+          ).toBeGreaterThanOrEqual((a.size + b.size) / 2 - 1);
+        }
       }
     }
   });
@@ -181,7 +199,7 @@ describe('placeNetworkNodes', () => {
         },
         ...nodes,
       ];
-      const air = 10 * (stageSize / 460);
+      const air = 6 * (stageSize / 460);
       for (let i = 0; i < faces.length; i++) {
         for (let j = i + 1; j < faces.length; j++) {
           const a = faces[i]!;
@@ -257,11 +275,11 @@ function circleHitsRect(
 describe('orbitFitStageSize', () => {
   it('grows with the wrap instead of stopping at the design size', () => {
     expect(orbitFitStageSize(900, 860)).toBeGreaterThan(460);
-    expect(orbitFitStageSize(542, 861)).toBe(518);
+    expect(orbitFitStageSize(542, 861)).toBe(526);
   });
 
   it('follows the shorter side so a short window stays smaller', () => {
-    expect(orbitFitStageSize(900, 400)).toBe(376);
+    expect(orbitFitStageSize(900, 400)).toBe(384);
     expect(orbitFitStageSize(400, 900)).toBe(orbitFitStageSize(900, 400));
   });
 

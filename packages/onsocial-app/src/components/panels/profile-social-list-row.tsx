@@ -7,6 +7,7 @@ import {
   standingIdentityLabel,
 } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
+import { usePersonPeekPress } from '@/components/profile/person-peek-host';
 import { StandingRelationshipSignal } from '@/components/ui/standing-relationship-signal';
 import { StandingToggle } from '@/components/ui/standing-toggle';
 import { PostRichText } from '@/features/home/post-rich-text';
@@ -309,8 +310,25 @@ export function ProfileSocialListRow({
 }) {
   const ledger = density === 'ledger';
   const isDirectoryFace = Boolean(directoryLine);
+  const displayReady = isProfileListAccountDisplayReady(account);
+  const isDaoTarget = displayReady
+    ? isDaoStandingTarget(account.accountId, account.isDao)
+    : false;
+  const peekPress = usePersonPeekPress(
+    displayReady
+      ? {
+          accountId: account.accountId,
+          name: account.name,
+          avatarUrl: account.avatarUrl,
+          isDao: isDaoTarget,
+        }
+      : null,
+    () => {
+      /* Tap keeps the row Link navigation. */
+    }
+  );
 
-  if (!isProfileListAccountDisplayReady(account)) {
+  if (!displayReady) {
     return (
       <ProfileSocialListSkeletonRow
         rowVariant={ledger ? 'standing' : 'person'}
@@ -372,7 +390,6 @@ export function ProfileSocialListRow({
       showEndorsedYou ||
       showEndorsedThem);
   const moodId = account.moodId ?? 'protocol';
-  const isDaoTarget = isDaoStandingTarget(account.accountId, account.isDao);
   const targetHref = isDaoTarget
     ? daoPath(account.accountId)
     : portfolioPath(account.accountId);
@@ -392,6 +409,12 @@ export function ProfileSocialListRow({
       className="standing-row-hit"
       scroll={false}
       aria-label={targetAriaLabel}
+      onPointerDown={peekPress.onPointerDown}
+      onPointerMove={peekPress.onPointerMove}
+      onPointerUp={peekPress.onPointerUp}
+      onPointerCancel={peekPress.onPointerCancel}
+      onClick={peekPress.onClick}
+      onContextMenu={peekPress.onContextMenu}
     />
   );
 

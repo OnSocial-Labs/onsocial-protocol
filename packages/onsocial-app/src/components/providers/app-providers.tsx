@@ -39,6 +39,7 @@ import { NotificationsHost } from '@/components/providers/notifications-host';
 import { AppSmoothScrollProvider } from '@/components/providers/app-smooth-scroll-provider';
 import { NetworkStandingHandoffHost } from '@/components/panels/network-standing-handoff-host';
 import { FeedSessionHost } from '@/components/providers/feed-session-host';
+import { PersonPeekHost } from '@/components/profile/person-peek-host';
 import { probeOsCardHost } from '@/lib/os-card-host';
 import { PwaProvider } from '@/components/providers/pwa-provider';
 import { markAppHydrated } from '@/lib/e2e-portfolio-ready';
@@ -114,25 +115,27 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
                                             that died when the drop closed. */}
                                         <CollectiblesNowPlayingProvider>
                                           <PostThreadLayerProvider>
-                                            <DmUnreadHost>
-                                              <NotificationsHost>
-                                                <WebPushProvider>
-                                                  <FeedSessionHost
-                                                    page={children}
-                                                  >
-                                                    <NetworkStandingHandoffHost />
-                                                  </FeedSessionHost>
-                                                  <ViewerMuteBlockHost />
-                                                  <DropComposeHost />
-                                                  <Suspense fallback={null}>
-                                                    <WalletSheetDeepLink />
-                                                    <BoostSheetDeepLink />
-                                                    <RallySheetDeepLink />
-                                                  </Suspense>
-                                                  <AppAccountSheetHost />
-                                                </WebPushProvider>
-                                              </NotificationsHost>
-                                            </DmUnreadHost>
+                                            <PersonPeekHost>
+                                              <DmUnreadHost>
+                                                <NotificationsHost>
+                                                  <WebPushProvider>
+                                                    <FeedSessionHost
+                                                      page={children}
+                                                    >
+                                                      <NetworkStandingHandoffHost />
+                                                    </FeedSessionHost>
+                                                    <ViewerMuteBlockHost />
+                                                    <DropComposeHost />
+                                                    <Suspense fallback={null}>
+                                                      <WalletSheetDeepLink />
+                                                      <BoostSheetDeepLink />
+                                                      <RallySheetDeepLink />
+                                                    </Suspense>
+                                                    <AppAccountSheetHost />
+                                                  </WebPushProvider>
+                                                </NotificationsHost>
+                                              </DmUnreadHost>
+                                            </PersonPeekHost>
                                           </PostThreadLayerProvider>
                                         </CollectiblesNowPlayingProvider>
                                       </RallySheetProvider>

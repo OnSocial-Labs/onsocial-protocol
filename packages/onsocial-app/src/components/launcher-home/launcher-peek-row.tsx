@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { PostRow } from '@onsocial/sdk';
 import { Divider, RepeatIcon, standingIdentityLabel } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
+import { usePersonPeekPress } from '@/components/profile/person-peek-host';
 import type { MouseEvent, ReactNode } from 'react';
 import {
   isUnmodifiedPrimaryClick,
@@ -193,6 +194,19 @@ export function LauncherSocialPeekRow({
   });
   const { openPostThread } = usePostThreadLayer();
   const dropHref = parseInAppDropLayerHref(href) ? href : null;
+  const personPeekable = !dropHref && !isAppPostSheetHref(href);
+  const peekPress = usePersonPeekPress(
+    personPeekable
+      ? {
+          accountId,
+          name: profileName,
+          avatarUrl,
+        }
+      : null,
+    () => {
+      /* Tap keeps Link navigation for portfolio faces. */
+    }
+  );
   const { label } = standingIdentityLabel(accountId, profileName);
   const relationLead = launcherRelationLead({
     relation,
@@ -217,6 +231,19 @@ export function LauncherSocialPeekRow({
               initialCreator={dropCreator}
               className="standing-row-hit"
               aria-label={ariaLabel}
+            />
+          ) : personPeekable ? (
+            <Link
+              href={href}
+              className="standing-row-hit"
+              scroll={false}
+              aria-label={ariaLabel}
+              onPointerDown={peekPress.onPointerDown}
+              onPointerMove={peekPress.onPointerMove}
+              onPointerUp={peekPress.onPointerUp}
+              onPointerCancel={peekPress.onPointerCancel}
+              onClick={peekPress.onClick}
+              onContextMenu={peekPress.onContextMenu}
             />
           ) : (
             <Link
