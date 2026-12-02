@@ -106,20 +106,30 @@ export function overlayConfirmedProtocolProposal(
       );
       persistLedger();
     }
+    if (locked.status === 'Removed') {
+      // Keep the richer locked ballots/tallies; never replace with a thin
+      // caught-up frame that only carries status.
+      return (
+        mergeProtocolProposalSnapshot(locked, {
+          ...proposal,
+          status: 'Removed',
+        }) ?? { ...locked, status: 'Removed' }
+      );
+    }
     if (proposal.policy_snapshot?.roles?.length || !locked.policy_snapshot) {
-      return locked.status === 'Removed'
-        ? { ...proposal, status: 'Removed' }
-        : proposal;
+      return proposal;
     }
     return {
       ...proposal,
-      status: locked.status === 'Removed' ? 'Removed' : proposal.status,
       policy_snapshot: locked.policy_snapshot,
     };
   }
   const merged = mergeProtocolProposalSnapshot(locked, proposal) ?? locked;
   if (!isTerminalProtocolProposalStatus(locked.status)) return merged;
   if (locked.status === 'Approved' && merged.status === 'Failed') return merged;
+  if (locked.status === 'Removed') {
+    return { ...merged, status: 'Removed' };
+  }
   return { ...merged, status: locked.status };
 }
 

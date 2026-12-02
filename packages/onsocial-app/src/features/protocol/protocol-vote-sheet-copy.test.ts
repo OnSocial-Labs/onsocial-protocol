@@ -13,6 +13,7 @@ const baseView = {
   status: 'InProgress' as const,
   approveVotes: 0,
   rejectVotes: 0,
+  removeVotes: 0,
   currentVote: null,
   canApprove: true,
   canReject: true,
@@ -27,16 +28,16 @@ const baseView = {
 describe('protocolVoteSheetTitle', () => {
   it('matches the card vote CTA', () => {
     expect(protocolVoteSheetTitle(baseView)).toBe('Vote');
-    expect(
-      protocolVoteSheetTitle({ ...baseView, canFinalize: true })
-    ).toBe('Finalize');
+    expect(protocolVoteSheetTitle({ ...baseView, canFinalize: true })).toBe(
+      'Finalize'
+    );
   });
 });
 
 describe('protocolVoteSheetMeta', () => {
   it('leads with review state and closes deadline', () => {
     expect(protocolVoteSheetMeta(baseView)).toBe(
-      'In review · 0 approve · 0 reject · Closes in 2d'
+      'In review · 0 approve · 0 reject · 0 remove · Closes in 2d'
     );
   });
 
@@ -47,7 +48,9 @@ describe('protocolVoteSheetMeta', () => {
         canApprove: false,
         canReject: false,
       })
-    ).toBe('Council · In review · 0 approve · 0 reject · Closes in 2d');
+    ).toBe(
+      'Council · In review · 0 approve · 0 reject · 0 remove · Closes in 2d'
+    );
   });
 
   it('skips deadline when review ended', () => {
@@ -58,7 +61,7 @@ describe('protocolVoteSheetMeta', () => {
         status: 'Expired',
         deadline: { ...baseView.deadline!, expired: true },
       })
-    ).toBe('Expired · 0 approve · 0 reject');
+    ).toBe('Expired · 0 approve · 0 reject · 0 remove');
   });
 });
 

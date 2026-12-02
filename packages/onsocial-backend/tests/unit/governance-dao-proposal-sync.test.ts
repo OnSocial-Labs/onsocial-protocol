@@ -3,6 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mockQuery = vi.fn();
 const mockViewContractAt = vi.fn();
 
+vi.mock('../../src/logger.js', () => ({
+  logger: {
+    info: vi.fn(),
+    error: vi.fn(),
+    warn: vi.fn(),
+    debug: vi.fn(),
+  },
+}));
+
 vi.mock('../../src/db/index.js', () => ({
   query: (...args: unknown[]) => mockQuery(...args),
 }));
@@ -38,8 +47,17 @@ vi.mock('../../src/services/governance-dao-notification-emit.js', () => ({
   emitDaoProposalNotifications: vi.fn(),
 }));
 
+const mockReconstructVotes = vi.fn();
+vi.mock('../../src/services/governance-dao-proposal-tx-history.js', () => ({
+  reconstructDaoProposalVotesFromTxHistory: (...args: unknown[]) =>
+    mockReconstructVotes(...args),
+}));
+
 import { getMaxPersistedProposalId } from '../../src/services/governance-dao-proposal-store.js';
-import { syncDaoProposalsIncremental } from '../../src/services/governance-dao-proposal-sync.js';
+import {
+  syncDaoProposalById,
+  syncDaoProposalsIncremental,
+} from '../../src/services/governance-dao-proposal-sync.js';
 
 const DAO = 'new-dao.sputnikv2.testnet';
 
@@ -130,5 +148,51 @@ describe('syncDaoProposalsIncremental', () => {
     const result = await syncDaoProposalsIncremental(DAO);
     expect(result).toEqual({ synced: 0, lastProposalId: 1 });
     expect(mockViewContractAt).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('syncDaoProposalById pruned recovery', () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+    mockViewContractAt.mockReset();
+    mockReconstructVotes.mockReset();
+  });
+
+  it('persists reconstructed Remove ballots when get_proposal is pruned', async () => {
+    mockViewContractAt.mockRejectedValueOnce(
+      new Error("panicked at 'ERR_NO_PROPOSAL'")
+    );
+    mockReconstructVotes.mockResolvedValueOnce({
+      votes: {
+        'alice.testnet': 'Remove',
+        'bob.testnet': 'Remove',
+      },
+      vote_counts: { council: ['0', '0', '2'] },
+    });
+
+    const persisted: unknown[] = [];
+    mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (
+        sql.includes('FROM governance_dao_proposal_snapshots') &&
+        sql.includes('WHERE')
+      ) {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO governance_dao_proposal_snapshots')) {
+        persisted.push(params?.[6] ?? params);
+        return { rows: [] };
+      }
+      return { rows: [] };
+    });
+
+    const result = await syncDaoProposalById(DAO, 15, { live: true });
+    expect(result?.status).toBe('Removed');
+    expect(result?.votes).toEqual({
+      'alice.testnet': 'Remove',
+      'bob.testnet': 'Remove',
+    });
+    expect(result?.vote_counts.council?.[2]).toBe('2');
+    expect(mockReconstructVotes).toHaveBeenCalledWith(DAO, 15);
+    expect(persisted.length).toBeGreaterThan(0);
   });
 });

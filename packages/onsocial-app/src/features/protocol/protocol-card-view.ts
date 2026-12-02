@@ -654,6 +654,12 @@ function resolveVoteTimePoolSize(
     return currentPoolSize;
   }
 
+  // Pruned Removed stubs often lack a freeze until policy hydrates. Use the
+  // effective council size (live or snapshot) — never collapse to votes cast.
+  if (proposalKindKey(proposal) === 'Removed') {
+    return currentPoolSize;
+  }
+
   const terminal =
     isTerminalProtocolProposalStatus(proposal.status) || votingClosed;
   if (!terminal || votesCast <= 0 || votesCast >= currentPoolSize) {
@@ -1132,6 +1138,49 @@ export function actionLabel(action: ProtocolDaoAction): string {
   }
 }
 
+/**
+ * Eligible seats with no ballot on record. For Removed proposals, only list
+ * abstainers when recorded Remove ballots already meet threshold — otherwise
+ * a missing seat is incomplete prune evidence, not a proven non-vote.
+ */
+export function resolveProtocolVoterAbstainers(opts: {
+  status: ProtocolDaoProposalStatus | null;
+  eligibleVoters: string[];
+  voteEntries: Array<[string, ProtocolDaoVote]>;
+  removeThreshold: number | null;
+}): string[] {
+  const voted = new Set(
+    opts.voteEntries.map(([id]) => normalizeAccount(id)).filter(Boolean)
+  );
+  const missing = opts.eligibleVoters.filter(
+    (id) => !voted.has(normalizeAccount(id))
+  );
+  if (opts.status !== 'Removed') return missing;
+  const threshold = opts.removeThreshold;
+  if (threshold == null || threshold <= 0) return [];
+  const removeBallots = opts.voteEntries.filter(
+    ([, vote]) => vote === 'Remove'
+  ).length;
+  if (removeBallots < threshold) return [];
+  return missing;
+}
+
+/** Pool denominator on “Votes · N/M” — hide when Removed evidence is incomplete. */
+export function protocolVotersPoolDenominatorVisible(opts: {
+  status: ProtocolDaoProposalStatus | null;
+  voteCount: number;
+  poolSize: number;
+  removeThreshold: number | null;
+  removeBallots: number;
+}): boolean {
+  if (opts.poolSize <= 0) return false;
+  if (opts.voteCount >= opts.poolSize) return true;
+  if (opts.status !== 'Removed') return true;
+  const threshold = opts.removeThreshold;
+  if (threshold == null || threshold <= 0) return false;
+  return opts.removeBallots >= threshold;
+}
+
 export function getProtocolProposalVotesCast(
   proposal: ProtocolDaoProposal | null | undefined
 ): number {
@@ -1299,7 +1348,11 @@ export function concludeProtocolProposal(
     status = 'Removed';
   } else if (tallies.approvals >= threshold) {
     status = 'Approved';
-  } else if (tallies.approvals + remaining < threshold) {
+  } else if (
+    tallies.approvals + remaining < threshold &&
+    tallies.removes + remaining < threshold
+  ) {
+    // Reject only when neither Approve nor Remove can still reach threshold.
     status = 'Rejected';
   }
   if (status === proposal.status) return proposal;

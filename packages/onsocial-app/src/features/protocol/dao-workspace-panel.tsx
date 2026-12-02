@@ -9,11 +9,7 @@ import {
   useState,
 } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import {
-  OsPageSheet,
-  OsProposalCardList,
-  replaceSheet,
-} from '@onsocial/ui';
+import { OsPageSheet, OsProposalCardList, replaceSheet } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
@@ -49,6 +45,7 @@ import {
   resolveLiveProposal,
 } from '@/features/protocol/protocol-card-view';
 import {
+  overlayConfirmedProtocolApplication,
   overlayConfirmedProtocolApplications,
   overlayConfirmedProtocolProposal,
   recordConfirmedProtocolProposal,
@@ -72,6 +69,7 @@ import {
   filterProtocolApplications,
   findProtocolApplicationByProposalId,
   getVisibleProtocolBatch,
+  hydrateRemovedFromChainPolicySnapshots,
   isProtocolRemovedFromChainPlaceholder,
   proposalDrawerContentReady,
   resolveProposalDrawerBody,
@@ -394,9 +392,7 @@ export function DaoWorkspacePanel({
    */
   const syncFiltersFromLiveUrl = useCallback(() => {
     const params = liveDaoProposalsSearchParams();
-    setStatusFilter(
-      parseProtocolFeedStatus(params.get(PROTOCOL_STATUS_PARAM))
-    );
+    setStatusFilter(parseProtocolFeedStatus(params.get(PROTOCOL_STATUS_PARAM)));
     setFamilyFilter(
       parseProtocolProposalFamily(params.get(PROTOCOL_FAMILY_PARAM))
     );
@@ -536,13 +532,11 @@ export function DaoWorkspacePanel({
     [drawerBody]
   );
 
-  const {
-    visibleItems: paintedApplications,
-    hasMore: hasMorePainted,
-  } = useMemo(
-    () => getVisibleProtocolBatch(filteredApplications, visibleCount),
-    [filteredApplications, visibleCount]
-  );
+  const { visibleItems: paintedApplications, hasMore: hasMorePainted } =
+    useMemo(
+      () => getVisibleProtocolBatch(filteredApplications, visibleCount),
+      [filteredApplications, visibleCount]
+    );
 
   const proposalListHostRef = useRef<HTMLDivElement>(null);
   const proposalKeys = useMemo(
@@ -670,9 +664,13 @@ export function DaoWorkspacePanel({
       const cached = readDaoFeedCache(daoAccountId);
       if (!soft && cached) {
         setApplications((current) =>
-          overlayConfirmedProtocolApplications(
+          hydrateRemovedFromChainPolicySnapshots(
+            overlayConfirmedProtocolApplications(
+              daoAccountId,
+              mergeProtocolFeedApplications(current, cached.applications)
+            ),
             daoAccountId,
-            mergeProtocolFeedApplications(current, cached.applications)
+            cached.daoPolicy
           )
         );
         setDaoPolicy((prev) => retainProtocolDaoPolicy(prev, cached.daoPolicy));
@@ -688,9 +686,13 @@ export function DaoWorkspacePanel({
         const feed = await fetchProtocolFeed(daoAccountId, 'protocol');
         writeDaoFeedCache(daoAccountId, feed);
         setApplications((current) =>
-          overlayConfirmedProtocolApplications(
+          hydrateRemovedFromChainPolicySnapshots(
+            overlayConfirmedProtocolApplications(
+              daoAccountId,
+              mergeProtocolFeedApplications(current, feed.applications)
+            ),
             daoAccountId,
-            mergeProtocolFeedApplications(current, feed.applications)
+            feed.daoPolicy
           )
         );
         setDaoPolicy((prev) => retainProtocolDaoPolicy(prev, feed.daoPolicy));
@@ -732,6 +734,29 @@ export function DaoWorkspacePanel({
   useEffect(() => {
     void loadFeed();
   }, [loadFeed]);
+
+  // Policy often lands after a Removed stub — freeze the council before the
+  // next paint so 2/2 never flashes as 1/1.
+  useEffect(() => {
+    if (!daoPolicy?.roles?.length) return;
+    setApplications((current) => {
+      const next = hydrateRemovedFromChainPolicySnapshots(
+        current,
+        daoAccountId,
+        daoPolicy
+      );
+      if (next === current) return current;
+      const cached = readDaoFeedCache(daoAccountId);
+      if (cached) {
+        writeDaoFeedCache(daoAccountId, {
+          ...cached,
+          applications: next,
+          daoPolicy: retainProtocolDaoPolicy(cached.daoPolicy, daoPolicy),
+        });
+      }
+      return next;
+    });
+  }, [daoAccountId, daoPolicy]);
 
   useEffect(() => {
     let cancelled = false;
@@ -967,15 +992,21 @@ export function DaoWorkspacePanel({
         if (!match) return current;
         // Chain missing (`get_proposal` null) means Sputnik pruned a Removed
         // proposal — even if indexer/HMR already rewound the row to In review.
-        if (
-          match.protocol_target_method?.trim().toLowerCase() === 'removed'
-        ) {
+        if (match.protocol_target_method?.trim().toLowerCase() === 'removed') {
           return current;
         }
+        // Prefer locked optimistic ballots over a thin in-memory row so a
+        // decisive Remove is not frozen as 1-of-N when the second seat already
+        // confirmed locally.
+        const prior = overlayConfirmedProtocolApplication(
+          daoAccountId,
+          match
+        );
         const placeholder = buildProtocolRemovedFromChainApplication(
           proposalId,
           daoAccountId,
-          match
+          prior,
+          daoPolicy
         );
         const snapshot = placeholder.governance_proposal?.snapshot;
         if (snapshot) {
@@ -1000,7 +1031,7 @@ export function DaoWorkspacePanel({
         return next;
       });
     },
-    [daoAccountId]
+    [daoAccountId, daoPolicy]
   );
 
   const refreshProposalLive = useCallback(
@@ -1046,9 +1077,7 @@ export function DaoWorkspacePanel({
           return false;
         }
         const live = resolveLiveProposal(row);
-        return (
-          live != null && !isTerminalProtocolProposalStatus(live.status)
-        );
+        return live != null && !isTerminalProtocolProposalStatus(live.status);
       })
       .slice(0, 25);
 
@@ -1077,12 +1106,7 @@ export function DaoWorkspacePanel({
     return () => {
       cancelled = true;
     };
-  }, [
-    applications,
-    daoAccountId,
-    loadState,
-    markProposalRemovedFromChain,
-  ]);
+  }, [applications, daoAccountId, loadState, markProposalRemovedFromChain]);
 
   const portfolioFaceRefreshIdsRef = useRef<Set<number>>(new Set());
 
@@ -1166,10 +1190,10 @@ export function DaoWorkspacePanel({
           );
         }
         if (refreshed.daoPolicy) {
-        setDaoPolicy((prev) =>
-          retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
-        );
-      }
+          setDaoPolicy((prev) =>
+            retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
+          );
+        }
       } catch {
         // Best-effort — detail shell can show until feed/indexer catches up.
       }
@@ -1204,10 +1228,15 @@ export function DaoWorkspacePanel({
               if (!match || isProtocolRemovedFromChainPlaceholder(match)) {
                 return current;
               }
+              const prior = overlayConfirmedProtocolApplication(
+                daoAccountId,
+                match
+              );
               const placeholder = buildProtocolRemovedFromChainApplication(
                 proposalId,
                 daoAccountId,
-                match
+                prior,
+                daoPolicy
               );
               const snapshot = placeholder.governance_proposal?.snapshot;
               if (snapshot) {
@@ -1248,10 +1277,10 @@ export function DaoWorkspacePanel({
             );
           });
           if (refreshed.daoPolicy) {
-        setDaoPolicy((prev) =>
-          retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
-        );
-      }
+            setDaoPolicy((prev) =>
+              retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
+            );
+          }
           refreshPortfolioFaceIfApproved(
             proposalId,
             overlayConfirmedProtocolProposal(daoAccountId, refreshed.proposal)
@@ -1262,7 +1291,7 @@ export function DaoWorkspacePanel({
           // Best-effort live patch.
         });
     });
-  }, [daoAccountId, refreshPortfolioFaceIfApproved]);
+  }, [daoAccountId, daoPolicy, refreshPortfolioFaceIfApproved]);
 
   const handleAct = useCallback(
     async (action: ProtocolDaoAction) => {
@@ -1380,16 +1409,13 @@ export function DaoWorkspacePanel({
             mergeProposal(actionApplication.app_id, overlaid);
             refreshPortfolioFaceIfApproved(proposalId, overlaid.status);
           } else if (voteChoice === 'Remove') {
-            markProposalRemovedFromChain(
-              actionApplication.app_id,
-              proposalId
-            );
+            markProposalRemovedFromChain(actionApplication.app_id, proposalId);
           }
           if (refreshed.daoPolicy) {
-        setDaoPolicy((prev) =>
-          retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
-        );
-      }
+            setDaoPolicy((prev) =>
+              retainProtocolDaoPolicy(prev, refreshed.daoPolicy)
+            );
+          }
         } catch {
           // soft refresh best-effort
         }

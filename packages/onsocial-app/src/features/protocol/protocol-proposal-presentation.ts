@@ -83,9 +83,7 @@ export function formatProtocolOnChainActionLabel(
   if (!raw) return null;
   if (kind === 'method') return raw;
   if (raw === 'vote') return 'Vote signal';
-  return raw
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+  return raw.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
 function resolveOnChainActionFields(
@@ -227,7 +225,8 @@ function parseBoostLockTransferMsg(msg: string | null): {
     const months =
       typeof parsed.months === 'number' && Number.isFinite(parsed.months)
         ? parsed.months
-        : typeof parsed.months === 'string' && /^\d+$/.test(parsed.months.trim())
+        : typeof parsed.months === 'string' &&
+            /^\d+$/.test(parsed.months.trim())
           ? Number(parsed.months.trim())
           : null;
     return {
@@ -273,7 +272,9 @@ function readScarcesHubExecuteAction(
   const empty = { type: null, appId: null, hubName: null };
   if (!args) return empty;
   const request =
-    args.request && typeof args.request === 'object' && !Array.isArray(args.request)
+    args.request &&
+    typeof args.request === 'object' &&
+    !Array.isArray(args.request)
       ? (args.request as Record<string, unknown>)
       : null;
   const action =
@@ -281,7 +282,9 @@ function readScarcesHubExecuteAction(
     typeof request.action === 'object' &&
     !Array.isArray(request.action)
       ? (request.action as Record<string, unknown>)
-      : args.action && typeof args.action === 'object' && !Array.isArray(args.action)
+      : args.action &&
+          typeof args.action === 'object' &&
+          !Array.isArray(args.action)
         ? (args.action as Record<string, unknown>)
         : null;
   if (!action) return empty;
@@ -339,7 +342,9 @@ function scarcesHubActionHeadline(
     case 'add_moderator':
       return appId ? `Add moderator on hub ${appId}.` : 'Add hub moderator';
     case 'remove_moderator':
-      return appId ? `Remove moderator on hub ${appId}.` : 'Remove hub moderator';
+      return appId
+        ? `Remove moderator on hub ${appId}.`
+        : 'Remove hub moderator';
     case 'add_approved_creator':
       return appId ? `Add creator on hub ${appId}.` : 'Add hub creator';
     case 'remove_approved_creator':
@@ -363,23 +368,27 @@ function scarcesHubActionHeadline(
 
 function isSocialSpendContract(accountId: string | null): boolean {
   if (!accountId) return false;
-  return (
-    accountId.trim().toLowerCase() === SOCIAL_SPEND_CONTRACT.toLowerCase()
-  );
+  return accountId.trim().toLowerCase() === SOCIAL_SPEND_CONTRACT.toLowerCase();
 }
 
 /** Classify core `execute` set payloads written under the DAO account. */
 export function classifyCoreExecuteSetKeys(
   keys: string[]
 ): 'mood' | 'post' | 'profile' | null {
-  const normalized = keys.map((key) => key.trim().toLowerCase()).filter(Boolean);
-  if (normalized.some((key) => key === 'page/main' || key.startsWith('page/'))) {
+  const normalized = keys
+    .map((key) => key.trim().toLowerCase())
+    .filter(Boolean);
+  if (
+    normalized.some((key) => key === 'page/main' || key.startsWith('page/'))
+  ) {
     return 'mood';
   }
   if (normalized.some((key) => key.startsWith('post/'))) {
     return 'post';
   }
-  if (normalized.some((key) => key === 'profile' || key.startsWith('profile/'))) {
+  if (
+    normalized.some((key) => key === 'profile' || key.startsWith('profile/'))
+  ) {
     return 'profile';
   }
   return null;
@@ -399,7 +408,9 @@ function readExecuteSetKeys(args: Record<string, unknown> | null): string[] {
   const type = typeof action.type === 'string' ? action.type.trim() : '';
   if (type && type !== 'set') return [];
   const data =
-    action.data && typeof action.data === 'object' && !Array.isArray(action.data)
+    action.data &&
+    typeof action.data === 'object' &&
+    !Array.isArray(action.data)
       ? (action.data as Record<string, unknown>)
       : null;
   return data ? Object.keys(data) : [];
@@ -523,9 +534,7 @@ export function deriveProtocolProposalPresentation({
   const kindPayload =
     kindKey && kind ? (kind as Record<string, unknown>)[kindKey] : null;
   const onChainFields = resolveOnChainActionFields(
-    kind && typeof kind === 'object'
-      ? (kind as Record<string, unknown>)
-      : null,
+    kind && typeof kind === 'object' ? (kind as Record<string, unknown>) : null,
     kindKey
   );
   const finish = (
@@ -545,8 +554,7 @@ export function deriveProtocolProposalPresentation({
       showProposerAsSelf: false,
       ...partial,
       actionBadge,
-      family:
-        partial.family ?? protocolProposalFamilyFromBadge(actionBadge),
+      family: partial.family ?? protocolProposalFamilyFromBadge(actionBadge),
       ...onChainFields,
     };
   };
@@ -569,8 +577,12 @@ export function deriveProtocolProposalPresentation({
 
   // Placeholder for Sputnik last_proposal_id gaps — id existed, body gone.
   if (kindKey === 'Removed') {
+    const removedCopy = description?.trim() || '';
     return finish({
-      headline: 'Removed from chain',
+      headline:
+        removedCopy && removedCopy !== 'Removed from chain'
+          ? removedCopy
+          : 'Removed from chain',
       actionBadge: 'Removed',
       targetKind: null,
       targetValue: null,

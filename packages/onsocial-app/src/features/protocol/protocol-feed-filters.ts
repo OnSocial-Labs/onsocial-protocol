@@ -9,6 +9,7 @@ import {
 import { deriveProtocolProposalPresentation } from '@/features/protocol/protocol-proposal-presentation';
 import type {
   ProtocolApplication,
+  ProtocolDaoPolicy,
   ProtocolDaoProposal,
 } from '@/features/protocol/types';
 import type { ProtocolFeedStatusFilter } from '@/lib/app-routes';
@@ -325,11 +326,14 @@ export function isProtocolRemovedFromChainPlaceholder(
 /**
  * Sputnik deletes Removed proposals from storage (`get_proposal` → missing).
  * Keep a stable feed row so indexer lag cannot resurrect In review.
+ * Prefer a frozen vote-time policy; else attach live `daoPolicy` so the
+ * card does not collapse the council pool to votes cast.
  */
 export function buildProtocolRemovedFromChainApplication(
   proposalId: number,
   daoAccountId: string,
-  previous?: ProtocolApplication | null
+  previous?: ProtocolApplication | null,
+  daoPolicy?: ProtocolDaoPolicy | null
 ): ProtocolApplication {
   const prior = resolveLiveProposal(previous);
   const description =
@@ -349,7 +353,7 @@ export function buildProtocolRemovedFromChainApplication(
       prior?.submission_time ??
       previous?.governance_proposal?.submitted_at ??
       '',
-    policy_snapshot: prior?.policy_snapshot ?? null,
+    policy_snapshot: prior?.policy_snapshot ?? daoPolicy ?? null,
   };
   return {
     app_id: previous?.app_id ?? buildProtocolProposalAppId(proposalId),
@@ -372,6 +376,37 @@ export function buildProtocolRemovedFromChainApplication(
       snapshot,
     },
   };
+}
+
+/**
+ * Attach live policy to Removed stubs that never froze a vote-time snapshot
+ * (cache / prune race). No-op when every stub already has roles.
+ */
+export function hydrateRemovedFromChainPolicySnapshots(
+  applications: ProtocolApplication[],
+  daoAccountId: string,
+  daoPolicy: ProtocolDaoPolicy | null | undefined
+): ProtocolApplication[] {
+  if (!daoPolicy?.roles?.length || applications.length === 0) {
+    return applications;
+  }
+  let changed = false;
+  const next = applications.map((row) => {
+    if (!isProtocolRemovedFromChainPlaceholder(row)) return row;
+    const prior = resolveLiveProposal(row);
+    if (prior?.policy_snapshot?.roles?.length) return row;
+    const proposalId =
+      prior?.id ?? row.governance_proposal?.proposal_id ?? null;
+    if (proposalId == null) return row;
+    changed = true;
+    return buildProtocolRemovedFromChainApplication(
+      proposalId,
+      daoAccountId,
+      row,
+      daoPolicy
+    );
+  });
+  return changed ? next : applications;
 }
 
 /** All statuses — newest proposal id first (Removed stays in sequence). */

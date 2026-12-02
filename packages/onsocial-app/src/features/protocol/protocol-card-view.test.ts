@@ -13,12 +13,15 @@ import {
   getProtocolProposalVotesCast,
   mergeProtocolFeedApplications,
   mergeProtocolProposalSnapshot,
+  protocolVotersPoolDenominatorVisible,
+  resolveProtocolVoterAbstainers,
   shouldAdoptProtocolProposalSnapshot,
   statusLabel,
   statusTone,
   sumVoteCounts,
   isHubRegisterAutoDescription,
 } from '@/features/protocol/protocol-card-view';
+import { buildProtocolRemovedFromChainApplication } from '@/features/protocol/protocol-feed-filters';
 import { scarcesContractIdForNetwork } from '@/features/scarces/drop-compose-draft';
 import {
   buildProtocolCreatePayload,
@@ -1945,6 +1948,34 @@ describe('protocol proposal conclude + monotonic merge', () => {
     expect(sumVoteCounts(next.vote_counts, 0)).toBe(1);
   });
 
+  it('keeps 2-of-2 in review after a single remove', () => {
+    const next = applyOptimisticVote(
+      openProposal({ Transfer: {} }),
+      'alice.testnet',
+      'Remove',
+      twoCouncil
+    );
+    expect(next.status).toBe('InProgress');
+    expect(sumVoteCounts(next.vote_counts, 2)).toBe(1);
+  });
+
+  it('concludes 2-of-2 remove when the second remove lands', () => {
+    const first = applyOptimisticVote(
+      openProposal({ Transfer: {} }),
+      'alice.testnet',
+      'Remove',
+      twoCouncil
+    );
+    const next = applyOptimisticVote(
+      first,
+      'bob.testnet',
+      'Remove',
+      twoCouncil
+    );
+    expect(next.status).toBe('Removed');
+    expect(sumVoteCounts(next.vote_counts, 2)).toBe(2);
+  });
+
   it('does not conclude TokenWeight proposals locally', () => {
     const tokenPolicy: ProtocolDaoPolicy = {
       ...soloCouncil,
@@ -2113,5 +2144,169 @@ describe('protocol proposal conclude + monotonic merge', () => {
         twoCouncil
       ).status
     ).toBe('InProgress');
+  });
+
+  it('keeps 2/2 on a Removed stub when live policy freezes the council', () => {
+    const thin: ProtocolApplication = {
+      app_id: 'protocol-proposal-15',
+      label: '#15',
+      status: 'approved',
+      description: 'Register hub neon-echo-collective for Test DAO 21.',
+      created_at: '1',
+      governance_proposal: {
+        proposal_id: 15,
+        status: 'InProgress',
+        description: 'Register hub neon-echo-collective for Test DAO 21.',
+        dao_account: GOVERNANCE_DAO_ACCOUNT,
+        tx_hash: null,
+        submitted_at: '1',
+        snapshot: {
+          id: 15,
+          proposer: 'test03.onsocial.testnet',
+          description: 'Register hub neon-echo-collective for Test DAO 21.',
+          kind: { FunctionCall: { receiver_id: 'scarces.onsocial.testnet' } },
+          status: 'InProgress',
+          vote_counts: { council: ['0', '0', '1'] },
+          votes: { 'alice.testnet': 'Remove' },
+          submission_time: '1',
+          policy_snapshot: null,
+        },
+      },
+    };
+    const stub = buildProtocolRemovedFromChainApplication(
+      15,
+      GOVERNANCE_DAO_ACCOUNT,
+      thin,
+      twoCouncil
+    );
+    const view = deriveProtocolProposalView({
+      application: stub,
+      accountId: 'alice.testnet',
+      daoPolicy: twoCouncil,
+    });
+    expect(view.status).toBe('Removed');
+    expect(view.removeVotes).toBe(1);
+    expect(view.votingProgress.totalWeight).toBe(2);
+    expect(view.votingProgress.threshold).toBe(2);
+    expect(view.headline).toContain('neon-echo-collective');
+  });
+
+  it('shows 2/2 pool on a snapshot-less Removed stub once live policy is passed', () => {
+    const stub = buildProtocolRemovedFromChainApplication(
+      15,
+      GOVERNANCE_DAO_ACCOUNT,
+      {
+        app_id: 'protocol-proposal-15',
+        label: '#15',
+        status: 'rejected',
+        description: 'Register hub neon-echo-collective for Test DAO 21.',
+        created_at: '1',
+        protocol_target_method: 'removed',
+        governance_proposal: {
+          proposal_id: 15,
+          status: 'Removed',
+          description: 'Register hub neon-echo-collective for Test DAO 21.',
+          dao_account: GOVERNANCE_DAO_ACCOUNT,
+          tx_hash: null,
+          submitted_at: '1',
+          kind: { Removed: null },
+          snapshot: {
+            id: 15,
+            proposer: 'test03.onsocial.testnet',
+            description: 'Register hub neon-echo-collective for Test DAO 21.',
+            kind: { Removed: null },
+            status: 'Removed',
+            vote_counts: { council: ['0', '0', '1'] },
+            votes: { 'alice.testnet': 'Remove' },
+            submission_time: '1',
+            policy_snapshot: null,
+          },
+        },
+      }
+    );
+    expect(stub.governance_proposal?.snapshot?.policy_snapshot).toBeNull();
+    const view = deriveProtocolProposalView({
+      application: stub,
+      accountId: 'alice.testnet',
+      daoPolicy: twoCouncil,
+    });
+    expect(view.votingProgress.totalWeight).toBe(2);
+    expect(view.votingProgress.threshold).toBe(2);
+    // Observed ballots only — never invent the second Remove seat.
+    expect(view.removeVotes).toBe(1);
+    expect(view.voteEntries).toHaveLength(1);
+  });
+
+  it('does not invent Did not vote when a Removed stub is missing Remove ballots', () => {
+    const view = deriveProtocolProposalView({
+      application: {
+        app_id: 'protocol-proposal-15',
+        label: '#15',
+        status: 'rejected',
+        description: 'Register hub neon-echo-collective for Test DAO 21.',
+        created_at: '1',
+        protocol_target_method: 'removed',
+        governance_proposal: {
+          proposal_id: 15,
+          status: 'Removed',
+          description: 'Register hub neon-echo-collective for Test DAO 21.',
+          dao_account: GOVERNANCE_DAO_ACCOUNT,
+          tx_hash: null,
+          submitted_at: '1',
+          kind: { Removed: null },
+          snapshot: {
+            id: 15,
+            proposer: 'test03.onsocial.testnet',
+            description: 'Register hub neon-echo-collective for Test DAO 21.',
+            kind: { Removed: null },
+            status: 'Removed',
+            vote_counts: { council: ['0', '0', '1'] },
+            votes: { 'test03.onsocial.testnet': 'Remove' },
+            submission_time: '1',
+            policy_snapshot: null,
+          },
+        },
+      },
+      accountId: 'greenghost.onsocial.testnet',
+      daoPolicy: {
+        ...twoCouncil,
+        roles: [
+          {
+            name: 'council',
+            kind: {
+              Group: [
+                'greenghost.onsocial.testnet',
+                'test03.onsocial.testnet',
+              ],
+            },
+            permissions: [
+              '*:VoteApprove',
+              '*:VoteReject',
+              '*:VoteRemove',
+              '*:Finalize',
+            ],
+          },
+        ],
+      },
+    });
+    expect(view.status).toBe('Removed');
+    expect(view.votingProgress.threshold).toBe(2);
+    expect(
+      resolveProtocolVoterAbstainers({
+        status: view.status,
+        eligibleVoters: view.eligibleVoters,
+        voteEntries: view.voteEntries,
+        removeThreshold: view.votingProgress.threshold,
+      })
+    ).toEqual([]);
+    expect(
+      protocolVotersPoolDenominatorVisible({
+        status: view.status,
+        voteCount: view.voteEntries.length,
+        poolSize: view.votingProgress.totalWeight ?? 0,
+        removeThreshold: view.votingProgress.threshold,
+        removeBallots: 1,
+      })
+    ).toBe(false);
   });
 });

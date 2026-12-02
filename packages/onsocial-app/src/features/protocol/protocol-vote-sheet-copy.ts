@@ -11,6 +11,7 @@ type ProtocolVoteSheetView = Pick<
   | 'status'
   | 'approveVotes'
   | 'rejectVotes'
+  | 'removeVotes'
   | 'currentVote'
   | 'canApprove'
   | 'canReject'
@@ -38,7 +39,9 @@ export function protocolVoteSheetChoiceLabel(vote: ProtocolDaoVote): string {
   }
 }
 
-export function protocolVoteSheetLede(view: ProtocolVoteSheetView): string | null {
+export function protocolVoteSheetLede(
+  view: ProtocolVoteSheetView
+): string | null {
   if (view.canFinalize) {
     return 'Close on-chain when the review window ends or a retry is needed.';
   }
@@ -57,13 +60,11 @@ export function protocolVoteSheetMeta(view: ProtocolVoteSheetView): string {
   }
 
   parts.push(view.statusLabel);
-  parts.push(`${view.approveVotes} approve · ${view.rejectVotes} reject`);
+  parts.push(
+    `${view.approveVotes} approve · ${view.rejectVotes} reject · ${view.removeVotes} remove`
+  );
 
-  if (
-    view.deadline &&
-    !view.deadline.expired &&
-    view.status === 'InProgress'
-  ) {
+  if (view.deadline && !view.deadline.expired && view.status === 'InProgress') {
     parts.push(`${view.deadline.prefix} ${view.deadline.relative}`);
   }
 
