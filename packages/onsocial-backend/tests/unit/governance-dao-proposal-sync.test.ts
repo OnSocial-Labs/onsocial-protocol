@@ -3,6 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mockQuery = vi.fn();
 const mockViewContractAt = vi.fn();
 
+vi.mock('../../src/logger.js', () => ({
+  logger: {
+    info: vi.fn(),
+    error: vi.fn(),
+    warn: vi.fn(),
+    debug: vi.fn(),
+  },
+}));
+
 vi.mock('../../src/db/index.js', () => ({
   query: (...args: unknown[]) => mockQuery(...args),
 }));
