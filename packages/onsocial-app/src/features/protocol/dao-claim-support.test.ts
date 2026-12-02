@@ -117,9 +117,11 @@ describe('DAO council face marks + Boost drawer', () => {
     'utf8'
   );
 
-  it('renders Gift · Boost for council and opens history + Boost via face actions', () => {
+  it('keeps Stand · Support for council and appends Gift · Boost marks', () => {
+    expect(gesturesSrc).toContain('PortfolioIdentityGesturesVisitor');
     expect(gesturesSrc).toContain('PortfolioDaoCouncilMarks');
     expect(gesturesSrc).toContain('canProposeCall');
+    expect(gesturesSrc).toContain('Stand · count · Support');
     expect(marksSrc).toContain('Propose claim');
     expect(marksSrc).toContain('requestDaoClaimConfirm');
     expect(marksSrc).toContain('requestDaoBoostOpen');
@@ -127,11 +129,15 @@ describe('DAO council face marks + Boost drawer', () => {
     expect(marksSrc).toContain('FireFillIcon');
   });
 
-  it('hosts DAO Boost in the person Boost commerce drawer family with Propose actions', () => {
+  it('hosts DAO Boost with the person Boost body and Propose actions', () => {
     expect(boostSrc).toContain('GlassSheet');
     expect(boostSrc).toContain('CommerceSheetFooter');
+    expect(boostSrc).toContain('BoostLiveClaimableAmount');
+    expect(boostSrc).toContain('portfolio-boost-view');
+    expect(boostSrc).toContain('BoostNetworkPulse');
     expect(boostSrc).toContain('Propose collect');
     expect(boostSrc).toContain('Propose Boost');
+    expect(boostSrc).toContain('Treasury');
     expect(boostSrc).not.toContain('DaoPageSlideOverScreen');
   });
 });

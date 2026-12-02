@@ -48,7 +48,7 @@ interface PortfolioIdentityGesturesProps {
  * Connected visitor: Stand · Endorse · Support · Message.
  * DAO visitor: Stand · Support.
  * Owner: payout marks (Activity lives on the dock bell).
- * DAO council (canProposeCall): Gift · Boost marks — claim + Boost drawer.
+ * DAO council (canProposeCall): Stand · count · Support, then Gift · Boost marks.
  * Mute/block live on post overflow and wallet lists — not here.
  */
 export function PortfolioIdentityGestures({
@@ -99,19 +99,22 @@ export function PortfolioIdentityGestures({
     if (daoCapability.isLoading) {
       return <GestureSlotHold />;
     }
-    if (canProposeCall || isSelf) {
-      return <PortfolioDaoCouncilMarks daoAccountId={pageAccountId} />;
-    }
+    // Council still Stand · count · Support; Gift · Boost append below.
     return (
-      <PortfolioIdentityGesturesVisitor
-        pageAccountId={pageAccountId}
-        profileName={profileName}
-        bio={bio}
-        avatarUrl={avatarUrl}
-        mood={mood}
-        isDao
-        incomingStandingCount={incomingStandingCount}
-      />
+      <>
+        <PortfolioIdentityGesturesVisitor
+          pageAccountId={pageAccountId}
+          profileName={profileName}
+          bio={bio}
+          avatarUrl={avatarUrl}
+          mood={mood}
+          isDao
+          incomingStandingCount={incomingStandingCount}
+        />
+        {canProposeCall || isSelf ? (
+          <PortfolioDaoCouncilMarks daoAccountId={pageAccountId} />
+        ) : null}
+      </>
     );
   }
 
