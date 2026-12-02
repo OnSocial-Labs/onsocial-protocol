@@ -163,7 +163,10 @@ describe('syncDaoProposalById pruned recovery', () => {
 
     const persisted: unknown[] = [];
     mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
-      if (sql.includes('FROM governance_dao_proposal_snapshots') && sql.includes('WHERE')) {
+      if (
+        sql.includes('FROM governance_dao_proposal_snapshots') &&
+        sql.includes('WHERE')
+      ) {
         return { rows: [] };
       }
       if (sql.includes('INSERT INTO governance_dao_proposal_snapshots')) {

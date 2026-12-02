@@ -101,9 +101,24 @@ function mergeDaoProposalVoteCounts(
     const left = current?.[role] ?? (['0', '0', '0'] as const);
     const right = incoming?.[role] ?? (['0', '0', '0'] as const);
     merged[role] = [
-      String(Math.max(Number.parseInt(left[0], 10) || 0, Number.parseInt(right[0], 10) || 0)),
-      String(Math.max(Number.parseInt(left[1], 10) || 0, Number.parseInt(right[1], 10) || 0)),
-      String(Math.max(Number.parseInt(left[2], 10) || 0, Number.parseInt(right[2], 10) || 0)),
+      String(
+        Math.max(
+          Number.parseInt(left[0], 10) || 0,
+          Number.parseInt(right[0], 10) || 0
+        )
+      ),
+      String(
+        Math.max(
+          Number.parseInt(left[1], 10) || 0,
+          Number.parseInt(right[1], 10) || 0
+        )
+      ),
+      String(
+        Math.max(
+          Number.parseInt(left[2], 10) || 0,
+          Number.parseInt(right[2], 10) || 0
+        )
+      ),
     ];
   }
   return merged;
@@ -118,7 +133,10 @@ async function recoverPrunedDaoProposalFromChain(
   proposalId: number,
   opts: { publishUpdate?: boolean; emitNotifications?: boolean } = {}
 ): Promise<PersistedDaoProposalSnapshot | null> {
-  const previous = await loadPersistedProposalSnapshot(daoAccountId, proposalId);
+  const previous = await loadPersistedProposalSnapshot(
+    daoAccountId,
+    proposalId
+  );
   const reconstructed = await reconstructDaoProposalVotesFromTxHistory(
     daoAccountId,
     proposalId
@@ -127,10 +145,7 @@ async function recoverPrunedDaoProposalFromChain(
     return null;
   }
 
-  const votes = mergeDaoProposalVoteMaps(
-    previous?.votes,
-    reconstructed?.votes
-  );
+  const votes = mergeDaoProposalVoteMaps(previous?.votes, reconstructed?.votes);
   const vote_counts = mergeDaoProposalVoteCounts(
     previous?.vote_counts,
     reconstructed?.vote_counts
