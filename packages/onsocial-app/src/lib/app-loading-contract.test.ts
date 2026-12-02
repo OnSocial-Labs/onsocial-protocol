@@ -28,16 +28,16 @@ describe('app loading contract', () => {
   ] as const)(
     '%s with painted rows=%s resolves to %s',
     (phase, hasPaintedRows, expected) => {
-      expect(
-        resolveAppLoadingPresentation(phase, { hasPaintedRows })
-      ).toBe(expected);
+      expect(resolveAppLoadingPresentation(phase, { hasPaintedRows })).toBe(
+        expected
+      );
     }
   );
 
   it('does not allow the error contract to blank painted rows', () => {
-    expect(resolveAppLoadingPresentation('error', { hasPaintedRows: true })).toBe(
-      'overlay'
-    );
+    expect(
+      resolveAppLoadingPresentation('error', { hasPaintedRows: true })
+    ).toBe('overlay');
   });
 
   it('rejects responses from older loading generations', () => {
@@ -58,10 +58,10 @@ describe('app loading matrix', () => {
 
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(routes).size).toBe(routes.length);
-    expect(APP_LOADING_MATRIX).toHaveLength(23);
-    expect(APP_LOADING_MATRIX.every((page) => families.includes(page.family))).toBe(
-      true
-    );
+    expect(APP_LOADING_MATRIX).toHaveLength(24);
+    expect(
+      APP_LOADING_MATRIX.every((page) => families.includes(page.family))
+    ).toBe(true);
   });
 
   it('keeps every matrix implementation reference present', () => {

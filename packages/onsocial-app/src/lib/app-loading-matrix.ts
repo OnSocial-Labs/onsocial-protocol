@@ -393,6 +393,28 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     ],
   },
   {
+    id: 'network',
+    route: '/[accountId]/network',
+    family: 'immersive-detail',
+    cold: 'Center paints first; seats cold-enter once per subject',
+    refreshing:
+      'Keep center + seats; is-refreshing while viewer reconcile; no enter replay',
+    appending: 'n/a',
+    empty: 'network-orbit-empty',
+    error: 'In-map load error copy',
+    routeFallback: 'shell-skeleton',
+    implementationFiles: [
+      'components/panels/network-orbit-content.tsx',
+      'components/panels/network-orbit-context.tsx',
+      'components/panels/network-orbit-seat-enter.ts',
+      'components/panels/network-orbit-sheet.tsx',
+      'components/profile/person-peek-sheet.tsx',
+      'components/profile/person-peek-host.tsx',
+      'app/[accountId]/network/page.tsx',
+      'app/[accountId]/network/loading.tsx',
+    ],
+  },
+  {
     id: 'post-overlay',
     route: 'post-thread-layer',
     family: 'immersive-detail',

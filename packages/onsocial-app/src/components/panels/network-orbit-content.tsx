@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import type { CSSProperties, MouseEvent } from 'react';
+import { useState, type CSSProperties, type MouseEvent } from 'react';
 import { IpfsImg, ipfsImgSrcSet, UserIcon } from '@onsocial/ui';
 import { useNetworkOrbit } from '@/components/panels/network-orbit-context';
 import { useOpenNetworkStandingList } from '@/components/panels/network-orbit-sheet-header';
+import { usePersonPeekPress } from '@/components/profile/person-peek-host';
 import { displayName as resolveDisplayName } from '@/lib/profile-display';
 import {
   orbitCenterIdentity,
@@ -82,6 +83,46 @@ function settleSeat(seat: Element, held: boolean) {
   }
 }
 
+function OrbitSeat({
+  node,
+  index,
+  dimmed,
+  stageSize,
+}: {
+  node: OrbitPlacedNode;
+  index: number;
+  dimmed: boolean;
+  stageSize: number;
+}) {
+  const { takeSeatEntering } = useNetworkOrbit();
+  // Capture at mount — soft-fills must not restart the cold stagger.
+  const [entering] = useState(() => takeSeatEntering(node.account.accountId));
+  const motion = nodeMotion(index);
+  return (
+    <div
+      className={`network-orbit-seat${entering ? ' is-entering' : ''}`}
+      style={
+        entering
+          ? ({ '--enter-delay': `${motion.entranceDelay}s` } as CSSProperties)
+          : undefined
+      }
+    >
+      <OrbitSpoke
+        node={node}
+        index={index}
+        dimmed={dimmed}
+        stageSize={stageSize}
+      />
+      <OrbitNode
+        node={node}
+        index={index}
+        dimmed={dimmed}
+        stageSize={stageSize}
+      />
+    </div>
+  );
+}
+
 function OrbitSpoke({
   node,
   index,
@@ -115,7 +156,6 @@ function OrbitSpoke({
           left: cssPx(layout.center),
           top: cssPx(layout.center),
           transform: `rotate(${cssRad(angle)})`,
-          '--enter-delay': `${motion.entranceDelay}s`,
         } as CSSProperties
       }
       aria-hidden="true"
@@ -208,7 +248,25 @@ function OrbitNode({
     settleSeat(seat, event.currentTarget.matches(':hover, :focus-visible'));
   };
 
-  const openHere = (event: MouseEvent<HTMLAnchorElement>) => {
+  const peekTarget = {
+    accountId: node.account.accountId,
+    name: node.account.name,
+    avatarUrl: node.account.avatarUrl,
+  };
+  const press = usePersonPeekPress(
+    peekTarget,
+    (event) => {
+      event.preventDefault();
+      openSubject(node.account);
+    },
+    {
+      onOpenNetwork: () => {
+        openSubject(node.account);
+      },
+    }
+  );
+
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (
       event.metaKey ||
       event.ctrlKey ||
@@ -218,17 +276,28 @@ function OrbitNode({
     ) {
       return;
     }
-    event.preventDefault();
-    openSubject(node.account);
+    press.onClick(event);
+  };
+
+  const onPointerLeave = (event: {
+    currentTarget: EventTarget & HTMLAnchorElement;
+  }) => {
+    press.onPointerCancel();
+    settleHere(event);
   };
 
   return (
     <Link
       href={networkPath(node.account.accountId)}
       scroll={false}
-      onClick={openHere}
+      onClick={onClick}
+      onPointerDown={press.onPointerDown}
+      onPointerMove={press.onPointerMove}
+      onPointerUp={press.onPointerUp}
+      onPointerCancel={press.onPointerCancel}
+      onContextMenu={press.onContextMenu}
       onPointerEnter={settleHere}
-      onPointerLeave={settleHere}
+      onPointerLeave={onPointerLeave}
       onFocus={settleHere}
       onBlur={settleHere}
       className={`network-orbit-node${
@@ -244,12 +313,11 @@ function OrbitNode({
           '--orbit-fy': cssPx(join.driftY),
           '--label-x': cssPx(labelOffset.x),
           '--label-y': cssPx(labelOffset.y),
-          '--enter-delay': `${motion.entranceDelay}s`,
           '--idle-delay': `${motion.idleDelay}s`,
           '--idle-duration': `${motion.idleDuration}s`,
         } as CSSProperties
       }
-      aria-label={`Open ${label}'s network${
+      aria-label={`Open ${label}'s network. Long press for profile${
         endorsed ? `, endorsed by ${isSelf ? 'you' : displayName}` : ''
       }`}
     >
@@ -479,20 +547,13 @@ export function NetworkOrbitContent() {
             style={{ width: cssPx(stageSize), height: cssPx(stageSize) }}
           >
             {placedNodes.map((node, index) => (
-              <div className="network-orbit-seat" key={node.account.accountId}>
-                <OrbitSpoke
-                  node={node}
-                  index={index}
-                  dimmed={isDimmed(node.account)}
-                  stageSize={stageSize}
-                />
-                <OrbitNode
-                  node={node}
-                  index={index}
-                  dimmed={isDimmed(node.account)}
-                  stageSize={stageSize}
-                />
-              </div>
+              <OrbitSeat
+                key={node.account.accountId}
+                node={node}
+                index={index}
+                dimmed={isDimmed(node.account)}
+                stageSize={stageSize}
+              />
             ))}
             <OrbitCenter stageSize={stageSize} />
           </div>
