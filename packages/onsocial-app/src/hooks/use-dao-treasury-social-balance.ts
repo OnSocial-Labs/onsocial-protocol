@@ -16,49 +16,50 @@ export function useDaoTreasurySocialBalance(
   error: string | null;
   refresh: () => void;
 } {
-  const [treasuryYocto, setTreasuryYocto] = useState<bigint | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [snap, setSnap] = useState<{
+    id: string;
+    epoch: number;
+    yocto: bigint | null;
+    error: string | null;
+  } | null>(null);
   const [epoch, setEpoch] = useState(0);
   const id = daoAccountId?.trim() ?? '';
+  const active = enabled && Boolean(id);
+  const live =
+    active && snap?.id === id && snap.epoch === epoch ? snap : null;
 
   useEffect(() => {
-    if (!enabled || !id) {
-      setTreasuryYocto(null);
-      setLoading(false);
-      setError(null);
-      return;
-    }
+    if (!active) return;
 
     let cancelled = false;
-    setLoading(true);
-    setError(null);
+    const fetchEpoch = epoch;
     void fetchWalletSocialBalanceYocto(id)
       .then((yocto) => {
         if (cancelled) return;
-        setTreasuryYocto(yocto);
-        setLoading(false);
+        setSnap({ id, epoch: fetchEpoch, yocto, error: null });
       })
       .catch((cause) => {
         if (cancelled) return;
-        setTreasuryYocto(null);
-        setLoading(false);
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : 'Could not load treasury SOCIAL.'
-        );
+        setSnap({
+          id,
+          epoch: fetchEpoch,
+          yocto: null,
+          error:
+            cause instanceof Error
+              ? cause.message
+              : 'Could not load treasury SOCIAL.',
+        });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [enabled, id, epoch]);
+  }, [active, id, epoch]);
 
   return {
-    treasuryYocto,
-    loading,
-    error,
+    treasuryYocto: live?.yocto ?? null,
+    loading: active && !live,
+    error: live?.error ?? null,
     refresh: () => setEpoch((value) => value + 1),
   };
 }

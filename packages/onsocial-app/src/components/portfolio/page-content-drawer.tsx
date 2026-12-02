@@ -153,8 +153,10 @@ function PageContentDrawerInner({
   const [holdingsSettled, setHoldingsSettled] = useState(
     () => seedDrawerHoldings(pageAccountId, shelf.holdings).length > 0
   );
-  const [ownedHubs, setOwnedHubs] = useState<AppView[]>([]);
-  const [hubsSettled, setHubsSettled] = useState(false);
+  const [ownedHubsSnap, setOwnedHubsSnap] = useState<{
+    accountId: string;
+    apps: AppView[];
+  } | null>(null);
   const [joinedFactsOpen, setJoinedFactsOpen] = useState(false);
   const sheetOpen = isOpen && !closing;
 
@@ -198,26 +200,25 @@ function PageContentDrawerInner({
 
   useEffect(() => {
     let cancelled = false;
-    setOwnedHubs([]);
-    setHubsSettled(false);
     void fetchAppsOwnedByAccount(pageAccountId, {
       limit: PAGE_DRAWER_HUBS_PEEK,
     })
       .then((apps) => {
         if (cancelled) return;
-        setOwnedHubs(apps);
-        setHubsSettled(true);
+        setOwnedHubsSnap({ accountId: pageAccountId, apps });
       })
       .catch(() => {
         if (cancelled) return;
-        setOwnedHubs([]);
-        setHubsSettled(true);
+        setOwnedHubsSnap({ accountId: pageAccountId, apps: [] });
       });
     return () => {
       cancelled = true;
     };
   }, [pageAccountId]);
 
+  const ownedHubs =
+    ownedHubsSnap?.accountId === pageAccountId ? ownedHubsSnap.apps : [];
+  const hubsSettled = ownedHubsSnap?.accountId === pageAccountId;
   const holdings =
     shelf.holdings.length > 0 ? shelf.holdings : ownedHoldings;
   const holdingsCount = holdings.length;
