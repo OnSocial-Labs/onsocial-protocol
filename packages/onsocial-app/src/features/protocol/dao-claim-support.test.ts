@@ -85,6 +85,7 @@ describe('DAO support pot UX contract', () => {
     expect(chromeSrc).toContain('void openClaimConfirm()');
     expect(chromeSrc).toContain('refreshClaimableSupport');
     expect(chromeSrc).toContain('invalidateDaoWorkspaceCache(daoAccountId)');
+    expect(chromeSrc).toContain('invalidateBoostPositionReads(daoAccountId)');
     expect(chromeSrc).toContain('No unclaimed Support to collect.');
   });
 

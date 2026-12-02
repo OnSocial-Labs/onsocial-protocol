@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoostNetworkPulse } from '@/features/boost/boost-network-pulse';
 import { PortfolioBoostSheet } from '@/features/boost/portfolio-boost-sheet';
 import {
+  invalidateBoostPositionReads,
   useBoostPosition,
   type BoostPositionRefreshOptions,
 } from '@/features/boost/use-boost-position';
@@ -139,11 +140,14 @@ function lockBody(
   };
 }
 
+let snapshotClaimableYocto = '0';
+let snapshotAsOfNs = 1_700_000_000_000_000;
+
 function snapshotBody() {
   return {
-    claimable_rewards: '0',
+    claimable_rewards: snapshotClaimableYocto,
     rewards_per_second: '0',
-    as_of_timestamp_ns: 1_700_000_000_000_000,
+    as_of_timestamp_ns: snapshotAsOfNs,
     effective_boost: '0',
     total_effective_boost: yocto(10_000n),
   };
@@ -258,6 +262,8 @@ function installFetch() {
 beforeEach(() => {
   positionMode = { kind: 'lock' };
   statsMode = 'ok';
+  snapshotClaimableYocto = '0';
+  snapshotAsOfNs = 1_700_000_000_000_000;
   installFetch();
   vi.stubGlobal(
     'matchMedia',
@@ -375,6 +381,41 @@ describe('boost read status', () => {
     expect(
       fetchCalls.filter((url) => url.includes('boost-rewards-live'))
     ).toHaveLength(1);
+  });
+
+  it('drops claimable when the sheet becomes live after chain collect', async () => {
+    snapshotClaimableYocto = yocto(12n);
+    snapshotAsOfNs = 1_700_000_000_000_001;
+    const { result, rerender } = renderHook(
+      ({ live }: { live: boolean }) =>
+        useBoostPosition('alice.testnet', { live }),
+      { initialProps: { live: false } }
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.claimableYocto).toBe(12n * SOCIAL);
+
+    snapshotClaimableYocto = '0';
+    snapshotAsOfNs = 1_700_000_000_000_002;
+    await result.current.refresh();
+    expect(result.current.claimableYocto).toBe(12n * SOCIAL);
+
+    rerender({ live: true });
+    await waitFor(() => expect(result.current.claimableYocto).toBe(0n));
+  });
+
+  it('drops claimable when invalidateBoostPositionReads fires', async () => {
+    snapshotClaimableYocto = yocto(9n);
+    snapshotAsOfNs = 1_700_000_000_000_003;
+    const { result } = renderHook(() =>
+      useBoostPosition('alice.testnet', { live: false })
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.claimableYocto).toBe(9n * SOCIAL);
+
+    snapshotClaimableYocto = '0';
+    snapshotAsOfNs = 1_700_000_000_000_004;
+    invalidateBoostPositionReads('alice.testnet');
+    await waitFor(() => expect(result.current.claimableYocto).toBe(0n));
   });
 
   it('does not show account A when account B fails', async () => {

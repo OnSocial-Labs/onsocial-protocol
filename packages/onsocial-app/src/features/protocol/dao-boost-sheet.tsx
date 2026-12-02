@@ -148,7 +148,6 @@ export function DaoBoostSheet({
     account,
     lockStatus,
     refresh,
-    resetLiveCounterAfterClaim,
   } = useBoostPosition(daoAccountId, { live: open });
   const network = useBoostNetworkPulse(sheetOpen);
   const socialIcon = useSocialTokenIcon();
@@ -398,9 +397,8 @@ export function DaoBoostSheet({
       if (confirmed) {
         bumpDaoWorkspacePrefetch(daoAccountId);
         setConfirm(null);
-        if (mode === 'collect' || mode === 'unlock') {
-          resetLiveCounterAfterClaim();
-        }
+        // Chain collect waits for approve/execute — sheet open / leave
+        // Proposals takes truth via allowDecrease (not here at propose).
         await refresh();
         onProposed?.(response.proposalId);
       }

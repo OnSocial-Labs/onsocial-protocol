@@ -45,6 +45,7 @@ import {
   scheduleDaoWorkspacePrefetch,
 } from '@/lib/dao-workspace-prefetch';
 import { invalidateDaoPortfolioFaceCaches } from '@/lib/invalidate-dao-portfolio-face';
+import { invalidateBoostPositionReads } from '@/features/boost/use-boost-position';
 import { buildDaoClaimSupportProposalPayload } from '@/features/protocol/dao-claim-support';
 import { DaoProposeConfirmSheet } from '@/features/protocol/dao-propose-confirm-sheet';
 import { submitProtocolProposal } from '@/features/protocol/protocol-create';
@@ -160,6 +161,7 @@ function PortfolioDaoOrgChromeInner({
     if (!leavingProposals) return;
     clearDaoProposalDeepLink(daoAccountId);
     invalidateDaoPortfolioFaceCaches(daoAccountId);
+    invalidateBoostPositionReads(daoAccountId);
     router.refresh();
   }, [activePairAccount, daoAccountId, overlay, router]);
 
@@ -524,6 +526,7 @@ function PortfolioDaoOrgChromeInner({
           // so Approved ChangeConfig / OnSocial profile show without hard refresh.
           invalidateDaoPortfolioFaceCaches(daoAccountId);
           invalidateDaoWorkspaceCache(daoAccountId);
+          invalidateBoostPositionReads(daoAccountId);
           if (canProposeCall) {
             void refreshClaimableSupport({ fresh: true });
           }
