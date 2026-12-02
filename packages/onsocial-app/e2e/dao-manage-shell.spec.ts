@@ -105,9 +105,10 @@ test.describe('DAO manage shell', () => {
     ).toBeVisible({
       timeout: 30_000,
     });
+    // Settings is council-only (canPropose) — visitors keep Info.
     await expect(
       manageDialog.getByRole('menuitem', { name: /Settings/ })
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
       manageDialog.getByRole('menuitem', { name: /Info/ })
     ).toBeVisible();
