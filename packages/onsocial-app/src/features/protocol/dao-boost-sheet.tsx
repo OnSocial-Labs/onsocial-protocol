@@ -764,15 +764,14 @@ export function DaoBoostSheet({
 
                       {mode === 'collect' && !canUnlock ? (
                         <p className="portfolio-boost-note portfolio-boost-note--center">
-                          Rewards return to the DAO SOCIAL wallet after
-                          approval.
+                          Into the DAO wallet — live after approval.
                         </p>
                       ) : null}
 
                       {mode === 'unlock' ? (
                         <p className="portfolio-boost-note portfolio-boost-note--center">
-                          Unlocks principal and collects remaining rewards to
-                          the DAO after approval.
+                          Unlocks principal and rewards into the DAO wallet —
+                          live after approval.
                         </p>
                       ) : null}
 
