@@ -216,7 +216,9 @@ test.describe('network orbit', () => {
     // The subject's endorsed connection carries the gold vouch pip.
     await expect(page.locator('.network-orbit-node-endorsed')).toHaveCount(1);
     await expect(
-      page.getByRole('link', { name: /Open Carol's network, endorsed by / })
+      page.getByRole('link', {
+        name: /Open Carol's network\. Long press for profile, endorsed by /,
+      })
     ).toBeVisible();
   });
 
