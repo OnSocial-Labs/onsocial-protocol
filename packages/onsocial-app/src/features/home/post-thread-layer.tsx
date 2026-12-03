@@ -114,6 +114,7 @@ import { warmGuildChannelTitles } from '@/lib/guild-channel-titles';
 import {
   ensurePostPanelChunk,
   threadContentPath,
+  warmDropPanel,
   warmFeedOpenChunks,
   warmQuotesOpen,
   warmThreadOpen,
@@ -2048,6 +2049,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       releaseParkedHop();
       const parsed = parseInAppDropLayerHref(href);
       if (!parsed) return false;
+      void warmDropPanel();
       const canonical = canonicalizeDropLayerHref(href);
       if (!canonical) return false;
 
