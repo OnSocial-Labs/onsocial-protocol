@@ -100,7 +100,9 @@ describe('scarce token lookup sql', () => {
     expect(SCARCE_TOKEN_EVENT_SQL).toContain('token_id = ANY($1::text[])');
     expect(SCARCE_TOKEN_EVENT_SQL).toContain('FROM scarces_events');
     expect(SCARCE_TOKEN_EVENT_SQL).not.toContain('scarces_token_owners');
-    expect(SCARCE_TOKEN_ARRAY_SQL).toContain('event_type = \'COLLECTION_UPDATE\'');
+    expect(SCARCE_TOKEN_ARRAY_SQL).toContain(
+      "event_type = 'COLLECTION_UPDATE'"
+    );
     expect(SCARCE_TOKEN_ARRAY_SQL).not.toContain('scarces_token_owners');
   });
 });

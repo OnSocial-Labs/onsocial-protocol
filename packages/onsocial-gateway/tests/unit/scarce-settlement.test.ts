@@ -103,9 +103,9 @@ describe('marketplace settlement sequences', () => {
     const notes = await settle(MARKETPLACE_SETTLEMENT_MEMOS.purchase, {
       operation: 'purchase',
     });
-    expect(notes.filter((note) => note.notificationType === 'scarces_received')).toEqual(
-      []
-    );
+    expect(
+      notes.filter((note) => note.notificationType === 'scarces_received')
+    ).toEqual([]);
     expect(notes).toEqual([
       expect.objectContaining({
         notificationType: 'scarces_sold',
@@ -120,9 +120,9 @@ describe('marketplace settlement sequences', () => {
       operation: 'auction_settled',
       winner_id: 'buyer.testnet',
     });
-    expect(notes.some((note) => note.notificationType === 'scarces_received')).toBe(
-      false
-    );
+    expect(
+      notes.some((note) => note.notificationType === 'scarces_received')
+    ).toBe(false);
     expect(notes[0]).toMatchObject({
       notificationType: 'scarces_sold',
       recipient: 'seller.testnet',
@@ -135,9 +135,9 @@ describe('marketplace settlement sequences', () => {
       operation: 'offer_accepted',
       event_type: 'OFFER_UPDATE',
     });
-    expect(notes.some((note) => note.notificationType === 'scarces_received')).toBe(
-      false
-    );
+    expect(
+      notes.some((note) => note.notificationType === 'scarces_received')
+    ).toBe(false);
     expect(notes[0]).toMatchObject({
       notificationType: 'scarces_sold',
       recipient: 'seller.testnet',
@@ -149,9 +149,9 @@ describe('marketplace settlement sequences', () => {
       operation: 'collection_offer_accepted',
       event_type: 'OFFER_UPDATE',
     });
-    expect(notes.some((note) => note.notificationType === 'scarces_received')).toBe(
-      false
-    );
+    expect(
+      notes.some((note) => note.notificationType === 'scarces_received')
+    ).toBe(false);
     expect(notes[0]).toMatchObject({
       notificationType: 'scarces_sold',
       recipient: 'seller.testnet',

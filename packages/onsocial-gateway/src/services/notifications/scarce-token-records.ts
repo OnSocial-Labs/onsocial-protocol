@@ -29,9 +29,7 @@ export class ScarceDirectoryError extends Error {
   readonly tokenIds: string[];
 
   constructor(tokenIds: readonly string[], cause: unknown) {
-    super(
-      `scarces token lookup failed for ${tokenIds.join(', ') || '(none)'}`
-    );
+    super(`scarces token lookup failed for ${tokenIds.join(', ') || '(none)'}`);
     this.name = 'ScarceDirectoryError';
     this.tokenIds = [...tokenIds];
     this.cause = cause;
@@ -161,7 +159,13 @@ function transitionsFor(event: ScarceTokenEvent): Transition[] {
     const receivers = parseJsonStrings(event.receivers);
     const pairs = Math.min(tokenIds.length, receivers.length);
     for (let index = 0; index < pairs; index += 1) {
-      pushTransition(into, event, tokenIds[index] ?? '', clean(receivers[index]), false);
+      pushTransition(
+        into,
+        event,
+        tokenIds[index] ?? '',
+        clean(receivers[index]),
+        false
+      );
     }
   }
 

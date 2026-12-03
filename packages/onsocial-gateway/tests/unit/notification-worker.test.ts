@@ -508,25 +508,25 @@ describe('NotificationWorker', () => {
     const worker = new NotificationWorker({ query } as unknown as Client);
 
     try {
-    const first = await worker.runOnce();
-    expect(first.find((result) => result.sourceTable === 'scarces_events')).toMatchObject(
-      { processedRows: 0, insertedNotifications: 0 }
-    );
-    expect(
-      first.find((result) => result.sourceTable === 'social_spend_events')
-    ).toMatchObject({ processedRows: 0 });
-    expect(
-      first.find((result) => result.sourceTable === 'app_notification_events')
-    ).toMatchObject({ processedRows: 0 });
-    expect(tokenLookups).toHaveLength(1);
+      const first = await worker.runOnce();
+      expect(
+        first.find((result) => result.sourceTable === 'scarces_events')
+      ).toMatchObject({ processedRows: 0, insertedNotifications: 0 });
+      expect(
+        first.find((result) => result.sourceTable === 'social_spend_events')
+      ).toMatchObject({ processedRows: 0 });
+      expect(
+        first.find((result) => result.sourceTable === 'app_notification_events')
+      ).toMatchObject({ processedRows: 0 });
+      expect(tokenLookups).toHaveLength(1);
 
-    tokenLookups.length = 0;
-    await worker.runOnce();
-    expect(tokenLookups).toHaveLength(0);
+      tokenLookups.length = 0;
+      await worker.runOnce();
+      expect(tokenLookups).toHaveLength(0);
 
-    vi.setSystemTime(new Date('2026-09-10T00:01:01.000Z'));
-    await worker.runOnce();
-    expect(tokenLookups).toHaveLength(1);
+      vi.setSystemTime(new Date('2026-09-10T00:01:01.000Z'));
+      await worker.runOnce();
+      expect(tokenLookups).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
@@ -554,12 +554,12 @@ describe('NotificationWorker', () => {
       throw new Error(`Unexpected query: ${sql}`);
     });
     const worker = new NotificationWorker({ query } as unknown as Client);
-    await expect(worker.runOnce()).rejects.toThrow(
-      /block check unavailable/i
-    );
-    expect(isInboundBlockCheckUnavailable(
-      new Error('Inbound block check unavailable')
-    )).toBe(true);
+    await expect(worker.runOnce()).rejects.toThrow(/block check unavailable/i);
+    expect(
+      isInboundBlockCheckUnavailable(
+        new Error('Inbound block check unavailable')
+      )
+    ).toBe(true);
     expect(sourceRetryDelayMs(0)).toBe(1000);
     expect(sourceRetryDelayMs(1)).toBe(2000);
     expect(sourceRetryDelayMs(20)).toBe(60_000);
