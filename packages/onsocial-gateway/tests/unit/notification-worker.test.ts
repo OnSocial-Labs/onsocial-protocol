@@ -677,6 +677,22 @@ describe('notification source columns', () => {
   });
 });
 
+function postScarceRoyaltyRow() {
+  return {
+    id: 'royalty-1',
+    block_height: 9,
+    block_timestamp: '1700000000000000000',
+    receipt_id: 'rcpt-1',
+    operation: 'royalty_paid',
+    author: 'buyer.near',
+    creator_id: 'creator.near',
+    buyer_id: 'buyer.near',
+    seller_id: 'seller.near',
+    token_id: 's:17',
+    amount: '98000000000000000000000',
+  };
+}
+
 describe('NotificationWorker', () => {
   it('skips missing indexer source tables instead of crashing', async () => {
     const query = vi.fn(async (sql: string) => {
@@ -781,6 +797,180 @@ describe('NotificationWorker', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('holds the scarces cursor when the source-post lookup fails', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-10T00:00:00.000Z'));
+    const sourceReads: string[] = [];
+    const cursorWrites: string[] = [];
+    const query = vi.fn(async (sql: string) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO notification_cursors')) return { rows: [] };
+      if (sql.includes('UPDATE notification_cursors')) {
+        cursorWrites.push(sql);
+        return { rows: [] };
+      }
+      if (sql.includes('SELECT source_table')) {
+        return {
+          rows: [
+            {
+              source_table: 'scarces_events',
+              last_block_height: 3,
+              last_event_id: 'sc-0',
+            },
+          ],
+        };
+      }
+      if (sql.includes('scarces_active_listings')) {
+        sourceReads.push(sql);
+        throw new Error('connection reset');
+      }
+      if (sql.includes('receipt_id = ANY')) return { rows: [] };
+      if (sql.includes('token_ids LIKE')) return { rows: [] };
+      if (sql.includes('token_id = ANY')) return { rows: [] };
+      if (sql.includes('FROM scarces_events') && sql.includes('LIMIT')) {
+        return { rows: [postScarceRoyaltyRow()] };
+      }
+      if (sql.includes('LIMIT')) return { rows: [] };
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    const worker = new NotificationWorker({ query } as unknown as Client);
+
+    try {
+      const first = await worker.runOnce();
+      expect(
+        first.find((result) => result.sourceTable === 'scarces_events')
+      ).toMatchObject({ processedRows: 0, insertedNotifications: 0 });
+      expect(sourceReads).toHaveLength(1);
+      expect(cursorWrites).toHaveLength(0);
+      expect(query).toHaveBeenCalledWith('ROLLBACK');
+
+      sourceReads.length = 0;
+      await worker.runOnce();
+      expect(sourceReads).toHaveLength(0);
+
+      vi.setSystemTime(new Date('2026-09-10T00:01:01.000Z'));
+      await worker.runOnce();
+      expect(sourceReads).toHaveLength(1);
+      expect(cursorWrites).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads a post scarce source path from list_native when nothing is listed', async () => {
+    let context: Record<string, unknown> | null = null;
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO notification_cursors')) return { rows: [] };
+      if (sql.includes('UPDATE notification_cursors')) return { rows: [] };
+      if (sql.includes('SELECT source_table')) {
+        return {
+          rows: [
+            {
+              source_table: 'scarces_events',
+              last_block_height: 0,
+              last_event_id: '',
+            },
+          ],
+        };
+      }
+      if (sql.includes('INSERT INTO notifications')) {
+        context = JSON.parse(String(params?.[9] ?? '{}')) as Record<
+          string,
+          unknown
+        >;
+        return { rows: [{ id: 'note-1' }] };
+      }
+      if (sql.includes('scarces_active_listings')) return { rows: [] };
+      if (sql.includes("operation = 'list_native'")) {
+        return {
+          rows: [
+            {
+              token_id: 's:17',
+              extra_data: JSON.stringify({
+                extra: {
+                  postPath: 'test01.onsocial.testnet/post/1776500794777',
+                },
+              }),
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM user_mutes')) return { rows: [] };
+      if (sql.includes('receipt_id = ANY')) return { rows: [] };
+      if (sql.includes('token_ids LIKE')) return { rows: [] };
+      if (sql.includes('token_id = ANY')) return { rows: [] };
+      if (sql.includes('FROM scarces_events') && sql.includes('LIMIT')) {
+        return { rows: [postScarceRoyaltyRow()] };
+      }
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    const worker = new NotificationWorker({ query } as unknown as Client);
+    const result = await worker.processSourceTable('scarces_events');
+    expect(result.insertedNotifications).toBe(1);
+    expect(context).toMatchObject({
+      tokenId: 's:17',
+      sourcePostPath: 'test01.onsocial.testnet/post/1776500794777',
+    });
+  });
+
+  it('still commits when the source-post table or column is missing', async () => {
+    let context: Record<string, unknown> | null = null;
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO notification_cursors')) return { rows: [] };
+      if (sql.includes('UPDATE notification_cursors')) return { rows: [] };
+      if (sql.includes('SELECT source_table')) {
+        return {
+          rows: [
+            {
+              source_table: 'scarces_events',
+              last_block_height: 0,
+              last_event_id: '',
+            },
+          ],
+        };
+      }
+      if (sql.includes('INSERT INTO notifications')) {
+        context = JSON.parse(String(params?.[9] ?? '{}')) as Record<
+          string,
+          unknown
+        >;
+        return { rows: [{ id: 'note-1' }] };
+      }
+      if (sql.includes('scarces_active_listings')) {
+        throw Object.assign(
+          new Error('column "source_post_path" does not exist'),
+          {
+            code: '42703',
+          }
+        );
+      }
+      if (sql.includes('FROM user_mutes')) return { rows: [] };
+      if (sql.includes('receipt_id = ANY')) return { rows: [] };
+      if (sql.includes('token_ids LIKE')) return { rows: [] };
+      if (sql.includes('token_id = ANY')) return { rows: [] };
+      if (sql.includes('FROM scarces_events') && sql.includes('LIMIT')) {
+        return { rows: [postScarceRoyaltyRow()] };
+      }
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    const worker = new NotificationWorker({ query } as unknown as Client);
+    const result = await worker.processSourceTable('scarces_events');
+    expect(result).toMatchObject({
+      processedRows: 1,
+      insertedNotifications: 1,
+      lastBlockHeight: '9',
+    });
+    expect(context).not.toHaveProperty('sourcePostPath');
   });
 
   it('still exits the cycle when the block check is unavailable', async () => {
@@ -1412,6 +1602,12 @@ describe('mapScarcesEventNotifications', () => {
         '{"token_id":"s:thought","price":"1","title":"What\'s up","extra":{"kind":"thought","sourcePost":{"path":"test03.onsocial.testnet/post/1"}}}'
       )
     ).toBe('test03.onsocial.testnet/post/1');
+    // nft_token s:17 metadata.extra from tx 6ZVwwc5imPrLd6ubRR5KLnykzi5ryZxien2nN3LPT9ez
+    expect(
+      sourcePostPathFromScarceExtra(
+        '{"operation":"quick_mint","token_id":"s:17","extra":"{\\"postAuthor\\":\\"test01.onsocial.testnet\\",\\"postId\\":\\"1776500794777\\",\\"postPath\\":\\"test01.onsocial.testnet/post/1776500794777\\",\\"mintedAt\\":1776500796456}"}'
+      )
+    ).toBe('test01.onsocial.testnet/post/1776500794777');
   });
 
   it('keeps a buyback royalty and still skips the seller share', async () => {

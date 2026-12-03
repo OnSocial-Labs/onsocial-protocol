@@ -2087,7 +2087,8 @@ export class NotificationWorker {
   /**
    * Post scarces keep their source post on the live listing, and on the
    * `list_native` event after that listing is sold. A missing table or
-   * column leaves the path empty; the row still opens Collectibles.
+   * column leaves the path empty. Any other lookup error fails the batch
+   * so the cursor stays put instead of committing a Collectibles link.
    */
   private async rememberPostScarceSources(tokenIds: string[]): Promise<void> {
     if (tokenIds.length === 0) return;
@@ -2134,12 +2135,7 @@ export class NotificationWorker {
         }
       }
     } catch (error) {
-      if (!isOptionalLookupError(error)) {
-        logger.warn(
-          { error, tokenIds },
-          'Post scarce source path lookup failed'
-        );
-      }
+      if (!isOptionalLookupError(error)) throw error;
     }
     for (const tokenId of tokenIds) {
       if (!this.sourcePostCache.has(tokenId)) {
