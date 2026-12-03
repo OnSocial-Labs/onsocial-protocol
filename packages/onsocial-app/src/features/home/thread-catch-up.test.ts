@@ -7,6 +7,7 @@ import {
   THREAD_CATCH_UP_ERROR,
   catchUpChipVisible,
   readCatchUpBullets,
+  requestThreadSummary,
 } from '@/features/home/thread-catch-up';
 import {
   ThreadCatchUpChip,
@@ -116,6 +117,34 @@ describe('catch up visibility', () => {
       { text: 'Four', replyId: 'd', author: 'dee.near' },
     ]);
     expect(readCatchUpBullets({ code: 'summary_unavailable' })).toBeNull();
+  });
+
+  it('asks the gateway with only the post id', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ bullets: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const result = await requestThreadSummary(
+        'alice.near',
+        'root-post',
+        new AbortController().signal
+      );
+      expect(result).toEqual({ ok: true, bullets: [] });
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/api/onapi/summaries/thread');
+      expect(JSON.parse(String(init.body))).toEqual({
+        author: 'alice.near',
+        postId: 'root-post',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
