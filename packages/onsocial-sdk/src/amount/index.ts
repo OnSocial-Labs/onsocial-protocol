@@ -20,9 +20,10 @@ function signedDigits(yocto: TokenYocto): SignedDigits | null {
     return { negative, digits: (negative ? -yocto : yocto).toString() };
   }
   if (typeof yocto === 'number') {
-    if (!Number.isSafeInteger(yocto)) return null;
-    const negative = yocto < 0;
-    return { negative, digits: BigInt(negative ? -yocto : yocto).toString() };
+    if (!Number.isFinite(yocto)) return null;
+    const whole = BigInt(Math.trunc(yocto));
+    const negative = whole < 0n;
+    return { negative, digits: (negative ? -whole : whole).toString() };
   }
   if (typeof yocto === 'string') {
     const trimmed = yocto.trim().replace(/^\+/, '');
@@ -47,7 +48,7 @@ function exactDecimal(
   return negative ? `-${body}` : body;
 }
 
-/** Exact SOCIAL decimal. Empty and junk are `0`. Unsafe JSON numbers are `0`. */
+/** Exact SOCIAL decimal. Empty, junk, and non-finite numbers are `0`. */
 export function yoctoToSocial(yocto: TokenYocto): string {
   const signed = signedDigits(yocto);
   if (!signed || signed.digits === '0') return '0';
@@ -106,6 +107,32 @@ function formatScaled(
     ? groupInt(whole)
     : whole.replace(/^0+(?=\d)/, '') || '0';
   return frac ? `${wholeText}.${frac}` : wholeText;
+}
+
+function trimBoardZeros(value: string): string {
+  return value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+}
+
+/**
+ * Board column. `K` starts at 1,000 and trailing zeros drop
+ * (`12.4M`, `980K`, `220`, `88.5`, `0.08`). Zero stays `0`.
+ */
+export function formatSocialBoard(yocto: TokenYocto): string {
+  const signed = signedDigits(yocto);
+  if (!signed) return '0';
+  const amount = BigInt(signed.digits);
+  if (amount === 0n) return '0';
+  const scale = 10n ** BigInt(SOCIAL_DECIMALS);
+  let text: string;
+  if (amount >= 1_000_000n * scale) {
+    text = `${trimBoardZeros(formatScaled(amount, SOCIAL_DECIMALS + 6, 1, 1, false))}M`;
+  } else if (amount >= 1_000n * scale) {
+    text = `${trimBoardZeros(formatScaled(amount, SOCIAL_DECIMALS + 3, 1, 1, false))}K`;
+  } else {
+    text = trimBoardZeros(formatScaled(amount, SOCIAL_DECIMALS, 2, 2, false));
+  }
+  if (text === '0') return '0';
+  return signed.negative ? `-${text}` : text;
 }
 
 function isZeroPrinted(label: string): boolean {

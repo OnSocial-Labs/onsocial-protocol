@@ -36,6 +36,22 @@ describe('leaderboard helpers', () => {
     expect(formatLeaderboardAmount('80000000000000000')).toBe('0.08');
   });
 
+  it('formats Hasura JSON numbers for earned and boost columns', () => {
+    const earned = JSON.parse('{"totalEarned":1.24e25}') as {
+      totalEarned: number;
+    };
+    const boost = JSON.parse('{"effectiveBoost":1.24e25}') as {
+      effectiveBoost: number;
+    };
+    expect(typeof earned.totalEarned).toBe('number');
+    expect(typeof boost.effectiveBoost).toBe('number');
+    expect(formatLeaderboardAmount(earned.totalEarned)).toBe('12.4M');
+    expect(formatLeaderboardAmount(boost.effectiveBoost)).toBe('12.4M');
+    expect(formatLeaderboardAmount(12e18)).toBe('12');
+    expect(formatLeaderboardAmount(2.2e20)).toBe('220');
+    expect(formatLeaderboardAmount(8.85e19)).toBe('88.5');
+  });
+
   it('formats reputation scores', () => {
     expect(formatReputationScore(0)).toBe('0');
     expect(formatReputationScore(12.4)).toBe('12.4');
@@ -193,5 +209,4 @@ describe('leaderboard helpers', () => {
     expect(leaderboardThumbBox(2, boxes)).toEqual({ left: 220, width: 100 });
     expect(leaderboardThumbBox(0, [])).toBeNull();
   });
-
 });

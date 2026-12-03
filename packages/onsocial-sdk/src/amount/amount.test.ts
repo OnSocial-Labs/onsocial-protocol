@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatNearCompact,
+  formatSocialBoard,
   formatSocialCompact,
   yoctoToNear,
   yoctoToSocial,
@@ -61,9 +62,25 @@ describe('exact token amounts', () => {
     expect(formatNearCompact(10n ** 50n)).toBe('100000000000000000000.00M');
   });
 
-  it('rejects an unsafe JSON number instead of guessing digits', () => {
-    expect(formatSocialCompact(1_000_000_000_000_000_000)).toBeNull();
-    expect(yoctoToSocial(1_000_000_000_000_000_000)).toBe('0');
+  it('accepts Hasura JSON numbers and rejects NaN and Infinity', () => {
+    const earned = JSON.parse('{"totalEarned":1.24e25}') as {
+      totalEarned: number;
+    };
+    const boost = JSON.parse('{"effectiveBoost":1.24e25}') as {
+      effectiveBoost: number;
+    };
+    expect(typeof earned.totalEarned).toBe('number');
+    expect(yoctoToSocial(1e18)).toBe('1');
+    expect(yoctoToSocial(1_000_000_000_000_000_000)).toBe('1');
+    expect(formatSocialCompact(1e18)).toBe('1.00');
+    expect(formatSocialBoard(earned.totalEarned)).toBe('12.4M');
+    expect(formatSocialBoard(boost.effectiveBoost)).toBe('12.4M');
+    expect(formatSocialBoard(12e18)).toBe('12');
+    expect(formatSocialBoard(2.2e20)).toBe('220');
+    expect(formatSocialBoard(8.85e19)).toBe('88.5');
+    expect(yoctoToSocial(Number.NaN)).toBe('0');
+    expect(yoctoToSocial(Number.POSITIVE_INFINITY)).toBe('0');
+    expect(formatSocialCompact(Number.POSITIVE_INFINITY)).toBeNull();
     expect(yoctoToNear('1000000000000000000000000')).toBe('1');
   });
 });
