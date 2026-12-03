@@ -1,6 +1,7 @@
 import { REACTION_KINDS, type Notification } from '@onsocial/sdk';
 import { nearExplorerTxHref } from '@/lib/app-config';
 import {
+  APP_COLLECTIBLES_PATH,
   APP_GROUPS_PATH,
   APP_HOME_PATH,
   collectionPath,
@@ -144,6 +145,12 @@ export function notificationLeadAccountId(
   notification: Pick<Notification, 'actor' | 'context'> &
     Partial<Pick<Notification, 'type' | 'recipient'>>
 ): string | null {
+  if (
+    notification.type === 'royalty_paid' &&
+    notification.context?.buyback === true
+  ) {
+    return null;
+  }
   if (notification.type === 'profile_anniversary') {
     return (
       textField(notification.context, 'accountId') ??
@@ -208,6 +215,8 @@ export function notificationPlaceCollectionId(
     notification.type === 'scarces_offer' ||
     notification.type === 'scarces_received'
   ) {
+    const tokenId = textField(notification.context, 'tokenId');
+    if (tokenId?.startsWith('s:')) return null;
     return textField(notification.context, 'collectionId');
   }
   return null;
@@ -313,24 +322,36 @@ export function isCollectActivityType(type: string): boolean {
 function socialAmountSnippet(
   context: Record<string, unknown> | null | undefined
 ): string | null {
-  const raw =
-    textField(context, 'amount') ??
-    textField(context, 'price') ??
-    textField(context, 'bidAmount');
+  const hasTarget = context != null && Object.hasOwn(context, 'targetAmount');
+  const raw = hasTarget
+    ? textField(context, 'targetAmount')
+    : (textField(context, 'amount') ??
+      textField(context, 'price') ??
+      textField(context, 'bidAmount'));
   if (!raw) return null;
   if (/^\d+$/.test(raw) && raw.length >= 16) {
     const label = formatSocialCompact(raw);
     if (label === '0') return null;
     return `${label} SOCIAL`;
   }
+  if (hasTarget) return null;
   return `${raw} SOCIAL`;
 }
 
-/** Royalty shares are yoctoNEAR. SOCIAL spends stay on `socialAmountSnippet`. */
+/**
+ * Scarce prices and royalty shares are yoctoNEAR. `formatNearCompact`
+ * already runs them through `yoctoToNear`. Stored rows keep the raw
+ * yocto string, so old Activity rows pick up NEAR without a backfill.
+ */
 function nearAmountSnippet(
-  context: Record<string, unknown> | null | undefined
+  context: Record<string, unknown> | null | undefined,
+  fields: readonly string[] = ['amount']
 ): string | null {
-  const raw = textField(context, 'amount');
+  let raw: string | null = null;
+  for (const field of fields) {
+    raw = textField(context, field);
+    if (raw) break;
+  }
   if (!raw || !/^\d+$/.test(raw)) return null;
   const label = formatNearCompact(raw);
   if (label === '0') return null;
@@ -474,6 +495,32 @@ function scarceCollectionHref(
   });
 }
 
+/**
+ * Post scarces are `s:{id}` and have no collection seat.
+ * A known source post opens that thread (same as a holding or a Market row).
+ * Without one, Collectibles is the token home.
+ */
+function scarceActivityHref(
+  context: Record<string, unknown> | null | undefined
+): string | null {
+  const tokenId = textField(context, 'tokenId');
+  if (tokenId?.startsWith('s:')) {
+    const ref =
+      parseNotificationPostPath(textField(context, 'sourcePostPath')) ??
+      parseNotificationPostPath(textField(context, 'postPath')) ??
+      parseNotificationPostPath(textField(context, 'path'));
+    if (ref) {
+      return postThreadPath({
+        accountId: ref.author,
+        postId: ref.postId,
+        groupId: ref.groupId,
+      });
+    }
+    return APP_COLLECTIBLES_PATH;
+  }
+  return scarceCollectionHref(context);
+}
+
 export function notificationVerb(
   type: string,
   context?: Record<string, unknown> | null
@@ -516,7 +563,9 @@ export function notificationVerb(
     case 'scarces_sold':
       return 'bought this';
     case 'royalty_paid':
-      return 'paid you a royalty';
+      return context?.buyback === true
+        ? 'royalty on your purchase'
+        : 'paid you a royalty';
     case 'scarces_offer':
       return 'made an offer';
     case 'scarces_received':
@@ -707,7 +756,7 @@ export function notificationHref(
     type === 'scarces_offer' ||
     type === 'scarces_received'
   ) {
-    const href = scarceCollectionHref(context);
+    const href = scarceActivityHref(context);
     if (href) return href;
   }
 
@@ -810,9 +859,9 @@ export function notificationDetail(
     );
   } else if (type === 'royalty_paid') {
     snippet = nearAmountSnippet(context);
+  } else if (type === 'scarces_sold' || type === 'scarces_offer') {
+    snippet = nearAmountSnippet(context, ['price', 'bidAmount', 'amount']);
   } else if (
-    type === 'scarces_sold' ||
-    type === 'scarces_offer' ||
     type === 'endorsement_supported' ||
     type === 'profile_supported' ||
     type === 'signal_profile' ||
@@ -857,9 +906,14 @@ export interface NotificationSystemChrome {
  * Social events with an actor stay on StandingIdentity.
  */
 export function isSystemNotification(
-  notification: Pick<Notification, 'type' | 'actor'>
+  notification: Pick<Notification, 'type' | 'actor'> & {
+    context?: Record<string, unknown> | null;
+  }
 ): boolean {
   const type = notification.type;
+  if (type === 'royalty_paid' && notification.context?.buyback === true) {
+    return true;
+  }
   if (
     type === 'boost_post' ||
     type === 'signal_profile' ||
@@ -945,7 +999,7 @@ function systemFamily(type: string): NotificationSystemFamily {
   if (type.startsWith('reward_')) return 'collect';
   if (type.startsWith('season_')) return 'collect';
   if (type.startsWith('dao_')) return 'dao';
-  if (type.startsWith('scarces_')) return 'scarces';
+  if (type === 'royalty_paid' || type.startsWith('scarces_')) return 'scarces';
   if (type.startsWith('group_')) return 'guild';
   if (type === 'app_event') return 'app';
   if (type === 'profile_anniversary') return 'onsocial';

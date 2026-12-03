@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Client } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
+import { sourcePostPathFromScarceExtra } from '../../src/services/notifications/scarce-token-records.js';
 import {
   NotificationWorker,
   mapAppNotificationEventNotifications,
@@ -368,6 +369,7 @@ describe('mapSocialSpendNotifications', () => {
       success: true,
       spender_id: 'carol.testnet',
       amount: '12000000000000000000',
+      target_amount: null,
       app_id: 'onpage',
       action: 'support_endorsement',
       target_type: 'endorsement',
@@ -391,6 +393,26 @@ describe('mapSocialSpendNotifications', () => {
       targetAccount: 'bob.testnet',
       issuer: 'alice.testnet',
       topic: 'design',
+    });
+    expect(notifications[0]?.context).not.toHaveProperty('targetAmount');
+  });
+
+  it('stores target_amount as the credit and keeps the full spend', () => {
+    // handle_spend: target_amount = amount * target_bps / 10_000.
+    // support_profile default is 9_500. 12 SOCIAL → 11.40 credited.
+    const notifications = mapSocialSpendNotifications(
+      makeSpend({
+        action: 'support_profile',
+        target_type: 'profile',
+        target_id: 'bob.testnet',
+        recipient_id: 'bob.testnet',
+        metadata: null,
+        target_amount: '11400000000000000000',
+      })
+    );
+    expect(notifications[0]?.context).toMatchObject({
+      amount: '12000000000000000000',
+      targetAmount: '11400000000000000000',
     });
   });
 
@@ -479,6 +501,7 @@ describe('mapSocialSpendNotifications', () => {
         recipient_id: 'bob.testnet',
         metadata: null,
         app_id: 'onsocial',
+        target_amount: '10800000000000000000',
       })
     );
     expect(notifications).toHaveLength(1);
@@ -489,6 +512,7 @@ describe('mapSocialSpendNotifications', () => {
       appId: 'default',
       context: {
         amount: '12000000000000000000',
+        targetAmount: '10800000000000000000',
         targetId: 'bob.testnet/post/9',
         path: 'bob.testnet/post/9',
         targetType: 'post',
@@ -574,6 +598,7 @@ describe('notification source columns', () => {
     for (const column of [
       'spender_id',
       'amount',
+      'target_amount',
       'app_id',
       'action',
       'target_type',
@@ -606,9 +631,49 @@ describe('notification source columns', () => {
     expect(socialSpend).toContain('"spender_id"');
     expect(socialSpend).toContain('"recipient_id"');
     expect(socialSpend).toContain('"target_id"');
+    expect(socialSpend).toContain('"target_amount"');
+    expect(socialSpend).toContain(
+      'amount.saturating_mul(config.target_bps as u128) / BPS_DENOMINATOR as u128'
+    );
     expect(socialSpend).toContain('"app_id"');
     expect(boost).not.toContain('boost_post');
     expect(boost).not.toContain('target_id');
+  });
+
+  it('locks royalty buyback and post scarce ids against the contracts', () => {
+    const routing = readFileSync(
+      path.join(
+        here,
+        '../../../../contracts/scarces-onsocial/src/fees/routing.rs'
+      ),
+      'utf8'
+    );
+    const purchase = readFileSync(
+      path.join(
+        here,
+        '../../../../contracts/scarces-onsocial/src/sale/purchase.rs'
+      ),
+      'utf8'
+    );
+    const mint = readFileSync(
+      path.join(
+        here,
+        '../../../../contracts/scarces-onsocial/src/scarce/mint.rs'
+      ),
+      'utf8'
+    );
+    expect(routing).toContain('for (recipient_id, amount) in &royalty_shares');
+    expect(routing).toContain('events::emit_royalty_paid');
+    expect(purchase).toContain('buyer_id == sale.owner_id');
+    expect(mint).toContain('format!("s:{id}")');
+    const schema = readFileSync(
+      path.join(
+        here,
+        '../../../../indexers/chain-index/social_spend_schema.sql'
+      ),
+      'utf8'
+    );
+    expect(schema).toContain('target_amount TEXT');
   });
 });
 
@@ -1305,7 +1370,6 @@ describe('mapScarcesEventNotifications', () => {
       context: {
         operation: 'royalty_paid',
         tokenId: 's:325',
-        collectionId: 'night-drive',
         amount: '98000000000000000000000',
         price: '1000000000000000000000000',
         scarceContractId: 'scarces.near',
@@ -1313,9 +1377,44 @@ describe('mapScarcesEventNotifications', () => {
         sellerId: 'seller.near',
       },
     });
+    expect(notes[0]?.context).not.toHaveProperty('collectionId');
   });
 
-  it('skips a royalty the buyer paid themselves or the seller already hears as a sale', async () => {
+  it('routes a post scarce royalty to the source post, not a collection', async () => {
+    const notes = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'royalty_paid',
+        author: 'creator.near',
+        collection_id: 'night-drive',
+        creator_id: 'creator.near',
+        buyer_id: 'buyer.near',
+        seller_id: 'seller.near',
+        token_id: 's:325',
+        amount: '98000000000000000000000',
+      }),
+      {
+        ...scarcesDirectory({ collectionId: 'night-drive' }),
+        async sourcePostByToken(tokenId: string) {
+          return tokenId === 's:325' ? 'alice.near/post/9' : null;
+        },
+      }
+    );
+    expect(notes[0]?.context).toMatchObject({
+      tokenId: 's:325',
+      sourcePostPath: 'alice.near/post/9',
+    });
+    expect(notes[0]?.context).not.toHaveProperty('collectionId');
+  });
+
+  it('reads the list_native source post the indexer stores', () => {
+    expect(
+      sourcePostPathFromScarceExtra(
+        '{"token_id":"s:thought","price":"1","title":"What\'s up","extra":{"kind":"thought","sourcePost":{"path":"test03.onsocial.testnet/post/1"}}}'
+      )
+    ).toBe('test03.onsocial.testnet/post/1');
+  });
+
+  it('keeps a buyback royalty and still skips the seller share', async () => {
     const self = await mapScarcesEventNotifications(
       makeScarcesEvent({
         operation: 'royalty_paid',
@@ -1326,6 +1425,13 @@ describe('mapScarcesEventNotifications', () => {
         amount: '98000000000000000000000',
       })
     );
+    expect(self).toHaveLength(1);
+    expect(self[0]).toMatchObject({
+      recipient: 'buyer.near',
+      actor: 'buyer.near',
+      notificationType: 'royalty_paid',
+      context: { buyback: true },
+    });
     const sellerShare = await mapScarcesEventNotifications(
       makeScarcesEvent({
         operation: 'royalty_paid',
@@ -1345,7 +1451,6 @@ describe('mapScarcesEventNotifications', () => {
         amount: '0',
       })
     );
-    expect(self).toHaveLength(0);
     expect(sellerShare).toHaveLength(0);
     expect(empty).toHaveLength(0);
   });

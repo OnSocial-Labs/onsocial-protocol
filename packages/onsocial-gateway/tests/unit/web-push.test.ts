@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildWebPushPayload,
   pushCollapseTag,
+  pushNotificationBody,
   pushNotificationUrl,
   pushNotificationVerb,
 } from '../../src/services/notifications/web-push.js';
@@ -286,7 +287,7 @@ describe('buildWebPushPayload', () => {
     expect(royalty.tag).toBe('onsocial:royalty_paid:s:325');
     expect(royalty.title).toBe('buyer.near');
     expect(royalty.body).toBe('paid you a royalty');
-    expect(royalty.url).toBe('/collection/night-drive?t=s%3A325');
+    expect(royalty.url).toBe('/collectibles');
     const boost = buildWebPushPayload({
       id: 'e',
       recipient: 'alice.near',
@@ -296,7 +297,7 @@ describe('buildWebPushPayload', () => {
     });
     expect(boost.tag).toBe('onsocial:boost_post:alice.near//9');
     expect(boost.title).toBe('carol.near');
-    expect(boost.body).toBe('amplified your post');
+    expect(boost.body).toBe('amplified your post · 12.00 SOCIAL');
     expect(boost.url).toBe('/@alice.near/posts/9');
     const signal = buildWebPushPayload({
       id: 'f',
@@ -309,6 +310,59 @@ describe('buildWebPushPayload', () => {
     expect(signal.body).toBe('signaled you');
     expect(signal.url).toBe('/@dave.near');
     expect(sold.renotify).toBe(false);
+
+    expect(
+      pushNotificationBody('scarces_sold', {
+        price: '98000000000000000000000',
+      })
+    ).toBe('bought this · 0.098 NEAR');
+    expect(
+      pushNotificationBody('scarces_offer', {
+        bidAmount: '1000000000000000000000000',
+      })
+    ).toBe('made an offer · 1 NEAR');
+    expect(
+      pushNotificationBody('royalty_paid', {
+        amount: '98000000000000000000000',
+        price: '1000000000000000000000000',
+      })
+    ).toBe('paid you a royalty · 0.098 NEAR');
+    expect(
+      pushNotificationBody('boost_post', {
+        amount: '12000000000000000000',
+        targetAmount: '10800000000000000000',
+      })
+    ).toBe('amplified your post · 10.80 SOCIAL');
+    expect(
+      pushNotificationBody('signal_profile', {
+        amount: '12000000000000000000',
+      })
+    ).toBe('signaled you · 12.00 SOCIAL');
+    expect(
+      pushNotificationUrl({
+        notification_type: 'royalty_paid',
+        actor: 'buyer.near',
+        context: {
+          tokenId: 's:325',
+          collectionId: 'night-drive',
+          sourcePostPath: 'alice.near/post/9',
+        },
+      })
+    ).toBe('/@alice.near/posts/9');
+    const buyback = buildWebPushPayload({
+      id: 'g',
+      recipient: 'buyer.near',
+      actor: 'buyer.near',
+      notification_type: 'royalty_paid',
+      context: {
+        buyback: true,
+        amount: '98000000000000000000000',
+        tokenId: 's:325',
+      },
+    });
+    expect(buyback.title).toBe('Scarces');
+    expect(buyback.body).toBe('royalty on your purchase · 0.098 NEAR');
+    expect(buyback.url).toBe('/collectibles');
 
     const gift = buildWebPushPayload({
       id: 'd',

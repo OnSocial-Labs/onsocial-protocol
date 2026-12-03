@@ -19,6 +19,7 @@ import {
   collectionChildLeaveHref,
   collectionDropBackHref,
   editionTokenForCollection,
+  nextEditionQueryToken,
   collectionRouteYieldsLoadingSkeleton,
   collectionShowInlineTracks,
   collectionUseFirst,
@@ -41,11 +42,33 @@ import {
 
 describe('collection page view', () => {
   it('keeps ?t= only when the token belongs to this drop', () => {
-    expect(
-      editionTokenForCollection('cats', 'cats:1')
-    ).toBe('cats:1');
+    expect(editionTokenForCollection('cats', 'cats:1')).toBe('cats:1');
     expect(editionTokenForCollection('cats', 'other:1')).toBe('');
     expect(editionTokenForCollection('cats', '  ')).toBe('');
+    expect(editionTokenForCollection('cats', 's:325')).toBe('');
+  });
+
+  it('clears the edition seat only after ?t= has been seen', () => {
+    const seeded = nextEditionQueryToken({
+      seenToken: false,
+      queryHasToken: false,
+      token: '',
+    });
+    expect(seeded).toEqual({ seenToken: false, apply: null });
+
+    const seen = nextEditionQueryToken({
+      seenToken: false,
+      queryHasToken: true,
+      token: 'night-drive:9',
+    });
+    expect(seen).toEqual({ seenToken: true, apply: 'night-drive:9' });
+
+    const cleared = nextEditionQueryToken({
+      seenToken: true,
+      queryHasToken: false,
+      token: '',
+    });
+    expect(cleared).toEqual({ seenToken: true, apply: '' });
   });
 
   it('keeps Art as an inset square, not a 16/10 bleed', () => {
@@ -66,12 +89,12 @@ describe('collection page view', () => {
   });
 
   it('treats playables and writing cards like the live drop place', () => {
-    expect(
-      collectionCoverIsAudio({ kind: 'video', playablesLength: 2 })
-    ).toBe(true);
-    expect(
-      collectionCoverIsAudio({ kind: 'art', playablesLength: 0 })
-    ).toBe(false);
+    expect(collectionCoverIsAudio({ kind: 'video', playablesLength: 2 })).toBe(
+      true
+    );
+    expect(collectionCoverIsAudio({ kind: 'art', playablesLength: 0 })).toBe(
+      false
+    );
     expect(
       collectionCoverIsTextCard({
         kind: 'writing',

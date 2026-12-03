@@ -252,3 +252,60 @@ export const SCARCE_ARRAY_OPERATIONS = [
   'creator_mint',
   'airdrop',
 ] as const;
+
+function stringField(
+  record: Record<string, unknown> | null,
+  key: string
+): string | null {
+  const value = record?.[key];
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+/**
+ * `list_native` stores NEP-177 `extra` on the event JSON. Post scarces
+ * (`s:{id}`) point at the source post from that blob, same fields the
+ * indexer writes to `source_post_path`.
+ */
+export function sourcePostPathFromScarceExtra(
+  extraData: string | null | undefined
+): string | null {
+  const raw = extraData?.trim();
+  if (!raw) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== 'object') return null;
+  const event = data as Record<string, unknown>;
+  const extraRaw = event.extra;
+  let extra: Record<string, unknown> | null = null;
+  if (typeof extraRaw === 'string' && extraRaw.trim()) {
+    try {
+      const parsed = JSON.parse(extraRaw) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        extra = parsed as Record<string, unknown>;
+      }
+    } catch {
+      extra = null;
+    }
+  } else if (extraRaw && typeof extraRaw === 'object') {
+    extra = extraRaw as Record<string, unknown>;
+  }
+  if (!extra) return null;
+  const direct =
+    stringField(extra, 'postPath') ?? stringField(extra, 'sourcePostPath');
+  if (direct) return direct;
+  const nested = extra.sourcePost;
+  if (!nested || typeof nested !== 'object') return null;
+  const source = nested as Record<string, unknown>;
+  const path = stringField(source, 'path');
+  if (path) return path;
+  const author = stringField(source, 'author');
+  const postId = stringField(source, 'postId');
+  if (author && postId) return `${author}/post/${postId}`;
+  return null;
+}
