@@ -374,7 +374,6 @@ export default function OnApiAppsPage() {
                   <div className="flex items-center gap-3 px-4 py-3 md:px-5">
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[0.65rem] border border-border/40 bg-muted/20">
                       {app.iconUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={app.iconUrl}
                           alt=""

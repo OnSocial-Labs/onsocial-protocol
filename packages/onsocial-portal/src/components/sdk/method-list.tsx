@@ -1,5 +1,4 @@
 import { CheckCircle2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
 
 /**
  * Shared SDK method list. `plain` renders check-icon rows (hub cards);

@@ -263,11 +263,15 @@ function GovernancePageContent() {
         : `All ${filteredItems.length} ${proposalLabel}`
       : null;
 
+  const filteredCountRef = useRef(filteredItems.length);
+  useEffect(() => {
+    filteredCountRef.current = filteredItems.length;
+  });
   const loadMore = useCallback(() => {
     setVisibleCount((count) =>
-      Math.min(count + GOVERNANCE_PAGE_SIZE, filteredItems.length)
+      Math.min(count + GOVERNANCE_PAGE_SIZE, filteredCountRef.current)
     );
-  }, [filteredItems.length]);
+  }, []);
 
   useEffect(() => {
     if (!hasMore) {

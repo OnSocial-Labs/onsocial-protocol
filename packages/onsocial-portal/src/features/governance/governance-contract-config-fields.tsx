@@ -137,7 +137,6 @@ export function SocialSpendActionRoutingFields({
   operationId,
   actionLabel,
   draft,
-  baseline,
   loading,
   loadError,
   onDraftChange,

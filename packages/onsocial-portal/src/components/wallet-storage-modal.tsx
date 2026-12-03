@@ -55,7 +55,6 @@ import {
   storageCapacityBytesFromYocto,
   USER_STORAGE_DEPOSIT_HINT,
   USER_STORAGE_LABEL,
-  USER_STORAGE_SHARE_HINT,
   USER_STORAGE_WITHDRAW_HINT,
   type UserStorageSummary,
 } from '@/lib/user-storage-display';

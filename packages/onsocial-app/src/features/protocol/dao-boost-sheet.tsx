@@ -229,13 +229,14 @@ export function DaoBoostSheet({
   const amountReady =
     amountYocto >= BOOST_MIN_LOCK_YOCTO && !insufficient && !pending;
 
+  const extendOptionCount = extendOptions.length;
   const modeChips = useMemo(() => {
     if (!hasPosition) return [] as { id: DaoBoostMode; label: string }[];
     if (canUnlock) {
       return [
         { id: 'unlock' as const, label: 'Unlock' },
         { id: 'renew' as const, label: 'Renew' },
-        ...(extendOptions.length > 0
+        ...(extendOptionCount > 0
           ? [{ id: 'extend' as const, label: 'Extend' }]
           : []),
       ];
@@ -244,11 +245,11 @@ export function DaoBoostSheet({
       { id: 'collect' as const, label: 'Collect' },
       { id: 'increase' as const, label: 'Increase' },
       { id: 'renew' as const, label: 'Renew' },
-      ...(extendOptions.length > 0
+      ...(extendOptionCount > 0
         ? [{ id: 'extend' as const, label: 'Extend' }]
         : []),
     ];
-  }, [canUnlock, extendOptions.length, hasPosition]);
+  }, [canUnlock, extendOptionCount, hasPosition]);
 
   const footer = ((): {
     label: string;
@@ -398,7 +399,7 @@ export function DaoBoostSheet({
         submittedMessage: txToastGovPending.actionSubmitted(
           confirm.actionLabel
         ),
-          successMessage: txToastGovSuccess.actionProposed(confirm.actionLabel),
+        successMessage: txToastGovSuccess.actionProposed(confirm.actionLabel),
         failureMessage: txToastGovError.actionFailed(confirm.actionLabel),
       });
       if (confirmed) {
@@ -856,8 +857,8 @@ export function DaoBoostSheet({
                 ) : (
                   <div className="portfolio-boost-view">
                     <p className="portfolio-boost-intro">
-                      Longer commitments — more of the activity that drips
-                      back. Locks from the DAO treasury — live after approval.
+                      Longer commitments — more of the activity that drips back.
+                      Locks from the DAO treasury — live after approval.
                     </p>
 
                     <div
@@ -904,10 +905,7 @@ export function DaoBoostSheet({
                       <p className="portfolio-boost-note">
                         Influence{' '}
                         {formatSocialCompact(
-                          applyLockBonus(
-                            amountYocto,
-                            commitOption.bonusPercent
-                          )
+                          applyLockBonus(amountYocto, commitOption.bonusPercent)
                         )}{' '}
                         · Unlocks {previewUnlockDateLabel(commitOption.months)}
                       </p>

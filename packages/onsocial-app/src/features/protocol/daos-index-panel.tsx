@@ -27,11 +27,7 @@ import {
 } from '@/features/protocol/my-daos-optimistic';
 import { displayName } from '@/lib/profile-display';
 import { GOVERNANCE_DAO_ACCOUNT, TREASURY_DAO_ACCOUNT } from '@/lib/app-config';
-import {
-  APP_DAOS_CREATE_PATH,
-  daosCreateHref,
-  daoPath,
-} from '@/lib/app-routes';
+import { daosCreateHref, daoPath } from '@/lib/app-routes';
 import { appDiscoverTabHref } from '@/features/discover/discover-tabs';
 import {
   readLauncherMineSession,

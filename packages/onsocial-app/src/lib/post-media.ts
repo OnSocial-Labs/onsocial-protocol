@@ -221,7 +221,8 @@ export function applyMediaKindOverride<T extends { kind?: string }>(
   if (files.length === 0) return meta;
   const kind = mediaKindFromFile(files[0]!);
   if (kind) return { ...meta, kind };
-  const { kind: _drop, ...rest } = meta;
+  const rest = { ...meta };
+  delete rest.kind;
   return rest as T;
 }
 

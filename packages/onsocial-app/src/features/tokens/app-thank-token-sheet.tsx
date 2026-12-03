@@ -173,119 +173,100 @@ export function AppThankTokenSheet({
     [accountId, pending, selected]
   );
 
-  const handleSubmit = useCallback(
-    async (event: FormEvent) => {
-      event.preventDefault();
-      if (!token || !canSubmit || !amountSmallest) return;
-      setPhase('checking');
-      setError(null);
-      try {
-        const [balanceRaw, bounds, accountView, ...storageRows] =
-          await Promise.all([
-            viewNearContract<unknown>(token.contractId, 'ft_balance_of', {
-              account_id: accountId,
-            }),
-            viewNearContract<{ min?: string }>(
-              token.contractId,
-              'storage_balance_bounds',
-              {}
-            ).catch(() => null),
-            viewAccount(accountId),
-            ...recipients.map((id) =>
-              viewNearContract<unknown>(
-                token.contractId,
-                'storage_balance_of',
-                {
-                  account_id: id,
-                }
-              ).catch(() => null)
-            ),
-          ]);
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!token || !canSubmit || !amountSmallest) return;
+    setPhase('checking');
+    setError(null);
+    try {
+      const [balanceRaw, bounds, accountView, ...storageRows] =
+        await Promise.all([
+          viewNearContract<unknown>(token.contractId, 'ft_balance_of', {
+            account_id: accountId,
+          }),
+          viewNearContract<{ min?: string }>(
+            token.contractId,
+            'storage_balance_bounds',
+            {}
+          ).catch(() => null),
+          viewAccount(accountId),
+          ...recipients.map((id) =>
+            viewNearContract<unknown>(token.contractId, 'storage_balance_of', {
+              account_id: id,
+            }).catch(() => null)
+          ),
+        ]);
 
-        const balance = normalizeFtBalanceYocto(balanceRaw);
-        setBalanceSmallest(balance);
-        const total = thankTotalSmallest(amountSmallest, recipients.length);
-        const balanceError = getThankBalanceError(balance, total, token.symbol);
-        if (balanceError) {
-          setError(balanceError);
-          setPhase('idle');
-          return;
-        }
-
-        const storageDepositYocto = resolveThankStorageDeposit(
-          bounds?.min ?? null
-        );
-        const plans = recipients.map((id, index) => ({
-          accountId: id,
-          needsStorage: !isThankStorageRegistered(storageRows[index]),
-        }));
-        const unregistered = plans.filter((row) => row.needsStorage).length;
-        const nearError = getThankNearError(
-          BigInt(getSpendableNearBalance(accountView)),
-          unregistered,
-          storageDepositYocto
-        );
-        if (nearError) {
-          setError(nearError);
-          setPhase('idle');
-          return;
-        }
-
-        setPhase('signing');
-        const txHashes = await sendThankTokenTransaction(
-          getSigningWallet,
-          token.contractId,
-          {
-            senderId: accountId,
-            amountSmallest,
-            storageDepositYocto,
-            recipients: plans,
-          }
-        );
-        setPhase('confirming');
-        const confirmed = await trackTransaction({
-          txHashes,
-          submittedMessage: txToastConfirming.thankingToken,
-          successMessage: txToastSuccess.tokenThanksSent,
-          failureMessage: txToastError.tokenThankFailed,
-        });
-        if (confirmed) {
-          requestClose();
-        }
-      } catch (cause) {
-        if (cause instanceof WalletConnectedReviewError) {
-          setTxResult({
-            type: 'info',
-            ...walletMismatchInfoMessage(
-              cause.accountId,
-              recipients.length > 0 ? `Thank ${recipients.length}` : 'Thank'
-            ),
-          });
-          return;
-        }
-        if (isWalletUserCancellation(cause)) return;
-        const message =
-          cause instanceof Error
-            ? cause.message
-            : txToastError.tokenThankFailed;
-        setError(message);
-        setTxResult({ type: 'error', msg: txToastError.tokenThankFailed });
-      } finally {
+      const balance = normalizeFtBalanceYocto(balanceRaw);
+      setBalanceSmallest(balance);
+      const total = thankTotalSmallest(amountSmallest, recipients.length);
+      const balanceError = getThankBalanceError(balance, total, token.symbol);
+      if (balanceError) {
+        setError(balanceError);
         setPhase('idle');
+        return;
       }
-    },
-    [
-      accountId,
-      amountSmallest,
-      canSubmit,
-      getSigningWallet,
-      recipients,
-      requestClose,
-      setTxResult,
-      token,
-      trackTransaction,
-    ]
-  );
+
+      const storageDepositYocto = resolveThankStorageDeposit(
+        bounds?.min ?? null
+      );
+      const plans = recipients.map((id, index) => ({
+        accountId: id,
+        needsStorage: !isThankStorageRegistered(storageRows[index]),
+      }));
+      const unregistered = plans.filter((row) => row.needsStorage).length;
+      const nearError = getThankNearError(
+        BigInt(getSpendableNearBalance(accountView)),
+        unregistered,
+        storageDepositYocto
+      );
+      if (nearError) {
+        setError(nearError);
+        setPhase('idle');
+        return;
+      }
+
+      setPhase('signing');
+      const txHashes = await sendThankTokenTransaction(
+        getSigningWallet,
+        token.contractId,
+        {
+          senderId: accountId,
+          amountSmallest,
+          storageDepositYocto,
+          recipients: plans,
+        }
+      );
+      setPhase('confirming');
+      const confirmed = await trackTransaction({
+        txHashes,
+        submittedMessage: txToastConfirming.thankingToken,
+        successMessage: txToastSuccess.tokenThanksSent,
+        failureMessage: txToastError.tokenThankFailed,
+      });
+      if (confirmed) {
+        requestClose();
+      }
+    } catch (cause) {
+      if (cause instanceof WalletConnectedReviewError) {
+        setTxResult({
+          type: 'info',
+          ...walletMismatchInfoMessage(
+            cause.accountId,
+            recipients.length > 0 ? `Thank ${recipients.length}` : 'Thank'
+          ),
+        });
+        return;
+      }
+      if (isWalletUserCancellation(cause)) return;
+      const message =
+        cause instanceof Error ? cause.message : txToastError.tokenThankFailed;
+      setError(message);
+      setTxResult({ type: 'error', msg: txToastError.tokenThankFailed });
+    } finally {
+      setPhase('idle');
+    }
+  };
 
   if (!token) return null;
 

@@ -10,7 +10,6 @@ import {
 import {
   RALLY_LINE_BOX_MICRO,
   RALLY_LINE_BOX_SCORE,
-  RALLY_LINE_BOX_STRIP,
   SEASON_RALLY_METRICS_PAD_CLASS,
   SEASON_RALLY_PULSE_DIVIDER_CLASS,
 } from '@/features/season/season-page-column';

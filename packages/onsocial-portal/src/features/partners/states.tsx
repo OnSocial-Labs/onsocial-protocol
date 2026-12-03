@@ -25,7 +25,6 @@ import { ProtocolMotionArrow } from '@onsocial/ui';
 import { PortalHoverTooltip } from '@/components/ui/portal-hover-tooltip';
 import { StatStripSkeleton } from '@/components/ui/skeleton';
 import { StatStrip, StatStripCell } from '@/components/ui/stat-strip';
-import { PortalBadge } from '@/components/ui/portal-badge';
 import { OnChainConfigSummary } from '@/components/data/on-chain-config-summary';
 import { PulsingDots } from '@/components/ui/pulsing-dots';
 import {

@@ -9,10 +9,7 @@ import { ProtocolFlowDivider } from '@/components/ui/protocol-flow-divider';
 import { TokenIcon, ProtocolMotionArrow, useDropdown } from '@onsocial/ui';
 import { SocialSwapQuoteDetails } from '@/components/social-swap-quote-details';
 import { Button, buttonArrowRightClass } from '@/components/ui/button';
-import {
-  portalConnectButtonLabel,
-  portalConnectCtaLabel,
-} from '@/lib/portal-connect-copy';
+import { portalConnectButtonLabel } from '@/lib/portal-connect-copy';
 import {
   ModalFactRow,
   ModalFactSection,

@@ -126,7 +126,8 @@ export function usePostScarceEmbed(
           (livePrimary.remaining == null || livePrimary.remaining > 0);
 
         if (primaryLive) {
-          const { tokenId: _secondaryToken, ...withoutToken } = embed;
+          const withoutToken = { ...embed };
+          delete withoutToken.tokenId;
           resolved = {
             ...withoutToken,
             status: 'lazy_listing',

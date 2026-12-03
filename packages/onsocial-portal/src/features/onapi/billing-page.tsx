@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -49,6 +49,7 @@ import {
   useBillingTaxPreview,
 } from '@/features/onapi/billing-tax-preview';
 import { PortalFieldSelect } from '@/components/ui/portal-field-select';
+import { billingCheckoutSuccessPath } from '@/features/onapi/billing-checkout-redirect';
 
 // ── Tier presentation ─────────────────────────────────────────
 
@@ -81,6 +82,7 @@ export default function BillingPage() {
   } = useGatewayAuth();
   const { setNavBack } = useMobilePageContext();
   const searchParams = useSearchParams();
+  const router = useRouter();
   const reduceMotion = useReducedMotion();
 
   // Back button in navbar
@@ -96,12 +98,9 @@ export default function BillingPage() {
   const requestedTier = searchParams.get('tier') ?? 'pro';
 
   useEffect(() => {
-    if (searchParams.get('checkout') === 'success') {
-      // Redirect to unified keys page on checkout success
-      window.location.href = '/onapi/keys?checkout=success';
-      return;
-    }
-  }, [searchParams]);
+    const next = billingCheckoutSuccessPath(searchParams.get('checkout'));
+    if (next) router.replace(next);
+  }, [router, searchParams]);
 
   // Data
   const [plans, setPlans] = useState<PlanInfo[]>([]);
@@ -161,7 +160,15 @@ export default function BillingPage() {
     } finally {
       setLoading(false);
     }
-  }, [jwt]);
+  }, [
+    jwt,
+    setCurrentTier,
+    setError,
+    setInvoices,
+    setLoading,
+    setPlans,
+    setSubscription,
+  ]);
 
   useEffect(() => {
     if (jwt) refresh();
@@ -237,6 +244,8 @@ export default function BillingPage() {
     billingVatId,
     requestedTier,
     billingReady,
+    setError,
+    setUpgrading,
   ]);
 
   const handleSubscribe = async () => {

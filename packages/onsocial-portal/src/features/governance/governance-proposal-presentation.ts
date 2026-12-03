@@ -687,7 +687,6 @@ export function deriveProposalPresentation({
       transferCallMsg,
       codeHash,
       boostContractId,
-      receiverIdFromArgs,
       infraWithdrawAuthority,
     } = getFunctionCallShape(normalizedKind ?? undefined);
     const contractLabel = shortContractName(receiverId);

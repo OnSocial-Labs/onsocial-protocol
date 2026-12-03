@@ -2049,6 +2049,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       releaseParkedHop();
       const parsed = parseInAppDropLayerHref(href);
       if (!parsed) return false;
+      void warmDropPanel();
       const canonical = canonicalizeDropLayerHref(href);
       if (!canonical) return false;
 
@@ -2325,9 +2326,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Pop every open place seat, then open the next page. Replacing the
       // only seat copies the underlay, so the Back after that page stays there.
       const popPlaceSeats =
-        typeof window !== 'undefined' &&
-        depth > 0 &&
-        historyHasPlaceLayer();
+        typeof window !== 'undefined' && depth > 0 && historyHasPlaceLayer();
       if (popPlaceSeats) {
         schedulePlaceHistoryGo(-depth, () => {
           setPlaceHistoryTop(null, 0);

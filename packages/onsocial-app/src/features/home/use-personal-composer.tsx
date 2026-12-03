@@ -207,8 +207,7 @@ export function usePersonalComposer({
       return;
     }
     setSelectedDaoId(
-      (faceDaoId &&
-      daoAuthors.some((row) => row.daoAccountId === faceDaoId)
+      (faceDaoId && daoAuthors.some((row) => row.daoAccountId === faceDaoId)
         ? faceDaoId
         : null) ??
         daoAuthors[0]?.daoAccountId ??
@@ -255,7 +254,7 @@ export function usePersonalComposer({
     if (composer?.target) ids.push(composer.target.accountId);
     if (replyTarget) ids.push(replyTarget.accountId);
     return ids;
-  }, [composer?.target, replyTarget]);
+  }, [composer, replyTarget]);
   const fetchedProfiles = usePostAuthorProfiles(targetAuthorIds);
   const targetAuthorProfile = composer?.target
     ? (authorProfiles?.[composer.target.accountId] ??
@@ -308,14 +307,17 @@ export function usePersonalComposer({
 
   const openReply = startReply;
 
-  const openQuote = useCallback((target: PostRow) => {
-    setError(null);
-    setTargetId(COMPOSER_PERSONAL_TARGET);
-    setAuthorMode(COMPOSER_AUTHOR_ME);
-    setSelectedDaoId(null);
-    clearReply();
-    setComposer({ mode: 'quote', target });
-  }, [clearReply]);
+  const openQuote = useCallback(
+    (target: PostRow) => {
+      setError(null);
+      setTargetId(COMPOSER_PERSONAL_TARGET);
+      setAuthorMode(COMPOSER_AUTHOR_ME);
+      setSelectedDaoId(null);
+      clearReply();
+      setComposer({ mode: 'quote', target });
+    },
+    [clearReply]
+  );
 
   const openRepost = useCallback(
     async (target: PostRow): Promise<PersonalPostSubmitResult | void> => {
@@ -339,22 +341,13 @@ export function usePersonalComposer({
         return result;
       } catch (err) {
         if (!isWalletUserCancellation(err)) {
-          setError(
-            err instanceof Error ? err.message : 'Could not repost.'
-          );
+          setError(err instanceof Error ? err.message : 'Could not repost.');
         }
       } finally {
         setPending(false);
       }
     },
-    [
-      accountId,
-      connect,
-      isConnected,
-      onConfirmed,
-      trackTransaction,
-      withClient,
-    ]
+    [accountId, connect, isConnected, onConfirmed, trackTransaction, withClient]
   );
 
   const openUndoRepost = useCallback(
@@ -438,9 +431,7 @@ export function usePersonalComposer({
     } catch (cause) {
       if (isWalletUserCancellation(cause)) return;
       setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not propose DAO post.'
+        cause instanceof Error ? cause.message : 'Could not propose DAO post.'
       );
     } finally {
       setPending(false);
@@ -463,7 +454,7 @@ export function usePersonalComposer({
       const { mode, target } = composer;
       if (
         !payload.text.trim() &&
-        !(payload.files?.length) &&
+        !payload.files?.length &&
         !isDropComposeDraftReady(payload.drop) &&
         !payload.article?.title?.trim()
       ) {

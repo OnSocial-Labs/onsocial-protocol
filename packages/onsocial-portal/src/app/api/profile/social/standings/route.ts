@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createPortalServerOnSocialClient } from '@/lib/onsocial-server-client';
 import { createRequestOnSocialClient } from '@/lib/portal-request-client';
 import { normalizeProfileSearchQuery } from '@/lib/profile-account-search';
 import {

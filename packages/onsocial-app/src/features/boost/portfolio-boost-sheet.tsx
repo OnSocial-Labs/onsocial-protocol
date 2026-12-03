@@ -4,17 +4,14 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
-  type ReactNode,
 } from 'react';
 import {
   GiftFillIcon,
   GlassSheet,
-  TokenIcon,
   osGestureSheetBodyClassName,
   useScrollLock,
 } from '@onsocial/ui';
@@ -51,7 +48,6 @@ import {
   formatTimeRemainingLabel,
   formatUnlockDateLabel,
   formatYoctoSocialFixed,
-  formatYoctoSocialParts,
   lockPeriodOption,
   previewUnlockDateLabel,
 } from '@/features/boost/boost-position';

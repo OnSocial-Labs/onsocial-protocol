@@ -811,53 +811,31 @@ export function ScarceBidForm({
 
   useSyncCommerceSheetFooter(footerState, onFooterStateChange);
 
-  const listingFacts = useMemo((): ScarceListingFacts => {
-    return {
-      title,
-      kind: 'auction',
-      askNear: highNear ?? minNear ?? listing?.priceNear ?? null,
-      mintPriceNear,
-      mintedAtMs,
-      listedAtMs: listing?.listedAtMs ?? null,
-      mediumKind,
-      authorId: artistId ?? null,
-      sellerId: sellerId ?? null,
-      sourcePostPath: resolvedSourcePostPath,
-      postHref: listing?.postHref ?? null,
-      tokenId: tokenId || null,
-      collectionId: collectionId ?? null,
-      royalty,
-      royaltyLoading: !royaltySettled,
-      mintLoading: !mintSettled,
-      eventStartsAtMs: hydratedEvent?.eventStartsAtMs ?? null,
-      eventEndsAtMs: hydratedEvent?.eventEndsAtMs ?? null,
-      eventStartsAtPreviousMs: hydratedEvent?.eventStartsAtPreviousMs ?? null,
-      eventEndsAtPreviousMs: hydratedEvent?.eventEndsAtPreviousMs ?? null,
-      place: hydratedEvent?.place ?? null,
-      accessEndsAtMs: hydratedEvent?.accessEndsAtMs ?? null,
-      description: resolvedDescription ?? hydratedEvent?.description ?? null,
-    };
-  }, [
+  const listingFacts: ScarceListingFacts = {
     title,
-    highNear,
-    minNear,
-    listing?.priceNear,
-    listing?.listedAtMs,
-    listing?.postHref,
+    kind: 'auction',
+    askNear: highNear ?? minNear ?? listing?.priceNear ?? null,
     mintPriceNear,
     mintedAtMs,
+    listedAtMs: listing?.listedAtMs ?? null,
     mediumKind,
-    resolvedSourcePostPath,
-    artistId,
-    sellerId,
-    tokenId,
-    collectionId,
+    authorId: artistId ?? null,
+    sellerId: sellerId ?? null,
+    sourcePostPath: resolvedSourcePostPath,
+    postHref: listing?.postHref ?? null,
+    tokenId: tokenId || null,
+    collectionId: collectionId ?? null,
     royalty,
-    royaltySettled,
-    mintSettled,
-    hydratedEvent,
-    resolvedDescription,
-  ]);
+    royaltyLoading: !royaltySettled,
+    mintLoading: !mintSettled,
+    eventStartsAtMs: hydratedEvent?.eventStartsAtMs ?? null,
+    eventEndsAtMs: hydratedEvent?.eventEndsAtMs ?? null,
+    eventStartsAtPreviousMs: hydratedEvent?.eventStartsAtPreviousMs ?? null,
+    eventEndsAtPreviousMs: hydratedEvent?.eventEndsAtPreviousMs ?? null,
+    place: hydratedEvent?.place ?? null,
+    accessEndsAtMs: hydratedEvent?.accessEndsAtMs ?? null,
+    description: resolvedDescription ?? hydratedEvent?.description ?? null,
+  };
 
   return (
     <>

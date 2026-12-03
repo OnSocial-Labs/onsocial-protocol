@@ -446,9 +446,7 @@ export function ScarceClipPlayer({
   // Cold shared-drop posts mount with PENDING (empty URL); `tryStart` must
   // read the live playlist/clip via refs when the URL effect retries — a
   // closed-over empty clip never started autoplay.
-  const feedOpenHasUrl = Boolean(
-    (playlist[activeIndex] ?? clip)?.url?.trim()
-  );
+  const feedOpenHasUrl = Boolean((playlist[activeIndex] ?? clip)?.url?.trim());
   const feedOpenPlaylistRef = useRef(playlist);
   feedOpenPlaylistRef.current = playlist;
   const feedOpenClipRef = useRef(clip);
@@ -521,7 +519,6 @@ export function ScarceClipPlayer({
       }
     };
     // Open once. Track changes go through selectTrack. Cold URL uses the ref.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- feed open only
   }, [feedEnlarge]);
 
   useLayoutEffect(() => {

@@ -24,7 +24,11 @@ export interface QuotesSessionSnapshot extends PostQuotesPageData {
 const MAX_ENTRIES = 15;
 const cache = new Map<string, QuotesSessionSnapshot>();
 
-function contentPath(accountId: string, postId: string, groupId?: string | null) {
+function contentPath(
+  accountId: string,
+  postId: string,
+  groupId?: string | null
+) {
   const account = accountId.trim();
   const id = postId.trim();
   if (!account || !id) return '';
@@ -81,7 +85,10 @@ export function seedQuotesFromSession(input: {
   if (!path) return null;
   const dedicated = readQuotesSession(path);
   if (dedicated) {
-    const { fetchedAt: _fetchedAt, ...data } = dedicated;
+    const data: PostQuotesPageData & { fetchedAt?: number } = {
+      ...dedicated,
+    };
+    delete data.fetchedAt;
     return data;
   }
   const thread = input.groupId

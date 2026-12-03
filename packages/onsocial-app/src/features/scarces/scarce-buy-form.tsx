@@ -563,9 +563,7 @@ export function ScarceBuyForm({
   const isLazyBuy = status === 'lazy_listing' && Boolean(listingId);
   const isDropBuy = status === 'drop' && Boolean(collectionId);
   const copyMark =
-    !isDropBuy && tokenId
-      ? heldEditionDrawerLine(tokenId, mediumKind)
-      : null;
+    !isDropBuy && tokenId ? heldEditionDrawerLine(tokenId, mediumKind) : null;
   const isMarketBuy = status === 'listed' && Boolean(tokenId);
   const isPrimaryMint = isLazyBuy || isDropBuy;
   const dollarScope: DollarScope | null = isMarketBuy
@@ -728,7 +726,7 @@ export function ScarceBuyForm({
     priceLabel: unitDollarLabel,
     priceNear: isDropBuy || isMarketBuy ? priceNear : undefined,
   });
-  const nearDepositYocto = useMemo((): bigint | null => {
+  const nearDepositYocto = ((): bigint | null => {
     if (dollarSticker) {
       if (!dollarOracle || dollarUnitYocto == null) return null;
       return buyerMaxNear(dollarUnitYocto, mintQty) + ORACLE_CALL_FEE;
@@ -740,15 +738,7 @@ export function ScarceBuyForm({
     } catch {
       return null;
     }
-  }, [
-    dollarOracle,
-    dollarSticker,
-    dollarUnitYocto,
-    isDropBuy,
-    mintQty,
-    priceNear,
-    totalPriceNear,
-  ]);
+  })();
   const payWithToken =
     payAssetId !== 'near' &&
     Boolean(dollarSticker && dollarOracle) &&
@@ -824,12 +814,13 @@ export function ScarceBuyForm({
       cancelled = true;
     };
   }, [nearDepositYocto, payWithToken, selectedPayToken, viewerAccountId]);
-  const connectedPrimaryLabel =
-    (unitDollarLabel
+  const connectedPrimaryLabel = (
+    unitDollarLabel
       ? isLazyBuy || isDropBuy || isMarketBuy
-      : (isDropBuy && isPaidMint) || (isMarketBuy && isPaidAsk))
-      ? `${primaryActionLabel} · ${formatScarceBuyPrice(totalPriceNear) || '—'}`
-      : primaryActionLabel;
+      : (isDropBuy && isPaidMint) || (isMarketBuy && isPaidAsk)
+  )
+    ? `${primaryActionLabel} · ${formatScarceBuyPrice(totalPriceNear) || '—'}`
+    : primaryActionLabel;
   const primaryLabelWithPrice = isConnected ? connectedPrimaryLabel : 'Connect';
 
   const dollarCheckoutBlocked = dollarSticker != null && dollarOracle == null;
@@ -1037,59 +1028,34 @@ export function ScarceBuyForm({
 
   useSyncCommerceSheetFooter(footerState, onFooterStateChange);
 
-  const listingFacts = useMemo((): ScarceListingFacts => {
-    return {
-      title,
-      kind: isPrimaryMint ? 'mint' : 'resale',
-      askNear: dollarSticker ? null : (priceNear ?? null),
-      mintPriceNear: isPrimaryMint ? (priceNear ?? null) : mintPriceNear,
-      mintedAtMs,
-      listedAtMs: listing?.listedAtMs ?? null,
-      copies: copies ?? null,
-      remaining: remaining ?? null,
-      mediumKind: mediumKind,
-      authorId: artistId ?? null,
-      sellerId: sellerId ?? null,
-      sourcePostPath: resolvedSourcePostPath,
-      postHref: listing?.postHref ?? null,
-      collectionId: collectionId ?? null,
-      tokenId: tokenId ?? null,
-      listingId: listingId ?? null,
-      royalty,
-      royaltyLoading: !royaltySettled,
-      mintLoading: !mintSettled,
-      eventStartsAtMs: hydratedEvent?.eventStartsAtMs ?? null,
-      eventEndsAtMs: hydratedEvent?.eventEndsAtMs ?? null,
-      eventStartsAtPreviousMs: hydratedEvent?.eventStartsAtPreviousMs ?? null,
-      eventEndsAtPreviousMs: hydratedEvent?.eventEndsAtPreviousMs ?? null,
-      place: hydratedEvent?.place ?? null,
-      accessEndsAtMs: hydratedEvent?.accessEndsAtMs ?? null,
-      description: resolvedDescription ?? hydratedEvent?.description ?? null,
-    };
-  }, [
+  const listingFacts: ScarceListingFacts = {
     title,
-    isPrimaryMint,
-    priceNear,
-    dollarSticker,
-    mintPriceNear,
+    kind: isPrimaryMint ? 'mint' : 'resale',
+    askNear: dollarSticker ? null : (priceNear ?? null),
+    mintPriceNear: isPrimaryMint ? (priceNear ?? null) : mintPriceNear,
     mintedAtMs,
-    listing?.listedAtMs,
-    listing?.postHref,
-    copies,
-    remaining,
+    listedAtMs: listing?.listedAtMs ?? null,
+    copies: copies ?? null,
+    remaining: remaining ?? null,
     mediumKind,
-    artistId,
-    sellerId,
-    resolvedSourcePostPath,
-    collectionId,
-    tokenId,
-    listingId,
+    authorId: artistId ?? null,
+    sellerId: sellerId ?? null,
+    sourcePostPath: resolvedSourcePostPath,
+    postHref: listing?.postHref ?? null,
+    collectionId: collectionId ?? null,
+    tokenId: tokenId ?? null,
+    listingId: listingId ?? null,
     royalty,
-    royaltySettled,
-    mintSettled,
-    hydratedEvent,
-    resolvedDescription,
-  ]);
+    royaltyLoading: !royaltySettled,
+    mintLoading: !mintSettled,
+    eventStartsAtMs: hydratedEvent?.eventStartsAtMs ?? null,
+    eventEndsAtMs: hydratedEvent?.eventEndsAtMs ?? null,
+    eventStartsAtPreviousMs: hydratedEvent?.eventStartsAtPreviousMs ?? null,
+    eventEndsAtPreviousMs: hydratedEvent?.eventEndsAtPreviousMs ?? null,
+    place: hydratedEvent?.place ?? null,
+    accessEndsAtMs: hydratedEvent?.accessEndsAtMs ?? null,
+    description: resolvedDescription ?? hydratedEvent?.description ?? null,
+  };
 
   function markListingGone() {
     if (isDropBuy && collectionId) {
@@ -1583,7 +1549,9 @@ export function ScarceBuyForm({
           price={
             <>
               <div className="scarce-buy-deal-row">
-                {unitAskLabel ? <p className="scarce-buy-price">{unitAskLabel}</p> : null}
+                {unitAskLabel ? (
+                  <p className="scarce-buy-price">{unitAskLabel}</p>
+                ) : null}
                 <ScarceBuyFactsMeta
                   parts={scarceBuyDealParts({
                     isPrimaryMint,
