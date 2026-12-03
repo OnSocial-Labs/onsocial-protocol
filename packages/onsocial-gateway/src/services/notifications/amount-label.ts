@@ -1,69 +1,23 @@
 /**
- * Push copy for amounts. Same compact rules as the app
- * (`formatNearCompact` / `formatSocialCompact`). Scarce prices are
- * yoctoNEAR (24). SOCIAL spends are 18-decimal yocto.
+ * Push copy for amounts. Compact rules live in `@onsocial/sdk/amount`.
+ * Scarce prices are yoctoNEAR (24). SOCIAL spends are 18-decimal yocto.
+ * A value that rounds to zero at the printed precision is omitted.
  */
 
-const NEAR_DECIMALS = 24;
-const SOCIAL_DECIMALS = 18;
-
-function digits(raw: string | null | undefined): string | null {
-  const trimmed = raw?.trim() ?? '';
-  return /^\d+$/.test(trimmed) ? trimmed : null;
-}
-
-function fromSmallest(raw: string, decimals: number): string {
-  if (raw === '0') return '0';
-  const padded = raw.padStart(decimals + 1, '0');
-  const whole = padded.slice(0, padded.length - decimals) || '0';
-  const frac = padded.slice(padded.length - decimals).replace(/0+$/, '');
-  return frac ? `${whole}.${frac}` : whole;
-}
+import { formatNearCompact, formatSocialCompact } from '@onsocial/sdk/amount';
 
 /** yoctoNEAR → compact NEAR, or null when the share rounds away. */
 export function nearAmountLabel(raw: string | null | undefined): string | null {
-  const yocto = digits(raw);
-  if (!yocto) return null;
-  const near = Number.parseFloat(fromSmallest(yocto, NEAR_DECIMALS));
-  if (!Number.isFinite(near) || near === 0) return null;
-  let label: string;
-  if (near >= 1_000_000) label = `${(near / 1_000_000).toFixed(2)}M`;
-  else if (near >= 10_000) label = `${(near / 1_000).toFixed(2)}K`;
-  else if (near >= 1_000) {
-    label = near.toLocaleString('en-US', { maximumFractionDigits: 2 });
-  } else if (near >= 1) {
-    label = near.toLocaleString('en-US', { maximumFractionDigits: 4 });
-  } else {
-    label = near.toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 4,
-    });
-  }
-  if (label === '0') return null;
-  return `${label} NEAR`;
+  const label = formatNearCompact(raw);
+  return label ? `${label} NEAR` : null;
 }
 
 /** SOCIAL yocto → compact SOCIAL, or null when it rounds to zero. */
 export function socialAmountLabel(
   raw: string | null | undefined
 ): string | null {
-  const yocto = digits(raw);
-  if (!yocto) return null;
-  const social = Number.parseFloat(fromSmallest(yocto, SOCIAL_DECIMALS));
-  if (!Number.isFinite(social) || social === 0) return null;
-  let label: string;
-  if (social >= 1_000_000) label = `${(social / 1_000_000).toFixed(1)}M`;
-  else if (social >= 10_000) label = `${(social / 1_000).toFixed(1)}K`;
-  else if (social >= 1_000) {
-    label = social.toLocaleString('en-US', { maximumFractionDigits: 0 });
-  } else {
-    label = social.toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  }
-  if (label === '0') return null;
-  return `${label} SOCIAL`;
+  const label = formatSocialCompact(raw);
+  return label ? `${label} SOCIAL` : null;
 }
 
 function textField(

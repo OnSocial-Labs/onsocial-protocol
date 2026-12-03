@@ -13,6 +13,10 @@
     "./advanced": {
       "types": "./dist/advanced/index.d.ts",
       "import": "./dist/advanced/index.js"
+    },
+    "./amount": {
+      "types": "./dist/amount/index.d.ts",
+      "import": "./dist/amount/index.js"
     }
   },
   "scripts": {

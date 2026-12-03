@@ -13,18 +13,20 @@ describe('yoctoToSocial', () => {
     expect(yoctoToSocial('1500000000000000000')).toBe('1.5');
   });
 
-  it('accepts Hasura NUMERIC JSON numbers without throwing', () => {
+  it('accepts safe Hasura NUMERIC JSON numbers and hides dust', () => {
     expect(yoctoToSocial(0)).toBe('0');
     expect(yoctoToSocial(5_000)).toBe('0.000000000000005');
-    expect(formatSocialCompact(5_000)).toBe('0.00');
-    expect(formatSocialCompact(1_000_000_000_000_000_000)).toBe('1.00');
+    expect(formatSocialCompact(5_000)).toBe('0');
+    expect(formatSocialCompact('1000000000000000000')).toBe('1.00');
+    expect(formatSocialCompact('1004999999999999999')).toBe('1.00');
   });
 
-  it('treats empty or junk as zero', () => {
+  it('treats empty, junk, and unsafe JSON numbers as no exact amount', () => {
     expect(yoctoToSocial(null)).toBe('0');
     expect(yoctoToSocial(undefined)).toBe('0');
     expect(yoctoToSocial('')).toBe('0');
     expect(yoctoToSocial('not-a-number')).toBe('0');
     expect(formatSocialCompact(Number.NaN)).toBe('0');
+    expect(yoctoToSocial(1_000_000_000_000_000_000)).toBe('0');
   });
 });

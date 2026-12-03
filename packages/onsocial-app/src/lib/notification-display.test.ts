@@ -661,6 +661,27 @@ describe('notification display', () => {
     ).toBe('12.00 SOCIAL');
     expect(
       notificationDetail({
+        type: 'signal_profile',
+        context: { amount: '1004999999999999999' },
+      }).snippet
+    ).toBe('1.00 SOCIAL');
+    expect(
+      notificationDetail({
+        type: 'boost_post',
+        context: {
+          amount: '4999999999999999',
+          targetAmount: '4999999999999999',
+        },
+      }).snippet
+    ).toBeNull();
+    expect(
+      notificationDetail({
+        type: 'royalty_paid',
+        context: { amount: '1' },
+      }).snippet
+    ).toBeNull();
+    expect(
+      notificationDetail({
         type: 'profile_supported',
         context: {
           amount: '12000000000000000000',

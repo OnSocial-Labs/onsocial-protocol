@@ -116,7 +116,7 @@ jobs:
         run: pnpm --filter onsocial-gateway format:check
 
       - name: Build
-        run: pnpm --filter @onsocial/rpc build && pnpm --filter @onsocial/text-card build && pnpm --filter onsocial-gateway build
+        run: pnpm --filter @onsocial/rpc build && pnpm --filter @onsocial/text-card build && pnpm --filter @onsocial/sdk build && pnpm --filter onsocial-gateway build
 
       - name: Setup database
         run: |
@@ -233,7 +233,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build gateway permission tooling
-        run: pnpm --filter @onsocial/rpc build && pnpm --filter @onsocial/text-card build && pnpm --filter onsocial-gateway build
+        run: pnpm --filter @onsocial/rpc build && pnpm --filter @onsocial/text-card build && pnpm --filter @onsocial/sdk build && pnpm --filter onsocial-gateway build
 
       - name: Apply indexer + gateway schema
         run: bash scripts/ci-apply-indexer-schema.sh

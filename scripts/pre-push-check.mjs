@@ -69,7 +69,7 @@ const WORKSPACE_DEPENDENCIES = {
   '@onsocial/sdk': ['@onsocial/text-card'],
   '@onsocial/ui': ['@onsocial/sdk'],
   'onsocial-backend': ['@onsocial/rpc'],
-  'onsocial-gateway': ['@onsocial/rpc', '@onsocial/text-card'],
+  'onsocial-gateway': ['@onsocial/rpc', '@onsocial/text-card', '@onsocial/sdk'],
   '@onsocial/portal': ['@onsocial/sdk', '@onsocial/ui', '@onsocial/rpc'],
   '@onsocial/app': ['@onsocial/sdk', '@onsocial/ui'],
 };
@@ -78,7 +78,12 @@ const WORKSPACE_DEPENDENCIES = {
 const WORKSPACE_DEPENDENTS = {
   '@onsocial/rpc': ['onsocial-backend', 'onsocial-gateway', '@onsocial/portal'],
   '@onsocial/text-card': ['@onsocial/sdk', 'onsocial-gateway'],
-  '@onsocial/sdk': ['@onsocial/ui', '@onsocial/portal', '@onsocial/app'],
+  '@onsocial/sdk': [
+    '@onsocial/ui',
+    '@onsocial/portal',
+    '@onsocial/app',
+    'onsocial-gateway',
+  ],
   '@onsocial/ui': ['@onsocial/portal', '@onsocial/app'],
 };
 

@@ -339,6 +339,19 @@ describe('buildWebPushPayload', () => {
       })
     ).toBe('signaled you · 12.00 SOCIAL');
     expect(
+      pushNotificationBody('signal_profile', {
+        amount: '1004999999999999999',
+      })
+    ).toBe('signaled you · 1.00 SOCIAL');
+    expect(
+      pushNotificationBody('boost_post', {
+        targetAmount: '4999999999999999',
+      })
+    ).toBe('amplified your post');
+    expect(pushNotificationBody('royalty_paid', { amount: '1' })).toBe(
+      'paid you a royalty'
+    );
+    expect(
       pushNotificationUrl({
         notification_type: 'royalty_paid',
         actor: 'buyer.near',
