@@ -3,6 +3,19 @@ import { logger } from '../../logger.js';
 import { checkBlockEitherWay, type BlockCheckResult } from '../blocks/index.js';
 import { getDeveloperAppById } from '../developer-apps/index.js';
 import {
+  isMarketplaceSettlementMemo,
+  isSettlementOperation,
+  SETTLEMENT_OPERATIONS,
+} from './scarce-settlement.js';
+import {
+  resolveScarceTokenRecords,
+  ScarceDirectoryError,
+  SCARCE_ARRAY_OPERATIONS,
+  SCARCE_TOKEN_ARRAY_SQL,
+  SCARCE_TOKEN_EVENT_SQL,
+  type ScarceTokenEvent,
+} from './scarce-token-records.js';
+import {
   type NotificationRuleRecord,
   listAllNotificationRules,
 } from './rules.js';
@@ -157,6 +170,8 @@ export interface ScarcesTokenRecord {
 export interface ScarcesDirectory {
   ownerByToken(tokenId: string): Promise<ScarcesTokenRecord | null>;
   creatorByCollection(collectionId: string): Promise<string | null>;
+  /** True when this receipt also emitted a sale or settlement. */
+  receiptHasSettlement?(receiptId: string): Promise<boolean>;
 }
 
 const NO_SCARCES_DIRECTORY: ScarcesDirectory = {
@@ -194,6 +209,62 @@ export async function inboundNotificationSuppressed(
   }
   if (block.blocked) return true;
   return deps.recipientMutesActor(to, from);
+}
+
+export function isInboundBlockCheckUnavailable(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message === 'Inbound block check unavailable'
+  );
+}
+
+/** 1s, 2s, 4s… capped at 60s. The scarces cursor stays where it was. */
+export function sourceRetryDelayMs(attempt: number): number {
+  const shift = Math.min(Math.max(attempt, 0), 16);
+  return Math.min(1000 * 2 ** shift, 60_000);
+}
+
+function emptySourceResult(sourceTable: SourceTable): SourceProcessingResult {
+  return {
+    sourceTable,
+    processedRows: 0,
+    insertedNotifications: 0,
+    lastBlockHeight: '0',
+    lastEventId: '',
+  };
+}
+
+interface ScarceTokenDbRow {
+  id: string;
+  block_height: string | number | null;
+  event_type: string | null;
+  operation: string | null;
+  token_id: string | null;
+  collection_id: string | null;
+  owner_id: string | null;
+  buyer_id: string | null;
+  receiver_id: string | null;
+  winner_id: string | null;
+  token_ids: string | null;
+  receivers: string | null;
+}
+
+function scarceTokenEventFromDb(row: ScarceTokenDbRow): ScarceTokenEvent {
+  const height = Number(row.block_height);
+  return {
+    id: String(row.id),
+    blockHeight: Number.isFinite(height) ? height : 0,
+    eventType: row.event_type ?? '',
+    operation: row.operation ?? '',
+    tokenId: row.token_id,
+    collectionId: row.collection_id,
+    ownerId: row.owner_id,
+    buyerId: row.buyer_id,
+    receiverId: row.receiver_id,
+    winnerId: row.winner_id,
+    tokenIds: row.token_ids,
+    receivers: row.receivers,
+  };
 }
 
 interface SocialSpendEventRow {
@@ -910,12 +981,35 @@ function receivedNotification(
   });
 }
 
+async function transferIsMarketplaceSettlement(
+  row: ScarcesEventRow,
+  directory: ScarcesDirectory
+): Promise<boolean> {
+  if (isMarketplaceSettlementMemo(normalizeText(row.memo))) return true;
+  const receiptId = normalizeText(row.receipt_id);
+  if (!receiptId || !directory.receiptHasSettlement) return false;
+  return directory.receiptHasSettlement(receiptId);
+}
+
+export function settlementReceiptIds(
+  rows: readonly Pick<ScarcesEventRow, 'receipt_id' | 'operation'>[]
+): Set<string> {
+  const receipts = new Set<string>();
+  for (const row of rows) {
+    const receiptId = normalizeText(row.receipt_id);
+    if (!receiptId || !isSettlementOperation(row.operation)) continue;
+    receipts.add(receiptId);
+  }
+  return receipts;
+}
+
 async function mapScarcesReceived(
   row: ScarcesEventRow,
   operation: string,
   directory: ScarcesDirectory
 ): Promise<NotificationInsert[]> {
   if (operation === 'transfer') {
+    if (await transferIsMarketplaceSettlement(row, directory)) return [];
     const actor = normalizeAccountId(row.sender_id ?? row.author);
     const recipient = normalizeAccountId(row.receiver_id);
     if (!actor || !recipient) return [];
@@ -1026,6 +1120,28 @@ export async function mapScarcesEventNotifications(
     return mapScarcesReceived(row, operation, directory);
   }
   return [];
+}
+
+/** Map a receipt's events together so a sale transfer is not also "received". */
+export async function mapScarcesEventBatch(
+  rows: readonly ScarcesEventRow[],
+  directory: ScarcesDirectory = NO_SCARCES_DIRECTORY
+): Promise<NotificationInsert[]> {
+  const receipts = settlementReceiptIds(rows);
+  const withReceipts: ScarcesDirectory = {
+    ...directory,
+    async receiptHasSettlement(receiptId: string) {
+      if (receipts.has(receiptId)) return true;
+      return directory.receiptHasSettlement?.(receiptId) ?? false;
+    },
+  };
+  const notifications: NotificationInsert[] = [];
+  for (const row of rows) {
+    notifications.push(
+      ...(await mapScarcesEventNotifications(row, withReceipts))
+    );
+  }
+  return notifications;
 }
 
 export function mapAppNotificationEventNotifications(
@@ -1346,6 +1462,11 @@ export class NotificationWorker {
   private muteCache = new Map<string, boolean>();
   private tokenCache = new Map<string, ScarcesTokenRecord | null>();
   private collectionCreatorCache = new Map<string, string | null>();
+  private settlementReceipts = new Set<string>();
+  private sourceRetryAt = new Map<
+    SourceTable,
+    { at: number; attempt: number }
+  >();
 
   constructor(
     private readonly client: Client,
@@ -1375,9 +1496,41 @@ export class NotificationWorker {
     this.muteCache.clear();
     this.tokenCache.clear();
     this.collectionCreatorCache.clear();
+    this.settlementReceipts.clear();
     const results: SourceProcessingResult[] = [];
     for (const sourceTable of SOURCE_TABLES) {
-      results.push(await this.processSourceTable(sourceTable));
+      const gate = this.sourceRetryAt.get(sourceTable);
+      if (gate && Date.now() < gate.at) {
+        logger.warn(
+          { sourceTable, retryAt: new Date(gate.at).toISOString() },
+          'Notification source backing off'
+        );
+        results.push(emptySourceResult(sourceTable));
+        continue;
+      }
+      try {
+        results.push(await this.processSourceTable(sourceTable));
+        this.sourceRetryAt.delete(sourceTable);
+      } catch (error) {
+        if (isInboundBlockCheckUnavailable(error)) throw error;
+        const attempt = gate?.attempt ?? 0;
+        const delayMs = sourceRetryDelayMs(attempt);
+        this.sourceRetryAt.set(sourceTable, {
+          at: Date.now() + delayMs,
+          attempt: attempt + 1,
+        });
+        logger.error(
+          {
+            sourceTable,
+            tokenIds:
+              error instanceof ScarceDirectoryError ? error.tokenIds : [],
+            delayMs,
+            error,
+          },
+          'Notification source failed; cursor unchanged, other sources continue'
+        );
+        results.push(emptySourceResult(sourceTable));
+      }
     }
     return results;
   }
@@ -1395,6 +1548,10 @@ export class NotificationWorker {
     try {
       cursor = await getCursor(this.client, sourceTable);
       const rows = await this.fetchRows(sourceTable, cursor);
+
+      if (sourceTable === 'scarces_events' && rows.length > 0) {
+        await this.prepareScarcesBatch(rows);
+      }
 
       if (rows.length === 0) {
         await this.client.query('COMMIT');
@@ -1657,69 +1814,114 @@ export class NotificationWorker {
 
   private scarcesDirectory(): ScarcesDirectory {
     return {
-      ownerByToken: (tokenId) => this.lookupToken(tokenId),
-      creatorByCollection: (collectionId) =>
-        this.lookupCollectionCreator(collectionId),
+      ownerByToken: async (tokenId) => this.tokenCache.get(tokenId) ?? null,
+      creatorByCollection: async (collectionId) =>
+        this.collectionCreatorCache.get(collectionId) ?? null,
+      receiptHasSettlement: async (receiptId) =>
+        this.settlementReceipts.has(receiptId),
     };
   }
 
-  private async lookupToken(
-    tokenId: string
-  ): Promise<ScarcesTokenRecord | null> {
-    const cached = this.tokenCache.get(tokenId);
-    if (cached !== undefined) return cached;
-    let record: ScarcesTokenRecord | null = null;
+  /**
+   * One indexed read for every token in this batch, plus receipt ids that
+   * also carry a sale. A lookup error throws {@link ScarceDirectoryError}
+   * before any cursor advance.
+   */
+  private async prepareScarcesBatch(
+    rows: Array<Record<string, unknown>>
+  ): Promise<void> {
+    const scarceRows = rows as unknown as ScarcesEventRow[];
+    const tokenIds = new Set<string>();
+    const collectionIds = new Set<string>();
+    const receiptIds = new Set<string>();
+    for (const row of scarceRows) {
+      const tokenId = normalizeText(row.token_id);
+      if (tokenId) tokenIds.add(tokenId);
+      for (const id of parseJsonStringList(row.token_ids)) tokenIds.add(id);
+      const collectionId = normalizeText(row.collection_id);
+      if (collectionId) collectionIds.add(collectionId);
+      const receiptId = normalizeText(row.receipt_id);
+      if (receiptId) receiptIds.add(receiptId);
+      if (receiptId && isSettlementOperation(row.operation)) {
+        this.settlementReceipts.add(receiptId);
+      }
+    }
+
+    const wanted = [...tokenIds];
     try {
-      const result = await this.client.query<{
-        owner_id: string | null;
-        collection_id: string | null;
-      }>(
-        `
-          SELECT NULLIF(owner_id, '') AS owner_id,
-                 NULLIF(collection_id, '') AS collection_id
-          FROM scarces_token_owners
-          WHERE token_id = $1
-          LIMIT 1
-        `,
-        [tokenId]
-      );
-      const row = result.rows[0];
-      if (row) {
-        record = {
-          ownerId: normalizeAccountId(row.owner_id),
-          collectionId: normalizeText(row.collection_id),
-        };
+      if (receiptIds.size > 0) {
+        const settled = await this.client.query<{ receipt_id: string }>(
+          `
+            SELECT DISTINCT receipt_id
+            FROM scarces_events
+            WHERE receipt_id = ANY($1::text[])
+              AND operation = ANY($2::text[])
+          `,
+          [[...receiptIds], [...SETTLEMENT_OPERATIONS]]
+        );
+        for (const row of settled.rows) {
+          const receiptId = normalizeText(row.receipt_id);
+          if (receiptId) this.settlementReceipts.add(receiptId);
+        }
+      }
+
+      const events: ScarceTokenEvent[] = [];
+      if (wanted.length > 0) {
+        const indexed = await this.client.query<ScarceTokenDbRow>(
+          SCARCE_TOKEN_EVENT_SQL,
+          [wanted]
+        );
+        const arrays = await this.client.query<ScarceTokenDbRow>(
+          SCARCE_TOKEN_ARRAY_SQL,
+          [wanted, [...SCARCE_ARRAY_OPERATIONS]]
+        );
+        const seen = new Set<string>();
+        for (const row of [...indexed.rows, ...arrays.rows]) {
+          if (seen.has(row.id)) continue;
+          seen.add(row.id);
+          events.push(scarceTokenEventFromDb(row));
+        }
+      }
+      const resolved = resolveScarceTokenRecords(events, wanted);
+      for (const tokenId of wanted) {
+        const record = resolved.get(tokenId) ?? null;
+        this.tokenCache.set(tokenId, record);
+        if (record?.collectionId) collectionIds.add(record.collectionId);
+      }
+
+      if (collectionIds.size > 0) {
+        const creators = await this.client.query<{
+          collection_id: string;
+          creator_id: string | null;
+        }>(
+          `
+            SELECT collection_id, NULLIF(creator_id, '') AS creator_id
+            FROM scarces_collections_current
+            WHERE collection_id = ANY($1::text[])
+          `,
+          [[...collectionIds]]
+        );
+        const found = new Set<string>();
+        for (const row of creators.rows) {
+          const collectionId = normalizeText(row.collection_id);
+          if (!collectionId) continue;
+          found.add(collectionId);
+          const creator = normalizeAccountId(row.creator_id);
+          this.collectionCreatorCache.set(
+            collectionId,
+            creator && creator !== 'unknown' ? creator : null
+          );
+        }
+        for (const collectionId of collectionIds) {
+          if (!found.has(collectionId)) {
+            this.collectionCreatorCache.set(collectionId, null);
+          }
+        }
       }
     } catch (error) {
-      if (!isUndefinedTableError(error)) throw error;
+      if (error instanceof ScarceDirectoryError) throw error;
+      throw new ScarceDirectoryError(wanted, error);
     }
-    this.tokenCache.set(tokenId, record);
-    return record;
-  }
-
-  private async lookupCollectionCreator(
-    collectionId: string
-  ): Promise<string | null> {
-    const cached = this.collectionCreatorCache.get(collectionId);
-    if (cached !== undefined) return cached;
-    let creator: string | null = null;
-    try {
-      const result = await this.client.query<{ creator_id: string | null }>(
-        `
-          SELECT NULLIF(creator_id, '') AS creator_id
-          FROM scarces_collections_current
-          WHERE collection_id = $1
-          LIMIT 1
-        `,
-        [collectionId]
-      );
-      const id = normalizeAccountId(result.rows[0]?.creator_id ?? null);
-      creator = id && id !== 'unknown' ? id : null;
-    } catch (error) {
-      if (!isUndefinedTableError(error)) throw error;
-    }
-    this.collectionCreatorCache.set(collectionId, creator);
-    return creator;
   }
 
   private async deliverNotification(

@@ -11,6 +11,8 @@ import {
   mapScarcesEventNotifications,
   mapSocialSpendNotifications,
   inboundNotificationSuppressed,
+  isInboundBlockCheckUnavailable,
+  sourceRetryDelayMs,
   lookupPriorEndorsementOperation,
   extractReactionTargetPath,
   postSnippetFromValue,
@@ -460,6 +462,107 @@ describe('NotificationWorker', () => {
       lastEventId: 'du-12',
     });
     expect(query).toHaveBeenCalledWith('ROLLBACK');
+  });
+
+  it('backs off a scarces lookup failure without blocking later sources', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-10T00:00:00.000Z'));
+    const tokenLookups: string[] = [];
+    const query = vi.fn(async (sql: string) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+        return { rows: [] };
+      }
+      if (sql.includes('INSERT INTO notification_cursors')) return { rows: [] };
+      if (sql.includes('SELECT source_table')) {
+        return {
+          rows: [
+            {
+              source_table: 'x',
+              last_block_height: 0,
+              last_event_id: '',
+            },
+          ],
+        };
+      }
+      if (sql.includes('token_id = ANY')) {
+        tokenLookups.push(sql);
+        throw new Error('scarces_token scan failed');
+      }
+      if (sql.includes('receipt_id = ANY')) return { rows: [] };
+      if (sql.includes('FROM scarces_events') && sql.includes('LIMIT')) {
+        return {
+          rows: [
+            {
+              id: 'sc-1',
+              block_height: 4,
+              token_id: 'night-drive:9',
+              receipt_id: 'rcpt-1',
+              operation: 'transfer',
+            },
+          ],
+        };
+      }
+      if (sql.includes('LIMIT')) return { rows: [] };
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    const worker = new NotificationWorker({ query } as unknown as Client);
+
+    try {
+    const first = await worker.runOnce();
+    expect(first.find((result) => result.sourceTable === 'scarces_events')).toMatchObject(
+      { processedRows: 0, insertedNotifications: 0 }
+    );
+    expect(
+      first.find((result) => result.sourceTable === 'social_spend_events')
+    ).toMatchObject({ processedRows: 0 });
+    expect(
+      first.find((result) => result.sourceTable === 'app_notification_events')
+    ).toMatchObject({ processedRows: 0 });
+    expect(tokenLookups).toHaveLength(1);
+
+    tokenLookups.length = 0;
+    await worker.runOnce();
+    expect(tokenLookups).toHaveLength(0);
+
+    vi.setSystemTime(new Date('2026-09-10T00:01:01.000Z'));
+    await worker.runOnce();
+    expect(tokenLookups).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still exits the cycle when the block check is unavailable', async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql === 'BEGIN' || sql === 'ROLLBACK') return { rows: [] };
+      if (sql.includes('INSERT INTO notification_cursors')) return { rows: [] };
+      if (sql.includes('SELECT source_table')) {
+        return {
+          rows: [
+            {
+              source_table: 'data_updates',
+              last_block_height: 0,
+              last_event_id: '',
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM data_updates')) {
+        throw new Error('Inbound block check unavailable');
+      }
+      if (sql.includes('LIMIT')) return { rows: [] };
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    const worker = new NotificationWorker({ query } as unknown as Client);
+    await expect(worker.runOnce()).rejects.toThrow(
+      /block check unavailable/i
+    );
+    expect(isInboundBlockCheckUnavailable(
+      new Error('Inbound block check unavailable')
+    )).toBe(true);
+    expect(sourceRetryDelayMs(0)).toBe(1000);
+    expect(sourceRetryDelayMs(1)).toBe(2000);
+    expect(sourceRetryDelayMs(20)).toBe(60_000);
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   countGroupedNotificationGestures,
+  groupedUnreadCountQuery,
   type UnreadGestureRow,
 } from '../../src/services/notifications/grouped-unread.js';
 
@@ -92,5 +93,26 @@ describe('countGroupedNotificationGestures', () => {
     ];
     expect(countGroupedNotificationGestures(rows, 0)).toBe(1);
     expect(countGroupedNotificationGestures(rows, 480)).toBe(2);
+  });
+});
+
+describe('groupedUnreadCountQuery', () => {
+  it('aggregates the gesture key in one statement and does not page', () => {
+    const query = groupedUnreadCountQuery({
+      owner: 'alice.testnet',
+      app: 'default',
+      recipient: 'alice.testnet',
+      tzOffsetMinutes: 480,
+      includeTypes: [],
+      excludeTypes: ['dm'],
+    });
+    expect(query.text).toContain('SELECT COUNT(*)::int AS unread');
+    expect(query.text).toContain("'scarces_received'");
+    expect(query.text).toContain("THEN 'standing'");
+    expect(query.text).toContain('make_interval');
+    expect(query.text).not.toContain('LIMIT');
+    expect(query.text).not.toContain('OFFSET');
+    expect(query.values[6]).toBe(480);
+    expect(query.values[5]).toEqual(['dm']);
   });
 });

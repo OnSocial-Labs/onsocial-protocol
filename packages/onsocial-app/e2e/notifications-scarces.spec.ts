@@ -79,7 +79,7 @@ async function stubScarceNotifications(page: Page): Promise<void> {
             createdAt: '2026-09-10T15:00:00.000Z',
             gift: true,
             count: 1,
-            tokenId: 'scarce-2',
+            tokenId: 'night-drive:2',
           }),
           scarce({
             id: 'sent',
@@ -87,7 +87,7 @@ async function stubScarceNotifications(page: Page): Promise<void> {
             createdAt: '2026-09-10T12:00:00.000Z',
             gift: false,
             count: 1,
-            tokenId: 'scarce-9',
+            tokenId: 'night-drive:9',
           }),
           scarce({
             id: 'gift-1',
@@ -95,7 +95,7 @@ async function stubScarceNotifications(page: Page): Promise<void> {
             createdAt: '2026-09-10T09:00:00.000Z',
             gift: true,
             count: 1,
-            tokenId: 'scarce-1',
+            tokenId: 'night-drive:1',
           }),
         ],
         nextCursor: null,
@@ -124,6 +124,8 @@ test.describe('activity scarce received', () => {
     await expect(giftRow.locator('[data-activity-badge="sale"]')).toBeVisible();
 
     await sent.click();
-    await expect(page).toHaveURL(/\/collection\/night-drive\?t=scarce-9/);
+    await expect(
+      page.locator('.collection-edition-trail').filter({ hasText: '#9' })
+    ).toBeVisible();
   });
 });

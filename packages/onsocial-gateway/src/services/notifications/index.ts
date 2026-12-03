@@ -1,11 +1,17 @@
+import { Pool } from 'pg';
 import { config } from '../../config/index.js';
 import { logger } from '../../logger.js';
 import type { Tier } from '../../types/index.js';
 import {
   countGroupedNotificationGestures,
+  groupedUnreadCountQuery,
   normalizeTzOffsetMinutes,
   type UnreadGestureRow,
 } from './grouped-unread.js';
+
+const notificationPool = process.env.DATABASE_URL
+  ? new Pool({ connectionString: process.env.DATABASE_URL })
+  : null;
 
 export const NOTIFICATION_TYPES = [
   'reply',
@@ -414,82 +420,26 @@ class HasuraNotificationStore implements NotificationStore {
     const eventTypeFilter = normalizeEventType(eventType);
     const excluded = parseExcludeTypes(excludeType);
     const included = parseTypeList(type);
-    const whereFields = [
-      'ownerAccountId: { _eq: $owner }',
-      'appId: { _eq: $app }',
-      'recipient: { _eq: $recipient }',
-      'read: { _eq: false }',
-    ];
 
-    if (eventTypeFilter) {
-      whereFields.push('context: { _contains: $eventContext }');
-    }
-    const typeClause = notificationTypeFilterClause(included, excluded);
-    if (typeClause) whereFields.push(typeClause);
-
-    const countVarDecls = [
-      '$owner: String!',
-      '$app: String!',
-      '$recipient: String!',
-      '$limit: Int!',
-      '$offset: Int!',
-    ];
-    if (eventTypeFilter) countVarDecls.push('$eventContext: jsonb');
-    if (included.length > 0) countVarDecls.push('$includeTypes: [String!]!');
-    if (excluded.length > 0) countVarDecls.push('$excludeTypes: [String!]!');
-
-    const pageSize = 200;
-    const rows: UnreadGestureRow[] = [];
-    for (let page = 0; page < 25; page += 1) {
-      const result = await this.gql<{
-        notifications: Array<{
-          actor: string;
-          notificationType: string;
-          createdAt: string;
-          context: Record<string, unknown> | null;
-        }>;
-      }>(
-        `query(${countVarDecls.join(', ')}) {
-          notifications(
-            where: {
-              ${whereFields.join('\n              ')}
-            }
-            orderBy: [{ createdAt: DESC }, { id: DESC }]
-            limit: $limit
-            offset: $offset
-          ) {
-            actor
-            notificationType
-            createdAt
-            context
-          }
-        }`,
-        {
-          owner: ownerAccountId,
-          app: appId,
-          recipient,
-          limit: pageSize,
-          offset: page * pageSize,
-          ...(eventTypeFilter
-            ? { eventContext: { eventType: eventTypeFilter } }
-            : {}),
-          ...(included.length > 0 ? { includeTypes: included } : {}),
-          ...(excluded.length > 0 ? { excludeTypes: excluded } : {}),
-        }
+    if (!notificationPool) {
+      throw new Error(
+        'DATABASE_URL is required to count grouped unread notifications'
       );
-      const batch = result.notifications ?? [];
-      for (const row of batch) {
-        rows.push({
-          type: row.notificationType,
-          createdAt: row.createdAt,
-          actor: row.actor,
-          context: row.context,
-        });
-      }
-      if (batch.length < pageSize) break;
     }
-
-    return countGroupedNotificationGestures(rows, tzOffsetMinutes);
+    const query = groupedUnreadCountQuery({
+      owner: ownerAccountId,
+      app: appId,
+      recipient,
+      tzOffsetMinutes: tzOffsetMinutes ?? 0,
+      ...(eventTypeFilter ? { eventType: eventTypeFilter } : {}),
+      includeTypes: included,
+      excludeTypes: excluded,
+    });
+    const result = await notificationPool.query<{ unread: number }>(
+      query.text,
+      query.values
+    );
+    return result.rows[0]?.unread ?? 0;
   }
 
   async markRead(params: {
