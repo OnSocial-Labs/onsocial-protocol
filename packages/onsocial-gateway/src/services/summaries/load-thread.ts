@@ -1,5 +1,6 @@
 import { config } from '../../config/index.js';
 import {
+  THREAD_SUMMARY_REPLY_CAP,
   isPublicPersonalPost,
   parsePersonalPostPath,
   personalPostPath,
@@ -130,7 +131,9 @@ export async function loadPublicThread(
   }
   if (parentPath) return { kind: 'not_public' };
 
-  const limit = config.threadSummaryMaxReplies;
+  // One past the cap so a full page means the thread is longer than the cap.
+  const limit =
+    (config.threadSummaryMaxReplies || THREAD_SUMMARY_REPLY_CAP) + 1;
   const data = await hasura<{ threadReplies?: HasuraReplyRow[] }>(
     `query SummaryReplies($parentAuthor: String!, $parentPath: String!, $limit: Int!) {
       threadReplies(

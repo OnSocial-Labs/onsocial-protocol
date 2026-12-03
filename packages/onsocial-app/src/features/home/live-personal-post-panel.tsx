@@ -53,7 +53,11 @@ import { ThreadRail } from '@/features/home/thread-rail';
 import { ThreadDiscoverPeek } from '@/features/home/thread-discover-peek';
 import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
-import { catchUpChipVisible } from '@/features/home/thread-catch-up';
+import {
+  catchUpChipVisible,
+  expandRepliesToTarget,
+  THREAD_CITE_PAGE_SIZE,
+} from '@/features/home/thread-catch-up';
 import {
   ThreadCatchUpChip,
   ThreadCatchUpPanel,
@@ -554,6 +558,7 @@ export function LivePersonalPostPanel({
     enabled: showCatchUp,
     onOpen: releaseSeatGuard,
   });
+  const [replyUnavailable, setReplyUnavailable] = useState(false);
   const sortedReplyRows = useMemo(
     () => sortThreadReplyRows(replyRows, replySort, engagement),
     [replyRows, replySort, engagement]
@@ -1329,6 +1334,69 @@ export function LivePersonalPostPanel({
     );
   }
 
+  const focusCitedReply = (bullet: { replyId: string; author: string }) => {
+    setReplyUnavailable(false);
+    releaseSeatGuard();
+    const painted = replyRows.some(
+      (row) => row.kind === 'post' && row.post.postId === bullet.replyId
+    );
+    if (painted) {
+      threadFocus.requestFocus({
+        accountId: bullet.author,
+        postId: bullet.replyId,
+      });
+      return;
+    }
+    void (async () => {
+      const client = createReadOnlyOnSocialClient();
+      const result = await expandRepliesToTarget({
+        replyId: bullet.replyId,
+        loaded: conversation.replies,
+        pageSize: THREAD_CITE_PAGE_SIZE,
+        fetchPage: (cursor) =>
+          client.query.threads.repliesByPath(rootPath, {
+            limit: THREAD_CITE_PAGE_SIZE,
+            ...cursor,
+          }),
+      });
+      if (result.status === 'missing') {
+        setReplyUnavailable(true);
+        return;
+      }
+      if (result.status === 'expanded') {
+        paginatedRef.current = true;
+        hasMoreRepliesRef.current = result.hasMore;
+        setHasMoreReplies(result.hasMore);
+        setConversation((current) => {
+          const seen = new Set(current.replies.map((post) => postKey(post)));
+          const fresh = result.replies.filter(
+            (post) => !seen.has(postKey(post))
+          );
+          return { ...current, replies: [...current.replies, ...fresh] };
+        });
+        setReplyTree((current) => {
+          const seen = new Set(current.map((node) => postKey(node.post)));
+          const fresh = result.replies.filter(
+            (post) => !seen.has(postKey(post))
+          );
+          return [
+            ...current,
+            ...fresh.map((post) =>
+              leafThreadNode(
+                post,
+                personalPostContentPath(post.accountId, post.postId)
+              )
+            ),
+          ];
+        });
+      }
+      threadFocus.requestFocus({
+        accountId: bullet.author,
+        postId: bullet.replyId,
+      });
+    })();
+  };
+
   const showReplyControl = repliesResolved && sortedReplyRows.length > 0;
   const showQuoteControl = repliesResolved && Boolean(shareRow);
 
@@ -1342,14 +1410,12 @@ export function LivePersonalPostPanel({
           phase={catchUp.phase}
           bullets={catchUp.bullets}
           onRetry={catchUp.retry}
-          onCollapse={catchUp.collapse}
-          onCite={(bullet) => {
-            releaseSeatGuard();
-            threadFocus.requestFocus({
-              accountId: bullet.author,
-              postId: bullet.replyId,
-            });
+          onCollapse={() => {
+            setReplyUnavailable(false);
+            catchUp.collapse();
           }}
+          unavailable={replyUnavailable}
+          onCite={focusCitedReply}
         />
       ) : null}
       {loadState === 'missing' ? (

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   NearAiTimeoutError,
+  THREAD_SUMMARY_REPLY_CAP,
   audienceTokens,
   buildSummaryMessages,
   isPublicPersonalPost,
@@ -84,6 +85,45 @@ describe('selectSummaryPosts', () => {
     expect(selected[0]?.replyId).toBe('root');
     expect(selected[1]?.replyId).toBe('r20');
     expect(selected.at(-1)?.replyId).toBe('r79');
+  });
+
+  it('sends the whole thread in order when it is within the cap', () => {
+    const replies = Array.from({ length: 80 }, (_, index) =>
+      post(`r${index}`, `Reply ${index}`, {
+        author: 'bob.near',
+        blockHeight: index + 2,
+      })
+    );
+    const selected = selectSummaryPosts(
+      root,
+      [...replies].reverse(),
+      THREAD_SUMMARY_REPLY_CAP,
+      100_000
+    );
+    expect(THREAD_SUMMARY_REPLY_CAP).toBe(100);
+    expect(selected).toHaveLength(81);
+    expect(selected[1]?.replyId).toBe('r0');
+    expect(selected.at(-1)?.replyId).toBe('r79');
+  });
+
+  it('sends only the latest replies once the thread passes the cap', () => {
+    const total = THREAD_SUMMARY_REPLY_CAP + 40;
+    const replies = Array.from({ length: total }, (_, index) =>
+      post(`r${index}`, `Reply ${index}`, {
+        author: 'bob.near',
+        blockHeight: index + 2,
+      })
+    );
+    const selected = selectSummaryPosts(
+      root,
+      [...replies].reverse(),
+      THREAD_SUMMARY_REPLY_CAP,
+      100_000
+    );
+    expect(selected).toHaveLength(THREAD_SUMMARY_REPLY_CAP + 1);
+    expect(selected[1]?.replyId).toBe('r40');
+    expect(selected.at(-1)?.replyId).toBe(`r${total - 1}`);
+    expect(selected.some((item) => item.replyId === 'r0')).toBe(false);
   });
 
   it('stops adding replies once the character cap is reached', () => {

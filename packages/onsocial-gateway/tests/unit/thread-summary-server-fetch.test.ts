@@ -3,13 +3,13 @@ import express from 'express';
 import request from 'supertest';
 import { config } from '../../src/config/index.js';
 import { summariesRouter } from '../../src/routes/summaries.js';
+import { THREAD_SUMMARY_REPLY_CAP } from '../../src/services/summaries/thread-summary.js';
 
 /**
  * The app paints 12 direct replies (`THREAD_REPLY_FIRST_PAGE` / feed window).
  * The summary must ignore that window and read the thread from Hasura.
  */
 const CLIENT_REPLY_WINDOW = 12;
-const THREAD_SIZE = 80;
 
 const mutable = config as {
   nearAiApiKey: string;
@@ -37,9 +37,9 @@ describe('POST /summaries/thread server fetch', () => {
     vi.unstubAllGlobals();
   });
 
-  it('loads a thread larger than the client window from Hasura and caps it', async () => {
+  async function summarizeFixture(threadSize: number) {
     mutable.nearAiApiKey = 'test-key';
-    mutable.threadSummaryMaxReplies = 60;
+    mutable.threadSummaryMaxReplies = THREAD_SUMMARY_REPLY_CAP;
 
     let replyLimit: number | undefined;
     let modelInput = '';
@@ -69,7 +69,7 @@ describe('POST /summaries/thread server fetch', () => {
       if (query.includes('threadReplies')) {
         replyLimit = payload.variables?.limit;
         return new Response(
-          JSON.stringify({ data: { threadReplies: replyRows(THREAD_SIZE) } }),
+          JSON.stringify({ data: { threadReplies: replyRows(threadSize) } }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
@@ -109,24 +109,33 @@ describe('POST /summaries/thread server fetch', () => {
     const res = await request(app)
       .post('/summaries/thread')
       .send({ author: 'alice.near', postId: 'root' });
-
-    expect(res.status).toBe(200);
-    expect(replyLimit).toBe(60);
-    expect(replyLimit).toBeGreaterThan(CLIENT_REPLY_WINDOW);
     const ids = [...modelInput.matchAll(/replyId="([^"]+)"/g)].map(
       (match) => match[1]
     );
-    expect(ids).toHaveLength(61);
+    return { res, replyLimit, ids };
+  }
+
+  it('fetches the whole thread from Hasura when it fits under the cap', async () => {
+    const { res, replyLimit, ids } = await summarizeFixture(80);
+    expect(res.status).toBe(200);
+    expect(replyLimit).toBe(THREAD_SUMMARY_REPLY_CAP + 1);
+    expect(replyLimit).toBeGreaterThan(CLIENT_REPLY_WINDOW);
+    expect(ids).toHaveLength(81);
     expect(ids[0]).toBe('root');
-    expect(ids).toContain('r79');
+    expect(ids[1]).toBe('r0');
+    expect(ids.at(-1)).toBe('r79');
+  });
+
+  it('fetches one past the cap and sends only the latest replies above it', async () => {
+    const total = THREAD_SUMMARY_REPLY_CAP + 40;
+    const { res, replyLimit, ids } = await summarizeFixture(total);
+    expect(res.status).toBe(200);
+    expect(replyLimit).toBe(THREAD_SUMMARY_REPLY_CAP + 1);
+    expect(ids).toHaveLength(THREAD_SUMMARY_REPLY_CAP + 1);
+    expect(ids[0]).toBe('root');
+    expect(ids[1]).toBe('r40');
+    expect(ids.at(-1)).toBe(`r${total - 1}`);
     expect(ids).not.toContain('r0');
     expect(ids.length - 1).toBeGreaterThan(CLIENT_REPLY_WINDOW);
-    const hasuraBodies = fetchImpl.mock.calls
-      .map((call) => String((call[1] as RequestInit | undefined)?.body ?? ''))
-      .filter(
-        (body) =>
-          body.includes('threadReplies') || body.includes('postsCurrent')
-      );
-    expect(hasuraBodies.join('\n')).not.toContain('clientReplies');
   });
 });

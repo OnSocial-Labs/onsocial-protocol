@@ -2,10 +2,13 @@
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PostRow } from '@onsocial/sdk';
 import {
+  REPLY_UNAVAILABLE,
   THREAD_CATCH_UP_EMPTY,
   THREAD_CATCH_UP_ERROR,
   catchUpChipVisible,
+  expandRepliesToTarget,
   readCatchUpBullets,
   requestThreadSummary,
 } from '@/features/home/thread-catch-up';
@@ -136,7 +139,10 @@ describe('catch up visibility', () => {
       );
       expect(result).toEqual({ ok: true, bullets: [] });
       expect(fetchMock).toHaveBeenCalledOnce();
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ];
       expect(url).toBe('/api/onapi/summaries/thread');
       expect(JSON.parse(String(init.body))).toEqual({
         author: 'alice.near',
@@ -145,6 +151,67 @@ describe('catch up visibility', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+function reply(postId: string, blockHeight: number): PostRow {
+  return {
+    accountId: 'bob.near',
+    postId,
+    value: '{}',
+    blockHeight,
+    blockTimestamp: 1,
+  };
+}
+
+describe('expandRepliesToTarget', () => {
+  it('focuses a reply that is already loaded without another page', async () => {
+    const fetchPage = vi.fn(async () => []);
+    const result = await expandRepliesToTarget({
+      replyId: 'r1',
+      loaded: [reply('r1', 2)],
+      pageSize: 2,
+      fetchPage,
+    });
+    expect(result.status).toBe('present');
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it('loads the later page that contains an unloaded reply', async () => {
+    const fetchPage = vi
+      .fn()
+      .mockResolvedValueOnce([reply('r2', 3), reply('r3', 4)])
+      .mockResolvedValueOnce([reply('r4', 5)]);
+    const result = await expandRepliesToTarget({
+      replyId: 'r4',
+      loaded: [reply('r1', 2)],
+      pageSize: 2,
+      fetchPage,
+    });
+    expect(result.status).toBe('expanded');
+    expect(result.replies.map((post) => post.postId)).toEqual([
+      'r1',
+      'r2',
+      'r3',
+      'r4',
+    ]);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(fetchPage.mock.calls[0]?.[0]).toMatchObject({
+      afterBlockHeight: 2,
+      afterPostId: 'r1',
+    });
+  });
+
+  it('reports a missing reply when the thread ends without it', async () => {
+    const fetchPage = vi.fn(async () => [reply('r2', 3)]);
+    const result = await expandRepliesToTarget({
+      replyId: 'gone',
+      loaded: [reply('r1', 2)],
+      pageSize: 2,
+      fetchPage,
+    });
+    expect(result.status).toBe('missing');
+    expect(result.replies.map((post) => post.postId)).toEqual(['r1', 'r2']);
   });
 });
 
@@ -189,6 +256,20 @@ describe('ThreadCatchUpPanel', () => {
     expect(screen.getByText(THREAD_CATCH_UP_ERROR)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('shows a note when the cited reply is gone', () => {
+    render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'ready',
+        bullets: [{ text: 'A point.', replyId: 'gone', author: 'bob.near' }],
+        onRetry: () => undefined,
+        onCollapse: () => undefined,
+        onCite: () => undefined,
+        unavailable: true,
+      })
+    );
+    expect(screen.getByText(REPLY_UNAVAILABLE)).toBeTruthy();
   });
 
   it('shows the empty copy when there are no bullets', () => {

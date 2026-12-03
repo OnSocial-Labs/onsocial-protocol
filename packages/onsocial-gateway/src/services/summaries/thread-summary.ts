@@ -3,6 +3,9 @@
  * Reply text is data. The model never supplies the author handle.
  */
 
+/** Whole thread at or under this size; above it, only the latest replies. */
+export const THREAD_SUMMARY_REPLY_CAP = 100;
+
 const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
 const PERSONAL_POST_PATH = /^([^/]+)\/post\/(.+)$/;
 
@@ -161,8 +164,9 @@ function labelOverhead(post: SummarySourcePost): number {
 }
 
 /**
- * Original post, then the newest replies that fit the count and character caps.
- * Returned oldest-first so the model sees the thread in order.
+ * Root plus every reply when the thread is within `maxReplies`.
+ * Above that, root plus the latest `maxReplies`. Oldest-first either way.
+ * `maxChars` still trims text so one huge reply cannot blow the prompt.
  */
 export function selectSummaryPosts(
   root: SummarySourcePost,
@@ -170,20 +174,22 @@ export function selectSummaryPosts(
   maxReplies: number,
   maxChars: number
 ): SummarySourcePost[] {
-  const cap = Math.max(1, maxChars);
-  const rootText = root.text.length > cap ? root.text.slice(0, cap) : root.text;
+  const charCap = Math.max(1, maxChars);
+  const countCap = Math.max(0, maxReplies);
+  const rootText =
+    root.text.length > charCap ? root.text.slice(0, charCap) : root.text;
   const rootItem = { ...root, text: rootText };
   let used = rootItem.text.length + labelOverhead(rootItem);
   const kept: SummarySourcePost[] = [];
-  const limit = Math.max(0, maxReplies);
-  for (const reply of repliesNewestFirst) {
-    if (kept.length >= limit) break;
+  const pool = repliesNewestFirst
+    .filter((reply) => reply.text.trim())
+    .slice(0, countCap);
+  for (const reply of pool) {
     const text = reply.text.trim();
-    if (!text) continue;
     const overhead = text.length + labelOverhead(reply);
-    if (used + overhead > cap) {
-      const room = cap - used - labelOverhead(reply);
-      if (kept.length === 0 && room >= 40) {
+    if (used + overhead > charCap) {
+      const room = charCap - used - labelOverhead(reply);
+      if (room >= 40) {
         kept.push({ ...reply, text: text.slice(0, room) });
       }
       break;

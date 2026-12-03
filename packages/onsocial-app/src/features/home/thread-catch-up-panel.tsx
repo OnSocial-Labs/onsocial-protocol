@@ -7,9 +7,11 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { OsChromeWhisper } from '@/components/chrome/os-chrome-whisper';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsChipAction } from '@/lib/os-chip-action';
 import {
+  REPLY_UNAVAILABLE,
   THREAD_CATCH_UP_EMPTY,
   THREAD_CATCH_UP_ERROR,
   THREAD_CATCH_UP_REGION_ID,
@@ -147,12 +149,14 @@ export function ThreadCatchUpPanel({
   onRetry,
   onCollapse,
   onCite,
+  unavailable = false,
 }: {
   phase: ThreadCatchUpPhase;
   bullets: readonly ThreadCatchUpBullet[];
   onRetry: () => void;
   onCollapse: () => void;
   onCite: (bullet: ThreadCatchUpBullet) => void;
+  unavailable?: boolean;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -197,6 +201,9 @@ export function ThreadCatchUpPanel({
         startRef.current = null;
       }}
     >
+      {unavailable ? (
+        <OsChromeWhisper role="status">{REPLY_UNAVAILABLE}</OsChromeWhisper>
+      ) : null}
       {phase === 'loading' ? (
         <div className="thread-catch-up-shimmer">
           <p className="sr-only">Summarizing the thread</p>

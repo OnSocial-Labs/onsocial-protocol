@@ -1,10 +1,16 @@
 import type { PostRow } from '@onsocial/sdk';
+import { replyLoadMoreCursor } from '@/lib/thread-first-page';
 
 const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
 
 export const THREAD_CATCH_UP_ERROR = "Couldn't summarize right now";
 export const THREAD_CATCH_UP_EMPTY = 'Not much to catch up on yet';
+export const REPLY_UNAVAILABLE = 'Reply no longer available';
 export const THREAD_CATCH_UP_REGION_ID = 'thread-catch-up';
+
+/** Same query as load-more, in larger steps so a cited reply is one or two pages away. */
+export const THREAD_CITE_PAGE_SIZE = 100;
+const CITE_PAGE_BUDGET = 40;
 
 export interface ThreadCatchUpBullet {
   text: string;
@@ -68,6 +74,58 @@ export function readCatchUpBullets(
     parsed.push({ text, replyId, author });
   }
   return parsed;
+}
+
+type ReplyCursor = ReturnType<typeof replyLoadMoreCursor>;
+
+/**
+ * Walk the existing reply keyset until `replyId` is in the loaded pages.
+ * A short page means the thread ended without that reply.
+ */
+export async function expandRepliesToTarget(input: {
+  replyId: string;
+  loaded: readonly PostRow[];
+  pageSize: number;
+  fetchPage: (cursor: ReplyCursor) => Promise<PostRow[]>;
+}): Promise<{
+  status: 'present' | 'expanded' | 'missing';
+  replies: PostRow[];
+  hasMore: boolean;
+}> {
+  const replyId = input.replyId.trim();
+  if (input.loaded.some((post) => post.postId === replyId)) {
+    return {
+      status: 'present',
+      replies: [...input.loaded],
+      hasMore: false,
+    };
+  }
+
+  const replies = [...input.loaded];
+  const seen = new Set(
+    replies.map((post) => `${post.accountId}\0${post.postId}`)
+  );
+  for (let page = 0; page < CITE_PAGE_BUDGET; page += 1) {
+    let next: PostRow[];
+    try {
+      next = await input.fetchPage(replyLoadMoreCursor(replies));
+    } catch {
+      return { status: 'missing', replies, hasMore: false };
+    }
+    const fresh = next.filter((post) => {
+      const key = `${post.accountId}\0${post.postId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    replies.push(...fresh);
+    const hasMore = next.length >= input.pageSize;
+    if (replies.some((post) => post.postId === replyId)) {
+      return { status: 'expanded', replies, hasMore };
+    }
+    if (!hasMore) return { status: 'missing', replies, hasMore: false };
+  }
+  return { status: 'missing', replies, hasMore: true };
 }
 
 export async function requestThreadSummary(

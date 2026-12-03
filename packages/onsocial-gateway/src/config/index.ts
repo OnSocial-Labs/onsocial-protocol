@@ -12,6 +12,7 @@ import {
   resolveRevolutScopedEnvName,
   resolveRevolutVariationEnvName,
 } from '../services/revolut/env.js';
+import { THREAD_SUMMARY_REPLY_CAP } from '../services/summaries/thread-summary.js';
 import type { Tier } from '../types/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -238,7 +239,7 @@ export const config = {
   nearAiBaseUrl: process.env.NEAR_AI_BASE_URL || 'https://cloud-api.near.ai/v1',
   threadSummaryMaxReplies: boundedInt(
     process.env.THREAD_SUMMARY_MAX_REPLIES,
-    60,
+    THREAD_SUMMARY_REPLY_CAP,
     200
   ),
   threadSummaryMaxChars: boundedInt(

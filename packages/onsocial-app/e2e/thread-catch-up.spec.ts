@@ -3,7 +3,7 @@ import { dismissNextDevOverlay, gotoApp } from './helpers';
 
 type GraphBody = {
   query?: string;
-  variables?: { parentPath?: string };
+  variables?: { parentPath?: string; afterBlockHeight?: number };
 };
 
 const AUTHOR = 'alice.near';
@@ -55,7 +55,11 @@ function replyRow(opts: { accountId: string; postId: string; text: string }) {
   };
 }
 
-async function stubThread(page: Page, replies: boolean): Promise<void> {
+async function stubThread(
+  page: Page,
+  replies: boolean,
+  lateReply = false
+): Promise<void> {
   await page.route('**/api/onapi/graph/query', async (route: Route) => {
     const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
     const query = body.query ?? '';
@@ -82,9 +86,18 @@ async function stubThread(page: Page, replies: boolean): Promise<void> {
 
     if (query.includes('threadReplies')) {
       const parentPath = body.variables?.parentPath ?? '';
-      const rows =
-        replies && parentPath === ROOT_PATH
+      const onRoot = replies && parentPath === ROOT_PATH;
+      const rows = !onRoot
+        ? []
+        : lateReply && body.variables?.afterBlockHeight != null
           ? [
+              replyRow({
+                accountId: 'bob.near',
+                postId: 'reply-late',
+                text: 'The later page settles it.',
+              }),
+            ]
+          : [
               replyRow({
                 accountId: 'bob.near',
                 postId: 'reply-one',
@@ -95,8 +108,7 @@ async function stubThread(page: Page, replies: boolean): Promise<void> {
                 postId: 'reply-two',
                 text: 'Friday is too soon.',
               }),
-            ]
-          : [];
+            ];
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -154,6 +166,37 @@ test('Catch me up opens under the header and cites a reply', async ({
   await chip.click();
   await expect(panel).toBeHidden();
   await expect(chip).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('Catch me up jumps to a reply that was not on the first page', async ({
+  page,
+}) => {
+  await stubThread(page, true, true);
+  await page.route('**/api/onapi/summaries/thread', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        bullets: [
+          {
+            text: 'The later page settles it.',
+            replyId: 'reply-late',
+            author: 'bob.near',
+          },
+        ],
+      }),
+    });
+  });
+
+  await gotoApp(page, `/@${AUTHOR}/posts/${POST_ID}`);
+  await dismissNextDevOverlay(page);
+  const chip = page.getByRole('button', { name: 'Catch me up' });
+  await expect(chip).toBeVisible({ timeout: 30_000 });
+  await chip.click();
+  await page.getByRole('button', { name: '@bob.near' }).click();
+  await expect(
+    page.locator('[data-thread-focus-reply="reply-late"]')
+  ).toHaveClass(/post-thread-item--focus-reply/, { timeout: 10_000 });
 });
 
 test('Catch me up stays hidden when the post has no replies', async ({
