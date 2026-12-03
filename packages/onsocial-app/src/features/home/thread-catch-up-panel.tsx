@@ -26,7 +26,7 @@ import {
   type ThreadCatchUpBullet,
 } from '@/features/home/thread-catch-up';
 
-export type ThreadCatchUpPhase = 'loading' | 'ready' | 'empty' | 'error';
+export type ThreadCatchUpPhase = 'loading' | 'ready' | 'empty';
 
 const SWIPE_UP_PX = 48;
 
@@ -45,8 +45,10 @@ export function useThreadCatchUp(input: {
   enabled: boolean;
   viewerAccountId?: string | null;
   onOpen?: () => void;
+  /** Fail toast — panel closes; Catch me up is the retry. */
+  onError?: (message: string) => void;
 }) {
-  const { author, postId, enabled, viewerAccountId, onOpen } = input;
+  const { author, postId, enabled, viewerAccountId, onOpen, onError } = input;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<ThreadCatchUpPhase>('loading');
   const [bullets, setBullets] = useState<ThreadCatchUpBullet[]>([]);
@@ -72,6 +74,15 @@ export function useThreadCatchUp(input: {
     setOpen(false);
   }, [stop]);
 
+  const fail = useCallback(() => {
+    onError?.(THREAD_CATCH_UP_ERROR);
+    stop();
+    requestRef.current += 1;
+    setOpen(false);
+    setPhase('loading');
+    setBullets([]);
+  }, [onError, stop]);
+
   const load = useCallback(async () => {
     stop();
     const requestId = ++requestRef.current;
@@ -88,7 +99,7 @@ export function useThreadCatchUp(input: {
       );
       if (requestId !== requestRef.current) return;
       if (!result.ok) {
-        setPhase('error');
+        fail();
         return;
       }
       setBullets(result.bullets);
@@ -96,9 +107,9 @@ export function useThreadCatchUp(input: {
     } catch {
       if (controller.signal.aborted) return;
       if (requestId !== requestRef.current) return;
-      setPhase('error');
+      fail();
     }
-  }, [author, postId, viewerAccountId, stop]);
+  }, [author, postId, viewerAccountId, stop, fail]);
 
   const toggle = useCallback(() => {
     if (open) {
@@ -109,11 +120,6 @@ export function useThreadCatchUp(input: {
     setOpen(true);
     void load();
   }, [open, collapse, load, onOpen]);
-
-  const retry = useCallback(() => {
-    if (!open) setOpen(true);
-    void load();
-  }, [open, load]);
 
   useEffect(() => {
     return () => {
@@ -127,7 +133,6 @@ export function useThreadCatchUp(input: {
     phase,
     bullets,
     toggle,
-    retry,
     collapse,
   };
 }
@@ -200,7 +205,6 @@ export function ThreadCatchUpChip({
 export function ThreadCatchUpPanel({
   phase,
   bullets,
-  onRetry,
   onCollapse,
   onCite,
   citeNote = null,
@@ -209,7 +213,6 @@ export function ThreadCatchUpPanel({
 }: {
   phase: ThreadCatchUpPhase;
   bullets: readonly ThreadCatchUpBullet[];
-  onRetry: () => void;
   onCollapse: () => void;
   onCite: (bullet: ThreadCatchUpBullet) => void;
   citeNote?: 'unavailable' | 'unreachable' | 'error' | null;
@@ -277,13 +280,6 @@ export function ThreadCatchUpPanel({
           <span className="standing-row-shimmer standing-row-shimmer-line" />
           <span className="standing-row-shimmer standing-row-shimmer-line" />
           <span className="standing-row-shimmer standing-row-shimmer-line thread-catch-up-shimmer-short" />
-        </div>
-      ) : null}
-
-      {phase === 'error' ? (
-        <div className="thread-catch-up-status">
-          <p>{THREAD_CATCH_UP_ERROR}</p>
-          <OsEmptyAction onClick={onRetry}>Try again</OsEmptyAction>
         </div>
       ) : null}
 

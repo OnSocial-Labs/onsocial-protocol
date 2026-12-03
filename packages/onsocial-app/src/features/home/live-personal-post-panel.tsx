@@ -560,6 +560,7 @@ export function LivePersonalPostPanel({
     enabled: showCatchUp,
     viewerAccountId: accountId,
     onOpen: releaseSeatGuard,
+    onError: (message) => setTxResult({ type: 'error', msg: message }),
   });
   const [citeNote, setCiteNote] = useState<
     'unavailable' | 'unreachable' | 'error' | null
@@ -1442,7 +1443,6 @@ export function LivePersonalPostPanel({
         <ThreadCatchUpPanel
           phase={catchUp.phase}
           bullets={catchUp.bullets}
-          onRetry={catchUp.retry}
           onCollapse={() => {
             setCiteNote(null);
             setPendingReplyId(null);
