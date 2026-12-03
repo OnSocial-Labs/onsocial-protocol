@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type PropsWithChildren,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -144,10 +145,9 @@ const ThreadCatchUpHeaderHostContext = createContext<HTMLElement | null>(null);
 export function ThreadCatchUpHeaderHost({
   host,
   children,
-}: {
+}: PropsWithChildren<{
   host: HTMLElement | null;
-  children: ReactNode;
-}) {
+}>) {
   return (
     <ThreadCatchUpHeaderHostContext.Provider value={host}>
       {children}

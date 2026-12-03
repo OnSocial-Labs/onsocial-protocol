@@ -316,15 +316,15 @@ describe('ThreadCatchUpPanel', () => {
     document.body.appendChild(host);
     const onToggle = vi.fn();
     render(
-      createElement(ThreadCatchUpHeaderHost, {
-        host,
-        children: createElement(ThreadCatchUpHeaderSlot, {
-          children: createElement(ThreadCatchUpChip, {
-            expanded: false,
-            onToggle,
-          }),
-        }),
-      })
+      createElement(
+        ThreadCatchUpHeaderHost,
+        { host },
+        createElement(
+          ThreadCatchUpHeaderSlot,
+          null,
+          createElement(ThreadCatchUpChip, { expanded: false, onToggle })
+        )
+      )
     );
     const chip = screen.getByRole('button', { name: 'Catch me up' });
     expect(host.contains(chip)).toBe(true);
