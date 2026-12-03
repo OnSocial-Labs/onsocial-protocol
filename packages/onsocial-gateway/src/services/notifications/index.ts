@@ -1,6 +1,11 @@
 import { config } from '../../config/index.js';
 import { logger } from '../../logger.js';
 import type { Tier } from '../../types/index.js';
+import {
+  countGroupedNotificationGestures,
+  normalizeTzOffsetMinutes,
+  type UnreadGestureRow,
+} from './grouped-unread.js';
 
 export const NOTIFICATION_TYPES = [
   'reply',
@@ -23,6 +28,7 @@ export const NOTIFICATION_TYPES = [
   'boost_storage_deposited',
   'scarces_sold',
   'scarces_offer',
+  'scarces_received',
   'group_proposal',
   'group_invite',
   'dao_proposal',
@@ -107,7 +113,9 @@ interface NotificationStore {
     recipient: string,
     eventType?: string,
     excludeType?: string,
-    type?: string
+    type?: string,
+    /** Viewer `Date.getTimezoneOffset()`, so grouped days match the list. */
+    tzOffsetMinutes?: number
   ): Promise<number>;
   markRead(params: {
     ownerAccountId: string;
@@ -185,20 +193,29 @@ class MemoryNotificationStore implements NotificationStore {
     recipient: string,
     eventType?: string,
     excludeType?: string,
-    type?: string
+    type?: string,
+    tzOffsetMinutes?: number
   ): Promise<number> {
     const excluded = new Set(parseExcludeTypes(excludeType));
     const included = new Set(parseTypeList(type));
-    return this.notifications.filter(
-      (item) =>
-        item.ownerAccountId === ownerAccountId &&
-        item.appId === appId &&
-        item.recipient === recipient &&
-        (!eventType || item.context.eventType === eventType) &&
-        (included.size === 0 || included.has(item.type)) &&
-        (excluded.size === 0 || !excluded.has(item.type)) &&
-        !item.read
-    ).length;
+    const rows: UnreadGestureRow[] = this.notifications
+      .filter(
+        (item) =>
+          item.ownerAccountId === ownerAccountId &&
+          item.appId === appId &&
+          item.recipient === recipient &&
+          (!eventType || item.context.eventType === eventType) &&
+          (included.size === 0 || included.has(item.type)) &&
+          (excluded.size === 0 || !excluded.has(item.type)) &&
+          !item.read
+      )
+      .map((item) => ({
+        type: item.type,
+        createdAt: item.createdAt,
+        actor: item.actor,
+        context: item.context,
+      }));
+    return countGroupedNotificationGestures(rows, tzOffsetMinutes);
   }
 
   async markRead(params: {
@@ -391,7 +408,8 @@ class HasuraNotificationStore implements NotificationStore {
     recipient: string,
     eventType?: string,
     excludeType?: string,
-    type?: string
+    type?: string,
+    tzOffsetMinutes?: number
   ): Promise<number> {
     const eventTypeFilter = normalizeEventType(eventType);
     const excluded = parseExcludeTypes(excludeType);
@@ -413,36 +431,65 @@ class HasuraNotificationStore implements NotificationStore {
       '$owner: String!',
       '$app: String!',
       '$recipient: String!',
+      '$limit: Int!',
+      '$offset: Int!',
     ];
     if (eventTypeFilter) countVarDecls.push('$eventContext: jsonb');
     if (included.length > 0) countVarDecls.push('$includeTypes: [String!]!');
     if (excluded.length > 0) countVarDecls.push('$excludeTypes: [String!]!');
 
-    const result = await this.gql<{
-      notificationsAggregate: { aggregate: { count: number } };
-    }>(
-      `query(${countVarDecls.join(', ')}) {
-        notificationsAggregate(
-          where: {
-            ${whereFields.join('\n            ')}
+    const pageSize = 200;
+    const rows: UnreadGestureRow[] = [];
+    for (let page = 0; page < 25; page += 1) {
+      const result = await this.gql<{
+        notifications: Array<{
+          actor: string;
+          notificationType: string;
+          createdAt: string;
+          context: Record<string, unknown> | null;
+        }>;
+      }>(
+        `query(${countVarDecls.join(', ')}) {
+          notifications(
+            where: {
+              ${whereFields.join('\n              ')}
+            }
+            orderBy: [{ createdAt: DESC }, { id: DESC }]
+            limit: $limit
+            offset: $offset
+          ) {
+            actor
+            notificationType
+            createdAt
+            context
           }
-        ) {
-          aggregate { count }
+        }`,
+        {
+          owner: ownerAccountId,
+          app: appId,
+          recipient,
+          limit: pageSize,
+          offset: page * pageSize,
+          ...(eventTypeFilter
+            ? { eventContext: { eventType: eventTypeFilter } }
+            : {}),
+          ...(included.length > 0 ? { includeTypes: included } : {}),
+          ...(excluded.length > 0 ? { excludeTypes: excluded } : {}),
         }
-      }`,
-      {
-        owner: ownerAccountId,
-        app: appId,
-        recipient,
-        ...(eventTypeFilter
-          ? { eventContext: { eventType: eventTypeFilter } }
-          : {}),
-        ...(included.length > 0 ? { includeTypes: included } : {}),
-        ...(excluded.length > 0 ? { excludeTypes: excluded } : {}),
+      );
+      const batch = result.notifications ?? [];
+      for (const row of batch) {
+        rows.push({
+          type: row.notificationType,
+          createdAt: row.createdAt,
+          actor: row.actor,
+          context: row.context,
+        });
       }
-    );
+      if (batch.length < pageSize) break;
+    }
 
-    return result.notificationsAggregate.aggregate.count;
+    return countGroupedNotificationGestures(rows, tzOffsetMinutes);
   }
 
   async markRead(params: {
@@ -630,6 +677,8 @@ export async function getUnreadNotificationCount(params: {
   excludeType?: string;
   /** Only these kinds (`mention,reply`). */
   type?: string;
+  /** Viewer `Date.getTimezoneOffset()` so grouped days match Activity. */
+  tzOffsetMinutes?: number;
 }): Promise<number> {
   return store.countUnread(
     params.ownerAccountId,
@@ -637,7 +686,8 @@ export async function getUnreadNotificationCount(params: {
     params.recipient,
     normalizeEventType(params.eventType),
     params.excludeType?.trim() || undefined,
-    params.type?.trim() || undefined
+    params.type?.trim() || undefined,
+    normalizeTzOffsetMinutes(params.tzOffsetMinutes)
   );
 }
 

@@ -173,14 +173,16 @@ self.addEventListener('push', (event) => {
           (client) => 'focused' in client && client.focused
         );
         if (hasFocused) return undefined;
-        return self.registration.showNotification(title, {
+        const options = {
           body,
           tag,
-          renotify: true,
           icon: '/onsocial_icon_192.png',
           badge: '/onsocial_icon_192.png',
           data: { url },
-        });
+        };
+        // Activity replaces the same tag quietly. A new DM on that thread alerts.
+        if (data.renotify === true) options.renotify = true;
+        return self.registration.showNotification(title, options);
       })
   );
 });

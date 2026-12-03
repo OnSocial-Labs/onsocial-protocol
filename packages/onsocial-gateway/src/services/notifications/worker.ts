@@ -1,5 +1,6 @@
 import { Client } from 'pg';
 import { logger } from '../../logger.js';
+import { checkBlockEitherWay, type BlockCheckResult } from '../blocks/index.js';
 import { getDeveloperAppById } from '../developer-apps/index.js';
 import {
   type NotificationRuleRecord,
@@ -129,12 +130,70 @@ interface ScarcesEventRow {
   seller_id: string | null;
   bidder: string | null;
   winner_id: string | null;
+  sender_id: string | null;
+  receiver_id: string | null;
   account_id: string | null;
   amount: string | null;
   price: string | null;
   bid_amount: string | null;
   app_id: string | null;
   scarce_contract_id: string | null;
+  memo: string | null;
+  token_ids: string | null;
+  receivers: string | null;
+  quantity: string | number | null;
+}
+
+/** Current token owner and the collection it was minted under. */
+export interface ScarcesTokenRecord {
+  ownerId: string | null;
+  collectionId: string | null;
+}
+
+/**
+ * Live scarces reads the worker uses when an event omits the owner or
+ * collection. Tests pass a stub. A missing view returns null.
+ */
+export interface ScarcesDirectory {
+  ownerByToken(tokenId: string): Promise<ScarcesTokenRecord | null>;
+  creatorByCollection(collectionId: string): Promise<string | null>;
+}
+
+const NO_SCARCES_DIRECTORY: ScarcesDirectory = {
+  async ownerByToken() {
+    return null;
+  },
+  async creatorByCollection() {
+    return null;
+  },
+};
+
+export interface InboundSafetyDeps {
+  checkBlock: (recipient: string, actor: string) => Promise<BlockCheckResult>;
+  recipientMutesActor: (recipient: string, actor: string) => Promise<boolean>;
+}
+
+/**
+ * Drop an inbound row when either account blocks the other, or the
+ * recipient has muted the actor. An unavailable block check throws so the
+ * worker retries the batch instead of inserting past a safety gap.
+ * A missing actor (system rows) is kept.
+ */
+export async function inboundNotificationSuppressed(
+  recipient: string,
+  actor: string,
+  deps: InboundSafetyDeps
+): Promise<boolean> {
+  const to = normalizeAccountId(recipient);
+  const from = normalizeAccountId(actor);
+  if (!to || !from || to === from) return false;
+
+  const block = await deps.checkBlock(to, from);
+  if (!block.ok) {
+    throw new Error('Inbound block check unavailable');
+  }
+  if (block.blocked) return true;
+  return deps.recipientMutesActor(to, from);
 }
 
 interface SocialSpendEventRow {
@@ -652,90 +711,320 @@ export function mapRewardsEventNotifications(
   return [];
 }
 
-export function mapScarcesEventNotifications(
-  row: ScarcesEventRow
-): NotificationInsert[] {
-  const operation = normalizeText(row.operation);
-  if (!operation) {
+const SCARCES_SOLD_OPERATIONS = new Set([
+  'purchase',
+  'auction_settled',
+  'offer_accepted',
+  'collection_offer_accepted',
+  'purchased',
+]);
+
+const SCARCES_OFFER_OPERATIONS = new Set([
+  'offer_made',
+  'collection_offer_made',
+  'auction_bid',
+]);
+
+function parseJsonStringList(value: DbScalar): string[] {
+  const raw = normalizeText(value);
+  if (!raw || !raw.startsWith('[')) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item) => (typeof item === 'string' ? item.trim() : ''))
+      .filter((item) => item.length > 0);
+  } catch {
     return [];
   }
+}
 
-  const soldOperations = new Set([
-    'purchase',
-    'lazy_purchase',
-    'auction_settled',
-    'offer_accept',
-  ]);
-  const offerOperations = new Set(['offer_make', 'auction_bid']);
+function positiveQuantity(value: DbScalar): number | null {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return parsed > 0 ? parsed : null;
+  }
+  return null;
+}
 
-  if (soldOperations.has(operation)) {
-    const recipient = normalizeAccountId(row.seller_id ?? row.owner_id);
-    const actor = normalizeAccountId(
-      row.buyer_id ?? row.winner_id ?? row.author
+function isGiftMemo(value: DbScalar): boolean {
+  return normalizeText(value)?.toLowerCase() === 'gift';
+}
+
+function scarceAppContext(row: ScarcesEventRow): Record<string, unknown> {
+  const scarceAppId = normalizeText(row.app_id);
+  return scarceAppId ? { scarceAppId } : {};
+}
+
+function firstTokenId(row: ScarcesEventRow): string | null {
+  return (
+    normalizeText(row.token_id) ?? parseJsonStringList(row.token_ids)[0] ?? null
+  );
+}
+
+async function collectionForToken(
+  row: ScarcesEventRow,
+  tokenId: string | null,
+  directory: ScarcesDirectory
+): Promise<string | null> {
+  const fromRow = normalizeText(row.collection_id);
+  if (fromRow) return fromRow;
+  if (!tokenId) return null;
+  const record = await directory.ownerByToken(tokenId);
+  return record?.collectionId ?? null;
+}
+
+/**
+ * First-party Scarces Activity uses `appId: 'default'`, same as rewards.
+ * A resolved on-chain `app_id` stays in context so a native secondary sale
+ * is not dropped by the developer-app owner lookup.
+ */
+function scarceNotification(
+  row: ScarcesEventRow,
+  input: {
+    recipient: string;
+    actor: string;
+    notificationType: 'scarces_sold' | 'scarces_offer' | 'scarces_received';
+    context: Record<string, unknown>;
+  }
+): NotificationInsert | null {
+  const recipient = normalizeAccountId(input.recipient);
+  const actor = normalizeAccountId(input.actor);
+  if (!recipient || !actor || recipient === actor) return null;
+
+  return {
+    ownerAccountId: recipient,
+    appId: 'default',
+    recipient,
+    actor,
+    notificationType: input.notificationType,
+    sourceContract: 'scarces',
+    sourceReceiptId: normalizeText(row.receipt_id),
+    sourceBlockHeight: row.block_height,
+    dedupeKey: `${row.id}:${input.notificationType}:${recipient}`,
+    context: compactContext({
+      ...input.context,
+      ...scarceAppContext(row),
+    }),
+    createdAt: toIsoFromNanoseconds(row.block_timestamp),
+  };
+}
+
+async function mapScarcesSold(
+  row: ScarcesEventRow,
+  operation: string,
+  directory: ScarcesDirectory
+): Promise<NotificationInsert[]> {
+  const recipient =
+    normalizeAccountId(row.seller_id) ?? normalizeAccountId(row.creator_id);
+  const actor = normalizeAccountId(row.buyer_id ?? row.winner_id ?? row.author);
+  if (!recipient || !actor || recipient === actor) return [];
+
+  const tokenId = firstTokenId(row);
+  const collectionId = await collectionForToken(row, tokenId, directory);
+  const notification = scarceNotification(row, {
+    recipient,
+    actor,
+    notificationType: 'scarces_sold',
+    context: {
+      operation,
+      tokenId,
+      collectionId,
+      listingId: normalizeText(row.listing_id),
+      price: normalizeText(row.price ?? row.amount ?? row.bid_amount),
+      scarceContractId: normalizeText(row.scarce_contract_id),
+      buyerId: normalizeAccountId(row.buyer_id ?? row.winner_id),
+    },
+  });
+  return notification ? [notification] : [];
+}
+
+async function mapScarcesOffer(
+  row: ScarcesEventRow,
+  operation: string,
+  directory: ScarcesDirectory
+): Promise<NotificationInsert[]> {
+  const actor = normalizeAccountId(row.buyer_id ?? row.bidder ?? row.author);
+  if (!actor) return [];
+
+  let recipient: string | null = null;
+  let collectionId = normalizeText(row.collection_id);
+  const tokenId = normalizeText(row.token_id);
+
+  if (operation === 'collection_offer_made') {
+    if (!collectionId) return [];
+    recipient = normalizeAccountId(
+      await directory.creatorByCollection(collectionId)
     );
-    if (!recipient || !actor || recipient === actor) {
-      return [];
-    }
+  } else {
+    if (!tokenId) return [];
+    const record = await directory.ownerByToken(tokenId);
+    recipient = normalizeAccountId(record?.ownerId ?? null);
+    if (!collectionId) collectionId = record?.collectionId ?? null;
+  }
+  if (!recipient || recipient === actor) return [];
 
-    return [
-      {
-        ownerAccountId: recipient,
-        appId: normalizeAppId(row.app_id),
-        recipient,
-        actor,
-        notificationType: 'scarces_sold',
-        sourceContract: 'scarces',
-        sourceReceiptId: normalizeText(row.receipt_id),
-        sourceBlockHeight: row.block_height,
-        dedupeKey: `${row.id}:scarces_sold:${recipient}`,
-        context: compactContext({
-          tokenId: normalizeText(row.token_id),
-          collectionId: normalizeText(row.collection_id),
-          listingId: normalizeText(row.listing_id),
-          price: normalizeText(row.price ?? row.amount),
-          scarceContractId: normalizeText(row.scarce_contract_id),
-          buyerId: normalizeAccountId(row.buyer_id ?? row.winner_id),
-        }),
-        createdAt: toIsoFromNanoseconds(row.block_timestamp),
-      },
-    ];
+  const notification = scarceNotification(row, {
+    recipient,
+    actor,
+    notificationType: 'scarces_offer',
+    context: {
+      operation,
+      tokenId,
+      collectionId,
+      listingId: normalizeText(row.listing_id),
+      price: normalizeText(row.price),
+      bidAmount: normalizeText(row.bid_amount ?? row.amount),
+      scarceContractId: normalizeText(row.scarce_contract_id),
+    },
+  });
+  return notification ? [notification] : [];
+}
+
+function receivedNotification(
+  row: ScarcesEventRow,
+  input: {
+    recipient: string;
+    actor: string;
+    tokenId: string | null;
+    collectionId: string | null;
+    count: number;
+    gift: boolean;
+  }
+): NotificationInsert | null {
+  return scarceNotification(row, {
+    recipient: input.recipient,
+    actor: input.actor,
+    notificationType: 'scarces_received',
+    context: {
+      operation: normalizeText(row.operation),
+      tokenId: input.tokenId,
+      collectionId: input.collectionId,
+      count: input.count > 0 ? input.count : 1,
+      gift: input.gift,
+      memo: input.gift ? 'gift' : null,
+    },
+  });
+}
+
+async function mapScarcesReceived(
+  row: ScarcesEventRow,
+  operation: string,
+  directory: ScarcesDirectory
+): Promise<NotificationInsert[]> {
+  if (operation === 'transfer') {
+    const actor = normalizeAccountId(row.sender_id ?? row.author);
+    const recipient = normalizeAccountId(row.receiver_id);
+    if (!actor || !recipient) return [];
+    const tokenId = normalizeText(row.token_id);
+    const gift = isGiftMemo(row.memo);
+    const collectionId = await collectionForToken(row, tokenId, directory);
+    const notification = receivedNotification(row, {
+      recipient,
+      actor,
+      tokenId,
+      collectionId,
+      count: 1,
+      gift,
+    });
+    return notification ? [notification] : [];
   }
 
-  if (offerOperations.has(operation)) {
-    const recipient = normalizeAccountId(
-      row.owner_id ?? row.seller_id ?? row.creator_id
-    );
-    const actor = normalizeAccountId(
-      row.bidder ?? row.account_id ?? row.author
-    );
-    if (!recipient || !actor || recipient === actor) {
-      return [];
+  if (operation === 'airdrop') {
+    const actor = normalizeAccountId(row.author);
+    if (!actor) return [];
+    const tokenIds = parseJsonStringList(row.token_ids);
+    const receivers = parseJsonStringList(row.receivers);
+    const byReceiver = new Map<string, string[]>();
+    const pairs = Math.min(tokenIds.length, receivers.length);
+    for (let index = 0; index < pairs; index += 1) {
+      const recipient = normalizeAccountId(receivers[index]);
+      const tokenId = tokenIds[index]?.trim();
+      if (!recipient || !tokenId || recipient === actor) continue;
+      const tokens = byReceiver.get(recipient) ?? [];
+      tokens.push(tokenId);
+      byReceiver.set(recipient, tokens);
     }
-
-    return [
-      {
-        ownerAccountId: recipient,
-        appId: normalizeAppId(row.app_id),
+    const notifications: NotificationInsert[] = [];
+    for (const [recipient, tokens] of byReceiver) {
+      const tokenId = tokens[0] ?? null;
+      const collectionId = await collectionForToken(row, tokenId, directory);
+      const notification = receivedNotification(row, {
         recipient,
         actor,
-        notificationType: 'scarces_offer',
-        sourceContract: 'scarces',
-        sourceReceiptId: normalizeText(row.receipt_id),
-        sourceBlockHeight: row.block_height,
-        dedupeKey: `${row.id}:scarces_offer:${recipient}`,
-        context: compactContext({
-          tokenId: normalizeText(row.token_id),
-          collectionId: normalizeText(row.collection_id),
-          listingId: normalizeText(row.listing_id),
-          price: normalizeText(row.price),
-          bidAmount: normalizeText(row.bid_amount ?? row.amount),
-          scarceContractId: normalizeText(row.scarce_contract_id),
-        }),
-        createdAt: toIsoFromNanoseconds(row.block_timestamp),
-      },
-    ];
+        tokenId,
+        collectionId,
+        count: tokens.length,
+        gift: false,
+      });
+      if (notification) notifications.push(notification);
+    }
+    return notifications;
   }
 
+  if (operation === 'creator_mint') {
+    const actor = normalizeAccountId(row.author);
+    const recipient = normalizeAccountId(row.receiver_id);
+    if (!actor || !recipient) return [];
+    const tokenIds = parseJsonStringList(row.token_ids);
+    const tokenId = tokenIds[0] ?? null;
+    const count = tokenIds.length || positiveQuantity(row.quantity) || 1;
+    const collectionId = await collectionForToken(row, tokenId, directory);
+    const notification = receivedNotification(row, {
+      recipient,
+      actor,
+      tokenId,
+      collectionId,
+      count,
+      gift: false,
+    });
+    return notification ? [notification] : [];
+  }
+
+  if (operation === 'quick_mint') {
+    const actor = normalizeAccountId(row.author);
+    const recipient = normalizeAccountId(row.owner_id ?? row.receiver_id);
+    if (!actor || !recipient) return [];
+    const tokenId = normalizeText(row.token_id);
+    const collectionId = await collectionForToken(row, tokenId, directory);
+    const notification = receivedNotification(row, {
+      recipient,
+      actor,
+      tokenId,
+      collectionId,
+      count: 1,
+      gift: false,
+    });
+    return notification ? [notification] : [];
+  }
+
+  return [];
+}
+
+export async function mapScarcesEventNotifications(
+  row: ScarcesEventRow,
+  directory: ScarcesDirectory = NO_SCARCES_DIRECTORY
+): Promise<NotificationInsert[]> {
+  const operation = normalizeText(row.operation);
+  if (!operation) return [];
+
+  if (SCARCES_SOLD_OPERATIONS.has(operation)) {
+    return mapScarcesSold(row, operation, directory);
+  }
+  if (SCARCES_OFFER_OPERATIONS.has(operation)) {
+    return mapScarcesOffer(row, operation, directory);
+  }
+  if (
+    operation === 'transfer' ||
+    operation === 'airdrop' ||
+    operation === 'creator_mint' ||
+    operation === 'quick_mint'
+  ) {
+    return mapScarcesReceived(row, operation, directory);
+  }
   return [];
 }
 
@@ -825,8 +1114,8 @@ function getSelectSql(sourceTable: SourceTable): string {
       return `
         SELECT id, block_height, block_timestamp, receipt_id, event_type, operation, author,
                token_id, collection_id, listing_id, owner_id, creator_id, buyer_id, seller_id,
-               bidder, winner_id, account_id, amount, price, bid_amount, app_id,
-               scarce_contract_id
+               bidder, winner_id, sender_id, receiver_id, account_id, amount, price,
+               bid_amount, app_id, scarce_contract_id, memo, token_ids, receivers, quantity
         FROM scarces_events
         WHERE (block_height > $1 OR (block_height = $1 AND id > $2))
         ORDER BY block_height ASC, id ASC
@@ -1053,6 +1342,10 @@ export class NotificationWorker {
     string,
     Awaited<ReturnType<typeof listNotificationWebhooksForApp>>
   >();
+  private blockCache = new Map<string, boolean>();
+  private muteCache = new Map<string, boolean>();
+  private tokenCache = new Map<string, ScarcesTokenRecord | null>();
+  private collectionCreatorCache = new Map<string, string | null>();
 
   constructor(
     private readonly client: Client,
@@ -1078,6 +1371,10 @@ export class NotificationWorker {
   async runOnce(): Promise<SourceProcessingResult[]> {
     this.ruleCache = null;
     this.webhookCache.clear();
+    this.blockCache.clear();
+    this.muteCache.clear();
+    this.tokenCache.clear();
+    this.collectionCreatorCache.clear();
     const results: SourceProcessingResult[] = [];
     for (const sourceTable of SOURCE_TABLES) {
       results.push(await this.processSourceTable(sourceTable));
@@ -1117,6 +1414,27 @@ export class NotificationWorker {
           await this.mapSourceRow(sourceTable, row)
         );
         for (const notification of notifications) {
+          const suppressed = await inboundNotificationSuppressed(
+            notification.recipient,
+            notification.actor,
+            {
+              checkBlock: (recipient, actor) =>
+                this.cachedBlock(recipient, actor),
+              recipientMutesActor: (recipient, actor) =>
+                this.cachedMute(recipient, actor),
+            }
+          );
+          if (suppressed) {
+            logger.debug(
+              {
+                recipient: notification.recipient,
+                actor: notification.actor,
+                type: notification.notificationType,
+              },
+              'Dropped notification for block or mute'
+            );
+            continue;
+          }
           const insertedId = await insertNotification(
             this.client,
             notification
@@ -1242,7 +1560,10 @@ export class NotificationWorker {
       case 'boost_events':
         return mapBoostEventNotifications(row as unknown as BoostEventRow);
       case 'scarces_events':
-        return mapScarcesEventNotifications(row as unknown as ScarcesEventRow);
+        return mapScarcesEventNotifications(
+          row as unknown as ScarcesEventRow,
+          this.scarcesDirectory()
+        );
       case 'social_spend_events':
         return mapSocialSpendNotifications(
           row as unknown as SocialSpendEventRow
@@ -1292,6 +1613,113 @@ export class NotificationWorker {
       this.ruleCache = await listAllNotificationRules();
     }
     return this.ruleCache;
+  }
+
+  private pairKey(recipient: string, actor: string): string {
+    return `${recipient}\0${actor}`;
+  }
+
+  private async cachedBlock(
+    recipient: string,
+    actor: string
+  ): Promise<BlockCheckResult> {
+    const key = this.pairKey(recipient, actor);
+    const cached = this.blockCache.get(key);
+    if (cached != null) return { ok: true, blocked: cached };
+    const result = await checkBlockEitherWay(recipient, actor);
+    if (result.ok) this.blockCache.set(key, result.blocked);
+    return result;
+  }
+
+  private async cachedMute(recipient: string, actor: string): Promise<boolean> {
+    const key = this.pairKey(recipient, actor);
+    const cached = this.muteCache.get(key);
+    if (cached != null) return cached;
+    let muted = false;
+    try {
+      const result = await this.client.query(
+        `
+          SELECT 1
+          FROM user_mutes
+          WHERE owner_account_id = $1
+            AND muted_account_id = $2
+          LIMIT 1
+        `,
+        [recipient, actor]
+      );
+      muted = (result.rowCount ?? 0) > 0;
+    } catch (error) {
+      if (!isUndefinedTableError(error)) throw error;
+    }
+    this.muteCache.set(key, muted);
+    return muted;
+  }
+
+  private scarcesDirectory(): ScarcesDirectory {
+    return {
+      ownerByToken: (tokenId) => this.lookupToken(tokenId),
+      creatorByCollection: (collectionId) =>
+        this.lookupCollectionCreator(collectionId),
+    };
+  }
+
+  private async lookupToken(
+    tokenId: string
+  ): Promise<ScarcesTokenRecord | null> {
+    const cached = this.tokenCache.get(tokenId);
+    if (cached !== undefined) return cached;
+    let record: ScarcesTokenRecord | null = null;
+    try {
+      const result = await this.client.query<{
+        owner_id: string | null;
+        collection_id: string | null;
+      }>(
+        `
+          SELECT NULLIF(owner_id, '') AS owner_id,
+                 NULLIF(collection_id, '') AS collection_id
+          FROM scarces_token_owners
+          WHERE token_id = $1
+          LIMIT 1
+        `,
+        [tokenId]
+      );
+      const row = result.rows[0];
+      if (row) {
+        record = {
+          ownerId: normalizeAccountId(row.owner_id),
+          collectionId: normalizeText(row.collection_id),
+        };
+      }
+    } catch (error) {
+      if (!isUndefinedTableError(error)) throw error;
+    }
+    this.tokenCache.set(tokenId, record);
+    return record;
+  }
+
+  private async lookupCollectionCreator(
+    collectionId: string
+  ): Promise<string | null> {
+    const cached = this.collectionCreatorCache.get(collectionId);
+    if (cached !== undefined) return cached;
+    let creator: string | null = null;
+    try {
+      const result = await this.client.query<{ creator_id: string | null }>(
+        `
+          SELECT NULLIF(creator_id, '') AS creator_id
+          FROM scarces_collections_current
+          WHERE collection_id = $1
+          LIMIT 1
+        `,
+        [collectionId]
+      );
+      const id = normalizeAccountId(result.rows[0]?.creator_id ?? null);
+      creator = id && id !== 'unknown' ? id : null;
+    } catch (error) {
+      if (!isUndefinedTableError(error)) throw error;
+    }
+    this.collectionCreatorCache.set(collectionId, creator);
+    return creator;
   }
 
   private async deliverNotification(

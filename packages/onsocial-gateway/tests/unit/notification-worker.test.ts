@@ -10,6 +10,7 @@ import {
   mapRewardsEventNotifications,
   mapScarcesEventNotifications,
   mapSocialSpendNotifications,
+  inboundNotificationSuppressed,
   lookupPriorEndorsementOperation,
   extractReactionTargetPath,
   postSnippetFromValue,
@@ -65,13 +66,37 @@ function makeScarcesEvent(
     seller_id: 'seller.testnet',
     bidder: null,
     winner_id: null,
+    sender_id: null,
+    receiver_id: null,
     account_id: null,
     amount: '500',
     price: '500',
     bid_amount: null,
     app_id: 'portal',
     scarce_contract_id: 'scarces.onsocial.testnet',
+    memo: null,
+    token_ids: null,
+    receivers: null,
+    quantity: null,
     ...overrides,
+  };
+}
+
+function scarcesDirectory(options?: {
+  ownerId?: string | null;
+  collectionId?: string | null;
+  creatorId?: string | null;
+}) {
+  return {
+    async ownerByToken() {
+      return {
+        ownerId: options?.ownerId ?? 'seller.testnet',
+        collectionId: options?.collectionId ?? 'collection-1',
+      };
+    },
+    async creatorByCollection() {
+      return options?.creatorId ?? 'creator.testnet';
+    },
   };
 }
 
@@ -605,63 +630,359 @@ describe('mapBoostEventNotifications', () => {
 });
 
 describe('mapScarcesEventNotifications', () => {
-  it('maps sale and offer events', () => {
-    const sold = mapScarcesEventNotifications({
-      id: 'sc-1',
-      block_height: 400,
-      block_timestamp: '1730000007000000000',
-      receipt_id: 'rcpt-8',
-      event_type: 'SCARCE_UPDATE',
-      operation: 'purchase',
-      author: 'market.testnet',
-      token_id: 'scarce-1',
-      collection_id: 'collection-1',
-      listing_id: 'listing-1',
-      owner_id: 'seller.testnet',
-      creator_id: 'creator.testnet',
-      buyer_id: 'buyer.testnet',
-      seller_id: 'seller.testnet',
-      bidder: null,
-      winner_id: null,
-      account_id: null,
-      amount: '500',
-      price: '500',
-      bid_amount: null,
-      app_id: 'portal',
-      scarce_contract_id: 'scarces.onsocial.testnet',
-    });
+  it('maps a secondary purchase and an offer_made from the contract payload', async () => {
+    // SCARCE_UPDATE purchase — emit_scarce_purchase. No collection_id.
+    const sold = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        id: 'sc-1',
+        operation: 'purchase',
+        author: 'buyer.testnet',
+        collection_id: null,
+        listing_id: null,
+        owner_id: null,
+        creator_id: null,
+        buyer_id: 'buyer.testnet',
+        seller_id: 'seller.testnet',
+        token_id: 'scarce-1',
+        price: '500',
+        amount: null,
+        app_id: 'night-drive',
+      }),
+      scarcesDirectory({ collectionId: 'collection-from-owner' })
+    );
 
-    const offer = mapScarcesEventNotifications({
-      id: 'sc-2',
-      block_height: 401,
-      block_timestamp: '1730000008000000000',
-      receipt_id: 'rcpt-9',
-      event_type: 'OFFER_UPDATE',
-      operation: 'offer_make',
-      author: 'buyer.testnet',
-      token_id: 'scarce-1',
-      collection_id: 'collection-1',
-      listing_id: 'listing-1',
-      owner_id: 'seller.testnet',
-      creator_id: 'creator.testnet',
-      buyer_id: null,
-      seller_id: 'seller.testnet',
-      bidder: 'buyer.testnet',
-      winner_id: null,
-      account_id: 'buyer.testnet',
-      amount: '450',
-      price: '450',
-      bid_amount: '450',
-      app_id: 'portal',
-      scarce_contract_id: 'scarces.onsocial.testnet',
-    });
+    // OFFER_UPDATE offer_made — buyer, token, amount. Owner is not on the event.
+    const offer = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        id: 'sc-2',
+        event_type: 'OFFER_UPDATE',
+        operation: 'offer_made',
+        author: 'buyer.testnet',
+        token_id: 'scarce-1',
+        collection_id: null,
+        listing_id: null,
+        owner_id: null,
+        creator_id: null,
+        buyer_id: 'buyer.testnet',
+        seller_id: null,
+        bidder: null,
+        amount: '450',
+        price: null,
+        bid_amount: null,
+        app_id: null,
+      }),
+      scarcesDirectory({
+        ownerId: 'seller.testnet',
+        collectionId: 'collection-from-owner',
+      })
+    );
 
     expect(sold).toHaveLength(1);
     expect(sold[0]?.notificationType).toBe('scarces_sold');
     expect(sold[0]?.recipient).toBe('seller.testnet');
+    expect(sold[0]?.actor).toBe('buyer.testnet');
+    expect(sold[0]?.appId).toBe('default');
+    expect(sold[0]?.context).toMatchObject({
+      tokenId: 'scarce-1',
+      collectionId: 'collection-from-owner',
+      scarceAppId: 'night-drive',
+      price: '500',
+    });
     expect(offer).toHaveLength(1);
     expect(offer[0]?.notificationType).toBe('scarces_offer');
     expect(offer[0]?.actor).toBe('buyer.testnet');
+    expect(offer[0]?.recipient).toBe('seller.testnet');
+    expect(offer[0]?.appId).toBe('default');
+    expect(offer[0]?.context).toMatchObject({
+      collectionId: 'collection-from-owner',
+      bidAmount: '450',
+    });
+  });
+
+  it('maps auction settlement, accepted offers, and a lazy purchase onto the creator', async () => {
+    const settled = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'auction_settled',
+        author: 'winner.testnet',
+        buyer_id: 'winner.testnet',
+        winner_id: 'winner.testnet',
+        seller_id: 'seller.testnet',
+        collection_id: null,
+        price: '900',
+      }),
+      scarcesDirectory()
+    );
+    const accepted = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        event_type: 'OFFER_UPDATE',
+        operation: 'offer_accepted',
+        author: 'buyer.testnet',
+        buyer_id: 'buyer.testnet',
+        seller_id: 'seller.testnet',
+        collection_id: null,
+        amount: '450',
+        price: '450',
+      }),
+      scarcesDirectory()
+    );
+    const collectionAccepted = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        event_type: 'OFFER_UPDATE',
+        operation: 'collection_offer_accepted',
+        author: 'buyer.testnet',
+        buyer_id: 'buyer.testnet',
+        seller_id: 'seller.testnet',
+        collection_id: 'collection-1',
+        token_id: 'scarce-9',
+        amount: '300',
+        price: '300',
+      })
+    );
+    const lazy = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        event_type: 'LAZY_LISTING_UPDATE',
+        operation: 'purchased',
+        author: 'buyer.testnet',
+        buyer_id: 'buyer.testnet',
+        seller_id: null,
+        creator_id: 'creator.testnet',
+        owner_id: null,
+        token_id: 'lazy-1',
+        listing_id: 'listing-1',
+        price: '100',
+      })
+    );
+
+    expect(settled[0]).toMatchObject({
+      notificationType: 'scarces_sold',
+      recipient: 'seller.testnet',
+      actor: 'winner.testnet',
+      appId: 'default',
+    });
+    expect(settled[0]?.context.collectionId).toBe('collection-1');
+    expect(accepted[0]?.notificationType).toBe('scarces_sold');
+    expect(collectionAccepted[0]).toMatchObject({
+      notificationType: 'scarces_sold',
+      recipient: 'seller.testnet',
+    });
+    expect(lazy[0]).toMatchObject({
+      notificationType: 'scarces_sold',
+      recipient: 'creator.testnet',
+      actor: 'buyer.testnet',
+    });
+  });
+
+  it('resolves collection offers and auction bids to the owner', async () => {
+    const collectionOffer = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        event_type: 'OFFER_UPDATE',
+        operation: 'collection_offer_made',
+        author: 'buyer.testnet',
+        buyer_id: 'buyer.testnet',
+        seller_id: null,
+        owner_id: null,
+        token_id: null,
+        collection_id: 'collection-1',
+        amount: '200',
+        price: null,
+      }),
+      scarcesDirectory({ creatorId: 'creator.testnet' })
+    );
+    const bid = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'auction_bid',
+        author: 'bidder.testnet',
+        bidder: 'bidder.testnet',
+        buyer_id: null,
+        seller_id: null,
+        owner_id: null,
+        collection_id: null,
+        token_id: 'scarce-1',
+        bid_amount: '80',
+        amount: null,
+        price: null,
+      }),
+      scarcesDirectory({
+        ownerId: 'seller.testnet',
+        collectionId: 'from-token',
+      })
+    );
+
+    expect(collectionOffer[0]).toMatchObject({
+      notificationType: 'scarces_offer',
+      recipient: 'creator.testnet',
+      actor: 'buyer.testnet',
+    });
+    expect(bid[0]).toMatchObject({
+      notificationType: 'scarces_offer',
+      recipient: 'seller.testnet',
+      actor: 'bidder.testnet',
+    });
+    expect(bid[0]?.context).toMatchObject({
+      collectionId: 'from-token',
+      bidAmount: '80',
+    });
+  });
+
+  it('maps transfer, gift, airdrop, and a mint to someone else', async () => {
+    const transfer = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'transfer',
+        author: 'sender.testnet',
+        sender_id: 'sender.testnet',
+        receiver_id: 'receiver.testnet',
+        buyer_id: null,
+        seller_id: null,
+        collection_id: null,
+        token_id: 'scarce-1',
+        memo: null,
+        price: null,
+        amount: null,
+      }),
+      scarcesDirectory({ collectionId: 'from-token' })
+    );
+    const gift = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        id: 'sc-gift',
+        operation: 'transfer',
+        author: 'sender.testnet',
+        sender_id: 'sender.testnet',
+        receiver_id: 'receiver.testnet',
+        buyer_id: null,
+        seller_id: null,
+        token_id: 'scarce-2',
+        memo: 'gift',
+        price: null,
+        amount: null,
+      })
+    );
+    const airdrop = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        event_type: 'COLLECTION_UPDATE',
+        operation: 'airdrop',
+        author: 'creator.testnet',
+        buyer_id: null,
+        seller_id: null,
+        collection_id: 'collection-1',
+        token_id: null,
+        token_ids: JSON.stringify(['t1', 't2', 't3']),
+        receivers: JSON.stringify([
+          'alice.testnet',
+          'alice.testnet',
+          'creator.testnet',
+        ]),
+        price: null,
+        amount: null,
+      })
+    );
+    const minted = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        event_type: 'COLLECTION_UPDATE',
+        operation: 'creator_mint',
+        author: 'creator.testnet',
+        receiver_id: 'friend.testnet',
+        buyer_id: null,
+        seller_id: null,
+        collection_id: 'collection-1',
+        token_ids: JSON.stringify(['m1', 'm2']),
+        quantity: 2,
+        price: null,
+        amount: null,
+      })
+    );
+
+    expect(transfer[0]).toMatchObject({
+      notificationType: 'scarces_received',
+      recipient: 'receiver.testnet',
+      actor: 'sender.testnet',
+      appId: 'default',
+      context: {
+        tokenId: 'scarce-1',
+        collectionId: 'from-token',
+        count: 1,
+        gift: false,
+      },
+    });
+    expect(gift[0]?.context).toMatchObject({
+      gift: true,
+      memo: 'gift',
+      count: 1,
+    });
+    expect(airdrop).toHaveLength(1);
+    expect(airdrop[0]).toMatchObject({
+      recipient: 'alice.testnet',
+      actor: 'creator.testnet',
+      context: { count: 2, tokenId: 't1', gift: false },
+    });
+    expect(minted[0]).toMatchObject({
+      notificationType: 'scarces_received',
+      recipient: 'friend.testnet',
+      actor: 'creator.testnet',
+      context: { count: 2, tokenId: 'm1' },
+    });
+  });
+
+  it('skips a purchase the buyer made and a mint or transfer to self', async () => {
+    const purchase = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'purchase',
+        author: 'buyer.testnet',
+        buyer_id: 'buyer.testnet',
+        seller_id: 'seller.testnet',
+      })
+    );
+    expect(
+      purchase.every((row) => row.notificationType !== 'scarces_received')
+    ).toBe(true);
+    expect(purchase[0]?.recipient).toBe('seller.testnet');
+
+    const selfTransfer = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'transfer',
+        author: 'alice.testnet',
+        sender_id: 'alice.testnet',
+        receiver_id: 'alice.testnet',
+        buyer_id: null,
+        seller_id: null,
+      })
+    );
+    const selfMint = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'quick_mint',
+        author: 'alice.testnet',
+        owner_id: 'alice.testnet',
+        buyer_id: null,
+        seller_id: null,
+        token_id: 'q1',
+      })
+    );
+    const selfCreatorMint = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        event_type: 'COLLECTION_UPDATE',
+        operation: 'creator_mint',
+        author: 'alice.testnet',
+        receiver_id: 'alice.testnet',
+        buyer_id: null,
+        seller_id: null,
+      })
+    );
+    expect(selfTransfer).toHaveLength(0);
+    expect(selfMint).toHaveLength(0);
+    expect(selfCreatorMint).toHaveLength(0);
+  });
+
+  it('ignores operation names the contract does not emit', async () => {
+    for (const operation of [
+      'offer_make',
+      'lazy_purchase',
+      'offer_accept',
+      'list',
+    ]) {
+      const notifications = await mapScarcesEventNotifications(
+        makeScarcesEvent({ operation })
+      );
+      expect(notifications).toHaveLength(0);
+    }
   });
 });
 
@@ -762,24 +1083,29 @@ describe('self-notification suppression', () => {
     expect(notifications).toHaveLength(0);
   });
 
-  it('suppresses scarces_sold when buyer is also seller', () => {
-    const notifications = mapScarcesEventNotifications(
+  it('suppresses scarces_sold when buyer is also seller', async () => {
+    const notifications = await mapScarcesEventNotifications(
       makeScarcesEvent({
         seller_id: 'alice.testnet',
         buyer_id: 'alice.testnet',
+        author: 'alice.testnet',
       })
     );
     expect(notifications).toHaveLength(0);
   });
 
-  it('suppresses scarces_offer when bidder is also owner', () => {
-    const notifications = mapScarcesEventNotifications(
+  it('suppresses scarces_offer when the bidder already owns the token', async () => {
+    const notifications = await mapScarcesEventNotifications(
       makeScarcesEvent({
-        operation: 'offer_make',
-        event_type: 'OFFER_UPDATE',
-        owner_id: 'alice.testnet',
+        operation: 'auction_bid',
+        event_type: 'SCARCE_UPDATE',
+        author: 'alice.testnet',
         bidder: 'alice.testnet',
-      })
+        buyer_id: null,
+        seller_id: null,
+        owner_id: null,
+      }),
+      scarcesDirectory({ ownerId: 'alice.testnet' })
     );
     expect(notifications).toHaveLength(0);
   });
@@ -850,11 +1176,61 @@ describe('operation filtering', () => {
     expect(notifications).toHaveLength(0);
   });
 
-  it('ignores unknown scarces operations', () => {
-    const notifications = mapScarcesEventNotifications(
-      makeScarcesEvent({ operation: 'quick_mint' })
+  it('ignores unknown scarces operations', async () => {
+    const notifications = await mapScarcesEventNotifications(
+      makeScarcesEvent({ operation: 'delist' })
     );
     expect(notifications).toHaveLength(0);
+  });
+});
+
+describe('inboundNotificationSuppressed', () => {
+  const open = {
+    async checkBlock() {
+      return { ok: true as const, blocked: false };
+    },
+    async recipientMutesActor() {
+      return false;
+    },
+  };
+
+  it('drops a pair blocked in either direction', async () => {
+    await expect(
+      inboundNotificationSuppressed('bob.testnet', 'alice.testnet', {
+        ...open,
+        async checkBlock() {
+          return { ok: true, blocked: true };
+        },
+      })
+    ).resolves.toBe(true);
+  });
+
+  it('drops a pair the recipient has muted', async () => {
+    await expect(
+      inboundNotificationSuppressed('bob.testnet', 'alice.testnet', {
+        ...open,
+        async recipientMutesActor(recipient, actor) {
+          return recipient === 'bob.testnet' && actor === 'alice.testnet';
+        },
+      })
+    ).resolves.toBe(true);
+  });
+
+  it('keeps a pair that is neither blocked nor muted', async () => {
+    await expect(
+      inboundNotificationSuppressed('bob.testnet', 'Alice.testnet', open)
+    ).resolves.toBe(false);
+  });
+
+  it('retries the batch when the block check is unavailable', async () => {
+    await expect(
+      inboundNotificationSuppressed('bob.testnet', 'alice.testnet', {
+        ...open,
+        async checkBlock() {
+          return { ok: false, unavailable: true };
+        },
+      })
+    ).rejects.toThrow(/block check unavailable/i);
   });
 });
 

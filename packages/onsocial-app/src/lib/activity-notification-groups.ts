@@ -4,10 +4,16 @@ import {
   notificationVerb,
   parseNotificationPostPath,
   parseNotificationReactionPath,
+  scarcesReceivedGroupVerb,
 } from '@/lib/notification-display';
 
 /** Repeated gestures that say the same thing. Mentions and replies stay rows. */
-const GROUP_TYPES = new Set(['reaction', 'repost', 'standing_new']);
+const GROUP_TYPES = new Set([
+  'reaction',
+  'repost',
+  'standing_new',
+  'scarces_received',
+]);
 
 function textField(
   context: Record<string, unknown> | null | undefined,
@@ -20,10 +26,16 @@ function textField(
 }
 
 function gestureTargetKey(
-  notification: Pick<Notification, 'type' | 'context'>
+  notification: Pick<Notification, 'type' | 'context'> & {
+    actor?: string | null;
+  }
 ): string | null {
   const context = notification.context;
   if (notification.type === 'standing_new') return 'standing';
+  if (notification.type === 'scarces_received') {
+    const actor = notification.actor?.trim().toLowerCase();
+    return actor || null;
+  }
   const ref =
     notification.type === 'reaction'
       ? (parseNotificationPostPath(textField(context, 'reactionTargetPath')) ??
@@ -40,7 +52,9 @@ function gestureTargetKey(
  * (a mention, a reply, or a gesture whose target we cannot see).
  */
 export function activityGestureGroupKey(
-  notification: Pick<Notification, 'type' | 'context' | 'createdAt'>
+  notification: Pick<Notification, 'type' | 'context' | 'createdAt'> & {
+    actor?: string | null;
+  }
 ): string | null {
   if (!GROUP_TYPES.has(notification.type)) return null;
   const target = gestureTargetKey(notification);
@@ -51,7 +65,9 @@ export function activityGestureGroupKey(
 
 /** Newest first. Items in a group stay newest first. */
 export function groupActivityNotifications<
-  T extends Pick<Notification, 'type' | 'context' | 'createdAt'>,
+  T extends Pick<Notification, 'type' | 'context' | 'createdAt'> & {
+    actor?: string | null;
+  },
 >(items: readonly T[]): T[][] {
   const groups: T[][] = [];
   const indexByKey = new Map<string, number>();
@@ -94,6 +110,7 @@ export function activityGroupVerb(
 ): string {
   const head = items[0];
   if (!head) return 'activity';
+  if (head.type === 'scarces_received') return scarcesReceivedGroupVerb(items);
   const verb = notificationVerb(head.type, head.context);
   const others = items.length - 1;
   if (others <= 0) return verb;
