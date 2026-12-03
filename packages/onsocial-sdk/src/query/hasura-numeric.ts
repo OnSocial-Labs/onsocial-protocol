@@ -90,12 +90,7 @@ const INTEGER_KEYS = new Set([
   'signalSources',
 ]);
 
-const FLOAT_KEYS = new Set([
-  'amplifyHeat',
-  'heat',
-  'rawHeat',
-  'eventHeat',
-]);
+const FLOAT_KEYS = new Set(['amplifyHeat', 'heat', 'rawHeat', 'eventHeat']);
 
 const SAFE_INT_EXACT = new Set([
   'rank',
