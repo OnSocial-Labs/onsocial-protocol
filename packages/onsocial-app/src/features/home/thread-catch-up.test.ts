@@ -21,6 +21,7 @@ import {
   expandRepliesToTarget,
   readCatchUpBullets,
   requestThreadSummary,
+  type ThreadCatchUpBullet,
 } from '@/features/home/thread-catch-up';
 import {
   THREAD_CATCH_UP_CHIP_CLASS,
@@ -32,14 +33,16 @@ import {
   useThreadCatchUp,
 } from '@/features/home/thread-catch-up-panel';
 
+type RequestThreadSummary = (
+  author: string,
+  postId: string,
+  signal: AbortSignal,
+  viewerAccountId?: string | null
+) => Promise<{ ok: true; bullets: ThreadCatchUpBullet[] } | { ok: false }>;
+
 const { requestThreadSummaryState } = vi.hoisted(() => ({
   requestThreadSummaryState: {
-    actual: null as null | ((
-      author: string,
-      postId: string,
-      signal: AbortSignal,
-      viewerAccountId?: string | null
-    ) => Promise<{ ok: true; bullets: unknown[] } | { ok: false }>),
+    actual: null as null | RequestThreadSummary,
   },
 }));
 
