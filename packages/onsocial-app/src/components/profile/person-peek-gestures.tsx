@@ -29,9 +29,8 @@ export type PersonPeekRelationship = {
 };
 
 /**
- * Peek action row — same verbs/sheets as the face, rem rhythm and one
- * visible label per control. Relationship comes from the peek shell
- * (one read for whisper + acts).
+ * Peek action row — same verbs/sheets and fluid one-line rhythm as the
+ * face. Relationship comes from the peek shell (one read for whisper + acts).
  */
 export function PersonPeekGestures({
   pageAccountId,
