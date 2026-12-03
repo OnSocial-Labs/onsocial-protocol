@@ -339,6 +339,7 @@ export function indexerTimestampMs(
     }
   }
   if (typeof value === 'number' && !Number.isSafeInteger(value)) {
+    if (!Number.isFinite(value)) return 0;
     return indexerTimestampMs(BigInt(Math.trunc(value)).toString());
   }
   return scaleTimestamp(value);

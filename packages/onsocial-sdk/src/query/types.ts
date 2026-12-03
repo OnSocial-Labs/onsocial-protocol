@@ -54,7 +54,7 @@ export interface HashtagCount {
   postCount: number;
   lastBlock: number;
   /** Last mention time — set on `recentMentions`, not the count view. */
-  lastTimestamp?: number;
+  lastTimestamp?: string | number;
 }
 
 /** Row from `ticker_counts` view. */
@@ -62,7 +62,7 @@ export interface TickerCount {
   ticker: string;
   postCount: number;
   lastBlock: number;
-  lastTimestamp?: number;
+  lastTimestamp?: string | number;
 }
 
 /** Row from `place_counts` view. */
@@ -70,7 +70,7 @@ export interface PlaceCount {
   place: string;
   postCount: number;
   lastBlock: number;
-  lastTimestamp?: number;
+  lastTimestamp?: string | number;
 }
 
 export interface GroupConversation {

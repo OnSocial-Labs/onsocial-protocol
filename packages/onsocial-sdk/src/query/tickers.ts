@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
-import { indexerTimestampMs } from './hasura-numeric.js';
+import { hasuraTimestamp } from './hasura-numeric.js';
 import type { TickerCount } from './types.js';
 
 export class TickersQuery {
@@ -71,7 +71,7 @@ export class TickersQuery {
           ticker,
           postCount: 0,
           lastBlock: Number(row.blockHeight) || 0,
-          lastTimestamp: indexerTimestampMs(row.blockTimestamp),
+          lastTimestamp: hasuraTimestamp(row.blockTimestamp),
         });
         if (out.length >= limit) break;
       }

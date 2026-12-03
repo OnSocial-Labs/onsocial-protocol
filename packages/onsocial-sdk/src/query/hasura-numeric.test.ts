@@ -105,6 +105,8 @@ describe('Hasura stringify numeric types', () => {
     expect(compareHasuraInt(later, earlier)).toBe(1);
     expect(indexerTimestampMs(earlier)).toBe(1700000000000);
     expect(indexerTimestampMs(later)).toBe(1700000000000);
+    expect(indexerTimestampMs(Number.NaN)).toBe(0);
+    expect(indexerTimestampMs('')).toBe(0);
   });
 
   it('round-trips safe integers and leaves integer columns as numbers', () => {

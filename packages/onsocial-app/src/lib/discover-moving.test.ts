@@ -156,8 +156,8 @@ describe('discover-moving', () => {
         { accountId: 'alice.near', blockTimestamp: 10 },
       ]),
     ]).toEqual([
-      ['alice.near', 30],
-      ['bob.near', 20],
+      ['alice.near', 30000],
+      ['bob.near', 20000],
     ]);
   });
 
@@ -180,13 +180,13 @@ describe('discover-moving', () => {
         accountId: 'alice.near',
         name: 'Alice',
         avatarUrl: '/a.png',
-        lastPostTimestamp: 30,
+        lastPostTimestamp: 30000,
       },
       {
         accountId: 'bob.near',
         name: 'Bob',
         avatarUrl: '/b.png',
-        lastPostTimestamp: 20,
+        lastPostTimestamp: 20000,
       },
     ]);
   });
@@ -277,8 +277,8 @@ describe('discover-moving', () => {
         2
       )
     ).toEqual([
-      { collectionId: 'dawn', appId: 'radio.near', lastSaleTimestamp: 30 },
-      { collectionId: 'dusk', appId: 'shop.near', lastSaleTimestamp: 20 },
+      { collectionId: 'dawn', appId: 'radio.near', lastSaleTimestamp: 30000 },
+      { collectionId: 'dusk', appId: 'shop.near', lastSaleTimestamp: 20000 },
     ]);
   });
 
@@ -301,7 +301,7 @@ describe('discover-moving', () => {
         1
       )
     ).toEqual([
-      { collectionId: 'dawn', appId: 'radio.near', lastSaleTimestamp: 30 },
+      { collectionId: 'dawn', appId: 'radio.near', lastSaleTimestamp: 30000 },
     ]);
   });
 
@@ -332,9 +332,9 @@ describe('discover-moving', () => {
         3
       )
     ).toEqual([
-      { kind: 'ticker', id: 'social', lastBlock: 1, lastTimestamp: 50 },
-      { kind: 'place', id: 'lisbon', lastBlock: 2, lastTimestamp: 40 },
-      { kind: 'topic', id: 'old', lastBlock: 99, lastTimestamp: 10 },
+      { kind: 'ticker', id: 'social', lastBlock: 1, lastTimestamp: 50000 },
+      { kind: 'place', id: 'lisbon', lastBlock: 2, lastTimestamp: 40000 },
+      { kind: 'topic', id: 'old', lastBlock: 99, lastTimestamp: 10000 },
     ]);
   });
 
