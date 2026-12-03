@@ -15,6 +15,15 @@ export interface OnChainAppRewardConfig {
   dailyCapYocto: bigint;
   rewardPerActionYocto: bigint;
   active: boolean;
+  /** True when chain config was missing and env SOCIAL amounts were used. */
+  envFallback: boolean;
+}
+
+export interface AppRewardYoctoConfig {
+  rewardPerActionYocto: bigint;
+  dailyCapYocto: bigint;
+  /** True when amounts came from env SOCIAL decimals, not a chain view. */
+  envFallback: boolean;
 }
 
 export interface AppCreditHeadroom {
@@ -62,16 +71,56 @@ export function socialDecimalToYocto(amount: string | number): bigint {
   return BigInt(`${intPart}${padded}`);
 }
 
+function envSocialYocto(): {
+  rewardPerActionYocto: bigint;
+  dailyCapYocto: bigint;
+} {
+  return {
+    rewardPerActionYocto: socialDecimalToYocto(config.rewards.messageReward),
+    dailyCapYocto: socialDecimalToYocto(config.rewards.dailyCap),
+  };
+}
+
 function envFallbackConfig(appId: string): OnChainAppRewardConfig | null {
   if (appId !== config.appId && appId !== config.portalRewardsAppId) {
     return null;
   }
   return {
     label: appId,
-    dailyCapYocto: socialDecimalToYocto(config.rewards.dailyCap),
-    rewardPerActionYocto: socialDecimalToYocto(config.rewards.messageReward),
+    ...envSocialYocto(),
     active: true,
+    envFallback: true,
   };
+}
+
+/**
+ * Exact yocto check for one more pending message reward.
+ * Equal to the cap is allowed; one yocto over is blocked.
+ */
+export function pendingMessageExceedsDailyCap(
+  todayCount: number,
+  rewardPerActionYocto: bigint,
+  dailyCapYocto: bigint
+): boolean {
+  return (BigInt(todayCount) + 1n) * rewardPerActionYocto > dailyCapYocto;
+}
+
+/**
+ * On-chain reward and cap in yocto, or env SOCIAL amounts via
+ * socialDecimalToYocto when the chain view is missing.
+ */
+export async function getAppRewardYoctoConfig(
+  appId: string
+): Promise<AppRewardYoctoConfig> {
+  const onChain = await getOnChainAppRewardConfig(appId);
+  if (onChain) {
+    return {
+      rewardPerActionYocto: onChain.rewardPerActionYocto,
+      dailyCapYocto: onChain.dailyCapYocto,
+      envFallback: onChain.envFallback,
+    };
+  }
+  return { ...envSocialYocto(), envFallback: true };
 }
 
 /** Cached on-chain app config (daily_cap, reward_per_action, active). */
@@ -99,6 +148,7 @@ export async function getOnChainAppRewardConfig(
     dailyCapYocto: parseYocto(raw.daily_cap),
     rewardPerActionYocto: parseYocto(raw.reward_per_action),
     active: raw.active ?? false,
+    envFallback: false,
   };
 
   appConfigCache.set(appId, { config: parsed, fetchedAt: Date.now() });

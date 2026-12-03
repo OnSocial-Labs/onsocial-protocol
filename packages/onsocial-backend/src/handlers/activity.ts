@@ -16,6 +16,7 @@ import {
   hasBeenNudged,
   markNudged,
 } from '../db/queries.js';
+import { pendingMessageExceedsDailyCap } from '../services/app-reward-limits.js';
 import { creditReward } from '../services/rewards.js';
 import { logger } from '../logger.js';
 
@@ -110,12 +111,17 @@ async function trackPendingActivity(
     if (Date.now() - lastTime.getTime() < cooldownMs) return;
   }
 
-  // Daily cap (each pending record = one message reward from on-chain config)
+  // Daily cap in exact yocto (each pending row is one message reward).
   const todayCount = await getPendingDailyCount(telegramId);
-  const { messageReward, dailyCap } = await getAppConfig();
-  const messageRewardNum = Number.parseFloat(messageReward);
-  const todayTotal = todayCount * messageRewardNum;
-  if (todayTotal + messageRewardNum > dailyCap) {
+  const { messageReward, dailyCap, rewardPerActionYocto, dailyCapYocto } =
+    await getAppConfig();
+  if (
+    pendingMessageExceedsDailyCap(
+      todayCount,
+      rewardPerActionYocto,
+      dailyCapYocto
+    )
+  ) {
     return;
   }
 
@@ -140,7 +146,6 @@ async function trackPendingActivity(
         `https://t.me/${config.botUsername}?start=link`
       );
 
-      const { messageReward, dailyCap } = await getAppConfig();
       const rateHint =
         messageReward && dailyCap
           ? ` Earn ${messageReward} SOCIAL per message (up to ${dailyCap}/day).`
