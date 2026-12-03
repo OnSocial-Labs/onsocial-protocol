@@ -7,7 +7,6 @@ import {
   formatReputationScore,
   leaderboardHasMorePage,
   formatLeaderboardAmount,
-  leaderboardHeaderYouLine,
   leaderboardPagerProgress,
   leaderboardThumbBlend,
   leaderboardThumbBox,
@@ -195,13 +194,4 @@ describe('leaderboard helpers', () => {
     expect(leaderboardThumbBox(0, [])).toBeNull();
   });
 
-  it('shows your rank in the header only when the pin is hidden', () => {
-    expect(leaderboardHeaderYouLine({ rank: 12, pinVisible: false })).toBe(
-      "You're #12"
-    );
-    expect(leaderboardHeaderYouLine({ rank: 12, pinVisible: true })).toBeNull();
-    expect(
-      leaderboardHeaderYouLine({ rank: null, pinVisible: false })
-    ).toBeNull();
-  });
 });

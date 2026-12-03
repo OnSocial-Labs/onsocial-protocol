@@ -26,9 +26,9 @@ export interface OsAppScreenProps {
   subtitle?: string;
   backFallbackHref?: string;
   /**
-   * Optional header leading control. Studio / composer close uses ×.
-   * Composer-first leave (Post, Messages thread) uses `OsHeaderBack`.
-   * Index leave stays `dockBack` in the summon dock.
+   * Optional header leading control. Overlay / place leave uses leading ‹
+   * (`OsHeaderBack` / `SheetBackButton`). Drawer dismiss stays trailing ×.
+   * Index leave stays `dockBack` with `leading={null}`.
    */
   leading?: ReactNode | null;
   /** Icon actions pinned opposite the back button (e.g. settings). */

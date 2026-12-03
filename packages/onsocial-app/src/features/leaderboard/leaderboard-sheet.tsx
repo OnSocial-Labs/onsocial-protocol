@@ -27,9 +27,9 @@ import Link from 'next/link';
 import {
   Divider,
   FireFillIcon,
-  MultiplyIcon,
   OsIconAction,
   OsPageSheet,
+  SheetBackButton,
   osIconActionGlyphClassName,
 } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
@@ -69,7 +69,6 @@ import {
   LEADERBOARD_PAGE_SIZE,
   LEADERBOARD_TRACKS,
   LEADERBOARD_Z,
-  leaderboardHeaderYouLine,
   leaderboardPrimaryUnit,
   leaderboardPagerProgress,
   leaderboardThumbBlend,
@@ -1233,41 +1232,17 @@ export function LeaderboardSheet({
     () => readLeaderboardTrack(track, cache[track], viewerId),
     [cache, track, viewerId]
   );
-  const { rows, shareViewer, leaderValue } = activeModel;
+  const { rows, leaderValue } = activeModel;
   const pinVisible = pinnedByTrack[track] === true;
   const stickyViewer =
     activeModel.viewerOutside ??
     (pinVisible ? activeModel.viewerInListRow : null);
   const nestedZ = zIndex + 4;
-  const showYouLine = Boolean(shareViewer && isConnected);
   const footerIds = useMemo(
     () => (stickyViewer ? [stickyViewer.accountId] : []),
     [stickyViewer]
   );
   const profiles = usePostAuthorProfiles(footerIds);
-
-  const scrollToViewer = useCallback(() => {
-    const scroller = pageScrollRefs.current[track];
-    if (!scroller) return;
-    const row = viewerRowRefs.current[track];
-    if (row) {
-      scrollRowIntoPage(scroller, row);
-      return;
-    }
-    // Deep boards window the viewer row out — land on its estimated slot so
-    // the window remounts it there (rows share the uniform 76px contract).
-    const index = (rows ?? []).findIndex(
-      (entry) => entry.accountId === viewerId
-    );
-    if (index < 0) return;
-    scroller.scrollTo({
-      top: Math.max(
-        0,
-        (index + 0.5) * LEADERBOARD_ROW_ESTIMATE_PX - scroller.clientHeight / 2
-      ),
-      behavior: leaderboardPagerMotion(),
-    });
-  }, [rows, track, viewerId]);
 
   const stickyFooter =
     stickyViewer && rows && !pageErrors[track] ? (
@@ -1284,11 +1259,6 @@ export function LeaderboardSheet({
         />
       </>
     ) : null;
-
-  const headerYouLine = leaderboardHeaderYouLine({
-    rank: showYouLine && shareViewer ? shareViewer.rank : null,
-    pinVisible: stickyViewer != null,
-  });
 
   const showBoostAction =
     track === 'influence' && isConnected && boostAccountId.length > 0;
@@ -1312,7 +1282,7 @@ export function LeaderboardSheet({
         presentation="appear"
         zIndex={zIndex}
         ariaLabelledBy={titleId}
-        backdropLabel="Close leaderboard"
+        backdropLabel="Back"
         moodId={viewerMoodId ?? undefined}
         moodStyle={viewerMoodStyle}
         panelClassName="leaderboard-page-sheet os-page-chrome-appear"
@@ -1331,32 +1301,17 @@ export function LeaderboardSheet({
           glassScrollElevated={listScrolled}
           moodId={viewerMoodId}
           moodStyle={viewerMoodStyle}
-          leading={null}
+          leading={
+            <SheetBackButton onClick={requestClose} ariaLabel="Back" />
+          }
           heading={
-            <>
-              <h1 id={titleId} className="os-app-screen-title">
-                Leaderboard
-              </h1>
-              {isConnected ? (
-                <p className="os-app-screen-subtitle leaderboard-sheet-subline">
-                  {headerYouLine ? (
-                    <button
-                      type="button"
-                      className="leaderboard-sheet-subline-you is-jump"
-                      onClick={scrollToViewer}
-                    >
-                      {headerYouLine}
-                    </button>
-                  ) : (
-                    <span aria-hidden="true">&nbsp;</span>
-                  )}
-                </p>
-              ) : null}
-            </>
+            <h1 id={titleId} className="os-app-screen-title">
+              Leaderboard
+            </h1>
           }
           actions={
-            <div className="standing-sheet-actions standing-sheet-actions--payout">
-              {showBoostAction ? (
+            showBoostAction ? (
+              <div className="standing-sheet-actions standing-sheet-actions--payout">
                 <OsIconAction
                   ariaLabel={boostAriaLabel}
                   onClick={() => setBoostOpen(true)}
@@ -1366,14 +1321,8 @@ export function LeaderboardSheet({
                     aria-hidden
                   />
                 </OsIconAction>
-              ) : null}
-              <OsIconAction
-                ariaLabel="Close leaderboard"
-                onClick={requestClose}
-              >
-                <MultiplyIcon className="glass-sheet-close-icon" aria-hidden />
-              </OsIconAction>
-            </div>
+              </div>
+            ) : undefined
           }
           toolbar={
             <div className="leaderboard-toolbar">

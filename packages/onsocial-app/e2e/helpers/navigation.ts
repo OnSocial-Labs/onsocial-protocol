@@ -300,9 +300,7 @@ export async function openStandingFromProfile(
 }
 
 export async function closeStandingDrawer(page: Page): Promise<void> {
-  await page
-    .getByRole('button', { name: 'Close Standing', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
 }
 
 export async function openDiscoverFromStandingDrawer(

@@ -87,18 +87,19 @@ describe('DAO org hug drawers', () => {
     expect(proposals).toContain('keepDock');
     expect(proposals).toContain('dockBack');
     expect(proposals).toContain('onDockBack={handleSheetBack}');
-    // List keeps `leading={null}`; detail omits it so the title band paints.
-    expect(proposals).toContain(
-      'leading={inProposalDetail ? undefined : null}'
-    );
+    // Overlay leave: leading ‹ on list + detail; dock Back still keepDock.
+    expect(proposals).toContain('OsHeaderBack');
+    expect(proposals).toContain('onBack={handleSheetBack}');
+    expect(proposals).toContain('ariaLabel="Back"');
     expect(proposals).toContain('Back from proposals');
     expect(proposals).toContain('protocol-proposal-detail-shell');
     expect(globalsCss).toMatch(
       /\.protocol-proposal-detail-shell\s*\{[^}]*padding-top:\s*var\(--os-post-open-pad-top\)/s
     );
     expect(proposals).not.toContain('MultiplyIcon');
-    expect(proposals).not.toContain('ChevronLeftIcon');
-    expect(proposals).not.toContain('OsIconAction');
+    expect(proposals).not.toContain(
+      'leading={inProposalDetail ? undefined : null}'
+    );
   });
 
   it('leaves Edit on portfolio page sheet; Boost on GlassSheet commerce drawer', () => {

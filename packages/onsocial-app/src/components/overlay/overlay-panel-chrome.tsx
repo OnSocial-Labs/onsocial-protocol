@@ -7,7 +7,7 @@ import {
   useOverlayHeaderPortal,
 } from '@/contexts/overlay-chrome-context';
 import { useOverlayDismiss } from '@/contexts/overlay-dismiss-context';
-import { SheetCloseButton } from '@onsocial/ui';
+import { SheetBackButton } from '@onsocial/ui';
 
 export function OverlayPanelChrome({
   ariaTitle,
@@ -22,7 +22,7 @@ export function OverlayPanelChrome({
   /** No visual header — page body is the title (About). */
   hideTitle?: boolean;
   toolbar?: ReactNode;
-  /** Icon actions before close — same cluster as Standing / Boost. */
+  /** Icon actions after the title — tools only (leave is leading ‹). */
   headerActions?: ReactNode;
   scrollBodyRef?: RefObject<HTMLDivElement | null>;
 }) {
@@ -43,11 +43,8 @@ export function OverlayPanelChrome({
     return null;
   }
 
-  const closeControl = (
-    <SheetCloseButton
-      onClick={close}
-      ariaLabel={`Close ${title ?? ariaTitle}`}
-    />
+  const leaveControl = (
+    <SheetBackButton onClick={close} ariaLabel="Back" />
   );
 
   const headerContent = toolbar ? (
@@ -65,13 +62,15 @@ export function OverlayPanelChrome({
     <header className="glass-sheet-header">
       <div className="glass-sheet-header-copy">
         <div className="glass-sheet-header-title-row">
+          {leaveControl}
           <h2 id="overlay-title" className="glass-sheet-header-title">
             {title ?? ariaTitle}
           </h2>
+          {headerActions ? (
           <div className="standing-sheet-actions standing-sheet-actions--payout">
             {headerActions}
-            {closeControl}
           </div>
+          ) : null}
         </div>
       </div>
     </header>

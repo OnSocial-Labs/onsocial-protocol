@@ -12,7 +12,7 @@ import {
 import { OverlayPanelChrome } from '@/components/overlay/overlay-panel-chrome';
 import { useOverlayDismiss } from '@/contexts/overlay-dismiss-context';
 import { OsChipAction } from '@/lib/os-chip-action';
-import { OsSheetAction, OsSheetActions, SheetCloseButton } from '@onsocial/ui';
+import { OsSheetAction, OsSheetActions, SheetBackButton } from '@onsocial/ui';
 
 type EndorsementsHeaderActionState = {
   show: boolean;
@@ -183,15 +183,12 @@ function EndorsementsOverlayChrome({
       toolbar={
         <div className="standing-sheet-header standing-sheet-header--compact">
           <div className="standing-sheet-subject-row">
+            <SheetBackButton onClick={close} ariaLabel="Back" />
             <span className="standing-sheet-subject-name endorsements-sheet-title">
               {title ?? ariaTitle}
             </span>
             <div className="standing-sheet-actions">
               <EndorsementsHeaderActions />
-              <SheetCloseButton
-                onClick={close}
-                ariaLabel={`Close ${title ?? ariaTitle}`}
-              />
             </div>
           </div>
           <div

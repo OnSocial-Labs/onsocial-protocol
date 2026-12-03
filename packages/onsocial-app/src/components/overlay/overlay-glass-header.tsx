@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
-import { SheetCloseButton } from '@onsocial/ui';
+import { SheetBackButton } from '@onsocial/ui';
 import {
   getNetworkStandingHandoffOpenTarget,
   getStandingOpeningFace,
@@ -29,6 +29,7 @@ function StandingHeaderFallback({ onClose }: { onClose: () => void }) {
   return (
     <div className="standing-sheet-header standing-sheet-header--compact overlay-header-fallback">
       <div className="standing-sheet-subject-row">
+        <SheetBackButton onClick={onClose} ariaLabel="Back" />
         {label ? (
           <div className="standing-sheet-subject">
             <span className="standing-sheet-subject-copy">
@@ -45,7 +46,6 @@ function StandingHeaderFallback({ onClose }: { onClose: () => void }) {
         <div className="standing-sheet-actions">
           <span className="standing-sheet-discover-slot" aria-hidden />
           <span className="standing-sheet-discover-slot" aria-hidden />
-          <SheetCloseButton onClick={onClose} ariaLabel="Close Standing" />
         </div>
       </div>
       <div
@@ -65,10 +65,7 @@ function OverlayHeaderFallback({
   hint: OverlayPanelChromeHint;
   onClose: () => void;
 }) {
-  const closeLabel = `Close ${hint.title ?? hint.ariaTitle}`;
-  const closeControl = (
-    <SheetCloseButton onClick={onClose} ariaLabel={closeLabel} />
-  );
+  const leaveControl = <SheetBackButton onClick={onClose} ariaLabel="Back" />;
 
   if (hint.expectsToolbar) {
     const toolbarFallback = panelKey.startsWith('standing:') ? (
@@ -76,13 +73,14 @@ function OverlayHeaderFallback({
     ) : panelKey === 'discover' ? (
       <div className="standing-sheet-header standing-sheet-header--compact discover-sheet-header overlay-header-fallback">
         <div className="discover-sheet-nav-row" aria-hidden>
+          {leaveControl}
           <div className="discover-omni-search" />
-          {closeControl}
         </div>
       </div>
     ) : panelKey === 'feed' ? (
       <div className="standing-sheet-header standing-sheet-header--compact profile-feed-sheet-header overlay-header-fallback">
         <div className="discover-sheet-title-row" aria-hidden>
+          {leaveControl}
           <div className="discover-tab-bar discover-tab-bar--header profile-feed-tab-bar">
             <div className="discover-tab-bar-scroller os-scrollbar-none">
               <span className="standing-row-shimmer profile-feed-tab-fallback-chip" />
@@ -91,14 +89,13 @@ function OverlayHeaderFallback({
               <span className="standing-row-shimmer profile-feed-tab-fallback-chip" />
             </div>
           </div>
-          {closeControl}
         </div>
       </div>
     ) : (
       <div className="standing-sheet-header standing-sheet-header--compact overlay-header-fallback">
         <div className="standing-sheet-subject-row" aria-hidden>
+          {leaveControl}
           <div className="standing-sheet-subject" />
-          <div className="standing-sheet-actions">{closeControl}</div>
         </div>
       </div>
     );
@@ -127,12 +124,10 @@ function OverlayHeaderFallback({
     <header className="glass-sheet-header overlay-header-fallback">
       <div className="glass-sheet-header-copy">
         <div className="glass-sheet-header-title-row">
+          {leaveControl}
           <h2 id="overlay-title" className="glass-sheet-header-title">
             {title}
           </h2>
-          <div className="standing-sheet-actions standing-sheet-actions--payout">
-            {closeControl}
-          </div>
         </div>
       </div>
     </header>

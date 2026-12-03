@@ -24,7 +24,7 @@ import {
 } from './sheet-body-pull.js';
 import { useSheetSurfacePull } from './use-sheet-surface-pull.js';
 import { useOverlayStackZ } from './overlay-stack.js';
-import { MultiplyIcon } from './mage-stroke-icons.js';
+import { ChevronLeftIcon, MultiplyIcon } from './mage-stroke-icons.js';
 import { resolveSheetMood, useMoodTheme } from './mood-theme.js';
 import {
   decideSheetFocusCapture,
@@ -1913,6 +1913,7 @@ export interface SheetCloseButtonProps {
   ref?: Ref<HTMLButtonElement>;
 }
 
+/** Trailing × — drawer / hug / gesture dismiss. */
 export function SheetCloseButton({
   onClick,
   ariaLabel,
@@ -1927,6 +1928,27 @@ export function SheetCloseButton({
       className={className}
     >
       <MultiplyIcon className="glass-sheet-close-icon" aria-hidden />
+    </OsIconAction>
+  );
+}
+
+export type SheetBackButtonProps = SheetCloseButtonProps;
+
+/** Leading ‹ — overlay / place leave (hierarchy back). */
+export function SheetBackButton({
+  onClick,
+  ariaLabel,
+  className,
+  ref,
+}: SheetBackButtonProps) {
+  return (
+    <OsIconAction
+      ref={ref}
+      onClick={onClick}
+      ariaLabel={ariaLabel}
+      className={className}
+    >
+      <ChevronLeftIcon className="glass-sheet-close-icon" aria-hidden />
     </OsIconAction>
   );
 }
