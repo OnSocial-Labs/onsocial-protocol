@@ -4,10 +4,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import {
+  REPLY_PAGE_ERROR,
   REPLY_UNAVAILABLE,
+  REPLY_UNREACHABLE,
   THREAD_CATCH_UP_EMPTY,
   THREAD_CATCH_UP_ERROR,
   catchUpChipVisible,
+  citeNeedsPaging,
   expandRepliesToTarget,
   readCatchUpBullets,
   requestThreadSummary,
@@ -148,6 +151,7 @@ describe('catch up visibility', () => {
         author: 'alice.near',
         postId: 'root-post',
       });
+      expect(init.headers).not.toHaveProperty('X-OnSocial-Viewer');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -163,6 +167,25 @@ function reply(postId: string, blockHeight: number): PostRow {
     blockTimestamp: 1,
   };
 }
+
+describe('citeNeedsPaging', () => {
+  it('focuses the opened post without paging', () => {
+    expect(
+      citeNeedsPaging({
+        replyId: 'root',
+        openedPostId: 'root',
+        paintedReplyIds: ['r1'],
+      })
+    ).toBe(false);
+    expect(
+      citeNeedsPaging({
+        replyId: 'r9',
+        openedPostId: 'root',
+        paintedReplyIds: ['r1'],
+      })
+    ).toBe(true);
+  });
+});
 
 describe('expandRepliesToTarget', () => {
   it('focuses a reply that is already loaded without another page', async () => {
@@ -212,6 +235,32 @@ describe('expandRepliesToTarget', () => {
     });
     expect(result.status).toBe('missing');
     expect(result.replies.map((post) => post.postId)).toEqual(['r1', 'r2']);
+  });
+
+  it('reports a page failure instead of a missing reply', async () => {
+    const fetchPage = vi.fn(async () => {
+      throw new Error('indexer down');
+    });
+    const result = await expandRepliesToTarget({
+      replyId: 'r2',
+      loaded: [reply('r1', 2)],
+      pageSize: 2,
+      fetchPage,
+    });
+    expect(result.status).toBe('error');
+  });
+
+  it('stops after the page budget without calling the reply gone', async () => {
+    const fetchPage = vi.fn(async () => [reply('r2', 3), reply('r3', 4)]);
+    const result = await expandRepliesToTarget({
+      replyId: 'r9',
+      loaded: [reply('r1', 2)],
+      pageSize: 2,
+      maxPages: 1,
+      fetchPage,
+    });
+    expect(result.status).toBe('unreachable');
+    expect(fetchPage).toHaveBeenCalledOnce();
   });
 });
 
@@ -266,10 +315,54 @@ describe('ThreadCatchUpPanel', () => {
         onRetry: () => undefined,
         onCollapse: () => undefined,
         onCite: () => undefined,
-        unavailable: true,
+        citeNote: 'unavailable',
       })
     );
     expect(screen.getByText(REPLY_UNAVAILABLE)).toBeTruthy();
+  });
+
+  it('shows a retry when paging fails and a different note when the walk stops', () => {
+    const onCiteRetry = vi.fn();
+    const { rerender } = render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'ready',
+        bullets: [{ text: 'A point.', replyId: 'r2', author: 'bob.near' }],
+        onRetry: () => undefined,
+        onCollapse: () => undefined,
+        onCite: () => undefined,
+        citeNote: 'error',
+        onCiteRetry,
+      })
+    );
+    expect(screen.getByText(REPLY_PAGE_ERROR)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onCiteRetry).toHaveBeenCalledOnce();
+    rerender(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'ready',
+        bullets: [{ text: 'A point.', replyId: 'r2', author: 'bob.near' }],
+        onRetry: () => undefined,
+        onCollapse: () => undefined,
+        onCite: () => undefined,
+        citeNote: 'unreachable',
+      })
+    );
+    expect(screen.getByText(REPLY_UNREACHABLE)).toBeTruthy();
+    expect(screen.queryByText(REPLY_UNAVAILABLE)).toBeNull();
+  });
+
+  it('shows a spinner on the bullet while its page is loading', () => {
+    render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'ready',
+        bullets: [{ text: 'A point.', replyId: 'r2', author: 'bob.near' }],
+        onRetry: () => undefined,
+        onCollapse: () => undefined,
+        onCite: () => undefined,
+        pendingReplyId: 'r2',
+      })
+    );
+    expect(screen.getByRole('button', { name: 'Opening reply' })).toBeTruthy();
   });
 
   it('shows the empty copy when there are no bullets', () => {

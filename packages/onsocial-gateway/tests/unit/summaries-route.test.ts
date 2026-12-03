@@ -30,6 +30,7 @@ vi.mock('../../src/logger.js', () => ({
 import express from 'express';
 import request from 'supertest';
 import {
+  SUMMARY_VIEWER_HEADER,
   summariesRouter,
   summaryRateLimit,
 } from '../../src/routes/summaries.js';
@@ -73,11 +74,53 @@ describe('POST /summaries/thread', () => {
     });
   });
 
-  it('returns bullets and logs one line without reply text', async () => {
+  it('returns 401 without the service key', async () => {
+    const res = await request(createApp())
+      .post('/summaries/thread')
+      .set(SUMMARY_VIEWER_HEADER, 'alice.near')
+      .send({ author: 'alice.near', postId: 'root-post' });
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe('service_key_required');
+    expect(mockSummarize).not.toHaveBeenCalled();
+  });
+
+  it('returns 401 for a viewer JWT without the service key', async () => {
     const res = await request(
       createApp({ accountId: 'viewer.near', method: 'jwt' })
     )
       .post('/summaries/thread')
+      .set(SUMMARY_VIEWER_HEADER, 'viewer.near')
+      .send({ author: 'alice.near', postId: 'root-post' });
+    expect(res.status).toBe(401);
+    expect(mockSummarize).not.toHaveBeenCalled();
+  });
+
+  it('keeps a separate rate-limit bucket per viewer', async () => {
+    const app = createApp({ accountId: 'onsocial.near', method: 'apikey' });
+    const send = (viewer: string) =>
+      request(app)
+        .post('/summaries/thread')
+        .set(SUMMARY_VIEWER_HEADER, viewer)
+        .send({ author: 'alice.near', postId: 'root-post' });
+    const alice = await send('alice.near');
+    const bob = await send('bob.near');
+    const aliceAgain = await send('alice.near');
+    expect(alice.status).toBe(200);
+    expect(bob.status).toBe(200);
+    expect(alice.headers['x-ratelimit-remaining']).toBe(
+      bob.headers['x-ratelimit-remaining']
+    );
+    expect(Number(aliceAgain.headers['x-ratelimit-remaining'])).toBe(
+      Number(alice.headers['x-ratelimit-remaining']) - 1
+    );
+  });
+
+  it('returns bullets and logs one line without reply text', async () => {
+    const res = await request(
+      createApp({ accountId: 'onsocial.near', method: 'apikey' })
+    )
+      .post('/summaries/thread')
+      .set(SUMMARY_VIEWER_HEADER, 'viewer.near')
       .send({ author: 'Alice.near', postId: 'root-post' });
 
     expect(res.status).toBe(200);
@@ -128,7 +171,9 @@ describe('POST /summaries/thread', () => {
       latencyMs: 1,
       usage: null,
     });
-    const res = await request(createApp())
+    const res = await request(
+      createApp({ accountId: 'onsocial.near', method: 'apikey' })
+    )
       .post('/summaries/thread')
       .send({ author: 'alice.near', postId: 'root-post' });
     expect(res.status).toBe(503);
@@ -146,7 +191,9 @@ describe('POST /summaries/thread', () => {
       latencyMs: 3,
       usage: null,
     });
-    const res = await request(createApp())
+    const res = await request(
+      createApp({ accountId: 'onsocial.near', method: 'apikey' })
+    )
       .post('/summaries/thread')
       .send({ author: 'alice.near', postId: 'root-post' });
     expect(res.status).toBe(403);
@@ -154,7 +201,9 @@ describe('POST /summaries/thread', () => {
   });
 
   it('rejects a missing post id', async () => {
-    const res = await request(createApp())
+    const res = await request(
+      createApp({ accountId: 'onsocial.near', method: 'apikey' })
+    )
       .post('/summaries/thread')
       .send({ author: 'alice.near' });
     expect(res.status).toBe(400);

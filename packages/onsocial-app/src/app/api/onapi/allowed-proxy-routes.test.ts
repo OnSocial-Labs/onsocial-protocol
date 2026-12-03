@@ -14,7 +14,8 @@ describe('OnAPI proxy allowlist', () => {
         (route) =>
           route.method === 'POST' &&
           route.path === 'summaries/thread' &&
-          route.optionalApiKey === true
+          route.optionalApiKey !== true &&
+          route.forwardViewer === true
       )
     ).toBe(true);
   });

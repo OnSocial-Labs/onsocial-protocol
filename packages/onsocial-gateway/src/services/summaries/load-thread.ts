@@ -90,6 +90,34 @@ async function loadPost(
   return data.postsCurrent?.[0] ?? null;
 }
 
+async function loadReplyVisibility(
+  replies: readonly SummarySourcePost[]
+): Promise<Map<string, HasuraPostRow>> {
+  const ids = [...new Set(replies.map((reply) => reply.replyId))];
+  const found = new Map<string, HasuraPostRow>();
+  if (ids.length === 0) return found;
+  const data = await hasura<{ postsCurrent?: HasuraPostRow[] }>(
+    `query SummaryReplyPosts($ids: [String!]!) {
+      postsCurrent(where: { postId: { _in: $ids } }) {
+        accountId
+        postId
+        parentPath
+        groupId
+        isGroupContent
+        audiences
+      }
+    }`,
+    { ids }
+  );
+  for (const row of data.postsCurrent ?? []) {
+    const accountId = row.accountId?.trim() ?? '';
+    const postId = row.postId?.trim() ?? '';
+    if (!accountId || !postId) continue;
+    found.set(`${accountId}\0${postId}`, row);
+  }
+  return found;
+}
+
 function toSource(row: HasuraPostRow): SummarySourcePost {
   return {
     replyId: row.postId?.trim() ?? '',
@@ -163,19 +191,35 @@ export async function loadPublicThread(
     }
   );
 
-  const replies: SummarySourcePost[] = [];
+  const candidates: SummarySourcePost[] = [];
   for (const row of data.threadReplies ?? []) {
-    const reply: SummarySourcePost = {
-      replyId: row.replyId?.trim() ?? '',
-      author: row.replyAuthor?.trim() ?? '',
+    const replyId = row.replyId?.trim() ?? '';
+    const replyAuthor = row.replyAuthor?.trim() ?? '';
+    if (!replyId || !replyAuthor) continue;
+    candidates.push({
+      replyId,
+      author: replyAuthor,
       text: postTextFromValue(row.value),
       blockHeight: heightOf(row.blockHeight),
       groupId: row.groupId,
       parentPath: row.parentPath,
+    });
+  }
+
+  const visibility = await loadReplyVisibility(candidates);
+  const replies: SummarySourcePost[] = [];
+  for (const reply of candidates) {
+    const row = visibility.get(`${reply.author}\0${reply.replyId}`);
+    if (!row) continue;
+    const checked: SummarySourcePost = {
+      ...reply,
+      isGroupContent: row.isGroupContent,
+      groupId: row.groupId ?? reply.groupId,
+      audiences: row.audiences,
+      parentPath: row.parentPath ?? reply.parentPath,
     };
-    if (!reply.replyId || !reply.author) continue;
-    if (!isPublicPersonalPost(reply)) continue;
-    replies.push(reply);
+    if (!isPublicPersonalPost(checked)) continue;
+    replies.push(checked);
   }
 
   return { kind: 'ok', root, replies };

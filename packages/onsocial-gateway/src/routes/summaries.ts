@@ -12,23 +12,56 @@ import {
 
 export const summariesRouter = Router();
 
+/** Set by the app proxy. Trusted only when the service API key authenticated. */
+export const SUMMARY_VIEWER_HEADER = 'x-onsocial-viewer';
+
 const AUTHOR_RE = /^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$|^[a-z0-9]$/;
 const POST_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
+export function requireSummaryServiceKey(req: Request, res: Response): boolean {
+  if (req.auth?.method === 'apikey') return true;
+  res.status(401).json({
+    error: 'Service key required',
+    code: 'service_key_required',
+  });
+  return false;
+}
+
+/** Viewer account from the proxy. Ignored unless the service key is present. */
+export function trustedSummaryViewer(req: Request): string | null {
+  if (req.auth?.method !== 'apikey') return null;
+  const raw = req.headers[SUMMARY_VIEWER_HEADER];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== 'string') return null;
+  const account = value.trim().toLowerCase();
+  return AUTHOR_RE.test(account) ? account : null;
+}
+
 /**
- * Service API keys authenticate the app, not the reader.
- * The shared limiter then keys on IP (or a viewer JWT when one is present).
+ * Service key required. Buckets are per viewer account, or per IP when the
+ * proxy has no viewer. The service key's own account is not the bucket.
  */
 export function summaryRateLimit(
   req: Request,
   res: Response,
   next: NextFunction
 ): void {
-  const auth = req.auth;
-  const useViewerLimit = !auth || auth.method !== 'jwt';
-  if (useViewerLimit) req.auth = undefined;
+  if (!requireSummaryServiceKey(req, res)) return;
+  const saved = req.auth;
+  const viewer = trustedSummaryViewer(req);
+  if (viewer) {
+    req.auth = {
+      accountId: viewer,
+      tier: 'free',
+      method: 'apikey',
+      iat: 0,
+      exp: 0,
+    };
+  } else {
+    req.auth = undefined;
+  }
   void rateLimitMiddleware(req, res, () => {
-    if (useViewerLimit) req.auth = auth;
+    req.auth = saved;
     next();
   });
 }
@@ -67,8 +100,9 @@ function logSummary(
 }
 
 summariesRouter.post('/thread', async (req: Request, res: Response) => {
+  if (!requireSummaryServiceKey(req, res)) return;
   const ref = readThreadRef(req.body);
-  const wallet = req.auth?.method === 'jwt' ? req.auth.accountId : null;
+  const wallet = trustedSummaryViewer(req);
   if (!ref) {
     res
       .status(400)

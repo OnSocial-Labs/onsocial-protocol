@@ -10,8 +10,11 @@ import {
 import { OsChromeWhisper } from '@/components/chrome/os-chrome-whisper';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsChipAction } from '@/lib/os-chip-action';
+import { PulsingDots } from '@onsocial/ui';
 import {
+  REPLY_PAGE_ERROR,
   REPLY_UNAVAILABLE,
+  REPLY_UNREACHABLE,
   THREAD_CATCH_UP_EMPTY,
   THREAD_CATCH_UP_ERROR,
   THREAD_CATCH_UP_REGION_ID,
@@ -36,9 +39,10 @@ export function useThreadCatchUp(input: {
   author: string;
   postId: string;
   enabled: boolean;
+  viewerAccountId?: string | null;
   onOpen?: () => void;
 }) {
-  const { author, postId, enabled, onOpen } = input;
+  const { author, postId, enabled, viewerAccountId, onOpen } = input;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<ThreadCatchUpPhase>('loading');
   const [bullets, setBullets] = useState<ThreadCatchUpBullet[]>([]);
@@ -75,7 +79,8 @@ export function useThreadCatchUp(input: {
       const result = await requestThreadSummary(
         author,
         postId,
-        controller.signal
+        controller.signal,
+        viewerAccountId
       );
       if (requestId !== requestRef.current) return;
       if (!result.ok) {
@@ -89,7 +94,7 @@ export function useThreadCatchUp(input: {
       if (requestId !== requestRef.current) return;
       setPhase('error');
     }
-  }, [author, postId, stop]);
+  }, [author, postId, viewerAccountId, stop]);
 
   const toggle = useCallback(() => {
     if (open) {
@@ -149,14 +154,18 @@ export function ThreadCatchUpPanel({
   onRetry,
   onCollapse,
   onCite,
-  unavailable = false,
+  citeNote = null,
+  pendingReplyId = null,
+  onCiteRetry,
 }: {
   phase: ThreadCatchUpPhase;
   bullets: readonly ThreadCatchUpBullet[];
   onRetry: () => void;
   onCollapse: () => void;
   onCite: (bullet: ThreadCatchUpBullet) => void;
-  unavailable?: boolean;
+  citeNote?: 'unavailable' | 'unreachable' | 'error' | null;
+  pendingReplyId?: string | null;
+  onCiteRetry?: () => void;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -201,8 +210,17 @@ export function ThreadCatchUpPanel({
         startRef.current = null;
       }}
     >
-      {unavailable ? (
+      {citeNote === 'unavailable' ? (
         <OsChromeWhisper role="status">{REPLY_UNAVAILABLE}</OsChromeWhisper>
+      ) : null}
+      {citeNote === 'unreachable' ? (
+        <OsChromeWhisper role="status">{REPLY_UNREACHABLE}</OsChromeWhisper>
+      ) : null}
+      {citeNote === 'error' ? (
+        <div className="thread-catch-up-status">
+          <p>{REPLY_PAGE_ERROR}</p>
+          <OsEmptyAction onClick={onCiteRetry}>Try again</OsEmptyAction>
+        </div>
       ) : null}
       {phase === 'loading' ? (
         <div className="thread-catch-up-shimmer">
@@ -226,21 +244,30 @@ export function ThreadCatchUpPanel({
 
       {phase === 'ready' ? (
         <ul className="thread-catch-up-list">
-          {bullets.slice(0, 3).map((bullet) => (
-            <li
-              key={`${bullet.replyId}:${bullet.text}`}
-              className="thread-catch-up-item"
-            >
-              <span className="thread-catch-up-text">{bullet.text}</span>
-              <button
-                type="button"
-                className="os-surface-chip thread-catch-up-author"
-                onClick={() => onCite(bullet)}
+          {bullets.slice(0, 3).map((bullet) => {
+            const pending = pendingReplyId === bullet.replyId;
+            return (
+              <li
+                key={`${bullet.replyId}:${bullet.text}`}
+                className="thread-catch-up-item"
               >
-                @{bullet.author}
-              </button>
-            </li>
-          ))}
+                <span className="thread-catch-up-text">{bullet.text}</span>
+                <button
+                  type="button"
+                  className="os-surface-chip thread-catch-up-author"
+                  disabled={pending}
+                  aria-busy={pending || undefined}
+                  onClick={() => onCite(bullet)}
+                >
+                  {pending ? (
+                    <PulsingDots size="sm" label="Opening reply" />
+                  ) : (
+                    `@${bullet.author}`
+                  )}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </section>

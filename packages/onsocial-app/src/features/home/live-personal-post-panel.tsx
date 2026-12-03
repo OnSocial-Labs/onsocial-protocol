@@ -55,6 +55,7 @@ import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import {
   catchUpChipVisible,
+  citeNeedsPaging,
   expandRepliesToTarget,
   THREAD_CITE_PAGE_SIZE,
 } from '@/features/home/thread-catch-up';
@@ -556,9 +557,14 @@ export function LivePersonalPostPanel({
     author,
     postId,
     enabled: showCatchUp,
+    viewerAccountId: accountId,
     onOpen: releaseSeatGuard,
   });
-  const [replyUnavailable, setReplyUnavailable] = useState(false);
+  const [citeNote, setCiteNote] = useState<
+    'unavailable' | 'unreachable' | 'error' | null
+  >(null);
+  const [pendingReplyId, setPendingReplyId] = useState<string | null>(null);
+  const lastCiteRef = useRef<{ replyId: string; author: string } | null>(null);
   const sortedReplyRows = useMemo(
     () => sortThreadReplyRows(replyRows, replySort, engagement),
     [replyRows, replySort, engagement]
@@ -1335,65 +1341,87 @@ export function LivePersonalPostPanel({
   }
 
   const focusCitedReply = (bullet: { replyId: string; author: string }) => {
-    setReplyUnavailable(false);
+    setCiteNote(null);
+    lastCiteRef.current = bullet;
     releaseSeatGuard();
-    const painted = replyRows.some(
-      (row) => row.kind === 'post' && row.post.postId === bullet.replyId
+    const paintedReplyIds = replyRows.flatMap((row) =>
+      row.kind === 'post' ? [row.post.postId] : []
     );
-    if (painted) {
+    if (
+      !citeNeedsPaging({
+        replyId: bullet.replyId,
+        openedPostId: postId,
+        paintedReplyIds,
+      })
+    ) {
       threadFocus.requestFocus({
         accountId: bullet.author,
         postId: bullet.replyId,
       });
       return;
     }
+    setPendingReplyId(bullet.replyId);
     void (async () => {
-      const client = createReadOnlyOnSocialClient();
-      const result = await expandRepliesToTarget({
-        replyId: bullet.replyId,
-        loaded: conversation.replies,
-        pageSize: THREAD_CITE_PAGE_SIZE,
-        fetchPage: (cursor) =>
-          client.query.threads.repliesByPath(rootPath, {
-            limit: THREAD_CITE_PAGE_SIZE,
-            ...cursor,
-          }),
-      });
-      if (result.status === 'missing') {
-        setReplyUnavailable(true);
-        return;
-      }
-      if (result.status === 'expanded') {
-        paginatedRef.current = true;
-        hasMoreRepliesRef.current = result.hasMore;
-        setHasMoreReplies(result.hasMore);
-        setConversation((current) => {
-          const seen = new Set(current.replies.map((post) => postKey(post)));
-          const fresh = result.replies.filter(
-            (post) => !seen.has(postKey(post))
-          );
-          return { ...current, replies: [...current.replies, ...fresh] };
+      try {
+        const client = createReadOnlyOnSocialClient();
+        const result = await expandRepliesToTarget({
+          replyId: bullet.replyId,
+          loaded: conversation.replies,
+          pageSize: THREAD_CITE_PAGE_SIZE,
+          fetchPage: (cursor) =>
+            client.query.threads.repliesByPath(rootPath, {
+              limit: THREAD_CITE_PAGE_SIZE,
+              ...cursor,
+            }),
         });
-        setReplyTree((current) => {
-          const seen = new Set(current.map((node) => postKey(node.post)));
-          const fresh = result.replies.filter(
-            (post) => !seen.has(postKey(post))
-          );
-          return [
-            ...current,
-            ...fresh.map((post) =>
-              leafThreadNode(
-                post,
-                personalPostContentPath(post.accountId, post.postId)
-              )
-            ),
-          ];
+        if (result.status === 'error') {
+          setCiteNote('error');
+          return;
+        }
+        if (result.status === 'unreachable') {
+          setCiteNote('unreachable');
+          return;
+        }
+        if (result.status === 'missing') {
+          setCiteNote('unavailable');
+          return;
+        }
+        if (result.status === 'expanded') {
+          paginatedRef.current = true;
+          hasMoreRepliesRef.current = result.hasMore;
+          setHasMoreReplies(result.hasMore);
+          setConversation((current) => {
+            const seen = new Set(current.replies.map((post) => postKey(post)));
+            const fresh = result.replies.filter(
+              (post) => !seen.has(postKey(post))
+            );
+            return { ...current, replies: [...current.replies, ...fresh] };
+          });
+          setReplyTree((current) => {
+            const seen = new Set(current.map((node) => postKey(node.post)));
+            const fresh = result.replies.filter(
+              (post) => !seen.has(postKey(post))
+            );
+            return [
+              ...current,
+              ...fresh.map((post) =>
+                leafThreadNode(
+                  post,
+                  personalPostContentPath(post.accountId, post.postId)
+                )
+              ),
+            ];
+          });
+        }
+        threadFocus.requestFocus({
+          accountId: bullet.author,
+          postId: bullet.replyId,
         });
+      } finally {
+        setPendingReplyId((current) =>
+          current === bullet.replyId ? null : current
+        );
       }
-      threadFocus.requestFocus({
-        accountId: bullet.author,
-        postId: bullet.replyId,
-      });
     })();
   };
 
@@ -1411,10 +1439,15 @@ export function LivePersonalPostPanel({
           bullets={catchUp.bullets}
           onRetry={catchUp.retry}
           onCollapse={() => {
-            setReplyUnavailable(false);
+            setCiteNote(null);
+            setPendingReplyId(null);
             catchUp.collapse();
           }}
-          unavailable={replyUnavailable}
+          citeNote={citeNote}
+          pendingReplyId={pendingReplyId}
+          onCiteRetry={() => {
+            if (lastCiteRef.current) focusCitedReply(lastCiteRef.current);
+          }}
           onCite={focusCitedReply}
         />
       ) : null}

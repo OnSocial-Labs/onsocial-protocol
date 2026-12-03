@@ -199,6 +199,39 @@ test('Catch me up jumps to a reply that was not on the first page', async ({
   ).toHaveClass(/post-thread-item--focus-reply/, { timeout: 10_000 });
 });
 
+test('Catch me up focuses the opened post without calling it missing', async ({
+  page,
+}) => {
+  await stubThread(page, true);
+  await page.route('**/api/onapi/summaries/thread', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        bullets: [
+          {
+            text: 'The original post asked about Friday.',
+            replyId: POST_ID,
+            author: AUTHOR,
+          },
+        ],
+      }),
+    });
+  });
+
+  await gotoApp(page, `/@${AUTHOR}/posts/${POST_ID}`);
+  await dismissNextDevOverlay(page);
+  const chip = page.getByRole('button', { name: 'Catch me up' });
+  await expect(chip).toBeVisible({ timeout: 30_000 });
+  await chip.click();
+  const panel = page.getByRole('region', { name: 'Catch me up' });
+  await panel.getByRole('button', { name: `@${AUTHOR}` }).click();
+  await expect(
+    page.locator(`[data-thread-focus-reply="${POST_ID}"]`)
+  ).toHaveClass(/post-thread-item--focus-reply/, { timeout: 5_000 });
+  await expect(page.getByText('Reply no longer available')).toHaveCount(0);
+});
+
 test('Catch me up stays hidden when the post has no replies', async ({
   page,
 }) => {

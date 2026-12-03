@@ -37,7 +37,24 @@ describe('POST /summaries/thread server fetch', () => {
     vi.unstubAllGlobals();
   });
 
-  async function summarizeFixture(threadSize: number) {
+  function postedIds(modelInput: string): string[] {
+    return modelInput.split('\n').flatMap((line) => {
+      try {
+        const parsed = JSON.parse(line) as { replyId?: string };
+        return typeof parsed.replyId === 'string' ? [parsed.replyId] : [];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  async function summarizeFixture(
+    threadSize: number,
+    visibility?: (replyId: string) => {
+      audiences: string;
+      isGroupContent: boolean;
+    }
+  ) {
     mutable.nearAiApiKey = 'test-key';
     mutable.threadSummaryMaxReplies = THREAD_SUMMARY_REPLY_CAP;
 
@@ -47,7 +64,7 @@ describe('POST /summaries/thread server fetch', () => {
       const target = String(url);
       const payload = JSON.parse(String(init?.body ?? '{}')) as {
         query?: string;
-        variables?: { limit?: number };
+        variables?: { limit?: number; ids?: string[] };
         messages?: Array<{ role?: string; content?: string }>;
       };
 
@@ -70,6 +87,25 @@ describe('POST /summaries/thread server fetch', () => {
         replyLimit = payload.variables?.limit;
         return new Response(
           JSON.stringify({ data: { threadReplies: replyRows(threadSize) } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (query.includes('postsCurrent') && payload.variables?.ids) {
+        const ids = payload.variables.ids as string[];
+        return new Response(
+          JSON.stringify({
+            data: {
+              postsCurrent: ids.map((replyId) => ({
+                accountId: 'bob.near',
+                postId: replyId,
+                parentPath: 'alice.near/post/root',
+                groupId: '',
+                isGroupContent: visibility?.(replyId).isGroupContent ?? false,
+                audiences: visibility?.(replyId).audiences ?? '',
+              })),
+            },
+          }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
@@ -105,14 +141,21 @@ describe('POST /summaries/thread server fetch', () => {
 
     const app = express();
     app.use(express.json());
+    app.use((req, _res, next) => {
+      req.auth = {
+        accountId: 'onsocial.near',
+        method: 'apikey',
+        tier: 'service',
+        iat: 0,
+        exp: 0,
+      };
+      next();
+    });
     app.use('/summaries', summariesRouter);
     const res = await request(app)
       .post('/summaries/thread')
       .send({ author: 'alice.near', postId: 'root' });
-    const ids = [...modelInput.matchAll(/replyId="([^"]+)"/g)].map(
-      (match) => match[1]
-    );
-    return { res, replyLimit, ids };
+    return { res, replyLimit, ids: postedIds(modelInput) };
   }
 
   it('fetches the whole thread from Hasura when it fits under the cap', async () => {
@@ -137,5 +180,22 @@ describe('POST /summaries/thread server fetch', () => {
     expect(ids.at(-1)).toBe(`r${total - 1}`);
     expect(ids).not.toContain('r0');
     expect(ids.length - 1).toBeGreaterThan(CLIENT_REPLY_WINDOW);
+  });
+
+  it('drops replies that are gated or have unreadable audiences', async () => {
+    const { res, ids } = await summarizeFixture(3, (replyId) => {
+      if (replyId === 'r0') {
+        return { audiences: '|standing|', isGroupContent: false };
+      }
+      if (replyId === 'r1') {
+        return { audiences: '[not-json', isGroupContent: false };
+      }
+      return { audiences: '', isGroupContent: false };
+    });
+    expect(res.status).toBe(200);
+    expect(ids).toContain('root');
+    expect(ids).toContain('r2');
+    expect(ids).not.toContain('r0');
+    expect(ids).not.toContain('r1');
   });
 });

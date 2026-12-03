@@ -6,11 +6,30 @@ const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
 export const THREAD_CATCH_UP_ERROR = "Couldn't summarize right now";
 export const THREAD_CATCH_UP_EMPTY = 'Not much to catch up on yet';
 export const REPLY_UNAVAILABLE = 'Reply no longer available';
+export const REPLY_UNREACHABLE = "Couldn't reach that reply";
+export const REPLY_PAGE_ERROR = 'Could not load more replies.';
 export const THREAD_CATCH_UP_REGION_ID = 'thread-catch-up';
 
 /** Same query as load-more, in larger steps so a cited reply is one or two pages away. */
 export const THREAD_CITE_PAGE_SIZE = 100;
-const CITE_PAGE_BUDGET = 40;
+export const CITE_PAGE_BUDGET = 40;
+
+export type CiteExpandStatus =
+  | 'present'
+  | 'expanded'
+  | 'missing'
+  | 'unreachable'
+  | 'error';
+
+/** Opened post and already painted replies focus immediately. */
+export function citeNeedsPaging(input: {
+  replyId: string;
+  openedPostId: string;
+  paintedReplyIds: readonly string[];
+}): boolean {
+  if (input.replyId === input.openedPostId) return false;
+  return !input.paintedReplyIds.includes(input.replyId);
+}
 
 export interface ThreadCatchUpBullet {
   text: string;
@@ -87,8 +106,9 @@ export async function expandRepliesToTarget(input: {
   loaded: readonly PostRow[];
   pageSize: number;
   fetchPage: (cursor: ReplyCursor) => Promise<PostRow[]>;
+  maxPages?: number;
 }): Promise<{
-  status: 'present' | 'expanded' | 'missing';
+  status: CiteExpandStatus;
   replies: PostRow[];
   hasMore: boolean;
 }> {
@@ -105,12 +125,13 @@ export async function expandRepliesToTarget(input: {
   const seen = new Set(
     replies.map((post) => `${post.accountId}\0${post.postId}`)
   );
-  for (let page = 0; page < CITE_PAGE_BUDGET; page += 1) {
+  const maxPages = input.maxPages ?? CITE_PAGE_BUDGET;
+  for (let page = 0; page < maxPages; page += 1) {
     let next: PostRow[];
     try {
       next = await input.fetchPage(replyLoadMoreCursor(replies));
     } catch {
-      return { status: 'missing', replies, hasMore: false };
+      return { status: 'error', replies, hasMore: false };
     }
     const fresh = next.filter((post) => {
       const key = `${post.accountId}\0${post.postId}`;
@@ -125,20 +146,24 @@ export async function expandRepliesToTarget(input: {
     }
     if (!hasMore) return { status: 'missing', replies, hasMore: false };
   }
-  return { status: 'missing', replies, hasMore: true };
+  return { status: 'unreachable', replies, hasMore: true };
 }
 
 export async function requestThreadSummary(
   author: string,
   postId: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  viewerAccountId?: string | null
 ): Promise<{ ok: true; bullets: ThreadCatchUpBullet[] } | { ok: false }> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+  const viewer = viewerAccountId?.trim().toLowerCase();
+  if (viewer) headers['X-OnSocial-Viewer'] = viewer;
   const response = await fetch('/api/onapi/summaries/thread', {
     method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-    },
+    headers,
     body: JSON.stringify({ author, postId }),
     signal,
     cache: 'no-store',

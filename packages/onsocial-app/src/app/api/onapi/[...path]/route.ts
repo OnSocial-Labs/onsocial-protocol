@@ -184,6 +184,19 @@ async function proxyOnApiRequest(
     headers.set('Authorization', authorization);
   } else if (apiKey) {
     headers.set('X-API-Key', apiKey);
+    if (route.forwardViewer) {
+      const viewer = request.headers
+        .get('x-onsocial-viewer')
+        ?.trim()
+        .toLowerCase();
+      if (
+        viewer &&
+        (/^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$/.test(viewer) ||
+          /^[a-z0-9]$/.test(viewer))
+      ) {
+        headers.set('X-OnSocial-Viewer', viewer);
+      }
+    }
   }
 
   if (route.body === 'json') {
