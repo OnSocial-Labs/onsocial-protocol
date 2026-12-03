@@ -15,7 +15,6 @@ import {
   buildDaoSetBoostInfraAuthorityPayload,
   canProposePolicyAction,
   computeRoleWeightApprovalFloor,
-  DAO_FULL_PUBLIC_PERMISSIONS_PRESET,
   DAO_PROPOSE_ALL_PERMISSIONS_PRESET,
   daoConfigFieldsChanged,
   defaultVotePolicyThresholdsEqual,

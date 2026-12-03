@@ -16,10 +16,7 @@ import type {
   GovernanceDaoVotePolicy,
   GovernanceProposal,
 } from '@/features/governance/types';
-import {
-  getDaoProposalKindName,
-  normalizeDaoProposalKind,
-} from '@/features/governance/governance-proposal-kind';
+import { normalizeDaoProposalKind } from '@/features/governance/governance-proposal-kind';
 import { isNearNamedAccountComplete } from '@/lib/portal-near-account';
 import { yoctoToSocial } from '@/lib/near-rpc';
 import { ACTIVE_NEAR_EXPLORER_URL } from '@/lib/portal-config';

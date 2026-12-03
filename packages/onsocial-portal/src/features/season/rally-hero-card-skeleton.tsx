@@ -1,10 +1,7 @@
 import { RallyConnectFooterSkeleton } from '@/features/season/rally-connect-footer-skeleton';
 import { RallyHeroHeaderSkeleton } from '@/features/season/rally-hero-header';
 import type { RallyCollectZonePreview } from '@/features/season/rally-collect-preview';
-import {
-  RallyJoinFooterFrame,
-  RallyJoinFooterSkeleton,
-} from '@/features/season/rally-join-footer-skeleton';
+import { RallyJoinFooterSkeleton } from '@/features/season/rally-join-footer-skeleton';
 import { RallyPersonalZoneSkeleton } from '@/features/season/rally-personal-zone-skeleton';
 import { SeasonRallyMetricsSkeleton } from '@/features/season/season-rally-metrics-skeleton';
 import {

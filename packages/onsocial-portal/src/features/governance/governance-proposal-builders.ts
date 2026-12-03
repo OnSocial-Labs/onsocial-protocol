@@ -2192,16 +2192,8 @@ export function getDaoPolicyActionHint(
   }
 
   if (actionId === 'update_vote_policy') {
-    const currentThresholdLabel = formatDefaultVotePolicyLabel(
-      context?.currentVoteThreshold
-    );
     const nextThresholdLabel = formatDefaultVotePolicyLabel(
       context?.nextVoteThreshold
-    );
-    const currentQuorumLabel = formatDefaultVoteQuorumLabel(
-      context?.currentVoteQuorum ?? '0',
-      context?.councilVotePoolSize ?? null,
-      context?.currentVoteThreshold ?? null
     );
     const nextQuorumLabel = formatDefaultVoteQuorumLabel(
       context?.nextVoteQuorum ?? '0',

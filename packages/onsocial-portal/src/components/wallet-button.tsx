@@ -47,7 +47,6 @@ import {
   profileSocialStandingArrowClass,
   walletMenuActionButtonClass,
 } from '@/components/ui/profile-action-pill';
-import { CompactActionPillPending } from '@/components/ui/profile-social-standing-toggle';
 import { ACTIVE_NEAR_EXPLORER_URL } from '@/lib/near-network';
 import {
   getPublicAppDiscoverUrl,

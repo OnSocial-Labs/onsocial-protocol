@@ -114,7 +114,6 @@ import { warmGuildChannelTitles } from '@/lib/guild-channel-titles';
 import {
   ensurePostPanelChunk,
   threadContentPath,
-  warmDropPanel,
   warmFeedOpenChunks,
   warmQuotesOpen,
   warmThreadOpen,
@@ -2325,9 +2324,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Pop every open place seat, then open the next page. Replacing the
       // only seat copies the underlay, so the Back after that page stays there.
       const popPlaceSeats =
-        typeof window !== 'undefined' &&
-        depth > 0 &&
-        historyHasPlaceLayer();
+        typeof window !== 'undefined' && depth > 0 && historyHasPlaceLayer();
       if (popPlaceSeats) {
         schedulePlaceHistoryGo(-depth, () => {
           setPlaceHistoryTop(null, 0);

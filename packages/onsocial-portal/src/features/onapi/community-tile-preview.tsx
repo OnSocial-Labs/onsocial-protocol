@@ -16,7 +16,6 @@ export function CommunityTilePreview({
     <div className="flex w-[4.5rem] flex-col items-center gap-1.5">
       <div className="flex h-[3.25rem] w-[3.25rem] items-center justify-center overflow-hidden rounded-[0.82rem] border border-border/40 bg-muted/20">
         {showRemote ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={iconUrl}
             alt=""

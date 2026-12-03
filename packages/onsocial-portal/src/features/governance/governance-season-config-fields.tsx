@@ -75,7 +75,6 @@ function isExistingSeasonSelection(
 
 export function SocialSpendSeasonConfigFields({
   draft,
-  baseline,
   chainSeasonIds,
   loading,
   refreshing,
@@ -84,7 +83,6 @@ export function SocialSpendSeasonConfigFields({
   onReload,
   onSelectExistingSeason,
   lookupReady,
-  hasOnChainConfig,
 }: {
   contractId: string;
   draft: SocialSpendSeasonConfigDraft | null;

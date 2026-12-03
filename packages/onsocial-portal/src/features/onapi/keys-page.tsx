@@ -823,7 +823,8 @@ export default function OnApiKeysPage() {
   });
 
   const executeUpgrade = useCallback(async () => {
-    if (!billingReady || !requestedTier) return;
+    const tier = searchParams.get('tier');
+    if (!billingReady || !tier) return;
     setUpgrading(true);
     setError(null);
     try {
@@ -832,7 +833,7 @@ export default function OnApiKeysPage() {
         setUpgrading(false);
         return;
       }
-      const result = await subscribe(token, requestedTier, {
+      const result = await subscribe(token, tier, {
         email: billingEmail.trim(),
         country: billingCountry,
         region: billingRegion,
@@ -857,8 +858,10 @@ export default function OnApiKeysPage() {
     billingCity,
     billingCompanyName,
     billingVatId,
-    requestedTier,
+    searchParams,
     billingReady,
+    setError,
+    setUpgrading,
   ]);
 
   const handleSubscribe = async () => {

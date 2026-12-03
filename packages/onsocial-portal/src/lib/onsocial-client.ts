@@ -16,7 +16,8 @@ export function createPortalOnSocialClient(
 ): OnSocial {
   const network = (config.network ?? readPortalNetwork()) as PortalNearNetwork;
   const profile = portalNetworkProfile(network);
-  const { network: _network, gatewayUrl = profile.apiUrl, ...rest } = config;
+  const { gatewayUrl = profile.apiUrl, ...rest } = config;
+  delete rest.network;
 
   return new OnSocial({
     network,

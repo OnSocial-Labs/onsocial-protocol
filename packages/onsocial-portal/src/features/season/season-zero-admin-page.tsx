@@ -19,11 +19,7 @@ import {
   formatGenesisYoctoAsSocial,
 } from '@/lib/genesis-season';
 import { GOVERNANCE_WALLETS, isGovernanceWallet } from '@/lib/portal-config';
-import {
-  getActiveSeasonPresentation,
-  getSeasonPresentation,
-  seasonApiPath,
-} from '@/lib/active-season';
+import { getSeasonPresentation, seasonApiPath } from '@/lib/active-season';
 import { useSeasonRegistry } from '@/lib/season-registry';
 
 type AdminAction = 'finalize' | 'publish' | null;

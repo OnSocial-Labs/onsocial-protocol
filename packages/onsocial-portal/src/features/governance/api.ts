@@ -100,15 +100,6 @@ async function getVerifiedSignerId(
   return accountId;
 }
 
-async function readJsonResponse<T>(res: Response): Promise<T> {
-  const raw = await res.text();
-  if (!raw.trim()) {
-    throw new Error('Empty response body');
-  }
-
-  return JSON.parse(raw) as T;
-}
-
 import {
   fetchGovernanceFeedCached,
   type GovernanceFeedResponse,

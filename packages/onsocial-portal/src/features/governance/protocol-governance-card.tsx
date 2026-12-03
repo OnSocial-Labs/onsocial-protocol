@@ -1,6 +1,5 @@
 'use client';
 
-import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { cardDividerSection } from '@/components/ui/card-divider';

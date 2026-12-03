@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ProfileAccountSearchPicks,
   profileAccountSearchActive,
@@ -140,17 +140,14 @@ export function ScarceTransferForm({
     };
   }, [item.playable, item.playables, item.tokenId]);
 
-  const footerState = useMemo<CommerceSheetFooterState>(
-    () => ({
-      visible: true,
-      primaryLabel: 'Transfer',
-      primaryPendingLabel: 'Transferring…',
-      canSubmit,
-      pending,
-      disabled: pending || !canSubmit,
-    }),
-    [canSubmit, pending]
-  );
+  const footerState: CommerceSheetFooterState = {
+    visible: true,
+    primaryLabel: 'Transfer',
+    primaryPendingLabel: 'Transferring…',
+    canSubmit,
+    pending,
+    disabled: pending || !canSubmit,
+  };
   useSyncCommerceSheetFooter(footerState, onFooterStateChange);
 
   async function handleSubmit() {

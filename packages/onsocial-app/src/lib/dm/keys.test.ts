@@ -27,7 +27,6 @@ import {
   __peekPendingDmRotationForTests,
   __resetDmKeyMemoryForTests,
   acknowledgeDmRecoveryCode,
-  clearDmKeysLocal,
   ensureDmKeys,
   getStoredDmIdentity,
   hasDmPasskeyEnrolled,
@@ -165,7 +164,9 @@ describe('dm keys bootstrap', () => {
     window.localStorage.setItem(
       `onsocial.app.dm.${ACCOUNT}`,
       JSON.stringify({
-        ...JSON.parse(window.localStorage.getItem(`onsocial.app.dm.${ACCOUNT}`)!),
+        ...JSON.parse(
+          window.localStorage.getItem(`onsocial.app.dm.${ACCOUNT}`)!
+        ),
         passkeyWrapped: {
           ciphertext: 'x',
           nonce: 'y',
@@ -290,7 +291,9 @@ describe('dm keys bootstrap', () => {
     expect(reset.recoveryCode).not.toBe(priorCode);
     expect(hasUnlockedDmKey(ACCOUNT)).toBe(true);
     expect(peekPendingDmRecoveryCode(ACCOUNT)).toBe(reset.recoveryCode);
-    expect(getStoredDmIdentity(ACCOUNT)?.publicKey).toBe(reset.publicKeyEncoded);
+    expect(getStoredDmIdentity(ACCOUNT)?.publicKey).toBe(
+      reset.publicKeyEncoded
+    );
     expect(getStoredDmIdentity(ACCOUNT)?.keysResetAt).toBeTruthy();
     expect(getDmKeysResetAt(ACCOUNT)).toBeTruthy();
     expect(__peekPendingDmRotationForTests(ACCOUNT)).toBeNull();

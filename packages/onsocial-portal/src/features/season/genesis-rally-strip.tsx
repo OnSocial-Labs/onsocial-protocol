@@ -87,10 +87,7 @@ import {
 } from '@/features/season/season-zero-claim-copy';
 import { SeasonRallyPulse } from '@/features/season/season-rally-pulse';
 import { rallyPoolBreakdownVisible } from '@/features/season/rally-pool-breakdown';
-import {
-  RallyJoinFooterFrame,
-  RallyJoinFooterSkeleton,
-} from '@/features/season/rally-join-footer-skeleton';
+import { RallyJoinFooterFrame } from '@/features/season/rally-join-footer-skeleton';
 import {
   RallyJoinActionSection,
   RallyJoinContextBlock,
@@ -109,15 +106,6 @@ import { cn } from '@/lib/utils';
 
 function portalOs() {
   return createPortalOnSocialClient();
-}
-
-function rallyStatusPlaceholder() {
-  return (
-    <Skeleton
-      className="h-3.5 w-[13rem] max-w-full rounded-full bg-foreground/[0.06]"
-      aria-hidden
-    />
-  );
 }
 
 function RallyActionSlot({ children }: { children: ReactNode }) {
@@ -325,7 +313,6 @@ export function GenesisRallyStrip({
     balanceYocto,
     hasLoadedBalance,
     loading: balanceLoading,
-    refresh: refreshBalance,
   } = useSocialWalletBalance(accountId, balanceRefreshKey);
 
   const myStanding = myStandingProp ?? fetchedMyStanding;

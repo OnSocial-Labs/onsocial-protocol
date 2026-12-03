@@ -195,7 +195,7 @@ export function ScarceOffersSheet({
     [
       acceptingBuyer,
       getSigningWallet,
-      item?.tokenId,
+      item,
       loading,
       offers,
       onAccepted,

@@ -108,15 +108,18 @@ export function sanitizePageFace(face: PublicPageConfig['face'] | undefined) {
     return face;
   }
 
+  const faceRecord = {
+    ...(face as PublicPageConfig['face'] & {
+      heroMedia?: unknown;
+    }),
+  };
+  delete faceRecord.heroMedia;
   const {
-    heroMedia: _legacy,
     songId: rawSongId,
     bookId: rawBookId,
     songStart: rawSongStart,
     ...rest
-  } = face as PublicPageConfig['face'] & {
-    heroMedia?: unknown;
-  };
+  } = faceRecord;
   const songId = normalizePinnedDropId(rawSongId);
   const bookId = normalizePinnedDropId(rawBookId);
   const songStart = songId ? normalizeSongStart(rawSongStart) : null;

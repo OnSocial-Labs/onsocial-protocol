@@ -1,5 +1,4 @@
 import type { MaterialisedProfile, ProfileKind } from '@onsocial/sdk';
-import { createPortalServerOnSocialClient } from '@/lib/onsocial-server-client';
 import { createRequestOnSocialClient } from '@/lib/portal-request-client';
 import {
   isProfileSearchQuery,

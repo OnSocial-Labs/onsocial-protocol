@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { ACTIVE_BACKEND_URL } from '@/lib/portal-config';
-import { createPortalServerOnSocialClient } from '@/lib/onsocial-server-client';
 import { createRequestOnSocialClient } from '@/lib/portal-request-client';
 import type { MaterialisedProfile } from '@onsocial/sdk';
 import { normalizeEndorsementTopic } from '@onsocial/sdk';

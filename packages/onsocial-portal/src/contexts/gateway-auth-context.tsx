@@ -74,7 +74,7 @@ export function GatewayAuthProvider({ children }: { children: ReactNode }) {
   const previousAccountIdRef = useRef<string | null>(null);
 
   // Schedule a silent refresh before the access token expires
-  const scheduleRefresh = useCallback((token: string) => {
+  const scheduleRefresh = useCallback(function scheduleRefresh(token: string) {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
 
     const payload = decodePayload(token);

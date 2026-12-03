@@ -1,10 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ChoiceDrawer,
-  type ChoiceOption,
-} from '@onsocial/ui';
+import { ChoiceDrawer, type ChoiceOption } from '@onsocial/ui';
 import type { ComposerDropDraft } from '@/features/guilds/guild-composer-sheet';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import {
@@ -23,12 +20,7 @@ const EMPTY_DROPS: PickerDrop[] = [];
 function DropThumb({ mediaUrl, title }: { mediaUrl?: string; title: string }) {
   if (mediaUrl) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        className="guild-composer-drop-picker-thumb"
-        src={mediaUrl}
-        alt=""
-      />
+      <img className="guild-composer-drop-picker-thumb" src={mediaUrl} alt="" />
     );
   }
   return (
@@ -97,9 +89,7 @@ async function loadAttachableDrops(accountId: string): Promise<PickerDrop[]> {
         title: item.title?.trim() || collectionId || tokenId,
         ...(item.mediaUrl ? { mediaUrl: item.mediaUrl } : {}),
         ...(item.mediumKind ? { mediumKind: item.mediumKind } : {}),
-        ...(item.sourcePostPath
-          ? { sourcePostPath: item.sourcePostPath }
-          : {}),
+        ...(item.sourcePostPath ? { sourcePostPath: item.sourcePostPath } : {}),
         description:
           item.listingKind === 'auction' ? 'Resale · Auction' : 'Resale',
       });
