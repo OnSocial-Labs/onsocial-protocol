@@ -1606,6 +1606,38 @@ fn quick_mint_event(token_id: &str, extra_data: &str) -> ScarcesEvent {
 }
 
 #[test]
+fn collection_source_post_stays_on_template_not_shell_metadata() {
+    let mut tables = Tables::new();
+    let event = ScarcesEvent {
+        id: "r-0-COLLECTION_UPDATE-create".into(),
+        block_height: 22,
+        block_timestamp: 220,
+        receipt_id: "r".into(),
+        event_type: "COLLECTION_UPDATE".into(),
+        operation: "create".into(),
+        author: "alice.near".into(),
+        collection_id: "shell-vs-template".into(),
+        creator_id: "alice.near".into(),
+        price: "1".into(),
+        total_supply: 1,
+        extra_data: r#"{"collection_id":"shell-vs-template","total_supply":1,"remaining":1,"title":"Drop","metadata":"{\"extra\":\"{\\\"sourcePost\\\":{\\\"path\\\":\\\"shell.near/post/1\\\"}}\"}","metadata_template":"{\"title\":\"Drop\",\"extra\":\"{\\\"sourcePost\\\":{\\\"path\\\":\\\"template.near/post/2\\\"}}\"}"}"#.into(),
+        ..Default::default()
+    };
+    apply_collections_current(&mut tables, &event);
+    let changes = tables.to_database_changes();
+
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_collections_current",
+            "shell-vs-template",
+            "source_post_path"
+        ),
+        Some("template.near/post/2")
+    );
+}
+
+#[test]
 fn quick_mint_without_metadata_leaves_source_post_null() {
     let mut tables = Tables::new();
     let event = quick_mint_event(

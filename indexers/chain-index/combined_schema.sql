@@ -925,9 +925,11 @@ CREATE TABLE IF NOT EXISTS scarces_tokens_current (
 );
 
 CREATE INDEX IF NOT EXISTS idx_scarces_tokens_current_source_post
-  ON scarces_tokens_current(source_post_path);
+  ON scarces_tokens_current(source_post_path)
+  WHERE source_post_path IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_scarces_tokens_current_medium_kind
-  ON scarces_tokens_current(medium_kind);
+  ON scarces_tokens_current(medium_kind)
+  WHERE medium_kind IS NOT NULL;
 
 -- Performance indexes
 CREATE INDEX IF NOT EXISTS idx_scarces_events_type ON scarces_events(event_type);

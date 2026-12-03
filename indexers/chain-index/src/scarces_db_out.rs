@@ -904,9 +904,8 @@ fn collection_extra_blob(data: &Value) -> Option<Value> {
 }
 
 fn collection_source_post_path(data: &Value) -> Option<String> {
-    if let Some(path) = source_post_path(data) {
-        return Some(path);
-    }
+    // Template (and top-level extra / extra_json). Shell `metadata.extra` is
+    // a quick_mint path via `source_post_path`, not the drop's source post.
     source_post_path_from_extra(&collection_extra_blob(data)?)
 }
 
