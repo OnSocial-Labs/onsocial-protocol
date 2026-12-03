@@ -10,7 +10,7 @@ import { InlineKeyboard } from 'grammy';
 import type { CommandContext, Context } from 'grammy';
 import { getUserLink } from '../db/queries.js';
 import { viewUserReward, viewContract } from '../services/near.js';
-import { socialDecimalToYocto } from '../services/app-reward-limits.js';
+import { getAppRewardYoctoConfig } from '../services/app-reward-limits.js';
 import { config } from '../config/index.js';
 import { logger } from '../logger.js';
 
@@ -60,7 +60,7 @@ export async function handleBalance(
  * Shared by the /balance command and the cb:balance callback.
  */
 export async function buildBalanceText(accountId: string): Promise<string> {
-  const [reward, appReward, appConfig] = await Promise.all([
+  const [reward, appReward, rewardYocto] = await Promise.all([
     viewUserReward(accountId),
     viewContract<{
       total_earned: string;
@@ -70,20 +70,15 @@ export async function buildBalanceText(accountId: string): Promise<string> {
       account_id: accountId,
       app_id: config.appId,
     }),
-    viewContract<{
-      daily_cap: string;
-      reward_per_action: string;
-      label: string;
-    } | null>('get_app_config', { app_id: config.appId }),
+    getAppRewardYoctoConfig(config.appId),
   ]);
 
-  // On-chain daily cap (source of truth); fall back to local config
-  const dailyCapYocto = appConfig
-    ? BigInt(appConfig.daily_cap)
-    : socialDecimalToYocto(config.rewards.dailyCap);
-  const dailyCap = appConfig
-    ? formatSocial(appConfig.daily_cap)
-    : String(config.rewards.dailyCap);
+  // On-chain daily cap (source of truth); fall back to local config.
+  // Env fallback keeps the raw decimal string; chain caps stay 2-decimal.
+  const dailyCapYocto = rewardYocto.dailyCapYocto;
+  const dailyCap = rewardYocto.envFallback
+    ? String(config.rewards.dailyCap)
+    : formatSocial(rewardYocto.dailyCapYocto.toString());
 
   // User has never been credited
   if (!reward) {
