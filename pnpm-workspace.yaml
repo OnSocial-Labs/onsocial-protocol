@@ -1,6 +1,11 @@
 packages:
   - 'packages/*'
 
+# pnpm 12 ignores package.json#pnpm.overrides. >=4.18.1 is the patched
+# lodash line; 4.17.21 is pulled in by @ref-finance/ref-sdk.
+overrides:
+  lodash: '>=4.18.1'
+
 allowBuilds:
   bufferutil: false
   esbuild: true
