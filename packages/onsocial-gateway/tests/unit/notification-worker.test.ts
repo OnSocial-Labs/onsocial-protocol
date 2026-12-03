@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Client } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
+import * as blocks from '../../src/services/blocks/index.js';
 import { sourcePostPathFromScarceExtra } from '../../src/services/notifications/scarce-token-records.js';
 import {
   NotificationWorker,
@@ -862,6 +863,10 @@ describe('NotificationWorker', () => {
   });
 
   it('reads a post scarce source path from list_native when nothing is listed', async () => {
+    vi.spyOn(blocks, 'checkBlockEitherWay').mockResolvedValue({
+      ok: true,
+      blocked: false,
+    });
     let context: Record<string, unknown> | null = null;
     const query = vi.fn(async (sql: string, params?: unknown[]) => {
       if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
@@ -921,6 +926,10 @@ describe('NotificationWorker', () => {
   });
 
   it('still commits when the source-post table or column is missing', async () => {
+    vi.spyOn(blocks, 'checkBlockEitherWay').mockResolvedValue({
+      ok: true,
+      blocked: false,
+    });
     let context: Record<string, unknown> | null = null;
     const query = vi.fn(async (sql: string, params?: unknown[]) => {
       if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
