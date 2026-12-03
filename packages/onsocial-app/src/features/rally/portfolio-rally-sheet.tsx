@@ -355,7 +355,7 @@ export function PortfolioRallySheet({
         bodyClassName={`profile-support-sheet-body ${osGestureSheetBodyClassName}`}
         header={
           <SheetChromeHeader
-            className="portfolio-support-collect-info-header"
+            variant="title"
             actionsClassName="standing-sheet-actions--payout"
             onClose={requestClose}
             closeAriaLabel="Close rally"
@@ -422,39 +422,39 @@ export function PortfolioRallySheet({
         ) : (
           <OsPageBodyAppear>
             <div className="portfolio-rally-view">
-            {view.body ? (
-              <p className="portfolio-boost-intro">{view.body}</p>
-            ) : null}
+              {view.body ? (
+                <p className="portfolio-boost-intro">{view.body}</p>
+              ) : null}
 
-            {isConnected &&
-            player.phase === 'live' &&
-            !player.joined &&
-            shortfallYocto > 0n ? (
-              <p className="profile-support-error" role="alert">
-                Need {formatSocialCompact(shortfallYocto)} more SOCIAL.
-              </p>
-            ) : null}
+              {isConnected &&
+              player.phase === 'live' &&
+              !player.joined &&
+              shortfallYocto > 0n ? (
+                <p className="profile-support-error" role="alert">
+                  Need {formatSocialCompact(shortfallYocto)} more SOCIAL.
+                </p>
+              ) : null}
 
-            <RallySheetSport rows={player.standingStrip} />
+              <RallySheetSport rows={player.standingStrip} />
 
-            {!player.isPast && pastSeasons.length > 0 ? (
-              <>
-                <Divider variant="item" />
-                <button
-                  type="button"
-                  className="rally-past-entry"
-                  onClick={() => setPastOpen(true)}
-                >
-                  <span className="rally-past-entry-label">Past rallies</span>
-                  {pastHints.hasCollect ? (
-                    <span
-                      className="rally-past-entry-dot"
-                      aria-label="SOCIAL ready to collect from a past rally"
-                    />
-                  ) : null}
-                </button>
-              </>
-            ) : null}
+              {!player.isPast && pastSeasons.length > 0 ? (
+                <>
+                  <Divider variant="item" />
+                  <button
+                    type="button"
+                    className="rally-past-entry"
+                    onClick={() => setPastOpen(true)}
+                  >
+                    <span className="rally-past-entry-label">Past rallies</span>
+                    {pastHints.hasCollect ? (
+                      <span
+                        className="rally-past-entry-dot"
+                        aria-label="SOCIAL ready to collect from a past rally"
+                      />
+                    ) : null}
+                  </button>
+                </>
+              ) : null}
             </div>
           </OsPageBodyAppear>
         )}

@@ -345,7 +345,7 @@ export function PortfolioSupportCollectInfoSheet({
       panelStyle={panelStyle}
       header={
         <SheetChromeHeader
-          className="portfolio-support-collect-info-header"
+          variant="title"
           onClose={requestClose}
           closeAriaLabel="Close support"
         >

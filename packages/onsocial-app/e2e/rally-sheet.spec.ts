@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { seedE2eWallet } from './helpers/collection-page';
+import { expectTitleSheetHeaderClear } from './helpers/title-sheet-header';
 import {
   dismissNextDevOverlay,
   E2E_CHROME_TIMEOUT_MS,
@@ -392,6 +393,8 @@ test.describe('rally sheet', () => {
     await expect(
       sheet.getByRole('button', { name: 'Join · 100 SOCIAL' })
     ).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectTitleSheetHeaderClear(sheet);
     await sheet.screenshot({ path: 'test-results/rally-sheet-join.png' });
   });
 
@@ -416,6 +419,8 @@ test.describe('rally sheet', () => {
     await expect(strip.getByText(`@${account}`)).toBeVisible();
     await expect(strip.locator(`a[href="/@${account}"]`)).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Collect' })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectTitleSheetHeaderClear(sheet);
     await sheet.screenshot({ path: 'test-results/rally-sheet-collect.png' });
   });
 
@@ -500,6 +505,8 @@ test.describe('rally sheet', () => {
     ).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Collect' })).toHaveCount(0);
     await expect(sheet.getByRole('button', { name: /Join/ })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectTitleSheetHeaderClear(sheet);
     await sheet.screenshot({ path: 'test-results/rally-sheet-past.png' });
   });
 });

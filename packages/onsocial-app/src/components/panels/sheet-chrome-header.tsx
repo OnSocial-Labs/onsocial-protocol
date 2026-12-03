@@ -23,13 +23,20 @@ interface SheetChromeHeaderProps {
   actionsClassName?: string;
   /** `undefined` = `.standing-sheet-toolbar-row`; `null` = no wrapper. */
   toolbarClassName?: string | null;
+  /**
+   * `compact` — one nav-band row (screen chrome).
+   * `title` — eyebrow / amount / sub. The row grows; close and back sit
+   * on the amount line. Single-line drawers stay `compact`.
+   */
+  variant?: 'compact' | 'title';
 }
 
 /**
  * One chrome recipe for sheet headers — leading content, trailing actions,
  * leave control, optional toolbar. Always ships `standing-sheet-header--compact`
- * so drawers match screen chrome. Title-centric sheets use `SheetHeader` from
- * @onsocial/ui instead.
+ * so icon hits match screen chrome. `variant="title"` drops the fixed row
+ * height for stacked payout titles. Plain title sheets still use `SheetHeader`
+ * from @onsocial/ui.
  */
 export function SheetChromeHeader({
   children,
@@ -42,6 +49,7 @@ export function SheetChromeHeader({
   rowClassName,
   actionsClassName,
   toolbarClassName,
+  variant = 'compact',
 }: SheetChromeHeaderProps) {
   const leaveBack = Boolean(onClose) && dismiss === 'back';
   const leaveClose = Boolean(onClose) && dismiss === 'close';
@@ -51,8 +59,8 @@ export function SheetChromeHeader({
   return (
     <header
       className={`standing-sheet-header standing-sheet-header--compact${
-        className ? ` ${className}` : ''
-      }`}
+        variant === 'title' ? ' standing-sheet-header--title' : ''
+      }${className ? ` ${className}` : ''}`}
     >
       {showRow ? (
         <div className={rowClassName ?? 'standing-sheet-subject-row'}>
