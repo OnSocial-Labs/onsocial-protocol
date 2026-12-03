@@ -269,9 +269,13 @@ function EditionQueryToken({
     collectionId,
     searchParams.get(COLLECTION_PASS_TOKEN_PARAM)
   );
+  const queryHasToken = searchParams.has(COLLECTION_PASS_TOKEN_PARAM);
   useLayoutEffect(() => {
+    // An overlay open seeds the edition from the href before Next search
+    // params catch up. An empty read must not wipe that seed.
+    if (!queryHasToken) return;
     onToken(token);
-  }, [onToken, token]);
+  }, [onToken, queryHasToken, token]);
   return null;
 }
 

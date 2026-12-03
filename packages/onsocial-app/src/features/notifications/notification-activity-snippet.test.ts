@@ -5,10 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = readFileSync(join(here, 'notification-activity-rows.tsx'), 'utf8');
-const richText = readFileSync(
-  join(here, '../home/post-rich-text.tsx'),
-  'utf8'
-);
+const richText = readFileSync(join(here, '../home/post-rich-text.tsx'), 'utf8');
 const css = readFileSync(join(here, '../../app/globals.css'), 'utf8');
 const badgeCss = readFileSync(
   join(here, 'notification-activity-badges.css'),
@@ -24,7 +21,9 @@ describe('notification activity snippets', () => {
     );
     expect(richText).toContain('interactive = true');
     expect(richText).toContain("as={interactive ? 'a' : 'span'}");
-    expect(richText).toContain('<span key={`m-${index}`} className="os-mention">');
+    expect(richText).toContain(
+      '<span key={`m-${index}`} className="os-mention">'
+    );
   });
 
   it('badges likes, stands, and anniversary on the standing lead', () => {
@@ -46,6 +45,8 @@ describe('notification activity snippets', () => {
     expect(badgeCss).toContain("[data-activity-badge='anniversary']");
     expect(badgeCss).toContain("[data-activity-badge='mention']");
     expect(badgeCss).toContain("[data-activity-badge='sale']");
+    expect(badgeCss).toContain("[data-activity-badge='boost']");
+    expect(badgeCss).toContain('--protocol-amber');
     expect(badgeCss).toContain("[data-activity-badge='proposal']");
     expect(badgeCss).toContain("[data-activity-badge='repost']");
     expect(badgeCss).toContain('stroke-width: 3');
@@ -58,7 +59,9 @@ describe('notification activity snippets', () => {
     expect(rows).toContain('ActivityFeedIdentity');
     expect(rows).toContain('className="post-identity-handle"');
     expect(rows).toContain('<ActivityVerb verb={verb} />');
-    expect(rows).toContain('<ActivityHint place={placeName} snippet={snippet} />');
+    expect(rows).toContain(
+      '<ActivityHint place={placeName} snippet={snippet} />'
+    );
     expect(rows).toContain(
       'className="standing-row-bio notifications-activity-snippet"'
     );

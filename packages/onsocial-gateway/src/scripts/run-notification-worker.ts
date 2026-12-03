@@ -22,6 +22,7 @@ const NOTIFY_TABLES = [
   'rewards_events',
   'boost_events',
   'scarces_events',
+  'social_spend_events',
   'app_notification_events',
 ] as const;
 

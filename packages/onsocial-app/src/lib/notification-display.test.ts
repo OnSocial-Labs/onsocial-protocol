@@ -70,6 +70,9 @@ describe('notification display', () => {
     expect(notificationVerb('boost_reward_claimed')).toBe('boost collected');
     expect(notificationVerb('group_invite')).toBe('invited you');
     expect(notificationVerb('scarces_sold')).toBe('bought this');
+    expect(notificationVerb('royalty_paid')).toBe('paid you a royalty');
+    expect(notificationVerb('signal_profile')).toBe('signaled you');
+    expect(notificationVerb('boost_post')).toBe('amplified your post');
     expect(
       notificationVerb('scarces_received', { gift: false, count: 1 })
     ).toBe('sent you a scarce');
@@ -311,6 +314,27 @@ describe('notification display', () => {
         context: { collectionId: 'night-drive', tokenId: 'scarce-1' },
       })
     ).toBe('/collection/night-drive?t=scarce-1');
+    expect(
+      notificationHref({
+        type: 'royalty_paid',
+        actor: 'buyer.near',
+        context: { collectionId: 'night-drive', tokenId: 's:325' },
+      })
+    ).toBe('/collection/night-drive?t=s%3A325');
+    expect(
+      notificationHref({
+        type: 'boost_post',
+        actor: 'carol.testnet',
+        context: { path: 'alice.testnet/post/9' },
+      })
+    ).toBe('/@alice.testnet/posts/9');
+    expect(
+      notificationHref({
+        type: 'signal_profile',
+        actor: 'carol.testnet',
+        context: { targetId: 'alice.testnet' },
+      })
+    ).toBe('/@carol.testnet');
 
     expect(
       notificationHref({
@@ -563,6 +587,37 @@ describe('notification display', () => {
       placeCollectionId: 'night-drive',
       snippet: '12.00 SOCIAL',
     });
+    expect(
+      notificationDetail({
+        type: 'royalty_paid',
+        context: {
+          collectionId: 'night-drive',
+          amount: '98000000000000000000000',
+          price: '1000000000000000000000000',
+        },
+      })
+    ).toEqual({
+      verb: 'paid you a royalty',
+      placeAccountId: null,
+      placeGroupId: null,
+      placeCollectionId: 'night-drive',
+      snippet: '0.098 NEAR',
+    });
+    expect(
+      notificationDetail({
+        type: 'boost_post',
+        context: {
+          amount: '12000000000000000000',
+          path: 'alice.testnet/post/9',
+        },
+      }).snippet
+    ).toBe('12.00 SOCIAL');
+    expect(
+      notificationDetail({
+        type: 'signal_profile',
+        context: { amount: '12000000000000000000' },
+      }).snippet
+    ).toBe('12.00 SOCIAL');
   });
 
   it('backfills snippet refs only when context has no snippet', () => {
@@ -851,5 +906,35 @@ describe('notification display', () => {
     expect(excluded).not.toContain('endorsement_new');
     expect(excluded).not.toContain('endorsement_supported');
     expect(excluded).not.toContain('profile_supported');
+    expect(excluded).not.toContain('royalty_paid');
+    expect(excluded).not.toContain('boost_post');
+    expect(excluded).not.toContain('signal_profile');
+  });
+
+  it('keeps a booster and a royalty payee on a person row', () => {
+    expect(
+      isSystemNotification({ type: 'boost_post', actor: 'carol.testnet' })
+    ).toBe(false);
+    expect(
+      notificationActivityBadgeKind({
+        type: 'boost_post',
+        actor: 'carol.testnet',
+        context: { path: 'alice.testnet/post/9' },
+      })
+    ).toBe('boost');
+    expect(
+      notificationActivityBadgeKind({
+        type: 'royalty_paid',
+        actor: 'buyer.near',
+        context: {},
+      })
+    ).toBe('sale');
+    expect(
+      notificationActivityBadgeKind({
+        type: 'signal_profile',
+        actor: 'carol.testnet',
+        context: {},
+      })
+    ).toBe('support');
   });
 });

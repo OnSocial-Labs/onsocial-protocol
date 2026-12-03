@@ -13,6 +13,8 @@ const GROUP_TYPES = new Set([
   'repost',
   'standing_new',
   'scarces_received',
+  'boost_post',
+  'signal_profile',
 ]);
 
 function textField(
@@ -32,6 +34,14 @@ function gestureTargetKey(
 ): string | null {
   const context = notification.context;
   if (notification.type === 'standing_new') return 'standing';
+  if (notification.type === 'signal_profile') return 'profile';
+  if (notification.type === 'boost_post') {
+    const ref =
+      parseNotificationPostPath(textField(context, 'path')) ??
+      parseNotificationPostPath(textField(context, 'targetId'));
+    if (!ref) return null;
+    return `${ref.author}/${ref.groupId ?? ''}/${ref.postId}`;
+  }
   if (notification.type === 'scarces_received') {
     const actor = notification.actor?.trim().toLowerCase();
     return actor || null;

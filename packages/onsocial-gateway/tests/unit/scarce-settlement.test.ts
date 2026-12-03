@@ -211,4 +211,119 @@ describe('marketplace settlement sequences', () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]?.notificationType).toBe('scarces_sold');
   });
+
+  it('pays a royalty beside the sale and does not also tell the seller', async () => {
+    const receipt = 'rcpt-royalty';
+    const royalty = {
+      operation: 'royalty_paid' as const,
+      author: 'creator.testnet',
+      creator_id: 'creator.testnet',
+      buyer_id: 'buyer.testnet',
+      seller_id: 'seller.testnet',
+      token_id: 's:325',
+      price: '1000000000000000000000000',
+      amount: '98000000000000000000000',
+      scarce_contract_id: 'scarces.near',
+      app_id: null,
+      collection_id: null,
+    };
+    const purchase = await mapScarcesEventBatch([
+      row({
+        id: 'xfer',
+        operation: 'transfer',
+        receipt_id: receipt,
+        sender_id: 'seller.testnet',
+        receiver_id: 'buyer.testnet',
+        author: 'seller.testnet',
+        memo: MARKETPLACE_SETTLEMENT_MEMOS.purchase,
+        price: null,
+      }),
+      row({
+        id: 'sale',
+        operation: 'purchase',
+        receipt_id: receipt,
+        author: 'buyer.testnet',
+        buyer_id: 'buyer.testnet',
+        seller_id: 'seller.testnet',
+        price: '1000000000000000000000000',
+      }),
+      row({
+        id: 'royalty',
+        receipt_id: receipt,
+        ...royalty,
+      }),
+    ]);
+    expect(purchase.map((note) => note.notificationType).sort()).toEqual([
+      'royalty_paid',
+      'scarces_sold',
+    ]);
+    expect(
+      purchase.find((note) => note.notificationType === 'scarces_sold')
+    ).toMatchObject({
+      recipient: 'seller.testnet',
+      actor: 'buyer.testnet',
+    });
+    expect(
+      purchase.find((note) => note.notificationType === 'royalty_paid')
+    ).toMatchObject({
+      recipient: 'creator.testnet',
+      actor: 'buyer.testnet',
+      context: { amount: '98000000000000000000000', tokenId: 's:325' },
+    });
+
+    const sellerIsPayee = await mapScarcesEventBatch([
+      row({
+        id: 'auction-xfer',
+        operation: 'transfer',
+        receipt_id: 'rcpt-auction-royalty',
+        sender_id: 'seller.testnet',
+        receiver_id: 'buyer.testnet',
+        author: 'seller.testnet',
+        memo: MARKETPLACE_SETTLEMENT_MEMOS.auction,
+        price: null,
+      }),
+      row({
+        id: 'auction',
+        operation: 'auction_settled',
+        receipt_id: 'rcpt-auction-royalty',
+        author: 'buyer.testnet',
+        buyer_id: 'buyer.testnet',
+        winner_id: 'buyer.testnet',
+        seller_id: 'seller.testnet',
+      }),
+      row({
+        id: 'auction-royalty',
+        receipt_id: 'rcpt-auction-royalty',
+        ...royalty,
+        author: 'seller.testnet',
+        creator_id: 'seller.testnet',
+      }),
+    ]);
+    expect(sellerIsPayee.map((note) => note.notificationType)).toEqual([
+      'scarces_sold',
+    ]);
+    expect(sellerIsPayee[0]?.recipient).toBe('seller.testnet');
+  });
+});
+
+describe('royalty event fields', () => {
+  it('matches emit_royalty_paid and the seller skip on an external purchase', () => {
+    const events = contract('contracts/scarces-onsocial/src/events/scarce.rs');
+    expect(events).toContain('pub fn emit_royalty_paid');
+    expect(events).toContain('.field("creator_id", e.recipient_id)');
+    expect(events).toContain('.field("buyer_id", e.buyer_id)');
+    expect(events).toContain('.field("seller_id", e.seller_id)');
+    expect(events).toContain('.field("token_id", e.token_id)');
+    expect(events).toContain('.field("price", e.sale_price)');
+    expect(events).toContain('.field("amount", e.amount)');
+    expect(
+      contract('contracts/scarces-onsocial/src/sale/purchase.rs')
+    ).toContain('recipient_id != &seller_id');
+    expect(
+      contract('contracts/scarces-onsocial/src/fees/routing.rs')
+    ).toContain('emit_royalty_paid');
+    expect(
+      contract('contracts/scarces-onsocial/src/sale/auction.rs')
+    ).toContain('settle_secondary_sale');
+  });
 });

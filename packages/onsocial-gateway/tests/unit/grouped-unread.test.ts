@@ -80,6 +80,49 @@ describe('countGroupedNotificationGestures', () => {
     expect(count).toBe(4);
   });
 
+  it('counts one amplify per post per day and one signal per day', () => {
+    const count = countGroupedNotificationGestures([
+      row({
+        type: 'boost_post',
+        createdAt: '2026-09-10T11:00:00.000Z',
+        actor: 'carol.testnet',
+        context: { path: 'alice.testnet/post/9' },
+      }),
+      row({
+        type: 'boost_post',
+        createdAt: '2026-09-10T09:00:00.000Z',
+        actor: 'erin.testnet',
+        context: { targetId: 'alice.testnet/post/9' },
+      }),
+      row({
+        type: 'boost_post',
+        createdAt: '2026-09-10T08:00:00.000Z',
+        context: { path: 'alice.testnet/post/3' },
+      }),
+      row({
+        type: 'signal_profile',
+        createdAt: '2026-09-10T07:00:00.000Z',
+        actor: 'dave.testnet',
+      }),
+      row({
+        type: 'signal_profile',
+        createdAt: '2026-09-10T06:00:00.000Z',
+        actor: 'erin.testnet',
+      }),
+      row({
+        type: 'royalty_paid',
+        createdAt: '2026-09-10T05:00:00.000Z',
+        context: { tokenId: 's:1' },
+      }),
+      row({
+        type: 'royalty_paid',
+        createdAt: '2026-09-10T04:00:00.000Z',
+        context: { tokenId: 's:2' },
+      }),
+    ]);
+    expect(count).toBe(5);
+  });
+
   it('splits a UTC day when the viewer offset crosses midnight', () => {
     const rows = [
       row({
@@ -108,7 +151,11 @@ describe('groupedUnreadCountQuery', () => {
     });
     expect(query.text).toContain('SELECT COUNT(*)::int AS unread');
     expect(query.text).toContain("'scarces_received'");
+    expect(query.text).toContain("'boost_post'");
+    expect(query.text).toContain("'signal_profile'");
     expect(query.text).toContain("THEN 'standing'");
+    expect(query.text).toContain("THEN 'profile'");
+    expect(query.text).toContain("context->>'targetId'");
     expect(query.text).toContain('make_interval');
     expect(query.text).not.toContain('LIMIT');
     expect(query.text).not.toContain('OFFSET');

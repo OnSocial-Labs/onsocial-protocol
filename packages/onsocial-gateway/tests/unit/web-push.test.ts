@@ -276,6 +276,38 @@ describe('buildWebPushPayload', () => {
       context: { tokenId: 'scarce-1', collectionId: 'night-drive' },
     });
     expect(sold.tag).toBe('onsocial:scarces_sold:scarce-1');
+    const royalty = buildWebPushPayload({
+      id: 'd',
+      recipient: 'creator.near',
+      actor: 'buyer.near',
+      notification_type: 'royalty_paid',
+      context: { tokenId: 's:325', collectionId: 'night-drive' },
+    });
+    expect(royalty.tag).toBe('onsocial:royalty_paid:s:325');
+    expect(royalty.title).toBe('buyer.near');
+    expect(royalty.body).toBe('paid you a royalty');
+    expect(royalty.url).toBe('/collection/night-drive?t=s%3A325');
+    const boost = buildWebPushPayload({
+      id: 'e',
+      recipient: 'alice.near',
+      actor: 'carol.near',
+      notification_type: 'boost_post',
+      context: { path: 'alice.near/post/9', amount: '12000000000000000000' },
+    });
+    expect(boost.tag).toBe('onsocial:boost_post:alice.near//9');
+    expect(boost.title).toBe('carol.near');
+    expect(boost.body).toBe('amplified your post');
+    expect(boost.url).toBe('/@alice.near/posts/9');
+    const signal = buildWebPushPayload({
+      id: 'f',
+      recipient: 'alice.near',
+      actor: 'dave.near',
+      notification_type: 'signal_profile',
+      context: { targetId: 'alice.near' },
+    });
+    expect(signal.tag).toBe('onsocial:signal_profile:profile');
+    expect(signal.body).toBe('signaled you');
+    expect(signal.url).toBe('/@dave.near');
     expect(sold.renotify).toBe(false);
 
     const gift = buildWebPushPayload({

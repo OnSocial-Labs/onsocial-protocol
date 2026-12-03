@@ -178,6 +178,47 @@ describe('groupActivityNotifications', () => {
     expect(activityGroupVerb(groups[1])).toBe('sent you a scarce');
   });
 
+  it('folds same-day amplifies of one post and signals of one profile', () => {
+    const groups = groupActivityNotifications([
+      row({
+        id: 'boost-2',
+        type: 'boost_post',
+        actor: 'carol.testnet',
+        createdAt: '2026-09-10T11:00:00.000Z',
+        context: { path: 'alice.testnet/post/9' },
+      }),
+      row({
+        id: 'signal',
+        type: 'signal_profile',
+        actor: 'dave.testnet',
+        createdAt: '2026-09-10T10:00:00.000Z',
+        context: { targetId: 'alice.testnet' },
+      }),
+      row({
+        id: 'boost-1',
+        type: 'boost_post',
+        actor: 'erin.testnet',
+        createdAt: '2026-09-10T09:00:00.000Z',
+        context: { targetId: 'alice.testnet/post/9' },
+      }),
+      row({
+        id: 'royalty',
+        type: 'royalty_paid',
+        actor: 'buyer.testnet',
+        createdAt: '2026-09-10T08:00:00.000Z',
+        context: { tokenId: 's:325', amount: '1' },
+      }),
+    ]);
+    expect(groups.map((group) => group.map((item) => item.id))).toEqual([
+      ['boost-2', 'boost-1'],
+      ['signal'],
+      ['royalty'],
+    ]);
+    expect(activityGroupVerb(groups[0])).toBe(
+      'and 1 other amplified your post'
+    );
+  });
+
   it('keeps a single gesture on its own verb', () => {
     expect(
       activityGroupVerb([

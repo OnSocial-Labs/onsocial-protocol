@@ -375,6 +375,10 @@ export function pushNotificationVerb(
       return 'supported your endorsement';
     case 'profile_supported':
       return 'supported you';
+    case 'signal_profile':
+      return 'signaled you';
+    case 'boost_post':
+      return 'amplified your post';
     case 'dm':
       return 'sent a private message';
     case 'group_invite':
@@ -406,6 +410,8 @@ export function pushNotificationVerb(
       return 'voted on your proposal';
     case 'scarces_sold':
       return 'bought this';
+    case 'royalty_paid':
+      return 'paid you a royalty';
     case 'scarces_offer':
       return 'made an offer';
     case 'scarces_received':
@@ -527,6 +533,7 @@ export function pushNotificationUrl(row: {
 
   if (
     type === 'scarces_sold' ||
+    type === 'royalty_paid' ||
     type === 'scarces_offer' ||
     type === 'scarces_received'
   ) {
@@ -541,7 +548,18 @@ export function pushNotificationUrl(row: {
     }
   }
 
-  if (type.startsWith('boost_')) {
+  if (type === 'boost_post') {
+    const fromPath =
+      parsePushPostPath(textField(context, 'path')) ??
+      parsePushPostPath(textField(context, 'targetId'));
+    if (fromPath) {
+      return fromPath.groupId
+        ? `/groups/${encodeURIComponent(fromPath.groupId)}/posts/${encodeURIComponent(fromPath.author)}/${encodeURIComponent(fromPath.postId)}`
+        : `/@${encodeURIComponent(fromPath.author)}/posts/${encodeURIComponent(fromPath.postId)}`;
+    }
+  }
+
+  if (type.startsWith('boost_') && type !== 'boost_post') {
     const recipient = row.recipient?.trim();
     if (recipient) {
       return `/@${encodeURIComponent(recipient)}?sheet=boost`;
@@ -688,14 +706,28 @@ export function pushCollapseTag(row: NotificationRow): string {
       (actor || 'dm');
   } else if (type === 'scarces_received') {
     target = actor || 'sender';
-  } else if (type === 'scarces_sold' || type === 'scarces_offer') {
+  } else if (
+    type === 'scarces_sold' ||
+    type === 'scarces_offer' ||
+    type === 'royalty_paid'
+  ) {
     target =
       textField(context, 'tokenId') ??
       textField(context, 'collectionId') ??
       textField(context, 'listingId') ??
       'scarce';
-  } else if (type === 'standing_new' || type === 'profile_supported') {
+  } else if (
+    type === 'standing_new' ||
+    type === 'profile_supported' ||
+    type === 'signal_profile'
+  ) {
     target = 'profile';
+  } else if (type === 'boost_post') {
+    const postPath =
+      textField(context, 'path') ?? textField(context, 'targetId');
+    target =
+      postCollapseTarget('repost', postPath ? { path: postPath } : context) ??
+      'post';
   } else if (
     type === 'reply' ||
     type === 'quote' ||
@@ -745,7 +777,7 @@ export function buildWebPushPayload(row: NotificationRow): WebPushPayload {
   if (type.startsWith('reward_') || type === 'season_claim_open') {
     return { title: 'Collect', ...shared };
   }
-  if (type.startsWith('boost_')) {
+  if (type.startsWith('boost_') && type !== 'boost_post') {
     return { title: 'Boost', ...shared };
   }
   const actor = row.actor?.trim() || 'Someone';

@@ -858,7 +858,11 @@ function scarceNotification(
   input: {
     recipient: string;
     actor: string;
-    notificationType: 'scarces_sold' | 'scarces_offer' | 'scarces_received';
+    notificationType:
+      | 'scarces_sold'
+      | 'scarces_offer'
+      | 'scarces_received'
+      | 'royalty_paid';
     context: Record<string, unknown>;
   }
 ): NotificationInsert | null {
@@ -1098,6 +1102,45 @@ async function mapScarcesReceived(
   return [];
 }
 
+/**
+ * One royalty share on a secondary settlement. `creator_id` is the payee
+ * (`emit_royalty_paid` writes the recipient there). The seller already gets
+ * `scarces_sold` for the same receipt, including when they are also in the
+ * royalty map (`settle_secondary_sale` emits both). The buyer is the actor.
+ */
+async function mapScarcesRoyalty(
+  row: ScarcesEventRow,
+  directory: ScarcesDirectory
+): Promise<NotificationInsert[]> {
+  const recipient = normalizeAccountId(row.creator_id);
+  const seller = normalizeAccountId(row.seller_id);
+  const actor = normalizeAccountId(row.buyer_id);
+  if (!recipient || !actor || recipient === actor) return [];
+  if (seller && recipient === seller) return [];
+
+  const amount = normalizeText(row.amount);
+  if (!amount || amount === '0') return [];
+
+  const tokenId = firstTokenId(row);
+  const collectionId = await collectionForToken(row, tokenId, directory);
+  const notification = scarceNotification(row, {
+    recipient,
+    actor,
+    notificationType: 'royalty_paid',
+    context: {
+      operation: 'royalty_paid',
+      tokenId,
+      collectionId,
+      amount,
+      price: normalizeText(row.price),
+      scarceContractId: normalizeText(row.scarce_contract_id),
+      buyerId: actor,
+      sellerId: seller,
+    },
+  });
+  return notification ? [notification] : [];
+}
+
 export async function mapScarcesEventNotifications(
   row: ScarcesEventRow,
   directory: ScarcesDirectory = NO_SCARCES_DIRECTORY
@@ -1118,6 +1161,9 @@ export async function mapScarcesEventNotifications(
     operation === 'quick_mint'
   ) {
     return mapScarcesReceived(row, operation, directory);
+  }
+  if (operation === 'royalty_paid') {
+    return mapScarcesRoyalty(row, directory);
   }
   return [];
 }
@@ -1366,7 +1412,8 @@ async function resolveOwnerAccountId(
 export function mapBoostEventNotifications(
   _row: BoostEventRow
 ): NotificationInsert[] {
-  // Own boost taps — toast + boost sheet already confirmed. Activity is inbound only.
+  // Lock, extend, claim, and credit events are the viewer's own taps.
+  // A post amplify is social-spend `boost_post`, not a row in this table.
   return [];
 }
 
@@ -1423,6 +1470,48 @@ export function mapSocialSpendNotifications(
         amount: normalizeText(row.amount),
         targetId: normalizeText(row.target_id),
         targetAccount: normalizeText(recipient),
+      },
+    });
+    return notification ? [notification] : [];
+  }
+
+  if (action === 'signal_profile') {
+    const targetType = normalizeText(row.target_type);
+    if (targetType && targetType !== 'profile') return [];
+    const recipient = row.recipient_id || row.target_id || '';
+    const notification = buildNotification(row, {
+      recipient,
+      actor,
+      appId: 'default',
+      notificationType: 'signal_profile',
+      sourceContract: 'social-spend',
+      context: {
+        amount: normalizeText(row.amount),
+        targetId: normalizeText(row.target_id),
+        targetAccount: normalizeText(recipient),
+        targetType: 'profile',
+        spendAppId: normalizeText(row.app_id),
+      },
+    });
+    return notification ? [notification] : [];
+  }
+
+  if (action === 'boost_post') {
+    const targetType = normalizeText(row.target_type);
+    if (targetType && targetType !== 'post') return [];
+    const postPath = normalizeText(row.target_id);
+    const notification = buildNotification(row, {
+      recipient: row.recipient_id ?? '',
+      actor,
+      appId: 'default',
+      notificationType: 'boost_post',
+      sourceContract: 'social-spend',
+      context: {
+        amount: normalizeText(row.amount),
+        targetId: postPath,
+        path: postPath,
+        targetType: 'post',
+        spendAppId: normalizeText(row.app_id),
       },
     });
     return notification ? [notification] : [];

@@ -74,6 +74,11 @@
   color: #64748b;
 }
 
+.standing-row-avatar-badge:has([data-activity-badge='boost']),
+.notifications-activity-badge--boost {
+  color: var(--protocol-amber, #f5a524);
+}
+
 .notifications-activity-badge--anniversary .notifications-activity-badge-icon,
 .notifications-activity-badge--endorse .notifications-activity-badge-icon {
   width: 0.8rem;
