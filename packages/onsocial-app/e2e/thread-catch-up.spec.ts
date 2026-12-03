@@ -232,6 +232,50 @@ test('Catch me up focuses the opened post without calling it missing', async ({
   await expect(page.getByText('Reply no longer available')).toHaveCount(0);
 });
 
+test('Catch me up opens from the in-app post sheet', async ({ page }) => {
+  await stubThread(page, true);
+  await page.route('**/api/onapi/summaries/thread', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        bullets: [
+          {
+            text: 'Bob wants to ship Friday.',
+            replyId: 'reply-one',
+            author: 'bob.near',
+          },
+        ],
+      }),
+    });
+  });
+
+  await gotoApp(page, '/home');
+  await dismissNextDevOverlay(page);
+  const card = page
+    .locator('.home-feed-list article')
+    .filter({ hasText: 'Should we ship the summary on Friday?' })
+    .first();
+  await card.waitFor({ state: 'visible', timeout: 30_000 });
+  await card
+    .getByRole('link', { name: 'Open post' })
+    .first()
+    .dispatchEvent('click');
+
+  const sheet = page.locator('.post-thread-sheet-panel');
+  await expect(sheet).toBeVisible({ timeout: 10_000 });
+  await expect(sheet.getByRole('button', { name: 'Back' })).toBeVisible();
+  const chip = sheet.getByRole('button', { name: 'Catch me up' });
+  await expect(chip).toBeVisible({ timeout: 30_000 });
+  await expect(chip).toHaveClass(/os-sheet-action--primary/);
+  await expect(chip).toHaveClass(/is-ready/);
+  await chip.click();
+  const panel = sheet.getByRole('region', { name: 'Catch me up' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText('Bob wants to ship Friday.')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Back' })).toBeVisible();
+});
+
 test('Catch me up stays hidden when the post has no replies', async ({
   page,
 }) => {

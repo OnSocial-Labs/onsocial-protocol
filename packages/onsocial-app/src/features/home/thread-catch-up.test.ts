@@ -16,7 +16,10 @@ import {
   requestThreadSummary,
 } from '@/features/home/thread-catch-up';
 import {
+  THREAD_CATCH_UP_CHIP_CLASS,
   ThreadCatchUpChip,
+  ThreadCatchUpHeaderHost,
+  ThreadCatchUpHeaderSlot,
   ThreadCatchUpPanel,
   isCatchUpSwipeUp,
 } from '@/features/home/thread-catch-up-panel';
@@ -47,10 +50,10 @@ afterEach(() => {
 });
 
 describe('catch up visibility', () => {
-  it('shows the chip only on a ready public thread that has replies', () => {
+  it('shows the chip on the permalink and the in-app sheet', () => {
     expect(
       catchUpChipVisible({
-        embedded: false,
+        mediaDrawer: false,
         ready: true,
         post: publicPost,
         replyCount: 2,
@@ -58,7 +61,7 @@ describe('catch up visibility', () => {
     ).toBe(true);
     expect(
       catchUpChipVisible({
-        embedded: true,
+        mediaDrawer: true,
         ready: true,
         post: publicPost,
         replyCount: 2,
@@ -66,7 +69,7 @@ describe('catch up visibility', () => {
     ).toBe(false);
     expect(
       catchUpChipVisible({
-        embedded: false,
+        mediaDrawer: false,
         ready: true,
         post: publicPost,
         replyCount: 0,
@@ -74,7 +77,7 @@ describe('catch up visibility', () => {
     ).toBe(false);
     expect(
       catchUpChipVisible({
-        embedded: false,
+        mediaDrawer: false,
         ready: false,
         post: publicPost,
         replyCount: 2,
@@ -82,7 +85,7 @@ describe('catch up visibility', () => {
     ).toBe(false);
     expect(
       catchUpChipVisible({
-        embedded: false,
+        mediaDrawer: false,
         ready: true,
         post: { ...publicPost, audiences: '|standing|' },
         replyCount: 2,
@@ -90,7 +93,7 @@ describe('catch up visibility', () => {
     ).toBe(false);
     expect(
       catchUpChipVisible({
-        embedded: false,
+        mediaDrawer: false,
         ready: true,
         post: { ...publicPost, isGroupContent: true },
         replyCount: 2,
@@ -98,7 +101,7 @@ describe('catch up visibility', () => {
     ).toBe(false);
     expect(
       catchUpChipVisible({
-        embedded: false,
+        mediaDrawer: false,
         ready: true,
         post: null,
         replyCount: 2,
@@ -271,8 +274,69 @@ describe('ThreadCatchUpPanel', () => {
     const chip = screen.getByRole('button', { name: 'Catch me up' });
     expect(chip.getAttribute('aria-expanded')).toBe('true');
     expect(chip.getAttribute('aria-controls')).toBe('thread-catch-up');
+    expect(chip.classList.contains('os-sheet-action--primary')).toBe(true);
+    expect(chip.classList.contains('is-ready')).toBe(true);
+    expect(chip.closest('.os-header-commit')).toBeTruthy();
+    expect(chip.closest('.guild-composer-header-post')).toBeTruthy();
     fireEvent.click(chip);
     expect(onToggle).toHaveBeenCalledOnce();
+  });
+
+  it('uses the publish pending dots and stays quiet when disabled', () => {
+    const onToggle = vi.fn();
+    const { rerender } = render(
+      createElement(ThreadCatchUpChip, {
+        expanded: false,
+        pending: true,
+        onToggle,
+      })
+    );
+    const pending = screen.getByRole('button');
+    expect(pending.getAttribute('aria-busy')).toBe('true');
+    expect(pending.hasAttribute('disabled')).toBe(true);
+    expect(pending.querySelector('.os-sheet-action__pending')).toBeTruthy();
+    fireEvent.click(pending);
+    expect(onToggle).not.toHaveBeenCalled();
+    rerender(
+      createElement(ThreadCatchUpChip, {
+        expanded: false,
+        disabled: true,
+        onToggle,
+      })
+    );
+    const disabled = screen.getByRole('button', { name: 'Catch me up' });
+    expect(disabled.hasAttribute('disabled')).toBe(true);
+    expect(disabled.classList.contains('is-ready')).toBe(false);
+    fireEvent.click(disabled);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('portals the chip into the sheet header host', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const onToggle = vi.fn();
+    render(
+      createElement(ThreadCatchUpHeaderHost, {
+        host,
+        children: createElement(ThreadCatchUpHeaderSlot, {
+          children: createElement(ThreadCatchUpChip, {
+            expanded: false,
+            onToggle,
+          }),
+        }),
+      })
+    );
+    const chip = screen.getByRole('button', { name: 'Catch me up' });
+    expect(host.contains(chip)).toBe(true);
+    expect(chip.closest('.os-header-commit')).toBeTruthy();
+    expect(
+      THREAD_CATCH_UP_CHIP_CLASS.split(' ').every((name) =>
+        chip.closest(`.${name}`)
+      )
+    ).toBe(true);
+    fireEvent.click(chip);
+    expect(onToggle).toHaveBeenCalledOnce();
+    host.remove();
   });
 
   it('shows a shimmer while loading', () => {

@@ -60,7 +60,11 @@ export function audienceTokens(raw: string | null | undefined): string[] {
 }
 
 export function catchUpChipVisible(input: {
-  embedded: boolean;
+  /**
+   * Media-face drawer. The in-app post sheet is a header surface and shows
+   * the chip; that drawer has its own close header and does not.
+   */
+  mediaDrawer: boolean;
   ready: boolean;
   post: Pick<
     PostRow,
@@ -68,7 +72,7 @@ export function catchUpChipVisible(input: {
   > | null;
   replyCount: number;
 }): boolean {
-  if (input.embedded || !input.ready || !input.post) return false;
+  if (input.mediaDrawer || !input.ready || !input.post) return false;
   if (input.replyCount < 1) return false;
   return isPublicPersonalThreadPost(input.post);
 }

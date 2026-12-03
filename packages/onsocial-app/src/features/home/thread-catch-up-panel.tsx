@@ -1,16 +1,19 @@
 'use client';
 
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { OsChromeWhisper } from '@/components/chrome/os-chrome-whisper';
 import { OsEmptyAction } from '@/lib/os-empty-action';
-import { OsChipAction } from '@/lib/os-chip-action';
-import { PulsingDots } from '@onsocial/ui';
+import { OsSheetAction, OsSheetActions, PulsingDots } from '@onsocial/ui';
 import {
   REPLY_PAGE_ERROR,
   REPLY_UNAVAILABLE,
@@ -128,23 +131,69 @@ export function useThreadCatchUp(input: {
   };
 }
 
+/**
+ * Same commit pill as the composer Post button
+ * (`guild-composer-header-post` + `os-header-commit`).
+ */
+export const THREAD_CATCH_UP_CHIP_CLASS =
+  'guild-composer-toolbar-post guild-composer-header-post os-header-commit thread-catch-up-chip';
+
+const ThreadCatchUpHeaderHostContext = createContext<HTMLElement | null>(null);
+
+/** Sheet header slot. The panel portals the chip here so the sheet does not own summary state. */
+export function ThreadCatchUpHeaderHost({
+  host,
+  children,
+}: {
+  host: HTMLElement | null;
+  children: ReactNode;
+}) {
+  return (
+    <ThreadCatchUpHeaderHostContext.Provider value={host}>
+      {children}
+    </ThreadCatchUpHeaderHostContext.Provider>
+  );
+}
+
+export function ThreadCatchUpHeaderSlot({ children }: { children: ReactNode }) {
+  const host = useContext(ThreadCatchUpHeaderHostContext);
+  if (!host) return null;
+  return createPortal(children, host);
+}
+
 export function ThreadCatchUpChip({
   expanded,
+  pending = false,
+  disabled = false,
   onToggle,
 }: {
   expanded: boolean;
+  pending?: boolean;
+  disabled?: boolean;
   onToggle: () => void;
 }) {
   return (
-    <OsChipAction
-      className="thread-catch-up-chip"
-      onClick={onToggle}
-      active={expanded}
-      aria-expanded={expanded}
-      aria-controls={THREAD_CATCH_UP_REGION_ID}
+    <OsSheetActions
+      layout="row-compact"
+      size="sm"
+      tone="frosted-primary"
+      borderless
+      className={THREAD_CATCH_UP_CHIP_CLASS}
     >
-      Catch me up
-    </OsChipAction>
+      <OsSheetAction
+        type="button"
+        variant="primary"
+        ready={!disabled}
+        pending={pending}
+        pendingLabel="Summarizing"
+        disabled={disabled}
+        aria-expanded={expanded}
+        aria-controls={THREAD_CATCH_UP_REGION_ID}
+        onClick={onToggle}
+      >
+        Catch me up
+      </OsSheetAction>
+    </OsSheetActions>
   );
 }
 

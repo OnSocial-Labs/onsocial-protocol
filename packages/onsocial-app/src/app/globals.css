@@ -6833,8 +6833,7 @@ a.os-surface-row,
     z-index: 0;
     pointer-events: none;
     background:
-      var(--autumn-leaf) no-repeat left 12% bottom var(--mood-settle-y-a) /
-        2rem,
+      var(--autumn-leaf) no-repeat left 12% bottom var(--mood-settle-y-a) / 2rem,
       var(--autumn-leaf-b) no-repeat left 31% bottom var(--mood-settle-y-b) /
         1.5rem,
       var(--autumn-leaf-c) no-repeat left 50% bottom var(--mood-settle-y-c) /
@@ -39817,18 +39816,8 @@ a.os-surface-row,
     justify-self: start;
   }
 
-  /* Stay inside the compact nav band — a taller chip lofts the row. */
-  .thread-screen .os-app-screen-actions .thread-catch-up-chip {
-    width: auto;
-    min-width: 0;
-    max-height: var(--os-app-screen-nav-row-height, 2.35rem);
-  }
-
-  .thread-screen .thread-catch-up-chip .os-sheet-action {
-    flex: 0 0 auto;
-    width: auto;
-    min-height: 1.65rem;
-    max-height: var(--os-app-screen-nav-row-height, 2.35rem);
+  .thread-catch-up-header-slot:empty {
+    display: none;
   }
 
   .thread-catch-up-panel {
@@ -48103,7 +48092,6 @@ button.messages-bubble-quote:focus-visible {
     pointer-events: none;
   }
 
-
   .network-orbit-seat.is-entering .network-orbit-spoke {
     animation-name: network-orbit-fade-in;
     animation-duration: 0.22s;
@@ -48171,7 +48159,6 @@ button.messages-bubble-quote:focus-visible {
     animation-iteration-count: 1, infinite;
     animation-delay: var(--enter-delay, 0s), var(--idle-delay, 0s);
   }
-
 
   .network-orbit-seat.is-entering .network-orbit-node {
     animation-name: network-orbit-fade-in, network-orbit-idle-node;

@@ -61,6 +61,7 @@ import {
 } from '@/features/home/thread-catch-up';
 import {
   ThreadCatchUpChip,
+  ThreadCatchUpHeaderSlot,
   ThreadCatchUpPanel,
   useThreadCatchUp,
 } from '@/features/home/thread-catch-up-panel';
@@ -548,7 +549,7 @@ export function LivePersonalPostPanel({
     rootFromFeed,
   });
   const showCatchUp = catchUpChipVisible({
-    embedded,
+    mediaDrawer: hideRootMedia,
     ready: permalinkReady && loadState === 'ready',
     post: conversation.root,
     replyCount: replyRows.some((row) => row.kind === 'post') ? 1 : 0,
@@ -1428,6 +1429,10 @@ export function LivePersonalPostPanel({
   const showReplyControl = repliesResolved && sortedReplyRows.length > 0;
   const showQuoteControl = repliesResolved && Boolean(shareRow);
 
+  const catchUpChip = showCatchUp ? (
+    <ThreadCatchUpChip expanded={catchUp.open} onToggle={catchUp.toggle} />
+  ) : null;
+
   const thread = (
     <div
       ref={threadHostRef}
@@ -1721,6 +1726,7 @@ export function LivePersonalPostPanel({
   if (embedded) {
     return (
       <>
+        <ThreadCatchUpHeaderSlot>{catchUpChip}</ThreadCatchUpHeaderSlot>
         {thread}
         {composer}
       </>
@@ -1735,14 +1741,7 @@ export function LivePersonalPostPanel({
       compactChrome
       backFallbackHref={APP_HOME_PATH}
       leading={<OsHeaderBack fallbackHref={APP_HOME_PATH} />}
-      actions={
-        showCatchUp ? (
-          <ThreadCatchUpChip
-            expanded={catchUp.open}
-            onToggle={catchUp.toggle}
-          />
-        ) : undefined
-      }
+      actions={catchUpChip ?? undefined}
     >
       <OsRouteSettle
         ready={permalinkReady}
