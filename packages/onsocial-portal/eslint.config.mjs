@@ -39,6 +39,11 @@ const config = [
       // useDropdown (@onsocial/ui) returns { isOpen, toggle, containerRef } — consumers pass
       // containerRef to ref= props and read isOpen during render, which is safe.
       'react-hooks/refs': 'warn',
+      // eslint-config-next 16.5 pulls eslint-plugin-react-hooks 7.1, which errors
+      // on these compiler rules. The React Compiler is not enabled here.
+      'react-hooks/preserve-manual-memoization': 'warn',
+      'react-hooks/purity': 'warn',
+      'react-hooks/immutability': 'warn',
       // Local SVG icons don't benefit from next/image optimization
       '@next/next/no-img-element': 'off',
     },

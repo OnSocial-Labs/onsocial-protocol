@@ -30,6 +30,13 @@ const config = [
       'no-unused-vars': 'off',
       'react/no-unescaped-entities': 'off',
       '@next/next/no-img-element': 'off',
+      // eslint-config-next 16.5 pulls eslint-plugin-react-hooks 7.1, which
+      // errors on these compiler rules. The React Compiler is not enabled.
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/refs': 'warn',
+      'react-hooks/preserve-manual-memoization': 'warn',
+      'react-hooks/purity': 'warn',
+      'react-hooks/immutability': 'warn',
       'no-restricted-imports': [
         'error',
         {

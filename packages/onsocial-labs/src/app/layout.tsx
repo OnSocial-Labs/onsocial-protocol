@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import { inter } from './fonts';
-import './globals.css';
 
 export const metadata: Metadata = {
   title: 'OnSocial Labs — Developer API Platform',
