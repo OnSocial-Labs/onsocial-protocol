@@ -11,8 +11,7 @@ import {
   type ProtocolFeedStatusFilter,
 } from '@/lib/app-routes';
 import { parsePostText } from '@/lib/post-display';
-import { formatNearCompact } from '@/lib/format-near-balance';
-import { formatSocialCompact } from '@/lib/format-social-balance';
+import { formatNearCompact, formatSocialCompact } from '@onsocial/sdk/amount';
 import {
   homeRallyPath,
   portfolioBoostPath,
@@ -331,17 +330,16 @@ function socialAmountSnippet(
   if (!raw) return null;
   if (/^\d+$/.test(raw) && raw.length >= 16) {
     const label = formatSocialCompact(raw);
-    if (label === '0') return null;
-    return `${label} SOCIAL`;
+    return label ? `${label} SOCIAL` : null;
   }
   if (hasTarget) return null;
   return `${raw} SOCIAL`;
 }
 
 /**
- * Scarce prices and royalty shares are yoctoNEAR. `formatNearCompact`
- * already runs them through `yoctoToNear`. Stored rows keep the raw
- * yocto string, so old Activity rows pick up NEAR without a backfill.
+ * Scarce prices and royalty shares are yoctoNEAR. Stored rows keep the
+ * raw yocto string, so old Activity rows pick up NEAR without a backfill.
+ * A value that rounds to zero at the printed precision is omitted.
  */
 function nearAmountSnippet(
   context: Record<string, unknown> | null | undefined,
@@ -354,8 +352,7 @@ function nearAmountSnippet(
   }
   if (!raw || !/^\d+$/.test(raw)) return null;
   const label = formatNearCompact(raw);
-  if (label === '0') return null;
-  return `${label} NEAR`;
+  return label ? `${label} NEAR` : null;
 }
 
 const NOTIFICATION_POST_REF_REACTION_AUTHORS = new Set<string>([

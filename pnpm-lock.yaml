@@ -403,6 +403,9 @@ importers:
       '@onsocial/rpc':
         specifier: workspace:*
         version: link:../onsocial-rpc
+      '@onsocial/sdk':
+        specifier: workspace:*
+        version: link:../onsocial-sdk
       '@onsocial/text-card':
         specifier: workspace:*
         version: link:../onsocial-text-card

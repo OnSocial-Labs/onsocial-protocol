@@ -11,6 +11,7 @@ WORKDIR /app
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY packages/onsocial-gateway/package.json ./packages/onsocial-gateway/
 COPY packages/onsocial-rpc/package.json ./packages/onsocial-rpc/
+COPY packages/onsocial-sdk/package.json ./packages/onsocial-sdk/
 COPY packages/onsocial-text-card/package.json ./packages/onsocial-text-card/
 COPY scripts/sync-deps.js ./scripts/
 
@@ -20,6 +21,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 
 # Copy source
 COPY packages/onsocial-rpc ./packages/onsocial-rpc
+COPY packages/onsocial-sdk ./packages/onsocial-sdk
 COPY packages/onsocial-text-card ./packages/onsocial-text-card
 COPY packages/onsocial-gateway ./packages/onsocial-gateway
 # Erika Type is part of the immutable card renderer, not only the web UI.
@@ -29,6 +31,7 @@ COPY tsconfig.json ./
 # Build workspace deps first (gateway depends on these)
 RUN pnpm --filter @onsocial/rpc build
 RUN pnpm --filter @onsocial/text-card build
+RUN pnpm --filter @onsocial/sdk build
 RUN pnpm --filter onsocial-gateway build
 
 # Stage 2: Production
@@ -44,6 +47,7 @@ WORKDIR /app
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY packages/onsocial-gateway/package.json ./packages/onsocial-gateway/
 COPY packages/onsocial-rpc/package.json ./packages/onsocial-rpc/
+COPY packages/onsocial-sdk/package.json ./packages/onsocial-sdk/
 COPY packages/onsocial-text-card/package.json ./packages/onsocial-text-card/
 COPY scripts/sync-deps.js ./scripts/
 
@@ -54,6 +58,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 
 # Copy built output
 COPY --from=builder /app/packages/onsocial-rpc/dist ./packages/onsocial-rpc/dist
+COPY --from=builder /app/packages/onsocial-sdk/dist ./packages/onsocial-sdk/dist
 COPY --from=builder /app/packages/onsocial-text-card/dist ./packages/onsocial-text-card/dist
 COPY --from=builder /app/packages/onsocial-gateway/dist ./packages/onsocial-gateway/dist
 # Keep the exact local display face available to the PNG renderer at runtime.

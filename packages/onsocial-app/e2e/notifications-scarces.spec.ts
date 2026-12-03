@@ -140,7 +140,7 @@ test.describe('activity scarce received', () => {
             contentType: 'application/json',
             body: JSON.stringify({
               recipient: NOTIFICATIONS_E2E_ACCOUNT,
-              unread: 6,
+              unread: 7,
             }),
           });
           return;
@@ -301,6 +301,25 @@ test.describe('activity scarce received', () => {
                 context: { amount: '12000000000000000000' },
                 createdAt: '2026-09-10T13:00:00.000Z',
               },
+              {
+                id: 'dust',
+                recipient: NOTIFICATIONS_E2E_ACCOUNT,
+                actor: 'dust.testnet',
+                type: 'royalty_paid',
+                dedupeKey: 'dust',
+                read: false,
+                source: {
+                  contract: 'scarces',
+                  receiptId: 'rcpt-dust',
+                  blockHeight: 9,
+                },
+                context: {
+                  tokenId: 'night-drive:8',
+                  collectionId: 'night-drive',
+                  amount: '1',
+                },
+                createdAt: '2026-09-10T12:00:00.000Z',
+              },
             ],
             nextCursor: null,
           }),
@@ -323,7 +342,7 @@ test.describe('activity scarce received', () => {
     await expect(amplify).toBeVisible();
     await expect(signal).toBeVisible();
     const rows = page.locator('.notifications-activity-row');
-    await expect(rows).toHaveCount(6);
+    await expect(rows).toHaveCount(7);
     const royaltyRow = rows
       .filter({ hasText: 'paid you a royalty' })
       .filter({ hasText: '0.098 NEAR' });
@@ -353,6 +372,10 @@ test.describe('activity scarce received', () => {
     await expect(buybackRow).toContainText('0.098 NEAR');
     await expect(amplifyRow).toContainText('10.80 SOCIAL');
     await expect(signalRow).toContainText('12.00 SOCIAL');
+    const dustRow = rows.filter({ hasText: 'dust.testnet' });
+    await expect(dustRow).toContainText('paid you a royalty');
+    await expect(dustRow).not.toContainText('NEAR');
+    await expect(dustRow).not.toContainText('0.00');
 
     await postScarceRow.getByRole('button').click();
     await expect(page).toHaveURL(/\/posts\/9$/);
