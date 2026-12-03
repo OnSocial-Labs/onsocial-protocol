@@ -1,10 +1,10 @@
 use crate::pb::scarces::v1::*;
 use crate::scarces_db_out::{
     apply_active_listing, apply_active_offer, apply_app_pool, apply_collections_current,
-    scarces_db_out_impl, write_scarces_event,
+    apply_quick_mint_token, scarces_db_out_impl, write_scarces_event,
 };
-use substreams_database_change::pb::database::table_change::Operation;
 use substreams_database_change::pb::database::DatabaseChanges;
+use substreams_database_change::pb::database::table_change::Operation;
 use substreams_database_change::tables::Tables;
 
 fn make_event(event_type: &str, operation: &str) -> ScarcesEvent {
@@ -1586,5 +1586,125 @@ fn publish_request_again_clears_decline() {
             "requested_at"
         ),
         Some("456")
+    );
+}
+
+fn quick_mint_event(token_id: &str, extra_data: &str) -> ScarcesEvent {
+    ScarcesEvent {
+        id: format!("r-0-SCARCE_UPDATE-quick_mint-{token_id}"),
+        block_height: 10,
+        block_timestamp: 100,
+        receipt_id: "r".into(),
+        event_type: "SCARCE_UPDATE".into(),
+        operation: "quick_mint".into(),
+        author: "alice.near".into(),
+        owner_id: "alice.near".into(),
+        token_id: token_id.into(),
+        extra_data: extra_data.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn quick_mint_without_metadata_leaves_source_post_null() {
+    let mut tables = Tables::new();
+    let event = quick_mint_event(
+        "s:15",
+        r#"{"operation":"quick_mint","token_id":"s:15","owner_id":"alice.near"}"#,
+    );
+    apply_quick_mint_token(&mut tables, &event);
+    let changes = tables.to_database_changes();
+
+    assert_eq!(count_table_rows(&changes, "scarces_tokens_current"), 1);
+    assert_eq!(
+        find_field_for_pk(&changes, "scarces_tokens_current", "s:15", "token_id"),
+        Some("s:15")
+    );
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_tokens_current",
+            "s:15",
+            "source_post_path"
+        ),
+        None
+    );
+    assert_eq!(
+        find_field_for_pk(&changes, "scarces_tokens_current", "s:15", "medium_kind"),
+        None
+    );
+}
+
+#[test]
+fn quick_mint_metadata_source_post_and_post_path_share_listing_parser() {
+    let mut tables = Tables::new();
+    apply_quick_mint_token(
+        &mut tables,
+        &quick_mint_event(
+            "s:17",
+            r#"{"token_id":"s:17","metadata":"{\"title\":\"From post\",\"extra\":\"{\\\"kind\\\":\\\"art\\\",\\\"sourcePost\\\":{\\\"path\\\":\\\"alice.near/post/9\\\"}}\"}"}"#,
+        ),
+    );
+    apply_quick_mint_token(
+        &mut tables,
+        &quick_mint_event(
+            "s:18",
+            r#"{"token_id":"s:18","metadata":"{\"extra\":\"{\\\"postPath\\\":\\\"bob.near/post/3\\\"}\"}"}"#,
+        ),
+    );
+    let changes = tables.to_database_changes();
+
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_tokens_current",
+            "s:17",
+            "source_post_path"
+        ),
+        Some("alice.near/post/9")
+    );
+    assert_eq!(
+        find_field_for_pk(&changes, "scarces_tokens_current", "s:17", "medium_kind"),
+        Some("art")
+    );
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_tokens_current",
+            "s:18",
+            "source_post_path"
+        ),
+        Some("bob.near/post/3")
+    );
+    assert_eq!(
+        find_field_for_pk(&changes, "scarces_tokens_current", "s:18", "medium_kind"),
+        Some("thought")
+    );
+}
+
+#[test]
+fn quick_mint_extra_only_uses_the_same_source_post_parser() {
+    let mut tables = Tables::new();
+    apply_quick_mint_token(
+        &mut tables,
+        &quick_mint_event(
+            "s:19",
+            r#"{"token_id":"s:19","extra":"{\"sourcePost\":{\"author\":\"carol.near\",\"postId\":\"4\"},\"kind\":\"video\"}"}"#,
+        ),
+    );
+    let changes = tables.to_database_changes();
+
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_tokens_current",
+            "s:19",
+            "source_post_path"
+        ),
+        Some("carol.near/post/4")
+    );
+    assert_eq!(
+        find_field_for_pk(&changes, "scarces_tokens_current", "s:19", "medium_kind"),
+        Some("video")
     );
 }

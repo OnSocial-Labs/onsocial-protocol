@@ -1,10 +1,17 @@
 use near_sdk::AccountId;
+use near_sdk::env;
 use near_sdk::json_types::U128;
-use near_sdk::serde_json::Value;
+use near_sdk::serde_json::{self, Value};
 
 use super::SCARCE;
 use super::builder::EventBuilder;
 use super::nep171;
+use crate::TokenMetadata;
+
+/// Testnet protocol `max_total_log_length` (protocol 89): every log in one
+/// function call shares this budget. There is no separate per-log cap.
+/// `log_base` 3_543_313_050 + `log_byte` 13_198_791 × 16 KiB ≈ 0.223 TGas.
+pub const MAX_TOTAL_LOG_LENGTH: usize = 16 * 1024;
 
 pub fn emit_scarce_list(
     owner_id: &AccountId,
@@ -364,10 +371,42 @@ pub fn emit_auction_cancelled(actor_id: &AccountId, token_id: &str, reason: &str
         .emit();
 }
 
-pub fn emit_quick_mint(actor_id: &AccountId, token_id: &str) {
-    nep171::emit_mint(actor_id.as_str(), &[token_id.to_string()], None);
+fn quick_mint_event(
+    actor_id: &AccountId,
+    token_id: &str,
+    metadata_json: Option<&str>,
+    extra: Option<&str>,
+) -> String {
     EventBuilder::new(SCARCE, "quick_mint", actor_id)
         .field("token_id", token_id)
         .field("owner_id", actor_id)
-        .emit();
+        .field_opt("metadata", metadata_json)
+        .field_opt("extra", extra)
+        .render()
+}
+
+/// `nft_mint` stays ids-only. Token metadata rides the OnSocial `quick_mint`
+/// event in the same `metadata` string shape collection create uses
+/// (`serde_json` of `TokenMetadata`).
+///
+/// `MAX_METADATA_LEN` is 16 KiB, equal to the whole call's log budget, and
+/// embedding that JSON as a string escapes quotes. A max-size metadata log
+/// plus the NEP-171 log does not fit. When the metadata log would exceed the
+/// budget, emit only `extra` (the field listings already index). When `extra`
+/// itself would exceed it, emit ids only so the mint still succeeds.
+pub fn emit_quick_mint(actor_id: &AccountId, token_id: &str, metadata: &TokenMetadata) {
+    let token_ids = [token_id.to_string()];
+    let nep171_log = nep171::render_mint(actor_id.as_str(), &token_ids, None);
+    let metadata_json =
+        serde_json::to_string(metadata).expect("token metadata serialization failed");
+    let mut onsocial_log = quick_mint_event(actor_id, token_id, Some(metadata_json.as_str()), None);
+    if nep171_log.len() + onsocial_log.len() > MAX_TOTAL_LOG_LENGTH {
+        let extra = metadata.extra.as_deref().filter(|extra| !extra.is_empty());
+        onsocial_log = quick_mint_event(actor_id, token_id, None, extra);
+        if nep171_log.len() + onsocial_log.len() > MAX_TOTAL_LOG_LENGTH {
+            onsocial_log = quick_mint_event(actor_id, token_id, None, None);
+        }
+    }
+    env::log_str(&nep171_log);
+    env::log_str(&onsocial_log);
 }

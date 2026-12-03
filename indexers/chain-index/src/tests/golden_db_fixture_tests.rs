@@ -303,6 +303,7 @@ fn golden_db_fixtures_cover_all_sink_tables() {
         "scarces_app_creators",
         "scarces_publish_requests",
         "scarces_collections_current",
+        "scarces_tokens_current",
         "posts_current",
         "reactions_current",
         "saves_current",

@@ -590,6 +590,82 @@
           "token_id": "s:15",
           "owner_id": "test01.onsocial.testnet"
         }
+      },
+      {
+        "table": "scarces_tokens_current",
+        "fields": {
+          "token_id": "s:15"
+        }
+      }
+    ]
+  },
+  {
+    "name": "scarces_quick_mint_source_post",
+    "contract": "scarces",
+    "receiver_id": "scarces.onsocial.testnet",
+    "block_height": 245000018,
+    "block_timestamp": 1776000001,
+    "receipt_seed": [130, 131],
+    "logs": [
+      {
+        "standard": "onsocial",
+        "version": "1.0.0",
+        "event": "SCARCE_UPDATE",
+        "data": [
+          {
+            "operation": "quick_mint",
+            "author": "alice.near",
+            "token_id": "s:17",
+            "owner_id": "alice.near",
+            "metadata": "{\"title\":\"From post\",\"extra\":\"{\\\"kind\\\":\\\"art\\\",\\\"sourcePost\\\":{\\\"author\\\":\\\"alice.near\\\",\\\"postId\\\":\\\"9\\\",\\\"path\\\":\\\"alice.near/post/9\\\"}}\"}"
+          }
+        ]
+      }
+    ],
+    "expected_table_counts": { "scarces_events": 1, "scarces_tokens_current": 1 },
+    "expected_rows": [
+      {
+        "table": "scarces_tokens_current",
+        "fields": {
+          "token_id": "s:17",
+          "source_post_path": "alice.near/post/9",
+          "medium_kind": "art"
+        }
+      }
+    ]
+  },
+  {
+    "name": "scarces_quick_mint_post_path",
+    "contract": "scarces",
+    "receiver_id": "scarces.onsocial.testnet",
+    "block_height": 245000018,
+    "block_timestamp": 1776000001,
+    "receipt_seed": [132, 133],
+    "logs": [
+      {
+        "standard": "onsocial",
+        "version": "1.0.0",
+        "event": "SCARCE_UPDATE",
+        "data": [
+          {
+            "operation": "quick_mint",
+            "author": "bob.near",
+            "token_id": "s:18",
+            "owner_id": "bob.near",
+            "metadata": "{\"extra\":\"{\\\"postPath\\\":\\\"bob.near/post/3\\\"}\"}"
+          }
+        ]
+      }
+    ],
+    "expected_table_counts": { "scarces_events": 1, "scarces_tokens_current": 1 },
+    "expected_rows": [
+      {
+        "table": "scarces_tokens_current",
+        "fields": {
+          "token_id": "s:18",
+          "source_post_path": "bob.near/post/3",
+          "medium_kind": "thought"
+        }
       }
     ]
   },

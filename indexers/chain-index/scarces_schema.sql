@@ -349,6 +349,19 @@ CREATE INDEX IF NOT EXISTS idx_scarces_collections_current_flags
 CREATE INDEX IF NOT EXISTS idx_scarces_collections_current_updated
   ON scarces_collections_current(updated_block_timestamp DESC);
 
+-- One row per quick-minted token. source_post_path and medium_kind stay
+-- null when the mint event has no metadata (historical quick_mint logs).
+CREATE TABLE IF NOT EXISTS scarces_tokens_current (
+  token_id TEXT PRIMARY KEY,
+  source_post_path TEXT,
+  medium_kind TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_scarces_tokens_current_source_post
+  ON scarces_tokens_current(source_post_path);
+CREATE INDEX IF NOT EXISTS idx_scarces_tokens_current_medium_kind
+  ON scarces_tokens_current(medium_kind);
+
 -- Performance indexes
 CREATE INDEX IF NOT EXISTS idx_scarces_events_type ON scarces_events(event_type);
 CREATE INDEX IF NOT EXISTS idx_scarces_events_operation ON scarces_events(operation);

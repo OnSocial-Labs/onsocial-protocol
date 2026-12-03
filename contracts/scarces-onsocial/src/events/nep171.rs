@@ -2,12 +2,19 @@ use super::builder::Nep171Event;
 
 const VERSION: &str = "1.2.0";
 
-pub fn emit_mint(owner_id: &str, token_ids: &[String], memo: Option<&str>) {
+fn mint_event(owner_id: &str, token_ids: &[String], memo: Option<&str>) -> Nep171Event {
     Nep171Event::new("nft_mint", VERSION)
         .field("owner_id", owner_id)
         .field("token_ids", token_ids)
         .field_opt("memo", memo)
-        .emit();
+}
+
+pub fn emit_mint(owner_id: &str, token_ids: &[String], memo: Option<&str>) {
+    mint_event(owner_id, token_ids, memo).emit();
+}
+
+pub(crate) fn render_mint(owner_id: &str, token_ids: &[String], memo: Option<&str>) -> String {
+    mint_event(owner_id, token_ids, memo).render()
 }
 
 pub fn emit_transfer(

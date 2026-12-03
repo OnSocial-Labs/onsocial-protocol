@@ -718,7 +718,23 @@ SQLEOF
         fi
       done
 
-      for relation in scarces_apps scarces_app_creators; do
+      for column_name in source_post_path medium_kind; do
+        exists="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
+          SELECT EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = '"'"'public'"'"'
+              AND table_name = '"'"'scarces_tokens_current'"'"'
+              AND column_name = '"'"'${column_name}'"'"'
+          );
+        ")"
+        if [ "$exists" != "t" ]; then
+          echo "error: expected scarces_tokens_current.${column_name} after upgrade in $db" >&2
+          exit 1
+        fi
+      done
+
+      for relation in scarces_apps scarces_app_creators scarces_tokens_current; do
         exists="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
           SELECT to_regclass('"'"'public.${relation}'"'"') IS NOT NULL;
         ")"
@@ -738,6 +754,8 @@ SQLEOF
         idx_scarces_active_listings_facets \
         idx_scarces_collections_current_medium_kind \
         idx_scarces_collections_current_source_post \
+        idx_scarces_tokens_current_source_post \
+        idx_scarces_tokens_current_medium_kind \
         idx_scarces_apps_owner \
         idx_scarces_app_creators_app_role
       do

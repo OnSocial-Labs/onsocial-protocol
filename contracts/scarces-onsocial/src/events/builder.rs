@@ -127,6 +127,12 @@ impl EventBuilder {
     }
 
     pub(crate) fn emit(self) {
+        env::log_str(&self.render());
+    }
+
+    /// Same bytes `emit` logs. Callers that share NEAR's total-log budget
+    /// measure this before logging.
+    pub(crate) fn render(self) -> String {
         // Emission invariant: preserve OnSocial event envelope for indexer compatibility.
         let event = Event {
             standard: STANDARD.into(),
@@ -138,10 +144,10 @@ impl EventBuilder {
                 extra: self.fields,
             }],
         };
-        env::log_str(&format!(
+        format!(
             "{PREFIX}{}",
             serde_json::to_string(&event).expect("event serialization failed")
-        ));
+        )
     }
 }
 
@@ -173,6 +179,10 @@ impl Nep171Event {
     }
 
     pub(crate) fn emit(self) {
+        env::log_str(&self.render());
+    }
+
+    pub(crate) fn render(self) -> String {
         // Emission invariant: NEP-171 payload must exclude custom operation/author fields.
         let mut evt = Map::new();
         evt.insert("standard".into(), Value::String("nep171".into()));
@@ -182,6 +192,6 @@ impl Nep171Event {
             "data".into(),
             Value::Array(vec![Value::Object(self.fields)]),
         );
-        env::log_str(&format!("{PREFIX}{}", Value::Object(evt)));
+        format!("{PREFIX}{}", Value::Object(evt))
     }
 }

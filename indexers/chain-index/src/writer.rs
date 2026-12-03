@@ -140,6 +140,7 @@ fn single_pk_column(table: &str) -> Result<&'static str> {
         "scarces_active_offers" => "offer_key",
         "scarces_apps" => "app_id",
         "scarces_collections_current" => "collection_id",
+        "scarces_tokens_current" => "token_id",
         "data_updates" | "storage_updates" | "group_updates" | "contract_updates"
         | "permission_updates" | "boost_events" | "boost_credit_purchases" | "rewards_events"
         | "token_events"
