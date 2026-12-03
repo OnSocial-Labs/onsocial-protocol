@@ -1,4 +1,5 @@
 use near_sdk::AccountId;
+use near_sdk::env;
 use near_sdk::json_types::U128;
 use near_sdk::serde_json::{self, Value};
 
@@ -62,7 +63,50 @@ pub fn kind_from_extra(extra: Option<&str>) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-pub fn emit_collection_created(e: &CollectionCreated<'_>) {
+fn collection_log_fits(log: &str) -> bool {
+    log.len()
+        .saturating_add(super::storage::unused_deposit_log_reserve())
+        <= super::MAX_TOTAL_LOG_LENGTH
+}
+
+/// How much browse text the collection event keeps. `execute` still emits a
+/// credit or refund log, so a 16 KiB template cannot always ride along.
+enum CollectionLogDetail {
+    /// Template, shell metadata, and extracted title / media / description.
+    Full,
+    /// Drop the 16 KiB template and shell metadata.
+    NoBlobs,
+    /// Identity and economics only. Used when extracted prose is itself huge.
+    Identity,
+}
+
+/// First candidate that fits beside the unused-deposit reserve wins.
+fn emit_with_deposit_reserve(candidates: &[String]) {
+    let log = candidates
+        .iter()
+        .find(|log| collection_log_fits(log))
+        .or_else(|| candidates.last())
+        .expect("collection log candidate");
+    env::log_str(log);
+}
+
+fn collection_created_log(e: &CollectionCreated<'_>, detail: CollectionLogDetail) -> String {
+    let blobs = matches!(detail, CollectionLogDetail::Full);
+    let prose = matches!(
+        detail,
+        CollectionLogDetail::Full | CollectionLogDetail::NoBlobs
+    );
+    let template = if blobs {
+        e.browse.metadata_template
+    } else {
+        None
+    };
+    let metadata = if blobs { e.browse.metadata } else { None };
+    let title = if prose { e.browse.title } else { None };
+    let media = if prose { e.browse.media } else { None };
+    let description = if prose { e.browse.description } else { None };
+    let kind = if prose { e.browse.kind } else { None };
+    let royalty = if prose { e.browse.royalty_json } else { None };
     EventBuilder::new(COLLECTION, "create", e.creator_id)
         .field("creator_id", e.creator_id)
         .field("collection_id", e.collection_id)
@@ -82,14 +126,23 @@ pub fn emit_collection_created(e: &CollectionCreated<'_>) {
         .field("remaining", e.remaining)
         .field_opt("app_id", e.app_id)
         .field("app_commission_bps", e.app_commission_bps as u32)
-        .field_opt("title", e.browse.title)
-        .field_opt("media", e.browse.media)
-        .field_opt("description", e.browse.description)
-        .field_opt("kind", e.browse.kind)
-        .field_opt("metadata_template", e.browse.metadata_template)
-        .field_opt("metadata", e.browse.metadata)
-        .field_opt("royalty_json", e.browse.royalty_json)
-        .emit();
+        .field_opt("title", title)
+        .field_opt("media", media)
+        .field_opt("description", description)
+        .field_opt("kind", kind)
+        .field_opt("metadata_template", template)
+        .field_opt("metadata", metadata)
+        .field_opt("royalty_json", royalty)
+        .render()
+}
+
+pub fn emit_collection_created(e: &CollectionCreated<'_>) {
+    let candidates = [
+        collection_created_log(e, CollectionLogDetail::Full),
+        collection_created_log(e, CollectionLogDetail::NoBlobs),
+        collection_created_log(e, CollectionLogDetail::Identity),
+    ];
+    emit_with_deposit_reserve(&candidates);
 }
 
 pub struct CollectionPurchase<'a> {
@@ -128,22 +181,62 @@ pub fn emit_collection_purchase(e: &CollectionPurchase) {
         .emit();
 }
 
+fn collection_metadata_update_log(
+    actor_id: &AccountId,
+    collection_id: &str,
+    browse: &CollectionBrowseMeta<'_>,
+    detail: CollectionLogDetail,
+) -> String {
+    let blobs = matches!(detail, CollectionLogDetail::Full);
+    let prose = matches!(
+        detail,
+        CollectionLogDetail::Full | CollectionLogDetail::NoBlobs
+    );
+    let template = if blobs {
+        browse.metadata_template
+    } else {
+        None
+    };
+    let metadata = if blobs { browse.metadata } else { None };
+    let title = if prose { browse.title } else { None };
+    let media = if prose { browse.media } else { None };
+    let description = if prose { browse.description } else { None };
+    let kind = if prose { browse.kind } else { None };
+    let royalty = if prose { browse.royalty_json } else { None };
+    EventBuilder::new(COLLECTION, "metadata_update", actor_id)
+        .field("actor_id", actor_id)
+        .field("collection_id", collection_id)
+        .field_opt("title", title)
+        .field_opt("media", media)
+        .field_opt("description", description)
+        .field_opt("kind", kind)
+        .field_opt("metadata_template", template)
+        .field_opt("metadata", metadata)
+        .field_opt("royalty_json", royalty)
+        .render()
+}
+
 pub fn emit_collection_metadata_update(
     actor_id: &AccountId,
     collection_id: &str,
     browse: CollectionBrowseMeta<'_>,
 ) {
-    EventBuilder::new(COLLECTION, "metadata_update", actor_id)
-        .field("actor_id", actor_id)
-        .field("collection_id", collection_id)
-        .field_opt("title", browse.title)
-        .field_opt("media", browse.media)
-        .field_opt("description", browse.description)
-        .field_opt("kind", browse.kind)
-        .field_opt("metadata_template", browse.metadata_template)
-        .field_opt("metadata", browse.metadata)
-        .field_opt("royalty_json", browse.royalty_json)
-        .emit();
+    let candidates = [
+        collection_metadata_update_log(actor_id, collection_id, &browse, CollectionLogDetail::Full),
+        collection_metadata_update_log(
+            actor_id,
+            collection_id,
+            &browse,
+            CollectionLogDetail::NoBlobs,
+        ),
+        collection_metadata_update_log(
+            actor_id,
+            collection_id,
+            &browse,
+            CollectionLogDetail::Identity,
+        ),
+    ];
+    emit_with_deposit_reserve(&candidates);
 }
 
 pub fn emit_collection_app_metadata_update(

@@ -1,10 +1,17 @@
 use near_sdk::AccountId;
+use near_sdk::env;
 use near_sdk::json_types::U128;
-use near_sdk::serde_json::Value;
+use near_sdk::serde_json::{self, Value};
 
 use super::SCARCE;
 use super::builder::EventBuilder;
 use super::nep171;
+use crate::TokenMetadata;
+
+/// Testnet protocol `max_total_log_length` (protocol 89): every log in one
+/// function call shares this budget. There is no separate per-log cap.
+/// `log_base` 3_543_313_050 + `log_byte` 13_198_791 × 16 KiB ≈ 0.223 TGas.
+pub const MAX_TOTAL_LOG_LENGTH: usize = 16 * 1024;
 
 pub fn emit_scarce_list(
     owner_id: &AccountId,
@@ -364,10 +371,71 @@ pub fn emit_auction_cancelled(actor_id: &AccountId, token_id: &str, reason: &str
         .emit();
 }
 
-pub fn emit_quick_mint(actor_id: &AccountId, token_id: &str) {
-    nep171::emit_mint(actor_id.as_str(), &[token_id.to_string()], None);
+fn quick_mint_event(
+    actor_id: &AccountId,
+    token_id: &str,
+    metadata_json: Option<&str>,
+    extra: Option<&str>,
+) -> String {
     EventBuilder::new(SCARCE, "quick_mint", actor_id)
         .field("token_id", token_id)
         .field("owner_id", actor_id)
-        .emit();
+        .field_opt("metadata", metadata_json)
+        .field_opt("extra", extra)
+        .render()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QuickMintLogKind {
+    Metadata,
+    Extra,
+    Ids,
+}
+
+fn quick_mint_logs_fit(nep171_log: &str, onsocial_log: &str) -> bool {
+    nep171_log
+        .len()
+        .saturating_add(onsocial_log.len())
+        .saturating_add(super::storage::unused_deposit_log_reserve())
+        <= MAX_TOTAL_LOG_LENGTH
+}
+
+/// Which `quick_mint` payload fits beside `nft_mint` and the trailing
+/// unused-deposit log `execute` emits when the caller attaches NEAR.
+pub(crate) fn plan_quick_mint_log(
+    actor_id: &AccountId,
+    token_id: &str,
+    metadata: &TokenMetadata,
+) -> (QuickMintLogKind, String, String) {
+    let token_ids = [token_id.to_string()];
+    let nep171_log = nep171::render_mint(actor_id.as_str(), &token_ids, None);
+    let metadata_json =
+        serde_json::to_string(metadata).expect("token metadata serialization failed");
+    let with_metadata = quick_mint_event(actor_id, token_id, Some(metadata_json.as_str()), None);
+    if quick_mint_logs_fit(&nep171_log, &with_metadata) {
+        return (QuickMintLogKind::Metadata, nep171_log, with_metadata);
+    }
+    let extra = metadata.extra.as_deref().filter(|extra| !extra.is_empty());
+    let with_extra = quick_mint_event(actor_id, token_id, None, extra);
+    if extra.is_some() && quick_mint_logs_fit(&nep171_log, &with_extra) {
+        return (QuickMintLogKind::Extra, nep171_log, with_extra);
+    }
+    let ids_only = quick_mint_event(actor_id, token_id, None, None);
+    (QuickMintLogKind::Ids, nep171_log, ids_only)
+}
+
+/// `nft_mint` stays ids-only. Token metadata rides the OnSocial `quick_mint`
+/// event in the same `metadata` string shape collection create uses
+/// (`serde_json` of `TokenMetadata`).
+///
+/// `MAX_METADATA_LEN` is 16 KiB, equal to the whole call's log budget, and
+/// embedding that JSON as a string escapes quotes. The budget also reserves
+/// the worst-case `credit_unused_deposit` / `refund_unused_deposit` log,
+/// because `execute` emits one of those after mint when deposit is left over.
+/// When metadata does not fit, emit only `extra`. When `extra` does not fit,
+/// emit ids only so the mint still succeeds.
+pub fn emit_quick_mint(actor_id: &AccountId, token_id: &str, metadata: &TokenMetadata) {
+    let (_kind, nep171_log, onsocial_log) = plan_quick_mint_log(actor_id, token_id, metadata);
+    env::log_str(&nep171_log);
+    env::log_str(&onsocial_log);
 }

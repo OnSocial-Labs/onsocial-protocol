@@ -112,7 +112,98 @@ async fn test_quick_mint_with_full_metadata() -> Result<()> {
     assert_eq!(meta.media.as_deref(), Some("https://example.com/image.png"));
     assert_eq!(meta.extra.as_deref(), Some("{\"custom\": true}"));
 
+    let events = event_json_logs(&result);
+    let nep171 = events
+        .iter()
+        .find(|event| event["standard"] == "nep171" && event["event"] == "nft_mint")
+        .expect("NEP-171 nft_mint");
+    assert!(nep171["data"][0].get("memo").is_none());
+    assert!(nep171["data"][0].get("metadata").is_none());
+    assert_eq!(nep171["data"][0]["token_ids"][0], tokens[0].token_id);
+
+    let quick = events
+        .iter()
+        .find(|event| {
+            event["standard"] == "onsocial" && event["data"][0]["operation"] == "quick_mint"
+        })
+        .expect("quick_mint event");
+    let metadata_json = quick["data"][0]["metadata"]
+        .as_str()
+        .expect("quick_mint metadata string");
+    let parsed: serde_json::Value = serde_json::from_str(metadata_json)?;
+    assert_eq!(parsed["title"], "Detailed Scarce");
+    assert_eq!(parsed["extra"], "{\"custom\": true}");
+    assert_eq!(parsed["media"], "https://example.com/image.png");
+
     Ok(())
+}
+
+#[tokio::test]
+async fn test_quick_mint_event_carries_source_post_metadata() -> Result<()> {
+    let worker = create_sandbox().await?;
+    let owner = worker.dev_create_account().await?;
+    let contract = deploy_scarces(&worker, &owner).await?;
+    let user = setup_user_with_storage(&worker, &contract).await?;
+
+    let extra = r#"{"sourcePost":{"author":"alice.near","postId":"9","path":"alice.near/post/9"},"postPath":"alice.near/post/9","kind":"thought"}"#;
+    let result = quick_mint_full(
+        &contract,
+        &user,
+        json!({
+            "title": "From a post",
+            "extra": extra,
+        }),
+        None,
+        None,
+        true,
+        true,
+        DEPOSIT_STORAGE,
+    )
+    .await?;
+    assert!(
+        result.is_success(),
+        "quick_mint should succeed: {:?}",
+        result.failures()
+    );
+
+    let events = event_json_logs(&result);
+    let quick = events
+        .iter()
+        .find(|event| {
+            event["standard"] == "onsocial" && event["data"][0]["operation"] == "quick_mint"
+        })
+        .expect("quick_mint event");
+    assert!(quick["data"][0].get("extra").is_none());
+    let metadata_json = quick["data"][0]["metadata"]
+        .as_str()
+        .expect("metadata on the quick_mint log");
+    let parsed: serde_json::Value = serde_json::from_str(metadata_json)?;
+    assert_eq!(parsed["extra"], extra);
+    let nested: serde_json::Value = serde_json::from_str(parsed["extra"].as_str().unwrap())?;
+    assert_eq!(nested["sourcePost"]["path"], "alice.near/post/9");
+    assert_eq!(nested["postPath"], "alice.near/post/9");
+
+    let nep171 = events
+        .iter()
+        .find(|event| event["event"] == "nft_mint")
+        .expect("nft_mint");
+    assert!(nep171["data"][0].get("metadata").is_none());
+    assert!(nep171["data"][0].get("memo").is_none());
+
+    Ok(())
+}
+
+fn event_json_logs(
+    result: &near_workspaces::result::ExecutionFinalResult,
+) -> Vec<serde_json::Value> {
+    result
+        .logs()
+        .iter()
+        .filter_map(|line| {
+            let json = line.strip_prefix("EVENT_JSON:")?;
+            serde_json::from_str(json).ok()
+        })
+        .collect()
 }
 
 #[tokio::test]

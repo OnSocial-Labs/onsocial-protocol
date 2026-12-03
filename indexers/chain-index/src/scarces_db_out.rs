@@ -19,6 +19,7 @@ pub(crate) fn scarces_db_out_impl(output: ScarcesOutput) -> DatabaseChanges {
         apply_active_offer(&mut tables, event);
         apply_app_pool(&mut tables, event);
         apply_collections_current(&mut tables, event);
+        apply_quick_mint_token(&mut tables, event);
     }
 
     tables.to_database_changes()
@@ -197,12 +198,27 @@ fn json_bool(data: &Value, key: &str) -> Option<bool> {
     })
 }
 
-fn parse_extra_blob(data: &Value) -> Option<Value> {
-    match data.get("extra")? {
+fn json_object_field(value: Option<&Value>) -> Option<Value> {
+    match value? {
         Value::String(raw) => serde_json::from_str(raw).ok(),
-        Value::Object(_) => Some(data.get("extra")?.clone()),
+        Value::Object(_) => Some(value?.clone()),
         _ => None,
     }
+}
+
+fn parse_extra_blob(data: &Value) -> Option<Value> {
+    json_object_field(data.get("extra"))
+}
+
+/// NEP-177 extra shared by listings (`extra`) and token metadata
+/// (`metadata` JSON string or object, then its `extra`). One parser for
+/// `source_post_path` and medium inference.
+fn event_extra_blob(data: &Value) -> Option<Value> {
+    if data.get("extra").is_some() {
+        return parse_extra_blob(data);
+    }
+    let metadata = json_object_field(data.get("metadata"))?;
+    json_object_field(metadata.get("extra"))
 }
 
 fn extra_json_blob(data: &Value) -> Option<String> {
@@ -255,10 +271,8 @@ fn infer_listing_medium_kind(extra: &Value) -> Option<String> {
     Some("thought".into())
 }
 
-fn source_post_path(data: &Value) -> Option<String> {
-    let extra = parse_extra_blob(data)?;
-    if let Some(path) = json_str(&extra, "postPath").or_else(|| json_str(&extra, "sourcePostPath"))
-    {
+fn source_post_path_from_extra(extra: &Value) -> Option<String> {
+    if let Some(path) = json_str(extra, "postPath").or_else(|| json_str(extra, "sourcePostPath")) {
         return Some(path);
     }
     let nested = extra.get("sourcePost")?;
@@ -268,6 +282,10 @@ fn source_post_path(data: &Value) -> Option<String> {
     let author = json_str(nested, "author")?;
     let post_id = json_str(nested, "postId")?;
     Some(format!("{author}/post/{post_id}"))
+}
+
+fn source_post_path(data: &Value) -> Option<String> {
+    source_post_path_from_extra(&event_extra_blob(data)?)
 }
 
 fn card_bg(data: &Value) -> Option<String> {
@@ -292,11 +310,7 @@ fn medium_kind_from_extra(extra: &Value) -> Option<String> {
 fn audio_format_from_extra(extra: &Value) -> Option<String> {
     let raw = json_str(extra, "audioFormat")?;
     let key = raw.trim().to_ascii_lowercase();
-    if key.is_empty() {
-        None
-    } else {
-        Some(key)
-    }
+    if key.is_empty() { None } else { Some(key) }
 }
 
 /// Closed-vocab facet ids from `extra.facets` (lowercase, de-duped, ordered).
@@ -890,21 +904,31 @@ fn collection_extra_blob(data: &Value) -> Option<Value> {
 }
 
 fn collection_source_post_path(data: &Value) -> Option<String> {
-    if let Some(path) = source_post_path(data) {
-        return Some(path);
+    // Template (and top-level extra / extra_json). Shell `metadata.extra` is
+    // a quick_mint path via `source_post_path`, not the drop's source post.
+    source_post_path_from_extra(&collection_extra_blob(data)?)
+}
+
+/// Token row for a `quick_mint`. Old events have no metadata and leave
+/// `source_post_path` / `medium_kind` unset.
+pub(crate) fn apply_quick_mint_token(tables: &mut Tables, e: &ScarcesEvent) {
+    if e.event_type != "SCARCE_UPDATE" || e.operation != "quick_mint" {
+        return;
     }
-    let extra = collection_extra_blob(data)?;
-    if let Some(path) = json_str(&extra, "postPath").or_else(|| json_str(&extra, "sourcePostPath"))
-    {
-        return Some(path);
+    let Some(token_id) = non_empty(&e.token_id) else {
+        return;
+    };
+    let data: Value = serde_json::from_str(&e.extra_data).unwrap_or(Value::Null);
+    let row = tables.upsert_row("scarces_tokens_current", token_id);
+    row.set("token_id", token_id);
+    if let Some(path) = source_post_path(&data) {
+        row.set("source_post_path", path);
     }
-    let nested = extra.get("sourcePost")?;
-    if let Some(path) = json_str(nested, "path") {
-        return Some(path);
+    if let Some(extra) = event_extra_blob(&data) {
+        if let Some(medium) = infer_listing_medium_kind(&extra) {
+            row.set("medium_kind", medium);
+        }
     }
-    let author = json_str(nested, "author")?;
-    let post_id = json_str(nested, "postId")?;
-    Some(format!("{author}/post/{post_id}"))
 }
 
 fn set_collection_browse(tables: &mut Tables, collection_id: &str, data: &Value) {

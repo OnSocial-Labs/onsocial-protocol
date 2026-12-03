@@ -1404,6 +1404,9 @@ export const ADMIN_ONLY_TABLES = [
 ];
 
 export const INTENTIONALLY_UNEXPOSED_RELATIONS = [
+  // quick_mint token row: token_id, source_post_path, medium_kind.
+  // Nothing reads it yet. Expose when gateway and SDK query this table.
+  'scarces_tokens_current',
   'leaderboard_agent_features',
   'leaderboard_snapshots',
   'reward_weights',

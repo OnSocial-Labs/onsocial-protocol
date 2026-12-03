@@ -129,7 +129,13 @@ impl Contract {
             return Err(e);
         }
 
-        crate::events::emit_quick_mint(actor_id, &token_id);
+        let metadata = self
+            .scarces_by_id
+            .get(&token_id)
+            .expect("token just minted")
+            .metadata
+            .clone();
+        crate::events::emit_quick_mint(actor_id, &token_id, &metadata);
         Ok(token_id)
     }
 
