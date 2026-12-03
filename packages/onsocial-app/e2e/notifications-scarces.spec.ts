@@ -331,6 +331,7 @@ test.describe('activity scarce received', () => {
       .filter({ hasText: 'paid you a royalty' })
       .filter({ hasText: '1 NEAR' });
     const soldRow = rows.filter({ hasText: 'bought this' });
+    const buybackRow = rows.filter({ hasText: 'Royalty on your purchase' });
     const amplifyRow = rows.filter({
       hasText: 'and 1 other amplified your post',
     });
@@ -349,7 +350,7 @@ test.describe('activity scarce received', () => {
     await expect(royaltyRow).toContainText('0.098 NEAR');
     await expect(soldRow).toContainText('1 NEAR');
     await expect(soldRow).not.toContainText('SOCIAL');
-    await expect(buyback).toContainText('0.098 NEAR');
+    await expect(buybackRow).toContainText('0.098 NEAR');
     await expect(amplifyRow).toContainText('10.80 SOCIAL');
     await expect(signalRow).toContainText('12.00 SOCIAL');
 
