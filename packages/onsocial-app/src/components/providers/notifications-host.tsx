@@ -117,6 +117,7 @@ export function NotificationsHost({ children }: { children?: ReactNode }) {
       client.auth.setToken(token);
       const next = await client.notifications.unreadCount(id, {
         excludeType: EXCLUDE_TYPE,
+        tzOffsetMinutes: new Date().getTimezoneOffset(),
       });
       if (gen !== refreshGenRef.current) return;
       if (id.trim().toLowerCase() !== accountId.trim().toLowerCase()) return;

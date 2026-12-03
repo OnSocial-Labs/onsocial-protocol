@@ -293,6 +293,21 @@ describe('GET /developer/notifications/count', () => {
       expect.objectContaining({ type: 'mention,reply' })
     );
   });
+
+  it('forwards the viewer timezone offset for grouped unread', async () => {
+    mockGetUnreadNotificationCount.mockResolvedValue(1);
+
+    const res = await request(
+      createApp({ accountId: 'alice.testnet', method: 'apikey' })
+    )
+      .get('/developer/notifications/count')
+      .query({ recipient: 'bob.testnet', tzOffset: '480' });
+
+    expect(res.status).toBe(200);
+    expect(mockGetUnreadNotificationCount).toHaveBeenCalledWith(
+      expect.objectContaining({ tzOffsetMinutes: 480 })
+    );
+  });
 });
 
 describe('POST /developer/notifications/events', () => {

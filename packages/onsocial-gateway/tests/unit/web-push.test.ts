@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildWebPushPayload,
+  pushCollapseTag,
   pushNotificationUrl,
   pushNotificationVerb,
 } from '../../src/services/notifications/web-push.js';
@@ -36,6 +37,12 @@ describe('pushNotificationVerb', () => {
     expect(pushNotificationVerb('boost_reward_claimed')).toBe(
       'boost collected'
     );
+    expect(
+      pushNotificationVerb('scarces_received', { gift: false, count: 1 })
+    ).toBe('sent you a scarce');
+    expect(
+      pushNotificationVerb('scarces_received', { gift: true, count: 3 })
+    ).toBe('gifted you 3 scarces');
     expect(pushNotificationVerb('dao_proposal')).toBe('opened a proposal');
     expect(
       pushNotificationVerb('dao_proposal_resolved', { status: 'Approved' })
@@ -157,6 +164,25 @@ describe('pushNotificationUrl', () => {
         context: { collectionId: 'night-drive' },
       })
     ).toBe('/collection/night-drive');
+    expect(
+      pushNotificationUrl({
+        notification_type: 'scarces_sold',
+        actor: 'bob.near',
+        context: { collectionId: 'night-drive', tokenId: 'scarce-1' },
+      })
+    ).toBe('/collection/night-drive?t=scarce-1');
+    expect(
+      pushNotificationUrl({
+        notification_type: 'scarces_received',
+        actor: 'bob.near',
+        context: {
+          collectionId: 'night-drive',
+          tokenId: 'scarce-2',
+          gift: true,
+          count: 2,
+        },
+      })
+    ).toBe('/collection/night-drive?t=scarce-2');
   });
 
   it('falls back to activity inbox', () => {
@@ -183,8 +209,9 @@ describe('buildWebPushPayload', () => {
       title: 'alice.near',
       body: 'mentioned you',
       url: '/@alice.near',
-      tag: 'onsocial-notif-11111111-1111-1111-1111-111111111111',
+      tag: 'onsocial:mention:alice.near',
       notificationId: '11111111-1111-1111-1111-111111111111',
+      renotify: false,
     });
   });
 
@@ -200,8 +227,9 @@ describe('buildWebPushPayload', () => {
       title: 'Collect',
       body: 'rally rewards ready to collect',
       url: '/home?sheet=rally',
-      tag: 'onsocial-notif-33333333-3333-3333-3333-333333333333',
+      tag: 'onsocial:season_claim_open:season-one',
       notificationId: '33333333-3333-3333-3333-333333333333',
+      renotify: false,
     });
   });
 
@@ -217,9 +245,58 @@ describe('buildWebPushPayload', () => {
       title: 'OnSocial',
       body: '3 years on OnSocial',
       url: '/@alice.near',
-      tag: 'onsocial-notif-22222222-2222-2222-2222-222222222222',
+      tag: 'onsocial:profile_anniversary:alice.near',
       notificationId: '22222222-2222-2222-2222-222222222222',
+      renotify: false,
     });
+  });
+
+  it('collapses a post or token onto one tag and alerts a DM thread again', () => {
+    const like = {
+      id: 'a',
+      recipient: 'alice.near',
+      actor: 'bob.near',
+      notification_type: 'reaction',
+      context: { reactionTargetPath: 'alice.near/post/9' },
+    };
+    const laterLike = {
+      ...like,
+      id: 'b',
+      actor: 'carol.near',
+    };
+    expect(pushCollapseTag(like)).toBe(pushCollapseTag(laterLike));
+    expect(pushCollapseTag(like)).toBe('onsocial:reaction:alice.near//9');
+    expect(buildWebPushPayload(like).renotify).toBe(false);
+
+    const sold = buildWebPushPayload({
+      id: 'c',
+      recipient: 'seller.near',
+      actor: 'buyer.near',
+      notification_type: 'scarces_sold',
+      context: { tokenId: 'scarce-1', collectionId: 'night-drive' },
+    });
+    expect(sold.tag).toBe('onsocial:scarces_sold:scarce-1');
+    expect(sold.renotify).toBe(false);
+
+    const gift = buildWebPushPayload({
+      id: 'd',
+      recipient: 'alice.near',
+      actor: 'bob.near',
+      notification_type: 'scarces_received',
+      context: { gift: true, count: 1, tokenId: 'scarce-2' },
+    });
+    expect(gift.tag).toBe('onsocial:scarces_received:bob.near');
+    expect(gift.body).toBe('gifted you 1 scarce');
+
+    const dm = buildWebPushPayload({
+      id: 'e',
+      recipient: 'alice.near',
+      actor: 'bob.near',
+      notification_type: 'dm',
+      context: { threadId: 'thread-1' },
+    });
+    expect(dm.tag).toBe('onsocial:dm:thread-1');
+    expect(dm.renotify).toBe(true);
   });
 
   it('titles collect and boost pushes by family', () => {

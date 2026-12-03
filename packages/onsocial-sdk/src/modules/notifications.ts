@@ -123,6 +123,8 @@ export class NotificationsModule {
       excludeType?: string;
       /** Only these kinds (`mention,reply`). */
       type?: string;
+      /** `Date.getTimezoneOffset()` so the bell day matches the Activity list. */
+      tzOffsetMinutes?: number;
     }
   ): Promise<number> {
     const qs = new URLSearchParams({
@@ -132,6 +134,12 @@ export class NotificationsModule {
     if (opts?.eventType) qs.set('eventType', opts.eventType);
     if (opts?.excludeType) qs.set('excludeType', opts.excludeType);
     if (opts?.type) qs.set('type', opts.type);
+    if (
+      opts?.tzOffsetMinutes != null &&
+      Number.isFinite(opts.tzOffsetMinutes)
+    ) {
+      qs.set('tzOffset', String(Math.trunc(opts.tzOffsetMinutes)));
+    }
     const res = await this.http.get<{ recipient: string; unread: number }>(
       `/developer/notifications/count?${qs.toString()}`
     );

@@ -145,6 +145,39 @@ describe('groupActivityNotifications', () => {
     ).toBe(false);
   });
 
+  it('folds scarces from one sender on one day and keeps another sender', () => {
+    const groups = groupActivityNotifications([
+      row({
+        id: 'gift-2',
+        type: 'scarces_received',
+        actor: 'bob.testnet',
+        createdAt: '2026-09-10T15:00:00.000Z',
+        context: { gift: true, count: 1, tokenId: 't2' },
+      }),
+      row({
+        id: 'sent',
+        type: 'scarces_received',
+        actor: 'carol.testnet',
+        createdAt: '2026-09-10T12:00:00.000Z',
+        context: { gift: false, count: 1, tokenId: 't9' },
+      }),
+      row({
+        id: 'gift-1',
+        type: 'scarces_received',
+        actor: 'bob.testnet',
+        createdAt: '2026-09-10T09:00:00.000Z',
+        context: { gift: true, count: 1, tokenId: 't1' },
+      }),
+    ]);
+
+    expect(groups.map((group) => group.map((item) => item.id))).toEqual([
+      ['gift-2', 'gift-1'],
+      ['sent'],
+    ]);
+    expect(activityGroupVerb(groups[0])).toBe('gifted you 2 scarces');
+    expect(activityGroupVerb(groups[1])).toBe('sent you a scarce');
+  });
+
   it('keeps a single gesture on its own verb', () => {
     expect(
       activityGroupVerb([

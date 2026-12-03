@@ -148,6 +148,20 @@ describe('NotificationsModule.unreadCount', () => {
     );
     expect(spies.get.mock.calls[0]![0]).toContain('type=mention%2Creply');
   });
+
+  it('forwards the viewer timezone offset for grouped unread', async () => {
+    const { http, spies } = makeHttp({
+      get: {
+        '/developer/notifications/count': {
+          recipient: 'alice.near',
+          unread: 1,
+        },
+      },
+    });
+    const m = new NotificationsModule(http);
+    await m.unreadCount('alice.near', { tzOffsetMinutes: 480 });
+    expect(spies.get.mock.calls[0]![0]).toContain('tzOffset=480');
+  });
 });
 
 describe('NotificationsModule.markRead', () => {

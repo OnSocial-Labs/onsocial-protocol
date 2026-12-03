@@ -203,7 +203,8 @@ export function notificationPlaceCollectionId(
 ): string | null {
   if (
     notification.type === 'scarces_sold' ||
-    notification.type === 'scarces_offer'
+    notification.type === 'scarces_offer' ||
+    notification.type === 'scarces_received'
   ) {
     return textField(notification.context, 'collectionId');
   }
@@ -411,6 +412,55 @@ function reactionVerb(
   return 'reacted to your post';
 }
 
+function scarceCount(
+  context: Record<string, unknown> | null | undefined
+): number {
+  const value = context?.count;
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 1) {
+    return Math.floor(value);
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    if (parsed >= 1) return parsed;
+  }
+  return 1;
+}
+
+/** One scarce arrival, or a same-sender group summed into one line. */
+export function scarcesReceivedVerb(
+  context: Record<string, unknown> | null | undefined,
+  count = scarceCount(context)
+): string {
+  const noun = count === 1 ? 'scarce' : 'scarces';
+  if (context?.gift === true) {
+    return `gifted you ${count} ${noun}`;
+  }
+  return count === 1 ? 'sent you a scarce' : `sent you ${count} ${noun}`;
+}
+
+export function scarcesReceivedGroupVerb(
+  items: readonly { context?: Record<string, unknown> | null }[]
+): string {
+  let total = 0;
+  let gift = items.length > 0;
+  for (const item of items) {
+    total += scarceCount(item.context);
+    if (item.context?.gift !== true) gift = false;
+  }
+  if (total < 1) total = 1;
+  return scarcesReceivedVerb(gift ? { gift: true } : {}, total);
+}
+
+function scarceCollectionHref(
+  context: Record<string, unknown> | null | undefined
+): string | null {
+  const collectionId = textField(context, 'collectionId');
+  if (!collectionId) return null;
+  return collectionPath(collectionId, {
+    tokenId: textField(context, 'tokenId'),
+  });
+}
+
 export function notificationVerb(
   type: string,
   context?: Record<string, unknown> | null
@@ -450,6 +500,8 @@ export function notificationVerb(
       return 'bought this';
     case 'scarces_offer':
       return 'made an offer';
+    case 'scarces_received':
+      return scarcesReceivedVerb(context);
     case 'reward_credited':
       return 'SOCIAL credited';
     case 'reward_claimed':
@@ -612,9 +664,13 @@ export function notificationHref(
     }
   }
 
-  if (type === 'scarces_sold' || type === 'scarces_offer') {
-    const collectionId = textField(context, 'collectionId');
-    if (collectionId) return collectionPath(collectionId);
+  if (
+    type === 'scarces_sold' ||
+    type === 'scarces_offer' ||
+    type === 'scarces_received'
+  ) {
+    const href = scarceCollectionHref(context);
+    if (href) return href;
   }
 
   if (type.startsWith('boost_')) {
@@ -824,6 +880,7 @@ export function notificationActivityBadgeKind(
       return 'proposal';
     case 'scarces_sold':
     case 'scarces_offer':
+    case 'scarces_received':
       return 'sale';
     default:
       return null;

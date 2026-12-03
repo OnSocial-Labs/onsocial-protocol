@@ -1,6 +1,17 @@
+import { Pool } from 'pg';
 import { config } from '../../config/index.js';
 import { logger } from '../../logger.js';
 import type { Tier } from '../../types/index.js';
+import {
+  countGroupedNotificationGestures,
+  groupedUnreadCountQuery,
+  normalizeTzOffsetMinutes,
+  type UnreadGestureRow,
+} from './grouped-unread.js';
+
+const notificationPool = process.env.DATABASE_URL
+  ? new Pool({ connectionString: process.env.DATABASE_URL })
+  : null;
 
 export const NOTIFICATION_TYPES = [
   'reply',
@@ -23,6 +34,7 @@ export const NOTIFICATION_TYPES = [
   'boost_storage_deposited',
   'scarces_sold',
   'scarces_offer',
+  'scarces_received',
   'group_proposal',
   'group_invite',
   'dao_proposal',
@@ -107,7 +119,9 @@ interface NotificationStore {
     recipient: string,
     eventType?: string,
     excludeType?: string,
-    type?: string
+    type?: string,
+    /** Viewer `Date.getTimezoneOffset()`, so grouped days match the list. */
+    tzOffsetMinutes?: number
   ): Promise<number>;
   markRead(params: {
     ownerAccountId: string;
@@ -185,20 +199,29 @@ class MemoryNotificationStore implements NotificationStore {
     recipient: string,
     eventType?: string,
     excludeType?: string,
-    type?: string
+    type?: string,
+    tzOffsetMinutes?: number
   ): Promise<number> {
     const excluded = new Set(parseExcludeTypes(excludeType));
     const included = new Set(parseTypeList(type));
-    return this.notifications.filter(
-      (item) =>
-        item.ownerAccountId === ownerAccountId &&
-        item.appId === appId &&
-        item.recipient === recipient &&
-        (!eventType || item.context.eventType === eventType) &&
-        (included.size === 0 || included.has(item.type)) &&
-        (excluded.size === 0 || !excluded.has(item.type)) &&
-        !item.read
-    ).length;
+    const rows: UnreadGestureRow[] = this.notifications
+      .filter(
+        (item) =>
+          item.ownerAccountId === ownerAccountId &&
+          item.appId === appId &&
+          item.recipient === recipient &&
+          (!eventType || item.context.eventType === eventType) &&
+          (included.size === 0 || included.has(item.type)) &&
+          (excluded.size === 0 || !excluded.has(item.type)) &&
+          !item.read
+      )
+      .map((item) => ({
+        type: item.type,
+        createdAt: item.createdAt,
+        actor: item.actor,
+        context: item.context,
+      }));
+    return countGroupedNotificationGestures(rows, tzOffsetMinutes);
   }
 
   async markRead(params: {
@@ -391,58 +414,32 @@ class HasuraNotificationStore implements NotificationStore {
     recipient: string,
     eventType?: string,
     excludeType?: string,
-    type?: string
+    type?: string,
+    tzOffsetMinutes?: number
   ): Promise<number> {
     const eventTypeFilter = normalizeEventType(eventType);
     const excluded = parseExcludeTypes(excludeType);
     const included = parseTypeList(type);
-    const whereFields = [
-      'ownerAccountId: { _eq: $owner }',
-      'appId: { _eq: $app }',
-      'recipient: { _eq: $recipient }',
-      'read: { _eq: false }',
-    ];
 
-    if (eventTypeFilter) {
-      whereFields.push('context: { _contains: $eventContext }');
+    if (!notificationPool) {
+      throw new Error(
+        'DATABASE_URL is required to count grouped unread notifications'
+      );
     }
-    const typeClause = notificationTypeFilterClause(included, excluded);
-    if (typeClause) whereFields.push(typeClause);
-
-    const countVarDecls = [
-      '$owner: String!',
-      '$app: String!',
-      '$recipient: String!',
-    ];
-    if (eventTypeFilter) countVarDecls.push('$eventContext: jsonb');
-    if (included.length > 0) countVarDecls.push('$includeTypes: [String!]!');
-    if (excluded.length > 0) countVarDecls.push('$excludeTypes: [String!]!');
-
-    const result = await this.gql<{
-      notificationsAggregate: { aggregate: { count: number } };
-    }>(
-      `query(${countVarDecls.join(', ')}) {
-        notificationsAggregate(
-          where: {
-            ${whereFields.join('\n            ')}
-          }
-        ) {
-          aggregate { count }
-        }
-      }`,
-      {
-        owner: ownerAccountId,
-        app: appId,
-        recipient,
-        ...(eventTypeFilter
-          ? { eventContext: { eventType: eventTypeFilter } }
-          : {}),
-        ...(included.length > 0 ? { includeTypes: included } : {}),
-        ...(excluded.length > 0 ? { excludeTypes: excluded } : {}),
-      }
+    const query = groupedUnreadCountQuery({
+      owner: ownerAccountId,
+      app: appId,
+      recipient,
+      tzOffsetMinutes: tzOffsetMinutes ?? 0,
+      ...(eventTypeFilter ? { eventType: eventTypeFilter } : {}),
+      includeTypes: included,
+      excludeTypes: excluded,
+    });
+    const result = await notificationPool.query<{ unread: number }>(
+      query.text,
+      query.values
     );
-
-    return result.notificationsAggregate.aggregate.count;
+    return result.rows[0]?.unread ?? 0;
   }
 
   async markRead(params: {
@@ -630,6 +627,8 @@ export async function getUnreadNotificationCount(params: {
   excludeType?: string;
   /** Only these kinds (`mention,reply`). */
   type?: string;
+  /** Viewer `Date.getTimezoneOffset()` so grouped days match Activity. */
+  tzOffsetMinutes?: number;
 }): Promise<number> {
   return store.countUnread(
     params.ownerAccountId,
@@ -637,7 +636,8 @@ export async function getUnreadNotificationCount(params: {
     params.recipient,
     normalizeEventType(params.eventType),
     params.excludeType?.trim() || undefined,
-    params.type?.trim() || undefined
+    params.type?.trim() || undefined,
+    normalizeTzOffsetMinutes(params.tzOffsetMinutes)
   );
 }
 

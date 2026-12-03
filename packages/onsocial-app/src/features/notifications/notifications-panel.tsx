@@ -230,6 +230,7 @@ export function NotificationsPanel() {
       const count = await client.notifications.unreadCount(id, {
         excludeType: ACTIVITY_EXCLUDE_TYPE,
         type: activityTabTypeParam('mentions'),
+        tzOffsetMinutes: new Date().getTimezoneOffset(),
       });
       if (!stillCurrent()) return;
       setMentionsUnread(Number.isFinite(count) ? count : 0);

@@ -70,6 +70,15 @@ describe('notification display', () => {
     expect(notificationVerb('boost_reward_claimed')).toBe('boost collected');
     expect(notificationVerb('group_invite')).toBe('invited you');
     expect(notificationVerb('scarces_sold')).toBe('bought this');
+    expect(
+      notificationVerb('scarces_received', { gift: false, count: 1 })
+    ).toBe('sent you a scarce');
+    expect(notificationVerb('scarces_received', { gift: true, count: 1 })).toBe(
+      'gifted you 1 scarce'
+    );
+    expect(notificationVerb('scarces_received', { gift: true, count: 3 })).toBe(
+      'gifted you 3 scarces'
+    );
     expect(notificationVerb('dao_proposal')).toBe('opened a proposal');
     expect(
       notificationVerb('dao_proposal_resolved', { status: 'Approved' })
@@ -110,6 +119,13 @@ describe('notification display', () => {
         context: {},
       })
     ).toBe('stand');
+    expect(
+      notificationActivityBadgeKind({
+        type: 'scarces_received',
+        actor: 'bob.testnet',
+        context: { gift: true, count: 1 },
+      })
+    ).toBe('sale');
     expect(
       notificationActivityBadgeKind({
         type: 'profile_anniversary',
@@ -288,6 +304,13 @@ describe('notification display', () => {
         context: { collectionId: 'night-drive' },
       })
     ).toBe('/collection/night-drive');
+    expect(
+      notificationHref({
+        type: 'scarces_received',
+        actor: 'bob.testnet',
+        context: { collectionId: 'night-drive', tokenId: 'scarce-1' },
+      })
+    ).toBe('/collection/night-drive?t=scarce-1');
 
     expect(
       notificationHref({
@@ -603,6 +626,10 @@ describe('notification display', () => {
         {
           type: 'scarces_offer',
           context: { collectionId: 'night-drive' },
+        },
+        {
+          type: 'scarces_received',
+          context: { collectionId: 'night-drive', tokenId: 'scarce-1' },
         },
         { type: 'reply', context: {} },
       ])

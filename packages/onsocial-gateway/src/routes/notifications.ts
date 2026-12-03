@@ -144,6 +144,10 @@ notificationRouter.get(
     }
 
     try {
+      const tzRaw =
+        typeof req.query.tzOffset === 'string'
+          ? Number(req.query.tzOffset)
+          : undefined;
       const unread = await getUnreadNotificationCount({
         ownerAccountId: req.auth!.accountId,
         appId,
@@ -157,6 +161,9 @@ notificationRouter.get(
             ? req.query.excludeType
             : undefined,
         ...(typeof req.query.type === 'string' ? { type: req.query.type } : {}),
+        ...(tzRaw != null && Number.isFinite(tzRaw)
+          ? { tzOffsetMinutes: tzRaw }
+          : {}),
       });
       res.json({ recipient, unread });
     } catch (error) {

@@ -42,6 +42,8 @@ export interface WebPushPayload {
   url: string;
   tag: string;
   notificationId: string;
+  /** DMs alert again when the same thread replaces. Activity replaces quietly. */
+  renotify: boolean;
 }
 
 export interface PushError {
@@ -406,6 +408,8 @@ export function pushNotificationVerb(
       return 'bought this';
     case 'scarces_offer':
       return 'made an offer';
+    case 'scarces_received':
+      return pushScarcesReceivedVerb(_context);
     case 'reward_credited':
       return 'SOCIAL credited';
     case 'reward_claimed':
@@ -521,10 +525,19 @@ export function pushNotificationUrl(row: {
     return '/notifications';
   }
 
-  if (type === 'scarces_sold' || type === 'scarces_offer') {
+  if (
+    type === 'scarces_sold' ||
+    type === 'scarces_offer' ||
+    type === 'scarces_received'
+  ) {
     const collectionId = textField(context, 'collectionId');
     if (collectionId) {
-      return `/collection/${encodeURIComponent(collectionId)}`;
+      const base = `/collection/${encodeURIComponent(collectionId)}`;
+      const tokenId = textField(context, 'tokenId');
+      if (!tokenId) return base;
+      const params = new URLSearchParams();
+      params.set('t', tokenId);
+      return `${base}?${params.toString()}`;
     }
   }
 
@@ -617,44 +630,126 @@ function parsePushReactionPath(
   return null;
 }
 
+function receivedCount(
+  context: Record<string, unknown> | null | undefined
+): number {
+  const value = context?.count;
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 1) {
+    return Math.floor(value);
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    if (parsed >= 1) return parsed;
+  }
+  return 1;
+}
+
+/** Mirrors Activity copy for a scarce landing in your wallet. */
+function pushScarcesReceivedVerb(
+  context: Record<string, unknown> | null | undefined
+): string {
+  const count = receivedCount(context);
+  const noun = count === 1 ? 'scarce' : 'scarces';
+  if (context?.gift === true) {
+    return `gifted you ${count} ${noun}`;
+  }
+  return count === 1 ? 'sent you a scarce' : `sent you ${count} ${noun}`;
+}
+
+function postCollapseTarget(
+  type: string,
+  context: Record<string, unknown> | null
+): string | null {
+  const fromPath =
+    type === 'reaction'
+      ? (parsePushPostPath(textField(context, 'reactionTargetPath')) ??
+        parsePushReactionPath(textField(context, 'path')))
+      : (parsePushPostPath(textField(context, 'parentPath')) ??
+        parsePushPostPath(textField(context, 'refPath')) ??
+        parsePushPostPath(textField(context, 'path')));
+  if (!fromPath) return null;
+  return `${fromPath.author}/${fromPath.groupId ?? ''}/${fromPath.postId}`;
+}
+
+/**
+ * One OS notification per type and target. A later row replaces the earlier
+ * one instead of stacking a unique tag per insert.
+ */
+export function pushCollapseTag(row: NotificationRow): string {
+  const type = row.notification_type;
+  const context = row.context;
+  const actor = row.actor?.trim().toLowerCase() || '';
+  let target = 'all';
+  if (type === 'dm') {
+    target =
+      textField(context, 'threadId') ??
+      textField(context, 'peerAccountId') ??
+      textField(context, 'peer') ??
+      (actor || 'dm');
+  } else if (type === 'scarces_received') {
+    target = actor || 'sender';
+  } else if (type === 'scarces_sold' || type === 'scarces_offer') {
+    target =
+      textField(context, 'tokenId') ??
+      textField(context, 'collectionId') ??
+      textField(context, 'listingId') ??
+      'scarce';
+  } else if (type === 'standing_new' || type === 'profile_supported') {
+    target = 'profile';
+  } else if (
+    type === 'reply' ||
+    type === 'quote' ||
+    type === 'repost' ||
+    type === 'mention' ||
+    type === 'reaction'
+  ) {
+    target = postCollapseTarget(type, context) ?? (actor || 'post');
+  } else if (
+    type === 'dao_proposal' ||
+    type === 'dao_proposal_resolved' ||
+    type === 'dao_proposal_vote'
+  ) {
+    const dao = textField(context, 'daoAccountId') ?? 'dao';
+    const proposal = numberField(context, 'proposalId');
+    target = proposal != null ? `${dao}/${proposal}` : dao;
+  } else if (type === 'group_invite' || type === 'group_proposal') {
+    target = textField(context, 'groupId') ?? 'group';
+  } else if (type === 'endorsement_new' || type === 'endorsement_supported') {
+    target =
+      textField(context, 'targetId') ??
+      textField(context, 'topic') ??
+      (actor || 'endorsement');
+  } else if (type === 'profile_anniversary') {
+    target =
+      textField(context, 'accountId') ??
+      (row.recipient?.trim().toLowerCase() || 'anniversary');
+  } else if (type === 'season_claim_open') {
+    target = textField(context, 'seasonId') ?? 'season';
+  }
+  return `onsocial:${type}:${target}`.slice(0, 180);
+}
+
 export function buildWebPushPayload(row: NotificationRow): WebPushPayload {
   const type = row.notification_type;
   const body = pushNotificationVerb(type, row.context);
-  if (type === 'profile_anniversary') {
-    return {
-      title: 'OnSocial',
-      body,
-      url: pushNotificationUrl(row),
-      tag: `onsocial-notif-${row.id}`,
-      notificationId: row.id,
-    };
-  }
-  if (type.startsWith('reward_') || type === 'season_claim_open') {
-    return {
-      title: 'Collect',
-      body,
-      url: pushNotificationUrl(row),
-      tag: `onsocial-notif-${row.id}`,
-      notificationId: row.id,
-    };
-  }
-  if (type.startsWith('boost_')) {
-    return {
-      title: 'Boost',
-      body,
-      url: pushNotificationUrl(row),
-      tag: `onsocial-notif-${row.id}`,
-      notificationId: row.id,
-    };
-  }
-  const actor = row.actor?.trim() || 'Someone';
-  return {
-    title: actor,
+  const shared = {
     body,
     url: pushNotificationUrl(row),
-    tag: `onsocial-notif-${row.id}`,
+    tag: pushCollapseTag(row),
     notificationId: row.id,
+    renotify: type === 'dm',
   };
+  if (type === 'profile_anniversary') {
+    return { title: 'OnSocial', ...shared };
+  }
+  if (type.startsWith('reward_') || type === 'season_claim_open') {
+    return { title: 'Collect', ...shared };
+  }
+  if (type.startsWith('boost_')) {
+    return { title: 'Boost', ...shared };
+  }
+  const actor = row.actor?.trim() || 'Someone';
+  return { title: actor, ...shared };
 }
 
 export async function upsertPushSubscription(
