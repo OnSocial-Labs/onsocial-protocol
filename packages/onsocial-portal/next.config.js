@@ -4,7 +4,7 @@ const { loadEnvConfig } = require('@next/env');
 loadEnvConfig(path.resolve(__dirname, '../..'));
 
 // Social handoff (/u, /discover, /boost, /season, /season-zero) lives in
-// src/middleware.ts so the stored network can choose the app origin.
+// src/proxy.ts so the stored network can choose the app origin.
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
