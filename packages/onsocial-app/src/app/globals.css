@@ -6602,15 +6602,15 @@ a.os-surface-row,
     z-index: 0;
     pointer-events: none;
     background:
-      var(--summer-palm) no-repeat left 18% bottom var(--mood-settle-y-a) /
+      var(--summer-palm) no-repeat left 10% bottom var(--mood-settle-y-a) /
         1.5rem,
-      var(--summer-palm-b) no-repeat left 30% bottom var(--mood-settle-y-b) /
+      var(--summer-palm-b) no-repeat left 24% bottom var(--mood-settle-y-b) /
         1.15rem,
-      var(--summer-palm-c) no-repeat left 66% bottom var(--mood-settle-y-c) /
+      var(--summer-palm-c) no-repeat left 74% bottom var(--mood-settle-y-c) /
         1.3rem,
-      var(--summer-palm-d) no-repeat left 78% bottom var(--mood-settle-y-d) /
+      var(--summer-palm-d) no-repeat left 86% bottom var(--mood-settle-y-d) /
         1rem,
-      var(--summer-palm-e) no-repeat left 88% bottom var(--mood-settle-y-e) /
+      var(--summer-palm-e) no-repeat left 94% bottom var(--mood-settle-y-e) /
         0.75rem;
   }
 
@@ -6775,15 +6775,15 @@ a.os-surface-row,
     z-index: 0;
     pointer-events: none;
     background:
-      var(--autumn-leaf) no-repeat left 22% bottom var(--mood-settle-y-a) /
+      var(--autumn-leaf) no-repeat left 12% bottom var(--mood-settle-y-a) /
         2rem,
-      var(--autumn-leaf-b) no-repeat left 37% bottom var(--mood-settle-y-b) /
+      var(--autumn-leaf-b) no-repeat left 31% bottom var(--mood-settle-y-b) /
         1.5rem,
-      var(--autumn-leaf-c) no-repeat left 55% bottom var(--mood-settle-y-c) /
+      var(--autumn-leaf-c) no-repeat left 50% bottom var(--mood-settle-y-c) /
         1.7rem,
-      var(--autumn-leaf-d) no-repeat left 68% bottom var(--mood-settle-y-d) /
+      var(--autumn-leaf-d) no-repeat left 69% bottom var(--mood-settle-y-d) /
         1.2rem,
-      var(--autumn-leaf-e) no-repeat left 81% bottom var(--mood-settle-y-e) /
+      var(--autumn-leaf-e) no-repeat left 88% bottom var(--mood-settle-y-e) /
         0.95rem;
   }
 
@@ -6891,15 +6891,15 @@ a.os-surface-row,
     z-index: 0;
     pointer-events: none;
     background:
-      var(--winter-flake) no-repeat left 24% bottom var(--mood-settle-y-a) /
+      var(--winter-flake) no-repeat left 12% bottom var(--mood-settle-y-a) /
         1.5rem,
-      var(--winter-flake-b) no-repeat left 40% bottom var(--mood-settle-y-b) /
+      var(--winter-flake-b) no-repeat left 31% bottom var(--mood-settle-y-b) /
         1.15rem,
-      var(--winter-flake-c) no-repeat left 56% bottom var(--mood-settle-y-c) /
+      var(--winter-flake-c) no-repeat left 50% bottom var(--mood-settle-y-c) /
         1.35rem,
       var(--winter-flake-d) no-repeat left 69% bottom var(--mood-settle-y-d) /
         1rem,
-      var(--winter-flake-e) no-repeat left 82% bottom var(--mood-settle-y-e) /
+      var(--winter-flake-e) no-repeat left 88% bottom var(--mood-settle-y-e) /
         0.8rem;
   }
 
@@ -7009,15 +7009,15 @@ a.os-surface-row,
     z-index: 0;
     pointer-events: none;
     background:
-      var(--spring-blossom) no-repeat left 24% bottom var(--mood-settle-y-a) /
+      var(--spring-blossom) no-repeat left 12% bottom var(--mood-settle-y-a) /
         1.5rem,
-      var(--spring-blossom-b) no-repeat left 40% bottom var(--mood-settle-y-b) /
+      var(--spring-blossom-b) no-repeat left 31% bottom var(--mood-settle-y-b) /
         1.15rem,
-      var(--spring-blossom-c) no-repeat left 56% bottom var(--mood-settle-y-c) /
+      var(--spring-blossom-c) no-repeat left 50% bottom var(--mood-settle-y-c) /
         1.35rem,
       var(--spring-blossom-d) no-repeat left 69% bottom var(--mood-settle-y-d) /
         1rem,
-      var(--spring-blossom-e) no-repeat left 82% bottom var(--mood-settle-y-e) /
+      var(--spring-blossom-e) no-repeat left 88% bottom var(--mood-settle-y-e) /
         0.8rem;
   }
 
