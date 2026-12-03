@@ -85,8 +85,8 @@ describe('DAO org hug drawers', () => {
     expect(proposals).not.toContain('setSheetHandoff');
     expect(proposals).toContain('OsAppScreen');
     expect(proposals).toContain('keepDock');
-    // List: dock Back only. Detail: leading ‹ only (Messages index/thread).
-    expect(proposals).toContain('dockBack={!inProposalDetail}');
+    // List: dock Back. Detail: leading ‹ + dockBackHidden (masks face leak).
+    expect(proposals).toContain('dockBackHidden={inProposalDetail}');
     expect(proposals).toContain('onDockBack={handleSheetBack}');
     expect(proposals).toContain('OsHeaderBack');
     expect(proposals).toContain('onBack={handleSheetBack}');

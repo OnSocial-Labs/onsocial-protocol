@@ -2356,9 +2356,10 @@ export function DaoWorkspacePanel({
             compactChrome
             scrollTuck="search"
             embedded
-            // Index (search list): dock Back only. Detail: leading ‹ only —
-            // same leave swap as Messages inbox / thread.
-            dockBack={!inProposalDetail}
+            // Index: paint dock Back. Detail: leading ‹ + hidden dock claim
+            // (masks face Back on keepDock — Messages-style leave without leak).
+            dockBack
+            dockBackHidden={inProposalDetail}
             onDockBack={handleSheetBack}
             backFallbackHref={daoPortfolioPath(daoAccountId)}
             leading={

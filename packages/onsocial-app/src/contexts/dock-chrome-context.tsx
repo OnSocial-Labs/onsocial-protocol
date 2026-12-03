@@ -17,6 +17,11 @@ export type DockBackRegistration = {
   ariaLabel?: string;
   /** Prefer programmatic back (e.g. close a thread pane) over history. */
   onBack?: () => void;
+  /**
+   * Claim the dock leave slot without painting Back. keepDock overlays use
+   * this when the header owns leave so the face Back underneath cannot leak.
+   */
+  hidden?: boolean;
 };
 
 /** Trailing dock slot — same place as the compose pen, for a page action. */
@@ -155,10 +160,10 @@ export function resolveDockBackVisible({
   dockBack,
   launcherOpen,
 }: {
-  dockBack: unknown;
+  dockBack: DockBackRegistration | null | undefined;
   launcherOpen: boolean;
 }): boolean {
-  return Boolean(dockBack) && !launcherOpen;
+  return Boolean(dockBack) && !dockBack?.hidden && !launcherOpen;
 }
 
 /** Dock Connect hint waits when the header already owns Connect. */
@@ -356,6 +361,7 @@ export function useRegisterDockBack(entry: DockBackRegistration | null) {
         entry.fallbackHref,
         entry.ariaLabel ?? '',
         entry.onBack ? '1' : '0',
+        entry.hidden ? '1' : '0',
       ].join('\0')
     : '';
 
@@ -378,6 +384,7 @@ export function useRegisterDockBack(entry: DockBackRegistration | null) {
       entry: {
         fallbackHref: current.fallbackHref,
         ariaLabel: current.ariaLabel,
+        hidden: current.hidden,
         onBack: current.onBack
           ? () => {
               entryRef.current?.onBack?.();

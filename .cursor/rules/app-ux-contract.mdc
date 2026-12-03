@@ -37,7 +37,8 @@ Portfolio and wallet mood live in `app-portfolio-face.mdc`. These shells only:
 
 - **Leading ‹** (`SheetBackButton` / `OsHeaderBack`) — overlay and place leave (Standing, Endorsements, Network, Discover overlay, Proposals detail, Edit/Create/Read, Messages thread). Beside the title or name. Trailing icons stay tools only.
 - **Trailing ×** (`SheetCloseButton`) — drawer / hug / choice / gesture dismiss only (page drawer, Manage, Support/Endorse forms). Never both glyphs on one header.
-- **Dock Back only** — search index places (`leading={null}`): Writing, Discover index, Messages inbox, Proposals list. Never pair with a leading ‹ on the same screen.
+- **Dock Back only** — search index places (`leading={null}`): Writing, Discover index, Messages inbox, Proposals list. Never pair with a painted leading ‹ on the same screen.
+- **keepDock detail** — header ‹ owns leave; keep a **hidden** dock Back claim (`dockBack` + `dockBackHidden`) so the face Back underneath cannot leak (Proposals detail). Full-route places (Messages thread) can set `dockBack={false}` instead.
 
 ## Stacked overlays and Back
 

@@ -69,6 +69,12 @@ export interface OsAppScreenProps {
    * launcher is open.
    */
   dockBack?: boolean;
+  /**
+   * With `dockBack`, claim the leave slot without painting dock Back.
+   * keepDock overlays whose header owns leave (e.g. Proposals detail) so the
+   * face Back underneath cannot leak through.
+   */
+  dockBackHidden?: boolean;
   /** When set with `dockBack`, runs instead of history navigation (e.g. close thread). */
   onDockBack?: () => void;
   /**
@@ -150,6 +156,7 @@ export function OsAppScreen({
   compactChrome = false,
   nestedScrollChrome = false,
   dockBack = false,
+  dockBackHidden = false,
   onDockBack,
   headerOwnsConnect = false,
   scrollTuck,
@@ -196,16 +203,19 @@ export function OsAppScreen({
         ? {
             fallbackHref: backFallbackHref,
             ariaLabel: 'Back',
+            ...(dockBackHidden ? { hidden: true } : {}),
             ...(onDockBack ? { onBack: onDockBack } : {}),
           }
         : null,
-    [backFallbackHref, dockBack, onDockBack]
+    [backFallbackHref, dockBack, dockBackHidden, onDockBack]
   );
   useRegisterDockBack(dockBackEntry);
   useRegisterHeaderOwnsConnect(headerOwnsConnect);
   useRegisterDockScrollRoot(dockScrollEl, embedded);
-  const navBackInDock = dockBack && leading === undefined;
-  const headerBack = Boolean(leading != null && !dockBack);
+  const navBackInDock = dockBack && !dockBackHidden && leading === undefined;
+  const headerBack = Boolean(
+    leading != null && (!dockBack || dockBackHidden)
+  );
   const showNavRow =
     !compactChrome ||
     Boolean(actions || subtitle || heading) ||
