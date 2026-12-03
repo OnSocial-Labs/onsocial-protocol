@@ -1,0 +1,173 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { dismissNextDevOverlay, gotoApp } from './helpers';
+
+type GraphBody = {
+  query?: string;
+  variables?: { parentPath?: string };
+};
+
+const AUTHOR = 'alice.near';
+const POST_ID = 'catch-up-root';
+const ROOT_PATH = `${AUTHOR}/post/${POST_ID}`;
+
+function feedRow(opts: {
+  accountId: string;
+  postId: string;
+  text: string;
+  authorName?: string;
+}) {
+  return {
+    accountId: opts.accountId,
+    postId: opts.postId,
+    value: JSON.stringify({ v: 1, text: opts.text }),
+    blockHeight: 200,
+    blockTimestamp: 1_700_000_000,
+    receiptId: `receipt-${opts.postId}`,
+    parentPath: '',
+    parentAuthor: '',
+    parentType: '',
+    refPath: '',
+    refAuthor: '',
+    refType: '',
+    channel: '',
+    kind: 'post',
+    audiences: '',
+    groupId: '',
+    isGroupContent: false,
+    authorName: opts.authorName ?? 'Alice',
+    authorAvatar: null,
+    groupName: null,
+    amplifyHeat: 1,
+  };
+}
+
+function replyRow(opts: { accountId: string; postId: string; text: string }) {
+  return {
+    replyAuthor: opts.accountId,
+    replyId: opts.postId,
+    value: JSON.stringify({ v: 1, text: opts.text }),
+    blockHeight: 210,
+    blockTimestamp: 1_700_000_100,
+    groupId: '',
+    parentAuthor: AUTHOR,
+    parentPath: ROOT_PATH,
+    parentType: 'post',
+  };
+}
+
+async function stubThread(page: Page, replies: boolean): Promise<void> {
+  await page.route('**/api/onapi/graph/query', async (route: Route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
+    const query = body.query ?? '';
+
+    if (query.includes('postsCurrent') || query.includes('postsFeed')) {
+      const field = query.includes('postsFeed') ? 'postsFeed' : 'postsCurrent';
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            [field]: [
+              feedRow({
+                accountId: AUTHOR,
+                postId: POST_ID,
+                text: 'Should we ship the summary on Friday?',
+              }),
+            ],
+          },
+        }),
+      });
+      return;
+    }
+
+    if (query.includes('threadReplies')) {
+      const parentPath = body.variables?.parentPath ?? '';
+      const rows =
+        replies && parentPath === ROOT_PATH
+          ? [
+              replyRow({
+                accountId: 'bob.near',
+                postId: 'reply-one',
+                text: 'Yes, ship it Friday.',
+              }),
+              replyRow({
+                accountId: 'cara.near',
+                postId: 'reply-two',
+                text: 'Friday is too soon.',
+              }),
+            ]
+          : [];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { threadReplies: rows } }),
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: {} }),
+    });
+  });
+}
+
+test('Catch me up opens under the header and cites a reply', async ({
+  page,
+}) => {
+  await stubThread(page, true);
+  await page.route('**/api/onapi/summaries/thread', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        bullets: [
+          {
+            text: 'Bob wants to ship Friday.',
+            replyId: 'reply-one',
+            author: 'bob.near',
+          },
+        ],
+      }),
+    });
+  });
+
+  await gotoApp(page, `/@${AUTHOR}/posts/${POST_ID}`);
+  await dismissNextDevOverlay(page);
+
+  const chip = page.getByRole('button', { name: 'Catch me up' });
+  await expect(chip).toBeVisible({ timeout: 30_000 });
+  await expect(chip).toHaveAttribute('aria-expanded', 'false');
+  await chip.click();
+
+  const panel = page.getByRole('region', { name: 'Catch me up' });
+  await expect(panel).toBeVisible();
+  await expect(chip).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel.getByText('Bob wants to ship Friday.')).toBeVisible();
+
+  await panel.getByRole('button', { name: '@bob.near' }).click();
+  await expect(
+    page.locator('[data-thread-focus-reply="reply-one"]')
+  ).toHaveClass(/post-thread-item--focus-reply/, { timeout: 5_000 });
+
+  await chip.click();
+  await expect(panel).toBeHidden();
+  await expect(chip).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('Catch me up stays hidden when the post has no replies', async ({
+  page,
+}) => {
+  await stubThread(page, false);
+  await gotoApp(page, `/@${AUTHOR}/posts/${POST_ID}`);
+  await dismissNextDevOverlay(page);
+  await expect(
+    page.getByText('Should we ship the summary on Friday?')
+  ).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByRole('button', { name: 'Catch me up' })).toHaveCount(
+    0
+  );
+});

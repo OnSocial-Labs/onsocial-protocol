@@ -53,6 +53,12 @@ import { ThreadRail } from '@/features/home/thread-rail';
 import { ThreadDiscoverPeek } from '@/features/home/thread-discover-peek';
 import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
+import { catchUpChipVisible } from '@/features/home/thread-catch-up';
+import {
+  ThreadCatchUpChip,
+  ThreadCatchUpPanel,
+  useThreadCatchUp,
+} from '@/features/home/thread-catch-up-panel';
 import {
   submitPersonalPost,
   submitPersonalRepost,
@@ -423,10 +429,7 @@ export function LivePersonalPostPanel({
     }
     const band = replyEngagementBandRef.current;
     if (band == null) return [...pinned, ...replyPosts];
-    return [
-      ...pinned,
-      ...replyPosts.filter((post) => band.has(postKey(post))),
-    ];
+    return [...pinned, ...replyPosts.filter((post) => band.has(postKey(post)))];
   }, [
     ancestorChain,
     conversation.root,
@@ -539,6 +542,18 @@ export function LivePersonalPostPanel({
     repliesResolved,
     rootFromFeed,
   });
+  const showCatchUp = catchUpChipVisible({
+    embedded,
+    ready: permalinkReady && loadState === 'ready',
+    post: conversation.root,
+    replyCount: replyRows.some((row) => row.kind === 'post') ? 1 : 0,
+  });
+  const catchUp = useThreadCatchUp({
+    author,
+    postId,
+    enabled: showCatchUp,
+    onOpen: releaseSeatGuard,
+  });
   const sortedReplyRows = useMemo(
     () => sortThreadReplyRows(replyRows, replySort, engagement),
     [replyRows, replySort, engagement]
@@ -558,9 +573,7 @@ export function LivePersonalPostPanel({
   );
   const replyRowEstimates = useMemo(
     () =>
-      sortedReplyRows.map((row) =>
-        threadReplyRowEstimatePx(row, quotedPosts)
-      ),
+      sortedReplyRows.map((row) => threadReplyRowEstimatePx(row, quotedPosts)),
     [sortedReplyRows, quotedPosts]
   );
   const replyStackRef = useRef<HTMLDivElement | null>(null);
@@ -999,10 +1012,7 @@ export function LivePersonalPostPanel({
     scrollRootRef: threadScrollRef,
     sentinelRef: replyLoadMoreRef,
     enabled:
-      hasMoreReplies &&
-      !loadingMore &&
-      !loadMoreError &&
-      loadState === 'ready',
+      hasMoreReplies && !loadingMore && !loadMoreError && loadState === 'ready',
     onIntersect: () => {
       loadMoreReplies();
     },
@@ -1219,11 +1229,7 @@ export function LivePersonalPostPanel({
   );
 
   const replyListRows: ReactNode[] = [];
-  for (
-    let index = replyWindowStart;
-    index < replyWindowEnd;
-    index += 1
-  ) {
+  for (let index = replyWindowStart; index < replyWindowEnd; index += 1) {
     const row = sortedReplyRows[index];
     if (!row) continue;
     if (row.kind === 'more') {
@@ -1323,8 +1329,7 @@ export function LivePersonalPostPanel({
     );
   }
 
-  const showReplyControl =
-    repliesResolved && sortedReplyRows.length > 0;
+  const showReplyControl = repliesResolved && sortedReplyRows.length > 0;
   const showQuoteControl = repliesResolved && Boolean(shareRow);
 
   const thread = (
@@ -1332,6 +1337,21 @@ export function LivePersonalPostPanel({
       ref={threadHostRef}
       className={hideRootMedia ? 'feed-media-thread-embed' : GUILDS_PAGE_CLASS}
     >
+      {catchUp.open ? (
+        <ThreadCatchUpPanel
+          phase={catchUp.phase}
+          bullets={catchUp.bullets}
+          onRetry={catchUp.retry}
+          onCollapse={catchUp.collapse}
+          onCite={(bullet) => {
+            releaseSeatGuard();
+            threadFocus.requestFocus({
+              accountId: bullet.author,
+              postId: bullet.replyId,
+            });
+          }}
+        />
+      ) : null}
       {loadState === 'missing' ? (
         <section className="guild-state-card">
           <p>We could not find this post in the indexed feed yet.</p>
@@ -1397,11 +1417,16 @@ export function LivePersonalPostPanel({
             <div
               ref={openedPostRef}
               data-thread-opened-post={conversation.root.postId}
+              data-thread-focus-reply={conversation.root.postId}
+              data-thread-focus-key={postKey(conversation.root)}
               className={[
                 'guild-thread-root',
                 hasParent || rootContinued ? 'post-thread-item' : '',
                 hasParent ? 'post-thread-item--up' : '',
                 rootContinued ? 'post-thread-item--down' : '',
+                threadFocus.isHighlighted(conversation.root)
+                  ? 'post-thread-item--focus-reply'
+                  : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -1606,10 +1631,19 @@ export function LivePersonalPostPanel({
   return (
     <OsAppScreen
       title="Post"
+      className="thread-screen"
       glassChrome
       compactChrome
       backFallbackHref={APP_HOME_PATH}
       leading={<OsHeaderBack fallbackHref={APP_HOME_PATH} />}
+      actions={
+        showCatchUp ? (
+          <ThreadCatchUpChip
+            expanded={catchUp.open}
+            onToggle={catchUp.toggle}
+          />
+        ) : undefined
+      }
     >
       <OsRouteSettle
         ready={permalinkReady}

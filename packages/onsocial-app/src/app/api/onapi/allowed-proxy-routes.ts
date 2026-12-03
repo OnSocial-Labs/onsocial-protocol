@@ -313,6 +313,14 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     forwardAuthorization: true,
   },
 
+  // Catch me up — public thread summary. NEAR AI stays on the gateway.
+  {
+    method: 'POST',
+    path: 'summaries/thread',
+    body: 'json',
+    optionalApiKey: true,
+  },
+
   // Public community dapp board (listed https sites).
   {
     method: 'GET',

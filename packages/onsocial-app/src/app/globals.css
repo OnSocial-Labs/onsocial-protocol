@@ -39784,6 +39784,107 @@ a.os-surface-row,
     }
   }
 
+  /*
+   * Post permalink — back, centered title, optional Catch me up chip.
+   * Equal side columns keep "Post" centered when the chip appears.
+   */
+  .thread-screen .os-app-screen-nav-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .thread-screen .os-app-screen-nav-row > .os-app-screen-heading {
+    grid-column: 2;
+    flex: none;
+    text-align: center;
+  }
+
+  .thread-screen .os-app-screen-title {
+    text-align: center;
+  }
+
+  .thread-screen .os-app-screen-nav-row > .os-app-screen-actions {
+    grid-column: 3;
+    justify-self: end;
+    margin-left: 0;
+  }
+
+  .thread-screen
+    .os-app-screen-nav-row
+    > :not(.os-app-screen-heading):not(.os-app-screen-actions) {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  /* Stay inside the compact nav band — a taller chip lofts the row. */
+  .thread-screen .os-app-screen-actions .thread-catch-up-chip {
+    width: auto;
+    min-width: 0;
+    max-height: var(--os-app-screen-nav-row-height, 2.35rem);
+  }
+
+  .thread-screen .thread-catch-up-chip .os-sheet-action {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 1.65rem;
+    max-height: var(--os-app-screen-nav-row-height, 2.35rem);
+  }
+
+  .thread-catch-up-panel {
+    margin: 0 0 var(--os-gutter, 0.75rem);
+    touch-action: pan-y;
+  }
+
+  .thread-catch-up-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .thread-catch-up-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.45rem;
+    margin: 0;
+    font-size: var(--os-post-body-size, 0.9375rem);
+    line-height: 1.45;
+  }
+
+  .thread-catch-up-text {
+    min-width: 0;
+  }
+
+  .thread-catch-up-shimmer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding-block: 0.2rem;
+  }
+
+  .thread-catch-up-shimmer .standing-row-shimmer-line {
+    width: 92%;
+  }
+
+  .thread-catch-up-shimmer-short {
+    width: 64%;
+  }
+
+  .thread-catch-up-status {
+    margin: 0;
+    color: rgb(var(--fg-rgb) / 0.72);
+    font-size: var(--os-identity-meta-size, 0.875rem);
+    line-height: 1.45;
+  }
+
+  .thread-catch-up-status p {
+    margin: 0 0 0.45rem;
+  }
+
   .post-thread-item--cont {
     --thread-pad-top: 0.42rem;
   }

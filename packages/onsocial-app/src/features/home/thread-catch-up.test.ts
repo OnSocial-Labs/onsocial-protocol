@@ -1,0 +1,256 @@
+// @vitest-environment jsdom
+import { createElement } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  THREAD_CATCH_UP_EMPTY,
+  THREAD_CATCH_UP_ERROR,
+  catchUpChipVisible,
+  readCatchUpBullets,
+} from '@/features/home/thread-catch-up';
+import {
+  ThreadCatchUpChip,
+  ThreadCatchUpPanel,
+  isCatchUpSwipeUp,
+} from '@/features/home/thread-catch-up-panel';
+
+const publicPost = {
+  isGroupContent: false,
+  groupId: '',
+  audiences: '',
+  parentPath: '',
+};
+
+beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('reduce'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+    onchange: null,
+  })) as typeof window.matchMedia;
+  Element.prototype.scrollIntoView = () => undefined;
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('catch up visibility', () => {
+  it('shows the chip only on a ready public thread that has replies', () => {
+    expect(
+      catchUpChipVisible({
+        embedded: false,
+        ready: true,
+        post: publicPost,
+        replyCount: 2,
+      })
+    ).toBe(true);
+    expect(
+      catchUpChipVisible({
+        embedded: true,
+        ready: true,
+        post: publicPost,
+        replyCount: 2,
+      })
+    ).toBe(false);
+    expect(
+      catchUpChipVisible({
+        embedded: false,
+        ready: true,
+        post: publicPost,
+        replyCount: 0,
+      })
+    ).toBe(false);
+    expect(
+      catchUpChipVisible({
+        embedded: false,
+        ready: false,
+        post: publicPost,
+        replyCount: 2,
+      })
+    ).toBe(false);
+    expect(
+      catchUpChipVisible({
+        embedded: false,
+        ready: true,
+        post: { ...publicPost, audiences: '|standing|' },
+        replyCount: 2,
+      })
+    ).toBe(false);
+    expect(
+      catchUpChipVisible({
+        embedded: false,
+        ready: true,
+        post: { ...publicPost, isGroupContent: true },
+        replyCount: 2,
+      })
+    ).toBe(false);
+    expect(
+      catchUpChipVisible({
+        embedded: false,
+        ready: true,
+        post: null,
+        replyCount: 2,
+      })
+    ).toBe(false);
+  });
+
+  it('reads at most three server bullets and drops incomplete ones', () => {
+    expect(
+      readCatchUpBullets({
+        bullets: [
+          { text: 'One', replyId: 'a', author: 'mira.near' },
+          { text: 'Two', replyId: 'b', author: 'bob.near' },
+          { text: '', replyId: 'c', author: 'cara.near' },
+          { text: 'Four', replyId: 'd', author: 'dee.near' },
+          { text: 'Five', replyId: 'e', author: 'eve.near' },
+        ],
+      })
+    ).toEqual([
+      { text: 'One', replyId: 'a', author: 'mira.near' },
+      { text: 'Two', replyId: 'b', author: 'bob.near' },
+      { text: 'Four', replyId: 'd', author: 'dee.near' },
+    ]);
+    expect(readCatchUpBullets({ code: 'summary_unavailable' })).toBeNull();
+  });
+});
+
+describe('ThreadCatchUpPanel', () => {
+  it('exposes the chip as an expanded disclosure', () => {
+    const onToggle = vi.fn();
+    render(createElement(ThreadCatchUpChip, { expanded: true, onToggle }));
+    const chip = screen.getByRole('button', { name: 'Catch me up' });
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
+    expect(chip.getAttribute('aria-controls')).toBe('thread-catch-up');
+    fireEvent.click(chip);
+    expect(onToggle).toHaveBeenCalledOnce();
+  });
+
+  it('shows a shimmer while loading', () => {
+    const { container } = render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'loading',
+        bullets: [],
+        onRetry: () => undefined,
+        onCollapse: () => undefined,
+        onCite: () => undefined,
+      })
+    );
+    const region = screen.getByRole('region', { name: 'Catch me up' });
+    expect(region.getAttribute('aria-busy')).toBe('true');
+    expect(container.querySelectorAll('.standing-row-shimmer')).toHaveLength(3);
+    expect(screen.getByText('Summarizing the thread')).toBeTruthy();
+  });
+
+  it('shows the error copy and retries', () => {
+    const onRetry = vi.fn();
+    render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'error',
+        bullets: [],
+        onRetry,
+        onCollapse: () => undefined,
+        onCite: () => undefined,
+      })
+    );
+    expect(screen.getByText(THREAD_CATCH_UP_ERROR)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('shows the empty copy when there are no bullets', () => {
+    render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'empty',
+        bullets: [],
+        onRetry: () => undefined,
+        onCollapse: () => undefined,
+        onCite: () => undefined,
+      })
+    );
+    expect(screen.getByText(THREAD_CATCH_UP_EMPTY)).toBeTruthy();
+  });
+
+  it('renders at most three bullets and cites the author chip', () => {
+    const onCite = vi.fn();
+    render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'ready',
+        bullets: [
+          {
+            text: 'They agreed to ship Friday.',
+            replyId: 'r1',
+            author: 'bob.near',
+          },
+          {
+            text: 'The scope is still open.',
+            replyId: 'r2',
+            author: 'cara.near',
+          },
+          {
+            text: 'A note landed just now.',
+            replyId: 'r3',
+            author: 'mira.near',
+          },
+          {
+            text: 'This fourth bullet stays off the page.',
+            replyId: 'r4',
+            author: 'dee.near',
+          },
+        ],
+        onRetry: () => undefined,
+        onCollapse: () => undefined,
+        onCite,
+      })
+    );
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(
+      screen.queryByText('This fourth bullet stays off the page.')
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '@bob.near' }));
+    expect(onCite).toHaveBeenCalledWith({
+      text: 'They agreed to ship Friday.',
+      replyId: 'r1',
+      author: 'bob.near',
+    });
+  });
+
+  it('collapses when the panel is swiped up', () => {
+    expect(isCatchUpSwipeUp({ x: 40, y: 200 }, { x: 42, y: 120 })).toBe(true);
+    expect(isCatchUpSwipeUp({ x: 40, y: 200 }, { x: 140, y: 120 })).toBe(false);
+    const onCollapse = vi.fn();
+    render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'empty',
+        bullets: [],
+        onRetry: () => undefined,
+        onCollapse,
+        onCite: () => undefined,
+      })
+    );
+    const region = screen.getByRole('region', { name: 'Catch me up' });
+    region.dispatchEvent(
+      new MouseEvent('pointerdown', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 40,
+        clientY: 200,
+        button: 0,
+      })
+    );
+    region.dispatchEvent(
+      new MouseEvent('pointerup', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 42,
+        clientY: 120,
+        button: 0,
+      })
+    );
+    expect(onCollapse).toHaveBeenCalledOnce();
+  });
+});
