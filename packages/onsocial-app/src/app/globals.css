@@ -2717,7 +2717,7 @@ button.post-media-tile {
 .os-header-commit.os-sheet-actions--row-compact {
   flex-shrink: 0;
   width: auto;
-  min-width: 4.5rem;
+  min-width: 0;
   gap: 0;
 }
 
@@ -39783,39 +39783,7 @@ a.os-surface-row,
     }
   }
 
-  /*
-   * Post permalink — back, centered title, optional Catch me up chip.
-   * Equal side columns keep "Post" centered when the chip appears.
-   */
-  .thread-screen .os-app-screen-nav-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: center;
-  }
-
-  .thread-screen .os-app-screen-nav-row > .os-app-screen-heading {
-    grid-column: 2;
-    flex: none;
-    text-align: center;
-  }
-
-  .thread-screen .os-app-screen-title {
-    text-align: center;
-  }
-
-  .thread-screen .os-app-screen-nav-row > .os-app-screen-actions {
-    grid-column: 3;
-    justify-self: end;
-    margin-left: 0;
-  }
-
-  .thread-screen
-    .os-app-screen-nav-row
-    > :not(.os-app-screen-heading):not(.os-app-screen-actions) {
-    grid-column: 1;
-    justify-self: start;
-  }
-
+  /* Post permalink: default ‹ Post · Catch me up trailing (leave map). */
   .thread-catch-up-header-slot:empty {
     display: none;
   }
@@ -40373,12 +40341,14 @@ a.os-surface-row,
   .guild-composer-toolbar-post .os-sheet-action--primary {
     flex: 0 0 auto;
     width: auto;
-    min-width: 4.5rem;
+    min-width: 0;
   }
 
+  /* Hug the verb — flush trailing edge (Post / Publish / Catch me up). */
   .os-app-screen-actions .os-header-commit {
     margin-left: 0;
     align-self: center;
+    min-width: 0;
   }
 
   /*

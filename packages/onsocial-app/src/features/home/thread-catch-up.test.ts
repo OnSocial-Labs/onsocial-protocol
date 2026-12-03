@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import {
@@ -14,6 +21,7 @@ import {
   expandRepliesToTarget,
   readCatchUpBullets,
   requestThreadSummary,
+  type ThreadCatchUpBullet,
 } from '@/features/home/thread-catch-up';
 import {
   THREAD_CATCH_UP_CHIP_CLASS,
@@ -22,7 +30,31 @@ import {
   ThreadCatchUpHeaderSlot,
   ThreadCatchUpPanel,
   isCatchUpSwipeUp,
+  useThreadCatchUp,
 } from '@/features/home/thread-catch-up-panel';
+
+type RequestThreadSummary = (
+  author: string,
+  postId: string,
+  signal: AbortSignal,
+  viewerAccountId?: string | null
+) => Promise<{ ok: true; bullets: ThreadCatchUpBullet[] } | { ok: false }>;
+
+const { requestThreadSummaryState } = vi.hoisted(() => ({
+  requestThreadSummaryState: {
+    actual: null as null | RequestThreadSummary,
+  },
+}));
+
+vi.mock('@/features/home/thread-catch-up', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/home/thread-catch-up')>();
+  requestThreadSummaryState.actual = actual.requestThreadSummary;
+  return {
+    ...actual,
+    requestThreadSummary: vi.fn(actual.requestThreadSummary),
+  };
+});
 
 const publicPost = {
   isGroupContent: false,
@@ -43,6 +75,10 @@ beforeEach(() => {
     onchange: null,
   })) as typeof window.matchMedia;
   Element.prototype.scrollIntoView = () => undefined;
+  const actual = requestThreadSummaryState.actual;
+  if (actual) {
+    vi.mocked(requestThreadSummary).mockImplementation(actual);
+  }
 });
 
 afterEach(() => {
@@ -344,7 +380,6 @@ describe('ThreadCatchUpPanel', () => {
       createElement(ThreadCatchUpPanel, {
         phase: 'loading',
         bullets: [],
-        onRetry: () => undefined,
         onCollapse: () => undefined,
         onCite: () => undefined,
       })
@@ -355,20 +390,23 @@ describe('ThreadCatchUpPanel', () => {
     expect(screen.getByText('Summarizing the thread')).toBeTruthy();
   });
 
-  it('shows the error copy and retries', () => {
-    const onRetry = vi.fn();
-    render(
-      createElement(ThreadCatchUpPanel, {
-        phase: 'error',
-        bullets: [],
-        onRetry,
-        onCollapse: () => undefined,
-        onCite: () => undefined,
+  it('toasts and closes when summarize fails', async () => {
+    const onError = vi.fn();
+    vi.mocked(requestThreadSummary).mockResolvedValueOnce({ ok: false });
+    const { result } = renderHook(() =>
+      useThreadCatchUp({
+        author: 'alice.near',
+        postId: 'p1',
+        enabled: true,
+        onError,
       })
     );
-    expect(screen.getByText(THREAD_CATCH_UP_ERROR)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(onRetry).toHaveBeenCalledOnce();
+    await act(async () => {
+      result.current.toggle();
+    });
+    expect(onError).toHaveBeenCalledWith(THREAD_CATCH_UP_ERROR);
+    expect(result.current.open).toBe(false);
+    expect(vi.mocked(requestThreadSummary)).toHaveBeenCalledOnce();
   });
 
   it('shows a note when the cited reply is gone', () => {
@@ -376,7 +414,6 @@ describe('ThreadCatchUpPanel', () => {
       createElement(ThreadCatchUpPanel, {
         phase: 'ready',
         bullets: [{ text: 'A point.', replyId: 'gone', author: 'bob.near' }],
-        onRetry: () => undefined,
         onCollapse: () => undefined,
         onCite: () => undefined,
         citeNote: 'unavailable',
@@ -391,7 +428,6 @@ describe('ThreadCatchUpPanel', () => {
       createElement(ThreadCatchUpPanel, {
         phase: 'ready',
         bullets: [{ text: 'A point.', replyId: 'r2', author: 'bob.near' }],
-        onRetry: () => undefined,
         onCollapse: () => undefined,
         onCite: () => undefined,
         citeNote: 'error',
@@ -405,7 +441,6 @@ describe('ThreadCatchUpPanel', () => {
       createElement(ThreadCatchUpPanel, {
         phase: 'ready',
         bullets: [{ text: 'A point.', replyId: 'r2', author: 'bob.near' }],
-        onRetry: () => undefined,
         onCollapse: () => undefined,
         onCite: () => undefined,
         citeNote: 'unreachable',
@@ -420,7 +455,6 @@ describe('ThreadCatchUpPanel', () => {
       createElement(ThreadCatchUpPanel, {
         phase: 'ready',
         bullets: [{ text: 'A point.', replyId: 'r2', author: 'bob.near' }],
-        onRetry: () => undefined,
         onCollapse: () => undefined,
         onCite: () => undefined,
         pendingReplyId: 'r2',
@@ -434,7 +468,6 @@ describe('ThreadCatchUpPanel', () => {
       createElement(ThreadCatchUpPanel, {
         phase: 'empty',
         bullets: [],
-        onRetry: () => undefined,
         onCollapse: () => undefined,
         onCite: () => undefined,
       })
@@ -469,7 +502,6 @@ describe('ThreadCatchUpPanel', () => {
             author: 'dee.near',
           },
         ],
-        onRetry: () => undefined,
         onCollapse: () => undefined,
         onCite,
       })
@@ -494,7 +526,6 @@ describe('ThreadCatchUpPanel', () => {
       createElement(ThreadCatchUpPanel, {
         phase: 'empty',
         bullets: [],
-        onRetry: () => undefined,
         onCollapse,
         onCite: () => undefined,
       })

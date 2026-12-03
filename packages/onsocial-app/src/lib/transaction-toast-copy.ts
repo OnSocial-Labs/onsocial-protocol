@@ -375,6 +375,7 @@ export const txToastError = {
   guildCreateFailed: 'Could not create guild.',
   guildMembershipFailed: 'Could not update guild membership.',
   postFailed: 'Could not publish post.',
+  threadCatchUpFailed: "Couldn't summarize right now",
   threadPartial: (posted: number, total: number) =>
     `Posted ${posted} of ${total}.`,
   replyFailed: 'Could not post reply.',
