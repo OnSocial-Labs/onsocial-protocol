@@ -118,7 +118,7 @@ export function PersonPeekGestures({
         >
           <button
             type="button"
-            className="person-peek-gesture person-peek-gesture--message"
+            className="person-peek-gesture person-peek-gesture--message group"
             onClick={() => setMessageOpen(true)}
           >
             Message
@@ -143,7 +143,7 @@ export function PersonPeekGestures({
       >
         <button
           type="button"
-          className={`person-peek-gesture person-peek-gesture--stand${
+          className={`person-peek-gesture person-peek-gesture--stand group${
             viewerStanding ? ' is-standing' : ''
           }`}
           disabled={pending || blockEitherWay}
@@ -177,7 +177,7 @@ export function PersonPeekGestures({
             </span>
             <button
               type="button"
-              className={`person-peek-gesture person-peek-gesture--endorse${
+              className={`person-peek-gesture person-peek-gesture--endorse group${
                 viewerEndorsed ? ' is-endorsed' : ''
               }`}
               disabled={endorsePending || blockEitherWay}
@@ -219,7 +219,7 @@ export function PersonPeekGestures({
         </span>
         <button
           type="button"
-          className="person-peek-gesture person-peek-gesture--support"
+          className="person-peek-gesture person-peek-gesture--support group"
           onClick={() => setSupportOpen(true)}
           aria-label={`Support ${label}`}
         >
@@ -236,7 +236,7 @@ export function PersonPeekGestures({
             </span>
             <button
               type="button"
-              className="person-peek-gesture person-peek-gesture--message"
+              className="person-peek-gesture person-peek-gesture--message group"
               disabled={messagingBlocked}
               onClick={() => {
                 if (messagingBlocked) return;
