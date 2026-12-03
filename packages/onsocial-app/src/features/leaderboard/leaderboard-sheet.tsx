@@ -89,6 +89,7 @@ import {
   portfolioMoodShellStyle,
   resolvePortfolioMood,
 } from '@/lib/moods/resolve';
+import { APP_HOME_PATH } from '@/lib/app-routes';
 import { portfolioPath } from '@/lib/overlay-routes';
 import { displayName } from '@/lib/profile-display';
 import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
@@ -1301,6 +1302,11 @@ export function LeaderboardSheet({
           glassScrollElevated={listScrolled}
           moodId={viewerMoodId}
           moodStyle={viewerMoodStyle}
+          // Header ‹ owns leave; hidden claim masks underlay dock Back.
+          dockBack
+          dockBackHidden
+          onDockBack={requestClose}
+          backFallbackHref={APP_HOME_PATH}
           leading={
             <SheetBackButton onClick={requestClose} ariaLabel="Back" />
           }

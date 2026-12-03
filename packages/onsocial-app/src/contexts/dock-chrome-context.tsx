@@ -347,6 +347,32 @@ export function useRegisterDockScrollRoot(
   }, [id, pop]);
 }
 
+/**
+ * Claim the dock leave slot without painting Back — header ‹ owns leave.
+ * keepDock / face underlays otherwise leak a second Back behind overlays.
+ */
+export function useHiddenDockLeave(
+  active: boolean,
+  {
+    fallbackHref,
+    onBack,
+  }: {
+    fallbackHref: string;
+    onBack?: () => void;
+  }
+) {
+  useRegisterDockBack(
+    active
+      ? {
+          fallbackHref,
+          ariaLabel: 'Back',
+          hidden: true,
+          ...(onBack ? { onBack } : {}),
+        }
+      : null
+  );
+}
+
 /** Register contextual back on the summon dock (pops this id on unmount). */
 export function useRegisterDockBack(entry: DockBackRegistration | null) {
   const context = useContext(DockChromeContext);

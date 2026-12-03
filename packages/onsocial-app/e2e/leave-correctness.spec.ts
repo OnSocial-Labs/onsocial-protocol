@@ -34,7 +34,7 @@ test.describe('leave correctness', () => {
     await dismissNextDevOverlay(page);
     await gotoApp(page, '/leaderboard');
     await dismissNextDevOverlay(page);
-    // Appear-page sheet tucks the dock — × is leave, not history-back.
+    // Appear-page sheet: leading ‹ owns leave (dock Back masked).
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/\/home\/?$/);
   });

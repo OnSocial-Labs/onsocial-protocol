@@ -47,6 +47,17 @@ describe('sheet leave map', () => {
     }
     expect(overlayChrome).toContain('SheetBackButton');
     expect(overlayChrome).not.toContain('SheetCloseButton');
+    // Standing masks face dock Back while header ‹ owns leave.
+    expect(standing).toContain('useHiddenDockLeave');
+  });
+
+  it('uses leading SheetBackButton on Leaderboard; facts hug keeps ×', () => {
+    expect(leaderboard).toContain('SheetBackButton');
+    expect(leaderboard).toContain('dockBackHidden');
+    expect(leaderboard).not.toContain('MultiplyIcon');
+    expect(leaderboard).not.toContain("You're #");
+    expect(reputationFacts).toContain('SheetCloseButton');
+    expect(reputationFacts).not.toContain('SheetBackButton');
   });
 
   it('keeps SheetChromeHeader dismiss modes for overlay vs drawer', () => {
@@ -60,13 +71,5 @@ describe('sheet leave map', () => {
   it('keeps trailing SheetCloseButton on the page drawer', () => {
     expect(pageDrawer).toContain('SheetCloseButton');
     expect(pageDrawer).not.toContain('SheetBackButton');
-  });
-
-  it('uses leading SheetBackButton on Leaderboard; facts hug keeps ×', () => {
-    expect(leaderboard).toContain('SheetBackButton');
-    expect(leaderboard).not.toContain('MultiplyIcon');
-    expect(leaderboard).not.toContain("You're #");
-    expect(reputationFacts).toContain('SheetCloseButton');
-    expect(reputationFacts).not.toContain('SheetBackButton');
   });
 });
