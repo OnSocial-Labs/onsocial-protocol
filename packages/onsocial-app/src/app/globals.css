@@ -6589,7 +6589,9 @@ a.os-surface-row,
   /* Settled palms flank the half-sunk sun (generic mood-only accent bloom
    * stays replaced by the sun). Dock-clearance bottom model shared with
    * Autumn / Winter / Spring; summer air is lower (partly negative) so
-   * palms stay sunk with the sun. Lean a few degrees; right side mirrored. */
+   * palms stay sunk with the sun. Lean a few degrees; right side mirrored.
+   * Scroll attachment (not fixed): left % is of .portfolio-page so all five
+   * stay inside the phone column on desktop; fixed would use viewport %. */
   .portfolio-frame[data-mood='summer'] .portfolio-page::after,
   .portfolio-frame[data-mood-only='true'][data-mood='summer']
     .portfolio-page::after {
@@ -6610,7 +6612,6 @@ a.os-surface-row,
         1rem,
       var(--summer-palm-e) no-repeat left 88% bottom var(--mood-settle-y-e) /
         0.75rem;
-    background-attachment: fixed;
   }
 
   :root[data-theme='light'] .portfolio-frame[data-mood='summer'] {
@@ -6684,8 +6685,9 @@ a.os-surface-row,
    * Air steps keep a subtle cascade just above the summon dock on every
    * viewport (including safe-area); magic viewport Y% is wrong here because
    * dock clearance is rem-fixed while % drifts with height. Summer palms
-   * reuse the same tokens with lower air. Static layers only — no
-   * transform sway (fixed attachment would re-anchor and drop the glyphs).
+   * reuse the same tokens with lower air. Static scroll layers only — no
+   * transform sway, no background-attachment: fixed (fixed makes left % of
+   * the viewport and clips most glyphs outside the desktop phone column).
    */
   .portfolio-frame[data-mood='autumn'],
   .portfolio-frame[data-mood='winter'],
@@ -6714,12 +6716,12 @@ a.os-surface-row,
 
   /*
    * Autumn finish — leaf fall. Settled leaves rest just above the summon
-   * dock (viewport-fixed) — a small drift that just settled, descending
-   * size and opacity. Y uses --mood-settle-y-* (dock clearance + air).
-   * Static: stillness is the concept. The sheet is warm umber. Leaves take
-   * the `.portfolio-page::after` slot (replaces generic mood-only accent
-   * bloom). iOS Safari ignores fixed attachment → leaves scroll with the
-   * page (graceful, same tradeoff as other fixed mood layers).
+   * dock — a small drift that just settled, descending size and opacity.
+   * Y uses --mood-settle-y-* (dock clearance + air). Static: stillness is
+   * the concept. The sheet is warm umber. Leaves take the
+   * `.portfolio-page::after` slot (replaces generic mood-only accent bloom).
+   * Column-relative X (scroll attachment) so all five show in the desktop
+   * phone frame; fixed would pin left % to the viewport and clip the sides.
    */
   .portfolio-frame[data-mood='autumn'] {
     --mood-bg: transparent;
@@ -6783,7 +6785,6 @@ a.os-surface-row,
         1.2rem,
       var(--autumn-leaf-e) no-repeat left 81% bottom var(--mood-settle-y-e) /
         0.95rem;
-    background-attachment: fixed;
   }
 
   :root[data-theme='light'] .portfolio-frame[data-mood='autumn'] {
@@ -6831,12 +6832,12 @@ a.os-surface-row,
 
   /*
    * Winter finish — first frost. Settled snowflakes rest just above the
-   * summon dock (viewport-fixed) — a light flurry that just landed,
-   * descending size and opacity. Y uses shared --mood-settle-y-* (dock
-   * clearance + air). Static like Autumn: stillness is the concept. The
-   * sheet is cold slate. Flakes take `.portfolio-page::after` (replaces
-   * generic mood-only accent bloom). iOS Safari ignores fixed attachment
-   * → flakes scroll with the page (graceful).
+   * summon dock — a light flurry that just landed, descending size and
+   * opacity. Y uses shared --mood-settle-y-* (dock clearance + air).
+   * Static like Autumn: stillness is the concept. The sheet is cold slate.
+   * Flakes take `.portfolio-page::after` (replaces generic mood-only accent
+   * bloom). Column-relative X (scroll attachment) so all five show in the
+   * desktop phone frame; fixed would pin left % to the viewport and clip.
    */
   .portfolio-frame[data-mood='winter'] {
     --mood-bg: transparent;
@@ -6900,7 +6901,6 @@ a.os-surface-row,
         1rem,
       var(--winter-flake-e) no-repeat left 82% bottom var(--mood-settle-y-e) /
         0.8rem;
-    background-attachment: fixed;
   }
 
   :root[data-theme='light'] .portfolio-frame[data-mood='winter'] {
@@ -6949,12 +6949,12 @@ a.os-surface-row,
 
   /*
    * Spring finish — first bloom. Settled blossoms rest just above the
-   * summon dock (viewport-fixed) — petals that just landed, descending
-   * size and opacity. Y uses shared --mood-settle-y-* (dock clearance +
-   * air). Static like Autumn: stillness is the concept. The sheet is
-   * fresh moss. Blossoms take `.portfolio-page::after` (replaces generic
-   * mood-only accent bloom). iOS Safari ignores fixed attachment →
-   * blossoms scroll with the page (graceful).
+   * summon dock — petals that just landed, descending size and opacity.
+   * Y uses shared --mood-settle-y-* (dock clearance + air). Static like
+   * Autumn: stillness is the concept. The sheet is fresh moss. Blossoms
+   * take `.portfolio-page::after` (replaces generic mood-only accent
+   * bloom). Column-relative X (scroll attachment) so all five show in the
+   * desktop phone frame; fixed would pin left % to the viewport and clip.
    */
   .portfolio-frame[data-mood='spring'] {
     --mood-bg: transparent;
@@ -7019,7 +7019,6 @@ a.os-surface-row,
         1rem,
       var(--spring-blossom-e) no-repeat left 82% bottom var(--mood-settle-y-e) /
         0.8rem;
-    background-attachment: fixed;
   }
 
   :root[data-theme='light'] .portfolio-frame[data-mood='spring'] {
