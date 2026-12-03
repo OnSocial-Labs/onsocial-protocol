@@ -9,5 +9,14 @@ describe('OnAPI proxy allowlist', () => {
 
     expect(getPaths).toContain('data/scarces-token');
     expect(getPaths).toContain('data/group-is-blacklisted');
+    expect(
+      ALLOWED_PROXY_ROUTES.some(
+        (route) =>
+          route.method === 'POST' &&
+          route.path === 'summaries/thread' &&
+          route.optionalApiKey !== true &&
+          route.forwardViewer === true
+      )
+    ).toBe(true);
   });
 });

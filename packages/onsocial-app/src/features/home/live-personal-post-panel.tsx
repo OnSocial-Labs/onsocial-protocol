@@ -54,6 +54,18 @@ import { ThreadDiscoverPeek } from '@/features/home/thread-discover-peek';
 import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import {
+  catchUpChipVisible,
+  citeNeedsPaging,
+  expandRepliesToTarget,
+  THREAD_CITE_PAGE_SIZE,
+} from '@/features/home/thread-catch-up';
+import {
+  ThreadCatchUpChip,
+  ThreadCatchUpHeaderSlot,
+  ThreadCatchUpPanel,
+  useThreadCatchUp,
+} from '@/features/home/thread-catch-up-panel';
+import {
   submitPersonalPost,
   submitPersonalRepost,
   submitPersonalUnrepost,
@@ -423,10 +435,7 @@ export function LivePersonalPostPanel({
     }
     const band = replyEngagementBandRef.current;
     if (band == null) return [...pinned, ...replyPosts];
-    return [
-      ...pinned,
-      ...replyPosts.filter((post) => band.has(postKey(post))),
-    ];
+    return [...pinned, ...replyPosts.filter((post) => band.has(postKey(post)))];
   }, [
     ancestorChain,
     conversation.root,
@@ -539,6 +548,24 @@ export function LivePersonalPostPanel({
     repliesResolved,
     rootFromFeed,
   });
+  const showCatchUp = catchUpChipVisible({
+    mediaDrawer: hideRootMedia,
+    ready: permalinkReady && loadState === 'ready',
+    post: conversation.root,
+    replyCount: replyRows.some((row) => row.kind === 'post') ? 1 : 0,
+  });
+  const catchUp = useThreadCatchUp({
+    author,
+    postId,
+    enabled: showCatchUp,
+    viewerAccountId: accountId,
+    onOpen: releaseSeatGuard,
+  });
+  const [citeNote, setCiteNote] = useState<
+    'unavailable' | 'unreachable' | 'error' | null
+  >(null);
+  const [pendingReplyId, setPendingReplyId] = useState<string | null>(null);
+  const lastCiteRef = useRef<{ replyId: string; author: string } | null>(null);
   const sortedReplyRows = useMemo(
     () => sortThreadReplyRows(replyRows, replySort, engagement),
     [replyRows, replySort, engagement]
@@ -558,9 +585,7 @@ export function LivePersonalPostPanel({
   );
   const replyRowEstimates = useMemo(
     () =>
-      sortedReplyRows.map((row) =>
-        threadReplyRowEstimatePx(row, quotedPosts)
-      ),
+      sortedReplyRows.map((row) => threadReplyRowEstimatePx(row, quotedPosts)),
     [sortedReplyRows, quotedPosts]
   );
   const replyStackRef = useRef<HTMLDivElement | null>(null);
@@ -999,10 +1024,7 @@ export function LivePersonalPostPanel({
     scrollRootRef: threadScrollRef,
     sentinelRef: replyLoadMoreRef,
     enabled:
-      hasMoreReplies &&
-      !loadingMore &&
-      !loadMoreError &&
-      loadState === 'ready',
+      hasMoreReplies && !loadingMore && !loadMoreError && loadState === 'ready',
     onIntersect: () => {
       loadMoreReplies();
     },
@@ -1219,11 +1241,7 @@ export function LivePersonalPostPanel({
   );
 
   const replyListRows: ReactNode[] = [];
-  for (
-    let index = replyWindowStart;
-    index < replyWindowEnd;
-    index += 1
-  ) {
+  for (let index = replyWindowStart; index < replyWindowEnd; index += 1) {
     const row = sortedReplyRows[index];
     if (!row) continue;
     if (row.kind === 'more') {
@@ -1323,15 +1341,121 @@ export function LivePersonalPostPanel({
     );
   }
 
-  const showReplyControl =
-    repliesResolved && sortedReplyRows.length > 0;
+  const focusCitedReply = (bullet: { replyId: string; author: string }) => {
+    setCiteNote(null);
+    lastCiteRef.current = bullet;
+    releaseSeatGuard();
+    const paintedReplyIds = replyRows.flatMap((row) =>
+      row.kind === 'post' ? [row.post.postId] : []
+    );
+    if (
+      !citeNeedsPaging({
+        replyId: bullet.replyId,
+        openedPostId: postId,
+        paintedReplyIds,
+      })
+    ) {
+      threadFocus.requestFocus({
+        accountId: bullet.author,
+        postId: bullet.replyId,
+      });
+      return;
+    }
+    setPendingReplyId(bullet.replyId);
+    void (async () => {
+      try {
+        const client = createReadOnlyOnSocialClient();
+        const result = await expandRepliesToTarget({
+          replyId: bullet.replyId,
+          loaded: conversation.replies,
+          pageSize: THREAD_CITE_PAGE_SIZE,
+          fetchPage: (cursor) =>
+            client.query.threads.repliesByPath(rootPath, {
+              limit: THREAD_CITE_PAGE_SIZE,
+              ...cursor,
+            }),
+        });
+        if (result.status === 'error') {
+          setCiteNote('error');
+          return;
+        }
+        if (result.status === 'unreachable') {
+          setCiteNote('unreachable');
+          return;
+        }
+        if (result.status === 'missing') {
+          setCiteNote('unavailable');
+          return;
+        }
+        if (result.status === 'expanded') {
+          paginatedRef.current = true;
+          hasMoreRepliesRef.current = result.hasMore;
+          setHasMoreReplies(result.hasMore);
+          setConversation((current) => {
+            const seen = new Set(current.replies.map((post) => postKey(post)));
+            const fresh = result.replies.filter(
+              (post) => !seen.has(postKey(post))
+            );
+            return { ...current, replies: [...current.replies, ...fresh] };
+          });
+          setReplyTree((current) => {
+            const seen = new Set(current.map((node) => postKey(node.post)));
+            const fresh = result.replies.filter(
+              (post) => !seen.has(postKey(post))
+            );
+            return [
+              ...current,
+              ...fresh.map((post) =>
+                leafThreadNode(
+                  post,
+                  personalPostContentPath(post.accountId, post.postId)
+                )
+              ),
+            ];
+          });
+        }
+        threadFocus.requestFocus({
+          accountId: bullet.author,
+          postId: bullet.replyId,
+        });
+      } finally {
+        setPendingReplyId((current) =>
+          current === bullet.replyId ? null : current
+        );
+      }
+    })();
+  };
+
+  const showReplyControl = repliesResolved && sortedReplyRows.length > 0;
   const showQuoteControl = repliesResolved && Boolean(shareRow);
+
+  const catchUpChip = showCatchUp ? (
+    <ThreadCatchUpChip expanded={catchUp.open} onToggle={catchUp.toggle} />
+  ) : null;
 
   const thread = (
     <div
       ref={threadHostRef}
       className={hideRootMedia ? 'feed-media-thread-embed' : GUILDS_PAGE_CLASS}
     >
+      {catchUp.open ? (
+        <ThreadCatchUpPanel
+          phase={catchUp.phase}
+          bullets={catchUp.bullets}
+          onRetry={catchUp.retry}
+          onCollapse={() => {
+            setCiteNote(null);
+            setPendingReplyId(null);
+            catchUp.collapse();
+          }}
+          citeNote={citeNote}
+          pendingReplyId={pendingReplyId}
+          onCiteRetry={() => {
+            if (lastCiteRef.current) focusCitedReply(lastCiteRef.current);
+          }}
+          onCite={focusCitedReply}
+        />
+      ) : null}
       {loadState === 'missing' ? (
         <section className="guild-state-card">
           <p>We could not find this post in the indexed feed yet.</p>
@@ -1397,11 +1521,16 @@ export function LivePersonalPostPanel({
             <div
               ref={openedPostRef}
               data-thread-opened-post={conversation.root.postId}
+              data-thread-focus-reply={conversation.root.postId}
+              data-thread-focus-key={postKey(conversation.root)}
               className={[
                 'guild-thread-root',
                 hasParent || rootContinued ? 'post-thread-item' : '',
                 hasParent ? 'post-thread-item--up' : '',
                 rootContinued ? 'post-thread-item--down' : '',
+                threadFocus.isHighlighted(conversation.root)
+                  ? 'post-thread-item--focus-reply'
+                  : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -1597,6 +1726,7 @@ export function LivePersonalPostPanel({
   if (embedded) {
     return (
       <>
+        <ThreadCatchUpHeaderSlot>{catchUpChip}</ThreadCatchUpHeaderSlot>
         {thread}
         {composer}
       </>
@@ -1606,10 +1736,12 @@ export function LivePersonalPostPanel({
   return (
     <OsAppScreen
       title="Post"
+      className="thread-screen"
       glassChrome
       compactChrome
       backFallbackHref={APP_HOME_PATH}
       leading={<OsHeaderBack fallbackHref={APP_HOME_PATH} />}
+      actions={catchUpChip ?? undefined}
     >
       <OsRouteSettle
         ready={permalinkReady}

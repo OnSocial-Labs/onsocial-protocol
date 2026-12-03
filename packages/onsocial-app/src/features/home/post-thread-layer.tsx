@@ -45,6 +45,7 @@ import { topReadThreadOpen } from '@/features/home/reader-dock-back';
 import { PostQuotesTrackHostProvider } from '@/features/home/post-quotes-track-host';
 import { PostQuotesPageSkeleton } from '@/features/home/post-quotes-skeleton';
 import { PostThreadPageSkeleton } from '@/features/home/post-skeleton';
+import { ThreadCatchUpHeaderHost } from '@/features/home/thread-catch-up-panel';
 import type { CollectionCreatorFace } from '@/features/scarces/collection-creator-face';
 import { DropLayerPanelPending } from '@/features/scarces/drop-layer-panel-pending';
 import { WritingReadSheet } from '@/features/scarces/scarce-writing-read-sheet';
@@ -639,6 +640,8 @@ function PostThreadSheet({
   );
   const threadPainted = paintedForKey === layerKey;
   const title = quotes ? POST_REACH_TITLE : 'Post';
+  const personalSheet = layer.kind === 'post' && !layer.groupId;
+  const [catchUpHost, setCatchUpHost] = useState<HTMLDivElement | null>(null);
   const guildCard =
     layer.kind === 'post' && layer.groupId
       ? guildThreadCardContext({
@@ -788,7 +791,13 @@ function PostThreadSheet({
               compactChrome
               embedded
               nestedScrollChrome={quotes}
-              className={quotes ? 'post-quotes-screen-chrome' : undefined}
+              className={
+                quotes
+                  ? 'post-quotes-screen-chrome'
+                  : personalSheet
+                    ? 'thread-screen'
+                    : undefined
+              }
               toolbar={
                 quotes ? (
                   <div
@@ -810,69 +819,81 @@ function PostThreadSheet({
                   />
                 </OsIconAction>
               }
+              actions={
+                personalSheet ? (
+                  <div
+                    ref={setCatchUpHost}
+                    className="thread-catch-up-header-slot"
+                  />
+                ) : undefined
+              }
             >
-              <OsRouteSettle
-                ready={threadPainted}
-                skeleton={
-                  quotes ? (
-                    <PostQuotesPageSkeleton />
-                  ) : (
-                    <PostThreadPageSkeleton />
-                  )
-                }
+              <ThreadCatchUpHeaderHost
+                host={personalSheet ? catchUpHost : null}
               >
-                <PostQuotesTrackHostProvider
-                  value={quotes ? quotesTrackHost : null}
-                >
-                  <Suspense fallback={null}>
-                    {layer.kind === 'quotes' ? (
-                      <PostQuotesPanel
-                        key={`${layer.groupId ?? ''}:${layer.accountId}:${layer.postId}:${layer.tab}`}
-                        author={layer.accountId}
-                        postId={layer.postId}
-                        initial={layer.initial}
-                        embedded
-                        initialTab={layer.tab}
-                        onThreadPainted={noteThreadPainted}
-                      />
-                    ) : layer.groupId ? (
-                      <LiveGuildPostPanel
-                        key={`${layer.groupId}:${layer.accountId}:${layer.postId}`}
-                        groupId={layer.groupId}
-                        author={layer.accountId}
-                        postId={layer.postId}
-                        initial={
-                          layer.root
-                            ? seedGuildThread(
-                                layer.root,
-                                layer.rootEngagement,
-                                layer.seedReplies
-                              )
-                            : null
-                        }
-                        embedded
-                        replyDockEnabled={open && !parked}
-                        parked={parked}
-                        showGuildLine={guildCard?.showGuildLine ?? true}
-                        showChannel={guildCard?.showChannel ?? true}
-                        sheetContext={layer.context}
-                        onThreadPainted={noteThreadPainted}
-                      />
+                <OsRouteSettle
+                  ready={threadPainted}
+                  skeleton={
+                    quotes ? (
+                      <PostQuotesPageSkeleton />
                     ) : (
-                      <LivePersonalPostPanel
-                        key={`${layer.accountId}:${layer.postId}`}
-                        author={layer.accountId}
-                        postId={layer.postId}
-                        initial={initial}
-                        embedded
-                        replyDockEnabled={open && !parked}
-                        parked={parked}
-                        onThreadPainted={noteThreadPainted}
-                      />
-                    )}
-                  </Suspense>
-                </PostQuotesTrackHostProvider>
-              </OsRouteSettle>
+                      <PostThreadPageSkeleton />
+                    )
+                  }
+                >
+                  <PostQuotesTrackHostProvider
+                    value={quotes ? quotesTrackHost : null}
+                  >
+                    <Suspense fallback={null}>
+                      {layer.kind === 'quotes' ? (
+                        <PostQuotesPanel
+                          key={`${layer.groupId ?? ''}:${layer.accountId}:${layer.postId}:${layer.tab}`}
+                          author={layer.accountId}
+                          postId={layer.postId}
+                          initial={layer.initial}
+                          embedded
+                          initialTab={layer.tab}
+                          onThreadPainted={noteThreadPainted}
+                        />
+                      ) : layer.groupId ? (
+                        <LiveGuildPostPanel
+                          key={`${layer.groupId}:${layer.accountId}:${layer.postId}`}
+                          groupId={layer.groupId}
+                          author={layer.accountId}
+                          postId={layer.postId}
+                          initial={
+                            layer.root
+                              ? seedGuildThread(
+                                  layer.root,
+                                  layer.rootEngagement,
+                                  layer.seedReplies
+                                )
+                              : null
+                          }
+                          embedded
+                          replyDockEnabled={open && !parked}
+                          parked={parked}
+                          showGuildLine={guildCard?.showGuildLine ?? true}
+                          showChannel={guildCard?.showChannel ?? true}
+                          sheetContext={layer.context}
+                          onThreadPainted={noteThreadPainted}
+                        />
+                      ) : (
+                        <LivePersonalPostPanel
+                          key={`${layer.accountId}:${layer.postId}`}
+                          author={layer.accountId}
+                          postId={layer.postId}
+                          initial={initial}
+                          embedded
+                          replyDockEnabled={open && !parked}
+                          parked={parked}
+                          onThreadPainted={noteThreadPainted}
+                        />
+                      )}
+                    </Suspense>
+                  </PostQuotesTrackHostProvider>
+                </OsRouteSettle>
+              </ThreadCatchUpHeaderHost>
             </OsAppScreen>
           </div>
         </DockScrollHoldProvider>

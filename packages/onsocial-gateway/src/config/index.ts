@@ -12,6 +12,7 @@ import {
   resolveRevolutScopedEnvName,
   resolveRevolutVariationEnvName,
 } from '../services/revolut/env.js';
+import { THREAD_SUMMARY_REPLY_CAP } from '../services/summaries/thread-summary.js';
 import type { Tier } from '../types/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -42,6 +43,16 @@ function gsmSecret(name: string): string {
   } catch {
     return '';
   }
+}
+
+function boundedInt(
+  raw: string | undefined,
+  fallback: number,
+  max: number
+): number {
+  const parsed = Number.parseInt(raw ?? '', 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.min(parsed, max);
 }
 
 /**
@@ -219,6 +230,28 @@ export const config = {
   lavaApiKey: env('LAVA_API_KEY'),
   /** FastNear bearer token. Stays on the server; never sent to the browser. */
   fastnearApiKey: env('FASTNEAR_API_KEY'),
+
+  // NEAR AI Cloud — optional until the GSM secret exists.
+  // Confidential TEE chat model (docs.near.ai verification guide). Override
+  // with NEAR_AI_MODEL. The key is read like the other optional GSM secrets.
+  nearAiApiKey: env('NEAR_AI_API_KEY'),
+  nearAiModel: process.env.NEAR_AI_MODEL || 'z-ai/glm-5.3-flash',
+  nearAiBaseUrl: process.env.NEAR_AI_BASE_URL || 'https://cloud-api.near.ai/v1',
+  threadSummaryMaxReplies: boundedInt(
+    process.env.THREAD_SUMMARY_MAX_REPLIES,
+    THREAD_SUMMARY_REPLY_CAP,
+    200
+  ),
+  threadSummaryMaxChars: boundedInt(
+    process.env.THREAD_SUMMARY_MAX_CHARS,
+    12_000,
+    50_000
+  ),
+  threadSummaryTimeoutMs: boundedInt(
+    process.env.NEAR_AI_TIMEOUT_MS,
+    20_000,
+    60_000
+  ),
 
   // Nearblocks — optional API key for higher limits
   nearblocksApiUrl:

@@ -16,13 +16,20 @@ export function OsChipAction({
   onClick,
   className,
   disabled,
+  active,
   'aria-label': ariaLabel,
+  'aria-expanded': ariaExpanded,
+  'aria-controls': ariaControls,
   children,
 }: {
   onClick?: () => void;
   className?: string;
   disabled?: boolean;
+  /** Selected wash for a disclosure chip that is currently open. */
+  active?: boolean;
   'aria-label'?: string;
+  'aria-expanded'?: boolean;
+  'aria-controls'?: string;
   children: ReactNode;
 }) {
   return (
@@ -37,7 +44,10 @@ export function OsChipAction({
         variant="ghost"
         onClick={onClick}
         disabled={disabled}
+        active={active}
         aria-label={ariaLabel}
+        aria-expanded={ariaExpanded}
+        aria-controls={ariaControls}
       >
         {children}
       </OsSheetAction>

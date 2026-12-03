@@ -20,6 +20,11 @@ export interface AllowedProxyRoute {
    * Sends `X-API-Key` when one is configured.
    */
   optionalApiKey?: boolean;
+  /**
+   * Copy a same-origin viewer account onto the upstream request.
+   * The gateway trusts it only together with the service API key.
+   */
+  forwardViewer?: boolean;
 }
 
 export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
@@ -311,6 +316,14 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     path: 'developer/notifications/read',
     body: 'json',
     forwardAuthorization: true,
+  },
+
+  // Catch me up — service key required. NEAR AI stays on the gateway.
+  {
+    method: 'POST',
+    path: 'summaries/thread',
+    body: 'json',
+    forwardViewer: true,
   },
 
   // Public community dapp board (listed https sites).
