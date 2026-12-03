@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import type { PostRow } from '@onsocial/sdk';
+import { indexerTimestampMs, type PostRow } from '@onsocial/sdk';
 import { PortfolioWritingCover } from '@/components/portfolio/portfolio-writing-cover';
 import {
   isArticlePost,
@@ -127,10 +127,7 @@ export function WritingMoreByAuthor({
             scarceMediaUrl: hint?.mediaUrl,
             scarceCardBg: hint?.cardBg,
           });
-          const issuedAt =
-            typeof post.blockTimestamp === 'number'
-              ? post.blockTimestamp
-              : Number(post.blockTimestamp) || 0;
+          const issuedAt = indexerTimestampMs(post.blockTimestamp);
           const href = writingArticlePath(post.accountId, post.postId);
           return (
             <li key={postKey(post)}>

@@ -12,6 +12,7 @@
 
 const MAX_SAFE_DIGITS = '9007199254740991';
 
+/** Whole yocto (or other integer) numerics. Never `Number()`. */
 const EXACT_INTEGER_KEYS = new Set([
   'totalEarned',
   'totalClaimed',
@@ -22,8 +23,6 @@ const EXACT_INTEGER_KEYS = new Set([
   'amountSpent',
   'totalRewarded',
   'totalAmount',
-  'paidSupportSocial',
-  'amplifySocial',
 ]);
 
 /** Text columns that store digit strings. Never coerce them to numbers. */
@@ -90,7 +89,43 @@ const INTEGER_KEYS = new Set([
   'signalSources',
 ]);
 
-const FLOAT_KEYS = new Set(['amplifyHeat', 'heat', 'rawHeat', 'eventHeat']);
+/**
+ * Fractional numeric / float8. One `Number` boundary in {@link hasuraFloat}.
+ * Includes board scores and token amounts already divided out of yocto
+ * (`rewardsEarned`, `scarcesRevenueNear`, paid-support and amplify social).
+ */
+const FLOAT_KEYS = new Set([
+  'amplifyHeat',
+  'heat',
+  'rawHeat',
+  'eventHeat',
+  'reputation',
+  'socialScore',
+  'commitmentScore',
+  'qualityScore',
+  'consistencyScore',
+  'scarcesScore',
+  'confidenceScore',
+  'discoverScore',
+  'avgReactions',
+  'evidencePoints',
+  'boost',
+  'rewardsEarned',
+  'scarcesRevenueNear',
+  'paidSupportSocial',
+  'amplifySocial',
+  'amplifyPoints',
+  'amountSocial',
+  'actionWeight',
+  'spenderPoints',
+  'spenderSocial',
+  'selfMult',
+  'weightedStanding',
+  'weightedEndorsement',
+  'weightedPaidSupport',
+  'socialGraphPoints',
+  'qualityPostFactor',
+]);
 
 const SAFE_INT_EXACT = new Set([
   'rank',
@@ -166,15 +201,7 @@ function fitsSafeInteger(digits: string): boolean {
   return body <= MAX_SAFE_DIGITS;
 }
 
-/** Exact integer digits, or null when the value is not an integer. */
-export function hasuraIntegerString(value: unknown): string | null {
-  if (typeof value === 'bigint') return value.toString();
-  if (typeof value === 'number') {
-    if (!Number.isSafeInteger(value)) return null;
-    return String(value);
-  }
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim().replace(/^\+/, '');
+function canonicalIntegerDigits(trimmed: string): string | null {
   if (!/^-?\d+$/.test(trimmed)) return null;
   const negative = trimmed.startsWith('-');
   const digits = trimmed.replace(/^-/, '').replace(/^0+(?=\d)/, '');
@@ -182,11 +209,75 @@ export function hasuraIntegerString(value: unknown): string | null {
   return negative ? `-${digits}` : digits;
 }
 
+/**
+ * Exact integer digits when the wire value is a digit string or a safe
+ * integer. A finite JSON number above 2^53 becomes `BigInt(Math.trunc)`,
+ * the same digits `formatSocialBoard` already prints. Null and junk are `0`.
+ */
+export function hasuraIntegerString(value: unknown): string {
+  if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return '0';
+    if (Number.isSafeInteger(value)) return String(value);
+    return BigInt(Math.trunc(value)).toString();
+  }
+  if (typeof value !== 'string') return '0';
+  const trimmed = value.trim().replace(/^\+/, '');
+  const digits = canonicalIntegerDigits(trimmed);
+  if (digits != null) return digits;
+  if (/^-?\d+(\.\d+)?e[+-]?\d+$/i.test(trimmed)) {
+    const n = Number(trimmed);
+    if (!Number.isFinite(n)) return '0';
+    return BigInt(Math.trunc(n)).toString();
+  }
+  return '0';
+}
+
 /** Count, height, or rank. Null when the integer does not fit in a JS number. */
 export function hasuraSafeInt(value: unknown): number | null {
-  const digits = hasuraIntegerString(value);
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) ? value : null;
+  }
+  if (typeof value === 'bigint') {
+    const digits = value.toString();
+    return fitsSafeInteger(digits) ? Number(digits) : null;
+  }
+  if (typeof value !== 'string') return null;
+  const digits = canonicalIntegerDigits(value.trim().replace(/^\+/, ''));
   if (digits == null || !fitsSafeInteger(digits)) return null;
   return Number(digits);
+}
+
+/**
+ * Fractional numeric / float8. Flag off sends a JSON number; flag on sends
+ * a decimal string. Both become one finite number, or `0` for junk.
+ */
+export function hasuraFloat(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+/**
+ * Indexer clock without `Number()` on a nanosecond digit string.
+ * Unsafe JSON numbers become that float's integer digits first.
+ */
+export function hasuraTimestamp(value: unknown): string | number {
+  if (typeof value === 'bigint') return value > 0n ? value.toString() : 0;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    if (Number.isSafeInteger(value)) return value;
+    return BigInt(Math.trunc(value)).toString();
+  }
+  if (typeof value === 'string') {
+    const digits = canonicalIntegerDigits(value.trim());
+    if (digits == null || digits === '0' || digits.startsWith('-')) return 0;
+    return digits;
+  }
+  return 0;
 }
 
 /**
@@ -247,6 +338,9 @@ export function indexerTimestampMs(
       return 0;
     }
   }
+  if (typeof value === 'number' && !Number.isSafeInteger(value)) {
+    return indexerTimestampMs(BigInt(Math.trunc(value)).toString());
+  }
   return scaleTimestamp(value);
 }
 
@@ -260,19 +354,32 @@ function scaleTimestamp(value: number): number {
 
 function coerceLeaf(key: string, value: unknown): unknown {
   if (FLOAT_KEYS.has(key)) {
-    if (typeof value === 'number') return value;
-    if (typeof value === 'string' && value.trim() !== '') {
-      const n = Number(value);
-      if (Number.isFinite(n)) return n;
+    if (value == null || value === '') return value;
+    return hasuraFloat(value);
+  }
+
+  if (EXACT_INTEGER_KEYS.has(key)) {
+    if (value == null || value === '') return value;
+    return hasuraIntegerString(value);
+  }
+
+  if (TEXT_DIGIT_KEYS.has(key)) {
+    if (typeof value === 'number' || typeof value === 'bigint') {
+      return hasuraIntegerString(value);
     }
     return value;
   }
 
-  if (EXACT_INTEGER_KEYS.has(key)) {
-    return hasuraIntegerString(value) ?? value;
+  if (isTimestampKey(key)) {
+    if (
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      !Number.isSafeInteger(value)
+    ) {
+      return hasuraTimestamp(value);
+    }
+    return value;
   }
-
-  if (TEXT_DIGIT_KEYS.has(key) || isTimestampKey(key)) return value;
 
   if (isSafeIntKey(key)) {
     const n = hasuraSafeInt(value);

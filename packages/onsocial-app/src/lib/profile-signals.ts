@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { hasuraFloat, hasuraSafeInt } from '@onsocial/sdk';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 
 export interface ProfileReputation {
@@ -54,9 +55,8 @@ export function profileSignalsHaveFaceMetrics(
   );
 }
 
-function toNumber(value: unknown): number {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
+function coercedCount(value: unknown): number {
+  return hasuraSafeInt(value) ?? 0;
 }
 
 interface ReputationRow {
@@ -97,20 +97,20 @@ async function fetchReputationRow(
       return null;
     }
     return {
-      reputation: toNumber(row.reputation),
-      rank: toNumber(row.rank),
-      socialScore: toNumber(row.socialScore),
-      commitmentScore: toNumber(row.commitmentScore),
-      qualityScore: toNumber(row.qualityScore),
-      consistencyScore: toNumber(row.consistencyScore),
-      scarcesScore: toNumber(row.scarcesScore),
-      confidenceScore: toNumber(row.confidenceScore),
-      totalPosts: toNumber(row.totalPosts),
-      paidSupportSpenders: toNumber(row.paidSupportSpenders),
-      uniqueInboundPeers: toNumber(row.uniqueInboundPeers),
-      uniqueScarceFans: toNumber(row.uniqueScarceFans),
-      amplifyEvents: toNumber(row.amplifyEvents),
-      lockMonths: toNumber(row.lockMonths),
+      reputation: hasuraFloat(row.reputation),
+      rank: coercedCount(row.rank),
+      socialScore: hasuraFloat(row.socialScore),
+      commitmentScore: hasuraFloat(row.commitmentScore),
+      qualityScore: hasuraFloat(row.qualityScore),
+      consistencyScore: hasuraFloat(row.consistencyScore),
+      scarcesScore: hasuraFloat(row.scarcesScore),
+      confidenceScore: hasuraFloat(row.confidenceScore),
+      totalPosts: coercedCount(row.totalPosts),
+      paidSupportSpenders: coercedCount(row.paidSupportSpenders),
+      uniqueInboundPeers: coercedCount(row.uniqueInboundPeers),
+      uniqueScarceFans: coercedCount(row.uniqueScarceFans),
+      amplifyEvents: coercedCount(row.amplifyEvents),
+      lockMonths: coercedCount(row.lockMonths),
     };
   } catch {
     return null;
@@ -144,19 +144,19 @@ export const fetchProfileSignals = cache(
       }
 
       const mutualStandingCount = row
-        ? toNumber(row.mutualStandingCount)
+        ? coercedCount(row.mutualStandingCount)
         : await os.query.standings.mutualCount(accountId);
 
       return {
         standingCount: row
-          ? toNumber(row.standingCount)
+          ? coercedCount(row.standingCount)
           : standingCounts.incoming,
         standingWithCount: row
-          ? toNumber(row.standingWithCount)
+          ? coercedCount(row.standingWithCount)
           : standingCounts.outgoing,
         mutualStandingCount,
-        endorsementsReceivedCount: toNumber(row?.endorsementsReceivedCount),
-        endorsementsGivenCount: toNumber(row?.endorsementsGivenCount),
+        endorsementsReceivedCount: coercedCount(row?.endorsementsReceivedCount),
+        endorsementsGivenCount: coercedCount(row?.endorsementsGivenCount),
         postCount: reputation?.totalPosts ?? 0,
         reputation,
       };

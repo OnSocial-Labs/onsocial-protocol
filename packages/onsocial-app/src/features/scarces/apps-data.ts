@@ -329,9 +329,11 @@ export async function fetchAppStats(
   }
 }
 
-/** Compact NEAR label for a yocto volume string, e.g. "12.4". */
-export function appVolumeNearLabel(volumeYocto: string): string {
-  return formatNearCompact(volumeYocto) ?? '0';
+/** Compact NEAR label for a yocto volume, e.g. "12.4". */
+export function appVolumeNearLabel(
+  volumeYocto: string | number | null | undefined
+): string {
+  return formatNearCompact(hasuraIntegerString(volumeYocto)) ?? '0';
 }
 
 /** One app record from the contract, or null when missing. */

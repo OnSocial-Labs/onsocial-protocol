@@ -1,4 +1,9 @@
-import { indexerTimestampMs } from '@onsocial/sdk';
+import {
+  compareHasuraInt,
+  hasuraIntegerString,
+  hasuraSafeInt,
+  indexerTimestampMs,
+} from '@onsocial/sdk';
 import { normalizeSocialTimestamp } from '@onsocial/ui';
 
 export interface PageDrawerMeta {
@@ -166,7 +171,7 @@ export function profileUpdateFieldLabel(field: string): string {
 export function resolveLatestProfileUpdateFields(
   rows: ProfileFieldUpdateRow[],
   options: { max?: number } = {}
-): { updatedAt: number | null; fields: string[] } {
+): { updatedAt: string | number | null; fields: string[] } {
   const max = options.max ?? 4;
   const displayRows = rows.filter((row) =>
     PROFILE_UPDATE_FIELDS.has(row.field.trim().toLowerCase())
@@ -178,19 +183,20 @@ export function resolveLatestProfileUpdateFields(
   const latestBlockHeight = Math.max(
     ...displayRows.map((row) => Number(row.blockHeight) || 0)
   );
-  const latestTimestamp = Math.max(
-    ...displayRows
-      .filter((row) => Number(row.blockHeight) === latestBlockHeight)
-      .map((row) => Number(row.blockTimestamp) || 0)
+  const atHeight = displayRows.filter(
+    (row) => Number(row.blockHeight) === latestBlockHeight
   );
+  let latestDigits = '0';
+  for (const row of atHeight) {
+    const digits = hasuraIntegerString(row.blockTimestamp);
+    if (compareHasuraInt(digits, latestDigits) > 0) latestDigits = digits;
+  }
 
   const fields = Array.from(
     new Set(
-      displayRows
+      atHeight
         .filter(
-          (row) =>
-            Number(row.blockHeight) === latestBlockHeight &&
-            Number(row.blockTimestamp) === latestTimestamp
+          (row) => hasuraIntegerString(row.blockTimestamp) === latestDigits
         )
         .map((row) => profileUpdateFieldLabel(row.field))
     )
@@ -202,8 +208,10 @@ export function resolveLatestProfileUpdateFields(
     shown.push(`+${overflow}`);
   }
 
+  const asSafe = hasuraSafeInt(latestDigits);
   return {
-    updatedAt: latestTimestamp > 0 ? latestTimestamp : null,
+    updatedAt:
+      latestDigits === '0' ? null : asSafe == null ? latestDigits : asSafe,
     fields: shown,
   };
 }

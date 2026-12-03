@@ -19,4 +19,12 @@ describe('appVolumeNearLabel', () => {
   it('prints 4 NEAR without a trailing zero', () => {
     expect(appVolumeNearLabel('4000000000000000000000000')).toBe('4');
   });
+
+  it('labels a flag-off JSON number above 2^53 as non-zero NEAR', () => {
+    const row = JSON.parse('{"salesVolume":1.24e25}') as {
+      salesVolume: number;
+    };
+    expect(appVolumeNearLabel(row.salesVolume)).toBe('12.4');
+    expect(appVolumeNearLabel(row.salesVolume)).not.toBe('0');
+  });
 });

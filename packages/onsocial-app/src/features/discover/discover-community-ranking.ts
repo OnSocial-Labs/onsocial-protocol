@@ -1,4 +1,4 @@
-import type { OnSocial } from '@onsocial/sdk';
+import { indexerTimestampMs, type OnSocial } from '@onsocial/sdk';
 import {
   GOVERNANCE_DAO_ACCOUNT,
   TREASURY_DAO_ACCOUNT,
@@ -52,7 +52,8 @@ export function rankDaoCatalogEntries<
   T extends Pick<DaoCatalogEntry, 'daoAccountId' | 'source' | 'listedAt'>,
 >(entries: T[], profiledIds?: Set<string>): T[] {
   return [...entries].sort((a, b) => {
-    const tier = daoCatalogRankTier(a, profiledIds) - daoCatalogRankTier(b, profiledIds);
+    const tier =
+      daoCatalogRankTier(a, profiledIds) - daoCatalogRankTier(b, profiledIds);
     if (tier !== 0) return tier;
     const listed =
       Date.parse(b.listedAt || '') - Date.parse(a.listedAt || '') || 0;
@@ -89,7 +90,8 @@ export async function rankGuildPeeks(
         groupId: row.groupId,
         groupName: row.groupName,
         memberCount:
-          typeof row.memberCount === 'number' && Number.isFinite(row.memberCount)
+          typeof row.memberCount === 'number' &&
+          Number.isFinite(row.memberCount)
             ? Math.max(0, Math.floor(row.memberCount))
             : 0,
       }));
@@ -151,11 +153,11 @@ export function orderHubsByLastMove<
   T extends { lastActivityTimestamp?: number | null },
 >(rows: T[], limit = 6): T[] {
   return [...rows]
-    .filter((row) => (Number(row.lastActivityTimestamp) || 0) > 0)
+    .filter((row) => indexerTimestampMs(row.lastActivityTimestamp) > 0)
     .sort(
       (a, b) =>
-        (Number(b.lastActivityTimestamp) || 0) -
-        (Number(a.lastActivityTimestamp) || 0)
+        indexerTimestampMs(b.lastActivityTimestamp) -
+        indexerTimestampMs(a.lastActivityTimestamp)
     )
     .slice(0, limit);
 }
@@ -329,9 +331,7 @@ export async function loadProfiledDaoIds(
   client: OnSocial,
   accountIds: string[]
 ): Promise<Set<string>> {
-  const ids = [
-    ...new Set(accountIds.map((id) => id.trim()).filter(Boolean)),
-  ];
+  const ids = [...new Set(accountIds.map((id) => id.trim()).filter(Boolean))];
   if (ids.length === 0) return new Set();
   try {
     const rows = await client.query.profiles.statsForAccounts(ids);

@@ -4,6 +4,7 @@ import { pctOfLeader } from '../leaderboard.js';
 import {
   coerceHasuraResponse,
   compareHasuraInt,
+  hasuraFloat,
   hasuraIntegerString,
   indexerTimestampMs,
   stringifyHasuraScalars,
@@ -40,12 +41,61 @@ describe('Hasura stringify numeric types', () => {
     expect(pctOfLeader(YOCTO, '24800000000000000000000000')).toBe(50);
   });
 
-  it('does not turn a JSON number above 2^53 back into the original integer', () => {
-    const lossy = JSON.parse(`{"totalEarned":${YOCTO}}`) as {
-      totalEarned: number;
+  it('labels a flag-off JSON number above 2^53 without calling it zero', () => {
+    const parsed = JSON.parse('{"salesVolume":1.24e25}') as {
+      salesVolume: number;
     };
-    expect(hasuraIntegerString(lossy.totalEarned)).toBeNull();
-    expect(yoctoToSocial(lossy.totalEarned)).not.toBe('12400000');
+    const digits = hasuraIntegerString(parsed.salesVolume);
+    expect(digits).not.toBe('0');
+    expect(digits).not.toBe(YOCTO);
+    expect(formatNearCompact(digits)).toBe('12.4');
+    const exact = coerceHasuraResponse({ salesVolume: YOCTO });
+    expect(hasuraIntegerString(exact.salesVolume)).toBe(YOCTO);
+    expect(formatNearCompact(exact.salesVolume)).toBe('12.4');
+  });
+
+  it('parses a fractional numeric from a JSON number and a decimal string', () => {
+    expect(hasuraFloat(1.2345)).toBe(1.2345);
+    expect(hasuraFloat('1.2345')).toBe(1.2345);
+    const off = coerceHasuraResponse({ scarcesRevenueNear: 1.2345 });
+    const on = coerceHasuraResponse({ scarcesRevenueNear: '1.2345' });
+    expect(off.scarcesRevenueNear).toBe(1.2345);
+    expect(on.scarcesRevenueNear).toBe(1.2345);
+  });
+
+  it('parses a rate from a JSON number and a decimal string', () => {
+    const off = coerceHasuraResponse({ confidenceScore: 0.87 });
+    const on = coerceHasuraResponse({ confidenceScore: '0.87' });
+    expect(off.confidenceScore).toBeCloseTo(0.87);
+    expect(on.confidenceScore).toBeCloseTo(0.87);
+  });
+
+  it('keeps usdE6 millionths as a digit string', () => {
+    const row = coerceHasuraResponse({ usdE6: '1234500' });
+    expect(row.usdE6).toBe('1234500');
+    expect(typeof row.usdE6).toBe('string');
+  });
+
+  it('keeps a digit-string clock inside quotedPost and recovers a JSON number', () => {
+    const exact = coerceHasuraResponse({
+      quotedPost: {
+        blockTimestamp: '1700000000000000123',
+        replyCount: '4',
+      },
+    });
+    expect(exact.quotedPost.blockTimestamp).toBe('1700000000000000123');
+    expect(exact.quotedPost.replyCount).toBe(4);
+    const lossy = JSON.parse(
+      '{"quotedPost":{"blockTimestamp":1.7e18,"replyCount":4}}'
+    ) as {
+      quotedPost: { blockTimestamp: number; replyCount: number };
+    };
+    const row = coerceHasuraResponse(lossy);
+    expect(typeof row.quotedPost.blockTimestamp).toBe('string');
+    expect(row.quotedPost.blockTimestamp).not.toBe('0');
+    expect(
+      indexerTimestampMs(row.quotedPost.blockTimestamp as string)
+    ).toBeGreaterThan(0);
   });
 
   it('orders nanosecond strings that collapse to the same float', () => {

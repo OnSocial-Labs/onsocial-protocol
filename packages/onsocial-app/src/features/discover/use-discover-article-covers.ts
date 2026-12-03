@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { PostRow } from '@onsocial/sdk';
+import { indexerTimestampMs, type PostRow } from '@onsocial/sdk';
 import {
   fetchIndexedPostsByRefs,
   indexedPostRefKey,
@@ -20,10 +20,9 @@ export function discoverArticleCoverFromPost(post: {
   blockTimestamp?: number | string | null;
 }): DiscoverArticleCover {
   const cover = resolveArticleCover({ value: post.value });
-  const issued = Number(post.blockTimestamp);
   return {
     ...cover,
-    issuedAt: Number.isFinite(issued) ? issued : 0,
+    issuedAt: indexerTimestampMs(post.blockTimestamp),
   };
 }
 

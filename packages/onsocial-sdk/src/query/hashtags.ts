@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
+import { indexerTimestampMs } from './hasura-numeric.js';
 import type { HashtagCount } from './types.js';
 
 export class HashtagsQuery {
@@ -70,7 +71,7 @@ export class HashtagsQuery {
           hashtag,
           postCount: 0,
           lastBlock: Number(row.blockHeight) || 0,
-          lastTimestamp: Number(row.blockTimestamp) || 0,
+          lastTimestamp: indexerTimestampMs(row.blockTimestamp),
         });
         if (out.length >= limit) break;
       }

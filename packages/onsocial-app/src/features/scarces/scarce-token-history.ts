@@ -1,3 +1,4 @@
+import { indexerTimestampMs } from '@onsocial/sdk';
 import type { CollectionActivityRow } from '@/features/scarces/collection-activity-rows';
 import { formatMarketRelativeTime } from '@/features/market/market-listings';
 import { formatPostTimestamp } from '@/lib/post-display';
@@ -219,8 +220,7 @@ function parallelAccount(
 }
 
 function timestampNumber(raw: number | string | null | undefined): number {
-  const value = typeof raw === 'string' ? Number(raw) : raw;
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return indexerTimestampMs(raw);
 }
 
 function historyLabel(operation: string, eventType: string): string {

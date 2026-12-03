@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
+import { hasuraTimestamp } from './hasura-numeric.js';
 import {
   applyProfileSearchKinds,
   positiveReputationByAccount,
@@ -242,7 +243,7 @@ export class StandingsQuery {
       targetAccount: r.targetAccount,
       since: parseStandingSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
   }
 
@@ -294,7 +295,7 @@ export class StandingsQuery {
       targetAccount: r.targetAccount,
       since: parseStandingSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
   }
 
@@ -428,7 +429,7 @@ export class StandingsQuery {
       targetAccount: r.targetAccount,
       since: parseStandingSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
   }
 
@@ -573,7 +574,7 @@ export class StandingsQuery {
         targetAccount: r.targetAccount,
         since: parseStandingSince(r.value),
         blockHeight: Number(r.blockHeight) || 0,
-        blockTimestamp: Number(r.blockTimestamp) || 0,
+        blockTimestamp: hasuraTimestamp(r.blockTimestamp),
       })),
       total: Number(
         countRes.data?.standingsCurrentAggregate?.aggregate?.count ?? 0
@@ -653,7 +654,7 @@ export class StandingsQuery {
       targetAccount: r.accountId,
       since: parseStandingSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
   }
 
@@ -701,7 +702,7 @@ export class StandingsQuery {
       targetAccount: r.accountId,
       since: parseStandingSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
   }
 
@@ -799,7 +800,7 @@ export class StandingsQuery {
         targetAccount: r.accountId,
         since: parseStandingSince(r.value),
         blockHeight: Number(r.blockHeight) || 0,
-        blockTimestamp: Number(r.blockTimestamp) || 0,
+        blockTimestamp: hasuraTimestamp(r.blockTimestamp),
       }));
       const mutualRow = res.data?.profileSearch?.[0];
       const total = Number(mutualRow?.mutualStandingCount ?? 0);
@@ -874,7 +875,7 @@ export class StandingsQuery {
       targetAccount: r.targetAccount,
       since: parseStandingSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
 
     const incoming = Number(
@@ -1192,7 +1193,7 @@ export class StandingsQuery {
       targetAccount: row.targetAccount,
       since: parseStandingSince(row.value),
       blockHeight: Number(row.blockHeight) || 0,
-      blockTimestamp: Number(row.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(row.blockTimestamp),
     });
 
     const mapMutualRow = (row: {
@@ -1206,7 +1207,7 @@ export class StandingsQuery {
       targetAccount: row.accountId,
       since: parseStandingSince(row.value),
       blockHeight: Number(row.blockHeight) || 0,
-      blockTimestamp: Number(row.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(row.blockTimestamp),
     });
 
     const incoming = (res.data?.incomingSample ?? []).map(mapStandingRow);

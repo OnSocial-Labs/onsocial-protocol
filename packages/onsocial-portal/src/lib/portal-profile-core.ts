@@ -1,4 +1,7 @@
 import {
+  compareHasuraInt,
+  hasuraIntegerString,
+  indexerTimestampMs,
   materialiseProfileFromRows,
   type MaterialisedProfile,
 } from '@onsocial/sdk';
@@ -107,19 +110,20 @@ function latestProfileUpdateFields(rows: ProfileFieldRow[]): string[] {
   const latestBlockHeight = Math.max(
     ...displayRows.map((row) => Number(row.blockHeight) || 0)
   );
-  const latestTimestamp = Math.max(
-    ...displayRows
-      .filter((row) => Number(row.blockHeight) === latestBlockHeight)
-      .map((row) => Number(row.blockTimestamp) || 0)
+  const atHeight = displayRows.filter(
+    (row) => Number(row.blockHeight) === latestBlockHeight
   );
+  let latestDigits = '0';
+  for (const row of atHeight) {
+    const digits = hasuraIntegerString(row.blockTimestamp);
+    if (compareHasuraInt(digits, latestDigits) > 0) latestDigits = digits;
+  }
 
   return Array.from(
     new Set(
-      displayRows
+      atHeight
         .filter(
-          (row) =>
-            Number(row.blockHeight) === latestBlockHeight &&
-            Number(row.blockTimestamp) === latestTimestamp
+          (row) => hasuraIntegerString(row.blockTimestamp) === latestDigits
         )
         .map((row) => profileFieldLabel(row.field))
     )
@@ -134,7 +138,7 @@ function earliestProfileFieldTimestamp(rows: ProfileFieldRow[]): number | null {
     if (!row.value?.trim()) continue;
     if (!JOINED_PROFILE_FIELDS.has(row.field)) continue;
 
-    const timestamp = Number(row.blockTimestamp) || 0;
+    const timestamp = indexerTimestampMs(row.blockTimestamp);
     if (timestamp <= 0) continue;
     if (earliest === null || timestamp < earliest) earliest = timestamp;
   }
@@ -143,10 +147,13 @@ function earliestProfileFieldTimestamp(rows: ProfileFieldRow[]): number | null {
 }
 
 function resolveFirstProfileTimestamp(
-  indexedTimestamp: number | null | undefined,
+  indexedTimestamp: string | number | null | undefined,
   profileFieldRows: ProfileFieldRow[]
 ): number | null {
-  if (indexedTimestamp) return indexedTimestamp;
+  if (indexedTimestamp != null && indexedTimestamp !== '') {
+    const ms = indexerTimestampMs(indexedTimestamp);
+    if (ms > 0) return ms;
+  }
   return earliestProfileFieldTimestamp(profileFieldRows);
 }
 

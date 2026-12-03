@@ -1,5 +1,6 @@
 'use client';
 
+import { indexerTimestampMs } from '@onsocial/sdk';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -174,7 +175,7 @@ export function GuildsLatestPostsPanel({
             value,
             kind: post.kind ?? null,
             excerpt: '',
-            blockTimestamp: Number(post.blockTimestamp) || 0,
+            blockTimestamp: indexerTimestampMs(post.blockTimestamp),
             href: postThreadPath(post),
             refType: post.refType,
             refPath: post.refPath,

@@ -14,8 +14,8 @@ services:
     image: postgres:15-alpine
     container_name: postgres
     ports:
-      - '${PRIVATE_BIND_IP}:5432:5432'
-      - '127.0.0.1:5432:5432'
+      - "${PRIVATE_BIND_IP}:5432:5432"
+      - "127.0.0.1:5432:5432"
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -25,7 +25,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./init-extra-dbs.sh:/docker-entrypoint-initdb.d/02-extra-dbs.sh:ro
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER}']
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -33,50 +33,49 @@ services:
     mem_limit: 8g
     cpus: 3.0
     command:
-      - 'postgres'
-      - '-c'
-      - 'shared_buffers=4GB'
-      - '-c'
-      - 'effective_cache_size=10GB'
-      - '-c'
-      - 'work_mem=64MB'
-      - '-c'
-      - 'maintenance_work_mem=1GB'
-      - '-c'
-      - 'max_connections=200'
-      - '-c'
-      - 'random_page_cost=1.1'
-      - '-c'
-      - 'effective_io_concurrency=200'
-      - '-c'
-      - 'wal_buffers=64MB'
-      - '-c'
-      - 'max_wal_size=4GB'
-      - '-c'
-      - 'log_min_duration_statement=1000'
+      - "postgres"
+      - "-c"
+      - "shared_buffers=4GB"
+      - "-c"
+      - "effective_cache_size=10GB"
+      - "-c"
+      - "work_mem=64MB"
+      - "-c"
+      - "maintenance_work_mem=1GB"
+      - "-c"
+      - "max_connections=200"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "effective_io_concurrency=200"
+      - "-c"
+      - "wal_buffers=64MB"
+      - "-c"
+      - "max_wal_size=4GB"
+      - "-c"
+      - "log_min_duration_statement=1000"
 
   hasura:
     image: hasura/graphql-engine:v2.40.0
     container_name: hasura
     ports:
-      - '${PRIVATE_BIND_IP}:8080:8080'
-      - '127.0.0.1:8080:8080'
+      - "${PRIVATE_BIND_IP}:8080:8080"
+      - "127.0.0.1:8080:8080"
     restart: unless-stopped
     environment:
       HASURA_GRAPHQL_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_ADMIN_SECRET}
       HASURA_GRAPHQL_ENABLE_CONSOLE: ${HASURA_ENABLE_CONSOLE:-false}
-      HASURA_GRAPHQL_ENABLE_TELEMETRY: 'false'
-      HASURA_GRAPHQL_EXPERIMENTAL_FEATURES: 'naming_convention'
-      HASURA_GRAPHQL_DEFAULT_NAMING_CONVENTION: 'graphql-default'
-      # bigint, numeric, decimal, float8 as JSON strings (global; v2.40).
-      HASURA_GRAPHQL_STRINGIFY_NUMERIC_TYPES: 'true'
+      HASURA_GRAPHQL_ENABLE_TELEMETRY: "false"
+      HASURA_GRAPHQL_EXPERIMENTAL_FEATURES: "naming_convention"
+      HASURA_GRAPHQL_DEFAULT_NAMING_CONVENTION: "graphql-default"
+      HASURA_GRAPHQL_STRINGIFY_NUMERIC_TYPES: "true"
       HASURA_GRAPHQL_PG_CONNECTIONS: ${HASURA_GRAPHQL_PG_CONNECTIONS:-50}
       HASURA_GRAPHQL_CORS_DOMAIN: ${HASURA_GRAPHQL_CORS_DOMAIN}
-      HASURA_GRAPHQL_LOG_LEVEL: 'warn'
-      HASURA_GRAPHQL_UNAUTHORIZED_ROLE: 'anonymous'
+      HASURA_GRAPHQL_LOG_LEVEL: "warn"
+      HASURA_GRAPHQL_UNAUTHORIZED_ROLE: "anonymous"
     healthcheck:
-      test: ['CMD', 'curl', '-f', 'http://localhost:8080/healthz']
+      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -96,7 +95,7 @@ services:
       PGDATABASE: ${POSTGRES_DB}
     volumes:
       - postgres_backups:/backups
-    entrypoint: ['/bin/sh', '-c']
+    entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         echo "Postgres backup cron: daily at 03:00 UTC, 7-day retention"

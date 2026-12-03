@@ -393,9 +393,13 @@ export function parseLeaderboardAmount(value: string | number): number {
 export function isLeaderboardEarnerRanked(
   entry: Pick<EarnerEntry, 'totalEarned'>
 ): boolean {
-  const digits = hasuraIntegerString(entry.totalEarned);
-  if (digits != null) return digits !== '0';
-  return parseLeaderboardAmount(entry.totalEarned) > 0;
+  if (
+    typeof entry.totalEarned === 'string' &&
+    entry.totalEarned.includes('.')
+  ) {
+    return parseLeaderboardAmount(entry.totalEarned) > 0;
+  }
+  return hasuraIntegerString(entry.totalEarned) !== '0';
 }
 
 /** Drop zero-earned rows from the earners board — they read as unranked noise. */

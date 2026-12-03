@@ -1,4 +1,4 @@
-import type { PostRow } from '@onsocial/sdk';
+import { compareHasuraInt, type PostRow } from '@onsocial/sdk';
 import type { PostEngagement } from '@/hooks/use-post-engagement';
 import { postKey } from '@/lib/post-display';
 import type { ThreadReplyRow } from '@/lib/thread-display';
@@ -43,12 +43,12 @@ export function sortThreadReplyRows(
   const posts = rows.flatMap((row) => (row.kind === 'post' ? [row.post] : []));
   const sorted = [...posts].sort((a, b) => {
     if (sort === 'recent') {
-      return Number(b.blockTimestamp) - Number(a.blockTimestamp);
+      return compareHasuraInt(b.blockTimestamp, a.blockTimestamp);
     }
     const scoreDelta =
       trendingScore(b, engagement) - trendingScore(a, engagement);
     if (scoreDelta !== 0) return scoreDelta;
-    return Number(b.blockTimestamp) - Number(a.blockTimestamp);
+    return compareHasuraInt(b.blockTimestamp, a.blockTimestamp);
   });
   return sorted.map((post) => ({
     kind: 'post',

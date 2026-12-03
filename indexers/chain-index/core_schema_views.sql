@@ -1167,8 +1167,8 @@ AS $$
       'accountId', account_id,
       'postId', post_id,
       'value', value,
-      'blockHeight', block_height,
-      'blockTimestamp', block_timestamp,
+      'blockHeight', block_height::text,
+      'blockTimestamp', block_timestamp::text,
       'receiptId', receipt_id,
       'parentPath', parent_path,
       'parentAuthor', parent_author,
@@ -1186,11 +1186,11 @@ AS $$
       'authorName', author_name,
       'authorAvatar', author_avatar,
       'groupName', group_name,
-      'replyCount', reply_count,
-      'quoteCount', quote_count,
-      'repostCount', repost_count,
-      'reactionCount', reaction_count,
-      'amplifyCount', amplify_count
+      'replyCount', reply_count::text,
+      'quoteCount', quote_count::text,
+      'repostCount', repost_count::text,
+      'reactionCount', reaction_count::text,
+      'amplifyCount', amplify_count::text
     )
   END
 $$;

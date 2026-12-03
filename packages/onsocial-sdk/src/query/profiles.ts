@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
+import { hasuraFloat, hasuraTimestamp } from './hasura-numeric.js';
 import type { StandingListItem } from './standings.js';
 import {
   parseProfileKind,
@@ -384,10 +385,13 @@ function mapDiscoverRows(
     offerCount:
       row.offerCount == null ? undefined : Number(row.offerCount) || 0,
     discoverScore:
-      row.discoverScore == null ? undefined : Number(row.discoverScore),
-    reputation: row.reputation == null ? undefined : Number(row.reputation),
+      row.discoverScore == null ? undefined : hasuraFloat(row.discoverScore),
+    reputation:
+      row.reputation == null ? undefined : hasuraFloat(row.reputation),
     confidenceScore:
-      row.confidenceScore == null ? undefined : Number(row.confidenceScore),
+      row.confidenceScore == null
+        ? undefined
+        : hasuraFloat(row.confidenceScore),
   }));
 }
 
@@ -404,7 +408,7 @@ function mapOutgoingStandingRows(
     accountId: row.accountId,
     targetAccount: row.targetAccount,
     since: parseStandingSince(row.value),
-    blockTimestamp: Number(row.blockTimestamp) || 0,
+    blockTimestamp: hasuraTimestamp(row.blockTimestamp),
   }));
 }
 
@@ -946,7 +950,7 @@ export class ProfilesQuery {
       targetAccount: row.targetAccount,
       since: parseStandingSince(row.value),
       blockHeight: Number(row.blockHeight) || 0,
-      blockTimestamp: Number(row.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(row.blockTimestamp),
     });
 
     const incoming = (res.data?.incomingPreview ?? []).map(mapStandingRow);
@@ -956,7 +960,7 @@ export class ProfilesQuery {
       targetAccount: row.accountId,
       since: parseStandingSince(row.value),
       blockHeight: Number(row.blockHeight) || 0,
-      blockTimestamp: Number(row.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(row.blockTimestamp),
     }));
 
     const peerAccountIds = [

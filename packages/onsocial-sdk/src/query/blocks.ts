@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
+import { hasuraTimestamp } from './hasura-numeric.js';
 
 export interface BlockListItem {
   accountId: string;
@@ -71,7 +72,7 @@ export class BlocksQuery {
       targetAccount: r.targetAccount,
       since: parseBlockSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
   }
 
@@ -115,7 +116,7 @@ export class BlocksQuery {
       targetAccount: r.targetAccount,
       since: parseBlockSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
   }
 

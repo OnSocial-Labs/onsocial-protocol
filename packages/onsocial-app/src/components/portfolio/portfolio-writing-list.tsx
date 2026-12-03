@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import Link from 'next/link';
-import type { PostRow } from '@onsocial/sdk';
+import { indexerTimestampMs, type PostRow } from '@onsocial/sdk';
 import { PortfolioWritingCover } from '@/components/portfolio/portfolio-writing-cover';
 import { PostRichText } from '@/features/home/post-rich-text';
 import { useFeedWindow } from '@/features/home/use-feed-window';
@@ -80,7 +80,11 @@ export function WritingShelfFrame({
  * Cold Writing list — same inset, cover seat, and copy stack as settled
  * cards so open never jumps (`implement-clean` / loading contract).
  */
-export function PortfolioWritingPending({ rowCount = 2 }: { rowCount?: number }) {
+export function PortfolioWritingPending({
+  rowCount = 2,
+}: {
+  rowCount?: number;
+}) {
   return (
     <WritingShelfFrame>
       <ul className="portfolio-writing-list" aria-hidden>
@@ -220,16 +224,12 @@ export const PortfolioWritingList = memo(function PortfolioWritingList({
               scarceMediaUrl: hint?.mediaUrl,
               scarceCardBg: hint?.cardBg,
             });
-            const issuedAt =
-              typeof post.blockTimestamp === 'number'
-                ? post.blockTimestamp
-                : Number(post.blockTimestamp) || 0;
+            const issuedAt = indexerTimestampMs(post.blockTimestamp);
             const absolute = formatPostTimestamp(post.blockTimestamp);
             const iso = postTimestampIso(post.blockTimestamp);
             const readLabel = formatWritingReadLabel(parsePostText(post.value));
             const shelfTime = formatWritingShelfTimestamp(post.blockTimestamp);
-            const likeRow =
-              engagement[postKey(post)] ?? EMPTY_POST_ENGAGEMENT;
+            const likeRow = engagement[postKey(post)] ?? EMPTY_POST_ENGAGEMENT;
             const likeCount = likeRow.reactionCount;
             const articleHref = withEssayReturnSearch(
               writingArticlePath(post.accountId, post.postId),
