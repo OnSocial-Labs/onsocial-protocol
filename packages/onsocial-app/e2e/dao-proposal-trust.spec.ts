@@ -136,21 +136,27 @@ test.describe('DAO proposal trust', () => {
     await seedE2eMockSigner(page, VIEWER);
     await stubGovernance(page, phase, liveHits);
 
-    await gotoApp(page, `/@${DAO}?proposal=${PROPOSAL_ID}`);
+    await gotoApp(page, `/@${DAO}`);
     await expectPortfolioIdentityOrSkip(page, DAO);
     await waitForPortfolioClientReady(page);
 
-    const sheet = page.getByRole('dialog', { name: 'Proposals' });
-    await expect(sheet).toBeVisible({ timeout: 30_000 });
-    await expect(sheet.getByText('Signal the trust path').first()).toBeVisible({
+    const tools = page.getByRole('navigation', { name: 'DAO tools' });
+    await tools.getByRole('button', { name: 'Proposals' }).click();
+    await expect(
+      page.getByRole('textbox', { name: 'Search proposals' })
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Signal the trust path').first()).toBeVisible({
       timeout: 30_000,
     });
+    await page
+      .getByRole('link', { name: 'View proposal #7' })
+      .click({ force: true });
 
     await expect
       .poll(() => liveHits.length, { timeout: 15_000 })
       .toBeGreaterThan(0);
 
-    await sheet.getByRole('button', { name: 'On-chain' }).click();
+    await page.getByRole('button', { name: 'On-chain' }).click();
     const onChain = page.getByRole('dialog', { name: /Proposal #7|On-chain/ });
     await expect(onChain).toBeVisible();
     const daoLink = onChain.getByRole('link', { name: 'View on Nearblocks' });
@@ -165,7 +171,7 @@ test.describe('DAO proposal trust', () => {
       .getByRole('button', { name: 'Close on-chain details' })
       .click();
 
-    await sheet.getByRole('button', { name: 'Vote', exact: true }).click();
+    await page.getByRole('button', { name: 'Vote', exact: true }).click();
     const actions = page.getByRole('dialog', { name: 'Vote' });
     phase.vote = true;
     const hitsBeforeApprove = liveHits.length;
