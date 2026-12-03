@@ -863,7 +863,7 @@ describe('NotificationWorker', () => {
   });
 
   it('reads a post scarce source path from list_native when nothing is listed', async () => {
-    vi.spyOn(blocks, 'checkBlockEitherWay').mockResolvedValue({
+    const block = vi.spyOn(blocks, 'checkBlockEitherWay').mockResolvedValue({
       ok: true,
       blocked: false,
     });
@@ -917,16 +917,20 @@ describe('NotificationWorker', () => {
       throw new Error(`Unexpected query: ${sql}`);
     });
     const worker = new NotificationWorker({ query } as unknown as Client);
-    const result = await worker.processSourceTable('scarces_events');
-    expect(result.insertedNotifications).toBe(1);
-    expect(context).toMatchObject({
-      tokenId: 's:17',
-      sourcePostPath: 'test01.onsocial.testnet/post/1776500794777',
-    });
+    try {
+      const result = await worker.processSourceTable('scarces_events');
+      expect(result.insertedNotifications).toBe(1);
+      expect(context).toMatchObject({
+        tokenId: 's:17',
+        sourcePostPath: 'test01.onsocial.testnet/post/1776500794777',
+      });
+    } finally {
+      block.mockRestore();
+    }
   });
 
-  it('still commits when the source-post table or column is missing', async () => {
-    vi.spyOn(blocks, 'checkBlockEitherWay').mockResolvedValue({
+  it('still reads list_native when the listings column is missing', async () => {
+    const block = vi.spyOn(blocks, 'checkBlockEitherWay').mockResolvedValue({
       ok: true,
       blocked: false,
     });
@@ -963,6 +967,20 @@ describe('NotificationWorker', () => {
           }
         );
       }
+      if (sql.includes("operation = 'list_native'")) {
+        return {
+          rows: [
+            {
+              token_id: 's:17',
+              extra_data: JSON.stringify({
+                extra: {
+                  postPath: 'test01.onsocial.testnet/post/1776500794777',
+                },
+              }),
+            },
+          ],
+        };
+      }
       if (sql.includes('FROM user_mutes')) return { rows: [] };
       if (sql.includes('receipt_id = ANY')) return { rows: [] };
       if (sql.includes('token_ids LIKE')) return { rows: [] };
@@ -973,13 +991,19 @@ describe('NotificationWorker', () => {
       throw new Error(`Unexpected query: ${sql}`);
     });
     const worker = new NotificationWorker({ query } as unknown as Client);
-    const result = await worker.processSourceTable('scarces_events');
-    expect(result).toMatchObject({
-      processedRows: 1,
-      insertedNotifications: 1,
-      lastBlockHeight: '9',
-    });
-    expect(context).not.toHaveProperty('sourcePostPath');
+    try {
+      const result = await worker.processSourceTable('scarces_events');
+      expect(result).toMatchObject({
+        processedRows: 1,
+        insertedNotifications: 1,
+        lastBlockHeight: '9',
+      });
+      expect(context).toMatchObject({
+        sourcePostPath: 'test01.onsocial.testnet/post/1776500794777',
+      });
+    } finally {
+      block.mockRestore();
+    }
   });
 
   it('still exits the cycle when the block check is unavailable', async () => {

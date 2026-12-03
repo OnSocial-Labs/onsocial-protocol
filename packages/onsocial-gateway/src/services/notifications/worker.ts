@@ -2111,10 +2111,14 @@ export class NotificationWorker {
         const path = normalizeText(row.source_post_path);
         if (tokenId && path) this.sourcePostCache.set(tokenId, path);
       }
-      const missing = tokenIds.filter(
-        (tokenId) => !this.sourcePostCache.has(tokenId)
-      );
-      if (missing.length > 0) {
+    } catch (error) {
+      if (!isOptionalLookupError(error)) throw error;
+    }
+    const missing = tokenIds.filter(
+      (tokenId) => !this.sourcePostCache.has(tokenId)
+    );
+    if (missing.length > 0) {
+      try {
         const events = await this.client.query<{
           token_id: string;
           extra_data: string | null;
@@ -2133,9 +2137,9 @@ export class NotificationWorker {
           const path = sourcePostPathFromScarceExtra(row.extra_data);
           if (tokenId && path) this.sourcePostCache.set(tokenId, path);
         }
+      } catch (error) {
+        if (!isOptionalLookupError(error)) throw error;
       }
-    } catch (error) {
-      if (!isOptionalLookupError(error)) throw error;
     }
     for (const tokenId of tokenIds) {
       if (!this.sourcePostCache.has(tokenId)) {
