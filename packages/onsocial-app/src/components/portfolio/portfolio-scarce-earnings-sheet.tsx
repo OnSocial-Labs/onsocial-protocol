@@ -344,7 +344,7 @@ export function PortfolioScarceEarningsSheet({
       panelStyle={panelStyle}
       header={
         <SheetChromeHeader
-          className="portfolio-support-collect-info-header"
+          variant="title"
           actionsClassName="standing-sheet-actions--payout"
           actions={
             <OsIconAction asChild ariaLabel="Open Market">

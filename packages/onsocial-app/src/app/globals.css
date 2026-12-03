@@ -329,6 +329,64 @@
   max-height: var(--os-app-screen-nav-row-height, 2.35rem);
 }
 
+/*
+ * Title stack — rally / boost / support / scarce headers. Compact locks the
+ * subject row to one nav band; these sheets stack eyebrow, amount, and sub.
+ * The row grows with the copy. Close and back sit on the amount, same optical
+ * center as `.glass-sheet-header-title` (kind line + chip gap, then the
+ * payout line-height inside the nav-band hit).
+ */
+.standing-sheet-header--compact.standing-sheet-header--title {
+  --os-sheet-kind-offset: calc(
+    var(--os-stamp-size, 0.75rem) * 1.2 + var(--os-app-chrome-chip-gap, 0.28rem)
+  );
+}
+
+.standing-sheet-header--compact.standing-sheet-header--title
+  .standing-sheet-subject-row {
+  height: auto;
+  max-height: none;
+  min-height: var(--os-app-screen-nav-row-height, 2.35rem);
+  align-items: flex-start;
+  overflow: visible;
+}
+
+.standing-sheet-header--title .standing-sheet-subject-copy {
+  gap: var(--os-app-chrome-chip-gap, 0.28rem);
+}
+
+.standing-sheet-header--title .portfolio-payout-sheet-eyebrow,
+.standing-sheet-header--title .portfolio-payout-sheet-sub {
+  margin: 0;
+}
+
+.standing-sheet-header--title .portfolio-payout-sheet-eyebrow {
+  line-height: 1.2;
+}
+
+.standing-sheet-header--title .portfolio-payout-sheet-total {
+  min-width: 0;
+  max-width: 100%;
+  /* 1.15em matches `.portfolio-payout-sheet-total` line-height. */
+  padding-top: calc(
+    (
+        var(--os-app-screen-nav-row-height, var(--os-nav-band, 2.35rem)) -
+          1.15em
+      ) /
+      2
+  );
+}
+
+.standing-sheet-header--title
+  .standing-sheet-subject-row
+  > .glass-sheet-icon-action,
+.standing-sheet-header--title .standing-sheet-actions,
+.standing-sheet-header--title .rally-sheet-back {
+  align-self: flex-start;
+  margin-top: var(--os-sheet-kind-offset);
+  margin-bottom: 0;
+}
+
 .network-orbit-header-actions {
   gap: 0.4rem;
 }
@@ -9012,7 +9070,6 @@ a.os-surface-row,
 
   .rally-sheet-back {
     align-self: flex-start;
-    margin-block: auto;
   }
 
   .rally-past-entry {

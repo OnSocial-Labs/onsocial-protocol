@@ -9,6 +9,7 @@ import {
   waitForPortfolioClientReady,
 } from './helpers';
 import { e2ePortfolioAccountId } from './helpers/e2e-signers';
+import { expectTitleSheetHeaderClear } from './helpers/title-sheet-header';
 
 const SOCIAL = 10n ** 18n;
 
@@ -126,6 +127,8 @@ test.describe('boost sheet network pulse', () => {
     await expect(network.getByText('8,000')).toBeVisible();
     await expect(network.getByText('Rate')).toBeVisible();
     await expect(network.getByText('1.25%')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectTitleSheetHeaderClear(sheet);
     await sheet.screenshot({
       path: 'test-results/boost-sheet-network-pulse.png',
     });

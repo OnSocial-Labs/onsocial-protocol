@@ -560,7 +560,7 @@ export function DaoBoostSheet({
         bodyClassName={`profile-support-sheet-body ${osGestureSheetBodyClassName}`}
         header={
           <SheetChromeHeader
-            className="portfolio-support-collect-info-header"
+            variant="title"
             actionsClassName="standing-sheet-actions--payout"
             actions={
               <LeaderboardChartAction
