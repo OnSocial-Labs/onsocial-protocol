@@ -2356,17 +2356,19 @@ export function DaoWorkspacePanel({
             compactChrome
             scrollTuck="search"
             embedded
-            dockBack
+            // Index (search list): dock Back only. Detail: leading ‹ only —
+            // same leave swap as Messages inbox / thread.
+            dockBack={!inProposalDetail}
             onDockBack={handleSheetBack}
             backFallbackHref={daoPortfolioPath(daoAccountId)}
-            // Overlay leave: leading ‹ (list + detail). Dock Back stays for
-            // keepDock; both call handleSheetBack (detail pops stack first).
             leading={
-              <OsHeaderBack
-                fallbackHref={daoPortfolioPath(daoAccountId)}
-                onBack={handleSheetBack}
-                ariaLabel="Back"
-              />
+              inProposalDetail ? (
+                <OsHeaderBack
+                  fallbackHref={daoPortfolioPath(daoAccountId)}
+                  onBack={handleSheetBack}
+                  ariaLabel="Back"
+                />
+              ) : null
             }
             moodId={pageMood.moodId}
             moodStyle={pageMood.moodStyle}
