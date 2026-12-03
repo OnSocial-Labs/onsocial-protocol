@@ -5,9 +5,19 @@ const { mockSummarize, mockLog } = vi.hoisted(() => ({
   mockLog: vi.fn(),
 }));
 
-vi.mock('../../src/services/summaries/thread-summary.js', () => ({
-  summarizeThread: (...args: unknown[]) => mockSummarize(...args),
-}));
+vi.mock(
+  '../../src/services/summaries/thread-summary.js',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../../src/services/summaries/thread-summary.js')
+      >();
+    return {
+      ...actual,
+      summarizeThread: (...args: unknown[]) => mockSummarize(...args),
+    };
+  }
+);
 
 vi.mock('../../src/logger.js', () => ({
   logger: {
