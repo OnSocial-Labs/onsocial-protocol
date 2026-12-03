@@ -15,4 +15,8 @@ describe('appVolumeNearLabel', () => {
   it('hides a zero volume', () => {
     expect(appVolumeNearLabel('0')).toBe('0');
   });
+
+  it('prints 4 NEAR without a trailing zero', () => {
+    expect(appVolumeNearLabel('4000000000000000000000000')).toBe('4');
+  });
 });

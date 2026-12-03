@@ -55,7 +55,7 @@ test.describe('hub page', () => {
     ).toHaveCount(0);
     await expect(page.locator('a[href*="?app="]')).toHaveCount(0);
     await expect(
-      page.getByText('4 drops · 12 minted · 6 holders · 4.0 NEAR')
+      page.getByText('4 drops · 12 minted · 6 holders · 4 NEAR')
     ).toBeVisible();
 
     await page.getByRole('button', { name: /View roster/ }).click();
@@ -136,7 +136,7 @@ test.describe('hub page', () => {
     ).toBeVisible();
     await expect(page.getByText('No drops in this hub yet.')).toHaveCount(0);
     await expect(
-      page.getByText('4 drops · 12 minted · 6 holders · 4.0 NEAR')
+      page.getByText('4 drops · 12 minted · 6 holders · 4 NEAR')
     ).toHaveCount(0);
     await expect(page.locator('.app-drop-card')).toHaveCount(0);
   });
@@ -161,7 +161,7 @@ test.describe('hub page', () => {
       page.getByRole('link', { name: 'Open Collectibles' })
     ).toHaveCount(0);
     await expect(
-      page.getByText('4 drops · 12 minted · 6 holders · 4.0 NEAR')
+      page.getByText('4 drops · 12 minted · 6 holders · 4 NEAR')
     ).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Collect Night Drive' })
