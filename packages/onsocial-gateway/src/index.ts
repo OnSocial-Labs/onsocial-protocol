@@ -28,6 +28,7 @@ import { composeRouter } from './routes/compose/index.js';
 import { dataRouter } from './routes/data.js';
 import { intentsRouter } from './routes/intents.js';
 import { rpcRouter } from './routes/rpc.js';
+import { summariesRouter, summaryRateLimit } from './routes/summaries.js';
 import { storageRouter } from './services/storage/index.js';
 import { loadLiveHealth } from './services/live-health-probe.js';
 
@@ -76,6 +77,7 @@ app.get('/health', (_req, res) => {
       'data',
       'rpc',
       'subscriptions',
+      'summaries',
     ],
   });
 });
@@ -144,6 +146,7 @@ app.use('/compose', rateLimitMiddleware, composeRouter);
 app.use('/data', rateLimitMiddleware, dataRouter);
 app.use('/intents', rateLimitMiddleware, intentsRouter);
 app.use('/v1/rpc', rateLimitMiddleware, rpcRouter);
+app.use('/summaries', summaryRateLimit, summariesRouter);
 
 // 404 handler
 app.use((_req, res) => {
