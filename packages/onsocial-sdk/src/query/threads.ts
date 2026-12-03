@@ -14,6 +14,19 @@ import {
 
 export { postContentPath } from './_shared.js';
 
+function reposterTimestampCursor(
+  value: string | number | undefined
+): string | number | undefined {
+  if (typeof value === 'string') {
+    const digits = hasuraIntegerString(value);
+    return digits != null && digits !== '0' ? value : undefined;
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value;
+  }
+  return undefined;
+}
+
 const DEFAULT_THREAD_LIMIT = 100;
 const DEFAULT_THREAD_TREE_DEPTH = 4;
 const DEFAULT_THREAD_TREE_MAX_NODES = 500;
@@ -594,11 +607,7 @@ export class ThreadsQuery {
     } = {}
   ): Promise<ReposterRow[]> {
     const limit = positiveInt(opts.limit, DEFAULT_THREAD_LIMIT);
-    const beforeDigits = hasuraIntegerString(opts.beforeBlockTimestamp);
-    const before =
-      beforeDigits != null && beforeDigits !== '0'
-        ? opts.beforeBlockTimestamp
-        : undefined;
+    const before = reposterTimestampCursor(opts.beforeBlockTimestamp);
     const useKeyset = before !== undefined;
     const offset = useKeyset ? 0 : nonNegativeInt(opts.offset, 0);
     const where = useKeyset
