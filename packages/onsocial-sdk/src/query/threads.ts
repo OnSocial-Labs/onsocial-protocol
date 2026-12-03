@@ -3,6 +3,7 @@
 // Accessed as `os.query.threads.<method>()`.
 // ---------------------------------------------------------------------------
 
+import { hasuraIntegerString } from './hasura-numeric.js';
 import type { QueryModule } from './index.js';
 import type { Paginated, PostRow } from './types.js';
 import {
@@ -32,7 +33,7 @@ interface ReplyRow {
   replyId: string;
   value: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   groupId?: string;
   parentAuthor: string;
   parentPath: string;
@@ -58,7 +59,7 @@ interface QuoteRow {
   quoteId: string;
   value: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   groupId?: string;
   refAuthor: string;
   refPath: string;
@@ -86,7 +87,7 @@ export interface ReposterRow {
   accountId: string;
   repostId: string;
   groupId?: string | null;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface ThreadNode {
@@ -589,14 +590,13 @@ export class ThreadsQuery {
     opts: {
       limit?: number;
       offset?: number;
-      beforeBlockTimestamp?: number;
+      beforeBlockTimestamp?: string | number;
     } = {}
   ): Promise<ReposterRow[]> {
     const limit = positiveInt(opts.limit, DEFAULT_THREAD_LIMIT);
+    const beforeDigits = hasuraIntegerString(opts.beforeBlockTimestamp);
     const before =
-      opts.beforeBlockTimestamp != null &&
-      Number.isFinite(opts.beforeBlockTimestamp) &&
-      opts.beforeBlockTimestamp > 0
+      beforeDigits != null && beforeDigits !== '0'
         ? opts.beforeBlockTimestamp
         : undefined;
     const useKeyset = before !== undefined;
@@ -617,7 +617,7 @@ export class ThreadsQuery {
         repostAuthor: string;
         repostId: string;
         groupId?: string | null;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query RepostersByPath(${params}) {

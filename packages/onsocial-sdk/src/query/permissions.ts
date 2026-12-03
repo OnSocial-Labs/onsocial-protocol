@@ -19,7 +19,7 @@ export interface PermissionEventRow {
   level: number;
   deleted: boolean;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 const PERMISSION_EVENT_FIELDS = `

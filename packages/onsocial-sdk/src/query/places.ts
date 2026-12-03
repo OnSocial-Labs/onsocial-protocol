@@ -50,7 +50,7 @@ export class PlacesQuery {
         postPlaces: Array<{
           place: string;
           blockHeight: number;
-          blockTimestamp: number;
+          blockTimestamp: string | number;
         }>;
       }>({
         query: `query RecentPlaceMentions($limit: Int!) {

@@ -256,10 +256,9 @@ interface ScarceTokenDbRow {
 }
 
 function scarceTokenEventFromDb(row: ScarceTokenDbRow): ScarceTokenEvent {
-  const height = Number(row.block_height);
   return {
     id: String(row.id),
-    blockHeight: Number.isFinite(height) ? height : 0,
+    blockHeight: row.block_height ?? 0,
     eventType: row.event_type ?? '',
     operation: row.operation ?? '',
     tokenId: row.token_id,

@@ -27,9 +27,9 @@ export interface ProfileSearchRow {
   mutualStandingCount: number;
   endorsementsReceivedCount: number;
   endorsementsGivenCount: number;
-  firstProfileTimestamp: number | null;
+  firstProfileTimestamp: string | number | null;
   lastProfileBlock: number;
-  lastProfileTimestamp: number;
+  lastProfileTimestamp: string | number;
   lastActivityBlock: number;
   /** Soft Discover rank = reputation × confidence (from profile_discover). */
   discoverScore?: number;
@@ -157,7 +157,7 @@ export interface ProfileDiscoverStandingRow {
   accountId: string;
   targetAccount: string;
   since: number | null;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface ProfileDiscoverViewerContext {
@@ -397,7 +397,7 @@ function mapOutgoingStandingRows(
     targetAccount: string;
     value: string | null;
     blockHeight: number;
-    blockTimestamp: number;
+    blockTimestamp: string | number;
   }>
 ): ProfileDiscoverStandingRow[] {
   return rows.map((row) => ({
@@ -426,7 +426,7 @@ export class ProfilesQuery {
         field: string;
         value: string;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
         operation: string;
       }>;
     }>({
@@ -813,21 +813,21 @@ export class ProfilesQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
       outgoingPreview: Array<{
         accountId: string;
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
       mutualPreview: Array<{
         accountId: string;
         mutualAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
       viewerToSubject: Array<{ accountId: string }>;
       subjectToViewer: Array<{ accountId: string }>;
@@ -940,7 +940,7 @@ export class ProfilesQuery {
       targetAccount: string;
       value: string | null;
       blockHeight: number;
-      blockTimestamp: number;
+      blockTimestamp: string | number;
     }): StandingListItem => ({
       accountId: row.accountId,
       targetAccount: row.targetAccount,
@@ -1025,7 +1025,7 @@ export class ProfilesQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
       viewerIncoming: Array<{ accountId: string }>;
       viewerEndorsements: Array<{ issuer: string }>;

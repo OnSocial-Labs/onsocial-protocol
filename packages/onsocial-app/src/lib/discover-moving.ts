@@ -426,7 +426,7 @@ export function justSoldCollectionRefs(
     collectionId?: string | null;
     extraData?: string | null;
     appId?: string | null;
-    blockTimestamp?: number | null;
+    blockTimestamp?: string | number | null;
   }>,
   limit = 6
 ): JustSoldRef[] {

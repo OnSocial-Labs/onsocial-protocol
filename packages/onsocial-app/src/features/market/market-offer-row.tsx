@@ -10,8 +10,8 @@ interface MarketOfferRowProps {
   title: string;
   mediaUrl?: string | null;
   amountNear: string;
-  createdAtNs?: number | null;
-  expiresAtNs?: number | null;
+  createdAtNs?: string | number | null;
+  expiresAtNs?: string | number | null;
   nowMs?: number;
   onManage: () => void;
 }

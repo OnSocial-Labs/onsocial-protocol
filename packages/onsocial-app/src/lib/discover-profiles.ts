@@ -75,7 +75,7 @@ export interface DiscoverProfileSummary {
   viewerEndorsed: boolean;
   /** Present when the viewer stands with this profile. */
   standingSince?: number | null;
-  standingBlockTimestamp?: number | null;
+  standingBlockTimestamp?: string | number | null;
 }
 
 export interface DiscoverProfilesResponse {

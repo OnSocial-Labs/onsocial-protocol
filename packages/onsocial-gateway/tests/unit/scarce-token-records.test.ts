@@ -25,6 +25,59 @@ function event(
 }
 
 describe('resolveScarceTokenRecords', () => {
+  it('orders string block heights that do not fit in a float', () => {
+    const earlier = '12400000000000000000000000';
+    const later = '12400000000000000000000001';
+    expect(Number(earlier) === Number(later)).toBe(true);
+    const records = resolveScarceTokenRecords(
+      [
+        event({
+          id: 'a',
+          blockHeight: earlier,
+          eventType: 'SCARCE_UPDATE',
+          operation: 'transfer',
+          tokenId: 'drop:1',
+          receiverId: 'first.testnet',
+        }),
+        event({
+          id: 'b',
+          blockHeight: later,
+          eventType: 'SCARCE_UPDATE',
+          operation: 'transfer',
+          tokenId: 'drop:1',
+          receiverId: 'second.testnet',
+        }),
+      ],
+      ['drop:1']
+    );
+    expect(records.get('drop:1')?.ownerId).toBe('second.testnet');
+  });
+
+  it('orders string heights with different digit lengths', () => {
+    const records = resolveScarceTokenRecords(
+      [
+        event({
+          id: 'a',
+          blockHeight: '999',
+          eventType: 'SCARCE_UPDATE',
+          operation: 'transfer',
+          tokenId: 'drop:1',
+          receiverId: 'old.testnet',
+        }),
+        event({
+          id: 'b',
+          blockHeight: '1000',
+          eventType: 'SCARCE_UPDATE',
+          operation: 'transfer',
+          tokenId: 'drop:1',
+          receiverId: 'new.testnet',
+        }),
+      ],
+      ['drop:1']
+    );
+    expect(records.get('drop:1')?.ownerId).toBe('new.testnet');
+  });
+
   it('keeps the latest owner and the mint collection', () => {
     const records = resolveScarceTokenRecords(
       [

@@ -50,7 +50,7 @@ export class TickersQuery {
         postTickers: Array<{
           ticker: string;
           blockHeight: number;
-          blockTimestamp: number;
+          blockTimestamp: string | number;
         }>;
       }>({
         query: `query RecentTickerMentions($limit: Int!) {

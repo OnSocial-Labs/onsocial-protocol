@@ -32,7 +32,7 @@ export interface RewardsEventRow {
   /** True for `REWARD_CREDITED` / `REWARD_CLAIMED`, false for `CLAIM_FAILED`. */
   success: boolean;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   receiptId: string;
 
   // ── Credit / claim fields ──────────────────────────────────────────────

@@ -3,6 +3,8 @@
  * Host apps own UI + BFF; keep formatters and field contracts here.
  */
 
+import { hasuraIntegerString } from './query/hasura-numeric.js';
+
 export type LeaderboardTrack = 'influence' | 'reputation' | 'earners';
 
 export const LEADERBOARD_TRACKS: {
@@ -311,6 +313,16 @@ export function pctOfLeader(
   value: string | number,
   leader: string | number
 ): number {
+  const nDigits = hasuraIntegerString(value);
+  const topDigits = hasuraIntegerString(leader);
+  if (nDigits != null && topDigits != null) {
+    const top = BigInt(topDigits);
+    if (top <= 0n) return 0;
+    const pct = (BigInt(nDigits) * 10000n) / top;
+    const n = Number(pct) / 100;
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(100, n));
+  }
   const n = Number.parseFloat(String(value));
   const top = Number.parseFloat(String(leader));
   if (!Number.isFinite(n) || !Number.isFinite(top) || top <= 0) return 0;
@@ -381,6 +393,8 @@ export function parseLeaderboardAmount(value: string | number): number {
 export function isLeaderboardEarnerRanked(
   entry: Pick<EarnerEntry, 'totalEarned'>
 ): boolean {
+  const digits = hasuraIntegerString(entry.totalEarned);
+  if (digits != null) return digits !== '0';
   return parseLeaderboardAmount(entry.totalEarned) > 0;
 }
 

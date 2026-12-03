@@ -25,7 +25,7 @@ export interface ProfileStoreListing {
   /** Unsold editions on a lazy listing. */
   remaining?: number;
   bidCount?: number;
-  expiresAtNs?: number | null;
+  expiresAtNs?: string | number | null;
 }
 
 export interface ProfileStoreSale {
@@ -33,7 +33,7 @@ export interface ProfileStoreSale {
   title: string;
   priceNear: string | null;
   buyerId: string | null;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   mediaUrl: string | null;
   /** Source post when the sale was listed from a thread. */
   sourcePostPath?: string;

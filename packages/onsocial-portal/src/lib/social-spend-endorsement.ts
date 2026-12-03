@@ -188,7 +188,7 @@ export interface EndorsementSupportGivenRow {
   recipientId: string | null;
   totalAmountYocto: string;
   spendCount: number;
-  latestSupportAt: number | null;
+  latestSupportAt: string | number | null;
   issuer: string | null;
   topic: string | null;
   note: string | null;
@@ -213,7 +213,7 @@ export interface EndorsementSupporterSummary {
   kind?: ProfileKind | null;
   totalAmountYocto: string;
   spendCount: number;
-  latestSupportAt: number | null;
+  latestSupportAt: string | number | null;
   viewerStanding: boolean;
   theyStandWithViewer: boolean;
 }

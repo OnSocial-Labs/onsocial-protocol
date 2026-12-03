@@ -1,12 +1,13 @@
+import { indexerTimestampMs } from '@onsocial/sdk';
 import { normalizeSocialTimestamp } from '@onsocial/ui';
 
 export interface PageDrawerMeta {
   /** Display name for the drawer title line. */
   name: string;
   /** First profile write timestamp (ms or ns — normalized in formatters). */
-  joinedAt: number | null;
+  joinedAt: string | number | null;
   /** Most recent profile field write (omit when same day as joined). */
-  updatedAt: number | null;
+  updatedAt: string | number | null;
   /** Human labels for fields in the latest profile write — e.g. Name · Banner. */
   updatedFields: string[];
   postCount: number;
@@ -19,9 +20,9 @@ export interface PageDrawerMeta {
 }
 
 export function formatPageDrawerJoinedLabel(
-  timestamp?: number | null
+  timestamp?: string | number | null
 ): string | null {
-  const ms = normalizeSocialTimestamp(timestamp);
+  const ms = normalizeSocialTimestamp(indexerTimestampMs(timestamp));
   if (!ms) {
     return null;
   }
@@ -34,9 +35,9 @@ export function formatPageDrawerJoinedLabel(
 
 /** Full calendar date for the joined facts sheet. */
 export function formatPageDrawerJoinedFullLabel(
-  timestamp?: number | null
+  timestamp?: string | number | null
 ): string | null {
-  const ms = normalizeSocialTimestamp(timestamp);
+  const ms = normalizeSocialTimestamp(indexerTimestampMs(timestamp));
   if (!ms) {
     return null;
   }
@@ -82,9 +83,7 @@ export function formatCompactCount(count: number): string {
 export function formatPageDrawerCredentialsLine(meta: {
   daoRoleLabels: string[];
 }): string | null {
-  const parts = meta.daoRoleLabels
-    .map((label) => label.trim())
-    .filter(Boolean);
+  const parts = meta.daoRoleLabels.map((label) => label.trim()).filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -149,7 +148,7 @@ const PROFILE_FIELD_LABELS: Record<string, string> = {
 export interface ProfileFieldUpdateRow {
   field: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   operation?: string;
 }
 
@@ -211,11 +210,11 @@ export function resolveLatestProfileUpdateFields(
 
 /** Hide Updated when it is the same calendar day as Joined (first write). */
 export function shouldShowProfileUpdated(
-  joinedAt: number | null,
-  updatedAt: number | null
+  joinedAt: string | number | null,
+  updatedAt: string | number | null
 ): boolean {
-  const joinedMs = normalizeSocialTimestamp(joinedAt);
-  const updatedMs = normalizeSocialTimestamp(updatedAt);
+  const joinedMs = normalizeSocialTimestamp(indexerTimestampMs(joinedAt));
+  const updatedMs = normalizeSocialTimestamp(indexerTimestampMs(updatedAt));
   if (!updatedMs) {
     return false;
   }

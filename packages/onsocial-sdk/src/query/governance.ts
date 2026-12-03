@@ -31,7 +31,7 @@ export interface GovernanceEventRow {
   groupId: string | null;
   /** Block this event was indexed at. */
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 
   // ── Proposal fields ────────────────────────────────────────────────────
   proposalId: string | null;
@@ -42,7 +42,7 @@ export interface GovernanceEventRow {
   description: string | null;
   autoVote: boolean | null;
   createdAt: number | null;
-  expiresAt: number | null;
+  expiresAt: string | number | null;
   lockedMemberCount: number | null;
   lockedDeposit: string | null;
 

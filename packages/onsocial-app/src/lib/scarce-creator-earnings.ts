@@ -28,7 +28,7 @@ export interface ScarceCreatorEarningRow {
   sellerId?: string;
   /** App route to the source post when metadata carries `sourcePost`. */
   postHref?: string;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   blockHeight: number;
   tokenId?: string;
   listingId?: string;
@@ -132,9 +132,7 @@ export function parseEventExtraRecord(
 }
 
 /** Pull sparse identity from event JSON when typed columns are empty. */
-export function identityFromEventExtra(
-  extraData: string | null | undefined
-): {
+export function identityFromEventExtra(extraData: string | null | undefined): {
   title?: string;
   tokenId?: string;
   listingId?: string;
@@ -316,7 +314,9 @@ export async function enrichEarningRows(
 
   const [tokenMetas, listingMetas, collectionMetas] = await Promise.all([
     Promise.all(
-      [...needToken.keys()].map(async (id) => [id, await fetchTokenMeta(id)] as const)
+      [...needToken.keys()].map(
+        async (id) => [id, await fetchTokenMeta(id)] as const
+      )
     ),
     Promise.all(
       [...needListing.keys()].map(
@@ -341,7 +341,8 @@ export async function enrichEarningRows(
       const cur = next[index]!;
       next[index] = {
         ...cur,
-        ...(meta.title && isFallbackEarningTitle(cur.title, tokenId ?? cur.tokenId)
+        ...(meta.title &&
+        isFallbackEarningTitle(cur.title, tokenId ?? cur.tokenId)
           ? { title: meta.title }
           : {}),
         ...(meta.postHref && !cur.postHref ? { postHref: meta.postHref } : {}),
@@ -505,8 +506,7 @@ export async function fetchScarceCreatorEarnings(
     const fromExtra = identityFromEventExtra(row.extraData);
     const tokenId = row.tokenId?.trim() || fromExtra.tokenId;
     const listingId = row.listingId?.trim() || fromExtra.listingId;
-    const collectionId =
-      row.collectionId?.trim() || fromExtra.collectionId;
+    const collectionId = row.collectionId?.trim() || fromExtra.collectionId;
     const postHref = fromExtra.sourcePostPath
       ? postHrefFromSourcePath(fromExtra.sourcePostPath)
       : null;

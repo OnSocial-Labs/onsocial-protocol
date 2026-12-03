@@ -33,7 +33,7 @@ export interface BoostEventRow {
   /** False for `*_FAILED` events — state was rolled back. */
   success: boolean;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   receiptId: string;
 
   // ── Common amount fields ───────────────────────────────────────────────
@@ -83,7 +83,7 @@ export interface BoosterStateRow {
   /** Lock period in months (one of 1, 6, 12, 24, 48; 0 if not locked). */
   lockMonths: number;
   /** Unlock timestamp (ns since epoch). 0 if unlocked. */
-  unlockAt: number;
+  unlockAt: string | number;
   /** yoctoSOCIAL string — cumulative rewards claimed. */
   totalClaimed: string;
   /** yoctoSOCIAL string — cumulative SOCIAL spent on credits. */
@@ -98,7 +98,7 @@ export interface BoosterStateRow {
 export interface BoostCreditPurchaseRow {
   id: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   receiptId: string;
   accountId: string;
   /** yoctoSOCIAL string — gross amount sent. */

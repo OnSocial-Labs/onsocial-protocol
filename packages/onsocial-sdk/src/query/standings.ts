@@ -17,7 +17,7 @@ export interface StandingListItem {
   targetAccount: string;
   since: number | null;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface StandingPageOptions {
@@ -222,7 +222,7 @@ export class StandingsQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query Standings($id: String!, $limit: Int!, $offset: Int!) {
@@ -274,7 +274,7 @@ export class StandingsQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query Standers($id: String!, $limit: Int!, $offset: Int!) {
@@ -408,7 +408,7 @@ export class StandingsQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query OutgoingTargetsAmong($viewer: String!, $targets: [String!]!) {
@@ -531,7 +531,7 @@ export class StandingsQuery {
           targetAccount: string;
           value: string | null;
           blockHeight: number;
-          blockTimestamp: number;
+          blockTimestamp: string | number;
         }>;
       }>({
         query: `query FilteredStandingRows($anchor: String!, $ids: [String!]!, $limit: Int!, $offset: Int!) {
@@ -633,7 +633,7 @@ export class StandingsQuery {
         mutualAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query MutualStandings($id: String!, $limit: Int!, $offset: Int!) {
@@ -678,7 +678,7 @@ export class StandingsQuery {
         mutualAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query MutualFiltered($id: String!, $participants: [String!]!, $limit: Int!, $offset: Int!) {
@@ -759,7 +759,7 @@ export class StandingsQuery {
           mutualAccount: string;
           value: string | null;
           blockHeight: number;
-          blockTimestamp: number;
+          blockTimestamp: string | number;
         }>;
       }>({
         query: `query StandingMutualListPage(
@@ -834,7 +834,7 @@ export class StandingsQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query StandingDirectionListPage(
@@ -1079,21 +1079,21 @@ export class StandingsQuery {
           targetAccount: string;
           value: string | null;
           blockHeight: number;
-          blockTimestamp: number;
+          blockTimestamp: string | number;
         }>;
         outgoingSample: Array<{
           accountId: string;
           targetAccount: string;
           value: string | null;
           blockHeight: number;
-          blockTimestamp: number;
+          blockTimestamp: string | number;
         }>;
         mutualSample: Array<{
           accountId: string;
           mutualAccount: string;
           value: string | null;
           blockHeight: number;
-          blockTimestamp: number;
+          blockTimestamp: string | number;
         }>;
       }>({
         query: `query StandingNetworkSample(
@@ -1186,7 +1186,7 @@ export class StandingsQuery {
       targetAccount: string;
       value: string | null;
       blockHeight: number;
-      blockTimestamp: number;
+      blockTimestamp: string | number;
     }): StandingListItem => ({
       accountId: row.accountId,
       targetAccount: row.targetAccount,
@@ -1200,7 +1200,7 @@ export class StandingsQuery {
       mutualAccount: string;
       value: string | null;
       blockHeight: number;
-      blockTimestamp: number;
+      blockTimestamp: string | number;
     }): StandingListItem => ({
       accountId: row.mutualAccount,
       targetAccount: row.accountId,
@@ -1245,21 +1245,21 @@ export class StandingsQuery {
                 targetAccount: string;
                 value: string | null;
                 blockHeight: number;
-                blockTimestamp: number;
+                blockTimestamp: string | number;
               }>;
               knownOutgoing: Array<{
                 accountId: string;
                 targetAccount: string;
                 value: string | null;
                 blockHeight: number;
-                blockTimestamp: number;
+                blockTimestamp: string | number;
               }>;
               knownMutual: Array<{
                 accountId: string;
                 mutualAccount: string;
                 value: string | null;
                 blockHeight: number;
-                blockTimestamp: number;
+                blockTimestamp: string | number;
               }>;
             }>({
               query: `query StandingViewerKnown(
@@ -1319,21 +1319,21 @@ export class StandingsQuery {
                 targetAccount: string;
                 value: string | null;
                 blockHeight: number;
-                blockTimestamp: number;
+                blockTimestamp: string | number;
               }>;
               endorsedOutgoing: Array<{
                 accountId: string;
                 targetAccount: string;
                 value: string | null;
                 blockHeight: number;
-                blockTimestamp: number;
+                blockTimestamp: string | number;
               }>;
               endorsedMutual: Array<{
                 accountId: string;
                 mutualAccount: string;
                 value: string | null;
                 blockHeight: number;
-                blockTimestamp: number;
+                blockTimestamp: string | number;
               }>;
             }>({
               query: `query StandingSubjectEndorsed(

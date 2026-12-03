@@ -77,7 +77,7 @@ function catalogRow(opts: {
     creatorId: E2E_MARKET_CREATOR,
     appId: null,
     price: '1000000000000000000000000',
-    priceNumeric: 1,
+    priceNumeric: '1000000000000000000000000',
     reservePrice: null,
     buyNowPrice: null,
     highestBid: null,

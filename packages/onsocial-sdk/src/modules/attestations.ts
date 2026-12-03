@@ -28,7 +28,7 @@ import type { AttestationRecord, RelayResponse } from '../types.js';
 export interface AttestationListItem extends AttestationRecord {
   issuer: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 function generateClaimId(): string {

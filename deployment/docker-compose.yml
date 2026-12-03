@@ -1,7 +1,7 @@
 # =============================================================================
 # OnSocial Production Stack — Single Server (Hetzner)
 # =============================================================================
-# 
+#
 # Architecture: Internet → Caddy (TLS) → Gateway → Hasura / Relayer
 #               Hasura, Relayer, Postgres are internal-only (not internet-facing).
 #               The node indexer runs on the NEAR node, not in this compose file.
@@ -27,9 +27,9 @@ services:
     image: ghcr.io/onsocial-labs/onsocial-protocol/caddy:${IMAGE_TAG:-latest}
     container_name: caddy
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"  # HTTP/3
+      - '80:80'
+      - '443:443'
+      - '443:443/udp' # HTTP/3
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -57,7 +57,7 @@ services:
     image: postgres:15-alpine
     container_name: postgres
     ports:
-      - "127.0.0.1:5432:5432"  # Localhost only — not exposed to internet
+      - '127.0.0.1:5432:5432' # Localhost only — not exposed to internet
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -69,7 +69,7 @@ services:
     healthcheck:
       # start_period covers crash-recovery / long startup so Hasura's
       # depends_on:service_healthy does not mark the stack failed mid-recover.
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}']
       interval: 10s
       timeout: 5s
       retries: 12
@@ -78,27 +78,27 @@ services:
     cpus: 2.0
     shm_size: 256mb
     command:
-      - "postgres"
-      - "-c" 
-      - "shared_buffers=2GB"
-      - "-c"
-      - "effective_cache_size=6GB"
-      - "-c"
-      - "work_mem=64MB"
-      - "-c"
-      - "maintenance_work_mem=512MB"
-      - "-c"
-      - "max_connections=200"
-      - "-c"
-      - "random_page_cost=1.1"       # NVMe SSD
-      - "-c"
-      - "effective_io_concurrency=200" # NVMe SSD
-      - "-c"
-      - "wal_buffers=64MB"
-      - "-c"
-      - "max_wal_size=2GB"
-      - "-c"
-      - "log_min_duration_statement=1000"  # Log slow queries >1s
+      - 'postgres'
+      - '-c'
+      - 'shared_buffers=2GB'
+      - '-c'
+      - 'effective_cache_size=6GB'
+      - '-c'
+      - 'work_mem=64MB'
+      - '-c'
+      - 'maintenance_work_mem=512MB'
+      - '-c'
+      - 'max_connections=200'
+      - '-c'
+      - 'random_page_cost=1.1' # NVMe SSD
+      - '-c'
+      - 'effective_io_concurrency=200' # NVMe SSD
+      - '-c'
+      - 'wal_buffers=64MB'
+      - '-c'
+      - 'max_wal_size=2GB'
+      - '-c'
+      - 'log_min_duration_statement=1000' # Log slow queries >1s
 
   # =========================================================================
   # GRAPHQL ENGINE
@@ -109,21 +109,23 @@ services:
     # No public port — gateway proxies via Docker network
     # For admin access: ssh -L 8080:localhost:8080 your-server
     ports:
-      - "127.0.0.1:8080:8080"  # Localhost only — SSH tunnel for admin
+      - '127.0.0.1:8080:8080' # Localhost only — SSH tunnel for admin
     restart: unless-stopped
     environment:
       HASURA_GRAPHQL_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_ADMIN_SECRET}
-      HASURA_GRAPHQL_ENABLE_CONSOLE: ${HASURA_ENABLE_CONSOLE:-false}  # Enable via SSH tunnel only
-      HASURA_GRAPHQL_ENABLE_TELEMETRY: "false"
-      HASURA_GRAPHQL_EXPERIMENTAL_FEATURES: "naming_convention"
-      HASURA_GRAPHQL_DEFAULT_NAMING_CONVENTION: "graphql-default"
+      HASURA_GRAPHQL_ENABLE_CONSOLE: ${HASURA_ENABLE_CONSOLE:-false} # Enable via SSH tunnel only
+      HASURA_GRAPHQL_ENABLE_TELEMETRY: 'false'
+      HASURA_GRAPHQL_EXPERIMENTAL_FEATURES: 'naming_convention'
+      HASURA_GRAPHQL_DEFAULT_NAMING_CONVENTION: 'graphql-default'
+      # bigint, numeric, decimal, float8 as JSON strings (global; v2.40).
+      HASURA_GRAPHQL_STRINGIFY_NUMERIC_TYPES: 'true'
       HASURA_GRAPHQL_PG_CONNECTIONS: 50
       HASURA_GRAPHQL_CORS_DOMAIN: ${HASURA_GRAPHQL_CORS_DOMAIN:-https://api.onsocial.id}
-      HASURA_GRAPHQL_LOG_LEVEL: "warn"
-      HASURA_GRAPHQL_UNAUTHORIZED_ROLE: "anonymous"
+      HASURA_GRAPHQL_LOG_LEVEL: 'warn'
+      HASURA_GRAPHQL_UNAUTHORIZED_ROLE: 'anonymous'
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
+      test: ['CMD', 'curl', '-f', 'http://localhost:8080/healthz']
       interval: 30s
       timeout: 10s
       retries: 3
@@ -139,7 +141,7 @@ services:
     restart: unless-stopped
     command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
       timeout: 5s
       retries: 3
@@ -154,11 +156,11 @@ services:
     container_name: gateway
     # No public port — Caddy proxies via Docker network
     expose:
-      - "8080"
+      - '8080'
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: "8080"
+      PORT: '8080'
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       HASURA_URL: http://hasura:8080/v1/graphql
       HASURA_ADMIN_SECRET: ${HASURA_ADMIN_SECRET}
@@ -207,7 +209,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/health"]
+      test: ['CMD', 'wget', '-q', '--spider', 'http://localhost:8080/health']
       interval: 30s
       timeout: 10s
       retries: 3
@@ -221,7 +223,11 @@ services:
     image: ghcr.io/onsocial-labs/onsocial-protocol/gateway:${IMAGE_TAG:-latest}
     container_name: notification-worker
     restart: unless-stopped
-    command: ["node", "packages/onsocial-gateway/dist/scripts/run-notification-worker.js"]
+    command:
+      [
+        'node',
+        'packages/onsocial-gateway/dist/scripts/run-notification-worker.js',
+      ]
     environment:
       NODE_ENV: production
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
@@ -247,7 +253,7 @@ services:
       hasura:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f 'run-notification-worker.js' >/dev/null"]
+      test: ['CMD-SHELL', "pgrep -f 'run-notification-worker.js' >/dev/null"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -264,15 +270,15 @@ services:
     image: ghcr.io/onsocial-labs/onsocial-protocol/backend:${IMAGE_TAG:-latest}
     container_name: backend
     expose:
-      - "4001"
+      - '4001'
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: "4001"
+      PORT: '4001'
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/onsocial_backend
       INDEXER_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
-      TELEGRAM_GROUP_IDS: "-1002402150258"
+      TELEGRAM_GROUP_IDS: '-1002402150258'
       BOT_USERNAME: ${BOT_USERNAME:-onsocial_pulse_bot}
       NEAR_NETWORK: ${NEAR_NETWORK:-testnet}
       LAVA_API_KEY: ${LAVA_API_KEY:-}
@@ -289,7 +295,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:4001/health"]
+      test: ['CMD', 'wget', '-q', '--spider', 'http://localhost:4001/health']
       interval: 30s
       timeout: 10s
       retries: 3
@@ -308,9 +314,9 @@ services:
     image: caddy:2-alpine
     container_name: relayer-lb
     expose:
-      - "3040"
+      - '3040'
     ports:
-      - "127.0.0.1:3040:3040"
+      - '127.0.0.1:3040:3040'
     volumes:
       - ./Caddyfile.relayer:/etc/caddy/Caddyfile:ro
     restart: unless-stopped
@@ -326,7 +332,7 @@ services:
     image: ghcr.io/onsocial-labs/onsocial-protocol/relayer:${IMAGE_TAG:-latest}
     container_name: relayer-0
     expose:
-      - "3040"
+      - '3040'
     restart: unless-stopped
     environment: &relayer-env
       RUST_LOG: info
@@ -350,7 +356,7 @@ services:
     volumes:
       - ./secrets/relayer-signer.json:/run/secrets/gcp-sa.json:ro
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:3040/ready"]
+      test: ['CMD', 'curl', '-sf', 'http://localhost:3040/ready']
       interval: 10s
       timeout: 5s
       retries: 12
@@ -381,7 +387,7 @@ services:
     image: louislam/uptime-kuma:1
     container_name: uptime-kuma
     ports:
-      - "127.0.0.1:3001:3001"  # Localhost only — SSH tunnel for admin
+      - '127.0.0.1:3001:3001' # Localhost only — SSH tunnel for admin
     volumes:
       - uptime_kuma_data:/app/data
     restart: unless-stopped
@@ -404,7 +410,7 @@ services:
       PGDATABASE: ${POSTGRES_DB}
     volumes:
       - postgres_backups:/backups
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: ['/bin/sh', '-c']
     command:
       - |
         echo "Postgres backup cron: daily at 03:00 UTC, 7-day retention"
@@ -443,13 +449,13 @@ services:
     image: ghcr.io/onsocial-labs/onsocial-protocol/pages:${IMAGE_TAG:-latest}
     container_name: pages
     expose:
-      - "3456"
+      - '3456'
     restart: unless-stopped
     mem_limit: 256m
     cpus: 0.5
     environment:
       NODE_ENV: production
-      PORT: "3456"
+      PORT: '3456'
       DATA_API_URL: http://gateway:8080
       PUBLIC_API_URL: ${PUBLIC_API_URL:-https://testnet.onsocial.id}
       PUBLIC_PAGE_BASE_DOMAIN: ${PUBLIC_PAGE_BASE_DOMAIN:-testnet.onsocial.id}
@@ -457,7 +463,7 @@ services:
       CORE_CONTRACT: ${CORE_CONTRACT:-core.onsocial.testnet}
       NEAR_NETWORK: ${NEAR_NETWORK:-testnet}
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3456/health"]
+      test: ['CMD', 'wget', '-q', '--spider', 'http://localhost:3456/health']
       interval: 10s
       timeout: 5s
       retries: 3
@@ -474,22 +480,22 @@ services:
     image: darthsim/imgproxy:v3.30.0
     container_name: imgproxy
     expose:
-      - "8080"
+      - '8080'
     restart: unless-stopped
     environment:
-      IMGPROXY_BIND: ":8080"
+      IMGPROXY_BIND: ':8080'
       IMGPROXY_ALLOWED_SOURCES: https://${LIGHTHOUSE_CDN_UPSTREAM:-statistical-barnacle-3ny44.lighthouseweb3.xyz}/ipfs/*
       # Off: each URL is one format. Accept must not change the body.
-      IMGPROXY_AUTO_WEBP: "false"
-      IMGPROXY_AUTO_AVIF: "false"
-      IMGPROXY_QUALITY: "80"
-      IMGPROXY_MAX_SRC_RESOLUTION: "50"        # megapixels
-      IMGPROXY_MAX_SRC_FILE_SIZE: "20971520"   # 20 MB
-      IMGPROXY_SKIP_PROCESSING_FORMATS: "gif,svg"
+      IMGPROXY_AUTO_WEBP: 'false'
+      IMGPROXY_AUTO_AVIF: 'false'
+      IMGPROXY_QUALITY: '80'
+      IMGPROXY_MAX_SRC_RESOLUTION: '50' # megapixels
+      IMGPROXY_MAX_SRC_FILE_SIZE: '20971520' # 20 MB
+      IMGPROXY_SKIP_PROCESSING_FORMATS: 'gif,svg'
       # Cold source reads exceed the 5s download default and return 504.
-      IMGPROXY_DOWNLOAD_TIMEOUT: "15"
-      IMGPROXY_TIMEOUT: "20"
-      IMGPROXY_LOG_LEVEL: "info"
+      IMGPROXY_DOWNLOAD_TIMEOUT: '15'
+      IMGPROXY_TIMEOUT: '20'
+      IMGPROXY_LOG_LEVEL: 'info'
     mem_limit: 512m
     cpus: 1.0
 
@@ -499,21 +505,21 @@ services:
   cdn-cache:
     image: nginx:1.28-alpine
     container_name: cdn-cache
-    entrypoint: ["/bin/sh", "/etc/cdn-cache/entrypoint.sh"]
+    entrypoint: ['/bin/sh', '/etc/cdn-cache/entrypoint.sh']
     environment:
       CDN_CACHE_MAX_SIZE: ${CDN_CACHE_MAX_SIZE:-10g}
     shm_size: 128mb
     mem_limit: 384m
     cpus: 0.5
     expose:
-      - "8080"
+      - '8080'
     volumes:
       - ./cdn-cache/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./cdn-cache/entrypoint.sh:/etc/cdn-cache/entrypoint.sh:ro
       - cdn_cache:/var/cache/cdn
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:8080/health']
       interval: 10s
       timeout: 3s
       retries: 6
@@ -521,7 +527,7 @@ services:
 
 volumes:
   postgres_data:
-  postgres_backups:  # Daily pg_dump backups — 7-day retention
+  postgres_backups: # Daily pg_dump backups — 7-day retention
   caddy_data:
   caddy_config:
   cdn_cache:

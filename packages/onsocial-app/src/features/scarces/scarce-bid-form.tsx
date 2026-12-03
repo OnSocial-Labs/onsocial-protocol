@@ -1,7 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { PostRow, PostScarceEmbed, ScarcesEventRow } from '@onsocial/sdk';
+import {
+  indexerTimestampMs,
+  type PostRow,
+  type PostScarceEmbed,
+  type ScarcesEventRow,
+} from '@onsocial/sdk';
 import { AmountField, normalizeSocialTimestamp } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -146,10 +151,10 @@ function formatNearShort(near: string | null | undefined): string {
 
 /** Bare stamp on a bid ledger row. The section already says this is the auction. */
 export function bidHistoryClock(
-  blockTimestamp: number | null | undefined,
+  blockTimestamp: number | string | null | undefined,
   nowMs = Date.now()
 ): { label: string; atMs: number } | null {
-  const atMs = normalizeSocialTimestamp(blockTimestamp);
+  const atMs = normalizeSocialTimestamp(indexerTimestampMs(blockTimestamp));
   if (!atMs) return null;
   const label = formatMarketRelativeTime(atMs, nowMs);
   return label ? { label, atMs } : null;

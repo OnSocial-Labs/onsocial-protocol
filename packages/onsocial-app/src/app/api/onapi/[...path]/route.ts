@@ -1,3 +1,4 @@
+import { stringifyHasuraScalars } from '@onsocial/sdk';
 import { NextRequest, NextResponse } from 'next/server';
 import { ACTIVE_API_URL } from '@/lib/app-config';
 import { getServerApiKey } from '@/lib/create-server-onsocial-client';
@@ -149,7 +150,7 @@ async function proxyOnApiRequest(
         cookieValue,
       });
       if (stub) {
-        return NextResponse.json(stub, {
+        return NextResponse.json(stringifyHasuraScalars(stub), {
           headers: { 'Cache-Control': 'no-store' },
         });
       }

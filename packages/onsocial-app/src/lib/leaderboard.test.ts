@@ -36,6 +36,14 @@ describe('leaderboard helpers', () => {
     expect(formatLeaderboardAmount('80000000000000000')).toBe('0.08');
   });
 
+  it('formats a stringified yocto total exactly', () => {
+    const earned = JSON.parse(
+      '{"totalEarned":"12400000000000000000000000"}'
+    ) as { totalEarned: string };
+    expect(earned.totalEarned).toBe('12400000000000000000000000');
+    expect(formatLeaderboardAmount(earned.totalEarned)).toBe('12.4M');
+  });
+
   it('formats Hasura JSON numbers for earned and boost columns', () => {
     const earned = JSON.parse('{"totalEarned":1.24e25}') as {
       totalEarned: number;

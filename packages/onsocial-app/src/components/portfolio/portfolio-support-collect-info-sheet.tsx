@@ -1,5 +1,6 @@
 'use client';
 
+import { indexerTimestampMs } from '@onsocial/sdk';
 import Link from 'next/link';
 import {
   useCallback,
@@ -58,13 +59,8 @@ interface PortfolioSupportCollectInfoSheetProps {
   onOpenChange: (open: boolean) => void;
 }
 
-function formatSupportWhen(blockTimestamp: number): string {
-  const ms =
-    blockTimestamp > 1e15
-      ? Math.floor(blockTimestamp / 1e6)
-      : blockTimestamp > 1e12
-        ? blockTimestamp
-        : blockTimestamp * 1000;
+function formatSupportWhen(blockTimestamp: number | string): string {
+  const ms = indexerTimestampMs(blockTimestamp);
   if (!Number.isFinite(ms) || ms <= 0) return '';
   return new Intl.DateTimeFormat(undefined, {
     month: 'short',

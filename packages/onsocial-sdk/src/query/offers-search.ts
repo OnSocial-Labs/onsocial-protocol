@@ -24,7 +24,7 @@ export interface OfferSearchRow {
   profileAvatar: string | null;
   searchText?: string | null;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface OfferSearchOptions {

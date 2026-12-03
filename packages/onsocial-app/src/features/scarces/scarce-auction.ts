@@ -1,3 +1,4 @@
+import { indexerTimestampMs } from '@onsocial/sdk';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { viewNearContract, yoctoToNear } from '@/lib/app-near-rpc';
 
@@ -75,22 +76,11 @@ export function minBidIncrementNear(view: ScarceAuctionView): string | null {
 
 /** Human countdown from auction `expires_at` (ns). Null when clock not started. */
 export function formatAuctionCountdown(
-  expiresAtNs: number | null,
+  expiresAtNs: number | string | null,
   nowMs: number = Date.now()
 ): string | null {
-  if (
-    expiresAtNs == null ||
-    !Number.isFinite(expiresAtNs) ||
-    expiresAtNs <= 0
-  ) {
-    return null;
-  }
-  const endsAtMs =
-    expiresAtNs > 1e15
-      ? Math.floor(expiresAtNs / 1e6)
-      : expiresAtNs > 1e12
-        ? expiresAtNs
-        : expiresAtNs * 1000;
+  const endsAtMs = indexerTimestampMs(expiresAtNs);
+  if (endsAtMs <= 0) return null;
   const remainingMs = endsAtMs - nowMs;
   if (remainingMs <= 0) return 'Ended';
   const totalSec = Math.floor(remainingMs / 1000);
@@ -106,7 +96,7 @@ export function formatAuctionCountdown(
 
 /** Catalog and Yours corner. One word only when the instant is not “listed”. */
 export function marketAuctionClockLabel(
-  expiresAtNs: number | null | undefined,
+  expiresAtNs: number | string | null | undefined,
   nowMs: number
 ): string | null {
   const countdown = formatAuctionCountdown(expiresAtNs ?? null, nowMs);

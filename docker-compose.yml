@@ -14,7 +14,7 @@ services:
     image: postgres:16-alpine
     container_name: postgres
     ports:
-      - "5432:5432"
+      - '5432:5432'
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-onsocial}
@@ -23,7 +23,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-onsocial}"]
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-onsocial}']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -32,20 +32,22 @@ services:
     image: hasura/graphql-engine:v2.40.0
     container_name: hasura
     ports:
-      - "8080:8080"
+      - '8080:8080'
     restart: unless-stopped
     environment:
       HASURA_GRAPHQL_DATABASE_URL: ${HASURA_GRAPHQL_DATABASE_URL:-postgres://onsocial:onsocial@postgres:5432/onsocial}
       HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_ADMIN_SECRET:-dev-secret}
-      HASURA_GRAPHQL_ENABLE_CONSOLE: "true"
-      HASURA_GRAPHQL_DEV_MODE: "true"
-      HASURA_GRAPHQL_ENABLE_TELEMETRY: "false"
-      HASURA_GRAPHQL_EXPERIMENTAL_FEATURES: "naming_convention"
-      HASURA_GRAPHQL_DEFAULT_NAMING_CONVENTION: "graphql-default"
-      HASURA_GRAPHQL_CORS_DOMAIN: "*"
-      HASURA_GRAPHQL_LOG_LEVEL: "info"
+      HASURA_GRAPHQL_ENABLE_CONSOLE: 'true'
+      HASURA_GRAPHQL_DEV_MODE: 'true'
+      HASURA_GRAPHQL_ENABLE_TELEMETRY: 'false'
+      HASURA_GRAPHQL_EXPERIMENTAL_FEATURES: 'naming_convention'
+      HASURA_GRAPHQL_DEFAULT_NAMING_CONVENTION: 'graphql-default'
+      # bigint, numeric, decimal, float8 as JSON strings (global; v2.40).
+      HASURA_GRAPHQL_STRINGIFY_NUMERIC_TYPES: 'true'
+      HASURA_GRAPHQL_CORS_DOMAIN: '*'
+      HASURA_GRAPHQL_LOG_LEVEL: 'info'
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
+      test: ['CMD', 'curl', '-f', 'http://localhost:8080/healthz']
       interval: 30s
       timeout: 10s
       retries: 3
@@ -57,11 +59,11 @@ services:
     image: redis:7-alpine
     container_name: redis
     ports:
-      - "6379:6379"
+      - '6379:6379'
     restart: unless-stopped
     command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
       timeout: 5s
       retries: 3

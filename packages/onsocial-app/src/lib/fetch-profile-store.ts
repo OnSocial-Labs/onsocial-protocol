@@ -1,5 +1,5 @@
 import { cache } from 'react';
-import type { ScarcesActiveListingRow } from '@onsocial/sdk';
+import { compareHasuraInt, type ScarcesActiveListingRow } from '@onsocial/sdk';
 import {
   deriveCollectionStatus,
   fetchCollectionsByCreator,
@@ -135,7 +135,9 @@ function listingFromRow(
       ? {
           bidCount: row.bidCount ?? 0,
           expiresAtNs:
-            row.expiresAt != null && row.expiresAt > 0 ? row.expiresAt : null,
+            row.expiresAt != null && compareHasuraInt(row.expiresAt, 0) > 0
+              ? row.expiresAt
+              : null,
         }
       : {}),
   };

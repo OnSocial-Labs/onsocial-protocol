@@ -49,7 +49,7 @@ export interface StandingAccountSummary {
   avatarUrl: string | null;
   kind?: ProfileKind | null;
   standingSince?: number | null;
-  standingBlockTimestamp?: number | null;
+  standingBlockTimestamp?: string | number | null;
   standingCount?: number;
   standingWithCount?: number;
   mutualStandingCount?: number;

@@ -154,7 +154,7 @@ export interface GroupMembershipCurrentRow {
   /** Indexed topics from `groups_current.group_topics`. */
   groupTopics: string[] | null;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export type GroupMemberRow = Pick<
@@ -175,7 +175,7 @@ export interface GroupBannedRow {
   groupId: string;
   memberId: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface GroupCurrentRow {
@@ -190,7 +190,7 @@ export interface GroupCurrentRow {
   /** Indexed topics from latest group config JSON. */
   groupTopics: string[] | null;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   /** Present when browsing `groups_by_member_count`. */
   memberCount?: number | null;
 }

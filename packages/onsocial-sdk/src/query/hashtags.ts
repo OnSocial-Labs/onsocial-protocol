@@ -50,7 +50,7 @@ export class HashtagsQuery {
         postHashtags: Array<{
           hashtag: string;
           blockHeight: number;
-          blockTimestamp: number;
+          blockTimestamp: string | number;
         }>;
       }>({
         query: `query RecentHashtagMentions($limit: Int!) {

@@ -10,7 +10,7 @@ export interface ReactionRow {
   path: string;
   value: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   operation: string;
 }
 

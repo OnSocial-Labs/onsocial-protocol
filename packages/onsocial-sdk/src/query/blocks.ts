@@ -10,7 +10,7 @@ export interface BlockListItem {
   targetAccount: string;
   since: number | null;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface BlockPageOptions {
@@ -51,7 +51,7 @@ export class BlocksQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query BlocksOutgoing($id: String!, $limit: Int!, $offset: Int!) {
@@ -95,7 +95,7 @@ export class BlocksQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query BlocksIncoming($id: String!, $limit: Int!, $offset: Int!) {

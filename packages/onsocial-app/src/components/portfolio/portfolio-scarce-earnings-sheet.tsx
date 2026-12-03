@@ -1,5 +1,6 @@
 'use client';
 
+import { indexerTimestampMs } from '@onsocial/sdk';
 import Link from 'next/link';
 import {
   useCallback,
@@ -58,13 +59,8 @@ interface PortfolioScarceEarningsSheetProps {
 /** Skip refetch when face/cache seed is newer than this. */
 const SALES_SEED_FRESH_MS = 30_000;
 
-function formatSaleWhen(blockTimestamp: number): string {
-  const ms =
-    blockTimestamp > 1e15
-      ? Math.floor(blockTimestamp / 1e6)
-      : blockTimestamp > 1e12
-        ? blockTimestamp
-        : blockTimestamp * 1000;
+function formatSaleWhen(blockTimestamp: number | string): string {
+  const ms = indexerTimestampMs(blockTimestamp);
   if (!Number.isFinite(ms) || ms <= 0) return '';
   return new Intl.DateTimeFormat(undefined, {
     month: 'short',
@@ -206,12 +202,8 @@ export function PortfolioScarceEarningsSheet({
     const cached =
       cacheRef.current?.accountId === accountId ? cacheRef.current : null;
     const warmItems = seed ?? cached?.items ?? null;
-    const warmHasMore = seed
-      ? seed.length >= 40
-      : Boolean(cached?.hasMore);
-    const warmAt = seed
-      ? initialFetchedAt
-      : (cached?.fetchedAt ?? 0);
+    const warmHasMore = seed ? seed.length >= 40 : Boolean(cached?.hasMore);
+    const warmAt = seed ? initialFetchedAt : (cached?.fetchedAt ?? 0);
 
     if (warmItems) {
       setItems(warmItems);

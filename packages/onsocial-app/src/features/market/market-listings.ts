@@ -1,8 +1,10 @@
-import type {
-  OnSocial,
-  ScarcesActiveListingRow,
-  ScarcesCollectionCurrentRow,
-  ScarcesEventRow,
+import {
+  compareHasuraInt,
+  indexerTimestampMs,
+  type OnSocial,
+  type ScarcesActiveListingRow,
+  type ScarcesCollectionCurrentRow,
+  type ScarcesEventRow,
 } from '@onsocial/sdk';
 import {
   formatSocialCalendarTime,
@@ -118,7 +120,7 @@ export interface MarketListingItem {
   usdE6?: string | null;
   /** Makes auction prices unambiguous without duplicating price values. */
   priceLabel?: 'Ask' | 'Reserve' | 'High bid';
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   mediaUrl?: string | null;
   sourcePostPath?: string;
   /** Resolved app thread href (personal or guild). */
@@ -134,7 +136,7 @@ export interface MarketListingItem {
   /** Unsold editions still on this listing. */
   remaining?: number;
   /** Auction clock (`Sale.expires_at`, ns). Null until first bid when duration-based. */
-  expiresAtNs?: number | null;
+  expiresAtNs?: string | number | null;
   /** Auction bid count from nested `sale.auction.bid_count`. */
   bidCount?: number;
   /** Optional auction buy-now ask (NEAR). Bid ≥ this settles immediately. */
@@ -204,7 +206,7 @@ export interface OwnedScarceItem {
   /** `true` only when the drop allows burn. Missing means unknown. */
   burnable?: boolean;
   /** Auction clock (`Sale.expires_at`, ns) when listed as auction. */
-  expiresAtNs?: number | null;
+  expiresAtNs?: string | number | null;
   /** When this listing was posted (ms). Absent when the catalog has no listed clock. */
   listedAtMs?: number | null;
   /** Mint time (ms or indexer ns). Absent when the catalog has no mint clock. */
@@ -373,7 +375,7 @@ export interface MarketSaleItem {
   quantity?: number;
   /** Dollar sticker (millionths) when the sale settled against one. */
   usdE6?: string;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   mediaUrl?: string | null;
   sourcePostPath?: string;
   postHref?: string;
@@ -499,9 +501,7 @@ function priceNearFromYocto(raw: unknown): string | null {
 }
 
 function timestampMs(raw: number | string | null | undefined): number {
-  const timestamp = typeof raw === 'string' ? Number(raw) : raw;
-  if (!Number.isFinite(timestamp) || !timestamp || timestamp <= 0) return 0;
-  return timestamp > 1e15 ? Math.floor(timestamp / 1e6) : timestamp;
+  return indexerTimestampMs(raw);
 }
 
 /**
@@ -510,10 +510,10 @@ function timestampMs(raw: number | string | null | undefined): number {
  * Pass `nowMs` from a stable clock (SSR snapshot) to avoid hydration drift.
  */
 export function formatMarketRelativeTime(
-  timestamp: number,
+  timestamp: number | string,
   nowMs: number = Date.now()
 ): string {
-  const ms = normalizeSocialTimestamp(timestamp);
+  const ms = normalizeSocialTimestamp(indexerTimestampMs(timestamp));
   if (!ms) return '';
   return formatSocialRelativeTime(ms, nowMs);
 }
@@ -524,7 +524,7 @@ export function formatMarketRelativeTime(
  */
 export function formatMarketVerbStamp(
   verb: 'Dropped' | 'Listed' | 'Minted' | 'Sold',
-  timestamp: number,
+  timestamp: number | string,
   nowMs: number = Date.now()
 ): string {
   const rel = formatMarketRelativeTime(timestamp, nowMs);
@@ -783,7 +783,9 @@ export function ownedListedItemsFromViewerListings(
       ...(item.usdE6?.trim() ? { listedUsdE6: item.usdE6.trim() } : {}),
       ...(item.bidCount != null ? { bidCount: item.bidCount } : {}),
       ...(item.expiresAtNs != null ? { expiresAtNs: item.expiresAtNs } : {}),
-      ...(item.blockTimestamp > 0 ? { listedAtMs: item.blockTimestamp } : {}),
+      ...(indexerTimestampMs(item.blockTimestamp) > 0
+        ? { listedAtMs: indexerTimestampMs(item.blockTimestamp) }
+        : {}),
       ...(item.sourcePostPath ? { sourcePostPath: item.sourcePostPath } : {}),
       ...(item.postHref ? { postHref: item.postHref } : {}),
     });
@@ -1186,18 +1188,10 @@ function listingPriceValue(item: MarketListingItem): number {
 
 /** Normalize auction `expires_at` to ms for sort / countdown helpers. */
 export function auctionExpiresAtMs(
-  expiresAtNs: number | null | undefined
+  expiresAtNs: number | string | null | undefined
 ): number | null {
-  if (
-    expiresAtNs == null ||
-    !Number.isFinite(expiresAtNs) ||
-    expiresAtNs <= 0
-  ) {
-    return null;
-  }
-  if (expiresAtNs > 1e15) return Math.floor(expiresAtNs / 1e6);
-  if (expiresAtNs > 1e12) return expiresAtNs;
-  return expiresAtNs * 1000;
+  const ms = indexerTimestampMs(expiresAtNs);
+  return ms > 0 ? ms : null;
 }
 
 /** Auction whose clock has run out — Market paints Settle, not Bid. */
@@ -1219,14 +1213,14 @@ export function sortMarketListings(
     return copy.sort(
       (a, b) =>
         listingPriceValue(a) - listingPriceValue(b) ||
-        b.blockTimestamp - a.blockTimestamp
+        compareHasuraInt(b.blockTimestamp, a.blockTimestamp)
     );
   }
   if (sort === 'price-desc') {
     return copy.sort(
       (a, b) =>
         listingPriceValue(b) - listingPriceValue(a) ||
-        b.blockTimestamp - a.blockTimestamp
+        compareHasuraInt(b.blockTimestamp, a.blockTimestamp)
     );
   }
   if (sort === 'ending') {
@@ -1239,10 +1233,12 @@ export function sortMarketListings(
       const bMs = auctionExpiresAtMs(b.expiresAtNs);
       if (aMs != null && bMs != null) return aMs - bMs;
       if ((aMs != null) !== (bMs != null)) return aMs != null ? -1 : 1;
-      return b.blockTimestamp - a.blockTimestamp;
+      return compareHasuraInt(b.blockTimestamp, a.blockTimestamp);
     });
   }
-  return copy.sort((a, b) => b.blockTimestamp - a.blockTimestamp);
+  return copy.sort((a, b) =>
+    compareHasuraInt(b.blockTimestamp, a.blockTimestamp)
+  );
 }
 
 async function fetchTokenRecord(
@@ -1450,7 +1446,7 @@ type OwnedListedState = {
   priceNear: string;
   usdE6?: string | null;
   bidCount?: number;
-  expiresAtNs?: number | null;
+  expiresAtNs?: string | number | null;
   listedAtMs?: number | null;
 };
 
@@ -1834,8 +1830,8 @@ async function fetchOwnedScarcesPageFromIndexer(
       listingKind: listed?.kind ?? null,
       listedPriceNear: listed?.priceNear ?? null,
       ...(listed?.usdE6?.trim() ? { listedUsdE6: listed.usdE6.trim() } : {}),
-      ...(row.mintedBlockTimestamp != null && row.mintedBlockTimestamp > 0
-        ? { mintedAtMs: row.mintedBlockTimestamp }
+      ...(indexerTimestampMs(row.mintedBlockTimestamp) > 0
+        ? { mintedAtMs: indexerTimestampMs(row.mintedBlockTimestamp) }
         : {}),
       transferable: catalog ? catalog.transferable !== false : true,
       ...(listed?.kind === 'auction' && listed.bidCount != null
@@ -2251,7 +2247,7 @@ export async function findLiveListingForPost(
   const items = await fetchLiveListingsForCreator(creatorId);
   const matches = items.filter((item) => item.sourcePostPath === wantPath);
   if (matches.length === 0) return null;
-  matches.sort((a, b) => b.blockTimestamp - a.blockTimestamp);
+  matches.sort((a, b) => compareHasuraInt(b.blockTimestamp, a.blockTimestamp));
   return matches[0] ?? null;
 }
 
@@ -2339,11 +2335,13 @@ function listingFromActiveRow(
     ...(kind === 'auction'
       ? {
           expiresAtNs:
-            row.expiresAt != null && row.expiresAt > 0 ? row.expiresAt : null,
+            row.expiresAt != null && compareHasuraInt(row.expiresAt, 0) > 0
+              ? row.expiresAt
+              : null,
           bidCount: row.bidCount ?? 0,
           buyNowNear: priceNearFromYocto(row.buyNowPrice),
         }
-      : row.expiresAt != null && row.expiresAt > 0
+      : row.expiresAt != null && compareHasuraInt(row.expiresAt, 0) > 0
         ? { expiresAtNs: row.expiresAt }
         : {}),
   };
@@ -2394,7 +2392,7 @@ async function fetchMarketListingsViaRpc(
   }
 
   return [...byKey.values()]
-    .sort((a, b) => b.blockTimestamp - a.blockTimestamp)
+    .sort((a, b) => compareHasuraInt(b.blockTimestamp, a.blockTimestamp))
     .slice(0, limit);
 }
 
@@ -2554,8 +2552,8 @@ export async function fetchMarketSales(
       lazyResult.status === 'fulfilled' ? lazyResult.value : [];
     const nativeSales =
       nativeResult.status === 'fulfilled' ? nativeResult.value : [];
-    merged = [...lazyPurchased, ...nativeSales].sort(
-      (a, b) => b.blockTimestamp - a.blockTimestamp
+    merged = [...lazyPurchased, ...nativeSales].sort((a, b) =>
+      compareHasuraInt(b.blockTimestamp, a.blockTimestamp)
     );
   }
 

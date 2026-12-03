@@ -1,4 +1,9 @@
-import { postContentPath, type PostRow, type ThreadNode } from '@onsocial/sdk';
+import {
+  compareHasuraInt,
+  postContentPath,
+  type PostRow,
+  type ThreadNode,
+} from '@onsocial/sdk';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { invalidateQuotesSession } from '@/lib/quotes-session-cache';
 import { leafThreadNode } from '@/lib/thread-display';
@@ -183,14 +188,14 @@ export function quoteLoadMoreCursor(quotes: readonly PostRow[]): {
  * Descending reposters load-more — older than the last painted timestamp.
  */
 export function reposterLoadMoreCursor(
-  reposters: ReadonlyArray<{ blockTimestamp?: number | null }>
+  reposters: ReadonlyArray<{ blockTimestamp?: string | number | null }>
 ): {
-  beforeBlockTimestamp?: number;
+  beforeBlockTimestamp?: string | number;
   offset?: number;
 } {
   for (let index = reposters.length - 1; index >= 0; index -= 1) {
     const stamp = reposters[index]?.blockTimestamp;
-    if (typeof stamp === 'number' && stamp > 0) {
+    if (stamp != null && compareHasuraInt(stamp, 0) > 0) {
       return { beforeBlockTimestamp: stamp };
     }
   }

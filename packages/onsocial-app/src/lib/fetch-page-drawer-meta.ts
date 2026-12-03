@@ -271,7 +271,7 @@ async function fetchScarceMintCount(accountId: string): Promise<number> {
 }
 
 async function fetchProfileUpdateMeta(accountId: string): Promise<{
-  updatedAt: number | null;
+  updatedAt: string | number | null;
   updatedFields: string[];
 }> {
   try {

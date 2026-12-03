@@ -46,7 +46,7 @@ export class EndorsementTopicConflictError extends Error {
 export interface EndorsementListItem extends EndorsementRecord {
   issuer: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 function parseEndorsementValue(
@@ -299,7 +299,7 @@ function materialiseEndorsementRow(row: {
   target: string;
   value: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }): EndorsementListItem {
   return {
     ...parseEndorsementValue(row.value, row.issuer, row.target),

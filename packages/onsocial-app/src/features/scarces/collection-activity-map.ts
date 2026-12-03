@@ -1,3 +1,4 @@
+import { compareHasuraInt } from '@onsocial/sdk';
 import { heldEditionMark } from '@/features/collectibles/held-editions';
 import type { CollectionActivityRow } from '@/features/scarces/collection-activity-rows';
 import { formatMarketRelativeTime } from '@/features/market/market-listings';
@@ -41,7 +42,7 @@ export function mapCollectionActivityRows(
   rows: Array<{
     operation?: string | null;
     eventType?: string | null;
-    blockTimestamp?: number | null;
+    blockTimestamp?: string | number | null;
     tokenId?: string | null;
     buyerId?: string | null;
     ownerId?: string | null;
@@ -69,7 +70,8 @@ export function mapCollectionActivityRows(
         null,
       time: formatMarketRelativeTime(row.blockTimestamp ?? 0) ?? '',
       timeTitle:
-        row.blockTimestamp != null && row.blockTimestamp > 0
+        row.blockTimestamp != null &&
+        compareHasuraInt(row.blockTimestamp, 0) > 0
           ? formatPostTimestamp(row.blockTimestamp)
           : undefined,
       priceNear: yoctoToNearDisplay(unitYocto),

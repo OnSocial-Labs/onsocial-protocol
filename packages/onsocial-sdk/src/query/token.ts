@@ -25,7 +25,7 @@ export interface TokenEventRow {
   /** Lowercase event tag — see {@link TOKEN_EVENT_TYPES}. */
   eventType: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   receiptId: string;
 
   // ── Mint / burn fields ─────────────────────────────────────────────────

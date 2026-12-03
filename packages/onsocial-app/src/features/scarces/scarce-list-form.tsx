@@ -16,7 +16,7 @@ import {
   type CardFormat,
   type MoodKey,
 } from '@onsocial/text-card';
-import type { PostRow } from '@onsocial/sdk';
+import { indexerTimestampMs, type PostRow } from '@onsocial/sdk';
 import { osFieldBorderedClassName } from '@onsocial/ui';
 import { AmountField } from '@onsocial/ui';
 import { SuffixField } from '@onsocial/ui';
@@ -463,7 +463,7 @@ export function ScarceListForm({
             cardMarkColor: cardTheme.cardMarkColor,
             cardTitleAlign: cardTheme.cardTitleAlign,
             postId: post.postId,
-            issuedAt: post.blockTimestamp || Date.now(),
+            issuedAt: indexerTimestampMs(post.blockTimestamp) || Date.now(),
           });
           if (cancelled) return;
           setMintPreviewUrl(result.dataUri);

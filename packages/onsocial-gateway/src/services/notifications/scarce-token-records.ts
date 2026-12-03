@@ -4,9 +4,12 @@
  * Same transitions as `scarces_token_owners`, without scanning that view.
  */
 
+import { compareHasuraInt } from '@onsocial/sdk';
+
 export interface ScarceTokenEvent {
   id: string;
-  blockHeight: number;
+  /** Postgres bigint. Hasura and node-pg both surface it as a digit string. */
+  blockHeight: string | number;
   eventType: string;
   operation: string;
   tokenId: string | null;
@@ -41,7 +44,7 @@ interface Transition {
   ownerId: string | null;
   burned: boolean;
   collectionId: string | null;
-  blockHeight: number;
+  blockHeight: string | number;
   id: string;
 }
 
@@ -196,9 +199,8 @@ export function resolveScarceTokenRecords(
     const list = grouped.get(tokenId);
     if (!list?.length) continue;
     list.sort((left, right) => {
-      if (left.blockHeight !== right.blockHeight) {
-        return right.blockHeight - left.blockHeight;
-      }
+      const height = compareHasuraInt(right.blockHeight, left.blockHeight);
+      if (height !== 0) return height;
       return right.id < left.id ? -1 : right.id > left.id ? 1 : 0;
     });
     const latest = list[0];

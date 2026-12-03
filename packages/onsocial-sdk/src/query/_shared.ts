@@ -27,7 +27,7 @@ export interface PostRow {
   postId: string;
   value: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   receiptId?: string;
   parentPath?: string;
   parentAuthor?: string;
@@ -208,10 +208,15 @@ export function audienceLikeValue(audience: string): string {
 
 /** Exclusive keyset upper bound — drop non-positive / non-finite. */
 export function normalizeBeforeBlockHeight(
-  value: number | undefined
+  value: number | string | undefined | null
 ): number | undefined {
-  if (value == null || !Number.isFinite(value) || value <= 0) return undefined;
-  return value;
+  if (value == null || value === '') return undefined;
+  const height = typeof value === 'number' ? value : Number(value);
+  if (!Number.isSafeInteger(height) || height <= 0) return undefined;
+  if (typeof value === 'string' && String(height) !== value.trim()) {
+    return undefined;
+  }
+  return height;
 }
 
 /** Chrono / Hot tie-break — group-aware content path (matches SQL `content_path`). */
@@ -230,12 +235,14 @@ export function normalizeBeforePostKey(
   return trimmed ? trimmed : undefined;
 }
 
-/** Hot keyset heat leg — drop non-finite. */
+/** Hot keyset heat leg — drop non-finite. Float8 may arrive as a string. */
 export function normalizeBeforeHeat(
-  value: number | undefined
+  value: number | string | undefined | null
 ): number | undefined {
-  if (value == null || !Number.isFinite(value)) return undefined;
-  return value;
+  if (value == null || value === '') return undefined;
+  const heat = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(heat)) return undefined;
+  return heat;
 }
 
 /**
@@ -388,9 +395,7 @@ export function chronoDescPage(
   const edgeRow = opts.edgeRow ?? items[items.length - 1];
   const edgeHeight =
     opts.edgeHeight ??
-    (typeof edgeRow?.blockHeight === 'number'
-      ? edgeRow.blockHeight
-      : undefined);
+    (edgeRow ? normalizeBeforeBlockHeight(edgeRow.blockHeight) : undefined);
   const nextBefore =
     typeof edgeHeight === 'number' && Number.isFinite(edgeHeight)
       ? edgeHeight

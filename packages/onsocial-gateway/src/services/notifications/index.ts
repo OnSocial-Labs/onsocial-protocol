@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { coerceHasuraResponse } from '@onsocial/sdk';
 import { config } from '../../config/index.js';
 import { logger } from '../../logger.js';
 import type { Tier } from '../../types/index.js';
@@ -299,7 +300,7 @@ class HasuraNotificationStore implements NotificationStore {
     if (json.errors?.length) {
       throw new Error(`Hasura notifications: ${json.errors[0].message}`);
     }
-    return json.data!;
+    return coerceHasuraResponse(json.data!);
   }
 
   async list(params: NotificationListParams): Promise<NotificationListResult> {
