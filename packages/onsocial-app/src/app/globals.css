@@ -6501,17 +6501,37 @@ a.os-surface-row,
 
   /*
    * Summer finish — golden hour. A low sun sits half-sunk at the bottom
-   * edge of the viewport (background-attachment: fixed, the Glass pools
-   * cue): a small disc with a soft limb, wrapped in its own rounded
-   * bloom — one light source, so the glow reads as the sun's aura, not
-   * edge-lighting — while content scrolls past. The sky above stays
-   * near-dark so ink keeps its contrast. The sun replaces the generic
-   * mood-only accent bloom. iOS Safari ignores fixed attachment → the
-   * sun scrolls with the page (graceful, same tradeoff as Glass).
+   * edge of the viewport (background-attachment: fixed): a small disc with
+   * a soft limb, wrapped in its own rounded bloom — one light source, so
+   * the glow reads as the sun's aura, not edge-lighting — while content
+   * scrolls past. The sky above stays near-dark so ink keeps its contrast.
+   * The sun replaces the generic mood-only accent bloom. iOS Safari
+   * ignores fixed attachment → the sun scrolls with the page (graceful).
    */
   .portfolio-frame[data-mood='summer'] {
     --mood-bg: transparent;
     --portfolio-avatar-ring: var(--bg);
+    /* Palm bottoms vs summon-dock — lower/negative air keeps them half-sunk. */
+    --mood-settle-air-a: 0.2rem;
+    --mood-settle-air-b: -0.45rem;
+    --mood-settle-air-c: -0.05rem;
+    --mood-settle-air-d: -0.7rem;
+    --mood-settle-air-e: -0.95rem;
+    --mood-settle-y-a: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-a)
+    );
+    --mood-settle-y-b: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-b)
+    );
+    --mood-settle-y-c: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-c)
+    );
+    --mood-settle-y-d: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-d)
+    );
+    --mood-settle-y-e: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-e)
+    );
     --summer-sheet-base: linear-gradient(
       180deg,
       rgb(11 10 9) 0%,
@@ -6566,9 +6586,12 @@ a.os-surface-row,
     box-shadow: var(--summer-sheet-lip);
   }
 
-  /* Settled palms flank the half-sunk sun (the generic mood-only accent
-   * bloom stays replaced by the sun). Same fixed-layer language as the
-   * other seasons; palms lean a few degrees, right side mirrored. */
+  /* Settled palms flank the half-sunk sun (generic mood-only accent bloom
+   * stays replaced by the sun). Dock-clearance bottom model shared with
+   * Autumn / Winter / Spring; summer air is lower (partly negative) so
+   * palms stay sunk with the sun. Lean a few degrees; right side mirrored.
+   * Scroll attachment (not fixed): left % is of .portfolio-page so all five
+   * stay inside the phone column on desktop; fixed would use viewport %. */
   .portfolio-frame[data-mood='summer'] .portfolio-page::after,
   .portfolio-frame[data-mood-only='true'][data-mood='summer']
     .portfolio-page::after {
@@ -6579,12 +6602,16 @@ a.os-surface-row,
     z-index: 0;
     pointer-events: none;
     background:
-      var(--summer-palm) no-repeat 18% 92% / 1.5rem,
-      var(--summer-palm-b) no-repeat 30% 95.5% / 1.15rem,
-      var(--summer-palm-c) no-repeat 66% 93% / 1.3rem,
-      var(--summer-palm-d) no-repeat 78% 96.5% / 1rem,
-      var(--summer-palm-e) no-repeat 88% 97.5% / 0.75rem;
-    background-attachment: fixed;
+      var(--summer-palm) no-repeat left 10% bottom var(--mood-settle-y-a) /
+        1.5rem,
+      var(--summer-palm-b) no-repeat left 24% bottom var(--mood-settle-y-b) /
+        1.15rem,
+      var(--summer-palm-c) no-repeat left 74% bottom var(--mood-settle-y-c) /
+        1.3rem,
+      var(--summer-palm-d) no-repeat left 86% bottom var(--mood-settle-y-d) /
+        1rem,
+      var(--summer-palm-e) no-repeat left 94% bottom var(--mood-settle-y-e) /
+        0.75rem;
   }
 
   :root[data-theme='light'] .portfolio-frame[data-mood='summer'] {
@@ -6653,16 +6680,48 @@ a.os-surface-row,
   }
 
   /*
-   * Autumn finish — leaf fall. A few settled leaves rest along the bottom
-   * of the column, left of the sun's spot (viewport-fixed, the Glass pools
-   * cue) — a small drift that just settled, descending size and opacity.
-   * Static: a transform sway re-anchored the fixed background to the
-   * pseudo-element's own box and lost the leaves, and stillness is the
-   * concept. The sheet is warm umber. The leaves take the
-   * `.portfolio-page::after` slot, which also replaces the generic
-   * mood-only accent bloom (the mood-only selector outranks the generic
-   * bloom rule). iOS Safari ignores fixed attachment → the leaves scroll
-   * with the page (graceful, same tradeoff as Glass).
+   * Settled season glyphs (Autumn leaves, Winter flakes, Spring blossoms)
+   * share one bottom model: `left X% bottom calc(dock-clearance + air)`.
+   * Air steps keep a subtle cascade just above the summon dock on every
+   * viewport (including safe-area); magic viewport Y% is wrong here because
+   * dock clearance is rem-fixed while % drifts with height. Summer palms
+   * reuse the same tokens with lower air. Static scroll layers only — no
+   * transform sway, no background-attachment: fixed (fixed makes left % of
+   * the viewport and clips most glyphs outside the desktop phone column).
+   */
+  .portfolio-frame[data-mood='autumn'],
+  .portfolio-frame[data-mood='winter'],
+  .portfolio-frame[data-mood='spring'] {
+    --mood-settle-air-a: 1.25rem;
+    --mood-settle-air-b: 0.4rem;
+    --mood-settle-air-c: 0.9rem;
+    --mood-settle-air-d: 0.18rem;
+    --mood-settle-air-e: 0.06rem;
+    --mood-settle-y-a: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-a)
+    );
+    --mood-settle-y-b: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-b)
+    );
+    --mood-settle-y-c: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-c)
+    );
+    --mood-settle-y-d: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-d)
+    );
+    --mood-settle-y-e: calc(
+      var(--portfolio-dock-clearance, 5.25rem) + var(--mood-settle-air-e)
+    );
+  }
+
+  /*
+   * Autumn finish — leaf fall. Settled leaves rest just above the summon
+   * dock — a small drift that just settled, descending size and opacity.
+   * Y uses --mood-settle-y-* (dock clearance + air). Static: stillness is
+   * the concept. The sheet is warm umber. Leaves take the
+   * `.portfolio-page::after` slot (replaces generic mood-only accent bloom).
+   * Column-relative X (scroll attachment) so all five show in the desktop
+   * phone frame; fixed would pin left % to the viewport and clip the sides.
    */
   .portfolio-frame[data-mood='autumn'] {
     --mood-bg: transparent;
@@ -6716,12 +6775,16 @@ a.os-surface-row,
     z-index: 0;
     pointer-events: none;
     background:
-      var(--autumn-leaf) no-repeat 22% 91% / 2rem,
-      var(--autumn-leaf-b) no-repeat 37% 95% / 1.5rem,
-      var(--autumn-leaf-c) no-repeat 55% 92.5% / 1.7rem,
-      var(--autumn-leaf-d) no-repeat 68% 96.5% / 1.2rem,
-      var(--autumn-leaf-e) no-repeat 81% 97.5% / 0.95rem;
-    background-attachment: fixed;
+      var(--autumn-leaf) no-repeat left 12% bottom var(--mood-settle-y-a) /
+        2rem,
+      var(--autumn-leaf-b) no-repeat left 31% bottom var(--mood-settle-y-b) /
+        1.5rem,
+      var(--autumn-leaf-c) no-repeat left 50% bottom var(--mood-settle-y-c) /
+        1.7rem,
+      var(--autumn-leaf-d) no-repeat left 69% bottom var(--mood-settle-y-d) /
+        1.2rem,
+      var(--autumn-leaf-e) no-repeat left 88% bottom var(--mood-settle-y-e) /
+        0.95rem;
   }
 
   :root[data-theme='light'] .portfolio-frame[data-mood='autumn'] {
@@ -6768,14 +6831,13 @@ a.os-surface-row,
   }
 
   /*
-   * Winter finish — first frost. A few settled snowflakes rest along the
-   * bottom of the column (viewport-fixed, the Glass pools cue) — a light
-   * flurry that just landed, descending size and opacity. Static like
-   * Autumn: stillness is the concept. The sheet is cold slate. The flakes
-   * take the `.portfolio-page::after` slot, which also replaces the
-   * generic mood-only accent bloom (the mood-only selector outranks the
-   * generic bloom rule). iOS Safari ignores fixed attachment → the flakes
-   * scroll with the page (graceful, same tradeoff as Glass).
+   * Winter finish — first frost. Settled snowflakes rest just above the
+   * summon dock — a light flurry that just landed, descending size and
+   * opacity. Y uses shared --mood-settle-y-* (dock clearance + air).
+   * Static like Autumn: stillness is the concept. The sheet is cold slate.
+   * Flakes take `.portfolio-page::after` (replaces generic mood-only accent
+   * bloom). Column-relative X (scroll attachment) so all five show in the
+   * desktop phone frame; fixed would pin left % to the viewport and clip.
    */
   .portfolio-frame[data-mood='winter'] {
     --mood-bg: transparent;
@@ -6829,12 +6891,16 @@ a.os-surface-row,
     z-index: 0;
     pointer-events: none;
     background:
-      var(--winter-flake) no-repeat 24% 91% / 1.5rem,
-      var(--winter-flake-b) no-repeat 40% 95% / 1.15rem,
-      var(--winter-flake-c) no-repeat 56% 92.5% / 1.35rem,
-      var(--winter-flake-d) no-repeat 69% 96.5% / 1rem,
-      var(--winter-flake-e) no-repeat 82% 97.5% / 0.8rem;
-    background-attachment: fixed;
+      var(--winter-flake) no-repeat left 12% bottom var(--mood-settle-y-a) /
+        1.5rem,
+      var(--winter-flake-b) no-repeat left 31% bottom var(--mood-settle-y-b) /
+        1.15rem,
+      var(--winter-flake-c) no-repeat left 50% bottom var(--mood-settle-y-c) /
+        1.35rem,
+      var(--winter-flake-d) no-repeat left 69% bottom var(--mood-settle-y-d) /
+        1rem,
+      var(--winter-flake-e) no-repeat left 88% bottom var(--mood-settle-y-e) /
+        0.8rem;
   }
 
   :root[data-theme='light'] .portfolio-frame[data-mood='winter'] {
@@ -6882,14 +6948,13 @@ a.os-surface-row,
   }
 
   /*
-   * Spring finish — first bloom. A few settled blossoms rest along the
-   * bottom of the column (viewport-fixed, same cue as Autumn leaves and
-   * Winter flakes) — petals that just landed, descending size and opacity.
-   * Static like Autumn: stillness is the concept. The sheet is fresh moss.
-   * The blossoms take the `.portfolio-page::after` slot, which also replaces
-   * the generic mood-only accent bloom (the mood-only selector outranks the
-   * generic bloom rule). iOS Safari ignores fixed attachment → the blossoms
-   * scroll with the page (graceful, same tradeoff as Glass).
+   * Spring finish — first bloom. Settled blossoms rest just above the
+   * summon dock — petals that just landed, descending size and opacity.
+   * Y uses shared --mood-settle-y-* (dock clearance + air). Static like
+   * Autumn: stillness is the concept. The sheet is fresh moss. Blossoms
+   * take `.portfolio-page::after` (replaces generic mood-only accent
+   * bloom). Column-relative X (scroll attachment) so all five show in the
+   * desktop phone frame; fixed would pin left % to the viewport and clip.
    */
   .portfolio-frame[data-mood='spring'] {
     --mood-bg: transparent;
@@ -6944,12 +7009,16 @@ a.os-surface-row,
     z-index: 0;
     pointer-events: none;
     background:
-      var(--spring-blossom) no-repeat 24% 91% / 1.5rem,
-      var(--spring-blossom-b) no-repeat 40% 95% / 1.15rem,
-      var(--spring-blossom-c) no-repeat 56% 92.5% / 1.35rem,
-      var(--spring-blossom-d) no-repeat 69% 96.5% / 1rem,
-      var(--spring-blossom-e) no-repeat 82% 97.5% / 0.8rem;
-    background-attachment: fixed;
+      var(--spring-blossom) no-repeat left 12% bottom var(--mood-settle-y-a) /
+        1.5rem,
+      var(--spring-blossom-b) no-repeat left 31% bottom var(--mood-settle-y-b) /
+        1.15rem,
+      var(--spring-blossom-c) no-repeat left 50% bottom var(--mood-settle-y-c) /
+        1.35rem,
+      var(--spring-blossom-d) no-repeat left 69% bottom var(--mood-settle-y-d) /
+        1rem,
+      var(--spring-blossom-e) no-repeat left 88% bottom var(--mood-settle-y-e) /
+        0.8rem;
   }
 
   :root[data-theme='light'] .portfolio-frame[data-mood='spring'] {
@@ -12842,45 +12911,6 @@ a.os-surface-row,
 
   .leaderboard-page-sheet .os-app-screen-toolbar {
     margin-bottom: -0.15rem;
-  }
-
-  .leaderboard-sheet-subline {
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .leaderboard-sheet-subline-metric {
-    color: rgb(var(--fg-rgb) / 0.58);
-  }
-
-  .leaderboard-sheet-subline-you {
-    display: inline;
-    font-variant-numeric: normal;
-    letter-spacing: -0.01em;
-    color: rgb(var(--fg-rgb) / 0.55);
-  }
-
-  .leaderboard-sheet-subline-you.is-jump {
-    display: inline;
-    appearance: none;
-    border: 0;
-    margin: 0;
-    padding: 0;
-    background: transparent;
-    font: inherit;
-    cursor: pointer;
-    text-decoration: underline;
-    text-decoration-color: rgb(var(--fg-rgb) / 0.22);
-    text-underline-offset: 0.14em;
-  }
-
-  .leaderboard-sheet-subline-you.is-jump:hover,
-  .leaderboard-sheet-subline-you.is-jump:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.72);
-    outline: none;
   }
 
   .leaderboard-track-rail {
@@ -47676,11 +47706,35 @@ button.messages-bubble-quote:focus-visible {
     color: var(--os-surface-muted);
   }
 
-  /* Peek acts — rem rhythm, clear middots (not face cqi strip). */
+  /*
+   * Peek acts — same fluid strip as `.portfolio-identity-gestures` so
+   * Step back · Endorsed · Support · Message stay one line on small phones.
+   */
   .person-peek-gestures {
+    --signals-arrow-size: clamp(0.5625rem, 2.6cqi, 0.625rem);
+    --gestures-font-size: clamp(0.625rem, 2.6cqi, 0.72rem);
+    --gestures-pad-x: clamp(0.28rem, 1.8cqi, 0.55rem);
+    --gestures-gap: clamp(0.12rem, 0.9cqi, 0.22rem);
+    --gestures-sep-width: clamp(0.45rem, 2.2cqi, 0.85rem);
+    --gestures-row-height: clamp(1.4rem, 6cqi, 1.65rem);
+    --gestures-row-gap: clamp(0.08rem, 1cqi, 0.18rem);
+    container-type: inline-size;
+    container-name: person-peek-gestures;
     display: flex;
     justify-content: center;
     width: 100%;
+  }
+
+  @supports not (width: 1cqi) {
+    .person-peek-gestures {
+      --signals-arrow-size: 0.59375rem;
+      --gestures-font-size: 0.72rem;
+      --gestures-pad-x: 0.55rem;
+      --gestures-gap: 0.22rem;
+      --gestures-sep-width: 0.85rem;
+      --gestures-row-height: 1.65rem;
+      --gestures-row-gap: 0.14rem;
+    }
   }
 
   .person-peek-gesture-row {
@@ -47688,36 +47742,42 @@ button.messages-bubble-quote:focus-visible {
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 0.15rem 0;
+    width: fit-content;
     max-width: 100%;
-    min-height: 2rem;
+    margin-inline: auto;
+    gap: var(--gestures-row-gap) 0;
+    min-height: var(--gestures-row-height, 1.65rem);
   }
 
   .person-peek-gesture-sep {
-    flex: none;
-    width: 0.75rem;
-    text-align: center;
-    color: rgb(var(--fg-rgb) / 0.28);
-    font-size: 0.75rem;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: var(--gestures-sep-width, 0.85rem);
+    height: var(--gestures-row-height, 1.65rem);
+    color: rgb(var(--fg-rgb) / 0.22);
+    font-size: var(--gestures-font-size, 0.72rem);
     font-weight: 500;
-    line-height: 2rem;
+    line-height: 1;
     user-select: none;
     pointer-events: none;
   }
 
   .person-peek-gesture {
     display: inline-flex;
-    flex: none;
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    gap: 0.28rem;
-    height: 2rem;
-    padding: 0 0.55rem;
+    gap: var(--gestures-gap, 0.22rem);
+    min-width: 0;
+    height: var(--gestures-row-height, 1.65rem);
+    padding: 0 var(--gestures-pad-x, 0.55rem);
     border: 0;
     border-radius: 9999px;
     background: transparent;
-    color: rgb(var(--fg-rgb) / 0.78);
-    font-size: 0.75rem;
+    color: rgb(var(--fg-rgb) / 0.72);
+    font-size: var(--gestures-font-size, 0.72rem);
     font-weight: 600;
     letter-spacing: 0.01em;
     line-height: 1;
@@ -47730,8 +47790,8 @@ button.messages-bubble-quote:focus-visible {
 
   .person-peek-gesture:hover:not(:disabled),
   .person-peek-gesture:focus-visible:not(:disabled) {
-    background: rgb(var(--fg-rgb) / 0.06);
-    color: rgb(var(--fg-rgb) / 0.94);
+    background: rgb(var(--fg-rgb) / 0.05);
+    color: rgb(var(--fg-rgb) / 0.92);
   }
 
   .person-peek-gesture:focus-visible:not(:disabled) {
@@ -47747,8 +47807,8 @@ button.messages-bubble-quote:focus-visible {
   }
 
   .person-peek-gesture-arrow {
-    width: 0.55rem;
-    height: 0.55rem;
+    width: var(--signals-arrow-size, 0.55rem);
+    height: var(--signals-arrow-size, 0.55rem);
   }
 
   .person-peek-gesture-arrow--stand {
@@ -47759,14 +47819,16 @@ button.messages-bubble-quote:focus-visible {
     color: var(--signal-error, var(--protocol-red));
   }
 
-  .person-peek-gesture--endorse .signal-metric-arrow {
-    width: 0.55rem;
-    height: 0.55rem;
+  .person-peek-gesture .signal-group {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 0;
   }
 
+  .person-peek-gesture--endorse .signal-metric-arrow,
   .person-peek-gesture--support .signal-metric-arrow {
-    width: 0.55rem;
-    height: 0.55rem;
+    width: var(--signals-arrow-size, 0.55rem);
+    height: var(--signals-arrow-size, 0.55rem);
   }
 
   /* ── Network orbit (@/account/network) — three-ring standing map ─ */

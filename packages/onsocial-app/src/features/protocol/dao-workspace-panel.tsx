@@ -11,6 +11,7 @@ import {
 import { useSearchParams, useRouter } from 'next/navigation';
 import { OsPageSheet, OsProposalCardList, replaceSheet } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { OsHeaderBack } from '@/components/app/os-header-back';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { useFeedWindow } from '@/features/home/use-feed-window';
@@ -2355,13 +2356,21 @@ export function DaoWorkspacePanel({
             compactChrome
             scrollTuck="search"
             embedded
+            // Index: paint dock Back. Detail: leading ‹ + hidden dock claim
+            // (masks face Back on keepDock — Messages-style leave without leak).
             dockBack
+            dockBackHidden={inProposalDetail}
             onDockBack={handleSheetBack}
             backFallbackHref={daoPortfolioPath(daoAccountId)}
-            // List: `null` hides header leave (dock only). Detail: omit so
-            // compactChrome still paints the DAO-name title band — `null` +
-            // no heading/toolbar collapses the nav row entirely.
-            leading={inProposalDetail ? undefined : null}
+            leading={
+              inProposalDetail ? (
+                <OsHeaderBack
+                  fallbackHref={daoPortfolioPath(daoAccountId)}
+                  onBack={handleSheetBack}
+                  ariaLabel="Back"
+                />
+              ) : null
+            }
             moodId={pageMood.moodId}
             moodStyle={pageMood.moodStyle}
             scrollRootRef={scrollRootRef}

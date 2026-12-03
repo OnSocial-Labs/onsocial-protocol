@@ -271,7 +271,7 @@ test.describe('leaderboard pager', () => {
       path: '/opt/cursor/artifacts/leaderboard-reputation.png',
     });
 
-    await page.getByRole('button', { name: 'Close leaderboard' }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/\/home\/?$/);
   });
 });

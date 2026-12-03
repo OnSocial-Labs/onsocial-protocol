@@ -33,6 +33,13 @@ Portfolio and wallet mood live in `app-portfolio-face.mdc`. These shells only:
 - Compose and slide-over wash stays inside the app column on phone. Desktop gutters stay OS `--bg` (no outside mood glow). A slide-over clears card radius so host glow cannot bleed. The portfolio hairline ban is in `app-portfolio-face.mdc`.
 - `guild-composer-sheet` may still pass viewer mood explicitly. Most routes inherit `OsAppScreen`.
 
+## Leave map (glyph)
+
+- **Leading ‹** (`SheetBackButton` / `OsHeaderBack`) — overlay and place leave (Standing, Endorsements, Network, Discover overlay, Proposals detail, Edit/Create/Read, Messages thread). Beside the title or name. Trailing icons stay tools only.
+- **Trailing ×** (`SheetCloseButton`) — drawer / hug / choice / gesture dismiss only (page drawer, Manage, Support/Endorse forms). Never both glyphs on one header.
+- **Dock Back only** — search index places (`leading={null}`): Writing, Discover index, Messages inbox, Proposals list. Never pair with a painted leading ‹ on the same screen.
+- **keepDock / face underlay** — when header ‹ owns leave, keep a **hidden** dock Back claim (`dockBack` + `dockBackHidden`, or `useHiddenDockLeave`) so face/underlay Back cannot leak (Proposals detail, Standing overlay, Leaderboard sheet). Full-route places with no underlay (Messages thread) can set `dockBack={false}` instead.
+
 ## Stacked overlays and Back
 
 When a drawer (or any nested overlay) sits on top of a sheet or another overlay, Back closes the **topmost** surface first. The sheet or page underneath stays until that top surface is gone. Drawers take navigation priority over the sheet they cover; the same rule applies to any future stacked overlay (drawer over sheet, sheet over sheet, modal over drawer). Do not wire dock Back, header Back, or browser Back so the underlay dismisses while a drawer above it is still open.

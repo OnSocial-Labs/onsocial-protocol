@@ -12,7 +12,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   ChoiceDrawerMenu,
   SearchField,
-  SheetCloseButton,
+  SheetBackButton,
   osFloatingPanelCountClassName,
   type ChoiceOption,
 } from '@onsocial/ui';
@@ -218,6 +218,7 @@ export function NetworkOrbitSheetHeader() {
   return (
     <div className="standing-sheet-header standing-sheet-header--compact">
       <div className="standing-sheet-subject-row">
+        <SheetBackButton onClick={close} ariaLabel="Back" />
         <Link
           href={portfolioPath(accountId)}
           className="standing-sheet-subject"
@@ -235,7 +236,6 @@ export function NetworkOrbitSheetHeader() {
         </Link>
         <div className="standing-sheet-actions network-orbit-header-actions">
           <NetworkCenterStandAction />
-          <SheetCloseButton onClick={close} ariaLabel="Close Network" />
         </div>
       </div>
       <div className="os-app-chrome-rail standing-sheet-toolbar-row standing-toolbar-rail">

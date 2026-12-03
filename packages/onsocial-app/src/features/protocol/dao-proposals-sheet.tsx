@@ -65,7 +65,7 @@ export function DaoProposalsSheet({
         onClosed: handleClosed,
         title: 'Proposals',
         subtitle: daoName?.trim() || daoAccountId,
-        closeAriaLabel: 'Close proposals',
+        closeAriaLabel: 'Back from proposals',
       }}
     />
   );

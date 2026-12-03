@@ -21,6 +21,7 @@ export {
   GlassSheetPortalProvider,
   GLASS_SHEET_MEDIA_FACE_LIFT,
   resolveGlassSheetZIndex,
+  SheetBackButton,
   SheetCloseButton,
   SheetHeader,
   glassSheetBackdropFilterStyle,
@@ -36,6 +37,7 @@ export {
   type GlassSheetSizing,
   type GlassSheetSurface,
   type GlassSheetTone,
+  type SheetBackButtonProps,
   type SheetCloseButtonProps,
   type SheetHeaderProps,
 } from './glass-sheet.js';

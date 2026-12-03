@@ -18,7 +18,8 @@ export function DiscoverSheetHeader() {
       className="discover-sheet-header"
       rowClassName="discover-sheet-nav-row"
       onClose={showClose ? close : undefined}
-      closeAriaLabel="Close Discover"
+      dismiss="back"
+      closeAriaLabel="Back"
       toolbar={<DiscoverHeaderTabs />}
       toolbarClassName={null}
     >

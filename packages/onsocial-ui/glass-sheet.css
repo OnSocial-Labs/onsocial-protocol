@@ -754,6 +754,7 @@
 .glass-sheet-header-title {
   margin: 0;
   min-width: 0;
+  flex: 1;
   font-size: var(--os-title-size, 1.05rem);
   font-weight: 600;
   letter-spacing: -0.02em;

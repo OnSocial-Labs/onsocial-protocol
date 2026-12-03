@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   GLASS_SHEET_PEEK_RATIO,
   GlassSheet,
+  SheetBackButton,
+  SheetCloseButton,
   SheetHeader,
   sheetPresenceCloseShouldFinish,
   sheetPresenceInitialState,
@@ -30,6 +32,8 @@ describe('GlassSheet', () => {
   it('exports sheet primitives', () => {
     expect(typeof GlassSheet).toBe('function');
     expect(typeof SheetHeader).toBe('function');
+    expect(typeof SheetBackButton).toBe('function');
+    expect(typeof SheetCloseButton).toBe('function');
     expect(GLASS_SHEET_PEEK_RATIO).toBe(0.62);
   });
 });

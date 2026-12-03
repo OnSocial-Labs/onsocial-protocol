@@ -32,6 +32,15 @@ describe('resolveDockBackVisible', () => {
       })
     ).toBe(false);
   });
+
+  it('hides a claimed leave slot that is marked hidden', () => {
+    expect(
+      resolveDockBackVisible({
+        dockBack: { fallbackHref: '/home', hidden: true },
+        launcherOpen: false,
+      })
+    ).toBe(false);
+  });
 });
 
 describe('dock back stack', () => {

@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { GlobeIcon, OsIconAction, SheetCloseButton } from '@onsocial/ui';
+import { GlobeIcon, OsIconAction, SheetBackButton } from '@onsocial/ui';
+import { useHiddenDockLeave } from '@/contexts/dock-chrome-context';
 import { useOverlayDismiss } from '@/contexts/overlay-dismiss-context';
 import { useStandingPanel } from '@/components/panels/standing-panel-context';
 import { StandingDiscoverLink } from '@/components/panels/standing-discover-link';
 import { StandingListToolbar } from '@/components/panels/standing-list-toolbar';
 import { StandingSheetSubject } from '@/components/panels/standing-sheet-subject';
+import { portfolioFaceOverlayLeaveHref } from '@/lib/os-leave';
 import { networkPath } from '@/lib/overlay-routes';
 import {
   clearNetworkStandingHandoff,
@@ -19,10 +21,16 @@ export function StandingSheetHeader() {
   const close = useOverlayDismiss();
   const router = useRouter();
   const { accountId } = useStandingPanel();
+  // Header ‹ owns leave — mask face dock Back so e2e / users see one control.
+  useHiddenDockLeave(true, {
+    fallbackHref: portfolioFaceOverlayLeaveHref(accountId),
+    onBack: close,
+  });
 
   return (
     <div className="standing-sheet-header standing-sheet-header--compact">
       <StandingSheetSubject
+        leading={<SheetBackButton onClick={close} ariaLabel="Back" />}
         trailing={
           <div className="standing-sheet-actions">
             <OsIconAction asChild ariaLabel="Open network map">
@@ -56,7 +64,6 @@ export function StandingSheetHeader() {
             <span className="standing-sheet-discover-slot">
               <StandingDiscoverLink variant="chrome" closeOverlay />
             </span>
-            <SheetCloseButton onClick={close} ariaLabel="Close Standing" />
           </div>
         }
       />
