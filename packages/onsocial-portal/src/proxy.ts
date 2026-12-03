@@ -7,7 +7,7 @@ import {
   socialHandoffDestination,
 } from '@/lib/portal-network';
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const network = resolvePortalNetwork(
     request.cookies.get(PORTAL_NETWORK_COOKIE)?.value
   );
