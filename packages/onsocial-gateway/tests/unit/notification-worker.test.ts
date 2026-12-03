@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Client } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -423,6 +426,189 @@ describe('mapSocialSpendNotifications', () => {
         makeSpend({ spender_id: 'bob.testnet', recipient_id: 'bob.testnet' })
       )
     ).toHaveLength(0);
+  });
+
+  it('maps signal_profile to the profile account', () => {
+    const notifications = mapSocialSpendNotifications(
+      makeSpend({
+        action: 'signal_profile',
+        target_type: 'profile',
+        target_id: 'bob.testnet',
+        recipient_id: 'bob.testnet',
+        metadata: null,
+        app_id: 'default',
+      })
+    );
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({
+      notificationType: 'signal_profile',
+      recipient: 'bob.testnet',
+      actor: 'carol.testnet',
+      appId: 'default',
+      sourceContract: 'social-spend',
+      context: {
+        amount: '12000000000000000000',
+        targetId: 'bob.testnet',
+        targetAccount: 'bob.testnet',
+        targetType: 'profile',
+        spendAppId: 'default',
+      },
+    });
+  });
+
+  it('maps signal_profile when the contract fills recipient from the profile target', () => {
+    const notifications = mapSocialSpendNotifications(
+      makeSpend({
+        action: 'signal_profile',
+        target_type: 'profile',
+        target_id: 'bob.testnet',
+        recipient_id: null,
+        metadata: null,
+      })
+    );
+    expect(notifications[0]?.recipient).toBe('bob.testnet');
+    expect(notifications[0]?.notificationType).toBe('signal_profile');
+  });
+
+  it('maps boost_post to the post author and keeps the post path', () => {
+    const notifications = mapSocialSpendNotifications(
+      makeSpend({
+        action: 'boost_post',
+        target_type: 'post',
+        target_id: 'bob.testnet/post/9',
+        recipient_id: 'bob.testnet',
+        metadata: null,
+        app_id: 'onsocial',
+      })
+    );
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({
+      notificationType: 'boost_post',
+      recipient: 'bob.testnet',
+      actor: 'carol.testnet',
+      appId: 'default',
+      context: {
+        amount: '12000000000000000000',
+        targetId: 'bob.testnet/post/9',
+        path: 'bob.testnet/post/9',
+        targetType: 'post',
+        spendAppId: 'onsocial',
+      },
+    });
+  });
+
+  it('skips a self signal, a self boost, and a boost with no author', () => {
+    expect(
+      mapSocialSpendNotifications(
+        makeSpend({
+          action: 'signal_profile',
+          target_type: 'profile',
+          target_id: 'carol.testnet',
+          spender_id: 'carol.testnet',
+          recipient_id: 'carol.testnet',
+        })
+      )
+    ).toHaveLength(0);
+    expect(
+      mapSocialSpendNotifications(
+        makeSpend({
+          action: 'boost_post',
+          target_type: 'post',
+          target_id: 'carol.testnet/post/9',
+          spender_id: 'carol.testnet',
+          recipient_id: 'carol.testnet',
+        })
+      )
+    ).toHaveLength(0);
+    expect(
+      mapSocialSpendNotifications(
+        makeSpend({
+          action: 'boost_post',
+          target_type: 'post',
+          target_id: 'bob.testnet/post/9',
+          recipient_id: null,
+        })
+      )
+    ).toHaveLength(0);
+    expect(
+      mapSocialSpendNotifications(
+        makeSpend({
+          action: 'signal_profile',
+          target_type: 'post',
+          target_id: 'bob.testnet/post/9',
+          recipient_id: 'bob.testnet',
+        })
+      )
+    ).toHaveLength(0);
+  });
+});
+
+describe('notification source columns', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const workerSrc = readFileSync(
+    path.join(here, '../../src/services/notifications/worker.ts'),
+    'utf8'
+  );
+  const workerScript = readFileSync(
+    path.join(here, '../../src/scripts/run-notification-worker.ts'),
+    'utf8'
+  );
+  const socialSpend = readFileSync(
+    path.join(here, '../../../../contracts/social-spend-onsocial/src/lib.rs'),
+    'utf8'
+  );
+  const boost = readFileSync(
+    path.join(here, '../../../../contracts/boost-onsocial/src/lib.rs'),
+    'utf8'
+  );
+
+  function selectFor(table: string): string {
+    const marker = `case '${table}':`;
+    const start = workerSrc.indexOf(marker);
+    const from = workerSrc.indexOf('FROM ' + table, start);
+    return workerSrc.slice(start, from);
+  }
+
+  it('selects the social-spend and royalty columns the mappers read', () => {
+    const spend = selectFor('social_spend_events');
+    for (const column of [
+      'spender_id',
+      'amount',
+      'app_id',
+      'action',
+      'target_type',
+      'target_id',
+      'recipient_id',
+    ]) {
+      expect(spend).toContain(column);
+    }
+    const scarces = selectFor('scarces_events');
+    for (const column of [
+      'creator_id',
+      'buyer_id',
+      'seller_id',
+      'token_id',
+      'amount',
+      'price',
+      'app_id',
+      'scarce_contract_id',
+    ]) {
+      expect(scarces).toContain(column);
+    }
+    expect(selectFor('boost_events')).not.toContain('target_id');
+    expect(workerScript).toContain("'social_spend_events'");
+  });
+
+  it('reads boost_post and signal_profile from social-spend, not the boost lock contract', () => {
+    expect(socialSpend).toContain('"signal_profile"');
+    expect(socialSpend).toContain('"boost_post"');
+    expect(socialSpend).toContain('emit("SOCIAL_SPENT"');
+    expect(socialSpend).toContain('"spender_id"');
+    expect(socialSpend).toContain('"recipient_id"');
+    expect(socialSpend).toContain('"target_id"');
+    expect(socialSpend).toContain('"app_id"');
+    expect(boost).not.toContain('boost_post');
+    expect(boost).not.toContain('target_id');
   });
 });
 
@@ -1086,6 +1272,82 @@ describe('mapScarcesEventNotifications', () => {
       );
       expect(notifications).toHaveLength(0);
     }
+  });
+
+  it('maps royalty_paid from the contract payload to the payee', async () => {
+    // SCARCE_UPDATE royalty_paid — emit_royalty_paid. creator_id is the payee.
+    const notes = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        id: 'royalty-1',
+        operation: 'royalty_paid',
+        author: 'creator.near',
+        collection_id: null,
+        listing_id: null,
+        owner_id: null,
+        creator_id: 'creator.near',
+        buyer_id: 'buyer.near',
+        seller_id: 'seller.near',
+        token_id: 's:325',
+        price: '1000000000000000000000000',
+        amount: '98000000000000000000000',
+        app_id: null,
+        scarce_contract_id: 'scarces.near',
+      }),
+      scarcesDirectory({ collectionId: 'night-drive' })
+    );
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({
+      notificationType: 'royalty_paid',
+      recipient: 'creator.near',
+      actor: 'buyer.near',
+      appId: 'default',
+      sourceContract: 'scarces',
+      context: {
+        operation: 'royalty_paid',
+        tokenId: 's:325',
+        collectionId: 'night-drive',
+        amount: '98000000000000000000000',
+        price: '1000000000000000000000000',
+        scarceContractId: 'scarces.near',
+        buyerId: 'buyer.near',
+        sellerId: 'seller.near',
+      },
+    });
+  });
+
+  it('skips a royalty the buyer paid themselves or the seller already hears as a sale', async () => {
+    const self = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'royalty_paid',
+        author: 'buyer.near',
+        creator_id: 'buyer.near',
+        buyer_id: 'buyer.near',
+        seller_id: 'seller.near',
+        amount: '98000000000000000000000',
+      })
+    );
+    const sellerShare = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'royalty_paid',
+        author: 'seller.near',
+        creator_id: 'seller.near',
+        buyer_id: 'buyer.near',
+        seller_id: 'seller.near',
+        amount: '98000000000000000000000',
+      })
+    );
+    const empty = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'royalty_paid',
+        creator_id: 'creator.near',
+        buyer_id: 'buyer.near',
+        seller_id: 'seller.near',
+        amount: '0',
+      })
+    );
+    expect(self).toHaveLength(0);
+    expect(sellerShare).toHaveLength(0);
+    expect(empty).toHaveLength(0);
   });
 });
 

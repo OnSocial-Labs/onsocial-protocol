@@ -4,6 +4,7 @@ import { useMemo, useRef } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import {
   Divider,
+  FireBFillIcon,
   FireFillIcon,
   GiftFillIcon,
   HeartFillIcon,
@@ -63,6 +64,7 @@ const ACTIVITY_BADGE_INK: Record<NotificationActivityBadgeKind, string> = {
   invite: 'var(--signal-standing, #5ecf9a)',
   proposal: '#64748b',
   sale: 'var(--signal-reputation, var(--protocol-green, #00ec97))',
+  boost: 'var(--protocol-amber, #f5a524)',
 };
 
 type FillIcon = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
@@ -91,6 +93,7 @@ const SOCIAL_BADGE_ICON: Record<NotificationActivityBadgeKind, FillIcon> = {
   invite: UsersFillIcon,
   proposal: HomeFillIcon,
   sale: ShopFillIcon,
+  boost: FireBFillIcon,
 };
 
 function NotificationActivitySkeletonRow() {

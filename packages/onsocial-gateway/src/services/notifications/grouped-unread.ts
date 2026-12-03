@@ -12,6 +12,8 @@ const GROUP_TYPES = new Set([
   'repost',
   'standing_new',
   'scarces_received',
+  'boost_post',
+  'signal_profile',
 ]);
 
 const REACTION_AUTHORS = new Set([
@@ -102,12 +104,20 @@ function parseReactionPath(
 }
 
 function gestureTargetKey(row: UnreadGestureRow): string | null {
+  const context = row.context;
   if (row.type === 'standing_new') return 'standing';
+  if (row.type === 'signal_profile') return 'profile';
+  if (row.type === 'boost_post') {
+    const ref =
+      parsePostPath(textField(context, 'path')) ??
+      parsePostPath(textField(context, 'targetId'));
+    if (!ref) return null;
+    return `${ref.author}/${ref.groupId ?? ''}/${ref.postId}`;
+  }
   if (row.type === 'scarces_received') {
     const actor = row.actor?.trim().toLowerCase();
     return actor || null;
   }
-  const context = row.context;
   const ref =
     row.type === 'reaction'
       ? (parsePostPath(textField(context, 'reactionTargetPath')) ??
@@ -236,6 +246,11 @@ export function groupedUnreadCountQuery(params: {
           ) AS day_key,
           CASE
             WHEN notification_type = 'standing_new' THEN 'standing'
+            WHEN notification_type = 'signal_profile' THEN 'profile'
+            WHEN notification_type = 'boost_post' THEN COALESCE(
+              ${sqlPostTarget(`context->>'path'`)},
+              ${sqlPostTarget(`context->>'targetId'`)}
+            )
             WHEN notification_type = 'scarces_received'
               THEN NULLIF(lower(btrim(actor)), '')
             WHEN notification_type = 'reaction' THEN COALESCE(

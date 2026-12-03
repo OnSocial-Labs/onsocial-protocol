@@ -10,6 +10,7 @@ import {
   type ProtocolFeedStatusFilter,
 } from '@/lib/app-routes';
 import { parsePostText } from '@/lib/post-display';
+import { formatNearCompact } from '@/lib/format-near-balance';
 import { formatSocialCompact } from '@/lib/format-social-balance';
 import {
   homeRallyPath,
@@ -203,6 +204,7 @@ export function notificationPlaceCollectionId(
 ): string | null {
   if (
     notification.type === 'scarces_sold' ||
+    notification.type === 'royalty_paid' ||
     notification.type === 'scarces_offer' ||
     notification.type === 'scarces_received'
   ) {
@@ -322,6 +324,17 @@ function socialAmountSnippet(
     return `${label} SOCIAL`;
   }
   return `${raw} SOCIAL`;
+}
+
+/** Royalty shares are yoctoNEAR. SOCIAL spends stay on `socialAmountSnippet`. */
+function nearAmountSnippet(
+  context: Record<string, unknown> | null | undefined
+): string | null {
+  const raw = textField(context, 'amount');
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const label = formatNearCompact(raw);
+  if (label === '0') return null;
+  return `${label} NEAR`;
 }
 
 const NOTIFICATION_POST_REF_REACTION_AUTHORS = new Set<string>([
@@ -484,6 +497,10 @@ export function notificationVerb(
       return 'supported your endorsement';
     case 'profile_supported':
       return 'supported you';
+    case 'signal_profile':
+      return 'signaled you';
+    case 'boost_post':
+      return 'amplified your post';
     case 'dm':
       return 'sent a private message';
     case 'group_invite':
@@ -498,6 +515,8 @@ export function notificationVerb(
       return daoVoteVerb(textField(context, 'vote'));
     case 'scarces_sold':
       return 'bought this';
+    case 'royalty_paid':
+      return 'paid you a royalty';
     case 'scarces_offer':
       return 'made an offer';
     case 'scarces_received':
@@ -616,7 +635,25 @@ export function notificationHref(
     if (actor) return portfolioPath(actor);
   }
 
-  if (type === 'standing_new' || type === 'profile_supported') {
+  if (
+    type === 'standing_new' ||
+    type === 'profile_supported' ||
+    type === 'signal_profile'
+  ) {
+    if (actor) return portfolioPath(actor);
+  }
+
+  if (type === 'boost_post') {
+    const ref =
+      parseNotificationPostPath(textField(context, 'path')) ??
+      parseNotificationPostPath(textField(context, 'targetId'));
+    if (ref) {
+      return postThreadPath({
+        accountId: ref.author,
+        postId: ref.postId,
+        groupId: ref.groupId,
+      });
+    }
     if (actor) return portfolioPath(actor);
   }
 
@@ -666,6 +703,7 @@ export function notificationHref(
 
   if (
     type === 'scarces_sold' ||
+    type === 'royalty_paid' ||
     type === 'scarces_offer' ||
     type === 'scarces_received'
   ) {
@@ -770,11 +808,14 @@ export function notificationDetail(
     snippet = firstLineSnippet(
       textField(context, 'title') ?? textField(context, 'description')
     );
+  } else if (type === 'royalty_paid') {
+    snippet = nearAmountSnippet(context);
   } else if (
     type === 'scarces_sold' ||
     type === 'scarces_offer' ||
     type === 'endorsement_supported' ||
     type === 'profile_supported' ||
+    type === 'signal_profile' ||
     type === 'season_claim_open' ||
     type.startsWith('boost_') ||
     type.startsWith('reward_')
@@ -820,6 +861,13 @@ export function isSystemNotification(
 ): boolean {
   const type = notification.type;
   if (
+    type === 'boost_post' ||
+    type === 'signal_profile' ||
+    type === 'royalty_paid'
+  ) {
+    return !notification.actor?.trim();
+  }
+  if (
     type.startsWith('boost_') ||
     type.startsWith('reward_') ||
     type === 'app_event' ||
@@ -846,6 +894,7 @@ export type NotificationActivityBadgeKind =
   | 'invite'
   | 'proposal'
   | 'sale'
+  | 'boost'
   | 'anniversary';
 
 export function notificationActivityBadgeKind(
@@ -870,6 +919,7 @@ export function notificationActivityBadgeKind(
       return 'endorse';
     case 'endorsement_supported':
     case 'profile_supported':
+    case 'signal_profile':
       return 'support';
     case 'group_invite':
       return 'invite';
@@ -879,9 +929,12 @@ export function notificationActivityBadgeKind(
     case 'dao_proposal_resolved':
       return 'proposal';
     case 'scarces_sold':
+    case 'royalty_paid':
     case 'scarces_offer':
     case 'scarces_received':
       return 'sale';
+    case 'boost_post':
+      return 'boost';
     default:
       return null;
   }
