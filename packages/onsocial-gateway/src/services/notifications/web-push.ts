@@ -10,6 +10,7 @@ import { Pool } from 'pg';
 import webpush from 'web-push';
 import { config } from '../../config/index.js';
 import { logger } from '../../logger.js';
+import { landedSocialLabel, scarceNearLabel } from './amount-label.js';
 
 export interface PushSubscriptionRecord {
   id: string;
@@ -411,7 +412,9 @@ export function pushNotificationVerb(
     case 'scarces_sold':
       return 'bought this';
     case 'royalty_paid':
-      return 'paid you a royalty';
+      return _context?.buyback === true
+        ? 'royalty on your purchase'
+        : 'paid you a royalty';
     case 'scarces_offer':
       return 'made an offer';
     case 'scarces_received':
@@ -537,10 +540,22 @@ export function pushNotificationUrl(row: {
     type === 'scarces_offer' ||
     type === 'scarces_received'
   ) {
+    const tokenId = textField(context, 'tokenId');
+    if (tokenId?.startsWith('s:')) {
+      const fromPath =
+        parsePushPostPath(textField(context, 'sourcePostPath')) ??
+        parsePushPostPath(textField(context, 'postPath')) ??
+        parsePushPostPath(textField(context, 'path'));
+      if (fromPath) {
+        return fromPath.groupId
+          ? `/groups/${encodeURIComponent(fromPath.groupId)}/posts/${encodeURIComponent(fromPath.author)}/${encodeURIComponent(fromPath.postId)}`
+          : `/@${encodeURIComponent(fromPath.author)}/posts/${encodeURIComponent(fromPath.postId)}`;
+      }
+      return '/collectibles';
+    }
     const collectionId = textField(context, 'collectionId');
     if (collectionId) {
       const base = `/collection/${encodeURIComponent(collectionId)}`;
-      const tokenId = textField(context, 'tokenId');
       if (!tokenId) return base;
       const params = new URLSearchParams();
       params.set('t', tokenId);
@@ -761,9 +776,26 @@ export function pushCollapseTag(row: NotificationRow): string {
   return `onsocial:${type}:${target}`.slice(0, 180);
 }
 
+/** Verb plus the amount Activity shows, when this row has one. */
+export function pushNotificationBody(
+  type: string,
+  context?: Record<string, unknown> | null
+): string {
+  const verb = pushNotificationVerb(type, context);
+  const money =
+    scarceNearLabel(type, context) ??
+    (type === 'profile_supported' ||
+    type === 'endorsement_supported' ||
+    type === 'signal_profile' ||
+    type === 'boost_post'
+      ? landedSocialLabel(context)
+      : null);
+  return money ? `${verb} · ${money}` : verb;
+}
+
 export function buildWebPushPayload(row: NotificationRow): WebPushPayload {
   const type = row.notification_type;
-  const body = pushNotificationVerb(type, row.context);
+  const body = pushNotificationBody(type, row.context);
   const shared = {
     body,
     url: pushNotificationUrl(row),
@@ -779,6 +811,9 @@ export function buildWebPushPayload(row: NotificationRow): WebPushPayload {
   }
   if (type.startsWith('boost_') && type !== 'boost_post') {
     return { title: 'Boost', ...shared };
+  }
+  if (type === 'royalty_paid' && row.context?.buyback === true) {
+    return { title: 'Scarces', ...shared };
   }
   const actor = row.actor?.trim() || 'Someone';
   return { title: actor, ...shared };

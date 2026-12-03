@@ -17,6 +17,25 @@ export function editionTokenForCollection(
   return owner != null && owner === collectionId.trim() ? token : '';
 }
 
+/**
+ * Live `?t=` after an href seed.
+ * Before Next has reported `t`, an empty read must not wipe that seed.
+ * Once `t` has been seen on this mounted drop, removing it clears the seat.
+ */
+export function nextEditionQueryToken(input: {
+  seenToken: boolean;
+  queryHasToken: boolean;
+  token: string;
+}): { seenToken: boolean; apply: string | null } {
+  if (input.queryHasToken) {
+    return { seenToken: true, apply: input.token };
+  }
+  if (!input.seenToken) {
+    return { seenToken: false, apply: null };
+  }
+  return { seenToken: true, apply: '' };
+}
+
 /** Playable cover — clips / albums count as audio for square + tracks chrome. */
 export function collectionCoverIsAudio(opts: {
   kind?: string | null;
@@ -208,9 +227,7 @@ function peekStoredWalletAccountId(): string | null {
  * render. Drop face paint uses `useAppWallet().accountId` plus the SSR
  * hint cookie (`initialViewerAccountId`), not this peek.
  */
-export function peekViewerAccountId(
-  accountId?: string | null
-): string | null {
+export function peekViewerAccountId(accountId?: string | null): string | null {
   const live = accountId?.trim();
   if (live) return live;
   return peekStoredWalletAccountId()?.trim() || null;
@@ -240,8 +257,9 @@ export function peekOwnedTokenForCollection(
   if (held === null) return null;
   const page = peekOwnedVaultPage(owner);
   return (
-    page?.items.find((item) => itemCollectionId(item) === id)?.tokenId?.trim() ||
-    null
+    page?.items
+      .find((item) => itemCollectionId(item) === id)
+      ?.tokenId?.trim() || null
   );
 }
 

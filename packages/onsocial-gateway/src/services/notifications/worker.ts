@@ -13,6 +13,7 @@ import {
   SCARCE_ARRAY_OPERATIONS,
   SCARCE_TOKEN_ARRAY_SQL,
   SCARCE_TOKEN_EVENT_SQL,
+  sourcePostPathFromScarceExtra,
   type ScarceTokenEvent,
 } from './scarce-token-records.js';
 import {
@@ -172,6 +173,11 @@ export interface ScarcesDirectory {
   creatorByCollection(collectionId: string): Promise<string | null>;
   /** True when this receipt also emitted a sale or settlement. */
   receiptHasSettlement?(receiptId: string): Promise<boolean>;
+  /**
+   * Source post for a post scarce (`s:{id}`). Absent on edition tokens.
+   * Tests stub it; the worker fills it from listings and `list_native`.
+   */
+  sourcePostByToken?(tokenId: string): Promise<string | null>;
 }
 
 const NO_SCARCES_DIRECTORY: ScarcesDirectory = {
@@ -277,6 +283,8 @@ interface SocialSpendEventRow {
   success: boolean | null;
   spender_id: string | null;
   amount: string | null;
+  /** SOCIAL credited to the recipient (`handle_spend` target split). */
+  target_amount: string | null;
   app_id: string | null;
   action: string | null;
   target_type: string | null;
@@ -341,12 +349,20 @@ function normalizeText(value: DbScalar): string | null {
 }
 
 function isUndefinedTableError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: string }).code === '42P01'
-  );
+  return pgErrorCode(error) === '42P01';
+}
+
+function isOptionalLookupError(error: unknown): boolean {
+  const code = pgErrorCode(error);
+  return code === '42P01' || code === '42703';
+}
+
+function pgErrorCode(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
+    return null;
+  }
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : null;
 }
 
 function normalizeAccountId(value: DbScalar): string | null {
@@ -836,16 +852,31 @@ function firstTokenId(row: ScarcesEventRow): string | null {
   );
 }
 
+function isPostScarceToken(tokenId: string | null): boolean {
+  return Boolean(tokenId?.startsWith('s:'));
+}
+
 async function collectionForToken(
   row: ScarcesEventRow,
   tokenId: string | null,
   directory: ScarcesDirectory
 ): Promise<string | null> {
+  // `s:{id}` is a post scarce (quick_mint). It has no collection page.
+  if (isPostScarceToken(tokenId)) return null;
   const fromRow = normalizeText(row.collection_id);
   if (fromRow) return fromRow;
   if (!tokenId) return null;
   const record = await directory.ownerByToken(tokenId);
   return record?.collectionId ?? null;
+}
+
+async function sourcePostForToken(
+  tokenId: string | null,
+  directory: ScarcesDirectory
+): Promise<string | null> {
+  if (!isPostScarceToken(tokenId) || !tokenId) return null;
+  if (!directory.sourcePostByToken) return null;
+  return normalizeText(await directory.sourcePostByToken(tokenId));
 }
 
 /**
@@ -864,11 +895,14 @@ function scarceNotification(
       | 'scarces_received'
       | 'royalty_paid';
     context: Record<string, unknown>;
+    /** Royalty buyback: the payee is the buyer. Still their receipt. */
+    allowSelf?: boolean;
   }
 ): NotificationInsert | null {
   const recipient = normalizeAccountId(input.recipient);
   const actor = normalizeAccountId(input.actor);
-  if (!recipient || !actor || recipient === actor) return null;
+  if (!recipient || !actor) return null;
+  if (!input.allowSelf && recipient === actor) return null;
 
   return {
     ownerAccountId: recipient,
@@ -908,6 +942,7 @@ async function mapScarcesSold(
       operation,
       tokenId,
       collectionId,
+      sourcePostPath: await sourcePostForToken(tokenId, directory),
       listingId: normalizeText(row.listing_id),
       price: normalizeText(row.price ?? row.amount ?? row.bid_amount),
       scarceContractId: normalizeText(row.scarce_contract_id),
@@ -940,6 +975,7 @@ async function mapScarcesOffer(
     recipient = normalizeAccountId(record?.ownerId ?? null);
     if (!collectionId) collectionId = record?.collectionId ?? null;
   }
+  if (isPostScarceToken(tokenId)) collectionId = null;
   if (!recipient || recipient === actor) return [];
 
   const notification = scarceNotification(row, {
@@ -950,6 +986,7 @@ async function mapScarcesOffer(
       operation,
       tokenId,
       collectionId,
+      sourcePostPath: await sourcePostForToken(tokenId, directory),
       listingId: normalizeText(row.listing_id),
       price: normalizeText(row.price),
       bidAmount: normalizeText(row.bid_amount ?? row.amount),
@@ -966,6 +1003,7 @@ function receivedNotification(
     actor: string;
     tokenId: string | null;
     collectionId: string | null;
+    sourcePostPath: string | null;
     count: number;
     gift: boolean;
   }
@@ -978,6 +1016,7 @@ function receivedNotification(
       operation: normalizeText(row.operation),
       tokenId: input.tokenId,
       collectionId: input.collectionId,
+      sourcePostPath: input.sourcePostPath,
       count: input.count > 0 ? input.count : 1,
       gift: input.gift,
       memo: input.gift ? 'gift' : null,
@@ -1025,6 +1064,7 @@ async function mapScarcesReceived(
       actor,
       tokenId,
       collectionId,
+      sourcePostPath: await sourcePostForToken(tokenId, directory),
       count: 1,
       gift,
     });
@@ -1055,6 +1095,7 @@ async function mapScarcesReceived(
         actor,
         tokenId,
         collectionId,
+        sourcePostPath: await sourcePostForToken(tokenId, directory),
         count: tokens.length,
         gift: false,
       });
@@ -1076,6 +1117,7 @@ async function mapScarcesReceived(
       actor,
       tokenId,
       collectionId,
+      sourcePostPath: await sourcePostForToken(tokenId, directory),
       count,
       gift: false,
     });
@@ -1093,6 +1135,7 @@ async function mapScarcesReceived(
       actor,
       tokenId,
       collectionId,
+      sourcePostPath: await sourcePostForToken(tokenId, directory),
       count: 1,
       gift: false,
     });
@@ -1106,7 +1149,9 @@ async function mapScarcesReceived(
  * One royalty share on a secondary settlement. `creator_id` is the payee
  * (`emit_royalty_paid` writes the recipient there). The seller already gets
  * `scarces_sold` for the same receipt, including when they are also in the
- * royalty map (`settle_secondary_sale` emits both). The buyer is the actor.
+ * royalty map (`settle_secondary_sale` emits both). A payee who is the buyer
+ * still gets a row: the contract emits that share on a buyback, and the sale
+ * itself rejects buyer == seller.
  */
 async function mapScarcesRoyalty(
   row: ScarcesEventRow,
@@ -1115,8 +1160,9 @@ async function mapScarcesRoyalty(
   const recipient = normalizeAccountId(row.creator_id);
   const seller = normalizeAccountId(row.seller_id);
   const actor = normalizeAccountId(row.buyer_id);
-  if (!recipient || !actor || recipient === actor) return [];
+  if (!recipient || !actor) return [];
   if (seller && recipient === seller) return [];
+  const buyback = recipient === actor;
 
   const amount = normalizeText(row.amount);
   if (!amount || amount === '0') return [];
@@ -1126,16 +1172,19 @@ async function mapScarcesRoyalty(
   const notification = scarceNotification(row, {
     recipient,
     actor,
+    allowSelf: buyback,
     notificationType: 'royalty_paid',
     context: {
       operation: 'royalty_paid',
       tokenId,
       collectionId,
+      sourcePostPath: await sourcePostForToken(tokenId, directory),
       amount,
       price: normalizeText(row.price),
       scarceContractId: normalizeText(row.scarce_contract_id),
       buyerId: actor,
       sellerId: seller,
+      buyback: buyback ? true : undefined,
     },
   });
   return notification ? [notification] : [];
@@ -1286,8 +1335,8 @@ function getSelectSql(sourceTable: SourceTable): string {
     case 'social_spend_events':
       return `
         SELECT id, block_height, block_timestamp, receipt_id, account_id, event_type, success,
-               spender_id, amount, app_id, action, target_type, target_id, recipient_id,
-               metadata
+               spender_id, amount, target_amount, app_id, action, target_type, target_id,
+               recipient_id, metadata
         FROM social_spend_events
         WHERE (block_height > $1 OR (block_height = $1 AND id > $2))
         ORDER BY block_height ASC, id ASC
@@ -1442,6 +1491,19 @@ function endorsementSupportFieldsFromMetadata(metadata: string | null): {
 }
 
 /**
+ * Full spend plus the indexed credit. Missing `target_amount` (rows indexed
+ * before the column) leaves the key off so Activity can fall back to `amount`.
+ */
+function socialSpendAmountContext(
+  row: SocialSpendEventRow
+): Record<string, unknown> {
+  return {
+    amount: normalizeText(row.amount),
+    targetAmount: normalizeText(row.target_amount),
+  };
+}
+
+/**
  * Inbound SOCIAL support. Spender → profile or endorsement target.
  * Own support and failed spends stay off Activity (toast already confirmed).
  */
@@ -1467,7 +1529,7 @@ export function mapSocialSpendNotifications(
       notificationType: 'profile_supported',
       sourceContract: 'social-spend',
       context: {
-        amount: normalizeText(row.amount),
+        ...socialSpendAmountContext(row),
         targetId: normalizeText(row.target_id),
         targetAccount: normalizeText(recipient),
       },
@@ -1486,7 +1548,7 @@ export function mapSocialSpendNotifications(
       notificationType: 'signal_profile',
       sourceContract: 'social-spend',
       context: {
-        amount: normalizeText(row.amount),
+        ...socialSpendAmountContext(row),
         targetId: normalizeText(row.target_id),
         targetAccount: normalizeText(recipient),
         targetType: 'profile',
@@ -1507,7 +1569,7 @@ export function mapSocialSpendNotifications(
       notificationType: 'boost_post',
       sourceContract: 'social-spend',
       context: {
-        amount: normalizeText(row.amount),
+        ...socialSpendAmountContext(row),
         targetId: postPath,
         path: postPath,
         targetType: 'post',
@@ -1529,7 +1591,7 @@ export function mapSocialSpendNotifications(
     notificationType: 'endorsement_supported',
     sourceContract: 'social-spend',
     context: {
-      amount: normalizeText(row.amount),
+      ...socialSpendAmountContext(row),
       targetId: normalizeText(row.target_id),
       targetAccount: normalizeText(row.recipient_id),
       issuer: fields.issuer,
@@ -1550,6 +1612,7 @@ export class NotificationWorker {
   private blockCache = new Map<string, boolean>();
   private muteCache = new Map<string, boolean>();
   private tokenCache = new Map<string, ScarcesTokenRecord | null>();
+  private sourcePostCache = new Map<string, string | null>();
   private collectionCreatorCache = new Map<string, string | null>();
   private settlementReceipts = new Set<string>();
   private sourceRetryAt = new Map<
@@ -1584,6 +1647,7 @@ export class NotificationWorker {
     this.blockCache.clear();
     this.muteCache.clear();
     this.tokenCache.clear();
+    this.sourcePostCache.clear();
     this.collectionCreatorCache.clear();
     this.settlementReceipts.clear();
     const results: SourceProcessingResult[] = [];
@@ -1904,6 +1968,8 @@ export class NotificationWorker {
   private scarcesDirectory(): ScarcesDirectory {
     return {
       ownerByToken: async (tokenId) => this.tokenCache.get(tokenId) ?? null,
+      sourcePostByToken: async (tokenId) =>
+        this.sourcePostCache.get(tokenId) ?? null,
       creatorByCollection: async (collectionId) =>
         this.collectionCreatorCache.get(collectionId) ?? null,
       receiptHasSettlement: async (receiptId) =>
@@ -1975,8 +2041,13 @@ export class NotificationWorker {
       for (const tokenId of wanted) {
         const record = resolved.get(tokenId) ?? null;
         this.tokenCache.set(tokenId, record);
-        if (record?.collectionId) collectionIds.add(record.collectionId);
+        if (record?.collectionId && !isPostScarceToken(tokenId)) {
+          collectionIds.add(record.collectionId);
+        }
       }
+      await this.rememberPostScarceSources(
+        wanted.filter((tokenId) => isPostScarceToken(tokenId))
+      );
 
       if (collectionIds.size > 0) {
         const creators = await this.client.query<{
@@ -2010,6 +2081,70 @@ export class NotificationWorker {
     } catch (error) {
       if (error instanceof ScarceDirectoryError) throw error;
       throw new ScarceDirectoryError(wanted, error);
+    }
+  }
+
+  /**
+   * Post scarces keep their source post on the live listing, and on the
+   * `list_native` event after that listing is sold. A missing table or
+   * column leaves the path empty; the row still opens Collectibles.
+   */
+  private async rememberPostScarceSources(tokenIds: string[]): Promise<void> {
+    if (tokenIds.length === 0) return;
+    try {
+      const listed = await this.client.query<{
+        token_id: string;
+        source_post_path: string | null;
+      }>(
+        `
+          SELECT token_id, source_post_path
+          FROM scarces_active_listings
+          WHERE token_id = ANY($1::text[])
+            AND source_post_path IS NOT NULL
+            AND btrim(source_post_path) <> ''
+        `,
+        [tokenIds]
+      );
+      for (const row of listed.rows) {
+        const tokenId = normalizeText(row.token_id);
+        const path = normalizeText(row.source_post_path);
+        if (tokenId && path) this.sourcePostCache.set(tokenId, path);
+      }
+      const missing = tokenIds.filter(
+        (tokenId) => !this.sourcePostCache.has(tokenId)
+      );
+      if (missing.length > 0) {
+        const events = await this.client.query<{
+          token_id: string;
+          extra_data: string | null;
+        }>(
+          `
+            SELECT DISTINCT ON (token_id) token_id, extra_data
+            FROM scarces_events
+            WHERE token_id = ANY($1::text[])
+              AND operation = 'list_native'
+            ORDER BY token_id, block_height DESC, id DESC
+          `,
+          [missing]
+        );
+        for (const row of events.rows) {
+          const tokenId = normalizeText(row.token_id);
+          const path = sourcePostPathFromScarceExtra(row.extra_data);
+          if (tokenId && path) this.sourcePostCache.set(tokenId, path);
+        }
+      }
+    } catch (error) {
+      if (!isOptionalLookupError(error)) {
+        logger.warn(
+          { error, tokenIds },
+          'Post scarce source path lookup failed'
+        );
+      }
+    }
+    for (const tokenId of tokenIds) {
+      if (!this.sourcePostCache.has(tokenId)) {
+        this.sourcePostCache.set(tokenId, null);
+      }
     }
   }
 

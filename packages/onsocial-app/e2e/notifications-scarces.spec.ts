@@ -140,7 +140,7 @@ test.describe('activity scarce received', () => {
             contentType: 'application/json',
             body: JSON.stringify({
               recipient: NOTIFICATIONS_E2E_ACCOUNT,
-              unread: 3,
+              unread: 6,
             }),
           });
           return;
@@ -170,6 +170,65 @@ test.describe('activity scarce received', () => {
           contentType: 'application/json',
           body: JSON.stringify({
             notifications: [
+              {
+                id: 'sold',
+                recipient: NOTIFICATIONS_E2E_ACCOUNT,
+                actor: 'buyer.testnet',
+                type: 'scarces_sold',
+                dedupeKey: 'sold',
+                read: false,
+                source: {
+                  contract: 'scarces',
+                  receiptId: 'rcpt-sold',
+                  blockHeight: 12,
+                },
+                context: {
+                  tokenId: 'night-drive:2',
+                  collectionId: 'night-drive',
+                  price: '1000000000000000000000000',
+                },
+                createdAt: '2026-09-10T17:00:00.000Z',
+              },
+              {
+                id: 'post-scarce',
+                recipient: NOTIFICATIONS_E2E_ACCOUNT,
+                actor: 'buyer.testnet',
+                type: 'royalty_paid',
+                dedupeKey: 'post-scarce',
+                read: false,
+                source: {
+                  contract: 'scarces',
+                  receiptId: 'rcpt-post',
+                  blockHeight: 11,
+                },
+                context: {
+                  tokenId: 's:325',
+                  collectionId: 'night-drive',
+                  sourcePostPath: `${NOTIFICATIONS_E2E_ACCOUNT}/post/9`,
+                  amount: '1000000000000000000000000',
+                },
+                createdAt: '2026-09-10T16:30:00.000Z',
+              },
+              {
+                id: 'buyback',
+                recipient: NOTIFICATIONS_E2E_ACCOUNT,
+                actor: NOTIFICATIONS_E2E_ACCOUNT,
+                type: 'royalty_paid',
+                dedupeKey: 'buyback',
+                read: false,
+                source: {
+                  contract: 'scarces',
+                  receiptId: 'rcpt-buyback',
+                  blockHeight: 10,
+                },
+                context: {
+                  buyback: true,
+                  tokenId: 'night-drive:3',
+                  collectionId: 'night-drive',
+                  amount: '98000000000000000000000',
+                },
+                createdAt: '2026-09-10T16:15:00.000Z',
+              },
               {
                 id: 'royalty',
                 recipient: NOTIFICATIONS_E2E_ACCOUNT,
@@ -204,6 +263,7 @@ test.describe('activity scarce received', () => {
                 context: {
                   path: `${NOTIFICATIONS_E2E_ACCOUNT}/post/9`,
                   amount: '12000000000000000000',
+                  targetAmount: '10800000000000000000',
                 },
                 createdAt: '2026-09-10T15:00:00.000Z',
               },
@@ -222,6 +282,7 @@ test.describe('activity scarce received', () => {
                 context: {
                   targetId: `${NOTIFICATIONS_E2E_ACCOUNT}/post/9`,
                   amount: '12000000000000000000',
+                  targetAmount: '10800000000000000000',
                 },
                 createdAt: '2026-09-10T14:00:00.000Z',
               },
@@ -249,21 +310,33 @@ test.describe('activity scarce received', () => {
 
     await page.goto('/notifications', { waitUntil: 'domcontentloaded' });
 
-    const royalty = page.getByRole('button', { name: /paid you a royalty/ });
+    const sold = page.getByRole('button', { name: /bought this/ });
+    const buyback = page.getByRole('button', {
+      name: /Royalty on your purchase/,
+    });
     const amplify = page.getByRole('button', {
       name: /and 1 other amplified your post/,
     });
     const signal = page.getByRole('button', { name: /signaled you/ });
-    await expect(royalty).toBeVisible({ timeout: 30_000 });
+    await expect(sold).toBeVisible({ timeout: 30_000 });
+    await expect(buyback).toBeVisible();
     await expect(amplify).toBeVisible();
     await expect(signal).toBeVisible();
     const rows = page.locator('.notifications-activity-row');
-    await expect(rows).toHaveCount(3);
-    const royaltyRow = rows.filter({ hasText: 'paid you a royalty' });
+    await expect(rows).toHaveCount(6);
+    const royaltyRow = rows
+      .filter({ hasText: 'paid you a royalty' })
+      .filter({ hasText: '0.098 NEAR' });
+    const postScarceRow = rows
+      .filter({ hasText: 'paid you a royalty' })
+      .filter({ hasText: '1 NEAR' });
+    const soldRow = rows.filter({ hasText: 'bought this' });
     const amplifyRow = rows.filter({
       hasText: 'and 1 other amplified your post',
     });
     const signalRow = rows.filter({ hasText: 'signaled you' });
+    await expect(royaltyRow).toHaveCount(1);
+    await expect(postScarceRow).toHaveCount(1);
     await expect(
       royaltyRow.locator('[data-activity-badge="sale"]')
     ).toBeVisible();
@@ -274,10 +347,19 @@ test.describe('activity scarce received', () => {
       signalRow.locator('[data-activity-badge="support"]')
     ).toBeVisible();
     await expect(royaltyRow).toContainText('0.098 NEAR');
-    await expect(amplifyRow).toContainText('12.00 SOCIAL');
+    await expect(soldRow).toContainText('1 NEAR');
+    await expect(soldRow).not.toContainText('SOCIAL');
+    await expect(buyback).toContainText('0.098 NEAR');
+    await expect(amplifyRow).toContainText('10.80 SOCIAL');
     await expect(signalRow).toContainText('12.00 SOCIAL');
 
-    await royalty.click();
+    await postScarceRow.getByRole('button').click();
+    await expect(page).toHaveURL(/\/posts\/9$/);
+    await expect(page.locator('.collection-edition-trail')).toHaveCount(0);
+    await page.goBack();
+    await expect(royaltyRow).toBeVisible();
+
+    await royaltyRow.getByRole('button').click();
     await expect(
       page.locator('.collection-edition-trail').filter({ hasText: '#4' })
     ).toBeVisible();

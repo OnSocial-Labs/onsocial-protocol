@@ -320,7 +320,28 @@ describe('notification display', () => {
         actor: 'buyer.near',
         context: { collectionId: 'night-drive', tokenId: 's:325' },
       })
-    ).toBe('/collection/night-drive?t=s%3A325');
+    ).toBe('/collectibles');
+    expect(
+      notificationHref({
+        type: 'royalty_paid',
+        actor: 'buyer.near',
+        context: {
+          collectionId: 'night-drive',
+          tokenId: 's:325',
+          sourcePostPath: 'alice.near/post/9',
+        },
+      })
+    ).toBe('/@alice.near/posts/9');
+    expect(
+      notificationHref({
+        type: 'scarces_sold',
+        actor: 'buyer.near',
+        context: {
+          tokenId: 's:325',
+          sourcePostPath: 'alice.near/groups/writers/content/post/9',
+        },
+      })
+    ).toBe('/groups/writers/posts/alice.near/9');
     expect(
       notificationHref({
         type: 'boost_post',
@@ -577,7 +598,7 @@ describe('notification display', () => {
         type: 'scarces_sold',
         context: {
           collectionId: 'night-drive',
-          price: '12000000000000000000',
+          price: '98000000000000000000000',
         },
       })
     ).toEqual({
@@ -585,8 +606,27 @@ describe('notification display', () => {
       placeAccountId: null,
       placeGroupId: null,
       placeCollectionId: 'night-drive',
-      snippet: '12.00 SOCIAL',
+      snippet: '0.098 NEAR',
     });
+    expect(
+      notificationDetail({
+        type: 'scarces_offer',
+        context: {
+          tokenId: 'night-drive:4',
+          bidAmount: '1000000000000000000000000',
+        },
+      }).snippet
+    ).toBe('1 NEAR');
+    expect(
+      notificationDetail({
+        type: 'royalty_paid',
+        context: {
+          tokenId: 's:325',
+          collectionId: 'night-drive',
+          amount: '98000000000000000000000',
+        },
+      }).placeCollectionId
+    ).toBeNull();
     expect(
       notificationDetail({
         type: 'royalty_paid',
@@ -608,16 +648,38 @@ describe('notification display', () => {
         type: 'boost_post',
         context: {
           amount: '12000000000000000000',
+          targetAmount: '10800000000000000000',
           path: 'alice.testnet/post/9',
         },
       }).snippet
-    ).toBe('12.00 SOCIAL');
+    ).toBe('10.80 SOCIAL');
     expect(
       notificationDetail({
         type: 'signal_profile',
         context: { amount: '12000000000000000000' },
       }).snippet
     ).toBe('12.00 SOCIAL');
+    expect(
+      notificationDetail({
+        type: 'profile_supported',
+        context: {
+          amount: '12000000000000000000',
+          targetAmount: '11400000000000000000',
+        },
+      }).snippet
+    ).toBe('11.40 SOCIAL');
+    expect(
+      notificationDetail({
+        type: 'royalty_paid',
+        context: {
+          buyback: true,
+          amount: '98000000000000000000000',
+        },
+      })
+    ).toMatchObject({
+      verb: 'royalty on your purchase',
+      snippet: '0.098 NEAR',
+    });
   });
 
   it('backfills snippet refs only when context has no snippet', () => {
@@ -929,6 +991,20 @@ describe('notification display', () => {
         context: {},
       })
     ).toBe('sale');
+    const buyback = {
+      type: 'royalty_paid',
+      actor: 'buyer.near',
+      recipient: 'buyer.near',
+      context: { buyback: true, amount: '98000000000000000000000' },
+    };
+    expect(notificationLeadAccountId(buyback)).toBeNull();
+    expect(isSystemNotification(buyback)).toBe(true);
+    expect(notificationActivityBadgeKind(buyback)).toBeNull();
+    expect(notificationSystemChrome(buyback)).toEqual({
+      family: 'scarces',
+      familyLabel: 'Scarces',
+      action: 'Royalty on your purchase',
+    });
     expect(
       notificationActivityBadgeKind({
         type: 'signal_profile',

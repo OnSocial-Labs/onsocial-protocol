@@ -85,6 +85,7 @@ import {
   collectionMediumBodyPending,
   collectionSoftFillPeek,
   editionTokenForCollection,
+  nextEditionQueryToken,
   mergeCatalogSoftFillIntoSeed,
   peekDropFaceHoldSeed,
   peekHoldsCollection,
@@ -270,12 +271,21 @@ function EditionQueryToken({
     searchParams.get(COLLECTION_PASS_TOKEN_PARAM)
   );
   const queryHasToken = searchParams.has(COLLECTION_PASS_TOKEN_PARAM);
+  const seenToken = useRef(false);
+  const seenCollection = useRef(collectionId);
   useLayoutEffect(() => {
-    // An overlay open seeds the edition from the href before Next search
-    // params catch up. An empty read must not wipe that seed.
-    if (!queryHasToken) return;
-    onToken(token);
-  }, [onToken, queryHasToken, token]);
+    if (seenCollection.current !== collectionId) {
+      seenCollection.current = collectionId;
+      seenToken.current = false;
+    }
+    const next = nextEditionQueryToken({
+      seenToken: seenToken.current,
+      queryHasToken,
+      token,
+    });
+    seenToken.current = next.seenToken;
+    if (next.apply != null) onToken(next.apply);
+  }, [collectionId, onToken, queryHasToken, token]);
   return null;
 }
 
