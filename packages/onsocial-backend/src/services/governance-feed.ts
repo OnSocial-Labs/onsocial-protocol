@@ -405,18 +405,30 @@ function parseSubmissionTimeToIso(value: string | undefined): string {
   }
 }
 
-function getProposalKindName(
-  kind: Record<string, unknown> | undefined
-): string {
-  return Object.keys(kind ?? {})[0] ?? 'Unknown';
+export function getProposalKindName(kind: unknown): string {
+  if (typeof kind === 'string') {
+    const name = kind.trim();
+    return name || 'Unknown';
+  }
+  if (!kind || typeof kind !== 'object' || Array.isArray(kind)) {
+    return 'Unknown';
+  }
+  return Object.keys(kind)[0] ?? 'Unknown';
 }
 
-function getFunctionCallShape(kind: Record<string, unknown> | undefined): {
+function asKindRecord(kind: unknown): Record<string, unknown> | undefined {
+  if (!kind || typeof kind !== 'object' || Array.isArray(kind))
+    return undefined;
+  return kind as Record<string, unknown>;
+}
+
+function getFunctionCallShape(kind: unknown): {
   receiverId: string | null;
   methodName: string | null;
   args: Record<string, unknown> | null;
 } {
-  const functionCall = kind?.FunctionCall;
+  const record = asKindRecord(kind);
+  const functionCall = record?.FunctionCall;
   if (!functionCall || typeof functionCall !== 'object') {
     return { receiverId: null, methodName: null, args: null };
   }
@@ -503,11 +515,12 @@ function readKindStringField(value: unknown, field: string): string | null {
   return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
 }
 
-export function deriveProtocolProposalHeadline(
-  proposal: Pick<GovernanceDaoProposalRecord, 'description' | 'kind'>
-): string {
+export function deriveProtocolProposalHeadline(proposal: {
+  description?: string;
+  kind?: unknown;
+}): string {
   const kindName = getProposalKindName(proposal.kind);
-  const kindPayload = proposal.kind?.[kindName];
+  const kindPayload = asKindRecord(proposal.kind)?.[kindName];
   const descriptionLine = proposal.description?.trim().split('\n')[0]?.trim();
 
   if (kindName === 'AddMemberToRole' || kindName === 'RemoveMemberFromRole') {
@@ -733,7 +746,7 @@ function classifyProtocolProposal(
 } | null {
   const allowedReceivers = getAllowedProtocolReceivers();
   const kindName = getProposalKindName(proposal.kind);
-  const kindPayload = proposal.kind?.[kindName];
+  const kindPayload = asKindRecord(proposal.kind)?.[kindName];
   const { receiverId, methodName } = getFunctionCallShape(proposal.kind);
 
   if (getPartnerProposalDetails(proposal)) {
@@ -867,80 +880,6 @@ export function sortProtocolGovernanceFeedItems(
   items: PublicGovernanceApplication[]
 ): PublicGovernanceApplication[] {
   return [...items].sort(compareProtocolFeedItems);
-}
-
-function mapMissingProposalToFeedItem(
-  daoAccountId: string,
-  proposalId: number
-): PublicGovernanceApplication {
-  const description =
-    'This proposal ID was used on-chain, but the DAO no longer keeps its details.';
-
-  return {
-    app_id: `protocol-proposal-${proposalId}`,
-    label: `Proposal #${proposalId} (removed from chain)`,
-    status: 'rejected',
-    wallet_id: null,
-    description,
-    website_url: null,
-    telegram_handle: null,
-    x_handle: null,
-    created_at: new Date(0).toISOString(),
-    governance_scope: 'protocol',
-    protocol_kind: 'config',
-    protocol_subject: 'Governance proposal',
-    protocol_target_account: daoAccountId,
-    protocol_target_method: 'removed',
-    governance_proposal: {
-      proposal_id: proposalId,
-      status: 'Removed',
-      proposer: null,
-      description,
-      dao_account: daoAccountId,
-      tx_hash: null,
-      submitted_at: null,
-      kind: { Removed: null },
-      snapshot: {
-        id: proposalId,
-        proposer: '',
-        description,
-        kind: { Removed: null },
-        status: 'Removed',
-        vote_counts: {},
-        votes: {},
-        submission_time: '',
-      },
-    },
-  };
-}
-
-function buildMissingProposalFeedItems(
-  daoAccountId: string,
-  snapshotsById: Map<number, GovernanceDaoProposalSnapshot>,
-  lastProposalId: number
-): PublicGovernanceApplication[] {
-  const missing: PublicGovernanceApplication[] = [];
-  let maxPersistedProposalId = -1;
-
-  for (const proposalId of snapshotsById.keys()) {
-    if (proposalId > maxPersistedProposalId) {
-      maxPersistedProposalId = proposalId;
-    }
-  }
-
-  // Fill internal holes only. get_last_proposal_id can run ahead of stored
-  // proposals (e.g. failed create), so skip tail ids beyond what we have synced.
-  const fillThroughId = Math.min(lastProposalId, maxPersistedProposalId);
-
-  for (let proposalId = 0; proposalId <= fillThroughId; proposalId += 1) {
-    if (snapshotsById.has(proposalId)) {
-      continue;
-    }
-
-    missing.push(mapMissingProposalToFeedItem(daoAccountId, proposalId));
-  }
-
-  return missing;
 }
 
 function mapProtocolProposalToFeedItem(
@@ -1091,37 +1030,9 @@ async function fetchDaoGovernanceFeed(daoAccountId: string): Promise<{
       .map((proposal) => mapProtocolProposalToFeedItem(proposal, daoAccountId))
       .filter((item): item is PublicGovernanceApplication => item !== null);
 
-    const gapItems =
-      highestProposalId !== null
-        ? buildMissingProposalFeedItems(
-            daoAccountId,
-            snapshotsById,
-            highestProposalId
-          )
-        : [];
+    const protocolItems = sortProtocolGovernanceFeedItems(protocolItemsMapped);
 
-    const protocolItems = sortProtocolGovernanceFeedItems([
-      ...protocolItemsMapped,
-      ...gapItems,
-    ]);
-
-    const scannedProposalIds = new Set(
-      proposals
-        .map((proposal) => proposal.id)
-        .filter(
-          (proposalId): proposalId is number => typeof proposalId === 'number'
-        )
-    );
-
-    if (highestProposalId !== null) {
-      for (
-        let proposalId = 0;
-        proposalId <= highestProposalId;
-        proposalId += 1
-      ) {
-        scannedProposalIds.add(proposalId);
-      }
-    }
+    const scannedProposalIds = new Set(snapshotsById.keys());
 
     return {
       partnerItems,

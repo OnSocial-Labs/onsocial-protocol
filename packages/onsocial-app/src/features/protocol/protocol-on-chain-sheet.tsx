@@ -67,6 +67,11 @@ export function ProtocolOnChainSheet({
         ? 'DAO permission'
         : 'On-chain';
 
+  const daoAccountId =
+    application?.governance_proposal?.dao_account?.trim() || '';
+  const daoExplorerHref = daoAccountId
+    ? `${ACTIVE_NEAR_EXPLORER_URL}/address/${daoAccountId}`
+    : null;
   const explorerHref = application?.governance_proposal?.tx_hash
     ? `${ACTIVE_NEAR_EXPLORER_URL}/txns/${application.governance_proposal.tx_hash}`
     : null;
@@ -127,26 +132,46 @@ export function ProtocolOnChainSheet({
           </p>
         )}
 
-        {explorerHref ? (
+        {daoExplorerHref || explorerHref ? (
           <>
             <Divider variant="detail" />
             <SheetFactSection title="Explorer">
-              <SheetFactRow
-                label="Transaction"
-                value={
-                  <a
-                    href={explorerHref}
-                    className="guild-facts-link group"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <span className="guild-facts-link-label">
-                      View on Nearblocks
-                    </span>
-                    <ProtocolMotionArrow className="guild-facts-link-arrow" />
-                  </a>
-                }
-              />
+              {daoExplorerHref ? (
+                <SheetFactRow
+                  label="DAO"
+                  value={
+                    <a
+                      href={daoExplorerHref}
+                      className="guild-facts-link group"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span className="guild-facts-link-label">
+                        View on Nearblocks
+                      </span>
+                      <ProtocolMotionArrow className="guild-facts-link-arrow" />
+                    </a>
+                  }
+                />
+              ) : null}
+              {explorerHref ? (
+                <SheetFactRow
+                  label="Transaction"
+                  value={
+                    <a
+                      href={explorerHref}
+                      className="guild-facts-link group"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span className="guild-facts-link-label">
+                        View transaction
+                      </span>
+                      <ProtocolMotionArrow className="guild-facts-link-arrow" />
+                    </a>
+                  }
+                />
+              ) : null}
             </SheetFactSection>
           </>
         ) : null}

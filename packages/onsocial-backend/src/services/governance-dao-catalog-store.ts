@@ -507,6 +507,18 @@ export async function countDaoCatalog(): Promise<number> {
   return Number(result.rows[0]?.count ?? 0);
 }
 
+/** Factory rows plus accounts added by exact lookup. */
+export async function listDaoCatalogAccountIds(): Promise<string[]> {
+  const result = await query<{ dao_account_id: string }>(
+    `SELECT dao_account_id
+       FROM governance_dao_catalog
+      ORDER BY dao_account_id ASC`
+  );
+  return result.rows
+    .map((row) => row.dao_account_id.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export async function loadFactorySyncState(
   factoryAccountId: string
 ): Promise<DaoFactorySyncState | null> {

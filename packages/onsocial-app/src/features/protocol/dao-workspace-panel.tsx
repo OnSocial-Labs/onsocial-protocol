@@ -101,6 +101,10 @@ import {
   subscribeProtocolProposalUpdates,
 } from '@/features/protocol/protocol-proposal-events-client';
 import { ProtocolProposalCard } from '@/features/protocol/protocol-proposal-card';
+import {
+  PROPOSAL_REMOVED_ON_CHAIN_MESSAGE,
+  PROPOSAL_STATUS_CHANGED_MESSAGE,
+} from '@/features/protocol/protocol-proposal-trust';
 import { ProtocolProposalListSkeleton } from '@/features/protocol/protocol-proposal-list-skeleton';
 import {
   readLastProtocolPolicyAction,
@@ -962,6 +966,18 @@ export function DaoWorkspacePanel({
       );
       setApplications((current) => {
         const proposalId = confirmed.id ?? nextProposal.id ?? null;
+        const matched = current.some(
+          (row) =>
+            row.app_id === appId ||
+            (proposalId != null &&
+              protocolApplicationProposalId(row) === proposalId)
+        );
+        if (!matched) {
+          return overlayConfirmedProtocolApplications(
+            daoAccountId,
+            upsertProtocolProposalApplication(current, confirmed, daoAccountId)
+          );
+        }
         return overlayConfirmedProtocolApplications(
           daoAccountId,
           current.map((row) => {
@@ -990,7 +1006,22 @@ export function DaoWorkspacePanel({
         const match =
           current.find((row) => row.app_id === appId) ??
           findProtocolApplicationByProposalId(current, proposalId);
-        if (!match) return current;
+        if (!match) {
+          const placeholder = buildProtocolRemovedFromChainApplication(
+            proposalId,
+            daoAccountId,
+            null,
+            daoPolicy
+          );
+          const snapshot = placeholder.governance_proposal?.snapshot;
+          if (snapshot) {
+            recordConfirmedProtocolProposal(daoAccountId, snapshot);
+          }
+          return overlayConfirmedProtocolApplications(daoAccountId, [
+            placeholder,
+            ...current,
+          ]);
+        }
         // Chain missing (`get_proposal` null) means Sputnik pruned a Removed
         // proposal — even if indexer/HMR already rewound the row to In review.
         if (match.protocol_target_method?.trim().toLowerCase() === 'removed') {
@@ -999,10 +1030,7 @@ export function DaoWorkspacePanel({
         // Prefer locked optimistic ballots over a thin in-memory row so a
         // decisive Remove is not frozen as 1-of-N when the second seat already
         // confirmed locally.
-        const prior = overlayConfirmedProtocolApplication(
-          daoAccountId,
-          match
-        );
+        const prior = overlayConfirmedProtocolApplication(daoAccountId, match);
         const placeholder = buildProtocolRemovedFromChainApplication(
           proposalId,
           daoAccountId,
@@ -1059,6 +1087,23 @@ export function DaoWorkspacePanel({
   );
 
   /** Live-check open rows once — pruned Removed ids must not stay In review. */
+  const detailLiveKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusedProposalId == null) {
+      detailLiveKeyRef.current = null;
+      return;
+    }
+    const key = `${daoAccountId.trim().toLowerCase()}::${focusedProposalId}`;
+    if (detailLiveKeyRef.current === key) return;
+    detailLiveKeyRef.current = key;
+    void refreshProposalLive(
+      buildProtocolProposalAppId(focusedProposalId),
+      focusedProposalId
+    ).catch(() => {
+      // Detail still paints the snapshot. The next open retries.
+    });
+  }, [daoAccountId, focusedProposalId, refreshProposalLive]);
+
   const prunedCheckedRef = useRef(new Set<string>());
   useEffect(() => {
     prunedCheckedRef.current = new Set();
@@ -1315,6 +1360,29 @@ export function DaoWorkspacePanel({
       const label = actionLabel(action);
       setPendingAction(action);
       try {
+        const fresh = await fetchProtocolProposal({
+          daoAccountId,
+          proposalId,
+          live: true,
+        });
+        if (!fresh.proposal) {
+          markProposalRemovedFromChain(actionApplication.app_id, proposalId);
+          setTxResult({
+            type: 'error',
+            msg: PROPOSAL_REMOVED_ON_CHAIN_MESSAGE,
+          });
+          return;
+        }
+        if (fresh.proposal.status !== proposal.status) {
+          mergeProposal(actionApplication.app_id, fresh.proposal);
+          setTxResult({
+            type: 'error',
+            msg: PROPOSAL_STATUS_CHANGED_MESSAGE,
+          });
+          return;
+        }
+        mergeProposal(actionApplication.app_id, fresh.proposal);
+
         const { accountId: signerId, wallet } = await getSigningWallet();
         const txHashes = await actOnProtocolProposal({
           wallet,
@@ -1322,7 +1390,7 @@ export function DaoWorkspacePanel({
           daoAccountId,
           proposalId,
           action,
-          proposalKind: proposal.kind,
+          proposalKind: fresh.proposal.kind,
         });
 
         const confirmed = await trackTransaction({
