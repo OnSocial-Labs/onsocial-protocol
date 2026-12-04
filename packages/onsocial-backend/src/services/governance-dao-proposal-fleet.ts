@@ -137,8 +137,15 @@ export async function backfillDaoProposalCursor(
     sleep
   );
 
+  const preservedBoundary =
+    boundary ??
+    (existing?.state === 'complete' && existing.chainLastId != null
+      ? existing.chainLastId
+      : null);
   const chainLastForSave = (next: number): number =>
-    boundary != null && next < chainLastId ? boundary : chainLastId;
+    preservedBoundary != null && next < chainLastId
+      ? preservedBoundary
+      : chainLastId;
 
   if (nextIndex >= chainLastId) {
     await saveDaoProposalCursor({
@@ -326,7 +333,9 @@ async function reconcileOneDao(
     (cursor.state === 'complete' || cursor.nextIndex > 0) &&
     nextIndex < chainLastId;
   const boundary =
-    cursor != null && cursor.state !== 'complete' ? cursor.chainLastId : null;
+    cursor != null && cursor.chainLastId != null && nextIndex < chainLastId
+      ? cursor.chainLastId
+      : null;
 
   if (caughtUp) {
     await backfillDaoProposalCursor(daoAccountId, {

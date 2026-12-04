@@ -542,6 +542,53 @@ describe('runDaoProposalFleetBackfill', () => {
     }
   );
 
+  it('notifies ids past the last completed chain id after a live pass fails', async () => {
+    cursors.set(DAO, { next: 3, chain: 3, state: 'complete', error: null });
+    let failLivePass = true;
+    mockView.mockImplementation(
+      async (
+        _dao: string,
+        method: string,
+        args: { from_index?: number; limit?: number }
+      ) => {
+        if (method === 'get_last_proposal_id') return 6;
+        if (method === 'get_proposals') {
+          const from = args.from_index ?? 0;
+          const limit = args.limit ?? 0;
+          if (failLivePass && from <= 4 && from + limit > 4) {
+            throw new Error('live pass failed at next 4');
+          }
+          return Array.from({ length: limit }, (_, index) =>
+            proposal(from + index)
+          );
+        }
+        throw new Error(`unexpected ${method} ${JSON.stringify(args)}`);
+      }
+    );
+
+    await expect(
+      runDaoProposalReconcile([DAO], {
+        queue: createFleetQueue(2),
+        sleep: async () => undefined,
+      })
+    ).rejects.toThrow(/live pass failed at next 4/);
+
+    const wroteThree = snapshots.has(`${DAO}:3`);
+    vi.mocked(emitDaoProposalNotifications).mockClear();
+    failLivePass = false;
+    await runDaoProposalReconcile([DAO], {
+      queue: createFleetQueue(2),
+      sleep: async () => undefined,
+    });
+
+    const notified = vi
+      .mocked(emitDaoProposalNotifications)
+      .mock.calls.map((call) => call[0].next.id);
+    expect(notified.filter((id) => id < 3)).toEqual([]);
+    const resumed = [...notified].sort((a, b) => a - b);
+    expect(resumed).toEqual(wroteThree ? [4, 5] : [3, 4, 5]);
+  });
+
   it('does not hold a queue slot while a duplicate DAO waits on the lock', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
