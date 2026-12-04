@@ -157,7 +157,7 @@ test('Catch me up opens under the header and cites a reply', async ({
         replyCount: 2,
         bullets: [
           {
-            text: 'Bob wants to ship Friday.',
+            text: 'Wants to ship Friday.',
             replyId: 'reply-one',
             author: 'bob.near',
           },
@@ -183,7 +183,7 @@ test('Catch me up opens under the header and cites a reply', async ({
   await expect(panel).toBeVisible();
   await expect(chip).toHaveAttribute('aria-expanded', 'true');
   await expect(panel.getByRole('heading', { name: 'Catch up' })).toBeVisible();
-  await expect(panel.getByText('Bob wants to ship Friday.')).toBeVisible();
+  await expect(panel.getByText('Wants to ship Friday.')).toBeVisible();
   await expect(panel.getByText('Robert')).toBeVisible();
   await expect(panel.getByText('from 2 replies')).toBeVisible();
   await expect(panel.getByText('AI-written')).toBeVisible();
@@ -285,7 +285,7 @@ test('Catch me up opens from the in-app post sheet', async ({ page }) => {
         replyCount: 2,
         bullets: [
           {
-            text: 'Bob wants to ship Friday.',
+            text: 'Wants to ship Friday.',
             replyId: 'reply-one',
             author: 'bob.near',
           },
@@ -316,14 +316,24 @@ test('Catch me up opens from the in-app post sheet', async ({ page }) => {
   await chip.click();
   const panel = sheet.getByRole('region', { name: 'Catch me up' });
   await expect(panel).toBeVisible();
-  await expect(panel.getByText('Bob wants to ship Friday.')).toBeVisible();
+  await expect(panel.getByText('Wants to ship Friday.')).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Back' })).toBeVisible();
 });
 
-test('Catch me up shows Catching up and holds the post while loading', async ({
-  page,
-}) => {
-  await stubThread(page, true);
+const TWO_POINT_BULLETS = [
+  {
+    text: 'Wants to ship Friday.',
+    replyId: 'reply-one',
+    author: 'bob.near',
+  },
+  {
+    text: 'A later note stays on the card.',
+    replyId: 'reply-two',
+    author: 'cara.near',
+  },
+];
+
+async function gateSummary(page: Page): Promise<() => void> {
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
     release = () => resolve();
@@ -334,17 +344,86 @@ test('Catch me up shows Catching up and holds the post while loading', async ({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        replyCount: 2,
-        bullets: [
-          {
-            text: 'Bob wants to ship Friday.',
-            replyId: 'reply-one',
-            author: 'bob.near',
-          },
-        ],
+        replyCount: TWO_POINT_BULLETS.length,
+        bullets: TWO_POINT_BULLETS,
       }),
     });
   });
+  return () => release();
+}
+
+function documentTop(page: Page): Promise<number> {
+  return page
+    .locator(`[data-thread-focus-reply="${POST_ID}"]`)
+    .evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+}
+
+/** Settled when the measured open height is on screen and the copy fits. */
+async function waitForCatchUpHeight(page: Page): Promise<number> {
+  await page.waitForFunction(() => {
+    const clip = document.querySelector(
+      '.thread-catch-up-main .os-reveal-clip'
+    );
+    const host = clip?.parentElement;
+    const inner = clip?.querySelector('.os-reveal-inner');
+    if (
+      !(clip instanceof HTMLElement) ||
+      !(host instanceof HTMLElement) ||
+      !(inner instanceof HTMLElement)
+    ) {
+      return false;
+    }
+    if (!host.classList.contains('is-open')) return false;
+    const target = Number.parseFloat(
+      host.style.getPropertyValue('--os-reveal-open')
+    );
+    if (!Number.isFinite(target) || target <= 0) return false;
+    return (
+      Math.abs(clip.getBoundingClientRect().height - target) < 1 &&
+      inner.scrollHeight <= clip.clientHeight + 1
+    );
+  });
+  return page
+    .locator('.thread-catch-up-main .os-reveal-clip')
+    .evaluate((el) => el.getBoundingClientRect().height);
+}
+
+async function clipMotion(
+  page: Page
+): Promise<{ durationMs: number; timing: string }> {
+  return page.evaluate(() => {
+    const clip = document.querySelector(
+      '.thread-catch-up-main .os-reveal-clip'
+    );
+    if (!(clip instanceof HTMLElement)) return { durationMs: -1, timing: '' };
+    const style = getComputedStyle(clip);
+    const raw = style.transitionDuration.split(',')[0]?.trim() ?? '0s';
+    const durationMs = raw.endsWith('ms')
+      ? Number.parseFloat(raw)
+      : Number.parseFloat(raw) * 1000;
+    return { durationMs, timing: style.transitionTimingFunction };
+  });
+}
+
+async function expectSettledPost(page: Page, beforeY: number): Promise<void> {
+  await waitForCatchUpHeight(page);
+  const first = await documentTop(page);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => resolve(undefined));
+      })
+  );
+  const second = await documentTop(page);
+  expect(Math.abs(first - second)).toBeLessThan(1);
+  expect(second).toBeGreaterThan(beforeY);
+}
+
+test('Catch me up shows Catching up and settles the post after the summary grows', async ({
+  page,
+}) => {
+  await stubThread(page, true);
+  const release = await gateSummary(page);
 
   await gotoApp(page, `/@${AUTHOR}/posts/${POST_ID}`);
   await dismissNextDevOverlay(page);
@@ -362,27 +441,52 @@ test('Catch me up shows Catching up and holds the post while loading', async ({
     'true'
   );
 
-  const post = page.locator(`[data-thread-focus-reply="${POST_ID}"]`);
   await page.evaluate(() => document.fonts.ready);
-  const before = await post.evaluate(
-    (el) => el.getBoundingClientRect().top + window.scrollY
-  );
+  const beforeY = await documentTop(page);
+  const loadingHeight = await page
+    .locator('.thread-catch-up-main .os-reveal-clip')
+    .evaluate((el) => el.getBoundingClientRect().height);
   try {
     release();
-    await expect(panel.getByText('Bob wants to ship Friday.')).toBeVisible();
+    await expect(panel.getByText('Wants to ship Friday.')).toBeVisible();
+    await expect(
+      panel.getByText('A later note stays on the card.')
+    ).toBeVisible();
     await expect(status).toBeHidden();
-    await page.evaluate(
-      () =>
-        new Promise((resolve) => {
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() => resolve(undefined))
-          );
-        })
-    );
-    const after = await post.evaluate(
-      (el) => el.getBoundingClientRect().top + window.scrollY
-    );
-    expect(Math.abs(before - after)).toBeLessThan(1);
+    const motion = await clipMotion(page);
+    expect(motion.durationMs).toBeCloseTo(320, 0);
+    expect(motion.timing).toBe('cubic-bezier(0.22, 1, 0.36, 1)');
+    const settledHeight = await waitForCatchUpHeight(page);
+    expect(settledHeight).toBeGreaterThan(loadingHeight);
+    await expectSettledPost(page, beforeY);
+  } finally {
+    release();
+  }
+});
+
+test('Catch me up snaps the summary height under reduced motion', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await stubThread(page, true);
+  const release = await gateSummary(page);
+
+  await gotoApp(page, `/@${AUTHOR}/posts/${POST_ID}`);
+  await dismissNextDevOverlay(page);
+  const chip = page.getByRole('button', { name: 'Catch me up' });
+  await expect(chip).toBeVisible({ timeout: 30_000 });
+  await chip.click();
+
+  const panel = page.getByRole('region', { name: 'Catch me up' });
+  await expect(panel.getByRole('status')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const beforeY = await documentTop(page);
+  try {
+    release();
+    await expect(panel.getByText('Wants to ship Friday.')).toBeVisible();
+    const motion = await clipMotion(page);
+    expect(motion.durationMs).toBe(0);
+    await expectSettledPost(page, beforeY);
   } finally {
     release();
   }

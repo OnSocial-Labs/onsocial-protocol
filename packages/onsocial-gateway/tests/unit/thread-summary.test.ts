@@ -593,6 +593,18 @@ describe('bullet cleaning defects', () => {
     );
   });
 
+  it('capitalises a dash-led point after the leftover space is trimmed', () => {
+    const parsed = parseSummaryBullets(
+      JSON.stringify({
+        bullets: [{ text: '- dash start', replyId: 'r1' }],
+      }),
+      posts
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.bullets[0]?.text).toBe('Dash start.');
+  });
+
   it.each([
     ['up 20%', 'Up 20%.'],
     ['He said "yes"', 'He said "yes".'],

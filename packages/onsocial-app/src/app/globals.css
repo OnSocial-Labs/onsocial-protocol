@@ -39805,21 +39805,21 @@ a.os-surface-row,
   }
 
   .thread-catch-up-main {
+    min-width: 0;
+  }
+
+  /* Loading status + shimmer keep the inside-point gap. Height is measured. */
+  .thread-catch-up-main .os-reveal-inner {
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: var(--os-media-copy-gap, 0.55rem);
     min-width: 0;
-    /* One point: sm avatar (plus its 1px border) + one body line + cite chip. */
-    min-height: calc(
-      1.35rem + 2px + 1.45 * var(--os-post-body-size, 0.9375rem) + 1.5rem +
-        2 * 0.55rem + 0.5rem
-    );
   }
 
   .thread-catch-up-list {
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: var(--os-gutter, 0.75rem);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -39829,7 +39829,7 @@ a.os-surface-row,
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.55rem;
+    gap: var(--os-media-copy-gap, 0.55rem);
     margin: 0;
     min-width: 0;
     max-width: 100%;
@@ -39840,12 +39840,26 @@ a.os-surface-row,
   .thread-catch-up-byline {
     display: flex;
     align-items: center;
+    flex-wrap: nowrap;
     gap: var(--os-media-copy-gap, 0.55rem);
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Name then @id, same hug as a reply row's inline cluster. */
+  .thread-catch-up-identity {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    gap: 0.28em;
     min-width: 0;
     max-width: 100%;
   }
 
   .thread-catch-up-name {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -39860,7 +39874,7 @@ a.os-surface-row,
 
   .thread-catch-up-panel .thread-catch-up-author.os-surface-chip {
     display: block;
-    flex-shrink: 1;
+    flex: 0 1 auto;
     box-sizing: border-box;
     min-width: 0;
     max-width: 100%;
