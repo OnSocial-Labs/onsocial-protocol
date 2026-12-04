@@ -94,7 +94,7 @@ describe('POST /summaries/thread server fetch', () => {
       const query = payload.query ?? '';
       if (query.includes('threadReplies')) {
         replyQuery = query;
-        replyLimit = payload.variables?.limit;
+        if (replyLimit == null) replyLimit = payload.variables?.limit;
         return new Response(
           JSON.stringify({
             data: {
@@ -218,6 +218,175 @@ describe('POST /summaries/thread server fetch', () => {
     expect(ids).not.toContain('r1');
   });
 
+  it('reads direct and nested replies when the opened post itself has a parent', async () => {
+    mutable.nearAiApiKey = 'test-key';
+    mutable.threadSummaryMaxReplies = THREAD_SUMMARY_REPLY_CAP;
+    clearThreadSummaryCache();
+
+    const openedPath = 'bob.near/post/mid';
+    let modelInput = '';
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const target = String(url);
+      const payload = JSON.parse(String(init?.body ?? '{}')) as {
+        query?: string;
+        variables?: {
+          accountId?: string;
+          postId?: string;
+          ids?: string[];
+          parents?: string[];
+          rootPath?: string;
+        };
+        messages?: Array<{ role?: string; content?: string }>;
+      };
+      if (target.includes('/chat/completions')) {
+        modelInput =
+          payload.messages?.find((message) => message.role === 'user')
+            ?.content ?? '';
+        return new Response(
+          JSON.stringify({
+            id: 'chatcmpl-mid',
+            model: 'z-ai/glm-5.3-flash',
+            choices: [{ message: { content: '{"bullets":[]}' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      const query = payload.query ?? '';
+      if (query.includes('threadReplies')) {
+        const parents = payload.variables?.parents ?? [];
+        const rootPath = payload.variables?.rootPath ?? '';
+        const rows =
+          rootPath === openedPath
+            ? []
+            : [
+                {
+                  replyAuthor: 'cara.near',
+                  replyId: 'direct-1',
+                  value: JSON.stringify({ text: 'Ship it Friday.' }),
+                  blockHeight: 4,
+                  parentPath: openedPath,
+                  groupId: '',
+                },
+                {
+                  replyAuthor: 'dee.near',
+                  replyId: 'nested-1',
+                  value: JSON.stringify({ text: 'Monday is better.' }),
+                  blockHeight: 5,
+                  parentPath: 'cara.near/post/direct-1',
+                  groupId: '',
+                },
+                {
+                  replyAuthor: 'eve.near',
+                  replyId: 'sibling-1',
+                  value: JSON.stringify({ text: 'A side thread.' }),
+                  blockHeight: 6,
+                  parentPath: 'alice.near/post/root',
+                  groupId: '',
+                },
+              ].filter((row) =>
+                parents.length === 0 ? false : parents.includes(row.parentPath)
+              );
+        return new Response(JSON.stringify({ data: { threadReplies: rows } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (query.includes('postsCurrent') && payload.variables?.ids) {
+        const byId: Record<string, { accountId: string; parentPath: string }> =
+          {
+            'direct-1': { accountId: 'cara.near', parentPath: openedPath },
+            'nested-1': {
+              accountId: 'dee.near',
+              parentPath: 'cara.near/post/direct-1',
+            },
+            'sibling-1': {
+              accountId: 'eve.near',
+              parentPath: 'alice.near/post/root',
+            },
+          };
+        return new Response(
+          JSON.stringify({
+            data: {
+              postsCurrent: (payload.variables.ids ?? []).flatMap((replyId) => {
+                const row = byId[replyId];
+                if (!row) return [];
+                return [
+                  {
+                    accountId: row.accountId,
+                    postId: replyId,
+                    parentPath: row.parentPath,
+                    groupId: '',
+                    isGroupContent: false,
+                    audiences: '',
+                  },
+                ];
+              }),
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (query.includes('postsCurrent')) {
+        const postId = payload.variables?.postId;
+        const row =
+          postId === 'mid'
+            ? {
+                accountId: 'bob.near',
+                postId: 'mid',
+                value: JSON.stringify({ text: 'Opened in the middle.' }),
+                blockHeight: 3,
+                parentPath: 'alice.near/post/root',
+                groupId: '',
+                isGroupContent: false,
+                audiences: '',
+              }
+            : {
+                accountId: 'alice.near',
+                postId: 'root',
+                value: JSON.stringify({ text: 'Top of the thread.' }),
+                blockHeight: 1,
+                parentPath: '',
+                groupId: '',
+                isGroupContent: false,
+                audiences: '',
+              };
+        return new Response(JSON.stringify({ data: { postsCurrent: [row] } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ data: {} }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.auth = {
+        accountId: 'onsocial.near',
+        method: 'apikey',
+        tier: 'service',
+        iat: 0,
+        exp: 0,
+      };
+      next();
+    });
+    app.use('/summaries', summariesRouter);
+    const res = await request(app)
+      .post('/summaries/thread')
+      .send({ author: 'bob.near', postId: 'mid' });
+    const ids = postedIds(modelInput);
+    expect(res.status).toBe(200);
+    expect(res.body.replyCount).toBe(2);
+    expect(ids).toContain('mid');
+    expect(ids).toContain('direct-1');
+    expect(ids).toContain('nested-1');
+    expect(ids).not.toContain('sibling-1');
+  });
+
   it('reads a nested reply into the model payload with the direct reply', async () => {
     const { res, replyQuery, ids } = await summarizeFixture(0, undefined, [
       {
@@ -238,8 +407,8 @@ describe('POST /summaries/thread server fetch', () => {
       },
     ]);
     expect(res.status).toBe(200);
-    expect(replyQuery).toContain('rootPath');
-    expect(replyQuery).not.toContain('parentAuthor');
+    expect(replyQuery).toContain('parentPath');
+    expect(replyQuery).not.toContain('rootPath');
     expect(ids).toContain('root');
     expect(ids).toContain('direct-1');
     expect(ids).toContain('nested-1');

@@ -593,6 +593,24 @@ describe('bullet cleaning defects', () => {
     );
   });
 
+  it.each([
+    ['up 20%', 'Up 20%.'],
+    ['He said "yes"', 'He said "yes".'],
+    ['See (the doc)', 'See (the doc).'],
+    ['2026 plan ships', '2026 plan ships.'],
+    ['https://x.com/a/', 'https://x.com/a/'],
+    ['ß straße', 'ß straße.'],
+    ['"ship it"', '"ship it".'],
+  ])('keeps the meaning of %j', (raw, expected) => {
+    const parsed = parseSummaryBullets(
+      JSON.stringify({ bullets: [{ text: raw, replyId: 'r1' }] }),
+      posts
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.bullets[0]?.text).toBe(expected);
+  });
+
   it('puts a nested reply in the payload so the model can cite it', () => {
     const messages = buildSummaryMessages([
       root,

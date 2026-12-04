@@ -279,24 +279,51 @@ function asBulletArray(parsed: unknown): unknown[] | null {
   return null;
 }
 
+const LEADING_QUOTE = /^['"“”‘’«»]/u;
+const TRAILING_CLOSER = /[)\]}'"”’»%]+$/u;
+const TRAILING_SENTENCE_PUNCT = /[\s.,;:]+$/u;
+
+/** Drop leading punctuation other than a quote, so "…ship" still capitalises. */
+function stripLeadingNoise(text: string): string {
+  let index = 0;
+  while (index < text.length && /\s/u.test(text[index]!)) index += 1;
+  while (index < text.length && !LEADING_QUOTE.test(text[index]!)) {
+    const char = text[index]!;
+    if (!/^[\p{P}\p{S}]$/u.test(char)) break;
+    index += 1;
+  }
+  return text.slice(index);
+}
+
 function sentenceCase(text: string): string {
-  const trimmed = text.replace(/^[\s\p{P}\p{S}]+/u, '');
-  if (!trimmed) return '';
-  return trimmed.replace(/\p{L}/u, (letter) =>
-    letter.toLocaleUpperCase('en-US')
-  );
+  const body = stripLeadingNoise(text);
+  if (!body) return '';
+  if (/^https?:\/\//i.test(body)) return body;
+  const first = body[0]!;
+  if (!/^\p{Ll}$/u.test(first)) return body;
+  const upper = first.toLocaleUpperCase('en-US');
+  if ([...upper].length !== 1) return body;
+  return upper + body.slice(1);
 }
 
 function applyEndMark(text: string, cut: boolean): string {
   if (!text) return '';
+  if (/^https?:\/\//i.test(text)) return text;
   if (cut) {
-    const body = text.replace(/[\s\p{P}\p{S}]+$/u, '');
+    const body = text.replace(TRAILING_SENTENCE_PUNCT, '');
     return body ? `${body}\u2026` : '';
   }
-  if (/[!?]$/.test(text)) return text;
-  if (text.endsWith('.')) return text;
-  const body = text.replace(/[\s\p{P}\p{S}]+$/u, '');
-  return body ? `${body}.` : '';
+  if (/[!?.…]$/.test(text)) return text;
+  const closer = TRAILING_CLOSER.exec(text);
+  if (closer) {
+    const before = text.slice(0, text.length - closer[0].length);
+    if (/[!?.…]$/.test(before)) return text;
+    return `${text}.`;
+  }
+  const body = text.replace(TRAILING_SENTENCE_PUNCT, '');
+  if (!body) return '';
+  if (/[!?.…]$/.test(body)) return body;
+  return `${body}.`;
 }
 
 function cleanBulletText(raw: string): string {
