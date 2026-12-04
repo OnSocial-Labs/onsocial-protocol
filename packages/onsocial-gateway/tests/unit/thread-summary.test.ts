@@ -411,6 +411,27 @@ describe('summarizeThread', () => {
       outcome: 'timeout',
     });
   });
+
+  it('maps empty model content (reasoning burned the budget) to summary_failed', async () => {
+    const near: NearAiClient = {
+      async complete() {
+        throw new Error('NEAR AI returned empty content (finish_reason=length)');
+      },
+    };
+    const result = await summarizeThread('alice.near', 'root', {
+      apiKey: 'test-key',
+      model: 'z-ai/glm-5.3-flash',
+      maxReplies: 60,
+      maxChars: 12_000,
+      client: near,
+      loadThread: async () => ({ kind: 'ok', root, replies: [] }),
+    });
+    expect(result).toMatchObject({
+      status: 502,
+      code: 'summary_failed',
+      outcome: 'error',
+    });
+  });
 });
 
 describe('summary result logging shape', () => {
