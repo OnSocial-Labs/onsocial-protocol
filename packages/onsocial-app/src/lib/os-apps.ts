@@ -38,9 +38,8 @@ export interface OsAppLink {
 }
 
 /**
- * Which launcher app is "here" for the current route.
- * Boost lives on the owner face, not as a launcher tile.
- * Hubs covers `/apps`. Drop pages under `/collection` are Drops.
+ * Launcher tile id for the current route (`null` when none).
+ * `/apps` → hubs. `/collection` → drops. Owner-face boost is not a tile.
  */
 export function resolveActiveOsAppId(
   pathname: string,
@@ -82,7 +81,7 @@ export function resolveActiveOsAppId(
     return 'drops';
   }
   if (path === APP_EVENTS_PATH || path.startsWith(`${APP_EVENTS_PATH}/`)) {
-    return 'drops';
+    return 'events';
   }
   if (
     path === APP_COLLECTIBLES_PATH ||

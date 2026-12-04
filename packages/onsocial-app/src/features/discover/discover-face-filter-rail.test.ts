@@ -79,5 +79,14 @@ describe('discover face filter tabs', () => {
     expect(within(filters).getByRole('tab', { name: 'DAOs' }).textContent).toBe(
       'DAOs'
     );
+
+    const rail = document.querySelector('.discover-face-filter-rail');
+    expect(rail).not.toBeNull();
+    const hiring = within(filters).getByRole('tab', { name: 'Hiring' });
+    const industry = screen.getByRole('button', { name: 'Industry' });
+    expect(rail!.contains(hiring)).toBe(true);
+    expect(rail!.contains(industry)).toBe(true);
+    // Industry is a peer of the face tabs (not nested under a separate block).
+    expect(industry.parentElement).toBe(rail);
   });
 });

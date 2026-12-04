@@ -132,6 +132,11 @@ describe('DAO council face marks + Boost drawer', () => {
     expect(marksSrc).toContain('DAO_CLAIMABLE_SUPPORT_INVALIDATE_EVENT');
     expect(marksSrc).toContain('GiftFillIcon');
     expect(marksSrc).toContain('FireFillIcon');
+    // Gift-only boards: no hold that collapses when the pot is empty.
+    expect(marksSrc).toContain('if (!allowBoost && !showSupport)');
+    expect(marksSrc).toContain(
+      'useBoostPosition(allowBoost ? daoAccountId : \'\')'
+    );
   });
 
   it('registers Proposals overlay open so the page-drawer chevron conceals', () => {
