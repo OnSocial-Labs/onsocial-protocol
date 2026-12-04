@@ -247,6 +247,18 @@ export const config = {
     12_000,
     50_000
   ),
+  // GLM Flash thinks first; 400 used to burn the whole budget on reasoning.
+  threadSummaryMaxCompletionTokens: boundedInt(
+    process.env.NEAR_AI_MAX_COMPLETION_TOKENS,
+    1_024,
+    8_192
+  ),
+  // Default NEAR AI thinking budget is 8192 when omitted.
+  threadSummaryThinkingTokenBudget: boundedInt(
+    process.env.NEAR_AI_THINKING_TOKEN_BUDGET,
+    256,
+    2_048
+  ),
   threadSummaryTimeoutMs: boundedInt(
     process.env.NEAR_AI_TIMEOUT_MS,
     20_000,
