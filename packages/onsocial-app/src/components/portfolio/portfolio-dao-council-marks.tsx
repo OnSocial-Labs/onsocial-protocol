@@ -17,9 +17,9 @@ import { daoBoostProposeAllowed } from '@/lib/portfolio-dao-entity';
 import { fetchProfileSupportBalanceYocto } from '@/lib/social-spend-profile';
 
 /**
- * DAO council face — Gift · Boost in the same payout-mark chrome as a person
- * owner. Gift opens support history (Propose claim); Boost opens the DAO
- * Boost drawer hosted by org chrome. Boost is hidden on Governance / Treasury.
+ * Council payout marks under Stand · Support — Gift when the pot is live,
+ * Boost when the board allows it. Boards that forbid Boost omit the slot
+ * entirely until a pot appears (no shimmer that collapses to empty).
  */
 export function PortfolioDaoCouncilMarks({
   daoAccountId,
@@ -29,7 +29,8 @@ export function PortfolioDaoCouncilMarks({
   const allowBoost = daoBoostProposeAllowed(daoAccountId);
   const [claimableYocto, setClaimableYocto] = useState<bigint | null>(null);
   const [supportOpen, setSupportOpen] = useState(false);
-  const boost = useBoostPosition(daoAccountId);
+  // Skip boost reads on boards that never show the fire mark.
+  const boost = useBoostPosition(allowBoost ? daoAccountId : '');
 
   const refreshSupport = useCallback(
     async (options: { fresh?: boolean } = {}) => {
@@ -87,7 +88,9 @@ export function PortfolioDaoCouncilMarks({
     boost.hasPosition &&
     (boost.canUnlock || boost.claimableYocto >= BOOST_CLAIM_DUST_YOCTO);
 
-  if (marksReady && !showSupport && !allowBoost) {
+  // Gift-only boards: stay empty until a pot is known. Never hold a slot that
+  // will collapse when the pot is zero.
+  if (!allowBoost && !showSupport) {
     return null;
   }
 
