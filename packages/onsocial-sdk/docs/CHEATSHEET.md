@@ -212,7 +212,11 @@ await scarces.scarces.lazy.purchase(listingId, {
 
 `os.query.*` exposes typed Hasura wrappers. Use these when you need block
 metadata, pagination cursors, or fields not surfaced by the high-level
-modules.
+modules. Clock and wide-integer fields are `string | number`. `POST /graph/query`
+returns raw indexer JSON, so `bigint` and `numeric` are strings while numeric
+stringify is on. Helpers: `coerceHasuraResponse`, `compareHasuraInt`,
+`hasuraFloat`, `hasuraIntegerString`, `hasuraSafeInt`, `hasuraTimestamp`,
+`indexerTimestampMs`, `stringifyHasuraScalars`.
 
 ```ts
 const { items, nextCursor } = await os.query.feed.recent({

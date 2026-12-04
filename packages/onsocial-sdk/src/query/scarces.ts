@@ -181,10 +181,10 @@ export interface ScarcesCollectionCurrentRow {
   totalSupply: number;
   mintedCount: number;
   remaining: number;
-  /** Nanoseconds when set. */
-  startTime: number | null;
-  endTime: number | null;
-  createdAt: number | null;
+  /** Nanoseconds when set. JSON number or digit string. */
+  startTime: string | number | null;
+  endTime: string | number | null;
+  createdAt: string | number | null;
   mintMode: string | null;
   maxPerWallet: number | null;
   paused: boolean;

@@ -98,6 +98,14 @@ describe('Hasura stringify numeric types', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('orders fractional numbers that are not integers', () => {
+    expect(compareHasuraInt(1.2, 1.8)).toBe(-1);
+  });
+
+  it('orders fractional digit strings that are not integers', () => {
+    expect(compareHasuraInt('2.5', '1.5')).toBe(1);
+  });
+
   it('orders nanosecond strings that collapse to the same float', () => {
     const earlier = '1700000000000000123';
     const later = '1700000000000000124';

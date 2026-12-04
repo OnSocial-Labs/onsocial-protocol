@@ -90,8 +90,8 @@ export interface BoosterStateRow {
   totalCreditsPurchased: string;
   lastEventType: string | null;
   lastEventBlock: number;
-  /** Last update timestamp (ns since epoch). */
-  updatedAt: number;
+  /** Last update timestamp (ns since epoch). JSON number or digit string. */
+  updatedAt: string | number;
 }
 
 /** A single row from `boost_credit_purchases`. */

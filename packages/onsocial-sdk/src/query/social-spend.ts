@@ -39,9 +39,9 @@ export interface SocialSpendEventRow {
 
   label: string | null;
   active: boolean | null;
-  startsAtNs: number | null;
-  endsAtNs: number | null;
-  claimStartsAtNs: number | null;
+  startsAtNs: string | number | null;
+  endsAtNs: string | number | null;
+  claimStartsAtNs: string | number | null;
   root: string | null;
   totalAmount: string | null;
 

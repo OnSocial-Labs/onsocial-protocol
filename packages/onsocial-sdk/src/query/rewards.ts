@@ -77,8 +77,8 @@ export interface UserRewardStateRow {
   totalClaimed: string;
   lastCreditBlock: number;
   lastClaimBlock: number;
-  /** Last update timestamp (ns since epoch). */
-  updatedAt: number;
+  /** Last update timestamp (ns since epoch). JSON number or digit string. */
+  updatedAt: string | number;
 }
 
 const REWARDS_EVENT_FIELDS = `

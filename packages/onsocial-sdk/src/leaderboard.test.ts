@@ -110,6 +110,79 @@ describe('leaderboard helpers', () => {
     expect(pctOfLeader(10, 0)).toBe(0);
   });
 
+  it('matches float percent for one third', () => {
+    const mainPct = (value: string | number, leader: string | number) => {
+      const n = Number.parseFloat(String(value));
+      const top = Number.parseFloat(String(leader));
+      if (!Number.isFinite(n) || !Number.isFinite(top) || top <= 0) return 0;
+      return Math.max(0, Math.min(100, (n / top) * 100));
+    };
+    expect(pctOfLeader(1, 3)).toBe(mainPct(1, 3));
+    expect(pctOfLeader('1', '3')).toBe(mainPct('1', '3'));
+  });
+
+  it('matches float percent for 2.95 of 4.8712', () => {
+    const n = Number.parseFloat('2.95');
+    const top = Number.parseFloat('4.8712');
+    const mainPct = Math.max(0, Math.min(100, (n / top) * 100));
+    expect(pctOfLeader(2.95, 4.8712)).toBe(mainPct);
+  });
+
+  it('matches float percent for string 2.95 of 4.8712', () => {
+    const n = Number.parseFloat('2.95');
+    const top = Number.parseFloat('4.8712');
+    const mainPct = Math.max(0, Math.min(100, (n / top) * 100));
+    expect(pctOfLeader('2.95', '4.8712')).toBe(mainPct);
+  });
+
+  it('keeps a wide whole-number ratio past two decimal places', () => {
+    const pct = pctOfLeader('100000000000000000000', '300000000000000000000');
+    expect(pct).toBeGreaterThan(33.33);
+    expect(pct).toBeCloseTo(100 / 3, 10);
+  });
+
+  it('matches float percent for a safe whole-number pair', () => {
+    const mainPct = (value: string | number, leader: string | number) => {
+      const n = Number.parseFloat(String(value));
+      const top = Number.parseFloat(String(leader));
+      if (!Number.isFinite(n) || !Number.isFinite(top) || top <= 0) return 0;
+      return Math.max(0, Math.min(100, (n / top) * 100));
+    };
+    expect(pctOfLeader(2, 8)).toBe(mainPct(2, 8));
+    expect(pctOfLeader('2', '8')).toBe(mainPct('2', '8'));
+  });
+
+  it('ranks a fractional number score the same way a float parse does', () => {
+    const amount = Number.parseFloat(String(0.5));
+    const mainRanked = (Number.isFinite(amount) ? amount : 0) > 0;
+    expect(
+      isLeaderboardEarnerRanked({
+        totalEarned: 0.5 as unknown as string,
+      })
+    ).toBe(mainRanked);
+  });
+
+  it('ranks a fractional digit string the same way a float parse does', () => {
+    const amount = Number.parseFloat('0.5');
+    const mainRanked = (Number.isFinite(amount) ? amount : 0) > 0;
+    expect(isLeaderboardEarnerRanked({ totalEarned: '0.5' })).toBe(mainRanked);
+  });
+
+  it('keeps whole-number earner strings and bigints ranked', () => {
+    expect(isLeaderboardEarnerRanked({ totalEarned: '12' })).toBe(true);
+    expect(isLeaderboardEarnerRanked({ totalEarned: '0' })).toBe(false);
+    expect(
+      isLeaderboardEarnerRanked({
+        totalEarned: 1n as unknown as string,
+      })
+    ).toBe(true);
+    expect(
+      isLeaderboardEarnerRanked({
+        totalEarned: 0n as unknown as string,
+      })
+    ).toBe(false);
+  });
+
   it('finds viewer entry case-insensitively', () => {
     const rows = [
       { accountId: 'Alice.near', rank: 1 },

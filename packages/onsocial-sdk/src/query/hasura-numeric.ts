@@ -281,15 +281,39 @@ export function hasuraTimestamp(value: unknown): string | number {
 }
 
 /**
- * Order two Hasura integers. Digit strings compare with BigInt so a
- * 19-digit timestamp is not rounded before the comparison.
+ * Digits when the value is a bigint, an integer number, a digit string,
+ * or an exponent string that lands on an integer. Fractions are null.
+ */
+function integerDigitsForCompare(value: unknown): string | null {
+  if (typeof value === 'bigint')
+    return canonicalIntegerDigits(value.toString());
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || !Number.isInteger(value)) return null;
+    if (Number.isSafeInteger(value)) return String(value);
+    return BigInt(Math.trunc(value)).toString();
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim().replace(/^\+/, '');
+  const digits = canonicalIntegerDigits(trimmed);
+  if (digits != null) return digits;
+  if (!/^-?\d+(\.\d+)?e[+-]?\d+$/i.test(trimmed)) return null;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) return null;
+  if (Number.isSafeInteger(n)) return String(n);
+  return BigInt(Math.trunc(n)).toString();
+}
+
+/**
+ * Order two indexer integers. Whole numbers compare with BigInt so a
+ * wide timestamp is not rounded. Fractions use Number. A non-finite
+ * value compares equal.
  */
 export function compareHasuraInt(
   left: string | number | bigint | null | undefined,
   right: string | number | bigint | null | undefined
 ): number {
-  const l = hasuraIntegerString(left);
-  const r = hasuraIntegerString(right);
+  const l = integerDigitsForCompare(left);
+  const r = integerDigitsForCompare(right);
   if (l != null && r != null) {
     const a = BigInt(l);
     const b = BigInt(r);
