@@ -324,9 +324,9 @@ test('Catch me up shows Catching up and holds the post while loading', async ({
   page,
 }) => {
   await stubThread(page, true);
-  let release = () => undefined;
+  let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
-    release = resolve;
+    release = () => resolve();
   });
   await page.route('**/api/onapi/summaries/thread', async (route) => {
     await gate;
