@@ -31,7 +31,11 @@ export function isSplittableProposalWindowError(
   if (limit <= 1) return false;
   if (isFleetRateLimitError(error)) return false;
   const msg = error instanceof Error ? error.message : String(error ?? '');
-  return /gas|too large|payload|response size|HostError|exceeded the prepaid|request entity too large/i.test(
+  // nearcore HostError display (runtime/near-vm-runner/src/logic/errors.rs):
+  // GasExceeded "Exceeded the prepaid gas.", GasLimitExceeded, and
+  // ReturnedValueLengthExceeded "The length of a returned value … exceeds the limit".
+  // View RPC also prints the Debug variant names. Do not match every HostError.
+  return /GasLimitExceeded|GasExceeded|Exceeded the prepaid gas|Exceeded the maximum amount of gas allowed to burn per contract|ReturnedValueLengthExceeded|The length of a returned value|too large|payload|response size|request entity too large/i.test(
     msg
   );
 }
@@ -330,8 +334,11 @@ async function reconcileOneDao(
   const nextIndex = cursor?.nextIndex ?? 0;
   const caughtUp =
     cursor != null &&
-    (cursor.state === 'complete' || cursor.nextIndex > 0) &&
-    nextIndex < chainLastId;
+    nextIndex < chainLastId &&
+    (cursor.state === 'error' ||
+      cursor.state === 'running' ||
+      cursor.state === 'complete' ||
+      cursor.nextIndex > 0);
   const boundary =
     cursor != null && cursor.chainLastId != null && nextIndex < chainLastId
       ? cursor.chainLastId

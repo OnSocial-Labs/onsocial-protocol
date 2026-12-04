@@ -365,6 +365,96 @@ describe('runDaoProposalFleetBackfill', () => {
     expect(resolveProposalPolicySnapshotsForRecords).not.toHaveBeenCalled();
   });
 
+  it('resumes a cursor that errored at the first proposal', async () => {
+    cursors.set(DAO, { next: 0, chain: 2, state: 'error', error: 'rpc down' });
+    mockView.mockImplementation(
+      async (
+        _dao: string,
+        method: string,
+        args: { from_index?: number; limit?: number }
+      ) => {
+        if (method === 'get_last_proposal_id') return 2;
+        if (method === 'get_proposals') {
+          expect(args).toEqual({ from_index: 0, limit: 2 });
+          return [proposal(0), proposal(1)];
+        }
+        throw new Error(`unexpected ${method}`);
+      }
+    );
+
+    await runDaoProposalReconcile([DAO], {
+      queue: createFleetQueue(2),
+      sleep: async () => undefined,
+    });
+
+    expect(snapshots.has(`${DAO}:0`)).toBe(true);
+    expect(snapshots.has(`${DAO}:1`)).toBe(true);
+    expect(cursor()).toMatchObject({ next: 2, state: 'complete' });
+  });
+
+  it('splits a window on a real gas-limit panic', async () => {
+    mockView.mockImplementation(
+      async (
+        _dao: string,
+        method: string,
+        args: { from_index?: number; limit?: number }
+      ) => {
+        if (method === 'get_last_proposal_id') return 2;
+        if (method === 'get_proposals' && args.limit === 2) {
+          throw new Error(
+            'wasm execution failed with error: HostError(GasLimitExceeded)'
+          );
+        }
+        if (method === 'get_proposals' && args.limit === 1) {
+          return [proposal(args.from_index ?? 0)];
+        }
+        throw new Error(`unexpected ${method} ${JSON.stringify(args)}`);
+      }
+    );
+
+    await runDaoProposalFleetBackfill({
+      daoAccountIds: [DAO],
+      queue: createFleetQueue(2),
+      sleep: async () => undefined,
+    });
+
+    expect(snapshots.has(`${DAO}:0`)).toBe(true);
+    expect(snapshots.has(`${DAO}:1`)).toBe(true);
+    expect(cursor()).toMatchObject({ next: 2, state: 'complete' });
+  });
+
+  it('does not split a window on a guest panic', async () => {
+    const limits: number[] = [];
+    mockView.mockImplementation(
+      async (
+        _dao: string,
+        method: string,
+        args: { from_index?: number; limit?: number }
+      ) => {
+        if (method === 'get_last_proposal_id') return 2;
+        if (method === 'get_proposals') {
+          limits.push(args.limit ?? 0);
+          throw new Error(
+            'wasm execution failed with error: HostError(GuestPanic { panic_msg: "ERR_INTERNAL" })'
+          );
+        }
+        throw new Error(`unexpected ${method}`);
+      }
+    );
+
+    await expect(
+      runDaoProposalFleetBackfill({
+        daoAccountIds: [DAO],
+        queue: createFleetQueue(2),
+        sleep: async () => undefined,
+      })
+    ).rejects.toThrow(/ERR_INTERNAL/);
+
+    expect(limits).toEqual([2]);
+    expect(cursor()).toMatchObject({ next: 0, state: 'error' });
+    expect(snapshots.size).toBe(0);
+  });
+
   it('does not advance the cursor when a window fails to commit', async () => {
     failProposalId = 1;
     mockView.mockImplementation(async (_dao: string, method: string) => {

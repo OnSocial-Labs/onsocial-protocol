@@ -241,6 +241,6 @@ describe('proposal backfill through the RPC client', () => {
 
     expect(cursors.get(DAO)).toMatchObject({ next: 0, state: 'error' });
     expect(snapshots.size).toBe(0);
-    expect(limits).toContain(1);
+    expect(limits).toEqual([4]);
   });
 });
