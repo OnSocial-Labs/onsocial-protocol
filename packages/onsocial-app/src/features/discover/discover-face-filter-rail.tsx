@@ -6,7 +6,6 @@ import {
   type DiscoverFaceFilter,
 } from '@onsocial/sdk';
 import { ChoiceDrawer, type ChoiceOption } from '@onsocial/ui';
-import { OsChipRail } from '@/components/os/os-chip-rail';
 import { useDiscoverPanel } from '@/features/discover/discover-panel-context';
 import {
   buildDiscoverCraftChoiceOptions,
@@ -83,55 +82,57 @@ export function DiscoverFaceFilterRail() {
 
   return (
     <>
-      <div className="discover-face-filter-rail">
-        <OsChipRail
-          variant="browse"
-          ariaLabel="Filter profiles"
-          items={FACE_ITEMS}
-          value={face}
-          onValueChange={setFace}
-          tabIdFor={(id) => `discover-face-tab-${id}`}
-          ariaControls="discover-panel-profiles"
-        />
-        {showCraft ? (
-          <div
-            className="discover-tab-bar discover-tab-bar--browse"
-            role="group"
-            aria-label="Craft"
-          >
-            <div className="discover-tab-bar-scroller os-scrollbar-none">
+      {/*
+        One wrapping chip flow: face tabs + Industry/Craft as peers so the
+        modifier sits beside Hiring when the line still has room.
+      */}
+      <div className="discover-face-filter-rail discover-tab-bar discover-tab-bar--browse">
+        <div
+          role="tablist"
+          aria-label="Filter profiles"
+          className="discover-face-filter-tabs"
+        >
+          {FACE_ITEMS.map((item) => {
+            const selected = face === item.id;
+            return (
               <button
+                key={item.id}
                 type="button"
-                className={craft ? 'is-active' : undefined}
-                aria-pressed={Boolean(craft)}
-                aria-haspopup="dialog"
-                aria-expanded={craftOpen}
-                onClick={() => setCraftOpen(true)}
+                role="tab"
+                id={`discover-face-tab-${item.id}`}
+                aria-controls="discover-panel-profiles"
+                aria-selected={selected}
+                className={selected ? 'is-active' : undefined}
+                onClick={() => setFace(item.id)}
               >
-                {craftLabel || 'Craft'}
+                {item.label}
               </button>
-            </div>
-          </div>
+            );
+          })}
+        </div>
+        {showCraft ? (
+          <button
+            type="button"
+            className={craft ? 'is-active' : undefined}
+            aria-pressed={Boolean(craft)}
+            aria-haspopup="dialog"
+            aria-expanded={craftOpen}
+            onClick={() => setCraftOpen(true)}
+          >
+            {craftLabel || 'Craft'}
+          </button>
         ) : null}
         {showIndustry ? (
-          <div
-            className="discover-tab-bar discover-tab-bar--browse"
-            role="group"
-            aria-label="Industry"
+          <button
+            type="button"
+            className={industry ? 'is-active' : undefined}
+            aria-pressed={Boolean(industry)}
+            aria-haspopup="dialog"
+            aria-expanded={industryOpen}
+            onClick={() => setIndustryOpen(true)}
           >
-            <div className="discover-tab-bar-scroller os-scrollbar-none">
-              <button
-                type="button"
-                className={industry ? 'is-active' : undefined}
-                aria-pressed={Boolean(industry)}
-                aria-haspopup="dialog"
-                aria-expanded={industryOpen}
-                onClick={() => setIndustryOpen(true)}
-              >
-                {industry || 'Industry'}
-              </button>
-            </div>
-          </div>
+            {industry || 'Industry'}
+          </button>
         ) : null}
       </div>
       {showCraft ? (
