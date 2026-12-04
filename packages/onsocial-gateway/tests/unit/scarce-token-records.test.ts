@@ -53,6 +53,33 @@ describe('resolveScarceTokenRecords', () => {
     expect(records.get('drop:1')?.ownerId).toBe('second.testnet');
   });
 
+  it('keeps the later owner when wide heights differ only in the last digit', () => {
+    const earlier = '12400000000000000000000000';
+    const later = '12400000000000000000000001';
+    const records = resolveScarceTokenRecords(
+      [
+        event({
+          id: 'b',
+          blockHeight: earlier,
+          eventType: 'SCARCE_UPDATE',
+          operation: 'transfer',
+          tokenId: 'drop:1',
+          receiverId: 'first.testnet',
+        }),
+        event({
+          id: 'a',
+          blockHeight: later,
+          eventType: 'SCARCE_UPDATE',
+          operation: 'transfer',
+          tokenId: 'drop:1',
+          receiverId: 'second.testnet',
+        }),
+      ],
+      ['drop:1']
+    );
+    expect(records.get('drop:1')?.ownerId).toBe('second.testnet');
+  });
+
   it('orders string heights with different digit lengths', () => {
     const records = resolveScarceTokenRecords(
       [
