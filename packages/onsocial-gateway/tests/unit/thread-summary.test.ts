@@ -415,7 +415,9 @@ describe('summarizeThread', () => {
   it('maps empty model content (reasoning burned the budget) to summary_failed', async () => {
     const near: NearAiClient = {
       async complete() {
-        throw new Error('NEAR AI returned empty content (finish_reason=length)');
+        throw new Error(
+          'NEAR AI returned empty content (finish_reason=length)'
+        );
       },
     };
     const result = await summarizeThread('alice.near', 'root', {
