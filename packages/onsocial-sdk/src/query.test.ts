@@ -2592,13 +2592,13 @@ describe('QueryModule', () => {
           accountId: 'carol.near',
           repostId: 'r1',
           groupId: null,
-          blockTimestamp: 1720000000000000000,
+          blockTimestamp: '1720000000000000000',
         },
         {
           accountId: 'dan.near',
           repostId: 'r2',
           groupId: null,
-          blockTimestamp: 1710000000000000000,
+          blockTimestamp: '1710000000000000000',
         },
       ]);
 

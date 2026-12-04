@@ -1,5 +1,6 @@
 'use client';
 
+import { compareHasuraInt, indexerTimestampMs } from '@onsocial/sdk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlaceScroll } from '@/hooks/use-place-scroll';
 import { useSearchDraft } from '@/hooks/use-search-draft';
@@ -1531,15 +1532,13 @@ export function MarketPagePanel({
       (item) =>
         item.kind === 'auction' &&
         item.expiresAtNs != null &&
-        Number.isFinite(item.expiresAtNs) &&
-        item.expiresAtNs > 0
+        compareHasuraInt(item.expiresAtNs, 0) > 0
     ) ||
     owned.some(
       (item) =>
         item.listingKind === 'auction' &&
         item.expiresAtNs != null &&
-        Number.isFinite(item.expiresAtNs) &&
-        item.expiresAtNs > 0
+        compareHasuraInt(item.expiresAtNs, 0) > 0
     );
 
   useEffect(() => {
@@ -1590,8 +1589,8 @@ export function MarketPagePanel({
           ...(item.postHref ? { postHref: item.postHref } : {}),
           ...(item.playable ? { playable: item.playable } : {}),
           ...(item.playables?.length ? { playables: item.playables } : {}),
-          ...(item.blockTimestamp > 0
-            ? { listedAtMs: item.blockTimestamp }
+          ...(indexerTimestampMs(item.blockTimestamp) > 0
+            ? { listedAtMs: indexerTimestampMs(item.blockTimestamp) }
             : {}),
         });
         return;
@@ -1616,8 +1615,8 @@ export function MarketPagePanel({
           ...(item.postHref ? { postHref: item.postHref } : {}),
           ...(item.playable ? { playable: item.playable } : {}),
           ...(item.playables?.length ? { playables: item.playables } : {}),
-          ...(item.blockTimestamp > 0
-            ? { listedAtMs: item.blockTimestamp }
+          ...(indexerTimestampMs(item.blockTimestamp) > 0
+            ? { listedAtMs: indexerTimestampMs(item.blockTimestamp) }
             : {}),
           alreadyOwnsEdition: alreadyOwns,
           ...(viewerOfferNear ? { viewerOfferNear } : {}),
@@ -1643,7 +1642,9 @@ export function MarketPagePanel({
         ...(item.postHref ? { postHref: item.postHref } : {}),
         ...(item.playable ? { playable: item.playable } : {}),
         ...(item.playables?.length ? { playables: item.playables } : {}),
-        ...(item.blockTimestamp > 0 ? { listedAtMs: item.blockTimestamp } : {}),
+        ...(indexerTimestampMs(item.blockTimestamp) > 0
+          ? { listedAtMs: indexerTimestampMs(item.blockTimestamp) }
+          : {}),
         alreadyOwnsEdition: alreadyOwns,
         ...(viewerOfferNear ? { viewerOfferNear } : {}),
       });

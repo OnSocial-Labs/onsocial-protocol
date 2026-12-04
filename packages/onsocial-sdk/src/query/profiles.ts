@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
+import { hasuraFloat, hasuraTimestamp } from './hasura-numeric.js';
 import type { StandingListItem } from './standings.js';
 import {
   parseProfileKind,
@@ -27,9 +28,9 @@ export interface ProfileSearchRow {
   mutualStandingCount: number;
   endorsementsReceivedCount: number;
   endorsementsGivenCount: number;
-  firstProfileTimestamp: number | null;
+  firstProfileTimestamp: string | number | null;
   lastProfileBlock: number;
-  lastProfileTimestamp: number;
+  lastProfileTimestamp: string | number;
   lastActivityBlock: number;
   /** Soft Discover rank = reputation × confidence (from profile_discover). */
   discoverScore?: number;
@@ -157,7 +158,7 @@ export interface ProfileDiscoverStandingRow {
   accountId: string;
   targetAccount: string;
   since: number | null;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface ProfileDiscoverViewerContext {
@@ -384,10 +385,13 @@ function mapDiscoverRows(
     offerCount:
       row.offerCount == null ? undefined : Number(row.offerCount) || 0,
     discoverScore:
-      row.discoverScore == null ? undefined : Number(row.discoverScore),
-    reputation: row.reputation == null ? undefined : Number(row.reputation),
+      row.discoverScore == null ? undefined : hasuraFloat(row.discoverScore),
+    reputation:
+      row.reputation == null ? undefined : hasuraFloat(row.reputation),
     confidenceScore:
-      row.confidenceScore == null ? undefined : Number(row.confidenceScore),
+      row.confidenceScore == null
+        ? undefined
+        : hasuraFloat(row.confidenceScore),
   }));
 }
 
@@ -397,14 +401,14 @@ function mapOutgoingStandingRows(
     targetAccount: string;
     value: string | null;
     blockHeight: number;
-    blockTimestamp: number;
+    blockTimestamp: string | number;
   }>
 ): ProfileDiscoverStandingRow[] {
   return rows.map((row) => ({
     accountId: row.accountId,
     targetAccount: row.targetAccount,
     since: parseStandingSince(row.value),
-    blockTimestamp: Number(row.blockTimestamp) || 0,
+    blockTimestamp: hasuraTimestamp(row.blockTimestamp),
   }));
 }
 
@@ -426,7 +430,7 @@ export class ProfilesQuery {
         field: string;
         value: string;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
         operation: string;
       }>;
     }>({
@@ -813,21 +817,21 @@ export class ProfilesQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
       outgoingPreview: Array<{
         accountId: string;
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
       mutualPreview: Array<{
         accountId: string;
         mutualAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
       viewerToSubject: Array<{ accountId: string }>;
       subjectToViewer: Array<{ accountId: string }>;
@@ -940,13 +944,13 @@ export class ProfilesQuery {
       targetAccount: string;
       value: string | null;
       blockHeight: number;
-      blockTimestamp: number;
+      blockTimestamp: string | number;
     }): StandingListItem => ({
       accountId: row.accountId,
       targetAccount: row.targetAccount,
       since: parseStandingSince(row.value),
       blockHeight: Number(row.blockHeight) || 0,
-      blockTimestamp: Number(row.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(row.blockTimestamp),
     });
 
     const incoming = (res.data?.incomingPreview ?? []).map(mapStandingRow);
@@ -956,7 +960,7 @@ export class ProfilesQuery {
       targetAccount: row.accountId,
       since: parseStandingSince(row.value),
       blockHeight: Number(row.blockHeight) || 0,
-      blockTimestamp: Number(row.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(row.blockTimestamp),
     }));
 
     const peerAccountIds = [
@@ -1025,7 +1029,7 @@ export class ProfilesQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
       viewerIncoming: Array<{ accountId: string }>;
       viewerEndorsements: Array<{ issuer: string }>;

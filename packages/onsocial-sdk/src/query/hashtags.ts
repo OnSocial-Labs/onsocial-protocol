@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
+import { hasuraTimestamp } from './hasura-numeric.js';
 import type { HashtagCount } from './types.js';
 
 export class HashtagsQuery {
@@ -50,7 +51,7 @@ export class HashtagsQuery {
         postHashtags: Array<{
           hashtag: string;
           blockHeight: number;
-          blockTimestamp: number;
+          blockTimestamp: string | number;
         }>;
       }>({
         query: `query RecentHashtagMentions($limit: Int!) {
@@ -70,7 +71,7 @@ export class HashtagsQuery {
           hashtag,
           postCount: 0,
           lastBlock: Number(row.blockHeight) || 0,
-          lastTimestamp: Number(row.blockTimestamp) || 0,
+          lastTimestamp: hasuraTimestamp(row.blockTimestamp),
         });
         if (out.length >= limit) break;
       }

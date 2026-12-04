@@ -46,6 +46,7 @@ import type { HttpClient } from '../internal/http.js';
 import type { GraphQLRequest, GraphQLResponse, QueryLimits } from '../types.js';
 
 import { GraphQLValidationError } from './_shared.js';
+import { coerceHasuraResponse } from './hasura-numeric.js';
 
 import { FeedQuery } from './feed.js';
 import { ThreadsQuery } from './threads.js';
@@ -278,6 +279,9 @@ export class QueryModule {
         .map((e) => e.message ?? 'unknown error')
         .join('; ');
       throw new GraphQLValidationError(messages, res.errors);
+    }
+    if (res.data != null) {
+      res.data = coerceHasuraResponse(res.data);
     }
     return res;
   }

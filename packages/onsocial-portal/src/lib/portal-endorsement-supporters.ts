@@ -15,7 +15,7 @@ export interface PortalEndorsementSupporterSummary {
   kind?: ProfileKind | null;
   totalAmountYocto: string;
   spendCount: number;
-  latestSupportAt: number | null;
+  latestSupportAt: string | number | null;
   viewerStanding: boolean;
   theyStandWithViewer: boolean;
 }

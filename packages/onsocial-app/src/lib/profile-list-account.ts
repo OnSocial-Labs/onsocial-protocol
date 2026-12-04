@@ -52,7 +52,7 @@ export interface ProfileListAccount {
   viewerEndorsed: boolean;
   moodId?: PageMoodId;
   standingSince?: number | null;
-  standingBlockTimestamp?: number | null;
+  standingBlockTimestamp?: string | number | null;
   /** False for ledger-injected rows until API enrichment lands. */
   rowHydrated?: boolean;
   /** Server/client hint that this peer is a DAO org. */

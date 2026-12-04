@@ -18,6 +18,7 @@
 // (sink-maintained). Buy/bid still verify against the scarces contract.
 // ---------------------------------------------------------------------------
 
+import { compareHasuraInt, hasuraIntegerString } from './hasura-numeric.js';
 import type { QueryModule } from './index.js';
 import { escapeLike } from './raw.js';
 
@@ -42,7 +43,7 @@ export interface ScarcesEventRow {
   /** Account that signed the originating tx. */
   author: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 
   // ── Identity / routing ─────────────────────────────────────────────────
   tokenId: string | null;
@@ -81,7 +82,7 @@ export interface ScarcesEventRow {
   // ── Auction-specific ───────────────────────────────────────────────────
   reservePrice: string | null;
   buyNowPrice: string | null;
-  expiresAt: number | null;
+  expiresAt: string | number | null;
 
   // ── Misc ───────────────────────────────────────────────────────────────
   reason: string | null;
@@ -115,7 +116,7 @@ export interface ScarcesActiveListingRow {
   remaining: number | null;
   mintedCount: number | null;
   /** Nanoseconds, when known. */
-  expiresAt: number | null;
+  expiresAt: string | number | null;
   title: string | null;
   media: string | null;
   sourcePostPath: string | null;
@@ -126,9 +127,9 @@ export interface ScarcesActiveListingRow {
   audioFormat: string | null;
   facets: string[] | null;
   listedBlockHeight: number;
-  listedBlockTimestamp: number;
+  listedBlockTimestamp: string | number;
   updatedBlockHeight: number;
-  updatedBlockTimestamp: number;
+  updatedBlockTimestamp: string | number;
   /** Seller face when Hasura nests `profile_search` on `seller_id`. */
   sellerProfile?: ScarcesCatalogProfile | null;
 }
@@ -180,10 +181,10 @@ export interface ScarcesCollectionCurrentRow {
   totalSupply: number;
   mintedCount: number;
   remaining: number;
-  /** Nanoseconds when set. */
-  startTime: number | null;
-  endTime: number | null;
-  createdAt: number | null;
+  /** Nanoseconds when set. JSON number or digit string. */
+  startTime: string | number | null;
+  endTime: string | number | null;
+  createdAt: string | number | null;
   mintMode: string | null;
   maxPerWallet: number | null;
   paused: boolean;
@@ -207,9 +208,9 @@ export interface ScarcesCollectionCurrentRow {
   extraJson: string | null;
   royaltyJson: string | null;
   createdBlockHeight: number;
-  createdBlockTimestamp: number;
+  createdBlockTimestamp: string | number;
   updatedBlockHeight: number;
-  updatedBlockTimestamp: number;
+  updatedBlockTimestamp: string | number;
   /** Creator face when Hasura nests `profile_search` on `creator_id`. */
   creatorProfile?: ScarcesCatalogProfile | null;
 }
@@ -261,8 +262,8 @@ export interface ScarcesOwnedTokenRow {
   burned: boolean;
   collectionId: string | null;
   appId: string | null;
-  mintedBlockTimestamp: number | null;
-  updatedBlockTimestamp: number;
+  mintedBlockTimestamp: string | number | null;
+  updatedBlockTimestamp: string | number;
 }
 
 const SCARCES_OWNED_TOKEN_FIELDS = `
@@ -285,11 +286,11 @@ export interface ScarcesActiveOfferRow {
   /** Offer amount in yoctoNEAR. */
   amount: string;
   /** Nanoseconds, when set. */
-  expiresAt: number | null;
+  expiresAt: string | number | null;
   createdBlockHeight: number;
-  createdBlockTimestamp: number;
+  createdBlockTimestamp: string | number;
   updatedBlockHeight: number;
-  updatedBlockTimestamp: number;
+  updatedBlockTimestamp: string | number;
 }
 
 const SCARCES_ACTIVE_OFFER_FIELDS = `
@@ -664,7 +665,7 @@ export class ScarcesQuery {
       }),
     ]);
     return [...native, ...lazy]
-      .sort((a, b) => b.blockTimestamp - a.blockTimestamp)
+      .sort((a, b) => compareHasuraInt(b.blockTimestamp, a.blockTimestamp))
       .slice(0, limit);
   }
 
@@ -702,7 +703,8 @@ export class ScarcesQuery {
     return [...native, ...lazy, ...collection, ...offers]
       .sort(
         (a, b) =>
-          b.blockTimestamp - a.blockTimestamp || b.blockHeight - a.blockHeight
+          compareHasuraInt(b.blockTimestamp, a.blockTimestamp) ||
+          compareHasuraInt(b.blockHeight, a.blockHeight)
       )
       .slice(0, limit);
   }
@@ -1331,7 +1333,7 @@ export class ScarcesQuery {
       appId: string | null;
       salesCount: number;
       salesVolume: string;
-      lastSaleTimestamp: number | null;
+      lastSaleTimestamp: string | number | null;
     }>
   > {
     const limit = opts.limit ?? 40;
@@ -1342,7 +1344,7 @@ export class ScarcesQuery {
         appId: string | null;
         salesCount: number;
         salesVolume: string | number;
-        lastSaleTimestamp: number | null;
+        lastSaleTimestamp: string | number | null;
       }>;
     }>({
       query: `query ScarcesCollectionsTradeStats($limit: Int!, $offset: Int!) {
@@ -1364,7 +1366,7 @@ export class ScarcesQuery {
       collectionId: row.collectionId,
       appId: row.appId,
       salesCount: Number(row.salesCount) || 0,
-      salesVolume: String(row.salesVolume ?? '0'),
+      salesVolume: hasuraIntegerString(row.salesVolume) ?? '0',
       lastSaleTimestamp: row.lastSaleTimestamp,
     }));
   }
@@ -1379,7 +1381,7 @@ export class ScarcesQuery {
       appId: string | null;
       salesCount: number;
       salesVolume: string;
-      lastSaleTimestamp: number | null;
+      lastSaleTimestamp: string | number | null;
     }>
   > {
     const ids = [
@@ -1394,7 +1396,7 @@ export class ScarcesQuery {
         appId: string | null;
         salesCount: number;
         salesVolume: string | number;
-        lastSaleTimestamp: number | null;
+        lastSaleTimestamp: string | number | null;
       }>;
     }>({
       query: `query ScarcesCollectionsTradeStatsByIds($ids: [String!]!) {
@@ -1412,7 +1414,7 @@ export class ScarcesQuery {
       collectionId: row.collectionId,
       appId: row.appId,
       salesCount: Number(row.salesCount) || 0,
-      salesVolume: String(row.salesVolume ?? '0'),
+      salesVolume: hasuraIntegerString(row.salesVolume) ?? '0',
       lastSaleTimestamp: row.lastSaleTimestamp,
     }));
   }

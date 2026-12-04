@@ -1,3 +1,4 @@
+import { coerceHasuraResponse, compareHasuraInt } from '@onsocial/sdk';
 import { config } from '../../config/index.js';
 
 const OVERVIEW_CACHE_TTL_MS = 60_000;
@@ -427,7 +428,9 @@ function buildRecentEvents(
     .flatMap(({ stream, rows }) =>
       (rows ?? []).map((row) => toEventSummary(stream, row))
     )
-    .sort((left, right) => right.blockHeight - left.blockHeight)
+    .sort((left, right) =>
+      compareHasuraInt(right.blockHeight, left.blockHeight)
+    )
     .slice(0, limit);
 }
 
@@ -649,7 +652,7 @@ async function queryAnalyticsOverview(
     throw new Error('Hasura returned no data');
   }
 
-  return body.data;
+  return coerceHasuraResponse(body.data);
 }
 
 async function queryAnalyticsDetail<T>(
@@ -692,7 +695,7 @@ async function queryAnalyticsDetail<T>(
     throw new Error('Hasura returned no data');
   }
 
-  return body.data;
+  return coerceHasuraResponse(body.data);
 }
 
 function buildAccountDrilldownQuery(accountId: string, limit: number): string {

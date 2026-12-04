@@ -1,3 +1,4 @@
+import { compareHasuraInt, indexerTimestampMs } from '@onsocial/sdk';
 import {
   formatSocialFutureStamp,
   normalizeSocialTimestamp,
@@ -16,8 +17,8 @@ export interface ScarceTokenOffer {
   buyerId: string;
   amountYocto: string;
   amountNear: string;
-  expiresAtNs: number | null;
-  createdAtNs: number;
+  expiresAtNs: string | number | null;
+  createdAtNs: string | number;
 }
 
 /** Per-token rollup from open offers catalog (or empty if none). */
@@ -33,8 +34,8 @@ export interface MyOpenTokenOffer {
   tokenId: string;
   amountYocto: string;
   amountNear: string;
-  expiresAtNs: number | null;
-  createdAtNs?: number | null;
+  expiresAtNs: string | number | null;
+  createdAtNs?: string | number | null;
 }
 
 /**
@@ -42,10 +43,15 @@ export interface MyOpenTokenOffer {
  * A deadline is `Ends …`. Otherwise the stamp is when it was made, with no extra word.
  */
 export function offerListClock(
-  offer: { createdAtNs?: number | null; expiresAtNs?: number | null },
+  offer: {
+    createdAtNs?: string | number | null;
+    expiresAtNs?: string | number | null;
+  },
   nowMs = Date.now()
 ): { label: string; atMs: number } | null {
-  const expiresMs = normalizeSocialTimestamp(offer.expiresAtNs);
+  const expiresMs = normalizeSocialTimestamp(
+    indexerTimestampMs(offer.expiresAtNs)
+  );
   if (expiresMs != null && expiresMs > nowMs) {
     const rel = formatSocialFutureStamp(expiresMs, nowMs);
     if (!rel) return null;
@@ -54,7 +60,9 @@ export function offerListClock(
       atMs: expiresMs,
     };
   }
-  const createdMs = normalizeSocialTimestamp(offer.createdAtNs);
+  const createdMs = normalizeSocialTimestamp(
+    indexerTimestampMs(offer.createdAtNs)
+  );
   if (createdMs == null) return null;
   const label = formatMarketRelativeTime(createdMs, nowMs);
   return label ? { label, atMs: createdMs } : null;
@@ -103,12 +111,19 @@ function sortOffersByAmount(offers: ScarceTokenOffer[]): ScarceTokenOffer[] {
     const diff = BigInt(b.amountYocto) - BigInt(a.amountYocto);
     if (diff > 0n) return 1;
     if (diff < 0n) return -1;
-    return b.createdAtNs - a.createdAtNs;
+    return compareHasuraInt(b.createdAtNs, a.createdAtNs);
   });
 }
 
-function isExpired(expiresAtNs: number | null, nowNs: number): boolean {
-  return expiresAtNs != null && expiresAtNs > 0 && expiresAtNs <= nowNs;
+function isExpired(
+  expiresAtNs: string | number | null,
+  nowNs: number
+): boolean {
+  return (
+    expiresAtNs != null &&
+    compareHasuraInt(expiresAtNs, 0) > 0 &&
+    compareHasuraInt(expiresAtNs, nowNs) <= 0
+  );
 }
 
 export async function fetchOfferFromBuyer(
@@ -174,7 +189,10 @@ async function fetchOffersForTokenViaCatalog(
         buyerId: row.buyerId.trim(),
         amountYocto: row.amount,
         amountNear: yoctoToNear(row.amount),
-        expiresAtNs: row.expiresAt && row.expiresAt > 0 ? row.expiresAt : null,
+        expiresAtNs:
+          row.expiresAt != null && compareHasuraInt(row.expiresAt, 0) > 0
+            ? row.expiresAt
+            : null,
         createdAtNs: row.createdBlockTimestamp || 0,
       }));
     return sortOffersByAmount(offers);
@@ -295,7 +313,10 @@ export async function fetchOfferSummariesByTokenIds(
         buyerId,
         amountYocto: amount,
         amountNear: yoctoToNear(amount),
-        expiresAtNs: row.expiresAt && row.expiresAt > 0 ? row.expiresAt : null,
+        expiresAtNs:
+          row.expiresAt != null && compareHasuraInt(row.expiresAt, 0) > 0
+            ? row.expiresAt
+            : null,
         createdAtNs: row.createdBlockTimestamp || 0,
       });
       byToken.set(tokenId, list);
@@ -332,7 +353,10 @@ export async function fetchMyOpenTokenOffers(
         tokenId: row.tokenId!.trim(),
         amountYocto: row.amount,
         amountNear: yoctoToNear(row.amount),
-        expiresAtNs: row.expiresAt && row.expiresAt > 0 ? row.expiresAt : null,
+        expiresAtNs:
+          row.expiresAt != null && compareHasuraInt(row.expiresAt, 0) > 0
+            ? row.expiresAt
+            : null,
         createdAtNs: row.createdBlockTimestamp || 0,
       }))
       .sort((a, b) => {

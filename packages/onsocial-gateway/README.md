@@ -29,23 +29,23 @@ Tiers come from **Revolut subscriptions** (or admin wallets → `service`), not 
 
 ## Surfaces (selection)
 
-| Area          | Paths              | Role                                         |
-| ------------- | ------------------ | -------------------------------------------- |
-| Auth          | `/auth/*`          | NEAR signature → JWT; refresh; me; tier      |
-| Graph         | `/graph/*`         | Hasura GraphQL proxy + health                |
-| Storage       | `/storage/*`       | IPFS upload / fetch (Lighthouse)             |
-| Relay         | `/relay/*`         | Submit / meta-tx / status                    |
-| Compose       | `/compose/*`       | Scarces mint, listings, collections, preview |
-| Notifications | `/notifications/*` | List / read / rules; worker fans out events  |
-| Webhooks      | `/webhooks/*`      | Outbound delivery                            |
-| Subscription  | `/subscription/*`  | Revolut billing plans                        |
-| Developer     | `/developer/*`     | OnAPI / developer tooling                    |
-| RPC           | `POST /v1/rpc`     | NEAR JSON-RPC. Same OnAPI key and minute cap |
-| Analytics     | `/analytics/*`     | Usage metrics                                |
+| Area          | Paths              | Role                                                                                                                                        |
+| ------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth          | `/auth/*`          | NEAR signature → JWT; refresh; me; tier                                                                                                     |
+| Graph         | `/graph/*`         | Indexer GraphQL proxy and health. `/graph/query` returns the raw JSON, so `bigint` and `numeric` are strings while numeric stringify is on. |
+| Storage       | `/storage/*`       | IPFS upload / fetch (Lighthouse)                                                                                                            |
+| Relay         | `/relay/*`         | Submit / meta-tx / status                                                                                                                   |
+| Compose       | `/compose/*`       | Scarces mint, listings, collections, preview                                                                                                |
+| Notifications | `/notifications/*` | List / read / rules; worker fans out events                                                                                                 |
+| Webhooks      | `/webhooks/*`      | Outbound delivery                                                                                                                           |
+| Subscription  | `/subscription/*`  | Revolut billing plans                                                                                                                       |
+| Developer     | `/developer/*`     | OnAPI / developer tooling                                                                                                                   |
+| RPC           | `POST /v1/rpc`     | NEAR JSON-RPC. Same OnAPI key and minute cap                                                                                                |
+| Analytics     | `/analytics/*`     | Usage metrics                                                                                                                               |
 
 `POST /v1/rpc` takes one JSON-RPC object and the same OnAPI key as GraphQL (`x-api-key: onsocial_…`, or a session JWT). It spends the tier's minute cap. A free key can read or broadcast any recent account on the gateway's network. A request that pins `block_id` or `block_hash` is archival and requires Pro, Scale, or service. Reads try each configured provider in order. Broadcasts are not resent: each one is a single attempt on one provider. An upstream rate limit returns 429 with Retry-After. Clients retry broadcasts with backoff.
 
-Prefer the [@onsocial/sdk](../onsocial-sdk) over calling these routes raw.
+Prefer the [@onsocial/sdk](../onsocial-sdk) over calling these routes raw. The SDK reads indexer numbers as `string | number`. To serve JSON numbers again, set `HASURA_GRAPHQL_STRINGIFY_NUMERIC_TYPES` to `"false"` (or remove it) on the indexer service and recreate that service. No database change. Flip the engine back before reverting the SDK. Details are in the SDK changelog.
 
 ## Auth flow
 

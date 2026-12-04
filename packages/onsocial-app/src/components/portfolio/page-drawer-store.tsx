@@ -1,5 +1,6 @@
 'use client';
 
+import { indexerTimestampMs } from '@onsocial/sdk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -368,8 +369,8 @@ export function PageDrawerStoreList({
           ...(item.postHref ? { postHref: item.postHref } : {}),
           ...(item.playable ? { playable: item.playable } : {}),
           ...(item.playables?.length ? { playables: item.playables } : {}),
-          ...(item.blockTimestamp > 0
-            ? { listedAtMs: item.blockTimestamp }
+          ...(indexerTimestampMs(item.blockTimestamp) > 0
+            ? { listedAtMs: indexerTimestampMs(item.blockTimestamp) }
             : {}),
         });
         return;
@@ -393,8 +394,8 @@ export function PageDrawerStoreList({
           ...(item.postHref ? { postHref: item.postHref } : {}),
           ...(item.playable ? { playable: item.playable } : {}),
           ...(item.playables?.length ? { playables: item.playables } : {}),
-          ...(item.blockTimestamp > 0
-            ? { listedAtMs: item.blockTimestamp }
+          ...(indexerTimestampMs(item.blockTimestamp) > 0
+            ? { listedAtMs: indexerTimestampMs(item.blockTimestamp) }
             : {}),
         });
         return;
@@ -417,7 +418,9 @@ export function PageDrawerStoreList({
         ...(item.postHref ? { postHref: item.postHref } : {}),
         ...(item.playable ? { playable: item.playable } : {}),
         ...(item.playables?.length ? { playables: item.playables } : {}),
-        ...(item.blockTimestamp > 0 ? { listedAtMs: item.blockTimestamp } : {}),
+        ...(indexerTimestampMs(item.blockTimestamp) > 0
+          ? { listedAtMs: indexerTimestampMs(item.blockTimestamp) }
+          : {}),
       });
     },
     [viewerAccountId]

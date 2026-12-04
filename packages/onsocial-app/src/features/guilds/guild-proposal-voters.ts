@@ -3,7 +3,7 @@ import type { GovernanceEventRow, GroupMemberRow } from '@onsocial/sdk';
 export interface GuildProposalVoteEntry {
   voter: string;
   approve: boolean;
-  votedAt: number | null;
+  votedAt: string | number | null;
 }
 
 /**

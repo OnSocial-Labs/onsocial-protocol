@@ -14,6 +14,7 @@ import {
 } from 'react';
 import Link from 'next/link';
 import {
+  indexerTimestampMs,
   postContentPath,
   type PostRow,
   type PostScarceEmbed,
@@ -845,10 +846,7 @@ function PostCardImpl({
   });
   const scarceCtaLive = scarceCtaPhase === 'live';
   const scarceCtaSeat = scarceCtaPhase === 'pending';
-  const articleIssuedAt =
-    typeof post.blockTimestamp === 'number'
-      ? post.blockTimestamp
-      : Number(post.blockTimestamp) || 0;
+  const articleIssuedAt = indexerTimestampMs(post.blockTimestamp);
   const postAudio = postScarceAudio(post);
   const postPlayables: ScarcePlayableMedia[] = postAudio?.url
     ? [

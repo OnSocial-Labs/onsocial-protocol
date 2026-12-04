@@ -31,7 +31,7 @@ export interface GovernanceEventRow {
   groupId: string | null;
   /** Block this event was indexed at. */
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 
   // ── Proposal fields ────────────────────────────────────────────────────
   proposalId: string | null;
@@ -41,8 +41,8 @@ export interface GovernanceEventRow {
   title: string | null;
   description: string | null;
   autoVote: boolean | null;
-  createdAt: number | null;
-  expiresAt: number | null;
+  createdAt: string | number | null;
+  expiresAt: string | number | null;
   lockedMemberCount: number | null;
   lockedDeposit: string | null;
 
@@ -54,7 +54,7 @@ export interface GovernanceEventRow {
   totalVotes: number | null;
   shouldExecute: boolean | null;
   shouldReject: boolean | null;
-  votedAt: number | null;
+  votedAt: string | number | null;
 
   // ── Member / role fields ───────────────────────────────────────────────
   memberId: string | null;

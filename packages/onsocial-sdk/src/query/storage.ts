@@ -16,7 +16,7 @@ export interface StorageEventRow {
   targetId: string;
   amount: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   groupId: string | null;
   poolId: string | null;
   reason: string | null;

@@ -1,5 +1,5 @@
 import type { EndorsementListItem } from '@onsocial/sdk';
-import { normalizeEndorsementTopic } from '@onsocial/sdk';
+import { indexerTimestampMs, normalizeEndorsementTopic } from '@onsocial/sdk';
 import { formatNearAccountDisplayName } from '@onsocial/ui';
 import type { EndorsementsMode } from '@/lib/endorsements-panel-data';
 import { formatRelativePostTimestamp } from '@/lib/post-display';
@@ -40,11 +40,8 @@ export function endorsementTopicKey(topic?: string | null): string {
 export function endorsementTimestampMs(
   item: Pick<EndorsementListItem, 'blockTimestamp' | 'since'>
 ): number | null {
-  const raw = item.blockTimestamp || item.since;
-  if (!raw || !Number.isFinite(raw) || raw <= 0) return null;
-  if (raw > 1_000_000_000_000_000) return Math.floor(raw / 1_000_000);
-  if (raw < 1_000_000_000_000) return raw * 1000;
-  return raw;
+  const ms = indexerTimestampMs(item.blockTimestamp || item.since || 0);
+  return ms > 0 ? ms : null;
 }
 
 export function formatEndorsementTime(

@@ -5,6 +5,7 @@
 
 import { sortAccountJobs } from '../builders/jobs.js';
 import type { QueryModule } from './index.js';
+import { hasuraTimestamp, indexerTimestampMs } from './hasura-numeric.js';
 
 const JOB_SEARCH_FIELDS = `
   orgAccountId jobId title description url ends since
@@ -26,7 +27,7 @@ export interface JobSearchRow {
   orgAvatar: string | null;
   searchText?: string | null;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface JobSearchOptions {
@@ -56,15 +57,26 @@ function mapJobRow(row: Record<string, unknown>): JobSearchRow {
         ? row.description
         : null,
     url: typeof row.url === 'string' && row.url.trim() ? row.url : null,
-    ends: asNumber(row.ends),
-    since: row.since == null ? null : asNumber(row.since),
+    ends: indexerTimestampMs(
+      typeof row.ends === 'string' || typeof row.ends === 'number'
+        ? row.ends
+        : 0
+    ),
+    since:
+      row.since == null
+        ? null
+        : indexerTimestampMs(
+            typeof row.since === 'string' || typeof row.since === 'number'
+              ? row.since
+              : 0
+          ) || null,
     orgName: typeof row.orgName === 'string' ? row.orgName : null,
     orgKind: typeof row.orgKind === 'string' ? row.orgKind : null,
     orgIndustry: typeof row.orgIndustry === 'string' ? row.orgIndustry : null,
     orgAvatar: typeof row.orgAvatar === 'string' ? row.orgAvatar : null,
     searchText: typeof row.searchText === 'string' ? row.searchText : null,
     blockHeight: asNumber(row.blockHeight),
-    blockTimestamp: asNumber(row.blockTimestamp),
+    blockTimestamp: hasuraTimestamp(row.blockTimestamp),
   };
 }
 
@@ -115,7 +127,7 @@ function mapJobsCurrentRow(
     orgAvatar: null,
     searchText: null,
     blockHeight: asNumber(row.blockHeight),
-    blockTimestamp: asNumber(row.blockTimestamp),
+    blockTimestamp: hasuraTimestamp(row.blockTimestamp),
   };
 }
 

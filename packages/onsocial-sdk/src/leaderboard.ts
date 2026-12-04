@@ -3,6 +3,10 @@
  * Host apps own UI + BFF; keep formatters and field contracts here.
  */
 
+const MAX_SAFE_INTEGER_DIGITS = '9007199254740991';
+/** Extra digits so a wide ratio is not floored at two decimal places. */
+const PCT_RATIO_SCALE = 10n ** 13n;
+
 export type LeaderboardTrack = 'influence' | 'reputation' | 'earners';
 
 export const LEADERBOARD_TRACKS: {
@@ -307,7 +311,71 @@ export function reputationConfidenceLabel(
   };
 }
 
-export function pctOfLeader(
+function fitsSafeIntegerDigits(digits: string): boolean {
+  const body = digits.startsWith('-') ? digits.slice(1) : digits;
+  if (body.length < MAX_SAFE_INTEGER_DIGITS.length) return true;
+  if (body.length > MAX_SAFE_INTEGER_DIGITS.length) return false;
+  return body <= MAX_SAFE_INTEGER_DIGITS;
+}
+
+/**
+ * Digits for a bigint, a safe integer, or an unsigned digit string.
+ * Fractions and other text are null.
+ */
+function wholeNumberDigits(value: unknown): string | null {
+  if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || !Number.isInteger(value)) return null;
+    if (!Number.isSafeInteger(value)) return null;
+    return String(value);
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim().replace(/^\+/, '');
+  if (!/^\d+$/.test(trimmed)) return null;
+  return trimmed.replace(/^0+(?=\d)/, '');
+}
+
+function exceedsSafeWhole(value: unknown): boolean {
+  if (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    !Number.isSafeInteger(value)
+  ) {
+    return true;
+  }
+  const digits = wholeNumberDigits(value);
+  return digits != null && !fitsSafeIntegerDigits(digits);
+}
+
+function decimalRational(
+  value: string | number | bigint
+): { num: bigint; den: bigint } | null {
+  if (typeof value === 'bigint') return { num: value, den: 1n };
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    if (Number.isInteger(value)) {
+      return { num: BigInt(Math.trunc(value)), den: 1n };
+    }
+  }
+  const text = (typeof value === 'number' ? String(value) : value)
+    .trim()
+    .replace(/^\+/, '');
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text);
+  if (!match) return null;
+  const exp = match[4] != null ? Number.parseInt(match[4], 10) : 0;
+  const frac = match[3] ?? '';
+  const scale = frac.length - exp;
+  if (!Number.isSafeInteger(exp) || Math.abs(scale) > 10_000) return null;
+  const sign = match[1] === '-' ? -1n : 1n;
+  const digits = `${match[2] ?? '0'}${frac}`.replace(/^0+(?=\d)/, '') || '0';
+  const num = sign * BigInt(digits);
+  if (scale > 0) return { num, den: 10n ** BigInt(scale) };
+  if (scale < 0) return { num: num * 10n ** BigInt(-scale), den: 1n };
+  return { num, den: 1n };
+}
+
+function mainPctOfLeader(
   value: string | number,
   leader: string | number
 ): number {
@@ -315,6 +383,35 @@ export function pctOfLeader(
   const top = Number.parseFloat(String(leader));
   if (!Number.isFinite(n) || !Number.isFinite(top) || top <= 0) return 0;
   return Math.max(0, Math.min(100, (n / top) * 100));
+}
+
+/** Wide whole numbers only. Scale stays inside a safe integer for ratios ≤ 1. */
+function scaledPctOfLeader(
+  value: string | number,
+  leader: string | number
+): number | null {
+  const n = decimalRational(value);
+  const top = decimalRational(leader);
+  if (!n || !top || top.den <= 0n || n.den <= 0n) return null;
+  if (top.num <= 0n || n.num <= 0n) return 0;
+  const left = n.num * top.den;
+  const right = n.den * top.num;
+  if (right <= 0n) return null;
+  if (left >= right) return 100;
+  const scaled = (left * 100n * PCT_RATIO_SCALE) / right;
+  const result = Number(scaled) / 1e13;
+  return Number.isFinite(result) ? result : 0;
+}
+
+export function pctOfLeader(
+  value: string | number,
+  leader: string | number
+): number {
+  if (exceedsSafeWhole(value) || exceedsSafeWhole(leader)) {
+    const scaled = scaledPctOfLeader(value, leader);
+    if (scaled != null) return Math.max(0, Math.min(100, scaled));
+  }
+  return mainPctOfLeader(value, leader);
 }
 
 export function truncateAccountId(id: string, max = 20): string {
@@ -378,9 +475,12 @@ export function parseLeaderboardAmount(value: string | number): number {
   return Number.isFinite(amount) ? amount : 0;
 }
 
-export function isLeaderboardEarnerRanked(
-  entry: Pick<EarnerEntry, 'totalEarned'>
-): boolean {
+export function isLeaderboardEarnerRanked(entry: {
+  totalEarned: string | number | bigint;
+}): boolean {
+  const digits = wholeNumberDigits(entry.totalEarned);
+  if (digits != null) return BigInt(digits) > 0n;
+  if (typeof entry.totalEarned === 'bigint') return entry.totalEarned > 0n;
   return parseLeaderboardAmount(entry.totalEarned) > 0;
 }
 

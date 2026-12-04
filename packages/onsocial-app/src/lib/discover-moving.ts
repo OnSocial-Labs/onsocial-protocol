@@ -1,3 +1,4 @@
+import { indexerTimestampMs } from '@onsocial/sdk';
 import type {
   HashtagCount,
   PlaceCount,
@@ -125,7 +126,7 @@ export function firstPosterTimestamps(
   for (const row of items) {
     const id = row.accountId.trim();
     if (!id || out.has(id)) continue;
-    const ts = Number(row.blockTimestamp) || 0;
+    const ts = indexerTimestampMs(row.blockTimestamp);
     if (ts > 0) out.set(id, ts);
   }
   return out;
@@ -317,19 +318,19 @@ export function mergeMovingMentions(
       kind: 'topic' as const,
       id: row.hashtag,
       lastBlock: Number(row.lastBlock) || 0,
-      lastTimestamp: Number(row.lastTimestamp) || 0,
+      lastTimestamp: indexerTimestampMs(row.lastTimestamp),
     })),
     ...tickers.map((row) => ({
       kind: 'ticker' as const,
       id: row.ticker,
       lastBlock: Number(row.lastBlock) || 0,
-      lastTimestamp: Number(row.lastTimestamp) || 0,
+      lastTimestamp: indexerTimestampMs(row.lastTimestamp),
     })),
     ...places.map((row) => ({
       kind: 'place' as const,
       id: row.place,
       lastBlock: Number(row.lastBlock) || 0,
-      lastTimestamp: Number(row.lastTimestamp) || 0,
+      lastTimestamp: indexerTimestampMs(row.lastTimestamp),
     })),
   ];
   rows.sort(
@@ -426,7 +427,7 @@ export function justSoldCollectionRefs(
     collectionId?: string | null;
     extraData?: string | null;
     appId?: string | null;
-    blockTimestamp?: number | null;
+    blockTimestamp?: string | number | null;
   }>,
   limit = 6
 ): JustSoldRef[] {
@@ -439,7 +440,7 @@ export function justSoldCollectionRefs(
     out.push({
       collectionId: id,
       appId: row.appId?.trim() || null,
-      lastSaleTimestamp: Number(row.blockTimestamp) || 0,
+      lastSaleTimestamp: indexerTimestampMs(row.blockTimestamp),
     });
     if (out.length >= limit) break;
   }

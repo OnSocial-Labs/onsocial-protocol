@@ -73,7 +73,7 @@ export interface MaterialisedProfile {
   /** Block height of the most-recently-written field. */
   lastUpdatedHeight?: number;
   /** Block timestamp (ns) of the most-recently-written field. */
-  lastUpdatedAt?: number;
+  lastUpdatedAt?: string | number;
   /** Any non-reserved fields (`profile/<key>` → raw value). */
   extra: Record<string, string>;
 }
@@ -114,7 +114,7 @@ interface ProfileRow {
   field: string;
   value: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   operation: string;
 }
 
@@ -132,7 +132,7 @@ function rowsToProfile(
 ): MaterialisedProfile {
   const out: MaterialisedProfile = { accountId, extra: {} };
   let height = -1;
-  let ts = -1;
+  let ts: string | number = -1;
   for (const row of rows) {
     if (row.operation === 'delete') continue;
     if (row.blockHeight > height) {

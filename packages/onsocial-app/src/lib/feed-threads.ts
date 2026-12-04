@@ -1,4 +1,4 @@
-import { postContentPath, type PostRow } from '@onsocial/sdk';
+import { compareHasuraInt, postContentPath, type PostRow } from '@onsocial/sdk';
 import { postKey } from '@/lib/post-display';
 
 function postRefKey(accountId: string, postId: string): string {
@@ -174,7 +174,7 @@ export function assignStableFeedBlockKeys(
   return { keys, state };
 }
 
-function standingChainNewestTimestamp(chain: PostRow[]): number {
+function standingChainNewestTimestamp(chain: PostRow[]): string | number {
   return chain[chain.length - 1]?.blockTimestamp ?? 0;
 }
 
@@ -186,7 +186,10 @@ function upsertPendingStandingChain(
   const existing = pending.get(parentPath);
   if (
     !existing ||
-    standingChainNewestTimestamp(chain) > standingChainNewestTimestamp(existing)
+    compareHasuraInt(
+      standingChainNewestTimestamp(chain),
+      standingChainNewestTimestamp(existing)
+    ) > 0
   ) {
     pending.set(parentPath, chain);
   }
@@ -199,7 +202,12 @@ function mergeStandingAttachment(
   const newest = chain[chain.length - 1]!;
   const newestTimestamp = newest.blockTimestamp ?? 0;
   const existing = block.standingPeek;
-  if (existing && (existing.blockTimestamp ?? 0) >= newestTimestamp) return;
+  if (
+    existing &&
+    compareHasuraInt(existing.blockTimestamp ?? 0, newestTimestamp) >= 0
+  ) {
+    return;
+  }
 
   block.standingPeek = newest;
   if (chain.length > 1) {
@@ -209,10 +217,13 @@ function mergeStandingAttachment(
   }
 }
 
-function postRecency(post: PostRow): number {
-  const timestamp = post.blockTimestamp ?? 0;
-  const height = post.blockHeight ?? 0;
-  return timestamp * 1_000_000_000 + height;
+function comparePostRecency(left: PostRow, right: PostRow): number {
+  const time = compareHasuraInt(
+    left.blockTimestamp ?? 0,
+    right.blockTimestamp ?? 0
+  );
+  if (time !== 0) return time;
+  return compareHasuraInt(left.blockHeight ?? 0, right.blockHeight ?? 0);
 }
 
 /** Keep one continuation under a parent. A later, older sibling is dropped. */
@@ -229,7 +240,7 @@ function attachNewestSelfChain(
   const tail = block.posts[block.posts.length - 1]!;
   const incoming = chain[chain.length - 1]!;
   const hasContinuation = block.posts.length > parentIndex + 1;
-  if (hasContinuation && postRecency(tail) >= postRecency(incoming)) return;
+  if (hasContinuation && comparePostRecency(tail, incoming) >= 0) return;
   block.posts = [...block.posts.slice(0, parentIndex + 1), ...chain];
 }
 

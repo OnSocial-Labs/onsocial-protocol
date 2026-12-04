@@ -507,3 +507,31 @@ describe('drop commerce patch', () => {
     );
   });
 });
+
+describe('toCollectionView indexer clocks', () => {
+  it('reads string start, end, and created clocks as a sale window', () => {
+    const view = toCollectionView(
+      variationRecord({
+        start_time: '1733000000000000000',
+        end_time: '1734000000000000000',
+        created_at: '1732000000000000000',
+      })
+    );
+    expect(view?.startTimeMs).toBe(1_733_000_000_000);
+    expect(view?.endTimeMs).toBe(1_734_000_000_000);
+    expect(view?.createdAtMs).toBe(1_732_000_000_000);
+  });
+
+  it('reads numeric chain clocks as a sale window', () => {
+    const view = toCollectionView(
+      variationRecord({
+        start_time: 1_733_000_000,
+        end_time: 1_734_000_000_000,
+        created_at: 1_732_000_000_000_000_000,
+      })
+    );
+    expect(view?.startTimeMs).toBe(1_733_000_000_000);
+    expect(view?.endTimeMs).toBe(1_734_000_000_000);
+    expect(view?.createdAtMs).toBeGreaterThan(0);
+  });
+});

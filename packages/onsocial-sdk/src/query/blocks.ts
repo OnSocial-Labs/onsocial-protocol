@@ -4,13 +4,14 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
+import { hasuraTimestamp } from './hasura-numeric.js';
 
 export interface BlockListItem {
   accountId: string;
   targetAccount: string;
   since: number | null;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface BlockPageOptions {
@@ -51,7 +52,7 @@ export class BlocksQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query BlocksOutgoing($id: String!, $limit: Int!, $offset: Int!) {
@@ -71,7 +72,7 @@ export class BlocksQuery {
       targetAccount: r.targetAccount,
       since: parseBlockSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
   }
 
@@ -95,7 +96,7 @@ export class BlocksQuery {
         targetAccount: string;
         value: string | null;
         blockHeight: number;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query BlocksIncoming($id: String!, $limit: Int!, $offset: Int!) {
@@ -115,7 +116,7 @@ export class BlocksQuery {
       targetAccount: r.targetAccount,
       since: parseBlockSince(r.value),
       blockHeight: Number(r.blockHeight) || 0,
-      blockTimestamp: Number(r.blockTimestamp) || 0,
+      blockTimestamp: hasuraTimestamp(r.blockTimestamp),
     }));
   }
 

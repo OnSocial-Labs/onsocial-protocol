@@ -1,3 +1,4 @@
+import { indexerTimestampMs } from '@onsocial/sdk';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { viewNearContract, yoctoToNear } from '@/lib/app-near-rpc';
 import {
@@ -56,9 +57,9 @@ export interface LazyCollectionRecord {
   metadata_template?: string;
   price_near?: string | { '0'?: string } | null;
   allowlist_price?: string | { '0'?: string } | null;
-  start_time?: number | null;
-  end_time?: number | null;
-  created_at?: number | null;
+  start_time?: number | string | null;
+  end_time?: number | string | null;
+  created_at?: number | string | null;
   max_per_wallet?: number | null;
   mint_mode?: string | null;
   paused?: boolean;
@@ -203,9 +204,14 @@ function priceDisplay(yocto: string): string | null {
   return n.toLocaleString('en-US', { maximumFractionDigits: 4 });
 }
 
-function nsToMs(raw: number | null | undefined): number | null {
-  if (raw == null || !Number.isFinite(raw) || raw <= 0) return null;
-  return raw > 1e15 ? Math.floor(raw / 1e6) : raw > 1e12 ? raw : raw * 1000;
+/**
+ * Chain and indexer clocks. Real nanosecond (~1e18), millisecond (~1e12),
+ * and second (~1e9) values match the previous thresholds. Only the unused
+ * 1e15–1e17 band differs.
+ */
+function nsToMs(raw: number | string | null | undefined): number | null {
+  const ms = indexerTimestampMs(raw);
+  return ms > 0 ? ms : null;
 }
 
 /** NEP-177 `expires_at` is milliseconds since epoch. */
@@ -985,9 +991,9 @@ export function collectionCurrentRowToView(row: {
   totalSupply: number;
   mintedCount: number;
   remaining: number;
-  startTime: number | null;
-  endTime: number | null;
-  createdAt: number | null;
+  startTime: number | string | null;
+  endTime: number | string | null;
+  createdAt: number | string | null;
   mintMode: string | null;
   maxPerWallet: number | null;
   paused: boolean;

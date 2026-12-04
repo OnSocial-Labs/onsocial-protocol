@@ -287,6 +287,16 @@ export type {
 } from './platform-rewards-credit.js';
 export { QueryModule, groupTopicsFromRow } from './query/index.js';
 export {
+  coerceHasuraResponse,
+  compareHasuraInt,
+  hasuraFloat,
+  hasuraIntegerString,
+  hasuraSafeInt,
+  hasuraTimestamp,
+  indexerTimestampMs,
+  stringifyHasuraScalars,
+} from './query/hasura-numeric.js';
+export {
   SubscribeModule,
   ScarcesSubscribeApi,
 } from './modules/subscribe/index.js';

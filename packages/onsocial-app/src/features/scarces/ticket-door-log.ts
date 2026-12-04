@@ -1,5 +1,5 @@
 import type { ScarcesEventRow } from '@onsocial/sdk';
-import { SCARCES_EVENT_TYPES } from '@onsocial/sdk';
+import { indexerTimestampMs, SCARCES_EVENT_TYPES } from '@onsocial/sdk';
 import { formatMarketRelativeTime } from '@/features/market/market-listings';
 import {
   ticketPassSeatLabel,
@@ -32,9 +32,8 @@ function asOptionalInt(value: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-function timestampMs(timestamp: number): number {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return 0;
-  return timestamp > 1e15 ? Math.floor(timestamp / 1e6) : timestamp;
+function timestampMs(timestamp: number | string): number {
+  return indexerTimestampMs(timestamp);
 }
 
 /** Absolute door-log clock for disputes / overnight ops — `Aug 15 · 2:34 PM`. */
@@ -78,9 +77,9 @@ export function mapDoorLogEntries(
     const guestId = row.ownerId?.trim() || '';
     const staffId = row.author?.trim() || '';
     if (!tokenId || !guestId || !staffId) continue;
-    const blockTimestamp = Number(row.blockTimestamp) || 0;
+    const blockTimestamp = indexerTimestampMs(row.blockTimestamp);
     out.push({
-      key: `${tokenId}:${blockTimestamp}:${staffId}:${i}`,
+      key: `${tokenId}:${row.blockTimestamp}:${staffId}:${i}`,
       tokenId,
       seatLabel: ticketPassSeatLabel(tokenId),
       guestId,
@@ -143,7 +142,10 @@ export function filterDoorLogEntries(
     return (
       entry.guestId.toLowerCase().includes(q) ||
       entry.staffId.toLowerCase().includes(q) ||
-      entry.seatLabel.toLowerCase().replace(/#/g, '').includes(q.replace(/#/g, '')) ||
+      entry.seatLabel
+        .toLowerCase()
+        .replace(/#/g, '')
+        .includes(q.replace(/#/g, '')) ||
       entry.tokenId.toLowerCase().includes(q) ||
       guestName.includes(q) ||
       staffName.includes(q)

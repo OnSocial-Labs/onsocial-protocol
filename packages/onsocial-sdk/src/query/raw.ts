@@ -17,7 +17,7 @@ export interface DataRow {
   /** Path after `apps/<appId>/`. Empty at the app root; omitted on non-apps rows. */
   appRelpath?: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   operation: string;
 }
 

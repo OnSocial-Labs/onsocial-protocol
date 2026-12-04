@@ -3,6 +3,7 @@
 // Accessed as `os.query.threads.<method>()`.
 // ---------------------------------------------------------------------------
 
+import { hasuraIntegerString } from './hasura-numeric.js';
 import type { QueryModule } from './index.js';
 import type { Paginated, PostRow } from './types.js';
 import {
@@ -12,6 +13,19 @@ import {
 } from './_shared.js';
 
 export { postContentPath } from './_shared.js';
+
+function reposterTimestampCursor(
+  value: string | number | undefined
+): string | number | undefined {
+  if (typeof value === 'string') {
+    const digits = hasuraIntegerString(value);
+    return digits != null && digits !== '0' ? value : undefined;
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value;
+  }
+  return undefined;
+}
 
 const DEFAULT_THREAD_LIMIT = 100;
 const DEFAULT_THREAD_TREE_DEPTH = 4;
@@ -32,7 +46,7 @@ interface ReplyRow {
   replyId: string;
   value: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   groupId?: string;
   parentAuthor: string;
   parentPath: string;
@@ -58,7 +72,7 @@ interface QuoteRow {
   quoteId: string;
   value: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   groupId?: string;
   refAuthor: string;
   refPath: string;
@@ -86,7 +100,7 @@ export interface ReposterRow {
   accountId: string;
   repostId: string;
   groupId?: string | null;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface ThreadNode {
@@ -589,16 +603,11 @@ export class ThreadsQuery {
     opts: {
       limit?: number;
       offset?: number;
-      beforeBlockTimestamp?: number;
+      beforeBlockTimestamp?: string | number;
     } = {}
   ): Promise<ReposterRow[]> {
     const limit = positiveInt(opts.limit, DEFAULT_THREAD_LIMIT);
-    const before =
-      opts.beforeBlockTimestamp != null &&
-      Number.isFinite(opts.beforeBlockTimestamp) &&
-      opts.beforeBlockTimestamp > 0
-        ? opts.beforeBlockTimestamp
-        : undefined;
+    const before = reposterTimestampCursor(opts.beforeBlockTimestamp);
     const useKeyset = before !== undefined;
     const offset = useKeyset ? 0 : nonNegativeInt(opts.offset, 0);
     const where = useKeyset
@@ -617,7 +626,7 @@ export class ThreadsQuery {
         repostAuthor: string;
         repostId: string;
         groupId?: string | null;
-        blockTimestamp: number;
+        blockTimestamp: string | number;
       }>;
     }>({
       query: `query RepostersByPath(${params}) {

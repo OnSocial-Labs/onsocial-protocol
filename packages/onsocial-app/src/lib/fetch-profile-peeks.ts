@@ -1,5 +1,5 @@
 import { cache } from 'react';
-import type { PostRow } from '@onsocial/sdk';
+import { indexerTimestampMs, type PostRow } from '@onsocial/sdk';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 import { parsePostContentLabels } from '@/lib/post-content-labels';
 import { parsePostPollEmbed, parsePostText } from '@/lib/post-display';
@@ -191,7 +191,7 @@ export function toProfilePostPeek(
     accountId: post.accountId,
     postId: post.postId,
     text,
-    blockTimestamp: Number(post.blockTimestamp) || 0,
+    blockTimestamp: indexerTimestampMs(post.blockTimestamp),
     kind,
     ...(poll ? { pollOptions: poll.options.slice(0, 2) } : {}),
     media: firstMedia ? { url: firstMedia.url, mime: firstMedia.mime } : null,
@@ -227,7 +227,7 @@ export function toProfileCreatedPeek(
     tokenId,
     title: titleFromScarceRow(row),
     mediaUrl: mediaFromScarceRow(row),
-    blockTimestamp: Number(row.blockTimestamp) || 0,
+    blockTimestamp: indexerTimestampMs(row.blockTimestamp),
     href:
       holdingsHrefForOwned({
         tokenId,
@@ -286,8 +286,7 @@ export const fetchProfileCreatedPeeks = cache(
       for (const row of mints) {
         const peek = toProfileCreatedPeek(row);
         if (!peek) continue;
-        const workKey =
-          collectionIdFromTokenId(peek.tokenId) ?? peek.tokenId;
+        const workKey = collectionIdFromTokenId(peek.tokenId) ?? peek.tokenId;
         if (seen.has(workKey)) continue;
         seen.add(workKey);
         peeks.push(peek);

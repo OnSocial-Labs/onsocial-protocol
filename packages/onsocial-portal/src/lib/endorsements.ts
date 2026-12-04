@@ -8,12 +8,13 @@
 // ---------------------------------------------------------------------------
 
 import { formatSocialRelativeTime } from '@onsocial/ui';
-import type {
-  EndorsementBuildInput,
-  EndorsementListItem,
-  EndorsementRecord,
-  MediaRef,
-  RelayResponse,
+import {
+  indexerTimestampMs,
+  type EndorsementBuildInput,
+  type EndorsementListItem,
+  type EndorsementRecord,
+  type MediaRef,
+  type RelayResponse,
 } from '@onsocial/sdk';
 import {
   isEndorsementUploadFile,
@@ -444,11 +445,11 @@ export function humanizeEndorsementTopic(topic?: string): string {
   return (topic ?? '').trim().replace(/[-_]+/gu, ' ').replace(/\s+/gu, ' ');
 }
 
-export function normalizeEndorsementTimestamp(value?: number): number | null {
-  if (!value || !Number.isFinite(value) || value <= 0) return null;
-  if (value > 1_000_000_000_000_000) return Math.floor(value / 1_000_000);
-  if (value < 1_000_000_000_000) return value * 1000;
-  return value;
+export function normalizeEndorsementTimestamp(
+  value?: string | number | null
+): number | null {
+  const ms = indexerTimestampMs(value);
+  return ms > 0 ? ms : null;
 }
 
 export function endorsementTimestamp(

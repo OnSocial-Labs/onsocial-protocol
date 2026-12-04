@@ -1,5 +1,6 @@
 'use client';
 
+import { indexerTimestampMs } from '@onsocial/sdk';
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import {
@@ -38,7 +39,7 @@ interface GuildFactsSheetProps {
   canModerate: boolean;
   joinPending: boolean;
   ownerId?: string | null;
-  memberJoinedAt?: number | null;
+  memberJoinedAt?: string | number | null;
   createdAt?: number | null;
   postCount?: number | null;
   roomCount?: number | null;
@@ -67,11 +68,11 @@ function viewerStatusLabel(input: {
 }
 
 function sameCalendarDay(
-  left: number | null | undefined,
-  right: number | null | undefined
+  left: string | number | null | undefined,
+  right: string | number | null | undefined
 ): boolean {
-  const a = normalizeSocialTimestamp(left);
-  const b = normalizeSocialTimestamp(right);
+  const a = normalizeSocialTimestamp(indexerTimestampMs(left));
+  const b = normalizeSocialTimestamp(indexerTimestampMs(right));
   if (a == null || b == null) return false;
   const da = new Date(a);
   const db = new Date(b);

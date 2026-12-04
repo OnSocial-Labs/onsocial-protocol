@@ -14,7 +14,7 @@ export interface PortalEndorsementSupportGivenRow {
   recipientId: string | null;
   totalAmountYocto: string;
   spendCount: number;
-  latestSupportAt: number | null;
+  latestSupportAt: string | number | null;
   issuer: string | null;
   topic: string | null;
   note: string | null;

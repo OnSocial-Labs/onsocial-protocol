@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
+import { hasuraTimestamp, indexerTimestampMs } from './hasura-numeric.js';
 
 const OFFER_SEARCH_FIELDS = `
   accountId offerId title description url since
@@ -24,7 +25,7 @@ export interface OfferSearchRow {
   profileAvatar: string | null;
   searchText?: string | null;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export interface OfferSearchOptions {
@@ -52,7 +53,14 @@ function mapOfferRow(row: Record<string, unknown>): OfferSearchRow {
         ? row.description
         : null,
     url: typeof row.url === 'string' && row.url.trim() ? row.url : null,
-    since: row.since == null ? null : asNumber(row.since),
+    since:
+      row.since == null
+        ? null
+        : indexerTimestampMs(
+            typeof row.since === 'string' || typeof row.since === 'number'
+              ? row.since
+              : 0
+          ) || null,
     profileName: typeof row.profileName === 'string' ? row.profileName : null,
     profileKind: typeof row.profileKind === 'string' ? row.profileKind : null,
     profileIndustry:
@@ -61,7 +69,7 @@ function mapOfferRow(row: Record<string, unknown>): OfferSearchRow {
       typeof row.profileAvatar === 'string' ? row.profileAvatar : null,
     searchText: typeof row.searchText === 'string' ? row.searchText : null,
     blockHeight: asNumber(row.blockHeight),
-    blockTimestamp: asNumber(row.blockTimestamp),
+    blockTimestamp: hasuraTimestamp(row.blockTimestamp),
   };
 }
 

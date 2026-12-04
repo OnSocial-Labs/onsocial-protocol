@@ -17,7 +17,7 @@ export interface GraphEdgeRow {
   target: string;
   value: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   operation: string;
   groupId?: string;
 }

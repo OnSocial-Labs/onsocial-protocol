@@ -157,6 +157,7 @@ packages/**/*.md
 !packages/**/README.md
 !packages/**/LICENSE.md
 !packages/**/docs/*.md
+!packages/onsocial-sdk/CHANGELOG.md
 
 # Local files and directories
 .local

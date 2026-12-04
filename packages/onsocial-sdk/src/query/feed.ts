@@ -309,7 +309,7 @@ type TopicStubRow = {
   accountId: string;
   postId: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   groupId: string | null;
   contentPath?: string;
   heat?: number;

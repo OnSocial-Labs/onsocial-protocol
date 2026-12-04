@@ -1,4 +1,5 @@
 import {
+  compareHasuraInt,
   postContentPath,
   type OnSocial,
   type PostReactionState,
@@ -586,7 +587,7 @@ export async function hydrateLazyScarceEmbedsForPosts(
 
   const bySourcePath = new Map<
     string,
-    { embed: PostScarceEmbed; ts: number }
+    { embed: PostScarceEmbed; ts: string | number }
   >();
   for (const row of lazyRows) {
     const source = row.sourcePostPath?.trim();
@@ -595,7 +596,7 @@ export async function hydrateLazyScarceEmbedsForPosts(
     if (!embed) continue;
     const prev = bySourcePath.get(source);
     const nextTs = row.listedBlockTimestamp ?? 0;
-    if (!prev || nextTs >= prev.ts) {
+    if (!prev || compareHasuraInt(nextTs, prev.ts) >= 0) {
       bySourcePath.set(source, { embed, ts: nextTs });
     }
   }
@@ -635,7 +636,11 @@ export async function hydrateLazyScarceEmbedsForPosts(
     const prev = bySourcePath.get(source);
     const nextTs = row.createdBlockTimestamp ?? row.createdAt ?? 0;
     // Drop is the primary product — prefer it over a lazy listing.
-    if (!prev || prev.embed.status !== 'drop' || nextTs >= prev.ts) {
+    if (
+      !prev ||
+      prev.embed.status !== 'drop' ||
+      compareHasuraInt(nextTs, prev.ts) >= 0
+    ) {
       bySourcePath.set(source, { embed, ts: nextTs });
     }
   }

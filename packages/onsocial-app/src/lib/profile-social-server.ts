@@ -23,7 +23,7 @@ export interface StandingAccountSummary {
   avatarUrl: string | null;
   kind: ProfileKind | null;
   standingSince: number | null;
-  standingBlockTimestamp: number | null;
+  standingBlockTimestamp: string | number | null;
   standingCount: number;
   standingWithCount: number;
   mutualStandingCount: number;
@@ -45,7 +45,7 @@ export interface StandingListItem {
   targetAccount: string;
   since: number | null;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export const STANDING_PAGE_SIZE = 24;

@@ -7,6 +7,7 @@
 // For live claim status or balances, query the social-spend contract directly.
 // ---------------------------------------------------------------------------
 
+import { compareHasuraInt, hasuraSafeInt } from './hasura-numeric.js';
 import type { QueryModule } from './index.js';
 import {
   SOCIAL_SPEND_EVENT_TYPES,
@@ -16,7 +17,7 @@ import {
 export interface SocialSpendEventRow {
   id: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   receiptId: string;
   accountId: string;
   eventType: string;
@@ -38,9 +39,9 @@ export interface SocialSpendEventRow {
 
   label: string | null;
   active: boolean | null;
-  startsAtNs: number | null;
-  endsAtNs: number | null;
-  claimStartsAtNs: number | null;
+  startsAtNs: string | number | null;
+  endsAtNs: string | number | null;
+  claimStartsAtNs: string | number | null;
   root: string | null;
   totalAmount: string | null;
 
@@ -100,7 +101,7 @@ export interface EndorsementSupporterAggregate {
   accountId: string;
   totalAmountYocto: string;
   spendCount: number;
-  latestSupportAt: number | null;
+  latestSupportAt: string | number | null;
 }
 
 export interface EndorsementSupportSummaryResult {
@@ -118,7 +119,7 @@ export interface EndorsementSupportGivenRow {
   recipientId: string | null;
   totalAmountYocto: string;
   spendCount: number;
-  latestSupportAt: number | null;
+  latestSupportAt: string | number | null;
   issuer: string | null;
   topic: string | null;
 }
@@ -140,7 +141,7 @@ export interface SupportReceivedRow {
   /** Author/target share credited to the recipient (yocto). */
   amountYocto: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
 }
 
 export function parseLegacyEndorsementSpendTargetId(
@@ -190,6 +191,14 @@ function parseSupportEndorsementMetadata(metadata: string | null): {
   }
 }
 
+function laterStamp(
+  current: string | number,
+  next: string | number | null | undefined
+): string | number {
+  if (next == null || next === '') return current;
+  return compareHasuraInt(next, current) > 0 ? next : current;
+}
+
 function compareSupporterAggregates(
   a: EndorsementSupporterAggregate,
   b: EndorsementSupporterAggregate
@@ -197,7 +206,7 @@ function compareSupporterAggregates(
   const amountDiff = BigInt(b.totalAmountYocto) - BigInt(a.totalAmountYocto);
   if (amountDiff > 0n) return 1;
   if (amountDiff < 0n) return -1;
-  return (b.latestSupportAt ?? 0) - (a.latestSupportAt ?? 0);
+  return compareHasuraInt(b.latestSupportAt ?? 0, a.latestSupportAt ?? 0);
 }
 
 export function aggregateEndorsementSupportRows(rows: SocialSpendEventRow[]): {
@@ -207,7 +216,7 @@ export function aggregateEndorsementSupportRows(rows: SocialSpendEventRow[]): {
 } {
   const bySpender = new Map<
     string,
-    { total: bigint; spendCount: number; latestSupportAt: number }
+    { total: bigint; spendCount: number; latestSupportAt: string | number }
   >();
   let total = 0n;
   let spendCount = 0;
@@ -224,9 +233,9 @@ export function aggregateEndorsementSupportRows(rows: SocialSpendEventRow[]): {
     };
     existing.total += BigInt(row.amount);
     existing.spendCount += 1;
-    existing.latestSupportAt = Math.max(
+    existing.latestSupportAt = laterStamp(
       existing.latestSupportAt,
-      row.blockTimestamp ?? 0
+      row.blockTimestamp
     );
     bySpender.set(spender, existing);
   }
@@ -236,7 +245,10 @@ export function aggregateEndorsementSupportRows(rows: SocialSpendEventRow[]): {
       accountId,
       totalAmountYocto: stats.total.toString(),
       spendCount: stats.spendCount,
-      latestSupportAt: stats.latestSupportAt > 0 ? stats.latestSupportAt : null,
+      latestSupportAt:
+        compareHasuraInt(stats.latestSupportAt, 0) > 0
+          ? stats.latestSupportAt
+          : null,
     }))
     .sort(compareSupporterAggregates);
 
@@ -651,7 +663,7 @@ export class SocialSpendQuery {
       {
         total: bigint;
         spendCount: number;
-        latestSupportAt: number;
+        latestSupportAt: string | number;
         recipientId: string | null;
         issuer: string | null;
         topic: string | null;
@@ -675,9 +687,9 @@ export class SocialSpendQuery {
 
       existing.total += BigInt(row.amount);
       existing.spendCount += 1;
-      existing.latestSupportAt = Math.max(
+      existing.latestSupportAt = laterStamp(
         existing.latestSupportAt,
-        row.blockTimestamp ?? 0
+        row.blockTimestamp
       );
       if (!existing.recipientId && row.recipientId?.trim()) {
         existing.recipientId = row.recipientId.trim();
@@ -710,7 +722,9 @@ export class SocialSpendQuery {
         totalAmountYocto: stats.total.toString(),
         spendCount: stats.spendCount,
         latestSupportAt:
-          stats.latestSupportAt > 0 ? stats.latestSupportAt : null,
+          compareHasuraInt(stats.latestSupportAt, 0) > 0
+            ? stats.latestSupportAt
+            : null,
         issuer: stats.issuer,
         topic: stats.topic,
       }))
@@ -719,7 +733,7 @@ export class SocialSpendQuery {
           BigInt(b.totalAmountYocto) - BigInt(a.totalAmountYocto);
         if (amountDiff > 0n) return 1;
         if (amountDiff < 0n) return -1;
-        return (b.latestSupportAt ?? 0) - (a.latestSupportAt ?? 0);
+        return compareHasuraInt(b.latestSupportAt ?? 0, a.latestSupportAt ?? 0);
       })
       .slice(0, limit);
   }
@@ -741,7 +755,7 @@ export class SocialSpendQuery {
    */
   async lastTargetCollect(
     accountId: string
-  ): Promise<{ blockHeight: number; blockTimestamp: number } | null> {
+  ): Promise<{ blockHeight: number; blockTimestamp: string | number } | null> {
     const id = accountId.trim();
     if (!id) return null;
     const rows = await this.events({
@@ -750,9 +764,10 @@ export class SocialSpendQuery {
       limit: 1,
     });
     const row = rows[0];
-    if (!row || !Number.isFinite(row.blockHeight)) return null;
+    const blockHeight = hasuraSafeInt(row?.blockHeight);
+    if (!row || blockHeight == null) return null;
     return {
-      blockHeight: row.blockHeight,
+      blockHeight,
       blockTimestamp: row.blockTimestamp,
     };
   }

@@ -62,6 +62,16 @@ describe('exact token amounts', () => {
     expect(formatNearCompact(10n ** 50n)).toBe('100000000000000000000.00M');
   });
 
+  it('keeps a stringified yocto numeric exact', () => {
+    const earned = JSON.parse(
+      '{"totalEarned":"12400000000000000000000000"}'
+    ) as { totalEarned: string };
+    expect(earned.totalEarned).toBe('12400000000000000000000000');
+    expect(yoctoToSocial(earned.totalEarned)).toBe('12400000');
+    expect(formatSocialBoard(earned.totalEarned)).toBe('12.4M');
+    expect(formatNearCompact(earned.totalEarned)).toBe('12.4');
+  });
+
   it('accepts Hasura JSON numbers and rejects NaN and Infinity', () => {
     const earned = JSON.parse('{"totalEarned":1.24e25}') as {
       totalEarned: number;

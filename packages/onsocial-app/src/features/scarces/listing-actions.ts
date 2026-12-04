@@ -1,4 +1,5 @@
 import type { NearWalletBase } from '@hot-labs/near-connect';
+import { compareHasuraInt, indexerTimestampMs } from '@onsocial/sdk';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import {
   auctionExpiresAtMs,
@@ -40,7 +41,7 @@ export interface ListingActionItem {
   sellerId: string;
   priceNear: string | null;
   bidCount: number;
-  expiresAtNs: number | null;
+  expiresAtNs: string | number | null;
   /** Listed time (ms) from indexer `listedBlockTimestamp`. */
   listedAtMs?: number | null;
   ended: boolean;
@@ -56,20 +57,10 @@ export interface ListingActionsPage {
 }
 
 function listedAtMsFromRow(
-  listedBlockTimestamp: number | null | undefined
+  listedBlockTimestamp: number | string | null | undefined
 ): number | null {
-  if (
-    listedBlockTimestamp == null ||
-    !Number.isFinite(listedBlockTimestamp) ||
-    listedBlockTimestamp <= 0
-  ) {
-    return null;
-  }
-  return listedBlockTimestamp > 1e15
-    ? Math.floor(listedBlockTimestamp / 1e6)
-    : listedBlockTimestamp > 1e12
-      ? listedBlockTimestamp
-      : listedBlockTimestamp * 1000;
+  const ms = indexerTimestampMs(listedBlockTimestamp);
+  return ms > 0 ? ms : null;
 }
 
 /** Compact age (`5m`, `3h`, `Mar 12`) — section / row kind carries Ended vs Listed. */
@@ -209,7 +200,10 @@ export function listingActionConfirmLabel(kind: ListingActionKind): string {
   }
 }
 
-function listingEnded(expiresAtNs: number | null, nowMs: number): boolean {
+function listingEnded(
+  expiresAtNs: string | number | null,
+  nowMs: number
+): boolean {
   const endsAtMs = auctionExpiresAtMs(expiresAtNs);
   return endsAtMs != null && endsAtMs <= nowMs;
 }
@@ -281,7 +275,9 @@ export async function fetchListingActions(
         ? Math.max(0, Math.floor(row.bidCount))
         : 0;
     const expiresAtNs =
-      row.expiresAt != null && row.expiresAt > 0 ? row.expiresAt : null;
+      row.expiresAt != null && compareHasuraInt(row.expiresAt, 0) > 0
+        ? row.expiresAt
+        : null;
     const ended = listingEnded(expiresAtNs, nowMs);
     const priceNear = priceNearFromYocto(row.price ?? row.highestBid);
     const listedAtMs = listedAtMsFromRow(row.listedBlockTimestamp);

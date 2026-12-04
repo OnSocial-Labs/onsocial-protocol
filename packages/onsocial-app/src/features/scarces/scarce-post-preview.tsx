@@ -13,7 +13,7 @@ import {
   DEFAULT_MOOD,
   previewTextCard,
 } from '@onsocial/text-card';
-import type { PostRow } from '@onsocial/sdk';
+import { indexerTimestampMs, type PostRow } from '@onsocial/sdk';
 import { PlayFillIcon, IpfsImg, ipfsImgSrcSet } from '@onsocial/ui';
 import { DropArtOverlay } from '@/features/scarces/drop-artwork-preview';
 import { SCARCE_HERO_WIDTHS } from '@/lib/hero-img-variants';
@@ -169,7 +169,9 @@ export function ScarcePostPreview({
       },
       ...(photoUrl ? { photo: photoUrl } : {}),
       provenance: {
-        issuedAt: post.blockTimestamp || fallbackIssuedAt,
+        issuedAt:
+          indexerTimestampMs(post.blockTimestamp) ||
+          indexerTimestampMs(fallbackIssuedAt),
         postId: post.postId,
       },
     });

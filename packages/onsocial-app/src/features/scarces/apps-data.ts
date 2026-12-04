@@ -1,4 +1,9 @@
-import type { OnSocial } from '@onsocial/sdk';
+import {
+  hasuraIntegerString,
+  indexerTimestampMs,
+  type OnSocial,
+} from '@onsocial/sdk';
+import { formatNearCompact } from '@onsocial/sdk/amount';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { viewNearContract } from '@/lib/app-near-rpc';
 import { resolveScarceMediaUrl } from '@/features/market/market-listings';
@@ -111,12 +116,9 @@ export interface AppsDirectoryPage {
   nextOffset: number;
 }
 
-function nsToMs(value: number | null | undefined): number | undefined {
-  if (value == null) return undefined;
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return undefined;
-  // NEAR timestamps are nanoseconds.
-  return n > 1e15 ? Math.floor(n / 1e6) : Math.floor(n);
+function nsToMs(value: number | string | null | undefined): number | undefined {
+  const ms = indexerTimestampMs(value);
+  return ms > 0 ? ms : undefined;
 }
 
 function asRecord(value: unknown): AppPoolRecord | null {
@@ -318,24 +320,20 @@ export async function fetchAppStats(
       mintedTotal: toCount(row.mintedTotal),
       uniqueHolders: toCount(row.uniqueHolders),
       salesCount: toCount(row.salesCount),
-      salesVolumeYocto: String(row.salesVolume ?? '0'),
+      salesVolumeYocto: hasuraIntegerString(row.salesVolume) ?? '0',
       liveListings: toCount(row.liveListings),
-      lastActivityMs: nsToMs(Number(row.lastActivityTimestamp)) ?? null,
+      lastActivityMs: nsToMs(row.lastActivityTimestamp) ?? null,
     };
   } catch {
     return null;
   }
 }
 
-/** Compact NEAR label for a yocto volume string, e.g. "12.4K". */
-export function appVolumeNearLabel(volumeYocto: string): string {
-  const near = Number(volumeYocto) / 1e24;
-  if (!Number.isFinite(near) || near <= 0) return '0';
-  if (near >= 1_000_000) return `${(near / 1_000_000).toFixed(1)}M`;
-  if (near >= 1_000) return `${(near / 1_000).toFixed(1)}K`;
-  if (near >= 100) return near.toFixed(0);
-  if (near >= 1) return near.toFixed(1);
-  return near.toFixed(2);
+/** Compact NEAR label for a yocto volume, e.g. "12.4". */
+export function appVolumeNearLabel(
+  volumeYocto: string | number | null | undefined
+): string {
+  return formatNearCompact(hasuraIntegerString(volumeYocto)) ?? '0';
 }
 
 /** One app record from the contract, or null when missing. */

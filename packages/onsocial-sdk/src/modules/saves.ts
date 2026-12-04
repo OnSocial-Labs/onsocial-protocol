@@ -149,7 +149,7 @@ export class SavesModule {
       contentPath: string;
       value: string;
       blockHeight: number;
-      blockTimestamp: number;
+      blockTimestamp: string | number;
       operation: string;
     }>
   > {

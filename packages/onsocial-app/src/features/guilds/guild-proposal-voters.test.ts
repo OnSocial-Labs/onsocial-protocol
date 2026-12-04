@@ -8,7 +8,7 @@ import {
 function voteRow(
   voter: string,
   approve: boolean,
-  votedAt: number | null = 1
+  votedAt: string | number | null = 1
 ): GovernanceEventRow {
   return { voter, approve, votedAt } as GovernanceEventRow;
 }
@@ -30,6 +30,19 @@ describe('deriveGuildProposalVoteEntries', () => {
     expect(entries).toEqual([
       { voter: 'alice.testnet', approve: false, votedAt: 3 },
       { voter: 'bob.testnet', approve: false, votedAt: 2 },
+    ]);
+  });
+
+  it('keeps a digit-string vote clock', () => {
+    const entries = deriveGuildProposalVoteEntries([
+      voteRow('alice.testnet', true, '1733000000000000000'),
+    ]);
+    expect(entries).toEqual([
+      {
+        voter: 'alice.testnet',
+        approve: true,
+        votedAt: '1733000000000000000',
+      },
     ]);
   });
 });

@@ -41,6 +41,8 @@ Every module hangs off a single `OnSocial` instance. Use this table to find the 
 
 See [docs/CHEATSHEET.md](./docs/CHEATSHEET.md) for a one-page noun → method lookup.
 
+Indexer `bigint` and `numeric` columns are `string | number` on row types (nullable where they already were). `POST /graph/query` returns the indexer JSON unchanged, so those columns are strings while numeric stringify is on. Read either shape with `coerceHasuraResponse`, `compareHasuraInt`, `hasuraFloat`, `hasuraIntegerString`, `hasuraSafeInt`, `hasuraTimestamp`, `indexerTimestampMs`, and `stringifyHasuraScalars`. See [CHANGELOG.md](./CHANGELOG.md) for the engine flag and how to turn it back off.
+
 Session vs wallet (social vs paid Scarces): [docs/WRITE_LANES.md](./docs/WRITE_LANES.md).
 
 For discover, standing lists, mutuals, and endorsements at scale, see

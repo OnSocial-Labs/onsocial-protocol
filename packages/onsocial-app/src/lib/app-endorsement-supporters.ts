@@ -12,7 +12,7 @@ export interface AppEndorsementSupporter {
   avatarUrl: string | null;
   totalAmountYocto: string;
   spendCount: number;
-  latestSupportAt: number | null;
+  latestSupportAt: string | number | null;
 }
 
 export interface AppEndorsementSupportersPage {

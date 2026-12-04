@@ -25,7 +25,7 @@ export interface TokenEventRow {
   /** Lowercase event tag — see {@link TOKEN_EVENT_TYPES}. */
   eventType: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   receiptId: string;
 
   // ── Mint / burn fields ─────────────────────────────────────────────────
@@ -52,8 +52,8 @@ export interface TokenAccountActivityRow {
   /** Last event the account participated in (mint / burn / transfer). */
   lastEventType: string | null;
   lastEventBlock: number;
-  /** Last update timestamp (ns since epoch). */
-  updatedAt: number;
+  /** Last update timestamp (ns since epoch). JSON number or digit string. */
+  updatedAt: string | number;
 }
 
 const TOKEN_EVENT_FIELDS = `

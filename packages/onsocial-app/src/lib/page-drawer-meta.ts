@@ -1,12 +1,18 @@
+import {
+  compareHasuraInt,
+  hasuraIntegerString,
+  hasuraSafeInt,
+  indexerTimestampMs,
+} from '@onsocial/sdk';
 import { normalizeSocialTimestamp } from '@onsocial/ui';
 
 export interface PageDrawerMeta {
   /** Display name for the drawer title line. */
   name: string;
   /** First profile write timestamp (ms or ns — normalized in formatters). */
-  joinedAt: number | null;
+  joinedAt: string | number | null;
   /** Most recent profile field write (omit when same day as joined). */
-  updatedAt: number | null;
+  updatedAt: string | number | null;
   /** Human labels for fields in the latest profile write — e.g. Name · Banner. */
   updatedFields: string[];
   postCount: number;
@@ -19,9 +25,9 @@ export interface PageDrawerMeta {
 }
 
 export function formatPageDrawerJoinedLabel(
-  timestamp?: number | null
+  timestamp?: string | number | null
 ): string | null {
-  const ms = normalizeSocialTimestamp(timestamp);
+  const ms = normalizeSocialTimestamp(indexerTimestampMs(timestamp));
   if (!ms) {
     return null;
   }
@@ -34,9 +40,9 @@ export function formatPageDrawerJoinedLabel(
 
 /** Full calendar date for the joined facts sheet. */
 export function formatPageDrawerJoinedFullLabel(
-  timestamp?: number | null
+  timestamp?: string | number | null
 ): string | null {
-  const ms = normalizeSocialTimestamp(timestamp);
+  const ms = normalizeSocialTimestamp(indexerTimestampMs(timestamp));
   if (!ms) {
     return null;
   }
@@ -82,9 +88,7 @@ export function formatCompactCount(count: number): string {
 export function formatPageDrawerCredentialsLine(meta: {
   daoRoleLabels: string[];
 }): string | null {
-  const parts = meta.daoRoleLabels
-    .map((label) => label.trim())
-    .filter(Boolean);
+  const parts = meta.daoRoleLabels.map((label) => label.trim()).filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -149,7 +153,7 @@ const PROFILE_FIELD_LABELS: Record<string, string> = {
 export interface ProfileFieldUpdateRow {
   field: string;
   blockHeight: number;
-  blockTimestamp: number;
+  blockTimestamp: string | number;
   operation?: string;
 }
 
@@ -167,7 +171,7 @@ export function profileUpdateFieldLabel(field: string): string {
 export function resolveLatestProfileUpdateFields(
   rows: ProfileFieldUpdateRow[],
   options: { max?: number } = {}
-): { updatedAt: number | null; fields: string[] } {
+): { updatedAt: string | number | null; fields: string[] } {
   const max = options.max ?? 4;
   const displayRows = rows.filter((row) =>
     PROFILE_UPDATE_FIELDS.has(row.field.trim().toLowerCase())
@@ -179,19 +183,20 @@ export function resolveLatestProfileUpdateFields(
   const latestBlockHeight = Math.max(
     ...displayRows.map((row) => Number(row.blockHeight) || 0)
   );
-  const latestTimestamp = Math.max(
-    ...displayRows
-      .filter((row) => Number(row.blockHeight) === latestBlockHeight)
-      .map((row) => Number(row.blockTimestamp) || 0)
+  const atHeight = displayRows.filter(
+    (row) => Number(row.blockHeight) === latestBlockHeight
   );
+  let latestDigits = '0';
+  for (const row of atHeight) {
+    const digits = hasuraIntegerString(row.blockTimestamp);
+    if (compareHasuraInt(digits, latestDigits) > 0) latestDigits = digits;
+  }
 
   const fields = Array.from(
     new Set(
-      displayRows
+      atHeight
         .filter(
-          (row) =>
-            Number(row.blockHeight) === latestBlockHeight &&
-            Number(row.blockTimestamp) === latestTimestamp
+          (row) => hasuraIntegerString(row.blockTimestamp) === latestDigits
         )
         .map((row) => profileUpdateFieldLabel(row.field))
     )
@@ -203,19 +208,21 @@ export function resolveLatestProfileUpdateFields(
     shown.push(`+${overflow}`);
   }
 
+  const asSafe = hasuraSafeInt(latestDigits);
   return {
-    updatedAt: latestTimestamp > 0 ? latestTimestamp : null,
+    updatedAt:
+      latestDigits === '0' ? null : asSafe == null ? latestDigits : asSafe,
     fields: shown,
   };
 }
 
 /** Hide Updated when it is the same calendar day as Joined (first write). */
 export function shouldShowProfileUpdated(
-  joinedAt: number | null,
-  updatedAt: number | null
+  joinedAt: string | number | null,
+  updatedAt: string | number | null
 ): boolean {
-  const joinedMs = normalizeSocialTimestamp(joinedAt);
-  const updatedMs = normalizeSocialTimestamp(updatedAt);
+  const joinedMs = normalizeSocialTimestamp(indexerTimestampMs(joinedAt));
+  const updatedMs = normalizeSocialTimestamp(indexerTimestampMs(updatedAt));
   if (!updatedMs) {
     return false;
   }

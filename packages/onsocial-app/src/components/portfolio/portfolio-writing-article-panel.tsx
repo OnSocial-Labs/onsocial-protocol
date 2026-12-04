@@ -3,7 +3,7 @@
 import { useMemo, useState, type MouseEvent, type Ref } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { PostRow } from '@onsocial/sdk';
+import { indexerTimestampMs, type PostRow } from '@onsocial/sdk';
 import {
   ActionDrawer,
   BookmarkFillIcon,
@@ -130,8 +130,7 @@ export function PortfolioWritingArticleActions({
   const [shareOpen, setShareOpen] = useState(false);
   const [likesOpen, setLikesOpen] = useState(false);
   const { accountId: viewerAccountId } = useAppWallet();
-  const viewerColourReady =
-    !viewerAccountId || row.viewerFlagsReady;
+  const viewerColourReady = !viewerAccountId || row.viewerFlagsReady;
   const likeLocked = likePending || !viewerColourReady;
   const saveLocked = savePending || !viewerColourReady;
   const extras = shareExtras ?? [];
@@ -186,9 +185,7 @@ export function PortfolioWritingArticleActions({
                 ? 'Remove your like'
                 : 'Like this article'
           }
-          title={
-            !viewerColourReady ? 'Loading' : liked ? 'Liked' : 'Like'
-          }
+          title={!viewerColourReady ? 'Loading' : liked ? 'Liked' : 'Like'}
           onClick={() => {
             if (likeLocked) return;
             void toggleReaction(post);
@@ -399,10 +396,7 @@ export function PortfolioWritingArticlePanel({
   const { accountId: viewerAccountId } = useAppWallet();
   const [coverOpen, setCoverOpen] = useState(false);
   const readLabel = formatWritingReadLabel(body);
-  const issuedAt =
-    typeof post.blockTimestamp === 'number'
-      ? post.blockTimestamp
-      : Number(post.blockTimestamp) || 0;
+  const issuedAt = indexerTimestampMs(post.blockTimestamp);
   const dateline = formatWritingShelfTimestamp(post.blockTimestamp);
   const datelineIso = postTimestampIso(post.blockTimestamp);
   const articleTitle = article?.title ?? '';
