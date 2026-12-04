@@ -3,6 +3,7 @@ import express from 'express';
 import request from 'supertest';
 import { config } from '../../src/config/index.js';
 import { summariesRouter } from '../../src/routes/summaries.js';
+import { clearThreadSummaryCache } from '../../src/services/summaries/thread-summary-cache.js';
 import { THREAD_SUMMARY_REPLY_CAP } from '../../src/services/summaries/thread-summary.js';
 
 /**
@@ -34,6 +35,7 @@ describe('POST /summaries/thread server fetch', () => {
   afterEach(() => {
     mutable.nearAiApiKey = previousKey;
     mutable.threadSummaryMaxReplies = previousCap;
+    clearThreadSummaryCache();
     vi.unstubAllGlobals();
   });
 
@@ -53,18 +55,25 @@ describe('POST /summaries/thread server fetch', () => {
     visibility?: (replyId: string) => {
       audiences: string;
       isGroupContent: boolean;
-    }
+    },
+    customRows?: ReturnType<typeof replyRows>
   ) {
     mutable.nearAiApiKey = 'test-key';
     mutable.threadSummaryMaxReplies = THREAD_SUMMARY_REPLY_CAP;
+    clearThreadSummaryCache();
 
     let replyLimit: number | undefined;
+    let replyQuery = '';
     let modelInput = '';
     const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
       const target = String(url);
       const payload = JSON.parse(String(init?.body ?? '{}')) as {
         query?: string;
-        variables?: { limit?: number; ids?: string[] };
+        variables?: {
+          limit?: number;
+          ids?: string[];
+          rootPath?: string;
+        };
         messages?: Array<{ role?: string; content?: string }>;
       };
 
@@ -84,22 +93,32 @@ describe('POST /summaries/thread server fetch', () => {
 
       const query = payload.query ?? '';
       if (query.includes('threadReplies')) {
+        replyQuery = query;
         replyLimit = payload.variables?.limit;
         return new Response(
-          JSON.stringify({ data: { threadReplies: replyRows(threadSize) } }),
+          JSON.stringify({
+            data: {
+              threadReplies: customRows ?? replyRows(threadSize),
+            },
+          }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
 
       if (query.includes('postsCurrent') && payload.variables?.ids) {
         const ids = payload.variables.ids as string[];
+        const authorById = new Map(
+          (customRows ?? []).map((row) => [row.replyId, row.replyAuthor])
+        );
         return new Response(
           JSON.stringify({
             data: {
               postsCurrent: ids.map((replyId) => ({
-                accountId: 'bob.near',
+                accountId: authorById.get(replyId) ?? 'bob.near',
                 postId: replyId,
-                parentPath: 'alice.near/post/root',
+                parentPath:
+                  customRows?.find((row) => row.replyId === replyId)
+                    ?.parentPath ?? 'alice.near/post/root',
                 groupId: '',
                 isGroupContent: visibility?.(replyId).isGroupContent ?? false,
                 audiences: visibility?.(replyId).audiences ?? '',
@@ -155,7 +174,7 @@ describe('POST /summaries/thread server fetch', () => {
     const res = await request(app)
       .post('/summaries/thread')
       .send({ author: 'alice.near', postId: 'root' });
-    return { res, replyLimit, ids: postedIds(modelInput) };
+    return { res, replyLimit, replyQuery, ids: postedIds(modelInput) };
   }
 
   it('fetches the whole thread from Hasura when it fits under the cap', async () => {
@@ -197,5 +216,33 @@ describe('POST /summaries/thread server fetch', () => {
     expect(ids).toContain('r2');
     expect(ids).not.toContain('r0');
     expect(ids).not.toContain('r1');
+  });
+
+  it('reads a nested reply into the model payload with the direct reply', async () => {
+    const { res, replyQuery, ids } = await summarizeFixture(0, undefined, [
+      {
+        replyAuthor: 'bob.near',
+        replyId: 'direct-1',
+        value: JSON.stringify({ text: 'Ship it Friday.' }),
+        blockHeight: 4,
+        parentPath: 'alice.near/post/root',
+        groupId: '',
+      },
+      {
+        replyAuthor: 'cara.near',
+        replyId: 'nested-1',
+        value: JSON.stringify({ text: 'Monday is better.' }),
+        blockHeight: 5,
+        parentPath: 'bob.near/post/direct-1',
+        groupId: '',
+      },
+    ]);
+    expect(res.status).toBe(200);
+    expect(replyQuery).toContain('rootPath');
+    expect(replyQuery).not.toContain('parentAuthor');
+    expect(ids).toContain('root');
+    expect(ids).toContain('direct-1');
+    expect(ids).toContain('nested-1');
+    expect(ids).toHaveLength(3);
   });
 });

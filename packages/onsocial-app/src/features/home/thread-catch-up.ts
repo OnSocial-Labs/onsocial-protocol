@@ -5,6 +5,24 @@ const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
 
 export const THREAD_CATCH_UP_ERROR = "Couldn't summarize right now";
 export const THREAD_CATCH_UP_EMPTY = 'Not much to catch up on yet';
+export const THREAD_CATCH_UP_LOADING = 'Catching up\u2026';
+export const THREAD_CATCH_UP_HEADING = 'Catch up';
+export const THREAD_CATCH_UP_AI_LABEL = 'AI-written';
+export const THREAD_CATCH_UP_CLOSE = 'Close catch up';
+
+export function catchUpCoverageLabel(replyCount: number): string {
+  const count = Math.max(0, Math.trunc(replyCount));
+  return `from ${count} ${count === 1 ? 'reply' : 'replies'}`;
+}
+
+export function readCatchUpReplyCount(body: unknown): number | null {
+  if (!body || typeof body !== 'object' || !('replyCount' in body)) return null;
+  const value = (body as { replyCount?: unknown }).replyCount;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return null;
+  }
+  return Math.trunc(value);
+}
 export const REPLY_UNAVAILABLE = 'Reply no longer available';
 export const REPLY_UNREACHABLE = "Couldn't reach that reply";
 export const REPLY_PAGE_ERROR = 'Could not load more replies.';
@@ -158,7 +176,10 @@ export async function requestThreadSummary(
   postId: string,
   signal: AbortSignal,
   viewerAccountId?: string | null
-): Promise<{ ok: true; bullets: ThreadCatchUpBullet[] } | { ok: false }> {
+): Promise<
+  | { ok: true; bullets: ThreadCatchUpBullet[]; replyCount: number | null }
+  | { ok: false }
+> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
@@ -181,5 +202,5 @@ export async function requestThreadSummary(
   }
   const bullets = readCatchUpBullets(body);
   if (!bullets) return { ok: false };
-  return { ok: true, bullets };
+  return { ok: true, bullets, replyCount: readCatchUpReplyCount(body) };
 }

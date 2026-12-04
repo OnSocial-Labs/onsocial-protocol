@@ -160,14 +160,15 @@ export async function loadPublicThread(
   if (parentPath) return { kind: 'not_public' };
 
   // One past the cap so a full page means the thread is longer than the cap.
+  // rootPath includes replies to replies; parentPath alone is only the first level.
   const limit =
     (config.threadSummaryMaxReplies || THREAD_SUMMARY_REPLY_CAP) + 1;
   const data = await hasura<{ threadReplies?: HasuraReplyRow[] }>(
-    `query SummaryReplies($parentAuthor: String!, $parentPath: String!, $limit: Int!) {
+    `query SummaryReplies($rootAuthor: String!, $rootPath: String!, $limit: Int!) {
       threadReplies(
         where: {
-          parentAuthor: { _eq: $parentAuthor }
-          parentPath: { _eq: $parentPath }
+          rootAuthor: { _eq: $rootAuthor }
+          rootPath: { _eq: $rootPath }
         }
         orderBy: [
           { blockHeight: DESC }
@@ -185,8 +186,8 @@ export async function loadPublicThread(
       }
     }`,
     {
-      parentAuthor: author,
-      parentPath: personalPostPath(author, postId),
+      rootAuthor: author,
+      rootPath: personalPostPath(author, postId),
       limit,
     }
   );

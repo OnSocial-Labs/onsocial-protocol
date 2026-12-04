@@ -5,6 +5,7 @@ import { logger } from '../logger.js';
 import { rateLimitMiddleware } from '../middleware/index.js';
 import { createNearAiClient } from '../services/summaries/near-ai.js';
 import { loadPublicThread } from '../services/summaries/load-thread.js';
+import { threadSummaryCache } from '../services/summaries/thread-summary-cache.js';
 import {
   summarizeThread,
   type ThreadSummaryResult,
@@ -118,13 +119,17 @@ summariesRouter.post('/thread', async (req: Request, res: Response) => {
     maxChars: config.threadSummaryMaxChars,
     client: createNearAiClient(),
     loadThread: () => loadPublicThread(ref.author, ref.postId),
+    cache: threadSummaryCache,
   });
 
   logSummary(wallet, threadId, result);
   res.set('Cache-Control', 'no-store');
 
   if (result.status === 200) {
-    res.status(200).json({ bullets: result.bullets });
+    res.status(200).json({
+      bullets: result.bullets,
+      replyCount: result.replyCount ?? 0,
+    });
     return;
   }
 

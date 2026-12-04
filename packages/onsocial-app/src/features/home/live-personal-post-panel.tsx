@@ -562,6 +562,11 @@ export function LivePersonalPostPanel({
     onOpen: releaseSeatGuard,
     onError: (message) => setTxResult({ type: 'error', msg: message }),
   });
+  const catchUpAuthorIds = useMemo(
+    () => (catchUp.open ? catchUp.bullets.map((bullet) => bullet.author) : []),
+    [catchUp.open, catchUp.bullets]
+  );
+  const catchUpProfiles = usePostAuthorProfiles(catchUpAuthorIds);
   const [citeNote, setCiteNote] = useState<
     'unavailable' | 'unreachable' | 'error' | null
   >(null);
@@ -1431,7 +1436,11 @@ export function LivePersonalPostPanel({
   const showQuoteControl = repliesResolved && Boolean(shareRow);
 
   const catchUpChip = showCatchUp ? (
-    <ThreadCatchUpChip expanded={catchUp.open} onToggle={catchUp.toggle} />
+    <ThreadCatchUpChip
+      expanded={catchUp.open}
+      pending={catchUp.open && catchUp.phase === 'loading'}
+      onToggle={catchUp.toggle}
+    />
   ) : null;
 
   const thread = (
@@ -1443,6 +1452,8 @@ export function LivePersonalPostPanel({
         <ThreadCatchUpPanel
           phase={catchUp.phase}
           bullets={catchUp.bullets}
+          profiles={{ ...postAuthorProfiles, ...catchUpProfiles }}
+          replyCount={catchUp.replyCount}
           onCollapse={() => {
             setCiteNote(null);
             setPendingReplyId(null);
