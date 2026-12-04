@@ -4,6 +4,7 @@
 
 import { config } from '../config/index.js';
 import { logger } from '../logger.js';
+import { parseDaoProposalViewJson } from './governance-dao-proposal-json.js';
 import {
   getBackendNearRpc,
   nearQueryCallFunctionRaw,
@@ -219,6 +220,13 @@ async function viewMethodRaw(
   return viewMethodRawAt(config.rewardsContract, methodName, args);
 }
 
+function parseViewJson(methodName: string, raw: string): unknown {
+  if (methodName === 'get_proposal' || methodName === 'get_proposals') {
+    return parseDaoProposalViewJson(raw);
+  }
+  return JSON.parse(raw) as unknown;
+}
+
 async function viewMethodAt<T>(
   accountId: string,
   methodName: string,
@@ -226,7 +234,7 @@ async function viewMethodAt<T>(
   blockId?: number
 ): Promise<T> {
   const raw = await viewMethodRawAt(accountId, methodName, args, blockId);
-  return JSON.parse(raw) as T;
+  return parseViewJson(methodName, raw) as T;
 }
 
 async function viewMethodRawAt(

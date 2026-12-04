@@ -43,10 +43,15 @@ export async function nearQueryCallFunctionRaw(
     }
   );
 
+  const executionError = (response.result as { error?: unknown } | undefined)
+    ?.error;
   if (response.error || !response.result?.result) {
-    throw new Error(
-      `RPC error calling ${methodName}: ${JSON.stringify(response.error)}`
-    );
+    // Contract panics arrive on result.error. JSON-RPC failures stay on response.error.
+    const detail =
+      !response.error && typeof executionError === 'string'
+        ? executionError
+        : JSON.stringify(response.error);
+    throw new Error(`RPC error calling ${methodName}: ${detail}`);
   }
 
   return Buffer.from(response.result.result).toString();

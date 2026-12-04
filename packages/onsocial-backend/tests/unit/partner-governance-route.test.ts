@@ -826,7 +826,7 @@ describe('GET /v1/governance/feed scoped results', () => {
     );
   });
 
-  it('includes placeholders for allocated but removed proposal ids', async () => {
+  it('does not invent a Removed row for a hole that was never confirmed', async () => {
     mockQuery.mockResolvedValueOnce(makeRows([]));
     seedDaoProposalSnapshots([
       {
@@ -857,19 +857,49 @@ describe('GET /v1/governance/feed scoped results', () => {
     );
 
     expect(res.status).toBe(200);
+    expect(
+      res.body.applications.some(
+        (app: { app_id?: string }) => app.app_id === 'protocol-proposal-1'
+      )
+    ).toBe(false);
+    expect(res.body.applications).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          app_id: 'protocol-proposal-2',
+          protocol_kind: 'signaling',
+        }),
+      ])
+    );
+  });
+
+  it('shows a Removed snapshot that was confirmed missing on chain', async () => {
+    mockQuery.mockResolvedValueOnce(makeRows([]));
+    seedDaoProposalSnapshots([
+      {
+        id: 1,
+        proposer: '',
+        description:
+          'This proposal ID was used on-chain, but the DAO no longer keeps its details.',
+        kind: { Removed: null },
+        status: 'Removed',
+        submission_time: '',
+      },
+    ]);
+    seedDaoPolicyFetch(2);
+
+    const res = await request(buildApp()).get(
+      '/v1/governance/feed?scope=protocol'
+    );
+
+    expect(res.status).toBe(200);
     expect(res.body.applications).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           app_id: 'protocol-proposal-1',
-          label: 'Proposal #1 (removed from chain)',
           governance_proposal: expect.objectContaining({
             proposal_id: 1,
             status: 'Removed',
           }),
-        }),
-        expect.objectContaining({
-          app_id: 'protocol-proposal-2',
-          protocol_kind: 'signaling',
         }),
       ])
     );
@@ -906,7 +936,12 @@ describe('GET /v1/governance/feed scoped results', () => {
     );
 
     expect(res.status).toBe(200);
-    expect(res.body.applications).toHaveLength(3);
+    expect(res.body.applications).toHaveLength(2);
+    expect(
+      res.body.applications.some(
+        (app: { app_id?: string }) => app.app_id === 'protocol-proposal-1'
+      )
+    ).toBe(false);
     expect(
       res.body.applications.some(
         (app: { app_id?: string }) => app.app_id === 'protocol-proposal-3'

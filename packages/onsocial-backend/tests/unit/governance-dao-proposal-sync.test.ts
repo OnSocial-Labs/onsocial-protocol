@@ -195,4 +195,26 @@ describe('syncDaoProposalById pruned recovery', () => {
     expect(mockReconstructVotes).toHaveBeenCalledWith(DAO, 15);
     expect(persisted.length).toBeGreaterThan(0);
   });
+
+  it('rethrows a transient get_proposal RPC error instead of pruning', async () => {
+    mockViewContractAt.mockRejectedValueOnce(
+      new Error(
+        'RPC error calling get_proposal: {"cause":{"name":"UNAVAILABLE_SHARD"}}'
+      )
+    );
+    const persisted: unknown[] = [];
+    mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('INSERT INTO governance_dao_proposal_snapshots')) {
+        persisted.push(params);
+        return { rows: [] };
+      }
+      return { rows: [] };
+    });
+
+    await expect(syncDaoProposalById(DAO, 15, { live: true })).rejects.toThrow(
+      /UNAVAILABLE_SHARD/
+    );
+    expect(persisted).toEqual([]);
+    expect(mockReconstructVotes).not.toHaveBeenCalled();
+  });
 });

@@ -10,7 +10,6 @@ import {
 } from './governance-proposal-policy-snapshot.js';
 import { resolveProposalResolvedAt } from './governance-proposal-resolved-at.js';
 import {
-  countDaoProposalSnapshots,
   getMaxPersistedProposalId,
   persistDaoProposalSnapshot,
   type PersistedDaoProposalSnapshot,
@@ -48,7 +47,6 @@ type GovernanceDaoProposalRecord = {
   last_actions_log?: Array<{ block_height: string }>;
 };
 
-const backfillInFlight = new Map<string, Promise<void>>();
 const openProposalRefreshTimers = new Map<
   string,
   ReturnType<typeof setInterval>
@@ -76,9 +74,9 @@ async function loadPersistedProposalSnapshot(
   return cached?.proposalSnapshot ?? null;
 }
 
-function isMissingDaoProposalError(error: unknown): boolean {
+export function isMissingDaoProposalError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? '');
-  return /ERR_NO_PROPOSAL|get_proposal|no.?proposal/i.test(msg);
+  return msg.includes('ERR_NO_PROPOSAL');
 }
 
 function mergeDaoProposalVoteMaps(
@@ -315,7 +313,7 @@ async function fetchDaoProposalsBatch(
 async function enrichAndPersistProposal(
   daoAccountId: string,
   proposal: GovernanceDaoProposalRecord,
-  opts: { emitNotifications?: boolean } = {}
+  opts: { emitNotifications?: boolean; historical?: boolean } = {}
 ): Promise<PersistedDaoProposalSnapshot | null> {
   const proposalId =
     typeof proposal.id === 'number' && proposal.id >= 0 ? proposal.id : null;
@@ -335,15 +333,19 @@ async function enrichAndPersistProposal(
     status: normalizedStatus ?? proposal.status,
   };
 
-  const policyByProposalId = await resolveProposalPolicySnapshotsForRecords(
-    daoAccountId,
-    [normalizedProposal]
-  );
+  // Historical backfill stores the current proposal JSON only. Policy-at-block
+  // and resolved_at need archival RPC and stay on the live read path.
+  const policyByProposalId = opts.historical
+    ? new Map()
+    : await resolveProposalPolicySnapshotsForRecords(daoAccountId, [
+        normalizedProposal,
+      ]);
   const policySnapshot = policyByProposalId.get(proposalId) ?? null;
 
-  const resolvedAt = isTerminalDaoProposalStatus(normalizedStatus)
-    ? await resolveProposalResolvedAt(normalizedProposal)
-    : null;
+  const resolvedAt =
+    !opts.historical && isTerminalDaoProposalStatus(normalizedStatus)
+      ? await resolveProposalResolvedAt(normalizedProposal)
+      : null;
 
   const persisted = toPersistedProposal(
     normalizedProposal,
@@ -367,14 +369,16 @@ async function enrichAndPersistProposal(
     resolvedAt,
   });
 
-  scheduleDaoMembershipSyncAfterProposal(daoAccountId, persisted);
-  scheduleProtocolDaoCatalogSyncAfterProposal(
-    daoAccountId,
-    persisted,
-    previous
-  );
+  if (!opts.historical) {
+    scheduleDaoMembershipSyncAfterProposal(daoAccountId, persisted);
+    scheduleProtocolDaoCatalogSyncAfterProposal(
+      daoAccountId,
+      persisted,
+      previous
+    );
+  }
 
-  if (opts.emitNotifications) {
+  if (!opts.historical && opts.emitNotifications) {
     await emitDaoProposalNotifications({
       daoAccountId,
       previous,
@@ -566,28 +570,6 @@ export async function syncDaoProposalsIncremental(
   return { synced, lastProposalId };
 }
 
-export async function syncDaoProposalsBackfill(
-  daoAccountId: string
-): Promise<{ synced: number; lastProposalId: number | null }> {
-  const lastProposalId = await viewContractAt<number>(
-    daoAccountId,
-    'get_last_proposal_id',
-    {}
-  );
-
-  if (typeof lastProposalId !== 'number' || lastProposalId <= 0) {
-    return {
-      synced: 0,
-      lastProposalId: lastProposalId === 0 ? 0 : null,
-    };
-  }
-
-  const synced = await syncProposalRange(daoAccountId, 0, lastProposalId - 1, {
-    emitNotifications: false,
-  });
-  return { synced, lastProposalId };
-}
-
 /**
  * Start incremental proposal sync for a DAO (coalesced). Does not await.
  */
@@ -706,48 +688,97 @@ export function stopOpenDaoProposalRefreshInBackground(): void {
   openProposalRefreshTimers.clear();
 }
 
-export function startDaoProposalBackfillInBackground(
-  daoAccountId: string
-): void {
-  if (backfillInFlight.has(daoAccountId)) {
-    return;
+const REMOVED_PROPOSAL_DESCRIPTION =
+  'This proposal ID was used on-chain, but the DAO no longer keeps its details.';
+
+/**
+ * Write one id window. Does not move the cursor. Missing ids are confirmed
+ * with get_proposal; only ERR_NO_PROPOSAL becomes a Removed row.
+ */
+export async function commitDaoProposalWindow(
+  daoAccountId: string,
+  fromIndex: number,
+  limit: number,
+  opts: { historical?: boolean; emitNotifications?: boolean } = {}
+): Promise<{ synced: number; confirmedMissing: number }> {
+  if (!Number.isInteger(fromIndex) || fromIndex < 0 || limit < 1) {
+    return { synced: 0, confirmedMissing: 0 };
   }
 
-  const job = (async () => {
-    const existingCount = await countDaoProposalSnapshots(daoAccountId);
-    const lastProposalId = await viewContractAt<number>(
-      daoAccountId,
-      'get_last_proposal_id',
-      {}
-    );
+  const proposals = await fetchDaoProposalsBatch(
+    daoAccountId,
+    fromIndex,
+    limit
+  );
+  const historical = opts.historical === true;
+  const emitNotifications = historical
+    ? false
+    : (opts.emitNotifications ?? false);
 
-    if (
-      typeof lastProposalId !== 'number' ||
-      lastProposalId <= 0 ||
-      existingCount >= lastProposalId
-    ) {
-      await refreshTerminalProposalsMissingResolvedAt(daoAccountId);
-      return;
+  for (const proposal of proposals) {
+    await enrichAndPersistProposal(daoAccountId, proposal, {
+      historical,
+      emitNotifications,
+    });
+  }
+
+  const present = new Set<number>();
+  for (const proposal of proposals) {
+    if (typeof proposal.id === 'number' && proposal.id >= 0) {
+      present.add(proposal.id);
+    }
+  }
+
+  const end = fromIndex + limit;
+  let confirmedMissing = 0;
+  for (let proposalId = fromIndex; proposalId < end; proposalId += 1) {
+    if (present.has(proposalId)) continue;
+
+    let live: GovernanceDaoProposalRecord | null;
+    try {
+      live = await viewContractAt<GovernanceDaoProposalRecord>(
+        daoAccountId,
+        'get_proposal',
+        { id: proposalId }
+      );
+    } catch (error) {
+      if (!isMissingDaoProposalError(error)) throw error;
+      const previous = await loadPersistedProposalSnapshot(
+        daoAccountId,
+        proposalId
+      );
+      await enrichAndPersistProposal(
+        daoAccountId,
+        previous
+          ? {
+              ...previous,
+              id: proposalId,
+              status: 'Removed',
+            }
+          : {
+              id: proposalId,
+              proposer: '',
+              description: REMOVED_PROPOSAL_DESCRIPTION,
+              kind: { Removed: null },
+              status: 'Removed',
+              vote_counts: {},
+              votes: {},
+              submission_time: '',
+            },
+        { historical: true, emitNotifications: false }
+      );
+      confirmedMissing += 1;
+      continue;
     }
 
-    logger.info(
-      { daoAccountId, existingCount, lastProposalId },
-      'Starting DAO proposal backfill'
-    );
+    if (live) {
+      await enrichAndPersistProposal(
+        daoAccountId,
+        { ...live, id: live.id ?? proposalId },
+        { historical, emitNotifications }
+      );
+    }
+  }
 
-    const { synced } = await syncDaoProposalsBackfill(daoAccountId);
-    await refreshTerminalProposalsMissingResolvedAt(daoAccountId);
-    logger.info(
-      { daoAccountId, synced, lastProposalId },
-      'DAO proposal backfill completed'
-    );
-  })()
-    .catch((error) => {
-      logger.warn({ err: error, daoAccountId }, 'DAO proposal backfill failed');
-    })
-    .finally(() => {
-      backfillInFlight.delete(daoAccountId);
-    });
-
-  backfillInFlight.set(daoAccountId, job);
+  return { synced: proposals.length, confirmedMissing };
 }

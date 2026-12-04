@@ -59,13 +59,10 @@ export async function fetchProtocolFeed(
   };
 }
 
-/** Sputnik deletes Removed proposals — live `get_proposal` fails with 400. */
-function isPrunedDaoProposalError(
-  status: number,
-  detail: string
-): boolean {
+/** Sputnik deletes Removed proposals. Only the contract panic is pruned. */
+function isPrunedDaoProposalError(status: number, detail: string): boolean {
   if (status !== 400 && status !== 404) return false;
-  return /get_proposal|ERR_NO_PROPOSAL|no.?proposal|not found/i.test(detail);
+  return detail.includes('ERR_NO_PROPOSAL');
 }
 
 export async function fetchProtocolProposal(opts: {
@@ -82,9 +79,12 @@ export async function fetchProtocolProposal(opts: {
     proposalId: String(opts.proposalId),
   });
   if (opts.live) search.set('live', 'true');
-  const response = await fetch(`/api/governance/proposal?${search.toString()}`, {
-    cache: 'no-store',
-  });
+  const response = await fetch(
+    `/api/governance/proposal?${search.toString()}`,
+    {
+      cache: 'no-store',
+    }
+  );
   const detail = await response.text().catch(() => '');
   type ProposalDetailBody = {
     success?: boolean;
