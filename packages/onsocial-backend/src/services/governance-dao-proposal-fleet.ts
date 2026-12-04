@@ -295,7 +295,7 @@ export async function runDaoProposalReconcile(
 ): Promise<void> {
   const sleep = opts.sleep ?? sleepMs;
   const queue = opts.queue ?? daoProposalFleetQueue;
-  await Promise.all(
+  const settled = await Promise.allSettled(
     daoAccountIds.map((daoAccountIdInput) => {
       const daoAccountId = daoAccountIdInput.trim().toLowerCase();
       return withDao(daoAccountId, queue, () =>
@@ -303,6 +303,12 @@ export async function runDaoProposalReconcile(
       );
     })
   );
+  const failed = settled.find(
+    (result): result is PromiseRejectedResult => result.status === 'rejected'
+  );
+  if (failed) {
+    throw failed.reason;
+  }
 }
 
 async function reconcileOneDao(

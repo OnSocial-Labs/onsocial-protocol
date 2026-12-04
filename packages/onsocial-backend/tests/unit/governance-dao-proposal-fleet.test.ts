@@ -611,4 +611,50 @@ describe('runDaoProposalFleetBackfill', () => {
       await first;
     }
   });
+
+  it('keeps the tick in flight until a throwing dao pass settles the rest', async () => {
+    const alpha = 'alpha.sputnikv2.testnet';
+    const beta = 'beta.sputnikv2.testnet';
+    let releaseBeta: () => void = () => undefined;
+    const betaGate = new Promise<void>((resolve) => {
+      releaseBeta = resolve;
+    });
+    let betaEntered = false;
+    let betaFinished = false;
+    mockView.mockImplementation(async (dao: string, method: string) => {
+      if (method !== 'get_last_proposal_id') {
+        throw new Error(`unexpected ${method}`);
+      }
+      if (dao === alpha) {
+        throw new Error('alpha down');
+      }
+      betaEntered = true;
+      await betaGate;
+      betaFinished = true;
+      return 0;
+    });
+    vi.mocked(listDaoCatalogAccountIds).mockResolvedValue([alpha, beta]);
+    process.env.DAO_PROPOSAL_FLEET_BACKFILL = '1';
+    process.env.FASTNEAR_API_KEY = 'test-fastnear-key';
+
+    const first = runDaoProposalReconcileTick([]);
+    try {
+      await vi.waitFor(() => {
+        expect(betaEntered).toBe(true);
+      });
+      for (let step = 0; step < 30; step += 1) {
+        await Promise.resolve();
+      }
+      expect(betaFinished).toBe(false);
+
+      await expect(runDaoProposalReconcileTick([])).resolves.toBe('skipped');
+      expect(vi.mocked(listDaoCatalogAccountIds)).toHaveBeenCalledTimes(1);
+
+      releaseBeta();
+      await first;
+      expect(betaFinished).toBe(true);
+    } finally {
+      releaseBeta();
+    }
+  });
 });
