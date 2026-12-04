@@ -76,7 +76,7 @@ async function loadPersistedProposalSnapshot(
 
 export function isMissingDaoProposalError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? '');
-  return /ERR_NO_PROPOSAL|get_proposal|no.?proposal/i.test(msg);
+  return msg.includes('ERR_NO_PROPOSAL');
 }
 
 function mergeDaoProposalVoteMaps(
@@ -743,18 +743,28 @@ export async function commitDaoProposalWindow(
       );
     } catch (error) {
       if (!isMissingDaoProposalError(error)) throw error;
+      const previous = await loadPersistedProposalSnapshot(
+        daoAccountId,
+        proposalId
+      );
       await enrichAndPersistProposal(
         daoAccountId,
-        {
-          id: proposalId,
-          proposer: '',
-          description: REMOVED_PROPOSAL_DESCRIPTION,
-          kind: { Removed: null },
-          status: 'Removed',
-          vote_counts: {},
-          votes: {},
-          submission_time: '',
-        },
+        previous
+          ? {
+              ...previous,
+              id: proposalId,
+              status: 'Removed',
+            }
+          : {
+              id: proposalId,
+              proposer: '',
+              description: REMOVED_PROPOSAL_DESCRIPTION,
+              kind: { Removed: null },
+              status: 'Removed',
+              vote_counts: {},
+              votes: {},
+              submission_time: '',
+            },
         { historical: true, emitNotifications: false }
       );
       confirmedMissing += 1;

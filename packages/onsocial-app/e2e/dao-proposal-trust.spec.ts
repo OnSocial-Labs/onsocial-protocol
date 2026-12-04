@@ -1,19 +1,26 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
 import { E2E_VAULT_OWNER } from '../src/lib/e2e-graph-stubs';
-import {
-  expectPortfolioIdentityOrSkip,
-  gotoApp,
-  waitForPortfolioClientReady,
-} from './helpers';
+import { gotoApp, waitForPortfolioClientReady } from './helpers';
 import { PROPOSAL_STATUS_CHANGED_MESSAGE } from '../src/features/protocol/protocol-proposal-trust';
 
-const DAO = process.env.E2E_DAO_ACCOUNT ?? 'governance.onsocial.testnet';
+const DAO = 'governance.onsocial.testnet';
 const VIEWER = E2E_VAULT_OWNER;
 const PROPOSAL_ID = 7;
+const SUBMITTED_MS = Date.now();
+const SUBMITTED_NS = String(BigInt(SUBMITTED_MS) * 1_000_000n);
+const CREATED_AT = new Date(SUBMITTED_MS).toISOString();
+
+function nearViewResult(value: unknown) {
+  const bytes = Array.from(Buffer.from(JSON.stringify(value), 'utf8'));
+  return {
+    jsonrpc: '2.0',
+    id: 'onsocial-bff',
+    result: { result: bytes },
+  };
+}
 
 function proposalBody(status: 'InProgress' | 'Approved') {
-  const submittedNs = String(BigInt(Date.now()) * 1_000_000n);
   return {
     success: true,
     daoAccountId: DAO,
@@ -27,14 +34,13 @@ function proposalBody(status: 'InProgress' | 'Approved') {
       status,
       vote_counts: { council: ['0', '0', '0'] },
       votes: {},
-      submission_time: submittedNs,
+      submission_time: SUBMITTED_NS,
     },
     daoPolicy: null,
   };
 }
 
 function feedBody() {
-  const submittedNs = String(BigInt(Date.now()) * 1_000_000n);
   return {
     success: true,
     daoAccountId: DAO,
@@ -61,7 +67,7 @@ function feedBody() {
         label: 'Signal the trust path',
         status: 'proposal_submitted',
         description: 'Signal the trust path',
-        created_at: new Date().toISOString(),
+        created_at: CREATED_AT,
         governance_scope: 'protocol',
         protocol_kind: 'signaling',
         protocol_subject: 'Signal',
@@ -74,7 +80,7 @@ function feedBody() {
           description: 'Signal the trust path',
           dao_account: DAO,
           tx_hash: null,
-          submitted_at: submittedNs,
+          submitted_at: SUBMITTED_NS,
           kind: { Vote: null },
           snapshot: {
             id: PROPOSAL_ID,
@@ -84,12 +90,85 @@ function feedBody() {
             status: 'InProgress',
             vote_counts: { council: ['0', '0', '0'] },
             votes: {},
-            submission_time: submittedNs,
+            submission_time: SUBMITTED_NS,
           },
         },
       },
     ],
   };
+}
+
+/** Portfolio identity views. Other accounts keep the BFF. */
+async function stubDaoIdentity(page: Page) {
+  await page.route('**/api/near/rpc', async (route: Route) => {
+    let method = '';
+    let accountId = '';
+    try {
+      const body = route.request().postDataJSON() as {
+        params?: { method_name?: string; account_id?: string };
+      };
+      method = body.params?.method_name ?? '';
+      accountId = body.params?.account_id ?? '';
+    } catch {
+      await route.continue();
+      return;
+    }
+    if (accountId !== DAO) {
+      await route.continue();
+      return;
+    }
+    if (method === 'get_config') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          nearViewResult({
+            name: 'OnSocial Governance',
+            purpose: 'Signal the trust path',
+            metadata: '',
+          })
+        ),
+      });
+      return;
+    }
+    if (method === 'get_policy') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          nearViewResult({
+            proposal_period: String(30n * 24n * 60n * 60n * 1_000_000_000n),
+            proposal_bond: '0',
+            roles: [
+              {
+                name: 'council',
+                kind: { Group: [VIEWER] },
+                permissions: ['*:VoteApprove', '*:VoteReject', '*:VoteRemove'],
+              },
+            ],
+          })
+        ),
+      });
+      return;
+    }
+    if (method === 'get_staking_contract') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(nearViewResult('')),
+      });
+      return;
+    }
+    if (method === 'delegation_balance_of') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(nearViewResult('0')),
+      });
+      return;
+    }
+    await route.continue();
+  });
 }
 
 async function stubGovernance(
@@ -134,10 +213,15 @@ test.describe('DAO proposal trust', () => {
     const liveHits: string[] = [];
     const phase = { vote: false };
     await seedE2eMockSigner(page, VIEWER);
+    await stubDaoIdentity(page);
     await stubGovernance(page, phase, liveHits);
 
     await gotoApp(page, `/@${DAO}`);
-    await expectPortfolioIdentityOrSkip(page, DAO);
+    const identity = page
+      .getByRole('main')
+      .locator('.portfolio-identity')
+      .first();
+    await expect(identity).toBeVisible({ timeout: 30_000 });
     await waitForPortfolioClientReady(page);
 
     const tools = page.getByRole('navigation', { name: 'DAO tools' });
@@ -148,9 +232,9 @@ test.describe('DAO proposal trust', () => {
     await expect(page.getByText('Signal the trust path').first()).toBeVisible({
       timeout: 30_000,
     });
-    await page
-      .getByRole('link', { name: 'View proposal #7' })
-      .click({ force: true });
+    const proposalLink = page.getByRole('link', { name: 'View proposal #7' });
+    await expect(proposalLink).toBeVisible();
+    await proposalLink.click();
 
     await expect
       .poll(() => liveHits.length, { timeout: 15_000 })
@@ -170,8 +254,12 @@ test.describe('DAO proposal trust', () => {
     await onChain
       .getByRole('button', { name: 'Close on-chain details' })
       .click();
+    await expect(onChain).toBeHidden();
 
-    await page.getByRole('button', { name: 'Vote', exact: true }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Vote', exact: true })
+      .click();
     const actions = page.getByRole('dialog', { name: 'Vote' });
     phase.vote = true;
     const hitsBeforeApprove = liveHits.length;

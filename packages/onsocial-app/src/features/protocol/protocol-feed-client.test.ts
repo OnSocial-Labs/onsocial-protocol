@@ -7,17 +7,19 @@ describe('fetchProtocolProposal', () => {
     vi.restoreAllMocks();
   });
 
-  it('treats live get_proposal failure as a pruned proposal (null)', async () => {
+  it('treats an ERR_NO_PROPOSAL panic as a pruned proposal (null)', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            success: false,
-            error: 'RPC error calling get_proposal: undefined',
-          }),
-          { status: 400, headers: { 'content-type': 'application/json' } }
-        )
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              success: false,
+              error:
+                'RPC error calling get_proposal: wasm execution failed with error: HostError(GuestPanic { panic_msg: "panicked at sputnikdao2/src/views.rs:100:48:\\nERR_NO_PROPOSAL" })',
+            }),
+            { status: 400, headers: { 'content-type': 'application/json' } }
+          )
       )
     );
 
@@ -30,27 +32,53 @@ describe('fetchProtocolProposal', () => {
     ).resolves.toEqual({ proposal: null, daoPolicy: null });
   });
 
+  it('does not treat a transient get_proposal RPC error as pruned', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              success: false,
+              error:
+                'RPC error calling get_proposal: {"cause":{"name":"UNAVAILABLE_SHARD"}}',
+            }),
+            { status: 400, headers: { 'content-type': 'application/json' } }
+          )
+      )
+    );
+
+    await expect(
+      fetchProtocolProposal({
+        daoAccountId: 'test-dao-21.sputnikv2.testnet',
+        proposalId: 15,
+        live: true,
+      })
+    ).rejects.toThrow(/UNAVAILABLE_SHARD/);
+  });
+
   it('returns the proposal body on success', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            success: true,
-            proposal: {
-              id: 16,
-              status: 'InProgress',
-              description: 'Register hub',
-              kind: { Vote: {} },
-              votes: {},
-              vote_counts: {},
-              proposer: 'alice.testnet',
-              submission_time: '1',
-            },
-            daoPolicy: null,
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } }
-        )
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              success: true,
+              proposal: {
+                id: 16,
+                status: 'InProgress',
+                description: 'Register hub',
+                kind: { Vote: {} },
+                votes: {},
+                vote_counts: {},
+                proposer: 'alice.testnet',
+                submission_time: '1',
+              },
+              daoPolicy: null,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
       )
     );
 

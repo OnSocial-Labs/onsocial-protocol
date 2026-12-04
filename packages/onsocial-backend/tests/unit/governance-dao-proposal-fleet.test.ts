@@ -58,6 +58,8 @@ vi.mock('../../src/services/governance-dao-catalog-store.js', () => ({
 
 import { resolveProposalPolicySnapshotsForRecords } from '../../src/services/governance-proposal-policy-snapshot.js';
 import { resolveProposalResolvedAt } from '../../src/services/governance-proposal-resolved-at.js';
+import { listDaoCatalogAccountIds } from '../../src/services/governance-dao-catalog-store.js';
+import { emitDaoProposalNotifications } from '../../src/services/governance-dao-notification-emit.js';
 import {
   createFleetQueue,
   fleetBackoffDelayMs,
@@ -65,6 +67,8 @@ import {
 import {
   resetDaoProposalFleetLocksForTests,
   runDaoProposalFleetBackfill,
+  runDaoProposalReconcile,
+  runDaoProposalReconcileTick,
 } from '../../src/services/governance-dao-proposal-fleet.js';
 
 const DAO = 'governance.onsocial.testnet';
@@ -75,6 +79,22 @@ type CursorRow = {
   state: string;
   error: string | null;
 };
+
+type SnapshotRow = {
+  id?: number;
+  status: string;
+  proposer?: string;
+  description?: string;
+  kind?: Record<string, unknown>;
+  votes?: Record<string, string>;
+  vote_counts?: Record<string, [string, string, string]>;
+  submission_time?: string;
+};
+
+const SHARD_ERROR =
+  'RPC error calling get_proposal: {"cause":{"name":"UNAVAILABLE_SHARD"}}';
+const REMOVED_PLACEHOLDER =
+  'This proposal ID was used on-chain, but the DAO no longer keeps its details.';
 
 function proposal(id: number) {
   return {
@@ -130,13 +150,16 @@ describe('fleet queue', () => {
 
 describe('runDaoProposalFleetBackfill', () => {
   const cursors = new Map<string, CursorRow>();
-  const snapshots = new Map<string, { status: string }>();
+  const snapshots = new Map<string, SnapshotRow>();
+  const cursorWrites: CursorRow[] = [];
   let failProposalId: number | null = null;
   const originalKey = process.env.FASTNEAR_API_KEY;
+  const originalFleet = process.env.DAO_PROPOSAL_FLEET_BACKFILL;
 
   beforeEach(() => {
     cursors.clear();
     snapshots.clear();
+    cursorWrites.length = 0;
     failProposalId = null;
     mockQuery.mockReset();
     mockView.mockReset();
@@ -165,20 +188,54 @@ describe('runDaoProposalFleetBackfill', () => {
         };
       }
       if (sql.includes('INSERT INTO governance_dao_proposal_backfill')) {
-        cursors.set(String(params?.[0]), {
+        const row: CursorRow = {
           next: Number(params?.[1]),
           chain: params?.[2] == null ? null : Number(params?.[2]),
           state: String(params?.[3]),
           error: params?.[4] == null ? null : String(params?.[4]),
-        });
+        };
+        cursors.set(String(params?.[0]), row);
+        cursorWrites.push(row);
         return { rows: [] };
+      }
+      if (
+        sql.includes('FROM governance_dao_proposal_snapshots') &&
+        sql.includes('proposal_id = $2')
+      ) {
+        const snap = snapshots.get(`${params?.[0]}:${Number(params?.[1])}`);
+        if (!snap) return { rows: [] };
+        return {
+          rows: [
+            {
+              dao_account_id: params?.[0],
+              proposal_id: Number(params?.[1]),
+              status: snap.status,
+              submission_time: snap.submission_time ?? '',
+              submission_block_height: null,
+              resolved_block_height: null,
+              resolved_at: null,
+              proposal_snapshot: snap,
+              policy_snapshot: null,
+              synced_at: '2020-01-01T00:00:00.000Z',
+              updated_at: '2020-01-01T00:00:00.000Z',
+            },
+          ],
+        };
       }
       if (sql.includes('INSERT INTO governance_dao_proposal_snapshots')) {
         const id = Number(params?.[1]);
         if (failProposalId != null && id === failProposalId) {
           throw new Error('persist failed');
         }
-        snapshots.set(`${params?.[0]}:${id}`, { status: String(params?.[2]) });
+        const raw = params?.[7];
+        const parsed =
+          typeof raw === 'string'
+            ? (JSON.parse(raw) as SnapshotRow)
+            : { status: String(params?.[2]) };
+        snapshots.set(`${params?.[0]}:${id}`, {
+          ...parsed,
+          status: parsed.status ?? String(params?.[2]),
+        });
         return { rows: [] };
       }
       return { rows: [] };
@@ -188,6 +245,12 @@ describe('runDaoProposalFleetBackfill', () => {
   afterEach(() => {
     if (originalKey == null) delete process.env.FASTNEAR_API_KEY;
     else process.env.FASTNEAR_API_KEY = originalKey;
+    if (originalFleet == null) delete process.env.DAO_PROPOSAL_FLEET_BACKFILL;
+    else process.env.DAO_PROPOSAL_FLEET_BACKFILL = originalFleet;
+    vi.useRealTimers();
+    vi.mocked(listDaoCatalogAccountIds).mockReset();
+    vi.mocked(listDaoCatalogAccountIds).mockResolvedValue([]);
+    vi.mocked(emitDaoProposalNotifications).mockClear();
   });
 
   function cursor() {
@@ -349,5 +412,203 @@ describe('runDaoProposalFleetBackfill', () => {
     expect(delays).toEqual([1000]);
     expect(lasts).toBe(2);
     expect(cursor()).toMatchObject({ next: 0, chain: 0, state: 'complete' });
+  });
+
+  it('does not persist a Removed row when get_proposal hits a shard error', async () => {
+    mockView.mockImplementation(
+      async (_dao: string, method: string, args: { id?: number }) => {
+        if (method === 'get_last_proposal_id') return 2;
+        if (method === 'get_proposals') return [proposal(0)];
+        if (method === 'get_proposal' && args.id === 1) {
+          throw new Error(SHARD_ERROR);
+        }
+        throw new Error(`unexpected ${method}`);
+      }
+    );
+
+    await expect(
+      runDaoProposalFleetBackfill({
+        daoAccountIds: [DAO],
+        queue: createFleetQueue(2),
+        sleep: async () => undefined,
+      })
+    ).rejects.toThrow(/UNAVAILABLE_SHARD/);
+
+    expect(snapshots.has(`${DAO}:1`)).toBe(false);
+    expect(cursor()).toMatchObject({ next: 0, state: 'error' });
+  });
+
+  it('keeps a stored proposal when a confirmed hole is marked Removed', async () => {
+    snapshots.set(`${DAO}:1`, {
+      id: 1,
+      proposer: 'alice.testnet',
+      description: 'Keep the original text',
+      kind: { Vote: null },
+      status: 'InProgress',
+      vote_counts: { council: ['1', '0', '2'] },
+      votes: { 'bob.testnet': 'Approve' },
+      submission_time: '1700000000000000000',
+    });
+    mockView.mockImplementation(
+      async (_dao: string, method: string, args: { id?: number }) => {
+        if (method === 'get_last_proposal_id') return 2;
+        if (method === 'get_proposals') return [proposal(0)];
+        if (method === 'get_proposal' && args.id === 1) {
+          throw new Error("panicked at 'ERR_NO_PROPOSAL'");
+        }
+        throw new Error(`unexpected ${method}`);
+      }
+    );
+
+    await runDaoProposalFleetBackfill({
+      daoAccountIds: [DAO],
+      queue: createFleetQueue(2),
+      sleep: async () => undefined,
+    });
+
+    expect(snapshots.get(`${DAO}:1`)).toMatchObject({
+      proposer: 'alice.testnet',
+      description: 'Keep the original text',
+      votes: { 'bob.testnet': 'Approve' },
+      vote_counts: { council: ['1', '0', '2'] },
+      status: 'Removed',
+    });
+  });
+
+  it('writes the Removed placeholder when a hole has no stored snapshot', async () => {
+    mockView.mockImplementation(
+      async (_dao: string, method: string, args: { id?: number }) => {
+        if (method === 'get_last_proposal_id') return 2;
+        if (method === 'get_proposals') return [proposal(0)];
+        if (method === 'get_proposal' && args.id === 1) {
+          throw new Error("panicked at 'ERR_NO_PROPOSAL'");
+        }
+        throw new Error(`unexpected ${method}`);
+      }
+    );
+
+    await runDaoProposalFleetBackfill({
+      daoAccountIds: [DAO],
+      queue: createFleetQueue(2),
+      sleep: async () => undefined,
+    });
+
+    expect(snapshots.get(`${DAO}:1`)).toMatchObject({
+      proposer: '',
+      description: REMOVED_PLACEHOLDER,
+      votes: {},
+      status: 'Removed',
+    });
+  });
+
+  it.each(['error', 'running'] as const)(
+    'resumes a cursor in %s below chain_last_id without replaying earlier notifications',
+    async (state) => {
+      cursors.set(DAO, { next: 2, chain: 4, state, error: 'rpc down' });
+      mockView.mockImplementation(
+        async (
+          _dao: string,
+          method: string,
+          args: { from_index?: number; limit?: number }
+        ) => {
+          if (method === 'get_last_proposal_id') return 6;
+          if (method === 'get_proposals') {
+            const from = args.from_index ?? 0;
+            const limit = args.limit ?? 0;
+            return Array.from({ length: limit }, (_, index) =>
+              proposal(from + index)
+            );
+          }
+          throw new Error(`unexpected ${method}`);
+        }
+      );
+
+      await runDaoProposalReconcile([DAO], {
+        queue: createFleetQueue(2),
+        sleep: async () => undefined,
+      });
+
+      const notified = vi
+        .mocked(emitDaoProposalNotifications)
+        .mock.calls.map((call) => call[0].next.id);
+      expect(notified.filter((id) => id < 4)).toEqual([]);
+      expect(notified.filter((id) => id >= 4).sort((a, b) => a - b)).toEqual([
+        4, 5,
+      ]);
+      const openWrites = cursorWrites.filter((row) => row.state !== 'complete');
+      expect(openWrites.length).toBeGreaterThan(0);
+      expect(openWrites.every((row) => row.chain === 4)).toBe(true);
+      expect(cursor()).toMatchObject({ next: 6, chain: 6, state: 'complete' });
+    }
+  );
+
+  it('does not hold a queue slot while a duplicate DAO waits on the lock', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let inView = 0;
+    mockView.mockImplementation(async (_dao: string, method: string) => {
+      if (method === 'get_last_proposal_id') {
+        inView += 1;
+        await gate;
+        return 0;
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const queue = createFleetQueue(2);
+    const tasks = [0, 1, 2].map(() =>
+      runDaoProposalReconcile([DAO], {
+        queue,
+        sleep: async () => undefined,
+      })
+    );
+
+    await vi.waitFor(() => {
+      expect(inView).toBe(1);
+    });
+    expect(queue.active()).toBe(1);
+    release();
+    await Promise.all(tasks);
+    expect(inView).toBe(3);
+    expect(queue.active()).toBe(0);
+  });
+
+  it('skips an overlapping reconcile tick', async () => {
+    vi.useFakeTimers();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let views = 0;
+    mockView.mockImplementation(async (_dao: string, method: string) => {
+      if (method === 'get_last_proposal_id') {
+        views += 1;
+        await gate;
+        return 0;
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+    vi.mocked(listDaoCatalogAccountIds).mockResolvedValue([DAO]);
+    process.env.DAO_PROPOSAL_FLEET_BACKFILL = '1';
+    process.env.FASTNEAR_API_KEY = 'test-fastnear-key';
+
+    const first = runDaoProposalReconcileTick([]);
+    try {
+      for (let step = 0; step < 50 && views < 1; step += 1) {
+        await Promise.resolve();
+      }
+      expect(views).toBe(1);
+
+      const second = runDaoProposalReconcileTick([]);
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(second).resolves.toBe('skipped');
+      expect(vi.mocked(listDaoCatalogAccountIds)).toHaveBeenCalledTimes(1);
+      expect(views).toBe(1);
+    } finally {
+      release();
+      await first;
+    }
   });
 });

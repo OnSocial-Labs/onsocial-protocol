@@ -113,11 +113,22 @@ export async function backfillDaoProposalCursor(
   opts: {
     historical?: boolean;
     sleep?: (ms: number) => Promise<void>;
+    /**
+     * Resume boundary. Ids below it are historical; ids at or above it are live.
+     * Stored as chain_last_id until the cursor completes so a second resume
+     * still knows where the historical prefix ended.
+     */
+    boundary?: number | null;
   } = {}
 ): Promise<void> {
   const daoAccountId = daoAccountIdInput.trim().toLowerCase();
-  const historical = opts.historical !== false;
   const sleep = opts.sleep ?? sleepMs;
+  const boundary =
+    typeof opts.boundary === 'number' &&
+    Number.isInteger(opts.boundary) &&
+    opts.boundary >= 0
+      ? opts.boundary
+      : null;
   const existing = await loadDaoProposalCursor(daoAccountId);
   let nextIndex = existing?.nextIndex ?? 0;
 
@@ -125,6 +136,9 @@ export async function backfillDaoProposalCursor(
     () => readChainLastProposalId(daoAccountId),
     sleep
   );
+
+  const chainLastForSave = (next: number): number =>
+    boundary != null && next < chainLastId ? boundary : chainLastId;
 
   if (nextIndex >= chainLastId) {
     await saveDaoProposalCursor({
@@ -140,13 +154,20 @@ export async function backfillDaoProposalCursor(
   await saveDaoProposalCursor({
     daoAccountId,
     nextIndex,
-    chainLastId,
+    chainLastId: chainLastForSave(nextIndex),
     state: 'running',
     lastError: null,
   });
 
   while (nextIndex < chainLastId) {
-    const limit = Math.min(WINDOW_SIZE, chainLastId - nextIndex);
+    let limit = Math.min(WINDOW_SIZE, chainLastId - nextIndex);
+    let historical = opts.historical !== false;
+    if (boundary != null && nextIndex < boundary) {
+      historical = true;
+      limit = Math.min(limit, boundary - nextIndex);
+    } else if (boundary != null) {
+      historical = false;
+    }
     try {
       await syncWindowReliable(daoAccountId, nextIndex, limit, {
         historical,
@@ -157,7 +178,7 @@ export async function backfillDaoProposalCursor(
       await saveDaoProposalCursor({
         daoAccountId,
         nextIndex,
-        chainLastId,
+        chainLastId: chainLastForSave(nextIndex),
         state: 'error',
         lastError: message.slice(0, 500),
       });
@@ -167,7 +188,7 @@ export async function backfillDaoProposalCursor(
     await saveDaoProposalCursor({
       daoAccountId,
       nextIndex,
-      chainLastId,
+      chainLastId: chainLastForSave(nextIndex),
       state: nextIndex >= chainLastId ? 'complete' : 'running',
       lastError: null,
     });
@@ -175,9 +196,11 @@ export async function backfillDaoProposalCursor(
 }
 
 const daoBusy = new Map<string, Promise<void>>();
+let reconcileTickInFlight = false;
 
 export function resetDaoProposalFleetLocksForTests(): void {
   daoBusy.clear();
+  reconcileTickInFlight = false;
 }
 
 async function withDao<T>(
@@ -185,22 +208,20 @@ async function withDao<T>(
   queue: FleetQueue,
   task: () => Promise<T>
 ): Promise<T> {
-  return queue.run(async () => {
-    while (daoBusy.has(daoAccountId)) {
-      await daoBusy.get(daoAccountId);
-    }
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    daoBusy.set(daoAccountId, gate);
-    try {
-      return await task();
-    } finally {
-      daoBusy.delete(daoAccountId);
-      release();
-    }
+  while (daoBusy.has(daoAccountId)) {
+    await daoBusy.get(daoAccountId);
+  }
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
   });
+  daoBusy.set(daoAccountId, gate);
+  try {
+    return await queue.run(task);
+  } finally {
+    daoBusy.delete(daoAccountId);
+    release();
+  }
 }
 
 export function enqueueDaoCursorBackfill(
@@ -298,10 +319,13 @@ async function reconcileOneDao(
     cursor != null &&
     (cursor.state === 'complete' || cursor.nextIndex > 0) &&
     nextIndex < chainLastId;
+  const boundary =
+    cursor != null && cursor.state !== 'complete' ? cursor.chainLastId : null;
 
   if (caughtUp) {
     await backfillDaoProposalCursor(daoAccountId, {
       historical: false,
+      boundary,
       sleep,
     });
   } else if (cursor) {
@@ -347,6 +371,33 @@ async function reconcileOneDao(
 let reconcileTimer: ReturnType<typeof setInterval> | null = null;
 let fleetStarted = false;
 
+/** One reconcile pass. A pass already running returns `skipped`. */
+export async function runDaoProposalReconcileTick(
+  protocolDaoIds: string[]
+): Promise<'skipped' | 'ran'> {
+  if (reconcileTickInFlight) return 'skipped';
+  reconcileTickInFlight = true;
+  try {
+    if (fleetBackfillEnabled() && fleetApiKeyPresent()) {
+      const catalog = await listDaoCatalogAccountIds();
+      await runDaoProposalReconcile(catalog);
+      return 'ran';
+    }
+    if (fleetBackfillEnabled() && !fleetApiKeyPresent()) {
+      logger.warn(
+        'DAO proposal catalog reconcile skipped: FASTNEAR_API_KEY is not set'
+      );
+    }
+    await runDaoProposalReconcile(protocolDaoIds);
+    return 'ran';
+  } catch (error) {
+    logger.warn({ err: error }, 'DAO proposal reconcile failed');
+    return 'ran';
+  } finally {
+    reconcileTickInFlight = false;
+  }
+}
+
 export function startDaoProposalMaintenance(opts: {
   protocolDaoIds: string[];
 }): void {
@@ -376,23 +427,7 @@ export function startDaoProposalMaintenance(opts: {
 
   if (reconcileTimer) return;
   const tick = () => {
-    void (async () => {
-      try {
-        if (fleetBackfillEnabled() && fleetApiKeyPresent()) {
-          const catalog = await listDaoCatalogAccountIds();
-          await runDaoProposalReconcile(catalog);
-          return;
-        }
-        if (fleetBackfillEnabled() && !fleetApiKeyPresent()) {
-          logger.warn(
-            'DAO proposal catalog reconcile skipped: FASTNEAR_API_KEY is not set'
-          );
-        }
-        await runDaoProposalReconcile(protocolDaoIds);
-      } catch (error) {
-        logger.warn({ err: error }, 'DAO proposal reconcile failed');
-      }
-    })();
+    void runDaoProposalReconcileTick(protocolDaoIds);
   };
   reconcileTimer = setInterval(tick, RECONCILE_INTERVAL_MS);
   reconcileTimer.unref?.();
@@ -404,4 +439,5 @@ export function stopDaoProposalMaintenance(): void {
     reconcileTimer = null;
   }
   fleetStarted = false;
+  reconcileTickInFlight = false;
 }
