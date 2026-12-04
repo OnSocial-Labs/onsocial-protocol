@@ -53,9 +53,9 @@ describe('collectibles routes', () => {
 });
 
 describe('collectibles os apps', () => {
-  it('marks New drop as Drops, not Market', () => {
+  it('marks catalog routes by their own launcher ids', () => {
     expect(resolveActiveOsAppId('/drops')).toBe('drops');
-    expect(resolveActiveOsAppId('/events')).toBe('drops');
+    expect(resolveActiveOsAppId('/events')).toBe('events');
     expect(resolveActiveOsAppId('/drops/create')).toBe('drops');
     expect(resolveActiveOsAppId('/market/create')).toBe('drops');
     expect(resolveActiveOsAppId('/market')).toBe('market');
