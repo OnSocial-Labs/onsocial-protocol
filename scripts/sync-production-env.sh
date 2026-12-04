@@ -234,6 +234,10 @@ apply_network_config() {
   env_upsert "HASURA_GRAPHQL_CORS_DOMAIN" "$hasura_cors"
   env_upsert "NEARBLOCKS_API_URL" "$nearblocks"
   env_upsert "ONSOCIAL_PORTAL_REWARDS_APP_ID" "onsocial_portal"
+  # Testnet only. Mainnet leaves DAO_PROPOSAL_FLEET_BACKFILL unset.
+  if [ "$NETWORK" = "testnet" ]; then
+    env_upsert "DAO_PROPOSAL_FLEET_BACKFILL" "1"
+  fi
 }
 
 while [ $# -gt 0 ]; do
