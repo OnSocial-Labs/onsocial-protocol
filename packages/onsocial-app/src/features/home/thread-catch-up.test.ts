@@ -541,6 +541,14 @@ describe('ThreadCatchUpPanel', () => {
       point?.querySelector('.profile-avatar img')?.getAttribute('alt')
     ).toBe('');
     expect(point?.textContent?.startsWith('Robert')).toBe(true);
+    const byline = point?.querySelector('.thread-catch-up-byline');
+    const cite = screen.getByRole('button', { name: '@bob.near' });
+    const sentence = point?.querySelector('.thread-catch-up-text');
+    expect(byline?.contains(screen.getByText('Robert'))).toBe(true);
+    expect(byline?.contains(cite)).toBe(true);
+    expect(sentence?.textContent).toBe('They agreed to ship Friday.');
+    expect(byline?.nextElementSibling).toBe(sentence);
+    expect(sentence?.contains(cite)).toBe(false);
     expect(
       container.querySelector('.thread-catch-up-author')?.className
     ).toContain('thread-catch-up-author');

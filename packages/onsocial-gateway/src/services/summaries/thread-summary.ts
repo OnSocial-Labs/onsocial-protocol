@@ -292,11 +292,13 @@ function stripLeadingNoise(text: string): string {
     if (!/^[\p{P}\p{S}]$/u.test(char)) break;
     index += 1;
   }
-  return text.slice(index);
+  return text.slice(index).trim();
 }
 
 function sentenceCase(text: string): string {
-  const body = stripLeadingNoise(text);
+  // A stripped dash can leave a leading space ("- dash" → " dash").
+  // Trim again so a lowercase first letter still capitalises.
+  const body = stripLeadingNoise(text).trim();
   if (!body) return '';
   if (/^https?:\/\//i.test(body)) return body;
   const first = body[0]!;

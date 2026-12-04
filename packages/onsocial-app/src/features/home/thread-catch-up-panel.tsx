@@ -5,11 +5,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
   type PropsWithChildren,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { OsChromeWhisper } from '@/components/chrome/os-chrome-whisper';
@@ -22,6 +24,7 @@ import {
   PulsingDots,
   SheetHeader,
   osNoticeCardClassName,
+  useOsReveal,
 } from '@onsocial/ui';
 import {
   REPLY_PAGE_ERROR,
@@ -226,6 +229,60 @@ export function ThreadCatchUpChip({
   );
 }
 
+/**
+ * Loading height is the closed seat. Settled copy is the open seat.
+ * `useOsReveal` writes the px vars; `.is-open` runs the shared height ease.
+ */
+function useCatchUpMainReveal(phase: ThreadCatchUpPhase, contentKey: string) {
+  const {
+    hostRef,
+    clipRef: clipElementRef,
+    innerRef: innerElementRef,
+    measure,
+  } = useOsReveal<HTMLDivElement>();
+  const clipRef = clipElementRef as RefObject<HTMLDivElement | null>;
+  const innerRef = innerElementRef as RefObject<HTMLDivElement | null>;
+  const reservedRef = useRef<number | null>(null);
+
+  const sync = useCallback(() => {
+    const inner = innerRef.current;
+    if (!inner) return;
+    const full = Math.ceil(inner.scrollHeight);
+    if (full <= 0) return;
+    if (phase === 'loading') {
+      reservedRef.current = full;
+      measure({ closedPx: full });
+      return;
+    }
+    measure({ closedPx: reservedRef.current ?? full });
+  }, [innerRef, measure, phase]);
+
+  useLayoutEffect(() => {
+    sync();
+  }, [sync, contentKey]);
+
+  useEffect(() => {
+    const inner = innerRef.current;
+    if (!inner || typeof ResizeObserver === 'undefined') return;
+    let last = 0;
+    const observer = new ResizeObserver(() => {
+      const next = Math.ceil(inner.scrollHeight);
+      if (next === last) return;
+      last = next;
+      sync();
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [innerRef, sync]);
+
+  return {
+    hostRef,
+    clipRef,
+    innerRef,
+    settled: phase !== 'loading',
+  };
+}
+
 export function ThreadCatchUpPanel({
   phase,
   bullets,
@@ -249,6 +306,14 @@ export function ThreadCatchUpPanel({
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
+  const contentKey = `${phase}:${bullets
+    .slice(0, 3)
+    .map((bullet) => `${bullet.replyId}\0${bullet.text}`)
+    .join('\n')}`;
+  const { hostRef, clipRef, innerRef, settled } = useCatchUpMainReveal(
+    phase,
+    contentKey
+  );
 
   useEffect(() => {
     const node = ref.current;
@@ -313,61 +378,79 @@ export function ThreadCatchUpPanel({
         </div>
       ) : null}
       <div className="thread-catch-up-main">
-        {phase === 'loading' ? (
-          <>
-            <p className="thread-catch-up-status" role="status">
-              {THREAD_CATCH_UP_LOADING}
-            </p>
-            <div className="thread-catch-up-shimmer" aria-hidden="true">
-              <span className="standing-row-shimmer standing-row-shimmer-line" />
-              <span className="standing-row-shimmer standing-row-shimmer-line" />
-              <span className="standing-row-shimmer standing-row-shimmer-line thread-catch-up-shimmer-short" />
+        <div
+          ref={hostRef}
+          className={settled ? 'os-reveal is-open' : 'os-reveal'}
+        >
+          <div ref={clipRef} className="os-reveal-clip">
+            <div ref={innerRef} className="os-reveal-inner">
+              {phase === 'loading' ? (
+                <>
+                  <p className="thread-catch-up-status" role="status">
+                    {THREAD_CATCH_UP_LOADING}
+                  </p>
+                  <div className="thread-catch-up-shimmer" aria-hidden="true">
+                    <span className="standing-row-shimmer standing-row-shimmer-line" />
+                    <span className="standing-row-shimmer standing-row-shimmer-line" />
+                    <span className="standing-row-shimmer standing-row-shimmer-line thread-catch-up-shimmer-short" />
+                  </div>
+                </>
+              ) : null}
+
+              {phase === 'empty' ? (
+                <p className="thread-catch-up-status">
+                  {THREAD_CATCH_UP_EMPTY}
+                </p>
+              ) : null}
+
+              {phase === 'ready' ? (
+                <ul className="thread-catch-up-list">
+                  {bullets.slice(0, 3).map((bullet) => {
+                    const pending = pendingReplyId === bullet.replyId;
+                    const profile = profiles?.[bullet.author];
+                    const name = displayName(
+                      bullet.author,
+                      profile?.displayName
+                    );
+                    return (
+                      <li
+                        key={`${bullet.replyId}:${bullet.text}`}
+                        className="thread-catch-up-item"
+                      >
+                        <span className="thread-catch-up-byline">
+                          <ProfileAvatar
+                            size="sm"
+                            src={profile?.avatarUrl ?? null}
+                            fallbackInitial={name}
+                          />
+                          <span className="thread-catch-up-identity">
+                            <span className="thread-catch-up-name">{name}</span>
+                            <button
+                              type="button"
+                              className="os-surface-chip thread-catch-up-author"
+                              disabled={pending}
+                              aria-busy={pending || undefined}
+                              onClick={() => onCite(bullet)}
+                            >
+                              {pending ? (
+                                <PulsingDots size="sm" label="Opening reply" />
+                              ) : (
+                                `@${bullet.author}`
+                              )}
+                            </button>
+                          </span>
+                        </span>
+                        <span className="thread-catch-up-text">
+                          {bullet.text}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
             </div>
-          </>
-        ) : null}
-
-        {phase === 'empty' ? (
-          <p className="thread-catch-up-status">{THREAD_CATCH_UP_EMPTY}</p>
-        ) : null}
-
-        {phase === 'ready' ? (
-          <ul className="thread-catch-up-list">
-            {bullets.slice(0, 3).map((bullet) => {
-              const pending = pendingReplyId === bullet.replyId;
-              const profile = profiles?.[bullet.author];
-              const name = displayName(bullet.author, profile?.displayName);
-              return (
-                <li
-                  key={`${bullet.replyId}:${bullet.text}`}
-                  className="thread-catch-up-item"
-                >
-                  <span className="thread-catch-up-byline">
-                    <ProfileAvatar
-                      size="sm"
-                      src={profile?.avatarUrl ?? null}
-                      fallbackInitial={name}
-                    />
-                    <span className="thread-catch-up-name">{name}</span>
-                  </span>
-                  <span className="thread-catch-up-text">{bullet.text}</span>
-                  <button
-                    type="button"
-                    className="os-surface-chip thread-catch-up-author"
-                    disabled={pending}
-                    aria-busy={pending || undefined}
-                    onClick={() => onCite(bullet)}
-                  >
-                    {pending ? (
-                      <PulsingDots size="sm" label="Opening reply" />
-                    ) : (
-                      `@${bullet.author}`
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
+          </div>
+        </div>
       </div>
       <p
         className="thread-catch-up-trust"
