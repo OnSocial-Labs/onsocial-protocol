@@ -14,17 +14,35 @@ import {
 import { createPortal } from 'react-dom';
 import { OsChromeWhisper } from '@/components/chrome/os-chrome-whisper';
 import { OsEmptyAction } from '@/lib/os-empty-action';
-import { OsSheetAction, OsSheetActions, PulsingDots } from '@onsocial/ui';
+import { displayName } from '@/lib/profile-display';
+import {
+  OsSheetAction,
+  OsSheetActions,
+  ProfileAvatar,
+  PulsingDots,
+  SheetHeader,
+  osNoticeCardClassName,
+} from '@onsocial/ui';
 import {
   REPLY_PAGE_ERROR,
   REPLY_UNAVAILABLE,
   REPLY_UNREACHABLE,
+  THREAD_CATCH_UP_AI_LABEL,
+  THREAD_CATCH_UP_CLOSE,
   THREAD_CATCH_UP_EMPTY,
   THREAD_CATCH_UP_ERROR,
+  THREAD_CATCH_UP_HEADING,
+  THREAD_CATCH_UP_LOADING,
   THREAD_CATCH_UP_REGION_ID,
+  catchUpCoverageLabel,
   requestThreadSummary,
   type ThreadCatchUpBullet,
 } from '@/features/home/thread-catch-up';
+
+export interface ThreadCatchUpProfile {
+  displayName?: string | null;
+  avatarUrl?: string | null;
+}
 
 export type ThreadCatchUpPhase = 'loading' | 'ready' | 'empty';
 
@@ -52,6 +70,7 @@ export function useThreadCatchUp(input: {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<ThreadCatchUpPhase>('loading');
   const [bullets, setBullets] = useState<ThreadCatchUpBullet[]>([]);
+  const [replyCount, setReplyCount] = useState<number | null>(null);
   const [threadKey, setThreadKey] = useState(`${author}\0${postId}`);
   const abortRef = useRef<AbortController | null>(null);
   const requestRef = useRef(0);
@@ -61,6 +80,7 @@ export function useThreadCatchUp(input: {
     setOpen(false);
     setPhase('loading');
     setBullets([]);
+    setReplyCount(null);
   }
 
   const stop = useCallback(() => {
@@ -81,6 +101,7 @@ export function useThreadCatchUp(input: {
     setOpen(false);
     setPhase('loading');
     setBullets([]);
+    setReplyCount(null);
   }, [onError, stop]);
 
   const load = useCallback(async () => {
@@ -90,6 +111,7 @@ export function useThreadCatchUp(input: {
     abortRef.current = controller;
     setPhase('loading');
     setBullets([]);
+    setReplyCount(null);
     try {
       const result = await requestThreadSummary(
         author,
@@ -103,6 +125,7 @@ export function useThreadCatchUp(input: {
         return;
       }
       setBullets(result.bullets);
+      setReplyCount(result.replyCount);
       setPhase(result.bullets.length === 0 ? 'empty' : 'ready');
     } catch {
       if (controller.signal.aborted) return;
@@ -132,6 +155,7 @@ export function useThreadCatchUp(input: {
     open: enabled && open,
     phase,
     bullets,
+    replyCount,
     toggle,
     collapse,
   };
@@ -210,6 +234,8 @@ export function ThreadCatchUpPanel({
   citeNote = null,
   pendingReplyId = null,
   onCiteRetry,
+  profiles,
+  replyCount = null,
 }: {
   phase: ThreadCatchUpPhase;
   bullets: readonly ThreadCatchUpBullet[];
@@ -218,6 +244,8 @@ export function ThreadCatchUpPanel({
   citeNote?: 'unavailable' | 'unreachable' | 'error' | null;
   pendingReplyId?: string | null;
   onCiteRetry?: () => void;
+  profiles?: Readonly<Record<string, ThreadCatchUpProfile | undefined>>;
+  replyCount?: number | null;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -248,11 +276,14 @@ export function ThreadCatchUpPanel({
     }
   };
 
+  const showCoverage =
+    phase !== 'loading' && replyCount != null && replyCount > 0;
+
   return (
     <section
       ref={ref}
       id={THREAD_CATCH_UP_REGION_ID}
-      className="thread-catch-up-panel"
+      className={`${osNoticeCardClassName} thread-catch-up-panel`}
       role="region"
       aria-label="Catch me up"
       aria-busy={phase === 'loading' || undefined}
@@ -262,6 +293,13 @@ export function ThreadCatchUpPanel({
         startRef.current = null;
       }}
     >
+      <SheetHeader
+        className="thread-catch-up-header"
+        title={THREAD_CATCH_UP_HEADING}
+        titleId="thread-catch-up-title"
+        onClose={onCollapse}
+        closeAriaLabel={THREAD_CATCH_UP_CLOSE}
+      />
       {citeNote === 'unavailable' ? (
         <OsChromeWhisper role="status">{REPLY_UNAVAILABLE}</OsChromeWhisper>
       ) : null}
@@ -274,47 +312,84 @@ export function ThreadCatchUpPanel({
           <OsEmptyAction onClick={onCiteRetry}>Try again</OsEmptyAction>
         </div>
       ) : null}
-      {phase === 'loading' ? (
-        <div className="thread-catch-up-shimmer">
-          <p className="sr-only">Summarizing the thread</p>
-          <span className="standing-row-shimmer standing-row-shimmer-line" />
-          <span className="standing-row-shimmer standing-row-shimmer-line" />
-          <span className="standing-row-shimmer standing-row-shimmer-line thread-catch-up-shimmer-short" />
-        </div>
-      ) : null}
+      <div className="thread-catch-up-main">
+        {phase === 'loading' ? (
+          <>
+            <p className="thread-catch-up-status" role="status">
+              {THREAD_CATCH_UP_LOADING}
+            </p>
+            <div className="thread-catch-up-shimmer" aria-hidden="true">
+              <span className="standing-row-shimmer standing-row-shimmer-line" />
+              <span className="standing-row-shimmer standing-row-shimmer-line" />
+              <span className="standing-row-shimmer standing-row-shimmer-line thread-catch-up-shimmer-short" />
+            </div>
+          </>
+        ) : null}
 
-      {phase === 'empty' ? (
-        <p className="thread-catch-up-status">{THREAD_CATCH_UP_EMPTY}</p>
-      ) : null}
+        {phase === 'empty' ? (
+          <p className="thread-catch-up-status">{THREAD_CATCH_UP_EMPTY}</p>
+        ) : null}
 
-      {phase === 'ready' ? (
-        <ul className="thread-catch-up-list">
-          {bullets.slice(0, 3).map((bullet) => {
-            const pending = pendingReplyId === bullet.replyId;
-            return (
-              <li
-                key={`${bullet.replyId}:${bullet.text}`}
-                className="thread-catch-up-item"
-              >
-                <span className="thread-catch-up-text">{bullet.text}</span>
-                <button
-                  type="button"
-                  className="os-surface-chip thread-catch-up-author"
-                  disabled={pending}
-                  aria-busy={pending || undefined}
-                  onClick={() => onCite(bullet)}
+        {phase === 'ready' ? (
+          <ul className="thread-catch-up-list">
+            {bullets.slice(0, 3).map((bullet) => {
+              const pending = pendingReplyId === bullet.replyId;
+              const profile = profiles?.[bullet.author];
+              const name = displayName(bullet.author, profile?.displayName);
+              return (
+                <li
+                  key={`${bullet.replyId}:${bullet.text}`}
+                  className="thread-catch-up-item"
                 >
-                  {pending ? (
-                    <PulsingDots size="sm" label="Opening reply" />
-                  ) : (
-                    `@${bullet.author}`
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+                  <span className="thread-catch-up-byline">
+                    <ProfileAvatar
+                      size="sm"
+                      src={profile?.avatarUrl ?? null}
+                      fallbackInitial={name}
+                    />
+                    <span className="thread-catch-up-name">{name}</span>
+                  </span>
+                  <span className="thread-catch-up-text">{bullet.text}</span>
+                  <button
+                    type="button"
+                    className="os-surface-chip thread-catch-up-author"
+                    disabled={pending}
+                    aria-busy={pending || undefined}
+                    onClick={() => onCite(bullet)}
+                  >
+                    {pending ? (
+                      <PulsingDots size="sm" label="Opening reply" />
+                    ) : (
+                      `@${bullet.author}`
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </div>
+      <p
+        className="thread-catch-up-trust"
+        aria-hidden={phase === 'loading' || undefined}
+      >
+        <span
+          className={showCoverage ? undefined : 'thread-catch-up-trust-reserve'}
+        >
+          {showCoverage && replyCount != null
+            ? catchUpCoverageLabel(replyCount)
+            : '\u00a0'}
+        </span>
+        <span
+          className={
+            phase === 'loading'
+              ? 'thread-catch-up-trust-reserve'
+              : 'thread-catch-up-ai'
+          }
+        >
+          {THREAD_CATCH_UP_AI_LABEL}
+        </span>
+      </p>
     </section>
   );
 }

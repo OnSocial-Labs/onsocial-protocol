@@ -1,0 +1,75 @@
+import type { ThreadSummaryResult } from './thread-summary.js';
+
+/** Enough for open threads during a session, then the oldest entry drops. */
+const DEFAULT_LIMIT = 128;
+/** Reopen within this window reuses the summary for the same reply count. */
+const DEFAULT_TTL_MS = 10 * 60 * 1000;
+
+interface CacheEntry {
+  result: ThreadSummaryResult;
+  expiresAt: number;
+}
+
+/**
+ * In-process summary cache. Keyed by author, post, and reply count so a new
+ * reply misses and the same thread reopens without another model call.
+ */
+export class ThreadSummaryCache {
+  private readonly entries = new Map<string, CacheEntry>();
+
+  constructor(
+    private readonly limit = DEFAULT_LIMIT,
+    private readonly ttlMs = DEFAULT_TTL_MS
+  ) {}
+
+  static key(author: string, postId: string, replyCount: number): string {
+    return `${author}\0${postId}\0${replyCount}`;
+  }
+
+  get(
+    author: string,
+    postId: string,
+    replyCount: number
+  ): ThreadSummaryResult | null {
+    const key = ThreadSummaryCache.key(author, postId, replyCount);
+    const entry = this.entries.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      this.entries.delete(key);
+      return null;
+    }
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.result;
+  }
+
+  set(
+    author: string,
+    postId: string,
+    replyCount: number,
+    result: ThreadSummaryResult
+  ): void {
+    if (result.outcome !== 'ok' && result.outcome !== 'empty') return;
+    const key = ThreadSummaryCache.key(author, postId, replyCount);
+    this.entries.delete(key);
+    this.entries.set(key, {
+      result,
+      expiresAt: Date.now() + this.ttlMs,
+    });
+    while (this.entries.size > this.limit) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest == null) break;
+      this.entries.delete(oldest);
+    }
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+}
+
+export const threadSummaryCache = new ThreadSummaryCache();
+
+export function clearThreadSummaryCache(): void {
+  threadSummaryCache.clear();
+}

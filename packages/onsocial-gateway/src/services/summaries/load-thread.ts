@@ -118,6 +118,69 @@ async function loadReplyVisibility(
   return found;
 }
 
+/**
+ * Direct replies of `opened`, then replies to those, until `limit`.
+ * Newest first. A reply is not fetched twice.
+ */
+async function loadDescendantReplyRows(
+  openedAuthor: string,
+  openedPostId: string,
+  limit: number
+): Promise<HasuraReplyRow[]> {
+  const seen = new Set<string>();
+  const collected: HasuraReplyRow[] = [];
+  let frontier = [personalPostPath(openedAuthor, openedPostId)];
+  while (frontier.length > 0 && collected.length < limit) {
+    const room = limit - collected.length;
+    const data = await hasura<{ threadReplies?: HasuraReplyRow[] }>(
+      `query SummaryReplies($parents: [String!]!, $limit: Int!) {
+        threadReplies(
+          where: { parentPath: { _in: $parents } }
+          orderBy: [
+            { blockHeight: DESC }
+            { replyAuthor: DESC }
+            { replyId: DESC }
+          ]
+          limit: $limit
+        ) {
+          replyAuthor
+          replyId
+          value
+          blockHeight
+          parentPath
+          groupId
+        }
+      }`,
+      { parents: frontier, limit: room }
+    );
+    const page = (data.threadReplies ?? []).slice(0, room);
+    const next: string[] = [];
+    for (const row of page) {
+      const replyId = row.replyId?.trim() ?? '';
+      const replyAuthor = row.replyAuthor?.trim() ?? '';
+      if (!replyId || !replyAuthor) continue;
+      const key = `${replyAuthor}\0${replyId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      collected.push(row);
+      next.push(personalPostPath(replyAuthor, replyId));
+      if (collected.length >= limit) break;
+    }
+    if (next.length === 0) break;
+    frontier = next;
+  }
+  collected.sort((left, right) => {
+    const height = heightOf(right.blockHeight) - heightOf(left.blockHeight);
+    if (height !== 0) return height;
+    const author = (right.replyAuthor ?? '').localeCompare(
+      left.replyAuthor ?? ''
+    );
+    if (author !== 0) return author;
+    return (right.replyId ?? '').localeCompare(left.replyId ?? '');
+  });
+  return collected;
+}
+
 function toSource(row: HasuraPostRow): SummarySourcePost {
   return {
     replyId: row.postId?.trim() ?? '',
@@ -160,39 +223,14 @@ export async function loadPublicThread(
   if (parentPath) return { kind: 'not_public' };
 
   // One past the cap so a full page means the thread is longer than the cap.
+  // Descendants of the opened post: its replies, then replies to those.
+  // root_path is the thread top, so it misses a post opened in the middle.
   const limit =
     (config.threadSummaryMaxReplies || THREAD_SUMMARY_REPLY_CAP) + 1;
-  const data = await hasura<{ threadReplies?: HasuraReplyRow[] }>(
-    `query SummaryReplies($parentAuthor: String!, $parentPath: String!, $limit: Int!) {
-      threadReplies(
-        where: {
-          parentAuthor: { _eq: $parentAuthor }
-          parentPath: { _eq: $parentPath }
-        }
-        orderBy: [
-          { blockHeight: DESC }
-          { replyAuthor: DESC }
-          { replyId: DESC }
-        ]
-        limit: $limit
-      ) {
-        replyAuthor
-        replyId
-        value
-        blockHeight
-        parentPath
-        groupId
-      }
-    }`,
-    {
-      parentAuthor: author,
-      parentPath: personalPostPath(author, postId),
-      limit,
-    }
-  );
+  const replyRows = await loadDescendantReplyRows(author, postId, limit);
 
   const candidates: SummarySourcePost[] = [];
-  for (const row of data.threadReplies ?? []) {
+  for (const row of replyRows) {
     const replyId = row.replyId?.trim() ?? '';
     const replyAuthor = row.replyAuthor?.trim() ?? '';
     if (!replyId || !replyAuthor) continue;

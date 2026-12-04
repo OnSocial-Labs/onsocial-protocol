@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ThreadSummaryCache } from '../../src/services/summaries/thread-summary-cache.js';
 import {
   NearAiTimeoutError,
   THREAD_SUMMARY_REPLY_CAP,
@@ -433,6 +434,283 @@ describe('summarizeThread', () => {
       code: 'summary_failed',
       outcome: 'error',
     });
+  });
+});
+
+describe('bullet cleaning defects', () => {
+  const posts = [
+    root,
+    post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+  ];
+
+  it('does not treat a fully dropped model response as empty', async () => {
+    const near = clientReturning([
+      JSON.stringify({
+        bullets: [{ text: '🚀 #only', replyId: 'r1' }],
+      }),
+    ]);
+    const result = await summarizeThread('alice.near', 'root', {
+      apiKey: 'test-key',
+      model: 'z-ai/glm-5.3-flash',
+      maxReplies: 60,
+      maxChars: 12_000,
+      client: near,
+      loadThread: async () => ({
+        kind: 'ok',
+        root,
+        replies: [
+          post('r1', 'Ship it Friday.', {
+            author: 'bob.near',
+            blockHeight: 2,
+          }),
+        ],
+      }),
+    });
+    expect(result.outcome).not.toBe('empty');
+    expect(result).toMatchObject({
+      status: 502,
+      code: 'summary_invalid',
+      outcome: 'invalid',
+    });
+    expect(near.calls).toBe(2);
+  });
+
+  it('keeps a genuine empty bullet list as the empty outcome', async () => {
+    const near = clientReturning([JSON.stringify({ bullets: [] })]);
+    const result = await summarizeThread('alice.near', 'root', {
+      apiKey: 'test-key',
+      model: 'z-ai/glm-5.3-flash',
+      maxReplies: 60,
+      maxChars: 12_000,
+      client: near,
+      loadThread: async () => ({
+        kind: 'ok',
+        root,
+        replies: [
+          post('r1', 'Ship it Friday.', {
+            author: 'bob.near',
+            blockHeight: 2,
+          }),
+        ],
+      }),
+    });
+    expect(result.outcome).toBe('empty');
+    expect(result.status).toBe(200);
+    expect(result.bullets).toEqual([]);
+    expect(near.calls).toBe(1);
+  });
+
+  it('keeps a valid point from the retry after every first point was dropped', async () => {
+    const near = clientReturning([
+      JSON.stringify({ bullets: [{ text: '🚀 #only', replyId: 'r1' }] }),
+      JSON.stringify({
+        bullets: [{ text: 'ship it friday', replyId: 'r1' }],
+      }),
+    ]);
+    const result = await summarizeThread('alice.near', 'root', {
+      apiKey: 'test-key',
+      model: 'z-ai/glm-5.3-flash',
+      maxReplies: 60,
+      maxChars: 12_000,
+      client: near,
+      loadThread: async () => ({
+        kind: 'ok',
+        root,
+        replies: [
+          post('r1', 'Ship it Friday.', {
+            author: 'bob.near',
+            blockHeight: 2,
+          }),
+        ],
+      }),
+    });
+    expect(near.calls).toBe(2);
+    expect(result.outcome).toBe('ok');
+    expect(result.bullets[0]?.text).toBe('Ship it friday.');
+  });
+
+  it('capitalises the first letter after leading punctuation is trimmed', () => {
+    const parsed = parseSummaryBullets(
+      JSON.stringify({
+        bullets: [{ text: '  …ship it friday', replyId: 'r1' }],
+      }),
+      posts
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.bullets[0]?.text.startsWith('S')).toBe(true);
+  });
+
+  it('ends a short point with a full stop, keeps ? and !, and ellipsises a 20-word cut', () => {
+    const short = parseSummaryBullets(
+      JSON.stringify({
+        bullets: [{ text: 'ship it friday', replyId: 'r1' }],
+      }),
+      posts
+    );
+    expect(short.ok).toBe(true);
+    if (!short.ok) return;
+    expect(short.bullets[0]?.text.endsWith('.')).toBe(true);
+
+    const asked = parseSummaryBullets(
+      JSON.stringify({
+        bullets: [{ text: 'is friday too soon?', replyId: 'r1' }],
+      }),
+      posts
+    );
+    expect(asked.ok).toBe(true);
+    if (!asked.ok) return;
+    expect(asked.bullets[0]?.text.endsWith('?')).toBe(true);
+
+    const shouted = parseSummaryBullets(
+      JSON.stringify({
+        bullets: [{ text: 'ship it friday!', replyId: 'r1' }],
+      }),
+      posts
+    );
+    expect(shouted.ok).toBe(true);
+    if (!shouted.ok) return;
+    expect(shouted.bullets[0]?.text.endsWith('!')).toBe(true);
+
+    const words = Array.from({ length: 24 }, (_, index) => `w${index}`).join(
+      ' '
+    );
+    const cut = parseSummaryBullets(
+      JSON.stringify({ bullets: [{ text: words, replyId: 'r1' }] }),
+      posts
+    );
+    expect(cut.ok).toBe(true);
+    if (!cut.ok) return;
+    expect(cut.bullets[0]?.text.endsWith('…')).toBe(true);
+    expect(cut.bullets[0]?.text.includes('...')).toBe(false);
+    expect(cut.bullets[0]?.text.split(' ')).toHaveLength(20);
+  });
+
+  it('tells the model to start with a capital and end with a full stop', () => {
+    const messages = buildSummaryMessages([root]);
+    expect(messages[0]?.content.toLowerCase()).toContain(
+      'start with a capital letter and end with a full stop'
+    );
+  });
+
+  it.each([
+    ['up 20%', 'Up 20%.'],
+    ['He said "yes"', 'He said "yes".'],
+    ['See (the doc)', 'See (the doc).'],
+    ['2026 plan ships', '2026 plan ships.'],
+    ['https://x.com/a/', 'https://x.com/a/'],
+    ['ß straße', 'ß straße.'],
+    ['"ship it"', '"ship it".'],
+  ])('keeps the meaning of %j', (raw, expected) => {
+    const parsed = parseSummaryBullets(
+      JSON.stringify({ bullets: [{ text: raw, replyId: 'r1' }] }),
+      posts
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.bullets[0]?.text).toBe(expected);
+  });
+
+  it('puts a nested reply in the payload so the model can cite it', () => {
+    const messages = buildSummaryMessages([
+      root,
+      post('direct-1', 'Ship Friday.', {
+        author: 'bob.near',
+        parentPath: 'alice.near/post/root',
+      }),
+      post('nested-1', 'Monday is better.', {
+        author: 'cara.near',
+        parentPath: 'bob.near/post/direct-1',
+      }),
+    ]);
+    const user = messages[1]?.content ?? '';
+    expect(user).toContain('"replyId":"direct-1"');
+    expect(user).toContain('"replyId":"nested-1"');
+    expect(user).toContain('"parentReplyId":"direct-1"');
+    expect(user).toContain('including a reply to a reply');
+    expect(user).not.toContain('the only reply');
+  });
+});
+
+describe('thread summary cache', () => {
+  const depsBase = {
+    apiKey: 'test-key',
+    model: 'z-ai/glm-5.3-flash',
+    maxReplies: 60,
+    maxChars: 12_000,
+  };
+
+  it('does not call the model again for the same thread and reply count', async () => {
+    const cache = new ThreadSummaryCache();
+    const near = clientReturning([
+      JSON.stringify({
+        bullets: [{ text: 'They agreed to ship Friday.', replyId: 'r1' }],
+      }),
+    ]);
+    const loadThread = async () => ({
+      kind: 'ok' as const,
+      root,
+      replies: [
+        post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+      ],
+    });
+    const first = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread,
+      cache,
+    });
+    const second = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread,
+      cache,
+    });
+    expect(first.outcome).toBe('ok');
+    expect(first.replyCount).toBe(1);
+    expect(second.bullets).toEqual(first.bullets);
+    expect(second.replyCount).toBe(1);
+    expect(near.calls).toBe(1);
+  });
+
+  it('calls the model again when the reply count changes', async () => {
+    const cache = new ThreadSummaryCache();
+    const near = clientReturning([
+      JSON.stringify({
+        bullets: [{ text: 'They agreed to ship Friday.', replyId: 'r1' }],
+      }),
+      JSON.stringify({
+        bullets: [{ text: 'Monday is now the plan.', replyId: 'r2' }],
+      }),
+    ]);
+    const load = (replies: SummarySourcePost[]) => async () => ({
+      kind: 'ok' as const,
+      root,
+      replies,
+    });
+    await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      cache,
+      loadThread: load([
+        post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+      ]),
+    });
+    const second = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      cache,
+      loadThread: load([
+        post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+        post('r2', 'Monday is better.', {
+          author: 'cara.near',
+          blockHeight: 3,
+        }),
+      ]),
+    });
+    expect(near.calls).toBe(2);
+    expect(second.replyCount).toBe(2);
+    expect(second.bullets[0]?.replyId).toBe('r2');
   });
 });
 

@@ -16,7 +16,9 @@ import {
   REPLY_UNREACHABLE,
   THREAD_CATCH_UP_EMPTY,
   THREAD_CATCH_UP_ERROR,
+  THREAD_CATCH_UP_LOADING,
   catchUpChipVisible,
+  catchUpCoverageLabel,
   citeNeedsPaging,
   expandRepliesToTarget,
   readCatchUpBullets,
@@ -38,7 +40,10 @@ type RequestThreadSummary = (
   postId: string,
   signal: AbortSignal,
   viewerAccountId?: string | null
-) => Promise<{ ok: true; bullets: ThreadCatchUpBullet[] } | { ok: false }>;
+) => Promise<
+  | { ok: true; bullets: ThreadCatchUpBullet[]; replyCount: number | null }
+  | { ok: false }
+>;
 
 const { requestThreadSummaryState } = vi.hoisted(() => ({
   requestThreadSummaryState: {
@@ -179,7 +184,7 @@ describe('catch up visibility', () => {
         'root-post',
         new AbortController().signal
       );
-      expect(result).toEqual({ ok: true, bullets: [] });
+      expect(result).toEqual({ ok: true, bullets: [], replyCount: null });
       expect(fetchMock).toHaveBeenCalledOnce();
       const [url, init] = fetchMock.mock.calls[0] as unknown as [
         string,
@@ -375,19 +380,26 @@ describe('ThreadCatchUpPanel', () => {
     host.remove();
   });
 
-  it('shows a shimmer while loading', () => {
+  it('shows a visible catching-up status and a heading while loading', () => {
+    const onCollapse = vi.fn();
     const { container } = render(
       createElement(ThreadCatchUpPanel, {
         phase: 'loading',
         bullets: [],
-        onCollapse: () => undefined,
+        onCollapse,
         onCite: () => undefined,
       })
     );
     const region = screen.getByRole('region', { name: 'Catch me up' });
     expect(region.getAttribute('aria-busy')).toBe('true');
     expect(container.querySelectorAll('.standing-row-shimmer')).toHaveLength(3);
-    expect(screen.getByText('Summarizing the thread')).toBeTruthy();
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe(THREAD_CATCH_UP_LOADING);
+    expect(status.classList.contains('sr-only')).toBe(false);
+    expect(screen.getByRole('heading', { name: 'Catch up' })).toBeTruthy();
+    expect(container.querySelector('.thread-catch-up-main')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close catch up' }));
+    expect(onCollapse).toHaveBeenCalledOnce();
   });
 
   it('toasts and closes when summarize fails', async () => {
@@ -475,11 +487,18 @@ describe('ThreadCatchUpPanel', () => {
     expect(screen.getByText(THREAD_CATCH_UP_EMPTY)).toBeTruthy();
   });
 
-  it('renders at most three bullets and cites the author chip', () => {
+  it('renders at most three bullets with an avatar, name, and cite chip', () => {
     const onCite = vi.fn();
-    render(
+    const { container } = render(
       createElement(ThreadCatchUpPanel, {
         phase: 'ready',
+        replyCount: 2,
+        profiles: {
+          'bob.near': {
+            displayName: 'Robert',
+            avatarUrl: 'https://cdn.example/bob.png',
+          },
+        },
         bullets: [
           {
             text: 'They agreed to ship Friday.',
@@ -510,6 +529,21 @@ describe('ThreadCatchUpPanel', () => {
     expect(
       screen.queryByText('This fourth bullet stays off the page.')
     ).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Catch up' })).toBeTruthy();
+    expect(screen.getByText('Robert')).toBeTruthy();
+    expect(screen.getByText('Cara')).toBeTruthy();
+    expect(screen.getByText('from 2 replies')).toBeTruthy();
+    expect(screen.getByText('AI-written')).toBeTruthy();
+    expect(catchUpCoverageLabel(1)).toBe('from 1 reply');
+    const point = screen.getByText('They agreed to ship Friday.').closest('li');
+    expect(point?.querySelector('.profile-avatar')).toBeTruthy();
+    expect(
+      point?.querySelector('.profile-avatar img')?.getAttribute('alt')
+    ).toBe('');
+    expect(point?.textContent?.startsWith('Robert')).toBe(true);
+    expect(
+      container.querySelector('.thread-catch-up-author')?.className
+    ).toContain('thread-catch-up-author');
     fireEvent.click(screen.getByRole('button', { name: '@bob.near' }));
     expect(onCite).toHaveBeenCalledWith({
       text: 'They agreed to ship Friday.',
