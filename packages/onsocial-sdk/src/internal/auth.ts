@@ -7,7 +7,10 @@ import {
   persistSessionFromKey,
   localStorageKeyStore,
 } from '../advanced/bootstrap.js';
-import type { Session } from '../advanced/session.js';
+import {
+  COMMUNITY_APP_METHOD_NAMES,
+  type Session,
+} from '../advanced/session.js';
 import {
   clearAppHandoffKey,
   prepareAppHandoffKey,
@@ -266,7 +269,7 @@ export class AuthModule {
         path: communityAppSessionPath(res.appId),
         ttlMs: COMMUNITY_APP_SESSION_TTL_MS,
         functionCallKey: {
-          methodNames: ['execute'],
+          methodNames: [...COMMUNITY_APP_METHOD_NAMES],
           allowanceYocto: COMMUNITY_APP_SESSION_ALLOWANCE_YOCTO,
         },
         store:

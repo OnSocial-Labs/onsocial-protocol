@@ -75,6 +75,11 @@ describe('planToWalletTransactions', () => {
     const txs = planToWalletTransactions(plan, { gasTgas: 100 });
     expect(txs).toHaveLength(2);
     expect(txs[0].actions[0].type).toBe('AddKey');
+    const addKey = txs[0].actions[0];
+    if (addKey.type !== 'AddKey') throw new Error('unreachable');
+    const permission = addKey.params.accessKey.permission;
+    if (permission === 'FullAccess') throw new Error('expected function call');
+    expect(permission.methodNames).toEqual(['execute_app']);
     expect(txs[1].receiverId).toBe(plan.accessKey.receiverId);
     expect(txs[1].actions).toHaveLength(2);
 
@@ -99,7 +104,7 @@ describe('planToWalletTransactions', () => {
     expect(keyPermission.type).toBe('FunctionCall');
     if (keyPermission.type !== 'FunctionCall') throw new Error('unreachable');
     expect(keyPermission.params.methodName).toBe('execute_admin');
-    expect(keyPermission.params.deposit).toBe('0');
+    expect(keyPermission.params.deposit).toBe('1');
     expect(keyPermission.params.args).toEqual({
       request: {
         action: {

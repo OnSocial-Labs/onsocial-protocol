@@ -15,14 +15,14 @@ const ONE_NEAR: NearToken = NearToken::from_near(1);
 const TEN_NEAR: NearToken = NearToken::from_near(10);
 
 fn load_core_onsocial_wasm() -> anyhow::Result<Vec<u8>> {
+    let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let paths = [
-        "../target/near/core_onsocial/core_onsocial.wasm",
-        "target/near/core_onsocial/core_onsocial.wasm",
-        "/code/target/near/core_onsocial/core_onsocial.wasm",
+        manifest.join("../target/wasm32-unknown-unknown/release/core_onsocial.wasm"),
+        manifest.join("../target/near/core_onsocial/core_onsocial.wasm"),
     ];
 
     for path in paths {
-        if let Ok(wasm) = std::fs::read(std::path::Path::new(path)) {
+        if let Ok(wasm) = std::fs::read(&path) {
             return Ok(wasm);
         }
     }
@@ -125,6 +125,7 @@ async fn test_key_permission_allows_cross_account_set_for() -> anyhow::Result<()
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -195,6 +196,7 @@ async fn test_key_permission_revoke_blocks_cross_account_set_for() -> anyhow::Re
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -226,6 +228,7 @@ async fn test_key_permission_revoke_blocks_cross_account_set_for() -> anyhow::Re
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 0, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -290,7 +293,7 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
         .batch(alice.id())
         .add_key(
             session_pk.clone(),
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -357,7 +360,7 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
 
     // 3a. Write profile data - NO WALLET POPUP
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {
@@ -378,7 +381,7 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
 
     // 3b. Create a group - NO WALLET POPUP
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": {
@@ -400,7 +403,7 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
 
     // 3c. Write to group - NO WALLET POPUP
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {
@@ -419,10 +422,10 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
     );
 
     // 3d. Attempt to grant key permission via execute_admin using the session key.
-    //     This MUST be rejected at the NEAR protocol level: the session FCAK was
-    //     provisioned with `method_names = ["execute"]`, so any call targeting
-    //     `execute_admin` is invalid (NEP-413 access-key check). This is the
-    //     core privilege-separation guarantee for the gasless architecture.
+    //     The runtime rejects it: this function-call key lists only `execute`,
+    //     so it cannot call `execute_admin`. A key with `[]` (every method) or
+    //     `['execute_admin']` is also not a wallet proof. `execute_admin`
+    //     requires an attached deposit, which a function-call key cannot attach.
     let res = alice_session
         .call(contract.id(), "execute_admin")
         .args_json(json!({
@@ -494,7 +497,7 @@ async fn test_session_key_cannot_deposit_storage_directly() -> anyhow::Result<()
         .batch(alice.id())
         .add_key(
             session_pk,
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -578,7 +581,7 @@ async fn test_session_key_multiple_operations_consume_pre_deposited_storage() ->
         .batch(alice.id())
         .add_key(
             session_pk,
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -590,7 +593,7 @@ async fn test_session_key_multiple_operations_consume_pre_deposited_storage() ->
     // Step 3: Perform multiple writes using session key
     for i in 1..=5 {
         let res = alice_session
-            .call(contract.id(), "execute")
+            .call(contract.id(), "execute_session")
             .args_json(json!({
                 "request": {
                     "action": { "type": "set", "data": {
@@ -685,7 +688,7 @@ async fn test_session_key_access_key_can_call_set_without_wallet() -> anyhow::Re
         .batch(alice.id())
         .add_key(
             session_pk.clone(),
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -697,7 +700,7 @@ async fn test_session_key_access_key_can_call_set_without_wallet() -> anyhow::Re
 
     // Allowed: `set` (writing on her own account paths).
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {
@@ -714,7 +717,7 @@ async fn test_session_key_access_key_can_call_set_without_wallet() -> anyhow::Re
 
     // Not allowed: depositing with a function-call access key.
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {
@@ -733,10 +736,10 @@ async fn test_session_key_access_key_can_call_set_without_wallet() -> anyhow::Re
     );
 
     // NEAR function-call access keys whitelist METHOD NAMES. The session FCAK
-    // above was provisioned with `method_names = ["execute"]`, so the protocol
-    // rejects any meta-tx targeting `execute_admin`. This is the privilege
-    // separation that makes admin-only ops (set_key_permission, etc.) safe
-    // from session-key compromise.
+    // above was provisioned with `method_names = ["execute_session"]`, so the
+    // protocol rejects any meta-tx targeting `execute_admin`. This is the
+    // privilege separation that makes admin-only ops (set_key_permission, etc.)
+    // safe from session-key compromise.
     let res = alice_session
         .call(contract.id(), "execute_admin")
         .args_json(json!({
@@ -794,7 +797,7 @@ async fn test_session_key_first_write_uses_platform_sponsorship_no_deposit() -> 
         .batch(alice.id())
         .add_key(
             session_pk,
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -805,7 +808,7 @@ async fn test_session_key_first_write_uses_platform_sponsorship_no_deposit() -> 
     alice_session.set_secret_key(session_sk);
 
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {
@@ -842,7 +845,7 @@ async fn test_session_key_first_write_uses_platform_sponsorship_no_deposit() -> 
 }
 
 #[tokio::test]
-async fn test_key_permission_grant_uses_platform_sponsorship_no_deposit() -> anyhow::Result<()> {
+async fn test_key_permission_grant_platform_sponsors_storage_user_keeps_one_yocto() -> anyhow::Result<()> {
     let worker = near_workspaces::sandbox().await?;
     let root = worker.root_account()?;
     let contract = deploy_and_init(&worker).await?;
@@ -890,14 +893,30 @@ async fn test_key_permission_grant_uses_platform_sponsorship_no_deposit() -> any
                 "action": { "type": "set_key_permission", "public_key": session_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
-        .deposit(NearToken::from_yoctonear(0))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(120))
         .transact()
         .await?;
     assert!(
         res.is_success(),
-        "Expected first set_key_permission to succeed with 0 deposit when platform pool is funded: {:?}",
+        "Expected set_key_permission to succeed when the platform pool is funded: {:?}",
         res.failures()
+    );
+
+    let storage_after: serde_json::Value = contract
+        .view("get_storage_balance")
+        .args_json(json!({"account_id": alice.id()}))
+        .await?
+        .json()?;
+    let balance = storage_after
+        .get("balance")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<u128>().ok())
+        .or_else(|| storage_after.get("balance").and_then(|v| v.as_u64()).map(|n| n as u128))
+        .unwrap_or(0);
+    assert_eq!(
+        balance, 1,
+        "platform sponsors the grant storage; the user balance only gains the 1 yocto proof"
     );
 
     let allowance_info: serde_json::Value = contract
@@ -950,6 +969,7 @@ async fn test_key_permission_invalid_level_rejected() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 255, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -963,6 +983,7 @@ async fn test_key_permission_invalid_level_rejected() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 100, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1077,6 +1098,7 @@ async fn test_key_permission_expired_blocks_access() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": "1" }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1169,6 +1191,7 @@ async fn test_key_permission_view_methods() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1255,6 +1278,7 @@ async fn test_key_permission_hierarchy_parent_grants_child() -> anyhow::Result<(
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1381,6 +1405,7 @@ async fn test_has_permissions_or_key_for_actor_fallback() -> anyhow::Result<()> 
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1415,6 +1440,7 @@ async fn test_has_permissions_or_key_for_actor_fallback() -> anyhow::Result<()> 
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 0, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1480,6 +1506,7 @@ async fn test_account_permission_takes_precedence_over_key() -> anyhow::Result<(
                 "action": { "type": "set_permission", "grantee": bob.id(), "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1562,6 +1589,7 @@ async fn test_key_permission_scoped_to_caller_namespace() -> anyhow::Result<()> 
                 "action": { "type": "set_key_permission", "public_key": relayer_pk.clone(), "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1646,6 +1674,7 @@ async fn test_key_permission_events_emit_correctly() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk.clone(), "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1688,6 +1717,7 @@ async fn test_key_permission_events_emit_correctly() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk.clone(), "path": "profile/", "level": 0, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1764,6 +1794,7 @@ async fn test_revoke_nonexistent_key_permission_emits_deleted_false() -> anyhow:
                 "action": { "type": "set_key_permission", "public_key": relayer_pk.clone(), "path": "profile/", "level": 0, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;

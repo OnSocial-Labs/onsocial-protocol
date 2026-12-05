@@ -5,12 +5,14 @@ them is the most common builder failure (`ReceiverMismatch`, `got 0` deposit).
 
 | Lane | When | Client setup | Gas / NEAR |
 | --- | --- | --- | --- |
-| **Session (gateway)** | Social graph writes to `core` — posts, stand, profile, reactions, groups, … | `os.attachSession(session)`; leave `defaultBroadcast` unset | Relayer pays gas; attach at most **1 yocto** for confirmations |
-| **Wallet** | Anything that targets **`scarces`**, or needs a **NEAR value** payment | `defaultBroadcast: { kind: 'wallet', signer }` (often a **second** client) | User pays gas; pass `depositYocto` for the full price |
+| **Session (gateway)** | Social graph writes to `core` — posts, stand, profile, reactions, groups, … | `os.attachSession(session)`; leave `defaultBroadcast` unset | Relayer pays gas. First-party keys call `execute_session`. Community keys call `execute_app`. Both stay at **0** deposit |
+| **Wallet** | Core `execute` / `execute_admin`, anything that targets **`scarces`** or **`rewards`**, or a **NEAR value** payment | `defaultBroadcast: { kind: 'wallet', signer }` (often a **second** client) | User pays gas. Core `execute` and `execute_admin` attach **1 yocto** when the caller did not. Scarces and rewards stay at the deposit you pass, including **0** |
 
 Session FunctionCall keys are scoped to `core.onsocial.*`. They **cannot** call
-`scarces.onsocial.*` and **cannot** attach listing-price deposits. The gateway
-relayer only accepts **0** or **1** yocto on delegate submits.
+`scarces.onsocial.*` and **cannot** attach listing-price deposits. A legacy
+`['execute']` key cannot pass the 1 yocto wallet proof. The gateway relayer
+only accepts **0** or **1** yocto on delegate submits, and core `execute` /
+`execute_admin` only with that 1 yocto.
 
 ## Social writes (session) — copy/paste
 

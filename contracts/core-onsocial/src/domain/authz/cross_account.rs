@@ -13,6 +13,7 @@ pub fn validate_cross_account_permissions_simple(
     target_account: &AccountId,
     actor_id: &AccountId,
     actor_pk: &PublicKey,
+    key_gate: &crate::domain::authz::session_gate::KeyGate,
 ) -> Result<(), SocialError> {
     let data_obj = crate::protocol::operation::require_non_empty_object(data)?;
 
@@ -24,6 +25,17 @@ pub fn validate_cross_account_permissions_simple(
             ApiOperationKey::DataPath(path) => {
                 let path_obj = Path::new(target_account, path, platform)?;
                 let full_path = path_obj.full_path();
+                let relative = match crate::storage::utils::parse_path(full_path) {
+                    Some((_, rel)) => rel,
+                    None => return Err(crate::invalid_input!("Invalid operation key")),
+                };
+
+                // Account-prefixed keys (`{account}/permissions/…`) skip the raw
+                // key check in `classify_api_operation_key`. Match the relative
+                // path, never `full_path()`.
+                if crate::protocol::operation::is_account_grant_storage_root(relative) {
+                    return Err(crate::invalid_input!("Invalid operation key"));
+                }
 
                 let is_group_path =
                     crate::storage::utils::extract_group_id_from_path(full_path).is_some();
@@ -32,22 +44,59 @@ pub fn validate_cross_account_permissions_simple(
                     crate::domain::groups::permissions::kv::extract_path_owner(platform, full_path)
                         .unwrap_or_else(|| target_account.as_str().to_string());
 
-                let can_write = if is_group_path {
-                    crate::domain::groups::permissions::kv::can_write(
-                        platform,
-                        &path_owner,
-                        actor_id.as_str(),
-                        full_path,
-                    )
-                } else {
-                    crate::domain::groups::permissions::kv::has_permissions_or_key_for_actor(
-                        platform,
-                        &path_owner,
-                        full_path,
-                        crate::domain::groups::permissions::kv::types::WRITE,
-                        actor_id.as_str(),
-                        actor_pk,
-                    )
+                use crate::domain::authz::session_gate::KeyGate;
+                let can_write = match key_gate {
+                    KeyGate::Session => {
+                        if crate::domain::authz::session_gate::session_relative_path_denied(
+                            relative,
+                        ) {
+                            return Err(permission_denied!("write", full_path));
+                        }
+                        if is_group_path {
+                            crate::domain::groups::permissions::kv::can_write(
+                                platform,
+                                &path_owner,
+                                actor_id.as_str(),
+                                full_path,
+                            )
+                        } else {
+                            actor_id.as_str() == path_owner.as_str()
+                        }
+                    }
+                    KeyGate::App { public_key, app_id } => {
+                        if is_group_path
+                            || !crate::domain::authz::session_gate::is_app_scoped_relative(relative)
+                            || crate::domain::authz::session_gate::app_scope_id(relative)
+                                != Some(app_id.as_str())
+                        {
+                            return Err(permission_denied!("write", full_path));
+                        }
+                        crate::domain::groups::permissions::kv::types::exact_app_key_grant_allows_write(
+                            platform,
+                            &path_owner,
+                            public_key,
+                            relative,
+                        )
+                    }
+                    KeyGate::Wallet => {
+                        if is_group_path {
+                            crate::domain::groups::permissions::kv::can_write(
+                                platform,
+                                &path_owner,
+                                actor_id.as_str(),
+                                full_path,
+                            )
+                        } else {
+                            crate::domain::groups::permissions::kv::has_permissions_or_key_for_actor(
+                                platform,
+                                &path_owner,
+                                full_path,
+                                crate::domain::groups::permissions::kv::types::WRITE,
+                                actor_id.as_str(),
+                                actor_pk,
+                            )
+                        }
+                    }
                 };
 
                 if !can_write {

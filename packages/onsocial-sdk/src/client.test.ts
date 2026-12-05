@@ -335,7 +335,7 @@ describe('OnSocial.execute', () => {
         type: 'FunctionCall',
         methodName: 'execute',
         gas: '300000000000000',
-        deposit: '0',
+        deposit: '1',
       });
       expect(arg.actions[0].args).toEqual({
         request: {

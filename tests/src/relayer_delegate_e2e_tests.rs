@@ -3,23 +3,23 @@
 use anyhow::Result;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
 use http_body_util::BodyExt;
 use near_crypto::{InMemorySigner, KeyType, SecretKey, Signer};
 use near_primitives::action::delegate::{DelegateAction, NonDelegateAction, SignedDelegateAction};
 use near_primitives::action::{Action, FunctionCallAction};
 use near_workspaces::types::{AccessKey, Gas, NearToken};
-use onsocial_relayer::AppState;
 use onsocial_relayer::config::Config;
 use onsocial_relayer::create_router;
 use onsocial_relayer::key_pool::{KeyPool, PoolConfig};
 use onsocial_relayer::key_store::KeyStore;
 use onsocial_relayer::rpc::RpcClient;
 use onsocial_relayer::signer::RelayerSigner;
+use onsocial_relayer::AppState;
 use serde_json::json;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::Arc;
 use std::time::Instant;
 use tower::ServiceExt;
 
@@ -32,7 +32,8 @@ fn load_core_wasm() -> Result<Vec<u8>> {
     for path in [
         "../target/near/core_onsocial/core_onsocial.wasm",
         "target/near/core_onsocial/core_onsocial.wasm",
-        "/code/target/near/core_onsocial/core_onsocial.wasm",
+        "../target/wasm32-unknown-unknown/release/core_onsocial.wasm",
+        "target/wasm32-unknown-unknown/release/core_onsocial.wasm",
     ] {
         if let Ok(wasm) = std::fs::read(std::path::Path::new(path)) {
             return Ok(wasm);
@@ -156,7 +157,7 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
             session_pk_ws.clone(),
             AccessKey::function_call_access(
                 contract.id(),
-                &["execute"],
+                &["execute_session"],
                 Some(NearToken::from_millinear(250)),
             ),
         )
@@ -197,7 +198,15 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
         rpc,
         key_pool,
         allowed_contracts: vec![contract_id.clone()],
-        allowed_methods: vec!["execute".into()],
+        allowed_methods: vec!["execute_session".into(), "execute_app".into()],
+        delegate_rate_limit: Arc::new(onsocial_relayer::rate_limit::DelegateRateLimit::new(
+            60,
+            std::time::Duration::from_secs(60),
+        )),
+        delegate_access_keys: Arc::new(onsocial_relayer::rate_limit::AccessKeyCache::new(
+            std::time::Duration::from_secs(30),
+            100,
+        )),
         start_time: Instant::now(),
         request_count: AtomicU64::new(0),
         ready: AtomicBool::new(true),
@@ -205,12 +214,29 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
 
     let router = create_router(state.clone());
 
-    // Build the delegate that calls `core.execute` as alice.
+    // Build the delegate that calls `core.execute_session` as alice.
     let session_alice: near_primitives::types::AccountId = alice.id().as_str().parse().unwrap();
-    let session_nonce = state
-        .rpc
-        .query_access_key(&session_alice, &session_pk)
-        .await?
+    // The key was just added. view_access_key at finality lags the sandbox head.
+    let mut session_view = None;
+    let mut last_lookup = None;
+    for _ in 0..20 {
+        match state
+            .rpc
+            .query_access_key(&session_alice, &session_pk)
+            .await
+        {
+            Ok(view) => {
+                session_view = Some(view);
+                break;
+            }
+            Err(error) => {
+                last_lookup = Some(error);
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
+    }
+    let session_nonce = session_view
+        .ok_or_else(|| anyhow::anyhow!("session key not visible yet: {last_lookup:?}"))?
         .nonce
         + 1;
     let (_block_hash, block_height) = state.rpc.latest_block().await?;
@@ -227,7 +253,7 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
     }))?;
 
     let inner_fc = Action::FunctionCall(Box::new(FunctionCallAction {
-        method_name: "execute".into(),
+        method_name: "execute_session".into(),
         args: inner_args,
         gas: near_primitives::gas::Gas::from_teragas(100),
         deposit: NearToken::from_yoctonear(0),
@@ -397,7 +423,15 @@ async fn delegate_e2e_rejects_disallowed_inner_receiver() -> Result<()> {
         rpc,
         key_pool,
         allowed_contracts: vec![contract_id.clone()],
-        allowed_methods: vec!["execute".into()],
+        allowed_methods: vec!["execute_session".into()],
+        delegate_rate_limit: Arc::new(onsocial_relayer::rate_limit::DelegateRateLimit::new(
+            60,
+            std::time::Duration::from_secs(60),
+        )),
+        delegate_access_keys: Arc::new(onsocial_relayer::rate_limit::AccessKeyCache::new(
+            std::time::Duration::from_secs(30),
+            100,
+        )),
         start_time: Instant::now(),
         request_count: AtomicU64::new(0),
         ready: AtomicBool::new(true),
@@ -441,6 +475,313 @@ async fn delegate_e2e_rejects_disallowed_inner_receiver() -> Result<()> {
         "expected 400 for non-allowlisted inner receiver"
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn relayed_execute_app_auth_writes_and_refuses() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let wasm = load_core_wasm()?;
+    let contract = worker.dev_deploy(&wasm).await?;
+    let init = contract.call("new").args_json(json!({})).transact().await?;
+    assert!(init.is_success(), "new: {:?}", init.failures());
+    let activate = contract
+        .call("activate_contract")
+        .deposit(NearToken::from_yoctonear(1))
+        .transact()
+        .await?;
+    assert!(activate.is_success(), "activate: {:?}", activate.failures());
+
+    let alice = root
+        .create_subaccount("alice")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    let relayer = root
+        .create_subaccount("relayer")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+
+    let funded = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": { "storage/deposit": { "amount": ONE_NEAR.as_yoctonear().to_string() } }
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?;
+    assert!(funded.is_success(), "fund: {:?}", funded.failures());
+
+    let session_sk = SecretKey::from_random(KeyType::ED25519);
+    let session_pk = session_sk.public_key();
+    let session_signer =
+        InMemorySigner::from_secret_key(alice.id().as_str().parse().unwrap(), session_sk.clone());
+    let ws_secret: near_workspaces::types::SecretKey = session_sk.to_string().parse().unwrap();
+    let added = alice
+        .batch(alice.id())
+        .add_key(
+            crypto_to_ws_pk(&session_pk),
+            near_workspaces::types::AccessKey::function_call_access(
+                contract.id(),
+                &["execute_app"],
+                Some(NearToken::from_millinear(250)),
+            ),
+        )
+        .transact()
+        .await?;
+    assert!(added.is_success(), "AddKey: {:?}", added.failures());
+
+    let granted = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_key_permission",
+                    "public_key": session_pk.to_string(),
+                    "path": "apps/widget/",
+                    "level": 1,
+                    "expires_at": "4102444800000000000"
+                }
+            }
+        }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(granted.is_success(), "grant: {:?}", granted.failures());
+
+    let rpc_url = worker.rpc_addr();
+    let rpc = RpcClient::new(&rpc_url, &rpc_url);
+    let relayer_id: near_primitives::types::AccountId = relayer.id().as_str().parse().unwrap();
+    let contract_id: near_primitives::types::AccountId = contract.id().as_str().parse().unwrap();
+    let session_alice: near_primitives::types::AccountId = alice.id().as_str().parse().unwrap();
+    let relayer_sk = ws_to_crypto_sk(relayer.secret_key());
+    let relayer_nonce = rpc
+        .query_access_key(&relayer_id, &relayer_sk.public_key())
+        .await?
+        .nonce;
+    let key_pool = Arc::new(build_relayer_key_pool(
+        &relayer_id,
+        &relayer_sk,
+        relayer_nonce,
+        tempdir_path("relayer_e2e_app_auth"),
+    ));
+    let mut config = Config::default();
+    config.rpc_url = rpc_url.clone();
+    config.fallback_rpc_url = rpc_url;
+    config.relayer_account_id = relayer_id.to_string();
+    config.allowed_contracts = vec![contract_id.to_string()];
+    let state = Arc::new(AppState {
+        config,
+        rpc,
+        key_pool,
+        allowed_contracts: vec![contract_id.clone()],
+        allowed_methods: vec!["execute_session".into(), "execute_app".into()],
+        delegate_rate_limit: Arc::new(onsocial_relayer::rate_limit::DelegateRateLimit::new(
+            60,
+            std::time::Duration::from_secs(60),
+        )),
+        delegate_access_keys: Arc::new(onsocial_relayer::rate_limit::AccessKeyCache::new(
+            std::time::Duration::from_secs(30),
+            100,
+        )),
+        start_time: Instant::now(),
+        request_count: AtomicU64::new(0),
+        ready: AtomicBool::new(true),
+    });
+    let router = create_router(state.clone());
+
+    let mut session_view = None;
+    for _ in 0..20 {
+        match state
+            .rpc
+            .query_access_key(&session_alice, &session_pk)
+            .await
+        {
+            Ok(view) => {
+                session_view = Some(view);
+                break;
+            }
+            Err(_) => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
+        }
+    }
+    let mut delegate_nonce = session_view
+        .ok_or_else(|| anyhow::anyhow!("app key not visible"))?
+        .nonce
+        + 1;
+
+    let request_json = serde_json::to_string(&json!({
+        "action": { "type": "set", "data": { "apps/widget/item": "relayed" } }
+    }))?;
+    let lane = DelegateLane {
+        router: &router,
+        signer: &session_signer,
+        sender: &session_alice,
+        receiver: &contract_id,
+        public_key: &session_pk,
+        state: &state,
+    };
+    let expired = crate::execute_app_auth::signed_execute_app_args_at(
+        &ws_secret,
+        contract.id().as_str(),
+        alice.id().as_str(),
+        "widget",
+        &request_json,
+        1,
+        1,
+    );
+    let expired_body = post_delegate(&lane, delegate_nonce, &expired).await?;
+    delegate_nonce += 1;
+    assert_chain_refused(&state, &relayer_id, &expired_body, "app auth expired").await?;
+    let untouched: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": "apps/widget/item",
+            "account_id": alice.id().to_string()
+        }))
+        .await?
+        .json()?;
+    assert!(
+        untouched.get("value").is_none_or(|value| value.is_null()),
+        "expired relay must not write: {untouched}"
+    );
+
+    let good = crate::execute_app_auth::signed_execute_app_args(
+        &ws_secret,
+        contract.id().as_str(),
+        alice.id().as_str(),
+        "widget",
+        &request_json,
+        1,
+    );
+    let good_body = post_delegate(&lane, delegate_nonce, &good).await?;
+    delegate_nonce += 1;
+    assert_eq!(
+        good_body["success"].as_bool(),
+        Some(true),
+        "same nonce after an expired relay must still write: {good_body}"
+    );
+    let stored: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": "apps/widget/item",
+            "account_id": alice.id().to_string()
+        }))
+        .await?
+        .json()?;
+    assert_eq!(stored.get("value"), Some(&json!("relayed")), "{stored}");
+
+    let mut bad = good.clone();
+    bad["request"] = json!(serde_json::to_string(&json!({
+        "action": { "type": "set", "data": { "apps/widget/item": "should-not-land" } }
+    }))?);
+    bad["app_auth"]["nonce"] = json!(2);
+    bad["app_auth"]["signature"] = json!(
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    );
+    let bad_body = post_delegate(&lane, delegate_nonce, &bad).await?;
+    delegate_nonce += 1;
+    assert_chain_refused(&state, &relayer_id, &bad_body, "invalid app signature").await?;
+    let after_bad: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": "apps/widget/item",
+            "account_id": alice.id().to_string()
+        }))
+        .await?
+        .json()?;
+    assert_eq!(
+        after_bad.get("value"),
+        Some(&json!("relayed")),
+        "bad signature must not write: {after_bad}"
+    );
+
+    let replay_body = post_delegate(&lane, delegate_nonce, &good).await?;
+    assert_chain_refused(&state, &relayer_id, &replay_body, "app nonce").await?;
+
+    Ok(())
+}
+
+async fn assert_chain_refused(
+    state: &AppState,
+    relayer_id: &near_primitives::types::AccountId,
+    body: &serde_json::Value,
+    needle: &str,
+) -> Result<()> {
+    let tx_hash = body["tx_hash"]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("missing tx_hash: {body}"))?;
+    let parsed: near_primitives::hash::CryptoHash = tx_hash
+        .parse()
+        .map_err(|error| anyhow::anyhow!("tx hash: {error}"))?;
+    let outcome = state.rpc.tx_status(parsed, relayer_id).await?;
+    let text = format!("{outcome:?}");
+    assert!(
+        text.contains("FunctionCallError")
+            && crate::execute_app_auth::refusal_matches(&text, needle),
+        "chain outcome must contain {needle:?} or the unreachable trap, relayer body {body}, outcome {text}"
+    );
+    Ok(())
+}
+
+struct DelegateLane<'a> {
+    router: &'a axum::Router,
+    signer: &'a Signer,
+    sender: &'a near_primitives::types::AccountId,
+    receiver: &'a near_primitives::types::AccountId,
+    public_key: &'a near_crypto::PublicKey,
+    state: &'a AppState,
+}
+
+async fn post_delegate(
+    lane: &DelegateLane<'_>,
+    nonce: u64,
+    args: &serde_json::Value,
+) -> Result<serde_json::Value> {
+    let (_hash, block_height) = lane.state.rpc.latest_block().await?;
+    let inner = Action::FunctionCall(Box::new(FunctionCallAction {
+        method_name: "execute_app".into(),
+        args: serde_json::to_vec(args)?,
+        gas: near_primitives::gas::Gas::from_teragas(100),
+        deposit: NearToken::from_yoctonear(0),
+    }));
+    let delegate = DelegateAction {
+        sender_id: lane.sender.clone(),
+        receiver_id: lane.receiver.clone(),
+        actions: vec![inner.try_into().expect("function call")],
+        nonce,
+        max_block_height: block_height + 100,
+        public_key: lane.public_key.clone(),
+    };
+    let signature = lane.signer.sign(delegate.get_nep461_hash().as_ref());
+    let signed = SignedDelegateAction {
+        delegate_action: delegate,
+        signature,
+    };
+    let bytes = borsh::to_vec(&signed)?;
+    let body = serde_json::to_vec(&json!({ "signed_delegate": B64.encode(&bytes) }))?;
+    let request = Request::builder()
+        .method("POST")
+        .uri("/execute_delegate?wait=true")
+        .header("content-type", "application/json")
+        .body(Body::from(body))?;
+    let response = lane.router.clone().oneshot(request).await?;
+    let status = response.status();
+    let bytes = response.into_body().collect().await?.to_bytes();
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+        json!({ "_decode_error": error.to_string(), "_raw": String::from_utf8_lossy(&bytes).to_string() })
+    });
+    assert_eq!(status, StatusCode::OK, "{value}");
+    Ok(value)
 }
 
 fn tempdir_path(prefix: &str) -> std::path::PathBuf {

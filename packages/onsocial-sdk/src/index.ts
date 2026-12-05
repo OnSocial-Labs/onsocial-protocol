@@ -9,7 +9,11 @@ export type {
   MintPostOptions,
   MintPostResult,
 } from './client.js';
-export { OnSocialError, RelayExecutionError } from './internal/http.js';
+export {
+  OnSocialError,
+  RelayExecutionError,
+  executionFailureMessage,
+} from './internal/http.js';
 export { SessionRequiredError } from './internal/session-bridge.js';
 
 // Modules (for advanced composition)

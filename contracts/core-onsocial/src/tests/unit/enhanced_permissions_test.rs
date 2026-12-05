@@ -177,7 +177,7 @@ mod test_enhanced_permissions {
         let storage = contract.get_storage_balance(owner).unwrap();
         assert!(storage.platform_sponsored);
         assert!(storage.platform_pool_used_bytes > 0);
-        assert_eq!(storage.balance.0, 0);
+        assert_eq!(storage.balance.0, 1);
     }
 
     #[test]
@@ -213,7 +213,7 @@ mod test_enhanced_permissions {
         let storage = contract.get_storage_balance(owner).unwrap();
         assert!(storage.platform_sponsored);
         assert!(storage.platform_pool_used_bytes > 0);
-        assert_eq!(storage.balance.0, 0);
+        assert_eq!(storage.balance.0, 1);
     }
 
     #[test]

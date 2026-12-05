@@ -7,13 +7,12 @@ import {
   __resetLatestBlockCache,
   __resetSessionRelayQueues,
   composeAndSign,
+  signAndRelay,
   SessionRequiredError,
 } from './session-bridge.js';
-import {
-  NeedsWalletConfirmationError,
-  type Session,
-} from '../advanced/session.js';
-import type { HttpClient } from './http.js';
+import { NeedsWalletConfirmationError, Session } from '../advanced/session.js';
+import { RelayExecutionError, type HttpClient } from './http.js';
+import type { SessionKey } from '../advanced/session-key.js';
 
 beforeEach(() => {
   __resetLatestBlockCache();
@@ -37,11 +36,90 @@ function makeHttp(responses: Record<string, unknown>): HttpClient {
   } as unknown as HttpClient;
 }
 
+function appSession(): {
+  session: Session;
+  proofs: { nonce: number; expires_at: string }[];
+} {
+  const proofs: { nonce: number; expires_at: string }[] = [];
+  const key: SessionKey = {
+    publicKey: 'ed25519:AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9',
+    sign: async () => new Uint8Array(64),
+  };
+  const session = new Session({
+    network: 'testnet',
+    accountId: 'alice.testnet',
+    contract: 'core',
+    key,
+    methodNames: ['execute_app'],
+    appId: 'widget',
+  });
+  const sign = session.signExecuteAppArgs.bind(session);
+  session.signExecuteAppArgs = async (requestJson, expiresAt) => {
+    const signed = await sign(requestJson, expiresAt);
+    proofs.push({
+      nonce: signed.app_auth.nonce,
+      expires_at: signed.app_auth.expires_at,
+    });
+    return signed;
+  };
+  return { session, proofs };
+}
+
+function walletPrepareHttp(): HttpClient {
+  return makeHttp({
+    '/compose/prepare/set': {
+      action: { type: 'set', data: { 'apps/widget/item': '1' } },
+      target_account: 'core.onsocial.testnet',
+    },
+  });
+}
+
+function walletExpiredFailure(): Record<string, unknown> {
+  return {
+    transaction_outcome: { id: 'failed-hash' },
+    status: {
+      Failure: {
+        ActionError: {
+          index: 0,
+          kind: {
+            FunctionCallError: {
+              ExecutionError: 'Smart contract panicked: app auth expired',
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+function relayHttp(delegate: () => unknown): HttpClient {
+  return {
+    get: async (path: string) => {
+      if (path === '/relay/latest-block') return { block_height: 10 };
+      throw new Error(`unexpected GET ${path}`);
+    },
+    post: async (path: string) => {
+      if (path === '/compose/prepare/set') {
+        return {
+          action: { type: 'set', data: { 'apps/widget/item': '1' } },
+          target_account: 'core.onsocial.testnet',
+        };
+      }
+      if (path.startsWith('/relay/delegate')) return delegate();
+      throw new Error(`unexpected POST ${path}`);
+    },
+  } as unknown as HttpClient;
+}
+
 function makeSession(
-  opts: { supportsAttachedDeposit?: boolean } = {}
+  opts: {
+    supportsAttachedDeposit?: boolean;
+    methodNames?: readonly string[];
+  } = {}
 ): Session {
   return {
     supportsAttachedDeposit: opts.supportsAttachedDeposit ?? false,
+    methodNames: opts.methodNames,
     ensureNonceAboveAccessKeyFloor: vi.fn(),
     signComposeDelegate: vi.fn(async () => ({
       base64: 'BASE64_DELEGATE_BLOB',
@@ -91,6 +169,293 @@ describe('composeAndSign', () => {
       maxBlockHeight: 12345n + 1000n,
     });
     expect(session.ensureNonceAboveAccessKeyFloor).toHaveBeenCalledWith(12345n);
+  });
+
+  it('calls execute_session only when that session key permits it', async () => {
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'profile/name': 'Alice' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 10 },
+      '/relay/delegate': { txHash: 'tx_migrated' },
+    });
+    const migrated = makeSession({ methodNames: ['execute_session'] });
+    await composeAndSign(http, migrated, 'set', {}, 'social.set');
+    expect(migrated.signComposeDelegate).toHaveBeenCalledWith(
+      expect.objectContaining({ methodName: 'execute_session' })
+    );
+
+    const legacy = makeSession();
+    const legacyHttp = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'profile/name': 'Alice' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 10 },
+      '/relay/delegate': { txHash: 'tx_legacy' },
+    });
+    await composeAndSign(legacyHttp, legacy, 'set', {}, 'social.set');
+    const legacyCall = (
+      legacy.signComposeDelegate as unknown as { mock: { calls: unknown[][] } }
+    ).mock.calls[0]?.[0] as { methodName?: string };
+    expect(legacyCall.methodName).toBeUndefined();
+  });
+
+  it('rejects a relayed 1 yocto deposit from a function-call key', async () => {
+    const http = makeHttp({
+      '/relay/latest-block': { block_height: 1 },
+      '/relay/delegate': { txHash: 'nope' },
+    });
+    const session = makeSession();
+    await expect(
+      signAndRelay(
+        http,
+        session,
+        { type: 'set', data: { 'profile/name': 'Ada' } },
+        'core.onsocial.testnet',
+        'social.set',
+        { depositYocto: '1' }
+      )
+    ).rejects.toBeInstanceOf(NeedsWalletConfirmationError);
+  });
+
+  it('passes an execute_app expiresAt string through to the signer', async () => {
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'apps/widget/item': '1' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 10 },
+      '/relay/delegate': { txHash: 'tx_app' },
+    });
+    const session = makeSession({
+      methodNames: ['execute_app'],
+      supportsAttachedDeposit: true,
+    });
+    await composeAndSign(http, session, 'set', {}, 'social.set', {
+      expiresAt: '1700000300000000000',
+    });
+    expect(session.signComposeDelegate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        methodName: 'execute_app',
+        expiresAt: '1700000300000000000',
+      })
+    );
+  });
+
+  it('retries execute_app once when the refusal is app auth expired', async () => {
+    const { session, proofs } = appSession();
+    let calls = 0;
+    const http = relayHttp(() => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          success: false,
+          status: 'failure',
+          error: 'app auth expired',
+          tx_hash: 'tx_old',
+        };
+      }
+      return { txHash: 'tx_fresh' };
+    });
+    const result = await composeAndSign(
+      http,
+      session,
+      'set',
+      {},
+      'social.set',
+      { expiresAt: '1' }
+    );
+    expect(result.txHash).toBe('tx_fresh');
+    expect(proofs).toHaveLength(2);
+    expect(proofs[0]?.nonce).not.toBe(proofs[1]?.nonce);
+    expect(proofs[0]?.expires_at).toBe('1');
+    expect(proofs[1]?.expires_at).not.toBe(proofs[0]?.expires_at);
+  });
+
+  it('surfaces a second app auth expired refusal', async () => {
+    const { session, proofs } = appSession();
+    const http = relayHttp(() => ({
+      success: false,
+      status: 'failure',
+      error: 'app auth expired',
+    }));
+    await expect(
+      composeAndSign(http, session, 'set', {}, 'social.set', {
+        expiresAt: '1',
+      })
+    ).rejects.toBeInstanceOf(RelayExecutionError);
+    expect(proofs).toHaveLength(2);
+  });
+
+  it('does not retry execute_app on another refusal or a bare unreachable trap', async () => {
+    const other = appSession();
+    const otherHttp = relayHttp(() => ({
+      success: false,
+      error: 'invalid app signature',
+    }));
+    const otherResult = await composeAndSign(
+      otherHttp,
+      other.session,
+      'set',
+      {},
+      'social.set'
+    );
+    expect(otherResult).toMatchObject({ error: 'invalid app signature' });
+    expect(other.proofs).toHaveLength(1);
+
+    const trapped = appSession();
+    const trappedHttp = relayHttp(() => ({
+      success: false,
+      error: 'WebAssembly trap: An unreachable opcode was executed.',
+    }));
+    const trappedResult = await composeAndSign(
+      trappedHttp,
+      trapped.session,
+      'set',
+      {},
+      'social.set'
+    );
+    expect(trappedResult).toMatchObject({
+      error: 'WebAssembly trap: An unreachable opcode was executed.',
+    });
+    expect(trapped.proofs).toHaveLength(1);
+  });
+
+  it('does not retry a successful relay whose payload mentions app auth expired', async () => {
+    const { session, proofs } = appSession();
+    const http = relayHttp(() => ({
+      success: true,
+      status: 'success',
+      txHash: 'tx_ok',
+      result: { value: 'app auth expired' },
+      log: 'app auth expired',
+    }));
+    const result = await composeAndSign(http, session, 'set', {}, 'social.set');
+    expect(result.txHash).toBe('tx_ok');
+    expect(proofs).toHaveLength(1);
+  });
+
+  it('does not retry a successful wallet result whose payload mentions app auth expired', async () => {
+    const { session, proofs } = appSession();
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'apps/widget/item': '1' } },
+        target_account: 'core.onsocial.testnet',
+      },
+    });
+    const signer = vi.fn(async () => ({
+      txHash: 'tx_wallet',
+      log: 'app auth expired',
+      result: 'app auth expired',
+    }));
+    const result = await composeAndSign(
+      http,
+      session,
+      'set',
+      {},
+      'social.set',
+      {
+        broadcast: { kind: 'wallet', signer },
+      }
+    );
+    expect(result.txHash).toBe('tx_wallet');
+    expect(signer).toHaveBeenCalledTimes(1);
+    expect(proofs).toHaveLength(1);
+  });
+
+  it('retries a wallet Failure carrying app auth expired exactly once', async () => {
+    const { session, proofs } = appSession();
+    let calls = 0;
+    const signer = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return walletExpiredFailure();
+      return { txHash: 'tx_fresh' };
+    });
+    const result = await composeAndSign(
+      walletPrepareHttp(),
+      session,
+      'set',
+      {},
+      'social.set',
+      { broadcast: { kind: 'wallet', signer }, expiresAt: '1' }
+    );
+    expect(result.txHash).toBe('tx_fresh');
+    expect(signer).toHaveBeenCalledTimes(2);
+    expect(proofs).toHaveLength(2);
+    expect(proofs[0]?.nonce).not.toBe(proofs[1]?.nonce);
+    expect(proofs[0]?.expires_at).toBe('1');
+    expect(proofs[1]?.expires_at).not.toBe(proofs[0]?.expires_at);
+  });
+
+  it('retries once when the signer throws the app signer failure text', async () => {
+    const { session, proofs } = appSession();
+    let calls = 0;
+    const signer = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error(
+          'Transaction reverted on-chain: Smart contract panicked: app auth expired'
+        );
+      }
+      return { txHash: 'tx_fresh' };
+    });
+    const result = await composeAndSign(
+      walletPrepareHttp(),
+      session,
+      'set',
+      {},
+      'social.set',
+      { broadcast: { kind: 'wallet', signer }, expiresAt: '1' }
+    );
+    expect(result.txHash).toBe('tx_fresh');
+    expect(signer).toHaveBeenCalledTimes(2);
+    expect(proofs).toHaveLength(2);
+    expect(proofs[0]?.expires_at).not.toBe(proofs[1]?.expires_at);
+  });
+
+  it('does not retry a wallet Failure that lacks app auth expired', async () => {
+    const { session, proofs } = appSession();
+    const signer = vi.fn(async () => ({
+      transaction_outcome: { id: 'failed-hash' },
+      status: { Failure: { ActionError: {} } },
+    }));
+    await expect(
+      composeAndSign(walletPrepareHttp(), session, 'set', {}, 'social.set', {
+        broadcast: { kind: 'wallet', signer },
+      })
+    ).rejects.toThrow('Transaction reverted on-chain');
+    expect(signer).toHaveBeenCalledTimes(1);
+    expect(proofs).toHaveLength(1);
+  });
+
+  it('does not retry a second wallet Failure that is still expired', async () => {
+    const { session, proofs } = appSession();
+    const signer = vi.fn(async () => walletExpiredFailure());
+    await expect(
+      composeAndSign(walletPrepareHttp(), session, 'set', {}, 'social.set', {
+        broadcast: { kind: 'wallet', signer },
+      })
+    ).rejects.toThrow('app auth expired');
+    expect(signer).toHaveBeenCalledTimes(2);
+    expect(proofs).toHaveLength(2);
+  });
+
+  it('calls execute_app when that is the only method on the key', async () => {
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'apps/widget/item': '1' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 10 },
+      '/relay/delegate': { txHash: 'tx_app' },
+    });
+    const session = makeSession({ methodNames: ['execute_app'] });
+    await composeAndSign(http, session, 'set', {}, 'social.set');
+    expect(session.signComposeDelegate).toHaveBeenCalledWith(
+      expect.objectContaining({ methodName: 'execute_app' })
+    );
   });
 
   it('bumps the delegate nonce floor from latest block height before signing', async () => {
@@ -410,7 +775,7 @@ describe('composeAndSign — broadcast routing', () => {
             },
           },
           gas: '300000000000000',
-          deposit: '0',
+          deposit: '1',
         },
       ],
     });

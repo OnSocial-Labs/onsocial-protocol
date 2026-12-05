@@ -5,7 +5,7 @@
 mod contract_lifecycle_tests {
     use crate::state::models::ContractStatus;
     use crate::tests::test_utils::*;
-    use crate::{Contract, config::GovernanceConfig};
+    use crate::{config::GovernanceConfig, Contract};
     use near_sdk::test_utils::get_logs;
 
     #[test]
@@ -297,7 +297,8 @@ mod contract_lifecycle_tests {
         let mut contract = Contract::new();
         let manager = contract.platform.manager.clone();
         // Call without deposit
-        let context = get_context(manager);
+        let mut context = get_context(manager);
+        context.attached_deposit(near_sdk::NearToken::from_yoctonear(0));
         near_sdk::testing_env!(context.build());
 
         let err = contract.activate_contract().unwrap_err();
@@ -312,7 +313,8 @@ mod contract_lifecycle_tests {
         let mut contract = init_live_contract();
         let manager = contract.platform.manager.clone();
         // Call without deposit
-        let context = get_context(manager);
+        let mut context = get_context(manager);
+        context.attached_deposit(near_sdk::NearToken::from_yoctonear(0));
         near_sdk::testing_env!(context.build());
 
         let err = contract.enter_read_only().unwrap_err();
@@ -333,7 +335,8 @@ mod contract_lifecycle_tests {
         contract.enter_read_only().unwrap();
 
         // Now try to resume without deposit
-        let context = get_context(manager);
+        let mut context = get_context(manager);
+        context.attached_deposit(near_sdk::NearToken::from_yoctonear(0));
         near_sdk::testing_env!(context.build());
 
         let err = contract.resume_live().unwrap_err();
@@ -461,7 +464,8 @@ mod contract_lifecycle_tests {
         let manager = contract.platform.manager.clone();
         let new_manager = near_sdk::test_utils::accounts(2);
 
-        let context = get_context(manager);
+        let mut context = get_context(manager);
+        context.attached_deposit(near_sdk::NearToken::from_yoctonear(0));
         near_sdk::testing_env!(context.build());
 
         let err = contract.update_manager(new_manager).unwrap_err();

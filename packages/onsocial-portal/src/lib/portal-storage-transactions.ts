@@ -3,6 +3,8 @@ import { requirePortalCapability } from '@/lib/portal-network';
 import type { SigningWallet } from '@/lib/portal-social-session';
 
 const STORAGE_ADMIN_GAS = '300000000000000';
+/** `execute_admin` rejects a 0 deposit. Value transfers keep their own amount. */
+const EXECUTE_ADMIN_MIN_DEPOSIT = '1';
 /** Matches integration tests — share_storage is lighter than pool deposit. */
 const STORAGE_SHARE_GAS = '100000000000000';
 /** Stay under the ~300 TGas NEAR tx cap when batching multiple share actions. */
@@ -23,7 +25,7 @@ function buildExecuteAdminAction(
       },
     },
     gas: STORAGE_ADMIN_GAS,
-    deposit: '0',
+    deposit: EXECUTE_ADMIN_MIN_DEPOSIT,
   };
 }
 
@@ -199,7 +201,7 @@ export async function sendStorageShareBatchTransaction(
             },
           },
           gas: STORAGE_SHARE_GAS,
-          deposit: '0',
+          deposit: EXECUTE_ADMIN_MIN_DEPOSIT,
         },
       })),
     });

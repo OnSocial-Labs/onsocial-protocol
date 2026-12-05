@@ -23,3 +23,6 @@ sha2 = { workspace = true }
 xxhash-rust = { workspace = true, features = ["xxh3"] }
 serde = { workspace = true, features = ["derive"] }
 onsocial-relayer = { path = "../packages/onsocial-relayer" }
+axum = "0.8"
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

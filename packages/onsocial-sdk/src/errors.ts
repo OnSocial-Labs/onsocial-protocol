@@ -44,7 +44,7 @@ export class SignerRequiredError extends StorageAccountError {
    */
   readonly payload: {
     receiverId: string;
-    methodName: 'execute' | 'execute_admin';
+    methodName: 'execute' | 'execute_admin' | 'execute_session' | 'execute_app';
     args: Record<string, unknown>;
     deposit: NearAmount;
     /** Suggested gas in yocto. */

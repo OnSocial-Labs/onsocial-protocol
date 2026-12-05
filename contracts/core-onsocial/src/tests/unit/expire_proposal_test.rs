@@ -73,7 +73,7 @@ mod expire_proposal_tests {
         let (mut contract, proposal_id, _owner, bob, _third) = setup_active_proposal();
 
         // Bob (a non-proposer) tries to expire one nanosecond before deadline.
-        testing_env!(ctx_at(bob.clone(), 0, TEST_BASE_TIMESTAMP + DEFAULT_VOTING_PERIOD,).build());
+        testing_env!(ctx_at(bob.clone(), 1, TEST_BASE_TIMESTAMP + DEFAULT_VOTING_PERIOD,).build());
         let res = contract.execute(expire_proposal_request("expg".to_string(), proposal_id));
         let err = res.expect_err("must fail before period elapses");
         assert!(matches!(err, crate::SocialError::InvalidInput(_)));
@@ -92,7 +92,7 @@ mod expire_proposal_tests {
         testing_env!(
             ctx_at(
                 third.clone(),
-                0,
+                1,
                 TEST_BASE_TIMESTAMP + DEFAULT_VOTING_PERIOD + 1,
             )
             .build()
@@ -121,7 +121,7 @@ mod expire_proposal_tests {
         testing_env!(
             ctx_at(
                 third.clone(),
-                0,
+                1,
                 TEST_BASE_TIMESTAMP + DEFAULT_VOTING_PERIOD + 1,
             )
             .build()
@@ -137,7 +137,7 @@ mod expire_proposal_tests {
         testing_env!(
             ctx_at(
                 third.clone(),
-                0,
+                1,
                 TEST_BASE_TIMESTAMP + DEFAULT_VOTING_PERIOD + 2,
             )
             .build()
@@ -159,7 +159,7 @@ mod expire_proposal_tests {
         testing_env!(
             ctx_at(
                 third.clone(),
-                0,
+                1,
                 TEST_BASE_TIMESTAMP + DEFAULT_VOTING_PERIOD + 1,
             )
             .build()

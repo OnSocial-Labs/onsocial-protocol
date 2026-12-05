@@ -77,6 +77,14 @@ pub(crate) fn classify_api_operation_key(key: &str) -> Result<ApiOperationKey<'_
         "permission/grant" => ApiOperationKey::PermissionGrant,
         "permission/revoke" => ApiOperationKey::PermissionRevoke,
 
+        // Account grant partition. A DataPath write here tombstones or
+        // corrupts `permissions/` and `key_permissions/` for every caller,
+        // including own-account `execute`. Case-insensitive, trailing slash
+        // included. `permissions_extra/` is a different path.
+        path if is_account_grant_storage_root(path) => {
+            return Err(invalid_input!("Invalid operation key"));
+        }
+
         // Reject unknown keys under reserved namespaces.
         path if path.starts_with("storage/") => {
             return Err(invalid_input!("Invalid operation key"));
@@ -85,11 +93,32 @@ pub(crate) fn classify_api_operation_key(key: &str) -> Result<ApiOperationKey<'_
             return Err(invalid_input!("Invalid operation key"));
         }
         path if path.starts_with("status/") => return Err(invalid_input!("Invalid operation key")),
+        path if is_app_auth_nonce_root(path) => {
+            return Err(invalid_input!("Invalid operation key"));
+        }
 
         path if path.contains('/') => ApiOperationKey::DataPath(path),
 
         _ => return Err(invalid_input!("Invalid operation key")),
     })
+}
+
+/// `permissions/` and `key_permissions/` account roots, case-insensitive.
+///
+/// `permissions_extra/…` and `key_permissions_extra/…` do not match.
+pub(crate) fn is_account_grant_storage_root(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    is_grant_root(&lower, "permissions") || is_grant_root(&lower, "key_permissions")
+}
+
+fn is_grant_root(lower: &str, root: &str) -> bool {
+    lower == root || lower.starts_with(&format!("{root}/"))
+}
+
+/// Nonce records for `execute_app`. Not writable through `set`.
+pub(crate) fn is_app_auth_nonce_root(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    is_grant_root(&lower, "app_auth_nonce")
 }
 
 pub(crate) fn require_non_empty_object(value: &Value) -> Result<&Map<String, Value>, SocialError> {

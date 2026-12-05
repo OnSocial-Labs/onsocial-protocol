@@ -1,4 +1,4 @@
-import { OnSocial } from '@onsocial/sdk';
+import { OnSocial, executionFailureMessage } from '@onsocial/sdk';
 import type { NearWalletBase } from '@hot-labs/near-connect';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { BROWSER_GATEWAY_PROXY } from '@/lib/app-gateway-url';
@@ -30,18 +30,6 @@ function extractTxHash(value: unknown, depth = 0): string | undefined {
   if (raw && raw !== value) return extractTxHash(raw, depth + 1);
 
   return undefined;
-}
-
-function executionFailed(value: unknown, depth = 0): boolean {
-  if (!value || typeof value !== 'object' || depth > 4) return false;
-  const obj = value as Record<string, unknown>;
-  const status = obj.status;
-  if (status && typeof status === 'object' && 'Failure' in status) return true;
-  if (Array.isArray(obj.transactions) && obj.transactions[0]) {
-    if (executionFailed(obj.transactions[0], depth + 1)) return true;
-  }
-  if (obj.raw && obj.raw !== value) return executionFailed(obj.raw, depth + 1);
-  return false;
 }
 
 /**
@@ -81,9 +69,8 @@ export function createAppOnSocialClient(
                 })),
               });
 
-              if (executionFailed(result)) {
-                throw new Error('Transaction reverted on-chain');
-              }
+              const failure = executionFailureMessage(result);
+              if (failure) throw new Error(failure);
               const txHash = extractTxHash(result);
               if (!txHash) throw new Error('Transaction did not send.');
               return { txHash, raw: result };

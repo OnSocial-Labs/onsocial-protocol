@@ -164,7 +164,7 @@ describe('StorageAccountModule wallet admin writes', () => {
             },
           },
           gas: '300000000000000',
-          deposit: '0',
+          deposit: '1',
         },
       ],
     });

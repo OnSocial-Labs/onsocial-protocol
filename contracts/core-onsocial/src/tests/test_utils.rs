@@ -59,7 +59,7 @@ pub fn get_context(predecessor_account_id: AccountId) -> VMContextBuilder {
         .signer_account_id(predecessor_account_id.clone())
         .predecessor_account_id(predecessor_account_id)
         .block_timestamp(TEST_BASE_TIMESTAMP)
-        .attached_deposit(NearToken::from_yoctonear(0));
+        .attached_deposit(NearToken::from_yoctonear(1));
     builder
 }
 

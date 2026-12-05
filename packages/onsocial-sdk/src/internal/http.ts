@@ -363,6 +363,44 @@ export function readRelayTxHash(value: unknown, depth = 0): string | undefined {
   return undefined;
 }
 
+const REVERT_MESSAGE = 'Transaction reverted on-chain';
+
+/**
+ * Execution error text from a failed outcome's `status.Failure` only.
+ * Logs, receipts, and successful results are ignored.
+ */
+function executionErrorText(failure: unknown): string | null {
+  if (typeof failure === 'string') {
+    const trimmed = failure.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (!failure || typeof failure !== 'object') return null;
+  if (Array.isArray(failure)) {
+    for (const item of failure) {
+      const text = executionErrorText(item);
+      if (text) return text;
+    }
+    return null;
+  }
+  const record = failure as Record<string, unknown>;
+  for (const key of ['error_message', 'ExecutionError']) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  for (const value of Object.values(record)) {
+    if (value && typeof value === 'object') {
+      const text = executionErrorText(value);
+      if (text) return text;
+    }
+  }
+  return null;
+}
+
+function revertMessage(detail: string | null): string {
+  if (!detail || detail === REVERT_MESSAGE) return REVERT_MESSAGE;
+  return `${REVERT_MESSAGE}: ${detail}`;
+}
+
 /** Chain revert carried on a wallet execution outcome. */
 export function executionFailureMessage(
   value: unknown,
@@ -372,7 +410,8 @@ export function executionFailureMessage(
   const record = value as Record<string, unknown>;
   const status = record.status;
   if (status && typeof status === 'object' && 'Failure' in status) {
-    return 'Transaction reverted on-chain';
+    const failure = (status as { Failure: unknown }).Failure;
+    return revertMessage(executionErrorText(failure));
   }
   if (Array.isArray(record.transactions) && record.transactions[0]) {
     const nested = executionFailureMessage(record.transactions[0], depth + 1);

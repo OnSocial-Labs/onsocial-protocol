@@ -111,7 +111,11 @@ export type { BoostFtMsg, BoostLockPeriod } from './boost-msg.js';
 // in app" UX. Composes the lower-level onboarding helpers + NEP-366 delegate
 // signer.
 export {
+  COMMUNITY_APP_METHOD_NAMES,
+  FIRST_PARTY_METHOD_NAMES,
   Session,
+  methodForSessionKey,
+  walletProofDepositYocto,
   buildSessionGrant,
   buildSessionRevoke,
   buildSessionOnboardingActions,

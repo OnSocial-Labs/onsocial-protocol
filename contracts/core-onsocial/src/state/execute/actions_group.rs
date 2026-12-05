@@ -51,6 +51,21 @@ impl SocialPlatform {
         result
     }
 
+    fn refuse_session_member_driven_proposal(
+        &self,
+        group_id: &str,
+        ctx: &ExecuteContext,
+    ) -> Result<(), SocialError> {
+        if ctx.key_gate != crate::domain::authz::session_gate::KeyGate::Session {
+            return Ok(());
+        }
+        let config = crate::domain::groups::routing::validate_group_operation(self, group_id)?;
+        if crate::domain::groups::routing::is_group_member_driven(&config)? {
+            return Err(crate::permission_denied!("session_action", group_id));
+        }
+        Ok(())
+    }
+
     pub(super) fn execute_action_join_group(
         &mut self,
         group_id: &str,
@@ -58,6 +73,7 @@ impl SocialPlatform {
     ) -> Result<(), SocialError> {
         self.prepare_group_storage(ctx);
         let result = (|| {
+            self.refuse_session_member_driven_proposal(group_id, ctx)?;
             if self.join_group_requires_proposal_deposit(group_id)? {
                 self.require_proposal_storage_deposit(&ctx.actor_id)?;
             }
@@ -85,7 +101,10 @@ impl SocialPlatform {
         ctx: &mut ExecuteContext,
     ) -> Result<(), SocialError> {
         self.prepare_group_storage(ctx);
-        let result = self.add_group_member(group_id.to_string(), member_id.clone(), &ctx.actor_id);
+        let result = (|| {
+            self.refuse_session_member_driven_proposal(group_id, ctx)?;
+            self.add_group_member(group_id.to_string(), member_id.clone(), &ctx.actor_id)
+        })();
         self.cleanup_group_storage();
         result
     }
@@ -97,8 +116,10 @@ impl SocialPlatform {
         ctx: &mut ExecuteContext,
     ) -> Result<(), SocialError> {
         self.prepare_group_storage(ctx);
-        let result =
-            self.remove_group_member(group_id.to_string(), member_id.clone(), &ctx.actor_id);
+        let result = (|| {
+            self.refuse_session_member_driven_proposal(group_id, ctx)?;
+            self.remove_group_member(group_id.to_string(), member_id.clone(), &ctx.actor_id)
+        })();
         self.cleanup_group_storage();
         result
     }
@@ -152,8 +173,10 @@ impl SocialPlatform {
         ctx: &mut ExecuteContext,
     ) -> Result<(), SocialError> {
         self.prepare_group_storage(ctx);
-        let result =
-            self.blacklist_group_member(group_id.to_string(), member_id.clone(), &ctx.actor_id);
+        let result = (|| {
+            self.refuse_session_member_driven_proposal(group_id, ctx)?;
+            self.blacklist_group_member(group_id.to_string(), member_id.clone(), &ctx.actor_id)
+        })();
         self.cleanup_group_storage();
         result
     }
@@ -165,8 +188,10 @@ impl SocialPlatform {
         ctx: &mut ExecuteContext,
     ) -> Result<(), SocialError> {
         self.prepare_group_storage(ctx);
-        let result =
-            self.unblacklist_group_member(group_id.to_string(), member_id.clone(), &ctx.actor_id);
+        let result = (|| {
+            self.refuse_session_member_driven_proposal(group_id, ctx)?;
+            self.unblacklist_group_member(group_id.to_string(), member_id.clone(), &ctx.actor_id)
+        })();
         self.cleanup_group_storage();
         result
     }
