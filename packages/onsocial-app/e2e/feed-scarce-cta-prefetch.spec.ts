@@ -2,10 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { dismissNextDevOverlay, gotoApp } from './helpers';
 
 /**
- * A jacket-known drop below the fold must already show its Mint line
- * before the card scrolls in. The priced catalog read can land before a
- * pending seat is ever painted, so the spec checks the line the reader
- * sees, not that transient seat.
+ * A jacket-known drop below the fold is priced by its per-card catalog
+ * read. The page hydrate (index 1) returns no row. A later read returns
+ * the priced row. Mint must be on the card while it is still below the
+ * viewport, which only happens when that later read runs.
  */
 
 const ONE_NEAR_YOCTO = '1000000000000000000000000';
@@ -179,7 +179,9 @@ async function installGraph(page: Page) {
       const call = { index, at: Date.now(), ids };
       calls.push(call);
       const includesDrop = ids.includes(DROP_COLLECTION_ID);
-      if (!includesDrop) {
+      // Index 1 is the page hydrate. An empty row keeps that batch from
+      // painting Mint. Later drop reads are the per-card prefetch.
+      if (!includesDrop || index === 1) {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -189,7 +191,7 @@ async function installGraph(page: Page) {
         });
         return;
       }
-      if (index > 1) cardFetches += 1;
+      cardFetches += 1;
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -233,9 +235,16 @@ test('a below-fold drop CTA is priced before it scrolls into view', async ({
   const card = page.locator('.home-feed-list article').filter({
     hasText: DROP_TEXT,
   });
-  const pending = card.locator('.post-card-scarce-cta--pending');
   const mint = card.locator('.post-card-scarce-buy-main');
   await expect(card).toBeAttached({ timeout: 20_000 });
+
+  await expect.poll(() => graph.cardFetchCount()).toBe(1);
+  await expect(mint).toHaveText('Mint · 1 NEAR');
+  await expect(card.locator('.post-card-scarce-cta')).toContainText(
+    '7/10 left'
+  );
+  await expect(card.getByRole('link', { name: 'Drop' })).toBeAttached();
+  await expect(card.getByRole('link', { name: 'Hub' })).toBeAttached();
 
   const place = await card.evaluate((el) => {
     const rect = el.getBoundingClientRect();
@@ -250,28 +259,15 @@ test('a below-fold drop CTA is priced before it scrolls into view', async ({
     };
   });
   expect(place.scrollTop).toBe(0);
-  // Outside the old 160px gate, inside the 900px prefetch band.
+  // Still below the fold: outside 160px, inside the 900px prefetch band.
   expect(place.belowViewport).toBeGreaterThan(450);
   expect(place.belowViewport).toBeLessThan(560);
-
-  await expect(mint).toHaveText('Mint · 1 NEAR');
-  await expect(pending).toHaveCount(0);
-  await expect(card.locator('.post-card-scarce-cta')).toContainText(
-    '7/10 left'
-  );
-  await expect(card.getByRole('link', { name: 'Drop' })).toBeAttached();
-  await expect(card.getByRole('link', { name: 'Hub' })).toBeAttached();
-  const scrollTop = await card.evaluate((el) => {
-    const scroller = el.closest('.os-app-screen-body');
-    return scroller instanceof HTMLElement ? scroller.scrollTop : 0;
-  });
-  expect(scrollTop).toBe(0);
-  expect(graph.cardFetchCount()).toBeLessThanOrEqual(1);
 
   await card.scrollIntoViewIfNeeded();
   await expect(mint).toBeVisible();
   await expect(mint).toHaveText('Mint · 1 NEAR');
   await expect(card.locator('.post-card-scarce-cta--pending')).toHaveCount(0);
+  expect(graph.cardFetchCount()).toBeLessThanOrEqual(1);
 
   await page.setViewportSize({ width: 1280, height: 844 });
   await card.scrollIntoViewIfNeeded();
