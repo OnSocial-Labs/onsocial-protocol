@@ -95,6 +95,7 @@ impl Contract {
         }
 
         app_signature::verify_app_auth(request.as_bytes(), &app_auth)?;
+        app_signature::require_app_auth_expiry(app_auth.expires_at.0)?;
         app_signature::require_fresh_app_nonce(
             &self.platform,
             &app_auth.public_key,

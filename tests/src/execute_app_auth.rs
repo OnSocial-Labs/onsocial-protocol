@@ -19,6 +19,18 @@ struct ExecuteAppMessage {
     app_id: String,
     request_sha256: Vec<u8>,
     nonce: u64,
+    expires_at: u64,
+}
+
+/// One hour ahead of the host clock. Inside the 24h cap, after the sandbox block.
+fn default_expires_at() -> u64 {
+    let now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    u64::try_from(now_ns)
+        .unwrap_or(u64::MAX)
+        .saturating_add(60 * 60 * 1_000_000_000)
 }
 
 pub fn signed_execute_app_args(
@@ -28,6 +40,26 @@ pub fn signed_execute_app_args(
     app_id: &str,
     request_json: &str,
     nonce: u64,
+) -> serde_json::Value {
+    signed_execute_app_args_at(
+        secret,
+        contract_id,
+        predecessor_id,
+        app_id,
+        request_json,
+        nonce,
+        default_expires_at(),
+    )
+}
+
+pub fn signed_execute_app_args_at(
+    secret: &near_workspaces::types::SecretKey,
+    contract_id: &str,
+    predecessor_id: &str,
+    app_id: &str,
+    request_json: &str,
+    nonce: u64,
+    expires_at: u64,
 ) -> serde_json::Value {
     let account: near_primitives::types::AccountId = predecessor_id.parse().expect("account");
     let crypto_sk = secret
@@ -43,6 +75,7 @@ pub fn signed_execute_app_args(
         app_id: app_id.to_string(),
         request_sha256: hash.to_vec(),
         nonce,
+        expires_at,
     })
     .expect("message");
     let signature = match signer.sign(&message) {
@@ -59,6 +92,7 @@ pub fn signed_execute_app_args(
             ),
             "nonce": nonce,
             "app_id": app_id,
+            "expires_at": expires_at.to_string(),
         }
     })
 }

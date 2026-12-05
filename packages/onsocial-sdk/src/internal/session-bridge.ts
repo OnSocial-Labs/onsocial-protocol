@@ -67,6 +67,8 @@ export async function composeAndSign(
     wait?: boolean;
     methodName?: string;
     depositYocto?: bigint | string;
+    /** `execute_app` expiry, nanoseconds, as a decimal string. */
+    expiresAt?: string;
   }
 ): Promise<RelayResponse> {
   const target = opts?.broadcast ?? 'gateway';
@@ -115,6 +117,8 @@ export async function signAndRelay(
     methodName?: string;
     /** Inner FunctionCall attached deposit in yoctoNEAR. */
     depositYocto?: bigint | string;
+    /** `execute_app` expiry, nanoseconds, as a decimal string. */
+    expiresAt?: string;
   }
 ): Promise<RelayResponse> {
   const target = opts?.broadcast ?? 'gateway';
@@ -172,6 +176,8 @@ export async function composeFormAndSign<T = RelayResponse>(
     wait?: boolean;
     methodName?: string;
     depositYocto?: bigint | string;
+    /** `execute_app` expiry, nanoseconds, as a decimal string. */
+    expiresAt?: string;
   }
 ): Promise<FormPrepareResult<T>> {
   const target = opts?.broadcast ?? 'gateway';
@@ -271,6 +277,8 @@ async function relayDelegate<T>(
     network?: Network;
     methodName?: string;
     depositYocto?: bigint | string;
+    /** `execute_app` expiry, nanoseconds, as a decimal string. */
+    expiresAt?: string;
   }
 ): Promise<T> {
   return runSerializedSessionRelay(session, () =>
@@ -293,6 +301,8 @@ async function relayDelegateOnce<T>(
     network?: Network;
     methodName?: string;
     depositYocto?: bigint | string;
+    /** `execute_app` expiry, nanoseconds, as a decimal string. */
+    expiresAt?: string;
   }
 ): Promise<T> {
   let retried = false;
@@ -324,6 +334,7 @@ async function relayDelegateOnce<T>(
         ...(opts?.depositYocto !== undefined && {
           depositYocto: opts.depositYocto,
         }),
+        ...(opts?.expiresAt !== undefined && { expiresAt: opts.expiresAt }),
       });
 
       const result = await postSignedDelegate<T>(http, base64, opts);
@@ -450,6 +461,8 @@ async function broadcastExecuteAppViaWallet(
     targetAccount?: string;
     requestOptions?: Record<string, unknown>;
     depositYocto?: bigint | string;
+    /** `execute_app` expiry, nanoseconds, as a decimal string. */
+    expiresAt?: string;
   }
 ): Promise<RelayResponse> {
   const request: Record<string, unknown> = { action };
@@ -459,7 +472,10 @@ async function broadcastExecuteAppViaWallet(
   if (opts?.requestOptions !== undefined) {
     request.options = opts.requestOptions;
   }
-  const args = await session.signExecuteAppArgs(JSON.stringify(request));
+  const args = await session.signExecuteAppArgs(
+    JSON.stringify(request),
+    opts?.expiresAt
+  );
   const result = await target.signer({
     receiverId: targetContract,
     actions: [

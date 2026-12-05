@@ -87,12 +87,34 @@ mod session_gate_tests {
         set_request(json!({ path: value }))
     }
 
+    fn app_expires_at() -> u64 {
+        TEST_BASE_TIMESTAMP + 60_000_000_000
+    }
+
     fn signed_app(
         seed: u8,
         signed_app_id: &str,
         submitted_app_id: &str,
         nonce: u64,
         request: Request,
+    ) -> (String, crate::domain::authz::app_signature::AppAuth) {
+        signed_app_expiring(
+            seed,
+            signed_app_id,
+            submitted_app_id,
+            nonce,
+            request,
+            app_expires_at(),
+        )
+    }
+
+    fn signed_app_expiring(
+        seed: u8,
+        signed_app_id: &str,
+        submitted_app_id: &str,
+        nonce: u64,
+        request: Request,
+        expires_at: u64,
     ) -> (String, crate::domain::authz::app_signature::AppAuth) {
         use ed25519_dalek::Signer;
         let raw = near_sdk::serde_json::to_string(&request).expect("request json");
@@ -104,6 +126,7 @@ mod session_gate_tests {
             signed_app_id,
             &hash,
             nonce,
+            expires_at,
         );
         let auth = crate::domain::authz::app_signature::AppAuth {
             public_key: key_from_seed(seed),
@@ -112,6 +135,7 @@ mod session_gate_tests {
             ),
             nonce,
             app_id: submitted_app_id.to_string(),
+            expires_at: U64(expires_at),
         };
         (raw, auth)
     }
@@ -444,6 +468,7 @@ mod session_gate_tests {
                 signature: near_sdk::json_types::Base64VecU8(vec![1]),
                 nonce: 2,
                 app_id: "widget".into(),
+                expires_at: U64(app_expires_at()),
             },
         );
         assert!(join.unwrap_err().to_string().contains("app_action"));
@@ -922,13 +947,99 @@ mod session_gate_tests {
             signature: near_sdk::json_types::Base64VecU8(vec![3u8; 10]),
             nonce: 1,
             app_id: "widget".into(),
+            expires_at: U64(app_expires_at()),
         };
         let err = contract.execute_app(raw, auth).unwrap_err();
         assert!(err.to_string().contains("ed25519"), "{err}");
     }
 
+    #[test]
+    fn expired_app_auth_is_refused_and_unexpired_auth_is_accepted() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        let app_key = live_widget(&mut contract, &alice, 9);
+        let request = set_data("apps/widget/item", "late");
+        let (raw, auth) = signed_app_expiring(
+            9,
+            "widget",
+            "widget",
+            1,
+            request.clone(),
+            TEST_BASE_TIMESTAMP - 1,
+        );
+        let err = contract.execute_app(raw, auth).unwrap_err();
+        assert!(err.to_string().contains("app auth expired"), "{err}");
+        let full = format!("{alice}/apps/widget/item");
+        assert!(contract.platform.get_entry(&full).is_none(), "{full}");
+        let nonce_key = format!("{alice}/app_auth_nonce/{app_key}");
+        assert!(contract.platform.storage_get_string(&nonce_key).is_none());
+
+        let (raw, auth) =
+            signed_app_expiring(9, "widget", "widget", 1, request, TEST_BASE_TIMESTAMP);
+        contract
+            .execute_app(raw, auth)
+            .expect("expires_at equal to the block is still valid");
+        assert_eq!(
+            contract.platform.storage_get_string(&nonce_key).as_deref(),
+            Some("1")
+        );
+    }
+
+    #[test]
+    fn app_auth_expiry_past_24h_is_refused_and_the_cap_is_accepted() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        live_widget(&mut contract, &alice, 9);
+        let max = crate::domain::authz::app_signature::MAX_APP_AUTH_TTL_NS;
+        exec_app_at(
+            &mut contract,
+            9,
+            1,
+            TEST_BASE_TIMESTAMP + 1_000_000_000,
+            set_data("apps/widget/item", "under"),
+        )
+        .expect("under 24h");
+        exec_app_at(
+            &mut contract,
+            9,
+            2,
+            TEST_BASE_TIMESTAMP + max,
+            set_data("apps/widget/item", "edge"),
+        )
+        .expect("exactly 24h");
+        let err = exec_app_at(
+            &mut contract,
+            9,
+            3,
+            TEST_BASE_TIMESTAMP + max + 1,
+            set_data("apps/widget/item", "past"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("app auth expiry too far"), "{err}");
+        let full = format!("{alice}/apps/widget/item");
+        let stored = contract.platform.get_entry(&full).expect("edge write");
+        let crate::state::models::DataValue::Value(bytes) = stored.value else {
+            panic!("expected a live value");
+        };
+        let value: near_sdk::serde_json::Value =
+            near_sdk::serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(value, json!("edge"));
+    }
+
+    fn exec_app_at(
+        contract: &mut crate::Contract,
+        seed: u8,
+        nonce: u64,
+        expires_at: u64,
+        request: Request,
+    ) -> Result<near_sdk::serde_json::Value, SocialError> {
+        let (raw, auth) = signed_app_expiring(seed, "widget", "widget", nonce, request, expires_at);
+        contract.execute_app(raw, auth)
+    }
+
     /// Shared with `packages/onsocial-sdk/src/advanced/app-auth.test.ts`.
     /// Seed is 32 bytes of `0x01`. Public key `ed25519:AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9`.
+    /// `expires_at` is `1700000300000000000` nanoseconds, after the nonce.
     #[test]
     fn sdk_message_matches_the_shared_execute_app_vector() {
         testing_env!(VMContextBuilder::new().build());
@@ -944,13 +1055,14 @@ mod session_gate_tests {
             "widget",
             &hash,
             1_700_000_000_000,
+            1_700_000_300_000_000_000,
         );
         assert_eq!(
             hex_of(&message),
-            "170000006f6e736f6369616c3a657865637574655f6170703a763115000000636f72652e6f6e736f6369616c2e746573746e65740d000000616c6963652e746573746e65740600000077696467657420000000010577e1ddedda6219cf4b6a302beb930f83331222a9cc940fd9696d1e066ee30068e5cf8b010000"
+            "170000006f6e736f6369616c3a657865637574655f6170703a763115000000636f72652e6f6e736f6369616c2e746573746e65740d000000616c6963652e746573746e65740600000077696467657420000000010577e1ddedda6219cf4b6a302beb930f83331222a9cc940fd9696d1e066ee30068e5cf8b01000000b88e0f449d9717"
         );
         let signature = hex_bytes(
-            "6b22210a03b573fcce853abb8f8154a81fb4e885cd50f2d6238a151f2ca215c947aaffe74d825b2c621e47513e05e06228c78639ed99549c35e752dc74603407",
+            "44031a64e6699eb5a8d1ba5511a4a3778977147e13d1d8f51794612492be30727f6184c74141b4b35dff15a73dbd9c82fe9f538f074e1a9458e38ba412ccd10b",
         );
         let signature: [u8; 64] = signature.as_slice().try_into().expect("64-byte signature");
         let public_key =

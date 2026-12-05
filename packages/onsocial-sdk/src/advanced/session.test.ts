@@ -253,6 +253,22 @@ describe('walletProofDepositYocto', () => {
 });
 
 describe('Session runtime', () => {
+  it('passes execute_app expires_at through as a nanosecond string', async () => {
+    const session = new Session({
+      network: 'testnet',
+      accountId: 'alice.testnet',
+      contract: 'core',
+      key: fakeKey('ed25519:AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9'),
+      methodNames: ['execute_app'],
+      appId: 'widget',
+    });
+    const signed = await session.signExecuteAppArgs(
+      '{"action":{"type":"set","data":{"apps/widget/item":"ok"}}}',
+      '1700000300000000000'
+    );
+    expect(signed.app_auth.expires_at).toBe('1700000300000000000');
+  });
+
   it('exposes nonce + allowance + ttl getters', () => {
     const session = new Session({
       network: 'mainnet',

@@ -3,13 +3,16 @@
 //! `signer_account_pk`, so the grant is looked up by this signature's key.
 
 use borsh::BorshSerialize;
-use near_sdk::json_types::Base64VecU8;
+use near_sdk::json_types::{Base64VecU8, U64};
 use near_sdk::{CurveType, NearSchema, PublicKey, env};
 
 use crate::state::models::SocialPlatform;
 use crate::{SocialError, invalid_input};
 
 pub(crate) const DOMAIN: &str = "onsocial:execute_app:v1";
+
+/// `expires_at` may not sit more than 24 hours ahead of the block timestamp.
+pub(crate) const MAX_APP_AUTH_TTL_NS: u64 = 86_400 * 1_000_000_000;
 
 /// Attached beside the raw request JSON.
 ///
@@ -25,6 +28,8 @@ pub struct AppAuth {
     pub signature: Base64VecU8,
     pub nonce: u64,
     pub app_id: String,
+    /// Block timestamp in nanoseconds. JSON is a decimal string (`U64`).
+    pub expires_at: U64,
 }
 
 /// Borsh body, in order:
@@ -34,6 +39,7 @@ pub struct AppAuth {
 /// 4. `app_id` string
 /// 5. `request_sha256` byte-vector (u32 length, then 32 bytes)
 /// 6. `nonce` u64 little-endian
+/// 7. `expires_at` u64 little-endian (nanoseconds)
 ///
 /// Strings are standard Borsh: u32 little-endian length, then UTF-8.
 #[derive(BorshSerialize)]
@@ -44,6 +50,7 @@ struct ExecuteAppMessage {
     app_id: String,
     request_sha256: Vec<u8>,
     nonce: u64,
+    expires_at: u64,
 }
 
 pub(crate) fn execute_app_message(
@@ -52,6 +59,7 @@ pub(crate) fn execute_app_message(
     app_id: &str,
     request_sha256: &[u8],
     nonce: u64,
+    expires_at: u64,
 ) -> Vec<u8> {
     borsh::to_vec(&ExecuteAppMessage {
         domain: DOMAIN.to_string(),
@@ -60,6 +68,7 @@ pub(crate) fn execute_app_message(
         app_id: app_id.to_string(),
         request_sha256: request_sha256.to_vec(),
         nonce,
+        expires_at,
     })
     .expect("app auth message")
 }
@@ -79,6 +88,7 @@ pub(crate) fn verify_app_auth(request_bytes: &[u8], auth: &AppAuth) -> Result<()
         &auth.app_id,
         &request_sha256,
         auth.nonce,
+        auth.expires_at.0,
     );
 
     match auth.public_key.curve_type() {
@@ -107,6 +117,19 @@ fn verify_ed25519(
         .ok_or_else(|| invalid_input!("app key must be ed25519"))?;
     if !env::ed25519_verify(&signature, message, &key) {
         return Err(invalid_input!("invalid app signature"));
+    }
+    Ok(())
+}
+
+/// Refuses a proof that is already expired or more than [`MAX_APP_AUTH_TTL_NS`]
+/// ahead of this block. Runs before the nonce is read or written.
+pub(crate) fn require_app_auth_expiry(expires_at: u64) -> Result<(), SocialError> {
+    let now = env::block_timestamp();
+    if now > expires_at {
+        return Err(invalid_input!("app auth expired"));
+    }
+    if expires_at > now.saturating_add(MAX_APP_AUTH_TTL_NS) {
+        return Err(invalid_input!("app auth expiry too far"));
     }
     Ok(())
 }

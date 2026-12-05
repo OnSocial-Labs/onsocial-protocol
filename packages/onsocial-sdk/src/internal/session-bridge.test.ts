@@ -147,6 +147,30 @@ describe('composeAndSign', () => {
     ).rejects.toBeInstanceOf(NeedsWalletConfirmationError);
   });
 
+  it('passes an execute_app expiresAt string through to the signer', async () => {
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'apps/widget/item': '1' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 10 },
+      '/relay/delegate': { txHash: 'tx_app' },
+    });
+    const session = makeSession({
+      methodNames: ['execute_app'],
+      supportsAttachedDeposit: true,
+    });
+    await composeAndSign(http, session, 'set', {}, 'social.set', {
+      expiresAt: '1700000300000000000',
+    });
+    expect(session.signComposeDelegate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        methodName: 'execute_app',
+        expiresAt: '1700000300000000000',
+      })
+    );
+  });
+
   it('calls execute_app when that is the only method on the key', async () => {
     const http = makeHttp({
       '/compose/prepare/set': {

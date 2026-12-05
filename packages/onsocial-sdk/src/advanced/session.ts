@@ -412,6 +412,8 @@ export class Session {
     methodName?: string;
     /** Override the inner FunctionCall attached deposit for this call. */
     depositYocto?: bigint | string;
+    /** `execute_app` expiry, nanoseconds, as a decimal string. */
+    expiresAt?: string;
   }): Promise<{ base64: string; nonce: number }> {
     const receiverId = opts.targetContract ?? this.contractId;
     const request: Record<string, unknown> = { action: opts.action };
@@ -434,7 +436,9 @@ export class Session {
     const args =
       methodName === 'execute_app'
         ? new TextEncoder().encode(
-            JSON.stringify(await this.signExecuteAppArgs(requestJson))
+            JSON.stringify(
+              await this.signExecuteAppArgs(requestJson, opts.expiresAt)
+            )
           )
         : new TextEncoder().encode(JSON.stringify({ request }));
     const inner: DelegateInnerAction = {
@@ -480,7 +484,8 @@ export class Session {
    * string is those bytes; `app_auth.signature` is standard base64.
    */
   async signExecuteAppArgs(
-    requestJson: string
+    requestJson: string,
+    expiresAt?: string
   ): Promise<{ request: string; app_auth: AppAuth }> {
     if (!this.appId) {
       throw new SessionScopeError(
@@ -497,6 +502,7 @@ export class Session {
       contractId: this.contractId,
       predecessorId: this.accountId,
       nonce,
+      ...(expiresAt !== undefined ? { expiresAt } : {}),
     });
     await this.persistAppAuthNonce(nonce);
     return signed;

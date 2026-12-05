@@ -1,11 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { nextAppAuthNonce, signExecuteAppAuth } from './app-auth.js';
+import {
+  APP_AUTH_TTL_NS,
+  defaultAppAuthExpiresAt,
+  nextAppAuthNonce,
+  signExecuteAppAuth,
+} from './app-auth.js';
 
 describe('execute_app auth', () => {
   it('keeps two calls in the same millisecond on different nonces', () => {
     expect(nextAppAuthNonce(0, 1_700_000_000_000)).toBe(1_700_000_000_000);
     expect(nextAppAuthNonce(1_700_000_000_000, 1_700_000_000_000)).toBe(
       1_700_000_000_001
+    );
+  });
+
+  it('defaults expires_at to nanoseconds, not milliseconds', () => {
+    const nowMs = 1_700_000_000_000;
+    const expiresAt = defaultAppAuthExpiresAt(nowMs);
+    expect(typeof expiresAt).toBe('string');
+    expect(expiresAt).toBe(
+      (BigInt(nowMs) * 1_000_000n + APP_AUTH_TTL_NS).toString()
+    );
+    expect(BigInt(expiresAt) > BigInt(nowMs) * 1_000_000n - 1_000_000n).toBe(
+      true
     );
   });
 
@@ -46,6 +63,7 @@ describe('execute_app auth', () => {
       contractId: 'core.onsocial.testnet',
       predecessorId: 'alice.testnet',
       nonce: 1_700_000_000_000,
+      expiresAt: '1700000300000000000',
       sign: async (message) => {
         signedMessage = new Uint8Array(message);
         const signature = await crypto.subtle.sign(
@@ -58,13 +76,14 @@ describe('execute_app auth', () => {
     });
 
     expect(toHex(signedMessage)).toBe(
-      '170000006f6e736f6369616c3a657865637574655f6170703a763115000000636f72652e6f6e736f6369616c2e746573746e65740d000000616c6963652e746573746e65740600000077696467657420000000010577e1ddedda6219cf4b6a302beb930f83331222a9cc940fd9696d1e066ee30068e5cf8b010000'
+      '170000006f6e736f6369616c3a657865637574655f6170703a763115000000636f72652e6f6e736f6369616c2e746573746e65740d000000616c6963652e746573746e65740600000077696467657420000000010577e1ddedda6219cf4b6a302beb930f83331222a9cc940fd9696d1e066ee30068e5cf8b01000000b88e0f449d9717'
     );
     expect(signed.request).toBe(requestJson);
+    expect(signed.app_auth.expires_at).toBe('1700000300000000000');
     expect(signed.app_auth.signature).toBe(
       bytesToBase64(
         hexToBytes(
-          '6b22210a03b573fcce853abb8f8154a81fb4e885cd50f2d6238a151f2ca215c947aaffe74d825b2c621e47513e05e06228c78639ed99549c35e752dc74603407'
+          '44031a64e6699eb5a8d1ba5511a4a3778977147e13d1d8f51794612492be30727f6184c74141b4b35dff15a73dbd9c82fe9f538f074e1a9458e38ba412ccd10b'
         )
       )
     );

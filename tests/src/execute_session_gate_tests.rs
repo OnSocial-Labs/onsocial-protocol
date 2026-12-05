@@ -442,6 +442,34 @@ async fn execute_app_direct_auth_writes_and_refuses() -> anyhow::Result<()> {
     let request_json = serde_json::to_string(&json!({
         "action": { "type": "set", "data": { "apps/widget/item": "from-app" } }
     }))?;
+    let expired = app_signer
+        .call(contract.id(), "execute_app")
+        .args_json(crate::execute_app_auth::signed_execute_app_args_at(
+            &app_secret,
+            contract.id().as_str(),
+            alice.id().as_str(),
+            "widget",
+            &request_json,
+            1,
+            1,
+        ))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await;
+    assert_refusal(&expired, "app auth expired", "expired app auth");
+    let untouched: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": "apps/widget/item",
+            "account_id": alice.id().to_string()
+        }))
+        .await?
+        .json()?;
+    assert!(
+        untouched.get("value").is_none_or(|value| value.is_null()),
+        "expired auth must not write: {untouched}"
+    );
+
     let args = crate::execute_app_auth::signed_execute_app_args(
         &app_secret,
         contract.id().as_str(),
@@ -458,7 +486,7 @@ async fn execute_app_direct_auth_writes_and_refuses() -> anyhow::Result<()> {
         .await?;
     assert!(
         wrote.is_success(),
-        "direct execute_app: {:?}",
+        "same nonce after an expired refusal must still write: {:?}",
         wrote.failures()
     );
 
