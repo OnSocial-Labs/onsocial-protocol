@@ -325,7 +325,7 @@ export function ProtocolProposalCard({
                 >
                   {`${view.deadline.prefix} ${view.deadline.relative}${
                     view.status === 'InProgress' && view.deadline.expired
-                      ? ' · awaiting finalization'
+                      ? ' · not finalized on-chain'
                       : ''
                   }`}
                 </span>

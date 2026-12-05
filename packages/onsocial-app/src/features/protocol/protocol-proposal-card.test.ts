@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProtocolProposalCard } from '@/features/protocol/protocol-proposal-card';
 import type {
@@ -156,7 +156,7 @@ describe('proposal 63 unfinalized threshold', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows the live 2 of 3 rule after the period, still awaiting finalize', () => {
+  it('shows the live 2 of 3 rule after the period, still unfinalized', () => {
     const { container } = renderCard(proposal63(), livePolicy);
     const dateLine =
       document.querySelector('.protocol-card-strip-meta-line.is-urgent')
@@ -164,14 +164,28 @@ describe('proposal 63 unfinalized threshold', () => {
 
     expect(screen.getByText('2/3 required')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Votes · 1/3' })).toBeTruthy();
-    expect(statusText()).toBe('Voting ended');
-    expect(dateLine).toBe('Closed Oct 22 · awaiting finalization');
+    expect(statusText()).toBe('Expired');
+    expect(dateLine).toBe('Closed Oct 22 · not finalized on-chain');
     expect(
       document.querySelector('.protocol-card-strip-status')?.className
     ).toContain('is-expired');
     expect(container.textContent).not.toMatch(/1\/1/);
-    expect(statusText()).not.toBe('Expired');
-    expect(statusText()).not.toBe('In review');
+    expect(container.textContent).not.toContain('Voting ended');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Votes · 1/3' }));
+    const roster = [
+      ...document.querySelectorAll('.protocol-voter-row'),
+    ].map((row) => row.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+    expect(roster).toEqual([
+      expect.stringContaining('greenghost.onsocial.testnet'),
+      expect.stringContaining('voter2.onsocial.testnet'),
+      expect.stringContaining('berrysamba.testnet'),
+    ]);
+    expect(roster[0]).toContain('Approve');
+    expect(roster.slice(1)).toEqual([
+      expect.stringContaining('Did not vote'),
+      expect.stringContaining('Did not vote'),
+    ]);
   });
 
   it('marks the threshold unknown when no policy is available', () => {
@@ -210,6 +224,7 @@ describe('proposal 63 unfinalized threshold', () => {
       document.querySelector('.protocol-card-strip-meta-line.is-urgent')
         ?.textContent
     ).toBe('Closed Oct 22');
+    expect(container.textContent).not.toContain('not finalized on-chain');
     expect(screen.getByText('2/2 required')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Votes · 1/2' })).toBeTruthy();
     expect(container.textContent).not.toContain('3/3 required');

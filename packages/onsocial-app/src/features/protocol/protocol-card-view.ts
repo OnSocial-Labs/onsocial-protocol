@@ -1074,11 +1074,7 @@ export function deriveProtocolProposalView(opts: {
     description,
     actionBadge,
     status,
-    statusLabel: votesIn
-      ? 'Votes in'
-      : status === 'InProgress' && expired
-        ? 'Voting ended'
-        : statusLabel(effectiveStatus),
+    statusLabel: votesIn ? 'Votes in' : statusLabel(effectiveStatus),
     statusTone: votesIn ? 'approved' : statusTone(status, expired),
     targetAccount: removedFromChain
       ? null
