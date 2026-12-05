@@ -16,9 +16,9 @@ async function sleep(ms: number): Promise<void> {
 }
 
 /**
- * A 429 throws so the fleet backoff can retry it. Other failures return null,
- * which is indistinguishable from a policy that is not there. `strict`
- * (the fill path) throws those too, so a null is only a successful empty view.
+ * The live path (strict unset) returns null on every error, including 429,
+ * so a throttle is not a failed sync. The fill path sets strict and rethrows
+ * both rate limits and the last other error. A null is then only an empty view.
  */
 export async function fetchWithRetry<T>(
   fetch: () => Promise<T>,
@@ -29,8 +29,11 @@ export async function fetchWithRetry<T>(
     try {
       return (await fetch()) ?? null;
     } catch (error) {
-      if (isFleetRateLimitError(error)) {
+      if (opts?.strict && isFleetRateLimitError(error)) {
         throw error;
+      }
+      if (isFleetRateLimitError(error)) {
+        return null;
       }
       if (attempt === attempts - 1) {
         if (opts?.strict) throw error;

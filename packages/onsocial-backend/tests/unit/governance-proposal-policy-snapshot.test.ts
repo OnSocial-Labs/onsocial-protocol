@@ -262,20 +262,23 @@ describe('resolveProposalPolicySnapshotsForRecords', () => {
     expect(persistProposalPolicySnapshot).not.toHaveBeenCalled();
   });
 
-  it('rethrows a 429 instead of storing a null policy', async () => {
+  it('returns no snapshot when the live policy read is rate limited', async () => {
     vi.mocked(viewContractAtBlock).mockRejectedValue(
       new Error('HTTP 429: rate limited')
     );
 
-    await expect(
-      resolveProposalPolicySnapshotsForRecords(daoAccountId, [
+    const result = await resolveProposalPolicySnapshotsForRecords(
+      daoAccountId,
+      [
         {
           id: 7,
           status: 'Rejected',
           last_actions_log: [{ block_height: '80' }],
         },
-      ])
-    ).rejects.toThrow(/429/);
+      ]
+    );
+
+    expect(result.size).toBe(0);
     expect(persistProposalPolicySnapshot).not.toHaveBeenCalled();
     expect(viewContractAtBlock).toHaveBeenCalledTimes(1);
   });
@@ -306,15 +309,28 @@ describe('fetchWithRetry', () => {
     vi.useRealTimers();
   });
 
-  it('throws a 429 on the first attempt', async () => {
-    let calls = 0;
+  it('returns null on a live 429 and rethrows it only for the fill path', async () => {
+    let liveCalls = 0;
     await expect(
       fetchWithRetry(async () => {
-        calls += 1;
+        liveCalls += 1;
         throw new Error('HTTP 429');
       })
+    ).resolves.toBeNull();
+    expect(liveCalls).toBe(1);
+
+    let strictCalls = 0;
+    await expect(
+      fetchWithRetry(
+        async () => {
+          strictCalls += 1;
+          throw new Error('HTTP 429');
+        },
+        4,
+        { strict: true }
+      )
     ).rejects.toThrow(/429/);
-    expect(calls).toBe(1);
+    expect(strictCalls).toBe(1);
   });
 
   it('returns null for other errors unless the fill path asks it to throw', async () => {

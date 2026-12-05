@@ -1,3 +1,4 @@
+import { isFleetRateLimitError } from './governance-dao-proposal-fleet-queue.js';
 import {
   fetchWithRetry,
   getDaoPolicyAtBlockCached,
@@ -217,13 +218,19 @@ export async function resolveProposalPolicySnapshotsForRecords(
 
   await Promise.all(
     proposalsNeedingFetch.map(async (proposal) => {
-      const captured = await captureProposalPolicyAtFinalizeBlock(
-        daoAccountId,
-        proposal,
-        { strict: false }
-      );
-      if (!captured || typeof proposal.id !== 'number') return;
-      policyByProposalId.set(proposal.id, captured.policy);
+      try {
+        const captured = await captureProposalPolicyAtFinalizeBlock(
+          daoAccountId,
+          proposal,
+          { strict: false }
+        );
+        if (!captured || typeof proposal.id !== 'number') return;
+        policyByProposalId.set(proposal.id, captured.policy);
+      } catch (error) {
+        // Live sync keeps the proposal row. The fill retries the council later.
+        if (isFleetRateLimitError(error)) return;
+        throw error;
+      }
     })
   );
 

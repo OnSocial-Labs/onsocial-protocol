@@ -572,8 +572,24 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
       if (result.error && isGarbageCollectedRpcError(result.error)) {
         return null;
       }
+      if (
+        result.error &&
+        /HTTP 429|RPC rate limit|rate_limited|Too Many Requests/i.test(
+          `${result.error.code ?? ''} ${result.error.message ?? ''}`
+        )
+      ) {
+        throw new Error(
+          `HTTP 429: rate limited by ${rpcEndpointLabel(archivalUrl)}`
+        );
+      }
       return result as NearRpcResponse<T>;
-    } catch {
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (
+        /HTTP 429|RPC rate limit|rate_limited|Too Many Requests/i.test(message)
+      ) {
+        throw err instanceof Error ? err : new Error(message);
+      }
       return null;
     }
   }
@@ -648,10 +664,7 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
     if (response.ok) return finishSuccess(index, json);
 
     recordFailure(false, index);
-    throw new NearRpcSendError(
-      'unavailable',
-      SEND_RETRY_AFTER_DEFAULT_SECONDS
-    );
+    throw new NearRpcSendError('unavailable', SEND_RETRY_AFTER_DEFAULT_SECONDS);
   }
 
   return {
@@ -688,6 +701,16 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
               params,
               body
             );
+            if (
+              archival?.error &&
+              /HTTP 429|RPC rate limit|rate_limited|Too Many Requests/i.test(
+                `${archival.error.code ?? ''} ${archival.error.message ?? ''}`
+              )
+            ) {
+              throw new Error(
+                `HTTP 429: rate limited by ${rpcEndpointLabel(resolveNearArchivalRpcUrl(network))}`
+              );
+            }
             if (archival?.result != null) {
               return finishSuccess(index, archival);
             }
