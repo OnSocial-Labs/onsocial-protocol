@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { generateEd25519Key, sessionId, type StoredSession } from '@onsocial/sdk/advanced';
+import {
+  generateEd25519Key,
+  sessionId,
+  type StoredSession,
+} from '@onsocial/sdk/advanced';
 
 const rows = new Map<string, StoredSession>();
 
