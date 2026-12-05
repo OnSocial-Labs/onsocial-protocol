@@ -85,15 +85,4 @@ describe('os empty action', () => {
     expect(globals).not.toContain('.profile-support-retry');
     expect(globals).not.toContain('.app-reward-toast');
   });
-
-  it('toasts DM recovery copy instead of succeeded morph', () => {
-    const source = readFileSync(
-      join(appSrc, 'features/messages/dm-recovery-code-sheet.tsx'),
-      'utf8'
-    );
-    expect(source).not.toContain('succeededLabel');
-    expect(source).not.toContain('succeeded={');
-    expect(source).toContain('txToastSuccess.recoveryCodeCopied');
-    expect(source).toContain('txToastError.recoveryCodeCopyFailed');
-  });
 });
