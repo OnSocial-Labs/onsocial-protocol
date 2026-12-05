@@ -60,7 +60,6 @@ export function DiscoverDirectoryDrawers({
             onClose={() => setOffersPreview(false)}
             offers={offers}
             profileName={profileName}
-            accountId={accountId}
             zIndex={SHEET_Z.overlayNested}
           />
           <ProfileJobsEditor
@@ -87,7 +86,6 @@ export function DiscoverDirectoryDrawers({
             onClose={() => onOffersOpenChange(false)}
             offers={offers}
             profileName={profileName}
-            accountId={accountId}
           />
           <PortfolioHiringSheet
             open={hiringOpen}

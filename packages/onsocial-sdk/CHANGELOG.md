@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Removed the v2 direct-message module (`DmModule`, `os.dm`, `os.platform.dm`): `listThreads`, `listMessages`, `send`, `markRead`, `unreadCount`, and the `DmMediaRef`, `DmMessageRecord`, `DmThreadSummary`, and `SendDmInput` types.
+
 Indexer `bigint` and `numeric` values can arrive as JSON strings. Row clocks and wide integers are typed `string | number` (nullable where they already were). `POST /graph/query` returns that JSON unchanged, so direct callers see strings while numeric stringify is on.
 
 Helpers that read either shape: `coerceHasuraResponse`, `compareHasuraInt`, `hasuraFloat`, `hasuraIntegerString`, `hasuraSafeInt`, `hasuraTimestamp`, `indexerTimestampMs`, `stringifyHasuraScalars`.

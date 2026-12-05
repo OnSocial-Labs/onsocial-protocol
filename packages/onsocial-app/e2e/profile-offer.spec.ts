@@ -75,13 +75,10 @@ test('one offer sits on the meta line and opens Message', async ({ page }) => {
   ).toBeVisible();
   await sheet.getByRole('button', { name: 'Message', exact: true }).click();
 
-  const message = page.getByRole('dialog', { name: /^Message / });
-  await expect(message).toBeVisible();
-  await expect(message.locator('.gesture-sheet-verb')).toHaveText('Message');
-  await expect(message.locator('.gesture-sheet-person')).toHaveCount(0);
-  await expect(message.locator('.scarce-buy-party-handle')).toHaveText(
-    `@${ACCOUNT}`
-  );
+  await expect(page).toHaveURL(/\/messages\/?$/);
+  await expect(
+    page.getByText('Messages are coming back soon.', { exact: true })
+  ).toBeVisible();
 });
 
 test('several offers open a list, then the offer', async ({ page }) => {

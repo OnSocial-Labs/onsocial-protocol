@@ -24,7 +24,6 @@ describe('os load more', () => {
       // Personal thread: OsLoadMore only on load-more error retry.
       'features/home/live-personal-post-panel.tsx',
       'features/home/post-quotes-panel.tsx',
-      'features/messages/messages-panel.tsx',
     ] as const;
     for (const file of wiring) {
       expect(readFileSync(join(appSrc, file), 'utf8')).toContain('OsLoadMore');

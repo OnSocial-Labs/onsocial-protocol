@@ -34,7 +34,6 @@ import { DropComposeHost } from '@/features/scarces/drop-compose-host';
 import { useResetScarceEmbedOverrides } from '@/features/scarces/scarce-embed-account';
 import { ViewerMuteBlockHost } from '@/components/providers/viewer-mute-block-host';
 import { OsFaceLeaveProvider } from '@/components/providers/os-face-leave-provider';
-import { DmUnreadHost } from '@/components/providers/dm-unread-host';
 import { NotificationsHost } from '@/components/providers/notifications-host';
 import { AppSmoothScrollProvider } from '@/components/providers/app-smooth-scroll-provider';
 import { NetworkStandingHandoffHost } from '@/components/panels/network-standing-handoff-host';
@@ -116,25 +115,23 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
                                         <CollectiblesNowPlayingProvider>
                                           <PostThreadLayerProvider>
                                             <PersonPeekHost>
-                                              <DmUnreadHost>
-                                                <NotificationsHost>
-                                                  <WebPushProvider>
-                                                    <FeedSessionHost
-                                                      page={children}
-                                                    >
-                                                      <NetworkStandingHandoffHost />
-                                                    </FeedSessionHost>
-                                                    <ViewerMuteBlockHost />
-                                                    <DropComposeHost />
-                                                    <Suspense fallback={null}>
-                                                      <WalletSheetDeepLink />
-                                                      <BoostSheetDeepLink />
-                                                      <RallySheetDeepLink />
-                                                    </Suspense>
-                                                    <AppAccountSheetHost />
-                                                  </WebPushProvider>
-                                                </NotificationsHost>
-                                              </DmUnreadHost>
+                                              <NotificationsHost>
+                                                <WebPushProvider>
+                                                  <FeedSessionHost
+                                                    page={children}
+                                                  >
+                                                    <NetworkStandingHandoffHost />
+                                                  </FeedSessionHost>
+                                                  <ViewerMuteBlockHost />
+                                                  <DropComposeHost />
+                                                  <Suspense fallback={null}>
+                                                    <WalletSheetDeepLink />
+                                                    <BoostSheetDeepLink />
+                                                    <RallySheetDeepLink />
+                                                  </Suspense>
+                                                  <AppAccountSheetHost />
+                                                </WebPushProvider>
+                                              </NotificationsHost>
                                             </PersonPeekHost>
                                           </PostThreadLayerProvider>
                                         </CollectiblesNowPlayingProvider>

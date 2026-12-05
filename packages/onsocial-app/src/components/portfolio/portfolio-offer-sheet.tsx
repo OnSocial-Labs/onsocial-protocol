@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import type { OfferRecord } from '@onsocial/sdk';
 import {
   Divider,
@@ -11,8 +12,7 @@ import {
 } from '@onsocial/ui';
 import { OfferAddedTime } from '@/components/portfolio/offer-added-time';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
-import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
-import type { ResolvedMood } from '@/lib/moods/types';
+import { messagesPath } from '@/lib/app-routes';
 import { profileBioPlainPreview } from '@/lib/profile-bio-rich';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -110,28 +110,23 @@ export function PortfolioOffersSheet({
   onClose,
   offers,
   profileName,
-  mood = null,
-  accountId,
   zIndex = SHEET_Z.list,
 }: {
   open: boolean;
   onClose: () => void;
   offers: OfferRecord[];
   profileName: string;
-  mood?: ResolvedMood | null;
-  accountId: string;
   zIndex?: number;
 }) {
+  const router = useRouter();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [messageOpen, setMessageOpen] = useState(false);
 
   if (!open && selectedId !== null) setSelectedId(null);
-  if (!open && messageOpen) setMessageOpen(false);
 
   const single = offers.length === 1 ? offers[0]! : null;
   const selected =
     single ?? offers.find((offer) => offer.offerId === selectedId) ?? null;
-  const show = open && !messageOpen;
+  const show = open;
   const listOpen = show && offers.length > 1;
   const detailOpen = show && selected != null;
   const detailZ = Math.max(zIndex + 2, SHEET_Z.nested);
@@ -190,18 +185,10 @@ export function PortfolioOffersSheet({
           if (single) onClose();
           else setSelectedId(null);
         }}
-        onMessage={() => setMessageOpen(true)}
+        onMessage={() => router.push(messagesPath())}
         profileName={profileName}
         offer={selected}
         zIndex={detailZ}
-      />
-      <DmComposeSheet
-        open={messageOpen}
-        peerAccountId={accountId}
-        peerName={profileName}
-        mood={mood}
-        zIndex={detailZ + 2}
-        onClose={() => setMessageOpen(false)}
       />
     </>
   );

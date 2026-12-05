@@ -260,38 +260,6 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     forwardAuthorization: true,
   },
 
-  // Private DM mailbox (ciphertext envelopes — viewer JWT).
-  {
-    method: 'GET',
-    path: 'developer/dm/threads',
-    body: 'none',
-    forwardAuthorization: true,
-  },
-  {
-    method: 'GET',
-    path: 'developer/dm/unread-count',
-    body: 'none',
-    forwardAuthorization: true,
-  },
-  {
-    method: 'GET',
-    path: 'developer/dm/threads/*',
-    body: 'none',
-    forwardAuthorization: true,
-  },
-  {
-    method: 'POST',
-    path: 'developer/dm/send',
-    body: 'json',
-    forwardAuthorization: true,
-  },
-  {
-    method: 'POST',
-    path: 'developer/dm/read',
-    body: 'json',
-    forwardAuthorization: true,
-  },
-
   // First-party notifications inbox (viewer JWT — default app namespace).
   {
     method: 'GET',

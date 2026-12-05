@@ -7,11 +7,6 @@ import {
 import { seedE2eWallet } from './helpers/collection-page';
 import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
 import {
-  encodeDmPublicKey,
-  encodeDmSecretKey,
-  generateDmKeyPair,
-} from '../src/lib/dm/crypto';
-import {
   openEndorseComposeLoggedOut,
   stubEndorseComposeApis,
 } from './helpers/endorse-compose-voice';
@@ -395,54 +390,6 @@ test.describe('drawer pull gestures', () => {
     await expect
       .poll(async () => Math.abs(await translateY(sheet)))
       .toBeLessThan(8);
-  });
-
-  test('a refused message close snaps back', async ({ page }) => {
-    const viewer = COLLECTIBLES_VAULT_OWNER;
-    const pair = generateDmKeyPair();
-    const identity = {
-      accountId: viewer,
-      publicKey: encodeDmPublicKey(pair.publicKey),
-      secretKey: encodeDmSecretKey(pair.secretKey),
-      createdAt: new Date().toISOString(),
-      recoveryCodeShownAt: new Date().toISOString(),
-    };
-    await page.addInitScript((record) => {
-      window.localStorage.setItem(
-        `onsocial.app.dm.${record.accountId.toLowerCase()}`,
-        JSON.stringify(record)
-      );
-    }, identity);
-    await seedE2eWallet(page, viewer);
-    await gotoApp(page, '/@alice.testnet');
-    await dismissNextDevOverlay(page);
-    await page.getByRole('button', { name: /^Message / }).click();
-    const sheet = page.getByRole('dialog', { name: /^Message / });
-    await expect(sheet).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
-    await sheet.getByPlaceholder('Message').fill('hello from the drawer');
-    const grip = sheet.locator('.glass-sheet-drag');
-    const pull = await centerOf(grip);
-    await emulatedTouch(page, pull, [
-      { x: pull.x, y: pull.y + 80 },
-      { x: pull.x, y: pull.y + 240 },
-    ]);
-    await expect(sheet).toBeVisible();
-    await expect(
-      page.getByRole('dialog', { name: 'Discard message?' })
-    ).toBeVisible();
-    await expect
-      .poll(async () => Math.abs(await translateY(sheet)))
-      .toBeLessThan(8);
-    await page
-      .getByRole('dialog', { name: 'Discard message?' })
-      .locator('.os-sheet-action--primary')
-      .click();
-    await expect(
-      page.getByRole('dialog', { name: 'Discard message?' })
-    ).toBeHidden();
-    await expect(sheet.getByPlaceholder('Message')).toHaveValue(
-      'hello from the drawer'
-    );
   });
 
   test('hub transfer closes from a mouse drag when close is allowed', async ({
