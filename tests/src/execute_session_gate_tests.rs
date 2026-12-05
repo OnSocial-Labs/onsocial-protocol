@@ -548,34 +548,12 @@ async fn execute_app_direct_auth_writes_and_refuses() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn sdk_set_key_permission(
-    public_key: &str,
-    path: &str,
-    expires_at_ms: u64,
-) -> anyhow::Result<serde_json::Value> {
-    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    let output = std::process::Command::new("node")
-        .arg("--experimental-transform-types")
-        .arg("--experimental-strip-types")
-        .arg("--disable-warning=ExperimentalWarning")
-        .arg("--import")
-        .arg(repo.join("tests/sdk-grant/register.mjs"))
-        .arg(repo.join("tests/sdk-grant/print-key-permission-grant.mjs"))
-        .arg(public_key)
-        .arg(path)
-        .arg(expires_at_ms.to_string())
-        .current_dir(&repo)
-        .output()?;
-    if !output.status.success() {
-        anyhow::bail!(
-            "sdk key grant builder failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    Ok(serde_json::from_str(
-        std::str::from_utf8(&output.stdout)?.trim(),
-    )?)
-}
+/// Shared with `packages/onsocial-sdk/src/advanced/session-key.test.ts`.
+/// Seed is 32 bytes of `0x01`. `expiresAtMs` is `4102444800000` (year 2100).
+const SDK_APP_GRANT: &str = include_str!(
+    "../../packages/onsocial-sdk/src/advanced/set-key-permission-grant.fixture.json"
+);
+const SDK_APP_GRANT_SECRET: &str = "ed25519:2AXDGYSE4f2sz7tvMMzyHvUfcoJmxudvdhBcmiUSo6iuCXagjUCKEQF21awZnUGxmwD4m9vGXuC3qieHXJQHAcT";
 
 #[tokio::test]
 async fn sdk_app_key_grant_writes_under_the_app() -> anyhow::Result<()> {
@@ -609,13 +587,24 @@ async fn sdk_app_key_grant_writes_under_the_app() -> anyhow::Result<()> {
         deposit.failures()
     );
 
-    let (app_signer, app_pk, app_secret) =
-        add_session_key(&worker, &alice, contract.id(), &["execute_app"]).await?;
-    let expires_at_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_millis() as u64
-        + 60 * 60 * 1000;
-    let action = sdk_set_key_permission(&app_pk.to_string(), "apps/widget/", expires_at_ms)?;
+    let secret: SecretKey = SDK_APP_GRANT_SECRET.parse()?;
+    let public_key = secret.public_key();
+    let added = alice
+        .batch(alice.id())
+        .add_key(
+            public_key.clone(),
+            AccessKey::function_call_access(
+                contract.id(),
+                &["execute_app"],
+                Some(NearToken::from_near(2)),
+            ),
+        )
+        .transact()
+        .await?;
+    assert!(added.is_success(), "AddKey failed: {:?}", added.failures());
+    let app_signer = Account::from_secret_key(alice.id().clone(), secret.clone(), &worker);
+    let action: serde_json::Value = serde_json::from_str(SDK_APP_GRANT)?;
+    assert_eq!(action["public_key"], public_key.to_string());
     let grant = alice
         .call(contract.id(), "execute_admin")
         .args_json(json!({ "request": { "action": action } }))
@@ -631,7 +620,7 @@ async fn sdk_app_key_grant_writes_under_the_app() -> anyhow::Result<()> {
     let wrote = app_signer
         .call(contract.id(), "execute_app")
         .args_json(crate::execute_app_auth::signed_execute_app_args(
-            &app_secret,
+            &secret,
             contract.id().as_str(),
             alice.id().as_str(),
             "widget",

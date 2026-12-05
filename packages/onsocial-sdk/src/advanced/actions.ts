@@ -912,7 +912,7 @@ export interface SetKeyPermissionOptions {
 }
 
 /** Milliseconds to a nanosecond u64 decimal string, with no float rounding. */
-export function keyPermissionExpiresAtNs(expiresAtMs: number | string): string {
+function keyPermissionExpiresAtNs(expiresAtMs: number | string): string {
   return (parseMillisecondCount(expiresAtMs) * 1_000_000n).toString();
 }
 

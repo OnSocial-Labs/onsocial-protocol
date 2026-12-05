@@ -1,9 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   PERMISSION_LEVEL,
   buildSessionKeyGrantAction,
   buildSetKeyPermissionAction,
 } from './actions.js';
+
+const sharedKeyGrant = JSON.parse(
+  readFileSync(
+    join(
+      dirname(fileURLToPath(import.meta.url)),
+      'set-key-permission-grant.fixture.json'
+    ),
+    'utf8'
+  )
+);
 
 describe('session key grants', () => {
   it('defaults to 24h WRITE-level grant', () => {
@@ -60,5 +73,16 @@ describe('session key grants', () => {
     });
 
     expect(grant).toEqual(direct);
+  });
+
+  it('matches the shared key-grant fixture for year 2100', () => {
+    expect(
+      buildSetKeyPermissionAction({
+        publicKey: 'ed25519:AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9',
+        path: 'apps/widget/',
+        level: PERMISSION_LEVEL.WRITE,
+        expiresAtMs: 4_102_444_800_000,
+      })
+    ).toEqual(sharedKeyGrant);
   });
 });

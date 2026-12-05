@@ -106,12 +106,7 @@ describe('PermissionsModule transport (signed actions)', () => {
       walletBroadcast: true,
     });
 
-    await permissions.grantKey(
-      'ed25519:abc',
-      'settings/',
-      2,
-      1_700_000_000_000
-    );
+    await permissions.grantKey('ed25519:abc', 'settings/', 2);
 
     expect(walletSigner).toHaveBeenCalledTimes(1);
     const call = walletSigner.mock.calls[0][0];
@@ -123,7 +118,6 @@ describe('PermissionsModule transport (signed actions)', () => {
           public_key: 'ed25519:abc',
           path: 'settings/',
           level: 2,
-          expires_at: '1700000000000000000',
         },
       },
     });
