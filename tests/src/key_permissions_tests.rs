@@ -290,7 +290,7 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
         .batch(alice.id())
         .add_key(
             session_pk.clone(),
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -357,7 +357,7 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
 
     // 3a. Write profile data - NO WALLET POPUP
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {
@@ -378,7 +378,7 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
 
     // 3b. Create a group - NO WALLET POPUP
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": {
@@ -400,7 +400,7 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
 
     // 3c. Write to group - NO WALLET POPUP
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {
@@ -494,7 +494,7 @@ async fn test_session_key_cannot_deposit_storage_directly() -> anyhow::Result<()
         .batch(alice.id())
         .add_key(
             session_pk,
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -578,7 +578,7 @@ async fn test_session_key_multiple_operations_consume_pre_deposited_storage() ->
         .batch(alice.id())
         .add_key(
             session_pk,
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -590,7 +590,7 @@ async fn test_session_key_multiple_operations_consume_pre_deposited_storage() ->
     // Step 3: Perform multiple writes using session key
     for i in 1..=5 {
         let res = alice_session
-            .call(contract.id(), "execute")
+            .call(contract.id(), "execute_session")
             .args_json(json!({
                 "request": {
                     "action": { "type": "set", "data": {
@@ -685,7 +685,7 @@ async fn test_session_key_access_key_can_call_set_without_wallet() -> anyhow::Re
         .batch(alice.id())
         .add_key(
             session_pk.clone(),
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -697,7 +697,7 @@ async fn test_session_key_access_key_can_call_set_without_wallet() -> anyhow::Re
 
     // Allowed: `set` (writing on her own account paths).
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {
@@ -714,7 +714,7 @@ async fn test_session_key_access_key_can_call_set_without_wallet() -> anyhow::Re
 
     // Not allowed: depositing with a function-call access key.
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {
@@ -733,10 +733,10 @@ async fn test_session_key_access_key_can_call_set_without_wallet() -> anyhow::Re
     );
 
     // NEAR function-call access keys whitelist METHOD NAMES. The session FCAK
-    // above was provisioned with `method_names = ["execute"]`, so the protocol
-    // rejects any meta-tx targeting `execute_admin`. This is the privilege
-    // separation that makes admin-only ops (set_key_permission, etc.) safe
-    // from session-key compromise.
+    // above was provisioned with `method_names = ["execute_session"]`, so the
+    // protocol rejects any meta-tx targeting `execute_admin`. This is the
+    // privilege separation that makes admin-only ops (set_key_permission, etc.)
+    // safe from session-key compromise.
     let res = alice_session
         .call(contract.id(), "execute_admin")
         .args_json(json!({
@@ -794,7 +794,7 @@ async fn test_session_key_first_write_uses_platform_sponsorship_no_deposit() -> 
         .batch(alice.id())
         .add_key(
             session_pk,
-            AccessKey::function_call_access(contract.id(), &["execute"], Some(TEN_NEAR)),
+            AccessKey::function_call_access(contract.id(), &["execute_session"], Some(TEN_NEAR)),
         )
         .transact()
         .await?;
@@ -805,7 +805,7 @@ async fn test_session_key_first_write_uses_platform_sponsorship_no_deposit() -> 
     alice_session.set_secret_key(session_sk);
 
     let res = alice_session
-        .call(contract.id(), "execute")
+        .call(contract.id(), "execute_session")
         .args_json(json!({
             "request": {
                 "action": { "type": "set", "data": {

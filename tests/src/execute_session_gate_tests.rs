@@ -7,11 +7,11 @@ use serde_json::json;
 
 const ONE_NEAR: NearToken = NearToken::from_near(1);
 
-fn call_refused<E: std::error::Error>(
+fn error_text<E: std::error::Error>(
     result: &Result<near_workspaces::result::ExecutionFinalResult, E>,
-) -> bool {
+) -> String {
     match result {
-        Ok(outcome) => !outcome.is_success(),
+        Ok(outcome) => format!("{outcome:?}"),
         Err(err) => {
             let mut text = format!("{err:?}\n{err}");
             let mut source = err.source();
@@ -20,13 +20,21 @@ fn call_refused<E: std::error::Error>(
                 text.push_str(&inner.to_string());
                 source = inner.source();
             }
-            text.contains("MethodNameMismatch")
-                || text.contains("InvalidAccessKey")
-                || text.contains("LackBalanceForState")
-                || text.contains("deposit")
-                || text.contains("not enough balance")
+            text
         }
     }
+}
+
+fn assert_error_contains<E: std::error::Error>(
+    result: &Result<near_workspaces::result::ExecutionFinalResult, E>,
+    needle: &str,
+    label: &str,
+) {
+    let text = error_text(result);
+    assert!(
+        text.contains(needle),
+        "{label} must contain {needle:?}, got {text}"
+    );
 }
 
 fn load_core_wasm() -> anyhow::Result<Vec<u8>> {
@@ -269,9 +277,10 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
             .gas(near_workspaces::types::Gas::from_tgas(50))
             .transact()
             .await;
-        assert!(
-            call_refused(&res),
-            "{label} must be refused by the runtime: {res:?}"
+        assert_error_contains(
+            &res,
+            &format!("MethodNameMismatch {{ method_name: \"{method}\" }}"),
+            label,
         );
     }
 
@@ -282,9 +291,10 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
         .gas(near_workspaces::types::Gas::from_tgas(50))
         .transact()
         .await;
-    assert!(
-        call_refused(&zero),
-        "legacy execute key with 0 deposit is inert: {zero:?}"
+    assert_error_contains(
+        &zero,
+        "at least 1 yoctoNEAR",
+        "legacy execute key with 0 deposit",
     );
 
     let yocto = legacy
@@ -294,9 +304,10 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await;
-    assert!(
-        call_refused(&yocto),
-        "function-call key must not attach 1 yocto: {yocto:?}"
+    assert_error_contains(
+        &yocto,
+        "DepositWithFunctionCall",
+        "function-call key attaching 1 yocto",
     );
 
     for (label, signer) in [
@@ -320,10 +331,7 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
             .gas(near_workspaces::types::Gas::from_tgas(80))
             .transact()
             .await;
-        assert!(
-            call_refused(&res),
-            "{label} must be refused on execute_admin: {res:?}"
-        );
+        assert_error_contains(&res, "DepositWithFunctionCall", label);
     }
 
     let wallet_zero = alice
@@ -333,7 +341,11 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
         .gas(near_workspaces::types::Gas::from_tgas(40))
         .transact()
         .await?;
-    assert!(!wallet_zero.is_success(), "execute at 0 deposit is refused");
+    let wallet_text = format!("{:?}", wallet_zero.failures());
+    assert!(
+        wallet_text.contains("at least 1 yoctoNEAR"),
+        "execute at 0 deposit is refused: {wallet_text}"
+    );
 
     Ok(())
 }

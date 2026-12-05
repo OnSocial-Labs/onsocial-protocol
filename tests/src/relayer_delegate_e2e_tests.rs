@@ -3,23 +3,23 @@
 use anyhow::Result;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
 use http_body_util::BodyExt;
 use near_crypto::{InMemorySigner, KeyType, SecretKey, Signer};
 use near_primitives::action::delegate::{DelegateAction, NonDelegateAction, SignedDelegateAction};
 use near_primitives::action::{Action, FunctionCallAction};
 use near_workspaces::types::{AccessKey, Gas, NearToken};
-use onsocial_relayer::AppState;
 use onsocial_relayer::config::Config;
 use onsocial_relayer::create_router;
 use onsocial_relayer::key_pool::{KeyPool, PoolConfig};
 use onsocial_relayer::key_store::KeyStore;
 use onsocial_relayer::rpc::RpcClient;
 use onsocial_relayer::signer::RelayerSigner;
+use onsocial_relayer::AppState;
 use serde_json::json;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::Arc;
 use std::time::Instant;
 use tower::ServiceExt;
 
@@ -32,7 +32,8 @@ fn load_core_wasm() -> Result<Vec<u8>> {
     for path in [
         "../target/near/core_onsocial/core_onsocial.wasm",
         "target/near/core_onsocial/core_onsocial.wasm",
-        "/code/target/near/core_onsocial/core_onsocial.wasm",
+        "../target/wasm32-unknown-unknown/release/core_onsocial.wasm",
+        "target/wasm32-unknown-unknown/release/core_onsocial.wasm",
     ] {
         if let Ok(wasm) = std::fs::read(std::path::Path::new(path)) {
             return Ok(wasm);
@@ -156,7 +157,7 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
             session_pk_ws.clone(),
             AccessKey::function_call_access(
                 contract.id(),
-                &["execute"],
+                &["execute_session"],
                 Some(NearToken::from_millinear(250)),
             ),
         )
@@ -197,7 +198,15 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
         rpc,
         key_pool,
         allowed_contracts: vec![contract_id.clone()],
-        allowed_methods: vec!["execute".into()],
+        allowed_methods: vec!["execute_session".into(), "execute_app".into()],
+        delegate_rate_limit: Arc::new(onsocial_relayer::rate_limit::DelegateRateLimit::new(
+            60,
+            std::time::Duration::from_secs(60),
+        )),
+        delegate_access_keys: Arc::new(onsocial_relayer::rate_limit::AccessKeyCache::new(
+            std::time::Duration::from_secs(30),
+            100,
+        )),
         start_time: Instant::now(),
         request_count: AtomicU64::new(0),
         ready: AtomicBool::new(true),
@@ -205,7 +214,7 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
 
     let router = create_router(state.clone());
 
-    // Build the delegate that calls `core.execute` as alice.
+    // Build the delegate that calls `core.execute_session` as alice.
     let session_alice: near_primitives::types::AccountId = alice.id().as_str().parse().unwrap();
     let session_nonce = state
         .rpc
@@ -227,7 +236,7 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
     }))?;
 
     let inner_fc = Action::FunctionCall(Box::new(FunctionCallAction {
-        method_name: "execute".into(),
+        method_name: "execute_session".into(),
         args: inner_args,
         gas: near_primitives::gas::Gas::from_teragas(100),
         deposit: NearToken::from_yoctonear(0),
@@ -397,7 +406,15 @@ async fn delegate_e2e_rejects_disallowed_inner_receiver() -> Result<()> {
         rpc,
         key_pool,
         allowed_contracts: vec![contract_id.clone()],
-        allowed_methods: vec!["execute".into()],
+        allowed_methods: vec!["execute_session".into()],
+        delegate_rate_limit: Arc::new(onsocial_relayer::rate_limit::DelegateRateLimit::new(
+            60,
+            std::time::Duration::from_secs(60),
+        )),
+        delegate_access_keys: Arc::new(onsocial_relayer::rate_limit::AccessKeyCache::new(
+            std::time::Duration::from_secs(30),
+            100,
+        )),
         start_time: Instant::now(),
         request_count: AtomicU64::new(0),
         ready: AtomicBool::new(true),
