@@ -2,7 +2,7 @@ use near_sdk::serde_json::Value;
 use near_sdk::{AccountId, PublicKey};
 
 use crate::validation::Path;
-use crate::{permission_denied, state::SocialPlatform, SocialError};
+use crate::{SocialError, permission_denied, state::SocialPlatform};
 
 /// Validates write permissions for cross-account operations.
 /// - DataPath: Requires write permission (account-based or key-based).
@@ -18,7 +18,7 @@ pub fn validate_cross_account_permissions_simple(
     let data_obj = crate::protocol::operation::require_non_empty_object(data)?;
 
     for key in data_obj.keys() {
-        use crate::protocol::operation::{classify_api_operation_key, ApiOperationKey};
+        use crate::protocol::operation::{ApiOperationKey, classify_api_operation_key};
         let kind = classify_api_operation_key(key.as_str())?;
 
         match kind {
@@ -69,12 +69,11 @@ pub fn validate_cross_account_permissions_simple(
                         {
                             return Err(permission_denied!("write", full_path));
                         }
-                        crate::domain::groups::permissions::kv::has_permissions_for_key(
+                        crate::domain::groups::permissions::kv::types::exact_app_key_grant_allows_write(
                             platform,
                             &path_owner,
                             actor_pk,
-                            full_path,
-                            crate::domain::groups::permissions::kv::types::WRITE,
+                            relative,
                         )
                     }
                     KeyGate::Wallet => {

@@ -1,6 +1,6 @@
 mod eval;
 mod grants;
-mod key_permissions;
+pub(crate) mod key_permissions;
 pub(crate) mod keys;
 pub(crate) mod membership;
 pub(crate) mod types;

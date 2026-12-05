@@ -3,8 +3,8 @@
 //! `has_account_permissions` is left alone; views share it. These checks run
 //! only at the write site.
 
-use crate::protocol::operation::is_account_grant_storage_root;
 use crate::protocol::Action;
+use crate::protocol::operation::is_account_grant_storage_root;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KeyGate {
@@ -80,16 +80,19 @@ pub(crate) fn session_relative_path_denied(relative: &str) -> bool {
 
 /// `apps/<id>` or `apps/<id>/…`. `apps` and `apps/` are not an app scope.
 pub(crate) fn is_app_scoped_relative(relative: &str) -> bool {
-    let lower = relative.to_ascii_lowercase();
-    let trimmed = lower.strip_suffix('/').unwrap_or(lower.as_str());
+    app_scope_id(relative).is_some()
+}
+
+/// The `<id>` in `apps/<id>/…`, preserving the caller's casing.
+pub(crate) fn app_scope_id(relative: &str) -> Option<&str> {
+    let trimmed = relative.strip_suffix('/').unwrap_or(relative);
     let mut parts = trimmed.split('/');
-    let Some(root) = parts.next() else {
-        return false;
-    };
-    let Some(id) = parts.next() else {
-        return false;
-    };
-    root == "apps" && !id.is_empty()
+    let root = parts.next()?;
+    let id = parts.next()?;
+    if !root.eq_ignore_ascii_case("apps") || id.is_empty() {
+        return None;
+    }
+    Some(id)
 }
 
 fn is_exact_directory(lower: &str, directory: &str) -> bool {

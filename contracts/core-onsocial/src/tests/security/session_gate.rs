@@ -12,7 +12,7 @@ mod session_gate_tests {
     use near_sdk::json_types::U64;
     use near_sdk::serde_json::json;
     use near_sdk::test_utils::VMContextBuilder;
-    use near_sdk::{testing_env, AccountId, NearToken};
+    use near_sdk::{AccountId, NearToken, testing_env};
     use std::str::FromStr;
 
     const DEPOSIT: u128 = 10_000_000_000_000_000_000_000_000;
@@ -341,7 +341,7 @@ mod session_gate_tests {
             &alice,
             app_key.clone(),
             "apps/widget/",
-            Some(U64(0)),
+            Some(U64(TEST_BASE_TIMESTAMP + 1_000_000_000)),
         );
 
         as_key(&alice, &app_key, 0);
@@ -424,5 +424,238 @@ mod session_gate_tests {
         assert!(!is_account_grant_storage_root(
             "alice.near/permissions/secret"
         ));
+    }
+
+    fn live_app_expiry() -> U64 {
+        U64(TEST_BASE_TIMESTAMP + 1_000_000_000)
+    }
+
+    #[test]
+    fn execute_app_requires_an_exact_future_grant() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        with_deposit(&alice, 1);
+        fund_platform_pool(&mut contract, &alice);
+        let app_key = key_from_seed(7);
+
+        as_key(&alice, &app_key, 0);
+        assert_denied(
+            contract
+                .execute_app(set_data("apps/widget/item", "missing"))
+                .unwrap_err(),
+        );
+
+        grant_key(
+            &mut contract,
+            &alice,
+            app_key.clone(),
+            "apps/widget/",
+            Some(U64(0)),
+        );
+        as_key(&alice, &app_key, 0);
+        assert_denied(
+            contract
+                .execute_app(set_data("apps/widget/item", "never"))
+                .unwrap_err(),
+        );
+
+        grant_key(
+            &mut contract,
+            &alice,
+            app_key.clone(),
+            "apps/widget/",
+            Some(U64(1)),
+        );
+        as_key(&alice, &app_key, 0);
+        assert_denied(
+            contract
+                .execute_app(set_data("apps/widget/item", "expired"))
+                .unwrap_err(),
+        );
+
+        let revoked_key =
+            crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                alice.as_str(),
+                &app_key,
+                "apps/widget/",
+            );
+        contract
+            .platform
+            .storage_write_string(&revoked_key, &format!("0:{}", live_app_expiry().0), None)
+            .expect("store level 0 grant");
+        as_key(&alice, &app_key, 0);
+        assert_denied(
+            contract
+                .execute_app(set_data("apps/widget/item", "revoked"))
+                .unwrap_err(),
+        );
+
+        let parent = key_from_seed(8);
+        grant_key(
+            &mut contract,
+            &alice,
+            parent.clone(),
+            format!("{alice}/").as_str(),
+            Some(live_app_expiry()),
+        );
+        grant_key(
+            &mut contract,
+            &alice,
+            parent.clone(),
+            "apps/",
+            Some(live_app_expiry()),
+        );
+        as_key(&alice, &parent, 0);
+        assert_denied(
+            contract
+                .execute_app(set_data("apps/widget/item", "parent"))
+                .unwrap_err(),
+        );
+
+        grant_key(
+            &mut contract,
+            &alice,
+            app_key.clone(),
+            "apps/widget/",
+            Some(live_app_expiry()),
+        );
+        as_key(&alice, &app_key, 0);
+        contract
+            .execute_app(set_data("apps/widget/item", "live"))
+            .expect("exact future grant");
+    }
+
+    #[test]
+    fn execute_session_refuses_another_account_and_prefixed_deny_paths() {
+        let alice = owner();
+        let bob = test_account(1);
+        let mut contract = init_live_contract();
+        zero_deposit(&alice);
+        assert_denied(
+            contract
+                .execute_session(Request {
+                    target_account: Some(bob.clone()),
+                    action: Action::Set {
+                        data: json!({ "profile/name": "no" }),
+                    },
+                    options: None,
+                })
+                .unwrap_err(),
+        );
+        let prefixed_message = format!("{alice}/profile/messaging_keys");
+        let prefixed_device = format!("{alice}/dm_device/phone");
+        assert_denied(
+            contract
+                .execute_session(set_data(&prefixed_message, "x"))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_session(set_data(&prefixed_device, "x"))
+                .unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn execute_session_refuses_a_mixed_allowed_and_denied_batch() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        zero_deposit(&alice);
+        assert_denied(
+            contract
+                .execute_session(set_request(json!({
+                    "profile/name": "Ada",
+                    "profile/messaging_keys": "secret"
+                })))
+                .unwrap_err(),
+        );
+        let stored = contract
+            .platform
+            .storage_get(&format!("{alice}/profile/name"));
+        assert!(stored.is_none(), "allowed key must not land: {stored:?}");
+    }
+
+    #[test]
+    fn execute_and_execute_admin_refuse_zero_deposit() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        zero_deposit(&alice);
+        let err = contract
+            .execute(set_data("profile/name", "Ada"))
+            .unwrap_err();
+        assert!(err.to_string().contains("at least 1 yoctoNEAR"), "{err}");
+        zero_deposit(&alice);
+        let err = contract
+            .execute_admin(Request {
+                target_account: None,
+                action: Action::SetKeyPermission {
+                    public_key: key_from_seed(9),
+                    path: "apps/widget/".into(),
+                    level: WRITE,
+                    expires_at: Some(live_app_expiry()),
+                },
+                options: None,
+            })
+            .unwrap_err();
+        assert!(err.to_string().contains("at least 1 yoctoNEAR"), "{err}");
+    }
+
+    #[test]
+    fn session_key_refuses_member_driven_governance_and_allows_owner_led() {
+        let alice = owner();
+        let bob = test_account(1);
+        let carol = test_account(2);
+        let mut contract = init_live_contract();
+        with_deposit(&alice, DEPOSIT);
+        contract
+            .execute(create_group_request(
+                "led".into(),
+                json!({ "member_driven": false, "is_private": false }),
+            ))
+            .expect("owner-led group");
+        contract
+            .execute(create_group_request(
+                "driven".into(),
+                json!({ "member_driven": true, "is_private": true }),
+            ))
+            .expect("member-driven group");
+
+        zero_deposit(&alice);
+        contract
+            .execute_session(add_group_member_request("led".into(), bob.clone()))
+            .expect("owner-led add stays direct");
+        assert_denied(
+            contract
+                .execute_session(add_group_member_request("driven".into(), bob.clone()))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_session(remove_group_member_request("driven".into(), bob.clone()))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_session(blacklist_group_member_request("driven".into(), bob.clone()))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_session(unblacklist_group_member_request(
+                    "driven".into(),
+                    bob.clone(),
+                ))
+                .unwrap_err(),
+        );
+
+        with_deposit(&carol, DEPOSIT);
+        contract
+            .execute_session(join_group_request("led".into()))
+            .expect("owner-led join stays direct");
+        assert_denied(
+            contract
+                .execute_session(join_group_request("driven".into()))
+                .unwrap_err(),
+        );
     }
 }
