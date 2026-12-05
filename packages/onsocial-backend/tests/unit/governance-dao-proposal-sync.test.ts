@@ -22,8 +22,10 @@ vi.mock('../../src/services/near.js', () => ({
 
 vi.mock('../../src/services/governance-proposal-policy-snapshot.js', () => ({
   isTerminalDaoProposalStatus: () => false,
+  isDaoPolicyCaptureStatus: () => false,
   readProposalLastActionBlockHeight: () => null,
   readProposalSubmissionBlockHeight: () => null,
+  readProposalFinalizeSnapshotBlock: () => null,
   resolveProposalPolicySnapshotsForRecords: async () => new Map(),
 }));
 

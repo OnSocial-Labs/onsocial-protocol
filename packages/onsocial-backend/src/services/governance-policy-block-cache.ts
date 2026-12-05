@@ -1,3 +1,4 @@
+import { isFleetRateLimitError } from './governance-dao-proposal-fleet-queue.js';
 import type { GovernanceDaoPolicySnapshot } from './governance-proposal-policy-snapshot.js';
 
 const policyByBlockCache = new Map<string, GovernanceDaoPolicySnapshot>();
@@ -14,15 +15,28 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * The live path (strict unset) returns null on every error, including 429,
+ * so a throttle is not a failed sync. The fill path sets strict and rethrows
+ * both rate limits and the last other error. A null is then only an empty view.
+ */
 export async function fetchWithRetry<T>(
   fetch: () => Promise<T>,
-  attempts = 4
+  attempts = 4,
+  opts?: { strict?: boolean }
 ): Promise<T | null> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
-      return await fetch();
-    } catch {
+      return (await fetch()) ?? null;
+    } catch (error) {
+      if (opts?.strict && isFleetRateLimitError(error)) {
+        throw error;
+      }
+      if (isFleetRateLimitError(error)) {
+        return null;
+      }
       if (attempt === attempts - 1) {
+        if (opts?.strict) throw error;
         return null;
       }
       await sleep(120 * (attempt + 1));

@@ -7,6 +7,19 @@ export type PersistedProposalPolicySnapshot = {
   policySnapshot: GovernanceDaoPolicySnapshot;
 };
 
+export type PersistedPolicySnapshotDetail = {
+  policySnapshot: GovernanceDaoPolicySnapshot;
+  /** Null means the stored council is the legacy submit-time policy. */
+  snapshotBlockHeight: number | null;
+};
+
+function readSnapshotBlockHeight(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  const height = typeof value === 'number' ? value : Number(value);
+  if (!Number.isInteger(height) || height <= 0) return null;
+  return height;
+}
+
 function normalizeProposalId(value: unknown): number | null {
   if (value === null || value === undefined || value === '') {
     return null;
@@ -19,10 +32,10 @@ function normalizeProposalId(value: unknown): number | null {
   return proposalId;
 }
 
-export async function loadPersistedPolicySnapshotsByProposalIds(
+export async function loadPersistedPolicySnapshotDetails(
   daoAccountId: string,
   proposalIds: number[]
-): Promise<Map<number, GovernanceDaoPolicySnapshot>> {
+): Promise<Map<number, PersistedPolicySnapshotDetail>> {
   const uniqueIds = [...new Set(proposalIds)].filter(
     (proposalId) => Number.isInteger(proposalId) && proposalId >= 0
   );
@@ -34,15 +47,16 @@ export async function loadPersistedPolicySnapshotsByProposalIds(
   const result = await query<{
     proposal_id: string | number;
     policy_snapshot: GovernanceDaoPolicySnapshot;
+    snapshot_block_height: string | number | null;
   }>(
-    `SELECT proposal_id, policy_snapshot
+    `SELECT proposal_id, policy_snapshot, snapshot_block_height
        FROM governance_proposal_policy_snapshots
       WHERE dao_account_id = $1
         AND proposal_id = ANY($2::bigint[])`,
     [daoAccountId, uniqueIds]
   );
 
-  const snapshots = new Map<number, GovernanceDaoPolicySnapshot>();
+  const snapshots = new Map<number, PersistedPolicySnapshotDetail>();
 
   for (const row of result.rows) {
     const proposalId = normalizeProposalId(row.proposal_id);
@@ -50,9 +64,27 @@ export async function loadPersistedPolicySnapshotsByProposalIds(
       continue;
     }
 
-    snapshots.set(proposalId, row.policy_snapshot);
+    snapshots.set(proposalId, {
+      policySnapshot: row.policy_snapshot,
+      snapshotBlockHeight: readSnapshotBlockHeight(row.snapshot_block_height),
+    });
   }
 
+  return snapshots;
+}
+
+export async function loadPersistedPolicySnapshotsByProposalIds(
+  daoAccountId: string,
+  proposalIds: number[]
+): Promise<Map<number, GovernanceDaoPolicySnapshot>> {
+  const details = await loadPersistedPolicySnapshotDetails(
+    daoAccountId,
+    proposalIds
+  );
+  const snapshots = new Map<number, GovernanceDaoPolicySnapshot>();
+  for (const [proposalId, detail] of details) {
+    snapshots.set(proposalId, detail.policySnapshot);
+  }
   return snapshots;
 }
 
@@ -60,36 +92,47 @@ export async function persistProposalPolicySnapshot({
   daoAccountId,
   proposalId,
   submissionBlockHeight,
+  snapshotBlockHeight,
   policySnapshot,
 }: {
   daoAccountId: string;
   proposalId: number;
   submissionBlockHeight: number;
+  snapshotBlockHeight: number;
   policySnapshot: GovernanceDaoPolicySnapshot;
 }): Promise<void> {
   if (
     !Number.isInteger(proposalId) ||
     proposalId < 0 ||
     !Number.isInteger(submissionBlockHeight) ||
-    submissionBlockHeight <= 0
+    submissionBlockHeight <= 0 ||
+    !Number.isInteger(snapshotBlockHeight) ||
+    snapshotBlockHeight <= 0
   ) {
     return;
   }
 
+  // A legacy row (snapshot_block_height NULL) is replaced once. A row that
+  // already records the finalize block is left alone.
   await query(
     `INSERT INTO governance_proposal_policy_snapshots (
        dao_account_id,
        proposal_id,
        submission_block_height,
-       policy_snapshot
+       policy_snapshot,
+       snapshot_block_height
      )
-     VALUES ($1, $2, $3, $4::jsonb)
-     ON CONFLICT (dao_account_id, proposal_id) DO NOTHING`,
+     VALUES ($1, $2, $3, $4::jsonb, $5)
+     ON CONFLICT (dao_account_id, proposal_id) DO UPDATE
+       SET policy_snapshot = EXCLUDED.policy_snapshot,
+           snapshot_block_height = EXCLUDED.snapshot_block_height
+       WHERE governance_proposal_policy_snapshots.snapshot_block_height IS NULL`,
     [
       daoAccountId,
       proposalId,
       submissionBlockHeight,
       JSON.stringify(policySnapshot),
+      snapshotBlockHeight,
     ]
   );
 }

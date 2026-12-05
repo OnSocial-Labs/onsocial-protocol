@@ -572,8 +572,24 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
       if (result.error && isGarbageCollectedRpcError(result.error)) {
         return null;
       }
+      if (
+        result.error &&
+        /HTTP 429|RPC rate limit|rate_limited|Too Many Requests/i.test(
+          `${result.error.code ?? ''} ${result.error.message ?? ''}`
+        )
+      ) {
+        throw new Error(
+          `HTTP 429: rate limited by ${rpcEndpointLabel(archivalUrl)}`
+        );
+      }
       return result as NearRpcResponse<T>;
-    } catch {
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (
+        /HTTP 429|RPC rate limit|rate_limited|Too Many Requests/i.test(message)
+      ) {
+        throw err instanceof Error ? err : new Error(message);
+      }
       return null;
     }
   }
@@ -648,10 +664,7 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
     if (response.ok) return finishSuccess(index, json);
 
     recordFailure(false, index);
-    throw new NearRpcSendError(
-      'unavailable',
-      SEND_RETRY_AFTER_DEFAULT_SECONDS
-    );
+    throw new NearRpcSendError('unavailable', SEND_RETRY_AFTER_DEFAULT_SECONDS);
   }
 
   return {
@@ -676,26 +689,9 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
 
       for (let index = start; index < endpoints.length; index++) {
         const endpoint = endpoints[index];
+        let result: NearRpcResponse;
         try {
-          const result = await tryProvider(endpoint, body, maxRetries);
-          if (
-            result.error &&
-            historical &&
-            isGarbageCollectedRpcError(result.error)
-          ) {
-            const archival = await tryArchivalHistoricalQuery<T>(
-              method,
-              params,
-              body
-            );
-            if (archival?.result != null) {
-              return finishSuccess(index, archival);
-            }
-          }
-          if (result.error) {
-            return result as NearRpcResponse<T>;
-          }
-          return finishSuccess(index, result as NearRpcResponse<T>);
+          result = await tryProvider(endpoint, body, maxRetries);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           lastError = msg;
@@ -722,7 +718,29 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
             provider: rpcEndpointLabel(endpoint.url),
             error: msg,
           });
+          continue;
         }
+
+        // Outside the provider catch: an archival 429 leaves call() without
+        // charging the primary that only returned GC.
+        if (
+          result.error &&
+          historical &&
+          isGarbageCollectedRpcError(result.error)
+        ) {
+          const archival = await tryArchivalHistoricalQuery<T>(
+            method,
+            params,
+            body
+          );
+          if (archival?.result != null) {
+            return finishSuccess(index, archival);
+          }
+        }
+        if (result.error) {
+          return result as NearRpcResponse<T>;
+        }
+        return finishSuccess(index, result as NearRpcResponse<T>);
       }
 
       throw new Error(

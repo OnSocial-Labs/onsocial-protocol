@@ -95,4 +95,50 @@ describe('governance-dao-proposal-peeks', () => {
     });
     expect(peek.createdAt).toMatch(/^\d{4}-/);
   });
+
+  it('does not add the council snapshot to the peek response', () => {
+    const peek = mapStoredRowToDaoProposalPeek(
+      row({
+        daoAccountId: 'dao.near',
+        proposalId: 11,
+        status: 'Approved',
+        policySnapshot: {
+          roles: [{ name: 'council', kind: { Group: ['alice.testnet'] } }],
+        },
+        proposalSnapshot: {
+          id: 11,
+          proposer: 'alice.testnet',
+          description: 'Fund runway\nMore detail',
+          kind: { Transfer: {} },
+          status: 'Approved',
+          vote_counts: {},
+          votes: {},
+          submission_time: '1700000000000000000',
+          policy_snapshot: {
+            roles: [{ name: 'council', kind: { Group: ['alice.testnet'] } }],
+          },
+        },
+      }),
+      new Map([['dao.near', 'Cool DAO']])
+    );
+
+    expect(Object.keys(peek).sort()).toEqual([
+      'createdAt',
+      'daoAccountId',
+      'daoName',
+      'label',
+      'open',
+      'proposalId',
+      'proposer',
+      'status',
+    ]);
+    expect(peek).toMatchObject({
+      proposalId: 11,
+      status: 'Approved',
+      open: false,
+      label: 'Treasury transfer',
+    });
+    expect(peek).not.toHaveProperty('policySnapshot');
+    expect(peek).not.toHaveProperty('snapshotBlockHeight');
+  });
 });

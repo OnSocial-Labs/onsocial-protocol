@@ -780,6 +780,91 @@ describe('protocol card view', () => {
     expect(settled.votingProgress.totalWeight).toBe(3);
   });
 
+  it('uses the stored council on a terminal card and the live council while in review', () => {
+    const storedCouncil: ProtocolDaoPolicy = {
+      proposal_period: String(7n * 24n * 60n * 60n * 1_000_000_000n),
+      default_vote_policy: {
+        quorum: '0',
+        threshold: [1, 1],
+        weight_kind: 'RoleWeight',
+      },
+      roles: [
+        {
+          name: 'council',
+          kind: { Group: ['alice.testnet', 'bob.testnet', 'carol.testnet'] },
+          permissions: ['*:VoteApprove', '*:VoteReject', '*:Finalize'],
+        },
+      ],
+    };
+    const liveCouncil: ProtocolDaoPolicy = {
+      proposal_period: String(7n * 24n * 60n * 60n * 1_000_000_000n),
+      default_vote_policy: {
+        quorum: '0',
+        threshold: [1, 2],
+        weight_kind: 'RoleWeight',
+      },
+      roles: [
+        {
+          name: 'council',
+          kind: {
+            Group: [
+              'alice.testnet',
+              'bob.testnet',
+              'carol.testnet',
+              'dave.testnet',
+            ],
+          },
+          permissions: ['*:VoteApprove', '*:VoteReject', '*:Finalize'],
+        },
+      ],
+    };
+    const votes = {
+      'alice.testnet': 'Approve' as const,
+      'bob.testnet': 'Approve' as const,
+    };
+    const viewOf = (
+      status: ProtocolDaoProposal['status'],
+      policySnapshot: ProtocolDaoPolicy | null
+    ) =>
+      deriveProtocolProposalView({
+        application: {
+          ...application,
+          governance_proposal: {
+            ...application.governance_proposal!,
+            status,
+            snapshot: {
+              ...proposal,
+              status,
+              votes,
+              vote_counts: { council: ['2', '0', '0'] },
+              policy_snapshot: policySnapshot,
+            },
+          },
+        },
+        accountId: 'alice.testnet',
+        daoPolicy: liveCouncil,
+      });
+
+    const approved = viewOf('Approved', storedCouncil);
+    expect(approved.votingProgress.totalWeight).toBe(3);
+    expect(approved.votingProgress.threshold).toBe(3);
+    expect(approved.eligibleVoters).toEqual([
+      'alice.testnet',
+      'bob.testnet',
+      'carol.testnet',
+    ]);
+
+    const open = viewOf('InProgress', storedCouncil);
+    expect(open.votingProgress.totalWeight).toBe(4);
+    expect(open.votingProgress.threshold).toBe(3);
+    expect(open.eligibleVoters).toEqual([
+      'alice.testnet',
+      'bob.testnet',
+      'carol.testnet',
+      'dave.testnet',
+    ]);
+  });
+
   it('keeps a passing or failing bar on the live council at any size', () => {
     function councilOf(size: number): {
       policy: ProtocolDaoPolicy;
@@ -2274,10 +2359,7 @@ describe('protocol proposal conclude + monotonic merge', () => {
           {
             name: 'council',
             kind: {
-              Group: [
-                'greenghost.onsocial.testnet',
-                'test03.onsocial.testnet',
-              ],
+              Group: ['greenghost.onsocial.testnet', 'test03.onsocial.testnet'],
             },
             permissions: [
               '*:VoteApprove',

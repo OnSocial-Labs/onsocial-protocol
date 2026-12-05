@@ -2,7 +2,9 @@ import { query } from '../db/index.js';
 import { logger } from '../logger.js';
 import { viewContractAt } from './near.js';
 import {
+  isDaoPolicyCaptureStatus,
   isTerminalDaoProposalStatus,
+  readProposalFinalizeSnapshotBlock,
   readProposalLastActionBlockHeight,
   readProposalSubmissionBlockHeight,
   resolveProposalPolicySnapshotsForRecords,
@@ -333,14 +335,19 @@ async function enrichAndPersistProposal(
     status: normalizedStatus ?? proposal.status,
   };
 
-  // Historical backfill stores the current proposal JSON only. Policy-at-block
-  // and resolved_at need archival RPC and stay on the live read path.
-  const policyByProposalId = opts.historical
-    ? new Map()
-    : await resolveProposalPolicySnapshotsForRecords(daoAccountId, [
-        normalizedProposal,
-      ]);
+  // Historical backfill still resolves the council at the finalize block for
+  // terminal rows. resolved_at stays on the live path. Removed stays unknown.
+  const policyByProposalId =
+    !opts.historical || isDaoPolicyCaptureStatus(normalizedStatus)
+      ? await resolveProposalPolicySnapshotsForRecords(daoAccountId, [
+          normalizedProposal,
+        ])
+      : new Map();
   const policySnapshot = policyByProposalId.get(proposalId) ?? null;
+  const snapshotBlockHeight =
+    policySnapshot != null
+      ? readProposalFinalizeSnapshotBlock(normalizedProposal)
+      : null;
 
   const resolvedAt =
     !opts.historical && isTerminalDaoProposalStatus(normalizedStatus)
@@ -367,6 +374,7 @@ async function enrichAndPersistProposal(
     submissionBlockHeight,
     resolvedBlockHeight,
     resolvedAt,
+    snapshotBlockHeight,
   });
 
   if (!opts.historical) {
