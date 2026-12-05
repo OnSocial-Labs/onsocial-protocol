@@ -59,6 +59,7 @@ function createApp() {
       try {
         const payload = jwt.verify(authHeader.slice(7), JWT_SECRET) as {
           sub: string;
+          appId?: string;
         };
         req.auth = {
           accountId: payload.sub,
@@ -66,6 +67,7 @@ function createApp() {
           tier: 'free' as const,
           iat: 0,
           exp: 0,
+          ...(payload.appId ? { appId: payload.appId } : {}),
         };
       } catch {
         // leave auth undefined
@@ -85,8 +87,33 @@ function createApp() {
   return app;
 }
 
-function makeToken(accountId: string): string {
-  return jwt.sign({ sub: accountId }, JWT_SECRET, { expiresIn: '1h' });
+function makeToken(accountId: string, appId?: string): string {
+  return jwt.sign(
+    appId ? { sub: accountId, appId } : { sub: accountId },
+    JWT_SECRET,
+    { expiresIn: '1h' }
+  );
+}
+
+/**
+ * Leading fields of a NEP-366 SignedDelegateAction: borsh sender_id, then a
+ * receiver so the blob does not end on the sender. The route reads sender_id
+ * with the same decoder as app-scoped path checks.
+ */
+function signedDelegate(senderId: string): string {
+  const sender = Buffer.from(senderId, 'utf8');
+  const senderLen = Buffer.alloc(4);
+  senderLen.writeUInt32LE(sender.length);
+  const receiver = Buffer.from('social.near', 'utf8');
+  const receiverLen = Buffer.alloc(4);
+  receiverLen.writeUInt32LE(receiver.length);
+  return Buffer.concat([
+    senderLen,
+    sender,
+    receiverLen,
+    receiver,
+    Buffer.alloc(4),
+  ]).toString('base64');
 }
 
 function relaySuccess(txHash: string) {
@@ -130,8 +157,59 @@ describe('POST /relay/delegate', () => {
     expect(res.status).toBe(400);
   });
 
-  it('forwards base64 signed_delegate to relayer /execute_delegate', async () => {
+  it('forwards when the jwt login matches the delegate sender', async () => {
     relaySuccess('delegate-tx-hash');
+    const token = makeToken('alice.testnet');
+    const blob = signedDelegate('alice.testnet');
+
+    const res = await request(createApp())
+      .post('/relay/delegate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ signed_delegate: blob });
+
+    expect(res.status).toBe(200);
+    expect(res.body.tx_hash).toBe('delegate-tx-hash');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toBe('http://localhost:3030/execute_delegate');
+    expect((init as { method: string }).method).toBe('POST');
+    const body = JSON.parse((init as { body: string }).body);
+    expect(body).toEqual({ signed_delegate: blob });
+  });
+
+  it('returns 403 and does not relay when the jwt account is not the sender', async () => {
+    const token = makeToken('alice.testnet');
+
+    const res = await request(createApp())
+      .post('/relay/delegate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ signed_delegate: signedDelegate('bob.testnet') });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe(
+      'Delegate sender must match the logged-in account'
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('forwards an api-key relay whose delegate sender is a different account', async () => {
+    relaySuccess('delegate-tx-hash');
+    const blob = signedDelegate('alice.testnet');
+
+    const res = await request(createApp())
+      .post('/relay/delegate')
+      .set('X-Api-Key', 'onsocial_test')
+      .send({ signed_delegate: blob });
+
+    expect(res.status).toBe(200);
+    expect(res.body.tx_hash).toBe('delegate-tx-hash');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body as string);
+    expect(body).toEqual({ signed_delegate: blob });
+  });
+
+  it('returns 400 and does not relay when sender_id cannot be decoded', async () => {
     const token = makeToken('alice.testnet');
 
     const res = await request(createApp())
@@ -139,14 +217,36 @@ describe('POST /relay/delegate', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ signed_delegate: 'AAAA' });
 
-    expect(res.status).toBe(200);
-    expect(res.body.tx_hash).toBe('delegate-tx-hash');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(
+      'Invalid signed_delegate (could not decode sender_id)'
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 
-    const [url, init] = mockFetch.mock.calls[0];
-    expect(url).toBe('http://localhost:3030/execute_delegate');
-    expect((init as { method: string }).method).toBe('POST');
-    const body = JSON.parse((init as { body: string }).body);
-    expect(body).toEqual({ signed_delegate: 'AAAA' });
+  it('still rejects an app-scoped set outside the app namespace', async () => {
+    const token = makeToken('alice.testnet', 'tracker');
+    const sender = Buffer.from('alice.testnet', 'utf8');
+    const senderLen = Buffer.alloc(4);
+    senderLen.writeUInt32LE(sender.length);
+    const set = Buffer.from(
+      JSON.stringify({
+        type: 'set',
+        data: { 'apps/dating/item/1': { stolen: true } },
+      }),
+      'utf8'
+    );
+    const blob = Buffer.concat([senderLen, sender, set]).toString('base64');
+
+    const res = await request(createApp())
+      .post('/relay/delegate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ signed_delegate: blob });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/apps\/tracker/);
+    expect(res.body.appId).toBe('tracker');
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('passes through ?wait=true', async () => {
@@ -156,7 +256,7 @@ describe('POST /relay/delegate', () => {
     await request(createApp())
       .post('/relay/delegate?wait=true')
       .set('Authorization', `Bearer ${token}`)
-      .send({ signed_delegate: 'AAAA' });
+      .send({ signed_delegate: signedDelegate('alice.testnet') });
 
     const [url] = mockFetch.mock.calls[0];
     expect(url).toBe('http://localhost:3030/execute_delegate?wait=true');
@@ -169,7 +269,10 @@ describe('POST /relay/delegate', () => {
     await request(createApp())
       .post('/relay/delegate')
       .set('Authorization', `Bearer ${token}`)
-      .send({ signed_delegate: 'AAAA', options: { topup_yocto: '100' } });
+      .send({
+        signed_delegate: signedDelegate('alice.testnet'),
+        options: { topup_yocto: '100' },
+      });
 
     const body = JSON.parse(mockFetch.mock.calls[0][1].body as string);
     expect(body.options).toEqual({ topup_yocto: '100' });
@@ -182,7 +285,7 @@ describe('POST /relay/delegate', () => {
     const res = await request(createApp())
       .post('/relay/delegate')
       .set('Authorization', `Bearer ${token}`)
-      .send({ signed_delegate: 'AAAA' });
+      .send({ signed_delegate: signedDelegate('alice.testnet') });
 
     expect(res.status).toBe(502);
   });
