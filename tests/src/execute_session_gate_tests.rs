@@ -547,3 +547,117 @@ async fn execute_app_direct_auth_writes_and_refuses() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+fn sdk_set_key_permission(
+    public_key: &str,
+    path: &str,
+    expires_at_ms: u64,
+) -> anyhow::Result<serde_json::Value> {
+    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let output = std::process::Command::new("node")
+        .arg("--experimental-transform-types")
+        .arg("--experimental-strip-types")
+        .arg("--disable-warning=ExperimentalWarning")
+        .arg("--import")
+        .arg(repo.join("tests/sdk-grant/register.mjs"))
+        .arg(repo.join("tests/sdk-grant/print-key-permission-grant.mjs"))
+        .arg(public_key)
+        .arg(path)
+        .arg(expires_at_ms.to_string())
+        .current_dir(&repo)
+        .output()?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "sdk key grant builder failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(serde_json::from_str(
+        std::str::from_utf8(&output.stdout)?.trim(),
+    )?)
+}
+
+#[tokio::test]
+async fn sdk_app_key_grant_writes_under_the_app() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_core(&worker).await?;
+    let alice = root
+        .create_subaccount("alice")
+        .initial_balance(NearToken::from_near(20))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let deposit = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": { "storage/deposit": { "amount": ONE_NEAR.as_yoctonear().to_string() } }
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(100))
+        .transact()
+        .await?;
+    assert!(
+        deposit.is_success(),
+        "storage deposit: {:?}",
+        deposit.failures()
+    );
+
+    let (app_signer, app_pk, app_secret) =
+        add_session_key(&worker, &alice, contract.id(), &["execute_app"]).await?;
+    let expires_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis() as u64
+        + 60 * 60 * 1000;
+    let action = sdk_set_key_permission(&app_pk.to_string(), "apps/widget/", expires_at_ms)?;
+    let grant = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({ "request": { "action": action } }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(grant.is_success(), "sdk grant: {:?}", grant.failures());
+
+    let request_json = serde_json::to_string(&json!({
+        "action": { "type": "set", "data": { "apps/widget/item": "from-sdk-grant" } }
+    }))?;
+    let wrote = app_signer
+        .call(contract.id(), "execute_app")
+        .args_json(crate::execute_app_auth::signed_execute_app_args(
+            &app_secret,
+            contract.id().as_str(),
+            alice.id().as_str(),
+            "widget",
+            &request_json,
+            1,
+        ))
+        .gas(near_workspaces::types::Gas::from_tgas(150))
+        .transact()
+        .await?;
+    assert!(
+        wrote.is_success(),
+        "sdk grant must allow the app write: {:?}",
+        wrote.failures()
+    );
+    let stored: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": "apps/widget/item",
+            "account_id": alice.id().to_string()
+        }))
+        .await?
+        .json()?;
+    assert_eq!(
+        stored.get("value"),
+        Some(&json!("from-sdk-grant")),
+        "{stored}"
+    );
+    Ok(())
+}

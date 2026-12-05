@@ -19,7 +19,10 @@ describe('session key grants', () => {
       public_key: 'ed25519:abc',
       path: 'profile',
       level: PERMISSION_LEVEL.WRITE,
-      expires_at: String(now + 24 * 60 * 60 * 1000),
+      expires_at: (
+        (BigInt(now) + BigInt(24 * 60 * 60 * 1000)) *
+        1_000_000n
+      ).toString(),
     });
   });
 
@@ -38,7 +41,7 @@ describe('session key grants', () => {
       public_key: 'ed25519:abc',
       path: 'apps/myapp',
       level: PERMISSION_LEVEL.MANAGE,
-      expires_at: String(now + 60_000),
+      expires_at: ((BigInt(now) + 60_000n) * 1_000_000n).toString(),
     });
   });
 

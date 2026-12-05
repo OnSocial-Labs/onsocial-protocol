@@ -393,7 +393,7 @@ export function getCoreParityCases(
         public_key: 'ed25519:11111111111111111111111111111111',
         path: 'profile',
         level: 1,
-        expires_at: '1700000000000',
+        expires_at: '1700000000000000000',
       },
     },
   ];

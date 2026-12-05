@@ -10,6 +10,7 @@ import {
   type SessionGetter,
   type BroadcastGetter,
 } from '../internal/session-bridge.js';
+import { keyPermissionExpiresAtNs } from '../advanced/actions.js';
 import { NeedsWalletConfirmationError } from '../advanced/session.js';
 
 /**
@@ -130,6 +131,7 @@ export class PermissionsModule {
     publicKey: string,
     path: string,
     level: PermissionLevel,
+    /** Unix milliseconds. Stored on chain as nanoseconds. */
     expiresAt?: number
   ): Promise<RelayResponse> {
     return this.execute({
@@ -137,7 +139,9 @@ export class PermissionsModule {
       public_key: publicKey,
       path,
       level,
-      ...(expiresAt !== undefined && { expires_at: expiresAt }),
+      ...(expiresAt !== undefined && {
+        expires_at: keyPermissionExpiresAtNs(expiresAt),
+      }),
     });
   }
 
