@@ -20,6 +20,8 @@ pub struct AppState {
     /// Inner FunctionCall methods accepted on `/execute_delegate` delegates.
     pub allowed_methods: Vec<String>,
     pub delegate_rate_limit: std::sync::Arc<crate::rate_limit::DelegateRateLimit>,
+    /// Per-instance cache of whether a delegate public key is on `sender_id`.
+    pub delegate_access_keys: std::sync::Arc<crate::rate_limit::AccessKeyCache>,
     pub start_time: Instant,
     pub request_count: AtomicU64,
     /// `/ready` returns 503 until the delegate signer pool reaches its target size.
@@ -150,6 +152,10 @@ impl AppState {
             delegate_rate_limit: std::sync::Arc::new(crate::rate_limit::DelegateRateLimit::new(
                 config.delegate_rate_limit,
                 std::time::Duration::from_secs(config.delegate_rate_window_secs),
+            )),
+            delegate_access_keys: std::sync::Arc::new(crate::rate_limit::AccessKeyCache::new(
+                std::time::Duration::from_secs(30),
+                10_000,
             )),
             config,
             key_pool,

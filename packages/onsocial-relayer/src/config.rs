@@ -69,6 +69,10 @@ pub struct Config {
     #[serde(default = "defaults::allowed_methods")]
     pub allowed_methods: Vec<String>,
 
+    /// Core account that requires the 1 yocto proof on `execute` / `execute_admin`.
+    #[serde(default = "defaults::core_contract_id")]
+    pub core_contract_id: String,
+
     /// Relayed delegates allowed per account and per public key in the window.
     #[serde(default = "defaults::delegate_rate_limit")]
     pub delegate_rate_limit: u32,
@@ -112,6 +116,7 @@ impl Default for Config {
             gcp_kms_keyring: defaults::gcp_kms_keyring(),
             gcp_kms_admin_key: defaults::gcp_kms_admin_key(),
             allowed_methods: defaults::allowed_methods(),
+            core_contract_id: defaults::core_contract_id(),
             delegate_rate_limit: defaults::delegate_rate_limit(),
             delegate_rate_window_secs: defaults::delegate_rate_window_secs(),
             rewards_contract_id: defaults::rewards_contract_id(),
@@ -337,6 +342,14 @@ mod defaults {
 
     pub fn gcp_kms_admin_key() -> String {
         std::env::var("GCP_KMS_ADMIN_KEY").unwrap_or_else(|_| "admin-key".into())
+    }
+
+    pub fn core_contract_id() -> String {
+        if network().contains("mainnet") {
+            "core.onsocial.near".into()
+        } else {
+            "core.onsocial.testnet".into()
+        }
     }
 
     pub fn allowed_methods() -> Vec<String> {

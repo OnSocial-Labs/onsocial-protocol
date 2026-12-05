@@ -20,7 +20,7 @@ pub mod key_store;
 pub mod kms;
 pub mod metrics;
 mod middleware;
-mod rate_limit;
+pub mod rate_limit;
 mod response;
 mod router;
 pub mod rpc;

@@ -33,16 +33,15 @@ pub struct ExecuteParams {
 
 const MAX_DELEGATE_INNER_DEPOSIT_YOCTO: u128 = 1;
 
-fn is_core_contract(receiver: &str) -> bool {
-    receiver == "core.onsocial.near"
-        || receiver == "core.onsocial.testnet"
-        || receiver.starts_with("core.onsocial.")
+fn is_configured_core(receiver: &str, core_contract_id: &str) -> bool {
+    receiver == core_contract_id
 }
 
 fn validate_delegate_inner_action(
     action: &Action,
     allowed_methods: &[String],
     receiver: &str,
+    core_contract_id: &str,
 ) -> Result<(), String> {
     let fc = match action {
         Action::FunctionCall(fc) => fc.as_ref(),
@@ -60,7 +59,7 @@ fn validate_delegate_inner_action(
     // deposit is the proof: a function-call key cannot attach NEAR, so only a
     // full-access delegate can sign this. Scarces and rewards keep `execute`
     // at 0. `execute_session` and `execute_app` stay on the allowlist.
-    if is_core_contract(receiver)
+    if is_configured_core(receiver, core_contract_id)
         && (fc.method_name == "execute" || fc.method_name == "execute_admin")
     {
         if deposit < 1 {
@@ -332,9 +331,12 @@ pub async fn execute_delegate(
     }
     for nda in &signed_delegate.delegate_action.actions {
         let action: Action = nda.clone().into();
-        if let Err(message) =
-            validate_delegate_inner_action(&action, &state.allowed_methods, inner_receiver.as_str())
-        {
+        if let Err(message) = validate_delegate_inner_action(
+            &action,
+            &state.allowed_methods,
+            inner_receiver.as_str(),
+            state.config.core_contract_id.as_str(),
+        ) {
             METRICS.tx_error.fetch_add(1, Ordering::Relaxed);
             warn!(
                 req_id = %req_id,
@@ -350,6 +352,53 @@ pub async fn execute_delegate(
     }
 
     let sender_key = signed_delegate.delegate_action.public_key.to_string();
+    // The limit below is per relayer instance. Replicas do not share buckets.
+    let cache_key = format!("{inner_sender}:{sender_key}");
+    let key_on_sender = if let Some(cached) = state.delegate_access_keys.get(&cache_key) {
+        cached
+    } else {
+        match state
+            .rpc
+            .query_access_key(&inner_sender, &signed_delegate.delegate_action.public_key)
+            .await
+        {
+            Ok(_) => {
+                state.delegate_access_keys.insert(cache_key, true);
+                true
+            }
+            Err(error) if crate::rate_limit::access_key_is_missing(&error.to_string()) => {
+                state.delegate_access_keys.insert(cache_key, false);
+                false
+            }
+            Err(error) => {
+                METRICS.tx_error.fetch_add(1, Ordering::Relaxed);
+                warn!(req_id = %req_id, error = %error, "delegate access key lookup failed");
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(ExecuteResponse::err(
+                        "Could not check the delegate access key",
+                        None,
+                    )),
+                );
+            }
+        }
+    };
+    if !key_on_sender {
+        METRICS.tx_error.fetch_add(1, Ordering::Relaxed);
+        warn!(
+            req_id = %req_id,
+            sender = %inner_sender,
+            key = %sender_key,
+            "delegate public key is not on the sender"
+        );
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ExecuteResponse::err(
+                "Delegate public key is not an access key on the sender",
+                None,
+            )),
+        );
+    }
     if let Err(reason) = state
         .delegate_rate_limit
         .try_acquire(inner_sender.as_str(), &sender_key)
@@ -1065,7 +1114,8 @@ mod tests {
         assert!(validate_delegate_inner_action(
             &action,
             &["execute".to_string()],
-            "scarces.onsocial.testnet"
+            "scarces.onsocial.testnet",
+            "core.onsocial.testnet"
         )
         .is_ok());
     }
@@ -1083,7 +1133,8 @@ mod tests {
             validate_delegate_inner_action(
                 &action,
                 &["execute".to_string()],
-                "scarces.onsocial.testnet"
+                "scarces.onsocial.testnet",
+                "core.onsocial.testnet"
             ),
             Err("Inner action deposit exceeds max 1 yoctoNEAR".to_string())
         );
@@ -1102,6 +1153,7 @@ mod tests {
             validate_delegate_inner_action(
                 &action,
                 &["execute_session".to_string(), "execute_app".to_string()],
+                "core.onsocial.testnet",
                 "core.onsocial.testnet"
             ),
             Err("Inner method not allowed: danger".to_string())
@@ -1122,8 +1174,13 @@ mod tests {
                 gas: Gas::from_gas(100_000_000_000_000),
                 deposit: NearToken::from_yoctonear(0),
             }));
-            let err = validate_delegate_inner_action(&zero, &allowed, "core.onsocial.testnet")
-                .expect_err(method);
+            let err = validate_delegate_inner_action(
+                &zero,
+                &allowed,
+                "core.onsocial.testnet",
+                "core.onsocial.testnet",
+            )
+            .expect_err(method);
             assert!(
                 err.contains("1 yoctoNEAR"),
                 "{method} on core at 0 deposit must be refused, got {err}"
@@ -1136,7 +1193,13 @@ mod tests {
                 deposit: NearToken::from_yoctonear(1),
             }));
             assert!(
-                validate_delegate_inner_action(&proof, &allowed, "core.onsocial.testnet").is_ok(),
+                validate_delegate_inner_action(
+                    &proof,
+                    &allowed,
+                    "core.onsocial.testnet",
+                    "core.onsocial.testnet"
+                )
+                .is_ok(),
                 "{method} on core with 1 yocto is a full-access delegate"
             );
         }
@@ -1147,15 +1210,25 @@ mod tests {
             gas: Gas::from_gas(100_000_000_000_000),
             deposit: NearToken::from_yoctonear(0),
         }));
-        assert!(
-            validate_delegate_inner_action(&session, &allowed, "core.onsocial.testnet").is_ok()
-        );
+        assert!(validate_delegate_inner_action(
+            &session,
+            &allowed,
+            "core.onsocial.testnet",
+            "core.onsocial.testnet"
+        )
+        .is_ok());
         let app = Action::FunctionCall(Box::new(FunctionCallAction {
             method_name: "execute_app".to_string(),
             args: vec![],
             gas: Gas::from_gas(100_000_000_000_000),
             deposit: NearToken::from_yoctonear(0),
         }));
-        assert!(validate_delegate_inner_action(&app, &allowed, "core.onsocial.testnet").is_ok());
+        assert!(validate_delegate_inner_action(
+            &app,
+            &allowed,
+            "core.onsocial.testnet",
+            "core.onsocial.testnet"
+        )
+        .is_ok());
     }
 }
