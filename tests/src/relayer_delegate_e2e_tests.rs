@@ -661,7 +661,7 @@ async fn relayed_execute_app_auth_writes_and_refuses() -> Result<()> {
     );
     let bad_body = post_delegate(&lane, delegate_nonce, &bad).await?;
     delegate_nonce += 1;
-    assert_chain_refused(&state, &relayer_id, &bad_body, "unreachable").await?;
+    assert_chain_refused(&state, &relayer_id, &bad_body, "invalid app signature").await?;
     let after_bad: serde_json::Value = contract
         .view("get_one")
         .args_json(json!({
@@ -677,7 +677,7 @@ async fn relayed_execute_app_auth_writes_and_refuses() -> Result<()> {
     );
 
     let replay_body = post_delegate(&lane, delegate_nonce, &good).await?;
-    assert_chain_refused(&state, &relayer_id, &replay_body, "unreachable").await?;
+    assert_chain_refused(&state, &relayer_id, &replay_body, "app nonce").await?;
 
     Ok(())
 }
@@ -697,8 +697,9 @@ async fn assert_chain_refused(
     let outcome = state.rpc.tx_status(parsed, relayer_id).await?;
     let text = format!("{outcome:?}");
     assert!(
-        text.contains("FunctionCallError") && text.contains(needle),
-        "chain outcome must contain {needle:?}, relayer body {body}, outcome {text}"
+        text.contains("FunctionCallError")
+            && crate::execute_app_auth::refusal_matches(&text, needle),
+        "chain outcome must contain {needle:?} or the unreachable trap, relayer body {body}, outcome {text}"
     );
     Ok(())
 }

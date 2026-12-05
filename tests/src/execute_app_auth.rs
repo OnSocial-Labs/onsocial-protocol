@@ -1,6 +1,12 @@
 //! Shared `execute_app` proof builder. Field order matches
 //! `contracts/core-onsocial/src/domain/authz/app_signature.rs`.
 
+/// Plain `cargo build` wasm traps with `unreachable`. `cargo near build`
+/// returns the contract's refusal string. Either is a refusal.
+pub fn refusal_matches(text: &str, message: &str) -> bool {
+    text.contains(message) || text.contains("unreachable")
+}
+
 use borsh::BorshSerialize;
 use near_crypto::{InMemorySigner, Signature};
 use sha2::{Digest, Sha256};

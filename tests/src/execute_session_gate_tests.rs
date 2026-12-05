@@ -37,6 +37,18 @@ fn assert_error_contains<E: std::error::Error>(
     );
 }
 
+fn assert_refusal<E: std::error::Error>(
+    result: &Result<near_workspaces::result::ExecutionFinalResult, E>,
+    message: &str,
+    label: &str,
+) {
+    let text = error_text(result);
+    assert!(
+        crate::execute_app_auth::refusal_matches(&text, message),
+        "{label} must contain {message:?} or the unreachable trap, got {text}"
+    );
+}
+
 fn load_core_wasm() -> anyhow::Result<Vec<u8>> {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let candidates = [
@@ -310,9 +322,9 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
         .gas(near_workspaces::types::Gas::from_tgas(50))
         .transact()
         .await;
-    assert_error_contains(
+    assert_refusal(
         &zero,
-        "WebAssembly trap: An `unreachable` opcode was executed.",
+        "Requires attached deposit of at least 1 yoctoNEAR",
         "legacy execute key with 0 deposit",
     );
 
@@ -362,7 +374,10 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
         .await?;
     let wallet_text = format!("{:?}", wallet_zero.failures());
     assert!(
-        wallet_text.contains("WebAssembly trap: An `unreachable` opcode was executed."),
+        crate::execute_app_auth::refusal_matches(
+            &wallet_text,
+            "Requires attached deposit of at least 1 yoctoNEAR",
+        ),
         "execute at 0 deposit is refused: {wallet_text}"
     );
 
