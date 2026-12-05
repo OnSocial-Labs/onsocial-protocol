@@ -12,7 +12,7 @@
 mod storage_tracking_tests {
     use crate::tests::test_utils::*;
     use near_sdk::serde_json::json;
-    use near_sdk::{NearToken, testing_env};
+    use near_sdk::{testing_env, NearToken};
 
     // ========================================================================
     // TEST 1: Refund on Insufficient Deposit (CRITICAL FIX)
@@ -306,7 +306,7 @@ mod storage_tracking_tests {
         let balance_after = contract.get_storage_balance(alice.clone()).unwrap();
         assert_eq!(
             balance_after.balance.0,
-            deposit_amount - withdraw_amount,
+            deposit_amount - withdraw_amount + 1,
             "✅ State updated BEFORE transfer (atomic pattern)"
         );
 
@@ -652,7 +652,7 @@ mod storage_tracking_tests {
 
         // Beneficiary2 makes two writes consuming ~4KB of pool capacity.
         // Each write is ~2KB (within their 5KB max_bytes allocation).
-        let beneficiary2_context = get_context_with_deposit(beneficiary2.clone(), 0);
+        let beneficiary2_context = get_context_with_deposit(beneficiary2.clone(), 1);
         testing_env!(beneficiary2_context.build());
 
         // First write - ~2KB payload
@@ -673,7 +673,7 @@ mod storage_tracking_tests {
         // BUT beneficiary1 also needs to fit in their 5KB max_bytes allocation.
 
         // Beneficiary1 also makes writes consuming pool capacity.
-        let beneficiary1_context = get_context_with_deposit(beneficiary1.clone(), 0);
+        let beneficiary1_context = get_context_with_deposit(beneficiary1.clone(), 1);
         testing_env!(beneficiary1_context.build());
 
         // First write - ~2KB

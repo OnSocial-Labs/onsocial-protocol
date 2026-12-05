@@ -1,9 +1,10 @@
 use near_sdk::serde_json::Value;
-use near_sdk::{AccountId, env};
+use near_sdk::{env, AccountId};
 
-use crate::SocialError;
+use crate::domain::authz::session_gate::KeyGate;
 use crate::protocol::{Options, Request};
 use crate::state::models::SocialPlatform;
+use crate::SocialError;
 
 /// Post-auth execution context.
 ///
@@ -16,10 +17,19 @@ pub struct ExecuteContext {
     pub deposit_owner: AccountId,
     pub attached_balance: u128,
     pub options: Options,
+    pub key_gate: KeyGate,
 }
 
 impl SocialPlatform {
     pub fn execute(&mut self, request: Request) -> Result<Value, SocialError> {
+        self.execute_keyed(request, KeyGate::Wallet)
+    }
+
+    pub fn execute_keyed(
+        &mut self,
+        request: Request,
+        key_gate: KeyGate,
+    ) -> Result<Value, SocialError> {
         let Request {
             target_account,
             action,
@@ -29,6 +39,7 @@ impl SocialPlatform {
         let options = options.unwrap_or_default();
 
         let mut ctx = self.build_execute_context(options.clone());
+        ctx.key_gate = key_gate;
 
         let target_account = target_account.unwrap_or_else(|| ctx.actor_id.clone());
 
@@ -50,6 +61,7 @@ impl SocialPlatform {
             deposit_owner: predecessor,
             attached_balance,
             options,
+            key_gate: KeyGate::Wallet,
         }
     }
 

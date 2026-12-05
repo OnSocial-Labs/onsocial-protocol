@@ -128,7 +128,10 @@ mod test_advanced_functionalities {
         // Verify balance decreased
         let balance = contract.get_storage_balance(bob.clone());
         assert!(balance.is_some());
-        assert_eq!(balance.unwrap().balance.0, deposit_amount - withdraw_amount);
+        assert_eq!(
+            balance.unwrap().balance.0,
+            deposit_amount - withdraw_amount + 2
+        );
 
         println!("✓ Storage withdrawal and insufficient balance test passed");
     }
@@ -786,7 +789,7 @@ mod test_advanced_functionalities {
             "Storage should be consumed"
         );
         assert!(
-            final_storage.balance.0 == initial_storage.balance.0,
+            final_storage.balance.0 == initial_storage.balance.0 + 1,
             "Storage balance should remain the same"
         );
         assert!(

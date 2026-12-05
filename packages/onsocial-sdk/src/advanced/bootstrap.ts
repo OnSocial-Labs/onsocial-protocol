@@ -406,6 +406,9 @@ function coreExecuteAdminFunctionCall(
   gas: string,
   deposit: string
 ): NearAction {
+  // `execute_admin` requires at least 1 yoctoNEAR. Storage deposits already
+  // attach their value, which is above that floor.
+  const attached = deposit === '0' ? '1' : deposit;
   return {
     type: 'FunctionCall',
     params: {
@@ -413,7 +416,7 @@ function coreExecuteAdminFunctionCall(
       methodName: 'execute_admin',
       args: { request: { action } },
       gas,
-      deposit,
+      deposit: attached,
     },
   };
 }
@@ -514,6 +517,7 @@ export async function persistSessionFromKey(
     path: input.path,
     lastNonce: initialNonce - 1,
     expiresAtMs: plan.expiresAtMs,
+    methodNames: plan.accessKey.methodNames,
   };
 
   const id = sessionId(input.accountId, input.contract, input.path);
@@ -536,6 +540,7 @@ export async function persistSessionFromKey(
     },
     startingNonce: initialNonce,
     remainingAllowanceYocto: input.functionCallKey.allowanceYocto,
+    methodNames: plan.accessKey.methodNames,
     persistence,
   });
 }
@@ -598,6 +603,7 @@ export async function bootstrapSession(
     path: input.path,
     lastNonce: initialNonce - 1,
     expiresAtMs: plan.expiresAtMs,
+    methodNames: plan.accessKey.methodNames,
   };
   if (input.store) {
     await input.store.set(
@@ -622,6 +628,7 @@ export async function bootstrapSession(
     key: { publicKey: generated.publicKey, sign: generated.sign },
     startingNonce: initialNonce,
     remainingAllowanceYocto: input.functionCallKey.allowanceYocto,
+    methodNames: plan.accessKey.methodNames,
     persistence,
   });
 }
@@ -656,6 +663,7 @@ export async function restoreSession(
     startingNonce:
       input.startingNonce ?? Math.max(stored.lastNonce + 1, Date.now()),
     remainingAllowanceYocto: input.remainingAllowanceYocto,
+    methodNames: stored.methodNames,
     persistence: {
       store: input.store,
       sessionId: id,

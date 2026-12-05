@@ -69,6 +69,13 @@ pub struct Config {
     #[serde(default = "defaults::allowed_methods")]
     pub allowed_methods: Vec<String>,
 
+    /// Relayed delegates allowed per account and per public key in the window.
+    #[serde(default = "defaults::delegate_rate_limit")]
+    pub delegate_rate_limit: u32,
+
+    #[serde(default = "defaults::delegate_rate_window_secs")]
+    pub delegate_rate_window_secs: u64,
+
     /// Rewards contract used by the private service relay endpoint.
     #[serde(default = "defaults::rewards_contract_id")]
     pub rewards_contract_id: String,
@@ -105,6 +112,8 @@ impl Default for Config {
             gcp_kms_keyring: defaults::gcp_kms_keyring(),
             gcp_kms_admin_key: defaults::gcp_kms_admin_key(),
             allowed_methods: defaults::allowed_methods(),
+            delegate_rate_limit: defaults::delegate_rate_limit(),
+            delegate_rate_window_secs: defaults::delegate_rate_window_secs(),
             rewards_contract_id: defaults::rewards_contract_id(),
             social_spend_contract_id: defaults::social_spend_contract_id(),
             allowed_contracts: defaults::allowed_contracts(),
@@ -331,7 +340,29 @@ mod defaults {
     }
 
     pub fn allowed_methods() -> Vec<String> {
-        vec!["execute".into(), "execute_admin".into()]
+        // `execute` stays for scarces and rewards. On core, `execute` and
+        // `execute_admin` are relayed only with the 1 yocto full-access proof.
+        vec![
+            "execute".into(),
+            "execute_session".into(),
+            "execute_app".into(),
+        ]
+    }
+
+    pub fn delegate_rate_limit() -> u32 {
+        std::env::var("RELAYER_DELEGATE_RATE_LIMIT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(60)
+            .max(1)
+    }
+
+    pub fn delegate_rate_window_secs() -> u64 {
+        std::env::var("RELAYER_DELEGATE_RATE_WINDOW_SECS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(60)
+            .max(1)
     }
 
     pub fn rewards_contract_id() -> String {

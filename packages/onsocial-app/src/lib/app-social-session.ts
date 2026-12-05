@@ -1,5 +1,6 @@
 import type { NearConnector_ConnectOptions } from '@hot-labs/near-connect';
 import {
+  FIRST_PARTY_METHOD_NAMES,
   generateEd25519Key,
   localStorageKeyStore,
   nearConnectAdapter,
@@ -64,7 +65,7 @@ function appSessionFunctionCallKey(
   allowanceYocto: string | null = FUNCTION_CALL_KEY_ALLOWANCE_YOCTO
 ): FunctionCallKeyLimits {
   return {
-    methodNames: ['execute'],
+    methodNames: [...FIRST_PARTY_METHOD_NAMES],
     allowanceYocto,
   };
 }
@@ -103,7 +104,10 @@ export function appSessionConnectOptions(
     addFunctionCallKey: {
       contractId: coreContractId,
       publicKey: pendingSessionKey.publicKey,
-      allowMethods: { anyMethod: false, methodNames: ['execute'] },
+      allowMethods: {
+        anyMethod: false,
+        methodNames: [...FIRST_PARTY_METHOD_NAMES],
+      },
       gasAllowance: { kind: 'limited', amount: allowanceYocto },
     },
   };

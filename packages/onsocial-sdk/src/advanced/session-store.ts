@@ -14,6 +14,8 @@ export interface StoredSession {
   path?: string;
   lastNonce: number;
   expiresAtMs?: number;
+  /** Access-key method list. Absent on sessions created before `execute_session`. */
+  methodNames?: string[];
 }
 
 export interface KeyStore {

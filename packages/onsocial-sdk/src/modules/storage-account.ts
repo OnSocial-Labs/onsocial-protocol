@@ -92,7 +92,7 @@ export interface TransactionSigner {
   /** Sign and broadcast a function call to `receiverId`. */
   signAndSendTransaction(req: {
     receiverId: string;
-    methodName: 'execute' | 'execute_admin';
+    methodName: 'execute' | 'execute_admin' | 'execute_session' | 'execute_app';
     args: Record<string, unknown>;
     deposit: NearAmount;
     gas: string;

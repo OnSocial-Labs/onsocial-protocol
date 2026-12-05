@@ -52,6 +52,38 @@ export type SessionContract = Extract<
   'core' | 'scarces' | 'rewards' | 'token'
 >;
 
+export const FIRST_PARTY_METHOD_NAMES = ['execute_session'] as const;
+export const COMMUNITY_APP_METHOD_NAMES = ['execute_app'] as const;
+
+/** Inner contract method for a session key. Explicit overrides win. */
+export function methodForSessionKey(
+  methodNames: readonly string[] | undefined,
+  explicit?: string
+): string {
+  if (explicit) return explicit;
+  if (methodNames?.includes('execute_session')) return 'execute_session';
+  if (methodNames?.includes('execute_app')) return 'execute_app';
+  return 'execute';
+}
+
+/**
+ * Wallet calls attach 1 yoctoNEAR on `execute` and `execute_admin` when the
+ * caller did not already attach a deposit. `execute_session` and `execute_app`
+ * stay at 0.
+ */
+export function walletProofDepositYocto(input: {
+  methodName: string;
+  depositYocto?: bigint | string;
+}): string {
+  const raw =
+    input.depositYocto === undefined ? '0' : input.depositYocto.toString();
+  if (raw !== '0') return raw;
+  if (input.methodName === 'execute' || input.methodName === 'execute_admin') {
+    return '1';
+  }
+  return raw;
+}
+
 /** Native FunctionCall access key limits. */
 export interface FunctionCallKeyLimits {
   allowanceYocto: string | null;
@@ -71,16 +103,11 @@ export interface BuildSessionGrantInput {
   level?: number;
   now?: number;
   /**
-   * Escape hatch — allow `execute_admin` in `functionCallKey.methodNames`.
+   * Escape hatch. By default an empty `methodNames` list (NEAR: every method
+   * on the receiver) and `execute_admin` are rejected. `execute_admin` is the
+   * 1 yocto wallet entry. An empty list can call it.
    *
-   * By default `buildSessionGrant` rejects this scope because admin actions
-   * (`set_permission`, `set_key_permission`) require FullAccess on the
-   * signing key (the contract enforces this in `execute_admin` via
-   * `requires_full_access()`). A FunctionCall key listing `execute_admin`
-   * is therefore always rejected by the runtime — useless and misleading.
-   *
-   * Set `true` only for tests or advanced flows where you understand the
-   * key cannot actually invoke admin entrypoints.
+   * Set `true` only for tests that intentionally build that key.
    */
   allowAdminMethodScope?: boolean;
 }
@@ -135,18 +162,26 @@ export function buildSessionGrant(
     throw new SessionScopeError(`Unknown contract ${input.contract}`);
   }
 
-  const methodNames = input.functionCallKey.methodNames ?? ['execute'];
+  const methodNames =
+    input.functionCallKey.methodNames ??
+    (input.contract === 'core'
+      ? [...COMMUNITY_APP_METHOD_NAMES]
+      : ['execute']);
   const allowanceYocto = input.functionCallKey.allowanceYocto;
 
-  if (!input.allowAdminMethodScope && methodNames.includes('execute_admin')) {
+  if (
+    !input.allowAdminMethodScope &&
+    (methodNames.length === 0 || methodNames.includes('execute_admin'))
+  ) {
     throw new SessionScopeError(
-      `Session FunctionCall keys cannot meaningfully scope to "execute_admin": ` +
-        `the contract gates that entrypoint with FullAccess, so the NEAR runtime ` +
-        `will reject any session-key call to it. Drop "execute_admin" from ` +
-        `methodNames and route admin actions through a wallet-signed transaction ` +
-        `(e.g. OnSocial { defaultBroadcast: { kind: 'wallet', signer } }), or ` +
-        `set { allowAdminMethodScope: true } if you really intend a non-functional ` +
-        `placeholder scope.`
+      methodNames.length === 0
+        ? `Session FunctionCall keys cannot use an empty methodNames list: ` +
+            `on NEAR that allows every method on the receiver, including execute_admin. ` +
+            `Name execute_session or execute_app instead.`
+        : `Session FunctionCall keys cannot list "execute_admin". That entry requires ` +
+            `a wallet key that can attach 1 yoctoNEAR. Route admin actions through ` +
+            `{ broadcast: { kind: 'wallet', signer } }, or set { allowAdminMethodScope: true } ` +
+            `only in a test.`
     );
   }
 
@@ -217,6 +252,11 @@ export interface SessionConfig {
   depositYocto?: string;
   /** True only when the delegate signer key is known to be FullAccess. */
   canAttachDeposit?: boolean;
+  /**
+   * Methods on the function-call access key. Omitted keys are treated as
+   * `['execute']` so an unmigrated session keeps calling `execute`.
+   */
+  methodNames?: readonly string[];
   /** Persist successful relay nonces into the session KeyStore. */
   persistence?: SessionPersistence;
 }
@@ -228,6 +268,7 @@ export class Session {
   readonly contractId: string;
   readonly key: SessionKey;
   readonly network: Network;
+  readonly methodNames: readonly string[];
 
   private nonce: number;
   private readonly defaultTtlMs: number;
@@ -248,6 +289,7 @@ export class Session {
     this.contract = cfg.contract;
     this.contractId = resolved;
     this.key = cfg.key;
+    this.methodNames = cfg.methodNames ?? ['execute'];
     this.persistence = cfg.persistence;
     this.gasTgas = cfg.gasTgas ?? 100;
     this.depositYocto = cfg.depositYocto ?? '0';
@@ -324,7 +366,11 @@ export class Session {
     targetAccount?: string;
     requestOptions?: Record<string, unknown>;
     maxBlockHeight: bigint | string;
-    /** Override the inner FunctionCall method. Defaults to `execute`. */
+    /**
+     * Override the inner FunctionCall method. When omitted, a key whose
+     * access key lists `execute_session` signs that method; every other key
+     * signs `execute`.
+     */
     methodName?: string;
     /** Override the inner FunctionCall attached deposit for this call. */
     depositYocto?: bigint | string;
@@ -347,7 +393,7 @@ export class Session {
 
     const inner: DelegateInnerAction = {
       type: 'FunctionCall',
-      methodName: opts.methodName ?? 'execute',
+      methodName: methodForSessionKey(this.methodNames, opts.methodName),
       args: new TextEncoder().encode(JSON.stringify({ request })),
       gas: BigInt(this.gasTgas) * 1_000_000_000_000n,
       deposit,

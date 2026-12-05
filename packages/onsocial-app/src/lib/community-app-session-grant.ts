@@ -1,5 +1,6 @@
 import type { NearWalletBase } from '@hot-labs/near-connect';
 import {
+  COMMUNITY_APP_METHOD_NAMES,
   buildSessionGrant,
   planToWalletTransactions,
   resolveContractId,
@@ -47,7 +48,7 @@ export async function grantCommunityAppSession(input: {
     path: communityAppSessionPath(input.appId),
     ttlMs: COMMUNITY_APP_SESSION_TTL_MS,
     functionCallKey: {
-      methodNames: ['execute'],
+      methodNames: [...COMMUNITY_APP_METHOD_NAMES],
       allowanceYocto: COMMUNITY_APP_SESSION_ALLOWANCE_YOCTO,
     },
     storageDepositYocto: '0',

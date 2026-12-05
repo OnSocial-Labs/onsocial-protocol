@@ -1,0 +1,97 @@
+//! Key gates for `execute_session` and `execute_app`.
+//!
+//! `has_account_permissions` is left alone; views share it. These checks run
+//! only at the write site.
+
+use crate::protocol::operation::is_account_grant_storage_root;
+use crate::protocol::Action;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyGate {
+    /// `execute` / `execute_admin`. Existing account-or-key rules.
+    Wallet,
+    /// First-party key. Own account minus the hard deny list. No key grant.
+    Session,
+    /// Community key. `apps/<id>/` only, via `has_permissions_for_key`.
+    App,
+}
+
+pub(crate) enum SessionActionGate {
+    Set,
+    /// Group actions that keep today's `can_write` checks inside their handlers.
+    GroupAction,
+    /// Wallet-only, or full-access.
+    Rejected,
+}
+
+pub(crate) fn session_action_gate(action: &Action) -> SessionActionGate {
+    match action {
+        Action::Set { .. } => SessionActionGate::Set,
+        Action::CreateProposal { .. }
+        | Action::VoteOnProposal { .. }
+        | Action::TransferGroupOwnership { .. }
+        | Action::SetGroupPrivacy { .. }
+        | Action::SetPermission { .. }
+        | Action::SetKeyPermission { .. } => SessionActionGate::Rejected,
+        Action::CreateGroup { .. }
+        | Action::JoinGroup { .. }
+        | Action::LeaveGroup { .. }
+        | Action::AddGroupMember { .. }
+        | Action::RemoveGroupMember { .. }
+        | Action::ApproveJoinRequest { .. }
+        | Action::RejectJoinRequest { .. }
+        | Action::CancelJoinRequest { .. }
+        | Action::BlacklistGroupMember { .. }
+        | Action::UnblacklistGroupMember { .. }
+        | Action::UpdateGroupMetadata { .. }
+        | Action::CancelProposal { .. }
+        | Action::ExpireProposal { .. } => SessionActionGate::GroupAction,
+    }
+}
+
+/// Hard deny for `execute_session`, matched on the account-relative path.
+///
+/// Case-insensitive. Never applied to `full_path()`. A single trailing slash
+/// is a normal subtree path.
+pub(crate) fn session_relative_path_denied(relative: &str) -> bool {
+    if relative.is_empty()
+        || relative.starts_with('/')
+        || relative.contains("//")
+        || relative.contains("..")
+    {
+        return true;
+    }
+
+    let trimmed = relative.strip_suffix('/').unwrap_or(relative);
+    if trimmed
+        .split('/')
+        .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return true;
+    }
+
+    let lower = relative.to_ascii_lowercase();
+    if lower.starts_with("profile/messaging_") {
+        return true;
+    }
+
+    is_exact_directory(&lower, "dm_device") || is_account_grant_storage_root(&lower)
+}
+
+/// `apps/<id>` or `apps/<id>/…`. `apps` and `apps/` are not an app scope.
+pub(crate) fn is_app_scoped_relative(relative: &str) -> bool {
+    let lower = relative.to_ascii_lowercase();
+    let trimmed = lower.strip_suffix('/').unwrap_or(lower.as_str());
+    let mut parts = trimmed.split('/');
+    let Some(root) = parts.next() else {
+        return false;
+    };
+    let Some(id) = parts.next() else {
+        return false;
+    };
+    root == "apps" && !id.is_empty()
+}
+
+fn is_exact_directory(lower: &str, directory: &str) -> bool {
+    lower == directory || lower.starts_with(&format!("{directory}/"))
+}

@@ -7,6 +7,7 @@ import {
   __resetLatestBlockCache,
   __resetSessionRelayQueues,
   composeAndSign,
+  signAndRelay,
   SessionRequiredError,
 } from './session-bridge.js';
 import {
@@ -38,10 +39,14 @@ function makeHttp(responses: Record<string, unknown>): HttpClient {
 }
 
 function makeSession(
-  opts: { supportsAttachedDeposit?: boolean } = {}
+  opts: {
+    supportsAttachedDeposit?: boolean;
+    methodNames?: readonly string[];
+  } = {}
 ): Session {
   return {
     supportsAttachedDeposit: opts.supportsAttachedDeposit ?? false,
+    methodNames: opts.methodNames,
     ensureNonceAboveAccessKeyFloor: vi.fn(),
     signComposeDelegate: vi.fn(async () => ({
       base64: 'BASE64_DELEGATE_BLOB',
@@ -91,6 +96,71 @@ describe('composeAndSign', () => {
       maxBlockHeight: 12345n + 1000n,
     });
     expect(session.ensureNonceAboveAccessKeyFloor).toHaveBeenCalledWith(12345n);
+  });
+
+  it('calls execute_session only when that session key permits it', async () => {
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'profile/name': 'Alice' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 10 },
+      '/relay/delegate': { txHash: 'tx_migrated' },
+    });
+    const migrated = makeSession({ methodNames: ['execute_session'] });
+    await composeAndSign(http, migrated, 'set', {}, 'social.set');
+    expect(migrated.signComposeDelegate).toHaveBeenCalledWith(
+      expect.objectContaining({ methodName: 'execute_session' })
+    );
+
+    const legacy = makeSession();
+    const legacyHttp = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'profile/name': 'Alice' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 10 },
+      '/relay/delegate': { txHash: 'tx_legacy' },
+    });
+    await composeAndSign(legacyHttp, legacy, 'set', {}, 'social.set');
+    const legacyCall = (
+      legacy.signComposeDelegate as unknown as { mock: { calls: unknown[][] } }
+    ).mock.calls[0]?.[0] as { methodName?: string };
+    expect(legacyCall.methodName).toBeUndefined();
+  });
+
+  it('rejects a relayed 1 yocto deposit from a function-call key', async () => {
+    const http = makeHttp({
+      '/relay/latest-block': { block_height: 1 },
+      '/relay/delegate': { txHash: 'nope' },
+    });
+    const session = makeSession();
+    await expect(
+      signAndRelay(
+        http,
+        session,
+        { type: 'set', data: { 'profile/name': 'Ada' } },
+        'core.onsocial.testnet',
+        'social.set',
+        { depositYocto: '1' }
+      )
+    ).rejects.toBeInstanceOf(NeedsWalletConfirmationError);
+  });
+
+  it('calls execute_app when that is the only method on the key', async () => {
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'apps/widget/item': '1' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 10 },
+      '/relay/delegate': { txHash: 'tx_app' },
+    });
+    const session = makeSession({ methodNames: ['execute_app'] });
+    await composeAndSign(http, session, 'set', {}, 'social.set');
+    expect(session.signComposeDelegate).toHaveBeenCalledWith(
+      expect.objectContaining({ methodName: 'execute_app' })
+    );
   });
 
   it('bumps the delegate nonce floor from latest block height before signing', async () => {
@@ -410,7 +480,7 @@ describe('composeAndSign — broadcast routing', () => {
             },
           },
           gas: '300000000000000',
-          deposit: '0',
+          deposit: '1',
         },
       ],
     });

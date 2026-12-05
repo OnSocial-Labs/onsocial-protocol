@@ -1,0 +1,428 @@
+//! `execute_session` (no grant), `execute_app` (apps grant), and the 1 yocto proof.
+
+#[cfg(test)]
+mod session_gate_tests {
+    use crate::domain::authz::session_gate::{
+        is_app_scoped_relative, session_relative_path_denied,
+    };
+    use crate::protocol::operation::is_account_grant_storage_root;
+    use crate::tests::test_utils::*;
+    use crate::{Action, Options, PublicKey, Request, SocialError};
+    use ed25519_dalek::SigningKey;
+    use near_sdk::json_types::U64;
+    use near_sdk::serde_json::json;
+    use near_sdk::test_utils::VMContextBuilder;
+    use near_sdk::{testing_env, AccountId, NearToken};
+    use std::str::FromStr;
+
+    const DEPOSIT: u128 = 10_000_000_000_000_000_000_000_000;
+    const WRITE: u8 = 1;
+
+    fn owner() -> AccountId {
+        test_account(0)
+    }
+
+    fn key_from_seed(seed: u8) -> PublicKey {
+        let signing = SigningKey::from_bytes(&[seed; 32]);
+        let encoded = bs58::encode(signing.verifying_key().to_bytes()).into_string();
+        PublicKey::from_str(&format!("ed25519:{encoded}")).expect("public key")
+    }
+
+    fn fund_platform_pool(contract: &mut crate::Contract, donor: &AccountId) {
+        let mut event_batch = crate::events::EventBatch::new();
+        contract
+            .platform
+            .platform_pool_deposit_internal(
+                NearToken::from_near(1).as_yoctonear(),
+                donor,
+                &mut event_batch,
+            )
+            .unwrap();
+    }
+
+    fn with_deposit(account: &AccountId, deposit: u128) {
+        testing_env!(get_context_with_deposit(account.clone(), deposit).build());
+    }
+
+    fn as_key(account: &AccountId, public_key: &PublicKey, deposit: u128) {
+        let mut builder = get_context_with_deposit(account.clone(), deposit);
+        builder.signer_account_pk(public_key.clone());
+        builder.block_timestamp(TEST_BASE_TIMESTAMP);
+        testing_env!(builder.build());
+    }
+
+    fn zero_deposit(account: &AccountId) {
+        let mut builder = VMContextBuilder::new();
+        builder
+            .predecessor_account_id(account.clone())
+            .signer_account_id(account.clone())
+            .attached_deposit(NearToken::from_yoctonear(0))
+            .block_timestamp(TEST_BASE_TIMESTAMP);
+        testing_env!(builder.build());
+    }
+
+    fn grant_key(
+        contract: &mut crate::Contract,
+        account: &AccountId,
+        public_key: PublicKey,
+        path: &str,
+        expires_at: Option<U64>,
+    ) {
+        with_deposit(account, 1);
+        contract
+            .execute_admin(Request {
+                target_account: Some(account.clone()),
+                action: Action::SetKeyPermission {
+                    public_key,
+                    path: path.to_string(),
+                    level: WRITE,
+                    expires_at,
+                },
+                options: Some(Options::default()),
+            })
+            .expect("set_key_permission");
+    }
+
+    fn set_data(path: &str, value: &str) -> Request {
+        set_request(json!({ path: value }))
+    }
+
+    fn assert_invalid(err: SocialError) {
+        assert!(
+            matches!(err, SocialError::InvalidInput(_)),
+            "expected invalid input, got {err:?}"
+        );
+    }
+
+    fn assert_denied(err: SocialError) {
+        assert!(
+            matches!(err, SocialError::PermissionDenied(_, _)),
+            "expected permission denied, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn grant_storage_roots_are_rejected_for_every_execute_entry() {
+        let mut contract = init_live_contract();
+        let alice = owner();
+        with_deposit(&alice, DEPOSIT);
+        let prefixed = format!("{alice}/permissions/secret");
+        let keys = [
+            "permissions/",
+            "Permissions/Foo",
+            "key_permissions/",
+            "Key_Permissions/k",
+            prefixed.as_str(),
+        ];
+        for key in keys {
+            assert_invalid(contract.execute(set_data(key, "x")).unwrap_err());
+            assert_invalid(contract.execute_session(set_data(key, "x")).unwrap_err());
+            assert_invalid(contract.execute_app(set_data(key, "x")).unwrap_err());
+        }
+    }
+
+    #[test]
+    fn grant_root_prefix_tricks_stay_writable_on_execute() {
+        let mut contract = init_live_contract();
+        let alice = owner();
+        with_deposit(&alice, DEPOSIT);
+        contract
+            .execute(set_data("permissions_extra/note", "ok"))
+            .expect("permissions_extra is not the grant root");
+        contract
+            .execute(set_data("key_permissions_extra/note", "ok"))
+            .expect("key_permissions_extra is not the grant root");
+    }
+
+    #[test]
+    fn grant_apis_still_work_and_survive_a_datapath_tombstone() {
+        let alice = owner();
+        let bob = test_account(1);
+        let mut contract = init_live_contract();
+        with_deposit(&alice, 1);
+        fund_platform_pool(&mut contract, &alice);
+
+        let public_key = key_from_seed(1);
+        grant_key(
+            &mut contract,
+            &alice,
+            public_key.clone(),
+            "apps/widget/",
+            Some(U64(0)),
+        );
+        let covered = format!("{alice}/apps/widget/item");
+        assert!(contract.has_key_permission(alice.clone(), public_key, covered, WRITE));
+
+        with_deposit(&alice, DEPOSIT);
+        assert_invalid(
+            contract
+                .execute(set_data("key_permissions/ed25519:abc", "null"))
+                .unwrap_err(),
+        );
+
+        with_deposit(&alice, 1);
+        contract
+            .execute_admin(set_request(json!({
+                "permission/grant": {
+                    "grantee": bob.to_string(),
+                    "path": "profile/",
+                    "level": WRITE
+                }
+            })))
+            .expect("permission/grant");
+        assert!(contract.has_permission(
+            alice.clone(),
+            bob.clone(),
+            format!("{alice}/profile/"),
+            WRITE
+        ));
+        assert_invalid(
+            contract
+                .execute(set_data(&format!("permissions/{bob}/profile/"), "gone"))
+                .unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn execute_and_execute_admin_reject_zero_deposit() {
+        let mut contract = init_live_contract();
+        let alice = owner();
+        zero_deposit(&alice);
+        assert_invalid(
+            contract
+                .execute(set_data("profile/name", "Ada"))
+                .unwrap_err(),
+        );
+        assert_invalid(
+            contract
+                .execute_admin(set_request(json!({
+                    "permission/grant": {
+                        "grantee": alice.to_string(),
+                        "path": "profile/",
+                        "level": WRITE
+                    }
+                })))
+                .unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn execute_session_writes_own_account_without_a_grant() {
+        let mut contract = init_live_contract();
+        let alice = owner();
+        with_deposit(&alice, DEPOSIT);
+        contract
+            .execute_session(set_data("profile/name", "Ada"))
+            .expect("first-party key needs no grant");
+        assert_denied(
+            contract
+                .execute_session(set_data("profile/messaging_keys", "x"))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_session(set_data("Profile/Messaging_Keys", "x"))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_session(set_data("dm_device/phone", "x"))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_session(set_data("DM_DEVICE/", "x"))
+                .unwrap_err(),
+        );
+        contract
+            .execute_session(set_data("profile/messaging", "plain"))
+            .expect("profile/messaging without the underscore suffix is allowed");
+        contract
+            .execute_session(set_data("dm_device_keys/phone", "plain"))
+            .expect("dm_device_keys is not dm_device");
+    }
+
+    #[test]
+    fn execute_session_refuses_wallet_only_actions() {
+        let mut contract = init_live_contract();
+        let alice = owner();
+        zero_deposit(&alice);
+        let bob = test_account(1);
+        let refused = [
+            Request {
+                target_account: None,
+                action: Action::CreateProposal {
+                    group_id: "guild1".into(),
+                    proposal_type: "text".into(),
+                    changes: json!({}),
+                    auto_vote: None,
+                    description: None,
+                },
+                options: None,
+            },
+            Request {
+                target_account: None,
+                action: Action::VoteOnProposal {
+                    group_id: "guild1".into(),
+                    proposal_id: "1".into(),
+                    approve: true,
+                },
+                options: None,
+            },
+            Request {
+                target_account: None,
+                action: Action::TransferGroupOwnership {
+                    group_id: "guild1".into(),
+                    new_owner: bob,
+                    remove_old_owner: None,
+                },
+                options: None,
+            },
+            Request {
+                target_account: None,
+                action: Action::SetGroupPrivacy {
+                    group_id: "guild1".into(),
+                    is_private: true,
+                },
+                options: None,
+            },
+        ];
+        for request in refused {
+            let err = contract.execute_session(request).unwrap_err();
+            assert!(
+                err.to_string().contains("session_action") || err.to_string().contains("admin"),
+                "{err}"
+            );
+        }
+        assert_denied(
+            contract
+                .execute_session(Request {
+                    target_account: None,
+                    action: Action::SetKeyPermission {
+                        public_key: key_from_seed(2),
+                        path: "profile/".into(),
+                        level: WRITE,
+                        expires_at: None,
+                    },
+                    options: None,
+                })
+                .unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn execute_session_owner_posts_in_a_group_without_a_grant() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        with_deposit(&alice, DEPOSIT);
+        contract
+            .execute(create_group_request(
+                "guild1".into(),
+                json!({ "is_private": false }),
+            ))
+            .expect("create guild");
+        zero_deposit(&alice);
+        contract
+            .execute_session(set_request(json!({
+                "groups/guild1/content/post/1": { "body": "hello" }
+            })))
+            .expect("owner posts with no key grant");
+    }
+
+    #[test]
+    fn execute_app_is_set_only_under_a_live_apps_grant() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        with_deposit(&alice, 1);
+        fund_platform_pool(&mut contract, &alice);
+        let app_key = key_from_seed(4);
+        grant_key(
+            &mut contract,
+            &alice,
+            app_key.clone(),
+            "apps/widget/",
+            Some(U64(0)),
+        );
+
+        as_key(&alice, &app_key, 0);
+        contract
+            .execute_app(set_data("apps/widget/item", "ok"))
+            .expect("live apps grant covers the path");
+        assert_denied(
+            contract
+                .execute_app(set_data("profile/name", "no"))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_app(set_data("apps/other/item", "no"))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_app(set_request(json!({
+                    "groups/guild1/content/post/1": { "body": "no" }
+                })))
+                .unwrap_err(),
+        );
+        let join = contract.execute_app(Request {
+            target_account: None,
+            action: Action::JoinGroup {
+                group_id: "guild1".into(),
+            },
+            options: None,
+        });
+        assert!(join.unwrap_err().to_string().contains("app_action"));
+
+        let expired = key_from_seed(5);
+        grant_key(
+            &mut contract,
+            &alice,
+            expired.clone(),
+            "apps/widget/",
+            Some(U64(1)),
+        );
+        as_key(&alice, &expired, 0);
+        assert_denied(
+            contract
+                .execute_app(set_data("apps/widget/item", "late"))
+                .unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn session_relative_matcher_covers_case_slash_and_prefix_tricks() {
+        for path in [
+            "profile/messaging_keys",
+            "Profile/Messaging_Keys/",
+            "dm_device/x",
+            "DM_DEVICE/",
+            "permissions/foo",
+            "key_permissions/",
+            "dm_device//secret",
+            "profile/../name",
+            "",
+        ] {
+            assert!(session_relative_path_denied(path), "deny {path:?}");
+        }
+        for path in [
+            "profile/name",
+            "profile/messaging",
+            "profile/messaging/",
+            "dm_device_keys/x",
+            "permissions_extra/note",
+            "apps/widget/item",
+        ] {
+            assert!(!session_relative_path_denied(path), "allow {path:?}");
+        }
+        assert!(is_app_scoped_relative("apps/widget/item"));
+        assert!(is_app_scoped_relative("Apps/Widget"));
+        assert!(!is_app_scoped_relative("apps"));
+        assert!(!is_app_scoped_relative("apps/"));
+        assert!(!is_app_scoped_relative("profile/name"));
+        assert!(is_account_grant_storage_root("Permissions/Foo"));
+        assert!(!is_account_grant_storage_root(
+            "alice.near/permissions/secret"
+        ));
+    }
+}

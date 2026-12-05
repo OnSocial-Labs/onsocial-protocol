@@ -419,10 +419,10 @@ async fn test_full_session_key_flow_deposit_then_operate_without_wallet() -> any
     );
 
     // 3d. Attempt to grant key permission via execute_admin using the session key.
-    //     This MUST be rejected at the NEAR protocol level: the session FCAK was
-    //     provisioned with `method_names = ["execute"]`, so any call targeting
-    //     `execute_admin` is invalid (NEP-413 access-key check). This is the
-    //     core privilege-separation guarantee for the gasless architecture.
+    //     The runtime rejects it: this function-call key lists only `execute`,
+    //     so it cannot call `execute_admin`. A key with `[]` (every method) or
+    //     `['execute_admin']` is also not a wallet proof. `execute_admin`
+    //     requires an attached deposit, which a function-call key cannot attach.
     let res = alice_session
         .call(contract.id(), "execute_admin")
         .args_json(json!({

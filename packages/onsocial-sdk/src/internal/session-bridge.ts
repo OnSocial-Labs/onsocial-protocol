@@ -7,6 +7,8 @@ import {
 } from './http.js';
 import {
   NeedsWalletConfirmationError,
+  methodForSessionKey,
+  walletProofDepositYocto,
   type Session,
 } from '../advanced/session.js';
 import type {
@@ -297,7 +299,13 @@ async function relayDelegateOnce<T>(
         ...(opts?.requestOptions !== undefined && {
           requestOptions: opts.requestOptions,
         }),
-        ...(opts?.methodName !== undefined && { methodName: opts.methodName }),
+        ...(() => {
+          const methodName = methodForSessionKey(
+            session.methodNames,
+            opts?.methodName
+          );
+          return methodName === 'execute' ? {} : { methodName };
+        })(),
         ...(opts?.depositYocto !== undefined && {
           depositYocto: opts.depositYocto,
         }),
@@ -486,7 +494,10 @@ export async function broadcastViaWalletBatch(
       methodName: call.methodName ?? 'execute',
       args: { request },
       gas: String(target.gas ?? DEFAULT_FUNCTION_CALL_GAS),
-      deposit: String(call.depositYocto ?? target.deposit ?? '0'),
+      deposit: walletProofDepositYocto({
+        methodName: call.methodName ?? 'execute',
+        depositYocto: call.depositYocto ?? target.deposit,
+      }),
     };
   });
 
