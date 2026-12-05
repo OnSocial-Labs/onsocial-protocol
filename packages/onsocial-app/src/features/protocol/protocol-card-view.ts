@@ -489,13 +489,14 @@ function getVotingPoolSize(
 
 function getEligibleVotersForProposal(
   role: ProtocolDaoRole | null,
-  proposal: ProtocolDaoProposal | null,
-  votingClosed = false
+  proposal: ProtocolDaoProposal | null
 ): string[] {
   const membership = readMembershipProposalMemberId(proposal);
+  // Past-period InProgress is still open on chain. Keep every live guardian,
+  // including people who have not voted. Only a terminal chain status may
+  // fall back to the ballots on record.
   const terminal =
-    proposal &&
-    (isTerminalProtocolProposalStatus(proposal.status) || votingClosed);
+    proposal != null && isTerminalProtocolProposalStatus(proposal.status);
 
   if (terminal && membership && role) {
     const members = getGroupMembers(role);
@@ -657,6 +658,12 @@ function resolveVoteTimePoolSize(
   // Pruned Removed stubs often lack a freeze until policy hydrates. Use the
   // effective council size (live or snapshot) — never collapse to votes cast.
   if (proposalKindKey(proposal) === 'Removed') {
+    return currentPoolSize;
+  }
+
+  // A stored InProgress proposal keeps the live council after the period
+  // ends. Shrinking the pool to ballots already cast invents a 1/1 rule.
+  if (proposal.status === 'InProgress') {
     return currentPoolSize;
   }
 
@@ -902,6 +909,8 @@ export function deriveProtocolProposalView(opts: {
     rejects: number;
     removes: number;
   };
+  /** InProgress with no resolvable RoleWeight rule. Never invent n/n. */
+  thresholdUnknown: boolean;
   roleName: string | null;
 } {
   const { application, accountId, daoPolicy } = opts;
@@ -1015,11 +1024,7 @@ export function deriveProtocolProposalView(opts: {
   const approveVotes = voteTallies.approvals;
   const rejectVotes = voteTallies.rejects;
   const removeVotes = voteTallies.removes;
-  const eligibleVoters = getEligibleVotersForProposal(
-    votingRole,
-    proposal,
-    votingClosed
-  );
+  const eligibleVoters = getEligibleVotersForProposal(votingRole, proposal);
   const votingProgress = getVotingProgress(
     votingRole,
     effectiveDaoPolicy,
@@ -1069,7 +1074,11 @@ export function deriveProtocolProposalView(opts: {
     description,
     actionBadge,
     status,
-    statusLabel: votesIn ? 'Votes in' : statusLabel(effectiveStatus),
+    statusLabel: votesIn
+      ? 'Votes in'
+      : status === 'InProgress' && expired
+        ? 'Voting ended, awaiting finalize'
+        : statusLabel(effectiveStatus),
     statusTone: votesIn ? 'approved' : statusTone(status, expired),
     targetAccount: removedFromChain
       ? null
@@ -1106,6 +1115,8 @@ export function deriveProtocolProposalView(opts: {
     voteEntries,
     eligibleVoters,
     votingProgress,
+    thresholdUnknown:
+      status === 'InProgress' && votingProgress.threshold == null,
     roleName: viewerRole?.name?.trim() || votingRole?.name?.trim() || null,
   };
 }
