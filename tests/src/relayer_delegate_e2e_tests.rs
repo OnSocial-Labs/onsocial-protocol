@@ -622,14 +622,6 @@ async fn relayed_execute_app_auth_writes_and_refuses() -> Result<()> {
     let request_json = serde_json::to_string(&json!({
         "action": { "type": "set", "data": { "apps/widget/item": "relayed" } }
     }))?;
-    let good = crate::execute_app_auth::signed_execute_app_args(
-        &ws_secret,
-        contract.id().as_str(),
-        alice.id().as_str(),
-        "widget",
-        &request_json,
-        1,
-    );
     let lane = DelegateLane {
         router: &router,
         signer: &session_signer,
@@ -638,9 +630,46 @@ async fn relayed_execute_app_auth_writes_and_refuses() -> Result<()> {
         public_key: &session_pk,
         state: &state,
     };
+    let expired = crate::execute_app_auth::signed_execute_app_args_at(
+        &ws_secret,
+        contract.id().as_str(),
+        alice.id().as_str(),
+        "widget",
+        &request_json,
+        1,
+        1,
+    );
+    let expired_body = post_delegate(&lane, delegate_nonce, &expired).await?;
+    delegate_nonce += 1;
+    assert_chain_refused(&state, &relayer_id, &expired_body, "app auth expired").await?;
+    let untouched: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": "apps/widget/item",
+            "account_id": alice.id().to_string()
+        }))
+        .await?
+        .json()?;
+    assert!(
+        untouched.get("value").is_none_or(|value| value.is_null()),
+        "expired relay must not write: {untouched}"
+    );
+
+    let good = crate::execute_app_auth::signed_execute_app_args(
+        &ws_secret,
+        contract.id().as_str(),
+        alice.id().as_str(),
+        "widget",
+        &request_json,
+        1,
+    );
     let good_body = post_delegate(&lane, delegate_nonce, &good).await?;
     delegate_nonce += 1;
-    assert_eq!(good_body["success"].as_bool(), Some(true), "{good_body}");
+    assert_eq!(
+        good_body["success"].as_bool(),
+        Some(true),
+        "same nonce after an expired relay must still write: {good_body}"
+    );
     let stored: serde_json::Value = contract
         .view("get_one")
         .args_json(json!({

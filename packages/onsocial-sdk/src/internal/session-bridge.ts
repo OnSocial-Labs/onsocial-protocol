@@ -1,6 +1,7 @@
 // Compose-to-delegate relay helpers.
 
 import {
+  RelayExecutionError,
   executionFailureMessage,
   readRelayTxHash,
   type HttpClient,
@@ -305,7 +306,9 @@ async function relayDelegateOnce<T>(
     expiresAt?: string;
   }
 ): Promise<T> {
-  let retried = false;
+  let nonceRetried = false;
+  let expiryRetried = false;
+  const methodName = methodForSessionKey(session.methodNames, opts?.methodName);
 
   while (true) {
     try {
@@ -324,34 +327,82 @@ async function relayDelegateOnce<T>(
         ...(opts?.requestOptions !== undefined && {
           requestOptions: opts.requestOptions,
         }),
-        ...(() => {
-          const methodName = methodForSessionKey(
-            session.methodNames,
-            opts?.methodName
-          );
-          return methodName === 'execute' ? {} : { methodName };
-        })(),
+        ...(methodName === 'execute' ? {} : { methodName }),
         ...(opts?.depositYocto !== undefined && {
           depositYocto: opts.depositYocto,
         }),
-        ...(opts?.expiresAt !== undefined && { expiresAt: opts.expiresAt }),
+        ...(!expiryRetried && opts?.expiresAt !== undefined
+          ? { expiresAt: opts.expiresAt }
+          : {}),
       });
 
       const result = await postSignedDelegate<T>(http, base64, opts);
+      if (methodName === 'execute_app' && isAppAuthExpiredRefusal(result)) {
+        if (!expiryRetried) {
+          expiryRetried = true;
+          continue;
+        }
+        throw appAuthExpiredError(result);
+      }
       await session.persistRelayNonce?.(nonce);
       return result;
     } catch (error) {
-      if (!retried && isDelegateNonceError(error)) {
-        retried = true;
+      if (!nonceRetried && isDelegateNonceError(error)) {
+        nonceRetried = true;
         await resyncSessionDelegateNonce(session, error, {
           network: opts?.network ?? session.network,
           accessKeyNonceProvider: opts?.accessKeyNonceProvider,
         });
         continue;
       }
+      if (
+        methodName === 'execute_app' &&
+        !expiryRetried &&
+        isAppAuthExpiredRefusal(error)
+      ) {
+        expiryRetried = true;
+        continue;
+      }
       throw error;
     }
   }
+}
+
+/** True only for the contract's expiry string. A bare unreachable trap is not a match. */
+function isAppAuthExpiredRefusal(value: unknown): boolean {
+  return refusalText(value).includes('app auth expired');
+}
+
+function refusalText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value instanceof RelayExecutionError) {
+    return `${value.message}\n${JSON.stringify(value.raw ?? {})}`;
+  }
+  if (value instanceof Error) return value.message;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return '';
+  }
+}
+
+function appAuthExpiredError(value: unknown): Error {
+  if (value instanceof Error) return value;
+  const record =
+    value && typeof value === 'object'
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const message =
+    record && typeof record.error === 'string'
+      ? record.error
+      : 'app auth expired';
+  const txHash =
+    record && typeof record.txHash === 'string'
+      ? record.txHash
+      : record && typeof record.tx_hash === 'string'
+        ? record.tx_hash
+        : undefined;
+  return new RelayExecutionError(message, txHash, value);
 }
 
 async function postSignedDelegate<T>(
@@ -472,31 +523,50 @@ async function broadcastExecuteAppViaWallet(
   if (opts?.requestOptions !== undefined) {
     request.options = opts.requestOptions;
   }
-  const args = await session.signExecuteAppArgs(
-    JSON.stringify(request),
-    opts?.expiresAt
-  );
-  const result = await target.signer({
-    receiverId: targetContract,
-    actions: [
-      {
-        type: 'FunctionCall' as const,
-        methodName: 'execute_app',
-        args,
-        gas: String(target.gas ?? DEFAULT_FUNCTION_CALL_GAS),
-        deposit: walletProofDepositYocto({
-          methodName: 'execute_app',
-          depositYocto: opts?.depositYocto ?? target.deposit,
-          receiverId: targetContract,
-        }),
-      },
-    ],
-  });
-  const failure = executionFailureMessage(result);
-  if (failure) throw new Error(failure);
-  const txHash = readRelayTxHash(result);
-  if (!txHash) throw new Error('Transaction did not send.');
-  return { txHash, ok: true, raw: result };
+  let expiresAt = opts?.expiresAt;
+  let expiryRetried = false;
+  while (true) {
+    const args = await session.signExecuteAppArgs(
+      JSON.stringify(request),
+      expiresAt
+    );
+    let result: unknown;
+    try {
+      result = await target.signer({
+        receiverId: targetContract,
+        actions: [
+          {
+            type: 'FunctionCall' as const,
+            methodName: 'execute_app',
+            args,
+            gas: String(target.gas ?? DEFAULT_FUNCTION_CALL_GAS),
+            deposit: walletProofDepositYocto({
+              methodName: 'execute_app',
+              depositYocto: opts?.depositYocto ?? target.deposit,
+              receiverId: targetContract,
+            }),
+          },
+        ],
+      });
+    } catch (error) {
+      if (!expiryRetried && isAppAuthExpiredRefusal(error)) {
+        expiryRetried = true;
+        expiresAt = undefined;
+        continue;
+      }
+      throw error;
+    }
+    if (!expiryRetried && isAppAuthExpiredRefusal(result)) {
+      expiryRetried = true;
+      expiresAt = undefined;
+      continue;
+    }
+    const failure = executionFailureMessage(result);
+    if (failure) throw new Error(failure);
+    const txHash = readRelayTxHash(result);
+    if (!txHash) throw new Error('Transaction did not send.');
+    return { txHash, ok: true, raw: result };
+  }
 }
 
 async function broadcastViaWallet(

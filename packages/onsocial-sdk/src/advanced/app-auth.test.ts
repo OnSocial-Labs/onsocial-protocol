@@ -17,6 +17,7 @@ describe('execute_app auth', () => {
   it('defaults expires_at to nanoseconds, not milliseconds', () => {
     const nowMs = 1_700_000_000_000;
     const expiresAt = defaultAppAuthExpiresAt(nowMs);
+    expect(APP_AUTH_TTL_NS).toBe(15n * 60n * 1_000_000_000n);
     expect(typeof expiresAt).toBe('string');
     expect(expiresAt).toBe(
       (BigInt(nowMs) * 1_000_000n + APP_AUTH_TTL_NS).toString()

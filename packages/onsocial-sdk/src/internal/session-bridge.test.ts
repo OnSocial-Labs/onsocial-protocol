@@ -10,11 +10,9 @@ import {
   signAndRelay,
   SessionRequiredError,
 } from './session-bridge.js';
-import {
-  NeedsWalletConfirmationError,
-  type Session,
-} from '../advanced/session.js';
-import type { HttpClient } from './http.js';
+import { NeedsWalletConfirmationError, Session } from '../advanced/session.js';
+import { RelayExecutionError, type HttpClient } from './http.js';
+import type { SessionKey } from '../advanced/session-key.js';
 
 beforeEach(() => {
   __resetLatestBlockCache();
@@ -35,6 +33,54 @@ function makeHttp(responses: Record<string, unknown>): HttpClient {
       }
       return responses[path];
     }),
+  } as unknown as HttpClient;
+}
+
+function appSession(): {
+  session: Session;
+  proofs: { nonce: number; expires_at: string }[];
+} {
+  const proofs: { nonce: number; expires_at: string }[] = [];
+  const key: SessionKey = {
+    publicKey: 'ed25519:AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9',
+    sign: async () => new Uint8Array(64),
+  };
+  const session = new Session({
+    network: 'testnet',
+    accountId: 'alice.testnet',
+    contract: 'core',
+    key,
+    methodNames: ['execute_app'],
+    appId: 'widget',
+  });
+  const sign = session.signExecuteAppArgs.bind(session);
+  session.signExecuteAppArgs = async (requestJson, expiresAt) => {
+    const signed = await sign(requestJson, expiresAt);
+    proofs.push({
+      nonce: signed.app_auth.nonce,
+      expires_at: signed.app_auth.expires_at,
+    });
+    return signed;
+  };
+  return { session, proofs };
+}
+
+function relayHttp(delegate: () => unknown): HttpClient {
+  return {
+    get: async (path: string) => {
+      if (path === '/relay/latest-block') return { block_height: 10 };
+      throw new Error(`unexpected GET ${path}`);
+    },
+    post: async (path: string) => {
+      if (path === '/compose/prepare/set') {
+        return {
+          action: { type: 'set', data: { 'apps/widget/item': '1' } },
+          target_account: 'core.onsocial.testnet',
+        };
+      }
+      if (path.startsWith('/relay/delegate')) return delegate();
+      throw new Error(`unexpected POST ${path}`);
+    },
   } as unknown as HttpClient;
 }
 
@@ -169,6 +215,85 @@ describe('composeAndSign', () => {
         expiresAt: '1700000300000000000',
       })
     );
+  });
+
+  it('retries execute_app once when the refusal is app auth expired', async () => {
+    const { session, proofs } = appSession();
+    let calls = 0;
+    const http = relayHttp(() => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          success: false,
+          status: 'failure',
+          error: 'app auth expired',
+          tx_hash: 'tx_old',
+        };
+      }
+      return { txHash: 'tx_fresh' };
+    });
+    const result = await composeAndSign(
+      http,
+      session,
+      'set',
+      {},
+      'social.set',
+      { expiresAt: '1' }
+    );
+    expect(result.txHash).toBe('tx_fresh');
+    expect(proofs).toHaveLength(2);
+    expect(proofs[0]?.nonce).not.toBe(proofs[1]?.nonce);
+    expect(proofs[0]?.expires_at).toBe('1');
+    expect(proofs[1]?.expires_at).not.toBe(proofs[0]?.expires_at);
+  });
+
+  it('surfaces a second app auth expired refusal', async () => {
+    const { session, proofs } = appSession();
+    const http = relayHttp(() => ({
+      success: false,
+      status: 'failure',
+      error: 'app auth expired',
+    }));
+    await expect(
+      composeAndSign(http, session, 'set', {}, 'social.set', {
+        expiresAt: '1',
+      })
+    ).rejects.toBeInstanceOf(RelayExecutionError);
+    expect(proofs).toHaveLength(2);
+  });
+
+  it('does not retry execute_app on another refusal or a bare unreachable trap', async () => {
+    const other = appSession();
+    const otherHttp = relayHttp(() => ({
+      success: false,
+      error: 'invalid app signature',
+    }));
+    const otherResult = await composeAndSign(
+      otherHttp,
+      other.session,
+      'set',
+      {},
+      'social.set'
+    );
+    expect(otherResult).toMatchObject({ error: 'invalid app signature' });
+    expect(other.proofs).toHaveLength(1);
+
+    const trapped = appSession();
+    const trappedHttp = relayHttp(() => ({
+      success: false,
+      error: 'WebAssembly trap: An unreachable opcode was executed.',
+    }));
+    const trappedResult = await composeAndSign(
+      trappedHttp,
+      trapped.session,
+      'set',
+      {},
+      'social.set'
+    );
+    expect(trappedResult).toMatchObject({
+      error: 'WebAssembly trap: An unreachable opcode was executed.',
+    });
+    expect(trapped.proofs).toHaveLength(1);
   });
 
   it('calls execute_app when that is the only method on the key', async () => {

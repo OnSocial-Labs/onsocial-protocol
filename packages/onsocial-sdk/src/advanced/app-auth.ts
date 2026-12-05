@@ -4,8 +4,8 @@ import type { SignerFn } from './session-key.js';
 
 export const EXECUTE_APP_DOMAIN = 'onsocial:execute_app:v1';
 
-/** Default proof lifetime: 5 minutes, in nanoseconds. */
-export const APP_AUTH_TTL_NS = 5n * 60n * 1_000_000_000n;
+/** Default proof lifetime: 15 minutes, in nanoseconds. */
+export const APP_AUTH_TTL_NS = 15n * 60n * 1_000_000_000n;
 
 export interface AppAuth {
   public_key: string;
@@ -16,7 +16,7 @@ export interface AppAuth {
   expires_at: string;
 }
 
-/** `nowMs` (milliseconds) converted to nanoseconds, plus the 5-minute ttl. */
+/** `nowMs` (milliseconds) converted to nanoseconds, plus the 15-minute ttl. */
 export function defaultAppAuthExpiresAt(nowMs = Date.now()): string {
   return (BigInt(nowMs) * 1_000_000n + APP_AUTH_TTL_NS).toString();
 }
