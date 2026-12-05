@@ -70,7 +70,8 @@ describe('grantCommunityAppSession', () => {
       'execute_app',
     ]);
     const grant = call.transactions[1]?.actions.find(
-      (action) => action.params?.args?.request?.action?.type === 'set_key_permission'
+      (action) =>
+        action.params?.args?.request?.action?.type === 'set_key_permission'
     );
     expect(grant?.params?.methodName).toBe('execute_admin');
     expect(grant?.params?.deposit).toBe('1');

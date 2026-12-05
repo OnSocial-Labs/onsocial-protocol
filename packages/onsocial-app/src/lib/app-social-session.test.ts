@@ -18,15 +18,15 @@ describe('classifyStoredSessionLifecycle', () => {
   });
 
   it('returns active when no expiry is set', () => {
-    expect(classifyStoredSessionLifecycle({ expiresAtMs: undefined }, now)).toBe(
-      'active'
-    );
+    expect(
+      classifyStoredSessionLifecycle({ expiresAtMs: undefined }, now)
+    ).toBe('active');
   });
 
   it('returns expired when expiry is in the past', () => {
-    expect(
-      classifyStoredSessionLifecycle({ expiresAtMs: now - 1 }, now)
-    ).toBe('expired');
+    expect(classifyStoredSessionLifecycle({ expiresAtMs: now - 1 }, now)).toBe(
+      'expired'
+    );
   });
 });
 

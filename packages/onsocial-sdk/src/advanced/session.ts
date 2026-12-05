@@ -164,9 +164,7 @@ export function buildSessionGrant(
 
   const methodNames =
     input.functionCallKey.methodNames ??
-    (input.contract === 'core'
-      ? [...COMMUNITY_APP_METHOD_NAMES]
-      : ['execute']);
+    (input.contract === 'core' ? [...COMMUNITY_APP_METHOD_NAMES] : ['execute']);
   const allowanceYocto = input.functionCallKey.allowanceYocto;
 
   if (
@@ -176,12 +174,12 @@ export function buildSessionGrant(
     throw new SessionScopeError(
       methodNames.length === 0
         ? `Session FunctionCall keys cannot use an empty methodNames list: ` +
-            `on NEAR that allows every method on the receiver, including execute_admin. ` +
-            `Name execute_session or execute_app instead.`
+          `on NEAR that allows every method on the receiver, including execute_admin. ` +
+          `Name execute_session or execute_app instead.`
         : `Session FunctionCall keys cannot list "execute_admin". That entry requires ` +
-            `a wallet key that can attach 1 yoctoNEAR. Route admin actions through ` +
-            `{ broadcast: { kind: 'wallet', signer } }, or set { allowAdminMethodScope: true } ` +
-            `only in a test.`
+          `a wallet key that can attach 1 yoctoNEAR. Route admin actions through ` +
+          `{ broadcast: { kind: 'wallet', signer } }, or set { allowAdminMethodScope: true } ` +
+          `only in a test.`
     );
   }
 

@@ -152,7 +152,10 @@ describe('buildSessionGrant — core (path + ttl)', () => {
     expect(() =>
       buildSessionGrant({
         ...base,
-        functionCallKey: { allowanceYocto: '0', methodNames: ['execute_admin'] },
+        functionCallKey: {
+          allowanceYocto: '0',
+          methodNames: ['execute_admin'],
+        },
       })
     ).toThrow(SessionScopeError);
   });
