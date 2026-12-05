@@ -3,6 +3,8 @@ import { ThreadSummaryCache } from '../../src/services/summaries/thread-summary-
 import {
   NearAiTimeoutError,
   THREAD_SUMMARY_REPLY_CAP,
+  THREAD_SUMMARY_WORD_CAP,
+  THREAD_SUMMARY_WORD_LIMIT,
   audienceTokens,
   buildSummaryMessages,
   isPublicPersonalPost,
@@ -207,17 +209,82 @@ describe('parseSummaryBullets', () => {
     expect(parsed.bullets[1]?.author).toBe('cara.near');
   });
 
-  it('caps each bullet at 20 words', () => {
-    const words = Array.from({ length: 24 }, (_, index) => `w${index}`).join(
-      ' '
-    );
+  it('keeps a 25-word point whole', () => {
+    const text =
+      'The group agreed to ship the public thread summary on Friday now after Cara said the date was too soon for a careful review today.';
+    expect(text.split(' ')).toHaveLength(25);
+    expect(text.split(' ').length).toBeGreaterThan(THREAD_SUMMARY_WORD_LIMIT);
     const parsed = parseSummaryBullets(
-      JSON.stringify({ bullets: [{ text: words, replyId: 'r1' }] }),
+      JSON.stringify({ bullets: [{ text, replyId: 'r1' }] }),
       posts
     );
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.bullets[0]?.text.split(' ')).toHaveLength(20);
+    expect(parsed.bullets).toHaveLength(1);
+    expect(parsed.bullets[0]?.text).toBe(text);
+    expect(parsed.bullets[0]?.text.includes('…')).toBe(false);
+    expect(parsed.bullets[0]?.text.includes('...')).toBe(false);
+  });
+
+  it('drops a point over the safety cap instead of cutting it', () => {
+    const over = Array.from(
+      { length: THREAD_SUMMARY_WORD_CAP + 1 },
+      (_, index) => `w${index}`
+    ).join(' ');
+    const parsed = parseSummaryBullets(
+      JSON.stringify({ bullets: [{ text: over, replyId: 'r1' }] }),
+      posts
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.bullets).toHaveLength(0);
+    expect(parsed.sourceCount).toBe(1);
+
+    const atCap = Array.from(
+      { length: THREAD_SUMMARY_WORD_CAP },
+      (_, index) => `w${index}`
+    ).join(' ');
+    const kept = parseSummaryBullets(
+      JSON.stringify({ bullets: [{ text: atCap, replyId: 'r1' }] }),
+      posts
+    );
+    expect(kept.ok).toBe(true);
+    if (!kept.ok) return;
+    expect(kept.bullets[0]?.text.split(' ')).toHaveLength(
+      THREAD_SUMMARY_WORD_CAP
+    );
+    expect(kept.bullets[0]?.text.endsWith('.')).toBe(true);
+    expect(kept.bullets[0]?.text.includes('…')).toBe(false);
+
+    const clause = `Ship Friday. ${over}`;
+    const trimmed = parseSummaryBullets(
+      JSON.stringify({ bullets: [{ text: clause, replyId: 'r1' }] }),
+      posts
+    );
+    expect(trimmed.ok).toBe(true);
+    if (!trimmed.ok) return;
+    expect(trimmed.bullets).toHaveLength(0);
+  });
+
+  it('keeps a shorter point when another point is over the cap', () => {
+    const over = Array.from(
+      { length: THREAD_SUMMARY_WORD_CAP + 1 },
+      (_, index) => `w${index}`
+    ).join(' ');
+    const parsed = parseSummaryBullets(
+      JSON.stringify({
+        bullets: [
+          { text: 'Ship it Friday.', replyId: 'r1' },
+          { text: over, replyId: 'r2' },
+        ],
+      }),
+      posts
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.bullets).toHaveLength(1);
+    expect(parsed.bullets[0]?.text).toBe('Ship it Friday.');
+    expect(parsed.sourceCount).toBe(2);
   });
 });
 
@@ -475,6 +542,43 @@ describe('bullet cleaning defects', () => {
     expect(near.calls).toBe(2);
   });
 
+  it('does not treat every over-cap point as an empty summary', async () => {
+    const over = Array.from(
+      { length: THREAD_SUMMARY_WORD_CAP + 1 },
+      (_, index) => `word${index}`
+    ).join(' ');
+    const near = clientReturning([
+      JSON.stringify({
+        bullets: [{ text: over, replyId: 'r1' }],
+      }),
+    ]);
+    const result = await summarizeThread('alice.near', 'root', {
+      apiKey: 'test-key',
+      model: 'z-ai/glm-5.3-flash',
+      maxReplies: 60,
+      maxChars: 12_000,
+      client: near,
+      loadThread: async () => ({
+        kind: 'ok',
+        root,
+        replies: [
+          post('r1', 'Ship it Friday.', {
+            author: 'bob.near',
+            blockHeight: 2,
+          }),
+        ],
+      }),
+    });
+    expect(result.outcome).not.toBe('empty');
+    expect(result).toMatchObject({
+      status: 502,
+      code: 'summary_invalid',
+      outcome: 'invalid',
+    });
+    expect(result.bullets).toEqual([]);
+    expect(near.calls).toBe(2);
+  });
+
   it('keeps a genuine empty bullet list as the empty outcome', async () => {
     const near = clientReturning([JSON.stringify({ bullets: [] })]);
     const result = await summarizeThread('alice.near', 'root', {
@@ -541,7 +645,7 @@ describe('bullet cleaning defects', () => {
     expect(parsed.bullets[0]?.text.startsWith('S')).toBe(true);
   });
 
-  it('ends a short point with a full stop, keeps ? and !, and ellipsises a 20-word cut', () => {
+  it('ends a short point with a full stop, keeps ? and !, and keeps a longer point whole', () => {
     const short = parseSummaryBullets(
       JSON.stringify({
         bullets: [{ text: 'ship it friday', replyId: 'r1' }],
@@ -572,24 +676,29 @@ describe('bullet cleaning defects', () => {
     if (!shouted.ok) return;
     expect(shouted.bullets[0]?.text.endsWith('!')).toBe(true);
 
-    const words = Array.from({ length: 24 }, (_, index) => `w${index}`).join(
+    const words = Array.from({ length: 25 }, (_, index) => `w${index}`).join(
       ' '
     );
-    const cut = parseSummaryBullets(
+    const whole = parseSummaryBullets(
       JSON.stringify({ bullets: [{ text: words, replyId: 'r1' }] }),
       posts
     );
-    expect(cut.ok).toBe(true);
-    if (!cut.ok) return;
-    expect(cut.bullets[0]?.text.endsWith('…')).toBe(true);
-    expect(cut.bullets[0]?.text.includes('...')).toBe(false);
-    expect(cut.bullets[0]?.text.split(' ')).toHaveLength(20);
+    expect(whole.ok).toBe(true);
+    if (!whole.ok) return;
+    expect(whole.bullets[0]?.text.endsWith('.')).toBe(true);
+    expect(whole.bullets[0]?.text.endsWith('…')).toBe(false);
+    expect(whole.bullets[0]?.text.includes('...')).toBe(false);
+    expect(whole.bullets[0]?.text.split(' ')).toHaveLength(25);
+    expect(whole.bullets[0]?.text.startsWith('W0')).toBe(true);
   });
 
   it('tells the model to start with a capital and end with a full stop', () => {
     const messages = buildSummaryMessages([root]);
     expect(messages[0]?.content.toLowerCase()).toContain(
       'start with a capital letter and end with a full stop'
+    );
+    expect(messages[0]?.content).toContain(
+      `at most ${THREAD_SUMMARY_WORD_LIMIT} words`
     );
   });
 
