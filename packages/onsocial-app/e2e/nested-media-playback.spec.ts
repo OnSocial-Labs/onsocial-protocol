@@ -321,6 +321,25 @@ test.describe('nested reply media playback', () => {
       hasText: 'Same clip in the replies',
     });
     await nested.scrollIntoViewIfNeeded();
+    // Land re-pins the opened post for ~1.2s and only lets go on a real
+    // wheel or touch. That wheel starts a Lenis coast, and a scroll during
+    // the coast is discarded, so wait until it ends and bring the reply back.
+    const threadBody = sheet.locator('.os-app-screen-body');
+    const threadBox = await threadBody.boundingBox();
+    if (!threadBox) throw new Error('thread scroller missing');
+    await page.mouse.move(
+      threadBox.x + threadBox.width / 2,
+      threadBox.y + threadBox.height / 2
+    );
+    await page.mouse.wheel(0, 40);
+    await expect
+      .poll(() =>
+        threadBody.evaluate(
+          (node) => !node.classList.contains('lenis-scrolling')
+        )
+      )
+      .toBe(true);
+    await nested.scrollIntoViewIfNeeded();
     // The reply mounts the same file. It must stay quiet while the open
     // post's copy is the one already playing.
     const stillThread = await expectContinued(
