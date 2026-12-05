@@ -12,7 +12,11 @@ use std::collections::HashSet;
 use near_sdk::serde::Deserialize;
 use near_sdk::serde_json;
 
-use crate::protocol::Request;
+use crate::protocol::{Action, Request};
+
+/// `set_key_permission` parity input is `expiresAtMs: 1700000000000`.
+/// The builder writes that instant in nanoseconds.
+const SET_KEY_PERMISSION_EXPIRES_AT_NS: u64 = 1_700_000_000_000_000_000;
 
 const FIXTURE_JSON: &str = include_str!("../../../tests/fixtures/sdk-parity.json");
 
@@ -75,6 +79,23 @@ fn sdk_fixture_round_trips_into_contract_request() {
                         "case `{}`: expected action_type `{}`, got `{}`",
                         case.name, case.expected_action_type, actual
                     ));
+                }
+                if case.expected_action_type == "set_key_permission" {
+                    match &request.action {
+                        Action::SetKeyPermission { expires_at, .. } => {
+                            let got = expires_at.as_ref().map(|value| value.0);
+                            if got != Some(SET_KEY_PERMISSION_EXPIRES_AT_NS) {
+                                failures.push(format!(
+                                    "case `{}`: set_key_permission expires_at {:?}, expected {}",
+                                    case.name, got, SET_KEY_PERMISSION_EXPIRES_AT_NS
+                                ));
+                            }
+                        }
+                        _ => failures.push(format!(
+                            "case `{}`: expected SetKeyPermission, got `{actual}`",
+                            case.name
+                        )),
+                    }
                 }
                 seen.insert(actual.to_string());
             }

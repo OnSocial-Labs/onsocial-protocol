@@ -75,6 +75,34 @@ describe('session key grants', () => {
     expect(grant).toEqual(direct);
   });
 
+  it('accepts the largest millisecond expiry that fits in a u64', () => {
+    const maxMs = 18_446_744_073_709;
+    const grant = {
+      publicKey: 'ed25519:abc',
+      path: 'profile',
+      level: PERMISSION_LEVEL.WRITE,
+    };
+
+    expect(
+      buildSetKeyPermissionAction({ ...grant, expiresAtMs: maxMs }).expires_at
+    ).toBe('18446744073709000000');
+    expect(
+      buildSetKeyPermissionAction({
+        ...grant,
+        expiresAtMs: String(maxMs),
+      }).expires_at
+    ).toBe('18446744073709000000');
+    expect(() =>
+      buildSetKeyPermissionAction({ ...grant, expiresAtMs: maxMs + 1 })
+    ).toThrow(/u64 nanosecond range/);
+    expect(() =>
+      buildSetKeyPermissionAction({
+        ...grant,
+        expiresAtMs: String(maxMs + 1),
+      })
+    ).toThrow(/u64 nanosecond range/);
+  });
+
   it('matches the shared key-grant fixture for year 2100', () => {
     expect(
       buildSetKeyPermissionAction({

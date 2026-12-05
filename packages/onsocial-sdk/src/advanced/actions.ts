@@ -911,9 +911,19 @@ export interface SetKeyPermissionOptions {
   expiresAtMs?: number | string;
 }
 
+/**
+ * Largest millisecond count whose ×1_000_000 still fits in a u64.
+ * `u64::MAX` is 18_446_744_073_709_551_615.
+ */
+const MAX_KEY_PERMISSION_EXPIRES_AT_MS = 18_446_744_073_709n;
+
 /** Milliseconds to a nanosecond u64 decimal string, with no float rounding. */
 function keyPermissionExpiresAtNs(expiresAtMs: number | string): string {
-  return (parseMillisecondCount(expiresAtMs) * 1_000_000n).toString();
+  const millis = parseMillisecondCount(expiresAtMs);
+  if (millis > MAX_KEY_PERMISSION_EXPIRES_AT_MS) {
+    throw new Error('expiresAtMs exceeds the u64 nanosecond range');
+  }
+  return (millis * 1_000_000n).toString();
 }
 
 function parseMillisecondCount(value: number | string): bigint {
