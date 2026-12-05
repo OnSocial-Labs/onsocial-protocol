@@ -42,7 +42,7 @@ test-all-contracts: build-docker-contracts ensure-scripts-executable
 test-all-contract-%: build-docker-contracts ensure-scripts-executable
 	$(call log_start,Running All Tests for Contract $*)
 	$(call log_progress,Running unit and integration tests)
-	@$(call docker_run_contracts_network,./scripts/test.sh all $*) || exit 0
+	@$(call docker_run_contracts_network,./scripts/test.sh all $*)
 	$(call log_success,All tests completed for contract $*)
 
 .PHONY: test-unit-contract-%
@@ -56,7 +56,7 @@ test-unit-contract-%: build-docker-contracts ensure-scripts-executable
 test-integration-contract-%: build-docker-contracts ensure-scripts-executable start-sandbox
 	$(call log_start,Running Integration Tests for Contract $*)
 	$(call log_progress,Executing integration test suite)
-	@$(call docker_run_contracts_network,./scripts/test.sh integration $* $(TEST)) || exit 0
+	@$(call docker_run_contracts_network,./scripts/test.sh integration $* $(TEST))
 	$(call log_success,Integration tests for contract $* completed)
 
 .PHONY: test-integration-contract-%-no-run

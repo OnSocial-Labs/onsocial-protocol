@@ -78,10 +78,11 @@ test_unit() {
         echo "Running unit tests for $contract${test_name:+ (test: $test_name)}..."
         cd "$BASE_DIR/$contract" || { echo -e "${ERROR}Directory $contract not found${RESET}"; UNIT_RESULTS["$contract"]="Failed"; ((UNIT_FAILURES++)); return 1; }
         
-        # Build cargo test command with optional test filter
-        local test_cmd="cargo test --release --color always -- --color always"
+        # Build cargo test command with optional test filter.
+        # Dev/test profile, not --release: release sets panic=abort and lto, so should_panic aborts.
+        local test_cmd="cargo test --color always -- --color always"
         if [ -n "$test_name" ]; then
-            test_cmd="cargo test --release --color always -- $test_name --color always"
+            test_cmd="cargo test --color always -- $test_name --color always"
             echo "Running specific test: $test_name"
         fi
         if [ $verbose_flag -eq 1 ]; then
@@ -102,7 +103,7 @@ test_unit() {
         for contract in "${CONTRACT_LIST[@]}"; do
             echo "Running unit tests for $contract..."
             cd "$BASE_DIR/$contract" || { echo -e "${ERROR}Directory $contract not found${RESET}"; UNIT_RESULTS["$contract"]="Failed"; ((UNIT_FAILURES++)); ERROR_FLAG=1; continue; }
-            local test_cmd="cargo test --release --color always -- --color always"
+            local test_cmd="cargo test --color always -- --color always"
             if [ $verbose_flag -eq 1 ]; then
                 test_cmd="$test_cmd --nocapture"
             fi
