@@ -3,6 +3,7 @@ import type {
   NearWalletBase,
 } from '@hot-labs/near-connect';
 import {
+  FIRST_PARTY_METHOD_NAMES,
   generateEd25519Key,
   localStorageKeyStore,
   persistSessionFromKey,
@@ -71,7 +72,7 @@ function portalSessionFunctionCallKey(
   allowanceYocto: string | null = NEAR_FUNCTION_CALL_KEY_DEFAULT_ALLOWANCE_YOCTO
 ): FunctionCallKeyLimits {
   return {
-    methodNames: ['execute'],
+    methodNames: [...FIRST_PARTY_METHOD_NAMES],
     allowanceYocto,
   };
 }
@@ -99,7 +100,10 @@ function portalConnectAddFunctionCallKey(
   return {
     contractId: coreContractId,
     publicKey,
-    allowMethods: { anyMethod: false, methodNames: ['execute'] },
+    allowMethods: {
+      anyMethod: false,
+      methodNames: [...FIRST_PARTY_METHOD_NAMES],
+    },
     // Omit gasAllowance — near-connect defaults to limited 0.25 NEAR.
   };
 }
