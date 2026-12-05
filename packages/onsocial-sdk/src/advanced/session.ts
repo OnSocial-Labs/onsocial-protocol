@@ -11,6 +11,11 @@ import type { Network } from '../types.js';
 import type { SessionKey } from './session-key.js';
 import { buildSignedDelegate, type DelegateInnerAction } from './nep366.js';
 import type { KeyStore, StoredSession } from './session-store.js';
+import {
+  nextAppAuthNonce,
+  signExecuteAppAuth,
+  type AppAuth,
+} from './app-auth.js';
 
 export interface SessionOnboardingInput {
   sessionPublicKey: string;
@@ -281,6 +286,13 @@ export interface SessionConfig {
   methodNames?: readonly string[];
   /** Persist successful relay nonces into the session KeyStore. */
   persistence?: SessionPersistence;
+  /**
+   * `apps/<id>` scope for an `execute_app` key. Parsed from the grant path
+   * when omitted.
+   */
+  appId?: string;
+  /** Last `execute_app` proof nonce stored for this key. */
+  appAuthNonce?: number;
 }
 
 /** Stateful helper for one `(account, contract, key)` tuple. */
@@ -299,6 +311,8 @@ export class Session {
   private readonly depositYocto: string;
   private readonly canAttachDeposit: boolean;
   private readonly persistence?: SessionPersistence;
+  private readonly appId?: string;
+  private appAuthNonce: number;
 
   constructor(cfg: SessionConfig) {
     const resolved =
@@ -313,6 +327,8 @@ export class Session {
     this.key = cfg.key;
     this.methodNames = cfg.methodNames ?? ['execute'];
     this.persistence = cfg.persistence;
+    this.appId = cfg.appId;
+    this.appAuthNonce = cfg.appAuthNonce ?? 0;
     this.gasTgas = cfg.gasTgas ?? 100;
     this.depositYocto = cfg.depositYocto ?? '0';
     this.canAttachDeposit = cfg.canAttachDeposit ?? false;
@@ -413,10 +429,18 @@ export class Session {
       );
     }
 
+    const methodName = methodForSessionKey(this.methodNames, opts.methodName);
+    const requestJson = JSON.stringify(request);
+    const args =
+      methodName === 'execute_app'
+        ? new TextEncoder().encode(
+            JSON.stringify(await this.signExecuteAppArgs(requestJson))
+          )
+        : new TextEncoder().encode(JSON.stringify({ request }));
     const inner: DelegateInnerAction = {
       type: 'FunctionCall',
-      methodName: methodForSessionKey(this.methodNames, opts.methodName),
-      args: new TextEncoder().encode(JSON.stringify({ request })),
+      methodName,
+      args,
       gas: BigInt(this.gasTgas) * 1_000_000_000_000n,
       deposit,
     };
@@ -451,6 +475,33 @@ export class Session {
     this.nonce = nextNonce;
   }
 
+  /**
+   * Sign `execute_app` over the exact request JSON. The returned `request`
+   * string is those bytes; `app_auth.signature` is standard base64.
+   */
+  async signExecuteAppArgs(
+    requestJson: string
+  ): Promise<{ request: string; app_auth: AppAuth }> {
+    if (!this.appId) {
+      throw new SessionScopeError(
+        'execute_app requires an app id (grant path apps/<id>/)'
+      );
+    }
+    const nonce = nextAppAuthNonce(this.appAuthNonce);
+    this.appAuthNonce = nonce;
+    const signed = await signExecuteAppAuth({
+      requestJson,
+      appId: this.appId,
+      publicKey: this.key.publicKey,
+      sign: this.key.sign,
+      contractId: this.contractId,
+      predecessorId: this.accountId,
+      nonce,
+    });
+    await this.persistAppAuthNonce(nonce);
+    return signed;
+  }
+
   /** Record a successful on-chain delegate nonce in the session store. */
   async persistRelayNonce(usedNonce: number): Promise<void> {
     if (!this.persistence) return;
@@ -461,6 +512,16 @@ export class Session {
       lastNonce: Math.max(stored.lastNonce, usedNonce),
     };
     await this.persistence.store.set(this.persistence.sessionId, next);
+  }
+
+  private async persistAppAuthNonce(usedNonce: number): Promise<void> {
+    if (!this.persistence) return;
+    const stored = await this.persistence.store.get(this.persistence.sessionId);
+    if (!stored) return;
+    await this.persistence.store.set(this.persistence.sessionId, {
+      ...stored,
+      appAuthNonce: Math.max(stored.appAuthNonce ?? 0, usedNonce),
+    });
   }
 }
 

@@ -17,6 +17,7 @@ mod state;
 mod status;
 mod storage;
 mod validation;
+pub use domain::authz::app_signature::AppAuth;
 pub use protocol::{Action, Options, Request};
 #[cfg(test)]
 mod tests;

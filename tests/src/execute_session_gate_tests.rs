@@ -77,7 +77,11 @@ async fn add_session_key(
     alice: &Account,
     contract_id: &AccountId,
     methods: &[&str],
-) -> anyhow::Result<(Account, near_workspaces::types::PublicKey)> {
+) -> anyhow::Result<(
+    Account,
+    near_workspaces::types::PublicKey,
+    near_workspaces::types::SecretKey,
+)> {
     let secret = SecretKey::from_random(KeyType::ED25519);
     let public_key = secret.public_key();
     let added = alice
@@ -89,8 +93,8 @@ async fn add_session_key(
         .transact()
         .await?;
     assert!(added.is_success(), "AddKey failed: {:?}", added.failures());
-    let signer = Account::from_secret_key(alice.id().clone(), secret, worker);
-    Ok((signer, public_key))
+    let signer = Account::from_secret_key(alice.id().clone(), secret.clone(), worker);
+    Ok((signer, public_key, secret))
 }
 
 #[tokio::test]
@@ -146,9 +150,9 @@ async fn execute_session_root_key_posts_in_guild_app_key_refused() -> anyhow::Re
         created.failures()
     );
 
-    let (root_signer, _root_pk) =
+    let (root_signer, _root_pk, _) =
         add_session_key(&worker, &alice, contract.id(), &["execute_session"]).await?;
-    let (app_signer, app_pk) =
+    let (app_signer, app_pk, app_secret) =
         add_session_key(&worker, &alice, contract.id(), &["execute_app"]).await?;
 
     let app_grant = alice
@@ -197,9 +201,24 @@ async fn execute_session_root_key_posts_in_guild_app_key_refused() -> anyhow::Re
         root_post.failures()
     );
 
+    let guild_request = serde_json::to_string(&json!({
+        "action": {
+            "type": "set",
+            "data": {
+                "groups/guild1/content/post/1": { "body": "hello from root key" }
+            }
+        }
+    }))?;
     let app_post = app_signer
         .call(contract.id(), "execute_app")
-        .args_json(post)
+        .args_json(crate::execute_app_auth::signed_execute_app_args(
+            &app_secret,
+            contract.id().as_str(),
+            alice.id().as_str(),
+            "widget",
+            &guild_request,
+            1,
+        ))
         .gas(near_workspaces::types::Gas::from_tgas(150))
         .transact()
         .await?;
@@ -254,11 +273,11 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
         .await?;
     assert!(funded.is_success(), "fund: {:?}", funded.failures());
 
-    let (app_key, _) = add_session_key(&worker, &alice, contract.id(), &["execute_app"]).await?;
-    let (legacy, _) = add_session_key(&worker, &alice, contract.id(), &["execute"]).await?;
-    let (admin_key, _) =
+    let (app_key, _, _) = add_session_key(&worker, &alice, contract.id(), &["execute_app"]).await?;
+    let (legacy, _, _) = add_session_key(&worker, &alice, contract.id(), &["execute"]).await?;
+    let (admin_key, _, _) =
         add_session_key(&worker, &alice, contract.id(), &["execute_admin"]).await?;
-    let (any_key, _) = add_session_key(&worker, &alice, contract.id(), &[]).await?;
+    let (any_key, _, _) = add_session_key(&worker, &alice, contract.id(), &[]).await?;
 
     let body = json!({
         "request": { "action": { "type": "set", "data": { "profile/name": "Ada" } } }
@@ -346,6 +365,142 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
         wallet_text.contains("WebAssembly trap: An `unreachable` opcode was executed."),
         "execute at 0 deposit is refused: {wallet_text}"
     );
+
+    Ok(())
+}
+
+const APP_GRANT_EXPIRY: &str = "4102444800000000000";
+
+#[tokio::test]
+async fn execute_app_direct_auth_writes_and_refuses() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_core(&worker).await?;
+    let alice = root
+        .create_subaccount("alice")
+        .initial_balance(NearToken::from_near(20))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let deposit = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": { "storage/deposit": { "amount": ONE_NEAR.as_yoctonear().to_string() } }
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(100))
+        .transact()
+        .await?;
+    assert!(
+        deposit.is_success(),
+        "storage deposit: {:?}",
+        deposit.failures()
+    );
+
+    let (app_signer, app_pk, app_secret) =
+        add_session_key(&worker, &alice, contract.id(), &["execute_app"]).await?;
+    let grant = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_key_permission",
+                    "public_key": app_pk,
+                    "path": "apps/widget/",
+                    "level": 1,
+                    "expires_at": APP_GRANT_EXPIRY
+                }
+            }
+        }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(grant.is_success(), "grant: {:?}", grant.failures());
+
+    let request_json = serde_json::to_string(&json!({
+        "action": { "type": "set", "data": { "apps/widget/item": "from-app" } }
+    }))?;
+    let args = crate::execute_app_auth::signed_execute_app_args(
+        &app_secret,
+        contract.id().as_str(),
+        alice.id().as_str(),
+        "widget",
+        &request_json,
+        1,
+    );
+    let wrote = app_signer
+        .call(contract.id(), "execute_app")
+        .args_json(args.clone())
+        .gas(near_workspaces::types::Gas::from_tgas(150))
+        .transact()
+        .await?;
+    assert!(
+        wrote.is_success(),
+        "direct execute_app: {:?}",
+        wrote.failures()
+    );
+
+    let stored: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": "apps/widget/item",
+            "account_id": alice.id().to_string()
+        }))
+        .await?
+        .json()?;
+    assert_eq!(stored.get("value"), Some(&json!("from-app")), "{stored}");
+
+    let replay = app_signer
+        .call(contract.id(), "execute_app")
+        .args_json(args)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(!replay.is_success(), "replayed nonce must be refused");
+
+    let mut bad = crate::execute_app_auth::signed_execute_app_args(
+        &app_secret,
+        contract.id().as_str(),
+        alice.id().as_str(),
+        "widget",
+        &request_json,
+        2,
+    );
+    bad["app_auth"]["signature"] = json!(
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    );
+    let bad_sig = app_signer
+        .call(contract.id(), "execute_app")
+        .args_json(bad)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(!bad_sig.is_success(), "bad signature must be refused");
+
+    let other_json = serde_json::to_string(&json!({
+        "action": { "type": "set", "data": { "apps/other/item": "no" } }
+    }))?;
+    let other = app_signer
+        .call(contract.id(), "execute_app")
+        .args_json(crate::execute_app_auth::signed_execute_app_args(
+            &app_secret,
+            contract.id().as_str(),
+            alice.id().as_str(),
+            "widget",
+            &other_json,
+            2,
+        ))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(!other.is_success(), "app widget must not write apps/other");
 
     Ok(())
 }

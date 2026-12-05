@@ -87,6 +87,46 @@ mod session_gate_tests {
         set_request(json!({ path: value }))
     }
 
+    fn signed_app(
+        seed: u8,
+        signed_app_id: &str,
+        submitted_app_id: &str,
+        nonce: u64,
+        request: Request,
+    ) -> (String, crate::domain::authz::app_signature::AppAuth) {
+        use ed25519_dalek::Signer;
+        let raw = near_sdk::serde_json::to_string(&request).expect("request json");
+        let signing = SigningKey::from_bytes(&[seed; 32]);
+        let hash = near_sdk::env::sha256(raw.as_bytes());
+        let message = crate::domain::authz::app_signature::execute_app_message(
+            near_sdk::env::current_account_id().as_str(),
+            near_sdk::env::predecessor_account_id().as_str(),
+            signed_app_id,
+            &hash,
+            nonce,
+        );
+        let auth = crate::domain::authz::app_signature::AppAuth {
+            public_key: key_from_seed(seed),
+            signature: near_sdk::json_types::Base64VecU8(
+                signing.sign(&message).to_bytes().to_vec(),
+            ),
+            nonce,
+            app_id: submitted_app_id.to_string(),
+        };
+        (raw, auth)
+    }
+
+    fn exec_app(
+        contract: &mut crate::Contract,
+        seed: u8,
+        app_id: &str,
+        nonce: u64,
+        request: Request,
+    ) -> Result<near_sdk::serde_json::Value, SocialError> {
+        let (raw, auth) = signed_app(seed, app_id, app_id, nonce, request);
+        contract.execute_app(raw, auth)
+    }
+
     fn assert_invalid(err: SocialError) {
         assert!(
             matches!(err, SocialError::InvalidInput(_)),
@@ -112,12 +152,16 @@ mod session_gate_tests {
             "Permissions/Foo",
             "key_permissions/",
             "Key_Permissions/k",
+            "app_auth_nonce/",
+            "App_Auth_Nonce/k",
             prefixed.as_str(),
         ];
         for key in keys {
             assert_invalid(contract.execute(set_data(key, "x")).unwrap_err());
             assert_invalid(contract.execute_session(set_data(key, "x")).unwrap_err());
-            assert_invalid(contract.execute_app(set_data(key, "x")).unwrap_err());
+            assert_invalid(
+                exec_app(&mut contract, 1, "widget", 1, set_data(key, "x")).unwrap_err(),
+            );
         }
     }
 
@@ -345,33 +389,63 @@ mod session_gate_tests {
         );
 
         as_key(&alice, &app_key, 0);
-        contract
-            .execute_app(set_data("apps/widget/item", "ok"))
-            .expect("live apps grant covers the path");
+        exec_app(
+            &mut contract,
+            4,
+            "widget",
+            1,
+            set_data("apps/widget/item", "ok"),
+        )
+        .expect("live apps grant covers the path");
         assert_denied(
-            contract
-                .execute_app(set_data("profile/name", "no"))
-                .unwrap_err(),
+            exec_app(
+                &mut contract,
+                4,
+                "widget",
+                2,
+                set_data("profile/name", "no"),
+            )
+            .unwrap_err(),
         );
         assert_denied(
-            contract
-                .execute_app(set_data("apps/other/item", "no"))
-                .unwrap_err(),
+            exec_app(
+                &mut contract,
+                4,
+                "widget",
+                2,
+                set_data("apps/other/item", "no"),
+            )
+            .unwrap_err(),
         );
         assert_denied(
-            contract
-                .execute_app(set_request(json!({
+            exec_app(
+                &mut contract,
+                4,
+                "widget",
+                2,
+                set_request(json!({
                     "groups/guild1/content/post/1": { "body": "no" }
-                })))
-                .unwrap_err(),
+                })),
+            )
+            .unwrap_err(),
         );
-        let join = contract.execute_app(Request {
+        let join_raw = near_sdk::serde_json::to_string(&Request {
             target_account: None,
             action: Action::JoinGroup {
                 group_id: "guild1".into(),
             },
             options: None,
-        });
+        })
+        .expect("join json");
+        let join = contract.execute_app(
+            join_raw,
+            crate::domain::authz::app_signature::AppAuth {
+                public_key: app_key.clone(),
+                signature: near_sdk::json_types::Base64VecU8(vec![1]),
+                nonce: 2,
+                app_id: "widget".into(),
+            },
+        );
         assert!(join.unwrap_err().to_string().contains("app_action"));
 
         let expired = key_from_seed(5);
@@ -384,9 +458,14 @@ mod session_gate_tests {
         );
         as_key(&alice, &expired, 0);
         assert_denied(
-            contract
-                .execute_app(set_data("apps/widget/item", "late"))
-                .unwrap_err(),
+            exec_app(
+                &mut contract,
+                5,
+                "widget",
+                1,
+                set_data("apps/widget/item", "late"),
+            )
+            .unwrap_err(),
         );
     }
 
@@ -440,9 +519,14 @@ mod session_gate_tests {
 
         as_key(&alice, &app_key, 0);
         assert_denied(
-            contract
-                .execute_app(set_data("apps/widget/item", "missing"))
-                .unwrap_err(),
+            exec_app(
+                &mut contract,
+                7,
+                "widget",
+                1,
+                set_data("apps/widget/item", "missing"),
+            )
+            .unwrap_err(),
         );
 
         grant_key(
@@ -454,9 +538,14 @@ mod session_gate_tests {
         );
         as_key(&alice, &app_key, 0);
         assert_denied(
-            contract
-                .execute_app(set_data("apps/widget/item", "never"))
-                .unwrap_err(),
+            exec_app(
+                &mut contract,
+                7,
+                "widget",
+                1,
+                set_data("apps/widget/item", "never"),
+            )
+            .unwrap_err(),
         );
 
         grant_key(
@@ -468,9 +557,14 @@ mod session_gate_tests {
         );
         as_key(&alice, &app_key, 0);
         assert_denied(
-            contract
-                .execute_app(set_data("apps/widget/item", "expired"))
-                .unwrap_err(),
+            exec_app(
+                &mut contract,
+                7,
+                "widget",
+                1,
+                set_data("apps/widget/item", "expired"),
+            )
+            .unwrap_err(),
         );
 
         let revoked_key =
@@ -485,9 +579,14 @@ mod session_gate_tests {
             .expect("store level 0 grant");
         as_key(&alice, &app_key, 0);
         assert_denied(
-            contract
-                .execute_app(set_data("apps/widget/item", "revoked"))
-                .unwrap_err(),
+            exec_app(
+                &mut contract,
+                7,
+                "widget",
+                1,
+                set_data("apps/widget/item", "revoked"),
+            )
+            .unwrap_err(),
         );
 
         let parent = key_from_seed(8);
@@ -507,9 +606,14 @@ mod session_gate_tests {
         );
         as_key(&alice, &parent, 0);
         assert_denied(
-            contract
-                .execute_app(set_data("apps/widget/item", "parent"))
-                .unwrap_err(),
+            exec_app(
+                &mut contract,
+                8,
+                "widget",
+                1,
+                set_data("apps/widget/item", "parent"),
+            )
+            .unwrap_err(),
         );
 
         grant_key(
@@ -520,9 +624,14 @@ mod session_gate_tests {
             Some(live_app_expiry()),
         );
         as_key(&alice, &app_key, 0);
-        contract
-            .execute_app(set_data("apps/widget/item", "live"))
-            .expect("exact future grant");
+        exec_app(
+            &mut contract,
+            7,
+            "widget",
+            1,
+            set_data("apps/widget/item", "live"),
+        )
+        .expect("exact future grant");
     }
 
     #[test]
@@ -657,5 +766,164 @@ mod session_gate_tests {
                 .execute_session(join_group_request("driven".into()))
                 .unwrap_err(),
         );
+    }
+
+    fn live_widget(contract: &mut crate::Contract, alice: &AccountId, seed: u8) -> PublicKey {
+        with_deposit(alice, 1);
+        fund_platform_pool(contract, alice);
+        let app_key = key_from_seed(seed);
+        grant_key(
+            contract,
+            alice,
+            app_key.clone(),
+            "apps/widget/",
+            Some(live_app_expiry()),
+        );
+        as_key(alice, &app_key, 0);
+        app_key
+    }
+
+    #[test]
+    fn valid_app_signature_writes() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        live_widget(&mut contract, &alice, 9);
+        exec_app(
+            &mut contract,
+            9,
+            "widget",
+            1,
+            set_data("apps/widget/item", "ok"),
+        )
+        .expect("valid signature");
+    }
+
+    #[test]
+    fn bad_app_signature_is_refused() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        let app_key = live_widget(&mut contract, &alice, 9);
+        let (raw, mut auth) =
+            signed_app(9, "widget", "widget", 1, set_data("apps/widget/item", "ok"));
+        auth.signature = near_sdk::json_types::Base64VecU8(vec![7u8; 64]);
+        let err = contract.execute_app(raw, auth).unwrap_err();
+        assert!(err.to_string().contains("invalid app signature"), "{err}");
+        let _ = app_key;
+    }
+
+    #[test]
+    fn replayed_app_nonce_is_refused() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        live_widget(&mut contract, &alice, 9);
+        exec_app(
+            &mut contract,
+            9,
+            "widget",
+            5,
+            set_data("apps/widget/item", "one"),
+        )
+        .expect("first");
+        let err = exec_app(
+            &mut contract,
+            9,
+            "widget",
+            5,
+            set_data("apps/widget/item", "two"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("app nonce"), "{err}");
+    }
+
+    #[test]
+    fn lower_app_nonce_is_refused() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        live_widget(&mut contract, &alice, 9);
+        exec_app(
+            &mut contract,
+            9,
+            "widget",
+            5,
+            set_data("apps/widget/item", "one"),
+        )
+        .expect("first");
+        let err = exec_app(
+            &mut contract,
+            9,
+            "widget",
+            4,
+            set_data("apps/widget/item", "two"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("app nonce"), "{err}");
+    }
+
+    #[test]
+    fn wrong_app_id_in_the_message_is_refused() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        live_widget(&mut contract, &alice, 9);
+        let (raw, auth) = signed_app(9, "other", "widget", 1, set_data("apps/widget/item", "ok"));
+        let err = contract.execute_app(raw, auth).unwrap_err();
+        assert!(err.to_string().contains("invalid app signature"), "{err}");
+    }
+
+    #[test]
+    fn path_outside_the_app_is_refused() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        live_widget(&mut contract, &alice, 9);
+        assert_denied(
+            exec_app(
+                &mut contract,
+                9,
+                "widget",
+                1,
+                set_data("profile/name", "no"),
+            )
+            .unwrap_err(),
+        );
+        assert_denied(
+            exec_app(
+                &mut contract,
+                9,
+                "widget",
+                1,
+                set_data("apps/other/item", "no"),
+            )
+            .unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn app_signature_is_refused_on_another_account() {
+        let alice = owner();
+        let bob = test_account(1);
+        let mut contract = init_live_contract();
+        live_widget(&mut contract, &alice, 9);
+        let (raw, auth) = signed_app(9, "widget", "widget", 1, set_data("apps/widget/item", "ok"));
+        as_key(&bob, &key_from_seed(9), 0);
+        let err = contract.execute_app(raw, auth).unwrap_err();
+        assert!(err.to_string().contains("invalid app signature"), "{err}");
+    }
+
+    #[test]
+    fn non_ed25519_app_key_is_refused() {
+        let alice = owner();
+        let mut contract = init_live_contract();
+        live_widget(&mut contract, &alice, 9);
+        let raw = near_sdk::serde_json::to_string(&set_data("apps/widget/item", "ok")).unwrap();
+        let auth = crate::domain::authz::app_signature::AppAuth {
+            public_key: PublicKey::from_str(
+                "secp256k1:qMoRgcoXai4mBPsdbHi1wfyxF9TdbPCF4qSDQTRP3TfescSRoUdSx6nmeQoN3aiwGzwMyGXAb1gUjBTv5AY8DXj",
+            )
+            .expect("secp256k1 key"),
+            signature: near_sdk::json_types::Base64VecU8(vec![3u8; 10]),
+            nonce: 1,
+            app_id: "widget".into(),
+        };
+        let err = contract.execute_app(raw, auth).unwrap_err();
+        assert!(err.to_string().contains("ed25519"), "{err}");
     }
 }

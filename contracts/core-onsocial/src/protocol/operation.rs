@@ -2,7 +2,7 @@
 
 use near_sdk::serde_json::{Map, Value};
 
-use crate::{invalid_input, SocialError};
+use crate::{SocialError, invalid_input};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ApiOperationKey<'a> {
@@ -93,6 +93,9 @@ pub(crate) fn classify_api_operation_key(key: &str) -> Result<ApiOperationKey<'_
             return Err(invalid_input!("Invalid operation key"));
         }
         path if path.starts_with("status/") => return Err(invalid_input!("Invalid operation key")),
+        path if is_app_auth_nonce_root(path) => {
+            return Err(invalid_input!("Invalid operation key"));
+        }
 
         path if path.contains('/') => ApiOperationKey::DataPath(path),
 
@@ -110,6 +113,12 @@ pub(crate) fn is_account_grant_storage_root(path: &str) -> bool {
 
 fn is_grant_root(lower: &str, root: &str) -> bool {
     lower == root || lower.starts_with(&format!("{root}/"))
+}
+
+/// Nonce records for `execute_app`. Not writable through `set`.
+pub(crate) fn is_app_auth_nonce_root(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    is_grant_root(&lower, "app_auth_nonce")
 }
 
 pub(crate) fn require_non_empty_object(value: &Value) -> Result<&Map<String, Value>, SocialError> {

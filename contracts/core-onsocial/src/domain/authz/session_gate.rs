@@ -6,14 +6,17 @@
 use crate::protocol::Action;
 use crate::protocol::operation::is_account_grant_storage_root;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum KeyGate {
     /// `execute` / `execute_admin`. Existing account-or-key rules.
     Wallet,
     /// First-party key. Own account minus the hard deny list. No key grant.
     Session,
-    /// Community key. `apps/<id>/` only, via `has_permissions_for_key`.
-    App,
+    /// Community key. `apps/<app_id>/` only, looked up by the verified app key.
+    App {
+        public_key: near_sdk::PublicKey,
+        app_id: String,
+    },
 }
 
 pub(crate) enum SessionActionGate {

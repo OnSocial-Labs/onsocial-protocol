@@ -13,7 +13,7 @@ pub fn validate_cross_account_permissions_simple(
     target_account: &AccountId,
     actor_id: &AccountId,
     actor_pk: &PublicKey,
-    key_gate: crate::domain::authz::session_gate::KeyGate,
+    key_gate: &crate::domain::authz::session_gate::KeyGate,
 ) -> Result<(), SocialError> {
     let data_obj = crate::protocol::operation::require_non_empty_object(data)?;
 
@@ -63,16 +63,18 @@ pub fn validate_cross_account_permissions_simple(
                             actor_id.as_str() == path_owner.as_str()
                         }
                     }
-                    KeyGate::App => {
+                    KeyGate::App { public_key, app_id } => {
                         if is_group_path
                             || !crate::domain::authz::session_gate::is_app_scoped_relative(relative)
+                            || crate::domain::authz::session_gate::app_scope_id(relative)
+                                != Some(app_id.as_str())
                         {
                             return Err(permission_denied!("write", full_path));
                         }
                         crate::domain::groups::permissions::kv::types::exact_app_key_grant_allows_write(
                             platform,
                             &path_owner,
-                            actor_pk,
+                            public_key,
                             relative,
                         )
                     }

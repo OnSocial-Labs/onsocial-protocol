@@ -12,6 +12,7 @@ import { resolveContractId, type CoreAction } from './actions.js';
 import type { Network } from '../types.js';
 import type { SessionKey, SignerFn } from './session-key.js';
 import type { KeyStore, StoredSession } from './session-store.js';
+import { appIdFromGrantPath } from './app-auth.js';
 
 export type { KeyStore, StoredSession } from './session-store.js';
 
@@ -542,6 +543,7 @@ export async function persistSessionFromKey(
     startingNonce: initialNonce,
     remainingAllowanceYocto: input.functionCallKey.allowanceYocto,
     methodNames: plan.accessKey.methodNames,
+    appId: appIdFromGrantPath(input.path),
     persistence,
   });
 }
@@ -631,6 +633,7 @@ export async function bootstrapSession(
     startingNonce: initialNonce,
     remainingAllowanceYocto: input.functionCallKey.allowanceYocto,
     methodNames: plan.accessKey.methodNames,
+    appId: appIdFromGrantPath(input.path),
     persistence,
   });
 }
@@ -666,6 +669,8 @@ export async function restoreSession(
       input.startingNonce ?? Math.max(stored.lastNonce + 1, Date.now()),
     remainingAllowanceYocto: input.remainingAllowanceYocto,
     methodNames: stored.methodNames,
+    appId: appIdFromGrantPath(stored.path),
+    appAuthNonce: stored.appAuthNonce,
     persistence: {
       store: input.store,
       sessionId: id,

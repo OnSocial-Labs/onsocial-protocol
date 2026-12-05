@@ -1,12 +1,12 @@
 use near_sdk::serde_json::Value;
-use near_sdk::{env, AccountId};
+use near_sdk::{AccountId, env};
 
+use crate::SocialError;
 use crate::events::EventBatch;
 use crate::state::data::helpers::SetOperation;
 use crate::state::execute::ExecuteContext;
 use crate::state::models::SocialPlatform;
 use crate::state::set_context::VerifiedContext;
-use crate::SocialError;
 
 impl SocialPlatform {
     pub(super) fn execute_action_set(
@@ -35,7 +35,7 @@ impl SocialPlatform {
             target_account,
             &verified.actor_id,
             &actor_pk,
-            ctx.key_gate,
+            &ctx.key_gate,
         )?;
 
         let mut event_batch = EventBatch::new();

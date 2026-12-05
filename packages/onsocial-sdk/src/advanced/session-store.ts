@@ -16,6 +16,8 @@ export interface StoredSession {
   expiresAtMs?: number;
   /** Access-key method list. Absent on sessions created before `execute_session`. */
   methodNames?: string[];
+  /** Last `execute_app` proof nonce. Absent until the first signed app call. */
+  appAuthNonce?: number;
 }
 
 export interface KeyStore {

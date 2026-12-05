@@ -1,8 +1,10 @@
-use crate::{invalid_input, permission_denied, Request, SocialError};
+use crate::{Request, SocialError, invalid_input, permission_denied};
 use near_sdk::{env, near, serde_json::Value};
 
+use crate::AppAuth;
 use crate::api::guards::ContractGuards;
-use crate::domain::authz::session_gate::{self, SessionActionGate};
+use crate::domain::authz::app_signature;
+use crate::domain::authz::session_gate::{self, KeyGate, SessionActionGate};
 use crate::protocol::Action;
 use crate::{Contract, ContractExt};
 
@@ -63,29 +65,51 @@ impl Contract {
             .execute_keyed(request, session_gate::KeyGate::Session)
     }
 
-    /// Community function-call key. `Set` under `apps/<id>/` when that key's
-    /// grant is live. No own-account shortcut.
+    /// Community function-call key. `request` is the raw JSON object. The
+    /// signature in `app_auth` covers those exact bytes. `Set` under
+    /// `apps/<app_id>/` when that key's grant is live.
     #[payable]
     #[handle_result]
-    pub fn execute_app(&mut self, request: Request) -> Result<Value, SocialError> {
+    pub fn execute_app(
+        &mut self,
+        request: String,
+        app_auth: AppAuth,
+    ) -> Result<Value, SocialError> {
         ContractGuards::require_live_state(&self.platform)?;
 
-        if request.action.requires_full_access() {
+        let parsed: Request = near_sdk::serde_json::from_str(&request)
+            .map_err(|_| invalid_input!("invalid app request"))?;
+
+        if parsed.action.requires_full_access() {
             return Err(permission_denied!(
                 "admin_action",
-                request.action.action_type()
+                parsed.action.action_type()
             ));
         }
 
-        if !matches!(request.action, Action::Set { .. }) {
+        if !matches!(parsed.action, Action::Set { .. }) {
             return Err(permission_denied!(
                 "app_action",
-                request.action.action_type()
+                parsed.action.action_type()
             ));
         }
 
-        self.platform
-            .execute_keyed(request, session_gate::KeyGate::App)
+        app_signature::verify_app_auth(request.as_bytes(), &app_auth)?;
+        app_signature::require_fresh_app_nonce(
+            &self.platform,
+            &app_auth.public_key,
+            app_auth.nonce,
+        )?;
+
+        let result = self.platform.execute_keyed(
+            parsed,
+            KeyGate::App {
+                public_key: app_auth.public_key.clone(),
+                app_id: app_auth.app_id.clone(),
+            },
+        )?;
+        app_signature::commit_app_nonce(&mut self.platform, &app_auth.public_key, app_auth.nonce)?;
+        Ok(result)
     }
 
     /// Privileged entry. Same floor as `execute`: at least 1 yoctoNEAR.

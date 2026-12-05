@@ -122,6 +122,21 @@ export async function signAndRelay(
   // Advanced wallet mode skips NEP-366 entirely and hands a regular
   // FunctionCall to the wallet. The user pays gas and no Session is required.
   if (typeof target === 'object' && target.kind === 'wallet') {
+    const methodName = session
+      ? methodForSessionKey(session.methodNames, opts?.methodName)
+      : (opts?.methodName ?? 'execute');
+    if (methodName === 'execute_app') {
+      if (!session) {
+        throw new SessionRequiredError(methodLabel);
+      }
+      return broadcastExecuteAppViaWallet(
+        session,
+        action,
+        targetContract,
+        target,
+        opts
+      );
+    }
     return broadcastViaWallet(action, targetContract, target, opts);
   }
 
@@ -424,6 +439,48 @@ function normalizeDepositYocto(value: bigint | string | undefined): bigint {
     throw new Error(`Invalid attached deposit: ${value}`);
   }
   return BigInt(trimmed);
+}
+
+async function broadcastExecuteAppViaWallet(
+  session: Session,
+  action: Record<string, unknown>,
+  targetContract: string,
+  target: Extract<BroadcastTarget, { kind: 'wallet' }>,
+  opts?: {
+    targetAccount?: string;
+    requestOptions?: Record<string, unknown>;
+    depositYocto?: bigint | string;
+  }
+): Promise<RelayResponse> {
+  const request: Record<string, unknown> = { action };
+  if (opts?.targetAccount !== undefined) {
+    request.target_account = opts.targetAccount;
+  }
+  if (opts?.requestOptions !== undefined) {
+    request.options = opts.requestOptions;
+  }
+  const args = await session.signExecuteAppArgs(JSON.stringify(request));
+  const result = await target.signer({
+    receiverId: targetContract,
+    actions: [
+      {
+        type: 'FunctionCall' as const,
+        methodName: 'execute_app',
+        args,
+        gas: String(target.gas ?? DEFAULT_FUNCTION_CALL_GAS),
+        deposit: walletProofDepositYocto({
+          methodName: 'execute_app',
+          depositYocto: opts?.depositYocto ?? target.deposit,
+          receiverId: targetContract,
+        }),
+      },
+    ],
+  });
+  const failure = executionFailureMessage(result);
+  if (failure) throw new Error(failure);
+  const txHash = readRelayTxHash(result);
+  if (!txHash) throw new Error('Transaction did not send.');
+  return { txHash, ok: true, raw: result };
 }
 
 async function broadcastViaWallet(
