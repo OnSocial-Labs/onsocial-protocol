@@ -247,6 +247,12 @@ async function still(page: Page, name: string) {
   });
 }
 
+/** Route cover and reply bones are gone. The tap is measured after that. */
+async function waitForSettledPost(page: Page) {
+  await expect(page.locator('.os-route-skeleton')).toHaveCount(0);
+  await expect(page.locator('.post-card--skeleton')).toHaveCount(0);
+}
+
 async function openThreadFromFeed(page: Page): Promise<Locator> {
   const card = page
     .locator('.home-feed-list article')
@@ -281,10 +287,11 @@ async function scrollSheet(page: Page, top: number): Promise<number> {
     )
     .catch(() => undefined);
   const scroller = sheetScroller(page);
-  const room = await scroller.evaluate(
-    (node) => node.scrollHeight - node.clientHeight
-  );
-  expect(room).toBeGreaterThan(top);
+  await expect
+    .poll(() =>
+      scroller.evaluate((node) => node.scrollHeight - node.clientHeight)
+    )
+    .toBeGreaterThan(top);
   // The land guard re-pins the opened post until a wheel or touch.
   await scroller.evaluate((node, target) => {
     node.dispatchEvent(new WheelEvent('wheel', { deltaY: 1, bubbles: true }));
@@ -429,6 +436,7 @@ test.describe('tapping the open post does nothing', () => {
       });
 
       const layer = await openThreadFromFeed(page);
+      await waitForSettledPost(page);
       await expandReply(layer);
       const article = rootArticle(layer);
       await article.evaluate((node) => {
@@ -484,6 +492,7 @@ test.describe('tapping the open post does nothing', () => {
       await expect(page.getByText(REPLY_LEAD).first()).toBeVisible({
         timeout: 15_000,
       });
+      await waitForSettledPost(page);
       await article.evaluate((node) => {
         node.setAttribute('data-e2e-same-node', 'root');
       });
