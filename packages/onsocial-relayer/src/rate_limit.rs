@@ -163,6 +163,10 @@ impl AccessKeyCache {
     pub fn len(&self) -> usize {
         self.entries.lock().expect("access key cache").len()
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 pub fn access_key_is_missing(message: &str) -> bool {
