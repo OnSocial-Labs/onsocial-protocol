@@ -43899,16 +43899,6 @@ a.protocol-board-chip {
   line-height: 1.2;
 }
 
-/* Past-period status is longer than Expired. Keep #id · badge on one line. */
-.protocol-card .os-proposal-card-strip-start {
-  flex: 0 0 auto;
-}
-
-.protocol-card .os-proposal-card-strip-end {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .protocol-card-strip-main {
   font-variant-numeric: normal;
   gap: 0.24rem;

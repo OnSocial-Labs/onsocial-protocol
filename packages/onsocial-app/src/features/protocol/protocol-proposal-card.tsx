@@ -323,7 +323,11 @@ export function ProtocolProposalCard({
                   }`}
                   title={view.deadline.absolute}
                 >
-                  {view.deadline.prefix} {view.deadline.relative}
+                  {`${view.deadline.prefix} ${view.deadline.relative}${
+                    view.status === 'InProgress' && view.deadline.expired
+                      ? ' · awaiting finalization'
+                      : ''
+                  }`}
                 </span>
               ) : null}
             </OsProposalCardStripEnd>

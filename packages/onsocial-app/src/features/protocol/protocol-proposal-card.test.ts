@@ -158,10 +158,14 @@ describe('proposal 63 unfinalized threshold', () => {
 
   it('shows the live 2 of 3 rule after the period, still awaiting finalize', () => {
     const { container } = renderCard(proposal63(), livePolicy);
+    const dateLine =
+      document.querySelector('.protocol-card-strip-meta-line.is-urgent')
+        ?.textContent ?? '';
 
     expect(screen.getByText('2/3 required')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Votes · 1/3' })).toBeTruthy();
-    expect(statusText()).toBe('Voting ended, awaiting finalize');
+    expect(statusText()).toBe('Voting ended');
+    expect(dateLine).toBe('Closed Oct 22 · awaiting finalization');
     expect(
       document.querySelector('.protocol-card-strip-status')?.className
     ).toContain('is-expired');
@@ -202,6 +206,10 @@ describe('proposal 63 unfinalized threshold', () => {
     );
 
     expect(statusText()).toBe('Expired');
+    expect(
+      document.querySelector('.protocol-card-strip-meta-line.is-urgent')
+        ?.textContent
+    ).toBe('Closed Oct 22');
     expect(screen.getByText('2/2 required')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Votes · 1/2' })).toBeTruthy();
     expect(container.textContent).not.toContain('3/3 required');
