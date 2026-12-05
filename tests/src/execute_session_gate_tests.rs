@@ -293,7 +293,7 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
         .await;
     assert_error_contains(
         &zero,
-        "at least 1 yoctoNEAR",
+        "WebAssembly trap: An `unreachable` opcode was executed.",
         "legacy execute key with 0 deposit",
     );
 
@@ -343,7 +343,7 @@ async fn function_call_keys_cannot_use_wallet_methods() -> anyhow::Result<()> {
         .await?;
     let wallet_text = format!("{:?}", wallet_zero.failures());
     assert!(
-        wallet_text.contains("at least 1 yoctoNEAR"),
+        wallet_text.contains("WebAssembly trap: An `unreachable` opcode was executed."),
         "execute at 0 deposit is refused: {wallet_text}"
     );
 

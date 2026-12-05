@@ -15,14 +15,14 @@ const ONE_NEAR: NearToken = NearToken::from_near(1);
 const TEN_NEAR: NearToken = NearToken::from_near(10);
 
 fn load_core_onsocial_wasm() -> anyhow::Result<Vec<u8>> {
+    let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let paths = [
-        "../target/near/core_onsocial/core_onsocial.wasm",
-        "target/near/core_onsocial/core_onsocial.wasm",
-        "/code/target/near/core_onsocial/core_onsocial.wasm",
+        manifest.join("../target/wasm32-unknown-unknown/release/core_onsocial.wasm"),
+        manifest.join("../target/near/core_onsocial/core_onsocial.wasm"),
     ];
 
     for path in paths {
-        if let Ok(wasm) = std::fs::read(std::path::Path::new(path)) {
+        if let Ok(wasm) = std::fs::read(&path) {
             return Ok(wasm);
         }
     }

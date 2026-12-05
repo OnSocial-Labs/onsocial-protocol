@@ -216,10 +216,23 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
 
     // Build the delegate that calls `core.execute_session` as alice.
     let session_alice: near_primitives::types::AccountId = alice.id().as_str().parse().unwrap();
-    let session_nonce = state
-        .rpc
-        .query_access_key(&session_alice, &session_pk)
-        .await?
+    // The key was just added. view_access_key at finality lags the sandbox head.
+    let mut session_view = None;
+    let mut last_lookup = None;
+    for _ in 0..20 {
+        match state.rpc.query_access_key(&session_alice, &session_pk).await {
+            Ok(view) => {
+                session_view = Some(view);
+                break;
+            }
+            Err(error) => {
+                last_lookup = Some(error);
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
+    }
+    let session_nonce = session_view
+        .ok_or_else(|| anyhow::anyhow!("session key not visible yet: {last_lookup:?}"))?
         .nonce
         + 1;
     let (_block_hash, block_height) = state.rpc.latest_block().await?;
