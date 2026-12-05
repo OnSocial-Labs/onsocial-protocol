@@ -12,7 +12,11 @@ import {
 
 const AMOUNT = '5000000000000000000000';
 
-const signAndSendTransaction = vi.fn(async () => []);
+const signAndSendTransaction = vi.fn(
+  async (_tx: {
+    actions: Array<{ params: { methodName: string; deposit: string } }>;
+  }) => [] as unknown[]
+);
 
 function signingWallet() {
   return async () => ({
@@ -22,16 +26,11 @@ function signingWallet() {
 }
 
 function executeAdminDeposits(): string[] {
-  return signAndSendTransaction.mock.calls.flatMap(([tx]) => {
-    const actions = (
-      tx as {
-        actions: Array<{ params: { methodName: string; deposit: string } }>;
-      }
-    ).actions;
-    return actions
+  return signAndSendTransaction.mock.calls.flatMap(([tx]) =>
+    tx.actions
       .filter((action) => action.params.methodName === 'execute_admin')
-      .map((action) => action.params.deposit);
-  });
+      .map((action) => action.params.deposit)
+  );
 }
 
 describe('app storage execute_admin deposits', () => {
