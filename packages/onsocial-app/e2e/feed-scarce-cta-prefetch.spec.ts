@@ -3,13 +3,14 @@ import { dismissNextDevOverlay, gotoApp } from './helpers';
 
 /**
  * A jacket-known drop below the fold is priced by its per-card catalog
- * read. The page hydrate (index 1) returns no row. A later read returns
- * the priced row. Mint must be on the card while it is still below the
- * viewport, which only happens when that later read runs.
+ * read. That read asks for this drop alone. A page hydrate asks for every
+ * collection on the page and returns no row. Mint, the edition, and the
+ * hub link must be on the card while it is still below the viewport.
  */
 
 const ONE_NEAR_YOCTO = '1000000000000000000000000';
 const DROP_COLLECTION_ID = 'held-essay';
+const OTHER_COLLECTION_ID = 'other-essay';
 const DROP_TEXT = 'A drop announce.';
 /**
  * Plain rows above the drop. Tuned on 390×844 so the article top lands
@@ -143,11 +144,44 @@ function pricedCollectionRow() {
   };
 }
 
+/**
+ * Second collection, below the measured drop, so a page hydrate's id list
+ * is not the single-id per-card read. It does not move the drop.
+ */
+function otherCollectionRow() {
+  return {
+    ...plainRow(PLAIN_BEFORE + 1),
+    postId: 'other-drop',
+    value: JSON.stringify({
+      v: 1,
+      text: 'Another drop.',
+      embeds: [
+        {
+          kind: 'collection',
+          chain: 'near',
+          contract: 'scarces.near',
+          collectionId: OTHER_COLLECTION_ID,
+        },
+      ],
+      x: {
+        onsocial: {
+          drop: {
+            collectionId: OTHER_COLLECTION_ID,
+            title: 'Other essay',
+            mediumKind: 'writing',
+            priceNear: '1',
+          },
+        },
+      },
+    }),
+  };
+}
+
 function feedRows() {
   return [
     ...Array.from({ length: PLAIN_BEFORE }, (_, index) => plainRow(index)),
     dropAnnounceRow(),
-    plainRow(PLAIN_BEFORE + 1),
+    otherCollectionRow(),
   ];
 }
 
@@ -178,10 +212,12 @@ async function installGraph(page: Page) {
       const index = calls.length + 1;
       const call = { index, at: Date.now(), ids };
       calls.push(call);
-      const includesDrop = ids.includes(DROP_COLLECTION_ID);
-      // Index 1 is the page hydrate. An empty row keeps that batch from
-      // painting Mint. Later drop reads are the per-card prefetch.
-      if (!includesDrop || index === 1) {
+      // The per-card prefetch asks for this drop alone. A page hydrate
+      // lists every collection on the page, so an empty batch cannot
+      // satisfy the single-id gate.
+      const perCard =
+        ids.length === 1 && ids[0] === DROP_COLLECTION_ID;
+      if (!perCard) {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
