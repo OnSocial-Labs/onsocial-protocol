@@ -8,6 +8,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/token-onsocial-ci.yml'
+      - 'makefiles/contracts.mk'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/token-onsocial-ci.yml'
+      - 'makefiles/contracts.mk'
   workflow_dispatch:
 
 jobs:
