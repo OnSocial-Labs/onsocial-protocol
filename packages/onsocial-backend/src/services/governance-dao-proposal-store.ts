@@ -323,6 +323,7 @@ export async function persistDaoProposalSnapshot({
   submissionBlockHeight = null,
   resolvedBlockHeight = null,
   resolvedAt = null,
+  snapshotBlockHeight = null,
 }: {
   daoAccountId: string;
   proposal: PersistedDaoProposalSnapshot;
@@ -330,6 +331,8 @@ export async function persistDaoProposalSnapshot({
   submissionBlockHeight?: number | null;
   resolvedBlockHeight?: number | null;
   resolvedAt?: string | null;
+  /** Set only for a council read at the finalize block. Null does not lock the row. */
+  snapshotBlockHeight?: number | null;
 }): Promise<void> {
   const proposalId = normalizeProposalId(proposal.id);
   if (proposalId === null) {
@@ -342,6 +345,12 @@ export async function persistDaoProposalSnapshot({
     policy_snapshot: policySnapshot ?? proposal.policy_snapshot ?? null,
     resolved_at: resolvedAt ?? proposal.resolved_at ?? null,
   };
+  const lockedSnapshotBlock =
+    snapshotBlockHeight != null &&
+    Number.isInteger(snapshotBlockHeight) &&
+    snapshotBlockHeight > 0
+      ? snapshotBlockHeight
+      : null;
 
   await query(
     `INSERT INTO governance_dao_proposal_snapshots (
@@ -354,10 +363,11 @@ export async function persistDaoProposalSnapshot({
        resolved_at,
        proposal_snapshot,
        policy_snapshot,
+       snapshot_block_height,
        synced_at,
        updated_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, now(), now())
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, now(), now())
      ON CONFLICT (dao_account_id, proposal_id) DO UPDATE
        SET status = EXCLUDED.status,
            submission_time = EXCLUDED.submission_time,
@@ -374,9 +384,19 @@ export async function persistDaoProposalSnapshot({
              EXCLUDED.resolved_at
            ),
            proposal_snapshot = EXCLUDED.proposal_snapshot,
-           policy_snapshot = COALESCE(
-             governance_dao_proposal_snapshots.policy_snapshot,
-             EXCLUDED.policy_snapshot
+           policy_snapshot = CASE
+             WHEN governance_dao_proposal_snapshots.snapshot_block_height IS NOT NULL
+               THEN governance_dao_proposal_snapshots.policy_snapshot
+             WHEN EXCLUDED.snapshot_block_height IS NOT NULL
+               THEN EXCLUDED.policy_snapshot
+             ELSE COALESCE(
+               governance_dao_proposal_snapshots.policy_snapshot,
+               EXCLUDED.policy_snapshot
+             )
+           END,
+           snapshot_block_height = COALESCE(
+             governance_dao_proposal_snapshots.snapshot_block_height,
+             EXCLUDED.snapshot_block_height
            ),
            updated_at = now()`,
     [
@@ -389,6 +409,7 @@ export async function persistDaoProposalSnapshot({
       resolvedAt,
       JSON.stringify(snapshotPayload),
       policySnapshot ? JSON.stringify(policySnapshot) : null,
+      lockedSnapshotBlock,
     ]
   );
 }

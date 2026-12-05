@@ -15,18 +15,27 @@ vi.mock('../../src/services/near.js', () => ({
   viewContractAt: (...args: unknown[]) => mockView(...args),
 }));
 
-vi.mock('../../src/services/governance-proposal-policy-snapshot.js', () => ({
-  isTerminalDaoProposalStatus: (status: string | null | undefined) =>
-    status === 'Approved' ||
-    status === 'Rejected' ||
-    status === 'Removed' ||
-    status === 'Failed' ||
-    status === 'Expired' ||
-    status === 'Moved',
-  readProposalLastActionBlockHeight: () => null,
-  readProposalSubmissionBlockHeight: () => null,
+const {
+  resolveProposalPolicySnapshotsForRecords,
+  captureProposalPolicyAtFinalizeBlock,
+} = vi.hoisted(() => ({
   resolveProposalPolicySnapshotsForRecords: vi.fn(async () => new Map()),
+  captureProposalPolicyAtFinalizeBlock: vi.fn(async () => null),
 }));
+
+vi.mock(
+  '../../src/services/governance-proposal-policy-snapshot.js',
+  async () => {
+    const actual = await vi.importActual<
+      typeof import('../../src/services/governance-proposal-policy-snapshot.js')
+    >('../../src/services/governance-proposal-policy-snapshot.js');
+    return {
+      ...actual,
+      resolveProposalPolicySnapshotsForRecords,
+      captureProposalPolicyAtFinalizeBlock,
+    };
+  }
+);
 
 vi.mock('../../src/services/governance-proposal-resolved-at.js', () => ({
   resolveProposalResolvedAt: vi.fn(async () => null),
@@ -56,7 +65,8 @@ vi.mock('../../src/services/governance-dao-catalog-store.js', () => ({
   listDaoCatalogAccountIds: vi.fn(async () => []),
 }));
 
-import { resolveProposalPolicySnapshotsForRecords } from '../../src/services/governance-proposal-policy-snapshot.js';
+import { persistDaoProposalSnapshot } from '../../src/services/governance-dao-proposal-store.js';
+import { persistProposalPolicySnapshot } from '../../src/services/governance-proposal-policy-store.js';
 import { resolveProposalResolvedAt } from '../../src/services/governance-proposal-resolved-at.js';
 import { listDaoCatalogAccountIds } from '../../src/services/governance-dao-catalog-store.js';
 import { emitDaoProposalNotifications } from '../../src/services/governance-dao-notification-emit.js';
@@ -153,6 +163,7 @@ describe('runDaoProposalFleetBackfill', () => {
   const snapshots = new Map<string, SnapshotRow>();
   const cursorWrites: CursorRow[] = [];
   let failProposalId: number | null = null;
+  let policyFillRows: Array<Record<string, unknown>> = [];
   const originalKey = process.env.FASTNEAR_API_KEY;
   const originalFleet = process.env.DAO_PROPOSAL_FLEET_BACKFILL;
 
@@ -161,14 +172,21 @@ describe('runDaoProposalFleetBackfill', () => {
     snapshots.clear();
     cursorWrites.length = 0;
     failProposalId = null;
+    policyFillRows = [];
     mockQuery.mockReset();
     mockView.mockReset();
-    vi.mocked(resolveProposalPolicySnapshotsForRecords).mockClear();
+    resolveProposalPolicySnapshotsForRecords.mockReset();
+    resolveProposalPolicySnapshotsForRecords.mockResolvedValue(new Map());
+    captureProposalPolicyAtFinalizeBlock.mockReset();
+    captureProposalPolicyAtFinalizeBlock.mockResolvedValue(null);
     vi.mocked(resolveProposalResolvedAt).mockClear();
     resetDaoProposalFleetLocksForTests();
     process.env.FASTNEAR_API_KEY = 'test-fastnear-key';
 
     mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('snapshot_block_height IS NULL')) {
+        return { rows: policyFillRows };
+      }
       if (
         sql.includes('governance_dao_proposal_backfill') &&
         sql.startsWith('SELECT')
@@ -793,5 +811,236 @@ describe('runDaoProposalFleetBackfill', () => {
     } finally {
       releaseBeta();
     }
+  });
+
+  function approvedOnChain(id: number, blockHeight: number) {
+    return {
+      ...proposal(id),
+      status: 'Approved',
+      last_actions_log: [{ block_height: String(blockHeight) }],
+    };
+  }
+
+  function policyFillRow(id: number, blockHeight = 40) {
+    return {
+      proposal_id: id,
+      status: 'Approved',
+      proposal_snapshot: {
+        id,
+        proposer: 'alice.testnet',
+        description: 'Signal',
+        kind: { Vote: null },
+        status: 'Approved',
+        vote_counts: {},
+        votes: {},
+        submission_time: '1700000000000000000',
+        last_actions_log: [{ block_height: String(blockHeight) }],
+      },
+    };
+  }
+
+  const councilPolicy = {
+    roles: [{ name: 'council', kind: { Group: ['alice.testnet'] } }],
+  };
+
+  function chainIsEmpty() {
+    mockView.mockImplementation(async (_dao: string, method: string) => {
+      if (method === 'get_last_proposal_id') return 0;
+      throw new Error(`unexpected ${method}`);
+    });
+  }
+
+  it('gives a historical terminal row the council at the finalize block', async () => {
+    resolveProposalPolicySnapshotsForRecords.mockResolvedValue(
+      new Map([[0, councilPolicy]])
+    );
+    mockView.mockImplementation(async (_dao: string, method: string) => {
+      if (method === 'get_last_proposal_id') return 1;
+      if (method === 'get_proposals') return [approvedOnChain(0, 500)];
+      throw new Error(`unexpected ${method}`);
+    });
+
+    await runDaoProposalFleetBackfill({
+      daoAccountIds: [DAO],
+      queue: createFleetQueue(2),
+      sleep: async () => undefined,
+    });
+
+    expect(resolveProposalPolicySnapshotsForRecords).toHaveBeenCalledWith(DAO, [
+      expect.objectContaining({ id: 0, status: 'Approved' }),
+    ]);
+    expect(resolveProposalResolvedAt).not.toHaveBeenCalled();
+    expect(snapshots.get(`${DAO}:0`)?.policy_snapshot).toEqual(councilPolicy);
+    const insert = mockQuery.mock.calls.find((call) =>
+      String(call[0]).includes('INSERT INTO governance_dao_proposal_snapshots')
+    );
+    const params = insert?.[1] as unknown[];
+    expect(params?.[8]).toBe(JSON.stringify(councilPolicy));
+    expect(params?.[9]).toBe(499);
+  });
+
+  it('retries a 429 while filling a council and does not store null', async () => {
+    chainIsEmpty();
+    policyFillRows = [policyFillRow(9, 40)];
+    let calls = 0;
+    captureProposalPolicyAtFinalizeBlock.mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error('HTTP 429: rate limited by rpc.testnet.fastnear.com');
+      }
+      return { policy: councilPolicy, snapshotBlockHeight: 39 };
+    });
+    const delays: number[] = [];
+
+    await runDaoProposalReconcile([DAO], {
+      queue: createFleetQueue(2),
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+    });
+
+    expect(delays).toEqual([1000]);
+    expect(calls).toBe(2);
+    expect(captureProposalPolicyAtFinalizeBlock).toHaveBeenCalledWith(
+      DAO,
+      expect.objectContaining({ id: 9, status: 'Approved' }),
+      { strict: true }
+    );
+    expect(snapshots.get(`${DAO}:9`)?.policy_snapshot).toEqual(councilPolicy);
+    const policyWrites = mockQuery.mock.calls
+      .filter((call) =>
+        String(call[0]).includes(
+          'INSERT INTO governance_dao_proposal_snapshots'
+        )
+      )
+      .map((call) => (call[1] as unknown[])[8]);
+    expect(policyWrites).toEqual([JSON.stringify(councilPolicy)]);
+  });
+
+  it('leaves a throttled council row unlocked so the next tick can retry it', async () => {
+    chainIsEmpty();
+    policyFillRows = [policyFillRow(4)];
+    captureProposalPolicyAtFinalizeBlock.mockRejectedValue(
+      new Error('HTTP 429: Too Many Requests')
+    );
+    const delays: number[] = [];
+
+    await runDaoProposalReconcile([DAO], {
+      queue: createFleetQueue(2),
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+    });
+
+    expect(delays).toHaveLength(5);
+    expect(snapshots.has(`${DAO}:4`)).toBe(false);
+    const inserts = mockQuery.mock.calls.filter((call) =>
+      String(call[0]).includes('INSERT INTO governance_dao_proposal_snapshots')
+    );
+    expect(inserts).toHaveLength(0);
+  });
+
+  it('keeps filling the rest of the council batch when one row throws', async () => {
+    chainIsEmpty();
+    policyFillRows = [policyFillRow(8), policyFillRow(7)];
+    captureProposalPolicyAtFinalizeBlock.mockImplementation(
+      async (_dao: string, proposal: { id?: number }) => {
+        if (proposal.id === 8) throw new Error('archival down');
+        return { policy: councilPolicy, snapshotBlockHeight: 39 };
+      }
+    );
+
+    await runDaoProposalReconcile([DAO], {
+      queue: createFleetQueue(2),
+      sleep: async () => undefined,
+    });
+
+    expect(snapshots.has(`${DAO}:8`)).toBe(false);
+    expect(snapshots.get(`${DAO}:7`)?.policy_snapshot).toEqual(councilPolicy);
+  });
+
+  it('holds the reconcile guard while a council fill is still running', async () => {
+    chainIsEmpty();
+    policyFillRows = [policyFillRow(3)];
+    let releaseFill: () => void = () => undefined;
+    const fillGate = new Promise<void>((resolve) => {
+      releaseFill = resolve;
+    });
+    let fillEntered = false;
+    captureProposalPolicyAtFinalizeBlock.mockImplementation(async () => {
+      fillEntered = true;
+      await fillGate;
+      return null;
+    });
+    vi.mocked(listDaoCatalogAccountIds).mockResolvedValue([DAO]);
+    process.env.DAO_PROPOSAL_FLEET_BACKFILL = '1';
+
+    const first = runDaoProposalReconcileTick([]);
+    try {
+      await vi.waitFor(() => {
+        expect(fillEntered).toBe(true);
+      });
+      await expect(runDaoProposalReconcileTick([])).resolves.toBe('skipped');
+      expect(snapshots.has(`${DAO}:3`)).toBe(false);
+    } finally {
+      releaseFill();
+      await first;
+    }
+  });
+
+  it('replaces a legacy council row once and never replaces a finalize row', async () => {
+    const sqls: string[] = [];
+    mockQuery.mockImplementation(async (sql: string) => {
+      sqls.push(sql);
+      return { rows: [] };
+    });
+
+    await persistProposalPolicySnapshot({
+      daoAccountId: DAO,
+      proposalId: 4,
+      submissionBlockHeight: 500,
+      snapshotBlockHeight: 499,
+      policySnapshot: councilPolicy,
+    });
+    await persistDaoProposalSnapshot({
+      daoAccountId: DAO,
+      proposal: {
+        id: 4,
+        proposer: 'alice.testnet',
+        description: 'Change the council',
+        kind: { ChangePolicy: {} },
+        status: 'Approved',
+        vote_counts: {},
+        votes: {},
+        submission_time: '1',
+      },
+      policySnapshot: councilPolicy,
+      snapshotBlockHeight: 499,
+    });
+
+    const policySql = sqls[0] ?? '';
+    expect(policySql).toContain('snapshot_block_height');
+    expect(policySql).toMatch(
+      /ON CONFLICT \(dao_account_id, proposal_id\) DO UPDATE/
+    );
+    expect(policySql).toMatch(
+      /WHERE governance_proposal_policy_snapshots\.snapshot_block_height IS NULL/
+    );
+    expect(policySql).not.toContain('DO NOTHING');
+
+    const daoSql = sqls[1] ?? '';
+    expect(daoSql).toContain(
+      'WHEN governance_dao_proposal_snapshots.snapshot_block_height IS NOT NULL'
+    );
+    expect(daoSql).toContain('WHEN EXCLUDED.snapshot_block_height IS NOT NULL');
+    expect(daoSql).toContain(
+      `snapshot_block_height = COALESCE(
+             governance_dao_proposal_snapshots.snapshot_block_height,
+             EXCLUDED.snapshot_block_height
+           )`
+    );
+    expect(daoSql).not.toMatch(
+      /policy_snapshot = COALESCE\(\s*governance_dao_proposal_snapshots\.policy_snapshot/
+    );
   });
 });

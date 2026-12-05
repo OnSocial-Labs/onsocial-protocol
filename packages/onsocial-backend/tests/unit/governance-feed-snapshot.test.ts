@@ -105,6 +105,111 @@ describe('enrichApplicationProposalSnapshot', () => {
       policySnapshot
     );
   });
+
+  it('keeps the stored finalize council ahead of a different feed policy', () => {
+    const liveCouncil = {
+      roles: [
+        {
+          name: 'guardians',
+          kind: {
+            Group: ['alice.testnet', 'bob.testnet', 'carol.testnet'],
+          },
+        },
+      ],
+    };
+    const app = {
+      app_id: 'protocol-proposal-38',
+      label: 'Leave guardians',
+      status: 'approved',
+      wallet_id: null,
+      description: 'Leave guardians',
+      website_url: null,
+      telegram_handle: null,
+      x_handle: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+      governance_scope: 'protocol' as const,
+      governance_proposal: {
+        proposal_id: 38,
+        status: 'Approved',
+        proposer: 'alice.testnet',
+        description: 'Leave guardians',
+        dao_account: 'governance.onsocial.testnet',
+        tx_hash: null,
+        submitted_at: '2026-01-01T00:00:00.000Z',
+        kind: { RemoveMemberFromRole: {} },
+        snapshot: {
+          id: 38,
+          proposer: 'alice.testnet',
+          description: 'Leave guardians',
+          kind: { RemoveMemberFromRole: {} },
+          status: 'Approved',
+          vote_counts: { guardians: ['2', '0', '0'] },
+          votes: { 'alice.testnet': 'Approve', 'bob.testnet': 'Approve' },
+          submission_time: '1773316924632618708',
+          policy_snapshot: liveCouncil,
+        },
+      },
+    };
+
+    const enriched = enrichApplicationProposalSnapshot(app, enrichedById);
+
+    expect(enriched.governance_proposal?.snapshot?.policy_snapshot).toEqual(
+      policySnapshot
+    );
+    expect(enriched.governance_proposal?.snapshot?.policy_snapshot).not.toEqual(
+      liveCouncil
+    );
+  });
+
+  it('leaves an in-review row without a council when none was stored', () => {
+    const open = {
+      ...enrichedById.get(38)!,
+      status: 'InProgress',
+      policy_snapshot: null,
+    };
+    const app = {
+      app_id: 'protocol-proposal-38',
+      label: 'Leave guardians',
+      status: 'proposal_submitted',
+      wallet_id: null,
+      description: 'Leave guardians',
+      website_url: null,
+      telegram_handle: null,
+      x_handle: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+      governance_scope: 'protocol' as const,
+      governance_proposal: {
+        proposal_id: 38,
+        status: 'InProgress',
+        proposer: 'alice.testnet',
+        description: 'Leave guardians',
+        dao_account: 'governance.onsocial.testnet',
+        tx_hash: null,
+        submitted_at: '2026-01-01T00:00:00.000Z',
+        kind: { RemoveMemberFromRole: {} },
+        snapshot: {
+          id: 38,
+          proposer: 'alice.testnet',
+          description: 'Leave guardians',
+          kind: { RemoveMemberFromRole: {} },
+          status: 'InProgress',
+          vote_counts: {},
+          votes: {},
+          submission_time: '1773316924632618708',
+        },
+      },
+    };
+
+    const enriched = enrichApplicationProposalSnapshot(
+      app,
+      new Map([[38, open]])
+    );
+
+    expect(enriched.governance_proposal?.snapshot?.status).toBe('InProgress');
+    expect(
+      enriched.governance_proposal?.snapshot?.policy_snapshot ?? null
+    ).toBeNull();
+  });
 });
 
 describe('sortProtocolGovernanceFeedItems', () => {

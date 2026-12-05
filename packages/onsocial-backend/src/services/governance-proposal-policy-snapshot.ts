@@ -3,7 +3,7 @@ import {
   getDaoPolicyAtBlockCached,
 } from './governance-policy-block-cache.js';
 import {
-  loadPersistedPolicySnapshotsByProposalIds,
+  loadPersistedPolicySnapshotDetails,
   persistProposalPolicySnapshot,
 } from './governance-proposal-policy-store.js';
 import { viewContractAtBlock } from './near.js';
@@ -28,6 +28,13 @@ export function isTerminalDaoProposalStatus(
   status: string | null | undefined
 ): boolean {
   return !!status && TERMINAL_DAO_PROPOSAL_STATUSES.has(status);
+}
+
+/** Terminal rows except Removed, which stays without a council snapshot. */
+export function isDaoPolicyCaptureStatus(
+  status: string | null | undefined
+): boolean {
+  return isTerminalDaoProposalStatus(status) && status !== 'Removed';
 }
 
 function readProposalActionBlockHeights(proposal: {
@@ -60,35 +67,41 @@ export function readProposalLastActionBlockHeight(proposal: {
   return Math.max(...heights);
 }
 
-export async function loadDaoPolicySnapshotsByBlock(
+/**
+ * Sputnik decides with the policy at the act block. ChangePolicy, AddMember,
+ * and RemoveMember write the new policy in that same call, so the council
+ * that voted is the policy at max(last_actions_log) - 1. A log pruned to 20
+ * still has the deciding action at the max. Null when there is no log or the
+ * block is not positive.
+ */
+export function readProposalFinalizeSnapshotBlock(proposal: {
+  last_actions_log?: Array<{ block_height?: string | number }>;
+}): number | null {
+  const lastAction = readProposalLastActionBlockHeight(proposal);
+  if (lastAction === null) return null;
+  const blockHeight = lastAction - 1;
+  if (!Number.isInteger(blockHeight) || blockHeight <= 0) return null;
+  return blockHeight;
+}
+
+async function loadDaoPolicyAtBlock(
   daoAccountId: string,
-  blockHeights: number[]
-): Promise<Map<number, GovernanceDaoPolicySnapshot>> {
-  const uniqueHeights = [...new Set(blockHeights)];
-  const snapshots = new Map<number, GovernanceDaoPolicySnapshot>();
-
-  await Promise.all(
-    uniqueHeights.map(async (blockHeight) => {
-      const policy = await getDaoPolicyAtBlockCached(
-        daoAccountId,
-        blockHeight,
-        () =>
-          fetchWithRetry(() =>
-            viewContractAtBlock<GovernanceDaoPolicySnapshot>(
-              daoAccountId,
-              'get_policy',
-              {},
-              blockHeight
-            )
-          )
-      );
-      if (policy) {
-        snapshots.set(blockHeight, policy);
-      }
-    })
+  blockHeight: number,
+  strict: boolean
+): Promise<GovernanceDaoPolicySnapshot | null> {
+  return getDaoPolicyAtBlockCached(daoAccountId, blockHeight, () =>
+    fetchWithRetry(
+      () =>
+        viewContractAtBlock<GovernanceDaoPolicySnapshot>(
+          daoAccountId,
+          'get_policy',
+          {},
+          blockHeight
+        ),
+      4,
+      { strict }
+    )
   );
-
-  return snapshots;
 }
 
 export function resolveProposalPolicySnapshot(
@@ -98,11 +111,11 @@ export function resolveProposalPolicySnapshot(
   },
   policyByBlock: Map<number, GovernanceDaoPolicySnapshot>
 ): GovernanceDaoPolicySnapshot | null {
-  if (!isTerminalDaoProposalStatus(proposal.status)) {
+  if (!isDaoPolicyCaptureStatus(proposal.status)) {
     return null;
   }
 
-  const blockHeight = readProposalSubmissionBlockHeight(proposal);
+  const blockHeight = readProposalFinalizeSnapshotBlock(proposal);
   if (blockHeight === null) {
     return null;
   }
@@ -113,10 +126,63 @@ export function resolveProposalPolicySnapshot(
 type ProposalPolicySnapshotSource = {
   id?: number;
   status?: string;
+  kind?: Record<string, unknown>;
   last_actions_log?: Array<{ block_height?: string | number }>;
 };
 
-/** Load durable snapshots first, then RPC+archival, persisting new captures. */
+export type CapturedProposalPolicy = {
+  policy: GovernanceDaoPolicySnapshot;
+  snapshotBlockHeight: number;
+};
+
+/**
+ * Read get_policy at the finalize block and store it. A 429 throws. With
+ * `strict`, every other RPC error throws too. A null return is a successful
+ * view with no policy, or (when not strict) an error that must not be stored.
+ */
+export async function captureProposalPolicyAtFinalizeBlock(
+  daoAccountId: string,
+  proposal: ProposalPolicySnapshotSource,
+  opts?: { strict?: boolean }
+): Promise<CapturedProposalPolicy | null> {
+  if (typeof proposal.id !== 'number' || proposal.id < 0) return null;
+  if (!isDaoPolicyCaptureStatus(proposal.status)) return null;
+
+  const stored = await loadPersistedPolicySnapshotDetails(daoAccountId, [
+    proposal.id,
+  ]);
+  const existing = stored.get(proposal.id);
+  if (existing?.snapshotBlockHeight != null) {
+    return {
+      policy: existing.policySnapshot,
+      snapshotBlockHeight: existing.snapshotBlockHeight,
+    };
+  }
+
+  const snapshotBlockHeight = readProposalFinalizeSnapshotBlock(proposal);
+  if (snapshotBlockHeight == null) return null;
+
+  const policy = await loadDaoPolicyAtBlock(
+    daoAccountId,
+    snapshotBlockHeight,
+    opts?.strict === true
+  );
+  if (!policy) return null;
+
+  const submissionBlockHeight =
+    readProposalSubmissionBlockHeight(proposal) ?? snapshotBlockHeight;
+  await persistProposalPolicySnapshot({
+    daoAccountId,
+    proposalId: proposal.id,
+    submissionBlockHeight,
+    snapshotBlockHeight,
+    policySnapshot: policy,
+  });
+
+  return { policy, snapshotBlockHeight };
+}
+
+/** Load durable finalize snapshots first, then RPC, persisting new captures. */
 export async function resolveProposalPolicySnapshotsForRecords(
   daoAccountId: string,
   proposals: ProposalPolicySnapshotSource[]
@@ -125,66 +191,41 @@ export async function resolveProposalPolicySnapshotsForRecords(
     (proposal) =>
       typeof proposal.id === 'number' &&
       proposal.id >= 0 &&
-      isTerminalDaoProposalStatus(proposal.status)
+      isDaoPolicyCaptureStatus(proposal.status)
   );
 
   const proposalIds = terminalProposals
     .map((proposal) => proposal.id)
     .filter((proposalId): proposalId is number => proposalId !== undefined);
 
-  const persistedByProposalId = await loadPersistedPolicySnapshotsByProposalIds(
+  const persisted = await loadPersistedPolicySnapshotDetails(
     daoAccountId,
     proposalIds
   );
 
-  const proposalsNeedingFetch = terminalProposals.filter(
-    (proposal) =>
-      typeof proposal.id === 'number' && !persistedByProposalId.has(proposal.id)
-  );
-
-  const blockHeights = proposalsNeedingFetch
-    .map((proposal) => readProposalSubmissionBlockHeight(proposal))
-    .filter((height): height is number => height !== null);
-
-  const policyByBlock = await loadDaoPolicySnapshotsByBlock(
-    daoAccountId,
-    blockHeights
-  );
-
-  const policyByProposalId = new Map<number, GovernanceDaoPolicySnapshot>(
-    persistedByProposalId
-  );
-  const persistTasks: Array<Promise<void>> = [];
-
-  for (const proposal of proposalsNeedingFetch) {
-    if (typeof proposal.id !== 'number') {
-      continue;
-    }
-
-    const policySnapshot = resolveProposalPolicySnapshot(
-      proposal,
-      policyByBlock
-    );
-    if (!policySnapshot) {
-      continue;
-    }
-
-    policyByProposalId.set(proposal.id, policySnapshot);
-
-    const submissionBlockHeight = readProposalSubmissionBlockHeight(proposal);
-    if (submissionBlockHeight !== null) {
-      persistTasks.push(
-        persistProposalPolicySnapshot({
-          daoAccountId,
-          proposalId: proposal.id,
-          submissionBlockHeight,
-          policySnapshot,
-        })
-      );
+  const policyByProposalId = new Map<number, GovernanceDaoPolicySnapshot>();
+  for (const [proposalId, detail] of persisted) {
+    if (detail.snapshotBlockHeight != null) {
+      policyByProposalId.set(proposalId, detail.policySnapshot);
     }
   }
 
-  await Promise.allSettled(persistTasks);
+  const proposalsNeedingFetch = terminalProposals.filter(
+    (proposal) =>
+      typeof proposal.id === 'number' && !policyByProposalId.has(proposal.id)
+  );
+
+  await Promise.all(
+    proposalsNeedingFetch.map(async (proposal) => {
+      const captured = await captureProposalPolicyAtFinalizeBlock(
+        daoAccountId,
+        proposal,
+        { strict: false }
+      );
+      if (!captured || typeof proposal.id !== 'number') return;
+      policyByProposalId.set(proposal.id, captured.policy);
+    })
+  );
 
   return policyByProposalId;
 }

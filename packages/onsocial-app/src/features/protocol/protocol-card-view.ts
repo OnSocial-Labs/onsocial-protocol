@@ -350,11 +350,31 @@ function findViewerRole(
   );
 }
 
+function snapshotRecordsVoteRule(snapshot: ProtocolDaoPolicy): boolean {
+  if (snapshot.default_vote_policy) return true;
+  return (snapshot.roles ?? []).some(
+    (role) => (role.permissions?.length ?? 0) > 0 || role.vote_policy != null
+  );
+}
+
 function resolveEffectiveDaoPolicy(
   proposal: ProtocolDaoProposal | null,
   daoPolicy: ProtocolDaoPolicy | null
 ): ProtocolDaoPolicy | null {
-  return daoPolicy ?? proposal?.policy_snapshot ?? null;
+  const snapshot = proposal?.policy_snapshot;
+  // A stored terminal card uses the council captured at the finalize block.
+  // A member-list-only snapshot still supplies the pool through the vote-time
+  // role lookup, and keeps the live vote rule. InProgress stays on the live
+  // policy, including after the review window.
+  if (
+    isTerminalProtocolProposalStatus(proposal?.status) &&
+    (snapshot?.roles?.length ?? 0) > 0 &&
+    snapshot &&
+    (snapshotRecordsVoteRule(snapshot) || !daoPolicy)
+  ) {
+    return snapshot;
+  }
+  return daoPolicy ?? snapshot ?? null;
 }
 
 function hasFrozenProposalPolicySnapshot(

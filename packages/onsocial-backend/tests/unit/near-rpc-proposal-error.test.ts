@@ -33,8 +33,11 @@ vi.mock('../../src/services/governance-dao-catalog-store.js', () => ({
 vi.mock('../../src/services/governance-proposal-policy-snapshot.js', () => ({
   isTerminalDaoProposalStatus: (status: string | null | undefined) =>
     status === 'Removed',
+  isDaoPolicyCaptureStatus: () => false,
   readProposalLastActionBlockHeight: () => null,
   readProposalSubmissionBlockHeight: () => null,
+  readProposalFinalizeSnapshotBlock: () => null,
+  captureProposalPolicyAtFinalizeBlock: vi.fn(async () => null),
   resolveProposalPolicySnapshotsForRecords: vi.fn(async () => new Map()),
 }));
 

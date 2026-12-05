@@ -3,6 +3,11 @@ import { query } from '../db/index.js';
 import { viewContractAt } from './near.js';
 import { listDaoCatalogAccountIds } from './governance-dao-catalog-store.js';
 import {
+  persistDaoProposalSnapshot,
+  type PersistedDaoProposalSnapshot,
+} from './governance-dao-proposal-store.js';
+import { captureProposalPolicyAtFinalizeBlock } from './governance-proposal-policy-snapshot.js';
+import {
   loadDaoProposalCursor,
   saveDaoProposalCursor,
 } from './governance-dao-proposal-cursor.js';
@@ -23,6 +28,7 @@ const WINDOW_SIZE = 50;
 const RATE_LIMIT_ATTEMPTS = 5;
 const RECONCILE_INTERVAL_MS = 10 * 60_000;
 const TERMINAL_REREAD_LIMIT = 3;
+const POLICY_FILL_LIMIT = 25;
 
 export function isSplittableProposalWindowError(
   error: unknown,
@@ -387,6 +393,103 @@ async function reconcileOneDao(
     const proposalId = Number(row.proposal_id);
     if (!Number.isInteger(proposalId) || proposalId < 0) continue;
     await rereadProposal(daoAccountId, proposalId, sleep);
+  }
+
+  await fillTerminalPolicySnapshots(daoAccountId, sleep);
+}
+
+type PolicyFillRow = {
+  proposal_id: string | number;
+  status: string;
+  proposal_snapshot: PersistedDaoProposalSnapshot | string;
+};
+
+function proposalFromFillRow(
+  row: PolicyFillRow,
+  proposalId: number
+): PersistedDaoProposalSnapshot | null {
+  const snapshot =
+    typeof row.proposal_snapshot === 'string'
+      ? (JSON.parse(row.proposal_snapshot) as PersistedDaoProposalSnapshot)
+      : row.proposal_snapshot;
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  return {
+    ...snapshot,
+    id: proposalId,
+    proposer: snapshot.proposer ?? '',
+    description: snapshot.description ?? '',
+    kind: snapshot.kind ?? {},
+    status: row.status || snapshot.status,
+    vote_counts: snapshot.vote_counts ?? {},
+    votes: snapshot.votes ?? {},
+    submission_time: snapshot.submission_time ?? '',
+  };
+}
+
+async function fillOneTerminalPolicy(
+  daoAccountId: string,
+  row: PolicyFillRow
+): Promise<void> {
+  const proposalId = Number(row.proposal_id);
+  if (!Number.isInteger(proposalId) || proposalId < 0) return;
+  const proposal = proposalFromFillRow(row, proposalId);
+  if (!proposal) return;
+
+  const captured = await captureProposalPolicyAtFinalizeBlock(
+    daoAccountId,
+    proposal,
+    { strict: true }
+  );
+  // Null here is a successful empty view or a row with no usable log.
+  // An RPC error throws instead, so it is not written as "no council".
+  if (!captured) return;
+
+  await persistDaoProposalSnapshot({
+    daoAccountId,
+    proposal: { ...proposal, policy_snapshot: captured.policy },
+    policySnapshot: captured.policy,
+    snapshotBlockHeight: captured.snapshotBlockHeight,
+  });
+}
+
+/**
+ * Terminal rows written before the finalize-block capture, or whose lookup
+ * failed, still have a null snapshot_block_height. One bounded pass per tick.
+ * A 429 is retried by withRateLimitRetry. Anything still failing is left
+ * unlocked so the next tick selects it again. One row's error does not skip
+ * the rest, and this await finishes before the DAO lock and the tick guard
+ * are released.
+ */
+async function fillTerminalPolicySnapshots(
+  daoAccountId: string,
+  sleep: (ms: number) => Promise<void>
+): Promise<void> {
+  const pending = await query<PolicyFillRow>(
+    `SELECT proposal_id, status, proposal_snapshot
+       FROM governance_dao_proposal_snapshots
+      WHERE dao_account_id = $1
+        AND status IN ('Approved', 'Rejected', 'Failed', 'Expired', 'Moved')
+        AND snapshot_block_height IS NULL
+        AND jsonb_typeof(proposal_snapshot->'last_actions_log') = 'array'
+        AND jsonb_array_length(proposal_snapshot->'last_actions_log') > 0
+      ORDER BY proposal_id DESC
+      LIMIT $2`,
+    [daoAccountId, POLICY_FILL_LIMIT]
+  );
+
+  for (const row of pending.rows) {
+    const proposalId = Number(row.proposal_id);
+    try {
+      await withRateLimitRetry(
+        () => fillOneTerminalPolicy(daoAccountId, row),
+        sleep
+      );
+    } catch (error) {
+      logger.warn(
+        { err: error, daoAccountId, proposalId },
+        'DAO council snapshot fill failed'
+      );
+    }
   }
 }
 
