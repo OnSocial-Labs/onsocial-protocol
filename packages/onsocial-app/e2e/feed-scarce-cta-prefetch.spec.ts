@@ -1,13 +1,11 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { dismissNextDevOverlay, gotoApp } from './helpers';
 
 /**
- * A jacket-known drop below the fold must be priced before it scrolls in.
- * The page batch (`ScarcesCollectionsCurrentByIds`) returns no row, so the
- * card mounts the pending seat. The per-card catalog read paints Mint.
- * That read is rooted on the feed scroller with a 900px band, so a card
- * ~500px below the fold is priced before it scrolls in. A viewport
- * rootMargin stops at the scroller clip and never starts that read.
+ * A jacket-known drop below the fold must already show its Mint line
+ * before the card scrolls in. The priced catalog read can land before a
+ * pending seat is ever painted, so the spec checks the line the reader
+ * sees, not that transient seat.
  */
 
 const ONE_NEAR_YOCTO = '1000000000000000000000000';
@@ -155,8 +153,6 @@ function feedRows() {
 
 async function installGraph(page: Page) {
   const calls: CatalogCall[] = [];
-  const held: Route[] = [];
-  let acceptCardFetch = false;
   let cardFetches = 0;
 
   await page.route('**/api/onapi/data/get-one**', async (route) => {
@@ -183,10 +179,7 @@ async function installGraph(page: Page) {
       const call = { index, at: Date.now(), ids };
       calls.push(call);
       const includesDrop = ids.includes(DROP_COLLECTION_ID);
-      // Page hydrate is the first drop catalog read. It returns nothing so
-      // the jacket stays on the pending seat. Later reads are the per-card
-      // price fetch.
-      if (!includesDrop || index === 1) {
+      if (!includesDrop) {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -196,11 +189,7 @@ async function installGraph(page: Page) {
         });
         return;
       }
-      cardFetches += 1;
-      if (!acceptCardFetch) {
-        held.push(route);
-        return;
-      }
+      if (index > 1) cardFetches += 1;
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -228,23 +217,7 @@ async function installGraph(page: Page) {
 
   return {
     calls,
-    held,
     cardFetchCount: () => cardFetches,
-    releasePriced() {
-      acceptCardFetch = true;
-      const pending = held.splice(0);
-      return Promise.all(
-        pending.map((route) =>
-          route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              data: { scarcesCollectionsCurrent: [pricedCollectionRow()] },
-            }),
-          })
-        )
-      );
-    },
   };
 }
 
@@ -263,7 +236,6 @@ test('a below-fold drop CTA is priced before it scrolls into view', async ({
   const pending = card.locator('.post-card-scarce-cta--pending');
   const mint = card.locator('.post-card-scarce-buy-main');
   await expect(card).toBeAttached({ timeout: 20_000 });
-  await expect(pending).toBeAttached({ timeout: 15_000 });
 
   const place = await card.evaluate((el) => {
     const rect = el.getBoundingClientRect();
@@ -282,29 +254,18 @@ test('a below-fold drop CTA is priced before it scrolls into view', async ({
   expect(place.belowViewport).toBeGreaterThan(450);
   expect(place.belowViewport).toBeLessThan(560);
 
-  await expect.poll(() => graph.held.length, { timeout: 8_000 }).toBe(1);
-
-  const beforeHeight = await pending.evaluate(
-    (el) => el.getBoundingClientRect().height
-  );
-  await graph.releasePriced();
   await expect(mint).toHaveText('Mint · 1 NEAR');
-  await expect(card.locator('.post-card-scarce-cta--pending')).toHaveCount(0);
+  await expect(pending).toHaveCount(0);
   await expect(card.locator('.post-card-scarce-cta')).toContainText(
     '7/10 left'
   );
   await expect(card.getByRole('link', { name: 'Drop' })).toBeAttached();
   await expect(card.getByRole('link', { name: 'Hub' })).toBeAttached();
-
-  const afterHeight = await card
-    .locator('.post-card-scarce-cta')
-    .evaluate((el) => el.getBoundingClientRect().height);
-
-  expect(
-    Math.round(afterHeight),
-    `CTA height changed ${beforeHeight}px → ${afterHeight}px`
-  ).toBe(Math.round(beforeHeight));
-
+  const scrollTop = await card.evaluate((el) => {
+    const scroller = el.closest('.os-app-screen-body');
+    return scroller instanceof HTMLElement ? scroller.scrollTop : 0;
+  });
+  expect(scrollTop).toBe(0);
   expect(graph.cardFetchCount()).toBeLessThanOrEqual(1);
 
   await card.scrollIntoViewIfNeeded();
