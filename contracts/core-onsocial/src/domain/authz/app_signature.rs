@@ -4,7 +4,7 @@
 
 use borsh::BorshSerialize;
 use near_sdk::json_types::Base64VecU8;
-use near_sdk::{CurveType, PublicKey, env};
+use near_sdk::{CurveType, NearSchema, PublicKey, env};
 
 use crate::state::models::SocialPlatform;
 use crate::{SocialError, invalid_input};
@@ -17,7 +17,8 @@ pub(crate) const DOMAIN: &str = "onsocial:execute_app:v1";
 /// standard base64 of the raw signature bytes (`Base64VecU8`), so a later
 /// curve can use a different length. The signed message does not include the
 /// public key or an algorithm field.
-#[derive(Clone, near_sdk::serde::Serialize, near_sdk::serde::Deserialize)]
+#[derive(NearSchema, Clone, near_sdk::serde::Serialize, near_sdk::serde::Deserialize)]
+#[abi(json)]
 #[serde(crate = "near_sdk::serde")]
 pub struct AppAuth {
     pub public_key: PublicKey,
