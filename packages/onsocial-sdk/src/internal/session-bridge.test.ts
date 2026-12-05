@@ -296,6 +296,48 @@ describe('composeAndSign', () => {
     expect(trapped.proofs).toHaveLength(1);
   });
 
+  it('does not retry a successful relay whose payload mentions app auth expired', async () => {
+    const { session, proofs } = appSession();
+    const http = relayHttp(() => ({
+      success: true,
+      status: 'success',
+      txHash: 'tx_ok',
+      result: { value: 'app auth expired' },
+      log: 'app auth expired',
+    }));
+    const result = await composeAndSign(http, session, 'set', {}, 'social.set');
+    expect(result.txHash).toBe('tx_ok');
+    expect(proofs).toHaveLength(1);
+  });
+
+  it('does not retry a successful wallet result whose payload mentions app auth expired', async () => {
+    const { session, proofs } = appSession();
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'apps/widget/item': '1' } },
+        target_account: 'core.onsocial.testnet',
+      },
+    });
+    const signer = vi.fn(async () => ({
+      txHash: 'tx_wallet',
+      log: 'app auth expired',
+      result: 'app auth expired',
+    }));
+    const result = await composeAndSign(
+      http,
+      session,
+      'set',
+      {},
+      'social.set',
+      {
+        broadcast: { kind: 'wallet', signer },
+      }
+    );
+    expect(result.txHash).toBe('tx_wallet');
+    expect(signer).toHaveBeenCalledTimes(1);
+    expect(proofs).toHaveLength(1);
+  });
+
   it('calls execute_app when that is the only method on the key', async () => {
     const http = makeHttp({
       '/compose/prepare/set': {

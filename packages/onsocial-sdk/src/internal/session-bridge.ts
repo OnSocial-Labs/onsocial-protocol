@@ -337,7 +337,7 @@ async function relayDelegateOnce<T>(
       });
 
       const result = await postSignedDelegate<T>(http, base64, opts);
-      if (methodName === 'execute_app' && isAppAuthExpiredRefusal(result)) {
+      if (methodName === 'execute_app' && isRelayAppAuthExpired(result)) {
         if (!expiryRetried) {
           expiryRetried = true;
           continue;
@@ -358,7 +358,7 @@ async function relayDelegateOnce<T>(
       if (
         methodName === 'execute_app' &&
         !expiryRetried &&
-        isAppAuthExpiredRefusal(error)
+        isRelayAppAuthExpired(error)
       ) {
         expiryRetried = true;
         continue;
@@ -368,22 +368,29 @@ async function relayDelegateOnce<T>(
   }
 }
 
-/** True only for the contract's expiry string. A bare unreachable trap is not a match. */
-function isAppAuthExpiredRefusal(value: unknown): boolean {
-  return refusalText(value).includes('app auth expired');
+const APP_AUTH_EXPIRED = 'app auth expired';
+
+/** Relay refusal only: the error of a failed call, not a successful payload. */
+function isRelayAppAuthExpired(value: unknown): boolean {
+  if (value instanceof RelayExecutionError) {
+    return value.message.includes(APP_AUTH_EXPIRED);
+  }
+  if (!value || typeof value !== 'object' || value instanceof Error)
+    return false;
+  const record = value as Record<string, unknown>;
+  if (record.success === true) return false;
+  const failed = record.success === false || record.status === 'failure';
+  if (!failed) return false;
+  return (
+    typeof record.error === 'string' && record.error.includes(APP_AUTH_EXPIRED)
+  );
 }
 
-function refusalText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value instanceof RelayExecutionError) {
-    return `${value.message}\n${JSON.stringify(value.raw ?? {})}`;
-  }
-  if (value instanceof Error) return value.message;
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return '';
-  }
+/** Wallet refusal only: a thrown signer error, or executionFailureMessage. */
+function isWalletAppAuthExpired(value: unknown): boolean {
+  if (value instanceof Error) return value.message.includes(APP_AUTH_EXPIRED);
+  const failure = executionFailureMessage(value);
+  return failure != null && failure.includes(APP_AUTH_EXPIRED);
 }
 
 function appAuthExpiredError(value: unknown): Error {
@@ -549,14 +556,14 @@ async function broadcastExecuteAppViaWallet(
         ],
       });
     } catch (error) {
-      if (!expiryRetried && isAppAuthExpiredRefusal(error)) {
+      if (!expiryRetried && isWalletAppAuthExpired(error)) {
         expiryRetried = true;
         expiresAt = undefined;
         continue;
       }
       throw error;
     }
-    if (!expiryRetried && isAppAuthExpiredRefusal(result)) {
+    if (!expiryRetried && isWalletAppAuthExpired(result)) {
       expiryRetried = true;
       expiresAt = undefined;
       continue;
