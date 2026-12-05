@@ -4,6 +4,7 @@ import {
   gotoApp,
   waitForPortfolioClientReady,
 } from './helpers/navigation';
+import { setE2eGraphProfile } from './helpers/e2e-graph';
 
 const ACCOUNT = 'alice.testnet';
 
@@ -49,14 +50,13 @@ async function stubOffers(
 
 test('one offer sits on the meta line and opens Message', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await setE2eGraphProfile(page, 'links');
   await stubOffers(page, [ONE_OFFER]);
 
   await gotoApp(page, `/@${ACCOUNT}`);
   await waitForPortfolioClientReady(page);
   const identity = page.locator('.portfolio-identity');
-  if (!(await identity.isVisible().catch(() => false))) {
-    test.skip(true, `Portfolio account ${ACCOUNT} not found`);
-  }
+  await expect(identity).toBeVisible();
   await dismissNextDevOverlay(page);
 
   const offer = identity
