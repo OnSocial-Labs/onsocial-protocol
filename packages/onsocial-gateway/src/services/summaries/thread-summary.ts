@@ -12,7 +12,10 @@ const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
 const PERSONAL_POST_PATH = /^([^/]+)\/post\/(.+)$/;
 
 export const THREAD_SUMMARY_BULLET_LIMIT = 3;
+/** Prompt target. A point may run past this and still show in full. */
 export const THREAD_SUMMARY_WORD_LIMIT = 20;
+/** Drop a point longer than this. Never cut it mid-sentence. */
+export const THREAD_SUMMARY_WORD_CAP = 40;
 
 export interface SummarySourcePost {
   replyId: string;
@@ -220,7 +223,7 @@ const SYSTEM_PROMPT = [
   'Return only JSON: {"bullets":[{"text":"...","replyId":"..."}]}',
   'bullets has 0 to 3 items. Never pad to 3.',
   'Each bullet is one point (a claim, decision, open question, or disagreement).',
-  'One sentence, at most 20 words, neutral, no emoji, hashtags, or hype.',
+  `One sentence, at most ${THREAD_SUMMARY_WORD_LIMIT} words, neutral, no emoji, hashtags, or hype.`,
   'Start with a capital letter and end with a full stop.',
   'Add why it matters only when it still fits in that sentence.',
   'The data includes nested replies. Cite any replyId listed, including a reply to a reply.',
@@ -308,13 +311,9 @@ function sentenceCase(text: string): string {
   return upper + body.slice(1);
 }
 
-function applyEndMark(text: string, cut: boolean): string {
+function applyEndMark(text: string): string {
   if (!text) return '';
   if (/^https?:\/\//i.test(text)) return text;
-  if (cut) {
-    const body = text.replace(TRAILING_SENTENCE_PUNCT, '');
-    return body ? `${body}\u2026` : '';
-  }
   if (/[!?.…]$/.test(text)) return text;
   const closer = TRAILING_CLOSER.exec(text);
   if (closer) {
@@ -343,10 +342,8 @@ function cleanBulletText(raw: string): string {
     .trim()
     .split(' ')
     .filter(Boolean);
-  if (words.length === 0) return '';
-  const cut = words.length > THREAD_SUMMARY_WORD_LIMIT;
-  const joined = words.slice(0, THREAD_SUMMARY_WORD_LIMIT).join(' ');
-  return applyEndMark(sentenceCase(joined), cut);
+  if (words.length === 0 || words.length > THREAD_SUMMARY_WORD_CAP) return '';
+  return applyEndMark(sentenceCase(words.join(' ')));
 }
 
 export function parseSummaryBullets(
