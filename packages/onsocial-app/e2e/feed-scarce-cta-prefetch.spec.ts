@@ -1,10 +1,4 @@
-import {
-  expect,
-  test,
-  type Page,
-  type Route,
-  type TestInfo,
-} from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { dismissNextDevOverlay, gotoApp } from './helpers';
 
 /**
@@ -159,7 +153,7 @@ function feedRows() {
   ];
 }
 
-async function installGraph(page: Page, testInfo: TestInfo) {
+async function installGraph(page: Page) {
   const calls: CatalogCall[] = [];
   const held: Route[] = [];
   let acceptCardFetch = false;
@@ -189,16 +183,9 @@ async function installGraph(page: Page, testInfo: TestInfo) {
       const call = { index, at: Date.now(), ids };
       calls.push(call);
       const includesDrop = ids.includes(DROP_COLLECTION_ID);
-      console.log(
-        `[scarce-cta] catalog #${index} ids=${JSON.stringify(ids)} drop=${includesDrop}`
-      );
-      testInfo.annotations.push({
-        type: 'catalog-call',
-        description: `#${index} ids=${ids.join(',') || '(none)'}`,
-      });
       // Page hydrate is the first drop catalog read. It returns nothing so
       // the jacket stays on the pending seat. Later reads are the per-card
-      // price fetch — confirmed against this log before the priced fulfill.
+      // price fetch.
       if (!includesDrop || index === 1) {
         await route.fulfill({
           status: 200,
@@ -263,10 +250,10 @@ async function installGraph(page: Page, testInfo: TestInfo) {
 
 test('a below-fold drop CTA is priced before it scrolls into view', async ({
   page,
-}, testInfo) => {
+}) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  const graph = await installGraph(page, testInfo);
+  const graph = await installGraph(page);
   await gotoApp(page, '/home');
   await dismissNextDevOverlay(page);
 
@@ -290,11 +277,6 @@ test('a below-fold drop CTA is priced before it scrolls into view', async ({
       scrollTop: scroller instanceof HTMLElement ? scroller.scrollTop : 0,
     };
   });
-  console.log(`[scarce-cta] place ${JSON.stringify(place)}`);
-  testInfo.annotations.push({
-    type: 'below-fold-px',
-    description: String(Math.round(place.belowViewport)),
-  });
   expect(place.scrollTop).toBe(0);
   // Outside the old 160px gate, inside the 900px prefetch band.
   expect(place.belowViewport).toBeGreaterThan(450);
@@ -305,11 +287,6 @@ test('a below-fold drop CTA is priced before it scrolls into view', async ({
   const beforeHeight = await pending.evaluate(
     (el) => el.getBoundingClientRect().height
   );
-  await page.evaluate(() => {
-    (
-      window as unknown as { __scarceFetchRelease: number }
-    ).__scarceFetchRelease = performance.now();
-  });
   await graph.releasePriced();
   await expect(mint).toHaveText('Mint · 1 NEAR');
   await expect(card.locator('.post-card-scarce-cta--pending')).toHaveCount(0);
@@ -319,60 +296,9 @@ test('a below-fold drop CTA is priced before it scrolls into view', async ({
   await expect(card.getByRole('link', { name: 'Drop' })).toBeAttached();
   await expect(card.getByRole('link', { name: 'Hub' })).toBeAttached();
 
-  const latencyMs = await page.evaluate(
-    () =>
-      performance.now() -
-      (window as unknown as { __scarceFetchRelease: number })
-        .__scarceFetchRelease
-  );
   const afterHeight = await card
     .locator('.post-card-scarce-cta')
     .evaluate((el) => el.getBoundingClientRect().height);
-
-  const motion = await page.evaluate(async () => {
-    const scroller = document
-      .querySelector('.home-feed')
-      ?.closest('.os-app-screen-body');
-    if (!(scroller instanceof HTMLElement)) return null;
-    const startTop = scroller.scrollTop;
-    const start = performance.now();
-    const distance = 180;
-    const duration = 1_500;
-    await new Promise<void>((resolve) => {
-      const step = (now: number) => {
-        const t = Math.min(1, (now - start) / duration);
-        scroller.scrollTop = startTop + distance * t;
-        if (t < 1) requestAnimationFrame(step);
-        else resolve();
-      };
-      requestAnimationFrame(step);
-    });
-    const elapsed = performance.now() - start;
-    const dy = scroller.scrollTop - startTop;
-    scroller.scrollTop = startTop;
-    return { dy, elapsed, pxPerSec: dy / (elapsed / 1000) };
-  });
-  const pxPerSec = motion?.pxPerSec ?? 0;
-  const coveredPx = (latencyMs / 1000) * pxPerSec;
-  const measurement = {
-    latencyMs: Math.round(latencyMs),
-    slowScrollPxPerSec: Math.round(pxPerSec),
-    coveredPx: Math.round(coveredPx),
-    belowViewport: Math.round(place.belowViewport),
-    beforeHeight,
-    afterHeight,
-    cardFetches: graph.cardFetchCount(),
-    catalogCalls: graph.calls,
-  };
-  console.log(`[scarce-cta] measure ${JSON.stringify(measurement)}`);
-  testInfo.annotations.push({
-    type: 'fetch-to-priced-ms',
-    description: String(measurement.latencyMs),
-  });
-  testInfo.annotations.push({
-    type: 'slow-scroll-covered-px',
-    description: String(measurement.coveredPx),
-  });
 
   expect(
     Math.round(afterHeight),
@@ -386,30 +312,7 @@ test('a below-fold drop CTA is priced before it scrolls into view', async ({
   await expect(mint).toHaveText('Mint · 1 NEAR');
   await expect(card.locator('.post-card-scarce-cta--pending')).toHaveCount(0);
 
-  await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      })
-  );
-  await page.screenshot({
-    path: '/opt/cursor/artifacts/feed-scarce-cta-390.png',
-    animations: 'disabled',
-  });
-
   await page.setViewportSize({ width: 1280, height: 844 });
   await card.scrollIntoViewIfNeeded();
   await expect(mint).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      })
-  );
-  await page.screenshot({
-    path: '/opt/cursor/artifacts/feed-scarce-cta-1280.png',
-    animations: 'disabled',
-  });
 });
