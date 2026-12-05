@@ -2,8 +2,10 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, beforeEach } from 'vitest';
 import type { PostScarceEmbed } from '@onsocial/sdk';
+import { FEED_WINDOW_OVERSCAN_WARM_PX } from '@/features/home/feed-window';
 import { scarceCtaPriceLabel } from '@/features/scarces/post-scarce-cta';
 import {
+  POST_EMBED_PREFETCH_ROOT_MARGIN,
   SCARCE_EMBED_SEED_CACHE_LIMIT,
   clearScarceEmbedLedger,
   clearScarceEmbedOverrides,
@@ -31,6 +33,12 @@ function embed(over: Partial<PostScarceEmbed>): PostScarceEmbed {
 describe('scarce-embed-ledger', () => {
   beforeEach(() => {
     clearScarceEmbedLedger();
+  });
+
+  it('prefetches CTA prices across the warm feed overscan', () => {
+    expect(POST_EMBED_PREFETCH_ROOT_MARGIN).toBe(
+      `${FEED_WINDOW_OVERSCAN_WARM_PX}px 0px`
+    );
   });
 
   it('evicts the oldest SSR scarce seeds once the LRU cap is hit', () => {

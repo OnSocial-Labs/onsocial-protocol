@@ -9,9 +9,11 @@ import {
   reconcileScarceEmbedFromApi,
   rememberScarceEmbedFetch,
   resolveScarceEmbed,
+  POST_EMBED_PREFETCH_ROOT_MARGIN,
   scarceEmbedCommercePaintReady,
   subscribeScarceEmbedLedger,
 } from '@/features/scarces/scarce-embed-ledger';
+import { observePostEmbedPrefetch } from '@/features/scarces/post-embed-prefetch';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { yoctoToNear } from '@/lib/app-near-rpc';
 import { resolveScarceMediaUrl } from '@/features/market/market-listings';
@@ -87,22 +89,11 @@ export function usePostTokenEmbed(
     const node = rootRef.current;
     if (!node) return;
 
-    if (typeof IntersectionObserver === 'undefined') {
-      const timer = window.setTimeout(() => setInView(true), 0);
-      return () => window.clearTimeout(timer);
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setInView(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '160px 0px', threshold: 0.01 }
+    return observePostEmbedPrefetch(
+      node,
+      () => setInView(true),
+      POST_EMBED_PREFETCH_ROOT_MARGIN
     );
-    observer.observe(node);
-    return () => observer.disconnect();
   }, [enabled, key]);
 
   useEffect(() => {

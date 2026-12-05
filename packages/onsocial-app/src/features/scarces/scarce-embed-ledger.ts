@@ -2,6 +2,12 @@ import type { PostScarceEmbed } from '@onsocial/sdk';
 
 type Listener = () => void;
 
+/**
+ * Price prefetch for scarce, drop, and token CTAs.
+ * Same band as warm feed overscan (`FEED_WINDOW_OVERSCAN_WARM_PX`).
+ */
+export const POST_EMBED_PREFETCH_ROOT_MARGIN = '900px 0px';
+
 /** SSR seeds for painted scarce CTAs — capped so deep scroll cannot grow forever. */
 export const SCARCE_EMBED_SEED_CACHE_LIMIT = 200;
 /** Optimistic overrides are rarer; keep a smaller LRU. */
