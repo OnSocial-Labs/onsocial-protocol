@@ -10,7 +10,8 @@ describe('execute_app auth', () => {
   });
 
   it('puts a base64 signature next to the exact request string', async () => {
-    const requestJson = '{"action":{"type":"set","data":{"apps/widget/item":"ok"}}}';
+    const requestJson =
+      '{"action":{"type":"set","data":{"apps/widget/item":"ok"}}}';
     const signed = await signExecuteAppAuth({
       requestJson,
       appId: 'widget',
@@ -26,7 +27,9 @@ describe('execute_app auth', () => {
     );
     expect(signed.app_auth.app_id).toBe('widget');
     expect(signed.app_auth.nonce).toBe(5);
-    expect(signed.app_auth.signature).toBe(btoa(String.fromCharCode(...new Uint8Array(64).fill(7))));
+    expect(signed.app_auth.signature).toBe(
+      btoa(String.fromCharCode(...new Uint8Array(64).fill(7)))
+    );
     expect(signed.app_auth).not.toHaveProperty('alg');
   });
 });

@@ -16,11 +16,14 @@ export function nextAppAuthNonce(lastUsed: number, now = Date.now()): number {
   return Math.max(now, lastUsed + 1);
 }
 
-export function appIdFromGrantPath(path: string | undefined): string | undefined {
+export function appIdFromGrantPath(
+  path: string | undefined
+): string | undefined {
   if (!path) return undefined;
   const trimmed = path.endsWith('/') ? path.slice(0, -1) : path;
   const parts = trimmed.split('/');
-  if (parts[0] !== 'apps' || !parts[1] || parts[1].includes('..')) return undefined;
+  if (parts[0] !== 'apps' || !parts[1] || parts[1].includes('..'))
+    return undefined;
   return parts[1];
 }
 
@@ -116,4 +119,3 @@ function u64le(value: number): Uint8Array {
   view.setUint32(4, Math.floor(value / 2 ** 32), true);
   return out;
 }
-
