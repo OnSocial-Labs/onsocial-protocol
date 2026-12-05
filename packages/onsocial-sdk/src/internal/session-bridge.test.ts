@@ -65,6 +65,33 @@ function appSession(): {
   return { session, proofs };
 }
 
+function walletPrepareHttp(): HttpClient {
+  return makeHttp({
+    '/compose/prepare/set': {
+      action: { type: 'set', data: { 'apps/widget/item': '1' } },
+      target_account: 'core.onsocial.testnet',
+    },
+  });
+}
+
+function walletExpiredFailure(): Record<string, unknown> {
+  return {
+    transaction_outcome: { id: 'failed-hash' },
+    status: {
+      Failure: {
+        ActionError: {
+          index: 0,
+          kind: {
+            FunctionCallError: {
+              ExecutionError: 'Smart contract panicked: app auth expired',
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
 function relayHttp(delegate: () => unknown): HttpClient {
   return {
     get: async (path: string) => {
@@ -336,6 +363,83 @@ describe('composeAndSign', () => {
     expect(result.txHash).toBe('tx_wallet');
     expect(signer).toHaveBeenCalledTimes(1);
     expect(proofs).toHaveLength(1);
+  });
+
+  it('retries a wallet Failure carrying app auth expired exactly once', async () => {
+    const { session, proofs } = appSession();
+    let calls = 0;
+    const signer = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return walletExpiredFailure();
+      return { txHash: 'tx_fresh' };
+    });
+    const result = await composeAndSign(
+      walletPrepareHttp(),
+      session,
+      'set',
+      {},
+      'social.set',
+      { broadcast: { kind: 'wallet', signer }, expiresAt: '1' }
+    );
+    expect(result.txHash).toBe('tx_fresh');
+    expect(signer).toHaveBeenCalledTimes(2);
+    expect(proofs).toHaveLength(2);
+    expect(proofs[0]?.nonce).not.toBe(proofs[1]?.nonce);
+    expect(proofs[0]?.expires_at).toBe('1');
+    expect(proofs[1]?.expires_at).not.toBe(proofs[0]?.expires_at);
+  });
+
+  it('retries once when the signer throws the app signer failure text', async () => {
+    const { session, proofs } = appSession();
+    let calls = 0;
+    const signer = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error(
+          'Transaction reverted on-chain: Smart contract panicked: app auth expired'
+        );
+      }
+      return { txHash: 'tx_fresh' };
+    });
+    const result = await composeAndSign(
+      walletPrepareHttp(),
+      session,
+      'set',
+      {},
+      'social.set',
+      { broadcast: { kind: 'wallet', signer }, expiresAt: '1' }
+    );
+    expect(result.txHash).toBe('tx_fresh');
+    expect(signer).toHaveBeenCalledTimes(2);
+    expect(proofs).toHaveLength(2);
+    expect(proofs[0]?.expires_at).not.toBe(proofs[1]?.expires_at);
+  });
+
+  it('does not retry a wallet Failure that lacks app auth expired', async () => {
+    const { session, proofs } = appSession();
+    const signer = vi.fn(async () => ({
+      transaction_outcome: { id: 'failed-hash' },
+      status: { Failure: { ActionError: {} } },
+    }));
+    await expect(
+      composeAndSign(walletPrepareHttp(), session, 'set', {}, 'social.set', {
+        broadcast: { kind: 'wallet', signer },
+      })
+    ).rejects.toThrow('Transaction reverted on-chain');
+    expect(signer).toHaveBeenCalledTimes(1);
+    expect(proofs).toHaveLength(1);
+  });
+
+  it('does not retry a second wallet Failure that is still expired', async () => {
+    const { session, proofs } = appSession();
+    const signer = vi.fn(async () => walletExpiredFailure());
+    await expect(
+      composeAndSign(walletPrepareHttp(), session, 'set', {}, 'social.set', {
+        broadcast: { kind: 'wallet', signer },
+      })
+    ).rejects.toThrow('app auth expired');
+    expect(signer).toHaveBeenCalledTimes(2);
+    expect(proofs).toHaveLength(2);
   });
 
   it('calls execute_app when that is the only method on the key', async () => {

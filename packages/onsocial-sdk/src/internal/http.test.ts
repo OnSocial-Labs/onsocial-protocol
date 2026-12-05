@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HttpClient, RelayExecutionError } from './http.js';
+import {
+  HttpClient,
+  RelayExecutionError,
+  executionFailureMessage,
+} from './http.js';
 
 describe('HttpClient mutation response normalization', () => {
   it('preserves txHash when the backend returns the canonical field', async () => {
@@ -150,5 +154,46 @@ describe('HttpClient mutation response normalization', () => {
     await expect(
       http.post('/relay/delegate?wait=true', { signed_delegate: 'X' })
     ).rejects.toBeInstanceOf(RelayExecutionError);
+  });
+});
+
+describe('executionFailureMessage', () => {
+  it('keeps a Failure with no execution text as the generic revert', () => {
+    expect(
+      executionFailureMessage({
+        status: { Failure: { ActionError: {} } },
+      })
+    ).toBe('Transaction reverted on-chain');
+  });
+
+  it('reads the panic text from status.Failure and ignores logs', () => {
+    expect(
+      executionFailureMessage({
+        status: {
+          Failure: {
+            ActionError: {
+              kind: {
+                FunctionCallError: {
+                  ExecutionError: 'Smart contract panicked: app auth expired',
+                },
+              },
+            },
+          },
+        },
+        logs: ['app auth expired'],
+      })
+    ).toBe(
+      'Transaction reverted on-chain: Smart contract panicked: app auth expired'
+    );
+  });
+
+  it('does not read the phrase from a successful outcome', () => {
+    expect(
+      executionFailureMessage({
+        status: { SuccessValue: '' },
+        logs: ['app auth expired'],
+        receipts: [{ result: 'app auth expired' }],
+      })
+    ).toBeNull();
   });
 });
