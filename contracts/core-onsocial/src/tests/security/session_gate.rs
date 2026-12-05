@@ -926,4 +926,51 @@ mod session_gate_tests {
         let err = contract.execute_app(raw, auth).unwrap_err();
         assert!(err.to_string().contains("ed25519"), "{err}");
     }
+
+    /// Shared with `packages/onsocial-sdk/src/advanced/app-auth.test.ts`.
+    /// Seed is 32 bytes of `0x01`. Public key `ed25519:AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9`.
+    #[test]
+    fn sdk_message_matches_the_shared_execute_app_vector() {
+        testing_env!(VMContextBuilder::new().build());
+        let request = r#"{"action":{"type":"set","data":{"apps/widget/item":"ok"}}}"#;
+        let hash = near_sdk::env::sha256(request.as_bytes());
+        assert_eq!(
+            hex_of(&hash),
+            "010577e1ddedda6219cf4b6a302beb930f83331222a9cc940fd9696d1e066ee3"
+        );
+        let message = crate::domain::authz::app_signature::execute_app_message(
+            "core.onsocial.testnet",
+            "alice.testnet",
+            "widget",
+            &hash,
+            1_700_000_000_000,
+        );
+        assert_eq!(
+            hex_of(&message),
+            "170000006f6e736f6369616c3a657865637574655f6170703a763115000000636f72652e6f6e736f6369616c2e746573746e65740d000000616c6963652e746573746e65740600000077696467657420000000010577e1ddedda6219cf4b6a302beb930f83331222a9cc940fd9696d1e066ee30068e5cf8b010000"
+        );
+        let signature = hex_bytes(
+            "6b22210a03b573fcce853abb8f8154a81fb4e885cd50f2d6238a151f2ca215c947aaffe74d825b2c621e47513e05e06228c78639ed99549c35e752dc74603407",
+        );
+        let signature: [u8; 64] = signature.as_slice().try_into().expect("64-byte signature");
+        let public_key =
+            hex_bytes("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c");
+        let public_key: [u8; 32] = public_key.as_slice().try_into().expect("32-byte key");
+        assert!(near_sdk::env::ed25519_verify(
+            &signature,
+            &message,
+            &public_key
+        ));
+    }
+
+    fn hex_of(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    fn hex_bytes(hex: &str) -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).expect("hex"))
+            .collect()
+    }
 }
