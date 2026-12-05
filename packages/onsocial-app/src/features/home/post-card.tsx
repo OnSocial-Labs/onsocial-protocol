@@ -382,7 +382,16 @@ function PostCardImpl({
     ownerZ == null ? menuZIndex : Math.max(menuZIndex ?? 0, actionZ);
   const interceptOpenHref = useCallback(
     (event: MouseEvent<HTMLAnchorElement>, href: string) => {
-      if (detailLayout) return;
+      // This card is already the open post. Its own thread hit must not
+      // start another route load. A different link on the card still goes.
+      if (detailLayout) {
+        if (!isUnmodifiedPrimaryClick(event)) return;
+        if (actionHref && href === actionHref) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        return;
+      }
       if (!isUnmodifiedPrimaryClick(event)) return;
       if (!isAppPostSheetHref(href)) return;
       event.preventDefault();
@@ -397,6 +406,7 @@ function PostCardImpl({
       });
     },
     [
+      actionHref,
       detailLayout,
       engagement,
       openPostThread,
@@ -408,7 +418,10 @@ function PostCardImpl({
   );
   const interceptOpenNavigate = useCallback(
     (event: { preventDefault(): void }, href: string) => {
-      if (detailLayout) return;
+      if (detailLayout) {
+        if (actionHref && href === actionHref) event.preventDefault();
+        return;
+      }
       if (!isAppPostSheetHref(href)) return;
       event.preventDefault();
       openPostThread({
@@ -421,6 +434,7 @@ function PostCardImpl({
       });
     },
     [
+      actionHref,
       detailLayout,
       engagement,
       openPostThread,
