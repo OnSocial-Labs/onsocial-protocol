@@ -163,8 +163,9 @@ export function ProtocolProposalCard({
   const pulseApprove = confirmedVoteAction === 'VoteApprove';
   const pulseReject = confirmedVoteAction === 'VoteReject';
   const pulseRemove = confirmedVoteAction === 'VoteRemove';
-  const voterPoolSize =
-    showVoteRule && progress.totalWeight != null && progress.totalWeight > 0
+  const voterPoolSize = view.thresholdUnknown
+    ? 0
+    : showVoteRule && progress.totalWeight != null && progress.totalWeight > 0
       ? progress.totalWeight
       : view.eligibleVoters.length;
   const abstainersRaw = resolveProtocolVoterAbstainers({
@@ -322,7 +323,11 @@ export function ProtocolProposalCard({
                   }`}
                   title={view.deadline.absolute}
                 >
-                  {view.deadline.prefix} {view.deadline.relative}
+                  {`${view.deadline.prefix} ${view.deadline.relative}${
+                    view.status === 'InProgress' && view.deadline.expired
+                      ? ' · not finalized on-chain'
+                      : ''
+                  }`}
                 </span>
               ) : null}
             </OsProposalCardStripEnd>
@@ -515,6 +520,10 @@ export function ProtocolProposalCard({
                 {showVoteRule ? (
                   <span className="protocol-card-vote-rule">
                     {progress.threshold}/{progress.totalWeight} required
+                  </span>
+                ) : view.thresholdUnknown ? (
+                  <span className="protocol-card-vote-rule">
+                    threshold unknown
                   </span>
                 ) : null}
               </div>
