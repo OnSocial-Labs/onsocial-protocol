@@ -666,28 +666,6 @@ export async function markNotificationsRead(params: {
   });
 }
 
-/** Mark unread `dm` notifications for a thread when the mailbox is marked read. */
-export async function markDmNotificationsReadForThread(
-  accountId: string,
-  threadId: string
-): Promise<number> {
-  const id = accountId.trim().toLowerCase();
-  const thread = threadId.trim();
-  if (!id || !thread) return 0;
-  try {
-    return await store.markRead({
-      ownerAccountId: id,
-      appId: 'default',
-      recipient: id,
-      type: 'dm',
-      contextContains: { threadId: thread },
-    });
-  } catch (error) {
-    logger.warn({ error, threadId: thread }, 'Failed to sync DM notifications');
-    return 0;
-  }
-}
-
 export function listNotificationTypes(): readonly NotificationType[] {
   return NOTIFICATION_TYPES;
 }

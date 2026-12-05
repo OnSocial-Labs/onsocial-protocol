@@ -29,9 +29,8 @@ const TABLES_BY_MIGRATION: Record<string, string[]> = {
   ],
   '009_app_notification_events.sql': ['app_notification_events'],
   '010_user_mutes.sql': ['user_mutes'],
-  '011_dm_mailbox.sql': ['dm_messages', 'dm_thread_reads'],
-  '012_dm_ephemeral_pubkey.sql': ['dm_messages'],
-  '013_dm_auth_tag.sql': ['dm_messages'],
+  // 011-013 created the v2 DM tables. 022 drops them. Leave them off this
+  // map so reconcile does not delete those records and re-apply the creates.
   '014_developer_app_listing.sql': ['developer_apps'],
   '016_billing_invoices.sql': ['developer_invoices'],
   '017_invoice_hardening.sql': ['developer_invoices'],
