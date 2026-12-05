@@ -125,6 +125,7 @@ async fn test_key_permission_allows_cross_account_set_for() -> anyhow::Result<()
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -195,6 +196,7 @@ async fn test_key_permission_revoke_blocks_cross_account_set_for() -> anyhow::Re
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -226,6 +228,7 @@ async fn test_key_permission_revoke_blocks_cross_account_set_for() -> anyhow::Re
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 0, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -842,7 +845,7 @@ async fn test_session_key_first_write_uses_platform_sponsorship_no_deposit() -> 
 }
 
 #[tokio::test]
-async fn test_key_permission_grant_uses_platform_sponsorship_no_deposit() -> anyhow::Result<()> {
+async fn test_key_permission_grant_platform_sponsors_storage_user_keeps_one_yocto() -> anyhow::Result<()> {
     let worker = near_workspaces::sandbox().await?;
     let root = worker.root_account()?;
     let contract = deploy_and_init(&worker).await?;
@@ -890,14 +893,30 @@ async fn test_key_permission_grant_uses_platform_sponsorship_no_deposit() -> any
                 "action": { "type": "set_key_permission", "public_key": session_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
-        .deposit(NearToken::from_yoctonear(0))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(120))
         .transact()
         .await?;
     assert!(
         res.is_success(),
-        "Expected first set_key_permission to succeed with 0 deposit when platform pool is funded: {:?}",
+        "Expected set_key_permission to succeed when the platform pool is funded: {:?}",
         res.failures()
+    );
+
+    let storage_after: serde_json::Value = contract
+        .view("get_storage_balance")
+        .args_json(json!({"account_id": alice.id()}))
+        .await?
+        .json()?;
+    let balance = storage_after
+        .get("balance")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<u128>().ok())
+        .or_else(|| storage_after.get("balance").and_then(|v| v.as_u64()).map(|n| n as u128))
+        .unwrap_or(0);
+    assert_eq!(
+        balance, 1,
+        "platform sponsors the grant storage; the user balance only gains the 1 yocto proof"
     );
 
     let allowance_info: serde_json::Value = contract
@@ -950,6 +969,7 @@ async fn test_key_permission_invalid_level_rejected() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 255, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -963,6 +983,7 @@ async fn test_key_permission_invalid_level_rejected() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 100, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1077,6 +1098,7 @@ async fn test_key_permission_expired_blocks_access() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": "1" }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1169,6 +1191,7 @@ async fn test_key_permission_view_methods() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1255,6 +1278,7 @@ async fn test_key_permission_hierarchy_parent_grants_child() -> anyhow::Result<(
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1381,6 +1405,7 @@ async fn test_has_permissions_or_key_for_actor_fallback() -> anyhow::Result<()> 
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1415,6 +1440,7 @@ async fn test_has_permissions_or_key_for_actor_fallback() -> anyhow::Result<()> 
                 "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 0, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1480,6 +1506,7 @@ async fn test_account_permission_takes_precedence_over_key() -> anyhow::Result<(
                 "action": { "type": "set_permission", "grantee": bob.id(), "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1562,6 +1589,7 @@ async fn test_key_permission_scoped_to_caller_namespace() -> anyhow::Result<()> 
                 "action": { "type": "set_key_permission", "public_key": relayer_pk.clone(), "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1646,6 +1674,7 @@ async fn test_key_permission_events_emit_correctly() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk.clone(), "path": "profile/", "level": 1, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1688,6 +1717,7 @@ async fn test_key_permission_events_emit_correctly() -> anyhow::Result<()> {
                 "action": { "type": "set_key_permission", "public_key": relayer_pk.clone(), "path": "profile/", "level": 0, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
@@ -1764,6 +1794,7 @@ async fn test_revoke_nonexistent_key_permission_emits_deleted_false() -> anyhow:
                 "action": { "type": "set_key_permission", "public_key": relayer_pk.clone(), "path": "profile/", "level": 0, "expires_at": null }
             }
         }))
+        .deposit(NearToken::from_yoctonear(1))
         .gas(near_workspaces::types::Gas::from_tgas(80))
         .transact()
         .await?;
