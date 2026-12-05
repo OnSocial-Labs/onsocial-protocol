@@ -120,19 +120,36 @@ describe('buildSessionGrant — core (path + ttl)', () => {
     expect(plan.coreActions[1]?.type).toBe('set_key_permission');
   });
 
-  it('keeps an explicit execute_session method list', () => {
+  it('keeps an explicit execute_session method list for first-party connect', () => {
     const plan = buildSessionGrant({
       network: 'mainnet',
       accountId: 'alice.near',
       sessionPublicKey: 'ed25519:s2',
       contract: 'core',
       path: 'alice.near/',
+      firstParty: true,
       functionCallKey: {
         allowanceYocto: '0',
         methodNames: ['execute_session'],
       },
     });
     expect(plan.accessKey.methodNames).toEqual(['execute_session']);
+  });
+
+  it('rejects execute_session unless firstParty is set', () => {
+    expect(() =>
+      buildSessionGrant({
+        network: 'mainnet',
+        accountId: 'alice.near',
+        sessionPublicKey: 'ed25519:s2',
+        contract: 'core',
+        path: 'alice.near/',
+        functionCallKey: {
+          allowanceYocto: '0',
+          methodNames: ['execute_session'],
+        },
+      })
+    ).toThrow(SessionScopeError);
   });
 
   it('rejects an empty method list and execute_admin', () => {
@@ -189,15 +206,38 @@ describe('buildSessionGrant — core (path + ttl)', () => {
 });
 
 describe('walletProofDepositYocto', () => {
-  it('attaches 1 yocto for wallet execute and execute_admin', () => {
+  it('attaches 1 yocto only for core execute and execute_admin', () => {
     expect(
-      walletProofDepositYocto({ methodName: 'execute', depositYocto: '0' })
+      walletProofDepositYocto({
+        methodName: 'execute',
+        depositYocto: '0',
+        receiverId: 'core.onsocial.testnet',
+      })
     ).toBe('1');
-    expect(walletProofDepositYocto({ methodName: 'execute_admin' })).toBe('1');
+    expect(
+      walletProofDepositYocto({
+        methodName: 'execute_admin',
+        receiverId: 'core.onsocial.near',
+      })
+    ).toBe('1');
+    expect(
+      walletProofDepositYocto({
+        methodName: 'execute',
+        depositYocto: '0',
+        receiverId: 'scarces.onsocial.testnet',
+      })
+    ).toBe('0');
+    expect(
+      walletProofDepositYocto({
+        methodName: 'execute',
+        receiverId: 'rewards.onsocial.near',
+      })
+    ).toBe('0');
     expect(
       walletProofDepositYocto({
         methodName: 'execute_admin',
         depositYocto: '1000',
+        receiverId: 'core.onsocial.testnet',
       })
     ).toBe('1000');
     expect(

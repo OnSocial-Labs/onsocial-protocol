@@ -83,6 +83,7 @@ function appSessionBootstrapInput(
     functionCallKey: functionCallKey ?? appSessionFunctionCallKey(),
     storageDepositYocto: '0',
     store: getAppSocialSessionStore(),
+    firstParty: true,
   };
 }
 
@@ -247,6 +248,12 @@ async function peekStoredAppSocialSession(
 }
 
 /** Pure classifier for local session metadata (no RPC). */
+function isCurrentFirstPartyMethodNames(
+  methodNames: readonly string[] | undefined
+): boolean {
+  return methodNames?.length === 1 && methodNames[0] === 'execute_session';
+}
+
 export function classifyStoredSessionLifecycle(
   stored: Pick<StoredSession, 'expiresAtMs'> | null | undefined,
   nowMs = Date.now()
@@ -313,6 +320,11 @@ export async function restoreAppSocialSession(
   }
 
   if (remainingAllowanceYocto === null) {
+    await clearAppSocialSession(accountId);
+    return null;
+  }
+
+  if (!isCurrentFirstPartyMethodNames(stored.methodNames)) {
     await clearAppSocialSession(accountId);
     return null;
   }

@@ -493,6 +493,7 @@ export async function persistSessionFromKey(
     storageDepositYocto: input.storageDepositYocto,
     level: input.level,
     now: input.now,
+    firstParty: input.firstParty,
   });
 
   const contractId =
@@ -564,6 +565,7 @@ export async function bootstrapSession(
     storageDepositYocto: input.storageDepositYocto,
     level: input.level,
     now: input.now,
+    firstParty: input.firstParty,
   });
 
   const transactions = planToWalletTransactions(plan, {

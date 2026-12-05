@@ -497,6 +497,7 @@ export async function broadcastViaWalletBatch(
       deposit: walletProofDepositYocto({
         methodName: call.methodName ?? 'execute',
         depositYocto: call.depositYocto ?? target.deposit,
+        receiverId: call.targetContract,
       }),
     };
   });

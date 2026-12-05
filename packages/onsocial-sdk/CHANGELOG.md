@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Core session keys no longer default to `methodNames: ['execute']`. `buildSessionGrant` for `contract: 'core'` now defaults to `['execute_app']`. `['execute_session']` is rejected unless `{ firstParty: true }` is passed (the app and portal connect sheets do). New exports: `FIRST_PARTY_METHOD_NAMES`, `COMMUNITY_APP_METHOD_NAMES`, `methodForSessionKey`, `walletProofDepositYocto`. Wallet `execute` and `execute_admin` on the resolved core contract attach at least 1 yoctoNEAR when the caller attached nothing; scarces and rewards stay at 0. A stored core session whose `methodNames` is missing or is not exactly `['execute_session']` is cleared so connect can add a new key. Legacy `['execute']` keys are inert on the new core.
+
 Removed the v2 direct-message module (`DmModule`, `os.dm`, `os.platform.dm`): `listThreads`, `listMessages`, `send`, `markRead`, `unreadCount`, and the `DmMediaRef`, `DmMessageRecord`, `DmThreadSummary`, and `SendDmInput` types.
 
 Indexer `bigint` and `numeric` values can arrive as JSON strings. Row clocks and wide integers are typed `string | number` (nullable where they already were). `POST /graph/query` returns that JSON unchanged, so direct callers see strings while numeric stringify is on.

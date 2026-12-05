@@ -66,19 +66,31 @@ export function methodForSessionKey(
   return 'execute';
 }
 
+function isResolvedCoreContract(receiverId: string): boolean {
+  return (
+    receiverId === resolveContractId('mainnet', 'core') ||
+    receiverId === resolveContractId('testnet', 'core')
+  );
+}
+
 /**
- * Wallet calls attach 1 yoctoNEAR on `execute` and `execute_admin` when the
- * caller did not already attach a deposit. `execute_session` and `execute_app`
- * stay at 0.
+ * Core wallet calls attach 1 yoctoNEAR on `execute` and `execute_admin` when
+ * the caller did not already attach a deposit. Other receivers stay at 0.
+ * `execute_session` and `execute_app` stay at 0.
  */
 export function walletProofDepositYocto(input: {
   methodName: string;
   depositYocto?: bigint | string;
+  receiverId?: string;
 }): string {
   const raw =
     input.depositYocto === undefined ? '0' : input.depositYocto.toString();
   if (raw !== '0') return raw;
-  if (input.methodName === 'execute' || input.methodName === 'execute_admin') {
+  if (
+    (input.methodName === 'execute' || input.methodName === 'execute_admin') &&
+    input.receiverId != null &&
+    isResolvedCoreContract(input.receiverId)
+  ) {
     return '1';
   }
   return raw;
@@ -110,6 +122,11 @@ export interface BuildSessionGrantInput {
    * Set `true` only for tests that intentionally build that key.
    */
   allowAdminMethodScope?: boolean;
+  /**
+   * App and portal connect pass this when the key is exactly `execute_session`.
+   * Community and other callers cannot mint that method list.
+   */
+  firstParty?: boolean;
 }
 
 export interface OnboardingPlan {
@@ -166,6 +183,13 @@ export function buildSessionGrant(
     input.functionCallKey.methodNames ??
     (input.contract === 'core' ? [...COMMUNITY_APP_METHOD_NAMES] : ['execute']);
   const allowanceYocto = input.functionCallKey.allowanceYocto;
+
+  if (methodNames.includes('execute_session') && !input.firstParty) {
+    throw new SessionScopeError(
+      'Session FunctionCall keys cannot list "execute_session" unless the ' +
+        'connect sheet passes { firstParty: true }. Community keys use execute_app.'
+    );
+  }
 
   if (
     !input.allowAdminMethodScope &&

@@ -90,6 +90,7 @@ function portalSessionBootstrapInput(
     functionCallKey: functionCallKey ?? portalSessionFunctionCallKey(),
     storageDepositYocto: '0',
     store: getPortalSocialSessionStore(),
+    firstParty: true,
   };
 }
 
@@ -176,6 +177,12 @@ async function waitForSessionKeyOnChain(
   return sessionKeyValidOnChain(accountId, publicKey);
 }
 
+function isCurrentFirstPartyMethodNames(
+  methodNames: readonly string[] | undefined
+): boolean {
+  return methodNames?.length === 1 && methodNames[0] === 'execute_session';
+}
+
 export async function restorePortalSocialSession(
   accountId: string
 ): Promise<Session | null> {
@@ -191,6 +198,11 @@ export async function restorePortalSocialSession(
     stored.publicKey
   );
   if (remainingAllowanceYocto === null) {
+    await clearPortalSocialSession(accountId);
+    return null;
+  }
+
+  if (!isCurrentFirstPartyMethodNames(stored.methodNames)) {
     await clearPortalSocialSession(accountId);
     return null;
   }
