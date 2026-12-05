@@ -35,6 +35,7 @@ impl SocialPlatform {
             target_account,
             &verified.actor_id,
             &actor_pk,
+            &ctx.key_gate,
         )?;
 
         let mut event_batch = EventBatch::new();

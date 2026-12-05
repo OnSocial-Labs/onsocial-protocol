@@ -1,12 +1,12 @@
 #[cfg(test)]
 mod wnear_tests {
-    use crate::Contract;
     use crate::api::wnear::{read_wnear_account, write_wnear_account};
     use crate::tests::test_utils::*;
-    use near_sdk::AccountId;
+    use crate::Contract;
     use near_sdk::json_types::U128;
     use near_sdk::test_utils::accounts;
     use near_sdk::testing_env;
+    use near_sdk::AccountId;
 
     fn wnear() -> AccountId {
         "wrap.near".parse().unwrap()
@@ -80,7 +80,8 @@ mod wnear_tests {
         testing_env!(ctx.build());
         let mut contract = Contract::new();
 
-        let ctx = get_context(manager);
+        let mut ctx = get_context(manager);
+        ctx.attached_deposit(near_sdk::NearToken::from_yoctonear(0));
         testing_env!(ctx.build());
         let result = contract.set_wnear_account(Some(wnear()));
         assert!(result.is_err());

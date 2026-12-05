@@ -57,6 +57,10 @@ itertools = "0.12"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 prost = "0.14.1"
 
+# near-workspaces 0.23 calls Retry::start, which tokio-retry 0.3 renamed to spawn.
+[patch.crates-io]
+tokio-retry = { path = "third_party/tokio-retry" }
+
 [profile.release]
 opt-level = "z"
 lto = true

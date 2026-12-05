@@ -129,6 +129,31 @@ pub(crate) fn consider_permission_key(
     }
 }
 
+/// App keys need a write grant stored exactly at `{owner}/apps/<id>/`.
+/// `expires_at == 0` does not count. Level 0 is revoked. Parents are ignored.
+pub(crate) fn exact_app_key_grant_allows_write(
+    platform: &SocialPlatform,
+    owner: &str,
+    public_key: &near_sdk::PublicKey,
+    relative: &str,
+) -> bool {
+    let Some(app_id) = crate::domain::authz::session_gate::app_scope_id(relative) else {
+        return false;
+    };
+    let grant_path = format!("apps/{app_id}/");
+    let key = super::key_permissions::build_key_permission_key(owner, public_key, &grant_path);
+    let Some(value_str) = platform.storage_get_string(&key) else {
+        return false;
+    };
+    let Some((level, expires_at)) = parse_permission_value(&value_str) else {
+        return false;
+    };
+    expires_at != 0
+        && expires_at > env::block_timestamp()
+        && level != PermissionLevel::None
+        && level.at_least(WRITE)
+}
+
 pub(crate) fn group_permission_level(
     platform: &SocialPlatform,
     group_id: &str,
@@ -245,9 +270,10 @@ pub(crate) fn key_permission_level(
         }
 
         if let Some(group_id) = group_id_opt
-            && super::eval::is_group_root_path(&current_path, group_id) {
-                break;
-            }
+            && super::eval::is_group_root_path(&current_path, group_id)
+        {
+            break;
+        }
 
         current_path = match get_parent_path(&current_path) {
             Some(parent) => parent,

@@ -48,7 +48,9 @@ pub fn execute_admin(&mut self, request: Request) -> Result<Value, SocialError>
 
 Caller identity is resolved from `env::predecessor_account_id()`.
 
-`execute` and `execute_admin` therefore use the same runtime caller path for direct wallet calls, function-call access keys, and NEP-366 delegate-action inner receipts. In a delegate-action flow, the contract sees the delegated user as `predecessor_account_id`, not the relayer.
+`execute`, `execute_admin`, `execute_session`, and `execute_app` use the same runtime caller path for direct calls and NEP-366 delegate-action inner receipts. In a delegate-action flow, the contract sees the delegated user as `predecessor_account_id`, not the relayer.
+
+`execute` and `execute_admin` require an attached deposit of at least 1 yoctoNEAR. That is the full-access proof: a function-call key cannot attach NEAR. `execute_session` is the first-party function-call entry (own account, no grant, hard deny list). `execute_app` is the community entry and writes only under `apps/<id>/` when that key has a live grant stored exactly there.
 
 ## Request Shape
 

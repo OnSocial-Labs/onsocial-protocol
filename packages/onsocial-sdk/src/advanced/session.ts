@@ -11,6 +11,11 @@ import type { Network } from '../types.js';
 import type { SessionKey } from './session-key.js';
 import { buildSignedDelegate, type DelegateInnerAction } from './nep366.js';
 import type { KeyStore, StoredSession } from './session-store.js';
+import {
+  nextAppAuthNonce,
+  signExecuteAppAuth,
+  type AppAuth,
+} from './app-auth.js';
 
 export interface SessionOnboardingInput {
   sessionPublicKey: string;
@@ -52,6 +57,50 @@ export type SessionContract = Extract<
   'core' | 'scarces' | 'rewards' | 'token'
 >;
 
+export const FIRST_PARTY_METHOD_NAMES = ['execute_session'] as const;
+export const COMMUNITY_APP_METHOD_NAMES = ['execute_app'] as const;
+
+/** Inner contract method for a session key. Explicit overrides win. */
+export function methodForSessionKey(
+  methodNames: readonly string[] | undefined,
+  explicit?: string
+): string {
+  if (explicit) return explicit;
+  if (methodNames?.includes('execute_session')) return 'execute_session';
+  if (methodNames?.includes('execute_app')) return 'execute_app';
+  return 'execute';
+}
+
+function isResolvedCoreContract(receiverId: string): boolean {
+  return (
+    receiverId === resolveContractId('mainnet', 'core') ||
+    receiverId === resolveContractId('testnet', 'core')
+  );
+}
+
+/**
+ * Core wallet calls attach 1 yoctoNEAR on `execute` and `execute_admin` when
+ * the caller did not already attach a deposit. Other receivers stay at 0.
+ * `execute_session` and `execute_app` stay at 0.
+ */
+export function walletProofDepositYocto(input: {
+  methodName: string;
+  depositYocto?: bigint | string;
+  receiverId?: string;
+}): string {
+  const raw =
+    input.depositYocto === undefined ? '0' : input.depositYocto.toString();
+  if (raw !== '0') return raw;
+  if (
+    (input.methodName === 'execute' || input.methodName === 'execute_admin') &&
+    input.receiverId != null &&
+    isResolvedCoreContract(input.receiverId)
+  ) {
+    return '1';
+  }
+  return raw;
+}
+
 /** Native FunctionCall access key limits. */
 export interface FunctionCallKeyLimits {
   allowanceYocto: string | null;
@@ -71,18 +120,18 @@ export interface BuildSessionGrantInput {
   level?: number;
   now?: number;
   /**
-   * Escape hatch — allow `execute_admin` in `functionCallKey.methodNames`.
+   * Escape hatch. By default an empty `methodNames` list (NEAR: every method
+   * on the receiver) and `execute_admin` are rejected. `execute_admin` is the
+   * 1 yocto wallet entry. An empty list can call it.
    *
-   * By default `buildSessionGrant` rejects this scope because admin actions
-   * (`set_permission`, `set_key_permission`) require FullAccess on the
-   * signing key (the contract enforces this in `execute_admin` via
-   * `requires_full_access()`). A FunctionCall key listing `execute_admin`
-   * is therefore always rejected by the runtime — useless and misleading.
-   *
-   * Set `true` only for tests or advanced flows where you understand the
-   * key cannot actually invoke admin entrypoints.
+   * Set `true` only for tests that intentionally build that key.
    */
   allowAdminMethodScope?: boolean;
+  /**
+   * App and portal connect pass this when the key is exactly `execute_session`.
+   * Community and other callers cannot mint that method list.
+   */
+  firstParty?: boolean;
 }
 
 export interface OnboardingPlan {
@@ -135,18 +184,31 @@ export function buildSessionGrant(
     throw new SessionScopeError(`Unknown contract ${input.contract}`);
   }
 
-  const methodNames = input.functionCallKey.methodNames ?? ['execute'];
+  const methodNames =
+    input.functionCallKey.methodNames ??
+    (input.contract === 'core' ? [...COMMUNITY_APP_METHOD_NAMES] : ['execute']);
   const allowanceYocto = input.functionCallKey.allowanceYocto;
 
-  if (!input.allowAdminMethodScope && methodNames.includes('execute_admin')) {
+  if (methodNames.includes('execute_session') && !input.firstParty) {
     throw new SessionScopeError(
-      `Session FunctionCall keys cannot meaningfully scope to "execute_admin": ` +
-        `the contract gates that entrypoint with FullAccess, so the NEAR runtime ` +
-        `will reject any session-key call to it. Drop "execute_admin" from ` +
-        `methodNames and route admin actions through a wallet-signed transaction ` +
-        `(e.g. OnSocial { defaultBroadcast: { kind: 'wallet', signer } }), or ` +
-        `set { allowAdminMethodScope: true } if you really intend a non-functional ` +
-        `placeholder scope.`
+      'Session FunctionCall keys cannot list "execute_session" unless the ' +
+        'connect sheet passes { firstParty: true }. Community keys use execute_app.'
+    );
+  }
+
+  if (
+    !input.allowAdminMethodScope &&
+    (methodNames.length === 0 || methodNames.includes('execute_admin'))
+  ) {
+    throw new SessionScopeError(
+      methodNames.length === 0
+        ? `Session FunctionCall keys cannot use an empty methodNames list: ` +
+          `on NEAR that allows every method on the receiver, including execute_admin. ` +
+          `Name execute_session or execute_app instead.`
+        : `Session FunctionCall keys cannot list "execute_admin". That entry requires ` +
+          `a wallet key that can attach 1 yoctoNEAR. Route admin actions through ` +
+          `{ broadcast: { kind: 'wallet', signer } }, or set { allowAdminMethodScope: true } ` +
+          `only in a test.`
     );
   }
 
@@ -217,8 +279,20 @@ export interface SessionConfig {
   depositYocto?: string;
   /** True only when the delegate signer key is known to be FullAccess. */
   canAttachDeposit?: boolean;
+  /**
+   * Methods on the function-call access key. Omitted keys are treated as
+   * `['execute']` so an unmigrated session keeps calling `execute`.
+   */
+  methodNames?: readonly string[];
   /** Persist successful relay nonces into the session KeyStore. */
   persistence?: SessionPersistence;
+  /**
+   * `apps/<id>` scope for an `execute_app` key. Parsed from the grant path
+   * when omitted.
+   */
+  appId?: string;
+  /** Last `execute_app` proof nonce stored for this key. */
+  appAuthNonce?: number;
 }
 
 /** Stateful helper for one `(account, contract, key)` tuple. */
@@ -228,6 +302,7 @@ export class Session {
   readonly contractId: string;
   readonly key: SessionKey;
   readonly network: Network;
+  readonly methodNames: readonly string[];
 
   private nonce: number;
   private readonly defaultTtlMs: number;
@@ -236,6 +311,8 @@ export class Session {
   private readonly depositYocto: string;
   private readonly canAttachDeposit: boolean;
   private readonly persistence?: SessionPersistence;
+  private readonly appId?: string;
+  private appAuthNonce: number;
 
   constructor(cfg: SessionConfig) {
     const resolved =
@@ -248,7 +325,10 @@ export class Session {
     this.contract = cfg.contract;
     this.contractId = resolved;
     this.key = cfg.key;
+    this.methodNames = cfg.methodNames ?? ['execute'];
     this.persistence = cfg.persistence;
+    this.appId = cfg.appId;
+    this.appAuthNonce = cfg.appAuthNonce ?? 0;
     this.gasTgas = cfg.gasTgas ?? 100;
     this.depositYocto = cfg.depositYocto ?? '0';
     this.canAttachDeposit = cfg.canAttachDeposit ?? false;
@@ -324,10 +404,16 @@ export class Session {
     targetAccount?: string;
     requestOptions?: Record<string, unknown>;
     maxBlockHeight: bigint | string;
-    /** Override the inner FunctionCall method. Defaults to `execute`. */
+    /**
+     * Override the inner FunctionCall method. When omitted, a key whose
+     * access key lists `execute_session` signs that method; every other key
+     * signs `execute`.
+     */
     methodName?: string;
     /** Override the inner FunctionCall attached deposit for this call. */
     depositYocto?: bigint | string;
+    /** `execute_app` expiry, nanoseconds, as a decimal string. */
+    expiresAt?: string;
   }): Promise<{ base64: string; nonce: number }> {
     const receiverId = opts.targetContract ?? this.contractId;
     const request: Record<string, unknown> = { action: opts.action };
@@ -345,10 +431,20 @@ export class Session {
       );
     }
 
+    const methodName = methodForSessionKey(this.methodNames, opts.methodName);
+    const requestJson = JSON.stringify(request);
+    const args =
+      methodName === 'execute_app'
+        ? new TextEncoder().encode(
+            JSON.stringify(
+              await this.signExecuteAppArgs(requestJson, opts.expiresAt)
+            )
+          )
+        : new TextEncoder().encode(JSON.stringify({ request }));
     const inner: DelegateInnerAction = {
       type: 'FunctionCall',
-      methodName: opts.methodName ?? 'execute',
-      args: new TextEncoder().encode(JSON.stringify({ request })),
+      methodName,
+      args,
       gas: BigInt(this.gasTgas) * 1_000_000_000_000n,
       deposit,
     };
@@ -383,6 +479,35 @@ export class Session {
     this.nonce = nextNonce;
   }
 
+  /**
+   * Sign `execute_app` over the exact request JSON. The returned `request`
+   * string is those bytes; `app_auth.signature` is standard base64.
+   */
+  async signExecuteAppArgs(
+    requestJson: string,
+    expiresAt?: string
+  ): Promise<{ request: string; app_auth: AppAuth }> {
+    if (!this.appId) {
+      throw new SessionScopeError(
+        'execute_app requires an app id (grant path apps/<id>/)'
+      );
+    }
+    const nonce = nextAppAuthNonce(this.appAuthNonce);
+    this.appAuthNonce = nonce;
+    const signed = await signExecuteAppAuth({
+      requestJson,
+      appId: this.appId,
+      publicKey: this.key.publicKey,
+      sign: this.key.sign,
+      contractId: this.contractId,
+      predecessorId: this.accountId,
+      nonce,
+      ...(expiresAt !== undefined ? { expiresAt } : {}),
+    });
+    await this.persistAppAuthNonce(nonce);
+    return signed;
+  }
+
   /** Record a successful on-chain delegate nonce in the session store. */
   async persistRelayNonce(usedNonce: number): Promise<void> {
     if (!this.persistence) return;
@@ -393,6 +518,16 @@ export class Session {
       lastNonce: Math.max(stored.lastNonce, usedNonce),
     };
     await this.persistence.store.set(this.persistence.sessionId, next);
+  }
+
+  private async persistAppAuthNonce(usedNonce: number): Promise<void> {
+    if (!this.persistence) return;
+    const stored = await this.persistence.store.get(this.persistence.sessionId);
+    if (!stored) return;
+    await this.persistence.store.set(this.persistence.sessionId, {
+      ...stored,
+      appAuthNonce: Math.max(stored.appAuthNonce ?? 0, usedNonce),
+    });
   }
 }
 

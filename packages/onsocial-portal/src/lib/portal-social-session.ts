@@ -3,6 +3,7 @@ import type {
   NearWalletBase,
 } from '@hot-labs/near-connect';
 import {
+  FIRST_PARTY_METHOD_NAMES,
   generateEd25519Key,
   localStorageKeyStore,
   persistSessionFromKey,
@@ -71,7 +72,7 @@ function portalSessionFunctionCallKey(
   allowanceYocto: string | null = NEAR_FUNCTION_CALL_KEY_DEFAULT_ALLOWANCE_YOCTO
 ): FunctionCallKeyLimits {
   return {
-    methodNames: ['execute'],
+    methodNames: [...FIRST_PARTY_METHOD_NAMES],
     allowanceYocto,
   };
 }
@@ -89,6 +90,7 @@ function portalSessionBootstrapInput(
     functionCallKey: functionCallKey ?? portalSessionFunctionCallKey(),
     storageDepositYocto: '0',
     store: getPortalSocialSessionStore(),
+    firstParty: true,
   };
 }
 
@@ -99,7 +101,10 @@ function portalConnectAddFunctionCallKey(
   return {
     contractId: coreContractId,
     publicKey,
-    allowMethods: { anyMethod: false, methodNames: ['execute'] },
+    allowMethods: {
+      anyMethod: false,
+      methodNames: [...FIRST_PARTY_METHOD_NAMES],
+    },
     // Omit gasAllowance — near-connect defaults to limited 0.25 NEAR.
   };
 }
@@ -172,6 +177,12 @@ async function waitForSessionKeyOnChain(
   return sessionKeyValidOnChain(accountId, publicKey);
 }
 
+function isCurrentFirstPartyMethodNames(
+  methodNames: readonly string[] | undefined
+): boolean {
+  return methodNames?.length === 1 && methodNames[0] === 'execute_session';
+}
+
 export async function restorePortalSocialSession(
   accountId: string
 ): Promise<Session | null> {
@@ -187,6 +198,11 @@ export async function restorePortalSocialSession(
     stored.publicKey
   );
   if (remainingAllowanceYocto === null) {
+    await clearPortalSocialSession(accountId);
+    return null;
+  }
+
+  if (!isCurrentFirstPartyMethodNames(stored.methodNames)) {
     await clearPortalSocialSession(accountId);
     return null;
   }

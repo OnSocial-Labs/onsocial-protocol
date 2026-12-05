@@ -784,7 +784,7 @@ mod join_request_tests {
             ))
             .unwrap();
 
-        near_sdk::testing_env!(get_context_with_deposit(requester.clone(), 0).build());
+        near_sdk::testing_env!(get_context_with_deposit(requester.clone(), 1).build());
         let result = contract.execute(join_group_request("mdgroup".to_string()));
         assert!(
             matches!(

@@ -1,5 +1,6 @@
 import type { NearConnector_ConnectOptions } from '@hot-labs/near-connect';
 import {
+  FIRST_PARTY_METHOD_NAMES,
   generateEd25519Key,
   localStorageKeyStore,
   nearConnectAdapter,
@@ -64,7 +65,7 @@ function appSessionFunctionCallKey(
   allowanceYocto: string | null = FUNCTION_CALL_KEY_ALLOWANCE_YOCTO
 ): FunctionCallKeyLimits {
   return {
-    methodNames: ['execute'],
+    methodNames: [...FIRST_PARTY_METHOD_NAMES],
     allowanceYocto,
   };
 }
@@ -82,6 +83,7 @@ function appSessionBootstrapInput(
     functionCallKey: functionCallKey ?? appSessionFunctionCallKey(),
     storageDepositYocto: '0',
     store: getAppSocialSessionStore(),
+    firstParty: true,
   };
 }
 
@@ -103,7 +105,10 @@ export function appSessionConnectOptions(
     addFunctionCallKey: {
       contractId: coreContractId,
       publicKey: pendingSessionKey.publicKey,
-      allowMethods: { anyMethod: false, methodNames: ['execute'] },
+      allowMethods: {
+        anyMethod: false,
+        methodNames: [...FIRST_PARTY_METHOD_NAMES],
+      },
       gasAllowance: { kind: 'limited', amount: allowanceYocto },
     },
   };
@@ -243,6 +248,12 @@ async function peekStoredAppSocialSession(
 }
 
 /** Pure classifier for local session metadata (no RPC). */
+function isCurrentFirstPartyMethodNames(
+  methodNames: readonly string[] | undefined
+): boolean {
+  return methodNames?.length === 1 && methodNames[0] === 'execute_session';
+}
+
 export function classifyStoredSessionLifecycle(
   stored: Pick<StoredSession, 'expiresAtMs'> | null | undefined,
   nowMs = Date.now()
@@ -309,6 +320,11 @@ export async function restoreAppSocialSession(
   }
 
   if (remainingAllowanceYocto === null) {
+    await clearAppSocialSession(accountId);
+    return null;
+  }
+
+  if (!isCurrentFirstPartyMethodNames(stored.methodNames)) {
     await clearAppSocialSession(accountId);
     return null;
   }

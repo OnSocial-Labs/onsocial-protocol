@@ -47,6 +47,7 @@ export async function seedAuthenticatedNotifications(page: Page): Promise<void> 
     secretSeedB64u: sessionKey.secretSeedB64u,
     path,
     lastNonce: 0,
+    methodNames: ['execute_session'],
     expiresAtMs: Date.now() + 60 * 60 * 1000,
   };
   const storageId = sessionId(
@@ -74,7 +75,7 @@ export async function seedAuthenticatedNotifications(page: Page): Promise<void> 
           permission: {
             FunctionCall: {
               receiver_id: CORE_TESTNET,
-              method_names: ['execute'],
+              method_names: ['execute_session'],
               allowance: '250000000000000000000000',
             },
           },

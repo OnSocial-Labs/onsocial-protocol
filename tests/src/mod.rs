@@ -25,6 +25,12 @@ pub mod group_sponsorship_storage_tests;
 #[cfg(test)]
 pub mod join_request_execution_fixes_tests;
 #[cfg(test)]
+pub mod execute_app_auth;
+#[cfg(test)]
+pub mod execute_session_gate_tests;
+#[cfg(test)]
+pub mod relayer_delegate_e2e_tests;
+#[cfg(test)]
 pub mod key_permissions_tests;
 #[cfg(test)]
 pub mod lib_wrapper_regression_tests;

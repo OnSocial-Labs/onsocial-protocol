@@ -4,6 +4,8 @@ import { extractNearTransactionHashes } from '@/lib/app-near-rpc';
 import type { NearWalletBase } from '@hot-labs/near-connect';
 
 const STORAGE_ADMIN_GAS = '300000000000000';
+/** `execute_admin` rejects a 0 deposit. Value transfers keep their own amount. */
+const EXECUTE_ADMIN_MIN_DEPOSIT = '1';
 /**
  * Local storage admin (share / group pool / sponsor quota) — same band as
  * scarces hub wallet gas. No nested receipts; 100 TGas clears the wallet
@@ -34,7 +36,7 @@ function buildExecuteAdminAction(
       },
     },
     gas,
-    deposit: '0',
+    deposit: EXECUTE_ADMIN_MIN_DEPOSIT,
   };
 }
 
@@ -180,7 +182,7 @@ export async function sendStorageShareBatchTransaction(
             },
           },
           gas: STORAGE_SHARE_GAS,
-          deposit: '0',
+          deposit: EXECUTE_ADMIN_MIN_DEPOSIT,
         },
       })),
     });
@@ -272,7 +274,7 @@ export async function sendGroupSponsorQuotaBatchTransaction(
             },
           },
           gas: STORAGE_SHARE_GAS,
-          deposit: '0',
+          deposit: EXECUTE_ADMIN_MIN_DEPOSIT,
         },
       })),
     });
@@ -316,7 +318,7 @@ export async function sendGroupSponsorQuotaDisableTransaction(
             },
           },
           gas: STORAGE_SHARE_GAS,
-          deposit: '0',
+          deposit: EXECUTE_ADMIN_MIN_DEPOSIT,
         },
       },
     ],
@@ -368,7 +370,7 @@ export async function sendGroupSponsorDefaultTransaction(
             },
           },
           gas: STORAGE_SHARE_GAS,
-          deposit: '0',
+          deposit: EXECUTE_ADMIN_MIN_DEPOSIT,
         },
       },
     ],

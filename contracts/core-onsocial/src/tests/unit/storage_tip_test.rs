@@ -6,7 +6,7 @@
 mod storage_tip_tests {
     use crate::tests::test_utils::*;
     use near_sdk::serde_json::json;
-    use near_sdk::{NearToken, testing_env};
+    use near_sdk::{testing_env, NearToken};
 
     // ========================================================================
     // HELPERS
@@ -53,7 +53,7 @@ mod storage_tip_tests {
 
         let alice_bal = contract.get_storage_balance(alice).unwrap();
         let bob_bal = contract.get_storage_balance(bob).unwrap();
-        assert_eq!(alice_bal.balance.0, deposit - tip_amount);
+        assert_eq!(alice_bal.balance.0, deposit - tip_amount + 1);
         assert_eq!(bob_bal.balance.0, tip_amount);
     }
 
@@ -294,7 +294,7 @@ mod storage_tip_tests {
         let bob_bal = contract.get_storage_balance(bob).unwrap();
         let charlie_bal = contract.get_storage_balance(charlie).unwrap();
 
-        assert_eq!(alice_bal.balance.0, deposit - tip1 - tip2);
+        assert_eq!(alice_bal.balance.0, deposit - tip1 - tip2 + 2);
         assert_eq!(bob_bal.balance.0, tip1);
         assert_eq!(charlie_bal.balance.0, tip2);
     }
