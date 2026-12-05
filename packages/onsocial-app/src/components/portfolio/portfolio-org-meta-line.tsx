@@ -7,7 +7,6 @@ import { PortfolioLocationMark } from '@/components/portfolio/portfolio-location
 import { PortfolioOffersLine } from '@/components/portfolio/portfolio-offers-line';
 import { PortfolioOrgKindMark } from '@/components/portfolio/portfolio-org-kind-mark';
 import { discoverIndustryPath } from '@/lib/discover-profiles';
-import type { ResolvedMood } from '@/lib/moods/types';
 
 /** One quiet house meta row: industry · location · Offers · Hiring. */
 export function PortfolioOrgMetaLine({
@@ -21,7 +20,6 @@ export function PortfolioOrgMetaLine({
   showOffers = true,
   emptyIndustryLabel = 'Organization',
   kindLine = 'org',
-  mood = null,
 }: {
   accountId: string;
   orgName: string;
@@ -35,7 +33,6 @@ export function PortfolioOrgMetaLine({
   /** When null, hide the industry part until they set one (DAO). */
   emptyIndustryLabel?: string | null;
   kindLine?: 'org' | 'dao';
-  mood?: ResolvedMood | null;
 }) {
   const locationLabel = location?.trim() || null;
   const setIndustry = industry?.trim() || null;
@@ -84,7 +81,6 @@ export function PortfolioOrgMetaLine({
         <PortfolioOffersLine
           accountId={accountId}
           profileName={orgName}
-          mood={mood}
           kind={kindLine}
           variant="inline"
           leadingSep={Boolean(industryLabel || locationLabel)}

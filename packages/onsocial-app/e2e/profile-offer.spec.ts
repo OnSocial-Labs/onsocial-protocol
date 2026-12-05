@@ -4,6 +4,7 @@ import {
   gotoApp,
   waitForPortfolioClientReady,
 } from './helpers/navigation';
+import { setE2eGraphProfile } from './helpers/e2e-graph';
 
 const ACCOUNT = 'alice.testnet';
 
@@ -49,14 +50,13 @@ async function stubOffers(
 
 test('one offer sits on the meta line and opens Message', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await setE2eGraphProfile(page, 'links');
   await stubOffers(page, [ONE_OFFER]);
 
   await gotoApp(page, `/@${ACCOUNT}`);
   await waitForPortfolioClientReady(page);
   const identity = page.locator('.portfolio-identity');
-  if (!(await identity.isVisible().catch(() => false))) {
-    test.skip(true, `Portfolio account ${ACCOUNT} not found`);
-  }
+  await expect(identity).toBeVisible();
   await dismissNextDevOverlay(page);
 
   const offer = identity
@@ -75,13 +75,10 @@ test('one offer sits on the meta line and opens Message', async ({ page }) => {
   ).toBeVisible();
   await sheet.getByRole('button', { name: 'Message', exact: true }).click();
 
-  const message = page.getByRole('dialog', { name: /^Message / });
-  await expect(message).toBeVisible();
-  await expect(message.locator('.gesture-sheet-verb')).toHaveText('Message');
-  await expect(message.locator('.gesture-sheet-person')).toHaveCount(0);
-  await expect(message.locator('.scarce-buy-party-handle')).toHaveText(
-    `@${ACCOUNT}`
-  );
+  await expect(page).toHaveURL(/\/messages\/?$/);
+  await expect(
+    page.getByText('Messages are coming back soon.', { exact: true })
+  ).toBeVisible();
 });
 
 test('several offers open a list, then the offer', async ({ page }) => {

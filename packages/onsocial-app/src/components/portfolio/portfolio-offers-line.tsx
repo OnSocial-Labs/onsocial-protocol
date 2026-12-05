@@ -12,7 +12,6 @@ import { PortfolioOffersSheet } from '@/components/portfolio/portfolio-offer-she
 import { ProfileOffersEditor } from '@/components/profile/profile-offers-editor';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { accountIdsEqual } from '@/lib/account-match';
-import type { ResolvedMood } from '@/lib/moods/types';
 import { OFFERS_CHANGED_EVENT, fetchAccountOffers } from '@/lib/profile-offers';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -23,7 +22,6 @@ import { SHEET_Z } from '@/lib/sheet-z';
 export function PortfolioOffersLine({
   accountId,
   profileName,
-  mood = null,
   locationLabel = null,
   kind = 'person',
   variant = 'person',
@@ -32,7 +30,6 @@ export function PortfolioOffersLine({
 }: {
   accountId: string;
   profileName: string;
-  mood?: ResolvedMood | null;
   /** Person row keeps location on this same line. */
   locationLabel?: string | null;
   kind?: ProfileKind | null;
@@ -96,8 +93,6 @@ export function PortfolioOffersLine({
             onClose={() => setPreviewOpen(false)}
             offers={offers}
             profileName={profileName}
-            mood={mood}
-            accountId={accountId}
             zIndex={SHEET_Z.overlayNested}
           />
         </>
@@ -107,8 +102,6 @@ export function PortfolioOffersLine({
           onClose={() => setOpen(false)}
           offers={offers}
           profileName={profileName}
-          mood={mood}
-          accountId={accountId}
         />
       )}
     </>

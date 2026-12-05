@@ -62,7 +62,6 @@ import {
 } from '@/contexts/dock-chrome-context';
 import { OsWriteDock } from '@/components/os/os-write-dock';
 import { WRITE_DOCK_ADD_REPLY_PLACEHOLDER } from '@/lib/os-write-dock';
-import { useDmUnreadCount } from '@/components/providers/dm-unread-host';
 import { useNotificationsUnreadCount } from '@/components/providers/notifications-host';
 import { useOsPortalHost } from '@/contexts/os-portal-host-context';
 import { probeOsCardHost, resolveOsOverlayPortal } from '@/lib/os-card-host';
@@ -139,13 +138,8 @@ function replyWriteFieldUp(write: WriteDockRegistration | null): boolean {
   );
 }
 
-function launcherUnreadForApp(
-  appId: string,
-  activityUnread: number,
-  dmUnread: number
-): number {
+function launcherUnreadForApp(appId: string, activityUnread: number): number {
   if (appId === 'activity') return activityUnread;
-  if (appId === 'messages') return dmUnread;
   return 0;
 }
 
@@ -252,7 +246,6 @@ export function SummonLauncher({
   const { accountId } = useAppWallet();
   const rally = useRallySheetOptional();
   const activityUnread = useNotificationsUnreadCount();
-  const dmUnread = useDmUnreadCount();
   const { moodId: dockMoodId, style: dockMoodStyle } =
     useViewerDockMood(pageAccountId);
   const { navigate, openingPage } = useOsAppNavigate(pageAccountId);
@@ -809,8 +802,7 @@ export function SummonLauncher({
                             active={isOsAppActive(app.id, activeAppId)}
                             unread={launcherUnreadForApp(
                               app.id,
-                              activityUnread,
-                              dmUnread
+                              activityUnread
                             )}
                             onActivate={() => {
                               if (app.kind === 'external') {

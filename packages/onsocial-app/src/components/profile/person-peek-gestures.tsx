@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { ProtocolMotionArrow, PulsingDots } from '@onsocial/ui';
 import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
 import { ProfileSupportSheet } from '@/components/portfolio/profile-support-sheet';
-import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
+import { messagesPath } from '@/lib/app-routes';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useViewerEndorsement } from '@/hooks/use-viewer-endorsement';
@@ -45,6 +46,7 @@ export function PersonPeekGestures({
   isDao?: boolean;
   relationship: PersonPeekRelationship;
 }) {
+  const router = useRouter();
   const { isConnected, connect, isLoading: walletLoading } = useAppWallet();
   const { setTxResult } = useAppTransactionFeedback();
   const { viewerStanding, theyStandWithViewer, viewerEndorsed, isLoading } =
@@ -55,7 +57,6 @@ export function PersonPeekGestures({
   const { isMuting } = useViewerMute();
   const [supportOpen, setSupportOpen] = useState(false);
   const [endorseOpen, setEndorseOpen] = useState(false);
-  const [messageOpen, setMessageOpen] = useState(false);
 
   const pending = isStandingPendingForTarget(pageAccountId);
   const endorsePending = isEndorsePendingForTarget(pageAccountId);
@@ -119,17 +120,11 @@ export function PersonPeekGestures({
           <button
             type="button"
             className="person-peek-gesture person-peek-gesture--message group"
-            onClick={() => setMessageOpen(true)}
+            onClick={() => router.push(messagesPath())}
           >
             Message
           </button>
         </div>
-        <DmComposeSheet
-          open={messageOpen}
-          peerAccountId={pageAccountId}
-          peerName={profileName}
-          onClose={() => setMessageOpen(false)}
-        />
       </div>
     );
   }
@@ -240,7 +235,7 @@ export function PersonPeekGestures({
               disabled={messagingBlocked}
               onClick={() => {
                 if (messagingBlocked) return;
-                setMessageOpen(true);
+                router.push(messagesPath());
               }}
               aria-label={
                 viewerMuted
@@ -256,14 +251,6 @@ export function PersonPeekGestures({
         ) : null}
       </div>
 
-      {!isDao ? (
-        <DmComposeSheet
-          open={messageOpen}
-          peerAccountId={pageAccountId}
-          peerName={profileName}
-          onClose={() => setMessageOpen(false)}
-        />
-      ) : null}
       <ProfileSupportSheet
         open={supportOpen}
         pageAccountId={pageAccountId}

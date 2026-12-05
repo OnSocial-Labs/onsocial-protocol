@@ -578,16 +578,16 @@ const planned = await os.query.raw.byAppJsonContains(
     badge: 'Platform',
     accent: 'amber',
     summary:
-      'Sign-in and session auth, notifications and push, webhooks, direct messages, mutes, pages, and jobs — the service layer around the social graph.',
+      'Sign-in and session auth, notifications and push, webhooks, mutes, pages, and jobs — the service layer around the social graph.',
     bestFor: [
       'Sign-in flows: listed-site handoff or first-party wallet challenge.',
       'Notification centers, browser push, and server event sinks.',
-      'DM surfaces, mute lists, page moods/themes, and job boards.',
+      'Mute lists, page moods/themes, and job boards.',
     ],
     buildOrder: [
       'Pick the auth lane: os.auth.completeAppHandoff for listed sites, or os.auth.login with a NEP-413 wallet signature.',
       'Call os.auth.me to confirm the session, then attach UI to the resolved account.',
-      'Layer services on top: os.notifications, os.dm, os.pages, os.jobs, os.mutes.',
+      'Layer services on top: os.notifications, os.pages, os.jobs, os.mutes.',
       'Use os.webhooks on a trusted server when your backend needs event pushes.',
     ],
     primaryMethods: [
@@ -603,7 +603,6 @@ const planned = await os.query.raw.byAppJsonContains(
       'os.notifications.sendEvents for app-driven alerts',
       'os.notifications.* — the full notification surface',
       'os.webhooks.create/list/delete for server event sinks',
-      'os.dm.listThreads/listMessages/send/markRead/unreadCount',
       'os.mutes.add/remove/list/has',
       'os.pages.get/getConfig/getTemplates',
       'os.pages.setConfig/setMood/setTheme/setSections/setVisibility/setTemplate/setMoodTint/unlockMood',
@@ -613,13 +612,12 @@ const planned = await os.query.raw.byAppJsonContains(
     readMethods: [
       'os.auth.me() for the current session identity.',
       'os.notifications.list({ recipient, limit }) and os.notifications.unreadCount(...) for inbox surfaces.',
-      'os.dm.listThreads() and os.dm.unreadCount() for message lists.',
       'os.pages.get(accountId) and os.pages.getConfig() for page state.',
       'os.jobs.openFor(accountId) and os.jobs.forAccount(...) for job board reads.',
       'os.offers.list(accountId) for standing services on a profile.',
     ],
     transactionModel: [
-      'Auth, notifications, webhooks, DMs, and mutes are gateway API calls — no wallet modal.',
+      'Auth, notifications, webhooks, and mutes are gateway API calls — no wallet modal.',
       'Pages, jobs, and offers writes are relayed contract writes and follow the normal broadcast rules.',
       'Keep webhooks and sendEvents on trusted servers; never ship service credentials to the browser.',
     ],

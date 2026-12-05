@@ -257,12 +257,11 @@ export const SDK_METHOD_FAMILIES: SdkMethodFamily[] = [
     title: 'Auth and services',
     icon: Bell,
     accent: 'amber',
-    summary: 'Handoff and login, then inbox, DMs, webhooks, pages, and jobs.',
+    summary: 'Handoff and login, then inbox, webhooks, pages, and jobs.',
     methods: [
       'os.auth.login/refresh/me/logout and completeAppHandoff',
       'os.notifications.list/markRead + subscribePush',
       'os.webhooks.create/list/delete',
-      'os.dm.listThreads/send/markRead',
       'os.mutes.add/remove/list/has',
       'os.pages.get/setConfig/setMood and os.jobs.create/openFor',
       'os.offers.list/create/remove',

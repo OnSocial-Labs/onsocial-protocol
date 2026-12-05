@@ -9,7 +9,6 @@ import {
   ShopFillIcon,
   TrophyFillIcon,
 } from '@onsocial/ui';
-import { useDmUnreadCount } from '@/components/providers/dm-unread-host';
 import { GestureSlotHold } from '@/components/portfolio/portfolio-gesture-slot-hold';
 import {
   PortfolioListingActionsMark,
@@ -55,7 +54,6 @@ export function PortfolioOwnerPayoutMarks({
   accountId,
 }: PortfolioOwnerPayoutMarksProps) {
   const router = useRouter();
-  const dmUnread = useDmUnreadCount();
   const { getClient } = useAppOnSocialClient();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const { openBoostSheet } = useBoostSheet();
@@ -346,28 +344,13 @@ export function PortfolioOwnerPayoutMarks({
               type="button"
               className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
               onClick={() => router.push(messagesPath())}
-              aria-label={
-                dmUnread > 0
-                  ? dmUnread === 1
-                    ? '1 unread message'
-                    : `${dmUnread} unread messages`
-                  : 'Messages'
-              }
+              aria-label="Messages"
             >
               <span className="signal-group signal-group-standing" aria-hidden>
-                <span
-                  className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--messages${
-                    dmUnread > 0 ? ' portfolio-payout-mark-icon--nudge' : ''
-                  }`}
-                >
+                <span className="portfolio-payout-mark-icon portfolio-payout-mark-icon--messages">
                   <MessageFillIcon className="portfolio-payout-mark-svg" />
                 </span>
               </span>
-              {dmUnread > 0 ? (
-                <span className="portfolio-payout-mark-amount">
-                  {dmUnread > 9 ? '9+' : dmUnread}
-                </span>
-              ) : null}
             </button>
           </div>
         )}

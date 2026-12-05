@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { ProtocolMotionArrow } from '@onsocial/ui';
 import { EndorseToggle } from '@/components/ui/endorse-toggle';
 import { StandingToggle } from '@/components/ui/standing-toggle';
@@ -8,7 +9,6 @@ import { PortfolioDaoCouncilMarks } from '@/components/portfolio/portfolio-dao-c
 import { PortfolioOwnerPayoutMarks } from '@/components/portfolio/portfolio-owner-payout-marks';
 import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
 import { ProfileSupportSheet } from '@/components/portfolio/profile-support-sheet';
-import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useDaoPageCapability } from '@/hooks/use-dao-page-capability';
@@ -17,6 +17,7 @@ import { useViewerRelationship } from '@/hooks/use-viewer-relationship';
 import { useViewerEndorsement } from '@/hooks/use-viewer-endorsement';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
 import { accountIdsEqual } from '@/lib/account-match';
+import { messagesPath } from '@/lib/app-routes';
 import { displayName } from '@/lib/profile-display';
 import type { ResolvedMood } from '@/lib/moods/types';
 import {
@@ -63,9 +64,7 @@ export function PortfolioIdentityGestures({
 }: PortfolioIdentityGesturesProps) {
   const { accountId: viewerAccountId, isConnected, isLoading } = useAppWallet();
   const daoCapability = useDaoPageCapability(pageAccountId, isDao);
-  const canProposeCall = Boolean(
-    daoCapability.eligibility?.canProposeCall
-  );
+  const canProposeCall = Boolean(daoCapability.eligibility?.canProposeCall);
 
   const isSelf =
     Boolean(viewerAccountId) &&
@@ -87,13 +86,7 @@ export function PortfolioIdentityGestures({
       );
     }
     if (isDao) return null;
-    return (
-      <PortfolioIdentityLoggedOutMessage
-        pageAccountId={pageAccountId}
-        profileName={profileName}
-        mood={mood}
-      />
-    );
+    return <PortfolioIdentityLoggedOutMessage />;
   }
 
   if (isDao) {
@@ -147,6 +140,7 @@ function PortfolioIdentityGesturesVisitor({
   isDao = false,
   incomingStandingCount = 0,
 }: PortfolioIdentityGesturesProps) {
+  const router = useRouter();
   const { setTxResult } = useAppTransactionFeedback();
   const { viewerStanding, theyStandWithViewer, viewerEndorsed, isLoading } =
     useViewerRelationship(pageAccountId);
@@ -156,7 +150,6 @@ function PortfolioIdentityGesturesVisitor({
   const { isMuting } = useViewerMute();
   const [supportOpen, setSupportOpen] = useState(false);
   const [endorseOpen, setEndorseOpen] = useState(false);
-  const [messageOpen, setMessageOpen] = useState(false);
 
   const pending = isStandingPendingForTarget(pageAccountId);
   const endorsePending = isEndorsePendingForTarget(pageAccountId);
@@ -293,7 +286,7 @@ function PortfolioIdentityGesturesVisitor({
                 disabled={messagingBlocked}
                 onClick={() => {
                   if (messagingBlocked) return;
-                  setMessageOpen(true);
+                  router.push(messagesPath());
                 }}
                 aria-label={
                   viewerMuted
@@ -309,15 +302,6 @@ function PortfolioIdentityGesturesVisitor({
           ) : null}
         </div>
       )}
-      {!isDao ? (
-        <DmComposeSheet
-          open={messageOpen}
-          peerAccountId={pageAccountId}
-          peerName={profileName}
-          mood={mood}
-          onClose={() => setMessageOpen(false)}
-        />
-      ) : null}
       <ProfileSupportSheet
         open={supportOpen}
         pageAccountId={pageAccountId}
@@ -340,34 +324,20 @@ function PortfolioIdentityGesturesVisitor({
   );
 }
 
-/** Logged-out face — Message opens the sheet; footer owns Connect. */
-function PortfolioIdentityLoggedOutMessage({
-  pageAccountId,
-  profileName,
-  mood = null,
-}: Pick<
-  PortfolioIdentityGesturesProps,
-  'pageAccountId' | 'profileName' | 'mood'
->) {
-  const [messageOpen, setMessageOpen] = useState(false);
+/** Logged-out face — Message opens the paused inbox; footer owns Connect. */
+function PortfolioIdentityLoggedOutMessage() {
+  const router = useRouter();
 
   return (
     <div className="portfolio-identity-gestures">
       <button
         type="button"
         className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--message group"
-        onClick={() => setMessageOpen(true)}
+        onClick={() => router.push(messagesPath())}
         aria-label="Message"
       >
         Message
       </button>
-      <DmComposeSheet
-        open={messageOpen}
-        peerAccountId={pageAccountId}
-        peerName={profileName}
-        mood={mood}
-        onClose={() => setMessageOpen(false)}
-      />
     </div>
   );
 }

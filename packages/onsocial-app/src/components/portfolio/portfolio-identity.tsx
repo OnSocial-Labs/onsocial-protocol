@@ -129,10 +129,7 @@ export function PortfolioIdentity({
   }, [accountId, isDao]);
 
   return (
-    <section
-      className="portfolio-identity"
-      data-profile-kind={displayKind}
-    >
+    <section className="portfolio-identity" data-profile-kind={displayKind}>
       {avatarUrl ? (
         <span
           className={
@@ -205,7 +202,6 @@ export function PortfolioIdentity({
             location={locationLabel}
             initialJobs={openJobs}
             initialOffers={initialOffers}
-            mood={mood}
           />
         ) : displayKind === 'dao' ? (
           <PortfolioOrgMetaLine
@@ -222,7 +218,6 @@ export function PortfolioIdentity({
           <PortfolioOffersLine
             accountId={accountId}
             profileName={titleLabel}
-            mood={mood}
             locationLabel={locationLabel}
             kind="person"
             initialOffers={initialOffers}

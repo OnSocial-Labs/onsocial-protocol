@@ -34,7 +34,6 @@ describe('os chrome whisper', () => {
       'features/collectibles/collectibles-page-panel.tsx',
       'components/portfolio/page-drawer-store.tsx',
       'features/notifications/notifications-panel.tsx',
-      'features/messages/messages-panel.tsx',
       'features/discover/discover-guilds-panel.tsx',
       'features/discover/discover-daos-panel.tsx',
       'features/discover/discover-hubs-panel.tsx',
@@ -53,19 +52,5 @@ describe('os chrome whisper', () => {
     );
     expect(drops).toContain("failed && errorPresentation === 'state'");
     expect(drops).toContain("failed && errorPresentation === 'overlay'");
-  });
-
-  it('overlays the Messages sealed-thread hint instead of shoving bubbles', () => {
-    const source = readFileSync(
-      join(appSrc, 'features/messages/messages-panel.tsx'),
-      'utf8'
-    );
-    const globals = readFileSync(join(appSrc, 'app/globals.css'), 'utf8');
-
-    expect(source).toContain('OsChromeWhisper');
-    expect(source).toContain('messages-sealed-hint');
-    expect(source).toContain('Sealed before a key reset');
-    expect(source).not.toContain('messages-sealed-banner');
-    expect(globals).not.toContain('.messages-sealed-banner');
   });
 });
