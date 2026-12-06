@@ -353,6 +353,72 @@ describe('PermissionsModule transport (signed actions)', () => {
       });
     });
 
+    it('refuses a member-driven grant proposal when an expiry is set', async () => {
+      const { permissions, signed, get } = makeHarness();
+      get.mockImplementation(async (path: string) => {
+        if (path === '/relay/latest-block') return { block_height: 100 };
+        if (typeof path === 'string' && path.includes('group-config'))
+          return { member_driven: true };
+        throw new Error(`unexpected GET ${path}`);
+      });
+
+      await expect(
+        permissions.grantOrPropose('bob.near', 'groups/dao/content/', 2, {
+          reason: 'promote',
+          expiresAt: 1_700_000_000_000,
+        })
+      ).rejects.toThrow(/expiry/);
+      expect(signed).toHaveLength(0);
+    });
+
+    it('files a member-driven grant proposal when expiry is 0', async () => {
+      const { permissions, signed, get } = makeHarness();
+      get.mockImplementation(async (path: string) => {
+        if (path === '/relay/latest-block') return { block_height: 100 };
+        if (typeof path === 'string' && path.includes('group-config'))
+          return { member_driven: true };
+        throw new Error(`unexpected GET ${path}`);
+      });
+
+      await permissions.grantOrPropose('bob.near', 'groups/dao/content/', 2, {
+        reason: 'promote',
+        expiresAt: 0,
+      });
+
+      expect(signed[0]?.action).toMatchObject({
+        type: 'create_proposal',
+        proposal_type: 'path_permission_grant',
+      });
+    });
+
+    it('still grants with an expiry on a non-member-driven path', async () => {
+      const { permissions, walletSigner, get } = makeHarness({
+        walletBroadcast: true,
+      });
+      get.mockImplementation(async (path: string) => {
+        if (path === '/relay/latest-block') return { block_height: 100 };
+        if (typeof path === 'string' && path.includes('group-config'))
+          return { member_driven: false };
+        throw new Error(`unexpected GET ${path}`);
+      });
+
+      await permissions.grantOrPropose('bob.near', 'groups/dao/content/', 1, {
+        expiresAt: 1_700_000_000_000,
+      });
+
+      expect(walletSigner.mock.calls[0][0].actions[0].args).toEqual({
+        request: {
+          action: {
+            type: 'set_permission',
+            grantee: 'bob.near',
+            path: 'groups/dao/content/',
+            level: 1,
+            expires_at: '1700000000000000000',
+          },
+        },
+      });
+    });
+
     it('files a path_permission_revoke proposal when level=0 in member-driven groups', async () => {
       const { permissions, signed, get } = makeHarness();
       get.mockImplementation(async (path: string) => {
