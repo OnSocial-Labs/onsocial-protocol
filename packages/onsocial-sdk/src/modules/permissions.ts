@@ -125,15 +125,6 @@ export class PermissionsModule {
     level: PermissionLevel,
     expiresAt?: number
   ): Promise<RelayResponse> {
-    if (expiresAt === 0) {
-      return this.execute({
-        type: 'set_permission',
-        grantee,
-        path,
-        level,
-        expires_at: 0,
-      });
-    }
     return this.execute(
       buildSetPermissionAction({
         grantee,
@@ -155,15 +146,6 @@ export class PermissionsModule {
     level: PermissionLevel,
     expiresAt?: number
   ): Promise<RelayResponse> {
-    if (expiresAt === 0) {
-      return this.execute({
-        type: 'set_key_permission',
-        public_key: publicKey,
-        path,
-        level,
-        expires_at: 0,
-      });
-    }
     return this.execute(
       buildSetKeyPermissionAction({
         publicKey,

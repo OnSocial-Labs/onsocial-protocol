@@ -177,7 +177,7 @@ describe('PermissionsModule transport (signed actions)', () => {
           grantee: 'bob.near',
           path: 'profile/',
           level: 1,
-          expires_at: 0,
+          expires_at: '0',
         },
       },
     });
@@ -226,7 +226,7 @@ describe('PermissionsModule transport (signed actions)', () => {
           public_key: 'ed25519:abc',
           path: 'settings/',
           level: 2,
-          expires_at: 0,
+          expires_at: '0',
         },
       },
     });
