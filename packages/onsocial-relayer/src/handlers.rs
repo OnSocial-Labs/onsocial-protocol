@@ -11,11 +11,14 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use near_primitives::errors::{ActionErrorKind, FunctionCallError, TxExecutionError};
 use near_primitives::gas::Gas;
 use near_primitives::hash::CryptoHash;
 use near_primitives::transaction::{Action, FunctionCallAction, TransferAction};
 use near_primitives::types::AccountId;
-use near_primitives::views::FinalExecutionStatus;
+use near_primitives::views::{
+    ExecutionStatusView, FinalExecutionOutcomeView, FinalExecutionStatus,
+};
 use near_token::NearToken;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -915,6 +918,84 @@ fn build_social_spend_settlement_actions(
     }))]
 }
 
+/// How a committed transaction is reported. Pending stays `success: true`.
+enum CommittedExecution {
+    Success(Option<Value>),
+    Failure(String),
+    Pending,
+}
+
+/// `FinalExecutionStatus` is only the first leaf receipt. A failed function
+/// call is often not that leaf: it creates a refund receipt, and the refund's
+/// empty `SuccessValue` becomes `outcome.status` while `receipts_outcome`
+/// still carries `Failure`.
+fn committed_execution(outcome: &FinalExecutionOutcomeView) -> CommittedExecution {
+    if let Some(error) = dependent_receipt_failure(outcome) {
+        return CommittedExecution::Failure(error);
+    }
+    match &outcome.status {
+        FinalExecutionStatus::SuccessValue(bytes) => {
+            CommittedExecution::Success(serde_json::from_slice(bytes).ok())
+        }
+        FinalExecutionStatus::Failure(error) => {
+            CommittedExecution::Failure(execution_failure_text(error))
+        }
+        FinalExecutionStatus::NotStarted | FinalExecutionStatus::Started => {
+            CommittedExecution::Pending
+        }
+    }
+}
+
+fn dependent_receipt_failure(outcome: &FinalExecutionOutcomeView) -> Option<String> {
+    let statuses = outcome
+        .receipts_outcome
+        .iter()
+        .map(|receipt| &receipt.outcome.status)
+        .chain(std::iter::once(&outcome.transaction_outcome.outcome.status));
+    for status in statuses {
+        if let ExecutionStatusView::Failure(error) = status {
+            return Some(execution_failure_text(error));
+        }
+    }
+    None
+}
+
+fn execution_failure_text(error: &TxExecutionError) -> String {
+    match error {
+        TxExecutionError::InvalidTxError(invalid) => format!("InvalidTxError: {invalid}"),
+        TxExecutionError::ActionError(action) => match &action.kind {
+            ActionErrorKind::FunctionCallError(call) => function_call_failure_text(call),
+            kind => {
+                let debug = format!("{kind:?}");
+                let kind_name = debug.split([' ', '{', '(']).next().unwrap_or("ActionError");
+                format!("{kind_name}: {kind}")
+            }
+        },
+    }
+}
+
+fn function_call_failure_text(error: &FunctionCallError) -> String {
+    match error {
+        FunctionCallError::ExecutionError(message) => format!("ExecutionError: {message}"),
+        FunctionCallError::LinkError { msg } => format!("LinkError: {msg}"),
+        FunctionCallError::CompilationError(inner) => format!("CompilationError: {inner:?}"),
+        FunctionCallError::MethodResolveError(inner) => format!("MethodResolveError: {inner:?}"),
+        FunctionCallError::WasmTrap(inner) => format!("WasmTrap: {inner:?}"),
+        FunctionCallError::WasmUnknownError => "WasmUnknownError: unknown wasm error".to_string(),
+        FunctionCallError::HostError(inner) => format!("HostError: {inner:?}"),
+        FunctionCallError::_EVMError => "FunctionCallError: evm error".to_string(),
+    }
+}
+
+fn tx_status_body(outcome: &FinalExecutionOutcomeView) -> TxStatusResponse {
+    let hash = format!("{}", outcome.transaction_outcome.id);
+    match committed_execution(outcome) {
+        CommittedExecution::Success(value) => TxStatusResponse::final_ok(hash, value),
+        CommittedExecution::Failure(error) => TxStatusResponse::final_err(hash, error),
+        CommittedExecution::Pending => TxStatusResponse::pending_status(hash),
+    }
+}
+
 fn full_access_tx_response(
     req_id: &str,
     kind: &str,
@@ -923,21 +1004,21 @@ fn full_access_tx_response(
     match submitted {
         FullAccessTxOutcome::Committed(outcome) => {
             let hash = format!("{}", outcome.transaction_outcome.id);
-            match &outcome.status {
-                FinalExecutionStatus::SuccessValue(bytes) => {
-                    let value: Option<Value> = serde_json::from_slice(bytes).ok();
+            match committed_execution(&outcome) {
+                CommittedExecution::Success(value) => {
                     info!(req_id = %req_id, tx_hash = %hash, kind = %kind, "TX committed (success)");
                     (StatusCode::OK, Json(ExecuteResponse::success(hash, value)))
                 }
-                FinalExecutionStatus::Failure(e) => {
-                    let err_msg = format!("{e:?}");
+                CommittedExecution::Failure(err_msg) => {
                     warn!(req_id = %req_id, tx_hash = %hash, kind = %kind, error = %err_msg, "TX committed (failure)");
                     (
                         StatusCode::OK,
                         Json(ExecuteResponse::failure(hash, err_msg)),
                     )
                 }
-                _ => (StatusCode::ACCEPTED, Json(ExecuteResponse::pending(hash))),
+                CommittedExecution::Pending => {
+                    (StatusCode::ACCEPTED, Json(ExecuteResponse::pending(hash)))
+                }
             }
         }
         FullAccessTxOutcome::Submitted(tx_hash) => {
@@ -968,25 +1049,7 @@ pub async fn tx_status(
     let sender_id = state.key_pool.relayer_account();
 
     match state.rpc.tx_status(tx_hash, sender_id).await {
-        Ok(outcome) => {
-            let hash = format!("{}", outcome.transaction_outcome.id);
-            match &outcome.status {
-                FinalExecutionStatus::SuccessValue(bytes) => {
-                    let value: Option<Value> = serde_json::from_slice(bytes).ok();
-                    (
-                        StatusCode::OK,
-                        Json(TxStatusResponse::final_ok(hash, value)),
-                    )
-                }
-                FinalExecutionStatus::Failure(e) => (
-                    StatusCode::OK,
-                    Json(TxStatusResponse::final_err(hash, format!("{e:?}"))),
-                ),
-                FinalExecutionStatus::Started | FinalExecutionStatus::NotStarted => {
-                    (StatusCode::OK, Json(TxStatusResponse::pending_status(hash)))
-                }
-            }
-        }
+        Ok(outcome) => (StatusCode::OK, Json(tx_status_body(&outcome))),
         Err(e) => {
             let err_str = format!("{e}");
             if err_str.contains("UNKNOWN_TRANSACTION") || err_str.contains("not found") {
@@ -1029,6 +1092,15 @@ pub async fn latest_block(State(state): State<Arc<AppState>>) -> impl IntoRespon
 #[cfg(test)]
 mod tests {
     use super::*;
+    use near_crypto::{KeyType, SecretKey};
+    use near_primitives::errors::{
+        ActionError, ActionErrorKind, FunctionCallError, TxExecutionError,
+    };
+    use near_primitives::hash::CryptoHash;
+    use near_primitives::views::{
+        ExecutionMetadataView, ExecutionOutcomeView, ExecutionOutcomeWithIdView,
+        ExecutionStatusView, FinalExecutionOutcomeView, SignedTransactionView,
+    };
 
     #[test]
     fn rewards_action_validation_rejects_bad_credit_amount() {
@@ -1230,5 +1302,249 @@ mod tests {
             "core.onsocial.testnet"
         )
         .is_ok());
+    }
+
+    fn execution_outcome(
+        id: CryptoHash,
+        executor_id: &str,
+        status: ExecutionStatusView,
+        receipt_ids: Vec<CryptoHash>,
+    ) -> ExecutionOutcomeWithIdView {
+        ExecutionOutcomeWithIdView {
+            proof: vec![],
+            block_hash: CryptoHash::hash_bytes(b"testnet-block"),
+            id,
+            outcome: ExecutionOutcomeView {
+                logs: vec![],
+                receipt_ids,
+                gas_burnt: Gas::from_gas(2_424_683_937_500),
+                tokens_burnt: NearToken::from_yoctonear(0),
+                executor_id: executor_id.parse().unwrap(),
+                status,
+                metadata: ExecutionMetadataView::default(),
+            },
+        }
+    }
+
+    fn signed_tx(hash: CryptoHash) -> SignedTransactionView {
+        let secret = SecretKey::from_seed(KeyType::ED25519, "relayer-receipt-failure");
+        SignedTransactionView {
+            signer_id: "relayer.onsocial.testnet".parse().unwrap(),
+            public_key: secret.public_key(),
+            nonce: 1,
+            receiver_id: "alice.testnet".parse().unwrap(),
+            actions: vec![],
+            _priority_fee: 0,
+            signature: secret.sign(b"relay"),
+            hash,
+            nonce_index: None,
+            nonce_mode: None,
+        }
+    }
+
+    /// Top-level status is the refund leaf's empty success. The core receipt
+    /// the call depends on is `Failure` — the shape from the testnet smoke
+    /// relays (tx submitted, receipt failed, relayer still said success).
+    fn core_receipt_failed_under_success_value() -> FinalExecutionOutcomeView {
+        let tx_hash = CryptoHash::hash_bytes(b"CGUEj8Cw");
+        let delegate_receipt = CryptoHash::hash_bytes(b"delegate-receipt");
+        let core_receipt = CryptoHash::hash_bytes(b"core-receipt");
+        let refund_receipt = CryptoHash::hash_bytes(b"refund-receipt");
+        let failure = TxExecutionError::ActionError(ActionError {
+            index: Some(0),
+            kind: ActionErrorKind::FunctionCallError(FunctionCallError::ExecutionError(
+                "Smart contract panicked: app auth expired".to_string(),
+            )),
+        });
+
+        FinalExecutionOutcomeView {
+            status: FinalExecutionStatus::SuccessValue(Vec::new()),
+            transaction: signed_tx(tx_hash),
+            transaction_outcome: execution_outcome(
+                tx_hash,
+                "relayer.onsocial.testnet",
+                ExecutionStatusView::SuccessReceiptId(delegate_receipt),
+                vec![delegate_receipt],
+            ),
+            receipts_outcome: vec![
+                execution_outcome(
+                    delegate_receipt,
+                    "alice.testnet",
+                    ExecutionStatusView::SuccessReceiptId(core_receipt),
+                    vec![core_receipt],
+                ),
+                execution_outcome(
+                    core_receipt,
+                    "core.onsocial.testnet",
+                    ExecutionStatusView::Failure(failure),
+                    vec![refund_receipt],
+                ),
+                execution_outcome(
+                    refund_receipt,
+                    "relayer.onsocial.testnet",
+                    ExecutionStatusView::SuccessValue(Vec::new()),
+                    vec![],
+                ),
+            ],
+        }
+    }
+
+    #[test]
+    fn relay_reports_failure_when_core_receipt_fails_under_success_value() {
+        let outcome = core_receipt_failed_under_success_value();
+        let tx_hash = format!("{}", outcome.transaction_outcome.id);
+        let (status, Json(body)) = full_access_tx_response(
+            "req-smoke",
+            "delegate",
+            FullAccessTxOutcome::Committed(Box::new(outcome)),
+        );
+        let summary = format!(
+            "success={} status={:?} error={:?} tx_hash={:?} http={status}",
+            body.success, body.status, body.error, body.tx_hash
+        );
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(
+            (
+                body.success,
+                body.status.as_deref(),
+                body.error.as_deref(),
+                body.tx_hash.as_deref(),
+                body.result.is_none(),
+            ),
+            (
+                false,
+                Some("failure"),
+                Some("ExecutionError: Smart contract panicked: app auth expired"),
+                Some(tx_hash.as_str()),
+                true,
+            ),
+            "{summary}"
+        );
+    }
+
+    #[test]
+    fn relay_reports_success_when_no_receipt_failed() {
+        let tx_hash = CryptoHash::hash_bytes(b"success-tx");
+        let delegate_receipt = CryptoHash::hash_bytes(b"success-delegate");
+        let core_receipt = CryptoHash::hash_bytes(b"success-core");
+        let returned = br#"{"ok":true}"#.to_vec();
+        let outcome = FinalExecutionOutcomeView {
+            status: FinalExecutionStatus::SuccessValue(returned.clone()),
+            transaction: signed_tx(tx_hash),
+            transaction_outcome: execution_outcome(
+                tx_hash,
+                "relayer.onsocial.testnet",
+                ExecutionStatusView::SuccessReceiptId(delegate_receipt),
+                vec![delegate_receipt],
+            ),
+            receipts_outcome: vec![
+                execution_outcome(
+                    delegate_receipt,
+                    "alice.testnet",
+                    ExecutionStatusView::SuccessReceiptId(core_receipt),
+                    vec![core_receipt],
+                ),
+                execution_outcome(
+                    core_receipt,
+                    "core.onsocial.testnet",
+                    ExecutionStatusView::SuccessValue(returned),
+                    vec![],
+                ),
+            ],
+        };
+        let expected_hash = format!("{}", outcome.transaction_outcome.id);
+        let (status, Json(body)) = full_access_tx_response(
+            "req-ok",
+            "delegate",
+            FullAccessTxOutcome::Committed(Box::new(outcome)),
+        );
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.success);
+        assert_eq!(body.status.as_deref(), Some("success"));
+        assert_eq!(body.error, None);
+        assert_eq!(body.tx_hash.as_deref(), Some(expected_hash.as_str()));
+        assert_eq!(body.result, Some(serde_json::json!({"ok": true})));
+    }
+
+    #[test]
+    fn tx_status_reports_failure_when_core_receipt_fails_under_success_value() {
+        let outcome = core_receipt_failed_under_success_value();
+        let tx_hash = format!("{}", outcome.transaction_outcome.id);
+        let body = tx_status_body(&outcome);
+
+        assert_eq!(body.tx_hash, tx_hash);
+        assert_eq!(body.status, "failure");
+        assert_eq!(
+            body.error.as_deref(),
+            Some("ExecutionError: Smart contract panicked: app auth expired")
+        );
+        assert!(body.result.is_none());
+    }
+
+    #[test]
+    fn relay_reports_failure_when_final_status_failed() {
+        let tx_hash = CryptoHash::hash_bytes(b"final-status-failure");
+        let outcome = FinalExecutionOutcomeView {
+            status: FinalExecutionStatus::Failure(TxExecutionError::ActionError(ActionError {
+                index: Some(0),
+                kind: ActionErrorKind::FunctionCallError(FunctionCallError::ExecutionError(
+                    "Smart contract panicked: app auth expired".to_string(),
+                )),
+            })),
+            transaction: signed_tx(tx_hash),
+            transaction_outcome: execution_outcome(
+                tx_hash,
+                "relayer.onsocial.testnet",
+                ExecutionStatusView::SuccessReceiptId(CryptoHash::hash_bytes(b"leaf")),
+                vec![],
+            ),
+            receipts_outcome: vec![],
+        };
+        let (_, Json(body)) = full_access_tx_response(
+            "req-final",
+            "delegate",
+            FullAccessTxOutcome::Committed(Box::new(outcome)),
+        );
+
+        assert!(!body.success);
+        assert_eq!(body.status.as_deref(), Some("failure"));
+        assert_eq!(
+            body.error.as_deref(),
+            Some("ExecutionError: Smart contract panicked: app auth expired")
+        );
+    }
+
+    #[test]
+    fn relay_keeps_pending_when_execution_has_not_finished() {
+        let tx_hash = CryptoHash::hash_bytes(b"still-started");
+        let receipt = CryptoHash::hash_bytes(b"still-started-receipt");
+        let outcome = FinalExecutionOutcomeView {
+            status: FinalExecutionStatus::Started,
+            transaction: signed_tx(tx_hash),
+            transaction_outcome: execution_outcome(
+                tx_hash,
+                "relayer.onsocial.testnet",
+                ExecutionStatusView::SuccessReceiptId(receipt),
+                vec![receipt],
+            ),
+            receipts_outcome: vec![execution_outcome(
+                receipt,
+                "core.onsocial.testnet",
+                ExecutionStatusView::Unknown,
+                vec![],
+            )],
+        };
+        let (status, Json(body)) = full_access_tx_response(
+            "req-pending",
+            "delegate",
+            FullAccessTxOutcome::Committed(Box::new(outcome.clone())),
+        );
+
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert!(body.success);
+        assert_eq!(body.status.as_deref(), Some("pending"));
+        assert_eq!(body.error, None);
+        assert_eq!(tx_status_body(&outcome).status, "pending");
     }
 }
