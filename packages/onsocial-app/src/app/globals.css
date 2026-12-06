@@ -425,6 +425,27 @@
 }
 
 /*
+ * Safe-mode conceal — stamp-chip height. Unlayered so glass-sheet
+ * `--os-icon-hit` (3.25rem) cannot win (same as `.home-feed-sort-btn`).
+ */
+.post-sensitive-badges .post-sensitive-conceal.glass-sheet-icon-action {
+  box-sizing: border-box;
+  width: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  height: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  min-width: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  min-height: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  max-width: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  max-height: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  flex: 0 0 auto;
+  padding: 0;
+}
+
+.post-sensitive-badges .post-sensitive-conceal-icon {
+  width: calc(var(--os-stamp-size, 0.75rem) * 1.15);
+  height: calc(var(--os-stamp-size, 0.75rem) * 1.15);
+}
+
+/*
  * Home Discover jump — unlayered so it beats `a { color: inherit }` and any
  * leftover soft-pill chip. Same nav-band hit as Hot/Recent; mood ink like send.
  */
@@ -804,16 +825,15 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   backdrop-filter: none;
 }
 
-/* Dock clearance sits outside the post scroller. Padding inside the
-   scrollport painted a bar when the thread already fit above the pill. */
+/*
+ * Soft post — same float as feed / hard-refresh / drop: clearance lives in
+ * the scrollport so the thread can pass under the pill. Occupied pad on the
+ * opaque sheet body (outside the scroller) painted an empty footer tray the
+ * dock sat in.
+ */
 .glass-sheet-panel.post-thread-sheet-panel
   > .glass-sheet-body.post-thread-sheet-body {
-  /* 1px under the measured pill absorbs subpixel rounding so a thread
-     that ends on the dock does not grow a rail. */
-  padding-bottom: calc(
-    var(--os-summon-dock-occupied, var(--portfolio-dock-clearance, 5.25rem)) -
-      1px
-  );
+  padding-bottom: 0;
 }
 
 .glass-sheet-panel.post-thread-sheet-panel
@@ -822,7 +842,10 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   > .os-app-screen-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding-bottom: 0;
+  padding-bottom: calc(
+    var(--os-summon-dock-occupied, var(--portfolio-dock-clearance, 5.25rem)) +
+      0.4rem
+  );
   scrollbar-width: none;
 }
 
@@ -15937,9 +15960,22 @@ a.os-surface-row,
   }
 
   /*
+   * Write / reply — seat on the shared keyboard footer pad (not the idle
+   * 0.9rem float). Same float on feed, soft post, and reply drawer — pad
+   * frost is unlayered next to the keyboard plate. Keyboard open reuses
+   * the token and drops safe-area (keys cover the home indicator).
+   */
+  .portfolio-summon-dock.is-writing:not([data-keyboard='open']) {
+    padding-bottom: calc(
+      var(--os-sheet-footer-pad-bottom-keyboard, 0.45rem) +
+        env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  /*
    * Soft keyboard — ride the keys with the lift the write dock publishes.
-   * The 0.45rem inset matches Transfer; frost for that pad lives unlayered
-   * on the host (::before) so feed never shows between pill and keys.
+   * The 0.45rem inset matches Transfer. Write-pad frost (unlayered) covers
+   * that gap and the pill corners — same recipe as idle writing.
    * Chrome size snaps with that lift. A 260ms glide is a second move, and
    * the feed then chases it.
    * Scroll-hide still eases transform.
@@ -16670,7 +16706,10 @@ a.os-surface-row,
     /* Top-stack — growing lines must not shove the first line (flex-end did). */
     justify-content: flex-start;
     align-self: stretch;
-    --os-write-dock-line-height: var(--portfolio-summon-avatar-size, 1.85rem);
+    /* 16px field × post body leading — first-line avatar center is padding. */
+    --os-write-dock-line-height: calc(
+      16px * var(--os-post-body-leading, 1.5)
+    );
     --os-write-dock-compose-max-lines: 4;
     --os-write-dock-reply-max-lines: 3;
   }
@@ -16736,13 +16775,14 @@ a.os-surface-row,
   }
 
   .os-write-dock-above-shell.is-open > .os-write-dock-above {
-    padding: 0.28rem 0.45rem 0;
+    /* Inline start owned by writing pill → write-dock media-copy gap. */
+    padding: 0.28rem 0.45rem 0 0;
   }
 
   .os-write-dock.is-expanded
     .os-write-dock-above-shell.is-open
     > .os-write-dock-above {
-    padding: 0.5rem 0.65rem 0.2rem;
+    padding: 0.5rem 0.65rem 0.2rem 0;
   }
 
   .os-write-dock-bar {
@@ -16793,12 +16833,12 @@ a.os-surface-row,
     align-items: flex-start;
     min-width: 0;
     min-height: var(--os-dock-height, 3.25rem);
-    padding: 0 0.45rem 0 0.4rem;
-    /* Lock first line to avatar center forever — never re-center as rows add. */
+    /* Inline start comes from the writing pill → write-dock media-copy gap. */
+    padding: 0 0.45rem 0 0;
+    /* First line on avatar center — padding, not oversized leading. */
     padding-top: calc(
       (
-          var(--os-dock-height, 3.25rem) -
-            var(--portfolio-summon-avatar-size, 1.85rem)
+          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
         ) /
         2
     );
@@ -16806,11 +16846,10 @@ a.os-surface-row,
 
   .os-write-dock.is-expanded .os-write-dock-field {
     align-items: flex-start;
-    padding: 0 0.55rem 0.4rem 0.45rem;
+    padding: 0 0.55rem 0.4rem 0;
     padding-top: calc(
       (
-          var(--os-dock-height, 3.25rem) -
-            var(--portfolio-summon-avatar-size, 1.85rem)
+          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
         ) /
         2
     );
@@ -16822,9 +16861,9 @@ a.os-surface-row,
     min-width: 0;
     resize: none;
     min-height: 0;
-    max-height: var(--portfolio-summon-avatar-size, 1.85rem);
+    max-height: var(--os-write-dock-line-height);
     overflow-y: hidden;
-    line-height: var(--portfolio-summon-avatar-size, 1.85rem);
+    line-height: var(--os-write-dock-line-height);
     padding: 0;
     border: 0;
     background: transparent;
@@ -17001,11 +17040,16 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.92);
   }
 
+  /* Compact attach chip — same corner dismiss as compose / marks. Thumb
+     clears the shared 1.35rem chip; height stays under the dock tools row. */
   .os-write-dock-preview {
-    display: flex;
+    position: relative;
+    display: block;
     flex: 0 0 auto;
-    align-items: center;
-    gap: 0.3rem;
+    width: calc(var(--os-dock-height, 3.25rem) - 0.75rem);
+    height: calc(var(--os-dock-height, 3.25rem) - 0.75rem);
+    border-radius: 0.4rem;
+    overflow: visible;
   }
 
   .os-write-dock-preview-strip {
@@ -17024,13 +17068,17 @@ a.os-surface-row,
 
   .os-write-dock-preview-el {
     display: block;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: 0.4rem;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
     object-fit: cover;
   }
 
-  .os-write-dock-preview-remove,
+  .os-write-dock-preview .os-media-dismiss {
+    top: 0.15rem;
+    right: 0.15rem;
+  }
+
   .os-write-dock-reply-cancel {
     flex-shrink: 0;
     border: 0;
@@ -17038,18 +17086,6 @@ a.os-surface-row,
     padding: 0;
     cursor: pointer;
     touch-action: manipulation;
-  }
-
-  .os-write-dock-preview-remove {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: rgb(var(--fg-rgb) / 0.5);
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-
-  .os-write-dock-reply-cancel {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -17067,8 +17103,6 @@ a.os-surface-row,
     display: none;
   }
 
-  .os-write-dock-preview-remove:hover,
-  .os-write-dock-preview-remove:focus-visible,
   .os-write-dock-reply-cancel:hover,
   .os-write-dock-reply-cancel:focus-visible {
     color: rgb(var(--fg-rgb) / 0.9);
@@ -17146,22 +17180,20 @@ a.os-surface-row,
   /* Same first-line pad as idle — don’t change padding when rows wrap. */
   .os-write-dock.is-compose-open .os-write-dock-field {
     align-items: flex-start;
-    padding: 0 0.55rem 0.3rem 0.45rem;
+    padding: 0 0.55rem 0.3rem 0;
     padding-top: calc(
       (
-          var(--os-dock-height, 3.25rem) -
-            var(--portfolio-summon-avatar-size, 1.85rem)
+          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
         ) /
         2
     );
   }
 
   .os-write-dock.is-compose-open.is-expanded .os-write-dock-field {
-    padding: 0 0.55rem 0.38rem 0.45rem;
+    padding: 0 0.55rem 0.38rem 0;
     padding-top: calc(
       (
-          var(--os-dock-height, 3.25rem) -
-            var(--portfolio-summon-avatar-size, 1.85rem)
+          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
         ) /
         2
     );
@@ -17220,21 +17252,7 @@ a.os-surface-row,
 
   .os-write-dock-footer-tools .os-write-dock-preview {
     align-self: center;
-    gap: 0.2rem;
     margin: 0;
-  }
-
-  .os-write-dock-footer-tools .os-write-dock-preview-el {
-    width: 1.65rem;
-    height: 1.65rem;
-    border-radius: 0.35rem;
-  }
-
-  .os-write-dock-footer-tools .os-write-dock-preview-remove {
-    width: 1.1rem;
-    height: 1.1rem;
-    margin-left: 0.1rem;
-    font-size: var(--os-identity-name-size, 0.9375rem);
   }
 
   .os-write-dock-footer-actions {
@@ -23490,6 +23508,9 @@ a.os-surface-row,
   .post-card--openable .post-card-menu,
   .post-card--openable .post-card-menu-panel,
   .post-card--openable .post-card-menu-panel *,
+  /* Open-post Stand — trailing beside name; same island as ⋮ / react. */
+  .post-card--openable .post-identity-trailing,
+  .post-card--openable .standing-action,
   .post-card--openable .post-card-show-more,
   .post-card--openable .post-card-body-block.is-fold-closed,
   .post-card--openable .os-hashtag,
@@ -23500,7 +23521,14 @@ a.os-surface-row,
   .post-card--openable .post-card-scarce-buy,
   .post-card--openable .post-card-scarce-link,
   .post-card--openable .post-card-scarce-read,
-  .post-card--openable .scarce-post-preview {
+  .post-card--openable .scarce-post-preview,
+  /* Safe mode gate — Show / badges / conceal hit in place; body still opens. */
+  .post-card--openable .post-sensitive-gate,
+  .post-card--openable .post-sensitive-blur,
+  .post-card--openable .post-sensitive-badges,
+  .post-card--openable .post-sensitive-gate .os-chip-action,
+  .post-card--openable .post-sensitive-blur .os-chip-action,
+  .post-card--openable .post-sensitive-conceal {
     pointer-events: auto;
   }
 
@@ -24322,17 +24350,19 @@ a.os-surface-row,
     transform: translate(-50%, -50%);
   }
 
+  /* Same byline→body rhythm as `.post-card-copy`. */
   .post-sensitive-content {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.12rem;
     min-width: 0;
   }
 
   .post-sensitive-badges {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.35rem;
+    align-items: center;
+    gap: var(--os-app-chrome-chip-gap, 0.28rem);
   }
 
   .post-sensitive-badge {
@@ -24351,21 +24381,18 @@ a.os-surface-row,
     white-space: nowrap;
   }
 
+  /* Label + Show chip — no feature-only bordered card. */
   .post-sensitive-gate {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.45rem;
-    margin-top: 0.15rem;
-    padding: 0.7rem 0.85rem;
-    border-radius: 0.65rem;
-    background: rgb(var(--fg-rgb) / 0.05);
-    border: 1px solid rgb(var(--fg-rgb) / 0.08);
+    gap: var(--os-app-chrome-chip-gap, 0.28rem);
+    margin-top: 0.12rem;
+    min-width: 0;
   }
 
   .post-sensitive-gate.is-compact {
-    padding: 0.5rem 0.65rem;
-    gap: 0.35rem;
+    gap: var(--os-app-chrome-chip-gap, 0.28rem);
   }
 
   .post-sensitive-gate-label {
@@ -24376,29 +24403,11 @@ a.os-surface-row,
     word-break: break-word;
   }
 
-  .post-sensitive-gate-reveal {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: rgb(var(--fg-rgb) / 0.92);
-    font: inherit;
-    font-size: var(--os-identity-meta-size, 0.875rem);
-    font-weight: 560;
-    cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 0.12em;
-    touch-action: manipulation;
-  }
-
-  .post-sensitive-gate-reveal:focus-visible {
-    outline: 2px solid rgb(var(--fg-rgb) / 0.35);
-    outline-offset: 2px;
-  }
+  /* Conceal eye size is unlayered (beats glass-sheet `--os-icon-hit`). */
 
   .post-sensitive-blur {
     position: relative;
-    margin-top: 0.15rem;
+    margin-top: 0.12rem;
     min-width: 0;
     overflow: hidden;
     border-radius: 0.65rem;
@@ -27341,8 +27350,7 @@ a.os-surface-row,
   }
 
   .media-download-ring.is-indeterminate .media-download-ring-fill,
-  .feed-photo-slide--thread.is-thread-dragging .os-media-face-hero,
-  .feed-photo-slide--thread.is-thread-dragging .feed-photo-thread-host {
+  .feed-photo-slide--thread.is-thread-dragging .os-media-face-hero {
     transition: none;
   }
 
@@ -32931,6 +32939,16 @@ a.os-surface-row,
     pointer-events: auto;
   }
 
+  /*
+   * Immersive media faces (photo / video / audio / scarce) cover the feed —
+   * opaque on frame 1. Compose appear fade would flash the underlay identity.
+   * Closing still uses `.is-closing` below.
+   */
+  .os-slide-over.os-media-face:not(.is-closing) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
   .os-slide-over.is-closing {
     transform: none;
     opacity: 0;
@@ -33065,9 +33083,11 @@ a.os-surface-row,
   }
 
   /*
-   * Read keeps the face summon dock — footer rides above it and tracks live
-   * occupied height. Do NOT pin to the safe edge on jacket-quiet alone —
-   * dock may still be visible. Keyboard press tucks icons (data-keyboard).
+   * Default seat is above the summon dock (keepDock / transport). When the
+   * face itself tucks the dock (no keepDock, no transport), drop to the safe
+   * edge — same as listen. Do not key that drop off home-only
+   * `.os-app-screen > .portfolio-summon-dock.is-scroll-hidden`; portfolio
+   * portals into `.portfolio-frame` with the dock in a sibling layer.
    */
   .os-slide-over.scarce-read-slide[data-os-slide-over='true']
     .os-app-screen-footer {
@@ -33083,16 +33103,18 @@ a.os-surface-row,
     overflow: visible;
   }
 
+  .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )
+    .os-app-screen-footer,
   .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
-    .os-slide-over.scarce-read-slide[data-os-slide-over='true']
+    .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )
     .os-app-screen-footer {
     bottom: max(0.45rem, env(safe-area-inset-bottom, 0px));
   }
 
-  /*
-   * Video/photo transport lives IN the slide footer (OS column), under
-   * engagement — pin the whole stack to the safe edge while summon is tucked.
-   */
   /*
    * Icons keep the article seat (above the dock slot); the transport hangs
    * below them into the dock slot — the write-bar position on article faces.
@@ -33120,8 +33142,14 @@ a.os-surface-row,
       var(--os-motion-ease-slide, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
+  .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )[data-screen-footer='true']
+    .os-app-screen-body,
   .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
-    .os-slide-over.scarce-read-slide[data-os-slide-over='true'][data-screen-footer='true']
+    .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )[data-screen-footer='true']
     .os-app-screen-body {
     padding-bottom: calc(
       max(0.45rem, env(safe-area-inset-bottom, 0px)) +
@@ -33241,8 +33269,12 @@ a.os-surface-row,
     transition: bottom var(--os-motion-dock, 260ms) ease;
   }
 
+  .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )
+    .os-media-face-footer-glass,
   .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
-    .scarce-read-slide
+    .scarce-read-slide:not(.has-face-transport):not([data-keep-dock='true'])
     .os-media-face-footer-glass {
     bottom: 0;
   }
@@ -33706,6 +33738,34 @@ a.os-surface-row,
   .feed-photo-slide--zoom-exit .feed-photo-image,
   .feed-photo-slide--zoom-exit .feed-photo-video-wrap {
     opacity: 0;
+  }
+
+  /*
+   * Shared-element open: opaque face on frame 1 so feed identity cannot
+   * bleed through the compose appear fade while the clone flies. Exit
+   * stays opaque until the return clone lands, then the closing class
+   * resumes its fade.
+   */
+  .os-slide-over.feed-photo-slide--zoom-enter,
+  .os-slide-over.feed-photo-slide--zoom-enter.is-closing,
+  .os-slide-over.feed-photo-slide--zoom-exit,
+  .os-slide-over.feed-photo-slide--zoom-exit.is-closing {
+    opacity: 1;
+    transition: none;
+    pointer-events: auto;
+  }
+
+  .os-slide-over.feed-photo-slide--zoom-exit.is-closing {
+    pointer-events: none;
+  }
+
+  /* Chrome after the hero lands — hide identity/footer during enter flight. */
+  .feed-photo-slide--zoom-enter .feed-photo-caption,
+  .feed-photo-slide--zoom-enter .os-media-face-footer-stack,
+  .feed-photo-slide--zoom-enter .os-media-face-close,
+  .feed-photo-slide--zoom-enter .os-media-face-trailing {
+    opacity: 0;
+    pointer-events: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -34291,16 +34351,31 @@ a.os-surface-row,
   }
 
   /*
-   * Reply thread — film and drawer share the face. Drawer height is
-   * `--feed-thread-band`; the stage flexes into the rest so the video
-   * scales up instead of sitting under a sheet.
+   * Reply thread — absolute pane (article seating) + in-body flex spacer so
+   * the film lifts into the rest. Spacer uses flex-basis % (height), not
+   * padding-% (width). Drawer stays flush to the screen bottom.
    */
   .feed-photo-slide--thread.os-media-face--fixed-stage .os-media-face-body {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
     max-height: 100%;
     min-height: 0;
+    padding-bottom: 0;
+  }
+
+  .feed-photo-slide--thread.os-media-face--fixed-stage
+    .os-media-face-body::after {
+    content: '';
+    flex: 0 0 var(--feed-thread-band, 58%);
+    pointer-events: none;
+    transition: flex-basis 320ms cubic-bezier(0.2, 0.9, 0.24, 1);
+  }
+
+  .feed-photo-slide--thread.is-thread-dragging.os-media-face--fixed-stage
+    .os-media-face-body::after {
+    transition: none;
   }
 
   /*
@@ -34361,31 +34436,9 @@ a.os-surface-row,
     z-index: 7;
   }
 
-  .feed-photo-thread-host {
-    position: relative;
-    flex: 0 0 var(--feed-thread-band, 58%);
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    height: var(--feed-thread-band, 58%);
-    max-height: var(--feed-thread-band, 58%);
-    margin-inline: calc(-1 * var(--os-screen-body-pad-x, 0.75rem));
-    margin-bottom: -0.55rem;
-    z-index: 8;
-    overflow: hidden;
-    border-radius: 1.25rem 1.25rem 0 0;
-    clip-path: inset(0 round 1.25rem 1.25rem 0 0);
-    pointer-events: auto;
-    background: transparent;
-    transition:
-      flex-basis 320ms cubic-bezier(0.2, 0.9, 0.24, 1),
-      height 320ms cubic-bezier(0.2, 0.9, 0.24, 1),
-      max-height 320ms cubic-bezier(0.2, 0.9, 0.24, 1);
-  }
-
   /*
-   * Listen + reply — same drawer as a photo. Art yields; scrub and play
-   * stay in the band above the thread. The track keeps playing.
+   * Listen + reply — same absolute drawer as a photo. Art yields; scrub and
+   * play stay in the band above the thread. The track keeps playing.
    */
   .scarce-listen-slide.feed-photo-slide--thread.os-media-face--fixed-stage
     .os-slide-over-content.scarce-listen-slide-body {
@@ -34447,16 +34500,10 @@ a.os-surface-row,
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .feed-photo-thread-host,
-    .feed-face-thread-pane {
+    .feed-face-thread-pane,
+    .feed-photo-slide--thread.os-media-face--fixed-stage
+      .os-media-face-body::after {
       transition: none;
-    }
-  }
-
-  @media (min-width: 640px) {
-    .feed-photo-thread-host {
-      margin-inline: calc(-1 * var(--os-screen-body-pad-x, 0.75rem));
-      margin-bottom: -0.75rem;
     }
   }
 
@@ -35042,35 +35089,11 @@ a.os-surface-row,
     transition: border-color 160ms ease;
   }
 
+  /* Inset only — paint / hit-slop live on shared `.os-media-dismiss`. */
   .drop-cover-seat-remove {
-    position: absolute;
     top: 0.25rem;
     right: 0.25rem;
     z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.35rem;
-    height: 1.35rem;
-    padding: 0;
-    border: 0;
-    border-radius: 9999px;
-    background: var(--app-scrim-media-hover);
-    color: rgb(255 255 255 / 0.9);
-    cursor: pointer;
-  }
-
-  /* Invisible hit-area expansion — tile corner button stays visually small. */
-  .drop-cover-seat-remove::after {
-    content: '';
-    position: absolute;
-    inset: -0.6rem;
-  }
-
-  .drop-cover-seat-remove:hover:not(:disabled),
-  .drop-cover-seat-remove:focus-visible {
-    background: rgb(0 0 0 / 0.72);
-    outline: none;
   }
 
   .drop-cover-seat img {
@@ -40044,16 +40067,16 @@ a.os-surface-row,
   }
 
   .guild-thread-ancestor > .post-card {
-    margin: 0;
-    padding: 0.35rem 0 0.85rem;
+    /* Same ±0.25rem side bleed as feed / replies — hover wash width matches. */
+    margin: 0 -0.25rem;
+    padding: 0.35rem 0.25rem 0.85rem;
   }
 
   .guild-thread-ancestor .post-card-body {
     color: rgb(var(--fg-rgb) / 0.72);
   }
 
-  /* Thread context cards use 0.35rem top padding and zero side margins.
-     The rail column stays the face width; only the pad differs. */
+  /* Thread context cards use a shorter top pad; side bleed stays with the feed. */
   .guild-thread-ancestor.post-thread-item,
   .guild-thread-root.post-thread-item {
     --thread-pad-top: var(--os-post-open-pad-top);
@@ -40117,8 +40140,9 @@ a.os-surface-row,
   }
 
   .guild-thread-root > .post-card {
-    margin: 0;
-    padding: var(--os-post-open-pad-top) 0;
+    /* Feed card side bleed — open-post hover wash matches replies. */
+    margin: 0 -0.25rem;
+    padding: var(--os-post-open-pad-top) 0.25rem;
     /* Same edge as `.post-thread-item > .post-card` — adding the rail class
        must not drop a 1px border and nudge the avatar left. */
     border-width: 0;
@@ -42602,6 +42626,11 @@ a.os-surface-row,
   border-radius: var(--os-write-dock-radius) !important;
 }
 
+/* Avatar → compose column — same gutter as media→copy; no write divider. */
+.os-dock-pill.portfolio-summon.is-writing > .os-write-dock {
+  padding-inline-start: var(--os-media-copy-gap, 0.55rem);
+}
+
 /*
  * Pen ↔ write bar — crossfade the faces inside the persistent pill shell.
  * Into write: the outgoing rest face lingers as a fading overlay (full pill
@@ -42786,9 +42815,9 @@ a.os-surface-row,
     .os-write-dock-above-shell.is-open
   ):not(:has(.os-write-dock-footer-shell.is-open))
   .os-write-dock-input {
-  height: var(--portfolio-summon-avatar-size, 1.85rem);
-  min-height: var(--portfolio-summon-avatar-size, 1.85rem);
-  max-height: var(--portfolio-summon-avatar-size, 1.85rem);
+  height: var(--os-write-dock-line-height);
+  min-height: var(--os-write-dock-line-height);
+  max-height: var(--os-write-dock-line-height);
   overflow-y: hidden;
 }
 
@@ -42804,23 +42833,20 @@ a.os-surface-row,
   height: var(--os-dock-height, 3.25rem);
   max-height: var(--os-dock-height, 3.25rem);
   padding-bottom: 0;
-  /* Re-assert first-line center with the nav avatar token (not the 1.6rem fallback). */
+  /* First line on avatar center via pad — leading matches post body. */
   padding-top: calc(
-    (
-        var(--os-dock-height, 3.25rem) -
-          var(--portfolio-summon-avatar-size, 1.85rem)
-      ) /
-      2
+    (var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)) / 2
   );
 }
 
-/* Reply chip keeps the feed's quiet pad. The expanded pad fattened the pill. */
+/* Reply chip keeps the feed's quiet pad. The expanded pad fattened the pill.
+   Inline start is the writing pill → write-dock media-copy gap. */
 .os-dock-pill.portfolio-summon.is-writing:has(
     .os-write-dock-above-shell.is-open
   ):not(:has(.os-write-dock-footer-shell.is-open))
   .os-write-dock.is-expanded
   .os-write-dock-above {
-  padding: 0.28rem 0.45rem 0;
+  padding: 0.28rem 0.45rem 0 0;
 }
 
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
@@ -42830,11 +42856,7 @@ a.os-surface-row,
   .os-write-dock.is-compose-open.is-expanded
   .os-write-dock-field {
   padding-top: calc(
-    (
-        var(--os-dock-height, 3.25rem) -
-          var(--portfolio-summon-avatar-size, 1.85rem)
-      ) /
-      2
+    (var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)) / 2
   );
 }
 
@@ -42902,23 +42924,20 @@ a.os-surface-row,
 }
 
 /*
- * Hug inset owns the sides. Bottom keeps the summon dock clear — hug sheets
- * do not sit under that dock. Unlayered so it beats `.os-hug-sheet-body`.
+ * Media reply drawer — match soft post: page surface, root pad 0, sheet body
+ * pad 0 (occupied on the opaque body was the footer tray under the pill),
+ * clearance on the embed inside the scroller, shared write-pad gap/fade.
+ * Unlayered so it beats keepDock `.glass-sheet-body` clearance.
  */
-.feed-photo-thread-body.os-hug-sheet-body {
-  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+.feed-photo-thread-body {
+  padding: 0.2rem var(--os-sheet-pad-inline, 0.75rem) 0;
 }
 
-/*
- * Band stacks scrim + frost at ~0.56 each — content read as a black cover.
- * Own the fill on the panel frost; keep scrim as a light enter wash only.
- */
-.feed-photo-thread-panel {
-  --glass-sheet-body-opacity: 0.92;
-}
-
-.feed-photo-thread-sheet > .glass-sheet-band-scrim {
-  background: rgb(var(--bg-rgb) / 0.28);
+.feed-photo-thread-body .feed-media-thread-embed {
+  padding-bottom: calc(
+    var(--os-summon-dock-occupied, var(--portfolio-dock-clearance, 5.25rem)) +
+      0.4rem
+  );
 }
 
 /*
@@ -42935,14 +42954,15 @@ body:has(.feed-face-thread) .portfolio-summon-dock {
   pointer-events: none;
 }
 
-/* Band thread already clears the dock in its body. Root pad would shrink it. */
+/* Band thread — scrollport owns clearance; root pad would be a second tray. */
 .feed-photo-thread-sheet.glass-sheet-root[data-keep-dock='true'] {
   padding-bottom: 0;
 }
 
-/* Drop clears the pill in the scrollport (same as /collection). Root pad
-   was a second empty band under short collections. */
-.glass-sheet-root[data-keep-dock='true']:has(.drop-sheet-panel) {
+/* Drop / post — scrollport owns occupied clearance; root keepDock pad would
+   be a second empty tray under the floating reply dock. */
+.glass-sheet-root[data-keep-dock='true']:has(.drop-sheet-panel),
+.glass-sheet-root[data-keep-dock='true']:has(.post-thread-sheet-panel) {
   padding-bottom: 0;
 }
 
@@ -43031,6 +43051,20 @@ body:has(.feed-face-thread) .portfolio-summon-dock .portfolio-summon {
  */
 .feed-photo-slide--thread.os-media-face--fixed-stage .os-media-face-body {
   padding-top: env(safe-area-inset-top, 0px);
+  /* Beat writing-read body footer pad (layered) — no solid strip under drawer. */
+  padding-bottom: 0;
+}
+
+/*
+ * Reply open — footer chrome is opacity-hidden but data-screen-footer stays.
+ * That still reserved dock + footer-band pad on the screen body, so the
+ * in-flow thread host sat above an empty face strip the dock lived in.
+ * Articles never hit it: their pane mounts outside the body (bottom: 0).
+ * Unlayered so it beats scarce-read / photo footer-band body pads.
+ */
+.os-slide-over.feed-photo-slide--thread[data-os-slide-over='true'][data-screen-footer='true']
+  .os-app-screen-body {
+  padding-bottom: 0;
 }
 
 /*
@@ -43133,96 +43167,43 @@ body:has(.portfolio-summon-dock[data-mood='glass'])
 }
 
 /*
- * Keyboard dock chrome — one host plate through the keyboard inset.
- * Seating stays on `--os-keyboard-lift` + shared pad token; frost owns the
- * pad so the floating write dock does not leave a feed strip on the keys.
+ * Write pad frost — one reply edge on feed, soft post, and reply drawer.
+ * Idle and keyboard-open share this: gap under the round pill + enough
+ * height to cover the corner radius (not a square shelf, not a full plate).
  * Drop-create lifts the same host without `data-keyboard` on the dock.
  * Standard backdrop-filter only (Lightning drops a -webkit- pair).
  */
-.portfolio-summon-dock[data-keyboard='open']::before,
+.portfolio-summon-dock.is-writing::before,
 .os-app-screen:has(
     .drop-create-form[data-keyboard='open']:not(.hub-create-form)
   )
   > .portfolio-summon-dock::before {
   content: '';
   position: absolute;
-  inset: 0;
   z-index: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(
+    var(--os-sheet-footer-pad-bottom-keyboard, 0.45rem) +
+      env(safe-area-inset-bottom, 0px) +
+      var(--os-write-dock-radius, calc(var(--os-dock-height, 3.25rem) / 2)) +
+      var(--os-dock-bottom-offset, 0.9rem)
+  );
   pointer-events: none;
-  background: rgb(var(--bg-rgb) / 0.72);
+  background: linear-gradient(
+    0deg,
+    rgb(var(--bg-rgb) / 0.72) 0%,
+    rgb(
+        var(--bg-rgb) /
+          var(--glass-header-scrim-mid, var(--glass-sheet-header-mid-opacity, 0.52))
+      )
+      45%,
+    transparent 100%
+  );
   backdrop-filter: blur(20px) saturate(1.3);
-  box-shadow: var(
-    --os-chrome-elev-shadow,
-    0 14px 32px -16px rgb(0 0 0 / 0.28)
-  );
-}
-
-.portfolio-summon-dock[data-keyboard='open'][data-mood]:not(
-    [data-mood='glass']
-  )::before,
-.os-app-screen:has(
-    .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-  )
-  > .portfolio-summon-dock[data-mood]:not([data-mood='glass'])::before {
-  background: color-mix(
-    in srgb,
-    rgb(var(--bg-rgb) / 0.72) 78%,
-    color-mix(
-      in srgb,
-      var(--mood-accent-chrome, var(--mood-accent)) 14%,
-      transparent
-    )
-  );
-}
-
-.portfolio-summon-dock[data-keyboard='open'][data-mood='glass']::before,
-.os-app-screen:has(
-    .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-  )
-  > .portfolio-summon-dock[data-mood='glass']::before {
-  background: color-mix(
-    in srgb,
-    rgb(var(--bg-rgb) / 0.72) 62%,
-    var(--glass-summon-bg, rgb(var(--bg-rgb) / 0.72))
-  );
-}
-
-.portfolio-summon-dock[data-keyboard='open'] > *,
-.os-app-screen:has(
-    .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-  )
-  > .portfolio-summon-dock
-  > * {
-  position: relative;
-  z-index: 1;
-}
-
-/* Host plate owns frost — pill shell keeps layout without a second blur. */
-.portfolio-summon-dock[data-keyboard='open']
-  .os-dock-pill.portfolio-summon::before,
-.os-app-screen:has(
-    .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-  )
-  > .portfolio-summon-dock
-  .os-dock-pill.portfolio-summon::before {
-  background: transparent;
-  backdrop-filter: none;
-  box-shadow: none;
-}
-
-/* Flush to the keys — rounded bottom would open a crescent over the plate. */
-.portfolio-summon-dock[data-keyboard='open']
-  .os-dock-pill.portfolio-summon.is-writing {
-  border-bottom-left-radius: 0 !important;
-  border-bottom-right-radius: 0 !important;
-}
-
-.portfolio-summon-dock[data-keyboard='open']
-  .portfolio-summon.is-writing.has-dock-back:not(.has-dock-back-stacked)
-  .portfolio-summon-back,
-.portfolio-summon-dock[data-keyboard='open']
-  .portfolio-summon-back--stacked {
-  border-bottom-left-radius: 0;
+  -webkit-mask-image: linear-gradient(to top, #000 40%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 40%, transparent 100%);
 }
 
 .gate-install-slot .gate-install-reserve {
@@ -43259,25 +43240,15 @@ body:has(.portfolio-summon-dock[data-mood='glass'])
     background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94));
   }
 
-  .portfolio-summon-dock[data-keyboard='open']::before,
+  .portfolio-summon-dock.is-writing::before,
   .os-app-screen:has(
       .drop-create-form[data-keyboard='open']:not(.hub-create-form)
     )
     > .portfolio-summon-dock::before {
     backdrop-filter: none;
     background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94));
-  }
-
-  /* Keep one solid plate — do not restack the pill fill on top. */
-  .portfolio-summon-dock[data-keyboard='open']
-    .os-dock-pill.portfolio-summon::before,
-  .os-app-screen:has(
-      .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-    )
-    > .portfolio-summon-dock
-    .os-dock-pill.portfolio-summon::before {
-    background: transparent;
-    box-shadow: none;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 
   .os-dock-pill.gate-connect-button {
@@ -48103,10 +48074,10 @@ button.portfolio-page-chevron.glass-sheet-icon-action:focus-visible {
   }
 }
 
-/* Post page skeleton. Unlayered so it beats the feed card's negative margin. */
+/* Post page skeleton. Unlayered so it beats the feed card; keep side bleed. */
 .guilds-page > .post-row-skeleton-list .post-card--skeleton {
-  margin: 0;
-  padding: var(--os-post-open-pad-top) 0;
+  margin: 0 -0.25rem;
+  padding: var(--os-post-open-pad-top) 0.25rem;
   border-width: 0;
   box-shadow: inset 0 0 0 var(--os-post-card-edge, 1px) transparent;
 }

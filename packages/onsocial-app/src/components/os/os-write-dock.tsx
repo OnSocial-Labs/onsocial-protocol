@@ -14,6 +14,7 @@ import {
   Divider,
   ImageIcon,
   MultiplyIcon,
+  OsMediaDismiss,
   ScaleUpIcon,
 } from '@onsocial/ui';
 import {
@@ -30,6 +31,7 @@ import {
 import {
   WRITE_DOCK_MEDIA_ACCEPT,
   writeDockCanSend,
+  writeDockFooterOpen,
   writeDockInputHeightPx,
   writeDockInputLineHeightPx,
   writeDockInputMaxLines,
@@ -216,8 +218,15 @@ export function OsWriteDock({
   /** Press → tuck immediately; stay tucked until focus ends and keys are down. */
   const keysChromeOpen =
     fieldFocused || (viewport.isMobile && viewport.lift > 0);
-  const footerOpen = composeExpanded || hasContent || hasErrorChrome || pending;
-  const toolsOpen = footerOpen || hasReplyChrome || keyboardOpen;
+  const footerOpen = writeDockFooterOpen({
+    composeExpanded,
+    hasContent,
+    hasError: hasErrorChrome,
+    pending,
+    keyboardOpen,
+  });
+  /* Chip alone stays one line; tools/footer track the focus/draft session. */
+  const toolsOpen = footerOpen || hasReplyChrome;
   const [isTall, setIsTall] = useState(hasErrorChrome || keyboardOpen);
   const nextMorph: WriteDockMorph = isTall
     ? 'expanded'
@@ -230,6 +239,8 @@ export function OsWriteDock({
     disabled || pending
   );
   const showSend = writeDockShowSend(canSend, pending);
+  /* Idle / chip — media + expand on the same line (feed and post match).
+     Keyboard or draft opens the footer row with media left. */
   const showCompactBarTools = writeDockShowCompactBarTools(footerOpen);
   const showCompactMedia = showCompactBarTools;
   const showCompactExpand = showCompactBarTools && Boolean(onExpand);
@@ -322,9 +333,8 @@ export function OsWriteDock({
     }
   };
 
-  /* The footer arrives with a draft, not with focus — an empty reply tap
-     grows the dock by the chip alone. It then stays for the session so
-     deleting back to empty mid-edit never collapses the tools. */
+  /* Draft opens the footer session. Empty + keyboard down folds the tools;
+     the reply chip may stay. Mid-edit clear keeps tools until blur. */
   useEffect(() => {
     if (hasContent) setComposeExpanded(true);
   }, [hasContent]);
@@ -537,15 +547,11 @@ export function OsWriteDock({
                   className="os-write-dock-preview-el"
                 />
               )}
-              <button
-                type="button"
-                className="os-write-dock-preview-remove"
+              <OsMediaDismiss
+                label="Remove attached media"
                 disabled={disabled || pending}
-                aria-label="Remove"
                 onClick={() => removeMediaAt(index)}
-              >
-                <MultiplyIcon className="glass-sheet-close-icon" aria-hidden />
-              </button>
+              />
             </div>
           );
         })}

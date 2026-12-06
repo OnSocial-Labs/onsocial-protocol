@@ -1,5 +1,10 @@
 import type { PostRow } from '@onsocial/sdk';
 import { formatSocialRelativeTime } from '@onsocial/ui';
+import {
+  parsePostContentLabels,
+  postHasContentLabels,
+  sensitiveGateLabel,
+} from '@/lib/post-content-labels';
 
 /** Composer hard cap for post body text. */
 export const POST_TEXT_MAX_LENGTH = 4000;
@@ -438,12 +443,23 @@ export function amplifyWorkTitle(
 
 /**
  * One-line launcher peek copy — text first, then poll question / drop title,
- * then kind-aware fallbacks.
+ * then kind-aware fallbacks. Safe mode replaces labeled bodies with the gate
+ * label (same helper as write-dock previews).
  */
 export function formatPostPeekExcerpt(
   value: string,
-  options?: { kind?: string | null; postId?: string }
+  options?: { kind?: string | null; postId?: string; safeMode?: boolean }
 ): string {
+  if (options?.safeMode) {
+    const labels = parsePostContentLabels(value);
+    if (postHasContentLabels(labels)) {
+      return truncatePostPreview(
+        sensitiveGateLabel(labels),
+        POST_PEEK_EXCERPT_CHARS
+      );
+    }
+  }
+
   const articleTitle = readStoredArticleTitle(value);
   if (articleTitle) {
     return truncatePostPreview(articleTitle, POST_PEEK_EXCERPT_CHARS);

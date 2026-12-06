@@ -88,11 +88,13 @@ export function launcherRelationLead(input: {
 }
 
 function excerptForPost(
-  post: Pick<LauncherPostPeekSource, 'value' | 'kind' | 'postId'>
+  post: Pick<LauncherPostPeekSource, 'value' | 'kind' | 'postId'>,
+  safeMode = false
 ): string {
   return formatPostPeekExcerpt(post.value ?? '', {
     kind: post.kind,
     postId: post.postId,
+    safeMode,
   });
 }
 
@@ -105,8 +107,15 @@ export function resolveLauncherPostPeekDisplay(input: {
   resolvedByPath: Record<string, PostRow>;
   viewerAccountId?: string | null;
   authorDisplayName?: string | null;
+  safeMode?: boolean;
 }): LauncherPostPeekDisplay {
-  const { peek, resolvedByPath, viewerAccountId, authorDisplayName } = input;
+  const {
+    peek,
+    resolvedByPath,
+    viewerAccountId,
+    authorDisplayName,
+    safeMode = false,
+  } = input;
   const original =
     peek.refPath && isRepostRefType(peek.refType)
       ? resolvedByPath[peek.refPath]
@@ -119,7 +128,7 @@ export function resolveLauncherPostPeekDisplay(input: {
   if (bareRepostShell && original) {
     return {
       accountId: original.accountId,
-      excerpt: excerptForPost(original),
+      excerpt: excerptForPost(original, safeMode),
       href: postThreadPath(original),
       relation: null,
       repostAttribution: launcherRepostAttributionLabel({
@@ -134,7 +143,7 @@ export function resolveLauncherPostPeekDisplay(input: {
   if (bareRepostShell) {
     return {
       accountId: peek.author,
-      excerpt: excerptForPost(peek),
+      excerpt: excerptForPost(peek, safeMode),
       href: peek.href,
       relation: null,
       repostAttribution: launcherRepostAttributionLabel({
@@ -157,7 +166,7 @@ export function resolveLauncherPostPeekDisplay(input: {
   if (relation?.kind === 'repost') {
     return {
       accountId: peek.author,
-      excerpt: excerptForPost(peek),
+      excerpt: excerptForPost(peek, safeMode),
       href: peek.href,
       relation: null,
       repostAttribution: launcherRepostAttributionLabel({
@@ -171,7 +180,7 @@ export function resolveLauncherPostPeekDisplay(input: {
 
   return {
     accountId: peek.author,
-    excerpt: excerptForPost(peek),
+    excerpt: excerptForPost(peek, safeMode),
     href: peek.href,
     relation,
     repostAttribution: null,

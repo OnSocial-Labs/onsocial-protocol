@@ -25,7 +25,7 @@ import { OsMediaFaceShell } from '@/components/os/os-media-face-shell';
 import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import { useOsDropSheetOpen } from '@/hooks/use-os-drop-sheet-open';
 import { ClipProgressTrack } from '@/features/home/feed-media-progress';
-import { FeedMediaThreadSheet } from '@/features/home/feed-media-thread-sheet';
+import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
 import {
   threadJacketT,
   useFeedThreadBand,
@@ -388,6 +388,18 @@ export function FeedAudioEnlarge({
             } as CSSProperties)
           : undefined
       }
+      pane={
+        <FeedFaceThreadPane
+          open={threadActive}
+          onDismiss={dismissThread}
+          author={threadAuthor}
+          postId={threadPostId}
+          initialRoot={threadRoot}
+          band={band}
+          gripHandlers={gripHandlers}
+          dragging={dragging}
+        />
+      }
     >
       <div className="feed-photo-listen" onClick={handleStageTap}>
         <div className="feed-photo-stage">
@@ -490,18 +502,6 @@ export function FeedAudioEnlarge({
           {threadActive ? transportNode : null}
         </div>
       </div>
-      {threadActive && threadAuthor && threadPostId ? (
-        <div className="feed-photo-thread-host">
-          <FeedMediaThreadSheet
-            author={threadAuthor}
-            postId={threadPostId}
-            initialRoot={threadRoot}
-            band={band}
-            gripHandlers={gripHandlers}
-            onClose={dismissThread}
-          />
-        </div>
-      ) : null}
     </OsMediaFaceShell>
   );
 }

@@ -345,7 +345,13 @@ export function ComposerArticleCoverSheet({
             Use a photo instead
           </OsSheetAction>
         )}
-        <OsSheetAction type="button" variant="primary" onClick={onClose}>
+        <OsSheetAction
+          type="button"
+          variant="primary"
+          ready
+          disabled={disabled}
+          onClick={onClose}
+        >
           Done
         </OsSheetAction>
       </OsSheetActions>

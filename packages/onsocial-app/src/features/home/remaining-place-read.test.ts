@@ -37,7 +37,9 @@ describe('remaining place reads', () => {
     expect(sheet).toContain('onOpenChange(false)');
     expect(sheet).not.toContain('WritingReadSheet');
     expect(sheet).not.toContain('lockedHint');
-    expect(sheet).not.toContain('FeedFaceThreadPane');
+    expect(sheet).toContain('FeedFaceThreadPane');
+    expect(sheet).toContain('pane={');
+    expect(sheet).not.toContain('feed-photo-thread-host');
     expect(sheet).toContain('ScarceClipPlayer');
     expect(sheet).toContain('OsMediaFaceShell');
     const face = src('../../components/os/os-media-face-shell.tsx');

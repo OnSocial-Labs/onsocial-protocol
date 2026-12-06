@@ -12,6 +12,17 @@ import {
 import { recordViewerAmplifyConfirmed } from '@/lib/home-feed-amplify-epoch';
 import { fillEngagementSeedFromFeedRows } from '@/lib/engagement-row-seed';
 import {
+  clearGlobalPostEngagement,
+  foldGlobalPostEngagement,
+  getGlobalPostEngagementVersion,
+  isGlobalReactionPending,
+  isGlobalSavePending,
+  publishGlobalPostEngagement,
+  setGlobalReactionPending,
+  setGlobalSavePending,
+  subscribeGlobalPostEngagement,
+} from '@/lib/post-engagement-global';
+import {
   EMPTY_POST_ENGAGEMENT,
   type EngagementMap,
   type PostEngagement,
@@ -763,8 +774,8 @@ export function usePostEngagement(
     () => fillEngagementSeedFromFeedRows(opts.initial ?? null, seedPosts),
     [opts.initial, seedPosts]
   );
-  const [engagement, setEngagement] = useState<EngagementMap>(
-    () => seededInitial
+  const [engagement, setEngagement] = useState<EngagementMap>(() =>
+    foldGlobalPostEngagement(seededInitial)
   );
   const [pendingReactionKeys, setPendingReactionKeys] = useState<Set<string>>(
     () => new Set()
@@ -777,6 +788,10 @@ export function usePostEngagement(
   );
   const [pendingShareKeys, setPendingShareKeys] = useState<Set<string>>(
     () => new Set()
+  );
+  /** Same-tab bus — feed ↔ open post share optimistic/confirmed toggles. */
+  const [globalEngagementSync, setGlobalEngagementSync] = useState(
+    getGlobalPostEngagementVersion
   );
   const pendingReactionKeysRef = useRef(pendingReactionKeys);
   const pendingSaveKeysRef = useRef(pendingSaveKeys);
@@ -831,6 +846,7 @@ export function usePostEngagement(
       clearTimeout(fetchRetryTimerRef.current);
       fetchRetryTimerRef.current = null;
     }
+    clearGlobalPostEngagement();
     pendingReactionKeysRef.current = new Set();
     pendingSaveKeysRef.current = new Set();
     unrepostedKeysRef.current = new Set();
@@ -841,6 +857,12 @@ export function usePostEngagement(
     setPendingShareKeys(new Set());
     setEngagement((prev) => engagementForAccountChange(prev, nextAccount));
   }
+
+  useEffect(() => {
+    return subscribeGlobalPostEngagement(() => {
+      setGlobalEngagementSync(getGlobalPostEngagementVersion());
+    });
+  }, []);
   const incomingInitial = seededInitial;
   if (incomingInitial !== initialRef.current) {
     const foldSeed = (
@@ -1330,7 +1352,12 @@ export function usePostEngagement(
   const toggleReaction = useCallback(
     async (post: PostRow) => {
       const key = postKey(post);
-      if (pendingReactionKeysRef.current.has(key)) return;
+      if (
+        pendingReactionKeysRef.current.has(key) ||
+        isGlobalReactionPending(key)
+      ) {
+        return;
+      }
 
       if (!isConnected || !accountId) {
         await connect();
@@ -1346,8 +1373,10 @@ export function usePostEngagement(
       const applied = !previous.viewerReacted;
 
       setPendingReactionKeys((current) => new Set(current).add(key));
+      setGlobalReactionPending(key, true);
       const pending = pendingReactionEngagement(previous, applied);
       rememberEngagementLastGood(lastGoodRef.current, key, pending);
+      publishGlobalPostEngagement(key, pending);
       setEngagement((current) => ({
         ...current,
         [key]: pending,
@@ -1367,18 +1396,14 @@ export function usePostEngagement(
           return;
         }
         // Chain finality is confirm — roll the count; indexer soft-fills later.
-        setEngagement((current) => {
-          const live = current[key] ?? previous;
-          const row = confirmedReactionEngagement(
-            { ...live, reactionCount: previous.reactionCount },
-            applied
-          );
-          rememberEngagementLastGood(lastGoodRef.current, key, row);
-          return {
-            ...current,
-            [key]: row,
-          };
-        });
+        const live = engagementRef.current[key] ?? previous;
+        const row = confirmedReactionEngagement(
+          { ...live, reactionCount: previous.reactionCount },
+          applied
+        );
+        rememberEngagementLastGood(lastGoodRef.current, key, row);
+        publishGlobalPostEngagement(key, row);
+        setEngagement((current) => ({ ...current, [key]: row }));
       } catch (cause) {
         if (
           !shouldApplyViewerToggleConfirm(lastGoodAccountRef.current, viewerId)
@@ -1386,6 +1411,7 @@ export function usePostEngagement(
           return;
         }
         rememberEngagementLastGood(lastGoodRef.current, key, previous);
+        publishGlobalPostEngagement(key, previous);
         setEngagement((current) => ({ ...current, [key]: previous }));
         if (!isWalletUserCancellation(cause)) {
           onErrorRef.current?.(
@@ -1398,6 +1424,7 @@ export function usePostEngagement(
         if (
           shouldApplyViewerToggleConfirm(lastGoodAccountRef.current, viewerId)
         ) {
+          setGlobalReactionPending(key, false);
           setPendingReactionKeys((current) => {
             const next = new Set(current);
             next.delete(key);
@@ -1412,7 +1439,9 @@ export function usePostEngagement(
   const toggleSave = useCallback(
     async (post: PostRow) => {
       const key = postKey(post);
-      if (pendingSaveKeysRef.current.has(key)) return;
+      if (pendingSaveKeysRef.current.has(key) || isGlobalSavePending(key)) {
+        return;
+      }
 
       if (!isConnected || !accountId) {
         await connect();
@@ -1426,8 +1455,10 @@ export function usePostEngagement(
       const contentPath = postContentPath(post);
 
       setPendingSaveKeys((current) => new Set(current).add(key));
+      setGlobalSavePending(key, true);
       const pending = { ...previous, viewerSaved: applied };
       rememberEngagementLastGood(lastGoodRef.current, key, pending);
+      publishGlobalPostEngagement(key, pending);
       setEngagement((current) => ({
         ...current,
         [key]: pending,
@@ -1446,16 +1477,15 @@ export function usePostEngagement(
         ) {
           return;
         }
-        setEngagement((current) => {
-          const live = current[key] ?? previous;
-          const row = {
-            ...live,
-            viewerSaved: applied,
-            saveRoll: live.saveRoll + 1,
-          };
-          rememberEngagementLastGood(lastGoodRef.current, key, row);
-          return { ...current, [key]: row };
-        });
+        const live = engagementRef.current[key] ?? previous;
+        const row = {
+          ...live,
+          viewerSaved: applied,
+          saveRoll: live.saveRoll + 1,
+        };
+        rememberEngagementLastGood(lastGoodRef.current, key, row);
+        publishGlobalPostEngagement(key, row);
+        setEngagement((current) => ({ ...current, [key]: row }));
       } catch (cause) {
         if (
           !shouldApplyViewerToggleConfirm(lastGoodAccountRef.current, viewerId)
@@ -1463,6 +1493,7 @@ export function usePostEngagement(
           return;
         }
         rememberEngagementLastGood(lastGoodRef.current, key, previous);
+        publishGlobalPostEngagement(key, previous);
         setEngagement((current) => ({ ...current, [key]: previous }));
         if (!isWalletUserCancellation(cause)) {
           onErrorRef.current?.(
@@ -1473,6 +1504,7 @@ export function usePostEngagement(
         if (
           shouldApplyViewerToggleConfirm(lastGoodAccountRef.current, viewerId)
         ) {
+          setGlobalSavePending(key, false);
           setPendingSaveKeys((current) => {
             const next = new Set(current);
             next.delete(key);
@@ -1495,12 +1527,11 @@ export function usePostEngagement(
         return;
       }
       const key = postKey(post);
-      setEngagement((current) => {
-        const previous = current[key] ?? EMPTY_POST_ENGAGEMENT;
-        const row = confirmedAmplifyEngagement(previous);
-        rememberEngagementLastGood(lastGoodRef.current, key, row);
-        return { ...current, [key]: row };
-      });
+      const previous = engagementRef.current[key] ?? EMPTY_POST_ENGAGEMENT;
+      const row = confirmedAmplifyEngagement(previous);
+      rememberEngagementLastGood(lastGoodRef.current, key, row);
+      publishGlobalPostEngagement(key, row);
+      setEngagement((current) => ({ ...current, [key]: row }));
       // Invalidate Hot session snapshots — leave/return soft-refetches rank
       // without scrolling the reader to the boosted card.
       recordViewerAmplifyConfirmed(post.accountId);
@@ -1520,25 +1551,24 @@ export function usePostEngagement(
         next.delete(key);
         return next;
       });
-      setEngagement((current) => {
-        const previous = current[key] ?? EMPTY_POST_ENGAGEMENT;
-        const row = previous.viewerReposted
-          ? {
-              ...previous,
-              viewerRepostId: viewerRepost.postId,
-              viewerRepostGroupId: viewerRepost.groupId ?? null,
-            }
-          : {
-              ...previous,
-              viewerReposted: true,
-              viewerRepostId: viewerRepost.postId,
-              viewerRepostGroupId: viewerRepost.groupId ?? null,
-              repostCount: previous.repostCount + 1,
-              shareRoll: previous.shareRoll + 1,
-            };
-        rememberEngagementLastGood(lastGoodRef.current, key, row);
-        return { ...current, [key]: row };
-      });
+      const previous = engagementRef.current[key] ?? EMPTY_POST_ENGAGEMENT;
+      const row = previous.viewerReposted
+        ? {
+            ...previous,
+            viewerRepostId: viewerRepost.postId,
+            viewerRepostGroupId: viewerRepost.groupId ?? null,
+          }
+        : {
+            ...previous,
+            viewerReposted: true,
+            viewerRepostId: viewerRepost.postId,
+            viewerRepostGroupId: viewerRepost.groupId ?? null,
+            repostCount: previous.repostCount + 1,
+            shareRoll: previous.shareRoll + 1,
+          };
+      rememberEngagementLastGood(lastGoodRef.current, key, row);
+      publishGlobalPostEngagement(key, row);
+      setEngagement((current) => ({ ...current, [key]: row }));
     },
     []
   );
@@ -1546,52 +1576,50 @@ export function usePostEngagement(
   const confirmUnrepost = useCallback((post: PostRow) => {
     const key = postKey(post);
     setUnrepostedKeys((current) => new Set(current).add(key));
-    setEngagement((current) => {
-      const previous = current[key] ?? EMPTY_POST_ENGAGEMENT;
-      if (!previous.viewerReposted) return current;
-      const row: PostEngagement = {
-        ...previous,
-        viewerReposted: false,
-        viewerRepostId: null,
-        viewerRepostGroupId: null,
-        repostCount: Math.max(0, previous.repostCount - 1),
-        shareRoll: previous.shareRoll + 1,
-      };
-      rememberEngagementLastGood(lastGoodRef.current, key, row);
-      return { ...current, [key]: row };
-    });
+    const previous = engagementRef.current[key] ?? EMPTY_POST_ENGAGEMENT;
+    if (!previous.viewerReposted) return;
+    const row: PostEngagement = {
+      ...previous,
+      viewerReposted: false,
+      viewerRepostId: null,
+      viewerRepostGroupId: null,
+      repostCount: Math.max(0, previous.repostCount - 1),
+      shareRoll: previous.shareRoll + 1,
+    };
+    rememberEngagementLastGood(lastGoodRef.current, key, row);
+    publishGlobalPostEngagement(key, row);
+    setEngagement((current) => ({ ...current, [key]: row }));
   }, []);
 
   const confirmQuote = useCallback((post: PostRow) => {
     const key = postKey(post);
-    setEngagement((current) => {
-      const previous = current[key] ?? EMPTY_POST_ENGAGEMENT;
-      return {
-        ...current,
-        [key]: {
-          ...previous,
-          quoteCount: previous.quoteCount + 1,
-          shareRoll: previous.shareRoll + 1,
-        },
-      };
-    });
+    const previous = engagementRef.current[key] ?? EMPTY_POST_ENGAGEMENT;
+    const row = {
+      ...previous,
+      quoteCount: previous.quoteCount + 1,
+      shareRoll: previous.shareRoll + 1,
+    };
+    publishGlobalPostEngagement(key, row);
+    setEngagement((current) => ({ ...current, [key]: row }));
   }, []);
 
   const confirmReply = useCallback((post: PostRow) => {
     const key = postKey(post);
+    // Feed + each open sheet subscribe — skip maps that never loaded this
+    // parent so a reply does not copy a large unrelated engagement object.
+    if (!Object.prototype.hasOwnProperty.call(engagementRef.current, key)) {
+      return;
+    }
+    const previous = engagementRef.current[key] ?? EMPTY_POST_ENGAGEMENT;
+    const row = {
+      ...previous,
+      replyCount: previous.replyCount + 1,
+      replyRoll: previous.replyRoll + 1,
+    };
+    publishGlobalPostEngagement(key, row);
     setEngagement((current) => {
-      // Feed + each open sheet subscribe — skip maps that never loaded this
-      // parent so a reply does not copy a large unrelated engagement object.
       if (!Object.prototype.hasOwnProperty.call(current, key)) return current;
-      const previous = current[key] ?? EMPTY_POST_ENGAGEMENT;
-      return {
-        ...current,
-        [key]: {
-          ...previous,
-          replyCount: previous.replyCount + 1,
-          replyRoll: previous.replyRoll + 1,
-        },
-      };
+      return { ...current, [key]: row };
     });
   }, []);
 
@@ -1608,15 +1636,17 @@ export function usePostEngagement(
 
   /* Stable identities (read via ref): these run once per card per render,
    * so a changing function identity would defeat memoized cards. */
-  const isReactionPending = useCallback(
-    (post: PostRow) => pendingReactionKeysRef.current.has(postKey(post)),
-    []
-  );
+  const isReactionPending = useCallback((post: PostRow) => {
+    const key = postKey(post);
+    return (
+      pendingReactionKeysRef.current.has(key) || isGlobalReactionPending(key)
+    );
+  }, []);
 
-  const isSavePending = useCallback(
-    (post: PostRow) => pendingSaveKeysRef.current.has(postKey(post)),
-    []
-  );
+  const isSavePending = useCallback((post: PostRow) => {
+    const key = postKey(post);
+    return pendingSaveKeysRef.current.has(key) || isGlobalSavePending(key);
+  }, []);
 
   const isSharePending = useCallback(
     (post: PostRow) => pendingShareKeysRef.current.has(postKey(post)),
@@ -1650,13 +1680,15 @@ export function usePostEngagement(
    */
   const paintedEngagement = useMemo(
     () =>
-      resolveBandEngagement({
-        live: engagement,
-        seed: initialRef.current,
-        lastGood: lastGoodRef.current,
-        keys: targets.map((target) => target.key),
-      }),
-    [engagement, targets, incomingInitial]
+      foldGlobalPostEngagement(
+        resolveBandEngagement({
+          live: engagement,
+          seed: initialRef.current,
+          lastGood: lastGoodRef.current,
+          keys: targets.map((target) => target.key),
+        })
+      ),
+    [engagement, targets, incomingInitial, globalEngagementSync]
   );
 
   return {

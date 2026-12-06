@@ -832,7 +832,9 @@ function PostVisualMediaBlock({
           sizes={imgSrcSet ? imgSizes : undefined}
           alt={item.alt?.trim() || ''}
           className={mediaClassName}
-          loading={item.url.startsWith('blob:') ? 'eager' : 'lazy'}
+          loading={
+            item.url.startsWith('blob:') || isActivatable ? 'eager' : 'lazy'
+          }
           decoding="async"
           onLoad={(event) => {
             const img = event.currentTarget;

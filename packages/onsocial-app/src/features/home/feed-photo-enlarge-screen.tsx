@@ -62,7 +62,7 @@ import {
   ClipProgressTrack,
   paintClipProgress,
 } from '@/features/home/feed-media-progress';
-import { FeedMediaThreadSheet } from '@/features/home/feed-media-thread-sheet';
+import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
 import { mediaFaceChromeQuiet } from '@/features/home/feed-photo-chrome';
 import {
   threadJacketT,
@@ -264,6 +264,7 @@ export function FeedPhotoEnlargeScreen({
   const [zoomFlying, setZoomFlying] = useState(false);
   const zoomOriginRef = useRef<FeedPhotoZoomOrigin | null>(null);
   const zoomOriginIndexRef = useRef(0);
+  const zoomCloneRef = useRef<HTMLDivElement | null>(null);
   const hiddenThumbRef = useRef<HTMLImageElement | null>(null);
   const zoomEnteredRef = useRef(false);
   const zoomExitedRef = useRef(false);
@@ -308,6 +309,14 @@ export function FeedPhotoEnlargeScreen({
   const [scrubbing, setScrubbing] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [cinema, setCinema] = useState(false);
+  /**
+   * Opaque cover for shared-element enter — on from first paint when a zoom
+   * origin exists (incl. cold mount via useSheetMounted), cleared when the
+   * clone lands (or flight aborts).
+   */
+  const [zoomEnterCover, setZoomEnterCover] = useState(
+    () => Boolean(zoomOrigin) && !prefersReducedMotion()
+  );
   const quietClose =
     closeAriaLabel ?? (quiet ? 'Close photo' : 'Back from media');
   const hasVideo = photos.some((item) => isRenderablePostVideo(item));
@@ -385,7 +394,9 @@ export function FeedPhotoEnlargeScreen({
     threadOpen ? 'feed-photo-slide--thread' : '',
     jacketT > 0.4 ? 'feed-photo-slide--thread-jacket' : '',
     threadDragging ? 'is-thread-dragging' : '',
-    zoomFlight?.phase === 'enter' ? 'feed-photo-slide--zoom-enter' : '',
+    zoomEnterCover || zoomFlight?.phase === 'enter'
+      ? 'feed-photo-slide--zoom-enter'
+      : '',
     zoomFlight?.phase === 'exit' ? 'feed-photo-slide--zoom-exit' : '',
   ]
     .filter(Boolean)
@@ -401,8 +412,10 @@ export function FeedPhotoEnlargeScreen({
       setCinema(false);
       setZoomFlight(null);
       setZoomFlying(false);
+      setZoomEnterCover(Boolean(zoomOrigin) && !prefersReducedMotion());
     } else {
       setCinema(false);
+      setZoomEnterCover(false);
     }
   }
 
@@ -424,21 +437,37 @@ export function FeedPhotoEnlargeScreen({
 
   /* Thumbnail → stage shared-element flight (still photos, full motion). */
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      zoomEnteredRef.current = false;
+      return;
+    }
     if (zoomEnteredRef.current) return;
     zoomEnteredRef.current = true;
     zoomOriginRef.current = zoomOrigin;
     const origin = zoomOrigin;
-    if (!origin || prefersReducedMotion()) return;
+    const abortEnterCover = () => setZoomEnterCover(false);
+    if (!origin || prefersReducedMotion()) {
+      abortEnterCover();
+      return;
+    }
     const originIndex = clampIndex(origin.mediaIndex, photos.length - 1);
     zoomOriginIndexRef.current = originIndex;
     const item = photos[originIndex];
-    if (!item || isRenderablePostVideo(item)) return;
+    if (!item || isRenderablePostVideo(item)) {
+      abortEnterCover();
+      return;
+    }
     const stage = stageRef.current;
-    if (!stage) return;
+    if (!stage) {
+      abortEnterCover();
+      return;
+    }
     /* Re-measure post scroll-lock — the captured rect predates face layout. */
     const from = rectFromRectLike(origin.element.getBoundingClientRect());
-    if (from.width < 2 || from.height < 2) return;
+    if (from.width < 2 || from.height < 2) {
+      abortEnterCover();
+      return;
+    }
     hiddenThumbRef.current = origin.element;
     origin.element.style.visibility = 'hidden';
     setZoomFlight({
@@ -534,77 +563,99 @@ export function FeedPhotoEnlargeScreen({
   }, [zoomFlight, zoomFlying]);
 
   /*
-   * Flight end. Exit: restore the thumbnail and drop the clone. Enter: swap
-   * to the real stage image once it can paint (1080/1920 variant may trail
-   * the cached thumbnail the clone shows) — poll briefly, then force.
+   * Flight end. Exit: restore the thumbnail after the return morph.
+   * Enter: wait for the clone transition, then swap only when the stage
+   * image can paint — avoids a sharp pop when the 1920 rung trails the thumb.
    */
   useEffect(() => {
     if (!zoomFlight || !zoomFlying) return;
     let poll = 0;
-    const settle = window.setTimeout(
-      () => {
-        if (zoomFlight.phase === 'exit') {
-          setZoomFlight(null);
-          setZoomFlying(false);
-          restoreHiddenThumb();
-          return;
+    let fallback = 0;
+    let startedDecodeWait = false;
+
+    if (zoomFlight.phase === 'exit') {
+      const settle = window.setTimeout(() => {
+        setZoomFlight(null);
+        setZoomFlying(false);
+        restoreHiddenThumb();
+      }, 250);
+      return () => window.clearTimeout(settle);
+    }
+
+    const endEnter = () => {
+      setZoomFlight(null);
+      setZoomFlying(false);
+      setZoomEnterCover(false);
+    };
+    const trySwap = (): boolean => {
+      const stage = stageRef.current;
+      const img = stage
+        ? activeStageImage(
+            stage,
+            zoomOriginIndexRef.current,
+            photos.length > 1
+          )
+        : null;
+      if (img && img.complete && img.naturalWidth > 0) {
+        endEnter();
+        return true;
+      }
+      return false;
+    };
+    const waitForStageDecode = () => {
+      if (startedDecodeWait) return;
+      startedDecodeWait = true;
+      if (trySwap()) return;
+      let tries = 0;
+      poll = window.setInterval(() => {
+        tries += 1;
+        if (trySwap() || tries >= 16) {
+          window.clearInterval(poll);
+          endEnter();
         }
-        const trySwap = (): boolean => {
-          const stage = stageRef.current;
-          const img = stage
-            ? activeStageImage(
-                stage,
-                zoomOriginIndexRef.current,
-                photos.length > 1
-              )
-            : null;
-          if (img && img.complete && img.naturalWidth > 0) {
-            setZoomFlight(null);
-            setZoomFlying(false);
-            return true;
-          }
-          return false;
-        };
-        if (trySwap()) return;
-        let tries = 0;
-        poll = window.setInterval(() => {
-          tries += 1;
-          if (trySwap() || tries >= 12) {
-            window.clearInterval(poll);
-            setZoomFlight(null);
-            setZoomFlying(false);
-          }
-        }, 120);
-      },
-      zoomFlight.phase === 'enter' ? 310 : 250
-    );
+      }, 120);
+    };
+
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (event.target !== event.currentTarget) return;
+      const prop = event.propertyName;
+      if (prop !== 'width' && prop !== 'left' && prop !== 'top' && prop !== 'height') {
+        return;
+      }
+      waitForStageDecode();
+    };
+
+    const clone = zoomCloneRef.current;
+    clone?.addEventListener('transitionend', onTransitionEnd);
+    // Missed transitionend (interrupted / reduced frames) — still decode-hold.
+    fallback = window.setTimeout(waitForStageDecode, 360);
+
     return () => {
-      window.clearTimeout(settle);
+      clone?.removeEventListener('transitionend', onTransitionEnd);
+      window.clearTimeout(fallback);
       if (poll) window.clearInterval(poll);
     };
     // stageRef/photos.length read at settle time; refs stay current.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoomFlight, zoomFlying, restoreHiddenThumb]);
 
-  /* Keep the landed clone aligned if the stage flexes (caption, resize). */
+  /*
+   * One remeasure after the morph starts — continuous ResizeObserver mid-enter
+   * snaps the flying box when caption/stage flex (reads as a sharp jump).
+   */
   const zoomEnterActive = Boolean(zoomFlight && zoomFlight.phase === 'enter');
   useEffect(() => {
-    if (!zoomEnterActive) return;
+    if (!zoomEnterActive || !zoomFlying) return;
     const stage = stageRef.current;
-    if (!stage || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      const aspect = zoomOriginRef.current?.aspect;
-      if (!aspect) return;
-      const next = containFitRect(stage.getBoundingClientRect(), aspect);
-      setZoomFlight((cur) =>
-        cur && cur.phase === 'enter' && !zoomRectsEqual(cur.to, next)
-          ? { ...cur, to: next }
-          : cur
-      );
-    });
-    observer.observe(stage);
-    return () => observer.disconnect();
-  }, [zoomEnterActive]);
+    const aspect = zoomOriginRef.current?.aspect;
+    if (!stage || !aspect) return;
+    const next = containFitRect(stage.getBoundingClientRect(), aspect);
+    setZoomFlight((cur) =>
+      cur && cur.phase === 'enter' && !zoomRectsEqual(cur.to, next)
+        ? { ...cur, to: next }
+        : cur
+    );
+  }, [zoomEnterActive, zoomFlying]);
 
   /* Swiped to another photo mid-hold — the landed clone is stale; drop it. */
   useEffect(() => {
@@ -622,11 +673,12 @@ export function FeedPhotoEnlargeScreen({
    * StrictMode's mount double-invoke and undo the hide on open (dev).
    */
 
-  /* Per-item playback state resets when the active item changes. */
+  /* Per-item playback state resets when the active item changes.
+   * Quiet chrome stays quiet across swipe — only tap (or scrub / cinema)
+   * brings controls back. */
   const [trackedIndex, setTrackedIndex] = useState(index);
   if (index !== trackedIndex) {
     setTrackedIndex(index);
-    setChromeVisible(true);
     setVideoDuration(0);
     setVideoPaused(false);
     setVideoBuffering(false);
@@ -1556,6 +1608,7 @@ export function FeedPhotoEnlargeScreen({
             aria-hidden
           >
             <div
+              ref={zoomCloneRef}
               className="feed-photo-zoom-clone"
               style={{
                 left: zoomRect.left,
@@ -1613,10 +1666,21 @@ export function FeedPhotoEnlargeScreen({
               } as CSSProperties)
             : undefined
         }
+        pane={
+          <FeedFaceThreadPane
+            open={Boolean(open && threadOpen)}
+            onDismiss={dismissThread}
+            author={threadAuthor}
+            postId={threadPostId}
+            initialRoot={threadRoot}
+            band={threadBand}
+            gripHandlers={gripHandlers}
+            dragging={threadDragging}
+          />
+        }
       >
         <div className="feed-photo-listen">
           {/* Whole-stage tap (letterbox included): leave reply / toggle chrome. */}
-          {}
           <div
             ref={stageRef}
             className={`feed-photo-stage${cinema ? ' is-cinema' : ''}`}
@@ -1730,18 +1794,6 @@ export function FeedPhotoEnlargeScreen({
             </div>
           ) : null}
         </div>
-        {open && threadOpen && threadAuthor && threadPostId ? (
-          <div className="feed-photo-thread-host">
-            <FeedMediaThreadSheet
-              author={threadAuthor}
-              postId={threadPostId}
-              initialRoot={threadRoot}
-              band={threadBand}
-              gripHandlers={gripHandlers}
-              onClose={dismissThread}
-            />
-          </div>
-        ) : null}
       </OsMediaFaceShell>
     </>
   );

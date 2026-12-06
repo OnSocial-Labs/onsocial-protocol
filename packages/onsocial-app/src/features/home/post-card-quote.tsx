@@ -198,7 +198,12 @@ export function QuotedPostInset({
               timestamp={post.blockTimestamp}
             />
           </span>
-          <PostSensitiveGate labels={labels} safeMode={safeMode} compact>
+          <PostSensitiveGate
+            labels={labels}
+            safeMode={safeMode}
+            compact
+            hasVisualMedia={mediaItems.length > 0}
+          >
             {compactMedia || (expanded && mediaItems.length > 0) || text ? (
               <div
                 className={[
@@ -245,6 +250,7 @@ export function QuotedPostInset({
             setQuotePhotoOpen(open);
             if (!open) {
               setQuoteThreadOpen(false);
+              setQuoteZoomOrigin(null);
             }
           }}
           onClosed={quotePhotoSheet.onClosed}

@@ -34,8 +34,9 @@ describe('threadScrimCover', () => {
 });
 
 describe('reply drawer blur stack', () => {
-  it('uses the band sheet instead of a private scrim and frost', () => {
+  it('uses the band page sheet like soft post overlay (keepDock + page surface)', () => {
     expect(sheetSource).toContain('sizing="band"');
+    expect(sheetSource).toContain('surface="page"');
     expect(sheetSource).toContain('keepDock');
     expect(sheetSource).toContain('SheetHeader');
     expect(sheetSource).not.toContain('feed-photo-thread-scrim');
@@ -46,18 +47,13 @@ describe('reply drawer blur stack', () => {
     expect(glassSheetSource).toContain('GLASS_SHEET_OS_PANEL_BLUR_PX');
   });
 
-  it('keeps one frost opacity and no sheet shadow', () => {
-    expect(globalsCss).toContain('--glass-sheet-frost-opacity: 0.56');
+  it('keeps absolute pane seating and soft-post dock chrome (no glass frost under pill)', () => {
     expect(globalsCss).toContain('--glass-shadow: none');
-    expect(glassCss).toContain(
-      '--glass-sheet-body-opacity: var(--glass-sheet-frost-opacity, 0.56)'
-    );
     expect(glassCss).toContain('box-shadow: var(--glass-shadow, none)');
     expect(glassCss).toContain('border: none');
     expect(glassCss).not.toContain(
       'border: 1px solid var(--glass-border, transparent)'
     );
-    expect(glassCss).toContain('.glass-sheet-band-scrim');
     expect(glassCss).toContain(
       '.glass-sheet-root--band {\n  position: relative;'
     );
@@ -65,11 +61,47 @@ describe('reply drawer blur stack', () => {
       glassCss.slice(glassCss.indexOf('.glass-sheet-root--band {'))
     ).toContain('clip-path: inset(0 round 1.25rem 1.25rem 0 0)');
     expect(globalsCss).toContain(
-      '.feed-photo-thread-host {\n    position: relative;'
+      '.feed-face-thread-pane {\n    position: absolute;'
     );
     expect(
-      globalsCss.slice(globalsCss.indexOf('.feed-photo-thread-host {'))
+      globalsCss.slice(globalsCss.indexOf('.feed-face-thread-pane {'))
+    ).toContain('bottom: 0;');
+    expect(
+      globalsCss.slice(globalsCss.indexOf('.feed-face-thread-pane {'))
+    ).toContain('height: var(--feed-thread-band, 58%)');
+    expect(
+      globalsCss.slice(globalsCss.indexOf('.feed-face-thread-pane {'))
     ).toContain('clip-path: inset(0 round 1.25rem 1.25rem 0 0)');
+    expect(globalsCss).not.toContain('.feed-photo-thread-host {');
+    expect(globalsCss).toMatch(
+      /\.feed-photo-slide--thread\.os-media-face--fixed-stage\s+\.os-media-face-body::after \{[\s\S]*?flex: 0 0 var\(--feed-thread-band/
+    );
     expect(glassCss).not.toContain('--glass-shadow: 0');
+    expect(globalsCss).not.toMatch(
+      /\.feed-photo-thread-panel > \.glass-sheet-frost \{/
+    );
+    expect(globalsCss).not.toContain(
+      '.feed-photo-thread-panel {\n  --glass-sheet-body-opacity: 0.92;'
+    );
+    expect(globalsCss).toMatch(
+      /\.feed-photo-thread-body \{\s*padding: 0\.2rem var\(--os-sheet-pad-inline/
+    );
+    expect(globalsCss).toMatch(
+      /\.feed-photo-thread-body \.feed-media-thread-embed \{[\s\S]*?--os-summon-dock-occupied/
+    );
+    expect(sheetSource).toContain('bodyClassName="feed-photo-thread-body"');
+    expect(sheetSource).not.toMatch(
+      /bodyClassName="[^"]*os-hug-sheet-body[^"]*"/
+    );
+    expect(sheetSource).toContain('export function FeedFaceThreadPane');
+    expect(globalsCss).toMatch(
+      /\.feed-photo-slide--thread\.os-media-face--fixed-stage \.os-media-face-body \{[\s\S]*?padding-bottom: 0;/
+    );
+    expect(globalsCss).toMatch(
+      /\.os-slide-over\.feed-photo-slide--thread\[data-os-slide-over='true'\]\[data-screen-footer='true'\]\s*\.os-app-screen-body \{\s*padding-bottom: 0;/
+    );
+    expect(globalsCss).toMatch(
+      /\.feed-face-thread-pane \.feed-photo-thread-sheet \{\s*height: 100%;/
+    );
   });
 });

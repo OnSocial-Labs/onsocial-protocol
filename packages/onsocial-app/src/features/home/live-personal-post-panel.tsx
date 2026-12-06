@@ -23,6 +23,7 @@ import {
 import { OsWriteDockReplyChip } from '@/components/os/os-write-dock';
 import { useReplyWriteDock } from '@/hooks/use-reply-write-dock';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import {
   writeDockDraftKey,
   WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
@@ -269,6 +270,7 @@ export function LivePersonalPostPanel({
   const { accountId, isConnected, connect } = useAppWallet();
   const { getClient } = useAppOnSocialClient();
   const { setTxResult, trackTransaction } = useAppTransactionFeedback();
+  const { safeMode } = useViewerSafeMode();
   const router = useRouter();
   const searchParams = useSearchParams();
   const ownerZ = usePostLayerOwnerZ();
@@ -1213,7 +1215,7 @@ export function LivePersonalPostPanel({
   const nestMenuZ = embedded ? SHEET_Z.confirm : undefined;
   const writePreview =
     nestedDockReply && writeTarget
-      ? writeDockReplyPreview(writeTarget.value)
+      ? writeDockReplyPreview(writeTarget.value, 96, safeMode)
       : '';
   const writeAbove =
     nestedDockReply && writeName ? (

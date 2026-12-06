@@ -22,7 +22,7 @@ import {
 } from '@onsocial/ui';
 import { OsMediaFaceShell } from '@/components/os/os-media-face-shell';
 import { SCARCE_HERO_WIDTHS, SQUARE_ART_SIZES } from '@/lib/hero-img-variants';
-import { FeedMediaThreadSheet } from '@/features/home/feed-media-thread-sheet';
+import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
 import { useFeedThreadBand } from '@/features/home/use-feed-thread-band';
 import { ClipProgressTrack } from '@/features/home/feed-media-progress';
 import { ScarceClipShareButton } from '@/features/scarces/scarce-clip-share-button';
@@ -189,6 +189,18 @@ export function ScarceClipListenSheet({
               '--feed-thread-band': `${(band * 100).toFixed(1)}%`,
             } as CSSProperties)
           : undefined
+      }
+      pane={
+        <FeedFaceThreadPane
+          open={threadActive}
+          onDismiss={dismissThread}
+          author={threadAuthor}
+          postId={threadPostId}
+          initialRoot={threadRoot}
+          band={band}
+          gripHandlers={gripHandlers}
+          dragging={dragging}
+        />
       }
     >
       <div className={`scarce-clip-listen${lyricsOpen ? ' is-lyrics' : ''}`}>
@@ -395,18 +407,6 @@ export function ScarceClipListenSheet({
           ) : null}
         </div>
       </div>
-      {threadActive && threadAuthor && threadPostId ? (
-        <div className="feed-photo-thread-host">
-          <FeedMediaThreadSheet
-            author={threadAuthor}
-            postId={threadPostId}
-            initialRoot={threadRoot}
-            band={band}
-            gripHandlers={gripHandlers}
-            onClose={dismissThread}
-          />
-        </div>
-      ) : null}
     </OsMediaFaceShell>
   );
 }
