@@ -95,7 +95,7 @@ describe('PermissionsModule transport (signed actions)', () => {
           grantee: 'bob.near',
           path: 'profile/',
           level: 1,
-          expires_at: 123,
+          expires_at: '123000000',
         },
       },
     });
@@ -148,6 +148,104 @@ describe('PermissionsModule transport (signed actions)', () => {
     expect(get).toHaveBeenCalledWith(
       '/data/has-permission?owner=alice.near&grantee=bob%2Bmod.near&path=groups%2Fdevs%2Fcontent%2F&level=1'
     );
+  });
+
+  it('writes a positive grant expiry in nanoseconds and keeps the zero sentinel', async () => {
+    const { permissions, walletSigner } = makeHarness({
+      walletBroadcast: true,
+    });
+    const maxMs = 18_446_744_073_709;
+
+    await permissions.grant('bob.near', 'profile/', 1, maxMs);
+    expect(walletSigner.mock.calls[0][0].actions[0].args).toEqual({
+      request: {
+        action: {
+          type: 'set_permission',
+          grantee: 'bob.near',
+          path: 'profile/',
+          level: 1,
+          expires_at: '18446744073709000000',
+        },
+      },
+    });
+
+    await permissions.grant('bob.near', 'profile/', 1, 0);
+    expect(walletSigner.mock.calls[1][0].actions[0].args).toEqual({
+      request: {
+        action: {
+          type: 'set_permission',
+          grantee: 'bob.near',
+          path: 'profile/',
+          level: 1,
+          expires_at: '0',
+        },
+      },
+    });
+
+    await permissions.grant('bob.near', 'profile/', 1);
+    expect(walletSigner.mock.calls[2][0].actions[0].args).toEqual({
+      request: {
+        action: {
+          type: 'set_permission',
+          grantee: 'bob.near',
+          path: 'profile/',
+          level: 1,
+        },
+      },
+    });
+
+    await expect(
+      permissions.grant('bob.near', 'profile/', 1, maxMs + 1)
+    ).rejects.toThrow(/u64 nanosecond range/);
+  });
+
+  it('writes a positive key grant expiry in nanoseconds and keeps the zero sentinel', async () => {
+    const { permissions, walletSigner } = makeHarness({
+      walletBroadcast: true,
+    });
+    const maxMs = 18_446_744_073_709;
+
+    await permissions.grantKey('ed25519:abc', 'settings/', 2, maxMs);
+    expect(walletSigner.mock.calls[0][0].actions[0].args).toEqual({
+      request: {
+        action: {
+          type: 'set_key_permission',
+          public_key: 'ed25519:abc',
+          path: 'settings/',
+          level: 2,
+          expires_at: '18446744073709000000',
+        },
+      },
+    });
+
+    await permissions.grantKey('ed25519:abc', 'settings/', 2, 0);
+    expect(walletSigner.mock.calls[1][0].actions[0].args).toEqual({
+      request: {
+        action: {
+          type: 'set_key_permission',
+          public_key: 'ed25519:abc',
+          path: 'settings/',
+          level: 2,
+          expires_at: '0',
+        },
+      },
+    });
+
+    await permissions.grantKey('ed25519:abc', 'settings/', 2);
+    expect(walletSigner.mock.calls[2][0].actions[0].args).toEqual({
+      request: {
+        action: {
+          type: 'set_key_permission',
+          public_key: 'ed25519:abc',
+          path: 'settings/',
+          level: 2,
+        },
+      },
+    });
+
+    await expect(
+      permissions.grantKey('ed25519:abc', 'settings/', 2, maxMs + 1)
+    ).rejects.toThrow(/u64 nanosecond range/);
   });
 
   it('revoke is grant with level=0 (wallet-routed)', async () => {

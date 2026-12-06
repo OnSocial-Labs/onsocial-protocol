@@ -880,7 +880,11 @@ export interface SetPermissionOptions {
   grantee: string;
   path: string;
   level: number;
-  /** Unix milliseconds; serialized as a string-encoded u64. */
+  /**
+   * Unix milliseconds. The on-chain `expires_at` is that instant in
+   * nanoseconds, because core compares it with `block_timestamp`.
+   * `0` and `"0"` stay the no-expiry sentinel. Omit the field for no expiry.
+   */
   expiresAtMs?: number | string;
 }
 
@@ -894,7 +898,7 @@ export function buildSetPermissionAction(
     level: opts.level,
   };
   if (opts.expiresAtMs !== undefined) {
-    action.expires_at = String(opts.expiresAtMs);
+    action.expires_at = keyPermissionExpiresAtNs(opts.expiresAtMs);
   }
   return action;
 }

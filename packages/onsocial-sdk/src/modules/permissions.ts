@@ -10,6 +10,10 @@ import {
   type SessionGetter,
   type BroadcastGetter,
 } from '../internal/session-bridge.js';
+import {
+  buildSetKeyPermissionAction,
+  buildSetPermissionAction,
+} from '../advanced/actions.js';
 import { NeedsWalletConfirmationError } from '../advanced/session.js';
 
 /**
@@ -110,6 +114,10 @@ export class PermissionsModule {
    * require an explicit wallet broadcast target.
    *
    * Use `os.groups.isMemberDriven(groupId)` to detect which mode applies.
+   *
+   * @param expiresAt Unix milliseconds. A positive value is written on-chain
+   * as nanoseconds. Omit it to leave `expires_at` off the action. `0` is
+   * written unchanged as the no-expiry sentinel.
    */
   async grant(
     grantee: string,
@@ -117,28 +125,35 @@ export class PermissionsModule {
     level: PermissionLevel,
     expiresAt?: number
   ): Promise<RelayResponse> {
-    return this.execute({
-      type: 'set_permission',
-      grantee,
-      path,
-      level,
-      ...(expiresAt !== undefined && { expires_at: expiresAt }),
-    });
+    return this.execute(
+      buildSetPermissionAction({
+        grantee,
+        path,
+        level,
+        ...(expiresAt !== undefined && { expiresAtMs: expiresAt }),
+      })
+    );
   }
 
+  /**
+   * @param expiresAt Unix milliseconds. A positive value is written on-chain
+   * as nanoseconds. Omit it to leave `expires_at` off the action. `0` is
+   * written unchanged as the no-expiry sentinel.
+   */
   async grantKey(
     publicKey: string,
     path: string,
     level: PermissionLevel,
     expiresAt?: number
   ): Promise<RelayResponse> {
-    return this.execute({
-      type: 'set_key_permission',
-      public_key: publicKey,
-      path,
-      level,
-      ...(expiresAt !== undefined && { expires_at: expiresAt }),
-    });
+    return this.execute(
+      buildSetKeyPermissionAction({
+        publicKey,
+        path,
+        level,
+        ...(expiresAt !== undefined && { expiresAtMs: expiresAt }),
+      })
+    );
   }
 
   /**

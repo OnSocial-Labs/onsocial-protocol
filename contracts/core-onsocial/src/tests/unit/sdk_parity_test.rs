@@ -80,6 +80,23 @@ fn sdk_fixture_round_trips_into_contract_request() {
                         case.name, case.expected_action_type, actual
                     ));
                 }
+                if case.expected_action_type == "set_permission" {
+                    match &request.action {
+                        Action::SetPermission { expires_at, .. } => {
+                            let got = expires_at.as_ref().map(|value| value.0);
+                            if got != Some(1_700_000_000_000_000_000) {
+                                failures.push(format!(
+                                    "case `{}`: set_permission expires_at {:?}, expected 1700000000000000000",
+                                    case.name, got
+                                ));
+                            }
+                        }
+                        _ => failures.push(format!(
+                            "case `{}`: expected SetPermission, got `{actual}`",
+                            case.name
+                        )),
+                    }
+                }
                 if case.expected_action_type == "set_key_permission" {
                     match &request.action {
                         Action::SetKeyPermission { expires_at, .. } => {
