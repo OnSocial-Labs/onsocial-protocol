@@ -240,7 +240,7 @@ test.describe('guild page', () => {
     await stillDockWidths(page, 'guild-rest-dock');
 
     await post.getByRole('button', { name: 'Reply to this post' }).click();
-    const field = dock.getByRole('textbox', { name: /^Reply to / });
+    const field = dock.getByRole('textbox', { name: 'Add a reply…' });
     await expect(field).toBeVisible();
     await expect(dock.locator('.os-dock-pill.is-crossfading')).toHaveCount(0);
     await expect(dockBack).toHaveCount(0);
