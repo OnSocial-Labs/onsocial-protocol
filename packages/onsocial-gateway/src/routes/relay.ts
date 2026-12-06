@@ -3,7 +3,10 @@ import type { Request, Response } from 'express';
 import { config } from '../config/index.js';
 import { requireAuth } from '../middleware/index.js';
 import { logger } from '../logger.js';
-import { appScopedSignedDelegateError } from '../services/app-scoped-paths.js';
+import {
+  appScopedSignedDelegateError,
+  signedDelegateSenderId,
+} from '../services/app-scoped-paths.js';
 
 export const relayRouter = Router();
 
@@ -41,6 +44,10 @@ function relayTimeoutMs(req: Request): number {
 // router via the standard middleware stack. We intentionally do NOT gate on
 // `requireTier('pro')` — gasless meta-tx is the default path for ALL users
 // once a session key is provisioned.
+//
+// JWT sessions (wallet login and community handoff) may only relay a
+// delegate whose sender_id is the logged-in account. API keys skip that
+// check. A blob whose sender_id cannot be read is rejected here.
 // ---------------------------------------------------------------------------
 relayRouter.post(
   '/delegate',
@@ -51,6 +58,21 @@ relayRouter.post(
     if (typeof signed_delegate !== 'string' || signed_delegate.length === 0) {
       res.status(400).json({
         error: 'Missing or invalid signed_delegate (expected base64 string)',
+      });
+      return;
+    }
+
+    const senderId = signedDelegateSenderId(signed_delegate);
+    if (!senderId) {
+      res.status(400).json({
+        error: 'Invalid signed_delegate (could not decode sender_id)',
+      });
+      return;
+    }
+
+    if (req.auth?.method === 'jwt' && senderId !== req.auth.accountId) {
+      res.status(403).json({
+        error: 'Delegate sender must match the logged-in account',
       });
       return;
     }

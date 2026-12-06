@@ -4,6 +4,7 @@ import {
   appScopedSetPathsError,
   appScopedSignedDelegateError,
   extractSetDataKeysFromSignedDelegate,
+  signedDelegateSenderId,
 } from '../../src/services/app-scoped-paths.js';
 
 describe('appScopedSetPathError', () => {
@@ -75,5 +76,32 @@ describe('signed delegate set extraction', () => {
       'utf8'
     ).toString('base64');
     expect(appScopedSignedDelegateError(blob, 'tracker')).toBeNull();
+  });
+});
+
+describe('signedDelegateSenderId', () => {
+  function delegate(senderId: string): string {
+    const sender = Buffer.from(senderId, 'utf8');
+    const senderLen = Buffer.alloc(4);
+    senderLen.writeUInt32LE(sender.length);
+    const receiver = Buffer.from('social.near', 'utf8');
+    const receiverLen = Buffer.alloc(4);
+    receiverLen.writeUInt32LE(receiver.length);
+    return Buffer.concat([senderLen, sender, receiverLen, receiver]).toString(
+      'base64'
+    );
+  }
+
+  it('reads the leading borsh sender_id', () => {
+    expect(signedDelegateSenderId(delegate('alice.testnet'))).toBe(
+      'alice.testnet'
+    );
+  });
+
+  it('returns null when the prefix is not a borsh string', () => {
+    expect(signedDelegateSenderId('AAAA')).toBeNull();
+    const overrun = Buffer.alloc(6);
+    overrun.writeUInt32LE(50, 0);
+    expect(signedDelegateSenderId(overrun.toString('base64'))).toBeNull();
   });
 });
