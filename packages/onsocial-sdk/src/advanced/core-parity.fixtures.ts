@@ -377,7 +377,7 @@ export function getCoreParityCases(
         grantee: 'bob.near',
         path: 'profile',
         level: 1,
-        expires_at: '1700000000000',
+        expires_at: '1700000000000000000',
       },
     },
     {

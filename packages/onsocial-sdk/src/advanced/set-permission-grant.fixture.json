@@ -1,0 +1,7 @@
+{
+  "type": "set_permission",
+  "grantee": "bob.test.near",
+  "path": "profile/",
+  "level": 1,
+  "expires_at": "4102444800000000000"
+}
