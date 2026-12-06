@@ -112,7 +112,7 @@ describe('planToWalletTransactions', () => {
           public_key: 'ed25519:11111111111111111111111111111111',
           path: 'apps/myapp/',
           level: 1,
-          expires_at: '1700086400000',
+          expires_at: '1700086400000000000',
         },
       },
     });

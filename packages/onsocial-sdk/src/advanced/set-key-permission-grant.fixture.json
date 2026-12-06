@@ -1,0 +1,7 @@
+{
+  "type": "set_key_permission",
+  "public_key": "ed25519:AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9",
+  "path": "apps/widget/",
+  "level": 1,
+  "expires_at": "4102444800000000000"
+}

@@ -904,8 +904,39 @@ export interface SetKeyPermissionOptions {
   publicKey: string;
   path: string;
   level: number;
-  /** Unix milliseconds; serialized as a string-encoded u64. */
+  /**
+   * Unix milliseconds. The on-chain `expires_at` is that instant in
+   * nanoseconds, because core compares it with `block_timestamp`.
+   */
   expiresAtMs?: number | string;
+}
+
+/**
+ * Largest millisecond count whose ×1_000_000 still fits in a u64.
+ * `u64::MAX` is 18_446_744_073_709_551_615.
+ */
+const MAX_KEY_PERMISSION_EXPIRES_AT_MS = 18_446_744_073_709n;
+
+/** Milliseconds to a nanosecond u64 decimal string, with no float rounding. */
+function keyPermissionExpiresAtNs(expiresAtMs: number | string): string {
+  const millis = parseMillisecondCount(expiresAtMs);
+  if (millis > MAX_KEY_PERMISSION_EXPIRES_AT_MS) {
+    throw new Error('expiresAtMs exceeds the u64 nanosecond range');
+  }
+  return (millis * 1_000_000n).toString();
+}
+
+function parseMillisecondCount(value: number | string): bigint {
+  if (typeof value === 'string') {
+    if (!/^\d+$/.test(value)) {
+      throw new Error('expiresAtMs must be a non-negative integer');
+    }
+    return BigInt(value);
+  }
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error('expiresAtMs must be a non-negative integer');
+  }
+  return BigInt(value);
 }
 
 export function buildSetKeyPermissionAction(
@@ -918,7 +949,7 @@ export function buildSetKeyPermissionAction(
     level: opts.level,
   };
   if (opts.expiresAtMs !== undefined) {
-    action.expires_at = String(opts.expiresAtMs);
+    action.expires_at = keyPermissionExpiresAtNs(opts.expiresAtMs);
   }
   return action;
 }

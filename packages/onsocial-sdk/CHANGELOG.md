@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`buildSetKeyPermissionAction` writes `set_key_permission` `expires_at` in nanoseconds. `buildSessionKeyGrantAction` and `buildSessionGrant` / `bootstrapSession` (via `buildSessionOnboardingActions`) use that builder. The input stays `expiresAtMs` in milliseconds. Only the wire `expires_at` becomes nanoseconds. Re-grant app and session keys issued by older SDK builds. There is no migration of stored values. `grantKey`, `grant`, and `buildSetPermissionAction` are unchanged, and their expiry unit is still open.
+
 Core session keys no longer default to `methodNames: ['execute']`. `buildSessionGrant` for `contract: 'core'` now defaults to `['execute_app']`. `['execute_session']` is rejected unless `{ firstParty: true }` is passed (the app and portal connect sheets do). New exports: `FIRST_PARTY_METHOD_NAMES`, `COMMUNITY_APP_METHOD_NAMES`, `methodForSessionKey`, `walletProofDepositYocto`. Wallet `execute` and `execute_admin` on the resolved core contract attach at least 1 yoctoNEAR when the caller attached nothing; scarces and rewards stay at 0. A stored core session whose `methodNames` is missing or is not exactly `['execute_session']` is cleared so connect can add a new key. Legacy `['execute']` keys are inert on the new core.
 
 Removed the v2 direct-message module (`DmModule`, `os.dm`, `os.platform.dm`): `listThreads`, `listMessages`, `send`, `markRead`, `unreadCount`, and the `DmMediaRef`, `DmMessageRecord`, `DmThreadSummary`, and `SendDmInput` types.

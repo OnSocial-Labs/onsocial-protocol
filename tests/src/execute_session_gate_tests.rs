@@ -547,3 +547,106 @@ async fn execute_app_direct_auth_writes_and_refuses() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+/// Shared with `packages/onsocial-sdk/src/advanced/session-key.test.ts`.
+/// Seed is 32 bytes of `0x01`. `expiresAtMs` is `4102444800000` (year 2100).
+const SDK_APP_GRANT: &str = include_str!(
+    "../../packages/onsocial-sdk/src/advanced/set-key-permission-grant.fixture.json"
+);
+const SDK_APP_GRANT_SECRET: &str = "ed25519:2AXDGYSE4f2sz7tvMMzyHvUfcoJmxudvdhBcmiUSo6iuCXagjUCKEQF21awZnUGxmwD4m9vGXuC3qieHXJQHAcT";
+
+#[tokio::test]
+async fn sdk_app_key_grant_writes_under_the_app() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_core(&worker).await?;
+    let alice = root
+        .create_subaccount("alice")
+        .initial_balance(NearToken::from_near(20))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let deposit = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": { "storage/deposit": { "amount": ONE_NEAR.as_yoctonear().to_string() } }
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(100))
+        .transact()
+        .await?;
+    assert!(
+        deposit.is_success(),
+        "storage deposit: {:?}",
+        deposit.failures()
+    );
+
+    let secret: SecretKey = SDK_APP_GRANT_SECRET.parse()?;
+    let public_key = secret.public_key();
+    let added = alice
+        .batch(alice.id())
+        .add_key(
+            public_key.clone(),
+            AccessKey::function_call_access(
+                contract.id(),
+                &["execute_app"],
+                Some(NearToken::from_near(2)),
+            ),
+        )
+        .transact()
+        .await?;
+    assert!(added.is_success(), "AddKey failed: {:?}", added.failures());
+    let app_signer = Account::from_secret_key(alice.id().clone(), secret.clone(), &worker);
+    let action: serde_json::Value = serde_json::from_str(SDK_APP_GRANT)?;
+    assert_eq!(action["public_key"], public_key.to_string());
+    let grant = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({ "request": { "action": action } }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(grant.is_success(), "sdk grant: {:?}", grant.failures());
+
+    let request_json = serde_json::to_string(&json!({
+        "action": { "type": "set", "data": { "apps/widget/item": "from-sdk-grant" } }
+    }))?;
+    let wrote = app_signer
+        .call(contract.id(), "execute_app")
+        .args_json(crate::execute_app_auth::signed_execute_app_args(
+            &secret,
+            contract.id().as_str(),
+            alice.id().as_str(),
+            "widget",
+            &request_json,
+            1,
+        ))
+        .gas(near_workspaces::types::Gas::from_tgas(150))
+        .transact()
+        .await?;
+    assert!(
+        wrote.is_success(),
+        "sdk grant must allow the app write: {:?}",
+        wrote.failures()
+    );
+    let stored: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": "apps/widget/item",
+            "account_id": alice.id().to_string()
+        }))
+        .await?
+        .json()?;
+    assert_eq!(
+        stored.get("value"),
+        Some(&json!("from-sdk-grant")),
+        "{stored}"
+    );
+    Ok(())
+}

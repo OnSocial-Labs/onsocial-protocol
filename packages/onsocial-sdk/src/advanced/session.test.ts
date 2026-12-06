@@ -98,7 +98,10 @@ describe('buildSessionGrant — core (path + ttl)', () => {
         public_key: 'ed25519:s2',
         path: 'apps/myapp/',
         level: 1, // PERMISSION_LEVEL.WRITE
-        expires_at: String(now + 60 * 60 * 1000),
+        expires_at: (
+          (BigInt(now) + BigInt(60 * 60 * 1000)) *
+          1_000_000n
+        ).toString(),
       },
     ]);
   });
