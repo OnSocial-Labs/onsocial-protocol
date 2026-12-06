@@ -132,10 +132,7 @@ function formatLauncherUnread(count: number): string {
 function replyWriteFieldUp(write: WriteDockRegistration | null): boolean {
   if (!write) return false;
   if (write.onClearReply) return true;
-  return (
-    write.placeholder === WRITE_DOCK_ADD_REPLY_PLACEHOLDER ||
-    write.placeholder.startsWith('Reply to ')
-  );
+  return write.placeholder === WRITE_DOCK_ADD_REPLY_PLACEHOLDER;
 }
 
 function launcherUnreadForApp(appId: string, activityUnread: number): number {

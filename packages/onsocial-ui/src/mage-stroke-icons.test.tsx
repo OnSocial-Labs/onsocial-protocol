@@ -82,6 +82,8 @@ import {
   VideoPlayerIcon,
   VolumeMuteIcon,
   VolumeUpIcon,
+  EyeIcon,
+  EyeOffIcon,
 } from './mage-stroke-icons.js';
 
 describe('stroke icons', () => {
@@ -198,5 +200,7 @@ describe('stroke icons', () => {
     expect(typeof VideoPlayerIcon).toBe('function');
     expect(typeof VolumeMuteIcon).toBe('function');
     expect(typeof VolumeUpIcon).toBe('function');
+    expect(typeof EyeIcon).toBe('function');
+    expect(typeof EyeOffIcon).toBe('function');
   });
 });

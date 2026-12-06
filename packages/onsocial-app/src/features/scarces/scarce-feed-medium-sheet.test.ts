@@ -45,7 +45,9 @@ describe('ScarceFeedMediumSheet listen open', () => {
     expect(source).toContain('onOpenChange(false)');
     expect(source).not.toContain('WritingReadSheet');
     expect(source).not.toContain('lockedHint');
-    expect(source).not.toContain('FeedFaceThreadPane');
+    expect(source).toContain('FeedFaceThreadPane');
+    expect(source).toContain('pane={');
+    expect(source).not.toContain('feed-photo-thread-host');
     expect(source).toContain('ScarceClipPlayer');
     expect(source).toContain('OsMediaFaceShell');
   });

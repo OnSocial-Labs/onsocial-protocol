@@ -48,7 +48,8 @@ interface OsDockPillProps {
 /**
  * Unified OS dock — [activity] | [account] | grip | optional now-playing |
  * | [compose]. Write mode drops activity + grip:
- * [back | avatar | type] on one line, including a reply chip above the field.
+ * [back | avatar type] on one line, including a reply chip above the field.
+ * Avatar and compose share one writing unit — no divider between them.
  * [avatar over back] | [type + footer] once the draft or the keyboard grows it.
  *
  * Rest ↔ write swaps crossfade inside the persistent shell: the outgoing face
@@ -93,11 +94,6 @@ export function OsDockPill({
       ) : (
         <OsDockAccountZone pageAccountId={pageAccountId} />
       )}
-      <Divider
-        orientation="vertical"
-        variant="detail"
-        className="portfolio-summon-divider"
-      />
       {write}
     </>
   ) : (

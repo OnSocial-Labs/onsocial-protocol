@@ -1,4 +1,8 @@
 import {
+  parsePostContentLabels,
+  safeModePeekText,
+} from '@/lib/post-content-labels';
+import {
   POST_TEXT_MAX_LENGTH,
   parsePostText,
   truncatePostPreview,
@@ -36,6 +40,27 @@ export function writeDockShowSend(canSend: boolean, pending = false): boolean {
   return pending || canSend;
 }
 
+/**
+ * Footer tools follow the focus/draft session — not the reply chip alone.
+ * Keyboard or draft → attach left. Empty + keyboard down → fold to one line
+ * (chip may stay).
+ */
+export function writeDockFooterOpen(input: {
+  composeExpanded: boolean;
+  hasContent: boolean;
+  hasError: boolean;
+  pending: boolean;
+  keyboardOpen: boolean;
+}): boolean {
+  return (
+    input.composeExpanded ||
+    input.hasContent ||
+    input.hasError ||
+    input.pending ||
+    input.keyboardOpen
+  );
+}
+
 /** Footer toolbar — media once the compose session opens. */
 export function writeDockShowMedia(footerOpen: boolean): boolean {
   return footerOpen;
@@ -63,8 +88,11 @@ export function writeDockShouldSendOnEnter(
 
 export const WRITE_DOCK_ADD_REPLY_PLACEHOLDER = 'Add a reply…';
 
-/** Matches `--portfolio-summon-avatar-size` / `--os-avatar-nav` / input line-height. */
-export const WRITE_DOCK_INPUT_LINE_REM = 1.85;
+/**
+ * One input line in rem — font is locked to 16px (iOS); leading matches
+ * `--os-post-body-leading` so wrapped reply lines match post body.
+ */
+export const WRITE_DOCK_INPUT_LINE_REM = 1.5;
 
 /** Full compose — four full rows before in-field scroll. */
 export const WRITE_DOCK_COMPOSE_MAX_LINES = 4;
@@ -98,11 +126,6 @@ export function writeDockInputHeightPx(
   return lines * linePx;
 }
 
-export function writeDockReplyPlaceholder(name?: string | null): string {
-  const trimmed = name?.trim();
-  return trimmed ? `Reply to ${trimmed}…` : WRITE_DOCK_ADD_REPLY_PLACEHOLDER;
-}
-
 /** Reply chip — spoken name, never the raw id or “this post”. */
 export function writeDockReplySpokenName(
   accountId: string,
@@ -112,10 +135,19 @@ export function writeDockReplySpokenName(
 }
 
 /** Reply chip — one quiet line of the post being answered. */
-export function writeDockReplyPreview(value: string, maxChars = 96): string {
+export function writeDockReplyPreview(
+  value: string,
+  maxChars = 96,
+  safeMode = false
+): string {
   const text = parsePostText(value);
   if (!text) return '';
-  return truncatePostPreview(text, maxChars);
+  const shown = safeModePeekText(
+    text,
+    parsePostContentLabels(value),
+    safeMode
+  );
+  return truncatePostPreview(shown, maxChars);
 }
 
 export function writeDockIsThoughtEnlarge(

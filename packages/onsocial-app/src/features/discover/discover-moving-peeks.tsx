@@ -27,6 +27,7 @@ import {
   talkedAboutThreadHref,
   type MovingActivePeek,
 } from '@/lib/discover-moving';
+import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import {
   formatPostPeekExcerpt,
   formatPostTimestamp,
@@ -127,6 +128,7 @@ export function MovingPostPeekSection({
   why: 'hot' | 'talk';
   rows: PostRow[] | null;
 }) {
+  const { safeMode } = useViewerSafeMode();
   if (rows === null) {
     return (
       <section className="discover-trending-section" aria-hidden>
@@ -160,6 +162,7 @@ export function MovingPostPeekSection({
             excerpt={formatPostPeekExcerpt(post.value, {
               kind: post.kind,
               postId: post.postId,
+              safeMode,
             })}
             overlayRoot={why === 'hot' ? post : null}
             showDivider={index > 0}

@@ -284,6 +284,23 @@ describe('formatPostPeekExcerpt', () => {
     expect(formatPostPeekExcerpt('', { kind: 'image' })).toBe('Photo');
     expect(formatPostPeekExcerpt('', { postId: 'p1' })).toBe('Post p1');
   });
+
+  it('redacts labeled bodies under Safe mode', () => {
+    const labeled = JSON.stringify({
+      v: 1,
+      text: 'secret ending',
+      contentWarning: 'Spoilers',
+      nsfw: true,
+    });
+    expect(formatPostPeekExcerpt(labeled)).toBe('secret ending');
+    expect(formatPostPeekExcerpt(labeled, { safeMode: true })).toBe('Spoilers');
+    expect(
+      formatPostPeekExcerpt(
+        JSON.stringify({ v: 1, text: 'nsfw body', nsfw: true }),
+        { safeMode: true }
+      )
+    ).toBe('Sensitive content');
+  });
 });
 
 describe('post timestamps', () => {

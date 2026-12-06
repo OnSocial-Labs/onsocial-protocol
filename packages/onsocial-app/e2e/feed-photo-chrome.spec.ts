@@ -15,6 +15,8 @@ const VARIANT_SVG =
 
 type GraphBody = { query?: string };
 
+const CID_JPEG_B = 'bafkreihnbre4v4i7wpwxsepdmxbm6dy7zhyb5cw7dds6x6jz7fr6lin5nj';
+
 const PHOTO_POST = {
   accountId: 'alice.near',
   postId: 'quiet-photo-post',
@@ -43,7 +45,24 @@ const PHOTO_POST = {
   amplifyHeat: 1,
 };
 
-async function stubFeedGraph(page: Page): Promise<void> {
+const ALBUM_POST = {
+  ...PHOTO_POST,
+  postId: 'quiet-album-post',
+  receiptId: 'receipt-quiet-album-post',
+  value: JSON.stringify({
+    v: 1,
+    text: 'Quiet album post',
+    media: [
+      { cid: CID_JPEG, mime: 'image/jpeg', size: 200_000 },
+      { cid: CID_JPEG_B, mime: 'image/jpeg', size: 200_000 },
+    ],
+  }),
+};
+
+async function stubFeedGraph(
+  page: Page,
+  posts: typeof PHOTO_POST[] = [PHOTO_POST]
+): Promise<void> {
   await page.route('**/api/onapi/graph/query', async (route) => {
     const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
     const query = body.query ?? '';
@@ -52,7 +71,7 @@ async function stubFeedGraph(page: Page): Promise<void> {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: { [field]: [PHOTO_POST] } }),
+        body: JSON.stringify({ data: { [field]: posts } }),
       });
       return;
     }
@@ -129,5 +148,44 @@ test.describe('feed photo chrome', () => {
     await expect(slide).toBeVisible();
     await expect(slide).not.toHaveClass(/is-chrome-quiet/);
     await expect(hero).toHaveCSS('opacity', '1');
+  });
+
+  test('swipe keeps chrome quiet until a second tap', async ({ page }) => {
+    await stubFeedGraph(page, [ALBUM_POST]);
+    await stubCdn(page);
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    const globalTab = page.getByRole('tab', { name: 'Global' });
+    if ((await globalTab.count()) > 0) {
+      await globalTab.click();
+    }
+    const feed = page.locator('.home-feed-list');
+    await expect(feed).toContainText('Quiet album post');
+    await feed.locator('.post-media-tile').first().click();
+
+    const slide = page.locator('.feed-photo-slide');
+    const track = slide.locator('.feed-photo-track');
+    const image = slide.locator('.feed-photo-image').first();
+    await expect(slide).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('.feed-photo-zoom-layer')).toHaveCount(0, {
+      timeout: 8_000,
+    });
+
+    await image.click();
+    await expect(slide).toHaveClass(/is-chrome-quiet/);
+
+    const box = await track.boundingBox();
+    expect(box).toBeTruthy();
+    await track.evaluate((el) => {
+      el.scrollTo({ left: el.clientWidth, behavior: 'auto' });
+      el.dispatchEvent(new Event('scrollend'));
+    });
+    await expect
+      .poll(async () => track.evaluate((el) => el.scrollLeft))
+      .toBeGreaterThan(0);
+    await expect(slide).toHaveClass(/is-chrome-quiet/);
+
+    await slide.locator('.feed-photo-image').nth(1).click();
+    await expect(slide).not.toHaveClass(/is-chrome-quiet/);
   });
 });

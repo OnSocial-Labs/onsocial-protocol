@@ -164,6 +164,8 @@ export {
   EditIcon,
   EditPenIcon,
   ExclamationTriangleIcon,
+  EyeIcon,
+  EyeOffIcon,
   ExternalLinkIcon,
   FireIcon,
   FireBIcon,

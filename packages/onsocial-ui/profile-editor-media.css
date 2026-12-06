@@ -71,6 +71,14 @@
   color: rgb(255 255 255 / 0.95);
   cursor: pointer;
   pointer-events: auto;
+  touch-action: manipulation;
+}
+
+/* Visible chip stays compact; expand the hit for touch. */
+.os-media-dismiss::after {
+  content: '';
+  position: absolute;
+  inset: -0.6rem;
 }
 
 .os-media-dismiss svg {

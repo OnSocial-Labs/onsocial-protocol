@@ -521,12 +521,6 @@ export function ComposerSheet({
     useState<HTMLDivElement | null>(null);
   const viewport = useVisualViewportSheetMetrics(open);
   const keyboardOpen = viewport.isMobile && viewport.lift > 0;
-  const keyboardStyle = useMemo((): CSSProperties | undefined => {
-    if (!keyboardOpen) return undefined;
-    return {
-      ['--os-keyboard-lift' as string]: `${viewport.lift}px`,
-    } as CSSProperties;
-  }, [keyboardOpen, viewport.lift]);
   const postingAsDao = authorTargets?.mode === 'dao';
   const threadBeats = composerBeatsForThread(beats);
   const safeFocus = Math.min(focusedBeat, Math.max(0, threadBeats.length - 1));
@@ -544,6 +538,14 @@ export function ComposerSheet({
     articleTitle,
     articleAlign,
   } = beat;
+  /* Nested field hugs own the keyboard seat — do not lift the page under them. */
+  const nestedFieldDrawerOpen = labelsOpen || placeOpen;
+  const keyboardStyle = useMemo((): CSSProperties | undefined => {
+    if (!keyboardOpen || nestedFieldDrawerOpen) return undefined;
+    return {
+      ['--os-keyboard-lift' as string]: `${viewport.lift}px`,
+    } as CSSProperties;
+  }, [keyboardOpen, nestedFieldDrawerOpen, viewport.lift]);
   const articleTitleTrimmed = Boolean(articleTitle.trim());
   const toolbarState = {
     mode,
@@ -709,6 +711,7 @@ export function ComposerSheet({
     return () => window.clearTimeout(focusTimer);
   }, [open, mode, formKey, initialArticleMode]);
 
+  /* Focus after the choice slide (~320ms) so the keyboard does not yank mid-enter. */
   useEffect(() => {
     if (!open || !labelsOpen) return;
     const focusTimer = window.setTimeout(() => {
@@ -716,7 +719,7 @@ export function ComposerSheet({
       if (!field) return;
       field.focus();
       scrollMobileFieldIntoView(field);
-    }, 40);
+    }, 360);
     return () => window.clearTimeout(focusTimer);
   }, [open, labelsOpen, formKey]);
 
@@ -727,7 +730,7 @@ export function ComposerSheet({
       if (!field) return;
       field.focus();
       scrollMobileFieldIntoView(field);
-    }, 40);
+    }, 360);
     return () => window.clearTimeout(focusTimer);
   }, [open, placeOpen, formKey]);
 
@@ -1568,7 +1571,7 @@ export function ComposerSheet({
         moodStyle={viewerMoodStyle}
         panelStyle={keyboardStyle}
         panelClassName={`guild-composer-sheet-panel os-page-chrome-appear${
-          keyboardOpen ? ' is-keyboard-open' : ''
+          keyboardOpen && !nestedFieldDrawerOpen ? ' is-keyboard-open' : ''
         }`}
         bodyClassName="guild-composer-sheet-body"
         header={null}
@@ -1851,6 +1854,8 @@ export function ComposerSheet({
           <OsSheetAction
             type="button"
             variant="primary"
+            ready
+            disabled={pending}
             onClick={() => setLabelsOpen(false)}
           >
             Done

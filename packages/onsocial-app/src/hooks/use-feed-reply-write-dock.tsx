@@ -9,9 +9,10 @@ import {
 } from '@/contexts/compose-launcher-context';
 import { useReplyWriteDock } from '@/hooks/use-reply-write-dock';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
+import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import {
+  WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
   writeDockDraftKey,
-  writeDockReplyPlaceholder,
   writeDockReplyPreview,
   writeDockReplySpokenName,
 } from '@/lib/os-write-dock';
@@ -33,6 +34,7 @@ export function useFeedReplyWriteDock({
 }) {
   const [target, setTarget] = useState<PostRow | null>(null);
   const focusWriteDock = useFocusWriteDock();
+  const { safeMode } = useViewerSafeMode();
 
   const startReply = useCallback(
     (post: PostRow) => {
@@ -66,11 +68,11 @@ export function useFeedReplyWriteDock({
     return (
       <OsWriteDockReplyChip
         label={name}
-        preview={writeDockReplyPreview(target.value) || null}
+        preview={writeDockReplyPreview(target.value, 96, safeMode) || null}
         onCancel={clearReply}
       />
     );
-  }, [clearReply, name, target]);
+  }, [clearReply, name, safeMode, target]);
 
   const handleExpand = useCallback(
     (payload: WriteDockSubmit) => {
@@ -83,7 +85,7 @@ export function useFeedReplyWriteDock({
   useReplyWriteDock({
     target,
     enabled: (enabled ?? true) && Boolean(target) && !sheetOpen,
-    placeholder: writeDockReplyPlaceholder(name),
+    placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
     above,
     revision: target ? postKey(target) : '',
     draftKey: target ? writeDockDraftKey('post', postKey(target)) : undefined,
