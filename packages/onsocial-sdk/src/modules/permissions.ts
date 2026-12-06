@@ -181,6 +181,12 @@ export class PermissionsModule {
    *
    * Set `level: 0` (or use `revokeOrPropose`) to revoke.
    *
+   * `expiresAt` is forwarded to `grant()` on a direct grant. A member-driven
+   * `path_permission_grant` has no expiry field, so a passed expiry would
+   * become a permanent grant after the vote. Omit `expiresAt`, or pass `0`
+   * (no expiry, the same sentinel `grant` writes), and the proposal is filed.
+   * Any other `expiresAt` throws.
+   *
    * ```ts
    * await os.permissions.grantOrPropose(bob, `groups/${id}/content/`, 1, {
    *   reason: 'New content moderator',
@@ -214,6 +220,14 @@ export class PermissionsModule {
           reason: opts.reason ?? 'Revoke path permission',
         },
       });
+    }
+
+    if (opts.expiresAt !== undefined && opts.expiresAt !== 0) {
+      throw new Error(
+        'grantOrPropose cannot set an expiry on a member-driven path_permission_grant. ' +
+          'The proposal has no expiry field, so the grant would be permanent after the vote. ' +
+          'Omit expiresAt, or pass 0, for no expiry.'
+      );
     }
 
     return this.execute({
