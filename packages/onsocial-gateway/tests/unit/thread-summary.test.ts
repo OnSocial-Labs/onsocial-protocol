@@ -7,10 +7,15 @@ import {
   THREAD_SUMMARY_WORD_LIMIT,
   audienceTokens,
   buildSummaryMessages,
+  contentPostPath,
   isPublicPersonalPost,
+  isPublicThreadPost,
+  parseContentPostPath,
   parseSummaryBullets,
+  postTextFromValue,
   selectSummaryPosts,
   summarizeThread,
+  threadSummarySystemPrompt,
   type NearAiClient,
   type SummarySourcePost,
   type ThreadSummaryResult,
@@ -84,6 +89,33 @@ describe('public personal posts', () => {
         parentPath: 'alice.near/groups/dao/content/post/g1',
       })
     ).toBe(false);
+    expect(
+      isPublicThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|public|',
+      })
+    ).toBe(true);
+    expect(
+      isPublicThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|members|',
+      })
+    ).toBe(false);
+    expect(contentPostPath('alice.near', 'p1', 'dao')).toBe(
+      'alice.near/groups/dao/content/post/p1'
+    );
+    expect(parseContentPostPath('alice.near/groups/dao/content/post/p1')).toEqual(
+      { accountId: 'alice.near', groupId: 'dao', postId: 'p1' }
+    );
+    expect(
+      postTextFromValue(
+        JSON.stringify({
+          x: { onsocial: { article: { title: 'Title', body: 'Long body.' } } },
+        })
+      )
+    ).toBe('Long body.');
   });
 
   it('fails closed when the group flag or audience list is missing or invalid', () => {
@@ -444,7 +476,8 @@ describe('summarizeThread', () => {
         replies: [...replies].reverse(),
       }),
     });
-    expect(result.outcome).toBe('empty');
+    expect(result.outcome).toBe('invalid');
+    expect(result.status).toBe(502);
     const ids = user.split('\n').flatMap((line) => {
       try {
         const parsed = JSON.parse(line) as { replyId?: string };
@@ -579,7 +612,7 @@ describe('bullet cleaning defects', () => {
     expect(near.calls).toBe(2);
   });
 
-  it('keeps a genuine empty bullet list as the empty outcome', async () => {
+  it('soft-fails when [] survives reinforce despite usable post text', async () => {
     const near = clientReturning([JSON.stringify({ bullets: [] })]);
     const result = await summarizeThread('alice.near', 'root', {
       apiKey: 'test-key',
@@ -598,10 +631,88 @@ describe('bullet cleaning defects', () => {
         ],
       }),
     });
+    expect(result.outcome).toBe('invalid');
+    expect(result.status).toBe(502);
+    expect(result.code).toBe('summary_invalid');
+    expect(result.bullets).toEqual([]);
+    expect(near.calls).toBe(2);
+  });
+
+  it('keeps a genuine empty bullet list when every post text is blank', async () => {
+    const near = clientReturning([JSON.stringify({ bullets: [] })]);
+    const blankRoot = post('root', '   ', {
+      author: 'alice.near',
+      blockHeight: 1,
+    });
+    const result = await summarizeThread('alice.near', 'root', {
+      apiKey: 'test-key',
+      model: 'z-ai/glm-5.3-flash',
+      maxReplies: 60,
+      maxChars: 12_000,
+      client: near,
+      loadThread: async () => ({
+        kind: 'ok',
+        root: blankRoot,
+        replies: [
+          post('r1', '', { author: 'bob.near', blockHeight: 2 }),
+        ],
+      }),
+    });
     expect(result.outcome).toBe('empty');
     expect(result.status).toBe(200);
     expect(result.bullets).toEqual([]);
     expect(near.calls).toBe(1);
+  });
+
+  it('reinforces once when the model returns [] despite usable post text', async () => {
+    const payloads: Array<Array<{ role: string; content: string }>> = [];
+    const near: NearAiClient = {
+      async complete(messages) {
+        payloads.push(messages);
+        if (payloads.length === 1) {
+          return {
+            content: JSON.stringify({ bullets: [] }),
+            id: 'chatcmpl-empty',
+            model: 'z-ai/glm-5.3-flash',
+            usage: null,
+          };
+        }
+        return {
+          content: JSON.stringify({
+            bullets: [
+              {
+                text: 'Ship the public thread summary.',
+                replyId: 'root',
+              },
+            ],
+          }),
+          id: 'chatcmpl-recover',
+          model: 'z-ai/glm-5.3-flash',
+          usage: null,
+        };
+      },
+    };
+    const result = await summarizeThread('alice.near', 'root', {
+      apiKey: 'test-key',
+      model: 'z-ai/glm-5.3-flash',
+      maxReplies: 60,
+      maxChars: 12_000,
+      client: near,
+      loadThread: async () => ({
+        kind: 'ok',
+        root,
+        replies: [
+          post('r1', 'Nice.', { author: 'bob.near', blockHeight: 2 }),
+        ],
+      }),
+    });
+    expect(result.outcome).toBe('ok');
+    expect(result.bullets).toHaveLength(1);
+    expect(result.bullets[0]?.replyId).toBe('root');
+    expect(payloads).toHaveLength(2);
+    expect(payloads[1]?.at(-1)?.content.toLowerCase()).toContain(
+      'previous answer used []'
+    );
   });
 
   it('keeps a valid point from the retry after every first point was dropped', async () => {
@@ -702,6 +813,23 @@ describe('bullet cleaning defects', () => {
     );
   });
 
+  it('requires root gist when the post is long and blocks empty theatre', () => {
+    const prompt = threadSummarySystemPrompt().toLowerCase();
+    expect(prompt).toContain(
+      'bullets has 1 to 3 items whenever any post has usable text'
+    );
+    expect(prompt).toContain('use [] only when every post text is empty');
+    expect(prompt).toContain(
+      'when the root has substantial text (article or long writing)'
+    );
+    expect(prompt).toContain(
+      'even if replies are short or thin'
+    );
+    expect(prompt).toContain(
+      'add reply bullets only when a reply carries a claim'
+    );
+  });
+
   it('capitalises a dash-led point after the leftover space is trimmed', () => {
     const parsed = parseSummaryBullets(
       JSON.stringify({
@@ -792,6 +920,31 @@ describe('thread summary cache', () => {
     expect(second.bullets).toEqual(first.bullets);
     expect(second.replyCount).toBe(1);
     expect(near.calls).toBe(1);
+  });
+
+  it('does not cache an empty summary so a later ask can recover', async () => {
+    const cache = new ThreadSummaryCache();
+    const near = clientReturning([JSON.stringify({ bullets: [] })]);
+    const loadThread = async () => ({
+      kind: 'ok' as const,
+      root: post('root', '   ', { author: 'alice.near', blockHeight: 1 }),
+      replies: [] as SummarySourcePost[],
+    });
+    const first = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread,
+      cache,
+    });
+    const second = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread,
+      cache,
+    });
+    expect(first.outcome).toBe('empty');
+    expect(second.outcome).toBe('empty');
+    expect(near.calls).toBe(2);
   });
 
   it('calls the model again when the reply count changes', async () => {

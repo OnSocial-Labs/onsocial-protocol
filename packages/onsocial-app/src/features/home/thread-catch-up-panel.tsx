@@ -32,12 +32,11 @@ import {
   REPLY_UNREACHABLE,
   THREAD_CATCH_UP_AI_LABEL,
   THREAD_CATCH_UP_CLOSE,
-  THREAD_CATCH_UP_EMPTY,
   THREAD_CATCH_UP_ERROR,
   THREAD_CATCH_UP_HEADING,
   THREAD_CATCH_UP_LOADING,
   THREAD_CATCH_UP_REGION_ID,
-  catchUpCoverageLabel,
+  catchUpScopeLabel,
   requestThreadSummary,
   type ThreadCatchUpBullet,
 } from '@/features/home/thread-catch-up';
@@ -47,7 +46,7 @@ export interface ThreadCatchUpProfile {
   avatarUrl?: string | null;
 }
 
-export type ThreadCatchUpPhase = 'loading' | 'ready' | 'empty';
+export type ThreadCatchUpPhase = 'loading' | 'ready';
 
 const SWIPE_UP_PX = 48;
 
@@ -74,6 +73,7 @@ export function useThreadCatchUp(input: {
   const [phase, setPhase] = useState<ThreadCatchUpPhase>('loading');
   const [bullets, setBullets] = useState<ThreadCatchUpBullet[]>([]);
   const [replyCount, setReplyCount] = useState<number | null>(null);
+  const [postOnly, setPostOnly] = useState(false);
   const [threadKey, setThreadKey] = useState(`${author}\0${postId}`);
   const abortRef = useRef<AbortController | null>(null);
   const requestRef = useRef(0);
@@ -84,6 +84,7 @@ export function useThreadCatchUp(input: {
     setPhase('loading');
     setBullets([]);
     setReplyCount(null);
+    setPostOnly(false);
   }
 
   const stop = useCallback(() => {
@@ -105,16 +106,18 @@ export function useThreadCatchUp(input: {
     setPhase('loading');
     setBullets([]);
     setReplyCount(null);
+    setPostOnly(false);
   }, [onError, stop]);
 
   const load = useCallback(async () => {
     stop();
     const requestId = ++requestRef.current;
-    const controller = new AbortController();
-    abortRef.current = controller;
+    setPostOnly(false);
     setPhase('loading');
     setBullets([]);
     setReplyCount(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       const result = await requestThreadSummary(
         author,
@@ -127,9 +130,15 @@ export function useThreadCatchUp(input: {
         fail();
         return;
       }
+      // Zero bullets is a model miss — toast and close, never empty theatre.
+      if (result.bullets.length === 0) {
+        fail();
+        return;
+      }
       setBullets(result.bullets);
       setReplyCount(result.replyCount);
-      setPhase(result.bullets.length === 0 ? 'empty' : 'ready');
+      setPostOnly(result.replyCount == null || result.replyCount <= 0);
+      setPhase('ready');
     } catch {
       if (controller.signal.aborted) return;
       if (requestId !== requestRef.current) return;
@@ -159,6 +168,7 @@ export function useThreadCatchUp(input: {
     phase,
     bullets,
     replyCount,
+    postOnly,
     toggle,
     collapse,
   };
@@ -293,6 +303,7 @@ export function ThreadCatchUpPanel({
   onCiteRetry,
   profiles,
   replyCount = null,
+  postOnly = false,
 }: {
   phase: ThreadCatchUpPhase;
   bullets: readonly ThreadCatchUpBullet[];
@@ -303,6 +314,7 @@ export function ThreadCatchUpPanel({
   onCiteRetry?: () => void;
   profiles?: Readonly<Record<string, ThreadCatchUpProfile | undefined>>;
   replyCount?: number | null;
+  postOnly?: boolean;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -341,8 +353,12 @@ export function ThreadCatchUpPanel({
     }
   };
 
-  const showCoverage =
-    phase !== 'loading' && replyCount != null && replyCount > 0;
+  const scopeLabel =
+    phase === 'loading'
+      ? ''
+      : catchUpScopeLabel({ replyCount, postOnly });
+  const showCoverage = Boolean(scopeLabel);
+  const showAiLabel = phase !== 'loading';
 
   return (
     <section
@@ -386,7 +402,8 @@ export function ThreadCatchUpPanel({
             <div ref={innerRef} className="os-reveal-inner">
               {phase === 'loading' ? (
                 <>
-                  <p className="thread-catch-up-status" role="status">
+                  {/* Chip pending + shimmer are the visible wait; status is AT-only. */}
+                  <p className="sr-only" role="status">
                     {THREAD_CATCH_UP_LOADING}
                   </p>
                   <div className="thread-catch-up-shimmer" aria-hidden="true">
@@ -395,12 +412,6 @@ export function ThreadCatchUpPanel({
                     <span className="standing-row-shimmer standing-row-shimmer-line thread-catch-up-shimmer-short" />
                   </div>
                 </>
-              ) : null}
-
-              {phase === 'empty' ? (
-                <p className="thread-catch-up-status">
-                  {THREAD_CATCH_UP_EMPTY}
-                </p>
               ) : null}
 
               {phase === 'ready' ? (
@@ -459,18 +470,16 @@ export function ThreadCatchUpPanel({
         <span
           className={showCoverage ? undefined : 'thread-catch-up-trust-reserve'}
         >
-          {showCoverage && replyCount != null
-            ? catchUpCoverageLabel(replyCount)
-            : '\u00a0'}
+          {showCoverage ? scopeLabel : '\u00a0'}
         </span>
         <span
           className={
-            phase === 'loading'
-              ? 'thread-catch-up-trust-reserve'
-              : 'thread-catch-up-ai'
+            showAiLabel
+              ? 'thread-catch-up-ai'
+              : 'thread-catch-up-trust-reserve'
           }
         >
-          {THREAD_CATCH_UP_AI_LABEL}
+          {showAiLabel ? THREAD_CATCH_UP_AI_LABEL : '\u00a0'}
         </span>
       </p>
     </section>

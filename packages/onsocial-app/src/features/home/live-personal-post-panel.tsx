@@ -56,6 +56,8 @@ import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import {
   catchUpChipVisible,
+  catchUpRootTextLength,
+  catchUpTextBearingReplyCount,
   citeNeedsPaging,
   expandRepliesToTarget,
   THREAD_CITE_PAGE_SIZE,
@@ -550,11 +552,14 @@ export function LivePersonalPostPanel({
     repliesResolved,
     rootFromFeed,
   });
+  const textBearingReplyCount = catchUpTextBearingReplyCount(replyPosts);
+  const rootTextLength = catchUpRootTextLength(conversation.root?.value);
   const showCatchUp = catchUpChipVisible({
     mediaDrawer: hideRootMedia,
     ready: permalinkReady && loadState === 'ready',
     post: conversation.root,
-    replyCount: replyRows.some((row) => row.kind === 'post') ? 1 : 0,
+    textBearingReplyCount,
+    rootTextLength,
   });
   const catchUp = useThreadCatchUp({
     author,
@@ -1456,6 +1461,7 @@ export function LivePersonalPostPanel({
           bullets={catchUp.bullets}
           profiles={{ ...postAuthorProfiles, ...catchUpProfiles }}
           replyCount={catchUp.replyCount}
+          postOnly={catchUp.postOnly}
           onCollapse={() => {
             setCiteNote(null);
             setPendingReplyId(null);

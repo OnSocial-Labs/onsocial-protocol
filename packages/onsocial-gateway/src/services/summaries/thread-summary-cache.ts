@@ -49,7 +49,8 @@ export class ThreadSummaryCache {
     replyCount: number,
     result: ThreadSummaryResult
   ): void {
-    if (result.outcome !== 'ok' && result.outcome !== 'empty') return;
+    // Cache hits only. Empty / errors must not sticky-block a later good ask.
+    if (result.outcome !== 'ok') return;
     const key = ThreadSummaryCache.key(author, postId, replyCount);
     this.entries.delete(key);
     this.entries.set(key, {

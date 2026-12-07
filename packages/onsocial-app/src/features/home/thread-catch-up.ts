@@ -1,18 +1,55 @@
 import type { PostRow } from '@onsocial/sdk';
+import { parsePostText } from '@/lib/post-display';
 import { replyLoadMoreCursor } from '@/lib/thread-first-page';
 
 const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
 
 export const THREAD_CATCH_UP_ERROR = "Couldn't summarize right now";
-export const THREAD_CATCH_UP_EMPTY = 'Not much to catch up on yet';
 export const THREAD_CATCH_UP_LOADING = 'Catching up\u2026';
 export const THREAD_CATCH_UP_HEADING = 'Catch up';
 export const THREAD_CATCH_UP_AI_LABEL = 'AI-written';
 export const THREAD_CATCH_UP_CLOSE = 'Close catch up';
+export const THREAD_CATCH_UP_POST_SCOPE = 'from this post';
+
+/** Long root with no text replies can still offer a post TL;DR. */
+export const CATCH_UP_POST_SUMMARY_MIN_CHARS = 480;
 
 export function catchUpCoverageLabel(replyCount: number): string {
   const count = Math.max(0, Math.trunc(replyCount));
   return `from ${count} ${count === 1 ? 'reply' : 'replies'}`;
+}
+
+export function catchUpScopeLabel(input: {
+  replyCount: number | null;
+  postOnly?: boolean;
+}): string {
+  if (input.postOnly) return THREAD_CATCH_UP_POST_SCOPE;
+  if (input.replyCount == null || input.replyCount <= 0) return '';
+  return catchUpCoverageLabel(input.replyCount);
+}
+
+export function catchUpRootTextLength(value: string | null | undefined): number {
+  return parsePostText(value ?? '').trim().length;
+}
+
+export function catchUpTextBearingReplyCount(
+  posts: readonly Pick<PostRow, 'value'>[]
+): number {
+  let count = 0;
+  for (const post of posts) {
+    if (parsePostText(post.value).trim()) count += 1;
+  }
+  return count;
+}
+
+export function catchUpUsesPostSummary(input: {
+  textBearingReplyCount: number;
+  rootTextLength: number;
+}): boolean {
+  return (
+    input.textBearingReplyCount === 0 &&
+    input.rootTextLength >= CATCH_UP_POST_SUMMARY_MIN_CHARS
+  );
 }
 
 export function readCatchUpReplyCount(body: unknown): number | null {
@@ -55,7 +92,18 @@ export interface ThreadCatchUpBullet {
   author: string;
 }
 
-/** Same rule the gateway enforces: personal, and only the `public` audience. */
+/**
+ * Public audience only — personal or guild. Gated / members-only stay out
+ * until a viewer-authenticated summary path exists.
+ */
+export function isCatchUpEligibleRoot(
+  post: Pick<PostRow, 'audiences'>
+): boolean {
+  const tokens = audienceTokens(post.audiences);
+  return tokens.every((token) => token === 'public');
+}
+
+/** Personal-only public root (guild posts use isCatchUpEligibleRoot). */
 export function isPublicPersonalThreadPost(
   post: Pick<PostRow, 'isGroupContent' | 'groupId' | 'audiences' | 'parentPath'>
 ): boolean {
@@ -63,8 +111,7 @@ export function isPublicPersonalThreadPost(
   if (post.groupId?.trim()) return false;
   const parent = post.parentPath?.trim() ?? '';
   if (GROUP_POST_PATH.test(parent)) return false;
-  const tokens = audienceTokens(post.audiences);
-  return tokens.every((token) => token === 'public');
+  return isCatchUpEligibleRoot(post);
 }
 
 export function audienceTokens(raw: string | null | undefined): string[] {
@@ -84,15 +131,17 @@ export function catchUpChipVisible(input: {
    */
   mediaDrawer: boolean;
   ready: boolean;
-  post: Pick<
-    PostRow,
-    'isGroupContent' | 'groupId' | 'audiences' | 'parentPath'
-  > | null;
-  replyCount: number;
+  post: Pick<PostRow, 'audiences'> | null;
+  textBearingReplyCount: number;
+  rootTextLength: number;
 }): boolean {
   if (input.mediaDrawer || !input.ready || !input.post) return false;
-  if (input.replyCount < 1) return false;
-  return isPublicPersonalThreadPost(input.post);
+  if (!isCatchUpEligibleRoot(input.post)) return false;
+  if (input.textBearingReplyCount >= 1) return true;
+  return catchUpUsesPostSummary({
+    textBearingReplyCount: input.textBearingReplyCount,
+    rootTextLength: input.rootTextLength,
+  });
 }
 
 export function readCatchUpBullets(

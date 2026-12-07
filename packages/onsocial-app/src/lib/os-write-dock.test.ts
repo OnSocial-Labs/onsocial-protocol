@@ -62,9 +62,8 @@ describe('os write dock helpers', () => {
     expect(writeDockShowMedia(true)).toBe(true);
   });
 
-  it('opens footer tools for keyboard or draft, not the reply chip alone', () => {
+  it('opens footer tools for keyboard or draft, not a sticky empty session', () => {
     const idle = {
-      composeExpanded: false,
       hasContent: false,
       hasError: false,
       pending: false,
@@ -73,9 +72,14 @@ describe('os write dock helpers', () => {
     expect(writeDockFooterOpen(idle)).toBe(false);
     expect(writeDockFooterOpen({ ...idle, keyboardOpen: true })).toBe(true);
     expect(writeDockFooterOpen({ ...idle, hasContent: true })).toBe(true);
-    expect(writeDockFooterOpen({ ...idle, composeExpanded: true })).toBe(true);
     expect(writeDockFooterOpen({ ...idle, hasError: true })).toBe(true);
     expect(writeDockFooterOpen({ ...idle, pending: true })).toBe(true);
+    /* Empty + keys down folds — media|expand return to the one-line bar. */
+    expect(
+      writeDockShowCompactBarTools(
+        writeDockFooterOpen({ ...idle, keyboardOpen: false, hasContent: false })
+      )
+    ).toBe(true);
   });
 
   it('shows compact bar tools only while the footer is closed', () => {
@@ -233,5 +237,13 @@ describe('os write dock helpers', () => {
     expect(mediaDismissCss).toMatch(
       /\.os-media-dismiss::after \{[\s\S]*?inset: -0\.6rem;/
     );
+  });
+
+  it('folds the footer from keyboard or draft only — no sticky empty session', () => {
+    expect(writeDockSource).not.toContain('composeExpanded');
+    expect(writeDockSource).not.toContain('collapseComposeSessionIfEmpty');
+    expect(writeDockSource).toContain('writeDockFooterOpen({');
+    expect(writeDockSource).toContain('keyboardOpen');
+    expect(writeDockSource).toContain('showCompactBarTools');
   });
 });

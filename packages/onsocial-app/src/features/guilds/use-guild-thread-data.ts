@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type MutableRefObject,
   type SetStateAction,
 } from 'react';
 import type { GroupConversation, PostRow, ThreadNode } from '@onsocial/sdk';
@@ -104,6 +105,7 @@ export function useGuildThreadData({
   /** Engagement the panel's `usePostEngagement` should seed from. */
   seededEngagement: PostEngagementMap | null;
   conversation: GroupConversation;
+  setConversation: Dispatch<SetStateAction<GroupConversation>>;
   replyTree: ThreadNode[];
   setReplyTree: Dispatch<SetStateAction<ThreadNode[]>>;
   localReplies: PostRow[];
@@ -122,6 +124,8 @@ export function useGuildThreadData({
   pendingJoinProposalId: string | null;
   viewerAccessResolved: boolean;
   hasMoreReplies: boolean;
+  setHasMoreReplies: Dispatch<SetStateAction<boolean>>;
+  hasMoreRepliesRef: MutableRefObject<boolean>;
   loadingMore: boolean;
   loadMoreError: string | null;
   rootPath: string;
@@ -661,6 +665,7 @@ export function useGuildThreadData({
     shareTailReady,
     seededEngagement: seeded?.engagement ?? null,
     conversation,
+    setConversation,
     replyTree,
     setReplyTree,
     localReplies,
@@ -679,6 +684,8 @@ export function useGuildThreadData({
     pendingJoinProposalId,
     viewerAccessResolved,
     hasMoreReplies,
+    setHasMoreReplies,
+    hasMoreRepliesRef,
     loadingMore,
     loadMoreError,
     rootPath,
