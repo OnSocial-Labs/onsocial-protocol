@@ -23,6 +23,7 @@ import {
   type WriteDockSubmit,
 } from '@/contexts/compose-launcher-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { useComposerTighten } from '@/hooks/use-composer-tighten';
 import {
   OS_KEYBOARD_LIFT_VAR,
   readKeyboardOverlapPx,
@@ -181,8 +182,9 @@ export function OsWriteDock({
     setWritePinned,
     setWriteDockMorph,
     setWriteDockHasDraft,
+    setWriteDockTighten,
   } = useWriteDockChrome();
-  const { isConnected, connect } = useAppWallet();
+  const { accountId, isConnected, connect } = useAppWallet();
   const initialDraft = draftKey
     ? readWriteDockDraft(draftKey)
     : emptyWriteDockDraft();
@@ -229,12 +231,6 @@ export function OsWriteDock({
     : toolsOpen
       ? 'tools'
       : 'idle';
-  const canSend = writeDockCanSend(
-    text,
-    mediaFiles.length,
-    disabled || pending
-  );
-  const showSend = writeDockShowSend(canSend, pending);
   /* Idle / chip — media + expand on the same line (feed and post match).
      Keyboard or draft opens the footer row with media left. */
   const showCompactBarTools = writeDockShowCompactBarTools(footerOpen);
@@ -249,6 +245,25 @@ export function OsWriteDock({
     if (!draftKey) return;
     writeWriteDockDraft(draftKey, { text: nextText, files: nextFiles });
   };
+
+  const tighten = useComposerTighten({
+    text,
+    disabled: disabled || pending,
+    viewerAccountId: accountId,
+    resetKey: draftKey ?? 'write',
+    applyText: (next) => {
+      setText(next);
+      persistDraft(next, mediaFilesRef.current);
+    },
+  });
+  const tightenBusy = tighten.busy;
+  const canSend = writeDockCanSend(
+    text,
+    mediaFiles.length,
+    disabled || pending || tightenBusy
+  );
+  const showSend = writeDockShowSend(canSend, pending);
+  const showTighten = tighten.show;
 
   const currentPayload = (): WriteDockSubmit => ({
     text,
@@ -315,11 +330,24 @@ export function OsWriteDock({
   }, [hasContent, setWriteDockHasDraft]);
 
   useEffect(() => {
+    if (!setWriteDockTighten) return;
+    if (!showTighten) {
+      setWriteDockTighten(null);
+      return;
+    }
+    setWriteDockTighten({
+      phase: tighten.phase,
+      onToggle: tighten.onToggle,
+    });
+  }, [setWriteDockTighten, showTighten, tighten.onToggle, tighten.phase]);
+
+  useEffect(() => {
     return () => {
       setWriteDockMorph?.('idle');
       setWriteDockHasDraft?.(false);
+      setWriteDockTighten?.(null);
     };
-  }, [setWriteDockHasDraft, setWriteDockMorph]);
+  }, [setWriteDockHasDraft, setWriteDockMorph, setWriteDockTighten]);
 
   useEffect(() => {
     if (!registerWriteFocus) return;
@@ -459,6 +487,7 @@ export function OsWriteDock({
         files: outgoingMedia,
       });
       if (result !== false) {
+        tighten.reset();
         setText('');
         for (const file of outgoingMedia) postMediaRevokeLocalPreviewUrl(file);
         setMediaFiles([]);
@@ -491,7 +520,7 @@ export function OsWriteDock({
       type="button"
       className={`os-write-dock-tool${mediaFiles.length ? ' is-active' : ''}`}
       aria-label="Attach photo or video"
-      disabled={disabled || pending || mediaAtMax}
+      disabled={disabled || pending || tightenBusy || mediaAtMax}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => fileInputRef.current?.click()}
     >
@@ -620,7 +649,7 @@ export function OsWriteDock({
             id={`${fieldId}-text`}
             className="os-write-dock-input"
             value={text}
-            disabled={disabled || pending}
+            disabled={disabled || pending || tightenBusy}
             placeholder={placeholder}
             aria-label={placeholder}
             maxLength={POST_TEXT_MAX_LENGTH}
@@ -630,6 +659,7 @@ export function OsWriteDock({
             rows={1}
             onChange={(event) => {
               const next = event.target.value.slice(0, POST_TEXT_MAX_LENGTH);
+              tighten.onTextChange(text, next);
               setText(next);
               persistDraft(next, mediaFiles);
             }}

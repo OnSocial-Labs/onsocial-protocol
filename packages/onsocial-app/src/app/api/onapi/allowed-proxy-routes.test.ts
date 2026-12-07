@@ -18,5 +18,14 @@ describe('OnAPI proxy allowlist', () => {
           route.forwardViewer === true
       )
     ).toBe(true);
+    expect(
+      ALLOWED_PROXY_ROUTES.some(
+        (route) =>
+          route.method === 'POST' &&
+          route.path === 'summaries/tighten' &&
+          route.optionalApiKey !== true &&
+          route.forwardViewer === true
+      )
+    ).toBe(true);
   });
 });

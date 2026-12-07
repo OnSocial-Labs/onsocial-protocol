@@ -82,7 +82,7 @@ export const POST_ROW_FIELDS = `
 export const FEED_POST_ROW_FIELDS = `
   accountId postId value blockHeight blockTimestamp receiptId
   parentPath parentAuthor parentType refPath refAuthor refType channel kind audiences
-  groupId isGroupContent
+  groupId isGroupContent rootPath rootAuthor
   authorName authorAvatar groupName amplifyHeat amplifyCount
   replyCount quoteCount repostCount reactionCount quotedPost quotedRefPost
 `;

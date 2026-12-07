@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockSummarize, mockLog } = vi.hoisted(() => ({
+const { mockSummarize, mockTighten, mockLog } = vi.hoisted(() => ({
   mockSummarize: vi.fn(),
+  mockTighten: vi.fn(),
   mockLog: vi.fn(),
 }));
 
@@ -15,6 +16,20 @@ vi.mock(
     return {
       ...actual,
       summarizeThread: (...args: unknown[]) => mockSummarize(...args),
+    };
+  }
+);
+
+vi.mock(
+  '../../src/services/summaries/tighten-draft.js',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../../src/services/summaries/tighten-draft.js')
+      >();
+    return {
+      ...actual,
+      tightenDraft: (...args: unknown[]) => mockTighten(...args),
     };
   }
 );
@@ -209,5 +224,50 @@ describe('POST /summaries/thread', () => {
     expect(res.status).toBe(400);
     expect(mockSummarize).not.toHaveBeenCalled();
     expect(mockLog).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /summaries/tighten', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTighten.mockResolvedValue({
+      outcome: 'ok',
+      status: 200,
+      text: 'Ship on Friday.',
+      inferenceId: 'cmpl-t',
+      model: 'z-ai/glm-5.3-flash',
+      latencyMs: 12,
+      usage: { promptTokens: 5, completionTokens: 4, totalTokens: 9 },
+    });
+  });
+
+  it('returns 401 without the service key', async () => {
+    const res = await request(createApp())
+      .post('/summaries/tighten')
+      .send({ text: 'Ship Friday.' });
+    expect(res.status).toBe(401);
+    expect(mockTighten).not.toHaveBeenCalled();
+  });
+
+  it('returns polished text', async () => {
+    const res = await request(
+      createApp({ accountId: 'onsocial.near', method: 'apikey' })
+    )
+      .post('/summaries/tighten')
+      .set(SUMMARY_VIEWER_HEADER, 'alice.near')
+      .send({ text: 'Ship Friday.' });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ text: 'Ship on Friday.' });
+    expect(mockTighten).toHaveBeenCalled();
+  });
+
+  it('rejects empty text', async () => {
+    const res = await request(
+      createApp({ accountId: 'onsocial.near', method: 'apikey' })
+    )
+      .post('/summaries/tighten')
+      .send({ text: '   ' });
+    expect(res.status).toBe(400);
+    expect(mockTighten).not.toHaveBeenCalled();
   });
 });

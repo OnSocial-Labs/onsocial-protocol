@@ -241,11 +241,15 @@ describe('parseSummaryBullets', () => {
     expect(parsed.bullets[1]?.author).toBe('cara.near');
   });
 
-  it('keeps a 25-word point whole', () => {
-    const text =
-      'The group agreed to ship the public thread summary on Friday now after Cara said the date was too soon for a careful review today.';
-    expect(text.split(' ')).toHaveLength(25);
+  it('keeps a past-target point whole when under the hard cap', () => {
+    expect(THREAD_SUMMARY_WORD_LIMIT).toBe(30);
+    expect(THREAD_SUMMARY_WORD_CAP).toBe(55);
+    const text = Array.from(
+      { length: THREAD_SUMMARY_WORD_LIMIT + 5 },
+      (_, index) => `word${index}`
+    ).join(' ');
     expect(text.split(' ').length).toBeGreaterThan(THREAD_SUMMARY_WORD_LIMIT);
+    expect(text.split(' ').length).toBeLessThanOrEqual(THREAD_SUMMARY_WORD_CAP);
     const parsed = parseSummaryBullets(
       JSON.stringify({ bullets: [{ text, replyId: 'r1' }] }),
       posts
@@ -253,7 +257,12 @@ describe('parseSummaryBullets', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.bullets).toHaveLength(1);
-    expect(parsed.bullets[0]?.text).toBe(text);
+    expect(parsed.bullets[0]?.text).toBe(
+      `Word0 ${text.slice('word0 '.length)}.`
+    );
+    expect(parsed.bullets[0]?.text.split(' ')).toHaveLength(
+      THREAD_SUMMARY_WORD_LIMIT + 5
+    );
     expect(parsed.bullets[0]?.text.includes('…')).toBe(false);
     expect(parsed.bullets[0]?.text.includes('...')).toBe(false);
   });
@@ -809,18 +818,21 @@ describe('bullet cleaning defects', () => {
     );
   });
 
-  it('requires root gist when the post is long and blocks empty theatre', () => {
+  it('requires one root gist and reply coverage on live threads', () => {
     const prompt = threadSummarySystemPrompt().toLowerCase();
     expect(prompt).toContain(
       'bullets has 1 to 3 items whenever any post has usable text'
     );
     expect(prompt).toContain('use [] only when every post text is empty');
+    expect(prompt).toContain('at most one root-gist bullet');
     expect(prompt).toContain(
-      'when the root has substantial text (article or long writing)'
+      'add a second root-cited bullet only when the root has two distinct claims'
     );
-    expect(prompt).toContain('even if replies are short or thin');
     expect(prompt).toContain(
-      'add reply bullets only when a reply carries a claim'
+      'include at least one reply-cited bullet about the exchange'
+    );
+    expect(prompt).toContain(
+      'do not leave a live reply thread looking like post-only'
     );
   });
 

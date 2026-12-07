@@ -29,6 +29,8 @@ import {
   OsPageSheet,
   PlusCircleFillIcon,
   PlusCircleIcon,
+  StarsAFillIcon,
+  StarsAIcon,
   StarsCFillIcon,
   StarsCIcon,
   osFieldBorderedClassName,
@@ -41,7 +43,9 @@ import { composerCommitCopy } from '@/features/guilds/composer-commit-copy';
 import { ThreadRail } from '@/features/home/thread-rail';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useViewerProfileShellContext } from '@/contexts/viewer-profile-shell-context';
+import { useComposerTighten } from '@/hooks/use-composer-tighten';
 import { useViewerWalletMoodVars } from '@/hooks/use-viewer-wallet-mood-vars';
+import { writeDockTightenAriaLabel } from '@/lib/os-write-dock-tighten';
 import {
   pageContentDrawerPanelStyle,
   portfolioMoodShellStyle,
@@ -577,6 +581,20 @@ export function ComposerSheet({
     });
   };
 
+  const tighten = useComposerTighten({
+    text,
+    disabled: pending,
+    viewerAccountId: accountId,
+    resetKey: `${formKey}:${beat.id}`,
+    applyText: (next) => patchBeat(safeFocus, { text: next }),
+  });
+  /* Fresh sheet open — drop every beat's revert buffer. */
+  useEffect(() => {
+    tighten.resetAll();
+    // Only when the composer session key changes, not on beat focus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resetAll is stable; tighten identity is not
+  }, [formKey]);
+
   const patchFocused = (partial: Partial<SheetBeat>) => {
     patchBeat(focusedBeat, partial);
   };
@@ -1027,6 +1045,7 @@ export function ComposerSheet({
   const canPost =
     publishBeats.length > 0 &&
     !pending &&
+    !tighten.busy &&
     threadPollReady &&
     publishBeats.every(
       (row) =>
@@ -1267,7 +1286,12 @@ export function ComposerSheet({
           if (articleFormatFocusStays(event, articleFormatHost)) return;
           setArticleWriting(false);
         }}
-        onPatch={(patch) => patchBeat(index, patch)}
+        onPatch={(patch) => {
+          if (focused && typeof patch.text === 'string') {
+            tighten.onTextChange(row.text, patch.text);
+          }
+          patchBeat(index, patch);
+        }}
         onRemove={
           threadBeats.length > 1 ? () => removeThreadBeat(index) : undefined
         }
@@ -1506,7 +1530,7 @@ export function ComposerSheet({
               className={`guild-composer-tool${
                 contentWarning.trim() || nsfw ? ' is-active' : ''
               }`}
-              disabled={pending}
+              disabled={pending || tighten.busy}
               title={
                 contentWarning.trim() || nsfw
                   ? 'Edit content labels'
@@ -1552,6 +1576,31 @@ export function ComposerSheet({
           >
             {showProgress ? progressLabel : '\u00a0'}
           </span>
+          <ComposerToolSlot open={tighten.show}>
+            <button
+              type="button"
+              className={`guild-composer-tool guild-composer-tool--tighten${
+                tighten.phase === 'applied' || tighten.busy
+                  ? ' is-active is-applied'
+                  : ''
+              }${tighten.busy ? ' is-pending' : ''}`}
+              disabled={pending || tighten.busy || !tighten.show}
+              title={writeDockTightenAriaLabel(tighten.phase)}
+              aria-label={writeDockTightenAriaLabel(tighten.phase)}
+              aria-busy={tighten.busy || undefined}
+              aria-pressed={tighten.phase === 'applied'}
+              onClick={() => {
+                if (pending || tighten.busy) return;
+                tighten.onToggle();
+              }}
+            >
+              {tighten.phase === 'applied' || tighten.busy ? (
+                <StarsAFillIcon className="guild-composer-tool-icon" />
+              ) : (
+                <StarsAIcon className="guild-composer-tool-icon" />
+              )}
+            </button>
+          </ComposerToolSlot>
         </div>
       </div>
     </div>

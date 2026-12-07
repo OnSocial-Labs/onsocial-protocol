@@ -13,9 +13,9 @@ const PERSONAL_POST_PATH = /^([^/]+)\/post\/(.+)$/;
 
 export const THREAD_SUMMARY_BULLET_LIMIT = 3;
 /** Prompt target. A point may run past this and still show in full. */
-export const THREAD_SUMMARY_WORD_LIMIT = 20;
+export const THREAD_SUMMARY_WORD_LIMIT = 30;
 /** Drop a point longer than this. Never cut it mid-sentence. */
-export const THREAD_SUMMARY_WORD_CAP = 40;
+export const THREAD_SUMMARY_WORD_CAP = 55;
 
 export interface SummarySourcePost {
   replyId: string;
@@ -300,20 +300,21 @@ const SYSTEM_PROMPT = [
   'Return only JSON: {"bullets":[{"text":"...","replyId":"..."}]}',
   'bullets has 1 to 3 items whenever any post has usable text. Use [] only when every post text is empty.',
   'Never invent points. Never pad with vague filler or repeat the same idea.',
-  "Each bullet is one point (a claim, decision, open question, disagreement, or the root's main idea).",
+  "Each bullet is one point (a claim, decision, open question, disagreement, light exchange, or the root's main idea).",
   `One sentence, at most ${THREAD_SUMMARY_WORD_LIMIT} words, neutral, no emoji, hashtags, or hype.`,
   'Start with a capital letter and end with a full stop.',
   'Add why it matters only when it still fits in that sentence.',
   'The data includes nested replies. Cite any replyId listed, including a reply to a reply.',
-  'When the root has substantial text (article or long writing), include 1 or 2 bullets that summarize the root and cite its replyId — even if replies are short or thin.',
-  'Add reply bullets only when a reply carries a claim, decision, open question, or disagreement.',
+  'When the root has substantial text (article or long writing), include at most one root-gist bullet that cites its replyId — add a second root-cited bullet only when the root has two distinct claims.',
+  'When the input lists two or more replies with text, include at least one reply-cited bullet about the exchange (agreement, banter, questions, and short replies count).',
+  'Prefer reply substance over a second root paraphrase. Do not leave a live reply thread looking like post-only.',
   'When replies are the only substance, still return at least one faithful bullet from them.',
   'Use only facts from the posts. When people disagree, present both sides.',
   'Each bullet cites exactly one replyId from the input, the earliest clear source.',
   'Do not invent post type labels (scarce, repost, media). Stay with the written facts.',
   'Do not repeat slurs, private details, or wallet addresses in text.',
   'Do not put account ids in text. The server attaches the author.',
-  'Order: root gist when included, then what was settled, then the main open question or disagreement, then the newest development.',
+  'Order: root gist when included, then the reply exchange, then what was settled or the newest development.',
 ].join('\n');
 
 /** Exported for prompt locks — Catch me up must not empty out on thin replies. */

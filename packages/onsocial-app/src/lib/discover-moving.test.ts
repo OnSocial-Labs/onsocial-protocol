@@ -20,6 +20,7 @@ import {
   postHasAmplifyHeat,
   recentPosterIds,
   selectHotPosts,
+  threadRootRefFromReply,
   talkedAboutParentRefs,
   talkedAboutReplies,
   talkedAboutThreadHref,
@@ -263,6 +264,26 @@ describe('discover-moving', () => {
         parentPath: 'alice.near/post/root-1',
       })
     ).toBe('/@alice.near/posts/root-1?reply=r1');
+  });
+
+  it('opens the conversation root when the reply is nested mid-thread', () => {
+    expect(
+      threadRootRefFromReply({
+        parentAuthor: 'bob.near',
+        parentPath: 'bob.near/post/mid',
+        rootAuthor: 'alice.near',
+        rootPath: 'alice.near/post/root-1',
+      })
+    ).toEqual({ author: 'alice.near', postId: 'root-1' });
+    expect(
+      talkedAboutThreadHref({
+        ...post('cara.near', 'nested'),
+        parentAuthor: 'bob.near',
+        parentPath: 'bob.near/post/mid',
+        rootAuthor: 'alice.near',
+        rootPath: 'alice.near/post/root-1',
+      })
+    ).toBe('/@alice.near/posts/root-1?reply=nested');
   });
 
   it('keeps the newest sale per drop', () => {

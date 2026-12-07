@@ -69,6 +69,7 @@ import {
   ShopIcon,
   TagIcon,
   StarMovingIcon,
+  StarsAIcon,
   StarsCIcon,
   StopIcon,
   SlidersHorizontalIcon,
@@ -190,6 +191,7 @@ describe('stroke icons', () => {
     expect(typeof ShopIcon).toBe('function');
     expect(typeof TagIcon).toBe('function');
     expect(typeof StarMovingIcon).toBe('function');
+    expect(typeof StarsAIcon).toBe('function');
     expect(typeof StarsCIcon).toBe('function');
     expect(typeof StopIcon).toBe('function');
     expect(typeof DotsCircleIcon).toBe('function');
