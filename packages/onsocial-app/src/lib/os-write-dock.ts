@@ -41,19 +41,17 @@ export function writeDockShowSend(canSend: boolean, pending = false): boolean {
 }
 
 /**
- * Footer tools follow the focus/draft session — not the reply chip alone.
+ * Footer tools follow keyboard or draft — not the reply chip alone.
  * Keyboard or draft → attach left. Empty + keyboard down → fold to one line
- * (chip may stay).
+ * (chip may stay). Mid-edit clear keeps the footer only while keys stay up.
  */
 export function writeDockFooterOpen(input: {
-  composeExpanded: boolean;
   hasContent: boolean;
   hasError: boolean;
   pending: boolean;
   keyboardOpen: boolean;
 }): boolean {
   return (
-    input.composeExpanded ||
     input.hasContent ||
     input.hasError ||
     input.pending ||

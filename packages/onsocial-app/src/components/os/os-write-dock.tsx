@@ -198,9 +198,6 @@ export function OsWriteDock({
   const [fieldFocused, setFieldFocused] = useState(false);
   /** Keep vv tracking until keys finish closing after blur. */
   const [trackKeyboard, setTrackKeyboard] = useState(false);
-  const [composeExpanded, setComposeExpanded] = useState(
-    Boolean(initialDraft.text.trim() || initialDraft.files.length)
-  );
   const submitLockRef = useRef(false);
   const onClearReplyRef = useRef(onClearReply);
   onClearReplyRef.current = onClearReply;
@@ -219,13 +216,12 @@ export function OsWriteDock({
   const keysChromeOpen =
     fieldFocused || (viewport.isMobile && viewport.lift > 0);
   const footerOpen = writeDockFooterOpen({
-    composeExpanded,
     hasContent,
     hasError: hasErrorChrome,
     pending,
     keyboardOpen,
   });
-  /* Chip alone stays one line; tools/footer track the focus/draft session. */
+  /* Chip alone stays one line; tools/footer track keyboard or draft. */
   const toolsOpen = footerOpen || hasReplyChrome;
   const [isTall, setIsTall] = useState(hasErrorChrome || keyboardOpen);
   const nextMorph: WriteDockMorph = isTall
@@ -324,20 +320,6 @@ export function OsWriteDock({
       setWriteDockHasDraft?.(false);
     };
   }, [setWriteDockHasDraft, setWriteDockMorph]);
-
-  const collapseComposeSessionIfEmpty = () => {
-    const draftEmpty =
-      !textRef.current?.value.trim() && mediaFilesRef.current.length === 0;
-    if (draftEmpty && !hasErrorChrome && !pending) {
-      setComposeExpanded(false);
-    }
-  };
-
-  /* Draft opens the footer session. Empty + keyboard down folds the tools;
-     the reply chip may stay. Mid-edit clear keeps tools until blur. */
-  useEffect(() => {
-    if (hasContent) setComposeExpanded(true);
-  }, [hasContent]);
 
   useEffect(() => {
     if (!registerWriteFocus) return;
@@ -484,7 +466,6 @@ export function OsWriteDock({
         if (draftKey) clearWriteDockDraft(draftKey);
         setMediaError(null);
         setFieldFocused(false);
-        setComposeExpanded(false);
       }
     } finally {
       submitLockRef.current = false;
@@ -662,7 +643,6 @@ export function OsWriteDock({
                 if (!field?.isConnected) return;
                 if (field === document.activeElement) return;
                 setFieldFocused(false);
-                collapseComposeSessionIfEmpty();
                 const dock = field.closest('.os-write-dock');
                 const active = document.activeElement;
                 const focusInsideDock = Boolean(
@@ -704,8 +684,8 @@ export function OsWriteDock({
           </div>
         ) : null}
       </div>
-      {/* Always mounted like the chip shell — the toolbar rises with the
-          first character and settles away when the session ends. */}
+      {/* Always mounted like the chip shell — the toolbar rises with
+          keyboard or draft and settles when both are gone. */}
       <div
         className={`os-write-dock-footer-shell${footerOpen ? ' is-open' : ''}`}
         aria-hidden={!footerOpen}

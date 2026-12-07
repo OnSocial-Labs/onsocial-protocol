@@ -1,9 +1,9 @@
 import { config } from '../../config/index.js';
 import {
   THREAD_SUMMARY_REPLY_CAP,
-  isPublicPersonalPost,
-  parsePersonalPostPath,
-  personalPostPath,
+  contentPostPath,
+  isPublicThreadPost,
+  parseContentPostPath,
   postTextFromValue,
   type LoadedThread,
   type SummarySourcePost,
@@ -125,11 +125,12 @@ async function loadReplyVisibility(
 async function loadDescendantReplyRows(
   openedAuthor: string,
   openedPostId: string,
+  openedGroupId: string | null | undefined,
   limit: number
 ): Promise<HasuraReplyRow[]> {
   const seen = new Set<string>();
   const collected: HasuraReplyRow[] = [];
-  let frontier = [personalPostPath(openedAuthor, openedPostId)];
+  let frontier = [contentPostPath(openedAuthor, openedPostId, openedGroupId)];
   while (frontier.length > 0 && collected.length < limit) {
     const room = limit - collected.length;
     const data = await hasura<{ threadReplies?: HasuraReplyRow[] }>(
@@ -163,7 +164,7 @@ async function loadDescendantReplyRows(
       if (seen.has(key)) continue;
       seen.add(key);
       collected.push(row);
-      next.push(personalPostPath(replyAuthor, replyId));
+      next.push(contentPostPath(replyAuthor, replyId, row.groupId));
       if (collected.length >= limit) break;
     }
     if (next.length === 0) break;
@@ -195,8 +196,8 @@ function toSource(row: HasuraPostRow): SummarySourcePost {
 }
 
 /**
- * Load the opened post and prove the chain is a public personal thread.
- * Replies are the newest page, newest first. Non-public replies are dropped.
+ * Load the opened post and prove the chain is a public thread (personal or
+ * guild). Replies are the newest page, newest first. Non-public replies drop.
  */
 export async function loadPublicThread(
   author: string,
@@ -205,19 +206,20 @@ export async function loadPublicThread(
   const rootRow = await loadPost(author, postId);
   if (!rootRow?.postId || !rootRow.accountId) return { kind: 'missing' };
   const root = toSource(rootRow);
-  if (!isPublicPersonalPost(root)) return { kind: 'not_public' };
+  if (!isPublicThreadPost(root)) return { kind: 'not_public' };
 
-  const seen = new Set<string>([personalPostPath(author, postId)]);
+  const rootPath = contentPostPath(author, postId, root.groupId);
+  const seen = new Set<string>([rootPath]);
   let parentPath = root.parentPath?.trim() ?? '';
   for (let depth = 0; parentPath && depth < ANCESTOR_LIMIT; depth += 1) {
     if (seen.has(parentPath)) return { kind: 'not_public' };
     seen.add(parentPath);
-    const ref = parsePersonalPostPath(parentPath);
+    const ref = parseContentPostPath(parentPath);
     if (!ref) return { kind: 'not_public' };
     const ancestor = await loadPost(ref.accountId, ref.postId);
     if (!ancestor) return { kind: 'not_public' };
     const source = toSource(ancestor);
-    if (!isPublicPersonalPost(source)) return { kind: 'not_public' };
+    if (!isPublicThreadPost(source)) return { kind: 'not_public' };
     parentPath = source.parentPath?.trim() ?? '';
   }
   if (parentPath) return { kind: 'not_public' };
@@ -227,7 +229,12 @@ export async function loadPublicThread(
   // root_path is the thread top, so it misses a post opened in the middle.
   const limit =
     (config.threadSummaryMaxReplies || THREAD_SUMMARY_REPLY_CAP) + 1;
-  const replyRows = await loadDescendantReplyRows(author, postId, limit);
+  const replyRows = await loadDescendantReplyRows(
+    author,
+    postId,
+    root.groupId,
+    limit
+  );
 
   const candidates: SummarySourcePost[] = [];
   for (const row of replyRows) {
@@ -256,7 +263,7 @@ export async function loadPublicThread(
       audiences: row.audiences,
       parentPath: row.parentPath ?? reply.parentPath,
     };
-    if (!isPublicPersonalPost(checked)) continue;
+    if (!isPublicThreadPost(checked)) continue;
     replies.push(checked);
   }
 

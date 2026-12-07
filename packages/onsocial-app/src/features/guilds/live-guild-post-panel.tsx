@@ -58,6 +58,20 @@ import { ThreadDiscoverPeek } from '@/features/home/thread-discover-peek';
 import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import { ThreadFoldLink } from '@/features/home/thread-fold-button';
+import {
+  catchUpChipVisible,
+  catchUpRootTextLength,
+  catchUpTextBearingReplyCount,
+  citeNeedsPaging,
+  expandRepliesToTarget,
+  THREAD_CITE_PAGE_SIZE,
+} from '@/features/home/thread-catch-up';
+import {
+  ThreadCatchUpChip,
+  ThreadCatchUpHeaderSlot,
+  ThreadCatchUpPanel,
+  useThreadCatchUp,
+} from '@/features/home/thread-catch-up-panel';
 import { postMetaFromText } from '@/features/home/post-mentions';
 import { placesMetaFromComposer } from '@/lib/post-place';
 import { dispatchPersonalQuoteConfirmed } from '@/features/scarces/drop-compose-host';
@@ -82,6 +96,7 @@ import {
   guildPostPath,
 } from '@/features/guilds/guilds-data';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import {
   seedPostAuthorProfilesFromFeed,
   usePostAuthorProfiles,
@@ -123,6 +138,7 @@ import {
 } from '@/features/guilds/use-guild-thread-data';
 import {
   buildReplyRows,
+  leafThreadNode,
   threadReplyRowKey,
   threadRootContinued,
   withoutIndexedPosts,
@@ -264,6 +280,7 @@ export function LiveGuildPostPanel({
     shareTailReady,
     seededEngagement,
     conversation,
+    setConversation,
     replyTree,
     setReplyTree,
     localReplies,
@@ -275,6 +292,8 @@ export function LiveGuildPostPanel({
     viewerAccess,
     viewerAccessResolved,
     hasMoreReplies,
+    setHasMoreReplies,
+    hasMoreRepliesRef,
     loadingMore,
     loadMoreError,
     rootPath,
@@ -497,6 +516,33 @@ export function LiveGuildPostPanel({
     repliesResolved,
     rootFromFeed,
   });
+  const textBearingReplyCount = catchUpTextBearingReplyCount(replyPosts);
+  const rootTextLength = catchUpRootTextLength(conversation.root?.value);
+  const showCatchUp = catchUpChipVisible({
+    mediaDrawer: hideRootMedia,
+    ready: permalinkReady && loadState === 'ready',
+    post: conversation.root,
+    textBearingReplyCount,
+    rootTextLength,
+  });
+  const catchUp = useThreadCatchUp({
+    author,
+    postId,
+    enabled: showCatchUp,
+    viewerAccountId: accountId,
+    onOpen: releaseSeatGuard,
+    onError: (message) => setTxResult({ type: 'error', msg: message }),
+  });
+  const catchUpAuthorIds = useMemo(
+    () => (catchUp.open ? catchUp.bullets.map((bullet) => bullet.author) : []),
+    [catchUp.open, catchUp.bullets]
+  );
+  const catchUpProfiles = usePostAuthorProfiles(catchUpAuthorIds);
+  const [citeNote, setCiteNote] = useState<
+    'unavailable' | 'unreachable' | 'error' | null
+  >(null);
+  const [pendingReplyId, setPendingReplyId] = useState<string | null>(null);
+  const lastCiteRef = useRef<{ replyId: string; author: string } | null>(null);
   const sortedReplyRows = useMemo(
     () => sortThreadReplyRows(replyRows, replySort, engagement),
     [replyRows, replySort, engagement]
@@ -1126,11 +1172,120 @@ export function LiveGuildPostPanel({
     rootMargin: '1400px 0px',
   });
 
+  const focusCitedReply = (bullet: { replyId: string; author: string }) => {
+    setCiteNote(null);
+    lastCiteRef.current = bullet;
+    releaseSeatGuard();
+    const paintedReplyIds = replyRows.flatMap((row) =>
+      row.kind === 'post' ? [row.post.postId] : []
+    );
+    if (
+      !citeNeedsPaging({
+        replyId: bullet.replyId,
+        openedPostId: postId,
+        paintedReplyIds,
+      })
+    ) {
+      threadFocus.requestFocus({
+        accountId: bullet.author,
+        postId: bullet.replyId,
+      });
+      return;
+    }
+    setPendingReplyId(bullet.replyId);
+    void (async () => {
+      try {
+        const client = createReadOnlyOnSocialClient();
+        const result = await expandRepliesToTarget({
+          replyId: bullet.replyId,
+          loaded: conversation.replies,
+          pageSize: THREAD_CITE_PAGE_SIZE,
+          fetchPage: (cursor) =>
+            client.query.threads.repliesByPath(rootPath, {
+              limit: THREAD_CITE_PAGE_SIZE,
+              ...cursor,
+            }),
+        });
+        if (result.status === 'error') {
+          setCiteNote('error');
+          return;
+        }
+        if (result.status === 'unreachable') {
+          setCiteNote('unreachable');
+          return;
+        }
+        if (result.status === 'missing') {
+          setCiteNote('unavailable');
+          return;
+        }
+        if (result.status === 'expanded') {
+          hasMoreRepliesRef.current = result.hasMore;
+          setHasMoreReplies(result.hasMore);
+          setConversation((current) => {
+            const seen = new Set(current.replies.map((post) => postKey(post)));
+            const fresh = result.replies.filter(
+              (post) => !seen.has(postKey(post))
+            );
+            return { ...current, replies: [...current.replies, ...fresh] };
+          });
+          setReplyTree((current) => {
+            const seen = new Set(current.map((node) => postKey(node.post)));
+            const fresh = result.replies.filter(
+              (post) => !seen.has(postKey(post))
+            );
+            return [
+              ...current,
+              ...fresh.map((post) =>
+                leafThreadNode(post, postContentPath(post))
+              ),
+            ];
+          });
+        }
+        threadFocus.requestFocus({
+          accountId: bullet.author,
+          postId: bullet.replyId,
+        });
+      } finally {
+        setPendingReplyId((current) =>
+          current === bullet.replyId ? null : current
+        );
+      }
+    })();
+  };
+
+  const catchUpChip = showCatchUp ? (
+    <ThreadCatchUpChip
+      expanded={catchUp.open}
+      pending={catchUp.open && catchUp.phase === 'loading'}
+      onToggle={catchUp.toggle}
+    />
+  ) : null;
+
   const threadBody = (
     <div
       ref={threadHostRef}
       className={hideRootMedia ? 'feed-media-thread-embed' : GUILDS_PAGE_CLASS}
     >
+      {catchUp.open ? (
+        <ThreadCatchUpPanel
+          phase={catchUp.phase}
+          bullets={catchUp.bullets}
+          profiles={{ ...postAuthorProfiles, ...catchUpProfiles }}
+          replyCount={catchUp.replyCount}
+          postOnly={catchUp.postOnly}
+          onCollapse={() => {
+            setCiteNote(null);
+            setPendingReplyId(null);
+            catchUp.collapse();
+          }}
+          citeNote={citeNote}
+          pendingReplyId={pendingReplyId}
+          onCiteRetry={() => {
+            if (lastCiteRef.current) focusCitedReply(lastCiteRef.current);
+          }}
+          onCite={focusCitedReply}
+        />
+      ) : null}
       {loadState === 'missing' ? (
         <section className="guild-state-card">
           <p>We could not find this guild post in the indexed feed yet.</p>
@@ -1383,6 +1538,7 @@ export function LiveGuildPostPanel({
   if (embedded) {
     return (
       <>
+        <ThreadCatchUpHeaderSlot>{catchUpChip}</ThreadCatchUpHeaderSlot>
         {threadBody}
         {threadChrome}
       </>
@@ -1396,6 +1552,7 @@ export function LiveGuildPostPanel({
       compactChrome
       backFallbackHref={guildPath(groupId)}
       leading={<OsHeaderBack fallbackHref={guildPath(groupId)} />}
+      actions={catchUpChip ?? undefined}
     >
       <OsRouteSettle
         ready={permalinkReady}

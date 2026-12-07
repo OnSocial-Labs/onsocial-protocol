@@ -11,14 +11,17 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import {
+  CATCH_UP_POST_SUMMARY_MIN_CHARS,
   REPLY_PAGE_ERROR,
   REPLY_UNAVAILABLE,
   REPLY_UNREACHABLE,
-  THREAD_CATCH_UP_EMPTY,
   THREAD_CATCH_UP_ERROR,
   THREAD_CATCH_UP_LOADING,
+  THREAD_CATCH_UP_POST_SCOPE,
   catchUpChipVisible,
   catchUpCoverageLabel,
+  catchUpScopeLabel,
+  catchUpUsesPostSummary,
   citeNeedsPaging,
   expandRepliesToTarget,
   readCatchUpBullets,
@@ -91,13 +94,14 @@ afterEach(() => {
 });
 
 describe('catch up visibility', () => {
-  it('shows the chip on the permalink and the in-app sheet', () => {
+  it('shows the chip for public personal and guild threads with text', () => {
     expect(
       catchUpChipVisible({
         mediaDrawer: false,
         ready: true,
         post: publicPost,
-        replyCount: 2,
+        textBearingReplyCount: 2,
+        rootTextLength: 0,
       })
     ).toBe(true);
     expect(
@@ -105,7 +109,8 @@ describe('catch up visibility', () => {
         mediaDrawer: true,
         ready: true,
         post: publicPost,
-        replyCount: 2,
+        textBearingReplyCount: 2,
+        rootTextLength: 0,
       })
     ).toBe(false);
     expect(
@@ -113,7 +118,8 @@ describe('catch up visibility', () => {
         mediaDrawer: false,
         ready: true,
         post: publicPost,
-        replyCount: 0,
+        textBearingReplyCount: 0,
+        rootTextLength: 0,
       })
     ).toBe(false);
     expect(
@@ -121,7 +127,8 @@ describe('catch up visibility', () => {
         mediaDrawer: false,
         ready: false,
         post: publicPost,
-        replyCount: 2,
+        textBearingReplyCount: 2,
+        rootTextLength: 0,
       })
     ).toBe(false);
     expect(
@@ -129,25 +136,56 @@ describe('catch up visibility', () => {
         mediaDrawer: false,
         ready: true,
         post: { ...publicPost, audiences: '|standing|' },
-        replyCount: 2,
+        textBearingReplyCount: 2,
+        rootTextLength: 0,
       })
     ).toBe(false);
     expect(
       catchUpChipVisible({
         mediaDrawer: false,
         ready: true,
-        post: { ...publicPost, isGroupContent: true },
-        replyCount: 2,
+        post: { audiences: '|public|' },
+        textBearingReplyCount: 2,
+        rootTextLength: 0,
       })
-    ).toBe(false);
+    ).toBe(true);
     expect(
       catchUpChipVisible({
         mediaDrawer: false,
         ready: true,
         post: null,
-        replyCount: 2,
+        textBearingReplyCount: 2,
+        rootTextLength: 0,
       })
     ).toBe(false);
+    expect(
+      catchUpChipVisible({
+        mediaDrawer: false,
+        ready: true,
+        post: publicPost,
+        textBearingReplyCount: 0,
+        rootTextLength: CATCH_UP_POST_SUMMARY_MIN_CHARS,
+      })
+    ).toBe(true);
+  });
+
+  it('offers post TL;DR for a long root with no text replies', () => {
+    expect(
+      catchUpUsesPostSummary({
+        textBearingReplyCount: 0,
+        rootTextLength: CATCH_UP_POST_SUMMARY_MIN_CHARS,
+      })
+    ).toBe(true);
+    expect(
+      catchUpUsesPostSummary({
+        textBearingReplyCount: 1,
+        rootTextLength: CATCH_UP_POST_SUMMARY_MIN_CHARS,
+      })
+    ).toBe(false);
+    expect(catchUpScopeLabel({ replyCount: 2 })).toBe(catchUpCoverageLabel(2));
+    expect(catchUpScopeLabel({ replyCount: 0, postOnly: true })).toBe(
+      THREAD_CATCH_UP_POST_SCOPE
+    );
   });
 
   it('reads at most three server bullets and drops incomplete ones', () => {
@@ -380,7 +418,7 @@ describe('ThreadCatchUpPanel', () => {
     host.remove();
   });
 
-  it('shows a visible catching-up status and a heading while loading', () => {
+  it('loads with shimmer and an AT-only status, not a third visible line', () => {
     const onCollapse = vi.fn();
     const { container } = render(
       createElement(ThreadCatchUpPanel, {
@@ -393,9 +431,11 @@ describe('ThreadCatchUpPanel', () => {
     const region = screen.getByRole('region', { name: 'Catch me up' });
     expect(region.getAttribute('aria-busy')).toBe('true');
     expect(container.querySelectorAll('.standing-row-shimmer')).toHaveLength(3);
+    expect(container.querySelector('.thread-catch-up-shimmer')).toBeTruthy();
     const status = screen.getByRole('status');
     expect(status.textContent).toBe(THREAD_CATCH_UP_LOADING);
-    expect(status.classList.contains('sr-only')).toBe(false);
+    expect(status.classList.contains('sr-only')).toBe(true);
+    expect(status.classList.contains('thread-catch-up-status')).toBe(false);
     expect(screen.getByRole('heading', { name: 'Catch up' })).toBeTruthy();
     expect(container.querySelector('.thread-catch-up-main')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close catch up' }));
@@ -475,16 +515,27 @@ describe('ThreadCatchUpPanel', () => {
     expect(screen.getByRole('button', { name: 'Opening reply' })).toBeTruthy();
   });
 
-  it('shows the empty copy when there are no bullets', () => {
-    render(
-      createElement(ThreadCatchUpPanel, {
-        phase: 'empty',
-        bullets: [],
-        onCollapse: () => undefined,
-        onCite: () => undefined,
+  it('toasts and closes when the model returns no bullets', async () => {
+    const onError = vi.fn();
+    vi.mocked(requestThreadSummary).mockResolvedValueOnce({
+      ok: true,
+      bullets: [],
+      replyCount: 2,
+    });
+    const { result } = renderHook(() =>
+      useThreadCatchUp({
+        author: 'alice.near',
+        postId: 'p1',
+        enabled: true,
+        onError,
       })
     );
-    expect(screen.getByText(THREAD_CATCH_UP_EMPTY)).toBeTruthy();
+    await act(async () => {
+      result.current.toggle();
+    });
+    expect(onError).toHaveBeenCalledWith(THREAD_CATCH_UP_ERROR);
+    expect(result.current.open).toBe(false);
+    expect(result.current.phase).toBe('loading');
   });
 
   it('renders at most three bullets with an avatar, name, and cite chip', () => {
@@ -535,6 +586,53 @@ describe('ThreadCatchUpPanel', () => {
     expect(screen.getByText('from 2 replies')).toBeTruthy();
     expect(screen.getByText('AI-written')).toBeTruthy();
     expect(catchUpCoverageLabel(1)).toBe('from 1 reply');
+  });
+
+  it('labels a post-only AI summary scope', () => {
+    render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'ready',
+        postOnly: true,
+        replyCount: 0,
+        bullets: [
+          {
+            text: 'The article argues for a Friday ship.',
+            replyId: 'root',
+            author: 'mira.near',
+          },
+        ],
+        onCollapse: () => undefined,
+        onCite: () => undefined,
+      })
+    );
+    expect(screen.getByText(THREAD_CATCH_UP_POST_SCOPE)).toBeTruthy();
+    expect(screen.getByText('AI-written')).toBeTruthy();
+  });
+
+  it('keeps cite chrome intact for ready bullets', () => {
+    const onCite = vi.fn();
+    const { container } = render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'ready',
+        replyCount: 2,
+        profiles: {
+          'bob.near': {
+            displayName: 'Robert',
+            avatarUrl: 'https://cdn.example/bob.png',
+          },
+        },
+        bullets: [
+          {
+            text: 'They agreed to ship Friday.',
+            replyId: 'r1',
+            author: 'bob.near',
+          },
+        ],
+        onCollapse: () => undefined,
+        onCite,
+      })
+    );
+    expect(catchUpCoverageLabel(1)).toBe('from 1 reply');
     const point = screen.getByText('They agreed to ship Friday.').closest('li');
     expect(point?.querySelector('.profile-avatar')).toBeTruthy();
     expect(
@@ -566,8 +664,10 @@ describe('ThreadCatchUpPanel', () => {
     const onCollapse = vi.fn();
     render(
       createElement(ThreadCatchUpPanel, {
-        phase: 'empty',
-        bullets: [],
+        phase: 'ready',
+        bullets: [
+          { text: 'A point.', replyId: 'r1', author: 'bob.near' },
+        ],
         onCollapse,
         onCite: () => undefined,
       })

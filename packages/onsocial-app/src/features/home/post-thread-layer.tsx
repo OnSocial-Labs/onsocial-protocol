@@ -641,6 +641,8 @@ function PostThreadSheet({
   const threadPainted = paintedForKey === layerKey;
   const title = quotes ? POST_REACH_TITLE : 'Post';
   const personalSheet = layer.kind === 'post' && !layer.groupId;
+  /** Personal and guild post sheets share the Catch me up header slot. */
+  const catchUpSheet = layer.kind === 'post';
   const [catchUpHost, setCatchUpHost] = useState<HTMLDivElement | null>(null);
   const guildCard =
     layer.kind === 'post' && layer.groupId
@@ -820,7 +822,7 @@ function PostThreadSheet({
                 </OsIconAction>
               }
               actions={
-                personalSheet ? (
+                catchUpSheet ? (
                   <div
                     ref={setCatchUpHost}
                     className="thread-catch-up-header-slot"
@@ -829,7 +831,7 @@ function PostThreadSheet({
               }
             >
               <ThreadCatchUpHeaderHost
-                host={personalSheet ? catchUpHost : null}
+                host={catchUpSheet ? catchUpHost : null}
               >
                 <OsRouteSettle
                   ready={threadPainted}
