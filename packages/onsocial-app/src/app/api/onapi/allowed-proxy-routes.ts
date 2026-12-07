@@ -293,6 +293,13 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     body: 'json',
     forwardViewer: true,
   },
+  // Tighten — compose polish. Same NEAR AI path as Catch me up.
+  {
+    method: 'POST',
+    path: 'summaries/tighten',
+    body: 'json',
+    forwardViewer: true,
+  },
 
   // Public community dapp board (listed https sites).
   {

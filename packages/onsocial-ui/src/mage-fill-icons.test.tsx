@@ -29,6 +29,8 @@ import {
   TimeFillIcon,
   ShopFillIcon,
   StarMovingFillIcon,
+  StarsAFillIcon,
+  StarsCFillIcon,
   TrophyFillIcon,
   UsersFillIcon,
   HomeFillIcon,
@@ -88,6 +90,8 @@ describe('fill icons', () => {
     expect(typeof TimeFillIcon).toBe('function');
     expect(typeof ShopFillIcon).toBe('function');
     expect(typeof StarMovingFillIcon).toBe('function');
+    expect(typeof StarsAFillIcon).toBe('function');
+    expect(typeof StarsCFillIcon).toBe('function');
     expect(typeof TrophyFillIcon).toBe('function');
     expect(typeof UsersFillIcon).toBe('function');
     expect(typeof HomeFillIcon).toBe('function');

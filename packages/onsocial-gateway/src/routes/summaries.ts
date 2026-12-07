@@ -10,6 +10,11 @@ import {
   summarizeThread,
   type ThreadSummaryResult,
 } from '../services/summaries/thread-summary.js';
+import {
+  normalizeTightenInput,
+  tightenDraft,
+  type TightenDraftResult,
+} from '../services/summaries/tighten-draft.js';
 
 export const summariesRouter = Router();
 
@@ -138,6 +143,64 @@ summariesRouter.post('/thread', async (req: Request, res: Response) => {
       result.code === 'summary_unavailable'
         ? 'Summaries are unavailable'
         : 'Could not summarize this thread',
+    code: result.code,
+  });
+});
+
+function logTighten(
+  wallet: string | null,
+  result: TightenDraftResult
+): void {
+  logger.info(
+    {
+      wallet,
+      inferenceId: result.inferenceId,
+      model: result.model,
+      latencyMs: result.latencyMs,
+      promptTokens: result.usage?.promptTokens ?? null,
+      completionTokens: result.usage?.completionTokens ?? null,
+      totalTokens: result.usage?.totalTokens ?? null,
+      outcome: result.outcome,
+    },
+    'tighten draft'
+  );
+}
+
+summariesRouter.post('/tighten', async (req: Request, res: Response) => {
+  if (!requireSummaryServiceKey(req, res)) return;
+  const wallet = trustedSummaryViewer(req);
+  const draft = normalizeTightenInput(
+    req.body && typeof req.body === 'object'
+      ? (req.body as { text?: unknown }).text
+      : null
+  );
+  if (!draft) {
+    res.status(400).json({
+      error: 'text is required',
+      code: 'bad_request',
+    });
+    return;
+  }
+
+  const result = await tightenDraft(draft, {
+    apiKey: config.nearAiApiKey,
+    model: config.nearAiModel,
+    client: createNearAiClient(),
+  });
+
+  logTighten(wallet, result);
+  res.set('Cache-Control', 'no-store');
+
+  if (result.status === 200 && result.text) {
+    res.status(200).json({ text: result.text });
+    return;
+  }
+
+  res.status(result.status).json({
+    error:
+      result.code === 'tighten_unavailable'
+        ? 'Tighten is unavailable'
+        : "Couldn't tighten right now",
     code: result.code,
   });
 });

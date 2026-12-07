@@ -18,6 +18,7 @@ import {
   topComposeStack,
   upsertComposeStack,
 } from '@/lib/compose-launcher-stack';
+import type { WriteDockTightenPhase } from '@/lib/os-write-dock-tighten';
 
 type ComposeAction = () => void;
 
@@ -76,12 +77,19 @@ export type ComposeLauncherSurface =
 
 export type WriteDockMorph = 'idle' | 'tools' | 'expanded';
 
+/** Under-avatar Stars A seat while composing. Null hides the control. */
+export type WriteDockTightenSeat = {
+  phase: WriteDockTightenPhase;
+  onToggle: () => void;
+} | null;
+
 interface ComposeLauncherContextValue {
   surface: ComposeLauncherSurface | null;
   writePinned: boolean;
   writeDockMorph: WriteDockMorph;
   /** True once the write dock has draft text or media — drives back-under-avatar morph. */
   writeDockHasDraft: boolean;
+  writeDockTighten: WriteDockTightenSeat;
   upsertCompose: (item: ComposeStackItem) => void;
   claimCompose: (item: ComposeStackItem) => void;
   popCompose: (id: string) => void;
@@ -90,6 +98,7 @@ interface ComposeLauncherContextValue {
   setWritePinned: (pinned: boolean) => void;
   setWriteDockMorph: (morph: WriteDockMorph) => void;
   setWriteDockHasDraft: (hasDraft: boolean) => void;
+  setWriteDockTighten: (seat: WriteDockTightenSeat) => void;
 }
 
 const ComposeLauncherContext =
@@ -100,6 +109,8 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
   const [writePinned, setWritePinned] = useState(false);
   const [writeDockMorph, setWriteDockMorph] = useState<WriteDockMorph>('idle');
   const [writeDockHasDraft, setWriteDockHasDraft] = useState(false);
+  const [writeDockTighten, setWriteDockTighten] =
+    useState<WriteDockTightenSeat>(null);
   const writeFocusRef = useRef<(() => void) | null>(null);
   /** Focus asked before the dock mounted (lazy reply) — fire on register. */
   const pendingWriteFocusRef = useRef(false);
@@ -172,6 +183,7 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
       writePinned: writing && writePinned,
       writeDockMorph: writing ? writeDockMorph : 'idle',
       writeDockHasDraft: writing && writeDockHasDraft,
+      writeDockTighten: writing ? writeDockTighten : null,
       upsertCompose,
       claimCompose,
       popCompose,
@@ -180,6 +192,7 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
       setWritePinned,
       setWriteDockMorph,
       setWriteDockHasDraft,
+      setWriteDockTighten,
     }),
     [
       claimCompose,
@@ -190,6 +203,7 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
       upsertCompose,
       writeDockHasDraft,
       writeDockMorph,
+      writeDockTighten,
       writePinned,
       writing,
     ]
@@ -218,6 +232,10 @@ export function useWriteDockHasDraft(): boolean {
   return useContext(ComposeLauncherContext)?.writeDockHasDraft ?? false;
 }
 
+export function useWriteDockTighten(): WriteDockTightenSeat {
+  return useContext(ComposeLauncherContext)?.writeDockTighten ?? null;
+}
+
 export function useFocusWriteDock(): () => void {
   return (
     useContext(ComposeLauncherContext)?.focusWriteDock ?? (() => undefined)
@@ -231,6 +249,7 @@ export function useWriteDockChrome() {
     setWritePinned: context?.setWritePinned,
     setWriteDockMorph: context?.setWriteDockMorph,
     setWriteDockHasDraft: context?.setWriteDockHasDraft,
+    setWriteDockTighten: context?.setWriteDockTighten,
   };
 }
 

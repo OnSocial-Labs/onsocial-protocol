@@ -9,9 +9,13 @@ import {
   type ReactNode,
 } from 'react';
 import { Divider, osDockPillClassName } from '@onsocial/ui';
-import { useWriteDockHasDraft } from '@/contexts/compose-launcher-context';
+import {
+  useWriteDockHasDraft,
+  useWriteDockTighten,
+} from '@/contexts/compose-launcher-context';
 import { OsDockAccountZone } from '@/components/wallet/os-dock-account-zone';
 import { OsDockActivityZone } from '@/components/wallet/os-dock-activity-zone';
+import { OsDockTightenZone } from '@/components/wallet/os-dock-tighten-zone';
 
 /** Outgoing face unmounts once the incoming face has landed. */
 const SWAP_UNMOUNT_MS = 200;
@@ -66,15 +70,20 @@ export function OsDockPill({
   writeMorph = 'idle',
 }: OsDockPillProps) {
   const writeDockHasDraft = useWriteDockHasDraft();
+  const tighten = useWriteDockTighten();
   const writing = Boolean(write);
   /* Keep back beside the avatar on the one-line reply row. Stacking under
      the avatar starts when a draft or the keyboard makes the dock taller
-     than that row — otherwise the avatar sits on the reply chip. */
+     than that row — otherwise the avatar sits on the reply chip. Tighten
+     owns that under-avatar seat when draft text is ready (Back stays off
+     during reply). */
   const backStacked =
     Boolean(navBack) &&
     writing &&
+    !tighten &&
     (writeMorph === 'expanded' || writeDockHasDraft);
-  const backLeading = Boolean(navBack) && writing && !backStacked;
+  const underAvatarStacked = writing && (Boolean(tighten) || backStacked);
+  const backLeading = Boolean(navBack) && writing && !underAvatarStacked;
 
   const content = writing ? (
     <>
@@ -86,10 +95,17 @@ export function OsDockPill({
           className="portfolio-summon-divider"
         />
       ) : null}
-      {backStacked ? (
+      {underAvatarStacked ? (
         <div className="portfolio-summon-account-column">
           <OsDockAccountZone pageAccountId={pageAccountId} />
-          {dockBackWithVariant(navBack, 'stacked')}
+          {tighten ? (
+            <OsDockTightenZone
+              phase={tighten.phase}
+              onToggle={tighten.onToggle}
+            />
+          ) : (
+            dockBackWithVariant(navBack, 'stacked')
+          )}
         </div>
       ) : (
         <OsDockAccountZone pageAccountId={pageAccountId} />
@@ -160,8 +176,8 @@ export function OsDockPill({
     ? ` is-writing${writeMorph === 'tools' ? ' is-compose-tools' : ''}${
         writeMorph === 'expanded' ? ' is-compose-expanded' : ''
       }${backLeading ? ' has-dock-back' : ''}${
-        backStacked ? ' has-dock-back-stacked' : ''
-      }`
+        underAvatarStacked ? ' has-dock-back-stacked' : ''
+      }${tighten ? ' has-dock-tighten' : ''}`
     : `${navBack ? ' has-dock-back' : ''}`;
 
   return (

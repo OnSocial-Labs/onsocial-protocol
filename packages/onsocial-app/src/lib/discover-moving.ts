@@ -225,33 +225,60 @@ export function movingPostRefKey(ref: MovingPostRef): string {
   return `${ref.author}\0${ref.postId}`;
 }
 
-/** Parent thread of a reply (`parentAuthor` + last `/post/{id}` in the path). */
-export function parentPostRefFromReply(
-  reply: Pick<PostRow, 'parentAuthor' | 'parentPath'>
+function postRefFromContentPath(
+  pathRaw: string,
+  authorHint?: string | null
 ): MovingPostRef | null {
-  const path = reply.parentPath?.trim() ?? '';
+  const path = pathRaw.trim();
   const marker = '/post/';
   const index = path.lastIndexOf(marker);
   const postId = index >= 0 ? path.slice(index + marker.length).trim() : '';
   const author =
-    reply.parentAuthor?.trim() ||
+    authorHint?.trim() ||
     (index > 0 ? path.slice(0, index).split('/')[0]?.trim() : '');
   if (!author || !postId) return null;
   return { author, postId };
 }
 
+/** Immediate parent of a reply (`parentAuthor` + last `/post/{id}` in the path). */
+export function parentPostRefFromReply(
+  reply: Pick<PostRow, 'parentAuthor' | 'parentPath'>
+): MovingPostRef | null {
+  return postRefFromContentPath(reply.parentPath ?? '', reply.parentAuthor);
+}
+
 /**
- * Distinct parent threads in reply order — used to open the thread
- * the reply just moved.
+ * Conversation top for Catch me up / Talked about.
+ * Prefer indexed `rootPath`; fall back to the immediate parent.
+ */
+export function threadRootRefFromReply(
+  reply: Pick<
+    PostRow,
+    'parentAuthor' | 'parentPath' | 'rootPath' | 'rootAuthor'
+  >
+): MovingPostRef | null {
+  const fromRoot = postRefFromContentPath(
+    reply.rootPath ?? '',
+    reply.rootAuthor
+  );
+  if (fromRoot) return fromRoot;
+  return parentPostRefFromReply(reply);
+}
+
+/**
+ * Distinct conversation roots in reply order — one Talked about row per
+ * thread the reply just moved.
  */
 export function talkedAboutParentRefs(
-  replies: Array<Pick<PostRow, 'parentAuthor' | 'parentPath'>>,
+  replies: Array<
+    Pick<PostRow, 'parentAuthor' | 'parentPath' | 'rootPath' | 'rootAuthor'>
+  >,
   limit = 6
 ): MovingPostRef[] {
   const seen = new Set<string>();
   const out: MovingPostRef[] = [];
   for (const reply of replies) {
-    const ref = parentPostRefFromReply(reply);
+    const ref = threadRootRefFromReply(reply);
     if (!ref) continue;
     const key = movingPostRefKey(ref);
     if (seen.has(key)) continue;
@@ -263,14 +290,14 @@ export function talkedAboutParentRefs(
 }
 
 /**
- * First reply per parent, newest conversation first — Moving Talked about
- * is the reply that just landed, not the parent thread.
+ * First reply per conversation root, newest first — Moving Talked about
+ * lands on the thread top with focus on the reply that moved it.
  */
 export function talkedAboutReplies(replies: PostRow[], limit = 6): PostRow[] {
   const seen = new Set<string>();
   const out: PostRow[] = [];
   for (const reply of replies) {
-    const ref = parentPostRefFromReply(reply);
+    const ref = threadRootRefFromReply(reply);
     if (!ref) continue;
     const key = movingPostRefKey(ref);
     if (seen.has(key)) continue;
@@ -281,9 +308,9 @@ export function talkedAboutReplies(replies: PostRow[], limit = 6): PostRow[] {
   return out;
 }
 
-/** Parent thread, scrolled to the reply that moved it. */
+/** Thread root, scrolled to the reply that moved it — full Catch me up scope. */
 export function talkedAboutThreadHref(reply: PostRow): string {
-  const ref = parentPostRefFromReply(reply);
+  const ref = threadRootRefFromReply(reply);
   const thread = ref
     ? postThreadPath({
         accountId: ref.author,

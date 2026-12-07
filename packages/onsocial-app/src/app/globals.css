@@ -16295,6 +16295,57 @@ a.os-surface-row,
     border-radius: 0 0 0 var(--os-write-dock-radius, 1.625rem);
   }
 
+  /* Tighten — same under-avatar seat as stacked Back; mood ink always. */
+  .portfolio-summon-tighten {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: manipulation;
+    color: var(
+      --os-dock-handle-ink,
+      var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.55)))
+    );
+  }
+
+  .portfolio-summon-tighten--stacked {
+    width: var(--os-dock-height, 3.25rem);
+    min-width: var(--os-dock-height, 3.25rem);
+    height: var(--os-dock-height, 3.25rem);
+    min-height: var(--os-dock-height, 3.25rem);
+    align-self: end;
+    border-radius: 0 0 0 var(--os-write-dock-radius, 1.625rem);
+  }
+
+  .portfolio-summon-tighten:focus-visible {
+    outline: none;
+  }
+
+  .portfolio-summon-tighten:disabled {
+    cursor: default;
+  }
+
+  .portfolio-summon-tighten-icon {
+    display: block;
+    width: 1.36rem;
+    height: 1.36rem;
+  }
+
+  .portfolio-summon-tighten.is-pending .portfolio-summon-tighten-icon {
+    animation: account-card-pulse 1.2s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .portfolio-summon-tighten.is-pending .portfolio-summon-tighten-icon {
+      animation: none;
+    }
+  }
+
   .portfolio-summon-account-column {
     flex-shrink: 0;
     display: flex;
@@ -16323,7 +16374,10 @@ a.os-surface-row,
 
   .portfolio-summon.is-writing.has-dock-back-stacked
     .portfolio-summon-account-column
-    .portfolio-summon-back--stacked {
+    .portfolio-summon-back--stacked,
+  .portfolio-summon.is-writing.has-dock-back-stacked
+    .portfolio-summon-account-column
+    .portfolio-summon-tighten--stacked {
     grid-row: 2;
     align-self: stretch;
     margin-top: 0;
@@ -40436,9 +40490,16 @@ a.os-surface-row,
     display: inline-flex;
     align-items: center;
     justify-content: flex-end;
+    gap: 0;
     min-height: 0;
     height: 100%;
     pointer-events: none;
+  }
+
+  /* Tighten sits before the counter — must receive taps through the end slot. */
+  .guild-composer-toolbar-end .guild-composer-tool-slot,
+  .guild-composer-toolbar-end .guild-composer-tool {
+    pointer-events: auto;
   }
 
   .guild-composer-toolbar-post {
@@ -40632,6 +40693,16 @@ a.os-surface-row,
     transition:
       color 160ms ease,
       opacity 160ms ease;
+  }
+
+  /* Tighten owns the trailing wall — only while the Stars slot is open
+     (collapsed slots still mount the icon, so class-only :has is wrong). */
+  .guild-composer-toolbar-end:has(
+      .guild-composer-tool-slot.is-open .guild-composer-tool--tighten
+    )
+    .guild-composer-char-count {
+    padding-inline-end: 0.2rem;
+    background: transparent;
   }
 
   .guild-composer-sheet-form[data-writing='article']
@@ -42720,7 +42791,9 @@ a.os-surface-row,
 }
 
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
-  .portfolio-summon-back--stacked {
+  .portfolio-summon-back--stacked,
+.os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
+  .portfolio-summon-tighten--stacked {
   width: var(--os-dock-height, 3.25rem);
   min-width: var(--os-dock-height, 3.25rem);
   height: var(--os-dock-height, 3.25rem);
@@ -42730,9 +42803,25 @@ a.os-surface-row,
 
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
   .portfolio-summon-back--stacked
-  .portfolio-summon-back-icon {
+  .portfolio-summon-back-icon,
+.os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
+  .portfolio-summon-tighten--stacked
+  .portfolio-summon-tighten-icon {
   width: 1.36rem;
   height: 1.36rem;
+}
+
+/* Tighten — mood ink always (matches armed send). Unlayered to beat muted chrome. */
+.portfolio-summon-tighten:not(:disabled),
+.portfolio-summon-tighten.is-pending:disabled {
+  color: var(
+    --os-dock-handle-ink,
+    var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.55)))
+  );
+}
+
+.portfolio-summon-tighten .portfolio-summon-tighten-icon {
+  color: inherit;
 }
 
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back:not(
@@ -46967,6 +47056,30 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 
 .guild-composer-tool:disabled > .guild-composer-tool-icon {
   opacity: 0.26;
+}
+
+/* Tighten — mood ink always (same language as dock Stars A / armed send). */
+.guild-composer-tool.guild-composer-tool--tighten:not(:disabled)
+  > .guild-composer-tool-icon,
+.guild-composer-tool.guild-composer-tool--tighten.is-pending:disabled
+  > .guild-composer-tool-icon {
+  color: var(
+    --os-dock-handle-ink,
+    var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.55)))
+  );
+  opacity: 1;
+}
+
+.guild-composer-tool.guild-composer-tool--tighten.is-pending
+  > .guild-composer-tool-icon {
+  animation: account-card-pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guild-composer-tool.guild-composer-tool--tighten.is-pending
+    > .guild-composer-tool-icon {
+    animation: none;
+  }
 }
 
 .os-write-dock-tool > .os-write-dock-media-icon,
