@@ -78,14 +78,35 @@ describe('POST /summaries/thread server fetch', () => {
       };
 
       if (target.includes('/chat/completions')) {
+        // Prefer the data user turn (first) — reinforce appends a second user line.
         modelInput =
           payload.messages?.find((message) => message.role === 'user')
             ?.content ?? '';
+        const citeId =
+          postedIds(modelInput)[0] ??
+          payload.messages
+            ?.map((message) => message.content ?? '')
+            .join('\n')
+            .match(/"replyId":"([^"]+)"/)?.[1] ??
+          'root';
         return new Response(
           JSON.stringify({
             id: 'chatcmpl-server',
             model: 'z-ai/glm-5.3-flash',
-            choices: [{ message: { content: '{"bullets":[]}' } }],
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    bullets: [
+                      {
+                        text: 'The thread has a clear standing point.',
+                        replyId: citeId,
+                      },
+                    ],
+                  }),
+                },
+              },
+            ],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
@@ -242,11 +263,25 @@ describe('POST /summaries/thread server fetch', () => {
         modelInput =
           payload.messages?.find((message) => message.role === 'user')
             ?.content ?? '';
+        const citeId = postedIds(modelInput)[0] ?? 'mid';
         return new Response(
           JSON.stringify({
             id: 'chatcmpl-mid',
             model: 'z-ai/glm-5.3-flash',
-            choices: [{ message: { content: '{"bullets":[]}' } }],
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    bullets: [
+                      {
+                        text: 'Opened mid-thread with nested replies.',
+                        replyId: citeId,
+                      },
+                    ],
+                  }),
+                },
+              },
+            ],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
