@@ -106,9 +106,9 @@ describe('public personal posts', () => {
     expect(contentPostPath('alice.near', 'p1', 'dao')).toBe(
       'alice.near/groups/dao/content/post/p1'
     );
-    expect(parseContentPostPath('alice.near/groups/dao/content/post/p1')).toEqual(
-      { accountId: 'alice.near', groupId: 'dao', postId: 'p1' }
-    );
+    expect(
+      parseContentPostPath('alice.near/groups/dao/content/post/p1')
+    ).toEqual({ accountId: 'alice.near', groupId: 'dao', postId: 'p1' });
     expect(
       postTextFromValue(
         JSON.stringify({
@@ -653,9 +653,7 @@ describe('bullet cleaning defects', () => {
       loadThread: async () => ({
         kind: 'ok',
         root: blankRoot,
-        replies: [
-          post('r1', '', { author: 'bob.near', blockHeight: 2 }),
-        ],
+        replies: [post('r1', '', { author: 'bob.near', blockHeight: 2 })],
       }),
     });
     expect(result.outcome).toBe('empty');
@@ -701,9 +699,7 @@ describe('bullet cleaning defects', () => {
       loadThread: async () => ({
         kind: 'ok',
         root,
-        replies: [
-          post('r1', 'Nice.', { author: 'bob.near', blockHeight: 2 }),
-        ],
+        replies: [post('r1', 'Nice.', { author: 'bob.near', blockHeight: 2 })],
       }),
     });
     expect(result.outcome).toBe('ok');
@@ -822,9 +818,7 @@ describe('bullet cleaning defects', () => {
     expect(prompt).toContain(
       'when the root has substantial text (article or long writing)'
     );
-    expect(prompt).toContain(
-      'even if replies are short or thin'
-    );
+    expect(prompt).toContain('even if replies are short or thin');
     expect(prompt).toContain(
       'add reply bullets only when a reply carries a claim'
     );

@@ -130,9 +130,7 @@ async function loadDescendantReplyRows(
 ): Promise<HasuraReplyRow[]> {
   const seen = new Set<string>();
   const collected: HasuraReplyRow[] = [];
-  let frontier = [
-    contentPostPath(openedAuthor, openedPostId, openedGroupId),
-  ];
+  let frontier = [contentPostPath(openedAuthor, openedPostId, openedGroupId)];
   while (frontier.length > 0 && collected.length < limit) {
     const room = limit - collected.length;
     const data = await hasura<{ threadReplies?: HasuraReplyRow[] }>(

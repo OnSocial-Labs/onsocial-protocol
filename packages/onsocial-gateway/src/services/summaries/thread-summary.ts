@@ -300,7 +300,7 @@ const SYSTEM_PROMPT = [
   'Return only JSON: {"bullets":[{"text":"...","replyId":"..."}]}',
   'bullets has 1 to 3 items whenever any post has usable text. Use [] only when every post text is empty.',
   'Never invent points. Never pad with vague filler or repeat the same idea.',
-  'Each bullet is one point (a claim, decision, open question, disagreement, or the root\'s main idea).',
+  "Each bullet is one point (a claim, decision, open question, disagreement, or the root's main idea).",
   `One sentence, at most ${THREAD_SUMMARY_WORD_LIMIT} words, neutral, no emoji, hashtags, or hype.`,
   'Start with a capital letter and end with a full stop.',
   'Add why it matters only when it still fits in that sentence.',
@@ -489,9 +489,7 @@ function emptyButUsable(
     | { ok: true; bullets: ThreadSummaryBullet[]; sourceCount: number },
   posts: SummarySourcePost[]
 ): boolean {
-  return (
-    parsed.ok && parsed.bullets.length === 0 && postsHaveUsableText(posts)
-  );
+  return parsed.ok && parsed.bullets.length === 0 && postsHaveUsableText(posts);
 }
 
 export function isNearAiTimeout(error: unknown): boolean {
