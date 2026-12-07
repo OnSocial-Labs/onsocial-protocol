@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
+import { useOptionalAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import {
   requestTightenDraft,
   writeDockShowTighten,
@@ -32,7 +32,8 @@ export function useComposerTighten(input: {
   /** Seat id — draft key, or formKey:beat.id for thread composers. */
   resetKey?: string | number;
 }) {
-  const { setTxResult } = useAppTransactionFeedback();
+  const feedback = useOptionalAppTransactionFeedback();
+  const setTxResult = feedback?.setTxResult;
   const seatsRef = useRef(new Map<string, TightenSeat>());
   const seatKeyRef = useRef(seatKeyOf(input.resetKey));
   const [phase, setPhase] = useState<WriteDockTightenPhase>('ready');
@@ -127,7 +128,7 @@ export function useComposerTighten(input: {
       if (seatKeyRef.current !== key) return;
       if (!result.ok) {
         writeSeat(key, { phase: 'ready', original: null });
-        setTxResult({
+        setTxResult?.({
           type: 'error',
           msg: txToastError.writeDockTightenFailed,
         });

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useComposerTighten } from '@/hooks/use-composer-tighten';
 
 vi.mock('@/contexts/app-transaction-feedback-context', () => ({
-  useAppTransactionFeedback: () => ({ setTxResult: vi.fn() }),
+  useOptionalAppTransactionFeedback: () => ({ setTxResult: vi.fn() }),
 }));
 
 const fetchMock = vi.fn();
