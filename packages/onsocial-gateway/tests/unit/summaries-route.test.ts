@@ -20,16 +20,19 @@ vi.mock(
   }
 );
 
-vi.mock('../../src/services/summaries/tighten-draft.js', async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import('../../src/services/summaries/tighten-draft.js')
-    >();
-  return {
-    ...actual,
-    tightenDraft: (...args: unknown[]) => mockTighten(...args),
-  };
-});
+vi.mock(
+  '../../src/services/summaries/tighten-draft.js',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../../src/services/summaries/tighten-draft.js')
+      >();
+    return {
+      ...actual,
+      tightenDraft: (...args: unknown[]) => mockTighten(...args),
+    };
+  }
+);
 
 vi.mock('../../src/logger.js', () => ({
   logger: {

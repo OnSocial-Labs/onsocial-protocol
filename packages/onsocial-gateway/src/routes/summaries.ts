@@ -147,10 +147,7 @@ summariesRouter.post('/thread', async (req: Request, res: Response) => {
   });
 });
 
-function logTighten(
-  wallet: string | null,
-  result: TightenDraftResult
-): void {
+function logTighten(wallet: string | null, result: TightenDraftResult): void {
   logger.info(
     {
       wallet,

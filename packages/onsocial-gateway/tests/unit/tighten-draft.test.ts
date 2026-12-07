@@ -10,9 +10,7 @@ import {
   tightenDraft,
 } from '../../src/services/summaries/tighten-draft.js';
 
-function clientWith(
-  complete: NearAiClient['complete']
-): NearAiClient {
+function clientWith(complete: NearAiClient['complete']): NearAiClient {
   return { complete };
 }
 

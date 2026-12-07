@@ -257,7 +257,9 @@ describe('parseSummaryBullets', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.bullets).toHaveLength(1);
-    expect(parsed.bullets[0]?.text).toBe(`Word0 ${text.slice('word0 '.length)}.`);
+    expect(parsed.bullets[0]?.text).toBe(
+      `Word0 ${text.slice('word0 '.length)}.`
+    );
     expect(parsed.bullets[0]?.text.split(' ')).toHaveLength(
       THREAD_SUMMARY_WORD_LIMIT + 5
     );
