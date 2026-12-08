@@ -318,10 +318,11 @@ export function OsWriteDock({
       if (!field || !dock) return;
       const target = event.target;
       if (target instanceof Node && dock.contains(target)) return;
-      // Under-avatar Tighten lives outside the dock form — still compose chrome.
+      // Under-avatar Stars + craft fan live outside the dock form — still
+      // compose chrome. Exempt the wrap so fan chips do not blur the field.
       if (
         target instanceof Element &&
-        target.closest('.portfolio-summon-tighten')
+        target.closest('.portfolio-summon-tighten-wrap')
       ) {
         return;
       }
