@@ -10,6 +10,25 @@ export function threadReplyRowKey(row: ThreadReplyRow): string {
   return row.kind === 'more' ? `more-${row.branchKey}` : postKey(row.post);
 }
 
+/**
+ * Cite / Talked about target folded behind a coil — not painted on this
+ * page. Caller opens the post it answered (parent) with focus — same as
+ * Talked about land — so the reply shows under that post.
+ */
+export function foldedReplyForFocus(
+  rows: readonly ThreadReplyRow[],
+  replyId: string
+): PostRow | null {
+  const id = replyId.trim();
+  if (!id) return null;
+  for (const row of rows) {
+    if (row.kind !== 'more') continue;
+    const hit = row.hidden.find((post) => post.postId === id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 /** The opened post continues into its first reply when that reply is the author's. */
 export function threadRootContinued(
   rootAuthorId: string | undefined,

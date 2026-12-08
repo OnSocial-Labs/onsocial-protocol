@@ -18,7 +18,10 @@ import {
   topComposeStack,
   upsertComposeStack,
 } from '@/lib/compose-launcher-stack';
-import type { WriteDockTightenPhase } from '@/lib/os-write-dock-tighten';
+import type {
+  WriteDockCraftMode,
+  WriteDockTightenPhase,
+} from '@/lib/os-write-dock-tighten';
 
 type ComposeAction = () => void;
 
@@ -80,7 +83,9 @@ export type WriteDockMorph = 'idle' | 'tools' | 'expanded';
 /** Under-avatar Stars A seat while composing. Null hides the control. */
 export type WriteDockTightenSeat = {
   phase: WriteDockTightenPhase;
+  pendingMode: WriteDockCraftMode | null;
   onToggle: () => void;
+  onCraft: (mode: WriteDockCraftMode) => void;
 } | null;
 
 interface ComposeLauncherContextValue {

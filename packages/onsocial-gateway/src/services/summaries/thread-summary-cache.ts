@@ -11,8 +11,9 @@ interface CacheEntry {
 }
 
 /**
- * In-process summary cache. Keyed by author, post, and reply count so a new
- * reply misses and the same thread reopens without another model call.
+ * In-process summary cache. Keyed by partition (public vs member:viewer),
+ * author, post, and reply count so a new reply misses and the same thread
+ * reopens without another model call. Members hits never share with public.
  */
 export class ThreadSummaryCache {
   private readonly entries = new Map<string, CacheEntry>();
@@ -22,16 +23,22 @@ export class ThreadSummaryCache {
     private readonly ttlMs = DEFAULT_TTL_MS
   ) {}
 
-  static key(author: string, postId: string, replyCount: number): string {
-    return `${author}\0${postId}\0${replyCount}`;
+  static key(
+    author: string,
+    postId: string,
+    replyCount: number,
+    partition = 'public'
+  ): string {
+    return `${partition}\0${author}\0${postId}\0${replyCount}`;
   }
 
   get(
     author: string,
     postId: string,
-    replyCount: number
+    replyCount: number,
+    partition = 'public'
   ): ThreadSummaryResult | null {
-    const key = ThreadSummaryCache.key(author, postId, replyCount);
+    const key = ThreadSummaryCache.key(author, postId, replyCount, partition);
     const entry = this.entries.get(key);
     if (!entry) return null;
     if (entry.expiresAt <= Date.now()) {
@@ -47,11 +54,12 @@ export class ThreadSummaryCache {
     author: string,
     postId: string,
     replyCount: number,
-    result: ThreadSummaryResult
+    result: ThreadSummaryResult,
+    partition = 'public'
   ): void {
     // Cache hits only. Empty / errors must not sticky-block a later good ask.
     if (result.outcome !== 'ok') return;
-    const key = ThreadSummaryCache.key(author, postId, replyCount);
+    const key = ThreadSummaryCache.key(author, postId, replyCount, partition);
     this.entries.delete(key);
     this.entries.set(key, {
       result,

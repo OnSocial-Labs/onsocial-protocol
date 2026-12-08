@@ -86,7 +86,13 @@ export class NearAiTimeoutError extends Error {
 export type LoadedThread =
   | { kind: 'missing' }
   | { kind: 'not_public' }
-  | { kind: 'ok'; root: SummarySourcePost; replies: SummarySourcePost[] };
+  | {
+      kind: 'ok';
+      root: SummarySourcePost;
+      replies: SummarySourcePost[];
+      /** Public cache vs per-viewer members cache — never share members hits. */
+      cachePartition?: string;
+    };
 
 export interface SummarizeThreadDeps {
   apiKey: string;
@@ -129,6 +135,20 @@ export function audienceTokens(
     .filter(Boolean);
 }
 
+function isMarkedGroupPost(post: {
+  isGroupContent?: boolean | null;
+  groupId?: string | null;
+  parentPath?: string | null;
+}): boolean {
+  const groupId = post.groupId?.trim() ?? '';
+  const parent = post.parentPath?.trim() ?? '';
+  return (
+    post.isGroupContent === true ||
+    Boolean(groupId) ||
+    GROUP_POST_PATH.test(parent)
+  );
+}
+
 /**
  * Public audience only. Personal and guild roots both qualify when every
  * audience token is `public` (empty list = unrestricted).
@@ -143,14 +163,27 @@ export function isPublicThreadPost(post: {
   const tokens = audienceTokens(post.audiences);
   if (tokens == null) return false;
   if (!tokens.every((token) => token === 'public')) return false;
-  const groupId = post.groupId?.trim() ?? '';
-  const parent = post.parentPath?.trim() ?? '';
-  const markedGroup =
-    post.isGroupContent === true ||
-    Boolean(groupId) ||
-    GROUP_POST_PATH.test(parent);
-  if (markedGroup) return true;
+  if (isMarkedGroupPost(post)) return true;
   return post.isGroupContent === false;
+}
+
+/**
+ * Guild members (and public) may read these posts. Requires a trusted viewer
+ * membership check when any token is `members`.
+ */
+export function isMemberReadableThreadPost(post: {
+  isGroupContent?: boolean | null;
+  groupId?: string | null;
+  audiences?: string | null;
+  parentPath?: string | null;
+}): boolean {
+  const tokens = audienceTokens(post.audiences);
+  if (tokens == null) return false;
+  if (!tokens.every((token) => token === 'public' || token === 'members')) {
+    return false;
+  }
+  if (!isMarkedGroupPost(post)) return false;
+  return true;
 }
 
 /** Personal-only public post (no guild id or group parent path). */
@@ -558,7 +591,13 @@ export async function summarizeThread(
   }
 
   const loadedReplyCount = loaded.replies.length;
-  const cached = deps.cache?.get(author, postId, loadedReplyCount);
+  const cachePartition = loaded.cachePartition ?? 'public';
+  const cached = deps.cache?.get(
+    author,
+    postId,
+    loadedReplyCount,
+    cachePartition
+  );
   if (cached) {
     return { ...cached, latencyMs: Date.now() - started };
   }
@@ -641,6 +680,6 @@ export async function summarizeThread(
       usage: completion.usage,
     }
   );
-  deps.cache?.set(author, postId, loadedReplyCount, result);
+  deps.cache?.set(author, postId, loadedReplyCount, result, cachePartition);
   return result;
 }

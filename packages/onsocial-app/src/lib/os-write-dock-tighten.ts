@@ -1,10 +1,19 @@
 import { POST_TEXT_MAX_LENGTH } from '@/lib/post-display';
 
 export const WRITE_DOCK_TIGHTEN_ERROR = "Couldn't tighten right now";
+export const WRITE_DOCK_SHARPEN_ERROR = "Couldn't sharpen right now";
+export const WRITE_DOCK_CLARIFY_ERROR = "Couldn't clarify right now";
 export const WRITE_DOCK_TIGHTEN_ARIA = 'Tighten';
+export const WRITE_DOCK_SHARPEN_ARIA = 'Sharpen';
+export const WRITE_DOCK_CLARIFY_ARIA = 'Clarify';
 export const WRITE_DOCK_TIGHTEN_REVERT_ARIA = 'Revert';
+export const WRITE_DOCK_CRAFT_MORE_ARIA = 'Tighten, Sharpen, or Clarify';
+export const WRITE_DOCK_TIGHTENING_LIVE = 'Tightening';
+export const WRITE_DOCK_SHARPENING_LIVE = 'Sharpening';
+export const WRITE_DOCK_CLARIFYING_LIVE = 'Clarifying';
 
 export type WriteDockTightenPhase = 'ready' | 'pending' | 'applied';
+export type WriteDockCraftMode = 'tighten' | 'sharpen' | 'clarify';
 
 /** Text present and in budget — same readiness language as send, text-only. */
 export function writeDockShowTighten(
@@ -17,10 +26,47 @@ export function writeDockShowTighten(
 }
 
 export function writeDockTightenAriaLabel(
-  phase: WriteDockTightenPhase
+  phase: WriteDockTightenPhase,
+  pendingMode: WriteDockCraftMode | null = null
 ): string {
   if (phase === 'applied') return WRITE_DOCK_TIGHTEN_REVERT_ARIA;
+  if (phase === 'pending') {
+    return writeDockCraftPendingLive(pendingMode ?? 'tighten');
+  }
+  return WRITE_DOCK_CRAFT_MORE_ARIA;
+}
+
+export function writeDockCraftModeLabel(mode: WriteDockCraftMode): string {
+  if (mode === 'sharpen') return WRITE_DOCK_SHARPEN_ARIA;
+  if (mode === 'clarify') return WRITE_DOCK_CLARIFY_ARIA;
   return WRITE_DOCK_TIGHTEN_ARIA;
+}
+
+/** Polite live region copy while a craft pass is in flight. */
+export function writeDockCraftPendingLive(mode: WriteDockCraftMode): string {
+  if (mode === 'sharpen') return WRITE_DOCK_SHARPENING_LIVE;
+  if (mode === 'clarify') return WRITE_DOCK_CLARIFYING_LIVE;
+  return WRITE_DOCK_TIGHTENING_LIVE;
+}
+
+export function writeDockCraftFailedCopy(mode: WriteDockCraftMode): string {
+  if (mode === 'sharpen') return WRITE_DOCK_SHARPEN_ERROR;
+  if (mode === 'clarify') return WRITE_DOCK_CLARIFY_ERROR;
+  return WRITE_DOCK_TIGHTEN_ERROR;
+}
+
+export function writeDockCraftUnchangedCopy(mode: WriteDockCraftMode): string {
+  if (mode === 'sharpen') return 'Already sharp.';
+  if (mode === 'clarify') return 'Already clear.';
+  return 'Already tight.';
+}
+
+export function normalizeWriteDockCraftMode(
+  raw: unknown
+): WriteDockCraftMode {
+  if (raw === 'sharpen') return 'sharpen';
+  if (raw === 'clarify') return 'clarify';
+  return 'tighten';
 }
 
 export function readTightenText(body: unknown): string | null {
@@ -45,11 +91,21 @@ export function writeDockTightenClearsOnEdit(input: {
   return input.previousText !== input.nextText;
 }
 
+/** No revert seat when the craft pass left the draft the same. */
+export function writeDockTightenUnchanged(
+  draft: string,
+  polished: string
+): boolean {
+  return draft.trim() === polished.trim();
+}
+
 export async function requestTightenDraft(
   text: string,
   signal: AbortSignal,
-  viewerAccountId?: string | null
+  viewerAccountId?: string | null,
+  mode: WriteDockCraftMode = 'tighten'
 ): Promise<{ ok: true; text: string } | { ok: false; aborted?: boolean }> {
+  const craft = normalizeWriteDockCraftMode(mode);
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
@@ -61,7 +117,7 @@ export async function requestTightenDraft(
     response = await fetch('/api/onapi/summaries/tighten', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, mode: craft }),
       signal,
       cache: 'no-store',
     });

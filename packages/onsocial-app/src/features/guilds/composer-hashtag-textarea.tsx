@@ -50,6 +50,7 @@ export function ComposerHashtagTextarea({
   ariaLabel,
   maxLength,
   disabled,
+  craftPending = false,
   rows = 2,
   textareaRef,
   className = 'guild-composer-input',
@@ -62,6 +63,8 @@ export function ComposerHashtagTextarea({
   ariaLabel: string;
   maxLength?: number;
   disabled?: boolean;
+  /** Soft opacity pulse while a craft pass runs. */
+  craftPending?: boolean;
   rows?: number;
   textareaRef?: Ref<HTMLTextAreaElement>;
   className?: string;
@@ -191,7 +194,11 @@ export function ComposerHashtagTextarea({
   };
 
   return (
-    <div className="guild-composer-input-shell">
+    <div
+      className={`guild-composer-input-shell${
+        craftPending ? ' is-craft-pending' : ''
+      }`}
+    >
       <div className="guild-composer-input-field">
         <div
           ref={backdropRef}

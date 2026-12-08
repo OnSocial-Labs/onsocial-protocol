@@ -92,15 +92,69 @@ export interface ThreadCatchUpBullet {
   author: string;
 }
 
+function isGuildCatchUpPost(
+  post: Pick<PostRow, 'groupId' | 'isGroupContent'>
+): boolean {
+  return post.isGroupContent === true || Boolean(post.groupId?.trim());
+}
+
 /**
- * Public audience only — personal or guild. Gated / members-only stay out
- * until a viewer-authenticated summary path exists.
+ * Catch me up eligibility.
+ * - Public personal / guild: every audience token is `public` (empty personal
+ *   audiences stay unrestricted).
+ * - Guild `|members|`: only when `guildMember` — viewer must be in the room;
+ *   the gateway re-checks membership with the trusted viewer header.
+ *
+ * Unknown audiences (`null`) are never eligible (Talked about seed race).
+ * Guild rows with empty audiences are not enough without an ancestor tip.
  */
 export function isCatchUpEligibleRoot(
-  post: Pick<PostRow, 'audiences'>
+  post: Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'>,
+  options?: { guildMember?: boolean }
 ): boolean {
+  if (post.audiences == null) return false;
   const tokens = audienceTokens(post.audiences);
-  return tokens.every((token) => token === 'public');
+  const guild = isGuildCatchUpPost(post);
+  if (guild && tokens.length === 0) return false;
+  if (tokens.every((token) => token === 'public')) return true;
+  if (
+    options?.guildMember &&
+    guild &&
+    tokens.every((token) => token === 'public' || token === 'members')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Mid guild replies often store empty audiences; the conversation tip holds
+ * the room. Prefer a non-empty audience from the opened post or an ancestor.
+ */
+export function catchUpAudienceSource(
+  opened:
+    | Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'>
+    | null
+    | undefined,
+  ancestors: readonly Pick<
+    PostRow,
+    'audiences' | 'groupId' | 'isGroupContent'
+  >[] = []
+): Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'> | null {
+  if (!opened) return null;
+  if (opened.audiences != null && opened.audiences.trim() !== '') {
+    return opened;
+  }
+  for (const ancestor of ancestors) {
+    if (ancestor.audiences != null && ancestor.audiences.trim() !== '') {
+      return {
+        audiences: ancestor.audiences,
+        groupId: opened.groupId ?? ancestor.groupId,
+        isGroupContent: opened.isGroupContent ?? ancestor.isGroupContent,
+      };
+    }
+  }
+  return opened;
 }
 
 /** Personal-only public root (guild posts use isCatchUpEligibleRoot). */
@@ -131,12 +185,20 @@ export function catchUpChipVisible(input: {
    */
   mediaDrawer: boolean;
   ready: boolean;
-  post: Pick<PostRow, 'audiences'> | null;
+  post: Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'> | null;
   textBearingReplyCount: number;
   rootTextLength: number;
+  /** Guild sheet: viewer is a resolved member of the room. */
+  guildMember?: boolean;
 }): boolean {
   if (input.mediaDrawer || !input.ready || !input.post) return false;
-  if (!isCatchUpEligibleRoot(input.post)) return false;
+  if (
+    !isCatchUpEligibleRoot(input.post, {
+      guildMember: input.guildMember,
+    })
+  ) {
+    return false;
+  }
   if (input.textBearingReplyCount >= 1) return true;
   return catchUpUsesPostSummary({
     textBearingReplyCount: input.textBearingReplyCount,

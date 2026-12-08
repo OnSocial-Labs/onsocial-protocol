@@ -55,6 +55,7 @@ import { ThreadDiscoverPeek } from '@/features/home/thread-discover-peek';
 import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import {
+  catchUpAudienceSource,
   catchUpChipVisible,
   catchUpRootTextLength,
   catchUpTextBearingReplyCount,
@@ -74,6 +75,7 @@ import {
   submitPersonalUnrepost,
 } from '@/features/home/submit-personal-post';
 import { ThreadFoldLink } from '@/features/home/thread-fold-button';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { dispatchPersonalQuoteConfirmed } from '@/features/scarces/drop-compose-host';
 import {
   scarceEmbedsForOpenRoot,
@@ -133,6 +135,12 @@ import {
 import { threadWindowSizeCache } from '@/lib/thread-window-heights';
 import { APP_HOME_PATH } from '@/lib/app-routes';
 import {
+  catchUpThreadRef,
+  catchUpThreadRefReady,
+  foldedCiteFocusHref,
+  parentPostRefFromReply,
+} from '@/lib/discover-moving';
+import {
   appendThreadFocusReply,
   personalPostContentPath,
   personalPostQuotesPath,
@@ -151,6 +159,7 @@ import {
 } from '@/lib/thread-reply-sort';
 import {
   buildReplyRows,
+  foldedReplyForFocus,
   leafThreadNode,
   threadReplyRowKey,
   threadRootContinued,
@@ -374,6 +383,11 @@ export function LivePersonalPostPanel({
   const resolveFocusRowKeyRef = useRef<(postId: string) => string | null>(
     () => null
   );
+  const resolveFoldedFocusPostRef = useRef<(postId: string) => PostRow | null>(
+    () => null
+  );
+  const openFoldedFocusRef = useRef<(post: PostRow) => boolean>(() => false);
+  const { openPostThread } = usePostThreadLayer();
 
   const paintedKeyRef = useRef<string | null>(seeded ? rootPath : null);
   /** Latest open seed. A feed row omits `directRepliesResolved`; SSR sets it. */
@@ -544,6 +558,9 @@ export function LivePersonalPostPanel({
       resolveFocusRowKey: (postId) => resolveFocusRowKeyRef.current(postId),
       revealRow: (key) => revealReplyRowRef.current(key),
       releaseLandSeatGuard: releaseSeatGuard,
+      resolveFoldedFocusPost: (postId) =>
+        resolveFoldedFocusPostRef.current(postId),
+      openFoldedFocus: (post) => openFoldedFocusRef.current(post),
     }
   );
   const permalinkReady = threadCoverReady({
@@ -554,16 +571,35 @@ export function LivePersonalPostPanel({
   });
   const textBearingReplyCount = catchUpTextBearingReplyCount(replyPosts);
   const rootTextLength = catchUpRootTextLength(conversation.root?.value);
-  const showCatchUp = catchUpChipVisible({
-    mediaDrawer: hideRootMedia,
-    ready: permalinkReady && loadState === 'ready',
-    post: conversation.root,
-    textBearingReplyCount,
-    rootTextLength,
+  const ancestorTop = useMemo(() => {
+    const top = ancestorChain[0];
+    if (!top) return null;
+    return { author: top.accountId, postId: top.postId };
+  }, [ancestorChain]);
+  const catchUpRef = useMemo(
+    () => catchUpThreadRef(conversation.root, { author, postId }, ancestorTop),
+    [conversation.root, author, postId, ancestorTop]
+  );
+  const catchUpReady = catchUpThreadRefReady(conversation.root, {
+    ancestorsReady,
+    hasAncestorTop: Boolean(ancestorTop),
   });
+  const catchUpAudiencePost = useMemo(
+    () => catchUpAudienceSource(conversation.root, ancestorChain),
+    [conversation.root, ancestorChain]
+  );
+  const showCatchUp =
+    catchUpReady &&
+    catchUpChipVisible({
+      mediaDrawer: hideRootMedia,
+      ready: permalinkReady && loadState === 'ready',
+      post: catchUpAudiencePost,
+      textBearingReplyCount,
+      rootTextLength,
+    });
   const catchUp = useThreadCatchUp({
-    author,
-    postId,
+    author: catchUpRef.author,
+    postId: catchUpRef.postId,
     enabled: showCatchUp,
     viewerAccountId: accountId,
     onOpen: releaseSeatGuard,
@@ -677,6 +713,9 @@ export function LivePersonalPostPanel({
   });
   revealReplyRowRef.current = revealReplyRow;
   resolveFocusRowKeyRef.current = (pendingId: string) => {
+    if (conversation.root?.postId === pendingId) {
+      return postKey(conversation.root);
+    }
     for (let index = 0; index < sortedReplyRows.length; index += 1) {
       const row = sortedReplyRows[index]!;
       if (row.kind === 'post' && row.post.postId === pendingId) {
@@ -684,6 +723,27 @@ export function LivePersonalPostPanel({
       }
     }
     return null;
+  };
+  resolveFoldedFocusPostRef.current = (pendingId: string) =>
+    foldedReplyForFocus(sortedReplyRows, pendingId);
+  openFoldedFocusRef.current = (post: PostRow) => {
+    const href = foldedCiteFocusHref(post, postId);
+    const parent = parentPostRefFromReply(post);
+    const seedSelf = !parent || parent.postId === postId;
+    const painted =
+      parent && !seedSelf
+        ? sortedReplyRows.find(
+            (row) => row.kind === 'post' && row.post.postId === parent.postId
+          )
+        : null;
+    const root = seedSelf
+      ? post
+      : painted?.kind === 'post'
+        ? painted.post
+        : null;
+    if (openPostThread({ href, root })) return true;
+    router.push(href);
+    return true;
   };
 
   const refresh = useCallback(
@@ -1358,14 +1418,17 @@ export function LivePersonalPostPanel({
     setCiteNote(null);
     lastCiteRef.current = bullet;
     releaseSeatGuard();
-    const paintedReplyIds = replyRows.flatMap((row) =>
-      row.kind === 'post' ? [row.post.postId] : []
+    // Painted + folded — folded cites open the parent (same as Talked about).
+    const focusableReplyIds = replyRows.flatMap((row) =>
+      row.kind === 'post'
+        ? [row.post.postId]
+        : row.hidden.map((post) => post.postId)
     );
     if (
       !citeNeedsPaging({
         replyId: bullet.replyId,
         openedPostId: postId,
-        paintedReplyIds,
+        paintedReplyIds: focusableReplyIds,
       })
     ) {
       threadFocus.requestFocus({
@@ -1392,12 +1455,21 @@ export function LivePersonalPostPanel({
           setCiteNote('error');
           return;
         }
-        if (result.status === 'unreachable') {
-          setCiteNote('unreachable');
-          return;
-        }
-        if (result.status === 'missing') {
-          setCiteNote('unavailable');
+        if (
+          result.status === 'unreachable' ||
+          result.status === 'missing'
+        ) {
+          // Full-thread Catch me up can cite a reply outside this sheet —
+          // open that reply (same as a deep link).
+          const href = appendThreadFocusReply(
+            postThreadPath({
+              accountId: bullet.author,
+              postId: bullet.replyId,
+              groupId: conversation.root?.groupId,
+            }),
+            bullet.replyId
+          );
+          if (!openPostThread({ href })) router.push(href);
           return;
         }
         if (result.status === 'expanded') {

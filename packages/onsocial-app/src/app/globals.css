@@ -2578,7 +2578,8 @@ button.market-listing-title-link {
   border: 0;
   border-radius: 9999px;
   background: transparent;
-  color: rgb(var(--fg-rgb) / 0.72);
+  /* Opaque ink — mute on the glyph (see unlayered mage rules below). */
+  color: rgb(var(--fg-rgb));
   -webkit-appearance: none;
   appearance: none;
   cursor: pointer;
@@ -2589,7 +2590,6 @@ button.market-listing-title-link {
 .guild-hero-action-icon:hover:not(:disabled),
 .guild-hero-action-icon:focus-visible:not(:disabled) {
   background: transparent;
-  color: rgb(var(--fg-rgb) / 0.92);
 }
 
 .guild-hero-action-icon:focus-visible:not(:disabled) {
@@ -2599,7 +2599,6 @@ button.market-listing-title-link {
 
 .guild-hero-action-icon:disabled {
   cursor: default;
-  color: rgb(var(--fg-rgb) / 0.32);
 }
 
 .guild-hero-action-icon.is-pending,
@@ -16295,6 +16294,18 @@ a.os-surface-row,
     border-radius: 0 0 0 var(--os-write-dock-radius, 1.625rem);
   }
 
+  /* Tighten wrap — fan blooms horizontally into the compose chrome. */
+  .portfolio-summon-tighten-wrap {
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    align-self: end;
+    z-index: 2;
+  }
+
   /* Tighten — same under-avatar seat as stacked Back; mood ink always. */
   .portfolio-summon-tighten {
     flex-shrink: 0;
@@ -16347,6 +16358,7 @@ a.os-surface-row,
   }
 
   .portfolio-summon-account-column {
+    position: relative;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
@@ -16377,10 +16389,18 @@ a.os-surface-row,
     .portfolio-summon-back--stacked,
   .portfolio-summon.is-writing.has-dock-back-stacked
     .portfolio-summon-account-column
+    .portfolio-summon-tighten-wrap,
+  .portfolio-summon.is-writing.has-dock-back-stacked
+    .portfolio-summon-account-column
     .portfolio-summon-tighten--stacked {
     grid-row: 2;
     align-self: stretch;
     margin-top: 0;
+  }
+
+  .portfolio-summon.is-writing.has-dock-back-stacked
+    .portfolio-summon-account-column {
+    overflow: visible;
   }
 
   .portfolio-summon-account-column .portfolio-summon-account {
@@ -16882,6 +16902,7 @@ a.os-surface-row,
   }
 
   .os-write-dock-field {
+    position: relative;
     flex: 1 1 auto;
     display: flex;
     align-items: flex-start;
@@ -16926,6 +16947,40 @@ a.os-surface-row,
     /* 16px — iOS zooms the page when a focused field is under 16px. */
     font-size: 16px;
     --os-field-font-size: 16px;
+  }
+
+  .os-write-dock-craft-status {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 0.05rem);
+    z-index: 1;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(
+      --os-dock-handle-ink,
+      var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.72)))
+    );
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.1;
+    pointer-events: none;
+    animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
+  }
+
+  .os-write-dock-input.is-craft-pending {
+    animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .os-write-dock-craft-status,
+    .os-write-dock-input.is-craft-pending {
+      animation: none;
+      opacity: 0.72;
+    }
   }
 
   .os-write-dock-input::placeholder {
@@ -17148,7 +17203,8 @@ a.os-surface-row,
     min-width: 2rem;
     min-height: var(--os-dock-height, 3.25rem);
     margin: -0.35rem 0;
-    color: rgb(var(--fg-rgb) / 0.5);
+    /* Opaque ink — mute on the glyph (see unlayered mage rules below). */
+    color: rgb(var(--fg-rgb));
   }
 
   /* Empty reply clears on keyboard dismiss or an outside tap. The close stays
@@ -17159,8 +17215,12 @@ a.os-surface-row,
 
   .os-write-dock-reply-cancel:hover,
   .os-write-dock-reply-cancel:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.9);
     outline: none;
+  }
+
+  .os-write-dock-reply-cancel .glass-sheet-close-icon {
+    width: var(--os-writing-tool-glyph, 1.36rem);
+    height: var(--os-writing-tool-glyph, 1.36rem);
   }
 
   .os-write-dock-reply {
@@ -22187,13 +22247,14 @@ a.os-surface-row,
     border: 0;
     border-radius: 9999px;
     background: transparent;
-    color: rgb(var(--fg-rgb) / 0.4);
+    /* Opaque ink — mute on the glyph (see unlayered Multiply clear rules). */
+    color: rgb(var(--fg-rgb));
     cursor: pointer;
-    transition: color 160ms ease;
   }
 
-  .account-editor-tag-remove:hover {
-    color: rgb(var(--fg-rgb) / 0.82);
+  .account-editor-tag-remove:hover,
+  .account-editor-tag-remove:focus-visible {
+    outline: none;
   }
 
   .account-editor-tag-remove-icon {
@@ -22482,6 +22543,17 @@ a.os-surface-row,
     }
   }
 
+  /* Soft draft pulse while Tighten / Sharpen thinks — keep text readable. */
+  @keyframes compose-craft-field-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.62;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .os-surface-row,
     .os-surface-chip,
@@ -22719,7 +22791,8 @@ a.os-surface-row,
     border-radius: 9999px;
     background: transparent;
     box-shadow: none;
-    color: rgb(var(--fg-rgb) / 0.45);
+    /* Opaque ink — mute on the glyph (see unlayered Multiply clear rules). */
+    color: rgb(var(--fg-rgb));
     font-size: 0;
     line-height: 1;
     letter-spacing: 0;
@@ -22728,7 +22801,6 @@ a.os-surface-row,
 
   .home-feed-chip-bar .home-feed-chip-remove:hover,
   .home-feed-chip-bar .home-feed-chip-remove:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.84);
     background: rgb(var(--fg-rgb) / 0.08);
     outline: none;
   }
@@ -32010,14 +32082,13 @@ a.os-surface-row,
     border: 0;
     border-radius: 0;
     background: transparent;
-    color: rgb(var(--fg-rgb) / 0.45);
+    /* Opaque ink — mute on the glyph (see unlayered Multiply clear rules). */
+    color: rgb(var(--fg-rgb));
     cursor: pointer;
-    transition: color 160ms ease;
   }
 
   .collection-allowlist-chip-remove:hover,
   .collection-allowlist-chip-remove:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.88);
     background: transparent;
     outline: none;
   }
@@ -40498,8 +40569,34 @@ a.os-surface-row,
 
   /* Tighten sits before the counter — must receive taps through the end slot. */
   .guild-composer-toolbar-end .guild-composer-tool-slot,
-  .guild-composer-toolbar-end .guild-composer-tool {
+  .guild-composer-toolbar-end .guild-composer-tool,
+  .guild-composer-toolbar-end .guild-composer-craft-wrap {
     pointer-events: auto;
+  }
+
+  .guild-composer-craft-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Composer fan is in-flow — expand the Stars seat, don’t overlay the counter. */
+  .guild-composer-craft-wrap.is-fan-open {
+    z-index: 3;
+    gap: 0.25rem;
+  }
+
+  .guild-composer-toolbar-end:has(.guild-composer-craft-wrap.is-fan-open)
+    .guild-composer-tool-slot-clip {
+    overflow: visible;
+  }
+
+  /* Choice strip owns the end — rest the counter until a pick or dismiss. */
+  .guild-composer-toolbar-end:has(.guild-composer-craft-wrap.is-fan-open)
+    .guild-composer-char-count {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .guild-composer-toolbar-post {
@@ -40792,6 +40889,35 @@ a.os-surface-row,
     position: relative;
     width: 100%;
     min-width: 0;
+  }
+
+  .guild-composer-craft-status {
+    margin: 0 0 0.2rem;
+    padding: 0;
+    color: var(
+      --os-dock-handle-ink,
+      var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.72)))
+    );
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.2;
+    animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
+  }
+
+  .guild-composer-input-shell.is-craft-pending,
+  .guild-composer-row-copy > .is-craft-pending {
+    animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .guild-composer-craft-status,
+    .guild-composer-input-shell.is-craft-pending,
+    .guild-composer-row-copy > .is-craft-pending {
+      animation: none;
+      opacity: 0.72;
+    }
   }
 
   .guild-composer-input-backdrop {
@@ -42064,12 +42190,7 @@ a.os-surface-row,
   .guild-field .guild-tags-editor .account-editor-tag-remove {
     width: 0.9rem;
     height: 0.9rem;
-    color: rgb(var(--fg-rgb) / 0.35);
-  }
-
-  .guild-tags-editor .account-editor-tag-remove:hover,
-  .guild-field .guild-tags-editor .account-editor-tag-remove:hover {
-    color: rgb(var(--fg-rgb) / 0.72);
+    color: rgb(var(--fg-rgb));
   }
 
   .guild-tags-editor .account-editor-tag-remove-icon,
@@ -42793,12 +42914,23 @@ a.os-surface-row,
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
   .portfolio-summon-back--stacked,
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
+  .portfolio-summon-tighten-wrap,
+.os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
   .portfolio-summon-tighten--stacked {
   width: var(--os-dock-height, 3.25rem);
   min-width: var(--os-dock-height, 3.25rem);
   height: var(--os-dock-height, 3.25rem);
   min-height: var(--os-dock-height, 3.25rem);
   border-radius: 0 0 0 var(--os-write-dock-radius);
+}
+
+.os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
+  .portfolio-summon-tighten-wrap
+  .portfolio-summon-tighten--stacked {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
 }
 
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
@@ -42809,6 +42941,89 @@ a.os-surface-row,
   .portfolio-summon-tighten-icon {
   width: 1.36rem;
   height: 1.36rem;
+}
+
+/*
+ * Craft fan — borderless frosted pills beside Stars (in-chrome).
+ * Dock: absolute bloom into the draft (unlayered — beats writing overflow).
+ * Composer: in-flow left of Stars so the counter yields instead of peeking under.
+ */
+.compose-craft-fan {
+  z-index: 6;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+}
+
+.compose-craft-fan--dock {
+  position: absolute;
+  left: calc(100% + 0.3rem);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+}
+
+.compose-craft-fan--composer {
+  position: static;
+}
+
+/* Craft fan blooms into the draft — clip off, avatar column above write tools. */
+.os-dock-pill.is-writing:has(.portfolio-summon-tighten-wrap.is-fan-open) {
+  overflow: visible;
+}
+
+.os-dock-pill.portfolio-summon.is-writing
+  .portfolio-summon-account-column:has(.portfolio-summon-tighten-wrap.is-fan-open) {
+  z-index: 5;
+}
+
+.portfolio-summon-tighten-wrap.is-fan-open {
+  z-index: 2;
+}
+
+.compose-craft-fan-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0.4rem 0.65rem;
+  border: 0;
+  border-radius: 999px;
+  /* Opaque fill — dock media sits under the bloom; alpha would flash icons through. */
+  background: rgb(var(--bg-rgb));
+  box-shadow: none;
+  color: var(
+    --os-dock-handle-ink,
+    var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.78)))
+  );
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    color 160ms ease,
+    background 160ms ease;
+}
+
+/* Quiet ink wash on opaque bg — same feel as surface hover, no see-through. */
+.compose-craft-fan-item:hover,
+.compose-craft-fan-item:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, rgb(var(--fg-rgb)) 7%, rgb(var(--bg-rgb)));
+  color: var(
+    --os-dock-handle-ink,
+    var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.92)))
+  );
 }
 
 /* Tighten — mood ink always (matches armed send). Unlayered to beat muted chrome. */
@@ -47100,6 +47315,130 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 .os-write-dock-tool.is-active > .os-write-dock-media-icon,
 .os-write-dock-tool.is-active > .os-write-dock-expand-icon {
   opacity: 0.92;
+}
+
+/* Reply × — same opaque ink + opacity ladder as media / expand (not color α). */
+.os-write-dock-reply-cancel > .mage-stroke-icon,
+.os-write-dock-reply-cancel > .glass-sheet-close-icon,
+.os-write-dock-reply-cancel > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.5;
+}
+
+.os-write-dock-reply-cancel:hover > .mage-stroke-icon,
+.os-write-dock-reply-cancel:focus-visible > .mage-stroke-icon,
+.os-write-dock-reply-cancel:hover > .glass-sheet-close-icon,
+.os-write-dock-reply-cancel:focus-visible > .glass-sheet-close-icon,
+.os-write-dock-reply-cancel:hover > svg,
+.os-write-dock-reply-cancel:focus-visible > svg {
+  opacity: 0.92;
+}
+
+/* Multiply / chrome clears — opaque ink + opacity (not color α). */
+.home-feed-chip-remove > .mage-stroke-icon,
+.home-feed-chip-remove > .home-feed-chip-remove-icon,
+.home-feed-chip-remove > svg,
+.collection-allowlist-chip-remove > .mage-stroke-icon,
+.collection-allowlist-chip-remove > .collection-allowlist-chip-remove-icon,
+.collection-allowlist-chip-remove > svg,
+.account-editor-tag-remove > .mage-stroke-icon,
+.account-editor-tag-remove > .account-editor-tag-remove-icon,
+.account-editor-tag-remove > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.45;
+}
+
+.home-feed-chip-remove:hover > .mage-stroke-icon,
+.home-feed-chip-remove:focus-visible > .mage-stroke-icon,
+.home-feed-chip-remove:hover > .home-feed-chip-remove-icon,
+.home-feed-chip-remove:focus-visible > .home-feed-chip-remove-icon,
+.home-feed-chip-remove:hover > svg,
+.home-feed-chip-remove:focus-visible > svg,
+.collection-allowlist-chip-remove:hover > .mage-stroke-icon,
+.collection-allowlist-chip-remove:focus-visible > .mage-stroke-icon,
+.collection-allowlist-chip-remove:hover
+  > .collection-allowlist-chip-remove-icon,
+.collection-allowlist-chip-remove:focus-visible
+  > .collection-allowlist-chip-remove-icon,
+.collection-allowlist-chip-remove:hover > svg,
+.collection-allowlist-chip-remove:focus-visible > svg,
+.account-editor-tag-remove:hover > .mage-stroke-icon,
+.account-editor-tag-remove:focus-visible > .mage-stroke-icon,
+.account-editor-tag-remove:hover > .account-editor-tag-remove-icon,
+.account-editor-tag-remove:focus-visible > .account-editor-tag-remove-icon,
+.account-editor-tag-remove:hover > svg,
+.account-editor-tag-remove:focus-visible > svg {
+  opacity: 0.88;
+}
+
+.guild-tags-editor .account-editor-tag-remove > .mage-stroke-icon,
+.guild-tags-editor .account-editor-tag-remove > .account-editor-tag-remove-icon,
+.guild-tags-editor .account-editor-tag-remove > svg,
+.guild-field .guild-tags-editor .account-editor-tag-remove > .mage-stroke-icon,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove
+  > .account-editor-tag-remove-icon,
+.guild-field .guild-tags-editor .account-editor-tag-remove > svg {
+  opacity: 0.35;
+}
+
+.guild-tags-editor .account-editor-tag-remove:hover > .mage-stroke-icon,
+.guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > .mage-stroke-icon,
+.guild-tags-editor
+  .account-editor-tag-remove:hover
+  > .account-editor-tag-remove-icon,
+.guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > .account-editor-tag-remove-icon,
+.guild-tags-editor .account-editor-tag-remove:hover > svg,
+.guild-tags-editor .account-editor-tag-remove:focus-visible > svg,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:hover
+  > .mage-stroke-icon,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > .mage-stroke-icon,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:hover
+  > .account-editor-tag-remove-icon,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > .account-editor-tag-remove-icon,
+.guild-field .guild-tags-editor .account-editor-tag-remove:hover > svg,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > svg {
+  opacity: 0.72;
+}
+
+.guild-hero-action-icon > .mage-stroke-icon,
+.guild-hero-action-icon > .glass-sheet-close-icon,
+.guild-hero-action-icon > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.72;
+}
+
+.guild-hero-action-icon:hover:not(:disabled) > .mage-stroke-icon,
+.guild-hero-action-icon:focus-visible:not(:disabled) > .mage-stroke-icon,
+.guild-hero-action-icon:hover:not(:disabled) > .glass-sheet-close-icon,
+.guild-hero-action-icon:focus-visible:not(:disabled) > .glass-sheet-close-icon,
+.guild-hero-action-icon:hover:not(:disabled) > svg,
+.guild-hero-action-icon:focus-visible:not(:disabled) > svg {
+  opacity: 0.92;
+}
+
+.guild-hero-action-icon:disabled > .mage-stroke-icon,
+.guild-hero-action-icon:disabled > .glass-sheet-close-icon,
+.guild-hero-action-icon:disabled > svg {
+  opacity: 0.32;
 }
 
 .os-write-dock-tool:disabled > .os-write-dock-media-icon,

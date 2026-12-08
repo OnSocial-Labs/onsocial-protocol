@@ -58,7 +58,9 @@ import { ThreadDiscoverPeek } from '@/features/home/thread-discover-peek';
 import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import { ThreadFoldLink } from '@/features/home/thread-fold-button';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import {
+  catchUpAudienceSource,
   catchUpChipVisible,
   catchUpRootTextLength,
   catchUpTextBearingReplyCount,
@@ -122,7 +124,17 @@ import {
   useQuotedPosts,
 } from '@/hooks/use-quoted-posts';
 import { collectRelationTargetAccountIds } from '@/lib/post-relation';
-import { postQuotesPath } from '@/lib/post-routes';
+import {
+  catchUpThreadRef,
+  catchUpThreadRefReady,
+  foldedCiteFocusHref,
+  parentPostRefFromReply,
+} from '@/lib/discover-moving';
+import {
+  appendThreadFocusReply,
+  postQuotesPath,
+  postThreadPath,
+} from '@/lib/post-routes';
 import {
   resolveThreadShareRow,
   threadShareRowHref,
@@ -138,6 +150,7 @@ import {
 } from '@/features/guilds/use-guild-thread-data';
 import {
   buildReplyRows,
+  foldedReplyForFocus,
   leafThreadNode,
   threadReplyRowKey,
   threadRootContinued,
@@ -361,6 +374,11 @@ export function LiveGuildPostPanel({
   const resolveFocusRowKeyRef = useRef<(postId: string) => string | null>(
     () => null
   );
+  const resolveFoldedFocusPostRef = useRef<(postId: string) => PostRow | null>(
+    () => null
+  );
+  const openFoldedFocusRef = useRef<(post: PostRow) => boolean>(() => false);
+  const { openPostThread } = usePostThreadLayer();
   // Quotes read newest-first — your fresh quote leads the list.
   const quotes = useMemo(
     () => [
@@ -508,6 +526,9 @@ export function LiveGuildPostPanel({
       resolveFocusRowKey: (postId) => resolveFocusRowKeyRef.current(postId),
       revealRow: (key) => revealReplyRowRef.current(key),
       releaseLandSeatGuard: releaseSeatGuard,
+      resolveFoldedFocusPost: (postId) =>
+        resolveFoldedFocusPostRef.current(postId),
+      openFoldedFocus: (post) => openFoldedFocusRef.current(post),
     }
   );
   const permalinkReady = threadCoverReady({
@@ -518,16 +539,36 @@ export function LiveGuildPostPanel({
   });
   const textBearingReplyCount = catchUpTextBearingReplyCount(replyPosts);
   const rootTextLength = catchUpRootTextLength(conversation.root?.value);
-  const showCatchUp = catchUpChipVisible({
-    mediaDrawer: hideRootMedia,
-    ready: permalinkReady && loadState === 'ready',
-    post: conversation.root,
-    textBearingReplyCount,
-    rootTextLength,
+  const ancestorTop = useMemo(() => {
+    const top = ancestorChain[0];
+    if (!top) return null;
+    return { author: top.accountId, postId: top.postId };
+  }, [ancestorChain]);
+  const catchUpRef = useMemo(
+    () => catchUpThreadRef(conversation.root, { author, postId }, ancestorTop),
+    [conversation.root, author, postId, ancestorTop]
+  );
+  const catchUpReady = catchUpThreadRefReady(conversation.root, {
+    ancestorsReady,
+    hasAncestorTop: Boolean(ancestorTop),
   });
+  const catchUpAudiencePost = useMemo(
+    () => catchUpAudienceSource(conversation.root, ancestorChain),
+    [conversation.root, ancestorChain]
+  );
+  const showCatchUp =
+    catchUpReady &&
+    catchUpChipVisible({
+      mediaDrawer: hideRootMedia,
+      ready: permalinkReady && loadState === 'ready',
+      post: catchUpAudiencePost,
+      textBearingReplyCount,
+      rootTextLength,
+      guildMember: viewerAccessResolved && viewerAccess.isMember,
+    });
   const catchUp = useThreadCatchUp({
-    author,
-    postId,
+    author: catchUpRef.author,
+    postId: catchUpRef.postId,
     enabled: showCatchUp,
     viewerAccountId: accountId,
     onOpen: releaseSeatGuard,
@@ -638,6 +679,9 @@ export function LiveGuildPostPanel({
   });
   revealReplyRowRef.current = revealReplyRow;
   resolveFocusRowKeyRef.current = (pendingId: string) => {
+    if (conversation.root?.postId === pendingId) {
+      return postKey(conversation.root);
+    }
     for (let index = 0; index < sortedReplyRows.length; index += 1) {
       const row = sortedReplyRows[index]!;
       if (row.kind === 'post' && row.post.postId === pendingId) {
@@ -645,6 +689,28 @@ export function LiveGuildPostPanel({
       }
     }
     return null;
+  };
+  resolveFoldedFocusPostRef.current = (pendingId: string) =>
+    foldedReplyForFocus(sortedReplyRows, pendingId);
+  openFoldedFocusRef.current = (post: PostRow) => {
+    const withGroup = { ...post, groupId: post.groupId ?? groupId };
+    const href = foldedCiteFocusHref(withGroup, postId);
+    const parent = parentPostRefFromReply(withGroup);
+    const seedSelf = !parent || parent.postId === postId;
+    const painted =
+      parent && !seedSelf
+        ? sortedReplyRows.find(
+            (row) => row.kind === 'post' && row.post.postId === parent.postId
+          )
+        : null;
+    const root = seedSelf
+      ? post
+      : painted?.kind === 'post'
+        ? painted.post
+        : null;
+    if (openPostThread({ href, root, context: sheetContext })) return true;
+    router.push(href);
+    return true;
   };
 
   useEffect(() => {
@@ -1176,14 +1242,17 @@ export function LiveGuildPostPanel({
     setCiteNote(null);
     lastCiteRef.current = bullet;
     releaseSeatGuard();
-    const paintedReplyIds = replyRows.flatMap((row) =>
-      row.kind === 'post' ? [row.post.postId] : []
+    // Painted + folded — folded cites open the parent (same as Talked about).
+    const focusableReplyIds = replyRows.flatMap((row) =>
+      row.kind === 'post'
+        ? [row.post.postId]
+        : row.hidden.map((post) => post.postId)
     );
     if (
       !citeNeedsPaging({
         replyId: bullet.replyId,
         openedPostId: postId,
-        paintedReplyIds,
+        paintedReplyIds: focusableReplyIds,
       })
     ) {
       threadFocus.requestFocus({
@@ -1210,12 +1279,21 @@ export function LiveGuildPostPanel({
           setCiteNote('error');
           return;
         }
-        if (result.status === 'unreachable') {
-          setCiteNote('unreachable');
-          return;
-        }
-        if (result.status === 'missing') {
-          setCiteNote('unavailable');
+        if (
+          result.status === 'unreachable' ||
+          result.status === 'missing'
+        ) {
+          const href = appendThreadFocusReply(
+            postThreadPath({
+              accountId: bullet.author,
+              postId: bullet.replyId,
+              groupId: conversation.root?.groupId ?? groupId,
+            }),
+            bullet.replyId
+          );
+          if (!openPostThread({ href, context: sheetContext })) {
+            router.push(href);
+          }
           return;
         }
         if (result.status === 'expanded') {

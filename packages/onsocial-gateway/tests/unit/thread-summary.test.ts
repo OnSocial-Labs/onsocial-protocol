@@ -9,6 +9,7 @@ import {
   buildSummaryMessages,
   contentPostPath,
   isPublicPersonalPost,
+  isMemberReadableThreadPost,
   isPublicThreadPost,
   parseContentPostPath,
   parseSummaryBullets,
@@ -101,6 +102,33 @@ describe('public personal posts', () => {
         isGroupContent: true,
         groupId: 'dao',
         audiences: '|members|',
+      })
+    ).toBe(false);
+    expect(
+      isMemberReadableThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|members|',
+      })
+    ).toBe(true);
+    expect(
+      isMemberReadableThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|public|members|',
+      })
+    ).toBe(true);
+    expect(
+      isMemberReadableThreadPost({
+        isGroupContent: false,
+        audiences: '|members|',
+      })
+    ).toBe(false);
+    expect(
+      isMemberReadableThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|standing|',
       })
     ).toBe(false);
     expect(contentPostPath('alice.near', 'p1', 'dao')).toBe(
@@ -926,6 +954,51 @@ describe('thread summary cache', () => {
     expect(second.bullets).toEqual(first.bullets);
     expect(second.replyCount).toBe(1);
     expect(near.calls).toBe(1);
+  });
+
+  it('does not share a members summary cache hit with the public partition', async () => {
+    const cache = new ThreadSummaryCache();
+    const near = clientReturning([
+      JSON.stringify({
+        bullets: [{ text: 'Members plan the drop.', replyId: 'r1' }],
+      }),
+      JSON.stringify({
+        bullets: [{ text: 'Public plan differs.', replyId: 'r1' }],
+      }),
+    ]);
+    const memberLoad = async () => ({
+      kind: 'ok' as const,
+      root,
+      replies: [
+        post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+      ],
+      cachePartition: 'member:bob.near',
+    });
+    const publicLoad = async () => ({
+      kind: 'ok' as const,
+      root,
+      replies: [
+        post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+      ],
+      cachePartition: 'public',
+    });
+    const member = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread: memberLoad,
+      cache,
+    });
+    const pub = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread: publicLoad,
+      cache,
+    });
+    expect(member.outcome).toBe('ok');
+    expect(pub.outcome).toBe('ok');
+    expect(member.bullets[0]?.text).toBe('Members plan the drop.');
+    expect(pub.bullets[0]?.text).toBe('Public plan differs.');
+    expect(near.calls).toBe(2);
   });
 
   it('does not cache an empty summary so a later ask can recover', async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import { postKey } from '@/lib/post-display';
 import {
+  foldedReplyForFocus,
   threadReplyRowKey,
   threadRootContinued,
   type ThreadReplyRow,
@@ -49,5 +50,32 @@ describe('threadRootContinued', () => {
     expect(threadRootContinued('a.near', [reply('b.near')])).toBe(false);
     expect(threadRootContinued('a.near', [])).toBe(false);
     expect(threadRootContinued(undefined, [reply('a.near')])).toBe(false);
+  });
+});
+
+describe('foldedReplyForFocus', () => {
+  it('returns a reply hidden behind a fold coil', () => {
+    const deep = post('cara.near', 'nested');
+    const rows: ThreadReplyRow[] = [
+      {
+        kind: 'post',
+        post: post('bob.near', 'branch'),
+        connectedToPrevious: false,
+      },
+      {
+        kind: 'post',
+        post: post('alice.near', 'first'),
+        connectedToPrevious: true,
+      },
+      {
+        kind: 'more',
+        branchKey: 'bob.near:branch',
+        hiddenCount: 1,
+        hidden: [deep],
+      },
+    ];
+    expect(foldedReplyForFocus(rows, 'nested')).toEqual(deep);
+    expect(foldedReplyForFocus(rows, 'branch')).toBeNull();
+    expect(foldedReplyForFocus(rows, 'gone')).toBeNull();
   });
 });

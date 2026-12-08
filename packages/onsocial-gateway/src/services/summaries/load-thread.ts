@@ -2,12 +2,15 @@ import { config } from '../../config/index.js';
 import {
   THREAD_SUMMARY_REPLY_CAP,
   contentPostPath,
+  isMemberReadableThreadPost,
   isPublicThreadPost,
   parseContentPostPath,
   postTextFromValue,
   type LoadedThread,
   type SummarySourcePost,
 } from './thread-summary.js';
+
+type ThreadVisibility = (post: SummarySourcePost) => boolean;
 
 const ANCESTOR_LIMIT = 8;
 
@@ -195,18 +198,59 @@ function toSource(row: HasuraPostRow): SummarySourcePost {
   };
 }
 
+async function isGroupMember(
+  groupId: string,
+  memberId: string
+): Promise<boolean> {
+  const data = await hasura<{
+    groupMembersCurrent?: Array<{ memberId?: string | null }>;
+  }>(
+    `query SummaryGroupMember($groupId: String!, $memberId: String!) {
+      groupMembersCurrent(
+        where: {
+          groupId: { _eq: $groupId }
+          memberId: { _eq: $memberId }
+        }
+        limit: 1
+      ) {
+        memberId
+      }
+    }`,
+    { groupId, memberId }
+  );
+  const row = data.groupMembersCurrent?.[0];
+  return Boolean(row?.memberId?.trim());
+}
+
 /**
- * Load the opened post and prove the chain is a public thread (personal or
- * guild). Replies are the newest page, newest first. Non-public replies drop.
+ * Load the opened post for Catch me up.
+ * Public threads: no viewer required.
+ * Guild `|members|` threads: trusted viewer must be a group member.
  */
-export async function loadPublicThread(
+export async function loadSummaryThread(
   author: string,
-  postId: string
+  postId: string,
+  viewer: string | null
 ): Promise<LoadedThread> {
   const rootRow = await loadPost(author, postId);
   if (!rootRow?.postId || !rootRow.accountId) return { kind: 'missing' };
   const root = toSource(rootRow);
-  if (!isPublicThreadPost(root)) return { kind: 'not_public' };
+
+  const rootPublic = isPublicThreadPost(root);
+  const rootMemberReadable = isMemberReadableThreadPost(root);
+  if (!rootPublic && !rootMemberReadable) return { kind: 'not_public' };
+
+  let cachePartition = 'public';
+  let visible: ThreadVisibility = isPublicThreadPost;
+
+  if (!rootPublic) {
+    const groupId = root.groupId?.trim() ?? '';
+    const member = viewer?.trim().toLowerCase() ?? '';
+    if (!groupId || !member) return { kind: 'not_public' };
+    if (!(await isGroupMember(groupId, member))) return { kind: 'not_public' };
+    cachePartition = `member:${member}`;
+    visible = isMemberReadableThreadPost;
+  }
 
   const rootPath = contentPostPath(author, postId, root.groupId);
   const seen = new Set<string>([rootPath]);
@@ -219,14 +263,13 @@ export async function loadPublicThread(
     const ancestor = await loadPost(ref.accountId, ref.postId);
     if (!ancestor) return { kind: 'not_public' };
     const source = toSource(ancestor);
-    if (!isPublicThreadPost(source)) return { kind: 'not_public' };
+    if (!visible(source)) return { kind: 'not_public' };
     parentPath = source.parentPath?.trim() ?? '';
   }
   if (parentPath) return { kind: 'not_public' };
 
   // One past the cap so a full page means the thread is longer than the cap.
   // Descendants of the opened post: its replies, then replies to those.
-  // root_path is the thread top, so it misses a post opened in the middle.
   const limit =
     (config.threadSummaryMaxReplies || THREAD_SUMMARY_REPLY_CAP) + 1;
   const replyRows = await loadDescendantReplyRows(
@@ -263,9 +306,17 @@ export async function loadPublicThread(
       audiences: row.audiences,
       parentPath: row.parentPath ?? reply.parentPath,
     };
-    if (!isPublicThreadPost(checked)) continue;
+    if (!visible(checked)) continue;
     replies.push(checked);
   }
 
-  return { kind: 'ok', root, replies };
+  return { kind: 'ok', root, replies, cachePartition };
+}
+
+/** Public-only load (no viewer). Prefer {@link loadSummaryThread}. */
+export async function loadPublicThread(
+  author: string,
+  postId: string
+): Promise<LoadedThread> {
+  return loadSummaryThread(author, postId, null);
 }

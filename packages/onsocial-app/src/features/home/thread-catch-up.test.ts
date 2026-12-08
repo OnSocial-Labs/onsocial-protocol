@@ -18,12 +18,14 @@ import {
   THREAD_CATCH_UP_ERROR,
   THREAD_CATCH_UP_LOADING,
   THREAD_CATCH_UP_POST_SCOPE,
+  catchUpAudienceSource,
   catchUpChipVisible,
   catchUpCoverageLabel,
   catchUpScopeLabel,
   catchUpUsesPostSummary,
   citeNeedsPaging,
   expandRepliesToTarget,
+  isCatchUpEligibleRoot,
   readCatchUpBullets,
   requestThreadSummary,
   type ThreadCatchUpBullet,
@@ -94,6 +96,67 @@ afterEach(() => {
 });
 
 describe('catch up visibility', () => {
+  it('hides members guild Catch me up until the viewer is a member', () => {
+    const membersRoom = {
+      audiences: '|members|',
+      groupId: 'social-rebels-1',
+      isGroupContent: true,
+    };
+    expect(isCatchUpEligibleRoot(membersRoom)).toBe(false);
+    expect(isCatchUpEligibleRoot(membersRoom, { guildMember: true })).toBe(
+      true
+    );
+    expect(
+      isCatchUpEligibleRoot({
+        audiences: '',
+        groupId: 'social-rebels-1',
+        isGroupContent: true,
+      })
+    ).toBe(false);
+    expect(
+      isCatchUpEligibleRoot({
+        audiences: null as unknown as string,
+        groupId: 'social-rebels-1',
+        isGroupContent: true,
+      })
+    ).toBe(false);
+    expect(
+      isCatchUpEligibleRoot({
+        audiences: '|public|',
+        groupId: 'social-rebels-1',
+        isGroupContent: true,
+      })
+    ).toBe(true);
+    const midWithMembersTip = catchUpAudienceSource(
+      {
+        audiences: '',
+        groupId: 'social-rebels-1',
+        isGroupContent: true,
+      },
+      [membersRoom]
+    );
+    expect(midWithMembersTip?.audiences).toBe('|members|');
+    expect(
+      catchUpChipVisible({
+        mediaDrawer: false,
+        ready: true,
+        post: midWithMembersTip,
+        textBearingReplyCount: 2,
+        rootTextLength: 0,
+      })
+    ).toBe(false);
+    expect(
+      catchUpChipVisible({
+        mediaDrawer: false,
+        ready: true,
+        post: midWithMembersTip,
+        textBearingReplyCount: 2,
+        rootTextLength: 0,
+        guildMember: true,
+      })
+    ).toBe(true);
+  });
+
   it('shows the chip for public personal and guild threads with text', () => {
     expect(
       catchUpChipVisible({

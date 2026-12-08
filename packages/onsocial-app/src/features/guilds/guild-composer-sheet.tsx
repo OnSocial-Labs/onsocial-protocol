@@ -29,8 +29,6 @@ import {
   OsPageSheet,
   PlusCircleFillIcon,
   PlusCircleIcon,
-  StarsAFillIcon,
-  StarsAIcon,
   StarsCFillIcon,
   StarsCIcon,
   osFieldBorderedClassName,
@@ -43,9 +41,9 @@ import { composerCommitCopy } from '@/features/guilds/composer-commit-copy';
 import { ThreadRail } from '@/features/home/thread-rail';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useViewerProfileShellContext } from '@/contexts/viewer-profile-shell-context';
+import { ComposeCraftTool } from '@/components/os/compose-craft-tool';
 import { useComposerTighten } from '@/hooks/use-composer-tighten';
 import { useViewerWalletMoodVars } from '@/hooks/use-viewer-wallet-mood-vars';
-import { writeDockTightenAriaLabel } from '@/lib/os-write-dock-tighten';
 import {
   pageContentDrawerPanelStyle,
   portfolioMoodShellStyle,
@@ -1265,6 +1263,8 @@ export function ComposerSheet({
         muted={canComposeThread && threadBeats.length > 1 && !focused}
         focused={focused}
         pending={pending}
+        craftPending={focused && tighten.busy}
+        craftPendingMode={focused ? tighten.pendingMode : null}
         canComposeThread={canComposeThread}
         beatCount={threadBeats.length}
         showDestinationMenus={showDestinationMenus}
@@ -1577,29 +1577,14 @@ export function ComposerSheet({
             {showProgress ? progressLabel : '\u00a0'}
           </span>
           <ComposerToolSlot open={tighten.show}>
-            <button
-              type="button"
-              className={`guild-composer-tool guild-composer-tool--tighten${
-                tighten.phase === 'applied' || tighten.busy
-                  ? ' is-active is-applied'
-                  : ''
-              }${tighten.busy ? ' is-pending' : ''}`}
-              disabled={pending || tighten.busy || !tighten.show}
-              title={writeDockTightenAriaLabel(tighten.phase)}
-              aria-label={writeDockTightenAriaLabel(tighten.phase)}
-              aria-busy={tighten.busy || undefined}
-              aria-pressed={tighten.phase === 'applied'}
-              onClick={() => {
-                if (pending || tighten.busy) return;
-                tighten.onToggle();
-              }}
-            >
-              {tighten.phase === 'applied' || tighten.busy ? (
-                <StarsAFillIcon className="guild-composer-tool-icon" />
-              ) : (
-                <StarsAIcon className="guild-composer-tool-icon" />
-              )}
-            </button>
+            <ComposeCraftTool
+              phase={tighten.phase}
+              pendingMode={tighten.pendingMode}
+              busy={tighten.busy}
+              disabled={pending || !tighten.show}
+              onToggle={tighten.onToggle}
+              onCraft={tighten.onCraft}
+            />
           </ComposerToolSlot>
         </div>
       </div>

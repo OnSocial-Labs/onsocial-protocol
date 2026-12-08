@@ -4,7 +4,7 @@ import { config } from '../config/index.js';
 import { logger } from '../logger.js';
 import { rateLimitMiddleware } from '../middleware/index.js';
 import { createNearAiClient } from '../services/summaries/near-ai.js';
-import { loadPublicThread } from '../services/summaries/load-thread.js';
+import { loadSummaryThread } from '../services/summaries/load-thread.js';
 import { threadSummaryCache } from '../services/summaries/thread-summary-cache.js';
 import {
   summarizeThread,
@@ -12,6 +12,7 @@ import {
 } from '../services/summaries/thread-summary.js';
 import {
   normalizeTightenInput,
+  normalizeTightenMode,
   tightenDraft,
   type TightenDraftResult,
 } from '../services/summaries/tighten-draft.js';
@@ -123,7 +124,7 @@ summariesRouter.post('/thread', async (req: Request, res: Response) => {
     maxReplies: config.threadSummaryMaxReplies,
     maxChars: config.threadSummaryMaxChars,
     client: createNearAiClient(),
-    loadThread: () => loadPublicThread(ref.author, ref.postId),
+    loadThread: () => loadSummaryThread(ref.author, ref.postId, wallet),
     cache: threadSummaryCache,
   });
 
@@ -147,10 +148,15 @@ summariesRouter.post('/thread', async (req: Request, res: Response) => {
   });
 });
 
-function logTighten(wallet: string | null, result: TightenDraftResult): void {
+function logTighten(
+  wallet: string | null,
+  mode: string,
+  result: TightenDraftResult
+): void {
   logger.info(
     {
       wallet,
+      mode,
       inferenceId: result.inferenceId,
       model: result.model,
       latencyMs: result.latencyMs,
@@ -166,11 +172,12 @@ function logTighten(wallet: string | null, result: TightenDraftResult): void {
 summariesRouter.post('/tighten', async (req: Request, res: Response) => {
   if (!requireSummaryServiceKey(req, res)) return;
   const wallet = trustedSummaryViewer(req);
-  const draft = normalizeTightenInput(
+  const body =
     req.body && typeof req.body === 'object'
-      ? (req.body as { text?: unknown }).text
-      : null
-  );
+      ? (req.body as { text?: unknown; mode?: unknown })
+      : null;
+  const draft = normalizeTightenInput(body?.text ?? null);
+  const mode = normalizeTightenMode(body?.mode);
   if (!draft) {
     res.status(400).json({
       error: 'text is required',
@@ -183,9 +190,10 @@ summariesRouter.post('/tighten', async (req: Request, res: Response) => {
     apiKey: config.nearAiApiKey,
     model: config.nearAiModel,
     client: createNearAiClient(),
+    mode,
   });
 
-  logTighten(wallet, result);
+  logTighten(wallet, mode, result);
   res.set('Cache-Control', 'no-store');
 
   if (result.status === 200 && result.text) {
@@ -193,11 +201,22 @@ summariesRouter.post('/tighten', async (req: Request, res: Response) => {
     return;
   }
 
+  const unavailable =
+    mode === 'sharpen'
+      ? 'Sharpen is unavailable'
+      : mode === 'clarify'
+        ? 'Clarify is unavailable'
+        : 'Tighten is unavailable';
+  const failed =
+    mode === 'sharpen'
+      ? "Couldn't sharpen right now"
+      : mode === 'clarify'
+        ? "Couldn't clarify right now"
+        : "Couldn't tighten right now";
+
   res.status(result.status).json({
     error:
-      result.code === 'tighten_unavailable'
-        ? 'Tighten is unavailable'
-        : "Couldn't tighten right now",
+      result.code === 'tighten_unavailable' ? unavailable : failed,
     code: result.code,
   });
 });
