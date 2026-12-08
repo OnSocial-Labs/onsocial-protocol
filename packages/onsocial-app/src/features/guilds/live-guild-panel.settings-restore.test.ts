@@ -205,11 +205,15 @@ vi.mock('@/components/providers/os-face-leave-provider', () => ({
   useOsInAppPop: () => harness.popInApp,
 }));
 
-vi.mock('@onsocial/sdk', () => ({
-  postContentPath: () => '',
-  normalizeAudiences: (value: unknown) => value,
-  OnSocial: class OnSocial {},
-}));
+vi.mock('@onsocial/sdk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@onsocial/sdk')>();
+  return {
+    ...actual,
+    postContentPath: () => '',
+    normalizeAudiences: (value: unknown) => value,
+    OnSocial: class OnSocial {},
+  };
+});
 
 vi.mock('@onsocial/ui', () => {
   const Icon = () => null;

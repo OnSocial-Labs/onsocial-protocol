@@ -150,7 +150,9 @@ describe('remaining place reads', () => {
     expect(sheet).not.toContain('BookReaderShareAction');
     expect(sheet).not.toContain('bookReaderSharePath');
     expect(sheet).not.toContain('ShareIcon');
-    expect(sheet).not.toMatch(/\bactions=\{/);
+    expect(sheet).toContain('useArticleReaderCatchUp');
+    expect(sheet).toContain('actions={readerCatchUp.chip}');
+    expect(sheet).toContain('readerCatchUp.panel');
     expect(layer).not.toContain('tokenId={layer.tokenId}');
     expect(layer).not.toContain('editionToken?: string | null');
   });
