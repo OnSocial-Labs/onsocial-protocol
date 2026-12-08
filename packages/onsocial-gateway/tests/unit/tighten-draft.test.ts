@@ -37,17 +37,25 @@ describe('craftSystemPrompt', () => {
 });
 
 describe('TIGHTEN_SYSTEM_PROMPT', () => {
-  it('locks a lean shorten-only job with shared guardrails', () => {
+  it('locks a lean shorten job with shared rails that allow wording edits', () => {
     expect(TIGHTEN_SYSTEM_PROMPT).toContain(
-      'Make it shorter without losing meaning'
+      'Make it shorter and cleaner'
     );
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Cut filler, repetition');
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Do not rewrite for bite');
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Never translate');
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain('@handles');
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Never use em dashes');
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Cut filler and repetition');
     expect(TIGHTEN_SYSTEM_PROMPT).toContain(
-      'Prefer a useful small edit for this job'
+      'Fix obvious typos/grammar only as needed while cutting'
+    );
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Do not add punch or new ideas');
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
+      'same voice, language, intent, and claims'
+    );
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
+      'You may change wording to do this job'
+    );
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain('@handles');
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain('no em dashes');
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
+      'Make a useful edit for this job'
     );
   });
 });
@@ -55,26 +63,30 @@ describe('TIGHTEN_SYSTEM_PROMPT', () => {
 describe('SHARPEN_SYSTEM_PROMPT', () => {
   it('locks a lean hit-harder job without inventing claims', () => {
     expect(SHARPEN_SYSTEM_PROMPT).toContain('Make it hit harder');
-    expect(SHARPEN_SYSTEM_PROMPT).toContain('stronger word choice and rhythm');
+    expect(SHARPEN_SYSTEM_PROMPT).toContain('stronger words and rhythm');
+    expect(SHARPEN_SYSTEM_PROMPT).toContain('Keep the same claims');
+    expect(SHARPEN_SYSTEM_PROMPT).toContain('Do not invent');
+    expect(SHARPEN_SYSTEM_PROMPT).toContain('Do not only shorten');
     expect(SHARPEN_SYSTEM_PROMPT).toContain(
-      'do not invent or strengthen claims'
+      'Do not turn muddle into a different message'
     );
-    expect(SHARPEN_SYSTEM_PROMPT).toContain('Do not trim for brevity alone');
-    expect(SHARPEN_SYSTEM_PROMPT).toContain('Do not untangle muddled meaning');
-    expect(SHARPEN_SYSTEM_PROMPT).toContain('Never use em dashes');
+    expect(SHARPEN_SYSTEM_PROMPT).toContain('no em dashes');
   });
 });
 
 describe('CLARIFY_SYSTEM_PROMPT', () => {
-  it('locks a lean sense-repair job without bite or append notes', () => {
-    expect(CLARIFY_SYSTEM_PROMPT).toContain('Make the message easy to follow');
-    expect(CLARIFY_SYSTEM_PROMPT).toContain('Untangle unclear or broken lines');
-    expect(CLARIFY_SYSTEM_PROMPT).toContain('Do not cut for brevity');
-    expect(CLARIFY_SYSTEM_PROMPT).toContain('Do not add bite');
+  it('locks a lean clarity job that may rephrase without adding punch', () => {
+    expect(CLARIFY_SYSTEM_PROMPT).toContain('Make it easy to follow');
+    expect(CLARIFY_SYSTEM_PROMPT).toContain('Untangle unclear lines');
     expect(CLARIFY_SYSTEM_PROMPT).toContain(
-      'Do not append notes after the post'
+      'fix typos/grammar that hurt reading'
     );
-    expect(CLARIFY_SYSTEM_PROMPT).toContain('Never use em dashes');
+    expect(CLARIFY_SYSTEM_PROMPT).toContain('You may rephrase for clarity');
+    expect(CLARIFY_SYSTEM_PROMPT).toContain(
+      'Do not shorten for its own sake'
+    );
+    expect(CLARIFY_SYSTEM_PROMPT).toContain('Do not add punch');
+    expect(CLARIFY_SYSTEM_PROMPT).toContain('no em dashes');
   });
 });
 
