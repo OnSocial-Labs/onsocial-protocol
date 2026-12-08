@@ -35,7 +35,10 @@ test.describe('compose craft fan', () => {
     await expect(fan.getByRole('menuitem', { name: 'Sharpen' })).toBeVisible();
     await expect(fan.getByRole('menuitem', { name: 'Tighten' })).toBeVisible();
 
-    const tools = page.getByRole('group', { name: 'Add to post' });
+    const tools = page.getByRole('group', {
+      name: 'Add to post',
+      includeHidden: true,
+    });
     await expect(tools).toHaveCSS('visibility', 'hidden');
     await expect(tools).toHaveCSS('opacity', '0');
 
