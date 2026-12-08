@@ -289,26 +289,29 @@ test.describe('guild page', () => {
       chipGap
     );
     await expect(page.locator('.guild-hero-actions')).toHaveCSS('gap', chipGap);
-    const restColor = await leaveIcon.evaluate(
-      (node) => getComputedStyle(node).color
+    const leaveGlyph = leaveIcon.locator('.glass-sheet-close-icon');
+    /* Mute lives on the glyph (opacity), not button color — hover raises it. */
+    const restOpacity = await leaveGlyph.evaluate((node) =>
+      Number(getComputedStyle(node).opacity)
     );
-    const alpha = (value: string) =>
-      Number(value.match(/[\d.]+(?=\))/)?.[0] ?? 0);
     await leaveIcon.hover();
     await expect
       .poll(async () =>
-        alpha(await leaveIcon.evaluate((node) => getComputedStyle(node).color))
+        Number(
+          await leaveGlyph.evaluate((node) => getComputedStyle(node).opacity)
+        )
       )
-      .toBeGreaterThan(alpha(restColor));
+      .toBeGreaterThan(restOpacity);
     const hoverFill = await leaveIcon.evaluate(
       (node) => getComputedStyle(node).backgroundColor
     );
+    const alpha = (value: string) =>
+      Number(value.match(/[\d.]+(?=\))/)?.[0] ?? 0);
     expect(alpha(hoverFill)).toBe(0);
     await expect(leaveIcon).toHaveCSS('cursor', 'pointer');
     await leaveIcon.evaluate((node) => node.classList.add('is-pending'));
     await expect(leaveIcon).toHaveCSS('cursor', 'progress');
     await leaveIcon.evaluate((node) => node.classList.remove('is-pending'));
-    const leaveGlyph = leaveIcon.locator('.glass-sheet-close-icon');
     /* --os-chrome-glyph-size 1.5rem */
     await expect(leaveGlyph).toHaveCSS('width', '24px');
     await expect(leaveGlyph).toHaveCSS('height', '24px');
