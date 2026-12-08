@@ -21,6 +21,7 @@ import {
   catchUpAudienceSource,
   catchUpChipVisible,
   catchUpCoverageLabel,
+  catchUpMentionAccountIds,
   catchUpScopeLabel,
   catchUpUsesPostSummary,
   citeNeedsPaging,
@@ -32,6 +33,7 @@ import {
 } from '@/features/home/thread-catch-up';
 import {
   THREAD_CATCH_UP_CHIP_CLASS,
+  CatchUpBulletText,
   ThreadCatchUpChip,
   ThreadCatchUpHeaderHost,
   ThreadCatchUpHeaderSlot,
@@ -50,10 +52,11 @@ type RequestThreadSummary = (
   | { ok: false }
 >;
 
-const { requestThreadSummaryState } = vi.hoisted(() => ({
+const { requestThreadSummaryState, openPersonPeek } = vi.hoisted(() => ({
   requestThreadSummaryState: {
     actual: null as null | RequestThreadSummary,
   },
+  openPersonPeek: vi.fn(),
 }));
 
 vi.mock('@/features/home/thread-catch-up', async (importOriginal) => {
@@ -65,6 +68,15 @@ vi.mock('@/features/home/thread-catch-up', async (importOriginal) => {
     requestThreadSummary: vi.fn(actual.requestThreadSummary),
   };
 });
+
+vi.mock('@/components/profile/person-peek-host', () => ({
+  usePersonPeek: () => ({
+    openPersonPeek,
+    closePersonPeek: () => undefined,
+  }),
+  usePersonPeekPress: () => ({}),
+  PersonPeekHost: ({ children }: { children: unknown }) => children,
+}));
 
 const publicPost = {
   isGroupContent: false,
@@ -599,6 +611,50 @@ describe('ThreadCatchUpPanel', () => {
     expect(onError).toHaveBeenCalledWith(THREAD_CATCH_UP_ERROR);
     expect(result.current.open).toBe(false);
     expect(result.current.phase).toBe('loading');
+  });
+
+  it('collects @mention account ids from bullet prose', () => {
+    expect(
+      catchUpMentionAccountIds([
+        'Green agreed with @bob.near on Friday.',
+        '@bob.near and @cara.near disagreed.',
+        'No handles here.',
+      ])
+    ).toEqual(['bob.near', 'cara.near']);
+  });
+
+  it('renders bullet @mentions as display names with id fallback', () => {
+    render(
+      createElement(CatchUpBulletText, {
+        text: '@bob.near pushed back on @mira.near today.',
+        profiles: {
+          'bob.near': { displayName: 'Robert' },
+        },
+      })
+    );
+    expect(screen.getByRole('button', { name: 'Robert' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mira' })).toBeTruthy();
+  });
+
+  it('opens PersonPeek when a bullet @mention is tapped', () => {
+    openPersonPeek.mockClear();
+    render(
+      createElement(CatchUpBulletText, {
+        text: '@bob.near pushed back.',
+        profiles: {
+          'bob.near': {
+            displayName: 'Robert',
+            avatarUrl: 'https://cdn.example/bob.png',
+          },
+        },
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Robert' }));
+    expect(openPersonPeek).toHaveBeenCalledWith({
+      accountId: 'bob.near',
+      name: 'Robert',
+      avatarUrl: 'https://cdn.example/bob.png',
+    });
   });
 
   it('renders at most three bullets with an avatar, name, and cite chip', () => {

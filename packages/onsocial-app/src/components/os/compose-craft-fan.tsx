@@ -7,13 +7,13 @@ import {
 
 interface ComposeCraftFanProps {
   id: string;
-  /** Dock blooms into the draft; composer sits in-flow left of Stars. */
+  /** Dock blooms into the draft; composer overlays left of Stars. */
   placement: 'dock' | 'composer';
   onPick: (mode: WriteDockCraftMode) => void;
 }
 
 /** Tighten stays next to Stars — composer mirrors dock order. */
-const CRAFT_FAN_MODES: Record<
+export const COMPOSE_CRAFT_FAN_MODES: Record<
   ComposeCraftFanProps['placement'],
   readonly WriteDockCraftMode[]
 > = {
@@ -21,7 +21,7 @@ const CRAFT_FAN_MODES: Record<
   composer: ['clarify', 'sharpen', 'tighten'],
 };
 
-/** Shared craft pills — bloom beside Stars in compose chrome. */
+/** Shared craft plate — bloom beside Stars; exclusive chrome hides the row. */
 export function ComposeCraftFan({
   id,
   placement,
@@ -34,7 +34,7 @@ export function ComposeCraftFan({
       role="menu"
       aria-label="Craft"
     >
-      {CRAFT_FAN_MODES[placement].map((mode) => (
+      {COMPOSE_CRAFT_FAN_MODES[placement].map((mode) => (
         <button
           key={mode}
           type="button"

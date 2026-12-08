@@ -15,8 +15,10 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { OsChromeWhisper } from '@/components/chrome/os-chrome-whisper';
+import { usePersonPeek } from '@/components/profile/person-peek-host';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { displayName } from '@/lib/profile-display';
+import { splitPostRichText } from '@/features/home/post-rich-segments';
 import {
   OsSheetAction,
   OsSheetActions,
@@ -47,6 +49,50 @@ export interface ThreadCatchUpProfile {
 }
 
 export type ThreadCatchUpPhase = 'loading' | 'ready';
+
+/** Bullet prose — @mentions resolve to display names; tap opens PersonPeek. */
+export function CatchUpBulletText({
+  text,
+  profiles,
+}: {
+  text: string;
+  profiles?: Readonly<Record<string, ThreadCatchUpProfile | undefined>>;
+}) {
+  const { openPersonPeek } = usePersonPeek();
+  return (
+    <>
+      {splitPostRichText(text).map((segment, index) => {
+        if (segment.type === 'mention') {
+          const accountId = segment.accountId.trim() || segment.value.slice(1);
+          const profile = profiles?.[accountId];
+          const label = displayName(accountId, profile?.displayName);
+          return (
+            <button
+              key={`m-${index}`}
+              type="button"
+              className="os-mention"
+              onClick={(event) => {
+                event.stopPropagation();
+                openPersonPeek({
+                  accountId,
+                  name: profile?.displayName,
+                  avatarUrl: profile?.avatarUrl,
+                });
+              }}
+            >
+              {label}
+            </button>
+          );
+        }
+        if (segment.type === 'text') {
+          return <span key={`t-${index}`}>{segment.value}</span>;
+        }
+        // Catch me up prompt bans hashtags/urls/tickers — keep tokens readable.
+        return <span key={`x-${index}`}>{segment.value}</span>;
+      })}
+    </>
+  );
+}
 
 const SWIPE_UP_PX = 48;
 
@@ -452,7 +498,10 @@ export function ThreadCatchUpPanel({
                           </span>
                         </span>
                         <span className="thread-catch-up-text">
-                          {bullet.text}
+                          <CatchUpBulletText
+                            text={bullet.text}
+                            profiles={profiles}
+                          />
                         </span>
                       </li>
                     );

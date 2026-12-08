@@ -40581,10 +40581,9 @@ a.os-surface-row,
     justify-content: center;
   }
 
-  /* Composer fan is in-flow — expand the Stars seat, don’t overlay the counter. */
+  /* Fan plate overlays left of Stars — seat size stays fixed (no CLS). */
   .guild-composer-craft-wrap.is-fan-open {
     z-index: 3;
-    gap: 0.25rem;
   }
 
   .guild-composer-toolbar-end:has(.guild-composer-craft-wrap.is-fan-open)
@@ -40592,11 +40591,18 @@ a.os-surface-row,
     overflow: visible;
   }
 
-  /* Choice strip owns the end — rest the counter until a pick or dismiss. */
-  .guild-composer-toolbar-end:has(.guild-composer-craft-wrap.is-fan-open)
+  /*
+   * Exclusive craft chrome — tools + count exit as one unit; geometry stays.
+   * Instant hide (no width collapse, no opacity fight with the fan mount).
+   */
+  .guild-composer-toolbar:has(.guild-composer-craft-wrap.is-fan-open)
+    > .guild-composer-toolbar-tools,
+  .guild-composer-toolbar:has(.guild-composer-craft-wrap.is-fan-open)
     .guild-composer-char-count {
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
+    transition: none;
   }
 
   .guild-composer-toolbar-post {
@@ -42944,20 +42950,20 @@ a.os-surface-row,
 }
 
 /*
- * Craft fan — borderless frosted pills beside Stars (in-chrome).
- * Dock: absolute bloom into the draft (unlayered — beats writing overflow).
- * Composer: in-flow left of Stars so the counter yields instead of peeking under.
+ * Craft fan — one opaque plate beside Stars. Absolute on both surfaces so
+ * open never reflows the tool row (exclusive chrome only fades seats).
  */
 .compose-craft-fan {
   z-index: 6;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0;
   min-width: 0;
-  padding: 0;
+  padding: 0.12rem;
   border: 0;
-  background: transparent;
+  border-radius: 999px;
+  background: rgb(var(--bg-rgb));
   pointer-events: auto;
 }
 
@@ -42970,7 +42976,11 @@ a.os-surface-row,
 }
 
 .compose-craft-fan--composer {
-  position: static;
+  position: absolute;
+  right: calc(100% + 0.2rem);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
 }
 
 /* Craft fan blooms into the draft — clip off, avatar column above write tools. */
@@ -42987,6 +42997,21 @@ a.os-surface-row,
   z-index: 2;
 }
 
+/*
+ * Dock exclusive craft chrome — whole tool rows exit as one unit (compact
+ * bar + footer), same contract as the public composer toolbar. Chips must
+ * never paint over media / expand / send.
+ */
+.os-dock-pill.is-writing:has(.portfolio-summon-tighten-wrap.is-fan-open)
+  .os-write-dock-bar-actions,
+.os-dock-pill.is-writing:has(.portfolio-summon-tighten-wrap.is-fan-open)
+  .os-write-dock-footer {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
+
 .compose-craft-fan-item {
   display: flex;
   align-items: center;
@@ -42995,8 +43020,7 @@ a.os-surface-row,
   padding: 0.4rem 0.65rem;
   border: 0;
   border-radius: 999px;
-  /* Opaque fill — dock media sits under the bloom; alpha would flash icons through. */
-  background: rgb(var(--bg-rgb));
+  background: transparent;
   box-shadow: none;
   color: var(
     --os-dock-handle-ink,
@@ -43015,11 +43039,11 @@ a.os-surface-row,
     background 160ms ease;
 }
 
-/* Quiet ink wash on opaque bg — same feel as surface hover, no see-through. */
+/* Quiet ink wash on the shared plate — no see-through between labels. */
 .compose-craft-fan-item:hover,
 .compose-craft-fan-item:focus-visible {
   outline: none;
-  background: color-mix(in srgb, rgb(var(--fg-rgb)) 7%, rgb(var(--bg-rgb)));
+  background: color-mix(in srgb, rgb(var(--fg-rgb)) 7%, transparent);
   color: var(
     --os-dock-handle-ink,
     var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.92)))

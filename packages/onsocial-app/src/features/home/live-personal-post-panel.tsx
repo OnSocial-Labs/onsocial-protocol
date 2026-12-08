@@ -57,6 +57,7 @@ import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import {
   catchUpAudienceSource,
   catchUpChipVisible,
+  catchUpMentionAccountIds,
   catchUpRootTextLength,
   catchUpTextBearingReplyCount,
   citeNeedsPaging,
@@ -605,10 +606,14 @@ export function LivePersonalPostPanel({
     onOpen: releaseSeatGuard,
     onError: (message) => setTxResult({ type: 'error', msg: message }),
   });
-  const catchUpAuthorIds = useMemo(
-    () => (catchUp.open ? catchUp.bullets.map((bullet) => bullet.author) : []),
-    [catchUp.open, catchUp.bullets]
-  );
+  const catchUpAuthorIds = useMemo(() => {
+    if (!catchUp.open) return [];
+    const authors = catchUp.bullets.map((bullet) => bullet.author);
+    const mentioned = catchUpMentionAccountIds(
+      catchUp.bullets.map((bullet) => bullet.text)
+    );
+    return [...new Set([...authors, ...mentioned])];
+  }, [catchUp.open, catchUp.bullets]);
   const catchUpProfiles = usePostAuthorProfiles(catchUpAuthorIds);
   const [citeNote, setCiteNote] = useState<
     'unavailable' | 'unreachable' | 'error' | null

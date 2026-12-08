@@ -1,4 +1,5 @@
 import { config } from '../../config/index.js';
+import { getProfileName } from '../compose/profileLookup.js';
 import {
   THREAD_SUMMARY_REPLY_CAP,
   contentPostPath,
@@ -6,6 +7,7 @@ import {
   isPublicThreadPost,
   parseContentPostPath,
   postTextFromValue,
+  summaryAuthorNameForPrompt,
   type LoadedThread,
   type SummarySourcePost,
 } from './thread-summary.js';
@@ -198,6 +200,35 @@ function toSource(row: HasuraPostRow): SummarySourcePost {
   };
 }
 
+/** Soft-fill authorName for the model — never blocks Catch me up on lookup miss. */
+async function withAuthorNames(
+  posts: readonly SummarySourcePost[]
+): Promise<SummarySourcePost[]> {
+  const authors = [
+    ...new Set(posts.map((post) => post.author.trim()).filter(Boolean)),
+  ];
+  if (authors.length === 0) return [...posts];
+  const names = new Map<string, string>();
+  await Promise.all(
+    authors.map(async (author) => {
+      try {
+        const label = summaryAuthorNameForPrompt(
+          author,
+          await getProfileName(author)
+        );
+        if (label) names.set(author, label);
+      } catch {
+        // Soft miss — model still gets author id.
+      }
+    })
+  );
+  if (names.size === 0) return [...posts];
+  return posts.map((post) => {
+    const authorName = names.get(post.author);
+    return authorName ? { ...post, authorName } : post;
+  });
+}
+
 async function isGroupMember(
   groupId: string,
   memberId: string
@@ -310,7 +341,16 @@ export async function loadSummaryThread(
     replies.push(checked);
   }
 
-  return { kind: 'ok', root, replies, cachePartition };
+  const [namedRoot, ...namedReplies] = await withAuthorNames([
+    root,
+    ...replies,
+  ]);
+  return {
+    kind: 'ok',
+    root: namedRoot ?? root,
+    replies: namedReplies,
+    cachePartition,
+  };
 }
 
 /** Public-only load (no viewer). Prefer {@link loadSummaryThread}. */

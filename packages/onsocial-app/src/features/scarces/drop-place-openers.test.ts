@@ -314,9 +314,13 @@ describe('Drop place openers', () => {
     expect(panel).toContain('embedded && !suspendDock');
     // Close/unmount must pop Mint or stars stay on the feed dock.
     // Pop only in a dedicated unmount effect — not claim-effect cleanup
-    // (that looped setState: pop → claim → pop).
+    // (that looped setState: pop → claim → pop). Claim effect must depend
+    // on active + kind — a bare layout effect fought hard-route pop vs soft claim.
     expect(src('contexts/compose-launcher-context.tsx')).toContain(
       'return () => popCompose(DROP_SHEET_COMPOSE_ID)'
+    );
+    expect(src('contexts/compose-launcher-context.tsx')).toContain(
+      '[active, kind, claimCompose, popCompose]'
     );
     expect(src('contexts/compose-launcher-context.tsx')).toContain(
       'if (!current.some((row) => row.id === id)) return current'

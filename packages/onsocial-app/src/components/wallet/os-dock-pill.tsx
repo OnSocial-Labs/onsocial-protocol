@@ -102,6 +102,8 @@ export function OsDockPill({
             <OsDockTightenZone
               phase={tighten.phase}
               pendingMode={tighten.pendingMode}
+              fanOpen={tighten.fanOpen}
+              setFanOpen={tighten.setFanOpen}
               onToggle={tighten.onToggle}
               onCraft={tighten.onCraft}
             />

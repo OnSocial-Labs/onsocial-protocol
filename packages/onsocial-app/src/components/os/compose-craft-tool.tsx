@@ -17,6 +17,8 @@ interface ComposeCraftToolProps {
   disabled?: boolean;
   onToggle: () => void;
   onCraft: (mode: WriteDockCraftMode) => void;
+  /** Parent mutes Post / Publish while the craft plate is open. */
+  onFanOpenChange?: (open: boolean) => void;
 }
 
 /** Full-composer Stars A — tap opens Tighten / Sharpen; applied tap reverts. */
@@ -27,6 +29,7 @@ export function ComposeCraftTool({
   disabled = false,
   onToggle,
   onCraft,
+  onFanOpenChange,
 }: ComposeCraftToolProps) {
   const pending = phase === 'pending' || busy;
   const applied = phase === 'applied' || pending;
@@ -37,6 +40,11 @@ export function ComposeCraftTool({
   useEffect(() => {
     if (pending || phase === 'applied' || disabled) setFanOpen(false);
   }, [disabled, pending, phase]);
+
+  useEffect(() => {
+    onFanOpenChange?.(fanOpen);
+    return () => onFanOpenChange?.(false);
+  }, [fanOpen, onFanOpenChange]);
 
   useEffect(() => {
     if (!fanOpen) return;
