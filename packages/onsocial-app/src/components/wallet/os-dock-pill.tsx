@@ -101,7 +101,9 @@ export function OsDockPill({
           {tighten ? (
             <OsDockTightenZone
               phase={tighten.phase}
+              pendingMode={tighten.pendingMode}
               onToggle={tighten.onToggle}
+              onCraft={tighten.onCraft}
             />
           ) : (
             dockBackWithVariant(navBack, 'stacked')

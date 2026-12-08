@@ -23,6 +23,7 @@ import {
   type WriteDockSubmit,
 } from '@/contexts/compose-launcher-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { ComposeCraftPendingStatus } from '@/components/os/compose-craft-pending-status';
 import { useComposerTighten } from '@/hooks/use-composer-tighten';
 import {
   OS_KEYBOARD_LIFT_VAR,
@@ -309,6 +310,13 @@ export function OsWriteDock({
       if (!field || !dock) return;
       const target = event.target;
       if (target instanceof Node && dock.contains(target)) return;
+      // Under-avatar Tighten lives outside the dock form — still compose chrome.
+      if (
+        target instanceof Element &&
+        target.closest('.portfolio-summon-tighten')
+      ) {
+        return;
+      }
       if (!replyDismissRef.current(false)) return;
       field.blur();
       onClearReplyRef.current?.();
@@ -337,9 +345,18 @@ export function OsWriteDock({
     }
     setWriteDockTighten({
       phase: tighten.phase,
+      pendingMode: tighten.pendingMode,
       onToggle: tighten.onToggle,
+      onCraft: tighten.onCraft,
     });
-  }, [setWriteDockTighten, showTighten, tighten.onToggle, tighten.phase]);
+  }, [
+    setWriteDockTighten,
+    showTighten,
+    tighten.onCraft,
+    tighten.onToggle,
+    tighten.pendingMode,
+    tighten.phase,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -644,10 +661,18 @@ export function OsWriteDock({
 
       <div className="os-write-dock-bar">
         <div className="os-write-dock-field">
+          {tighten.pendingMode ? (
+            <ComposeCraftPendingStatus
+              mode={tighten.pendingMode}
+              className="os-write-dock-craft-status"
+            />
+          ) : null}
           <textarea
             ref={textRef}
             id={`${fieldId}-text`}
-            className="os-write-dock-input"
+            className={`os-write-dock-input${
+              tightenBusy ? ' is-craft-pending' : ''
+            }`}
             value={text}
             disabled={disabled || pending || tightenBusy}
             placeholder={placeholder}

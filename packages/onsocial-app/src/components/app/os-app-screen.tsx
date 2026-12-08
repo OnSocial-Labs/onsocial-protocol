@@ -1,7 +1,13 @@
 'use client';
 
 import type { CSSProperties, ReactNode, RefObject } from 'react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import Link from 'next/link';
 import { AppShellLauncher } from '@/components/os/summon-launcher';
 import { useRegisterOsPortalHost } from '@/contexts/os-portal-host-context';
@@ -222,12 +228,17 @@ export function OsAppScreen({
     leading != null ||
     navBackInDock;
 
-  const setBodyRef = (node: HTMLElement | null) => {
-    bodyRef.current = node;
-    fallbackScrollRef.current = node;
-    if (scrollRootRef) scrollRootRef.current = node;
-    setDockScrollEl((current) => (current === node ? current : node));
-  };
+  /* Stable ref callback — a new function each render re-attaches the ref
+     (null → node) and setDockScrollEl loops past React’s update depth. */
+  const setBodyRef = useCallback(
+    (node: HTMLElement | null) => {
+      bodyRef.current = node;
+      fallbackScrollRef.current = node;
+      if (scrollRootRef) scrollRootRef.current = node;
+      setDockScrollEl((current) => (current === node ? current : node));
+    },
+    [scrollRootRef]
+  );
 
   useOsScreenChromeHeightSync({ enabled: glassMode, headerRef });
 

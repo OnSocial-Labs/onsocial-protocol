@@ -7,6 +7,7 @@ import {
   OsMediaDismiss,
   osFieldBorderedClassName,
 } from '@onsocial/ui';
+import { ComposeCraftPendingStatus } from '@/components/os/compose-craft-pending-status';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { ProfileBioRichTextarea } from '@/components/wallet/profile-bio-rich-textarea';
 import { QuotedPostInset } from '@/features/home/post-card';
@@ -18,6 +19,7 @@ import type { MentionPriorityAccount } from '@/features/home/post-mention-sugges
 import type { PostAuthorProfile } from '@/hooks/use-post-author-profiles';
 import { ARTICLE_TITLE_MAX } from '@/lib/article-post-payload';
 import type { ComposerBeat } from '@/lib/composer-thread';
+import type { WriteDockCraftMode } from '@/lib/os-write-dock-tighten';
 import { POST_TEXT_MAX_LENGTH } from '@/lib/post-display';
 import { normalizePlaceSlug, placeLabel } from '@/lib/post-place';
 import { postMediaRevokeLocalPreviewUrl } from '@/lib/post-media';
@@ -55,6 +57,8 @@ export function ComposerThreadBeat({
   muted,
   focused,
   pending,
+  craftPending = false,
+  craftPendingMode = null,
   canComposeThread,
   beatCount,
   showDestinationMenus,
@@ -87,6 +91,9 @@ export function ComposerThreadBeat({
   muted: boolean;
   focused: boolean;
   pending: boolean;
+  /** Soft field pulse while Tighten / Sharpen is in flight. */
+  craftPending?: boolean;
+  craftPendingMode?: WriteDockCraftMode | null;
   canComposeThread: boolean;
   beatCount: number;
   showDestinationMenus: boolean;
@@ -156,6 +163,12 @@ export function ComposerThreadBeat({
       />
       <div className="guild-composer-row-copy">
         {index === 0 ? identitySlot : null}
+        {craftPending ? (
+          <ComposeCraftPendingStatus
+            mode={craftPendingMode}
+            className="guild-composer-craft-status"
+          />
+        ) : null}
         {canComposeThread && beatCount > 1 ? (
           <div
             className="guild-composer-beat-remove"
@@ -213,7 +226,10 @@ export function ComposerThreadBeat({
             />
           ) : null}
           {rowCanArticle ? (
-            <div data-about-align={row.articleAlign}>
+            <div
+              data-about-align={row.articleAlign}
+              className={craftPending ? 'is-craft-pending' : undefined}
+            >
               <ProfileBioRichTextarea
                 className="guild-composer-article-body"
                 placeholder={COMPOSER_ARTICLE_PLACEHOLDER}
@@ -224,7 +240,7 @@ export function ComposerThreadBeat({
                 }
                 value={row.text}
                 maxLength={POST_TEXT_MAX_LENGTH}
-                disabled={pending}
+                disabled={pending || craftPending}
                 rows={10}
                 codeBlocks
                 chromePortal={focused ? formatChromePortal : null}
@@ -248,7 +264,8 @@ export function ComposerThreadBeat({
               }
               value={row.text}
               maxLength={POST_TEXT_MAX_LENGTH}
-              disabled={pending}
+              disabled={pending || craftPending}
+              craftPending={craftPending}
               onChange={(value) => onPatch({ text: value })}
               onFocus={(event) => {
                 onFocusBeat();

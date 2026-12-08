@@ -258,7 +258,38 @@ describe('POST /summaries/tighten', () => {
       .send({ text: 'Ship Friday.' });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ text: 'Ship on Friday.' });
-    expect(mockTighten).toHaveBeenCalled();
+    expect(mockTighten).toHaveBeenCalledWith(
+      'Ship Friday.',
+      expect.objectContaining({ mode: 'tighten' })
+    );
+  });
+
+  it('passes clarify mode through', async () => {
+    const res = await request(
+      createApp({ accountId: 'onsocial.near', method: 'apikey' })
+    )
+      .post('/summaries/tighten')
+      .set(SUMMARY_VIEWER_HEADER, 'alice.near')
+      .send({ text: 'Ship Friday.', mode: 'clarify' });
+    expect(res.status).toBe(200);
+    expect(mockTighten).toHaveBeenCalledWith(
+      'Ship Friday.',
+      expect.objectContaining({ mode: 'clarify' })
+    );
+  });
+
+  it('passes sharpen mode through', async () => {
+    const res = await request(
+      createApp({ accountId: 'onsocial.near', method: 'apikey' })
+    )
+      .post('/summaries/tighten')
+      .set(SUMMARY_VIEWER_HEADER, 'alice.near')
+      .send({ text: 'Ship Friday.', mode: 'sharpen' });
+    expect(res.status).toBe(200);
+    expect(mockTighten).toHaveBeenCalledWith(
+      'Ship Friday.',
+      expect.objectContaining({ mode: 'sharpen' })
+    );
   });
 
   it('rejects empty text', async () => {

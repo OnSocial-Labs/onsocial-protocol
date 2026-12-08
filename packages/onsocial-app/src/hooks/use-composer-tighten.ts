@@ -4,11 +4,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOptionalAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import {
   requestTightenDraft,
+  writeDockCraftFailedCopy,
+  writeDockCraftUnchangedCopy,
   writeDockShowTighten,
   writeDockTightenClearsOnEdit,
+  writeDockTightenUnchanged,
+  type WriteDockCraftMode,
   type WriteDockTightenPhase,
 } from '@/lib/os-write-dock-tighten';
-import { txToastError } from '@/lib/transaction-toast-copy';
 
 type TightenSeat = {
   phase: 'ready' | 'applied';
@@ -20,9 +23,10 @@ function seatKeyOf(resetKey: string | number | undefined): string {
 }
 
 /**
- * Shared Tighten / Revert for the write dock and full composer.
+ * Shared craft / Revert for the write dock and full composer.
  * Parent owns the draft string; this owns phase + original buffer.
  * `resetKey` seats (e.g. thread beat index) keep their own revert buffer.
+ * Fan picks Tighten, Sharpen, or Clarify; short-press defaults to Tighten.
  */
 export function useComposerTighten(input: {
   text: string;
@@ -37,6 +41,9 @@ export function useComposerTighten(input: {
   const seatsRef = useRef(new Map<string, TightenSeat>());
   const seatKeyRef = useRef(seatKeyOf(input.resetKey));
   const [phase, setPhase] = useState<WriteDockTightenPhase>('ready');
+  const [pendingMode, setPendingMode] = useState<WriteDockCraftMode | null>(
+    null
+  );
   const originalRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const textRef = useRef(input.text);
@@ -54,6 +61,7 @@ export function useComposerTighten(input: {
       }
       if (key === seatKeyRef.current) {
         originalRef.current = next.original;
+        setPendingMode(null);
         setPhase(next.phase);
       }
     },
@@ -71,6 +79,7 @@ export function useComposerTighten(input: {
       original: null,
     };
     originalRef.current = seat.original;
+    setPendingMode(null);
     setPhase(seat.phase);
   }, [input.resetKey]);
 
@@ -101,47 +110,66 @@ export function useComposerTighten(input: {
     [phase, writeSeat]
   );
 
-  const onToggle = useCallback(() => {
-    if (disabled || phase === 'pending') return;
-    const key = seatKeyRef.current;
-    if (phase === 'applied') {
-      const original = originalRef.current;
-      writeSeat(key, { phase: 'ready', original: null });
-      if (original == null) return;
-      applyTextRef.current(original);
-      return;
-    }
-    const draft = textRef.current;
-    if (!writeDockShowTighten(draft, disabled)) return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setPhase('pending');
-    void (async () => {
-      const result = await requestTightenDraft(
-        draft,
-        controller.signal,
-        input.viewerAccountId
-      );
-      if (controller.signal.aborted || (!result.ok && result.aborted)) return;
-      // Seat may have changed while we waited — only land on the same seat.
-      if (seatKeyRef.current !== key) return;
-      if (!result.ok) {
+  const onCraft = useCallback(
+    (mode: WriteDockCraftMode = 'tighten') => {
+      if (disabled || phase === 'pending') return;
+      const key = seatKeyRef.current;
+      if (phase === 'applied') {
+        const original = originalRef.current;
         writeSeat(key, { phase: 'ready', original: null });
-        setTxResult?.({
-          type: 'error',
-          msg: txToastError.writeDockTightenFailed,
-        });
+        if (original == null) return;
+        applyTextRef.current(original);
         return;
       }
-      writeSeat(key, { phase: 'applied', original: draft });
-      applyTextRef.current(result.text);
-    })();
-  }, [disabled, input.viewerAccountId, phase, setTxResult, writeSeat]);
+      const draft = textRef.current;
+      if (!writeDockShowTighten(draft, disabled)) return;
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setPendingMode(mode);
+      setPhase('pending');
+      void (async () => {
+        const result = await requestTightenDraft(
+          draft,
+          controller.signal,
+          input.viewerAccountId,
+          mode
+        );
+        if (controller.signal.aborted || (!result.ok && result.aborted)) return;
+        // Seat may have changed while we waited — only land on the same seat.
+        if (seatKeyRef.current !== key) return;
+        if (!result.ok) {
+          writeSeat(key, { phase: 'ready', original: null });
+          setTxResult?.({
+            type: 'error',
+            msg: writeDockCraftFailedCopy(mode),
+          });
+          return;
+        }
+        if (writeDockTightenUnchanged(draft, result.text)) {
+          writeSeat(key, { phase: 'ready', original: null });
+          setTxResult?.({
+            type: 'success',
+            msg: writeDockCraftUnchangedCopy(mode),
+          });
+          return;
+        }
+        writeSeat(key, { phase: 'applied', original: draft });
+        applyTextRef.current(result.text);
+      })();
+    },
+    [disabled, input.viewerAccountId, phase, setTxResult, writeSeat]
+  );
+
+  /** Short-press — Tighten, or Revert when applied. */
+  const onToggle = useCallback(() => {
+    onCraft('tighten');
+  }, [onCraft]);
 
   const reset = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    setPendingMode(null);
     writeSeat(seatKeyRef.current, { phase: 'ready', original: null });
   }, [writeSeat]);
 
@@ -151,8 +179,19 @@ export function useComposerTighten(input: {
     abortRef.current = null;
     seatsRef.current.clear();
     originalRef.current = null;
+    setPendingMode(null);
     setPhase('ready');
   }, []);
 
-  return { phase, show, busy, onToggle, onTextChange, reset, resetAll };
+  return {
+    phase,
+    show,
+    busy,
+    pendingMode,
+    onToggle,
+    onCraft,
+    onTextChange,
+    reset,
+    resetAll,
+  };
 }

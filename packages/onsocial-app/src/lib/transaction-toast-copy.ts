@@ -243,6 +243,9 @@ export const txToastSuccess = {
   guildProposalCanceled: 'Proposal canceled.',
   guildLeft: 'Guild left.',
   postPublished: 'Posted.',
+  writeDockTightenAlreadyTight: 'Already tight.',
+  writeDockSharpenAlreadySharp: 'Already sharp.',
+  writeDockClarifyAlreadyClear: 'Already clear.',
   threadPublished: 'Thread posted.',
   replyPublished: 'Reply posted.',
   viewThread: 'View thread',
@@ -377,6 +380,8 @@ export const txToastError = {
   postFailed: 'Could not publish post.',
   threadCatchUpFailed: "Couldn't summarize right now",
   writeDockTightenFailed: "Couldn't tighten right now",
+  writeDockSharpenFailed: "Couldn't sharpen right now",
+  writeDockClarifyFailed: "Couldn't clarify right now",
   threadPartial: (posted: number, total: number) =>
     `Posted ${posted} of ${total}.`,
   replyFailed: 'Could not post reply.',

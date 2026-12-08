@@ -247,9 +247,17 @@ export function parentPostRefFromReply(
   return postRefFromContentPath(reply.parentPath ?? '', reply.parentAuthor);
 }
 
+/** Indexed conversation top only (`rootPath` / `rootAuthor`). */
+export function indexedConversationRootRef(
+  reply: Pick<PostRow, 'rootPath' | 'rootAuthor'>
+): MovingPostRef | null {
+  return postRefFromContentPath(reply.rootPath ?? '', reply.rootAuthor);
+}
+
 /**
- * Conversation top for Catch me up / Talked about.
- * Prefer indexed `rootPath`; fall back to the immediate parent.
+ * Conversation top when indexed; else the immediate parent.
+ * Talked about land uses {@link parentPostRefFromReply} so the reply shows
+ * under the post it answered. Catch me up uses {@link catchUpThreadRef}.
  */
 export function threadRootRefFromReply(
   reply: Pick<
@@ -257,28 +265,21 @@ export function threadRootRefFromReply(
     'parentAuthor' | 'parentPath' | 'rootPath' | 'rootAuthor'
   >
 ): MovingPostRef | null {
-  const fromRoot = postRefFromContentPath(
-    reply.rootPath ?? '',
-    reply.rootAuthor
-  );
-  if (fromRoot) return fromRoot;
-  return parentPostRefFromReply(reply);
+  return indexedConversationRootRef(reply) ?? parentPostRefFromReply(reply);
 }
 
 /**
- * Distinct conversation roots in reply order — one Talked about row per
- * thread the reply just moved.
+ * Distinct parent threads in reply order — one Talked about row per post
+ * that just received a reply.
  */
 export function talkedAboutParentRefs(
-  replies: Array<
-    Pick<PostRow, 'parentAuthor' | 'parentPath' | 'rootPath' | 'rootAuthor'>
-  >,
+  replies: Array<Pick<PostRow, 'parentAuthor' | 'parentPath'>>,
   limit = 6
 ): MovingPostRef[] {
   const seen = new Set<string>();
   const out: MovingPostRef[] = [];
   for (const reply of replies) {
-    const ref = threadRootRefFromReply(reply);
+    const ref = parentPostRefFromReply(reply);
     if (!ref) continue;
     const key = movingPostRefKey(ref);
     if (seen.has(key)) continue;
@@ -290,14 +291,14 @@ export function talkedAboutParentRefs(
 }
 
 /**
- * First reply per conversation root, newest first — Moving Talked about
- * lands on the thread top with focus on the reply that moved it.
+ * First reply per parent, newest first — Moving Talked about is the reply
+ * that just landed, shown under the post it answered.
  */
 export function talkedAboutReplies(replies: PostRow[], limit = 6): PostRow[] {
   const seen = new Set<string>();
   const out: PostRow[] = [];
   for (const reply of replies) {
-    const ref = threadRootRefFromReply(reply);
+    const ref = parentPostRefFromReply(reply);
     if (!ref) continue;
     const key = movingPostRefKey(ref);
     if (seen.has(key)) continue;
@@ -308,17 +309,95 @@ export function talkedAboutReplies(replies: PostRow[], limit = 6): PostRow[] {
   return out;
 }
 
-/** Thread root, scrolled to the reply that moved it — full Catch me up scope. */
+/**
+ * Parent of the reply, focused on that reply — same land as tapping the
+ * fold / Catch me up cite when the target is nested under a coil.
+ */
 export function talkedAboutThreadHref(reply: PostRow): string {
-  const ref = threadRootRefFromReply(reply);
-  const thread = ref
+  return repliedToThreadFocusHref(reply);
+}
+
+/**
+ * Open the post this reply answered (`parentPath`), with `?reply=` so focus
+ * lands on it. Falls back to the reply’s own page when parent is unknown.
+ */
+export function repliedToThreadFocusHref(
+  reply: Pick<
+    PostRow,
+    'accountId' | 'postId' | 'parentAuthor' | 'parentPath' | 'groupId'
+  >
+): string {
+  const parent = parentPostRefFromReply(reply);
+  const thread = parent
     ? postThreadPath({
-        accountId: ref.author,
-        postId: ref.postId,
+        accountId: parent.author,
+        postId: parent.postId,
         groupId: reply.groupId,
       })
     : postThreadPath(reply);
   return appendThreadFocusReply(thread, reply.postId);
+}
+
+/**
+ * Focus href when a cite target is folded on the opened page: prefer the
+ * post it answered; if that is this page, open the reply itself (fold coil).
+ */
+export function foldedCiteFocusHref(
+  post: Pick<
+    PostRow,
+    'accountId' | 'postId' | 'parentAuthor' | 'parentPath' | 'groupId'
+  >,
+  openedPostId: string
+): string {
+  const parent = parentPostRefFromReply(post);
+  if (!parent || parent.postId === openedPostId) {
+    return appendThreadFocusReply(postThreadPath(post), post.postId);
+  }
+  return repliedToThreadFocusHref(post);
+}
+
+/**
+ * Catch me up loads the conversation top. Prefer indexed `rootPath`, then the
+ * loaded ancestor tip (Talked about mid sheets), then the opened post when it
+ * is already the top. Never summarize a nested post while the tip is unknown.
+ */
+export function catchUpThreadRef(
+  post:
+    | Pick<
+        PostRow,
+        'accountId' | 'postId' | 'rootPath' | 'rootAuthor' | 'parentPath'
+      >
+    | null
+    | undefined,
+  fallback: { author: string; postId: string },
+  ancestorTop?: { author: string; postId: string } | null
+): { author: string; postId: string } {
+  if (post) {
+    const indexed = indexedConversationRootRef(post);
+    if (indexed) return indexed;
+    if (post.parentPath?.trim()) {
+      if (ancestorTop?.author && ancestorTop.postId) return ancestorTop;
+    } else {
+      const author = post.accountId.trim();
+      const id = post.postId.trim();
+      if (author && id) return { author, postId: id };
+    }
+  }
+  return fallback;
+}
+
+/** True when Catch me up has a stable conversation-top ref (not a mid guess). */
+export function catchUpThreadRefReady(
+  post:
+    | Pick<PostRow, 'rootPath' | 'rootAuthor' | 'parentPath'>
+    | null
+    | undefined,
+  input: { ancestorsReady: boolean; hasAncestorTop: boolean }
+): boolean {
+  if (!post) return false;
+  if (indexedConversationRootRef(post)) return true;
+  if (!post.parentPath?.trim()) return true;
+  return input.ancestorsReady && input.hasAncestorTop;
 }
 
 export type MovingMentionKind = 'topic' | 'ticker' | 'place';
