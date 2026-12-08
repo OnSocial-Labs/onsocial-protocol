@@ -21,7 +21,11 @@ describe('place-shell-leave', () => {
     expect(isPlaceShellLeavePath('/market?creator=a.near')).toBe(true);
     expect(isPlaceShellLeavePath('/apps/my-hub')).toBe(true);
     expect(isPlaceShellLeavePath('/drops')).toBe(true);
-    expect(isPlaceShellLeavePath('/home')).toBe(true);
+    expect(isPlaceShellLeavePath('/discover')).toBe(true);
+  });
+
+  it('keeps /home as the feed underlay, not a shell leave', () => {
+    expect(isPlaceShellLeavePath('/home')).toBe(false);
   });
 
   it('keeps drop and post places on the stack', () => {

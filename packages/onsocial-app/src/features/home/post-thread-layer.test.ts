@@ -388,6 +388,28 @@ describe('article place layer discipline', () => {
   });
 });
 
+describe('place underlay and shell leave', () => {
+  it('stamps underlay from the native URL and guards drop while shell lands', () => {
+    const layer = readFileSync(
+      join(layerSrc, 'post-thread-layer.tsx'),
+      'utf8'
+    );
+    expect(layer).toContain('function underlayPathnameLive');
+    expect(layer).toContain('function captureUnderlayPathname');
+    expect(layer).toContain('captureUnderlayPathname(pathname)');
+    expect(layer).toContain('pendingShellLandRef.current == null');
+    expect(layer).toContain('closingIdRef.current == null');
+    expect(layer).toContain('liveUnderlayPathname !== underlayPath');
+    expect(layer).toContain('livePath !== underlayPath');
+    const leave = readFileSync(
+      join(layerSrc, '../../lib/place-shell-leave.ts'),
+      'utf8'
+    );
+    expect(leave).toContain('Feed underlay');
+    expect(leave).toContain('APP_HOME_PATH');
+  });
+});
+
 describe('seeded thread open chunks', () => {
   it('does not put a full-page skeleton in dynamic loading', () => {
     const source = readFileSync(

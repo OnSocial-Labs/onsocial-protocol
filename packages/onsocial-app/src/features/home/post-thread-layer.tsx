@@ -508,6 +508,16 @@ function commitTrailPlaceLayer(
   });
 }
 
+/** Native URL wins over App Router pathname during shell land and place pop. */
+function underlayPathnameLive(pathname: string): string {
+  if (typeof window === 'undefined') return pathname;
+  return window.location.pathname;
+}
+
+function captureUnderlayPathname(pathname: string): string {
+  return underlayPathnameLive(pathname);
+}
+
 /** Prefer the live URL when clearing back onto the same underlay path. */
 function underlayClearHref(underlay: string): string {
   if (typeof window === 'undefined') return underlay;
@@ -1159,9 +1169,13 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
     setSawProfileHop(false);
     setProfileHop(null);
   }
+  const liveUnderlayPathname = underlayPathnameLive(pathname);
   if (
     stack.length > 0 &&
     underlayPath != null &&
+    closingIdRef.current == null &&
+    pendingShellLandRef.current == null &&
+    liveUnderlayPathname !== underlayPath &&
     pathname !== underlayPath &&
     !isOverlayPlacePathname(pathname) &&
     !onProfileHop
@@ -1573,8 +1587,9 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
             openedAboveMediaFace: isOsMediaFaceOpen(),
           };
           if (underlayPathRef.current == null) {
-            underlayPathRef.current = pathname;
-            setUnderlayPath(pathname);
+            const underlay = captureUnderlayPathname(pathname);
+            underlayPathRef.current = underlay;
+            setUnderlayPath(underlay);
             if (typeof window !== 'undefined') {
               underlayScrollRef.current = captureUnderlayScroll();
             }
@@ -1693,8 +1708,9 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
         }
 
         if (underlayPathRef.current == null) {
-          underlayPathRef.current = pathname;
-          setUnderlayPath(pathname);
+          const underlay = captureUnderlayPathname(pathname);
+          underlayPathRef.current = underlay;
+          setUnderlayPath(underlay);
           if (typeof window !== 'undefined') {
             underlayScrollRef.current = captureUnderlayScroll();
           }
@@ -1783,8 +1799,9 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
       }
 
       if (underlayPathRef.current == null) {
-        underlayPathRef.current = pathname;
-        setUnderlayPath(pathname);
+        const underlay = captureUnderlayPathname(pathname);
+        underlayPathRef.current = underlay;
+        setUnderlayPath(underlay);
         if (typeof window !== 'undefined') {
           underlayScrollRef.current = captureUnderlayScroll();
         }
@@ -2035,8 +2052,9 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
       }
 
       if (underlayPathRef.current == null) {
-        underlayPathRef.current = pathname;
-        setUnderlayPath(pathname);
+        const underlay = captureUnderlayPathname(pathname);
+        underlayPathRef.current = underlay;
+        setUnderlayPath(underlay);
         if (typeof window !== 'undefined') {
           underlayScrollRef.current = captureUnderlayScroll();
         }
@@ -2081,8 +2099,9 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
       };
 
       if (underlayPathRef.current == null) {
-        underlayPathRef.current = pathname;
-        setUnderlayPath(pathname);
+        const underlay = captureUnderlayPathname(pathname);
+        underlayPathRef.current = underlay;
+        setUnderlayPath(underlay);
         if (typeof window !== 'undefined') {
           underlayScrollRef.current = captureUnderlayScroll();
         }
@@ -2207,8 +2226,9 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
 
       const next = nextDrop(nextStackedLayerZ(liveStack));
       if (underlayPathRef.current == null) {
-        underlayPathRef.current = pathname;
-        setUnderlayPath(pathname);
+        const underlay = captureUnderlayPathname(pathname);
+        underlayPathRef.current = underlay;
+        setUnderlayPath(underlay);
         if (typeof window !== 'undefined') {
           underlayScrollRef.current = captureUnderlayScroll();
         }
@@ -2368,7 +2388,7 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
     // Wipe place keys once the destination is showing under the cover.
     if (typeof window !== 'undefined') {
       if (href && historyHasPlaceLayer()) {
-        clearPlaceLayer(href);
+        clearPlaceLayer(underlayClearHref(href));
       } else {
         setPlaceHistoryTop(null, 0);
       }
@@ -2386,8 +2406,10 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
   const dismissShellOntoHref = useCallback(
     (href: string) => {
       const target = appHrefPathAndQuery(href);
-      const search = searchParams?.toString() ?? '';
-      const live = `${pathname}${search ? `?${search}` : ''}`;
+      const live =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}`
+          : `${pathname}${searchParams?.toString() ? `?${searchParams}` : ''}`;
       // Keep the sheet covering until App Router paints the destination.
       // Replacing history first made replace() a no-op and flashed browse Market.
       if (sameAppHref(target, live)) {
@@ -2410,11 +2432,18 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
   );
 
   const search = searchParams?.toString() ?? '';
-  const liveShellHref = `${pathname}${search ? `?${search}` : ''}`;
+  const liveShellHref =
+    typeof window !== 'undefined'
+      ? `${window.location.pathname}${window.location.search}`
+      : `${pathname}${search ? `?${search}` : ''}`;
   useLayoutEffect(() => {
     const pending = pendingShellLandRef.current;
     if (!pending) return;
-    if (sameAppHref(liveShellHref, pending)) {
+    const live =
+      typeof window !== 'undefined'
+        ? `${window.location.pathname}${window.location.search}`
+        : liveShellHref;
+    if (sameAppHref(live, pending)) {
       finishShellLand(pending);
     }
   }, [finishShellLand, liveShellHref]);
@@ -2564,7 +2593,8 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     // While a profile hop is in flight, do not restamp — a late essay must not
     // mint an extra history entry under the parked reader.
-    if (profileHop || stack.length === 0 || pathname !== underlayPath) return;
+    const livePath = underlayPathnameLive(pathname);
+    if (profileHop || stack.length === 0 || livePath !== underlayPath) return;
     if (typeof window === 'undefined') return;
     const top = stack[stack.length - 1];
     if (!top) return;
