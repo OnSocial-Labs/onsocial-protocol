@@ -38,9 +38,7 @@ describe('craftSystemPrompt', () => {
 
 describe('TIGHTEN_SYSTEM_PROMPT', () => {
   it('locks a lean shorten job with shared rails that allow wording edits', () => {
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
-      'Make it shorter and cleaner'
-    );
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Make it shorter and cleaner');
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('Cut filler and repetition');
     expect(TIGHTEN_SYSTEM_PROMPT).toContain(
       'Fix obvious typos/grammar only as needed while cutting'
@@ -54,9 +52,7 @@ describe('TIGHTEN_SYSTEM_PROMPT', () => {
     );
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('@handles');
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('no em dashes');
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
-      'Make a useful edit for this job'
-    );
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Make a useful edit for this job');
   });
 });
 
@@ -82,9 +78,7 @@ describe('CLARIFY_SYSTEM_PROMPT', () => {
       'fix typos/grammar that hurt reading'
     );
     expect(CLARIFY_SYSTEM_PROMPT).toContain('You may rephrase for clarity');
-    expect(CLARIFY_SYSTEM_PROMPT).toContain(
-      'Do not shorten for its own sake'
-    );
+    expect(CLARIFY_SYSTEM_PROMPT).toContain('Do not shorten for its own sake');
     expect(CLARIFY_SYSTEM_PROMPT).toContain('Do not add punch');
     expect(CLARIFY_SYSTEM_PROMPT).toContain('no em dashes');
   });
