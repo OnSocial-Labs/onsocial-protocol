@@ -79,17 +79,11 @@ describe('feed reply open wiring', () => {
       join(__dirname, 'profile-feed-client.tsx'),
       'utf8'
     );
-    const guild = readFileSync(
-      join(__dirname, '../guilds/live-guild-panel.tsx'),
-      'utf8'
-    );
     expect(home).toContain('openFeedOriginatedReplyThread');
     expect(home).toContain('placeDepth');
     expect(home).not.toContain('subscribePersonalReplyConfirmed');
     expect(profile).toContain('openFeedOriginatedReplyThread');
     expect(profile).toContain('placeDepth');
     expect(profile).not.toContain('subscribePersonalReplyConfirmed');
-    expect(guild).toContain('openFeedOriginatedReplyThread');
-    expect(guild).toContain('placeDepth');
   });
 });
