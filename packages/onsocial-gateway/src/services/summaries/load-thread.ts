@@ -341,7 +341,10 @@ export async function loadSummaryThread(
     replies.push(checked);
   }
 
-  const [namedRoot, ...namedReplies] = await withAuthorNames([root, ...replies]);
+  const [namedRoot, ...namedReplies] = await withAuthorNames([
+    root,
+    ...replies,
+  ]);
   return {
     kind: 'ok',
     root: namedRoot ?? root,

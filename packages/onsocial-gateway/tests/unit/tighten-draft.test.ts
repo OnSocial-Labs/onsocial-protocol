@@ -68,9 +68,7 @@ describe('SHARPEN_SYSTEM_PROMPT', () => {
 describe('CLARIFY_SYSTEM_PROMPT', () => {
   it('locks a lean sense-repair job without bite or append notes', () => {
     expect(CLARIFY_SYSTEM_PROMPT).toContain('Make the message easy to follow');
-    expect(CLARIFY_SYSTEM_PROMPT).toContain(
-      'Untangle unclear or broken lines'
-    );
+    expect(CLARIFY_SYSTEM_PROMPT).toContain('Untangle unclear or broken lines');
     expect(CLARIFY_SYSTEM_PROMPT).toContain('Do not cut for brevity');
     expect(CLARIFY_SYSTEM_PROMPT).toContain('Do not add bite');
     expect(CLARIFY_SYSTEM_PROMPT).toContain(
