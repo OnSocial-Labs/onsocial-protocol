@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { StarsAFillIcon, StarsAIcon } from '@onsocial/ui';
 import { ComposeCraftFan } from '@/components/os/compose-craft-fan';
 import { useLongPress } from '@/hooks/use-long-press';
@@ -13,6 +13,8 @@ import {
 interface OsDockTightenZoneProps {
   phase: WriteDockTightenPhase;
   pendingMode?: WriteDockCraftMode | null;
+  fanOpen: boolean;
+  setFanOpen: (open: boolean) => void;
   onToggle: () => void;
   onCraft: (mode: WriteDockCraftMode) => void;
 }
@@ -21,6 +23,8 @@ interface OsDockTightenZoneProps {
 export function OsDockTightenZone({
   phase,
   pendingMode = null,
+  fanOpen,
+  setFanOpen,
   onToggle,
   onCraft,
 }: OsDockTightenZoneProps) {
@@ -28,11 +32,10 @@ export function OsDockTightenZone({
   const applied = phase === 'applied' || pending;
   const fanId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [fanOpen, setFanOpen] = useState(false);
 
   useEffect(() => {
     if (pending || phase === 'applied') setFanOpen(false);
-  }, [pending, phase]);
+  }, [pending, phase, setFanOpen]);
 
   useEffect(() => {
     if (!fanOpen) return;

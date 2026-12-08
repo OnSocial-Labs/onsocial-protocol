@@ -258,6 +258,8 @@ export function OsWriteDock({
     },
   });
   const tightenBusy = tighten.busy;
+  const [craftFanOpen, setCraftFanOpen] = useState(false);
+  /* Fan-open must not drop canSend — unmounting send reflows expand/count. */
   const canSend = writeDockCanSend(
     text,
     mediaFiles.length,
@@ -265,6 +267,12 @@ export function OsWriteDock({
   );
   const showSend = writeDockShowSend(canSend, pending);
   const showTighten = tighten.show;
+
+  useEffect(() => {
+    if (!showTighten || tightenBusy || tighten.phase === 'applied') {
+      setCraftFanOpen(false);
+    }
+  }, [showTighten, tighten.phase, tightenBusy]);
 
   const currentPayload = (): WriteDockSubmit => ({
     text,
@@ -346,10 +354,13 @@ export function OsWriteDock({
     setWriteDockTighten({
       phase: tighten.phase,
       pendingMode: tighten.pendingMode,
+      fanOpen: craftFanOpen,
+      setFanOpen: setCraftFanOpen,
       onToggle: tighten.onToggle,
       onCraft: tighten.onCraft,
     });
   }, [
+    craftFanOpen,
     setWriteDockTighten,
     showTighten,
     tighten.onCraft,
@@ -537,7 +548,9 @@ export function OsWriteDock({
       type="button"
       className={`os-write-dock-tool${mediaFiles.length ? ' is-active' : ''}`}
       aria-label="Attach photo or video"
-      disabled={disabled || pending || tightenBusy || mediaAtMax}
+      disabled={
+        disabled || pending || tightenBusy || craftFanOpen || mediaAtMax
+      }
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => fileInputRef.current?.click()}
     >
@@ -590,7 +603,7 @@ export function OsWriteDock({
       type="button"
       className="os-write-dock-tool"
       aria-label="Open full composer"
-      disabled={disabled || pending}
+      disabled={disabled || pending || tightenBusy || craftFanOpen}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {
         persistDraft(text, mediaFiles);
@@ -605,7 +618,7 @@ export function OsWriteDock({
     <button
       type="submit"
       className={`os-write-dock-send os-disabled-ink${pending ? ' is-pending' : ''}`}
-      disabled={disabled || pending}
+      disabled={disabled || pending || tightenBusy || craftFanOpen}
       onMouseDown={(event) => event.preventDefault()}
       aria-label={
         pending ? 'Sending' : !isConnected ? 'Connect to send' : 'Send'
@@ -653,7 +666,7 @@ export function OsWriteDock({
         tabIndex={-1}
         aria-hidden
         multiple
-        disabled={disabled || pending || mediaAtMax}
+        disabled={disabled || pending || tightenBusy || craftFanOpen || mediaAtMax}
         onChange={(event) => {
           void attachMediaFiles(event.target.files);
         }}

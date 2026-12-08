@@ -84,6 +84,8 @@ export type WriteDockMorph = 'idle' | 'tools' | 'expanded';
 export type WriteDockTightenSeat = {
   phase: WriteDockTightenPhase;
   pendingMode: WriteDockCraftMode | null;
+  fanOpen: boolean;
+  setFanOpen: (open: boolean) => void;
   onToggle: () => void;
   onCraft: (mode: WriteDockCraftMode) => void;
 } | null;
@@ -310,11 +312,15 @@ export function useClaimDropSheetCompose(
   const claimCompose = context?.claimCompose;
   const popCompose = context?.popCompose;
   const entryRef = useRef(entry);
+  /** Kind only — action stays on the ref so the claim effect does not re-fire every render. */
+  const kind = entry?.kind ?? null;
 
   useLayoutEffect(() => {
     entryRef.current = entry;
   }, [entry]);
 
+  // Depend on active + kind only. A bare layout effect re-popped / re-claimed
+  // every commit and fought hard-route (pop) vs soft-drop (claim) on the same id.
   useLayoutEffect(() => {
     if (!claimCompose || !popCompose) return;
     if (!active) {
@@ -336,7 +342,7 @@ export function useClaimDropSheetCompose(
         },
       },
     });
-  });
+  }, [active, kind, claimCompose, popCompose]);
 
   // Unmount only — never pop in the claim effect cleanup while still active
   // (that setState looped: pop → claim → pop).

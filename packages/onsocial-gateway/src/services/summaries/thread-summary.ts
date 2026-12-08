@@ -20,6 +20,8 @@ export const THREAD_SUMMARY_WORD_CAP = 55;
 export interface SummarySourcePost {
   replyId: string;
   author: string;
+  /** Profile display name when known and distinct from the account id. */
+  authorName?: string | null;
   text: string;
   blockHeight: number;
   isGroupContent?: boolean | null;
@@ -286,7 +288,19 @@ export function postTextFromValue(value: string | null | undefined): string {
 }
 
 function labelOverhead(post: SummarySourcePost): number {
-  return post.replyId.length + post.author.length + 24;
+  const name = post.authorName?.trim() ?? '';
+  return post.replyId.length + post.author.length + name.length + 24;
+}
+
+/** Keep authorName only when it adds a human label beyond the account id. */
+export function summaryAuthorNameForPrompt(
+  author: string,
+  profileName?: string | null
+): string | undefined {
+  const name = profileName?.trim() ?? '';
+  if (!name) return undefined;
+  if (name.toLowerCase() === author.trim().toLowerCase()) return undefined;
+  return name;
 }
 
 /**
@@ -346,7 +360,7 @@ const SYSTEM_PROMPT = [
   'Each bullet cites exactly one replyId from the input, the earliest clear source.',
   'Do not invent post type labels (scarce, repost, media). Stay with the written facts.',
   'Do not repeat slurs, private details, or wallet addresses in text.',
-  'Do not put account ids in text. The server attaches the author.',
+  'When referring to people, prefer authorName from the input. Do not paste bare account ids; the server attaches the cited author on the byline.',
   'Order: root gist when included, then the reply exchange, then what was settled or the newest development.',
 ].join('\n');
 
@@ -374,6 +388,8 @@ export function buildSummaryMessages(
       author: post.author,
       text: post.text,
     };
+    const authorName = summaryAuthorNameForPrompt(post.author, post.authorName);
+    if (authorName) payload.authorName = authorName;
     const parent = post.parentPath?.trim() ?? '';
     if (parent && parent.toLowerCase() !== rootPath.toLowerCase()) {
       const ref = parseContentPostPath(parent);

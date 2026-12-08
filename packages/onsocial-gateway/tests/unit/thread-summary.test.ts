@@ -16,6 +16,7 @@ import {
   postTextFromValue,
   selectSummaryPosts,
   summarizeThread,
+  summaryAuthorNameForPrompt,
   threadSummarySystemPrompt,
   type NearAiClient,
   type SummarySourcePost,
@@ -862,6 +863,25 @@ describe('bullet cleaning defects', () => {
     expect(prompt).toContain(
       'do not leave a live reply thread looking like post-only'
     );
+    expect(prompt).toContain('prefer authorname from the input');
+    expect(prompt).toContain('do not paste bare account ids');
+  });
+
+  it('includes authorName in the payload when it differs from the id', () => {
+    expect(summaryAuthorNameForPrompt('bob.near', 'Robert')).toBe('Robert');
+    expect(summaryAuthorNameForPrompt('bob.near', 'bob.near')).toBeUndefined();
+    expect(summaryAuthorNameForPrompt('bob.near', '  ')).toBeUndefined();
+    const messages = buildSummaryMessages([
+      post('r1', 'Ship Friday.', {
+        author: 'bob.near',
+        authorName: 'Robert',
+      }),
+      post('r2', 'Monday works.', { author: 'cara.near' }),
+    ]);
+    const user = messages[1]?.content ?? '';
+    expect(user).toContain('"authorName":"Robert"');
+    expect(user).toContain('"author":"bob.near"');
+    expect(user).not.toContain('"authorName":"cara');
   });
 
   it('capitalises a dash-led point after the leftover space is trimmed', () => {

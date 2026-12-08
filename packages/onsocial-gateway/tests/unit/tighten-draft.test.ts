@@ -37,44 +37,45 @@ describe('craftSystemPrompt', () => {
 });
 
 describe('TIGHTEN_SYSTEM_PROMPT', () => {
-  it('locks phone-voice preserve rules', () => {
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain('same language as the draft');
+  it('locks a lean shorten-only job with shared guardrails', () => {
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
+      'Make it shorter without losing meaning'
+    );
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Cut filler, repetition');
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Do not rewrite for bite');
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('Never translate');
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('@handles');
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
-      'Reorder meaning-bearing line breaks'
-    );
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('Never use em dashes');
     expect(TIGHTEN_SYSTEM_PROMPT).toContain(
-      'Do not rewrite for clarity or bite'
-    );
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
-      'Fix grammar or punctuation for polish'
+      'Prefer a useful small edit for this job'
     );
   });
 });
 
 describe('SHARPEN_SYSTEM_PROMPT', () => {
-  it('locks sharper voice-true craft', () => {
-    expect(SHARPEN_SYSTEM_PROMPT).toContain('more bite');
+  it('locks a lean hit-harder job without inventing claims', () => {
+    expect(SHARPEN_SYSTEM_PROMPT).toContain('Make it hit harder');
+    expect(SHARPEN_SYSTEM_PROMPT).toContain('stronger word choice and rhythm');
     expect(SHARPEN_SYSTEM_PROMPT).toContain(
-      'Prefer the sharper, more direct line'
+      'do not invent or strengthen claims'
     );
-    expect(SHARPEN_SYSTEM_PROMPT).toContain('Never use em dashes');
-    expect(SHARPEN_SYSTEM_PROMPT).toContain('already sharp');
+    expect(SHARPEN_SYSTEM_PROMPT).toContain('Do not trim for brevity alone');
     expect(SHARPEN_SYSTEM_PROMPT).toContain('Do not untangle muddled meaning');
+    expect(SHARPEN_SYSTEM_PROMPT).toContain('Never use em dashes');
   });
 });
 
 describe('CLARIFY_SYSTEM_PROMPT', () => {
-  it('locks sense-repair without bite or trim', () => {
-    expect(CLARIFY_SYSTEM_PROMPT).toContain('easier to understand');
+  it('locks a lean sense-repair job without bite or append notes', () => {
+    expect(CLARIFY_SYSTEM_PROMPT).toContain('Make the message easy to follow');
     expect(CLARIFY_SYSTEM_PROMPT).toContain(
-      'Untangle unclear or broken sentences'
+      'Untangle unclear or broken lines'
     );
     expect(CLARIFY_SYSTEM_PROMPT).toContain('Do not cut for brevity');
     expect(CLARIFY_SYSTEM_PROMPT).toContain('Do not add bite');
-    expect(CLARIFY_SYSTEM_PROMPT).toContain('already clear');
+    expect(CLARIFY_SYSTEM_PROMPT).toContain(
+      'Do not append notes after the post'
+    );
     expect(CLARIFY_SYSTEM_PROMPT).toContain('Never use em dashes');
   });
 });

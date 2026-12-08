@@ -519,6 +519,7 @@ export function ComposerSheet({
   const [appliedMediaSeedKey, setAppliedMediaSeedKey] = useState('');
   const warningInputRef = useRef<HTMLInputElement>(null);
   const [articleWriting, setArticleWriting] = useState(false);
+  const [craftFanOpen, setCraftFanOpen] = useState(false);
   const [articleFormatHost, setArticleFormatHost] =
     useState<HTMLDivElement | null>(null);
   const viewport = useVisualViewportSheetMetrics(open);
@@ -1339,9 +1340,9 @@ export function ComposerSheet({
         { id: 'article', label: 'Article' },
       ]}
       value={articleMode ? 'article' : 'post'}
-      disabled={pending}
+      disabled={pending || tighten.busy}
       onValueChange={(next) => {
-        if (pending) return;
+        if (pending || tighten.busy) return;
         if (next === 'article' && !articleMode) toggleArticle();
         if (next === 'post' && articleMode) toggleArticle();
       }}
@@ -1353,7 +1354,7 @@ export function ComposerSheet({
       <ProfileEssayFormatToolbar
         align={articleAlign}
         onAlignChange={(next) => patchBeat(safeFocus, { articleAlign: next })}
-        disabled={pending}
+        disabled={pending || tighten.busy}
         chromeRef={setArticleFormatHost}
         alignGroupLabel="Article alignment"
       />
@@ -1383,6 +1384,7 @@ export function ComposerSheet({
               disabled={
                 !canUseMedia ||
                 pending ||
+                tighten.busy ||
                 (!articleMode && mediaFiles.length >= POST_MEDIA_MAX_FILES)
               }
               title={
@@ -1422,7 +1424,7 @@ export function ComposerSheet({
             <button
               type="button"
               className={`guild-composer-tool${pollEnabled ? ' is-active' : ''}`}
-              disabled={!canUsePoll || pending}
+              disabled={!canUsePoll || pending || tighten.busy}
               title={
                 canUsePoll
                   ? pollEnabled
@@ -1455,7 +1457,7 @@ export function ComposerSheet({
             <button
               type="button"
               className={`guild-composer-tool${dropDraft ? ' is-active' : ''}`}
-              disabled={!canUseDrop || pending}
+              disabled={!canUseDrop || pending || tighten.busy}
               title={
                 canUseDrop
                   ? dropDraft
@@ -1484,7 +1486,7 @@ export function ComposerSheet({
               }
               aria-pressed={Boolean(dropDraft)}
               onClick={() => {
-                if (!canUseDrop || pending) return;
+                if (!canUseDrop || pending || tighten.busy) return;
                 setDropPickerOpen(true);
               }}
             >
@@ -1499,7 +1501,7 @@ export function ComposerSheet({
             <button
               type="button"
               className={`guild-composer-tool${placeOpen ? ' is-active' : ''}`}
-              disabled={!canUsePlace || pending}
+              disabled={!canUsePlace || pending || tighten.busy}
               title={
                 canUsePlace
                   ? placeOpen
@@ -1584,6 +1586,7 @@ export function ComposerSheet({
               disabled={pending || !tighten.show}
               onToggle={tighten.onToggle}
               onCraft={tighten.onCraft}
+              onFanOpenChange={setCraftFanOpen}
             />
           </ComposerToolSlot>
         </div>
@@ -1648,10 +1651,10 @@ export function ComposerSheet({
                 type="submit"
                 form={formId}
                 variant="primary"
-                ready={canPost}
+                ready={canPost && !craftFanOpen}
                 pending={pending}
                 pendingLabel={commitCopy.pendingLabel}
-                disabled={!canPost}
+                disabled={!canPost || craftFanOpen}
               >
                 {commitCopy.label}
               </OsSheetAction>

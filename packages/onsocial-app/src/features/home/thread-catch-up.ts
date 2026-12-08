@@ -1,4 +1,5 @@
 import type { PostRow } from '@onsocial/sdk';
+import { splitPostRichText } from '@/features/home/post-rich-segments';
 import { parsePostText } from '@/lib/post-display';
 import { replyLoadMoreCursor } from '@/lib/thread-first-page';
 
@@ -204,6 +205,24 @@ export function catchUpChipVisible(input: {
     textBearingReplyCount: input.textBearingReplyCount,
     rootTextLength: input.rootTextLength,
   });
+}
+
+/** Account ids referenced as @mentions inside Catch me up bullet prose. */
+export function catchUpMentionAccountIds(
+  texts: readonly string[]
+): string[] {
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const text of texts) {
+    for (const segment of splitPostRichText(text)) {
+      if (segment.type !== 'mention') continue;
+      const id = segment.accountId.trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
 }
 
 export function readCatchUpBullets(
