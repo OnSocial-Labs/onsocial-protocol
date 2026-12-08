@@ -1,7 +1,14 @@
 'use client';
 
 import { compareHasuraInt, indexerTimestampMs } from '@onsocial/sdk';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { usePlaceScroll } from '@/hooks/use-place-scroll';
 import { useSearchDraft } from '@/hooks/use-search-draft';
 import {
@@ -9,7 +16,7 @@ import {
   mergeCatalogHead,
 } from '@/lib/catalog-place-memory';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   MultiplyIcon,
   ProtocolMotionArrow,
@@ -64,6 +71,7 @@ import {
   marketBrowseParamsKey,
   marketQueryPath,
   marketSeedParamsKey,
+  parseMarketPageQueryFromSearch,
   type MarketPageData,
   type MarketPageQuery,
 } from '@/lib/load-market-page';
@@ -393,10 +401,17 @@ export function MarketPagePanel({
   } = useAppWallet();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const seedKey = marketSeedParamsKey(seedQuery);
   const [query, setQuery] = useState<MarketPageQuery>(seedQuery);
   const creatorFilter = query.creator;
   const shopMode = Boolean(creatorFilter);
+  const urlSearch = searchParams?.toString() ?? '';
+  const urlQuery = useMemo(
+    () => parseMarketPageQueryFromSearch(urlSearch ? `?${urlSearch}` : ''),
+    [urlSearch]
+  );
+  const urlKey = marketSeedParamsKey(urlQuery);
   const appFilter = query.app;
   const mediumFilter = query.kind;
   const facetMedium = normalizeDropFacetMedium(mediumFilter);
@@ -468,6 +483,19 @@ export function MarketPagePanel({
   useEffect(() => {
     warmDropPanel();
   }, []);
+  // Soft nav (shell leave → ?creator=) — flip shop mode with the URL before
+  // RSC seed arrives so the cover sheet does not reveal browse Market.
+  useLayoutEffect(() => {
+    setQuery(urlQuery);
+    setListingSort((current) =>
+      current === urlQuery.sort ? current : urlQuery.sort
+    );
+    if (urlQuery.creator) {
+      setListingFilter('all');
+    } else if (urlQuery.sort === 'ending') {
+      setListingFilter('auctions');
+    }
+  }, [urlKey, urlQuery]);
   useEffect(() => {
     setQuery(seedQuery);
     setListingSort((current) =>

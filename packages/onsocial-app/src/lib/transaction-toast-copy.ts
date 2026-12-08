@@ -248,7 +248,6 @@ export const txToastSuccess = {
   writeDockClarifyAlreadyClear: 'Already clear.',
   threadPublished: 'Thread posted.',
   replyPublished: 'Reply posted.',
-  viewThread: 'View thread',
   quotePublished: 'Quote posted.',
   repostPublished: 'Reposted.',
   unrepostPublished: 'Repost removed.',

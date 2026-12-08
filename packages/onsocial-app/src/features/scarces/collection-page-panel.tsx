@@ -836,7 +836,6 @@ export function CollectionPagePanel({
       openRead({
         view: nextView,
         cover,
-        editionToken,
         accountId: viewerAccountId,
       });
     };
@@ -866,7 +865,6 @@ export function CollectionPagePanel({
     view?.sourcePostPath,
     view?.writingFormat,
     coverSrc,
-    editionToken,
     faceEditionToken,
     openRead,
     viewerAccountId,
@@ -1408,7 +1406,6 @@ export function CollectionPagePanel({
       openRead({
         view: nextView,
         cover,
-        editionToken,
         accountId: viewerAccountId,
       });
     };

@@ -10,14 +10,11 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  CheckIcon,
   ChevronLeftIcon,
   Divider,
-  OsIconAction,
   OsSheetAction,
   OsSheetActions,
   OsSheetFooter,
-  ShareIcon,
 } from '@onsocial/ui';
 import { usePathname } from 'next/navigation';
 import { OsSlideOverScreen } from '@/components/app/os-slide-over-screen';
@@ -28,7 +25,6 @@ import {
   ArticleReadFooter,
 } from '@/components/portfolio/article-read-screen';
 import { ArticleReadProgress } from '@/components/portfolio/article-read-progress';
-import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useRegisterImmersiveChromeQuiet } from '@/contexts/dock-chrome-context';
 import { useOsDropSheetOpen } from '@/hooks/use-os-drop-sheet-open';
@@ -36,8 +32,8 @@ import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import { useArticleReadChrome } from '@/hooks/use-article-read-chrome';
 import { usePublishReadThread } from '@/features/home/place-layer-dock-claim';
 import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
-import { CollectionWritingReader } from '@/features/scarces/collection-writing-reader';
-import {
+import { useArticleReaderCatchUp } from '@/features/home/thread-catch-up-panel';
+import { CollectionWritingReader } from '@/features/scarces/collection-writing-reader';import {
   collectionCurrentRowToView,
   hydrateWritingManifest,
 } from '@/features/scarces/collections-data';
@@ -66,9 +62,7 @@ import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { formatWritingReadLabel } from '@/lib/article-post-payload';
 import { accountIdsEqual } from '@/lib/account-match';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
-import { bookReaderSharePath } from '@/lib/portfolio-holdings';
 import { displayName } from '@/lib/profile-display';
-import { shareUrl } from '@/lib/share-url';
 import {
   formatWritingShelfTimestamp,
   postTimestampIso,
@@ -371,71 +365,12 @@ export function WritingReadDocument({
   );
 }
 
-function absoluteBookUrl(path: string): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    return new URL(path, window.location.origin).toString();
-  } catch {
-    return '';
-  }
-}
-
-/** Header share. Sends this book's page, including `t` when a copy is known. */
-function BookReaderShareAction({
-  open,
-  title,
-  path,
-}: {
-  open: boolean;
-  title: string;
-  path: string;
-}) {
-  const { setTxResult } = useAppTransactionFeedback();
-  const [copied, setCopied] = useState(false);
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (!open) setCopied(false);
-  }
-  const name = title.trim() || 'this book';
-
-  return (
-    <OsIconAction
-      ariaLabel={copied ? 'Link copied' : 'Share this book'}
-      title={copied ? 'Link copied' : 'Share'}
-      onClick={() => {
-        const url = absoluteBookUrl(path);
-        if (!url) return;
-        void (async () => {
-          const result = await shareUrl({
-            url,
-            title: title.trim() || 'Book',
-            text: `Read “${name}” on OnSocial`,
-          });
-          if (result === 'copied') {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1600);
-            return;
-          }
-          if (result === 'failed') {
-            setTxResult({
-              type: 'error',
-              msg: 'Couldn’t share this book.',
-            });
-          }
-        })();
-      }}
-    >
-      {copied ? <CheckIcon aria-hidden /> : <ShareIcon aria-hidden />}
-    </OsIconAction>
-  );
-}
-
 /**
  * Writing reader — OS phone-card page scroll (body scroller, not a nested
  * text viewport). Jacket sticks at the top; post icons use the OS screen
  * footer so they sit above the summon dock and lift with reply/compose.
- * Scroll-down only tucks the jacket + dock.
+ * Scroll-down only tucks the jacket + dock. Share lives in the footer only
+ * (same as feed Read) — no header share twin.
  */
 export function WritingReadSheet({
   open,
@@ -445,7 +380,6 @@ export function WritingReadSheet({
   cover = null,
   coverSvg = null,
   collectionId,
-  tokenId = null,
   accountId = null,
   creatorId = null,
   readables: readablesProp,
@@ -461,6 +395,7 @@ export function WritingReadSheet({
   pane = null,
   sourcePostPath = null,
   parked = false,
+  yielded = false,
   layerId = null,
   onReadThread = null,
   onClickCapture,
@@ -473,8 +408,6 @@ export function WritingReadSheet({
   cover?: string | null;
   coverSvg?: string | null;
   collectionId: string;
-  /** When set, the share link names this copy (`?t=`). */
-  tokenId?: string | null;
   accountId?: string | null;
   creatorId?: string | null;
   readables: ScarceReadableMedia[];
@@ -499,8 +432,10 @@ export function WritingReadSheet({
   onDismissThread?: () => void;
   pane?: ReactNode;
   sourcePostPath?: string | null;
-  /** Place stack parked under a profile. Stay mounted, leave the screen. */
+  /** Covered by a place above, or a profile hop. Stay mounted. */
   parked?: boolean;
+  /** Profile hop — leave paint so the App Router page shows through. */
+  yielded?: boolean;
   /** Place-stack id when this sheet owns Reply — dock Back stays live. */
   layerId?: string | null;
   onReadThread?: ((id: string, open: boolean) => void) | null;
@@ -658,7 +593,6 @@ export function WritingReadSheet({
 
   const dialogName =
     visibleWorkTitle(title) || readables[0]?.title?.trim() || 'Writing';
-  const sharePath = bookReaderSharePath(collectionId, tokenId);
   const issuedAt =
     (publishedAt && publishedAt > 0 ? publishedAt : null) ??
     hydratedPublishedAt;
@@ -708,11 +642,15 @@ export function WritingReadSheet({
     }
     return true;
   }, [dismissReply, replyOpen]);
+  const readerCatchUp = useArticleReaderCatchUp({
+    post: essay,
+    open: open && !connectLocked,
+  });
 
   return (
     <OsSlideOverScreen
       open={open}
-      yielded={parked}
+      yielded={yielded}
       onClose={onClose}
       onBeforeClose={beforeClose}
       onClosed={onClosed}
@@ -721,15 +659,7 @@ export function WritingReadSheet({
       immersiveHeader
       closeAriaLabel="Back from article"
       closeIcon={<ChevronLeftIcon className="glass-sheet-close-icon" />}
-      actions={
-        sharePath ? (
-          <BookReaderShareAction
-            open={open}
-            title={dialogName}
-            path={sharePath}
-          />
-        ) : null
-      }
+      actions={readerCatchUp.chip}
       zIndex={faceZ}
       keepDock={parked || writePinned || replyOpen || dropSheetOpen}
       scrollRootRef={scrollRootRef}
@@ -750,6 +680,7 @@ export function WritingReadSheet({
       }
       pane={replyPane}
     >
+      {readerCatchUp.panel}
       <ArticleReadProgress progress={progress} />
       <div className="feed-article-read" onClickCapture={onClickCapture}>
         <WritingReadDocument

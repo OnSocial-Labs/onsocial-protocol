@@ -7,6 +7,7 @@ import { createNearAiClient } from '../services/summaries/near-ai.js';
 import { loadSummaryThread } from '../services/summaries/load-thread.js';
 import { threadSummaryCache } from '../services/summaries/thread-summary-cache.js';
 import {
+  normalizeSummaryScope,
   summarizeThread,
   type ThreadSummaryResult,
 } from '../services/summaries/thread-summary.js';
@@ -75,14 +76,18 @@ export function summaryRateLimit(
 
 function readThreadRef(
   body: unknown
-): { author: string; postId: string } | null {
+): { author: string; postId: string; scope: 'thread' | 'piece' } | null {
   if (!body || typeof body !== 'object') return null;
   const record = body as Record<string, unknown>;
   const author =
     typeof record.author === 'string' ? record.author.trim().toLowerCase() : '';
   const postId = typeof record.postId === 'string' ? record.postId.trim() : '';
   if (!AUTHOR_RE.test(author) || !POST_ID_RE.test(postId)) return null;
-  return { author, postId };
+  return {
+    author,
+    postId,
+    scope: normalizeSummaryScope(record.scope),
+  };
 }
 
 function logSummary(
@@ -126,6 +131,7 @@ summariesRouter.post('/thread', async (req: Request, res: Response) => {
     client: createNearAiClient(),
     loadThread: () => loadSummaryThread(ref.author, ref.postId, wallet),
     cache: threadSummaryCache,
+    scope: ref.scope,
   });
 
   logSummary(wallet, threadId, result);

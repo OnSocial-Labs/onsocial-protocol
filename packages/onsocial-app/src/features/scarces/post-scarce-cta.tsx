@@ -2,6 +2,7 @@
 
 import { memo, type ReactNode } from 'react';
 import Link from 'next/link';
+import { usePathname, useSearchParams } from 'next/navigation';
 import type { PostScarceEmbed } from '@onsocial/sdk';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { supplyUnitForMediumKind } from '@/features/scarces/drop-templates';
@@ -20,6 +21,7 @@ import {
   marketCreatorPath,
   parseInAppDropLayerHref,
 } from '@/lib/app-routes';
+import { sameAppHref } from '@/lib/place-shell-leave';
 
 /** Commerce data + actions every PostScarceCta host wires the same way. */
 export type PostScarceCtaActionProps = {
@@ -180,9 +182,14 @@ function BuyMetaRow({
   return <span className={className}>Resale</span>;
 }
 
-function commerceLinks(
+/**
+ * Drop / Hub / Market deep links under the scarce CTA.
+ * Omits a link that is already the live location (path + query).
+ */
+export function scarceCommerceLinks(
   embed: PostScarceEmbed,
-  authorAccountId?: string
+  authorAccountId?: string,
+  locationHref?: string | null
 ): { href: string; label: string }[] {
   const links: { href: string; label: string }[] = [];
   const collectionId =
@@ -197,25 +204,26 @@ function commerceLinks(
     links.push({ href: appPath(appId), label: 'Hub' });
   }
   // Market for listing commerce only — not the home for primary Drop mints.
-  if (embed.status === 'drop') {
-    return links;
+  if (embed.status !== 'drop') {
+    if (appId) {
+      links.push({ href: marketAppPath(appId), label: 'Market' });
+    } else if (
+      authorAccountId?.trim() &&
+      (embed.status === 'lazy_listing' ||
+        embed.status === 'listed' ||
+        embed.status === 'auction' ||
+        embed.status === 'sold' ||
+        embed.status === 'minted')
+    ) {
+      links.push({
+        href: marketCreatorPath(authorAccountId),
+        label: 'Market',
+      });
+    }
   }
-  if (appId) {
-    links.push({ href: marketAppPath(appId), label: 'Market' });
-  } else if (
-    authorAccountId?.trim() &&
-    (embed.status === 'lazy_listing' ||
-      embed.status === 'listed' ||
-      embed.status === 'auction' ||
-      embed.status === 'sold' ||
-      embed.status === 'minted')
-  ) {
-    links.push({
-      href: marketCreatorPath(authorAccountId),
-      label: 'Market',
-    });
-  }
-  return links;
+  const live = locationHref?.trim() || '';
+  if (!live) return links;
+  return links.filter((link) => !sameAppHref(link.href, live));
 }
 
 function CommerceLinkRow({
@@ -312,7 +320,11 @@ export const PostScarceCta = memo(function PostScarceCta({
   onBid,
   mediumSlot = null,
 }: PostScarceCtaProps) {
-  const links = commerceLinks(embed, authorAccountId);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const search = searchParams?.toString() ?? '';
+  const locationHref = `${pathname}${search ? `?${search}` : ''}`;
+  const links = scarceCommerceLinks(embed, authorAccountId, locationHref);
   const price = scarceCtaPriceLabel(embed);
   const edition = editionMeta(embed);
   const collectionId =

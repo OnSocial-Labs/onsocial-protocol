@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import dynamic from 'next/dynamic';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import type { PostRow } from '@onsocial/sdk';
 import {
@@ -83,6 +83,11 @@ import {
   collectionPath,
   parseInAppDropLayerHref,
 } from '@/lib/app-routes';
+import {
+  appHrefPathAndQuery,
+  isPlaceShellLeavePath,
+  sameAppHref,
+} from '@/lib/place-shell-leave';
 import {
   canonicalizeGuildPostLayerHref,
   canonicalizePostLayerHref,
@@ -210,15 +215,32 @@ const PostQuotesPanel = dynamic(
   { ssr: false }
 );
 
-/** Parked sheets must stay invisible even if a later rule fights the class. */
+/**
+ * Parked place sheets stay painted under the next overlay. Hop-yielded
+ * sheets leave paint so the App Router page can show through.
+ */
 function ensurePostThreadParkedStyle(): void {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('post-thread-sheet-parked-style')) return;
-  const style = document.createElement('style');
-  style.id = 'post-thread-sheet-parked-style';
-  style.textContent =
-    '.glass-sheet-root.post-thread-sheet-parked,.glass-sheet-root.post-thread-sheet-parked *{visibility:hidden!important;pointer-events:none!important}';
-  document.head.appendChild(style);
+  let style = document.getElementById('post-thread-sheet-parked-style');
+  if (!(style instanceof HTMLStyleElement)) {
+    style = document.createElement('style');
+    style.id = 'post-thread-sheet-parked-style';
+    document.head.appendChild(style);
+  }
+  const next =
+    '.glass-sheet-root.post-thread-sheet-parked{pointer-events:none!important}' +
+    '.glass-sheet-root.post-thread-sheet-yielded,.glass-sheet-root.post-thread-sheet-yielded *{visibility:hidden!important;pointer-events:none!important}';
+  if (style.textContent !== next) style.textContent = next;
+}
+
+function placeSheetRootClass(parked: boolean, yielded: boolean): string | undefined {
+  if (!parked && !yielded) return undefined;
+  return [
+    parked ? 'post-thread-sheet-parked' : null,
+    yielded ? 'post-thread-sheet-yielded' : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 type PostThreadLayerTarget = {
@@ -269,7 +291,6 @@ type ReadLayerTarget = {
   collectionId: string;
   title: string;
   cover: string | null;
-  tokenId: string | null;
   accountId: string | null;
   creatorId: string | null;
   readables: CollectionView['readables'];
@@ -355,7 +376,6 @@ type PostThreadLayerValue = {
   openRead: (input: {
     view: CollectionView;
     cover?: string | null;
-    editionToken?: string | null;
     accountId?: string | null;
     historyHref?: string | null;
   }) => boolean;
@@ -602,6 +622,7 @@ function PostThreadSheet({
   layer,
   open,
   parked,
+  yielded = false,
   onClose,
   onClosed,
   onOpenProfile,
@@ -611,8 +632,10 @@ function PostThreadSheet({
 }: {
   layer: ReaderLayerTarget;
   open: boolean;
-  /** Portfolio is the screen. Keep this post mounted and quiet underneath. */
+  /** Covered by the next place or a profile hop. Stay mounted and quiet. */
   parked: boolean;
+  /** Profile hop — leave paint so the App Router page shows through. */
+  yielded?: boolean;
   onClose: () => void;
   onClosed: () => void;
   onOpenProfile: (href: string) => void;
@@ -752,8 +775,14 @@ function PostThreadSheet({
     if (!(node instanceof Element)) return;
     const anchor = node.closest('a');
     if (!(anchor instanceof HTMLAnchorElement)) return;
+    if (anchor.target === '_blank') return;
     const href = anchor.getAttribute('href');
-    if (!href || !isPortfolioFaceHref(href)) return;
+    if (!href || href.startsWith('#') || /^https?:/i.test(href)) return;
+    const path = href.split(/[?#]/)[0] ?? href;
+    if (!path.startsWith('/')) return;
+    // Faces park under the next screen. Market / Hub / catalog shells dismiss
+    // the post so the underlay destination is not hidden behind the sheet.
+    if (!isPortfolioFaceHref(href) && !isPlaceShellLeavePath(path)) return;
     event.preventDefault();
     event.stopPropagation();
     onOpenProfile(href);
@@ -777,7 +806,7 @@ function PostThreadSheet({
         moodStyle={moodStyle}
         panelClassName="post-thread-sheet-panel os-page-chrome-appear"
         bodyClassName="post-thread-sheet-body"
-        rootClassName={parked ? 'post-thread-sheet-parked' : undefined}
+        rootClassName={placeSheetRootClass(parked, yielded)}
         lockScroll={!parked}
         header={null}
       >
@@ -908,6 +937,7 @@ function DropLayerSheet({
   layer,
   open,
   parked,
+  yielded = false,
   onClose,
   onClosed,
   onLeave,
@@ -917,8 +947,10 @@ function DropLayerSheet({
 }: {
   layer: DropLayerTarget;
   open: boolean;
-  /** Profile, door, or another route is the screen. Keep the drop mounted. */
+  /** Covered by the next place or a profile hop. Keep the drop mounted. */
   parked: boolean;
+  /** Profile hop — leave paint so the App Router page shows through. */
+  yielded?: boolean;
   onClose: () => void;
   onClosed: () => void;
   onLeave: (href: string) => void;
@@ -948,7 +980,7 @@ function DropLayerSheet({
         moodStyle={moodStyle}
         panelClassName="drop-sheet-panel"
         bodyClassName="drop-sheet-body"
-        rootClassName={parked ? 'post-thread-sheet-parked' : undefined}
+        rootClassName={placeSheetRootClass(parked, yielded)}
         header={null}
       >
         <DockScrollHoldProvider held={parked}>
@@ -981,6 +1013,7 @@ function ReadLayerScreen({
   layer,
   open,
   parked,
+  yielded = false,
   layerId,
   onReadThread,
   onClose,
@@ -989,8 +1022,10 @@ function ReadLayerScreen({
 }: {
   layer: ReadLayerTarget;
   open: boolean;
-  /** Profile, or a drop above this Read. Keep it mounted. */
+  /** Covered by a drop above, or a profile hop. Keep it mounted. */
   parked: boolean;
+  /** Profile hop — leave paint so the App Router page shows through. */
+  yielded?: boolean;
   layerId: string;
   onReadThread: (id: string, open: boolean) => void;
   onClose: () => void;
@@ -1009,6 +1044,7 @@ function ReadLayerScreen({
       <WritingReadSheet
         open={open}
         parked={parked}
+        yielded={yielded}
         layerId={layerId}
         onReadThread={onReadThread}
         onClickCapture={leaveFromRead}
@@ -1017,7 +1053,6 @@ function ReadLayerScreen({
         title={layer.title}
         cover={layer.cover}
         collectionId={layer.collectionId}
-        tokenId={layer.tokenId}
         accountId={layer.accountId}
         creatorId={layer.creatorId}
         readables={layer.readables}
@@ -1055,9 +1090,13 @@ function leavePlaceLayer(
   onLeave(href);
 }
 
+/** Drop the cover if App Router never echoes the shell land URL. */
+const SHELL_LAND_COVER_MS = 800;
+
 export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const viewerMood = useViewerDockMood();
   const [stack, setStack] = useState<PlaceLayerTarget[]>([]);
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -1068,6 +1107,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const [sawProfileHop, setSawProfileHop] = useState(false);
   /** Set while a profile hop is live; consumed once to restore place history. */
   const pendingHopRestoreRef = useRef(false);
+  /** Shell leave — keep the sheet up until this path+query is live. */
+  const pendingShellLandRef = useRef<string | null>(null);
+  const shellLandTimerRef = useRef<number | null>(null);
   const underlayPathRef = useRef<string | null>(null);
   const underlayScrollRef = useRef<{ el: HTMLElement; top: number } | null>(
     null
@@ -1670,13 +1712,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     ({
       view,
       cover = null,
-      editionToken = null,
       accountId = null,
       historyHref = null,
     }: {
       view: CollectionView;
       cover?: string | null;
-      editionToken?: string | null;
       accountId?: string | null;
       historyHref?: string | null;
     }) => {
@@ -1704,7 +1744,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         collectionId,
         title: view.title,
         cover,
-        tokenId: editionToken?.trim() || null,
         accountId: accountId?.trim() || null,
         creatorId: view.creatorId.trim() || null,
         readables: view.readables,
@@ -1956,7 +1995,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         collectionId: '',
         title: '',
         cover: null,
-        tokenId: null,
         accountId: face.post.accountId,
         creatorId: null,
         readables: [],
@@ -2311,10 +2349,81 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const finishShellLand = useCallback((landHref?: string | null) => {
+    if (shellLandTimerRef.current != null) {
+      window.clearTimeout(shellLandTimerRef.current);
+      shellLandTimerRef.current = null;
+    }
+    const href = landHref?.trim() || pendingShellLandRef.current;
+    pendingShellLandRef.current = null;
+    // Wipe place keys once the destination is showing under the cover.
+    if (typeof window !== 'undefined') {
+      if (href && historyHasPlaceLayer()) {
+        clearPlaceLayer(href);
+      } else {
+        setPlaceHistoryTop(null, 0);
+      }
+    }
+    profileHopRef.current = null;
+    setStack([]);
+    setClosingId(null);
+    underlayPathRef.current = null;
+    setUnderlayPath(null);
+    setProfileHop(null);
+    setSawProfileHop(false);
+    pendingHopRestoreRef.current = false;
+  }, []);
+
+  const dismissShellOntoHref = useCallback(
+    (href: string) => {
+      const target = appHrefPathAndQuery(href);
+      const search = searchParams?.toString() ?? '';
+      const live = `${pathname}${search ? `?${search}` : ''}`;
+      // Keep the sheet covering until App Router paints the destination.
+      // Replacing history first made replace() a no-op and flashed browse Market.
+      if (sameAppHref(target, live)) {
+        finishShellLand(href);
+        return;
+      }
+      pendingShellLandRef.current = href;
+      router.replace(href);
+      if (typeof window !== 'undefined') {
+        if (shellLandTimerRef.current != null) {
+          window.clearTimeout(shellLandTimerRef.current);
+        }
+        shellLandTimerRef.current = window.setTimeout(() => {
+          if (pendingShellLandRef.current !== href) return;
+          finishShellLand(href);
+        }, SHELL_LAND_COVER_MS);
+      }
+    },
+    [finishShellLand, pathname, router, searchParams]
+  );
+
+  const search = searchParams?.toString() ?? '';
+  const liveShellHref = `${pathname}${search ? `?${search}` : ''}`;
+  useLayoutEffect(() => {
+    const pending = pendingShellLandRef.current;
+    if (!pending) return;
+    if (sameAppHref(liveShellHref, pending)) {
+      finishShellLand(pending);
+    }
+  }, [finishShellLand, liveShellHref]);
+
   const openProfileFromLayer = useCallback(
     (href: string) => {
       const path = href.split(/[?#]/)[0] ?? href;
       const underlay = underlayPathRef.current;
+      const target = appHrefPathAndQuery(href);
+      const live =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}`
+          : pathname;
+      // Market / Hub / catalog shells: land on the destination first.
+      if (isPlaceShellLeavePath(path)) {
+        dismissShellOntoHref(href);
+        return;
+      }
       ensurePostThreadParkedStyle();
       // Full-page `/@id/collectibles` is the next screen. Park the place
       // under it so one Back restores that screen. When the vault is already
@@ -2342,7 +2451,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             setPlaceHistoryTop(null, 0);
           }
         }
-        if (path !== pathname) router.push(href);
+        if (target !== appHrefPathAndQuery(live)) {
+          router.push(href);
+        }
       };
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
@@ -2364,7 +2475,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
       finishVaultOrPush();
     },
-    [pathname, router]
+    [dismissShellOntoHref, pathname, router]
   );
 
   const leaveFeedRead = useCallback(
@@ -2373,18 +2484,42 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const writing = isWritingShelfHref(path);
       // Step off every open screen, then open the next page on that underlay.
       // Relabeling the Read's own entry leaves a Back that does nothing.
-      if (!writing) {
-        ensurePostThreadParkedStyle();
-        profileHopRef.current = path;
-        setProfileHop(path);
-        pendingHopRestoreRef.current = true;
-      }
-      const go = () => {
-        if (writing) {
+      if (writing) {
+        const guard = getPlaceHistoryGuard();
+        const goWriting = () => {
           window.location.assign(href);
+        };
+        if (
+          typeof window !== 'undefined' &&
+          guard.depth > 0 &&
+          historyHasPlaceLayer()
+        ) {
+          schedulePlaceHistoryGo(-guard.depth, () => {
+            setPlaceHistoryTop(null, 0);
+            goWriting();
+          });
           return;
         }
-        if (path !== pathname) router.push(href);
+        goWriting();
+        return;
+      }
+      if (isPlaceShellLeavePath(path)) {
+        dismissShellOntoHref(href);
+        return;
+      }
+      ensurePostThreadParkedStyle();
+      profileHopRef.current = path;
+      setProfileHop(path);
+      pendingHopRestoreRef.current = true;
+      const target = appHrefPathAndQuery(href);
+      const live =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}`
+          : pathname;
+      const go = () => {
+        if (target !== appHrefPathAndQuery(live)) {
+          router.push(href);
+        }
       };
       const guard = getPlaceHistoryGuard();
       if (
@@ -2401,7 +2536,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
       go();
     },
-    [pathname, router]
+    [dismissShellOntoHref, pathname, router]
   );
 
   const steppedOrphanRef = useRef(false);
@@ -2531,12 +2666,17 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       </PlaceDepthContext.Provider>
       {stack.map((entry) => {
         const isTop = entry.id === topPlace?.id;
+        // Trail cover stays painted under the next place. Only a profile hop
+        // yields paint so the App Router page can show through.
+        const parked = onProfileHop || !isTop;
+        const yielded = onProfileHop;
         if (entry.kind === 'drop') {
           return (
             <DropLayerSheet
               key={entry.id}
               layer={entry}
-              parked={onProfileHop || !isTop}
+              parked={parked}
+              yielded={yielded}
               open={entry.id !== closingId}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
@@ -2553,7 +2693,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               key={entry.id}
               query={entry.query}
               open={entry.id !== closingId}
-              parked={onProfileHop || !isTop}
+              parked={parked}
+              yielded={yielded}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
             />
@@ -2567,7 +2708,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
                 face={entry.feed}
                 zIndex={entry.zIndex}
                 openedAboveMediaFace={entry.openedAboveMediaFace}
-                parked={onProfileHop || !isTop}
+                parked={parked}
+                yielded={yielded}
                 open={entry.id !== closingId}
                 layerId={entry.id}
                 onReadThread={reportReadThread}
@@ -2581,7 +2723,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             <ReadLayerScreen
               key={entry.id}
               layer={entry}
-              parked={onProfileHop || !isTop}
+              parked={parked}
+              yielded={yielded}
               open={entry.id !== closingId}
               layerId={entry.id}
               onReadThread={reportReadThread}
@@ -2599,7 +2742,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           <PostThreadSheet
             key={entry.id}
             layer={entry}
-            parked={onProfileHop || !isTop}
+            parked={parked}
+            yielded={yielded}
             onOpenProfile={openProfileFromLayer}
             open={entry.id !== closingId}
             onClose={closePostThread}

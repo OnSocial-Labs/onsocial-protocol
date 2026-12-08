@@ -145,7 +145,7 @@ describe('POST /summaries/thread', () => {
     expect(mockSummarize).toHaveBeenCalledWith(
       'alice.near',
       'root-post',
-      expect.any(Object)
+      expect.objectContaining({ scope: 'thread' })
     );
     expect(mockLog).toHaveBeenCalledTimes(1);
     const [fields, message] = mockLog.mock.calls[0] as [
@@ -173,6 +173,27 @@ describe('POST /summaries/thread', () => {
       .send({ author: 'alice.near', postId: 'root-post' });
     const [fields] = mockLog.mock.calls[0] as [Record<string, unknown>];
     expect(fields.wallet).toBeNull();
+  });
+
+  it('forwards piece scope without changing the thread default', async () => {
+    const app = createApp({ accountId: 'onsocial.near', method: 'apikey' });
+    await request(app)
+      .post('/summaries/thread')
+      .send({ author: 'alice.near', postId: 'root-post', scope: 'piece' });
+    expect(mockSummarize).toHaveBeenCalledWith(
+      'alice.near',
+      'root-post',
+      expect.objectContaining({ scope: 'piece' })
+    );
+    mockSummarize.mockClear();
+    await request(app)
+      .post('/summaries/thread')
+      .send({ author: 'alice.near', postId: 'root-post', scope: 'nope' });
+    expect(mockSummarize).toHaveBeenCalledWith(
+      'alice.near',
+      'root-post',
+      expect.objectContaining({ scope: 'thread' })
+    );
   });
 
   it('returns summary_unavailable when the key is missing', async () => {

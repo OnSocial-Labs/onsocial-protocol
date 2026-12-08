@@ -340,7 +340,6 @@ export function CollectiblesHoldingRow({
                           : seed.createdAtMs,
                     },
                     cover: item.mediaUrl,
-                    editionToken: item.tokenId,
                     accountId: viewerAccountId,
                     historyHref: `${window.location.pathname}${window.location.search}`,
                   });

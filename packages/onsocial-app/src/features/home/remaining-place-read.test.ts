@@ -143,6 +143,18 @@ describe('remaining place reads', () => {
     );
   });
 
+  it('keeps drop Read share in the footer only — no header twin', () => {
+    const sheet = src('../scarces/scarce-writing-read-sheet.tsx');
+    const layer = src('post-thread-layer.tsx');
+    expect(sheet).toContain('ArticleReadFooter');
+    expect(sheet).not.toContain('BookReaderShareAction');
+    expect(sheet).not.toContain('bookReaderSharePath');
+    expect(sheet).not.toContain('ShareIcon');
+    expect(sheet).not.toMatch(/\bactions=\{/);
+    expect(layer).not.toContain('tokenId={layer.tokenId}');
+    expect(layer).not.toContain('editionToken?: string | null');
+  });
+
   it('pins Chapter One on the book-face fixture', () => {
     const cookie = 'profile=book';
     const page = resolveE2eGraphStub({

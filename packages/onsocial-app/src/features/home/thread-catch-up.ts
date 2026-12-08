@@ -11,6 +11,10 @@ export const THREAD_CATCH_UP_HEADING = 'Catch up';
 export const THREAD_CATCH_UP_AI_LABEL = 'AI-written';
 export const THREAD_CATCH_UP_CLOSE = 'Close catch up';
 export const THREAD_CATCH_UP_POST_SCOPE = 'from this post';
+export const THREAD_CATCH_UP_PIECE_SCOPE = 'from this piece';
+
+/** Thread = conversation. Piece = reader writing takeaways. */
+export type CatchUpSummaryScope = 'thread' | 'piece';
 
 /** Long root with no text replies can still offer a post TL;DR. */
 export const CATCH_UP_POST_SUMMARY_MIN_CHARS = 480;
@@ -23,14 +27,49 @@ export function catchUpCoverageLabel(replyCount: number): string {
 export function catchUpScopeLabel(input: {
   replyCount: number | null;
   postOnly?: boolean;
+  piece?: boolean;
 }): string {
+  if (input.piece) return THREAD_CATCH_UP_PIECE_SCOPE;
   if (input.postOnly) return THREAD_CATCH_UP_POST_SCOPE;
   if (input.replyCount == null || input.replyCount <= 0) return '';
   return catchUpCoverageLabel(input.replyCount);
 }
 
+/**
+ * Same text the gateway summarizes: plain post fields, else article body.
+ * Do not use parsePostText — it falls back to the whole JSON blob.
+ */
 export function catchUpRootTextLength(value: string | null | undefined): number {
-  return parsePostText(value ?? '').trim().length;
+  const trimmed = (value ?? '').trim();
+  if (!trimmed) return 0;
+  if (!trimmed.startsWith('{')) return trimmed.length;
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      text?: unknown;
+      body?: unknown;
+      content?: unknown;
+      x?: { onsocial?: { article?: { body?: unknown; title?: unknown } } };
+    };
+    if (typeof parsed.text === 'string' && parsed.text.trim()) {
+      return parsed.text.trim().length;
+    }
+    if (typeof parsed.body === 'string' && parsed.body.trim()) {
+      return parsed.body.trim().length;
+    }
+    if (typeof parsed.content === 'string' && parsed.content.trim()) {
+      return parsed.content.trim().length;
+    }
+    const article = parsed.x?.onsocial?.article;
+    if (typeof article?.body === 'string' && article.body.trim()) {
+      return article.body.trim().length;
+    }
+    if (typeof article?.title === 'string' && article.title.trim()) {
+      return article.title.trim().length;
+    }
+  } catch {
+    return trimmed.length;
+  }
+  return 0;
 }
 
 export function catchUpTextBearingReplyCount(
@@ -207,6 +246,24 @@ export function catchUpChipVisible(input: {
   });
 }
 
+/** Reader (article / essay / book post) — piece takeaways, replies ignored. */
+export function catchUpPieceChipVisible(input: {
+  ready: boolean;
+  post: Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'> | null;
+  rootTextLength: number;
+  guildMember?: boolean;
+}): boolean {
+  if (!input.ready || !input.post) return false;
+  if (
+    !isCatchUpEligibleRoot(input.post, {
+      guildMember: input.guildMember,
+    })
+  ) {
+    return false;
+  }
+  return input.rootTextLength >= CATCH_UP_POST_SUMMARY_MIN_CHARS;
+}
+
 /** Account ids referenced as @mentions inside Catch me up bullet prose. */
 export function catchUpMentionAccountIds(
   texts: readonly string[]
@@ -305,7 +362,8 @@ export async function requestThreadSummary(
   author: string,
   postId: string,
   signal: AbortSignal,
-  viewerAccountId?: string | null
+  viewerAccountId?: string | null,
+  scope: CatchUpSummaryScope = 'thread'
 ): Promise<
   | { ok: true; bullets: ThreadCatchUpBullet[]; replyCount: number | null }
   | { ok: false }
@@ -319,7 +377,11 @@ export async function requestThreadSummary(
   const response = await fetch('/api/onapi/summaries/thread', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ author, postId }),
+    body: JSON.stringify({
+      author,
+      postId,
+      ...(scope === 'piece' ? { scope: 'piece' } : {}),
+    }),
     signal,
     cache: 'no-store',
   });

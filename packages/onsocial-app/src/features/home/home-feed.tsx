@@ -31,7 +31,6 @@ import { feedColumnSession } from '@/components/providers/feed-column-session';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { HomeFeedChipBar } from '@/features/home/home-feed-chip-bar';
-import { HomeFeedHotUpdatedChip } from '@/features/home/home-feed-hot-updated-chip';
 import { HomeFeedNewPostsChip } from '@/features/home/home-feed-new-posts-chip';
 import { HomeFeedPullIndicator } from '@/features/home/home-feed-pull-indicator';
 import { useHomeFeedPullRefresh } from '@/features/home/use-home-feed-pull-refresh';
@@ -119,12 +118,13 @@ import {
   PostRowSkeleton,
   postKey,
 } from '@/features/home/post-card';
-import { usePlaceDepth } from '@/features/home/post-thread-layer';
-import { usePersonalComposer } from '@/features/home/use-personal-composer';
+import { openFeedOriginatedReplyThread } from '@/features/home/feed-reply-open';
 import {
-  subscribePersonalPostConfirmed,
-  subscribePersonalReplyConfirmed,
-} from '@/features/scarces/drop-compose-host';
+  usePlaceDepth,
+  usePostThreadLayer,
+} from '@/features/home/post-thread-layer';
+import { usePersonalComposer } from '@/features/home/use-personal-composer';
+import { subscribePersonalPostConfirmed } from '@/features/scarces/drop-compose-host';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
 import { useListScrollRestore } from '@/hooks/use-list-scroll-restore';
 import { sortPostsByHot } from '@/lib/amplify-heat';
@@ -141,13 +141,9 @@ import type { ProtocolDaoMemberships } from '@/lib/protocol-dao-memberships';
 import {
   EMPTY_UNSEEN_FEED_SUMMARY,
   feedPostKeySet,
-  HOME_FEED_HOT_UPDATED_SCROLL_PX,
-  HOME_FEED_NEW_AVATAR_SLOTS,
   HOME_FEED_NEW_POLL_MS,
   HOME_FEED_NEW_PROBE_SIZE,
   homeFeedNewPostsCountLabel,
-  hotFeedHeadOrderChanged,
-  hotFeedRisingAuthorIds,
   mergeHomeFeedHead,
   mergeHotFeedHead,
   summarizeUnseenFeedPosts,
@@ -155,7 +151,6 @@ import {
   type UnseenFeedSummary,
 } from '@/lib/home-feed-new-posts';
 import {
-  getLastAmplifyAuthorId,
   getViewerAmplifyEpoch,
   subscribeViewerAmplifyConfirmed,
 } from '@/lib/home-feed-amplify-epoch';
@@ -177,9 +172,8 @@ import {
   type FeedBlockKeyState,
 } from '@/lib/feed-threads';
 import {
-  FEED_CATCH_UP_SCROLLING_CLASS,
-  scrollFeedToNewest,
-} from '@/lib/feed-scroll-to-newest';
+  jumpFeedToNewest,
+} from '@/lib/feed-jump-to-newest';
 import { warmFeedOpenChunks } from '@/lib/thread-first-page';
 import {
   reconcileFeedRows,
@@ -265,6 +259,7 @@ export function HomePagePanel({
   const searchParams = useSearchParams();
   const { accountId, isConnected, isLoading: walletLoading } = useAppWallet();
   const placeDepth = usePlaceDepth();
+  const { openPostThread } = usePostThreadLayer();
   const columnSession = feedColumnSession(placeDepth);
   // Memory only — a storage read here would render the list where SSR
   // rendered the shell, a hydration mismatch. Storage joins post-hydration.
@@ -383,8 +378,6 @@ export function HomePagePanel({
   const [hiddenWalkGaveUp, setHiddenWalkGaveUp] = useState(false);
   const hiddenWalksRef = useRef(0);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [hotUpdated, setHotUpdated] = useState(false);
-  const [hotUpdatedAuthors, setHotUpdatedAuthors] = useState<string[]>([]);
   const [unseenPosts, setUnseenPosts] = useState<UnseenFeedSummary>(
     EMPTY_UNSEEN_FEED_SUMMARY
   );
@@ -761,31 +754,8 @@ export function HomePagePanel({
     unseenPostsRef.current = unseenPosts;
   }, [unseenPosts]);
 
-  const clearHotUpdated = useCallback(() => {
-    setHotUpdated(false);
-    setHotUpdatedAuthors([]);
-  }, []);
-
-  const armHotUpdated = useCallback((authorIds: readonly string[] = []) => {
-    setHotUpdated(true);
-    const fromArg = authorIds.map((id) => id.trim()).filter(Boolean);
-    const last = getLastAmplifyAuthorId();
-    const seeded = fromArg.length > 0 ? fromArg : last ? [last] : [];
-    if (seeded.length === 0) return;
-    setHotUpdatedAuthors((current) => {
-      const next: string[] = [];
-      for (const id of [...seeded, ...current]) {
-        if (!id || next.includes(id)) continue;
-        next.push(id);
-        if (next.length >= HOME_FEED_NEW_AVATAR_SLOTS) break;
-      }
-      return next;
-    });
-  }, []);
-
   const clearUnseenPosts = useCallback(() => {
     setUnseenPosts(EMPTY_UNSEEN_FEED_SUMMARY);
-    // Do not clear hotUpdated — amplify soft-refresh calls this at load start.
   }, []);
 
   const feedScrollTop = useCallback(() => {
@@ -858,15 +828,11 @@ export function HomePagePanel({
     [includeForeignReplies, stoodWithAccountIds, visiblePosts]
   );
 
-  const handleSortChange = useCallback(
-    (next: HomeFeedSort) => {
-      sortUserChangedRef.current = true;
-      setSort(next);
-      writeHomeFeedSort(next);
-      if (next !== 'hot') clearHotUpdated();
-    },
-    [clearHotUpdated]
-  );
+  const handleSortChange = useCallback((next: HomeFeedSort) => {
+    sortUserChangedRef.current = true;
+    setSort(next);
+    writeHomeFeedSort(next);
+  }, []);
 
   useEffect(() => {
     const fillSidePaint = (items: PostRow[]) => {
@@ -1111,12 +1077,10 @@ export function HomePagePanel({
         setStandingNetworkIds(result.standingSources);
         const items = result.page.items;
         let insertedCount = 0;
-        let hotHeadChanged = false;
         if (mergeHead && sort === 'hot' && postsLengthRef.current > 0) {
           // Keep the visible card glued while Hot reorders above/below.
           holdFeedScrollAnchor();
         }
-        let risingAuthors: string[] = [];
         // Rows + public count seed first. Quotes/tallies/DAO and the full
         // engagement map (amplify gaps) soft-fill — never block setPosts.
         setPosts((current) => {
@@ -1126,12 +1090,6 @@ export function HomePagePanel({
                 ? mergeHotFeedHead(current, items)
                 : mergeHomeFeedHead(current, items);
             insertedCount = merged.insertedCount;
-            if (sort === 'hot') {
-              hotHeadChanged = hotFeedHeadOrderChanged(current, merged.posts);
-              if (hotHeadChanged) {
-                risingAuthors = hotFeedRisingAuthorIds(current, merged.posts);
-              }
-            }
             revokeDroppedOptimisticMedia(current, merged.posts);
             return merged.posts;
           }
@@ -1144,15 +1102,8 @@ export function HomePagePanel({
         feedSessionKeyRef.current = sessionKey;
         if (mergeHead) {
           growFeedWindow(insertedCount);
-          if (
-            hotHeadChanged &&
-            feedScrollTop() > HOME_FEED_HOT_UPDATED_SCROLL_PX
-          ) {
-            armHotUpdated(risingAuthors);
-          }
         } else {
           applyFeedPageCursor(result.page);
-          clearHotUpdated();
         }
         setSsrBootstrapDone(true);
         ssrBootstrapDoneRef.current = true;
@@ -1216,11 +1167,8 @@ export function HomePagePanel({
     activeFocusKey,
     activeLens,
     applyFeedPageCursor,
-    armHotUpdated,
     clearFeedPageCursor,
-    clearHotUpdated,
     clearUnseenPosts,
-    feedScrollTop,
     holdFeedScrollAnchor,
     initialPage,
     serverPainted,
@@ -1562,8 +1510,6 @@ export function HomePagePanel({
     ) {
       return;
     }
-    const root = scrollRootRef.current;
-    if (root?.classList.contains(FEED_CATCH_UP_SCROLLING_CLASS)) return;
     const current = postsRef.current;
     if (current.length <= HOME_FEED_WORKING_SET_POSTS) return;
     const range = feedWindowRangeRef.current;
@@ -1634,23 +1580,12 @@ export function HomePagePanel({
 
   const applyNewPosts = useCallback(() => {
     clearUnseenPosts();
-    clearHotUpdated();
-    scrollFeedToNewest(scrollRootRef.current);
+    jumpFeedToNewest(scrollRootRef.current);
     // Reload replaces the list; trim far-below first so the underlay sheds
     // weight before the soft refresh paints.
     trimFarBelowAfterJump();
     setReloadNonce((value) => value + 1);
-  }, [clearHotUpdated, clearUnseenPosts, trimFarBelowAfterJump]);
-
-  const jumpToHotUpdated = useCallback(() => {
-    // Keep the chip mounted through the ease — unmounting first flickers.
-    scrollFeedToNewest(scrollRootRef.current, {
-      onComplete: () => {
-        trimFarBelowAfterJump();
-        clearHotUpdated();
-      },
-    });
-  }, [clearHotUpdated, trimFarBelowAfterJump]);
+  }, [clearUnseenPosts, trimFarBelowAfterJump]);
 
   const probeNewPosts = useCallback(async () => {
     const focus = parseHomeFeedFocus({
@@ -1799,6 +1734,18 @@ export function HomePagePanel({
 
   const onConfirmed = useCallback(
     (post: PostRow, parent?: PostRow | null) => {
+      // Feed-list reply — open the thread with green focus; Back restores
+      // underlay scroll. Do not yank the timeline to top (new roots only).
+      if (parent) {
+        openFeedOriginatedReplyThread(
+          openPostThread,
+          parent,
+          post,
+          null,
+          placeDepth
+        );
+        return;
+      }
       if (!shouldPrependOptimisticFeedPost(post)) return;
       clearUnseenPosts();
       let grown = 0;
@@ -1813,9 +1760,9 @@ export function HomePagePanel({
       // through every virtual band (that is what made long sessions sluggish).
       const root = scrollRootRef.current;
       if (root?.closest('[data-feed-session="covered"]')) return;
-      scrollFeedToNewest(root);
+      jumpFeedToNewest(root);
     },
-    [clearUnseenPosts, growFeedWindow]
+    [clearUnseenPosts, growFeedWindow, openPostThread, placeDepth]
   );
 
   const onUnreposted = useCallback(
@@ -1836,14 +1783,9 @@ export function HomePagePanel({
     [accountId]
   );
 
+  // Reply open goes through composer / feed-dock onConfirmed only — not the
+  // global reply event (that would re-open when an already-open thread replies).
   useEffect(() => subscribePersonalPostConfirmed(onConfirmed), [onConfirmed]);
-  useEffect(
-    () =>
-      subscribePersonalReplyConfirmed(({ parent, reply }) => {
-        onConfirmed(reply, parent);
-      }),
-    [onConfirmed]
-  );
 
   // A stand confirmed anywhere in the tab re-resolves social-lens sources.
   useEffect(() => {
@@ -1853,16 +1795,13 @@ export function HomePagePanel({
     });
   }, [activeLens]);
 
-  // Boost confirmed — offer Hot catch-up when mid-feed, then soft-refresh.
+  // Boost confirmed — soft-refresh Hot under a stable scroll (no catch-up chip).
   useEffect(() => {
-    return subscribeViewerAmplifyConfirmed(({ authorId }) => {
+    return subscribeViewerAmplifyConfirmed(() => {
       if (sort !== 'hot') return;
-      if (feedScrollTop() > HOME_FEED_HOT_UPDATED_SCROLL_PX) {
-        armHotUpdated(authorId ? [authorId] : []);
-      }
       setReloadNonce((value) => value + 1);
     });
-  }, [armHotUpdated, feedScrollTop, sort]);
+  }, [sort]);
 
   const pathname = usePathname();
   const {
@@ -1923,9 +1862,6 @@ export function HomePagePanel({
   const newPostsCountLabel = homeFeedNewPostsCountLabel(unseenPosts.count);
   const showNewPostsPill =
     Boolean(newPostsCountLabel) && showFeed && !isRefreshing && !isLoading;
-  // Keep visible through soft-refresh — boost sets the flag before reload.
-  const showHotUpdatedPill =
-    hotUpdated && !showNewPostsPill && showFeed && !isLoading;
   const toolbarHidden = useDockAutoHide(false, scrollRootRef);
   return (
     <HomeActiveFocusProvider focus={activeFocus}>
@@ -2033,12 +1969,6 @@ export function HomePagePanel({
 
         {showNewPostsPill ? (
           <HomeFeedNewPostsChip summary={unseenPosts} onClick={applyNewPosts} />
-        ) : null}
-        {showHotUpdatedPill ? (
-          <HomeFeedHotUpdatedChip
-            authorIds={hotUpdatedAuthors}
-            onClick={jumpToHotUpdated}
-          />
         ) : null}
       </OsAppScreen>
 

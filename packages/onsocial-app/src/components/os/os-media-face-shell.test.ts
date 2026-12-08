@@ -12,7 +12,7 @@ describe('OsMediaFaceShell opaque open', () => {
     expect(shellSource).toMatch(/['"]os-media-face['"]/);
     expect(shellSource).toContain('OsSlideOverScreen');
     expect(globalsCss).toMatch(
-      /\.os-slide-over\.os-media-face:not\(\.is-closing\)\s*\{[^}]*opacity:\s*1/
+      /\.os-slide-over\.os-media-face:not\(\.is-closing\),\s*\.os-slide-over\.feed-article-slide:not\(\.is-closing\)\s*\{[^}]*opacity:\s*1/
     );
   });
 });

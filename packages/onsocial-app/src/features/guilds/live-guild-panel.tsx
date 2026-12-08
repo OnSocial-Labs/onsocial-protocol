@@ -26,6 +26,11 @@ import {
   useRegisterComposeAction,
   type WriteDockSubmit,
 } from '@/contexts/compose-launcher-context';
+import { openFeedOriginatedReplyThread } from '@/features/home/feed-reply-open';
+import {
+  usePlaceDepth,
+  usePostThreadLayer,
+} from '@/features/home/post-thread-layer';
 import { useFeedReplyWriteDock } from '@/hooks/use-feed-reply-write-dock';
 import { GUILDS_PAGE_CLASS } from '@/lib/os-chrome-page';
 import { seedGuildChannelTitles } from '@/lib/guild-channel-titles';
@@ -221,6 +226,8 @@ export function LiveGuildPanel({
   initialProposal?: string | null;
 }) {
   const router = useRouter();
+  const placeDepth = usePlaceDepth();
+  const { openPostThread } = usePostThreadLayer();
   const {
     accountId,
     isConnected,
@@ -1197,43 +1204,51 @@ export function LiveGuildPanel({
       });
 
       if (confirmed) {
-        setLocalPosts((current) => [
-          {
-            accountId,
-            postId: newPostId,
-            value: JSON.stringify({
-              v: 1,
-              text,
-              ...tagPayload,
-              ...(media ? { media } : {}),
-              ...contentLabels,
-            }),
-            blockHeight: 0,
-            blockTimestamp: Date.now(),
-            groupId,
-            isGroupContent: true,
-            ...(mode === 'quote'
-              ? {
-                  refAuthor: target!.accountId,
-                  refPath: postContentPath(target!),
-                  refType: 'post',
-                  ...feedMeta,
-                }
-              : {
-                  parentAuthor: target!.accountId,
-                  parentPath: postContentPath(target!),
-                  parentType: 'post',
-                  ...feedMeta,
-                }),
-          },
-          ...current,
-        ]);
+        const confirmedPost: PostRow = {
+          accountId,
+          postId: newPostId,
+          value: JSON.stringify({
+            v: 1,
+            text,
+            ...tagPayload,
+            ...(media ? { media } : {}),
+            ...contentLabels,
+          }),
+          blockHeight: 0,
+          blockTimestamp: Date.now(),
+          groupId,
+          isGroupContent: true,
+          ...(mode === 'quote'
+            ? {
+                refAuthor: target!.accountId,
+                refPath: postContentPath(target!),
+                refType: 'post',
+                ...feedMeta,
+              }
+            : {
+                parentAuthor: target!.accountId,
+                parentPath: postContentPath(target!),
+                parentType: 'post',
+                ...feedMeta,
+              }),
+        };
         scheduleReconcile();
         if (mode === 'quote' && target) {
+          setLocalPosts((current) => [confirmedPost, ...current]);
           dispatchPersonalQuoteConfirmed(target);
-        }
-        if (mode === 'reply' && target) {
+        } else if (mode === 'reply' && target) {
           clearWriteDockDraft(writeDockDraftKey('post', postKey(target)));
+          openFeedOriginatedReplyThread(
+            openPostThread,
+            target,
+            confirmedPost,
+            {
+              guildId: groupId,
+              roomId:
+                selectedFeedFilterId === 'all' ? null : selectedFeedFilterId,
+            },
+            placeDepth
+          );
         }
         setComposer(null);
       }
@@ -1276,13 +1291,18 @@ export function LiveGuildPanel({
     sheetOpen: Boolean(composer),
     authorNameFor: (accountId) => postAuthorProfiles[accountId]?.displayName,
     onExpand: openFullReply,
-    onConfirmed: (reply) => {
-      setLocalPosts((current) => {
-        if (current.some((row) => postKey(row) === postKey(reply))) {
-          return current;
-        }
-        return [reply, ...current];
-      });
+    onConfirmed: (reply, target) => {
+      openFeedOriginatedReplyThread(
+        openPostThread,
+        target,
+        reply,
+        {
+          guildId: groupId,
+          roomId:
+            selectedFeedFilterId === 'all' ? null : selectedFeedFilterId,
+        },
+        placeDepth
+      );
       scheduleReconcile();
     },
   });

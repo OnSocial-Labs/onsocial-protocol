@@ -14,25 +14,14 @@ import {
   marketPostLayerLinkHandlers,
   useMarketPostLayer,
 } from '@/features/market/market-post-layer';
+import { marketListingRowTarget } from '@/features/market/market-row-targets';
 import { collectionCreatorFaceSeed } from '@/features/scarces/collection-creator-face';
 import { DropPlaceLink } from '@/features/scarces/drop-place-open';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { QuantityCount } from '@/features/scarces/quantity-count';
 import { appendEach } from '@/features/scarces/quantity-count-format';
-import { collectionPath } from '@/lib/app-routes';
 import { socialTimeProps } from '@/lib/post-display';
 import { scarceRowPartyLead } from '@/lib/scarce-row-kind';
-
-/** Post when the sale has one. Otherwise the drop page for an edition token. */
-export function marketSaleDetailHref(
-  sale: Pick<MarketSaleItem, 'postHref' | 'tokenId'>
-): { href: string; kind: 'post' | 'drop' } | null {
-  const postHref = sale.postHref?.trim();
-  if (postHref) return { href: postHref, kind: 'post' };
-  const collectionId = collectionIdFromTokenId(sale.tokenId ?? '');
-  if (!collectionId) return null;
-  return { href: collectionPath(collectionId), kind: 'drop' };
-}
 
 /** Buyer when the sale names one, otherwise the seller. */
 export function salePartyAccountId(
@@ -108,7 +97,10 @@ export function MarketSaleRow({
   const openMarketPost = useMarketPostLayer();
   const partyId = salePartyAccountId(sale);
   const saleTime = formatMarketVerbStamp('Sold', sale.blockTimestamp);
-  const detail = marketSaleDetailHref(sale);
+  const detail = marketListingRowTarget({
+    tokenId: sale.tokenId,
+    postHref: sale.postHref,
+  });
   const postHandlers =
     detail?.kind === 'post'
       ? marketPostLayerLinkHandlers(detail.href, openMarketPost)

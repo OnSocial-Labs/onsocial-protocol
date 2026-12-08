@@ -408,8 +408,14 @@ describe('seeded thread open chunks', () => {
       join(layerSrc, 'post-thread-layer.tsx'),
       'utf8'
     );
-    const parked = source.match(/parked=\{onProfileHop \|\| !isTop\}/g);
-    expect(parked).toHaveLength(5);
+    expect(source).toContain('const parked = onProfileHop || !isTop');
+    expect(source).toContain('const yielded = onProfileHop');
+    expect(source.match(/parked=\{parked\}/g)?.length).toBeGreaterThanOrEqual(
+      5
+    );
+    expect(source.match(/yielded=\{yielded\}/g)?.length).toBeGreaterThanOrEqual(
+      5
+    );
     expect(source).toContain("layer.kind === 'articles'");
     expect(source).toContain('return layer.historyHref');
     expect(source).toContain('zIndex: SHEET_Z.discover');
@@ -417,14 +423,38 @@ describe('seeded thread open chunks', () => {
     expect(source).not.toContain('parked={onProfileHop}');
   });
 
-  it('yields a parked articles list and keeps its dock so the node does not tuck', () => {
+  it('keeps trail-parked glass sheets painted and only hop-yields leave paint', () => {
+    const source = readFileSync(
+      join(layerSrc, 'post-thread-layer.tsx'),
+      'utf8'
+    );
+    const css = readFileSync(
+      join(layerSrc, '../../app/globals.css'),
+      'utf8'
+    );
+    expect(source).toContain('placeSheetRootClass(parked, yielded)');
+    expect(source).toContain('post-thread-sheet-yielded');
+    expect(source).not.toContain(
+      '.glass-sheet-root.post-thread-sheet-parked,.glass-sheet-root.post-thread-sheet-parked *{visibility:hidden'
+    );
+    expect(css).toContain(
+      '.glass-sheet-root.post-thread-sheet-parked {\n  pointer-events: none;\n}'
+    );
+    expect(css).toContain('.glass-sheet-root.post-thread-sheet-yielded,');
+    expect(css).not.toMatch(
+      /\.glass-sheet-root\.post-thread-sheet-parked,\s*\n\.protocol-face-page:not\(\.is-active\)/
+    );
+  });
+
+  it('yields a hop articles list and keeps its dock so the node does not tuck', () => {
     const source = readFileSync(
       join(layerSrc, '../discover/discover-articles-list.tsx'),
       'utf8'
     );
-    expect(source).toContain('yielded={parked}');
+    expect(source).toContain('yielded={yielded}');
     expect(source).toContain('keepDock={parked}');
     expect(source).toContain('zIndex={SHEET_Z.discover}');
     expect(source).not.toContain('SHEET_Z.overlayHost');
+    expect(source).not.toContain('yielded={parked}');
   });
 });

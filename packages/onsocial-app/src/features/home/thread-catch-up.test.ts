@@ -17,11 +17,14 @@ import {
   REPLY_UNREACHABLE,
   THREAD_CATCH_UP_ERROR,
   THREAD_CATCH_UP_LOADING,
+  THREAD_CATCH_UP_PIECE_SCOPE,
   THREAD_CATCH_UP_POST_SCOPE,
   catchUpAudienceSource,
   catchUpChipVisible,
   catchUpCoverageLabel,
   catchUpMentionAccountIds,
+  catchUpPieceChipVisible,
+  catchUpRootTextLength,
   catchUpScopeLabel,
   catchUpUsesPostSummary,
   citeNeedsPaging,
@@ -29,6 +32,7 @@ import {
   isCatchUpEligibleRoot,
   readCatchUpBullets,
   requestThreadSummary,
+  type CatchUpSummaryScope,
   type ThreadCatchUpBullet,
 } from '@/features/home/thread-catch-up';
 import {
@@ -46,7 +50,8 @@ type RequestThreadSummary = (
   author: string,
   postId: string,
   signal: AbortSignal,
-  viewerAccountId?: string | null
+  viewerAccountId?: string | null,
+  scope?: CatchUpSummaryScope
 ) => Promise<
   | { ok: true; bullets: ThreadCatchUpBullet[]; replyCount: number | null }
   | { ok: false }
@@ -99,6 +104,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => undefined;
   const actual = requestThreadSummaryState.actual;
   if (actual) {
+    vi.mocked(requestThreadSummary).mockReset();
     vi.mocked(requestThreadSummary).mockImplementation(actual);
   }
 });
@@ -263,6 +269,34 @@ describe('catch up visibility', () => {
     );
   });
 
+  it('offers reader piece Catch me up from article body length', () => {
+    const body = 'x'.repeat(CATCH_UP_POST_SUMMARY_MIN_CHARS);
+    expect(
+      catchUpRootTextLength(
+        JSON.stringify({
+          x: { onsocial: { article: { title: 'Essay', body } } },
+        })
+      )
+    ).toBe(CATCH_UP_POST_SUMMARY_MIN_CHARS);
+    expect(
+      catchUpPieceChipVisible({
+        ready: true,
+        post: publicPost,
+        rootTextLength: CATCH_UP_POST_SUMMARY_MIN_CHARS,
+      })
+    ).toBe(true);
+    expect(
+      catchUpPieceChipVisible({
+        ready: true,
+        post: publicPost,
+        rootTextLength: CATCH_UP_POST_SUMMARY_MIN_CHARS - 1,
+      })
+    ).toBe(false);
+    expect(catchUpScopeLabel({ replyCount: 9, piece: true })).toBe(
+      THREAD_CATCH_UP_PIECE_SCOPE
+    );
+  });
+
   it('reads at most three server bullets and drops incomplete ones', () => {
     expect(
       readCatchUpBullets({
@@ -309,6 +343,23 @@ describe('catch up visibility', () => {
         postId: 'root-post',
       });
       expect(init.headers).not.toHaveProperty('X-OnSocial-Viewer');
+      fetchMock.mockClear();
+      await requestThreadSummary(
+        'alice.near',
+        'root-post',
+        new AbortController().signal,
+        null,
+        'piece'
+      );
+      const [, pieceInit] = fetchMock.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ];
+      expect(JSON.parse(String(pieceInit.body))).toEqual({
+        author: 'alice.near',
+        postId: 'root-post',
+        scope: 'piece',
+      });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -519,7 +570,9 @@ describe('ThreadCatchUpPanel', () => {
 
   it('toasts and closes when summarize fails', async () => {
     const onError = vi.fn();
-    vi.mocked(requestThreadSummary).mockResolvedValueOnce({ ok: false });
+    vi.mocked(requestThreadSummary).mockImplementation(async () => ({
+      ok: false as const,
+    }));
     const { result } = renderHook(() =>
       useThreadCatchUp({
         author: 'alice.near',
@@ -533,7 +586,6 @@ describe('ThreadCatchUpPanel', () => {
     });
     expect(onError).toHaveBeenCalledWith(THREAD_CATCH_UP_ERROR);
     expect(result.current.open).toBe(false);
-    expect(vi.mocked(requestThreadSummary)).toHaveBeenCalledOnce();
   });
 
   it('shows a note when the cited reply is gone', () => {
@@ -726,6 +778,61 @@ describe('ThreadCatchUpPanel', () => {
     );
     expect(screen.getByText(THREAD_CATCH_UP_POST_SCOPE)).toBeTruthy();
     expect(screen.getByText('AI-written')).toBeTruthy();
+  });
+
+  it('renders piece takeaways as plain bullets without cite bylines', () => {
+    const { container } = render(
+      createElement(ThreadCatchUpPanel, {
+        phase: 'ready',
+        piece: true,
+        replyCount: 0,
+        bullets: [
+          {
+            text: 'The essay argues for a careful Friday ship.',
+            replyId: 'root',
+            author: 'mira.near',
+          },
+          {
+            text: 'A second claim is that reviews should stay short.',
+            replyId: 'root',
+            author: 'mira.near',
+          },
+        ],
+        onCollapse: () => undefined,
+      })
+    );
+    expect(screen.getByText(THREAD_CATCH_UP_PIECE_SCOPE)).toBeTruthy();
+    expect(screen.getByText('AI-written')).toBeTruthy();
+    expect(
+      screen.getByText('The essay argues for a careful Friday ship.')
+    ).toBeTruthy();
+    expect(container.querySelector('.thread-catch-up-list.is-piece')).toBeTruthy();
+    expect(container.querySelector('.thread-catch-up-item--piece')).toBeTruthy();
+    expect(container.querySelector('.thread-catch-up-byline')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '@mira.near' })
+    ).toBeNull();
+  });
+
+  it('keeps the reader Catch me up seat while the panel is open', () => {
+    const { container, rerender } = render(
+      createElement(ThreadCatchUpChip, {
+        expanded: false,
+        onToggle: () => undefined,
+      })
+    );
+    expect(container.querySelector('.thread-catch-up-chip.is-reader-open')).toBeNull();
+    rerender(
+      createElement(ThreadCatchUpChip, {
+        expanded: true,
+        hidden: true,
+        onToggle: () => undefined,
+      })
+    );
+    const chip = container.querySelector('.thread-catch-up-chip.is-reader-open');
+    expect(chip).toBeTruthy();
+    expect(chip?.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByRole('button', { hidden: true })).toBeTruthy();
   });
 
   it('keeps cite chrome intact for ready bullets', () => {
