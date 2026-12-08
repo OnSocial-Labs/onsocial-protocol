@@ -2,6 +2,7 @@
 
 import { compareHasuraInt, indexerTimestampMs } from '@onsocial/sdk';
 import {
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -387,7 +388,21 @@ function sourcePostCoords(
   return { author: match[1], postId: match[2] };
 }
 
-export function MarketPagePanel({
+/** Suspense boundary — soft nav reads `useSearchParams` before RSC seed. */
+export function MarketPagePanel(
+  props: {
+    seedQuery?: MarketPageQuery;
+    seedPromise?: Promise<MarketPageData | null> | null;
+  } = {}
+) {
+  return (
+    <Suspense fallback={null}>
+      <MarketPagePanelInner {...props} />
+    </Suspense>
+  );
+}
+
+function MarketPagePanelInner({
   seedQuery = EMPTY_MARKET_PAGE_QUERY,
   seedPromise = null,
 }: {

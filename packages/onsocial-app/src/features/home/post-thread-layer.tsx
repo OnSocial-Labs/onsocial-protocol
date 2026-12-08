@@ -1093,7 +1093,16 @@ function leavePlaceLayer(
 /** Drop the cover if App Router never echoes the shell land URL. */
 const SHELL_LAND_COVER_MS = 800;
 
+/** Suspense boundary — shell leave reads `useSearchParams`. */
 export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
+  return (
+    <Suspense fallback={null}>
+      <PostThreadLayerProviderInner>{children}</PostThreadLayerProviderInner>
+    </Suspense>
+  );
+}
+
+function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
