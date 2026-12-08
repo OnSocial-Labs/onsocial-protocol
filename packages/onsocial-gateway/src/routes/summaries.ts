@@ -215,8 +215,7 @@ summariesRouter.post('/tighten', async (req: Request, res: Response) => {
         : "Couldn't tighten right now";
 
   res.status(result.status).json({
-    error:
-      result.code === 'tighten_unavailable' ? unavailable : failed,
+    error: result.code === 'tighten_unavailable' ? unavailable : failed,
     code: result.code,
   });
 });

@@ -41,9 +41,13 @@ describe('TIGHTEN_SYSTEM_PROMPT', () => {
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('same language as the draft');
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('Never translate');
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('@handles');
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Reorder meaning-bearing line breaks');
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
+      'Reorder meaning-bearing line breaks'
+    );
     expect(TIGHTEN_SYSTEM_PROMPT).toContain('Never use em dashes');
-    expect(TIGHTEN_SYSTEM_PROMPT).toContain('Do not rewrite for clarity or bite');
+    expect(TIGHTEN_SYSTEM_PROMPT).toContain(
+      'Do not rewrite for clarity or bite'
+    );
     expect(TIGHTEN_SYSTEM_PROMPT).toContain(
       'Fix grammar or punctuation for polish'
     );
