@@ -34,11 +34,11 @@ const OUTPUT_SIZE = 1200;
 const MAX_TILES = 16;
 
 /**
- * Outer frame radius as a fraction of the square.
- * Clears typical `0.75rem` clip on mid/large covers; tiny create thumbs may
- * shave a little paper at the corners (same chrome as seat tiles).
+ * Outer frame pad as a fraction of the square.
+ * Clears the `0.75rem` packaging-card clip (~3–5% of the art card) with a
+ * little air — not a heavy mat that starves every style.
  */
-export const COLLAGE_FRAME_RADIUS_RATIO = 0.1;
+export const COLLAGE_FRAME_RADIUS_RATIO = 0.055;
 
 /** Minimum inset so seat art clears the rounded CSS/card clip. */
 export function collageSafePad(size: number): number {
@@ -159,10 +159,12 @@ export function sampleCollageSeats(
 function tileCapForStyle(style: CollageStyle, available: number): number {
   if (style === 'single') return 1;
   if (style === 'duet') return 2;
-  if (style === 'film') return Math.min(4, Math.max(3, available));
+  // Film: 2–3 gates so each frame stays packaging-scale (4-wide reads tiny).
+  if (style === 'film') return Math.min(3, Math.max(2, available));
   if (style === 'orbit') return Math.min(6, Math.max(4, available));
   // Pack / grid / mosaic — real seat count only (no duplicate padding).
-  if (style === 'pack') return Math.min(9, Math.max(1, available));
+  // Pack caps at 6 so the fan stays a deck, not a pile.
+  if (style === 'pack') return Math.min(6, Math.max(1, available));
   if (style === 'grid') return Math.min(9, Math.max(1, available));
   if (style === 'mosaic') return Math.min(MAX_TILES, Math.max(1, available));
   return Math.min(MAX_TILES, Math.max(1, available));
@@ -172,8 +174,8 @@ function tileCapForStyle(style: CollageStyle, available: number): number {
 function gridDims(n: number): { cols: number; rows: number } {
   if (n <= 1) return { cols: 1, rows: 1 };
   if (n === 2) return { cols: 2, rows: 1 };
-  if (n === 3) return { cols: 3, rows: 1 };
-  if (n === 4) return { cols: 2, rows: 2 };
+  // 3 → 2×2 with last row centered (2+1), not a letterboxed 3-wide strip.
+  if (n === 3 || n === 4) return { cols: 2, rows: 2 };
   if (n <= 6) return { cols: 3, rows: 2 };
   if (n <= 9) return { cols: 3, rows: 3 };
   if (n <= 12) return { cols: 4, rows: 3 };
@@ -195,14 +197,6 @@ export function expandCollageSrcsForStyle(
     i += 1;
   }
   return out;
-}
-
-/** @deprecated internal alias — prefer expandCollageSrcsForStyle */
-function expandSrcsForStyle(
-  srcs: string[],
-  style: CollageStyle
-): string[] {
-  return expandCollageSrcsForStyle(srcs, style);
 }
 
 async function loadBitmap(src: string): Promise<ImageBitmap> {
@@ -468,18 +462,24 @@ export type CollageChromeOpts = {
   showLabel?: boolean;
 };
 
-/** Top paper band for title — always reserved so seats don’t jump on toggle. */
-export function collageTitleBand(size: number, _showTitle = true): number {
-  void _showTitle;
+/**
+ * Top paper band for title. When Title is off, collapse to the frame safe pad
+ * so seats grow into the unused chrome.
+ */
+export function collageTitleBand(size: number, showTitle = true): number {
+  if (!showTitle) return collageSafePad(size);
   return Math.max(
     size * 0.11,
     collageSafePad(size) + size * 0.048 + size * 0.028
   );
 }
 
-/** Bottom paper band for label — always reserved so seats don’t jump on toggle. */
-export function collageLabelBand(size: number, _showLabel = true): number {
-  void _showLabel;
+/**
+ * Bottom paper band for label. When Label is off, collapse to the frame safe
+ * pad so seats grow into the unused chrome.
+ */
+export function collageLabelBand(size: number, showLabel = true): number {
+  if (!showLabel) return collageSafePad(size);
   return Math.max(
     size * 0.09,
     collageSafePad(size) + size * 0.028 + size * 0.022
@@ -571,22 +571,23 @@ function layoutMosaicRects(
 
 /**
  * Pure layout geometry for a style + tile count.
- * Seats stay inside the frame safe pad and always clear title/label paper
- * bands — toggling chrome only shows type, it does not reflow seats.
+ * Seats stay inside the frame safe pad and clear active title/label bands.
+ * Unused chrome collapses so art grows; toggling Title/Label reflows seats.
  */
 export function layoutCollageRects(
   style: CollageStyle,
   n: number,
   size: number,
-  _chrome: CollageChromeOpts = {}
+  chrome: CollageChromeOpts = {}
 ): CollageLayoutRect[] {
   const count = Math.max(0, Math.floor(n));
   if (count === 0) return [];
+  const showTitle = chrome.showTitle !== false;
+  const showLabel = chrome.showLabel !== false;
   const safe = collageSafePad(size);
   const padX = Math.max(size * 0.028, safe);
-  // Always reserve bands — stable pack when Title/Label flip.
-  const padTop = Math.max(padX, collageTitleBand(size));
-  const padBottom = Math.max(padX, collageLabelBand(size));
+  const padTop = Math.max(padX, collageTitleBand(size, showTitle));
+  const padBottom = Math.max(padX, collageLabelBand(size, showLabel));
   const boxX = padX;
   const boxY = padTop;
   const boxW = size - padX * 2;
@@ -594,27 +595,33 @@ export function layoutCollageRects(
   if (boxW < 8 || boxH < 8) return [];
 
   if (style === 'single') {
-    // Main piece only — full packaging face.
+    // Cover piece only — full packaging face.
     return [{ x: boxX, y: boxY, w: boxW, h: boxH }];
   }
 
   if (style === 'duet') {
+    if (count <= 1) {
+      return [{ x: boxX, y: boxY, w: boxW, h: boxH }];
+    }
     const gap = size * 0.012;
     const w = (boxW - gap) / 2;
     return [
       { x: boxX, y: boxY, w, h: boxH },
       { x: boxX + w + gap, y: boxY, w, h: boxH },
-    ].slice(0, Math.min(2, count));
+    ];
   }
 
   if (style === 'film') {
-    // Square gates centered in the content box (fit height + width).
+    // Square gates centered — size the strip to ~82% of the content box.
     const gap = size * 0.012;
     const rail = size * 0.048;
     const maxGate = Math.max(8, boxH - rail * 2);
-    const cell = Math.min((boxW - gap * (count - 1)) / count, maxGate);
+    const widthCell = (boxW - gap * Math.max(0, count - 1)) / Math.max(1, count);
+    const targetStrip = Math.min(boxW, boxH) * 0.82;
+    const heightCell = Math.max(8, targetStrip - rail * 2);
+    const cell = Math.min(widthCell, heightCell, maxGate);
     const gateH = cell;
-    const stripW = cell * count + gap * (count - 1);
+    const stripW = cell * count + gap * Math.max(0, count - 1);
     const stripH = gateH + rail * 2;
     const stripLeft = boxX + Math.max(0, (boxW - stripW) / 2);
     const stripTop = boxY + Math.max(0, (boxH - stripH) / 2);
@@ -659,45 +666,48 @@ export function layoutCollageRects(
   }
 
   if (style === 'pack') {
-    // Deck fan — hero (index 0) front-center; others fan L/R with soft rotate.
+    // Deck fan — large hero front-center; smaller backs fan L/R (polaroid stack).
+    // Hero is sized to the box first; width peek is hero-relative so isotropic
+    // fit cannot eat the horizontal spread.
     const cx = boxX + boxW / 2;
     const cy = boxY + boxH / 2;
     const short = Math.min(boxW, boxH);
-    const cellSeed =
+    const heroSeed =
       count <= 1
-        ? 0.78
+        ? 0.92
         : count === 2
-          ? 0.64
+          ? 0.84
           : count === 3
-            ? 0.58
+            ? 0.8
             : count <= 5
-              ? 0.52
-              : 0.46;
-    const spreadSeed =
+              ? 0.76
+              : 0.72;
+    // Horizontal offset as a fraction of hero size (visible peek past the face).
+    const peekFrac =
       count <= 1
         ? 0
         : count === 2
-          ? 0.16
+          ? 0.42
           : count === 3
-            ? 0.2
+            ? 0.4
             : count <= 5
-              ? 0.24
-              : 0.28;
+              ? 0.44
+              : 0.48;
     const maxRot =
       count <= 1
         ? 0
         : count === 2
-          ? 0.11
+          ? 0.12
           : count === 3
-            ? 0.13
+            ? 0.14
             : count <= 5
-              ? 0.15
-              : 0.17;
-    const liftSeed = count <= 1 ? 0 : 0.018;
+              ? 0.16
+              : 0.18;
+    const liftFrac = count <= 1 ? 0 : 0.03;
 
     const fanT = (i: number): number => {
       if (count === 1 || i === 0) return 0;
-      if (count === 2) return -0.62;
+      if (count === 2) return -0.85;
       const others = count - 1;
       const j = i - 1;
       // Alternate L/R so hero stays visually centered.
@@ -707,14 +717,25 @@ export function layoutCollageRects(
       return sign * (rank / maxRank);
     };
 
-    const make = (cell: number, spread: number): CollageLayoutRect[] =>
+    const backScale = (i: number): number => {
+      if (i === 0) return 1;
+      if (count === 2) return 0.78;
+      const j = i - 1;
+      const rank = Math.ceil((j + 1) / 2);
+      const maxRank = Math.max(1, Math.ceil((count - 1) / 2));
+      const t = maxRank <= 1 ? 0 : (rank - 1) / (maxRank - 1);
+      return 0.8 - 0.1 * t;
+    };
+
+    const make = (heroCell: number, spread: number): CollageLayoutRect[] =>
       Array.from({ length: count }, (_, i) => {
-        if (count === 1) {
+        const cell = heroCell * backScale(i);
+        if (count === 1 || i === 0) {
           return { x: cx - cell / 2, y: cy - cell / 2, w: cell, h: cell };
         }
         const t = fanT(i);
         const rot = t * maxRot;
-        const lift = Math.abs(t) * short * liftSeed;
+        const lift = Math.abs(t) * heroCell * liftFrac;
         return {
           x: cx - cell / 2 + t * spread,
           y: cy - cell / 2 + lift,
@@ -724,32 +745,86 @@ export function layoutCollageRects(
         };
       });
 
-    let cell = short * cellSeed;
-    let spread = short * spreadSeed;
-    let rects = make(cell, spread);
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const r of rects) {
-      const b = collageRectBounds(r);
-      minX = Math.min(minX, b.minX);
-      minY = Math.min(minY, b.minY);
-      maxX = Math.max(maxX, b.maxX);
-      maxY = Math.max(maxY, b.maxY);
-    }
-    const span = Math.max(cx - minX, maxX - cx, cy - minY, maxY - cy);
-    const maxSpan = Math.min(
+    // 1) Size hero to the content box (ignore fan spread).
+    let heroCell = short * heroSeed;
+    const heroHalf = heroCell / 2;
+    const maxHeroSpan = Math.min(
       cx - boxX,
       boxX + boxW - cx,
       cy - boxY,
       boxY + boxH - cy
     );
-    if (span > 0 && maxSpan > 0) {
-      const s = (maxSpan * 0.97) / span;
-      cell *= s;
-      spread *= s;
-      rects = make(cell, spread);
+    if (heroHalf > 0 && maxHeroSpan > 0) {
+      heroCell *= Math.min(1, (maxHeroSpan * 0.99) / heroHalf);
+    }
+
+    // 2) Width peek from hero size, then shrink only if backs leave the box.
+    let spread = heroCell * peekFrac;
+    let rects = make(heroCell, spread);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const r of rects) {
+      const b = collageRectBounds(r);
+      minX = Math.min(minX, b.minX);
+      maxX = Math.max(maxX, b.maxX);
+      minY = Math.min(minY, b.minY);
+      maxY = Math.max(maxY, b.maxY);
+    }
+    const padL = minX - boxX;
+    const padR = boxX + boxW - maxX;
+    const padT = minY - boxY;
+    const padB = boxY + boxH - maxY;
+    if (padL < 0 || padR < 0 || padT < 0 || padB < 0) {
+      const overflowX = Math.max(0, -padL, -padR);
+      const overflowY = Math.max(0, -padT, -padB);
+      if (overflowX > 0 && spread > 0) {
+        // Prefer trimming width peek before shrinking the hero.
+        const worstT = Math.max(
+          ...Array.from({ length: count }, (_, i) => Math.abs(fanT(i)))
+        );
+        if (worstT > 0) {
+          spread = Math.max(0, spread - overflowX / worstT);
+        }
+      }
+      rects = make(heroCell, spread);
+      minX = Infinity;
+      maxX = -Infinity;
+      minY = Infinity;
+      maxY = -Infinity;
+      for (const r of rects) {
+        const b = collageRectBounds(r);
+        minX = Math.min(minX, b.minX);
+        maxX = Math.max(maxX, b.maxX);
+        minY = Math.min(minY, b.minY);
+        maxY = Math.max(maxY, b.maxY);
+      }
+      const stillOut =
+        minX < boxX - 0.5 ||
+        maxX > boxX + boxW + 0.5 ||
+        minY < boxY - 0.5 ||
+        maxY > boxY + boxH + 0.5;
+      if (stillOut) {
+        const span = Math.max(
+          cx - minX,
+          maxX - cx,
+          cy - minY,
+          maxY - cy
+        );
+        const maxSpan = Math.min(
+          cx - boxX,
+          boxX + boxW - cx,
+          cy - boxY,
+          boxY + boxH - cy
+        );
+        if (span > 0 && maxSpan > 0) {
+          const s = (maxSpan * 0.99) / span;
+          heroCell *= s;
+          spread *= s;
+          rects = make(heroCell, spread);
+        }
+      }
     }
     return rects;
   }
@@ -799,15 +874,16 @@ function drawFilmFrame(
   ctx: CanvasRenderingContext2D,
   size: number,
   frameCount: number,
-  _chrome: CollageChromeOpts = {}
+  chrome: CollageChromeOpts = {}
 ) {
   // Match layoutCollageRects('film') — square gates + sprocket rails.
-  void _chrome;
+  const showTitle = chrome.showTitle !== false;
+  const showLabel = chrome.showLabel !== false;
   const count = Math.max(1, frameCount);
   const safe = collageSafePad(size);
   const padX = Math.max(size * 0.028, safe);
-  const padTop = Math.max(padX, collageTitleBand(size));
-  const padBottom = Math.max(padX, collageLabelBand(size));
+  const padTop = Math.max(padX, collageTitleBand(size, showTitle));
+  const padBottom = Math.max(padX, collageLabelBand(size, showLabel));
   const boxX = padX;
   const boxY = padTop;
   const boxW = size - padX * 2;
@@ -815,9 +891,13 @@ function drawFilmFrame(
   const gap = size * 0.012;
   const rail = size * 0.048;
   const maxGate = Math.max(8, boxH - rail * 2);
-  const cell = Math.min((boxW - gap * (count - 1)) / count, maxGate);
+  const widthCell =
+    (boxW - gap * Math.max(0, count - 1)) / Math.max(1, count);
+  const targetStrip = Math.min(boxW, boxH) * 0.82;
+  const heightCell = Math.max(8, targetStrip - rail * 2);
+  const cell = Math.min(widthCell, heightCell, maxGate);
   const gateH = cell;
-  const stripW = cell * count + gap * (count - 1);
+  const stripW = cell * count + gap * Math.max(0, count - 1);
   const stripH = gateH + rail * 2;
   const stripLeft = boxX + Math.max(0, (boxW - stripW) / 2);
   const stripTop = boxY + Math.max(0, (boxH - stripH) / 2);
@@ -904,7 +984,7 @@ export async function renderVariationCoverCollage(opts: {
   const baseSrcs = seatOrder
     .map((seat) => bySeat.get(seat))
     .filter((src): src is string => Boolean(src));
-  const orderedSrcs = expandSrcsForStyle(baseSrcs, opts.style);
+  const orderedSrcs = expandCollageSrcsForStyle(baseSrcs, opts.style);
   if (orderedSrcs.length === 0) {
     throw new Error('No seat art available for the cover collage.');
   }

@@ -3829,7 +3829,7 @@ a.os-surface-row,
     --os-column-width: min(100svw, 36rem);
     --os-column-inset-inline: calc((100svw - var(--os-column-width)) / 2);
 
-    /* Portfolio content column — full hero width on phone; capped on desktop card. */
+    /* Face column — full OS screen width (phone and desktop card share one). */
     --portfolio-content-width: 100%;
     --portfolio-hero-gap: 0.72rem;
     --portfolio-identity-gap: 0.28rem;
@@ -4775,14 +4775,13 @@ a.os-surface-row,
     font-family: var(--app-font-sans);
   }
 
-  /* Page sections drawer — mood-thread sheet matches portfolio typography. */
+  /*
+   * Mood-thread sheets — owner wash / accent only. Body type stays OS sans
+   * (lists, meta, rail). Face identity keeps mood fonts on the portfolio
+   * frame; mood picker row labels set display type themselves.
+   */
   .glass-sheet-panel[data-tone='mood-thread'] {
-    font-family: var(
-      --mood-font-body,
-      var(--font-space-grotesk),
-      system-ui,
-      sans-serif
-    );
+    font-family: var(--app-font-sans);
   }
 
   /* Light theme header scrim — set on :root (see glass tokens block). */
@@ -4809,7 +4808,7 @@ a.os-surface-row,
 
   @media (min-width: 640px) {
     :root {
-      --portfolio-content-width: min(100%, 24rem);
+      /* Card frame only — face column stays 100% (same as phone). */
       --portfolio-hero-gap: 0.85rem;
       --os-dock-clearance-gap: 1.6rem;
     }
@@ -7630,11 +7629,18 @@ a.os-surface-row,
     max-width: 100%;
     position: relative;
     padding-bottom: 0.38rem;
-    font-size: clamp(1.75rem, 7vw, 2.35rem);
+    font-size: clamp(1.55rem, 7.2cqi, 1.85rem);
     line-height: 1.12;
     text-wrap: balance;
     overflow-wrap: break-word;
     color: var(--mood-text);
+  }
+
+  @supports not (width: 1cqi) {
+    .portfolio-frame[data-mood='signature'] .portfolio-name,
+    .profile-edit-slide[data-mood='signature'] .account-editor-name {
+      font-size: 1.7rem;
+    }
   }
 
   .portfolio-frame[data-mood='signature'] .portfolio-name::after,
@@ -7745,11 +7751,18 @@ a.os-surface-row,
   .portfolio-frame[data-mood='broadsheet'] .portfolio-name,
   .profile-edit-slide[data-mood='broadsheet'] .account-editor-name,
   .mood-sheet-item[data-mood='broadsheet'] .mood-sheet-item-label {
-    font-size: clamp(1.45rem, 6vw, 1.95rem);
+    font-size: clamp(1.45rem, 6.8cqi, 1.8rem);
     line-height: 1.22;
     letter-spacing: 0.03em;
     color: var(--mood-text);
     text-wrap: balance;
+  }
+
+  @supports not (width: 1cqi) {
+    .portfolio-frame[data-mood='broadsheet'] .portfolio-name,
+    .profile-edit-slide[data-mood='broadsheet'] .account-editor-name {
+      font-size: 1.6rem;
+    }
   }
 
   .portfolio-frame[data-mood='broadsheet'] .portfolio-handle,
@@ -7837,7 +7850,7 @@ a.os-surface-row,
   .portfolio-frame[data-mood='terminal'] .portfolio-name,
   .profile-edit-slide[data-mood='terminal'] .account-editor-name,
   .mood-sheet-item[data-mood='terminal'] .mood-sheet-item-label {
-    font-size: clamp(1.4rem, 5.8vw, 1.85rem);
+    font-size: clamp(1.35rem, 6.2cqi, 1.65rem);
     line-height: 1.2;
     letter-spacing: -0.01em;
     color: var(--mood-text);
@@ -7845,6 +7858,13 @@ a.os-surface-row,
     text-shadow:
       0 0 10px rgb(57 255 20 / 0.32),
       0 0 22px rgb(57 255 20 / 0.1);
+  }
+
+  @supports not (width: 1cqi) {
+    .portfolio-frame[data-mood='terminal'] .portfolio-name,
+    .profile-edit-slide[data-mood='terminal'] .account-editor-name {
+      font-size: 1.5rem;
+    }
   }
 
   .portfolio-frame[data-mood='terminal'] .portfolio-name::before,
@@ -8255,6 +8275,9 @@ a.os-surface-row,
     width: 100%;
     min-width: 0;
     max-width: var(--portfolio-content-width);
+    /* Name scale tracks this column — not the desktop viewport. */
+    container-type: inline-size;
+    container-name: portfolio-identity;
   }
 
   /* Connected visitor gestures — even trio: Stand · Endorse · Support.
@@ -8264,6 +8287,8 @@ a.os-surface-row,
        matches the person metrics strip. */
     --signals-arrow-size: clamp(0.5625rem, 2.6cqi, 0.625rem);
     --signals-value-size: clamp(0.62rem, 4.7cqi, 0.92rem);
+    --signals-figure-track: -0.05em;
+    --signals-figure: calc(1ch + var(--signals-figure-track));
     container-type: inline-size;
     container-name: portfolio-gestures;
     width: 100%;
@@ -8886,7 +8911,8 @@ a.os-surface-row,
     min-height: 0.82rem;
     font-size: var(--os-control-label-compact-size, 0.8125rem);
     font-weight: 600;
-    font-variant-numeric: tabular-nums;
+    /* Public Sans has no tnum. tabular-nums borrows a system figure face. */
+    font-variant-numeric: normal;
     letter-spacing: -0.02em;
     line-height: 0.82rem;
   }
@@ -9910,16 +9936,24 @@ a.os-surface-row,
     gap: 0.35em 0.45em;
     max-width: 100%;
     min-width: 0;
-    font-size: clamp(1.5rem, 6vw, 2rem);
+    /* Column cqi — prefer one line in the face card; wrap only when needed. */
+    font-size: clamp(1.4rem, 6.25cqi, 1.65rem);
     font-weight: 600;
     letter-spacing: -0.04em;
     line-height: 1.12;
   }
 
+  @supports not (width: 1cqi) {
+    .portfolio-name-row {
+      font-size: 1.55rem;
+    }
+  }
+
   .portfolio-name-row .portfolio-name {
     width: auto;
     max-width: 100%;
-    min-width: 0;
+    /* Keep natural line length; 0 lets flex crush the title into wraps early. */
+    min-width: min(100%, max-content);
     font-size: 1em;
     font-weight: inherit;
     letter-spacing: inherit;
@@ -12445,8 +12479,14 @@ a.os-surface-row,
     font-family: var(--font-space-grotesk), system-ui, sans-serif;
   }
 
+  /* Signals strip — mood body for every metric (rolling + reputation figures). */
   .portfolio-frame[data-mood] .portfolio-signals {
-    font-family: var(--app-font-sans);
+    font-family: var(--mood-font-body, var(--app-font-sans));
+  }
+
+  /* DAO face Stand count — same mood body as the signals strip figures. */
+  .portfolio-frame[data-mood] .portfolio-identity-gesture-standing-count {
+    font-family: var(--mood-font-body, var(--app-font-sans));
   }
 
   .portfolio-frame[data-mood='build'] .portfolio-bio,
@@ -12461,17 +12501,6 @@ a.os-surface-row,
   .profile-edit-slide[data-mood='broadsheet'] .account-editor-bio,
   .portfolio-frame[data-mood='broadsheet'] .portfolio-handle,
   .profile-edit-slide[data-mood='broadsheet'] .account-editor-handle {
-    font-family: var(
-      --mood-font-body,
-      var(--font-space-grotesk),
-      system-ui,
-      sans-serif
-    );
-  }
-
-  .portfolio-frame[data-mood='build'] .portfolio-signals,
-  .portfolio-frame[data-mood='terminal'] .portfolio-signals,
-  .portfolio-frame[data-mood='broadsheet'] .portfolio-signals {
     font-family: var(
       --mood-font-body,
       var(--font-space-grotesk),
@@ -17060,6 +17089,15 @@ a.os-surface-row,
     animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
   }
 
+  /* Guild write probe — same seat as Add a reply / locked room copy. */
+  .os-write-dock-access-pending {
+    display: flex;
+    align-items: center;
+    min-height: var(--os-write-dock-line-height);
+    min-width: 0;
+    pointer-events: none;
+  }
+
   .os-write-dock-input.is-craft-pending {
     animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
   }
@@ -20782,7 +20820,7 @@ a.os-surface-row,
   }
 
   .account-editor-name-wrap .account-editor-shimmer-name {
-    height: calc(clamp(1.38rem, 5.4vw, 1.9rem) * 1.12);
+    height: calc(clamp(1.38rem, 6.5cqi, 1.75rem) * 1.12);
     width: 9.25rem;
     max-width: 70%;
     border-radius: 0.4rem;
@@ -21269,6 +21307,8 @@ a.os-surface-row,
     width: 100%;
     min-width: 0;
     position: relative;
+    container-type: inline-size;
+    container-name: account-editor-name;
   }
 
   .account-editor-name {
@@ -21279,13 +21319,19 @@ a.os-surface-row,
     background: transparent;
     text-align: center;
     font-family: var(--font-space-grotesk), system-ui, sans-serif;
-    font-size: clamp(1.38rem, 5.4vw, 1.9rem);
+    font-size: clamp(1.38rem, 6.5cqi, 1.75rem);
     font-weight: 600;
     letter-spacing: -0.04em;
     line-height: 1.12;
     text-wrap: balance;
     color: rgb(var(--fg-rgb) / 0.96);
     outline: none;
+  }
+
+  @supports not (width: 1cqi) {
+    .account-editor-name {
+      font-size: 1.55rem;
+    }
   }
 
   .profile-edit-slide[data-mood] .account-editor-name {
@@ -25744,17 +25790,25 @@ a.os-surface-row,
   /*
    * Face digits keep one column each. A 1 turning into an 8 stays the
    * same width. The window hides the wheel, not the glyph in the line.
+   * Inherit mood body (signals strip + DAO Stand count) — do not keep
+   * Public Sans locked on rolling counts while reputation figures follow
+   * the mood.
    */
-  .portfolio-signals .os-rolling-number.is-face {
+  .portfolio-signals .os-rolling-number.is-face,
+  .portfolio-identity-gesture-standing-count .os-rolling-number.is-face {
     display: inline-flex;
     align-items: center;
     height: 1em;
     letter-spacing: 0;
+    font-family: inherit;
     font-variant-numeric: normal;
     line-height: 1;
   }
 
   .portfolio-signals .os-rolling-number.is-face .os-rolling-digit,
+  .portfolio-identity-gesture-standing-count
+    .os-rolling-number.is-face
+    .os-rolling-digit,
   .portfolio-signals .signal-figure {
     width: var(--signals-figure);
     min-width: var(--signals-figure);
@@ -25771,7 +25825,10 @@ a.os-surface-row,
     justify-content: center;
   }
 
-  .portfolio-signals .os-rolling-number.is-face .os-rolling-digit-strip {
+  .portfolio-signals .os-rolling-number.is-face .os-rolling-digit-strip,
+  .portfolio-identity-gesture-standing-count
+    .os-rolling-number.is-face
+    .os-rolling-digit-strip {
     width: 100%;
   }
 
@@ -25782,7 +25839,8 @@ a.os-surface-row,
     letter-spacing: 0;
   }
 
-  .portfolio-signals .signal-figure.is-dot {
+  .portfolio-signals .signal-figure.is-dot,
+  .portfolio-signals .signal-figure.is-sep {
     width: auto;
     min-width: 0;
     max-width: none;
@@ -25790,7 +25848,10 @@ a.os-surface-row,
     overflow: visible;
   }
 
-  .portfolio-signals .os-rolling-number.is-face .os-rolling-digit-cell {
+  .portfolio-signals .os-rolling-number.is-face .os-rolling-digit-cell,
+  .portfolio-identity-gesture-standing-count
+    .os-rolling-number.is-face
+    .os-rolling-digit-cell {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -25799,7 +25860,10 @@ a.os-surface-row,
     letter-spacing: 0;
   }
 
-  .portfolio-signals .os-rolling-number.is-face .os-rolling-sep {
+  .portfolio-signals .os-rolling-number.is-face .os-rolling-sep,
+  .portfolio-identity-gesture-standing-count
+    .os-rolling-number.is-face
+    .os-rolling-sep {
     display: flex;
     align-items: center;
     flex: 0 0 auto;
@@ -32585,6 +32649,17 @@ a.os-surface-row,
     gap: 1.15rem;
   }
 
+  /* Packaging art-card scale — piece picker + drop cover share one cap. */
+  .drop-create-form {
+    --drop-cover-card: min(100%, 15rem);
+  }
+
+  @media (min-width: 768px) {
+    .drop-create-form {
+      --drop-cover-card: min(100%, 22rem);
+    }
+  }
+
   .dao-create-form {
     display: flex;
     flex-direction: column;
@@ -32938,32 +33013,6 @@ a.os-surface-row,
     opacity: 0.45;
   }
 
-  .drop-cover-seat-shell.is-insert-target::before {
-    content: '';
-    position: absolute;
-    z-index: 2;
-    top: 0.35rem;
-    bottom: 0.35rem;
-    left: -0.15rem;
-    width: 0.18rem;
-    border-radius: 999px;
-    background: var(--os-surface-ink, #111);
-    pointer-events: none;
-  }
-
-  .drop-cover-seat-shell.is-insert-after::after {
-    content: '';
-    position: absolute;
-    z-index: 2;
-    top: 0.35rem;
-    bottom: 0.35rem;
-    right: -0.15rem;
-    width: 0.18rem;
-    border-radius: 999px;
-    background: var(--os-surface-ink, #111);
-    pointer-events: none;
-  }
-
   .drop-cover-seat-shell.is-reorderable .drop-cover-seat--zoom {
     cursor: grab;
     touch-action: none;
@@ -33003,11 +33052,8 @@ a.os-surface-row,
   }
 
   .drop-variation-set-strip {
-    /*
-     * One centered row — same idea as the drop-cover collage thumb.
-     * Fluid tiles so 4 + overflow stay on a single line.
-     */
-    --drop-seat-tile: clamp(3.6rem, 17vw, 5.25rem);
+    /* Recognition-safe strip — still under packaging art-card scale. */
+    --drop-seat-tile: clamp(5rem, 22vw, 6.75rem);
     display: flex;
     flex-wrap: nowrap;
     justify-content: center;
@@ -35229,19 +35275,41 @@ a.os-surface-row,
     scroll-padding-bottom: var(--os-caret-drop-clearance, 3.25rem);
   }
 
+  /*
+   * Manage grid — same body inset as Post (chrome owns the absolute
+   * header). Shared slide content pads sides to 0 for image-first
+   * enlarge; this sheet is a tile manage surface.
+   */
+  .drop-variation-set-slide .os-slide-over-content {
+    padding-top: var(--os-screen-body-pad-top, 0.15rem);
+    padding-right: max(
+      var(--os-screen-body-pad-x, 0.75rem),
+      env(safe-area-inset-right, 0px)
+    );
+    padding-bottom: var(--os-screen-body-pad-bottom, 1.5rem);
+    padding-left: max(
+      var(--os-screen-body-pad-x, 0.75rem),
+      env(safe-area-inset-left, 0px)
+    );
+  }
+
   .drop-variation-set-slide-grid {
-    --drop-seat-tile: clamp(4.5rem, 22vw, 6rem);
+    /* Fill the manage column — tiles grow, never postage-stamp. */
+    --drop-seat-tile-min: 5.5rem;
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(auto-fill, var(--drop-seat-tile));
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(var(--drop-seat-tile-min), 1fr)
+    );
     gap: 0.4rem;
-    justify-content: center;
-    justify-items: center;
+    justify-content: stretch;
+    justify-items: stretch;
   }
 
   .drop-variation-set-slide-grid .drop-cover-seat-shell {
-    width: var(--drop-seat-tile);
-    min-width: var(--drop-seat-tile);
+    width: 100%;
+    min-width: 0;
   }
 
   .drop-variation-set-slide-grid.is-reordering {
@@ -35254,20 +35322,17 @@ a.os-surface-row,
     cursor: grabbing;
   }
 
-  .drop-variation-set-slide-footer {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    justify-content: center;
-    padding: 0;
-    pointer-events: auto;
+  /* Packaging art card between style arrows — not the compact set strip. */
+  .drop-collage-thumb-grid {
+    flex: 0 1 auto;
+    width: var(--drop-cover-card, min(100%, 15rem));
+    max-width: var(--drop-cover-card, min(100%, 15rem));
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  /* One cell of the same seat grid — cannot flex-shrink beside arrows. */
-  .drop-collage-thumb-grid {
-    flex: 0 0 auto;
-    width: var(--drop-seat-tile, 6rem);
-    grid-template-columns: var(--drop-seat-tile, 6rem);
+  .drop-collage-thumb-grid .drop-cover-seat-shell {
+    width: 100%;
+    min-width: 0;
   }
 
   .drop-collage-thumb-empty {
@@ -35352,6 +35417,7 @@ a.os-surface-row,
   }
 
   .drop-collage-field {
+    /* Inherits --drop-cover-card from .drop-create-form. */
     gap: 0.55rem;
   }
 
@@ -36207,6 +36273,38 @@ a.os-surface-row,
    * Override .drop-studio .guild-field (border/padding/bg: none) without
    * bringing back 1px card chrome.
    */
+  /* Live stack — same art-card scale as packaging cover. */
+  .gen-stack-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+  }
+
+  .gen-stack-preview img {
+    width: var(--drop-cover-card, min(100%, 15rem));
+    max-width: 100%;
+    aspect-ratio: 1;
+    object-fit: contain;
+    border-radius: 0.75rem;
+    background:
+      repeating-conic-gradient(
+          rgb(var(--fg-rgb) / 0.12) 0% 25%,
+          transparent 0% 50%
+        )
+        0 0 / 10px 10px,
+      rgb(var(--fg-rgb) / 0.04);
+  }
+
+  .gen-stack-preview small {
+    margin: 0;
+    font-size: var(--os-stamp-size, 0.75rem);
+    line-height: 1.35;
+    color: rgb(var(--fg-rgb) / 0.55);
+    text-align: center;
+  }
+
   .drop-studio .guild-field.gen-layer {
     gap: 0.65rem;
     padding: 0.75rem;
@@ -37166,25 +37264,35 @@ a.os-surface-row,
    * glyph and its fade sit on the page face with the same start.
    */
   .drop-create-title,
-  .drop-create-deal-line > .drop-create-deal-count {
+  .drop-create-deal-line .drop-create-deal-count {
     padding-inline-start: calc(
       var(--os-field-plain-rule-overhang, 1.25rem) / 2
     );
   }
 
-  /* Supply · price as one spoken line. Plain chrome inherits this size.
-     Column gap matches plain field residual (overhang is inside each value). */
+  /* Supply · price as one spoken line. Wrap when digits + units outgrow the
+     column — lead (count·) stays together; price can take the next row. */
   .drop-create-deal-line {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.15rem 0.35rem;
+    column-gap: 0.35rem;
+    row-gap: 0.35rem;
     min-width: 0;
     max-width: 100%;
     font-size: 1.15rem;
     font-weight: 650;
     letter-spacing: -0.02em;
     line-height: 1.2;
+  }
+
+  .drop-create-deal-lead {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    gap: 0.15rem 0.35rem;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .drop-create-deal-sep {
@@ -37231,14 +37339,14 @@ a.os-surface-row,
   }
 
   /* Empty artwork/cover is a stage, not a dashed form well.
-   * 1×1 like wallets / player — capped so a square does not eat the screen. */
+   * 1×1 like wallets / player — capped via --drop-cover-card. */
   .drop-create-form .drop-cover-picker.drop-create-piece {
     padding: 0;
     border: 0;
     background: rgb(var(--fg-rgb) / 0.05);
     aspect-ratio: 1 / 1;
-    width: min(100%, 15rem);
-    max-width: 15rem;
+    width: var(--drop-cover-card);
+    max-width: var(--drop-cover-card);
     margin-inline: auto;
   }
 
@@ -37248,14 +37356,6 @@ a.os-surface-row,
     background: rgb(var(--fg-rgb) / 0.07);
     box-shadow: inset 0 0 0 1px
       rgb(var(--signal-reputation-rgb, 0 236 151) / 0.45);
-  }
-
-  /* Phone keeps the 15rem cap. A wide column lets the square grow, still short of the type. */
-  @media (min-width: 768px) {
-    .drop-create-form .drop-cover-picker.drop-create-piece {
-      width: min(100%, 22rem);
-      max-width: 22rem;
-    }
   }
 
   .drop-create-title {
@@ -42970,40 +43070,11 @@ a.os-surface-row,
 }
 
 /*
- * Pen ↔ write bar — crossfade the faces inside the persistent pill shell.
- * Into write: the outgoing rest face lingers as a fading overlay (full pill
- * width, grip un-flexed so it sits exactly where the content-sized pill had
- * it) while the write bar fades/rises in. Back to rest only the incoming
- * face animates — the pill shrinks at the same beat, so no overlay.
+ * Pen ↔ write bar — land the incoming face with a short rise. Never overlay
+ * the prior face (rest icons must not sit centered on the write seat).
  */
-.os-dock-pill.portfolio-summon > .os-dock-pill-swap-out {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  animation: os-dock-pill-face-out 140ms ease-in both;
-}
-
-.os-dock-pill.portfolio-summon
-  > .os-dock-pill-swap-out
-  .portfolio-summon-grip-zone {
-  flex: none;
-}
-
-.os-dock-pill.portfolio-summon.is-crossfading > *:not(.os-dock-pill-swap-out) {
+.os-dock-pill.portfolio-summon.is-crossfading > * {
   animation: os-dock-pill-face-in 190ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-
-@keyframes os-dock-pill-face-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
 }
 
 @keyframes os-dock-pill-face-in {
@@ -43018,12 +43089,7 @@ a.os-surface-row,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .os-dock-pill.portfolio-summon > .os-dock-pill-swap-out {
-    display: none;
-  }
-
-  .os-dock-pill.portfolio-summon.is-crossfading
-    > *:not(.os-dock-pill-swap-out) {
+  .os-dock-pill.portfolio-summon.is-crossfading > * {
     animation: none;
   }
 }

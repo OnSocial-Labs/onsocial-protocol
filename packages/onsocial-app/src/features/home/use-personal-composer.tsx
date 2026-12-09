@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import type { PostRow } from '@onsocial/sdk';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -43,6 +43,10 @@ import {
   useComposerFeedTargets,
 } from '@/features/guilds/use-composer-feed-targets';
 import { DaoProposeConfirmSheet } from '@/features/protocol/dao-propose-confirm-sheet';
+import {
+  probeGuildPostWriteAccess,
+  type GuildPostWriteProbe,
+} from '@/features/home/assert-can-reply-to-guild-post';
 import { submitDaoPostProposal } from '@/features/home/submit-dao-post-proposal';
 import {
   submitPersonalPost,
@@ -68,6 +72,7 @@ import { useOnSocialWriter } from '@/hooks/use-onsocial-writer';
 import { daoPath } from '@/lib/app-routes';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { scarceNestZIndex } from '@/features/scarces/scarce-overlay-z';
+import { txToastInfo } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
 const COMPOSER_CONFIRM_Z = scarceNestZIndex(SHEET_Z.list);
@@ -119,9 +124,21 @@ export function usePersonalComposer({
   const pathname = usePathname();
   const { isConnected, connect, accountId, getSigningWallet } = useAppWallet();
   const { withClient } = useOnSocialWriter();
-  const { trackTransaction } = useAppTransactionFeedback();
+  const { setTxResult, trackTransaction } = useAppTransactionFeedback();
   const moodPreview = usePortfolioMoodPreviewOptional();
   const newPostDraftKey = composerNewPostDraftKey();
+  const replyGateBusyRef = useRef(false);
+  const startReplyRef = useRef<
+    (
+      post: PostRow,
+      opts?: {
+        accessPending?: boolean;
+        blockedMessage?: string | null;
+        keepChip?: boolean;
+      }
+    ) => void
+  >(() => {});
+  const clearReplyRef = useRef<() => void>(() => {});
   const [composer, setComposer] = useState<{
     mode: ComposerMode;
     target: PostRow | null;
@@ -221,8 +238,57 @@ export function usePersonalComposer({
     }
   }, [authorMode]);
 
+  /**
+   * Guild posts in mixed feeds — probe at intent. Room deny opens a locked
+   * dock; join/load use a neutral info toast. Submit assert stays the backstop.
+   */
+  const probeGuildPostWrite = useCallback(
+    async (target: PostRow): Promise<GuildPostWriteProbe | null> => {
+      if (!target.groupId) return { ok: true };
+      if (!isConnected || !accountId) {
+        await connect();
+        return null;
+      }
+      try {
+        const { client } = await withClient();
+        return await probeGuildPostWriteAccess(client, accountId, target);
+      } catch {
+        return {
+          ok: false,
+          message: txToastInfo.guildLoadFailed,
+          kind: 'load',
+        };
+      }
+    },
+    [accountId, connect, isConnected, withClient]
+  );
+
+  const denyGuildWrite = useCallback(
+    (
+      target: PostRow,
+      probe: Extract<GuildPostWriteProbe, { ok: false }>,
+      mode: 'reply' | 'sheet'
+    ): void => {
+      // Reply — lock the field in place (join / room / load). No toast, no navigate.
+      if (mode === 'reply') {
+        startReplyRef.current(target, {
+          blockedMessage:
+            probe.kind === 'join'
+              ? txToastInfo.guildJoinToReply
+              : probe.message,
+        });
+        return;
+      }
+      // Quote / repost — stay on the feed; info only (Join lives on the guild page).
+      clearReplyRef.current();
+      setTxResult({ type: 'info', msg: probe.message });
+    },
+    [setTxResult]
+  );
+
   const openFullReply = useCallback(
     (target: PostRow, draft?: WriteDockSubmit) => {
+      // Dock open already passed the guild write probe — do not re-fetch.
       setError(null);
       setTargetId(COMPOSER_PERSONAL_TARGET);
       setAuthorMode(COMPOSER_AUTHOR_ME);
@@ -241,13 +307,16 @@ export function usePersonalComposer({
     []
   );
 
-  const { startReply, clearReply, replyTarget } = useFeedReplyWriteDock({
-    enabled: replyDockEnabled ?? pathname === APP_HOME_PATH,
-    sheetOpen: Boolean(composer),
-    authorNameFor: (accountId) => authorProfiles?.[accountId]?.displayName,
-    onExpand: openFullReply,
-    onConfirmed,
-  });
+  const { startReply, clearReply, setReplyAccessPending, replyTarget } =
+    useFeedReplyWriteDock({
+      enabled: replyDockEnabled ?? pathname === APP_HOME_PATH,
+      sheetOpen: Boolean(composer),
+      authorNameFor: (accountId) => authorProfiles?.[accountId]?.displayName,
+      onExpand: openFullReply,
+      onConfirmed,
+    });
+  startReplyRef.current = startReply;
+  clearReplyRef.current = clearReply;
 
   const targetAuthorIds = useMemo(() => {
     const ids: string[] = [];
@@ -305,22 +374,77 @@ export function usePersonalComposer({
     [clearReply, faceDaoId, newPostDraftKey, resetGuildState]
   );
 
-  const openReply = startReply;
+  const openReply = useCallback(
+    (post: PostRow) => {
+      void (async () => {
+        if (replyGateBusyRef.current) return;
+        if (!post.groupId) {
+          startReply(post);
+          return;
+        }
+        replyGateBusyRef.current = true;
+        const retarget = Boolean(replyTarget);
+        if (retarget) {
+          // Already writing — lock the field on the current chip; no idle-pill collapse.
+          setReplyAccessPending(true);
+        } else {
+          // Cold open — dots-only seat until policy resolves.
+          startReply(post, { accessPending: true });
+        }
+        try {
+          const probe = await probeGuildPostWrite(post);
+          if (!probe) {
+            clearReply();
+            return;
+          }
+          if (!probe.ok) {
+            denyGuildWrite(post, probe, 'reply');
+            return;
+          }
+          startReply(post);
+        } finally {
+          replyGateBusyRef.current = false;
+        }
+      })();
+    },
+    [
+      clearReply,
+      denyGuildWrite,
+      probeGuildPostWrite,
+      replyTarget,
+      setReplyAccessPending,
+      startReply,
+    ]
+  );
 
   const openQuote = useCallback(
     (target: PostRow) => {
-      setError(null);
-      setTargetId(COMPOSER_PERSONAL_TARGET);
-      setAuthorMode(COMPOSER_AUTHOR_ME);
-      setSelectedDaoId(null);
-      clearReply();
-      setComposer({ mode: 'quote', target });
+      void (async () => {
+        const probe = await probeGuildPostWrite(target);
+        if (!probe) return;
+        if (!probe.ok) {
+          denyGuildWrite(target, probe, 'sheet');
+          return;
+        }
+        setError(null);
+        setTargetId(COMPOSER_PERSONAL_TARGET);
+        setAuthorMode(COMPOSER_AUTHOR_ME);
+        setSelectedDaoId(null);
+        clearReply();
+        setComposer({ mode: 'quote', target });
+      })();
     },
-    [clearReply]
+    [clearReply, denyGuildWrite, probeGuildPostWrite]
   );
 
   const openRepost = useCallback(
     async (target: PostRow): Promise<PersonalPostSubmitResult | void> => {
+      const probe = await probeGuildPostWrite(target);
+      if (!probe) return;
+      if (!probe.ok) {
+        denyGuildWrite(target, probe, 'sheet');
+        return;
+      }
       if (!accountId) {
         if (!isConnected) await connect();
         return;
@@ -347,7 +471,16 @@ export function usePersonalComposer({
         setPending(false);
       }
     },
-    [accountId, connect, isConnected, onConfirmed, trackTransaction, withClient]
+    [
+      accountId,
+      connect,
+      denyGuildWrite,
+      isConnected,
+      onConfirmed,
+      probeGuildPostWrite,
+      trackTransaction,
+      withClient,
+    ]
   );
 
   const openUndoRepost = useCallback(

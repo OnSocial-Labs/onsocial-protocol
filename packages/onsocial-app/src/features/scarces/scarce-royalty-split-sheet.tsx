@@ -1,17 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import {
   CollectionQtyStepper,
-  Divider,
   MultiplyIcon,
   OsFieldRemove,
   OsHugSheet,
-  SearchField,
-  UserPlusIcon,
 } from '@onsocial/ui';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
+import { ProfileAccountMultiAddField } from '@/components/profile/profile-account-multi-add-field';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import {
   equalizeRoyaltyShares,
@@ -23,18 +21,7 @@ import {
 } from '@/features/scarces/scarce-royalty';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { accountIdsEqual } from '@/lib/account-match';
-import {
-  fetchDiscoverProfiles,
-  type DiscoverProfileSummary,
-} from '@/lib/discover-profiles';
-import {
-  PROFILE_SEARCH_MAX_QUERY_LENGTH,
-  PROFILE_SEARCH_MIN_QUERY_LENGTH,
-  normalizeProfileSearchQuery,
-} from '@/lib/profile-account-search';
 import { displayName, fallbackLabel } from '@/lib/profile-display';
-
-const SEARCH_DEBOUNCE_MS = 220;
 
 interface FaceCache {
   name: string;
@@ -70,12 +57,6 @@ export function ScarceRoyaltySplitSheet({
 }: ScarceRoyaltySplitSheetProps) {
   const editTitleId = useId();
   const [draft, setDraft] = useState<RoyaltySplitShare[]>(shares);
-  const [query, setQuery] = useState('');
-  const [searchProfiles, setSearchProfiles] = useState<
-    DiscoverProfileSummary[]
-  >([]);
-  const [searchPending, setSearchPending] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
   const [faceCache, setFaceCache] = useState<Record<string, FaceCache>>({});
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
@@ -88,44 +69,7 @@ export function ScarceRoyaltySplitSheet({
 
   const shareError = validateRoyaltyShares(draft);
   const canSave = shareError == null && !pending;
-
-  const normalizedQuery = normalizeProfileSearchQuery(query);
-  const searchActive =
-    normalizedQuery.length >= PROFILE_SEARCH_MIN_QUERY_LENGTH;
-
-  useEffect(() => {
-    if (!open || !searchActive) return;
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setSearchPending(true);
-      setSearchError(null);
-      void fetchDiscoverProfiles(
-        normalizedQuery,
-        primaryAccountId || null,
-        0,
-        controller.signal
-      )
-        .then((response) => {
-          if (controller.signal.aborted) return;
-          setSearchProfiles(response.profiles);
-          setSearchPending(false);
-        })
-        .catch((cause) => {
-          if (controller.signal.aborted) return;
-          setSearchProfiles([]);
-          setSearchPending(false);
-          setSearchError(
-            cause instanceof Error ? cause.message : 'Search failed.'
-          );
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [normalizedQuery, open, primaryAccountId, searchActive]);
+  const atCap = draft.length >= MAX_ROYALTY_RECIPIENTS;
 
   const rememberFace = useCallback(
     (
@@ -174,14 +118,12 @@ export function ScarceRoyaltySplitSheet({
       face?: { name?: string | null; avatarUrl?: string | null }
     ) => {
       const id = accountId.trim();
-      if (!id || isSelected(id) || pending) return;
-      if (draft.length >= MAX_ROYALTY_RECIPIENTS) return;
+      if (!id || isSelected(id) || pending || atCap) return false;
       rememberFace(id, face);
       setDraft(equalizeRoyaltyShares([...draft.map((s) => s.accountId), id]));
-      setQuery('');
-      setSearchProfiles([]);
+      return true;
     },
-    [draft, isSelected, pending, rememberFace]
+    [atCap, draft, isSelected, pending, rememberFace]
   );
 
   const removeAccount = useCallback(
@@ -218,10 +160,6 @@ export function ScarceRoyaltySplitSheet({
     setDraft((prev) => setRoyaltySharePercent(prev, accountId, percent));
     setConfirmingRemove(false);
   }, []);
-
-  const visibleSearchProfiles = searchProfiles.filter(
-    (profile) => !isSelected(profile.accountId)
-  );
 
   const handleSave = useCallback(() => {
     if (!canSave) return;
@@ -262,24 +200,14 @@ export function ScarceRoyaltySplitSheet({
         }
       >
         <div className="collection-allowlist-sheet guild-add-member-sheet">
-          <SearchField
-            value={query}
-            onValueChange={(next) => {
-              if (pending || draft.length >= MAX_ROYALTY_RECIPIENTS) return;
-              setQuery(next);
-              const normalized = normalizeProfileSearchQuery(next);
-              if (normalized.length < PROFILE_SEARCH_MIN_QUERY_LENGTH) {
-                setSearchProfiles([]);
-                setSearchPending(false);
-                setSearchError(null);
-              }
-            }}
-            placeholder="Search profiles"
-            ariaLabel="Search royalty recipients"
-            maxLength={PROFILE_SEARCH_MAX_QUERY_LENGTH}
-            clearAriaLabel="Clear royalty search"
-            chrome="sheet"
-            className="collection-allowlist-search"
+          <ProfileAccountMultiAddField
+            active={open}
+            id="scarce-royalty-account"
+            excludeAccountIds={accountIds}
+            viewerAccountId={primaryAccountId || null}
+            disabled={pending}
+            atCap={atCap}
+            onAdd={addAccount}
           />
 
           {draft.length > 0 ? (
@@ -353,75 +281,13 @@ export function ScarceRoyaltySplitSheet({
             </div>
           ) : null}
 
-          {searchActive ? (
-            <div className="collection-allowlist-section">
-              {searchPending && searchProfiles.length === 0 ? (
-                <p className="guild-add-member-hint">Searching…</p>
-              ) : null}
-              {searchError ? (
-                <p className="guild-form-error" role="alert">
-                  {searchError}
-                </p>
-              ) : null}
-              {!searchPending && searchProfiles.length === 0 && !searchError ? (
-                <p className="guild-add-member-hint">No profiles found.</p>
-              ) : null}
-              {!searchPending &&
-              searchProfiles.length > 0 &&
-              visibleSearchProfiles.length === 0 &&
-              !searchError ? (
-                <p className="guild-add-member-hint">
-                  Added — keep typing to find more.
-                </p>
-              ) : null}
-              {visibleSearchProfiles.length > 0 ? (
-                <div
-                  className="standing-list guild-add-member-results"
-                  role="listbox"
-                  aria-label="Search results"
-                >
-                  {visibleSearchProfiles.map((profile, index) => (
-                    <div key={profile.accountId}>
-                      {index > 0 ? <Divider variant="item" /> : null}
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={false}
-                        className="guild-add-member-result os-disabled-ink"
-                        disabled={
-                          pending || draft.length >= MAX_ROYALTY_RECIPIENTS
-                        }
-                        onClick={() =>
-                          addAccount(profile.accountId, {
-                            name: profile.name,
-                            avatarUrl: profile.avatarUrl,
-                          })
-                        }
-                      >
-                        <StandingIdentity
-                          accountId={profile.accountId}
-                          profileName={profile.name}
-                          avatarUrl={profile.avatarUrl}
-                        />
-                        <UserPlusIcon
-                          aria-hidden
-                          className="collection-allowlist-row-add"
-                        />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : (
+          {!atCap ? (
             <p className="guild-add-member-hint">
-              {draft.length >= MAX_ROYALTY_RECIPIENTS
-                ? `Maximum ${MAX_ROYALTY_RECIPIENTS} recipients.`
-                : draft.length <= 1
-                  ? `They earn the full ${totalLabel}% on resales. Search to split.`
-                  : `Resale cut stays ${totalLabel}% — split across ${draft.length} accounts.`}
+              {draft.length <= 1
+                ? `They earn the full ${totalLabel}% on resales. Add accounts to split.`
+                : `Resale cut stays ${totalLabel}% — split across ${draft.length} accounts.`}
             </p>
-          )}
+          ) : null}
 
           {shareError ? (
             <p className="guild-form-error" role="alert">

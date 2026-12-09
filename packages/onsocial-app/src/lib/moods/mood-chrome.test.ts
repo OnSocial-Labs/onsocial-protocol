@@ -163,6 +163,67 @@ describe('mood chrome map', () => {
     );
   });
 
+  it('keeps mood-thread sheets on OS type (wash only; no mood body font)', () => {
+    expect(globalsCss).toMatch(
+      /\.glass-sheet-panel\[data-tone='mood-thread'\] \{\s*font-family: var\(--app-font-sans\);/
+    );
+    expect(globalsCss).not.toMatch(
+      /\.glass-sheet-panel\[data-tone='mood-thread'\] \{\s*font-family: var\(\s*--mood-font-body/
+    );
+  });
+
+  it('keeps boost network pulse figures on OS sans (no tabular fallback face)', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-boost-network-value \{[\s\S]*?font-variant-numeric: normal;/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-boost-collect-amount \{[\s\S]*?font-family: var\(--font-jetbrains-mono\)[\s\S]*?font-variant-numeric: tabular-nums;/
+    );
+  });
+
+  it('sizes face display name from the identity column, not the viewport', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-identity-copy \{[\s\S]*?container-type: inline-size;[\s\S]*?container-name: portfolio-identity;/
+    );
+    expect(globalsCss).toContain(
+      'font-size: clamp(1.4rem, 6.25cqi, 1.65rem);'
+    );
+    expect(globalsCss).not.toContain(
+      'font-size: clamp(1.5rem, 6vw, 2rem);'
+    );
+    expect(globalsCss).not.toContain(
+      'font-size: clamp(1.75rem, 7vw, 2.35rem);'
+    );
+    expect(globalsCss).not.toContain(
+      'font-size: clamp(1.4rem, 5.8vw, 1.85rem);'
+    );
+    expect(globalsCss).toContain('--portfolio-content-width: 100%;');
+    expect(globalsCss).not.toContain(
+      '--portfolio-content-width: min(100%, 28rem);'
+    );
+    expect(globalsCss).not.toContain(
+      '--portfolio-content-width: min(100%, 24rem);'
+    );
+    expect(globalsCss).toContain(
+      'min-width: min(100%, max-content);'
+    );
+  });
+
+  it('paints mooded face signals in mood body, including rolling digits', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood\] \.portfolio-signals \{\s*font-family: var\(--mood-font-body, var\(--app-font-sans\)\);/
+    );
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-frame\[data-mood='build'\] \.portfolio-signals,/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood\] \.portfolio-identity-gesture-standing-count \{\s*font-family: var\(--mood-font-body, var\(--app-font-sans\)\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-signals \.os-rolling-number\.is-face,\s*\.portfolio-identity-gesture-standing-count \.os-rolling-number\.is-face \{[\s\S]*?font-family: inherit;/
+    );
+  });
+
   it('keeps love / player on hard protocol green', () => {
     expect(globalsCss).toMatch(
       /\.scarce-clip-track-love\.is-loved \{\s*color: var\(--protocol-green/

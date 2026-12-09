@@ -237,6 +237,11 @@ export function ensureGenerativeFacet(facets: string[]): string[] {
   return ['generative', ...next.slice(0, DROP_MAX_FACETS - 1)];
 }
 
+/** Drop the Generative stamp when leaving the generate path. */
+export function withoutGenerativeFacet(facets: readonly string[]): string[] {
+  return facets.filter((facet) => facet !== 'generative');
+}
+
 /** Keep only known slugs for the medium, capped. */
 export function normalizeDropFacets(
   raw: unknown,

@@ -7,6 +7,7 @@ import {
   maxCombinations,
   parseGenerativeRarity,
   pngSizeFromBytes,
+  readTraitImageSize,
   sampleUniqueCombos,
   tallyGenerativeRarity,
   type GenLayerInput,
@@ -148,6 +149,23 @@ describe('assertSameCanvasSize', () => {
         { width: 256, height: 512 },
       ])
     ).toThrow('256×512');
+  });
+});
+
+describe('readTraitImageSize', () => {
+  it('reads PNG IHDR without createImageBitmap', async () => {
+    const bytes = new Uint8Array(24);
+    bytes[0] = 0x89;
+    bytes[1] = 0x50;
+    bytes[2] = 0x4e;
+    bytes[3] = 0x47;
+    new DataView(bytes.buffer).setUint32(16, 640);
+    new DataView(bytes.buffer).setUint32(20, 480);
+    const file = new File([bytes], 'layer.png', { type: 'image/png' });
+    await expect(readTraitImageSize(file)).resolves.toEqual({
+      width: 640,
+      height: 480,
+    });
   });
 });
 

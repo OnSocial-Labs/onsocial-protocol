@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { OsActionDrawerConfirm, osFieldBorderedClassName } from '@onsocial/ui';
+import {
+  AmountField,
+  OsActionDrawerConfirm,
+  osFieldBorderedClassName,
+} from '@onsocial/ui';
 import { fetchCollectionRedeemAttendance } from '@/features/scarces/ticket-attendance';
 import {
   DEFAULT_REFUND_CLAIM_DAYS,
@@ -10,6 +14,9 @@ import {
   refundableTokenCount,
 } from '@/features/scarces/drop-refund';
 import { dropCancelConfirmCopy } from '@/lib/drop-cancel-confirm-copy';
+
+/** Same input depth as commerce / storage NEAR amount fields. */
+const DROP_CANCEL_NEAR_INPUT_DECIMALS = 5;
 
 interface DropCancelConfirmPanelProps {
   collectionId: string;
@@ -114,19 +121,18 @@ export function DropCancelConfirmPanel({
       }}
       onCancel={onCancel}
     >
-      <label className="drop-cancel-field">
+      <div className="drop-cancel-field">
         <span className="drop-cancel-field-label">Refund per ticket (NEAR)</span>
-        <input
-          className={osFieldBorderedClassName}
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
-          disabled={pending}
+        <AmountField
+          aria-label="Refund per ticket in NEAR"
           value={refundNear}
-          onChange={(event) => setRefundNear(event.target.value)}
+          onValueChange={setRefundNear}
+          maxDecimals={DROP_CANCEL_NEAR_INPUT_DECIMALS}
+          unit="NEAR"
           placeholder="0"
+          disabled={pending}
         />
-      </label>
+      </div>
       <label className="drop-cancel-field">
         <span className="drop-cancel-field-label">
           Claim window (days, min {MIN_REFUND_CLAIM_DAYS})

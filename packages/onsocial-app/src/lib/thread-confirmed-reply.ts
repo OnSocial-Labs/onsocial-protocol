@@ -143,6 +143,40 @@ export function indexedPostsVisibleInThread(
 }
 
 /**
+ * Feed-originated open seeds (`seedEmbeddedThread` / `seedGuildThread`) omit
+ * `directRepliesResolved`. Those replies must sit in `localReplies` so the
+ * first-page paint cannot wipe them (same seat as `insertConfirmedReply`).
+ */
+export function feedOriginSeedLocalReplies(
+  initial:
+    | {
+        directRepliesResolved?: boolean;
+        replies?: readonly PostRow[] | null;
+      }
+    | null
+    | undefined
+): PostRow[] {
+  if (!initial || typeof initial.directRepliesResolved === 'boolean') {
+    return [];
+  }
+  return initial.replies?.length ? [...initial.replies] : [];
+}
+
+/** Keep just-landed locals in a session snapshot written after first-page paint. */
+export function withConfirmedLocalsInThreadPage<
+  T extends { replies: PostRow[]; replyTree: ThreadNode[] },
+>(page: T, locals: readonly PostRow[], rootPath: string): T {
+  if (locals.length === 0) return page;
+  let replyTree = page.replyTree;
+  let replies = page.replies;
+  for (const local of locals) {
+    replyTree = graftConfirmedReply(replyTree, local, rootPath);
+    replies = mergeDirectReply(replies, local, rootPath);
+  }
+  return { ...page, replyTree, replies };
+}
+
+/**
  * After a confirmed reply: drop the first-page settled fetch (stale without
  * the new row) but patch session trees so reopen still paints the land.
  * Quotes stay valid — do not wipe them.

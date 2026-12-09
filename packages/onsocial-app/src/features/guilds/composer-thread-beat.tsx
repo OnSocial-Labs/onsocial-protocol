@@ -240,7 +240,7 @@ export function ComposerThreadBeat({
                 }
                 value={row.text}
                 maxLength={POST_TEXT_MAX_LENGTH}
-                disabled={pending || craftPending}
+                disabled={pending}
                 rows={10}
                 codeBlocks
                 chromePortal={focused ? formatChromePortal : null}
@@ -264,7 +264,7 @@ export function ComposerThreadBeat({
               }
               value={row.text}
               maxLength={POST_TEXT_MAX_LENGTH}
-              disabled={pending || craftPending}
+              disabled={pending}
               craftPending={craftPending}
               onChange={(value) => onPatch({ text: value })}
               onFocus={(event) => {

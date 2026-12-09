@@ -34,4 +34,13 @@ describe('craft fan keyboard hold', () => {
       "target.closest('.portfolio-summon-tighten')"
     );
   });
+
+  it('keeps the write field enabled while craft is pending', () => {
+    expect(writeDock).toContain(
+      'const fieldLocked = disabled || pending || accessPending;'
+    );
+    expect(writeDock).not.toMatch(
+      /fieldLocked = disabled \|\| pending \|\| accessPending \|\| tightenBusy/
+    );
+  });
 });

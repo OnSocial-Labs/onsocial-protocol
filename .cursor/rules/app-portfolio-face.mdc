@@ -10,7 +10,7 @@ One public face, not a Portal action dashboard. DAO tools: `app-dao-face.mdc`. T
 
 ## Identity
 
-Avatar, name, **full** NEAR account id as the handle, full bio. Optional `profile/kind` (`person` | `org` | `dao`) on the same `profile/` object. Omit / person is the default, not required. Unknown renderers ignore it. Omit / person → round avatar, no kind mark. Org → squircle + location line (`BuildingTreeIcon` + “Organization”), and that icon only when `kind` is `org`. Dao → square-ish crest (`1rem`) + quiet “DAO” eyebrow. `kind: 'org'` is not a Sputnik DAO — protocol tools stay heuristic / catalog.
+Avatar, name, **full** NEAR account id as the handle, full bio. One face in the OS screen: `--portfolio-content-width: 100%` on phone and desktop card — sm+ only frames the `36rem` card (border / radius / center), it does not invent a second face column. Display name size tracks that column (`cqi`), not the viewport. Prefer one line; wrap only when the string still overflows (full name, `text-wrap: balance`), never ellipsis. Signature / Terminal / Broadsheet name clamps use the same column `cqi`. Optional `profile/kind` (`person` | `org` | `dao`) on the same `profile/` object. Omit / person is the default, not required. Unknown renderers ignore it. Omit / person → round avatar, no kind mark. Org → squircle + location line (`BuildingTreeIcon` + “Organization”), and that icon only when `kind` is `org`. Dao → square-ish crest (`1rem`) + quiet “DAO” eyebrow. `kind: 'org'` is not a Sputnik DAO — protocol tools stay heuristic / catalog.
 
 Signals (standing · solidarity · endorsements · reputation) are browse metrics. Hide the row when every count is zero. The compact fallback (`N standing · N posts`) also omits zeros. Face keeps link **icons**. Dock is connect / account / summon. Dock arrows match Stand (`0.55rem`), not the larger face signal clamp.
 
@@ -39,7 +39,7 @@ Inset is UI `.os-gesture-sheet-body` (1.15rem + safe-area). `profile-support-she
 
 ## Page drawer
 
-Covers the face. Not a second portfolio or a chapter list. Mood-thread chrome + a thin grip. No gesture footer. No avatar, `@id`, bio, or bio bridge. No reputation band names (score/rank stay on the face). Tags are quiet text here only. Hide zero counts.
+Covers the face. Not a second portfolio or a chapter list. Mood-thread chrome + a thin grip (owner wash / accent / mood text color). Type is OS sans throughout — lists, meta, rail, likes, header name. Do not thread mood fonts into the drawer (thread vars stay wash-only; face keeps mood type). No gesture footer. No avatar, `@id`, bio, or bio bridge. No reputation band names (score/rank stay on the face). Tags are quiet text here only. Hide zero counts.
 
 Header: **name** + **Joined Mon YYYY ›**. **Joined** opens a slim facts sheet, not a second face card. OnSocial: Joined · fused `Updated Mar 12 · Name · Banner` (omit when the same day as Joined) · activity/roles/tags when present. NEAR: Network · Account · Created. Posts, guilds, and scarces stay in the rail tabs and in that sheet. DAO roles / tags live in that sheet.
 
@@ -49,7 +49,7 @@ Rail under the facts: Posts · Replies · Reposts · Media, plus Scarces, Collec
 
 One stack for this face and “this person’s page / this viewer’s wallet.” No second system. No per-control color hacks.
 
-Face, wash, drawer: **page** `effectiveMood` on `portfolio-os-layer`. Summon dock / grip / pill: **viewer** (`useViewerDockMood` via `AppShellLauncher`), including a visit — do not paint `portfolio-os-layer` with viewer mood; finish CSS targets `.portfolio-summon-dock[data-mood=…]` only. **Owner** dock uses live `effectiveMood` so preview paints it. Wallet sheets: **viewer** `useViewerWalletMoodVars`, seeded with the protocol fallback (no blue-corner flash). Guild / hub / collection / drop: **viewer** when logged in, none logged out — never the page owner’s mood. Host mood stays on the face, the drawer, and face gesture sheets.
+Face, wash, drawer: **page** `effectiveMood` on `portfolio-os-layer`. Summon dock / grip / pill: **viewer** (`useViewerDockMood`) everywhere — including your own portfolio — so the bar matches Home. Own-face mood **preview** is the only override (`effectiveMood` on the dock) so try-on paints face + bar before save. Do not paint `portfolio-os-layer` with viewer mood; finish CSS targets `.portfolio-summon-dock[data-mood=…]` only. Wallet sheets: **viewer** `useViewerWalletMoodVars`, seeded with the protocol fallback (no blue-corner flash). Guild / hub / collection / drop: **viewer** when logged in, none logged out — never the page owner’s mood. Host mood stays on the face, the drawer, and face gesture sheets.
 
 `@/lib/moods/resolve` (`resolvePortfolioMood`, `resolvePortfolioMoodForPreview`, `portfolioMoodShellStyle`). Live face: `PortfolioShellRoot` + `PortfolioMoodPreviewProvider`. Page-owner sheets use those hooks, not a hard-coded accent.
 

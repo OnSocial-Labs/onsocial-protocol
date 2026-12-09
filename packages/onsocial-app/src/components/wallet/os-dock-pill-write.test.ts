@@ -8,6 +8,16 @@ const pill = readFileSync(join(here, 'os-dock-pill.tsx'), 'utf8');
 const globalsCss = readFileSync(join(here, '../../app/globals.css'), 'utf8');
 
 describe('write dock pill column', () => {
+  it('lands write without overlaying the rest face', () => {
+    expect(pill).not.toContain('os-dock-pill-swap-out');
+    expect(pill).not.toContain('writeAccessPending');
+    expect(pill).toContain('setLanding(true)');
+    expect(globalsCss).not.toContain('.os-dock-pill-swap-out');
+    expect(globalsCss).toMatch(
+      /\.os-dock-pill\.portfolio-summon\.is-crossfading > \* \{/
+    );
+  });
+
   it('keeps Back|avatar divider and drops avatar→write divider', () => {
     // Writing face ends at `{write}` then the rest-mode ternary arm.
     const writeBranch = pill.match(

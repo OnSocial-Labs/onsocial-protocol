@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
+  replyWriteFieldUp,
   writeDockCanSend,
   writeDockDraftKey,
   writeDockInputHeightPx,
@@ -134,6 +135,31 @@ describe('os write dock helpers', () => {
     expect(writeDockReplySpokenName('alice.testnet', 'alice.testnet')).toBe(
       'Alice'
     );
+  });
+
+  it('keeps reply-field chrome up when retarget probe keeps the chip', () => {
+    expect(replyWriteFieldUp(null)).toBe(false);
+    expect(
+      replyWriteFieldUp({
+        accessPending: true,
+        placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
+      })
+    ).toBe(false);
+    expect(
+      replyWriteFieldUp({
+        accessPending: true,
+        above: { type: 'chip' },
+        onClearReply: () => {},
+        placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
+      })
+    ).toBe(true);
+    expect(
+      replyWriteFieldUp({
+        accessPending: false,
+        onClearReply: () => {},
+        placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
+      })
+    ).toBe(true);
   });
 
   it('previews the answered post as one truncated line', () => {

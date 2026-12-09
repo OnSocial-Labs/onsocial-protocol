@@ -77,7 +77,11 @@ import {
 } from '@/features/home/thread-catch-up-panel';
 import { postMetaFromText } from '@/features/home/post-mentions';
 import { placesMetaFromComposer } from '@/lib/post-place';
-import { dispatchPersonalQuoteConfirmed } from '@/features/scarces/drop-compose-host';
+import { isOpenThreadReplyParent } from '@/features/home/feed-reply-open';
+import {
+  dispatchPersonalQuoteConfirmed,
+  subscribePersonalReplyConfirmed,
+} from '@/features/scarces/drop-compose-host';
 import { seedScarceEmbedsFromSsr } from '@/features/scarces/scarce-embed-ledger';
 import {
   ComposerSheet,
@@ -174,6 +178,7 @@ import {
 import {
   txToastConfirming,
   txToastError,
+  txToastInfo,
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
@@ -850,22 +855,37 @@ export function LiveGuildPostPanel({
       scheduleReconcile();
       return;
     }
+    insertConfirmedReply(confirmedRow);
+  };
+
+  const insertConfirmedReply = (optimisticPost: PostRow) => {
     setLocalReplies((current) =>
-      current.some((row) => postKey(row) === postKey(confirmedRow))
+      current.some((row) => postKey(row) === postKey(optimisticPost))
         ? current
-        : [...current, confirmedRow]
+        : [...current, optimisticPost]
     );
     setReplyTree((current) =>
-      graftConfirmedReply(current, confirmedRow, rootPath)
+      graftConfirmedReply(current, optimisticPost, rootPath)
     );
-    threadFocus.requestFocus(confirmedRow);
+    threadFocus.requestFocus(optimisticPost);
     patchThreadCachesAfterConfirmedReply({
       rootPath,
-      reply: confirmedRow,
+      reply: optimisticPost,
       kind: 'guild',
     });
     scheduleReconcile();
   };
+  const insertConfirmedReplyRef = useRef(insertConfirmedReply);
+  insertConfirmedReplyRef.current = insertConfirmedReply;
+
+  useEffect(() => {
+    const root = conversation.root;
+    if (!root) return;
+    return subscribePersonalReplyConfirmed(({ parent, reply }) => {
+      if (!isOpenThreadReplyParent(root, parent)) return;
+      insertConfirmedReplyRef.current(reply);
+    });
+  }, [conversation.root]);
 
   const openComposerModal = (mode: ComposerMode) => (target: PostRow) => {
     setModalMode(mode);
@@ -882,7 +902,7 @@ export function LiveGuildPostPanel({
 
     const channel = target.channel ?? threadChannel;
     if (!canPostInChannel(channel)) {
-      setModalError('You cannot reply in this room.');
+      setModalError(txToastInfo.guildCannotReplyInRoom);
       return;
     }
 
@@ -943,49 +963,63 @@ export function LiveGuildPostPanel({
   };
 
   const focusWriteDock = useFocusWriteDock();
-  /** Join lives on the guild page — post pages only toast + send you there. */
+  const [dockBlockedMessage, setDockBlockedMessage] = useState<string | null>(
+    null
+  );
+  /** Join / room → locked dock in place (Join CTA stays on the guild page). */
   const gateGuildWrite = useCallback(
-    (channel: string | null | undefined): boolean => {
-      if (!accountId || !postAccessReady) return true;
-      if (canPostInChannel(channel)) return true;
-      if (!viewerAccess.isMember) {
-        setTxResult({
-          type: 'error',
-          msg: 'Join this guild to reply, quote, or repost.',
-        });
-        router.push(guildPath(groupId));
-        return false;
-      }
-      setTxResult({ type: 'error', msg: 'You cannot reply in this room.' });
-      return false;
+    (channel: string | null | undefined): 'ok' | 'join' | 'room' => {
+      if (!accountId || !postAccessReady) return 'ok';
+      if (canPostInChannel(channel)) return 'ok';
+      if (!viewerAccess.isMember) return 'join';
+      return 'room';
     },
-    [
-      accountId,
-      canPostInChannel,
-      groupId,
-      postAccessReady,
-      router,
-      setTxResult,
-      viewerAccess.isMember,
-    ]
+    [accountId, canPostInChannel, postAccessReady, viewerAccess.isMember]
+  );
+  const denyGuildWrite = useCallback(
+    (post: PostRow, gate: 'join' | 'room') => {
+      setDockBlockedMessage(
+        gate === 'join'
+          ? txToastInfo.guildJoinToReply
+          : txToastInfo.guildCannotReplyInRoom
+      );
+      setDockTarget(post);
+      focusWriteDock();
+    },
+    [focusWriteDock]
   );
   const replyHandler = (post: PostRow) => {
     const channel = post.channel ?? threadChannel;
-    if (!gateGuildWrite(channel)) return;
+    const gate = gateGuildWrite(channel);
+    if (gate !== 'ok') {
+      denyGuildWrite(post, gate);
+      return;
+    }
+    setDockBlockedMessage(null);
     setDockTarget(post);
     focusWriteDock();
   };
   const quoteHandler = canPostInThread
     ? (post: PostRow) => {
         const channel = post.channel ?? threadChannel;
-        if (!gateGuildWrite(channel)) return;
+        const gate = gateGuildWrite(channel);
+        if (gate !== 'ok') {
+          denyGuildWrite(post, gate);
+          return;
+        }
+        setDockBlockedMessage(null);
         setModalSeed({ text: '', files: [] });
         openComposerModal('quote')(post);
       }
     : undefined;
   const expandReply = (post: PostRow, payload: WriteDockSubmit) => {
     const channel = post.channel ?? threadChannel;
-    if (!gateGuildWrite(channel)) return;
+    const gate = gateGuildWrite(channel);
+    if (gate !== 'ok') {
+      denyGuildWrite(post, gate);
+      return;
+    }
+    setDockBlockedMessage(null);
     const draftKey = threadDraftKey ?? writeDockDraftKey('post', postKey(post));
     const seed = writeDockExpandSeed(draftKey, payload);
     setModalSeed({ text: seed.initialText, files: seed.initialFiles });
@@ -994,7 +1028,11 @@ export function LiveGuildPostPanel({
   const repostHandler = canPostInThread
     ? (post: PostRow) => {
         const channel = post.channel ?? threadChannel;
-        if (!gateGuildWrite(channel)) return;
+        const gate = gateGuildWrite(channel);
+        if (gate !== 'ok') {
+          denyGuildWrite(post, gate);
+          return;
+        }
         void withSharePending(post, async () => {
           if (!accountId) return;
           try {
@@ -1064,12 +1102,16 @@ export function LiveGuildPostPanel({
     nestedDockReply && writeTarget
       ? writeDockReplyPreview(writeTarget.value, 96, safeMode)
       : '';
+  const clearDockReply = () => {
+    setDockBlockedMessage(null);
+    setDockTarget(null);
+  };
   const writeAbove =
     nestedDockReply && writeName ? (
       <OsWriteDockReplyChip
         label={writeName}
         preview={writePreview || null}
-        onCancel={() => setDockTarget(null)}
+        onCancel={clearDockReply}
       />
     ) : null;
   useReplyWriteDock({
@@ -1077,31 +1119,26 @@ export function LiveGuildPostPanel({
     enabled:
       replyDockEnabled &&
       Boolean(root) &&
-      (!accountId || !postAccessReady || canPostInThread),
+      (Boolean(dockBlockedMessage) ||
+        !accountId ||
+        !postAccessReady ||
+        canPostInThread),
     disabled: Boolean(modalTarget),
+    blockedMessage: dockBlockedMessage,
     placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
     above: writeAbove,
-    onClearReply: nestedDockReply ? () => setDockTarget(null) : undefined,
-    revision: writeTarget ? postKey(writeTarget) : '',
-    draftKey: threadDraftKey,
-    onExpand: writeTarget
-      ? (payload) => expandReply(writeTarget, payload)
-      : undefined,
+    onClearReply: nestedDockReply || dockBlockedMessage ? clearDockReply : undefined,
+    revision: writeTarget
+      ? `${postKey(writeTarget)}:${dockBlockedMessage ? 'blocked' : 'open'}`
+      : '',
+    draftKey: dockBlockedMessage ? undefined : threadDraftKey,
+    onExpand:
+      writeTarget && !dockBlockedMessage
+        ? (payload) => expandReply(writeTarget, payload)
+        : undefined,
     onConfirmed: (reply) => {
-      setLocalReplies((current) =>
-        current.some((row) => postKey(row) === postKey(reply))
-          ? current
-          : [...current, reply]
-      );
-      setReplyTree((current) => graftConfirmedReply(current, reply, rootPath));
-      threadFocus.requestFocus(reply);
-      patchThreadCachesAfterConfirmedReply({
-        rootPath,
-        reply,
-        kind: 'guild',
-      });
-      scheduleReconcile();
-      setDockTarget(null);
+      insertConfirmedReply(reply);
+      clearDockReply();
     },
   });
 

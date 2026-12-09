@@ -120,6 +120,36 @@ export function assertSameCanvasSize(
   return { width, height };
 }
 
+/**
+ * Pixel size for a trait file. PNG uses IHDR (no decode); WebP and
+ * other accepted types decode once via createImageBitmap.
+ */
+export async function readTraitImageSize(
+  file: Blob
+): Promise<{ width: number; height: number }> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const fromPng = pngSizeFromBytes(bytes);
+  if (fromPng) return fromPng;
+
+  if (typeof createImageBitmap !== 'function') {
+    throw new Error('Could not read that image — use a PNG or WebP.');
+  }
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error('Could not read that image — use a PNG or WebP.');
+  }
+  try {
+    if (bitmap.width < 1 || bitmap.height < 1) {
+      throw new Error('Could not read that image — use a PNG or WebP.');
+    }
+    return { width: bitmap.width, height: bitmap.height };
+  } finally {
+    bitmap.close();
+  }
+}
+
 function assertSamplable(layers: GenLayerInput[]): void {
   if (layers.length === 0) {
     throw new Error('Add at least one layer with trait images.');

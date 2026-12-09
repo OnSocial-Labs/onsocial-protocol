@@ -3,10 +3,12 @@ import {
   allowlistPasteHint,
   allowlistPastePlaceholder,
   clampAllowlistAllocation,
+  isAllowlistTypeInTokenReady,
   isImplicitNearAccountId,
   isPlausibleNearAccountId,
   looksWrongNetworkAccount,
   parseAllowlistPaste,
+  splitAllowlistTypeIn,
 } from '@/features/scarces/collection-allowlist-parse';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 
@@ -120,7 +122,7 @@ describe('looksWrongNetworkAccount', () => {
 
 describe('allowlistPastePlaceholder', () => {
   it('uses an action hint, not sample accounts', () => {
-    expect(allowlistPastePlaceholder()).toBe('Paste accounts…');
+    expect(allowlistPastePlaceholder()).toBe('Paste or type accounts…');
   });
 });
 
@@ -128,8 +130,53 @@ describe('allowlistPasteHint', () => {
   it('shows a compact network-aware example', () => {
     const tld = ACTIVE_NEAR_NETWORK === 'mainnet' ? 'near' : 'testnet';
     expect(allowlistPasteHint(2)).toBe(
-      `e.g. alice.${tld} bob.${tld} 2 · tap account to set cap`
+      `e.g. alice.${tld} bob.${tld} 2 · space or paste · tap to set cap`
     );
+  });
+});
+
+describe('splitAllowlistTypeIn', () => {
+  const tld = ACTIVE_NEAR_NETWORK === 'mainnet' ? 'near' : 'testnet';
+
+  it('keeps a single unfinished account in remainder', () => {
+    expect(splitAllowlistTypeIn(`alice.${tld}`)).toEqual({
+      committed: '',
+      remainder: `alice.${tld}`,
+    });
+  });
+
+  it('commits a complete account after space', () => {
+    expect(splitAllowlistTypeIn(`alice.${tld} `)).toEqual({
+      committed: `alice.${tld}`,
+      remainder: '',
+    });
+  });
+
+  it('commits the finished account and keeps the next stub', () => {
+    expect(splitAllowlistTypeIn(`alice.${tld} bo`)).toEqual({
+      committed: `alice.${tld}`,
+      remainder: 'bo',
+    });
+  });
+
+  it('holds an open mint cap until a delimiter follows', () => {
+    expect(splitAllowlistTypeIn(`alice.${tld} 2`)).toEqual({
+      committed: '',
+      remainder: `alice.${tld} 2`,
+    });
+    expect(splitAllowlistTypeIn(`alice.${tld} 2 `)).toEqual({
+      committed: `alice.${tld} 2`,
+      remainder: '',
+    });
+  });
+
+  it('does not commit an incomplete account on space', () => {
+    expect(splitAllowlistTypeIn('ali ')).toEqual({
+      committed: '',
+      remainder: 'ali',
+    });
+    expect(isAllowlistTypeInTokenReady('ali')).toBe(false);
+    expect(isAllowlistTypeInTokenReady(`alice.${tld}`)).toBe(true);
   });
 });
 

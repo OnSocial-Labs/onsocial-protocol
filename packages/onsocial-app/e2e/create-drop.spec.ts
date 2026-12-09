@@ -169,7 +169,7 @@ test.describe('create drop', () => {
     );
     await expectConnectVoice(page);
     await expect(
-      page.getByRole('button', { name: 'Publish', exact: true })
+      page.getByRole('button', { name: 'Review', exact: true })
     ).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Back', exact: true }).click();

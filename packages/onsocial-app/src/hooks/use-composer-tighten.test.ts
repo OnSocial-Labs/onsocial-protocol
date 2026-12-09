@@ -198,4 +198,47 @@ describe('useComposerTighten seats', () => {
       msg: txToastSuccess.writeDockClarifyAlreadyClear,
     });
   });
+
+  it('cancels an in-flight craft when the draft is edited', async () => {
+    let resolveFetch: (value: {
+      ok: boolean;
+      json: () => Promise<{ text: string }>;
+    }) => void = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const apply = vi.fn();
+    const { result } = renderHook(() =>
+      useComposerTighten({
+        text: 'draft pending',
+        applyText: apply,
+        resetKey: 'edit-cancel',
+      })
+    );
+
+    await act(async () => {
+      result.current.onCraft('tighten');
+    });
+    expect(result.current.busy).toBe(true);
+
+    await act(async () => {
+      result.current.onTextChange('draft pending', 'draft pending edited');
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.phase).toBe('ready');
+
+    await act(async () => {
+      resolveFetch({
+        ok: true,
+        json: async () => ({ text: 'should not land' }),
+      });
+    });
+    expect(apply).not.toHaveBeenCalled();
+    expect(result.current.phase).toBe('ready');
+  });
 });
