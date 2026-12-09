@@ -70,6 +70,8 @@ function groupConfig(
     accessGated?: boolean;
     bannerCid?: string;
     badgeCid?: string;
+    /** Collaborative governance — plain members may open Settings → Proposals. */
+    memberDriven?: boolean;
   },
   spaces: readonly GuildE2eStructureSpace[] = GUILD_E2E_DEFAULT_SPACES
 ) {
@@ -79,7 +81,7 @@ function groupConfig(
     description: 'A stub guild for e2e.',
     owner: ownerId,
     isPublic: !opts?.accessGated,
-    memberDriven: false,
+    memberDriven: Boolean(opts?.memberDriven),
     topics: ['builders'],
     x: {
       onsocial: {
@@ -140,6 +142,8 @@ export async function stubGuildPage(
     memberId?: string;
     /** Seeded wallet is banned (not a member) when this is set. */
     bannedId?: string;
+    /** Collaborative governance — plain members may open Settings → Proposals. */
+    memberDriven?: boolean;
     /** Marks the guild access-gated (isPublic: false) across stubs. */
     accessGated?: boolean;
     /** Banner / badge CIDs on the indexed group row (hero + cover art). */
@@ -321,6 +325,7 @@ export async function stubGuildPage(
                   accessGated: opts?.accessGated,
                   bannerCid: opts?.bannerCid,
                   badgeCid: opts?.badgeCid,
+                  memberDriven: opts?.memberDriven,
                 },
                 structureSpaces
               )

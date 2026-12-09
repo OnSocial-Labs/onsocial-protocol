@@ -268,7 +268,11 @@ test.describe('guild page', () => {
   }) => {
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
     await setE2eGraphGuild(page, 'member');
-    await stubGuildPage(page, { memberId: COLLECTIBLES_VAULT_OWNER });
+    await stubGuildPage(page, {
+      memberId: COLLECTIBLES_VAULT_OWNER,
+      /* Gear + Proposals for plain members only when member-led. */
+      memberDriven: true,
+    });
     await gotoApp(page, GUILD_E2E_PATH);
 
     await expect(
