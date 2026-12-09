@@ -388,8 +388,8 @@ describe('article place layer discipline', () => {
   });
 });
 
-describe('place underlay and shell leave', () => {
-  it('stamps underlay from App Router pathname and guards drop while shell lands', () => {
+describe('place underlay', () => {
+  it('stamps underlay from App Router pathname when the route leaves the feed', () => {
     const layer = readFileSync(
       join(layerSrc, 'post-thread-layer.tsx'),
       'utf8'
@@ -397,19 +397,12 @@ describe('place underlay and shell leave', () => {
     expect(layer).not.toContain('function underlayPathnameLive');
     expect(layer).not.toContain('function captureUnderlayPathname');
     expect(layer).toContain('underlayPathRef.current = pathname');
-    expect(layer).toContain('pendingShellLandRef.current == null');
-    expect(layer).toContain('closingIdRef.current == null');
+    expect(layer).not.toContain('pendingShellLandRef');
     expect(layer).toContain('pathname !== underlayPath');
+    expect(layer).toContain('!isOverlayPlacePathname(pathname)');
     expect(layer).not.toContain('livePath !== underlayPath');
-    expect(layer).toMatch(
-      /finishShellLand[\s\S]*?setProfileHop\(path\)/
-    );
-    const leave = readFileSync(
-      join(layerSrc, '../../lib/place-shell-leave.ts'),
-      'utf8'
-    );
-    expect(leave).toContain('Feed underlay');
-    expect(leave).toContain('APP_HOME_PATH');
+    expect(layer).not.toContain('dismissShellOntoHref');
+    expect(layer).not.toContain('finishShellLand');
   });
 });
 
@@ -433,42 +426,13 @@ describe('seeded thread open chunks', () => {
       join(layerSrc, 'post-thread-layer.tsx'),
       'utf8'
     );
-    expect(source).toContain('const parked = onProfileHop || !isTop');
-    expect(source).toContain('const yielded = onProfileHop');
-    expect(source.match(/parked=\{parked\}/g)?.length).toBeGreaterThanOrEqual(
-      5
-    );
-    expect(source.match(/yielded=\{yielded\}/g)?.length).toBeGreaterThanOrEqual(
-      5
-    );
+    expect(source).toContain('parked={onProfileHop || !isTop}');
+    expect(source).not.toContain('const yielded = onProfileHop');
     expect(source).toContain("layer.kind === 'articles'");
     expect(source).toContain('return layer.historyHref');
     expect(source).toContain('zIndex: SHEET_Z.discover');
     expect(source).not.toContain('articlesOpen');
     expect(source).not.toContain('parked={onProfileHop}');
-  });
-
-  it('keeps trail-parked glass sheets painted and only hop-yields leave paint', () => {
-    const source = readFileSync(
-      join(layerSrc, 'post-thread-layer.tsx'),
-      'utf8'
-    );
-    const css = readFileSync(
-      join(layerSrc, '../../app/globals.css'),
-      'utf8'
-    );
-    expect(source).toContain('placeSheetRootClass(parked, yielded)');
-    expect(source).toContain('post-thread-sheet-yielded');
-    expect(source).not.toContain(
-      '.glass-sheet-root.post-thread-sheet-parked,.glass-sheet-root.post-thread-sheet-parked *{visibility:hidden'
-    );
-    expect(css).toContain(
-      '.glass-sheet-root.post-thread-sheet-parked {\n  pointer-events: none;\n}'
-    );
-    expect(css).toContain('.glass-sheet-root.post-thread-sheet-yielded,');
-    expect(css).not.toMatch(
-      /\.glass-sheet-root\.post-thread-sheet-parked,\s*\n\.protocol-face-page:not\(\.is-active\)/
-    );
   });
 
   it('yields a hop articles list and keeps its dock so the node does not tuck', () => {

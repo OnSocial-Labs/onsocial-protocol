@@ -21,7 +21,21 @@ import {
   marketCreatorPath,
   parseInAppDropLayerHref,
 } from '@/lib/app-routes';
-import { sameAppHref } from '@/lib/place-shell-leave';
+/** Path + query only — ignore hash. Relative hrefs resolve against a dummy origin. */
+function appHrefPathAndQuery(href: string): string {
+  const trimmed = href.trim();
+  if (!trimmed) return '';
+  try {
+    const url = new URL(trimmed, 'http://local.invalid');
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return trimmed.split('#')[0] ?? trimmed;
+  }
+}
+
+function sameAppHref(a: string, b: string): boolean {
+  return appHrefPathAndQuery(a) === appHrefPathAndQuery(b);
+}
 
 /** Commerce data + actions every PostScarceCta host wires the same way. */
 export type PostScarceCtaActionProps = {

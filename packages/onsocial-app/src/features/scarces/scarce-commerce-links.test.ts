@@ -1,11 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { PostScarceEmbed } from '@onsocial/sdk';
 import { scarceCommerceLinks } from '@/features/scarces/post-scarce-cta';
-
-const here = dirname(fileURLToPath(import.meta.url));
 
 function lazy(partial: Partial<PostScarceEmbed> = {}): PostScarceEmbed {
   return {
@@ -47,46 +42,5 @@ describe('scarceCommerceLinks', () => {
         (link) => link.label
       )
     ).toEqual(['Market']);
-  });
-});
-
-describe('post place Market leave', () => {
-  it('lands shell Market on the destination before dropping the sheet', () => {
-    const layer = readFileSync(
-      join(here, '../home/post-thread-layer.tsx'),
-      'utf8'
-    );
-    expect(layer).toContain('isPlaceShellLeavePath');
-    expect(layer).toContain('const dismissShellOntoHref = useCallback');
-    expect(layer).toContain('const finishShellLand = useCallback');
-    expect(layer).toContain('pendingShellLandRef');
-    expect(layer).toContain('router.replace(href)');
-    expect(layer).toContain('SHELL_LAND_COVER_MS');
-    expect(layer).toContain(
-      'if (!isPortfolioFaceHref(href) && !isPlaceShellLeavePath(path)) return'
-    );
-    const shellHelperAt = layer.indexOf(
-      'const dismissShellOntoHref = useCallback'
-    );
-    const shellHelper = layer.slice(shellHelperAt, shellHelperAt + 1200);
-    expect(shellHelper).not.toContain('schedulePlaceHistoryGo');
-    expect(shellHelper).toContain('pendingShellLandRef.current = href');
-    expect(shellHelper).not.toContain('setStack([])');
-    expect(layer).toMatch(
-      /finishShellLand[\s\S]*?pendingHopRestoreRef\.current = true/
-    );
-    expect(layer).toContain('dismissShellOntoHref(href)');
-  });
-
-  it('routes feed Read shell leave through the same land-first helper', () => {
-    const layer = readFileSync(
-      join(here, '../home/post-thread-layer.tsx'),
-      'utf8'
-    );
-    const leaveAt = layer.indexOf('const leaveFeedRead = useCallback');
-    expect(leaveAt).toBeGreaterThan(-1);
-    const leave = layer.slice(leaveAt, leaveAt + 1600);
-    expect(leave).toContain('if (isPlaceShellLeavePath(path))');
-    expect(leave).toContain('dismissShellOntoHref(href)');
   });
 });
