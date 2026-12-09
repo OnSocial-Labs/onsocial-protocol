@@ -45,13 +45,16 @@ export function DiscoverArticlesList({
   query,
   open,
   parked = false,
+  yielded = false,
   onClose,
   onClosed,
 }: {
   query: string;
   open: boolean;
-  /** Covered by a Read or a profile hop. Stay mounted, leave the screen. */
+  /** Covered by a Read or a profile hop. Stay mounted. */
   parked?: boolean;
+  /** Profile hop — leave paint so the App Router page shows through. */
+  yielded?: boolean;
   onClose: () => void;
   onClosed?: () => void;
 }) {
@@ -183,9 +186,9 @@ export function DiscoverArticlesList({
   return (
     <OsSlideOverScreen
       open={open}
-      yielded={parked}
-      // A yielded sheet still has data-os-slide-over. keepDock stops that
-      // hidden node from matching the tuck :has() while a Read wants the dock.
+      yielded={yielded}
+      // Covered / hop sheets keep data-os-slide-over. keepDock stops that
+      // node from matching the tuck :has() while a Read wants the dock.
       keepDock={parked}
       onClose={onClose}
       onClosed={onClosed}

@@ -210,15 +210,24 @@ const PostQuotesPanel = dynamic(
   { ssr: false }
 );
 
-/** Parked sheets must stay invisible even if a later rule fights the class. */
-function ensurePostThreadParkedStyle(): void {
+/**
+ * Drop sticky injects from older builds that hid parked trail cover.
+ * Cover paint lives in globals.css — no runtime style rewrite.
+ */
+function clearLegacyPlaceCoverInject(): void {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('post-thread-sheet-parked-style')) return;
-  const style = document.createElement('style');
-  style.id = 'post-thread-sheet-parked-style';
-  style.textContent =
-    '.glass-sheet-root.post-thread-sheet-parked,.glass-sheet-root.post-thread-sheet-parked *{visibility:hidden!important;pointer-events:none!important}';
-  document.head.appendChild(style);
+  document.getElementById('post-thread-sheet-parked-style')?.remove();
+  document.getElementById('post-thread-sheet-cover-style')?.remove();
+}
+
+function placeSheetRootClass(
+  parked: boolean,
+  yielded?: boolean
+): string | undefined {
+  const classes: string[] = [];
+  if (parked) classes.push('post-thread-sheet-parked');
+  if (yielded) classes.push('post-thread-sheet-yielded');
+  return classes.length > 0 ? classes.join(' ') : undefined;
 }
 
 type PostThreadLayerTarget = {
@@ -269,7 +278,6 @@ type ReadLayerTarget = {
   collectionId: string;
   title: string;
   cover: string | null;
-  tokenId: string | null;
   accountId: string | null;
   creatorId: string | null;
   readables: CollectionView['readables'];
@@ -284,6 +292,8 @@ type ReadLayerTarget = {
   historyHref: string | null;
   /** Set for a feed Read. A drop Read leaves this empty and paints WritingReadSheet. */
   feed: FeedReadFace | null;
+  /** Vault folio copy — book reader share includes `t` when known. */
+  tokenId: string | null;
 };
 
 type DropLayerTarget = {
@@ -602,6 +612,7 @@ function PostThreadSheet({
   layer,
   open,
   parked,
+  yielded = false,
   onClose,
   onClosed,
   onOpenProfile,
@@ -613,6 +624,8 @@ function PostThreadSheet({
   open: boolean;
   /** Portfolio is the screen. Keep this post mounted and quiet underneath. */
   parked: boolean;
+  /** Profile hop — leave paint for the next page. */
+  yielded?: boolean;
   onClose: () => void;
   onClosed: () => void;
   onOpenProfile: (href: string) => void;
@@ -669,8 +682,7 @@ function PostThreadSheet({
 
   useLayoutEffect(() => {
     if (!parked) return;
-    ensurePostThreadParkedStyle();
-    // Class + inject hide the root. Here: inert, hush media, scroll isolation.
+    // Class drops input. Inert + hush media.
     let hushed = false;
     let sheetRoot: HTMLElement | null = null;
     const hush = (node: HTMLMediaElement) => {
@@ -777,7 +789,7 @@ function PostThreadSheet({
         moodStyle={moodStyle}
         panelClassName="post-thread-sheet-panel os-page-chrome-appear"
         bodyClassName="post-thread-sheet-body"
-        rootClassName={parked ? 'post-thread-sheet-parked' : undefined}
+        rootClassName={placeSheetRootClass(parked, yielded)}
         lockScroll={!parked}
         header={null}
       >
@@ -908,6 +920,7 @@ function DropLayerSheet({
   layer,
   open,
   parked,
+  yielded = false,
   onClose,
   onClosed,
   onLeave,
@@ -919,6 +932,8 @@ function DropLayerSheet({
   open: boolean;
   /** Profile, door, or another route is the screen. Keep the drop mounted. */
   parked: boolean;
+  /** Profile hop — leave paint for the next page. */
+  yielded?: boolean;
   onClose: () => void;
   onClosed: () => void;
   onLeave: (href: string) => void;
@@ -948,7 +963,7 @@ function DropLayerSheet({
         moodStyle={moodStyle}
         panelClassName="drop-sheet-panel"
         bodyClassName="drop-sheet-body"
-        rootClassName={parked ? 'post-thread-sheet-parked' : undefined}
+        rootClassName={placeSheetRootClass(parked, yielded)}
         header={null}
       >
         <DockScrollHoldProvider held={parked}>
@@ -981,6 +996,7 @@ function ReadLayerScreen({
   layer,
   open,
   parked,
+  yielded = false,
   layerId,
   onReadThread,
   onClose,
@@ -991,6 +1007,8 @@ function ReadLayerScreen({
   open: boolean;
   /** Profile, or a drop above this Read. Keep it mounted. */
   parked: boolean;
+  /** Profile hop, or a place above — leave paint. */
+  yielded?: boolean;
   layerId: string;
   onReadThread: (id: string, open: boolean) => void;
   onClose: () => void;
@@ -1009,6 +1027,7 @@ function ReadLayerScreen({
       <WritingReadSheet
         open={open}
         parked={parked}
+        yielded={yielded}
         layerId={layerId}
         onReadThread={onReadThread}
         onClickCapture={leaveFromRead}
@@ -1090,6 +1109,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     underlayPathRef.current = underlayPath;
     profileHopRef.current = profileHop;
   }, [closingId, profileHop, stack, underlayPath]);
+
+  // Clear sticky injects from older builds that hid parked trail cover.
+  useLayoutEffect(() => {
+    clearLegacyPlaceCoverInject();
+  }, []);
 
   // Next left the page we opened over — drop the overlay without an effect.
   // A profile opened from this post is the next screen, not a reason to drop it.
@@ -1704,7 +1728,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         collectionId,
         title: view.title,
         cover,
-        tokenId: editionToken?.trim() || null,
         accountId: accountId?.trim() || null,
         creatorId: view.creatorId.trim() || null,
         readables: view.readables,
@@ -1717,6 +1740,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         openedAboveMediaFace: isOsMediaFaceOpen(),
         historyHref: stay,
         feed: null,
+        tokenId: editionToken?.trim() || null,
       };
 
       if (liveStack.length > 0) {
@@ -1956,7 +1980,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         collectionId: '',
         title: '',
         cover: null,
-        tokenId: null,
         accountId: face.post.accountId,
         creatorId: null,
         readables: [],
@@ -1969,6 +1992,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         openedAboveMediaFace: isOsMediaFaceOpen(),
         historyHref,
         feed: face,
+        tokenId: null,
       };
 
       if (liveStack.length > 0) {
@@ -2315,7 +2339,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     (href: string) => {
       const path = href.split(/[?#]/)[0] ?? href;
       const underlay = underlayPathRef.current;
-      ensurePostThreadParkedStyle();
       // Full-page `/@id/collectibles` is the next screen. Park the place
       // under it so one Back restores that screen. When the vault is already
       // the underlay, clearPlaceLayer lands on that same path — clear the
@@ -2374,7 +2397,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Step off every open screen, then open the next page on that underlay.
       // Relabeling the Read's own entry leaves a Back that does nothing.
       if (!writing) {
-        ensurePostThreadParkedStyle();
         profileHopRef.current = path;
         setProfileHop(path);
         pendingHopRestoreRef.current = true;
@@ -2537,6 +2559,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               key={entry.id}
               layer={entry}
               parked={onProfileHop || !isTop}
+              yielded={onProfileHop}
               open={entry.id !== closingId}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
@@ -2554,6 +2577,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               query={entry.query}
               open={entry.id !== closingId}
               parked={onProfileHop || !isTop}
+              yielded={onProfileHop || !isTop}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
             />
@@ -2568,6 +2592,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
                 zIndex={entry.zIndex}
                 openedAboveMediaFace={entry.openedAboveMediaFace}
                 parked={onProfileHop || !isTop}
+                yielded={onProfileHop || !isTop}
                 open={entry.id !== closingId}
                 layerId={entry.id}
                 onReadThread={reportReadThread}
@@ -2582,6 +2607,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               key={entry.id}
               layer={entry}
               parked={onProfileHop || !isTop}
+              yielded={onProfileHop || !isTop}
               open={entry.id !== closingId}
               layerId={entry.id}
               onReadThread={reportReadThread}
@@ -2600,6 +2626,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             key={entry.id}
             layer={entry}
             parked={onProfileHop || !isTop}
+            yielded={onProfileHop}
             onOpenProfile={openProfileFromLayer}
             open={entry.id !== closingId}
             onClose={closePostThread}

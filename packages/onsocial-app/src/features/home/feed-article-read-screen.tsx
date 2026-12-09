@@ -16,6 +16,7 @@ import { displayName } from '@/lib/profile-display';
 export function FeedArticleReadScreen({
   open,
   parked = false,
+  yielded = false,
   onPlaceLeave,
   onOpenChange,
   onClosed,
@@ -37,8 +38,10 @@ export function FeedArticleReadScreen({
   threadRoot = null,
 }: {
   open: boolean;
-  /** Parked under a profile or post. Stay mounted and keep the dock. */
+  /** Covered by a place above, or a profile hop. Stay mounted and keep the dock. */
   parked?: boolean;
+  /** Profile hop — leave paint so the App Router page shows through. */
+  yielded?: boolean;
   /** Author, Writing, and Open post leave through the place stack. */
   onPlaceLeave?: (href: string) => void;
   onOpenChange: (open: boolean) => void;
@@ -85,6 +88,7 @@ export function FeedArticleReadScreen({
     <ArticleReadOverlay
       open={open}
       parked={parked}
+      yielded={yielded}
       onPlaceLeave={onPlaceLeave}
       onOpenChange={onOpenChange}
       onClosed={onClosed}

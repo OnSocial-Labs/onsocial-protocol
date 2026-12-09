@@ -74,4 +74,15 @@ describe('market loading contract', () => {
     expect(source).toContain('hideListingTypes={shopMode}');
     expect(source).toContain('marketCreatorShop(query.creator)');
   });
+
+  it('syncs catalog query from the URL on soft nav before RSC seed', () => {
+    const source = readFileSync(
+      join(marketSrc, 'market-page-panel.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('parseMarketPageQueryFromSearch');
+    expect(source).toContain('useSearchParams');
+    expect(source).toContain('useLayoutEffect');
+    expect(source).toContain('[urlKey, urlQuery]');
+  });
 });

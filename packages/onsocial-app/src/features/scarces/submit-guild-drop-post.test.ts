@@ -141,8 +141,8 @@ describe('submitGuildRootPost thread', () => {
     expect(result.optimisticPosts).toHaveLength(2);
     const finalToast = trackTransaction.mock.calls.at(-1)?.[0];
     expect(finalToast?.successMessage).toBe('Thread posted.');
-    expect(finalToast?.actionLabel).toBe('View thread');
-    expect(finalToast?.actionHref).toBeTruthy();
+    expect(finalToast?.actionLabel).toBeUndefined();
+    expect(finalToast?.actionHref).toBeUndefined();
     expect(finalToast?.txHashes).toEqual(['guild-thread-tx']);
     expect(result.txHashes).toEqual(['guild-thread-tx']);
   });

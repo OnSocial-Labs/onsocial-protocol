@@ -627,8 +627,8 @@ describe('submitPersonalRepost', () => {
     expect(trackTransaction).toHaveBeenCalledOnce();
     const finalToast = trackTransaction.mock.calls.at(-1)?.[0];
     expect(finalToast?.successMessage).toBe('Thread posted.');
-    expect(finalToast?.actionLabel).toBe('View thread');
-    expect(finalToast?.actionHref).toMatch(/\/posts\//);
+    expect(finalToast?.actionLabel).toBeUndefined();
+    expect(finalToast?.actionHref).toBeUndefined();
     expect(finalToast?.silent).toBeUndefined();
     expect(finalToast?.txHashes).toEqual(['thread-tx']);
     expect(result.txHashes).toEqual(['thread-tx']);

@@ -1,20 +1,25 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import {
   countUnseenFeedPosts,
   EMPTY_UNSEEN_FEED_SUMMARY,
   feedPostKeySet,
-  homeFeedElevatedLabel,
   homeFeedNewPostsCountLabel,
   homeFeedNewPostsLabel,
-  hotFeedHeadOrderChanged,
-  hotFeedRisingAuthorIds,
   mergeHomeFeedHead,
   mergeHotFeedHead,
   pendingFeedOffsetShift,
   summarizeUnseenFeedPosts,
   unseenFeedSummariesEqual,
 } from './home-feed-new-posts';
+
+const globalsCss = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '../app/globals.css'),
+  'utf8'
+);
 
 function row(accountId: string, postId: string): PostRow {
   return {
@@ -222,15 +227,6 @@ describe('homeFeedNewPostsLabel', () => {
   });
 });
 
-describe('homeFeedElevatedLabel', () => {
-  it('names posts in aria so the count is not read as boosters', () => {
-    expect(homeFeedElevatedLabel(0)).toBe('Posts elevated. Jump to top.');
-    expect(homeFeedElevatedLabel(1)).toBe('1 post elevated. Jump to top.');
-    expect(homeFeedElevatedLabel(3)).toBe('3 posts elevated. Jump to top.');
-    expect(homeFeedElevatedLabel(4)).toBe('3+ posts elevated. Jump to top.');
-  });
-});
-
 describe('mergeHomeFeedHead', () => {
   it('prepends only new keys and keeps the loaded tail order', () => {
     const loaded = [
@@ -327,40 +323,6 @@ describe('mergeHomeFeedHead', () => {
   });
 });
 
-describe('hotFeedHeadOrderChanged', () => {
-  it('detects a boost that reorders the head without a new card', () => {
-    const before = [
-      row('a.near', 'cold'),
-      { ...row('b.near', 'boosted'), amplifyHeat: 1 },
-    ];
-    const after = [
-      { ...row('b.near', 'boosted'), amplifyHeat: 9 },
-      row('a.near', 'cold'),
-    ];
-    expect(hotFeedHeadOrderChanged(before, after)).toBe(true);
-    expect(hotFeedHeadOrderChanged(before, before)).toBe(false);
-  });
-});
-
-describe('hotFeedRisingAuthorIds', () => {
-  it('returns authors of posts that rose into the Hot head', () => {
-    const before = [
-      row('a.near', 'cold'),
-      row('b.near', 'boosted'),
-      row('c.near', 'other'),
-    ];
-    const after = [
-      row('b.near', 'boosted'),
-      row('c.near', 'other'),
-      row('a.near', 'cold'),
-    ];
-    expect(hotFeedRisingAuthorIds(before, after)).toEqual([
-      'b.near',
-      'c.near',
-    ]);
-  });
-});
-
 describe('mergeHotFeedHead', () => {
   it('puts the hot page first, including a post that was already loaded lower', () => {
     const loaded = [
@@ -445,5 +407,17 @@ describe('pendingFeedOffsetShift', () => {
         chronoPaged: true,
       })
     ).toBe(0);
+  });
+});
+
+describe('home feed catch-up pill height', () => {
+  it('sets nav-band height unlayered so dock min-height cannot win', () => {
+    expect(globalsCss).toMatch(
+      /\.os-dock-pill\.home-feed-new-posts-pill \{[\s\S]*?min-height: var\(--os-nav-band/
+    );
+    const layered = globalsCss.match(
+      /@layer components \{[\s\S]*\.home-feed-new-posts-pill\.os-dock-pill \{([\s\S]*?)\}/
+    )?.[1];
+    expect(layered ?? '').not.toMatch(/min-height:\s*var\(--os-nav-band/);
   });
 });

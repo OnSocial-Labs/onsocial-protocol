@@ -235,8 +235,11 @@ test.describe('collectibles shell', () => {
       chapterRow.getByRole('button', { name: /Read Chapter One/ })
     ).toBeVisible();
     await chapterRow.getByRole('button', { name: /Read Chapter One/ }).click();
-    const bookShare = page.getByRole('button', { name: 'Share this book' });
+    const bookShare = page.getByRole('button', { name: 'Share this article' });
     await expect(bookShare).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Share this book' })
+    ).toHaveCount(0);
     await expect(page).toHaveURL(/\/collectibles\/?(\?|$)|\/@.+\/collectibles/);
     await expect(
       page.locator('main.os-app-screen-body[data-feed-session="covered"]')

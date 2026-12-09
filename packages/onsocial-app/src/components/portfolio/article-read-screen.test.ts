@@ -33,6 +33,36 @@ describe('article reader core', () => {
     expect(feed).toContain('scarce-post-medium-chrome');
   });
 
+  it('hop-yields paint and keeps trail cover painted under the next place', () => {
+    expect(screen).toContain('yielded={yielded}');
+    expect(screen).toContain('keepDock={parked || writePinned || threadOpen || dropSheetOpen}');
+    expect(screen).not.toContain('yielded={parked}');
+    expect(feed).toContain('yielded={yielded}');
+    expect(feed).toContain('parked={parked}');
+  });
+
+  it('keeps disc-in-slot back press feedback on the circle, not a square ring', () => {
+    const css = readFileSync(
+      join(here, '../../app/globals.css'),
+      'utf8'
+    );
+    expect(css).toContain(
+      'Disc lives on ::before inside a square 2.35rem hit'
+    );
+    expect(css).toMatch(
+      /\.feed-article-slide\[data-immersive-header='true'\][\s\S]*?\.glass-sheet-icon-action:active \{[\s\S]*?box-shadow: none;/
+    );
+    expect(css).toMatch(
+      /\.profile-edit-slide[\s\S]*?\.glass-sheet-icon-action:active \{[\s\S]*?box-shadow: none;/
+    );
+    expect(css).toMatch(
+      /\.guild-edit-slide[\s\S]*?\.glass-sheet-icon-action:active \{[\s\S]*?box-shadow: none;/
+    );
+    expect(css).toMatch(
+      /\.hub-manage-slide[\s\S]*?\.glass-sheet-icon-action:active \{[\s\S]*?box-shadow: none;/
+    );
+  });
+
   it('lets More-by essay links flip in place when place leave is armed', () => {
     expect(screen).toContain('isWritingArticleHref(href)');
     expect(screen).toContain('isWritingShelfIndexHref(href)');
@@ -53,6 +83,46 @@ describe('article reader core', () => {
 
   it('exports ArticleReadFooter for the drop writing overlay', () => {
     expect(screen).toContain('export function ArticleReadFooter');
+  });
+
+  it('opens article and writing Read opaque on frame 1 like media faces', () => {
+    const css = readFileSync(join(here, '../../app/globals.css'), 'utf8');
+    expect(css).toMatch(
+      /\.os-slide-over\.os-media-face:not\(\.is-closing\),\s*\.os-slide-over\.feed-article-slide:not\(\.is-closing\)\s*\{[^}]*opacity:\s*1/
+    );
+  });
+
+  it('clears the immersive header so Catch up title and close stay reachable', () => {
+    const css = readFileSync(join(here, '../../app/globals.css'), 'utf8');
+    expect(css).toContain(
+      '.feed-article-slide .thread-catch-up-panel'
+    );
+    expect(css).toMatch(
+      /\.feed-article-slide \.thread-catch-up-panel[\s\S]*?scroll-margin-top:\s*calc\([\s\S]*?--os-app-screen-nav-row-height/
+    );
+    expect(css).toContain(
+      ':has(.thread-catch-up-panel)'
+    );
+  });
+
+  it('mounts piece Catch me up on the overlay and permalink readers', () => {
+    expect(screen).toContain('useArticleReaderCatchUp');
+    expect(screen).toContain('readerCatchUp.chip');
+    expect(screen).toContain('readerCatchUp.panel');
+    const writing = readFileSync(
+      join(here, '../../features/scarces/scarce-writing-read-sheet.tsx'),
+      'utf8'
+    );
+    expect(writing).toContain('useArticleReaderCatchUp');
+    expect(writing).toContain('readerCatchUp.chip');
+    const panel = readFileSync(
+      join(here, '../../features/home/thread-catch-up-panel.tsx'),
+      'utf8'
+    );
+    expect(panel).toContain('thread-catch-up-item--piece');
+    expect(panel).toContain('piece ?');
+    expect(panel).toContain('hidden={catchUp.open}');
+    expect(panel).toContain('is-reader-open');
   });
 });
 

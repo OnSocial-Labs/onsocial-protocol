@@ -27,15 +27,19 @@ import {
   restoreFeedAnchor,
   type FeedScrollAnchor,
 } from '@/features/home/home-feed-scroll-anchor';
+import { openFeedOriginatedReplyThread } from '@/features/home/feed-reply-open';
 import {
   PersonalFeedList,
   insertOptimisticFeedPost,
   shouldPrependOptimisticFeedPost,
 } from '@/features/home/personal-feed-list';
 import { PostRowSkeleton } from '@/features/home/post-card';
+import {
+  usePlaceDepth,
+  usePostThreadLayer,
+} from '@/features/home/post-thread-layer';
 import type { FeedWindowRangeChange } from '@/features/home/use-feed-window';
 import { usePersonalComposer } from '@/features/home/use-personal-composer';
-import { subscribePersonalReplyConfirmed } from '@/features/scarces/drop-compose-host';
 import { accountIdsEqual } from '@/lib/account-match';
 import { emptyCopy } from '@/lib/empty-copy';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
@@ -241,6 +245,8 @@ export function ProfileFeedClient({
   tab,
 }: ProfileFeedClientProps) {
   const { accountId: viewerId, isConnected } = useAppWallet();
+  const placeDepth = usePlaceDepth();
+  const { openPostThread } = usePostThreadLayer();
   const { scrollNode } = usePageContentDrawer();
   const [posts, setPosts] = useState(initialPosts);
   const postsRef = useRef(posts);
@@ -477,19 +483,21 @@ export function ProfileFeedClient({
 
   const onConfirmed = useCallback(
     (post: PostRow, parent?: PostRow | null) => {
+      if (parent) {
+        openFeedOriginatedReplyThread(
+          openPostThread,
+          parent,
+          post,
+          null,
+          placeDepth
+        );
+        return;
+      }
       if (post.accountId !== accountId) return;
       if (!shouldPrependOptimisticFeedPost(post)) return;
       setPosts((current) => insertOptimisticFeedPost(current, post, parent));
     },
-    [accountId]
-  );
-
-  useEffect(
-    () =>
-      subscribePersonalReplyConfirmed(({ parent, reply }) => {
-        onConfirmed(reply, parent);
-      }),
-    [onConfirmed]
+    [accountId, openPostThread, placeDepth]
   );
 
   const onUnreposted = useCallback(

@@ -1,7 +1,7 @@
 /**
  * Amplify epoch — same-tab signal that Hot ranking may have changed since the
  * feed session snapshot was written. Leave/return soft-refetches Hot instead of
- * keeping a pre-boost order; the viewport stays put until the reader jumps.
+ * keeping a pre-boost order; the viewport stays put.
  */
 
 const AMPLIFY_EPOCH_STORAGE_KEY = 'onsocial.viewer-amplify-epoch';
@@ -22,18 +22,12 @@ function readStoredAmplifyEpoch(): number {
 }
 
 let amplifyEpoch = readStoredAmplifyEpoch();
-let lastAmplifyAuthorId: string | null = null;
 const amplifyConfirmedListeners = new Set<
   (detail: ViewerAmplifyConfirmedDetail) => void
 >();
 
 export function getViewerAmplifyEpoch(): number {
   return amplifyEpoch;
-}
-
-/** Author of the most recently confirmed amplify — for the Hot catch-up face. */
-export function getLastAmplifyAuthorId(): string | null {
-  return lastAmplifyAuthorId;
 }
 
 export function subscribeViewerAmplifyConfirmed(
@@ -47,9 +41,6 @@ export function subscribeViewerAmplifyConfirmed(
 
 /** Call once an amplify confirms on-chain — not on pending. */
 export function recordViewerAmplifyConfirmed(authorId?: string): void {
-  if (authorId?.trim()) {
-    lastAmplifyAuthorId = authorId.trim();
-  }
   amplifyEpoch += 1;
   try {
     if (typeof sessionStorage !== 'undefined') {
@@ -58,8 +49,9 @@ export function recordViewerAmplifyConfirmed(authorId?: string): void {
   } catch {
     // Private-mode denial — the in-memory epoch still covers this tab.
   }
+  const trimmed = authorId?.trim() || null;
   const detail: ViewerAmplifyConfirmedDetail = {
-    authorId: lastAmplifyAuthorId,
+    authorId: trimmed,
   };
   for (const listener of amplifyConfirmedListeners) {
     listener(detail);

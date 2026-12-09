@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -14,11 +15,15 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import type { PostRow } from '@onsocial/sdk';
 import { OsChromeWhisper } from '@/components/chrome/os-chrome-whisper';
 import { usePersonPeek } from '@/components/profile/person-peek-host';
+import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
+import { useAppWallet } from '@/contexts/app-wallet-context';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { displayName } from '@/lib/profile-display';
 import { splitPostRichText } from '@/features/home/post-rich-segments';
+import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import {
   OsSheetAction,
   OsSheetActions,
@@ -38,8 +43,12 @@ import {
   THREAD_CATCH_UP_HEADING,
   THREAD_CATCH_UP_LOADING,
   THREAD_CATCH_UP_REGION_ID,
+  catchUpMentionAccountIds,
+  catchUpPieceChipVisible,
+  catchUpRootTextLength,
   catchUpScopeLabel,
   requestThreadSummary,
+  type CatchUpSummaryScope,
   type ThreadCatchUpBullet,
 } from '@/features/home/thread-catch-up';
 
@@ -54,9 +63,12 @@ export type ThreadCatchUpPhase = 'loading' | 'ready';
 export function CatchUpBulletText({
   text,
   profiles,
+  /** Inside a cite `<button>` row — use link role so peeks stay valid HTML. */
+  mentionAs = 'button',
 }: {
   text: string;
   profiles?: Readonly<Record<string, ThreadCatchUpProfile | undefined>>;
+  mentionAs?: 'button' | 'link';
 }) {
   const { openPersonPeek } = usePersonPeek();
   return (
@@ -66,19 +78,38 @@ export function CatchUpBulletText({
           const accountId = segment.accountId.trim() || segment.value.slice(1);
           const profile = profiles?.[accountId];
           const label = displayName(accountId, profile?.displayName);
+          const openPeek = (event: { stopPropagation: () => void }) => {
+            event.stopPropagation();
+            openPersonPeek({
+              accountId,
+              name: profile?.displayName,
+              avatarUrl: profile?.avatarUrl,
+            });
+          };
+          if (mentionAs === 'link') {
+            return (
+              <span
+                key={`m-${index}`}
+                role="link"
+                tabIndex={0}
+                className="os-mention"
+                onClick={openPeek}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  openPeek(event);
+                }}
+              >
+                {label}
+              </span>
+            );
+          }
           return (
             <button
               key={`m-${index}`}
               type="button"
               className="os-mention"
-              onClick={(event) => {
-                event.stopPropagation();
-                openPersonPeek({
-                  accountId,
-                  name: profile?.displayName,
-                  avatarUrl: profile?.avatarUrl,
-                });
-              }}
+              onClick={openPeek}
             >
               {label}
             </button>
@@ -110,20 +141,30 @@ export function useThreadCatchUp(input: {
   postId: string;
   enabled: boolean;
   viewerAccountId?: string | null;
+  /** Default `thread`. Readers pass `piece`. */
+  scope?: CatchUpSummaryScope;
   onOpen?: () => void;
   /** Fail toast — panel closes; Catch me up is the retry. */
   onError?: (message: string) => void;
 }) {
-  const { author, postId, enabled, viewerAccountId, onOpen, onError } = input;
+  const {
+    author,
+    postId,
+    enabled,
+    viewerAccountId,
+    scope = 'thread',
+    onOpen,
+    onError,
+  } = input;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<ThreadCatchUpPhase>('loading');
   const [bullets, setBullets] = useState<ThreadCatchUpBullet[]>([]);
   const [replyCount, setReplyCount] = useState<number | null>(null);
   const [postOnly, setPostOnly] = useState(false);
-  const [threadKey, setThreadKey] = useState(`${author}\0${postId}`);
+  const [threadKey, setThreadKey] = useState(`${scope}\0${author}\0${postId}`);
   const abortRef = useRef<AbortController | null>(null);
   const requestRef = useRef(0);
-  const nextThreadKey = `${author}\0${postId}`;
+  const nextThreadKey = `${scope}\0${author}\0${postId}`;
   if (threadKey !== nextThreadKey || (!enabled && open)) {
     if (threadKey !== nextThreadKey) setThreadKey(nextThreadKey);
     setOpen(false);
@@ -169,7 +210,8 @@ export function useThreadCatchUp(input: {
         author,
         postId,
         controller.signal,
-        viewerAccountId
+        viewerAccountId,
+        scope
       );
       if (requestId !== requestRef.current) return;
       if (!result.ok) {
@@ -182,15 +224,19 @@ export function useThreadCatchUp(input: {
         return;
       }
       setBullets(result.bullets);
-      setReplyCount(result.replyCount);
-      setPostOnly(result.replyCount == null || result.replyCount <= 0);
+      setReplyCount(scope === 'piece' ? 0 : result.replyCount);
+      setPostOnly(
+        scope === 'piece' ||
+          result.replyCount == null ||
+          result.replyCount <= 0
+      );
       setPhase('ready');
     } catch {
       if (controller.signal.aborted) return;
       if (requestId !== requestRef.current) return;
       fail();
     }
-  }, [author, postId, viewerAccountId, stop, fail]);
+  }, [author, postId, viewerAccountId, scope, stop, fail]);
 
   const toggle = useCallback(() => {
     if (open) {
@@ -215,6 +261,7 @@ export function useThreadCatchUp(input: {
     bullets,
     replyCount,
     postOnly,
+    piece: scope === 'piece',
     toggle,
     collapse,
   };
@@ -253,11 +300,14 @@ export function ThreadCatchUpChip({
   expanded,
   pending = false,
   disabled = false,
+  hidden = false,
   onToggle,
 }: {
   expanded: boolean;
   pending?: boolean;
   disabled?: boolean;
+  /** Keep layout (reader) while the panel owns dismiss. */
+  hidden?: boolean;
   onToggle: () => void;
 }) {
   return (
@@ -266,15 +316,17 @@ export function ThreadCatchUpChip({
       size="sm"
       tone="frosted-primary"
       borderless
-      className={THREAD_CATCH_UP_CHIP_CLASS}
+      className={`${THREAD_CATCH_UP_CHIP_CLASS}${hidden ? ' is-reader-open' : ''}`}
+      aria-hidden={hidden || undefined}
     >
       <OsSheetAction
         type="button"
         variant="primary"
-        ready={!disabled}
+        ready={!disabled && !hidden}
         pending={pending}
         pendingLabel="Summarizing"
-        disabled={disabled}
+        disabled={disabled || hidden}
+        tabIndex={hidden ? -1 : undefined}
         aria-expanded={expanded}
         aria-controls={THREAD_CATCH_UP_REGION_ID}
         onClick={onToggle}
@@ -350,17 +402,21 @@ export function ThreadCatchUpPanel({
   profiles,
   replyCount = null,
   postOnly = false,
+  piece = false,
 }: {
   phase: ThreadCatchUpPhase;
   bullets: readonly ThreadCatchUpBullet[];
   onCollapse: () => void;
-  onCite: (bullet: ThreadCatchUpBullet) => void;
+  /** Thread cites only — omit for piece skim. */
+  onCite?: (bullet: ThreadCatchUpBullet) => void;
   citeNote?: 'unavailable' | 'unreachable' | 'error' | null;
   pendingReplyId?: string | null;
   onCiteRetry?: () => void;
   profiles?: Readonly<Record<string, ThreadCatchUpProfile | undefined>>;
   replyCount?: number | null;
   postOnly?: boolean;
+  /** Reader piece mode — scope label ignores reply count. */
+  piece?: boolean;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -402,7 +458,7 @@ export function ThreadCatchUpPanel({
   const scopeLabel =
     phase === 'loading'
       ? ''
-      : catchUpScopeLabel({ replyCount, postOnly });
+      : catchUpScopeLabel({ replyCount, postOnly, piece });
   const showCoverage = Boolean(scopeLabel);
   const showAiLabel = phase !== 'loading';
 
@@ -461,48 +517,106 @@ export function ThreadCatchUpPanel({
               ) : null}
 
               {phase === 'ready' ? (
-                <ul className="thread-catch-up-list">
+                <ul
+                  className={`thread-catch-up-list${piece ? ' is-piece' : ''}`}
+                >
                   {bullets.slice(0, 3).map((bullet) => {
+                    if (piece) {
+                      return (
+                        <li
+                          key={`${bullet.replyId}:${bullet.text}`}
+                          className="thread-catch-up-item thread-catch-up-item--piece"
+                        >
+                          <span className="thread-catch-up-text">
+                            <CatchUpBulletText
+                              text={bullet.text}
+                              profiles={profiles}
+                            />
+                          </span>
+                        </li>
+                      );
+                    }
                     const pending = pendingReplyId === bullet.replyId;
+                    const canCite = Boolean(onCite) && !pending;
                     const profile = profiles?.[bullet.author];
                     const name = displayName(
                       bullet.author,
                       profile?.displayName
                     );
-                    return (
-                      <li
-                        key={`${bullet.replyId}:${bullet.text}`}
-                        className="thread-catch-up-item"
-                      >
+                    const citeLabel = pending
+                      ? 'Opening reply'
+                      : `Open reply from @${bullet.author}`;
+                    const handleLabel = `@${bullet.author}`;
+                    const body = (
+                      <>
                         <span className="thread-catch-up-byline">
                           <ProfileAvatar
                             size="sm"
                             src={profile?.avatarUrl ?? null}
                             fallbackInitial={name}
                           />
-                          <span className="thread-catch-up-identity">
-                            <span className="thread-catch-up-name">{name}</span>
-                            <button
-                              type="button"
-                              className="os-surface-chip thread-catch-up-author"
-                              disabled={pending}
-                              aria-busy={pending || undefined}
-                              onClick={() => onCite(bullet)}
-                            >
-                              {pending ? (
-                                <PulsingDots size="sm" label="Opening reply" />
-                              ) : (
-                                `@${bullet.author}`
-                              )}
-                            </button>
+                          <span className="post-identity-inline-cluster">
+                            <span className="post-identity-name-cluster">
+                              <span className="post-identity-name-wrap">
+                                <span
+                                  className="post-identity-name"
+                                  title={name}
+                                >
+                                  {name}
+                                </span>
+                              </span>
+                            </span>
+                            {pending ? (
+                              <PulsingDots size="sm" label="Opening reply" />
+                            ) : (
+                              <span
+                                className="post-identity-handle"
+                                title={handleLabel}
+                              >
+                                {handleLabel}
+                              </span>
+                            )}
                           </span>
                         </span>
                         <span className="thread-catch-up-text">
                           <CatchUpBulletText
                             text={bullet.text}
                             profiles={profiles}
+                            mentionAs={onCite ? 'link' : 'button'}
                           />
                         </span>
+                      </>
+                    );
+                    if (!onCite) {
+                      return (
+                        <li
+                          key={`${bullet.replyId}:${bullet.text}`}
+                          className="thread-catch-up-item"
+                        >
+                          {body}
+                        </li>
+                      );
+                    }
+                    return (
+                      <li
+                        key={`${bullet.replyId}:${bullet.text}`}
+                        className="thread-catch-up-item"
+                      >
+                        <button
+                          type="button"
+                          className={`thread-catch-up-cite${
+                            pending ? ' is-pending' : ''
+                          }`}
+                          disabled={pending}
+                          aria-busy={pending || undefined}
+                          aria-label={citeLabel}
+                          onClick={() => {
+                            if (!canCite) return;
+                            onCite(bullet);
+                          }}
+                        >
+                          {body}
+                        </button>
                       </li>
                     );
                   })}
@@ -533,4 +647,64 @@ export function ThreadCatchUpPanel({
       </p>
     </section>
   );
+}
+
+/**
+ * Article / writing reader Catch me up — always piece scope.
+ * Chip for the header actions; panel above the essay body.
+ */
+export function useArticleReaderCatchUp(input: {
+  post: PostRow | null | undefined;
+  open: boolean;
+}) {
+  const { post, open } = input;
+  const { accountId } = useAppWallet();
+  const { setTxResult } = useAppTransactionFeedback();
+  const rootTextLength = catchUpRootTextLength(post?.value);
+  const showCatchUp = catchUpPieceChipVisible({
+    ready: open && Boolean(post),
+    post: post ?? null,
+    rootTextLength,
+  });
+  const catchUp = useThreadCatchUp({
+    author: post?.accountId ?? '',
+    postId: post?.postId ?? '',
+    enabled: showCatchUp,
+    scope: 'piece',
+    viewerAccountId: accountId,
+    onError: (message) => setTxResult({ type: 'error', msg: message }),
+  });
+  // Piece list has no author bylines — only resolve @mentions in the prose.
+  const catchUpAuthorIds = useMemo(() => {
+    if (!catchUp.open) return [];
+    return catchUpMentionAccountIds(
+      catchUp.bullets.map((bullet) => bullet.text)
+    );
+  }, [catchUp.open, catchUp.bullets]);
+  const catchUpProfiles = usePostAuthorProfiles(catchUpAuthorIds);
+
+  // Panel owns dismiss — keep the pill’s seat so ⋮ does not jump.
+  const chip = showCatchUp ? (
+    <ThreadCatchUpChip
+      expanded={catchUp.open}
+      pending={false}
+      hidden={catchUp.open}
+      onToggle={catchUp.toggle}
+    />
+  ) : null;
+
+  const panel =
+    showCatchUp && catchUp.open ? (
+      <ThreadCatchUpPanel
+        phase={catchUp.phase}
+        bullets={catchUp.bullets}
+        profiles={catchUpProfiles}
+        replyCount={catchUp.replyCount}
+        postOnly={catchUp.postOnly}
+        piece
+        onCollapse={catchUp.collapse}
+      />
+    ) : null;
+
+  return { chip, panel, open: catchUp.open };
 }

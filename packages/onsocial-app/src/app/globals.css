@@ -803,7 +803,17 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   padding-bottom: 0.35rem;
 }
 
-.glass-sheet-root.post-thread-sheet-parked,
+/* Covered by the next place — stay painted, drop input.
+ * Read opens at opacity 0 for a frame; trail cover must stay visible
+ * or Market (and other underlays) flash through. Do not hide parked. */
+.glass-sheet-root.post-thread-sheet-parked {
+  pointer-events: none;
+}
+
+/* App Router page is the screen — leave paint so that page shows through.
+ * Descendants too: a child with visibility:visible would resurrect. */
+.glass-sheet-root.post-thread-sheet-yielded,
+.glass-sheet-root.post-thread-sheet-yielded *,
 .protocol-face-page:not(.is-active) .portfolio-os-layer {
   visibility: hidden;
   pointer-events: none;
@@ -1943,19 +1953,28 @@ button.market-listing-title-link {
   color: var(--app-on-media-ink);
 }
 
+/*
+ * Disc lives on ::before inside a square 2.35rem hit. The default chrome
+ * focus ring follows that square — kill it; press/focus paint the circle.
+ */
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action:hover,
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action:focus-visible,
+.feed-photo-slide .os-media-face-close.glass-sheet-icon-action:active,
 .scarce-thought-slide .os-media-face-close.glass-sheet-icon-action:hover,
 .scarce-thought-slide
   .os-media-face-close.glass-sheet-icon-action:focus-visible,
+.scarce-thought-slide .os-media-face-close.glass-sheet-icon-action:active,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action:hover,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action:focus-visible,
+.scarce-read-slide:has(.scarce-writing-read)
+  .os-media-face-close.glass-sheet-icon-action:active,
 .ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action:hover,
 .ticket-pass-slide
   .os-app-screen-nav-row
   > .glass-sheet-icon-action:focus-visible,
+.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action:active,
 .feed-article-slide[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header
@@ -1963,28 +1982,42 @@ button.market-listing-title-link {
 .feed-article-slide[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible {
+  .glass-sheet-icon-action:focus-visible,
+.feed-article-slide[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active {
   background: transparent;
+  box-shadow: none;
+  outline: none;
   color: rgb(255 255 255 / 1);
 }
 
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action:hover::before,
 .feed-photo-slide
   .os-media-face-close.glass-sheet-icon-action:focus-visible::before,
+.feed-photo-slide .os-media-face-close.glass-sheet-icon-action:active::before,
 .scarce-thought-slide
   .os-media-face-close.glass-sheet-icon-action:hover::before,
 .scarce-thought-slide
   .os-media-face-close.glass-sheet-icon-action:focus-visible::before,
+.scarce-thought-slide
+  .os-media-face-close.glass-sheet-icon-action:active::before,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action:hover::before,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action:focus-visible::before,
+.scarce-read-slide:has(.scarce-writing-read)
+  .os-media-face-close.glass-sheet-icon-action:active::before,
 .ticket-pass-slide
   .os-app-screen-nav-row
   > .glass-sheet-icon-action:hover::before,
 .ticket-pass-slide
   .os-app-screen-nav-row
   > .glass-sheet-icon-action:focus-visible::before,
+.ticket-pass-slide
+  .os-app-screen-nav-row
+  > .glass-sheet-icon-action:active::before,
 .feed-article-slide[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header
@@ -1992,7 +2025,11 @@ button.market-listing-title-link {
 .feed-article-slide[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible::before {
+  .glass-sheet-icon-action:focus-visible::before,
+.feed-article-slide[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active::before {
   background: var(--app-scrim-media-hover);
 }
 
@@ -2076,18 +2113,23 @@ button.market-listing-title-link {
 
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger:hover,
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger:focus-visible,
+.feed-photo-slide .os-media-face-trailing .post-card-menu-trigger:active,
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger.is-open,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger:hover,
 .scarce-thought-slide
   .os-media-face-trailing
   .post-card-menu-trigger:focus-visible,
+.scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger:active,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger.is-open,
 .feed-article-slide .os-app-screen-actions .post-card-menu-trigger:hover,
 .feed-article-slide
   .os-app-screen-actions
   .post-card-menu-trigger:focus-visible,
+.feed-article-slide .os-app-screen-actions .post-card-menu-trigger:active,
 .feed-article-slide .os-app-screen-actions .post-card-menu-trigger.is-open {
   background: transparent;
+  box-shadow: none;
+  outline: none;
   color: rgb(255 255 255 / 1);
 }
 
@@ -2097,6 +2139,9 @@ button.market-listing-title-link {
   .post-card-menu-trigger:focus-visible::before,
 .feed-photo-slide
   .os-media-face-trailing
+  .post-card-menu-trigger:active::before,
+.feed-photo-slide
+  .os-media-face-trailing
   .post-card-menu-trigger.is-open::before,
 .scarce-thought-slide
   .os-media-face-trailing
@@ -2106,6 +2151,9 @@ button.market-listing-title-link {
   .post-card-menu-trigger:focus-visible::before,
 .scarce-thought-slide
   .os-media-face-trailing
+  .post-card-menu-trigger:active::before,
+.scarce-thought-slide
+  .os-media-face-trailing
   .post-card-menu-trigger.is-open::before,
 .feed-article-slide
   .os-app-screen-actions
@@ -2113,6 +2161,9 @@ button.market-listing-title-link {
 .feed-article-slide
   .os-app-screen-actions
   .post-card-menu-trigger:focus-visible::before,
+.feed-article-slide
+  .os-app-screen-actions
+  .post-card-menu-trigger:active::before,
 .feed-article-slide
   .os-app-screen-actions
   .post-card-menu-trigger.is-open::before {
@@ -2265,6 +2316,10 @@ button.market-listing-title-link {
   opacity: 1;
 }
 
+/*
+ * Same disc-in-slot press as article / media faces: never ring the hit box;
+ * paint hover / focus / active on the circular ::before.
+ */
 .profile-edit-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2273,6 +2328,10 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header
   .glass-sheet-icon-action:focus-visible,
+.profile-edit-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active,
 .guild-edit-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2281,6 +2340,10 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header
   .glass-sheet-icon-action:focus-visible,
+.guild-edit-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active,
 .hub-manage-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2288,8 +2351,14 @@ button.market-listing-title-link {
 .hub-manage-slide
   > .os-app-screen-column
   > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible {
+  .glass-sheet-icon-action:focus-visible,
+.hub-manage-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active {
   background: transparent;
+  box-shadow: none;
+  outline: none;
   color: rgb(255 255 255 / 1);
 }
 
@@ -2301,6 +2370,10 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header
   .glass-sheet-icon-action:focus-visible::before,
+.profile-edit-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active::before,
 .guild-edit-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2309,6 +2382,10 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header
   .glass-sheet-icon-action:focus-visible::before,
+.guild-edit-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active::before,
 .hub-manage-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2316,7 +2393,11 @@ button.market-listing-title-link {
 .hub-manage-slide
   > .os-app-screen-column
   > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible::before {
+  .glass-sheet-icon-action:focus-visible::before,
+.hub-manage-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active::before {
   background: var(--app-scrim-media-hover);
 }
 
@@ -2357,23 +2438,14 @@ button.market-listing-title-link {
 }
 
 /*
- * Slide-overs sit at inset -1px for the card hairline; page sheets (Edit /
- * Post / Writings) sit at 0. Nudge About’s header pad so chevron + title
- * land on that same grid — look unchanged, spacing only.
+ * Card-hosted slide-overs bleed `inset: -1px` for the hairline lip. Page
+ * sheets (Post / drop / Edit) sit at 0. Put that 1px back on the header so
+ * back + title share the page chrome grid — article, media faces, About,
+ * Discover articles, and every other card slide-over.
  */
-.portfolio-frame > .os-slide-over.profile-about-edit-slide,
-.app-surface > .os-slide-over.profile-about-edit-slide {
-  inset: -1px;
-}
-
-.portfolio-frame
-  > .os-slide-over.profile-about-edit-slide
-  > .os-app-screen-column
-  > .os-app-screen-header,
-.app-surface
-  > .os-slide-over.profile-about-edit-slide
-  > .os-app-screen-column
-  > .os-app-screen-header {
+.app-surface > .os-slide-over > .os-app-screen-column > .os-app-screen-header,
+.portfolio-frame > .os-slide-over > .os-app-screen-column > .os-app-screen-header,
+.frame > .os-slide-over > .os-app-screen-column > .os-app-screen-header {
   padding: calc(
       env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem) + 1px
     )
@@ -2523,6 +2595,10 @@ button.market-listing-title-link {
  * like hug drawers — stock OsIconAction / --fg-rgb, including hover + focus.
  * Immersive cover discs are scoped to the host screen’s own header (see
  * above) so portaled slides don’t inherit white/scrim from album/play pages.
+ *
+ * Never paint the square hit box — :not(.is-elevated) was beating the
+ * reader/media disc rules and flashing a rounded-square wash on Back.
+ * Hover wash stays on the circular ::before only.
  */
 .os-app-screen[data-immersive-header='true']
   > .os-app-screen-column
@@ -2532,8 +2608,21 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header:not(.is-elevated)
   .glass-sheet-icon-action:focus-visible {
-  background: var(--app-scrim-media-hover);
+  background: transparent;
+  box-shadow: none;
+  outline: none;
   color: rgb(255 255 255 / 1);
+}
+
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header:not(.is-elevated)
+  .glass-sheet-icon-action:hover::before,
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header:not(.is-elevated)
+  .glass-sheet-icon-action:focus-visible::before {
+  background: var(--app-scrim-media-hover);
 }
 
 /*
@@ -23082,14 +23171,6 @@ a.os-surface-row,
     contain-intrinsic-size: none;
   }
 
-  /*
-   * Catch-up scroll briefly holds CV open so a short ease to top does not
-   * thrash placeholder ↔ real sizes (reads as flicker).
-   */
-  .os-app-screen-body.is-feed-catch-up-scrolling .home-feed-block {
-    content-visibility: visible;
-  }
-
   .home-feed-list.is-refreshing {
     opacity: 0.72;
     transition: opacity var(--os-motion-appear, 280ms)
@@ -23132,10 +23213,8 @@ a.os-surface-row,
     gap: 0.4rem;
     width: max-content;
     max-width: min(100%, 16rem);
-    height: var(--os-dock-height, 3.25rem);
-    min-height: var(--os-dock-height, 3.25rem);
     margin: 0;
-    padding: 0 0.9rem 0 0.65rem;
+    padding: 0 0.85rem 0 0.6rem;
     color: rgb(var(--fg-rgb) / 0.78);
     font-size: var(--os-control-label-compact-size, 0.8125rem);
     font-weight: 550;
@@ -23164,8 +23243,8 @@ a.os-surface-row,
   }
 
   .home-feed-new-posts-face {
-    width: 1.35rem;
-    height: 1.35rem;
+    width: 1.15rem;
+    height: 1.15rem;
     border: 1.5px solid rgb(var(--bg-rgb) / 0.85);
     box-shadow: none;
   }
@@ -32990,7 +33069,8 @@ a.os-surface-row,
 
   .app-surface > .os-slide-over {
     position: absolute;
-    /* Cover full OS page including the 1px soft hairline lip. */
+    /* Cover full OS page including the 1px soft hairline lip.
+     * Header pad adds that 1px back (unlayered) so chrome matches page sheets. */
     inset: -1px;
     width: auto;
     height: auto;
@@ -33065,11 +33145,12 @@ a.os-surface-row,
   }
 
   /*
-   * Immersive media faces (photo / video / audio / scarce) cover the feed —
+   * Covering readers (media faces + article / writing Read) hide the underlay —
    * opaque on frame 1. Compose appear fade would flash the underlay identity.
    * Closing still uses `.is-closing` below.
    */
-  .os-slide-over.os-media-face:not(.is-closing) {
+  .os-slide-over.os-media-face:not(.is-closing),
+  .os-slide-over.feed-article-slide:not(.is-closing) {
     opacity: 1;
     pointer-events: auto;
   }
@@ -39940,12 +40021,40 @@ a.os-surface-row,
     display: none;
   }
 
+  /* Flush with the thread / reader — no solid plate (title + bullets frame it). */
   .thread-catch-up-panel {
     margin: 0 0 var(--os-gutter, 0.75rem);
     touch-action: pan-y;
     border-radius: 0.9rem;
-    background: var(--glass-surface-solid, var(--surface-solid));
+    background: transparent;
     color: rgb(var(--fg-rgb));
+  }
+
+  /*
+   * Reader Catch up mounts above the essay print. Immersive header is
+   * absolute over the body — clear the same band as the article print so
+   * the panel title / × are not covered (and scrollIntoView respects it).
+   */
+  .feed-article-slide .thread-catch-up-panel,
+  .portfolio-writing-article-screen .thread-catch-up-panel {
+    box-sizing: border-box;
+    margin-top: calc(
+      env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem) +
+        var(--os-app-screen-nav-row-height, var(--os-nav-band, 2.35rem)) +
+        0.35rem
+    );
+    margin-inline: var(--os-screen-body-pad-x, 0.75rem);
+    scroll-margin-top: calc(
+      env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem) +
+        var(--os-app-screen-nav-row-height, var(--os-nav-band, 2.35rem)) +
+        0.35rem
+    );
+  }
+
+  /* Panel owns the immersive clear — don't pad the print twice. */
+  .os-app-screen[data-immersive-header='true']:has(.thread-catch-up-panel)
+    .portfolio-writing.portfolio-writing-article {
+    padding-top: 0.35rem;
   }
 
   .thread-catch-up-panel .thread-catch-up-header {
@@ -39973,6 +40082,11 @@ a.os-surface-row,
     list-style: none;
   }
 
+  /* Piece skim — plain takeaways, no reply bylines (flex-safe markers). */
+  .thread-catch-up-list.is-piece {
+    gap: 0.55rem;
+  }
+
   .thread-catch-up-item {
     display: flex;
     flex-direction: column;
@@ -39985,6 +40099,61 @@ a.os-surface-row,
     line-height: 1.45;
   }
 
+  /* Thread cite — whole takeaway row opens the reply (feed row hover). */
+  .thread-catch-up-cite {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--os-media-copy-gap, 0.55rem);
+    box-sizing: border-box;
+    width: calc(100% + 0.5rem);
+    margin: 0 -0.25rem;
+    padding: 0.35rem 0.25rem;
+    border: 0;
+    border-radius: 0.65rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .thread-catch-up-cite:hover,
+  .thread-catch-up-cite:focus-visible {
+    outline: none;
+    background: var(--os-surface-row-hover);
+  }
+
+  .thread-catch-up-cite.is-pending,
+  .thread-catch-up-cite:disabled {
+    cursor: progress;
+  }
+
+  .thread-catch-up-item--piece {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 0.45em;
+  }
+
+  .thread-catch-up-item--piece::before {
+    content: '';
+    flex: 0 0 0.35em;
+    width: 0.35em;
+    height: 0.35em;
+    margin-top: 0.55em;
+    border-radius: 9999px;
+    background: rgb(var(--fg-rgb) / 0.55);
+  }
+
+  /* Reader: hold the Catch me up seat while the panel is open. */
+  .thread-catch-up-chip.is-reader-open {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* sm avatar + post identity type; whole cite opens the reply. */
   .thread-catch-up-byline {
     display: flex;
     align-items: center;
@@ -39995,43 +40164,14 @@ a.os-surface-row,
     max-width: 100%;
   }
 
-  /* Name then @id, same hug as a reply row's inline cluster. */
-  .thread-catch-up-identity {
-    display: flex;
-    align-items: center;
+  .thread-catch-up-byline > .post-identity-inline-cluster {
     flex: 1 1 auto;
-    flex-wrap: nowrap;
-    gap: 0.28em;
     min-width: 0;
-    max-width: 100%;
-  }
-
-  .thread-catch-up-name {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
   }
 
   .thread-catch-up-text {
     min-width: 0;
     max-width: 100%;
-  }
-
-  .thread-catch-up-panel .thread-catch-up-author.os-surface-chip {
-    display: block;
-    flex: 0 1 auto;
-    box-sizing: border-box;
-    min-width: 0;
-    max-width: 100%;
-    min-height: 1.5rem;
-    padding-block: 0;
-    line-height: 1.5rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .thread-catch-up-trust {
@@ -42950,8 +43090,9 @@ a.os-surface-row,
 }
 
 /*
- * Craft fan — one opaque plate beside Stars. Absolute on both surfaces so
- * open never reflows the tool row (exclusive chrome only fades seats).
+ * Craft fan — bare labels beside Stars (hover wash on chips only). Absolute
+ * on both surfaces so open never reflows the tool row (exclusive chrome
+ * only fades seats).
  */
 .compose-craft-fan {
   z-index: 6;
@@ -42963,7 +43104,7 @@ a.os-surface-row,
   padding: 0.12rem;
   border: 0;
   border-radius: 999px;
-  background: rgb(var(--bg-rgb));
+  background: transparent;
   pointer-events: auto;
 }
 
@@ -43039,7 +43180,7 @@ a.os-surface-row,
     background 160ms ease;
 }
 
-/* Quiet ink wash on the shared plate — no see-through between labels. */
+/* Quiet ink wash on the chip — plate stays clear. */
 .compose-craft-fan-item:hover,
 .compose-craft-fan-item:focus-visible {
   outline: none;
@@ -43400,9 +43541,12 @@ body:has(.feed-face-thread) .portfolio-summon-dock .portfolio-summon {
  * Catch-up composes `.os-dock-pill`; share the launcher ::before recipe exactly.
  * Mood fill: dock tokens live under `.portfolio-summon-dock` — mirror with `:has`.
  */
+/* Unlayered height — beats `.os-dock-pill` min-height outside @layer. */
 .os-dock-pill.home-feed-new-posts-pill {
   align-items: center;
   justify-content: center;
+  height: var(--os-nav-band, 2.35rem);
+  min-height: var(--os-nav-band, 2.35rem);
 }
 
 body:has(.portfolio-summon-dock[data-mood]:not([data-mood='glass']))

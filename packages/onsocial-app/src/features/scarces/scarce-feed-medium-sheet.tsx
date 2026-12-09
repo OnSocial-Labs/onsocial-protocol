@@ -229,7 +229,6 @@ export function ScarceFeedMediumSheet({
           writingFormat,
         },
         cover: cover?.trim() || null,
-        editionToken: tokenId,
         accountId: viewerAccountId,
         historyHref: `${window.location.pathname}${window.location.search}`,
       });

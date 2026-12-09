@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   FocusFillIcon,
@@ -31,6 +31,7 @@ import {
 import { fetchIsCollectionRedeemer } from '@/features/scarces/ticket-redeemers';
 import { ticketStaffConnectHint } from '@/features/scarces/ticket-door-voice';
 import { useTicketDoorAdmit } from '@/features/scarces/use-ticket-door-admit';
+import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
 import { accountIdsEqual } from '@/lib/account-match';
 import {
   collectionDoorPath,
@@ -214,6 +215,14 @@ export function TicketDoorPagePanel({
 
   const eventName = view?.title?.trim() || 'Drop';
   const dropHref = collectionPath(collectionId);
+  // Soft-open drop parks under Admit — pop the place trail, don't push a
+  // second drop panel (that fought dock / scroll and crashed).
+  const leaveDoor = useCatalogDockBack(dropHref);
+  const stopCamera = door.stopCamera;
+  const onDockBack = useCallback(() => {
+    stopCamera();
+    leaveDoor();
+  }, [leaveDoor, stopCamera]);
   const redeemVoice = voiceProp === 'redeem';
   const screenTitle = view ? eventName : redeemVoice ? 'Redeem' : 'Admit';
   const attendanceOpts =
@@ -369,6 +378,7 @@ export function TicketDoorPagePanel({
       subtitle={screenSubtitle}
       dockBack
       backFallbackHref={dropHref}
+      onDockBack={onDockBack}
       glassChrome
       footer={footer}
       actions={

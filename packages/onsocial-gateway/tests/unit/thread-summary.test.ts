@@ -6,13 +6,16 @@ import {
   THREAD_SUMMARY_WORD_CAP,
   THREAD_SUMMARY_WORD_LIMIT,
   audienceTokens,
+  buildPieceSummaryMessages,
   buildSummaryMessages,
   contentPostPath,
   isPublicPersonalPost,
   isMemberReadableThreadPost,
   isPublicThreadPost,
+  normalizeSummaryScope,
   parseContentPostPath,
   parseSummaryBullets,
+  pieceSummarySystemPrompt,
   postTextFromValue,
   selectSummaryPosts,
   summarizeThread,
@@ -867,6 +870,26 @@ describe('bullet cleaning defects', () => {
     expect(prompt).toContain('do not paste bare account ids');
   });
 
+  it('asks piece mode for up to three takeaways from the root only', () => {
+    expect(normalizeSummaryScope('piece')).toBe('piece');
+    expect(normalizeSummaryScope('thread')).toBe('thread');
+    expect(normalizeSummaryScope('other')).toBe('thread');
+    const prompt = pieceSummarySystemPrompt().toLowerCase();
+    expect(prompt).toContain('1 to 3 items');
+    expect(prompt).toContain('cite only the root replyid');
+    expect(prompt).toContain('there are no replies in scope');
+    expect(prompt).not.toContain('reply-cited');
+    expect(prompt).not.toContain('byline');
+    const messages = buildPieceSummaryMessages(
+      post('root', 'A long essay about shipping carefully.', {
+        author: 'alice.near',
+      })
+    );
+    expect(messages[0]?.content).toBe(pieceSummarySystemPrompt());
+    expect(messages[1]?.content).toContain('"replyId":"root"');
+    expect(messages[1]?.content).not.toContain('Nested replies');
+  });
+
   it('includes authorName in the payload when it differs from the id', () => {
     expect(summaryAuthorNameForPrompt('bob.near', 'Robert')).toBe('Robert');
     expect(summaryAuthorNameForPrompt('bob.near', 'bob.near')).toBeUndefined();
@@ -1084,6 +1107,58 @@ describe('thread summary cache', () => {
     expect(near.calls).toBe(2);
     expect(second.replyCount).toBe(2);
     expect(second.bullets[0]?.replyId).toBe('r2');
+  });
+
+  it('keeps piece summaries on a separate cache from thread', async () => {
+    const cache = new ThreadSummaryCache();
+    const near = clientReturning([
+      JSON.stringify({
+        bullets: [
+          { text: 'Ship the public summary path.', replyId: 'root' },
+          { text: 'Keep replies out of the piece ask.', replyId: 'root' },
+        ],
+      }),
+      JSON.stringify({
+        bullets: [{ text: 'They agreed to ship Friday.', replyId: 'r1' }],
+      }),
+    ]);
+    const loadThread = async () => ({
+      kind: 'ok' as const,
+      root,
+      replies: [
+        post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+      ],
+    });
+    const piece = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      cache,
+      loadThread,
+      scope: 'piece',
+    });
+    expect(piece.replyCount).toBe(0);
+    expect(piece.bullets.every((bullet) => bullet.replyId === 'root')).toBe(
+      true
+    );
+    expect(near.calls).toBe(1);
+    const pieceAgain = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      cache,
+      loadThread,
+      scope: 'piece',
+    });
+    expect(near.calls).toBe(1);
+    expect(pieceAgain.bullets).toEqual(piece.bullets);
+    const thread = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      cache,
+      loadThread,
+      scope: 'thread',
+    });
+    expect(near.calls).toBe(2);
+    expect(thread.bullets[0]?.replyId).toBe('r1');
   });
 });
 

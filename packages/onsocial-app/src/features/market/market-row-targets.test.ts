@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { marketListingRowTarget } from '@/features/market/market-row-targets';
 
 describe('marketListingRowTarget', () => {
-  it('opens the drop even when the listing also has a post', () => {
+  it('opens the drop even when the listing or sale also has a post', () => {
     expect(
       marketListingRowTarget({
         collectionId: 'gate-pass',

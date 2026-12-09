@@ -2,7 +2,7 @@ import { collectionIdFromTokenId } from '@/features/market/market-listings';
 import { collectionPath } from '@/lib/app-routes';
 
 /**
- * Catalog row opens the drop.
+ * Market catalog and recent-sale rows open the drop.
  * A post scarce with no drop still opens the post.
  * Show pass / Mint stay on their buttons. The creator cluster is its own link.
  */

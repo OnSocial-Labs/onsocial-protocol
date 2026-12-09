@@ -143,6 +143,32 @@ describe('remaining place reads', () => {
     );
   });
 
+  it('puts folio book share in the footer with the held copy, not the header', () => {
+    const sheet = src('../scarces/scarce-writing-read-sheet.tsx');
+    const panel = src(
+      '../../components/portfolio/portfolio-writing-article-panel.tsx'
+    );
+    const layer = src('post-thread-layer.tsx');
+    const row = readFileSync(
+      join(here, '../collectibles/collectibles-holding-row.tsx'),
+      'utf8'
+    );
+    expect(sheet).toContain('ArticleReadFooter');
+    expect(sheet).toContain('sharePath={sharePath}');
+    expect(sheet).toContain('WritingReaderShareButton');
+    expect(sheet).toContain('bookReaderSharePath');
+    expect(sheet).not.toContain('BookReaderShareAction');
+    expect(sheet).not.toContain('Share this book');
+    expect(panel).toContain('sharePath?: string | null');
+    expect(panel).toContain('WritingReaderShareButton');
+    expect(sheet).toContain('useArticleReaderCatchUp');
+    expect(sheet).toContain('readerCatchUp.chip');
+    expect(sheet).toContain('readerCatchUp.panel');
+    expect(layer).toContain('tokenId={layer.tokenId}');
+    expect(layer).toContain('editionToken?: string | null');
+    expect(row).toContain('editionToken: item.tokenId');
+  });
+
   it('pins Chapter One on the book-face fixture', () => {
     const cookie = 'profile=book';
     const page = resolveE2eGraphStub({

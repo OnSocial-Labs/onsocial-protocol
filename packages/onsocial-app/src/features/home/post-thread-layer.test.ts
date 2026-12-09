@@ -388,6 +388,24 @@ describe('article place layer discipline', () => {
   });
 });
 
+describe('place underlay', () => {
+  it('stamps underlay from App Router pathname when the route leaves the feed', () => {
+    const layer = readFileSync(
+      join(layerSrc, 'post-thread-layer.tsx'),
+      'utf8'
+    );
+    expect(layer).not.toContain('function underlayPathnameLive');
+    expect(layer).not.toContain('function captureUnderlayPathname');
+    expect(layer).toContain('underlayPathRef.current = pathname');
+    expect(layer).not.toContain('pendingShellLandRef');
+    expect(layer).toContain('pathname !== underlayPath');
+    expect(layer).toContain('!isOverlayPlacePathname(pathname)');
+    expect(layer).not.toContain('livePath !== underlayPath');
+    expect(layer).not.toContain('dismissShellOntoHref');
+    expect(layer).not.toContain('finishShellLand');
+  });
+});
+
 describe('seeded thread open chunks', () => {
   it('does not put a full-page skeleton in dynamic loading', () => {
     const source = readFileSync(
@@ -403,13 +421,32 @@ describe('seeded thread open chunks', () => {
     expect(source).toContain('warmDropPanel');
   });
 
-  it('parks a Read under the top layer the same way a drop or post does', () => {
+  it('parks trail cover painted; readers yield when covered or on profile hop', () => {
     const source = readFileSync(
       join(layerSrc, 'post-thread-layer.tsx'),
       'utf8'
     );
-    const parked = source.match(/parked=\{onProfileHop \|\| !isTop\}/g);
-    expect(parked).toHaveLength(5);
+    expect(source).toContain('function placeSheetRootClass(');
+    expect(source).toContain(
+      'rootClassName={placeSheetRootClass(parked, yielded)}'
+    );
+    expect(source).toContain('clearLegacyPlaceCoverInject');
+    expect(source).toContain(
+      "document.getElementById('post-thread-sheet-parked-style')?.remove()"
+    );
+    expect(source).toContain(
+      "document.getElementById('post-thread-sheet-cover-style')?.remove()"
+    );
+    expect(source).not.toContain('ensurePostThreadParkedStyle');
+    expect(source).not.toContain('textContent =');
+    expect(source).toContain('post-thread-sheet-yielded');
+    expect(source).not.toMatch(
+      /\.post-thread-sheet-parked[^}]*visibility:\s*hidden/
+    );
+    expect(source).toContain('parked={onProfileHop || !isTop}');
+    expect(source).toContain('yielded={onProfileHop || !isTop}');
+    expect(source).toContain('yielded={onProfileHop}');
+    expect(source).not.toContain('const yielded = onProfileHop');
     expect(source).toContain("layer.kind === 'articles'");
     expect(source).toContain('return layer.historyHref');
     expect(source).toContain('zIndex: SHEET_Z.discover');
@@ -417,14 +454,15 @@ describe('seeded thread open chunks', () => {
     expect(source).not.toContain('parked={onProfileHop}');
   });
 
-  it('yields a parked articles list and keeps its dock so the node does not tuck', () => {
+  it('yields a hop articles list and keeps its dock so the node does not tuck', () => {
     const source = readFileSync(
       join(layerSrc, '../discover/discover-articles-list.tsx'),
       'utf8'
     );
-    expect(source).toContain('yielded={parked}');
+    expect(source).toContain('yielded={yielded}');
     expect(source).toContain('keepDock={parked}');
     expect(source).toContain('zIndex={SHEET_Z.discover}');
     expect(source).not.toContain('SHEET_Z.overlayHost');
+    expect(source).not.toContain('yielded={parked}');
   });
 });
