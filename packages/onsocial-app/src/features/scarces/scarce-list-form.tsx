@@ -27,10 +27,6 @@ import {
 } from '@/contexts/app-wallet-context';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import {
-  findLiveListingForPost,
-  invalidateLiveListingsCache,
-} from '@/features/market/market-listings';
-import {
   fetchPublishableApps,
   type AppView,
 } from '@/features/scarces/apps-data';
@@ -98,8 +94,6 @@ import {
   isWalletUserCancellation,
   walletMismatchInfoMessage,
 } from '@/lib/wallet-errors';
-
-type FromPostCommerceMode = 'drop' | 'market';
 
 const CREATE_DROP_STORAGE_NEAR = STORAGE_DEPOSIT_PRESETS_NEAR[0];
 
@@ -196,20 +190,6 @@ function readCardDefaults(accountId: string): ScarceCardThemeOptions {
   } catch {
     return DEFAULT_CARD_THEME;
   }
-}
-
-function extractListingId(response: unknown): string | undefined {
-  if (!response || typeof response !== 'object') return undefined;
-  const value = response as Record<string, unknown>;
-  for (const key of ['listingId', 'listing_id'] as const) {
-    const candidate = value[key];
-    if (typeof candidate === 'string' && candidate.trim()) {
-      return candidate.trim();
-    }
-  }
-  if (value.raw != null) return extractListingId(value.raw);
-  if (value.result != null) return extractListingId(value.result);
-  return undefined;
 }
 
 /**
@@ -312,9 +292,6 @@ export function ScarceListForm({
   const [mintPreviewError, setMintPreviewError] = useState<string | null>(null);
   const [storeOptions, setStoreOptions] = useState<AppView[]>([]);
   const [listAppId, setListAppId] = useState('');
-  /** Create Drop (primary) vs quick Market lazy listing. */
-  const [commerceMode, setCommerceMode] =
-    useState<FromPostCommerceMode>('drop');
   const [seriesInput, setSeriesInput] = useState('');
   const [existingDrops, setExistingDrops] = useState<
     Array<{ collectionId: string; title: string }>
@@ -643,23 +620,17 @@ export function ScarceListForm({
               ? 'Enter a royalty between 0 and 50%.'
               : null;
 
-  const listActionLabel =
-    commerceMode === 'drop'
-      ? attachCollectionId
-        ? 'Attach Drop'
-        : 'Create Drop'
-      : 'List on Market';
+  const listActionLabel = attachCollectionId ? 'Attach Drop' : 'Create Drop';
   const footerState = useMemo((): CommerceSheetFooterState => {
-    const isDrop = commerceMode === 'drop';
     return {
       visible: true,
       primaryLabel: isConnected ? listActionLabel : 'Connect',
-      primaryPendingLabel: isDrop ? 'Creating Drop…' : 'Listing…',
+      primaryPendingLabel: 'Creating Drop…',
       canSubmit: isConnected ? canSubmit : true,
       pending,
       disabled: pending || (isConnected && !canSubmit),
     };
-  }, [canSubmit, commerceMode, isConnected, listActionLabel, pending]);
+  }, [canSubmit, isConnected, listActionLabel, pending]);
 
   useSyncCommerceSheetFooter(footerState, onFooterStateChange);
 
@@ -730,7 +701,7 @@ export function ScarceListForm({
           : {}),
       };
 
-      if (commerceMode === 'drop' && attachCollectionId) {
+      if (attachCollectionId) {
         const shell = await createReadOnlyOnSocialClient()
           .query.scarces.collectionCurrent(attachCollectionId)
           .catch(() => null);
@@ -752,93 +723,49 @@ export function ScarceListForm({
         return;
       }
 
-      if (commerceMode === 'drop') {
-        const slug =
-          slugifyDropTitle(mintTitle) || `post-${post.postId}`.slice(0, 48);
-        const collectionId = buildCollectionId(slug, dropIdSuffixRef.current);
-        const seriesId = slugifyDropTitle(seriesInput);
-        const response = await client.scarces.fromPost.createDrop(
-          post,
-          priceNear,
-          {
-            collectionId,
-            copies: editionCount,
-            title: mintTitle,
-            ...royaltyOpts,
-            ...(listAppId ? { appId: listAppId } : {}),
-            ...mediaOpts,
-            ...(seriesId
-              ? { series: { id: seriesId, title: seriesInput.trim() } }
-              : {}),
-            depositYocto: nearToYocto(CREATE_DROP_STORAGE_NEAR),
-          }
-        );
-        const confirmed = await trackTransaction({
-          txHashes: collectRelayTxHashes(response),
-          submittedMessage: txToastConfirming.creatingCollection,
-          successMessage: txToastSuccess.collectionCreated,
-          failureMessage: txToastError.createCollectionFailed,
-        });
-        if (!confirmed) return;
-
-        setScarceEmbedOverride(key, {
-          status: 'drop',
+      const slug =
+        slugifyDropTitle(mintTitle) || `post-${post.postId}`.slice(0, 48);
+      const collectionId = buildCollectionId(slug, dropIdSuffixRef.current);
+      const seriesId = slugifyDropTitle(seriesInput);
+      const response = await client.scarces.fromPost.createDrop(
+        post,
+        priceNear,
+        {
           collectionId,
-          priceNear,
           copies: editionCount,
-          remaining: editionCount,
-          ...(articleTitle ? { mediumKind: 'writing' } : {}),
+          title: mintTitle,
+          ...royaltyOpts,
           ...(listAppId ? { appId: listAppId } : {}),
-          ...(seriesId ? { seriesId } : {}),
-          ...(seriesInput.trim() ? { seriesTitle: seriesInput.trim() } : {}),
-          ...(usesGeneratedCard ? { cardBg: cardTheme.cardBg as MoodKey } : {}),
-          ...(coverMedia ? { mediaUrl: coverMedia } : {}),
-          events: [],
-        });
-        onSuccess?.({ priceNear, listingId: undefined });
-        return;
-      }
-
-      // Quick Market ask — mint-on-purchase lazy listing (not a Drop).
-      const response = await client.scarces.fromPost.list(post, priceNear, {
-        copies: editionCount,
-        title: mintTitle,
-        ...royaltyOpts,
-        ...(listAppId ? { appId: listAppId } : {}),
-        ...mediaOpts,
-      });
+          ...mediaOpts,
+          ...(seriesId
+            ? { series: { id: seriesId, title: seriesInput.trim() } }
+            : {}),
+          depositYocto: nearToYocto(CREATE_DROP_STORAGE_NEAR),
+        }
+      );
       const confirmed = await trackTransaction({
         txHashes: collectRelayTxHashes(response),
-        submittedMessage: txToastConfirming.listingScarce,
-        successMessage: txToastSuccess.scarceListed,
-        failureMessage: txToastError.listScarceFailed,
+        submittedMessage: txToastConfirming.creatingCollection,
+        successMessage: txToastSuccess.collectionCreated,
+        failureMessage: txToastError.createCollectionFailed,
       });
       if (!confirmed) return;
 
-      let listingId = extractListingId(response);
-      if (!listingId) {
-        const live = await findLiveListingForPost(
-          accountId,
-          post.accountId,
-          post.postId
-        );
-        listingId = live?.listingId;
-      }
-
-      invalidateLiveListingsCache(post.accountId);
       setScarceEmbedOverride(key, {
-        status: 'lazy_listing',
+        status: 'drop',
+        collectionId,
         priceNear,
         copies: editionCount,
         remaining: editionCount,
         ...(articleTitle ? { mediumKind: 'writing' } : {}),
-        ...(listingId ? { listingId } : {}),
         ...(listAppId ? { appId: listAppId } : {}),
+        ...(seriesId ? { seriesId } : {}),
+        ...(seriesInput.trim() ? { seriesTitle: seriesInput.trim() } : {}),
         ...(usesGeneratedCard ? { cardBg: cardTheme.cardBg as MoodKey } : {}),
         ...(coverMedia ? { mediaUrl: coverMedia } : {}),
         events: [],
       });
-      onSuccess?.({ priceNear, listingId });
+      onSuccess?.({ priceNear, listingId: undefined });
     } catch (cause) {
       if (cause instanceof WalletConnectedReviewError) {
         setTxResult({
@@ -853,9 +780,7 @@ export function ScarceListForm({
         msg:
           cause instanceof Error
             ? cause.message
-            : commerceMode === 'drop'
-              ? txToastError.createCollectionFailed
-              : txToastError.listScarceFailed,
+            : txToastError.createCollectionFailed,
       });
     } finally {
       setPending(false);
@@ -1078,45 +1003,7 @@ export function ScarceListForm({
         ) : null}
       </div>
 
-      <div className="scarce-royalty-field">
-        <p className="scarce-mood-picker-label">Edition type</p>
-        <div
-          className="app-storage-presets"
-          role="group"
-          aria-label="Create Drop or list on Market"
-        >
-          <button
-            type="button"
-            className={`os-surface-chip${
-              commerceMode === 'drop' ? ' is-selected' : ''
-            }`}
-            disabled={pending}
-            onClick={() => setCommerceMode('drop')}
-          >
-            Create Drop
-          </button>
-          <button
-            type="button"
-            className={`os-surface-chip${
-              commerceMode === 'market' ? ' is-selected' : ''
-            }`}
-            disabled={pending}
-            onClick={() => {
-              setCommerceMode('market');
-              setAttachCollectionId('');
-            }}
-          >
-            List on Market
-          </button>
-        </div>
-        <p className="scarce-mood-picker-hint">
-          {commerceMode === 'drop'
-            ? 'Primary edition on /drops — image becomes art, video becomes video.'
-            : 'Quick mint-on-purchase ask on Market. Not a Drop.'}
-        </p>
-      </div>
-
-      {commerceMode === 'drop' && existingDrops.length > 0 ? (
+      {existingDrops.length > 0 ? (
         <div className="scarce-royalty-field">
           <p className="scarce-mood-picker-label">Attach existing Drop</p>
           <div
@@ -1152,7 +1039,7 @@ export function ScarceListForm({
         </div>
       ) : null}
 
-      {commerceMode === 'drop' && !attachCollectionId ? (
+      {!attachCollectionId ? (
         <div className="scarce-royalty-field">
           <p className="scarce-mood-picker-label">Series</p>
           <input
@@ -1173,9 +1060,7 @@ export function ScarceListForm({
 
       {storeOptions.length > 0 ? (
         <div className="scarce-royalty-field">
-          <p className="scarce-mood-picker-label">
-            {commerceMode === 'drop' ? 'Hub' : 'List to hub'}
-          </p>
+          <p className="scarce-mood-picker-label">Hub</p>
           <div
             className="app-storage-presets"
             role="group"
@@ -1204,9 +1089,7 @@ export function ScarceListForm({
             ))}
           </div>
           <p className="scarce-mood-picker-hint">
-            {commerceMode === 'drop'
-              ? 'Optional. Ties this Drop to a storefront.'
-              : 'Optional. Ties this listing to a storefront for Market filters.'}
+            Optional. Ties this Drop to a storefront.
           </p>
         </div>
       ) : null}
