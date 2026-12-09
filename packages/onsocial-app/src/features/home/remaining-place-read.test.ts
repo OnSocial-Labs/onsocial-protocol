@@ -143,18 +143,22 @@ describe('remaining place reads', () => {
     );
   });
 
-  it('keeps drop Read share in the footer only — no header twin', () => {
+  it('keeps folio book share in the header and passes the held copy', () => {
     const sheet = src('../scarces/scarce-writing-read-sheet.tsx');
     const layer = src('post-thread-layer.tsx');
+    const row = readFileSync(
+      join(here, '../collectibles/collectibles-holding-row.tsx'),
+      'utf8'
+    );
     expect(sheet).toContain('ArticleReadFooter');
-    expect(sheet).not.toContain('BookReaderShareAction');
-    expect(sheet).not.toContain('bookReaderSharePath');
-    expect(sheet).not.toContain('ShareIcon');
+    expect(sheet).toContain('BookReaderShareAction');
+    expect(sheet).toContain('bookReaderSharePath');
     expect(sheet).toContain('useArticleReaderCatchUp');
-    expect(sheet).toContain('actions={readerCatchUp.chip}');
+    expect(sheet).toContain('readerCatchUp.chip');
     expect(sheet).toContain('readerCatchUp.panel');
-    expect(layer).not.toContain('tokenId={layer.tokenId}');
-    expect(layer).not.toContain('editionToken?: string | null');
+    expect(layer).toContain('tokenId={layer.tokenId}');
+    expect(layer).toContain('editionToken?: string | null');
+    expect(row).toContain('editionToken: item.tokenId');
   });
 
   it('pins Chapter One on the book-face fixture', () => {

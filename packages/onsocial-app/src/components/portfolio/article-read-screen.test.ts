@@ -114,7 +114,7 @@ describe('article reader core', () => {
       'utf8'
     );
     expect(writing).toContain('useArticleReaderCatchUp');
-    expect(writing).toContain('actions={readerCatchUp.chip}');
+    expect(writing).toContain('readerCatchUp.chip');
     const panel = readFileSync(
       join(here, '../../features/home/thread-catch-up-panel.tsx'),
       'utf8'

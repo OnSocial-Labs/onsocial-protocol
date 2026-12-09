@@ -62,6 +62,7 @@ describe('feed read place', () => {
     );
     expect(screen).toContain('data-feed-session={feedSession ?? undefined}');
     expect(layer).toContain('FeedReadLayerScreen');
+    expect(layer).toContain('yielded={onProfileHop || !isTop}');
     expect(layer).toContain('entry.feed');
     expect(layer).toContain('WritingReadSheet');
     expect(layer).toContain('openFeedRead');

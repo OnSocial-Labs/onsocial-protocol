@@ -427,6 +427,7 @@ describe('seeded thread open chunks', () => {
       'utf8'
     );
     expect(source).toContain('parked={onProfileHop || !isTop}');
+    expect(source).toContain('yielded={onProfileHop || !isTop}');
     expect(source).not.toContain('const yielded = onProfileHop');
     expect(source).toContain("layer.kind === 'articles'");
     expect(source).toContain('return layer.historyHref');

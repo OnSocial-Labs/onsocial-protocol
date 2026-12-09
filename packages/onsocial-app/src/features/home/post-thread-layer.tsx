@@ -283,6 +283,8 @@ type ReadLayerTarget = {
   historyHref: string | null;
   /** Set for a feed Read. A drop Read leaves this empty and paints WritingReadSheet. */
   feed: FeedReadFace | null;
+  /** Vault folio copy — book reader share includes `t` when known. */
+  tokenId: string | null;
 };
 
 type DropLayerTarget = {
@@ -354,6 +356,7 @@ type PostThreadLayerValue = {
   openRead: (input: {
     view: CollectionView;
     cover?: string | null;
+    editionToken?: string | null;
     accountId?: string | null;
     historyHref?: string | null;
   }) => boolean;
@@ -979,6 +982,7 @@ function ReadLayerScreen({
   layer,
   open,
   parked,
+  yielded = false,
   layerId,
   onReadThread,
   onClose,
@@ -989,6 +993,8 @@ function ReadLayerScreen({
   open: boolean;
   /** Profile, or a drop above this Read. Keep it mounted. */
   parked: boolean;
+  /** Profile hop, or a place above — leave paint. */
+  yielded?: boolean;
   layerId: string;
   onReadThread: (id: string, open: boolean) => void;
   onClose: () => void;
@@ -1007,6 +1013,7 @@ function ReadLayerScreen({
       <WritingReadSheet
         open={open}
         parked={parked}
+        yielded={yielded}
         layerId={layerId}
         onReadThread={onReadThread}
         onClickCapture={leaveFromRead}
@@ -1015,6 +1022,7 @@ function ReadLayerScreen({
         title={layer.title}
         cover={layer.cover}
         collectionId={layer.collectionId}
+        tokenId={layer.tokenId}
         accountId={layer.accountId}
         creatorId={layer.creatorId}
         readables={layer.readables}
@@ -1667,11 +1675,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     ({
       view,
       cover = null,
+      editionToken = null,
       accountId = null,
       historyHref = null,
     }: {
       view: CollectionView;
       cover?: string | null;
+      editionToken?: string | null;
       accountId?: string | null;
       historyHref?: string | null;
     }) => {
@@ -1711,6 +1721,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         openedAboveMediaFace: isOsMediaFaceOpen(),
         historyHref: stay,
         feed: null,
+        tokenId: editionToken?.trim() || null,
       };
 
       if (liveStack.length > 0) {
@@ -1962,6 +1973,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         openedAboveMediaFace: isOsMediaFaceOpen(),
         historyHref,
         feed: face,
+        tokenId: null,
       };
 
       if (liveStack.length > 0) {
@@ -2547,6 +2559,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               query={entry.query}
               open={entry.id !== closingId}
               parked={onProfileHop || !isTop}
+              yielded={onProfileHop || !isTop}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
             />
@@ -2561,6 +2574,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
                 zIndex={entry.zIndex}
                 openedAboveMediaFace={entry.openedAboveMediaFace}
                 parked={onProfileHop || !isTop}
+                yielded={onProfileHop || !isTop}
                 open={entry.id !== closingId}
                 layerId={entry.id}
                 onReadThread={reportReadThread}
@@ -2575,6 +2589,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               key={entry.id}
               layer={entry}
               parked={onProfileHop || !isTop}
+              yielded={onProfileHop || !isTop}
               open={entry.id !== closingId}
               layerId={entry.id}
               onReadThread={reportReadThread}

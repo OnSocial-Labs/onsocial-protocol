@@ -138,6 +138,7 @@ export function HeldEditionFollow({
               : seed.createdAtMs,
         },
         cover: item.mediaUrl,
+        editionToken: item.tokenId,
         accountId,
         historyHref: `${window.location.pathname}${window.location.search}`,
       });
