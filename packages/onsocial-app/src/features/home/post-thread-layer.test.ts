@@ -399,8 +399,12 @@ describe('place underlay and shell leave', () => {
     expect(layer).toContain('captureUnderlayPathname(pathname)');
     expect(layer).toContain('pendingShellLandRef.current == null');
     expect(layer).toContain('closingIdRef.current == null');
-    expect(layer).toContain('liveUnderlayPathname !== underlayPath');
+    expect(layer).toContain('captureUnderlayPathname(pathname)');
+    expect(layer).toContain('return pathname');
     expect(layer).toContain('livePath !== underlayPath');
+    expect(layer).toMatch(
+      /finishShellLand[\s\S]*?setProfileHop\(path\)/
+    );
     const leave = readFileSync(
       join(layerSrc, '../../lib/place-shell-leave.ts'),
       'utf8'

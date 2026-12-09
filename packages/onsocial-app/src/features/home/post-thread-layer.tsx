@@ -508,14 +508,17 @@ function commitTrailPlaceLayer(
   });
 }
 
-/** Native URL wins over App Router pathname during shell land and place pop. */
+/**
+ * Native URL during a pending shell land (router.replace can lag pathname).
+ * Underlay stamp uses App Router pathname so soft nav and the feed agree.
+ */
 function underlayPathnameLive(pathname: string): string {
   if (typeof window === 'undefined') return pathname;
   return window.location.pathname;
 }
 
 function captureUnderlayPathname(pathname: string): string {
-  return underlayPathnameLive(pathname);
+  return pathname;
 }
 
 /** Prefer the live URL when clearing back onto the same underlay path. */
@@ -1169,13 +1172,11 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
     setSawProfileHop(false);
     setProfileHop(null);
   }
-  const liveUnderlayPathname = underlayPathnameLive(pathname);
   if (
     stack.length > 0 &&
     underlayPath != null &&
     closingIdRef.current == null &&
     pendingShellLandRef.current == null &&
-    liveUnderlayPathname !== underlayPath &&
     pathname !== underlayPath &&
     !isOverlayPlacePathname(pathname) &&
     !onProfileHop
@@ -2385,22 +2386,23 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
     }
     const href = landHref?.trim() || pendingShellLandRef.current;
     pendingShellLandRef.current = null;
-    // Wipe place keys once the destination is showing under the cover.
+    if (!href) return;
+    const path = href.split(/[?#]/)[0] ?? href;
+    const underlay = underlayPathRef.current;
+    // Park the place stack under the catalog shell — Back restores the sheet.
+    if (stackRef.current.length > 0) {
+      profileHopRef.current = path;
+      setProfileHop(path);
+      pendingHopRestoreRef.current = true;
+      setSawProfileHop(false);
+    }
     if (typeof window !== 'undefined') {
-      if (href && historyHasPlaceLayer()) {
-        clearPlaceLayer(underlayClearHref(href));
+      if (historyHasPlaceLayer()) {
+        clearPlaceLayer(underlayClearHref(underlay ?? href));
       } else {
         setPlaceHistoryTop(null, 0);
       }
     }
-    profileHopRef.current = null;
-    setStack([]);
-    setClosingId(null);
-    underlayPathRef.current = null;
-    setUnderlayPath(null);
-    setProfileHop(null);
-    setSawProfileHop(false);
-    pendingHopRestoreRef.current = false;
   }, []);
 
   const dismissShellOntoHref = useCallback(

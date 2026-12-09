@@ -72,6 +72,9 @@ describe('post place Market leave', () => {
     expect(shellHelper).not.toContain('schedulePlaceHistoryGo');
     expect(shellHelper).toContain('pendingShellLandRef.current = href');
     expect(shellHelper).not.toContain('setStack([])');
+    expect(layer).toMatch(
+      /finishShellLand[\s\S]*?pendingHopRestoreRef\.current = true/
+    );
     expect(layer).toContain('dismissShellOntoHref(href)');
   });
 
