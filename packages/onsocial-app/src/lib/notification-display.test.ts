@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { homeWalletPath, parseAppWalletSheetParam } from '@/lib/app-routes';
 import { homeRallyPath } from '@/lib/overlay-routes';
 import {
@@ -393,6 +393,8 @@ describe('notification display', () => {
   });
 
   it('builds relative description lines', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 8, 19, 15, 4, 0));
     const createdAt = new Date(Date.now() - 5 * 60_000).toISOString();
     expect(
       notificationDescription({
@@ -443,6 +445,7 @@ describe('notification display', () => {
         createdAt,
       })
     ).toBe('approved your proposal · Fund builders · 5m');
+    vi.useRealTimers();
   });
 
   it('stamps Today with relative recency and older days with clock time', () => {
