@@ -54,7 +54,7 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     helpTitle: 'Art drop',
     tagline: 'Limited editions fans collect until they sell out.',
     hint:
-      'Good for prints, photography, digital art, and posters. e.g. “Genesis Prints” — 25 editions at 1 NEAR. Tradable by default. Sale starts now.',
+      'Good for prints, photography, and digital art. One shared image, or a set — upload finished pieces or Generate layers from same-size transparent PNG/WebP. e.g. “Genesis Prints” — 25 at 1 NEAR. Tradable by default. Sale starts now.',
     kind: 'art',
     unit: 'editions',
     unitSingular: 'edition',
@@ -80,7 +80,7 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     helpTitle: 'Audio drop',
     tagline: 'Music, podcast, or audiobook — one cover, shared playable release.',
     hint:
-      'Good for singles, albums, podcasts, and audiobooks. Split long shows into episodes or chapters (≤20 MB each). Fans play in OnSocial. Sale starts now.',
+      'Good for singles, albums, podcasts, and audiobooks. Split long shows into episodes or chapters (≤20 MB each). Fans play in the app. Sale starts now.',
     kind: 'audio',
     unit: 'editions',
     unitSingular: 'edition',

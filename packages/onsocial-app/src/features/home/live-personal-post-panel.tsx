@@ -77,7 +77,11 @@ import {
 } from '@/features/home/submit-personal-post';
 import { ThreadFoldLink } from '@/features/home/thread-fold-button';
 import { usePostThreadLayer } from '@/features/home/post-thread-layer';
-import { dispatchPersonalQuoteConfirmed } from '@/features/scarces/drop-compose-host';
+import { isOpenThreadReplyParent } from '@/features/home/feed-reply-open';
+import {
+  dispatchPersonalQuoteConfirmed,
+  subscribePersonalReplyConfirmed,
+} from '@/features/scarces/drop-compose-host';
 import {
   scarceEmbedsForOpenRoot,
   seedScarceEmbedsFromSsr,
@@ -167,11 +171,13 @@ import {
   withoutIndexedPosts,
 } from '@/lib/thread-display';
 import {
+  feedOriginSeedLocalReplies,
   graftConfirmedReply,
   indexedPostsVisibleInThread,
   paintedReplyPosts,
   patchThreadCachesAfterConfirmedReply,
   withConfirmedLocalReplyRows,
+  withConfirmedLocalsInThreadPage,
 } from '@/lib/thread-confirmed-reply';
 import { threadReplyRowEstimatePx } from '@/features/home/feed-block-estimate';
 import { useFeedWindow } from '@/features/home/use-feed-window';
@@ -354,7 +360,11 @@ export function LivePersonalPostPanel({
   );
   const firstPagePaintedRef = useRef(sessionSeed.fromCache);
   const hasMoreRepliesRef = useRef(Boolean(seeded?.hasMoreReplies));
-  const [localReplies, setLocalReplies] = useState<PostRow[]>([]);
+  const [localReplies, setLocalReplies] = useState<PostRow[]>(() =>
+    feedOriginSeedLocalReplies(seeded)
+  );
+  const localRepliesRef = useRef(localReplies);
+  localRepliesRef.current = localReplies;
   const [localQuotes, setLocalQuotes] = useState<PostRow[]>([]);
   const [modalTarget, setModalTarget] = useState<PostRow | null>(null);
   const [modalMode, setModalMode] = useState<ComposerMode>('quote');
@@ -670,6 +680,17 @@ export function LivePersonalPostPanel({
     replyEngagementBandRef.current = null;
     setReplyEngagementBandEpoch((value) => value + 1);
   }, [replySort]);
+  // Feed-origin seeds: invalidate a first-page fetch that raced without them.
+  useEffect(() => {
+    const seeds = feedOriginSeedLocalReplies(seeded);
+    for (const reply of seeds) {
+      patchThreadCachesAfterConfirmedReply({
+        rootPath,
+        reply,
+        kind: 'personal',
+      });
+    }
+  }, [rootPath, seeded]);
   const onReplyWindowRangeChange = useCallback(
     (range: { start: number; end: number }) => {
       if (replySort === 'trending') {
@@ -806,15 +827,22 @@ export function LivePersonalPostPanel({
               }
               const seedRoot = seeded?.root ?? null;
               if (seedRoot) {
-                writeThreadSession(rootPath, {
-                  root: seedRoot,
-                  replies: first.replies,
-                  quotes: seeded?.quotes ?? [],
-                  replyTree: pageTree,
-                  hasMoreReplies: first.hasMore,
-                  engagement: engagementLatestRef.current,
-                  scarceEmbeds: scarceEmbedsForOpenRoot(seedRoot),
-                });
+                writeThreadSession(
+                  rootPath,
+                  withConfirmedLocalsInThreadPage(
+                    {
+                      root: seedRoot,
+                      replies: first.replies,
+                      quotes: seeded?.quotes ?? [],
+                      replyTree: pageTree,
+                      hasMoreReplies: first.hasMore,
+                      engagement: engagementLatestRef.current,
+                      scarceEmbeds: scarceEmbedsForOpenRoot(seedRoot),
+                    },
+                    localRepliesRef.current,
+                    rootPath
+                  )
+                );
               }
             }
           } catch {
@@ -932,15 +960,22 @@ export function LivePersonalPostPanel({
                 setReplyTree((current) => {
                   const next = enrichPaintedReplyTree(current, fetchedTree);
                   if (root) {
-                    writeThreadSession(rootPath, {
-                      root,
-                      replies: next.map((node) => node.post),
-                      quotes: sessionQuotes,
-                      replyTree: next,
-                      hasMoreReplies: hasMoreRepliesRef.current,
-                      engagement: engagementLatestRef.current,
-                      scarceEmbeds: scarceEmbedsForOpenRoot(root),
-                    });
+                    writeThreadSession(
+                      rootPath,
+                      withConfirmedLocalsInThreadPage(
+                        {
+                          root,
+                          replies: next.map((node) => node.post),
+                          quotes: sessionQuotes,
+                          replyTree: next,
+                          hasMoreReplies: hasMoreRepliesRef.current,
+                          engagement: engagementLatestRef.current,
+                          scarceEmbeds: scarceEmbedsForOpenRoot(root),
+                        },
+                        localRepliesRef.current,
+                        rootPath
+                      )
+                    );
                   }
                   return next;
                 });
@@ -950,15 +985,22 @@ export function LivePersonalPostPanel({
                 setHasMoreReplies(more);
                 hasMoreRepliesRef.current = more;
                 if (root) {
-                  writeThreadSession(rootPath, {
-                    root,
-                    replies: fetchedTree.map((node) => node.post),
-                    quotes: sessionQuotes,
-                    replyTree: fetchedTree,
-                    hasMoreReplies: more,
-                    engagement: engagementLatestRef.current,
-                    scarceEmbeds: scarceEmbedsForOpenRoot(root),
-                  });
+                  writeThreadSession(
+                    rootPath,
+                    withConfirmedLocalsInThreadPage(
+                      {
+                        root,
+                        replies: fetchedTree.map((node) => node.post),
+                        quotes: sessionQuotes,
+                        replyTree: fetchedTree,
+                        hasMoreReplies: more,
+                        engagement: engagementLatestRef.current,
+                        scarceEmbeds: scarceEmbedsForOpenRoot(root),
+                      },
+                      localRepliesRef.current,
+                      rootPath
+                    )
+                  );
                 }
               }
             })
@@ -1128,6 +1170,18 @@ export function LivePersonalPostPanel({
     });
     scheduleReconcile();
   };
+  const insertConfirmedReplyRef = useRef(insertConfirmedReply);
+  insertConfirmedReplyRef.current = insertConfirmedReply;
+
+  // Feed confirm while this place already covers the feed — insert here.
+  useEffect(() => {
+    const root = conversation.root;
+    if (!root) return;
+    return subscribePersonalReplyConfirmed(({ parent, reply }) => {
+      if (!isOpenThreadReplyParent(root, parent)) return;
+      insertConfirmedReplyRef.current(reply);
+    });
+  }, [conversation.root]);
 
   const insertConfirmedRootChild = (
     mode: ComposerMode,

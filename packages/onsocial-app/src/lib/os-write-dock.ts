@@ -86,6 +86,21 @@ export function writeDockShouldSendOnEnter(
 
 export const WRITE_DOCK_ADD_REPLY_PLACEHOLDER = 'Add a reply…';
 
+/** Dock chrome — whether the write seat is a reply field (vs rest / pen). */
+export function replyWriteFieldUp(write: {
+  accessPending?: boolean;
+  above?: unknown;
+  onClearReply?: unknown;
+  placeholder?: string;
+} | null): boolean {
+  if (!write) return false;
+  // Cold probe is dots-only (no chip) — keep rest chrome until it resolves.
+  // Retarget keeps the chip during probe; stay up so dock-back does not flash.
+  if (write.accessPending && !write.above) return false;
+  if (write.onClearReply) return true;
+  return write.placeholder === WRITE_DOCK_ADD_REPLY_PLACEHOLDER;
+}
+
 /**
  * One input line in rem — font is locked to 16px (iOS); leading matches
  * `--os-post-body-leading` so wrapped reply lines match post body.

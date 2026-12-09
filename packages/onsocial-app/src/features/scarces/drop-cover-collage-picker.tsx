@@ -18,7 +18,6 @@ import {
   DEFAULT_COLLAGE_FONT,
   isCollagePaperDark,
   nextCollageStyle,
-  resolveCollagePaperColor,
   STYLE_PAPER,
   type CollageFont,
   type CollageSeatImage,
@@ -26,7 +25,11 @@ import {
   renderVariationCoverCollage,
 } from '@/lib/variation-cover-collage';
 
-export type CollagePaper = 'auto' | Palette;
+/** Explicit Finish only — same papers as mint-from-post (no Auto). */
+export type CollagePaper = Palette;
+
+/** Default packaging Finish — warm light paper, stable across style flips. */
+export const DEFAULT_COLLAGE_PAPER: CollagePaper = 'light';
 
 export type DropCoverCollageSelection = {
   style: CollageStyle;
@@ -101,16 +104,25 @@ function StyleSwatch({
   );
 }
 
-function paperHexFor(style: CollageStyle, paper: CollagePaper): string | null {
-  if (paper === 'auto') return null;
+function paperHexFor(paper: CollagePaper): string {
   const finish = THEME_MANIFEST.palettes.find((item) => item.key === paper);
-  return finish?.bgFrom ?? null;
+  if (finish?.bgFrom) return finish.bgFrom;
+  if (paper !== DEFAULT_COLLAGE_PAPER) {
+    const fallback = THEME_MANIFEST.palettes.find(
+      (item) => item.key === DEFAULT_COLLAGE_PAPER
+    );
+    if (fallback?.bgFrom) return fallback.bgFrom;
+  }
+  return '#FAFAF6';
 }
 
-function inkHexFor(paper: CollagePaper): string | null {
-  if (paper === 'auto') return null;
+function inkHexFor(paper: CollagePaper): string {
   const finish = THEME_MANIFEST.palettes.find((item) => item.key === paper);
-  return finish?.textPrimary ?? null;
+  if (finish?.textPrimary) return finish.textPrimary;
+  const fallback = THEME_MANIFEST.palettes.find(
+    (item) => item.key === DEFAULT_COLLAGE_PAPER
+  );
+  return fallback?.textPrimary ?? '#0B0B0F';
 }
 
 /**
@@ -174,7 +186,7 @@ export function DropCoverCollagePicker({
           title,
           showTitle: chrome.showTitle,
           showLabel: chrome.showLabel,
-          paperColor: paperHexFor(chrome.style, chrome.paper),
+          paperColor: paperHexFor(chrome.paper),
           inkColor: inkHexFor(chrome.paper),
           font: chrome.font,
         });
@@ -241,26 +253,9 @@ export function DropCoverCollagePicker({
     ]
   );
 
-  const paperOptions = useMemo(() => {
-    const autoHex = resolveCollagePaperColor(value.style, null);
-    return [
-      {
-        value: 'auto' as const,
-        label: 'Auto',
-        description: 'Default for this style',
-        leading: (
-          <ScarceFinishSwatch
-            bgFrom={autoHex}
-            bgTo={autoHex}
-            textPrimary={
-              autoHex === STYLE_PAPER.mosaic || autoHex === STYLE_PAPER.film
-                ? '#F5F0E8'
-                : '#0B0B0F'
-            }
-          />
-        ),
-      },
-      ...THEME_MANIFEST.palettes.map((item) => ({
+  const paperOptions = useMemo(
+    () =>
+      THEME_MANIFEST.palettes.map((item) => ({
         value: item.key as Palette,
         label: item.label,
         description: item.tagline,
@@ -272,28 +267,21 @@ export function DropCoverCollagePicker({
           />
         ),
       })),
-    ];
-  }, [value.style]);
+    []
+  );
 
   if (images.length === 0) return null;
 
   const activePaper = THEME_MANIFEST.palettes.find(
     (item) => item.key === value.paper
   );
-  const chipPaperHex = resolveCollagePaperColor(
-    value.style,
-    paperHexFor(value.style, value.paper)
-  );
-  const styleOptions = COLLAGE_STYLES.map((style) => {
-    // Each option previews on the paper that style would use (Auto vs Finish).
-    const optionPaper =
-      value.paper === 'auto' ? STYLE_PAPER[style] : chipPaperHex;
-    return {
-      value: style,
-      label: COLLAGE_STYLE_LABELS[style],
-      leading: <StyleSwatch style={style} paperHex={optionPaper} />,
-    };
-  });
+  const chipPaperHex = paperHexFor(value.paper);
+  const styleOptions = COLLAGE_STYLES.map((style) => ({
+    value: style,
+    label: COLLAGE_STYLE_LABELS[style],
+    // Preview every layout on the chosen Finish — style flips don't change paper.
+    leading: <StyleSwatch style={style} paperHex={chipPaperHex} />,
+  }));
   const fontOptions = COLLAGE_FONTS.map((font) => ({
     value: font,
     label: COLLAGE_FONT_LABELS[font],
@@ -316,7 +304,7 @@ export function DropCoverCollagePicker({
         >
           ‹
         </button>
-        {/* Same grid cell + seat chrome as “Your set”. */}
+        {/* Art-card packaging face — larger than the set strip seats. */}
         <div className="drop-cover-seat-grid drop-collage-thumb-grid">
           <div className="drop-cover-seat-shell">
             <button
@@ -393,18 +381,12 @@ export function DropCoverCollagePicker({
                   value={value.paper}
                   options={paperOptions}
                   disabled={disabled || rendering}
-                  copy="Background finish — same papers as mint-from-post cards."
+                  copy="Background finish — same papers as mint-from-post."
                   chipLeading={
                     <ScarceFinishSwatch
                       bgFrom={chipPaperHex}
                       bgTo={activePaper?.bgTo ?? chipPaperHex}
-                      textPrimary={
-                        activePaper?.textPrimary ??
-                        (chipPaperHex === STYLE_PAPER.mosaic ||
-                        chipPaperHex === STYLE_PAPER.film
-                          ? '#F5F0E8'
-                          : '#0B0B0F')
-                      }
+                      textPrimary={inkHexFor(value.paper)}
                       size="chip"
                     />
                   }
@@ -502,7 +484,7 @@ export function emptyCollageSelection(
   style: CollageStyle = 'pack',
   showLabel = false,
   showTitle = true,
-  paper: CollagePaper = 'auto',
+  paper: CollagePaper = DEFAULT_COLLAGE_PAPER,
   font: CollageFont = DEFAULT_COLLAGE_FONT
 ): DropCoverCollageSelection {
   return {

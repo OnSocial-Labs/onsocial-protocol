@@ -99,7 +99,7 @@ describe('writeDockCraft toast copy', () => {
 });
 
 describe('writeDockTightenClearsOnEdit', () => {
-  it('clears only after an applied pass changes', () => {
+  it('clears on edit while pending or after an applied pass', () => {
     expect(
       writeDockTightenClearsOnEdit({
         phase: 'applied',
@@ -110,6 +110,20 @@ describe('writeDockTightenClearsOnEdit', () => {
     expect(
       writeDockTightenClearsOnEdit({
         phase: 'applied',
+        previousText: 'a',
+        nextText: 'a',
+      })
+    ).toBe(false);
+    expect(
+      writeDockTightenClearsOnEdit({
+        phase: 'pending',
+        previousText: 'a',
+        nextText: 'b',
+      })
+    ).toBe(true);
+    expect(
+      writeDockTightenClearsOnEdit({
+        phase: 'pending',
         previousText: 'a',
         nextText: 'a',
       })

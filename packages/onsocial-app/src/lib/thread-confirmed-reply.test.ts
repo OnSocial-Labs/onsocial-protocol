@@ -3,9 +3,11 @@ import type { PostRow, ThreadNode } from '@onsocial/sdk';
 import { postKey } from '@/features/home/post-card';
 import { buildReplyRows, leafThreadNode } from '@/lib/thread-display';
 import {
+  feedOriginSeedLocalReplies,
   graftConfirmedReply,
   paintedReplyPosts,
   withConfirmedLocalReplyRows,
+  withConfirmedLocalsInThreadPage,
 } from '@/lib/thread-confirmed-reply';
 
 function post(
@@ -93,5 +95,69 @@ describe('withConfirmedLocalReplyRows', () => {
     expect(next.some((row) => row.kind === 'post' && row.post.postId === 'nested')).toBe(
       true
     );
+  });
+
+  it('keeps a feed-origin seed visible after first-page wipe', () => {
+    const seed = post('dave.near', 'mine', {
+      parentPath: rootPath,
+      parentAuthor: 'alice.near',
+      blockHeight: 0,
+    });
+    const bob = post('bob.near', 'older');
+    const wipedTree = [leafThreadNode(bob, 'bob.near/post/older')];
+    const wipedRows = buildReplyRows(wipedTree, 'alice.near');
+    const next = withConfirmedLocalReplyRows(
+      wipedRows,
+      [seed],
+      paintedReplyPosts(wipedRows),
+      rootPath
+    );
+    expect(
+      next.map((row) => (row.kind === 'post' ? row.post.postId : 'more'))
+    ).toEqual(['older', 'mine']);
+  });
+});
+
+describe('feedOriginSeedLocalReplies', () => {
+  it('keeps feed-open seeds and ignores SSR pages', () => {
+    const seed = post('dave.near', 'mine', { blockHeight: 0 });
+    expect(
+      feedOriginSeedLocalReplies({
+        replies: [seed],
+      })
+    ).toEqual([seed]);
+    expect(
+      feedOriginSeedLocalReplies({
+        replies: [seed],
+        directRepliesResolved: true,
+      })
+    ).toEqual([]);
+    expect(feedOriginSeedLocalReplies(null)).toEqual([]);
+  });
+});
+
+describe('withConfirmedLocalsInThreadPage', () => {
+  const rootPath = 'alice.near/post/root';
+
+  it('merges locals into a first-page session snapshot', () => {
+    const bob = post('bob.near', 'older');
+    const seed = post('dave.near', 'mine', {
+      parentPath: rootPath,
+      parentAuthor: 'alice.near',
+      blockHeight: 0,
+    });
+    const page = withConfirmedLocalsInThreadPage(
+      {
+        replies: [bob],
+        replyTree: [leafThreadNode(bob, 'bob.near/post/older')],
+      },
+      [seed],
+      rootPath
+    );
+    expect(page.replies.map((row) => row.postId)).toEqual(['mine', 'older']);
+    expect(page.replyTree.map((node) => node.post.postId)).toEqual([
+      'mine',
+      'older',
+    ]);
   });
 });

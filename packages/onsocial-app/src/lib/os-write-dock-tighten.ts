@@ -79,15 +79,15 @@ export function readTightenText(body: unknown): string | null {
 }
 
 /**
- * Manual edit after a tighten pass drops the revert buffer.
- * Pending ignores edits (field should be locked while waiting).
+ * Manual edit cancels an in-flight craft, or drops the revert buffer after
+ * an applied pass. Keeps the field enabled so the mobile keyboard stays up.
  */
 export function writeDockTightenClearsOnEdit(input: {
   phase: WriteDockTightenPhase;
   previousText: string;
   nextText: string;
 }): boolean {
-  if (input.phase !== 'applied') return false;
+  if (input.phase !== 'applied' && input.phase !== 'pending') return false;
   return input.previousText !== input.nextText;
 }
 

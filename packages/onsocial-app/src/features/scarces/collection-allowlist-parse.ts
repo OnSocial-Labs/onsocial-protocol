@@ -1,5 +1,6 @@
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { isImplicitNearAccountId } from '@/lib/account-match';
+import { isNearAccountInputReady } from '@/lib/app-near-account';
 
 export { isImplicitNearAccountId };
 
@@ -28,7 +29,7 @@ export function allowlistAccountTld(): 'near' | 'testnet' {
 }
 
 export function allowlistPastePlaceholder(): string {
-  return 'Paste accounts…';
+  return 'Paste or type accounts…';
 }
 
 /** Quiet format example under the field — network-aware. */
@@ -36,7 +37,71 @@ export function allowlistPasteHint(maxCap?: number | null): string {
   const tld = allowlistAccountTld();
   const cap =
     maxCap != null && maxCap > 0 ? Math.min(2, Math.floor(maxCap)) : 2;
-  return `e.g. alice.${tld} bob.${tld} ${cap} · tap account to set cap`;
+  return `e.g. alice.${tld} bob.${tld} ${cap} · space or paste · tap to set cap`;
+}
+
+/** Complete named account or full implicit id — safe to commit on a delimiter. */
+export function isAllowlistTypeInTokenReady(token: string): boolean {
+  const id = token.trim().toLowerCase();
+  if (!id) return false;
+  if (isImplicitNearAccountId(id)) return true;
+  return isNearAccountInputReady(id);
+}
+
+/**
+ * Split type-in text into finished tokens (space / comma / newline) and a
+ * remainder still being typed. Incomplete accounts and open mint caps stay
+ * in `remainder` until a delimiter follows.
+ */
+export function splitAllowlistTypeIn(text: string): {
+  committed: string;
+  remainder: string;
+} {
+  if (!text) return { committed: '', remainder: '' };
+
+  const trailingDelim = /[\s,]$/.test(text);
+  const tokens = text
+    .split(/[\s,]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+
+  if (tokens.length === 0) {
+    return { committed: '', remainder: '' };
+  }
+
+  let end = tokens.length;
+  if (!trailingDelim) {
+    const last = tokens[tokens.length - 1]!;
+    if (isAllocationToken(last)) {
+      end = Math.max(0, tokens.length - 2);
+    } else {
+      end = tokens.length - 1;
+    }
+  }
+
+  const ready: string[] = [];
+  let i = 0;
+  while (i < end) {
+    const token = tokens[i]!.toLowerCase();
+    if (isAllocationToken(token)) {
+      break;
+    }
+    if (!isAllowlistTypeInTokenReady(token)) {
+      break;
+    }
+    ready.push(token);
+    i += 1;
+    if (i < end && isAllocationToken(tokens[i]!)) {
+      ready.push(tokens[i]!);
+      i += 1;
+    }
+  }
+
+  const rest = tokens.slice(i);
+  return {
+    committed: ready.join(' '),
+    remainder: rest.join(' '),
+  };
 }
 
 /** Upper bound for the allowlist mint-cap stepper. */

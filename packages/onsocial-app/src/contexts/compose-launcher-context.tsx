@@ -49,6 +49,11 @@ export interface WriteDockRegistration {
   ariaLabel?: string;
   disabled?: boolean;
   pending?: boolean;
+  /**
+   * Guild write probe — PulsingDots in the field seat before Add a reply /
+   * locked room copy. Not the send spinner.
+   */
+  accessPending?: boolean;
   error?: string | null;
   above?: ReactNode;
   accept?: string;
@@ -359,12 +364,14 @@ export function useRegisterWriteDock(entry: WriteDockRegistration | null) {
   const popCompose = context?.popCompose;
   const id = useId();
   const entryRef = useRef(entry);
+  const hasEntry = Boolean(entry);
   const key = entry
     ? [
         entry.placeholder,
         entry.ariaLabel ?? '',
         entry.disabled ? '1' : '0',
         entry.pending ? '1' : '0',
+        entry.accessPending ? '1' : '0',
         entry.error ?? '',
         entry.accept ?? '',
         entry.revision ?? '',
@@ -379,10 +386,14 @@ export function useRegisterWriteDock(entry: WriteDockRegistration | null) {
     entryRef.current = entry;
   }, [entry]);
 
-  /* Layout effect — the dock swap paints the same frame as the trigger
-   * (lazy reply mounts felt a beat late with a passive effect). */
+  /* Upsert in place on chip/draft/target swaps — never pop+push (that drops
+   * the write stack for a frame and flashes the rest dock between replies). */
   useLayoutEffect(() => {
-    if (!upsertCompose || !popCompose || !entryRef.current) return;
+    if (!upsertCompose || !popCompose) return;
+    if (!hasEntry || !entryRef.current) {
+      popCompose(id);
+      return;
+    }
     const current = entryRef.current;
     upsertCompose({
       id,
@@ -400,6 +411,10 @@ export function useRegisterWriteDock(entry: WriteDockRegistration | null) {
           : undefined,
       },
     });
+  }, [hasEntry, id, key, popCompose, upsertCompose]);
+
+  useLayoutEffect(() => {
+    if (!popCompose) return;
     return () => popCompose(id);
-  }, [id, key, popCompose, upsertCompose]);
+  }, [id, popCompose]);
 }

@@ -30,13 +30,21 @@ function signalValueClass(value: number): string {
   return value === 0 ? 'signal-value is-zero' : 'signal-value';
 }
 
-/** Same digit column as the rolling counts, including the decimal. */
+/**
+ * Same digit columns as rolling counts. Decimal / group marks hug like
+ * rolling seps — commas from 1000+ locale strings must not take a digit seat.
+ */
+export function faceSignalFigureClassName(glyph: string): string {
+  if (glyph >= '0' && glyph <= '9') return 'signal-figure';
+  return glyph === '.' ? 'signal-figure is-dot' : 'signal-figure is-sep';
+}
+
 function FaceFigures({ text }: { text: string }) {
   return (
     <span className="signal-figures">
       {Array.from(text).map((glyph, index) => (
         <span
-          className={glyph === '.' ? 'signal-figure is-dot' : 'signal-figure'}
+          className={faceSignalFigureClassName(glyph)}
           key={`${glyph}-${index}`}
         >
           {glyph}

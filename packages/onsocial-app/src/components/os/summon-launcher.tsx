@@ -50,7 +50,6 @@ import {
   useComposeLauncher,
   useWriteDockPinned,
   useWriteDockMorph,
-  type WriteDockRegistration,
 } from '@/contexts/compose-launcher-context';
 import {
   resolveDockBackVisible,
@@ -61,7 +60,7 @@ import {
   useImmersiveChromeQuiet,
 } from '@/contexts/dock-chrome-context';
 import { OsWriteDock } from '@/components/os/os-write-dock';
-import { WRITE_DOCK_ADD_REPLY_PLACEHOLDER } from '@/lib/os-write-dock';
+import { replyWriteFieldUp } from '@/lib/os-write-dock';
 import { useNotificationsUnreadCount } from '@/components/providers/notifications-host';
 import { useOsPortalHost } from '@/contexts/os-portal-host-context';
 import { probeOsCardHost, resolveOsOverlayPortal } from '@/lib/os-card-host';
@@ -121,18 +120,6 @@ function launcherAppLabel(app: OsAppLink, openingPage: boolean) {
 
 function formatLauncherUnread(count: number): string {
   return count > 9 ? '9+' : String(count);
-}
-
-/**
- * Reply write on the app-shell dock. Nested replies set onClearReply.
- * The root thread (top post and Read) does not — it only uses the reply
- * placeholder — so onClearReply alone would leave that chevron up.
- * A non-reply write (DM Message) matches neither.
- */
-function replyWriteFieldUp(write: WriteDockRegistration | null): boolean {
-  if (!write) return false;
-  if (write.onClearReply) return true;
-  return write.placeholder === WRITE_DOCK_ADD_REPLY_PLACEHOLDER;
 }
 
 function launcherUnreadForApp(appId: string, activityUnread: number): number {
@@ -655,11 +642,12 @@ export function SummonLauncher({
             write={
               write ? (
                 <OsWriteDock
-                  key={write.draftKey ?? 'write'}
+                  key="write"
                   placeholder={write.placeholder}
                   ariaLabel={write.ariaLabel}
                   disabled={write.disabled}
                   pending={write.pending}
+                  accessPending={write.accessPending}
                   error={write.error}
                   above={write.above}
                   accept={write.accept}

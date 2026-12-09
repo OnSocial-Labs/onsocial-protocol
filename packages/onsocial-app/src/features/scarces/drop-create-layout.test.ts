@@ -39,6 +39,8 @@ import {
   dropSetReorderIntent,
   dropCreateSaleRulesSummary,
   dropCreateSetSourceSummary,
+  dropSetSourcePath,
+  dropSetSourceSwitchIsNoop,
   dropCreateAllowlistNeedsSaleOpen,
   dropCreateSaleWindowSummary,
   dropCreateSaleCloseDisplay,
@@ -292,6 +294,17 @@ describe('dropCreateSetSourceSummary', () => {
     expect(dropCreateSetSourceSummary('upload')).toBe('Upload images');
     expect(dropCreateSetSourceSummary('generate')).toBe('Generate layers');
     expect(dropCreateSetSourceSummary('cid')).toBe('Generate layers');
+  });
+});
+
+describe('dropSetSourceSwitchIsNoop', () => {
+  it('treats cid as the Generate path so radios do not thrash', () => {
+    expect(dropSetSourceSwitchIsNoop('upload', 'upload')).toBe(true);
+    expect(dropSetSourceSwitchIsNoop('upload', 'generate')).toBe(false);
+    expect(dropSetSourceSwitchIsNoop('generate', 'generate')).toBe(true);
+    expect(dropSetSourceSwitchIsNoop('cid', 'generate')).toBe(true);
+    expect(dropSetSourceSwitchIsNoop('cid', 'upload')).toBe(false);
+    expect(dropSetSourcePath('cid')).toBe('generate');
   });
 });
 

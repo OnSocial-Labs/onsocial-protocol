@@ -8,12 +8,12 @@ import {
   type FormEvent,
 } from 'react';
 import {
+  AmountField,
   OsHugSheet,
   OsSheetAction,
   OsSheetActions,
   OsSurfaceRow,
   OsSurfaceRowList,
-  osFieldBorderedClassName,
 } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -294,23 +294,24 @@ export function AppThankTokenSheet({
       >
         <p className="app-storage-meta">People who stand with you.</p>
 
-        <label className="guild-field" htmlFor={fieldId('amount')}>
+        <div className="guild-field">
           <span>Each</span>
-          <input
+          <AmountField
             id={fieldId('amount')}
+            aria-label={`Amount each in ${token.symbol}`}
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            inputMode="decimal"
+            onValueChange={setAmount}
+            maxDecimals={decimals}
+            unit={token.symbol}
             disabled={pending}
-            autoComplete="off"
-            className={osFieldBorderedClassName}
+            invalid={Boolean(amount.trim() && amountError)}
           />
           <small>
             {balanceLabel
               ? `${balanceLabel} · same for everyone`
               : 'Same for everyone'}
           </small>
-        </label>
+        </div>
 
         {standersLoading ? (
           <p className="app-storage-meta">Loading…</p>

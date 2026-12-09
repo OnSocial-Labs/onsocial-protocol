@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const panel = readFileSync(join(__dirname, 'create-drop-panel.tsx'), 'utf8');
+const globals = readFileSync(
+  join(__dirname, '../../app/globals.css'),
+  'utf8'
+);
 
 describe('create drop commit failures', () => {
   it('routes chain / pin upload failures to the toast, not the form card', () => {
@@ -16,6 +20,29 @@ describe('create drop commit failures', () => {
     expect(createCatch).toContain('setError(null)');
     expect(createCatch).not.toMatch(
       /setError\(\s*\n?\s*cause instanceof Error/
+    );
+  });
+});
+
+describe('create drop deal line', () => {
+  it('wraps the spoken deal line and scrolls fields from form focus capture', () => {
+    expect(panel).toContain('className="drop-create-deal-lead"');
+    expect(panel).toContain('scrollMobileFieldIntoView(event.target)');
+    expect(panel).not.toContain('useMobileFieldFocusScroll');
+    expect(globals).toMatch(
+      /\.drop-create-deal-line\s*\{[^}]*flex-wrap:\s*wrap/s
+    );
+  });
+});
+
+describe('create drop header commit', () => {
+  it('opens the summary as Review; Publish stays on the confirm sheet', () => {
+    expect(panel).toMatch(
+      /needsWalletConfirm\s*\?\s*'Continue'\s*:\s*'Review'/
+    );
+    expect(panel).toContain('void openStartConfirm()');
+    expect(panel).not.toMatch(
+      /needsWalletConfirm\s*\?\s*'Continue'\s*:\s*'Publish'/
     );
   });
 });

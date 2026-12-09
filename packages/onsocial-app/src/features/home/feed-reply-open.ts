@@ -10,6 +10,20 @@ export function feedOriginatedReplyThreadHref(
   return appendThreadFocusReply(postThreadPath(parent), reply.postId);
 }
 
+/**
+ * When a place already covers the feed, open stays put — the covering thread
+ * inserts if this confirm targets its root (same seat as in-panel dock).
+ */
+export function isOpenThreadReplyParent(
+  root: Pick<PostRow, 'accountId' | 'postId'> | null | undefined,
+  parent: Pick<PostRow, 'accountId' | 'postId'>
+): boolean {
+  if (!root) return false;
+  return (
+    root.accountId === parent.accountId && root.postId === parent.postId
+  );
+}
+
 type OpenPostThread = (input: {
   href: string;
   root?: PostRow | null;

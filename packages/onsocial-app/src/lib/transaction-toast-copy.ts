@@ -352,6 +352,19 @@ export const scarceAskNote = {
   fewerLeft: (count: number) => (count === 1 ? '1 left.' : `${count} left.`),
 } as const;
 
+/**
+ * Neutral / info toast — capability guidance, not a failed transaction.
+ * Frost fill stays white; icon is the quiet info mark.
+ */
+export const txToastInfo = {
+  /** Locked reply seat — one short line in the field. */
+  guildJoinToReply: 'Join this guild to reply.',
+  /** Quote / repost toast — names every gated action. */
+  guildJoinToEngage: 'Join this guild to reply, quote, or repost.',
+  guildCannotReplyInRoom: 'You cannot reply in this room.',
+  guildLoadFailed: 'Could not load this guild.',
+} as const;
+
 export const txToastError = {
   collectSocialFailed: 'Could not collect SOCIAL.',
   joinRallyFailed: 'Could not join the rally.',

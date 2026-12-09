@@ -15,6 +15,7 @@ import {
   ImageIcon,
   MultiplyIcon,
   OsMediaDismiss,
+  PulsingDots,
   ScaleUpIcon,
 } from '@onsocial/ui';
 import {
@@ -150,6 +151,8 @@ export interface OsWriteDockProps {
   ariaLabel?: string;
   disabled?: boolean;
   pending?: boolean;
+  /** Field-seat PulsingDots while a write gate resolves. */
+  accessPending?: boolean;
   error?: string | null;
   above?: ReactNode;
   accept?: string;
@@ -167,6 +170,7 @@ export function OsWriteDock({
   ariaLabel = 'Compose',
   disabled = false,
   pending = false,
+  accessPending = false,
   error = null,
   above,
   accept = WRITE_DOCK_MEDIA_ACCEPT,
@@ -197,6 +201,19 @@ export function OsWriteDock({
   ]);
   const mediaFilesRef = useRef(mediaFiles);
   mediaFilesRef.current = mediaFiles;
+  const draftKeyRef = useRef(draftKey);
+  /* Reply target swaps keep this shell mounted — reload the draft seat. */
+  useLayoutEffect(() => {
+    if (draftKeyRef.current === draftKey) return;
+    draftKeyRef.current = draftKey;
+    const next = draftKey
+      ? readWriteDockDraft(draftKey)
+      : emptyWriteDockDraft();
+    setText(next.text.slice(0, POST_TEXT_MAX_LENGTH));
+    setMediaFiles([...next.files]);
+    setMediaError(null);
+  }, [draftKey]);
+
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [fieldFocused, setFieldFocused] = useState(false);
   /** Keep vv tracking until keys finish closing after blur. */
@@ -206,6 +223,8 @@ export function OsWriteDock({
   onClearReplyRef.current = onClearReply;
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+  const accessPendingRef = useRef(accessPending);
+  accessPendingRef.current = accessPending;
   const dismissErrorRef = useRef(false);
   const replyDismissRef = useRef<(focusInsideDock: boolean) => boolean>(
     () => false
@@ -234,11 +253,13 @@ export function OsWriteDock({
       : 'idle';
   /* Idle / chip — media + expand on the same line (feed and post match).
      Keyboard or draft opens the footer row with media left. */
-  const showCompactBarTools = writeDockShowCompactBarTools(footerOpen);
+  const showCompactBarTools =
+    writeDockShowCompactBarTools(footerOpen) && !accessPending;
   const showCompactMedia = showCompactBarTools;
   const showCompactExpand = showCompactBarTools && Boolean(onExpand);
-  const showMedia = writeDockShowMedia(footerOpen);
-  const showExpand = writeDockShowExpand(Boolean(onExpand), footerOpen);
+  const showMedia = writeDockShowMedia(footerOpen) && !accessPending;
+  const showExpand =
+    writeDockShowExpand(Boolean(onExpand), footerOpen) && !accessPending;
   const textRemaining = writeDockTextRemaining(text);
   const showTextCount = writeDockShowTextCount(text);
 
@@ -249,7 +270,7 @@ export function OsWriteDock({
 
   const tighten = useComposerTighten({
     text,
-    disabled: disabled || pending,
+    disabled: disabled || pending || accessPending,
     viewerAccountId: accountId,
     resetKey: draftKey ?? 'write',
     applyText: (next) => {
@@ -258,15 +279,18 @@ export function OsWriteDock({
     },
   });
   const tightenBusy = tighten.busy;
+  // Craft pending keeps the field enabled so the mobile keyboard stays up.
+  // Edits cancel the in-flight pass via tighten.onTextChange.
+  const fieldLocked = disabled || pending || accessPending;
   const [craftFanOpen, setCraftFanOpen] = useState(false);
   /* Fan-open must not drop canSend — unmounting send reflows expand/count. */
   const canSend = writeDockCanSend(
     text,
     mediaFiles.length,
-    disabled || pending || tightenBusy
+    fieldLocked || accessPending
   );
-  const showSend = writeDockShowSend(canSend, pending);
-  const showTighten = tighten.show;
+  const showSend = writeDockShowSend(canSend, pending) && !accessPending;
+  const showTighten = tighten.show && !accessPending;
 
   useEffect(() => {
     if (!showTighten || tightenBusy || tighten.phase === 'applied') {
@@ -381,6 +405,8 @@ export function OsWriteDock({
   useEffect(() => {
     if (!registerWriteFocus) return;
     return registerWriteFocus(() => {
+      // Write-gate probe — keep the keyboard down until the field is ready.
+      if (accessPendingRef.current) return;
       const field = textRef.current;
       if (!field) return;
       field.focus();
@@ -389,6 +415,19 @@ export function OsWriteDock({
       setTrackKeyboard(true);
     });
   }, [registerWriteFocus]);
+
+  // Probe finished — field remounts; pull focus into Add a reply.
+  const wasAccessPendingRef = useRef(accessPending);
+  useEffect(() => {
+    const wasPending = wasAccessPendingRef.current;
+    wasAccessPendingRef.current = accessPending;
+    if (!wasPending || accessPending || disabled) return;
+    const field = textRef.current;
+    if (!field) return;
+    field.focus();
+    setFieldFocused(true);
+    setTrackKeyboard(true);
+  }, [accessPending, disabled]);
 
   useLayoutEffect(() => {
     const el = textRef.current;
@@ -675,65 +714,78 @@ export function OsWriteDock({
 
       <div className="os-write-dock-bar">
         <div className="os-write-dock-field">
-          {tighten.pendingMode ? (
-            <ComposeCraftPendingStatus
-              mode={tighten.pendingMode}
-              className="os-write-dock-craft-status"
-            />
-          ) : null}
-          <textarea
-            ref={textRef}
-            id={`${fieldId}-text`}
-            className={`os-write-dock-input${
-              tightenBusy ? ' is-craft-pending' : ''
-            }`}
-            value={text}
-            disabled={disabled || pending || tightenBusy}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            maxLength={POST_TEXT_MAX_LENGTH}
-            enterKeyHint="send"
-            autoComplete="off"
-            autoCorrect="on"
-            rows={1}
-            onChange={(event) => {
-              const next = event.target.value.slice(0, POST_TEXT_MAX_LENGTH);
-              tighten.onTextChange(text, next);
-              setText(next);
-              persistDraft(next, mediaFiles);
-            }}
-            onFocus={() => {
-              setFieldFocused(true);
-              setTrackKeyboard(true);
-            }}
-            onBlur={() => {
-              const field = textRef.current;
-              window.setTimeout(() => {
-                if (!field?.isConnected) return;
-                if (field === document.activeElement) return;
-                setFieldFocused(false);
-                const dock = field.closest('.os-write-dock');
-                const active = document.activeElement;
-                const focusInsideDock = Boolean(
-                  active instanceof Node && dock?.contains(active)
-                );
-                if (!replyDismissWouldClear(focusInsideDock)) return;
-                onClearReplyRef.current?.();
-              }, 0);
-            }}
-            onKeyDown={(event) => {
-              if (
-                event.key !== 'Enter' ||
-                event.shiftKey ||
-                event.nativeEvent.isComposing ||
-                !writeDockShouldSendOnEnter()
-              ) {
-                return;
-              }
-              event.preventDefault();
-              void handleSubmit();
-            }}
-          />
+          {accessPending ? (
+            <div
+              className="os-write-dock-access-pending"
+              role="status"
+              aria-live="polite"
+              aria-label="Checking reply"
+            >
+              <PulsingDots size="sm" label="Checking reply" />
+            </div>
+          ) : (
+            <>
+              {tighten.pendingMode ? (
+                <ComposeCraftPendingStatus
+                  mode={tighten.pendingMode}
+                  className="os-write-dock-craft-status"
+                />
+              ) : null}
+              <textarea
+                ref={textRef}
+                id={`${fieldId}-text`}
+                className={`os-write-dock-input${
+                  tightenBusy ? ' is-craft-pending' : ''
+                }`}
+                value={text}
+                disabled={fieldLocked}
+                placeholder={placeholder}
+                aria-label={ariaLabel || placeholder}
+                maxLength={POST_TEXT_MAX_LENGTH}
+                enterKeyHint="send"
+                autoComplete="off"
+                autoCorrect="on"
+                rows={1}
+                onChange={(event) => {
+                  const next = event.target.value.slice(0, POST_TEXT_MAX_LENGTH);
+                  tighten.onTextChange(text, next);
+                  setText(next);
+                  persistDraft(next, mediaFiles);
+                }}
+                onFocus={() => {
+                  setFieldFocused(true);
+                  setTrackKeyboard(true);
+                }}
+                onBlur={() => {
+                  const field = textRef.current;
+                  window.setTimeout(() => {
+                    if (!field?.isConnected) return;
+                    if (field === document.activeElement) return;
+                    setFieldFocused(false);
+                    const dock = field.closest('.os-write-dock');
+                    const active = document.activeElement;
+                    const focusInsideDock = Boolean(
+                      active instanceof Node && dock?.contains(active)
+                    );
+                    if (!replyDismissWouldClear(focusInsideDock)) return;
+                    onClearReplyRef.current?.();
+                  }, 0);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== 'Enter' ||
+                    event.shiftKey ||
+                    event.nativeEvent.isComposing ||
+                    !writeDockShouldSendOnEnter()
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  void handleSubmit();
+                }}
+              />
+            </>
+          )}
         </div>
         {showCompactBarTools ? (
           <div

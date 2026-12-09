@@ -5,6 +5,19 @@ import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const overlayTs = readFileSync(join(here, 'drop-artwork-preview.tsx'), 'utf8');
+const setManagerTs = readFileSync(
+  join(here, 'drop-variation-set-manager.tsx'),
+  'utf8'
+);
+const createDropTs = readFileSync(join(here, 'create-drop-panel.tsx'), 'utf8');
+const genBuilderTs = readFileSync(
+  join(here, 'generative-drop-builder.tsx'),
+  'utf8'
+);
+const setStripTs = readFileSync(
+  join(here, 'drop-variation-set-strip.ts'),
+  'utf8'
+);
 const globalsCss = readFileSync(join(here, '../../app/globals.css'), 'utf8');
 
 describe('DropArtOverlay page fill', () => {
@@ -14,5 +27,92 @@ describe('DropArtOverlay page fill', () => {
     expect(globalsCss).toMatch(
       /\.drop-art-page-sheet-panel\.glass-sheet-panel\[data-surface='page'\] \{[\s\S]*?background: var\(--bg/
     );
+  });
+});
+
+describe('drop set cover chrome', () => {
+  it('badges the cover seat Cover and names it cover in a11y', () => {
+    expect(overlayTs).toContain('>Cover</span>');
+    expect(overlayTs).toContain('cover piece');
+    expect(overlayTs).not.toContain('>Main</span>');
+    expect(overlayTs).not.toContain('main piece');
+    expect(overlayTs).not.toContain('isInsertTarget');
+    expect(overlayTs).not.toContain('is-insert-target');
+  });
+
+  it('shares --drop-cover-card for piece + packaging cover, not the set strip', () => {
+    expect(globalsCss).toMatch(
+      /\.drop-create-form \{[\s\S]*?--drop-cover-card:\s*min\(100%,\s*15rem\)/
+    );
+    expect(globalsCss).toMatch(
+      /\.drop-create-form \.drop-cover-picker\.drop-create-piece \{[\s\S]*?width:\s*var\(--drop-cover-card\)/
+    );
+    expect(globalsCss).toMatch(
+      /\.drop-collage-thumb-grid \{[\s\S]*?var\(--drop-cover-card/
+    );
+    expect(globalsCss).not.toMatch(/is-insert-target/);
+    expect(globalsCss).toMatch(
+      /\.drop-variation-set-strip \{[\s\S]*?--drop-seat-tile:\s*clamp\(5rem,\s*22vw,\s*6\.75rem\)/
+    );
+    expect(globalsCss).toMatch(
+      /\.drop-variation-set-slide-grid \{[\s\S]*?minmax\(var\(--drop-seat-tile-min\),\s*1fr\)/
+    );
+    expect(globalsCss).toMatch(
+      /\.drop-variation-set-slide \.os-slide-over-content \{[\s\S]*?--os-screen-body-pad-top[\s\S]*?--os-screen-body-pad-x/
+    );
+    expect(setManagerTs).toContain('title="Your set"');
+    expect(setManagerTs).not.toMatch(/subtitle=\{/);
+    expect(setManagerTs).toContain('drop-variation-set-footer-status');
+    expect(setManagerTs).not.toContain('drag to reorder');
+    expect(overlayTs).toContain('drag to reorder');
+    expect(setStripTs).toMatch(/VARIATION_SET_STRIP_LIMIT\s*=\s*3\b/);
+    expect(setStripTs).toContain('variationSetStripIndexes');
+  });
+});
+
+describe('drop create ease polish', () => {
+  it('hides Cover piece number when the set strip already sets Cover', () => {
+    expect(createDropTs).toMatch(
+      /\{isPinnedSet \|\| generatedSetReady \? \(/
+    );
+    expect(createDropTs).not.toMatch(
+      /isPinnedSet \|\| generatedSetReady \|\| isLargeUpload/
+    );
+  });
+
+  it('clears opposing media on set-source, art-mode, template, and Replace set', () => {
+    expect(createDropTs).toContain('selectVariationSource');
+    expect(createDropTs).toContain('selectArtMode');
+    expect(createDropTs).toContain('clearUploadSetMedia');
+    expect(createDropTs).toContain('clearGenerateSetMedia');
+    expect(createDropTs).toContain('clearSingleArtMedia');
+    expect(createDropTs).toContain('withoutGenerativeFacet');
+    expect(createDropTs).toContain("selectVariationSource('upload')");
+    expect(createDropTs).toContain("selectVariationSource('generate')");
+    expect(createDropTs).toContain("selectArtMode('single')");
+    expect(createDropTs).toContain("selectArtMode('variations')");
+    expect(createDropTs).toMatch(
+      /clearGenerateSetMedia\(\);\s*setVariationSource\('generate'\);\s*setStudioOpen\(true\)/
+    );
+    expect(createDropTs).toContain(
+      'if (templateIdRef.current === next.id) return;'
+    );
+    expect(createDropTs).toContain('setSupplyInput(');
+    expect(createDropTs).not.toMatch(
+      /onClick=\{\(\) => setVariationSource\('upload'\)\}/
+    );
+    expect(createDropTs).not.toMatch(
+      /onClick=\{\(\) => setArtMode\('single'\)\}/
+    );
+  });
+
+  it('fail-fast sizes traits on add and shows a sample stack preview', () => {
+    expect(genBuilderTs).toContain('readTraitImageSize');
+    expect(genBuilderTs).toContain('gen-stack-preview');
+    expect(genBuilderTs).toContain('aria-label="Sample stack"');
+    expect(genBuilderTs).toContain('Sample stack · first trait of each layer');
+    expect(genBuilderTs).toContain('on the server…');
+    expect(genBuilderTs).not.toMatch(/OnSocial/);
+    expect(globalsCss).toMatch(/\.gen-stack-preview img \{[\s\S]*?--drop-cover-card/);
   });
 });

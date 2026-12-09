@@ -360,6 +360,23 @@ export function dropCreateSetSourceSummary(
   return source === 'upload' ? 'Upload images' : 'Generate layers';
 }
 
+/** Radio choice — pinned CID counts as the Generate path. */
+export type DropSetSourceChoice = 'upload' | 'generate';
+
+export function dropSetSourcePath(
+  source: 'upload' | 'generate' | 'cid'
+): DropSetSourceChoice {
+  return source === 'upload' ? 'upload' : 'generate';
+}
+
+/** True when the set-source radio already matches the live source. */
+export function dropSetSourceSwitchIsNoop(
+  current: 'upload' | 'generate' | 'cid',
+  next: DropSetSourceChoice
+): boolean {
+  return dropSetSourcePath(current) === next;
+}
+
 export function dropCreateRenewalsHint(isTicket: boolean): string {
   return dropCreateExtraHint('renewals', { isTicket });
 }

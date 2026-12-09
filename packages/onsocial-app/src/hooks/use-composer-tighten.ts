@@ -98,14 +98,20 @@ export function useComposerTighten(input: {
   const onTextChange = useCallback(
     (previousText: string, nextText: string) => {
       if (
-        writeDockTightenClearsOnEdit({
+        !writeDockTightenClearsOnEdit({
           phase,
           previousText,
           nextText,
         })
       ) {
-        writeSeat(seatKeyRef.current, { phase: 'ready', original: null });
+        return;
       }
+      // Edit during pending aborts the request; after applied drops revert.
+      if (phase === 'pending') {
+        abortRef.current?.abort();
+        abortRef.current = null;
+      }
+      writeSeat(seatKeyRef.current, { phase: 'ready', original: null });
     },
     [phase, writeSeat]
   );

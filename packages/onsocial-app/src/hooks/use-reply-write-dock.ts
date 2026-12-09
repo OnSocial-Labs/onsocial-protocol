@@ -23,6 +23,8 @@ export function useReplyWriteDock({
   target,
   enabled,
   disabled = false,
+  accessPending = false,
+  blockedMessage = null,
   placeholder,
   above,
   revision,
@@ -34,6 +36,8 @@ export function useReplyWriteDock({
   target: PostRow | null;
   enabled: boolean;
   disabled?: boolean;
+  accessPending?: boolean;
+  blockedMessage?: string | null;
   placeholder?: string;
   above?: ReactNode;
   revision?: string;
@@ -47,15 +51,17 @@ export function useReplyWriteDock({
   const { trackTransaction } = useAppTransactionFeedback();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const blocked = Boolean(blockedMessage?.trim());
+  const locked = disabled || blocked || accessPending;
+  const gateBusy = pending || accessPending || blocked;
 
   const submit = useCallback(
     async (payload: { text: string; files: File[] }) => {
-      if (!target) return false;
+      if (!target || gateBusy) return false;
       if (!isConnected || !accountId) {
         await connect();
         return false;
       }
-      if (pending) return false;
       setPending(true);
       setError(null);
       try {
@@ -93,9 +99,9 @@ export function useReplyWriteDock({
     [
       accountId,
       connect,
+      gateBusy,
       isConnected,
       onConfirmed,
-      pending,
       target,
       trackTransaction,
       withClient,
@@ -104,25 +110,38 @@ export function useReplyWriteDock({
 
   const entry = useMemo<WriteDockRegistration | null>(() => {
     if (!enabled || !target) return null;
+    const blockedCopy = blockedMessage?.trim() || null;
     return {
-      placeholder: placeholder ?? WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
-      ariaLabel: placeholder ?? 'Reply',
-      disabled,
+      placeholder:
+        blockedCopy ?? placeholder ?? WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
+      ariaLabel: blockedCopy
+        ? blockedCopy
+        : accessPending
+          ? 'Checking reply'
+          : (placeholder ?? 'Reply'),
+      disabled: locked,
       pending,
-      error,
+      accessPending,
+      error: blocked || accessPending ? null : error,
       above,
       revision,
-      draftKey: draftKey ?? writeDockDraftKey('post', postKey(target)),
-      onExpand,
+      draftKey:
+        blocked || accessPending
+          ? undefined
+          : (draftKey ?? writeDockDraftKey('post', postKey(target))),
+      onExpand: blocked || accessPending ? undefined : onExpand,
       onClearReply,
-      onSubmit: submit,
+      onSubmit: blocked || accessPending ? async () => false : submit,
     };
   }, [
     above,
-    disabled,
+    accessPending,
+    blocked,
+    blockedMessage,
     draftKey,
     enabled,
     error,
+    locked,
     onClearReply,
     onExpand,
     pending,

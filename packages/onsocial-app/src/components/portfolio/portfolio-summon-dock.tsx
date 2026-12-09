@@ -40,7 +40,10 @@ import { useSummonDockOccupiedHeight } from '@/hooks/use-summon-dock-occupied-he
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
 import { accountIdsEqual } from '@/lib/account-match';
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
-import { portfolioMoodShellStyle } from '@/lib/moods/resolve';
+import {
+  pageContentDrawerPanelStyle,
+  portfolioMoodShellStyle,
+} from '@/lib/moods/resolve';
 import { ownerPortfolioOsApps, visitorPortfolioOsApps } from '@/lib/os-apps';
 import { CollectiblesNowPlayingDockChip } from '@/components/os/collectibles-now-playing-dock-chip';
 import { SummonLauncher } from '@/components/os/summon-launcher';
@@ -161,13 +164,26 @@ export function PortfolioSummonDock({
     ? ownerPortfolioOsApps(pageAccountId)
     : visitorPortfolioOsApps(pageAccountId, accountId);
 
-  const dockMoodId = isOwner ? String(effectiveMood.id) : viewerDockMood.moodId;
+  // Dock = viewer mood everywhere. Own-face mood preview is the only override
+  // so try-on paints face + bar together before save.
+  const dockMoodId =
+    isOwner && isPreviewingMood
+      ? String(effectiveMood.id)
+      : viewerDockMood.moodId;
   const dockMoodStyle = useMemo(() => {
-    if (isOwner) {
-      return portfolioMoodShellStyle(effectiveMood.cssVars) as CSSProperties;
+    if (isOwner && isPreviewingMood) {
+      return {
+        ...portfolioMoodShellStyle(effectiveMood.cssVars),
+        ...pageContentDrawerPanelStyle(effectiveMood.cssVars),
+      } as CSSProperties;
     }
     return viewerDockMood.style;
-  }, [effectiveMood.cssVars, isOwner, viewerDockMood.style]);
+  }, [
+    effectiveMood.cssVars,
+    isOwner,
+    isPreviewingMood,
+    viewerDockMood.style,
+  ]);
 
   const openLauncher = useCallback(() => {
     setOsOpen(true);
@@ -263,16 +279,18 @@ export function PortfolioSummonDock({
             write={
               write ? (
                 <OsWriteDock
-                  key={write.draftKey ?? 'write'}
+                  key="write"
                   placeholder={write.placeholder}
                   ariaLabel={write.ariaLabel}
                   disabled={write.disabled}
                   pending={write.pending}
+                  accessPending={write.accessPending}
                   error={write.error}
                   above={write.above}
                   accept={write.accept}
                   draftKey={write.draftKey}
                   onExpand={write.onExpand}
+                  onClearReply={write.onClearReply}
                   onSubmit={write.onSubmit}
                 />
               ) : undefined

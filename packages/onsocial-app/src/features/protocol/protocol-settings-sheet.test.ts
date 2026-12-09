@@ -65,6 +65,15 @@ describe('ProtocolSettingsSheet open lifecycle', () => {
     expect(settingsSrc).toContain('setLoadState(\'ready\')');
   });
 
+  it('uses AmountField for proposal bond money (mono seat)', () => {
+    expect(settingsSrc).toContain('Proposal bond (NEAR)');
+    expect(settingsSrc).toContain('<AmountField');
+    expect(settingsSrc).toContain('PROTOCOL_BOND_NEAR_INPUT_DECIMALS');
+    expect(settingsSrc).not.toMatch(
+      /Proposal bond \(NEAR\)[\s\S]*?inputMode="decimal"/
+    );
+  });
+
   it('seeds vote / bond / period from policy without network', () => {
     const policy: ProtocolDaoPolicy = {
       proposal_bond: '100000000000000000000000',

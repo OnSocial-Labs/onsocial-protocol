@@ -16,7 +16,6 @@ import {
   MultiplyIcon,
   OsFieldRemove,
   OsHugSheet,
-  SearchField,
   UserPlusIcon,
   osFieldBorderedClassName,
 } from '@onsocial/ui';
@@ -25,7 +24,12 @@ import {
   OsSheetAction,
   OsSheetActions,
 } from '@onsocial/ui';
+import {
+  CreateDisclosure,
+  CreateRevealPanel,
+} from '@/components/create/create-disclosure';
 import { AccountAvatar } from '@/components/profile/account-avatar';
+import { ProfileAccountMultiAddField } from '@/components/profile/profile-account-multi-add-field';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -37,23 +41,15 @@ import {
   clampAllowlistAllocation,
   isImplicitNearAccountId,
   parseAllowlistPaste,
+  splitAllowlistTypeIn,
 } from '@/features/scarces/collection-allowlist-parse';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
 import { fetchAllowlistAllocation } from '@/features/scarces/collections-data';
+import { probeNearAccountExists } from '@/hooks/use-near-account-status';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { accountIdsEqual } from '@/lib/account-match';
-import { viewAccount } from '@/lib/app-near-rpc';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
-import {
-  fetchDiscoverProfiles,
-  type DiscoverProfileSummary,
-} from '@/lib/discover-profiles';
 import { OsRowAction } from '@/lib/os-row-action';
-import {
-  PROFILE_SEARCH_MAX_QUERY_LENGTH,
-  PROFILE_SEARCH_MIN_QUERY_LENGTH,
-  normalizeProfileSearchQuery,
-} from '@/lib/profile-account-search';
 import { displayName, fallbackLabel } from '@/lib/profile-display';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
@@ -64,7 +60,6 @@ import {
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
 export const ALLOWLIST_SAVE_MAX = 100;
-const SEARCH_DEBOUNCE_MS = 220;
 const REMOVE_CONFIRM_MS = 4_000;
 const PASTE_PLACEHOLDER = allowlistPastePlaceholder();
 
@@ -180,6 +175,7 @@ function AllowlistAccountEditBody({
   );
 }
 
+/** Same existence probe as the account field lip. */
 async function namedAccountsMissingOnNear(
   accountIds: string[]
 ): Promise<string[]> {
@@ -189,8 +185,8 @@ async function namedAccountsMissingOnNear(
   await Promise.all(
     named.map(async (id) => {
       try {
-        const view = await viewAccount(id);
-        if (!view) missing.push(id);
+        const exists = await probeNearAccountExists(id);
+        if (!exists) missing.push(id);
       } catch {
         missing.push(id);
       }
@@ -225,6 +221,8 @@ function CollectionAllowlistSheet({
   earlyAccessActive?: boolean;
 }) {
   const pasteId = useId();
+  const pastePanelId = `${pasteId}-panel`;
+  const guildPanelId = useId();
   const editTitleId = useId();
   const { accountId: viewerId, getSigningWallet } = useAppWallet();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
@@ -236,12 +234,6 @@ function CollectionAllowlistSheet({
   /** accountId → mint cap (`0` = remove from chain allowlist). */
   const [allocations, setAllocations] = useState<Record<string, number>>({});
   const [faces, setFaces] = useState<Record<string, SelectedFace>>({});
-  const [query, setQuery] = useState('');
-  const [searchProfiles, setSearchProfiles] = useState<DiscoverProfileSummary[]>(
-    []
-  );
-  const [searchPending, setSearchPending] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
   const [guildOpen, setGuildOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -309,10 +301,6 @@ function CollectionAllowlistSheet({
       setMembers([]);
       setAllocations({});
       setFaces({});
-      setQuery('');
-      setSearchProfiles([]);
-      setSearchPending(false);
-      setSearchError(null);
       setGuildOpen(false);
       setPasteOpen(false);
       setPasteText('');
@@ -463,54 +451,6 @@ function CollectionAllowlistSheet({
       cancelled = true;
     };
   }, [open, selectedGuildId, creatorId]);
-
-  const normalizedQuery = normalizeProfileSearchQuery(query);
-  const searchActive =
-    normalizedQuery.length >= PROFILE_SEARCH_MIN_QUERY_LENGTH;
-
-  useEffect(() => {
-    if (!sheetOpen) return;
-    if (!searchActive) {
-      setSearchProfiles([]);
-      setSearchPending(false);
-      setSearchError(null);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setSearchPending(true);
-      setSearchError(null);
-      void fetchDiscoverProfiles(
-        normalizedQuery,
-        viewerId ?? null,
-        0,
-        controller.signal
-      )
-        .then((response) => {
-          setSearchProfiles(
-            response.profiles.filter(
-              (profile) => !accountIdsEqual(profile.accountId, creatorId)
-            )
-          );
-        })
-        .catch((cause) => {
-          if (controller.signal.aborted) return;
-          setSearchProfiles([]);
-          setSearchError(
-            cause instanceof Error ? cause.message : 'Search failed.'
-          );
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setSearchPending(false);
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [sheetOpen, searchActive, normalizedQuery, viewerId, creatorId]);
 
   const memberIds = useMemo(
     () => members.map((row) => row.memberId),
@@ -768,22 +708,26 @@ function CollectionAllowlistSheet({
     if (!undoAllocations) return;
     setAllocations(undoAllocations);
     setUndoAllocations(null);
-    setNote('Paste undone.');
+    setNote('Undone.');
   }, [undoAllocations]);
 
   const commitPasteText = useCallback(
-    async (raw: string) => {
+    async (raw: string, remainder = '') => {
       const parsed = parseAllowlistPaste(raw, maxPerWallet);
       if (
         parsed.entries.length === 0 &&
         parsed.invalid.length === 0 &&
         parsed.wrongNetwork.length === 0
       ) {
-        setNote('Paste one account per line to add.');
+        if (!remainder.trim()) {
+          setNote('Add an account to continue.');
+        }
+        setPasteText(remainder);
         return;
       }
 
       setPasteBusy(true);
+      setPasteText(remainder);
       try {
         const missing = await namedAccountsMissingOnNear(
           parsed.entries.map((entry) => entry.account_id)
@@ -865,7 +809,7 @@ function CollectionAllowlistSheet({
           parts.push('Nothing new to add.');
         }
 
-        setPasteText('');
+        setPasteText(remainder);
         setNote(parts.join(' '));
       } finally {
         setPasteBusy(false);
@@ -882,6 +826,22 @@ function CollectionAllowlistSheet({
       void commitPasteText(text);
     },
     [commitPasteText]
+  );
+
+  const handlePasteTypeIn = useCallback(
+    (next: string) => {
+      if (pasteBusy) {
+        setPasteText(next);
+        return;
+      }
+      const { committed, remainder } = splitAllowlistTypeIn(next);
+      if (!committed) {
+        setPasteText(remainder);
+        return;
+      }
+      void commitPasteText(committed, remainder);
+    },
+    [commitPasteText, pasteBusy]
   );
 
   const handlePasteBlur = useCallback(
@@ -916,7 +876,7 @@ function CollectionAllowlistSheet({
     }
 
     if (mergedEntries.length === 0) {
-      setNote('Search, pick guild members, or paste accounts.');
+      setNote('Add accounts first.');
       return;
     }
 
@@ -986,7 +946,6 @@ function CollectionAllowlistSheet({
     : onListCount > 0
       ? `${onListCount} on list · ${headerPhase}`
       : `Empty · ${headerPhase}`;
-  const showSources = !searchActive;
   const onListVisible = useMemo(
     () => recentAccounts.filter((id) => !isSelected(id)),
     [recentAccounts, isSelected]
@@ -1017,21 +976,19 @@ function CollectionAllowlistSheet({
       recentAccounts.some((id) => accountIdsEqual(id, accountId)),
     [recentAccounts]
   );
-  const visibleSearchProfiles = useMemo(
-    () =>
-      searchProfiles.filter(
-        (profile) =>
-          !isSelected(profile.accountId) && !isOnList(profile.accountId)
-      ),
-    [searchProfiles, isSelected, isOnList]
+  const addFromField = useCallback(
+    (
+      accountId: string,
+      face?: { name?: string | null; avatarUrl?: string | null }
+    ) => {
+      if (isSelected(accountId) || isOnList(accountId)) return false;
+      return upsertAccount(accountId, 1, face);
+    },
+    [isOnList, isSelected, upsertAccount]
   );
-  const searchHitsAlreadyOnList = useMemo(
-    () =>
-      searchProfiles.filter(
-        (profile) =>
-          !isSelected(profile.accountId) && isOnList(profile.accountId)
-      ).length,
-    [searchProfiles, isSelected, isOnList]
+  const fieldExcludeIds = useMemo(
+    () => [...selectedIds, ...recentAccounts],
+    [recentAccounts, selectedIds]
   );
 
   return (
@@ -1092,18 +1049,15 @@ function CollectionAllowlistSheet({
       }
     >
       <div className="collection-allowlist-sheet guild-add-member-sheet">
-        <SearchField
-          value={query}
-          onValueChange={(next) => {
-            setQuery(next);
-            setNote(null);
-          }}
-          placeholder="Search to add"
-          maxLength={PROFILE_SEARCH_MAX_QUERY_LENGTH}
-          clearAriaLabel="Clear profile search"
-          ariaLabel="Search profiles to add to the allowlist"
-          chrome="sheet"
-          className="collection-allowlist-search"
+        <ProfileAccountMultiAddField
+          active={sheetOpen}
+          id="collection-allowlist-account"
+          excludeAccountIds={fieldExcludeIds}
+          blockedAccountIds={[creatorId]}
+          viewerAccountId={viewerId}
+          disabled={pending || pasteBusy}
+          atCap={selectedCount >= ALLOWLIST_SAVE_MAX}
+          onAdd={addFromField}
         />
 
         {selectedFaces.length > 0 ? (
@@ -1178,75 +1132,7 @@ function CollectionAllowlistSheet({
           </div>
         ) : null}
 
-        {searchActive ? (
-          <div className="collection-allowlist-section">
-            {searchPending && searchProfiles.length === 0 ? (
-              <p className="guild-add-member-hint">Searching…</p>
-            ) : null}
-            {searchError ? (
-              <p className="guild-form-error" role="alert">
-                {searchError}
-              </p>
-            ) : null}
-            {!searchPending &&
-            searchProfiles.length === 0 &&
-            !searchError ? (
-              <p className="guild-add-member-hint">No profiles found.</p>
-            ) : null}
-            {!searchPending &&
-            searchProfiles.length > 0 &&
-            visibleSearchProfiles.length === 0 &&
-            !searchError ? (
-              <p className="guild-add-member-hint">
-                {searchHitsAlreadyOnList > 0
-                  ? 'Already on the list — edit from On list below.'
-                  : 'Added — keep typing to find more.'}
-              </p>
-            ) : null}
-            {visibleSearchProfiles.length > 0 ? (
-              <div
-                className="standing-list guild-add-member-results"
-                role="listbox"
-                aria-label="Search results"
-                aria-multiselectable
-              >
-                {visibleSearchProfiles.map((profile, index) => {
-                  return (
-                    <div key={profile.accountId}>
-                      {index > 0 ? <Divider variant="item" /> : null}
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={false}
-                        className="guild-add-member-result os-disabled-ink"
-                        disabled={pending || pasteBusy}
-                        onClick={() =>
-                          toggleAccount(profile.accountId, {
-                            name: profile.name,
-                            avatarUrl: profile.avatarUrl,
-                          })
-                        }
-                      >
-                        <StandingIdentity
-                          accountId={profile.accountId}
-                          profileName={profile.name}
-                          avatarUrl={profile.avatarUrl}
-                        />
-                        <UserPlusIcon
-                          aria-hidden
-                          className="collection-allowlist-row-add"
-                        />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {showSources ? (
-          <div className="collection-allowlist-sources">
+        <div className="collection-allowlist-sources">
             {onListVisible.length > 0 ? (
               <div className="collection-allowlist-section">
                 <p className="collection-allowlist-section-label">
@@ -1311,139 +1197,133 @@ function CollectionAllowlistSheet({
 
             {guilds.length > 0 ? (
               <div className="collection-allowlist-section">
-                <button
-                  type="button"
-                  className="collection-allowlist-text-btn os-disabled-ink"
+                <CreateDisclosure
+                  open={guildOpen}
+                  label="From a guild"
+                  controlsId={guildPanelId}
                   disabled={pending || pasteBusy}
-                  aria-expanded={guildOpen}
                   onClick={() => setGuildOpen((value) => !value)}
-                >
-                  {guildOpen ? 'Hide guilds' : 'From a guild'}
-                </button>
-                {guildOpen ? (
-                  <>
-                    <div className="collection-allowlist-guilds">
-                      {guilds.map((guild) => (
-                        <button
-                          key={guild.groupId}
-                          type="button"
-                          className={`os-surface-chip${
-                            selectedGuildId === guild.groupId
-                              ? ' is-selected'
-                              : ''
-                          }`}
-                          disabled={pending || pasteBusy}
-                          onClick={() => {
-                            setSelectedGuildId(guild.groupId);
-                            setNote(null);
-                          }}
-                        >
-                          {guild.name}
-                        </button>
-                      ))}
-                    </div>
-                    {selectedGuildId ? (
-                      <div className="collection-allowlist-section">
-                        <div className="collection-allowlist-members-head">
-                          <p className="collection-allowlist-section-label">
-                            {selectedGuild?.name ?? 'Members'}
-                          </p>
-                          {members.length > 0 ? (
-                            <button
-                              type="button"
-                              className="collection-allowlist-text-btn os-disabled-ink"
-                              disabled={pending || pasteBusy}
-                              onClick={selectAllVisible}
-                            >
-                              All
-                            </button>
-                          ) : null}
-                        </div>
-                        {membersLoading ? (
-                          <p className="guild-add-member-hint">
-                            Loading members…
-                          </p>
-                        ) : members.length === 0 ? (
-                          <p className="guild-add-member-hint">
-                            No other members in this guild.
-                          </p>
-                        ) : members.every((row) => isSelected(row.memberId)) ? (
-                          <p className="guild-add-member-hint">
-                            All members added — remove from Selected to undo.
-                          </p>
-                        ) : (
-                          <div
-                            className="standing-list guild-add-member-results"
-                            role="listbox"
-                            aria-label="Guild members"
-                            aria-multiselectable
+                />
+                <CreateRevealPanel open={guildOpen} id={guildPanelId}>
+                  <div className="collection-allowlist-guilds">
+                    {guilds.map((guild) => (
+                      <button
+                        key={guild.groupId}
+                        type="button"
+                        className={`os-surface-chip${
+                          selectedGuildId === guild.groupId
+                            ? ' is-selected'
+                            : ''
+                        }`}
+                        disabled={pending || pasteBusy}
+                        onClick={() => {
+                          setSelectedGuildId(guild.groupId);
+                          setNote(null);
+                        }}
+                      >
+                        {guild.name}
+                      </button>
+                    ))}
+                  </div>
+                  {selectedGuildId ? (
+                    <div className="collection-allowlist-section">
+                      <div className="collection-allowlist-members-head">
+                        <p className="collection-allowlist-section-label">
+                          {selectedGuild?.name ?? 'Members'}
+                        </p>
+                        {members.length > 0 ? (
+                          <button
+                            type="button"
+                            className="collection-allowlist-text-btn os-disabled-ink"
+                            disabled={pending || pasteBusy}
+                            onClick={selectAllVisible}
                           >
-                            {members
-                              .filter((row) => !isSelected(row.memberId))
-                              .map((row, index) => {
-                                const profile = profiles[row.memberId];
-                                return (
-                                  <div key={row.memberId}>
-                                    {index > 0 ? (
-                                      <Divider variant="item" />
-                                    ) : null}
-                                    <button
-                                      type="button"
-                                      role="option"
-                                      aria-selected={false}
-                                      className="guild-add-member-result os-disabled-ink"
-                                      disabled={pending || pasteBusy}
-                                      onClick={() =>
-                                        toggleAccount(row.memberId, {
-                                          name: profile?.displayName,
-                                          avatarUrl: profile?.avatarUrl,
-                                        })
-                                      }
-                                    >
-                                      <StandingIdentity
-                                        accountId={row.memberId}
-                                        profileName={profile?.displayName}
-                                        avatarUrl={profile?.avatarUrl}
-                                      />
-                                      <UserPlusIcon
-                                        aria-hidden
-                                        className="collection-allowlist-row-add"
-                                      />
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                          </div>
-                        )}
+                            All
+                          </button>
+                        ) : null}
                       </div>
-                    ) : null}
-                  </>
-                ) : null}
+                      {membersLoading ? (
+                        <p className="guild-add-member-hint">
+                          Loading members…
+                        </p>
+                      ) : members.length === 0 ? (
+                        <p className="guild-add-member-hint">
+                          No other members in this guild.
+                        </p>
+                      ) : members.every((row) => isSelected(row.memberId)) ? (
+                        <p className="guild-add-member-hint">
+                          All members added — remove from Selected to undo.
+                        </p>
+                      ) : (
+                        <div
+                          className="standing-list guild-add-member-results"
+                          role="listbox"
+                          aria-label="Guild members"
+                          aria-multiselectable
+                        >
+                          {members
+                            .filter((row) => !isSelected(row.memberId))
+                            .map((row, index) => {
+                              const profile = profiles[row.memberId];
+                              return (
+                                <div key={row.memberId}>
+                                  {index > 0 ? (
+                                    <Divider variant="item" />
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    role="option"
+                                    aria-selected={false}
+                                    className="guild-add-member-result os-disabled-ink"
+                                    disabled={pending || pasteBusy}
+                                    onClick={() =>
+                                      toggleAccount(row.memberId, {
+                                        name: profile?.displayName,
+                                        avatarUrl: profile?.avatarUrl,
+                                      })
+                                    }
+                                  >
+                                    <StandingIdentity
+                                      accountId={row.memberId}
+                                      profileName={profile?.displayName}
+                                      avatarUrl={profile?.avatarUrl}
+                                    />
+                                    <UserPlusIcon
+                                      aria-hidden
+                                      className="collection-allowlist-row-add"
+                                    />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </CreateRevealPanel>
               </div>
             ) : null}
 
             <div className="collection-allowlist-section">
-              <button
-                type="button"
-                className="collection-allowlist-text-btn os-disabled-ink"
+              <CreateDisclosure
+                open={pasteOpen}
+                label="Add many"
+                controlsId={pastePanelId}
                 disabled={pending || pasteBusy}
-                aria-expanded={pasteOpen}
                 onClick={() => setPasteOpen((value) => !value)}
-              >
-                {pasteOpen ? 'Hide paste' : 'Paste accounts'}
-              </button>
-              {pasteOpen ? (
+              />
+              <CreateRevealPanel open={pasteOpen} id={pastePanelId}>
                 <div className="collection-allowlist-field">
                   <label htmlFor={pasteId}>
                     <textarea
                       id={pasteId}
                       className={osFieldBorderedClassName}
                       value={pasteText}
-                      onChange={(event) => setPasteText(event.target.value)}
+                      onChange={(event) => handlePasteTypeIn(event.target.value)}
                       onPaste={handlePasteClipboard}
                       onBlur={handlePasteBlur}
                       placeholder={PASTE_PLACEHOLDER}
-                      rows={2}
+                      rows={3}
                       disabled={pending || pasteBusy}
                     />
                   </label>
@@ -1452,10 +1332,9 @@ function CollectionAllowlistSheet({
                     <p className="guild-add-member-hint">Checking accounts…</p>
                   ) : null}
                 </div>
-              ) : null}
+              </CreateRevealPanel>
             </div>
-          </div>
-        ) : null}
+        </div>
       </div>
     </OsHugSheet>
 
@@ -1506,7 +1385,7 @@ function CollectionAllowlistSheet({
 }
 
 /**
- * Post-create allowlist — search profiles, pick guild members, or paste.
+ * Post-create allowlist — account field, guild fold, or add-many fold.
  * Export the sheet for create-drop draft mode (`onApply`).
  */
 export { CollectionAllowlistSheet };

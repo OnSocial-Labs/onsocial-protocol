@@ -76,6 +76,19 @@ describe('DROP_TEMPLATES', () => {
     expect(coupon?.hint.toLowerCase()).not.toContain('when the offer does');
   });
 
+  it('art hint covers one vs set and generate; audio omits product names', () => {
+    const art = DROP_TEMPLATES.find((t) => t.id === 'art');
+    const audio = DROP_TEMPLATES.find((t) => t.id === 'audio');
+    expect(art?.hint).toMatch(/One shared image/);
+    expect(art?.hint).toMatch(/Generate layers/);
+    expect(art?.hint).toMatch(/same-size transparent PNG\/WebP/);
+    expect(audio?.hint).toContain('Fans play in the app');
+    for (const template of DROP_TEMPLATES) {
+      expect(template.hint).not.toMatch(/OnSocial/i);
+      expect(template.tagline).not.toMatch(/OnSocial/i);
+    }
+  });
+
   it('tickets require an event end, not sale close', () => {
     const ticket = DROP_TEMPLATES.find((t) => t.id === 'ticket');
     expect(ticket?.requiresEventEnd).toBe(true);
