@@ -10,14 +10,11 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  CheckIcon,
   ChevronLeftIcon,
   Divider,
-  OsIconAction,
   OsSheetAction,
   OsSheetActions,
   OsSheetFooter,
-  ShareIcon,
 } from '@onsocial/ui';
 import { usePathname } from 'next/navigation';
 import { OsSlideOverScreen } from '@/components/app/os-slide-over-screen';
@@ -28,7 +25,6 @@ import {
   ArticleReadFooter,
 } from '@/components/portfolio/article-read-screen';
 import { ArticleReadProgress } from '@/components/portfolio/article-read-progress';
-import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useRegisterImmersiveChromeQuiet } from '@/contexts/dock-chrome-context';
 import { useOsDropSheetOpen } from '@/hooks/use-os-drop-sheet-open';
@@ -69,7 +65,6 @@ import { accountIdsEqual } from '@/lib/account-match';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { bookReaderSharePath } from '@/lib/portfolio-holdings';
 import { displayName } from '@/lib/profile-display';
-import { shareUrl } from '@/lib/share-url';
 import {
   formatWritingShelfTimestamp,
   postTimestampIso,
@@ -372,66 +367,6 @@ export function WritingReadDocument({
   );
 }
 
-function absoluteBookUrl(path: string): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    return new URL(path, window.location.origin).toString();
-  } catch {
-    return '';
-  }
-}
-
-/** Header share. Sends this book's page, including `t` when a copy is known. */
-function BookReaderShareAction({
-  open,
-  title,
-  path,
-}: {
-  open: boolean;
-  title: string;
-  path: string;
-}) {
-  const { setTxResult } = useAppTransactionFeedback();
-  const [copied, setCopied] = useState(false);
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (!open) setCopied(false);
-  }
-  const name = title.trim() || 'this book';
-
-  return (
-    <OsIconAction
-      ariaLabel={copied ? 'Link copied' : 'Share this book'}
-      title={copied ? 'Link copied' : 'Share'}
-      onClick={() => {
-        const url = absoluteBookUrl(path);
-        if (!url) return;
-        void (async () => {
-          const result = await shareUrl({
-            url,
-            title: title.trim() || 'Book',
-            text: `Read “${name}” on OnSocial`,
-          });
-          if (result === 'copied') {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1600);
-            return;
-          }
-          if (result === 'failed') {
-            setTxResult({
-              type: 'error',
-              msg: 'Couldn’t share this book.',
-            });
-          }
-        })();
-      }}
-    >
-      {copied ? <CheckIcon aria-hidden /> : <ShareIcon aria-hidden />}
-    </OsIconAction>
-  );
-}
-
 /**
  * Writing reader — OS phone-card page scroll (body scroller, not a nested
  * text viewport). Jacket sticks at the top; post icons use the OS screen
@@ -672,6 +607,7 @@ export function WritingReadSheet({
       <ArticleReadFooter
         post={essay}
         onReply={ownsLocalThread ? () => setLocalThreadOpen(true) : undefined}
+        sharePath={sharePath}
       />
     ) : null;
   const postFooter = footer != null && !connectLocked ? footer : articleFooter;
@@ -729,18 +665,7 @@ export function WritingReadSheet({
       immersiveHeader
       closeAriaLabel="Back from article"
       closeIcon={<ChevronLeftIcon className="glass-sheet-close-icon" />}
-      actions={
-        <>
-          {readerCatchUp.chip}
-          {sharePath ? (
-            <BookReaderShareAction
-              open={open}
-              title={dialogName}
-              path={sharePath}
-            />
-          ) : null}
-        </>
-      }
+      actions={readerCatchUp.chip}
       zIndex={faceZ}
       keepDock={parked || writePinned || replyOpen || dropSheetOpen}
       scrollRootRef={scrollRootRef}

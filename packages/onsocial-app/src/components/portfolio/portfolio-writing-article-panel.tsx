@@ -97,6 +97,7 @@ export function PortfolioWritingArticleActions({
   className,
   onReply,
   shareExtras,
+  sharePath,
 }: {
   post: PostRow;
   className?: string;
@@ -104,6 +105,11 @@ export function PortfolioWritingArticleActions({
   onReply?: () => void;
   /** Feed — quote / repost / amplify live in Share. */
   shareExtras?: ActionDrawerItem[];
+  /**
+   * Book / held-copy path (e.g. `/collection/id?t=`). When set, footer Share
+   * sends this URL instead of the essay permalink — keeps Share out of the header.
+   */
+  sharePath?: string | null;
 }) {
   const actionZ = postLayerOverlayZ(usePostLayerOwnerZ()).sheet;
   const article = parseArticleSnapshot(post.value);
@@ -136,13 +142,17 @@ export function PortfolioWritingArticleActions({
   const extras = shareExtras ?? [];
 
   const shareArticle = () => {
-    const url = absoluteArticleUrl(articleHref);
+    const bookPath = sharePath?.trim();
+    const url = bookPath
+      ? absoluteArticleUrl(bookPath)
+      : absoluteArticleUrl(articleHref);
     if (!url) return;
+    const label = article?.title ?? (bookPath ? 'this book' : 'this article');
     void (async () => {
       const result = await shareUrl({
         url,
-        title: article?.title ?? 'Article',
-        text: `Read “${article?.title ?? 'this article'}” on OnSocial`,
+        title: article?.title ?? (bookPath ? 'Book' : 'Article'),
+        text: `Read “${label}” on OnSocial`,
       });
       if (result === 'copied') {
         setShareCopied(true);
@@ -152,7 +162,9 @@ export function PortfolioWritingArticleActions({
       if (result === 'failed') {
         setTxResult({
           type: 'error',
-          msg: 'Couldn’t share this article.',
+          msg: bookPath
+            ? 'Couldn’t share this book.'
+            : 'Couldn’t share this article.',
         });
       }
     })();

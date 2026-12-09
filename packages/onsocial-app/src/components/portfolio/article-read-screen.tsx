@@ -235,6 +235,8 @@ export type ArticleReadFooterProps = {
   commerce?: ReactNode;
   onReply?: () => void;
   shareExtras?: ActionDrawerItem[];
+  /** Book / held-copy path — footer Share uses this instead of the essay URL. */
+  sharePath?: string | null;
   /** Feed post controls. Omit for the Writing like / save / reply / share row. */
   footer?: ReactNode;
   /** Book / issue pages. Replaces the essay and keeps this overlay's footer. */
@@ -274,6 +276,7 @@ export function ArticleReadFooter({
   commerce,
   onReply,
   shareExtras,
+  sharePath,
 }: ArticleReadFooterProps & {
   post: PortfolioWritingArticlePanelProps['post'];
 }) {
@@ -288,6 +291,7 @@ export function ArticleReadFooter({
         post={post}
         onReply={onReply}
         shareExtras={shareExtras}
+        sharePath={sharePath}
       />
     </div>
   );

@@ -300,7 +300,8 @@ for (const viewport of VIEWPORTS) {
           dropRoot.evaluate((el) => getComputedStyle(el).visibility)
         )
         .toBe('visible');
-      await expect(page).toHaveURL(/\/market\/?/);
+      // Drop may own the URL (no Market history pin). Cover paint is the lock.
+      await expect(page).toHaveURL(/\/collection\/night-essay/);
     });
 
     test('escape on the vault keeps the parked drop', async ({ page }) => {

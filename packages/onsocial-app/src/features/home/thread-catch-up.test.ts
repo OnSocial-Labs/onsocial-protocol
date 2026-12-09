@@ -30,6 +30,7 @@ import {
   citeNeedsPaging,
   expandRepliesToTarget,
   isCatchUpEligibleRoot,
+  isPieceSummaryPayload,
   readCatchUpBullets,
   requestThreadSummary,
   type CatchUpSummaryScope,
@@ -360,6 +361,89 @@ describe('catch up visibility', () => {
         postId: 'root-post',
         scope: 'piece',
       });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps piece payloads writing-only', () => {
+    expect(
+      isPieceSummaryPayload({
+        postId: 'root-post',
+        replyCount: 0,
+        bullets: [
+          {
+            text: 'The essay argues for a Friday ship.',
+            replyId: 'root-post',
+            author: 'alice.near',
+          },
+        ],
+      })
+    ).toBe(true);
+    expect(
+      isPieceSummaryPayload({
+        postId: 'root-post',
+        replyCount: 2,
+        bullets: [
+          {
+            text: 'The essay argues for a Friday ship.',
+            replyId: 'root-post',
+            author: 'alice.near',
+          },
+        ],
+      })
+    ).toBe(false);
+    expect(
+      isPieceSummaryPayload({
+        postId: 'root-post',
+        replyCount: 0,
+        bullets: [
+          {
+            text: 'Green greets the thread with hi.',
+            replyId: 'reply-1',
+            author: 'bob.near',
+          },
+        ],
+      })
+    ).toBe(false);
+  });
+
+  it('rejects a thread-shaped body when asking for piece scope', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            replyCount: 2,
+            bullets: [
+              {
+                text: 'Test shares a fairy tale.',
+                replyId: 'root-post',
+                author: 'alice.near',
+              },
+              {
+                text: 'Green greets the thread with hi.',
+                replyId: 'reply-1',
+                author: 'bob.near',
+              },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(
+        requestThreadSummary(
+          'alice.near',
+          'root-post',
+          new AbortController().signal,
+          null,
+          'piece'
+        )
+      ).resolves.toEqual({ ok: false });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -709,7 +793,7 @@ describe('ThreadCatchUpPanel', () => {
     });
   });
 
-  it('renders at most three bullets with an avatar, name, and cite chip', () => {
+  it('renders at most three bullets with an avatar, name, and @id', () => {
     const onCite = vi.fn();
     const { container } = render(
       createElement(ThreadCatchUpPanel, {
@@ -835,7 +919,7 @@ describe('ThreadCatchUpPanel', () => {
     expect(screen.getByRole('button', { hidden: true })).toBeTruthy();
   });
 
-  it('keeps cite chrome intact for ready bullets', () => {
+  it('cites from the whole takeaway row; @id stays plain text', () => {
     const onCite = vi.fn();
     const { container } = render(
       createElement(ThreadCatchUpPanel, {
@@ -859,24 +943,34 @@ describe('ThreadCatchUpPanel', () => {
       })
     );
     expect(catchUpCoverageLabel(1)).toBe('from 1 reply');
-    const point = screen.getByText('They agreed to ship Friday.').closest('li');
+    const cite = screen.getByRole('button', {
+      name: 'Open reply from @bob.near',
+    });
+    expect(cite.className).toContain('thread-catch-up-cite');
+    const point = cite.closest('li');
     expect(point?.querySelector('.profile-avatar')).toBeTruthy();
     expect(
       point?.querySelector('.profile-avatar img')?.getAttribute('alt')
     ).toBe('');
-    expect(point?.textContent?.startsWith('Robert')).toBe(true);
-    const byline = point?.querySelector('.thread-catch-up-byline');
-    const cite = screen.getByRole('button', { name: '@bob.near' });
-    const sentence = point?.querySelector('.thread-catch-up-text');
-    expect(byline?.contains(screen.getByText('Robert'))).toBe(true);
-    expect(byline?.contains(cite)).toBe(true);
+    expect(cite.textContent?.startsWith('Robert')).toBe(true);
+    const byline = cite.querySelector('.thread-catch-up-byline');
+    const author = cite.querySelector('.post-identity-handle');
+    const name = cite.querySelector('.post-identity-name');
+    const sentence = cite.querySelector('.thread-catch-up-text');
+    expect(byline?.querySelector('.post-identity-inline-cluster')).toBeTruthy();
+    expect(name?.textContent).toBe('Robert');
+    expect(name?.tagName).toBe('SPAN');
+    expect(author?.textContent).toBe('@bob.near');
+    expect(author?.tagName).toBe('SPAN');
+    expect(cite.querySelector('a.post-identity-name')).toBeNull();
+    expect(cite.querySelector('a.post-identity-handle')).toBeNull();
+    expect(
+      container.querySelector('.os-surface-chip.thread-catch-up-author')
+    ).toBeNull();
     expect(sentence?.textContent).toBe('They agreed to ship Friday.');
     expect(byline?.nextElementSibling).toBe(sentence);
-    expect(sentence?.contains(cite)).toBe(false);
-    expect(
-      container.querySelector('.thread-catch-up-author')?.className
-    ).toContain('thread-catch-up-author');
-    fireEvent.click(screen.getByRole('button', { name: '@bob.near' }));
+    expect(sentence?.contains(author)).toBe(false);
+    fireEvent.click(cite);
     expect(onCite).toHaveBeenCalledWith({
       text: 'They agreed to ship Friday.',
       replyId: 'r1',

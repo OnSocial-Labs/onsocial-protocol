@@ -21,7 +21,7 @@ export const COMPOSE_CRAFT_FAN_MODES: Record<
   composer: ['clarify', 'sharpen', 'tighten'],
 };
 
-/** Shared craft plate — bloom beside Stars; exclusive chrome hides the row. */
+/** Craft chips beside Stars — bloom without a plate; exclusive chrome hides the row. */
 export function ComposeCraftFan({
   id,
   placement,

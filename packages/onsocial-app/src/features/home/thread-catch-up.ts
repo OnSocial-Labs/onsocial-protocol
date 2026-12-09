@@ -304,6 +304,21 @@ export function readCatchUpBullets(
   return parsed;
 }
 
+/**
+ * Reader piece must stay writing-only. A thread-shaped payload means the
+ * gateway ignored `scope: "piece"` (or cited a reply) — reject it.
+ */
+export function isPieceSummaryPayload(input: {
+  postId: string;
+  bullets: readonly ThreadCatchUpBullet[];
+  replyCount: number | null;
+}): boolean {
+  if (input.replyCount != null && input.replyCount > 0) return false;
+  const rootId = input.postId.trim();
+  if (!rootId || input.bullets.length === 0) return false;
+  return input.bullets.every((bullet) => bullet.replyId === rootId);
+}
+
 type ReplyCursor = ReturnType<typeof replyLoadMoreCursor>;
 
 /**
@@ -394,5 +409,12 @@ export async function requestThreadSummary(
   }
   const bullets = readCatchUpBullets(body);
   if (!bullets) return { ok: false };
-  return { ok: true, bullets, replyCount: readCatchUpReplyCount(body) };
+  const replyCount = readCatchUpReplyCount(body);
+  if (
+    scope === 'piece' &&
+    !isPieceSummaryPayload({ postId, bullets, replyCount })
+  ) {
+    return { ok: false };
+  }
+  return { ok: true, bullets, replyCount };
 }

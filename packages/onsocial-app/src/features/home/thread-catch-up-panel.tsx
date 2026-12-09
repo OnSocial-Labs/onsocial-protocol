@@ -63,9 +63,12 @@ export type ThreadCatchUpPhase = 'loading' | 'ready';
 export function CatchUpBulletText({
   text,
   profiles,
+  /** Inside a cite `<button>` row — use link role so peeks stay valid HTML. */
+  mentionAs = 'button',
 }: {
   text: string;
   profiles?: Readonly<Record<string, ThreadCatchUpProfile | undefined>>;
+  mentionAs?: 'button' | 'link';
 }) {
   const { openPersonPeek } = usePersonPeek();
   return (
@@ -75,19 +78,38 @@ export function CatchUpBulletText({
           const accountId = segment.accountId.trim() || segment.value.slice(1);
           const profile = profiles?.[accountId];
           const label = displayName(accountId, profile?.displayName);
+          const openPeek = (event: { stopPropagation: () => void }) => {
+            event.stopPropagation();
+            openPersonPeek({
+              accountId,
+              name: profile?.displayName,
+              avatarUrl: profile?.avatarUrl,
+            });
+          };
+          if (mentionAs === 'link') {
+            return (
+              <span
+                key={`m-${index}`}
+                role="link"
+                tabIndex={0}
+                className="os-mention"
+                onClick={openPeek}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  openPeek(event);
+                }}
+              >
+                {label}
+              </span>
+            );
+          }
           return (
             <button
               key={`m-${index}`}
               type="button"
               className="os-mention"
-              onClick={(event) => {
-                event.stopPropagation();
-                openPersonPeek({
-                  accountId,
-                  name: profile?.displayName,
-                  avatarUrl: profile?.avatarUrl,
-                });
-              }}
+              onClick={openPeek}
             >
               {label}
             </button>
@@ -515,45 +537,86 @@ export function ThreadCatchUpPanel({
                       );
                     }
                     const pending = pendingReplyId === bullet.replyId;
+                    const canCite = Boolean(onCite) && !pending;
                     const profile = profiles?.[bullet.author];
                     const name = displayName(
                       bullet.author,
                       profile?.displayName
                     );
-                    return (
-                      <li
-                        key={`${bullet.replyId}:${bullet.text}`}
-                        className="thread-catch-up-item"
-                      >
+                    const citeLabel = pending
+                      ? 'Opening reply'
+                      : `Open reply from @${bullet.author}`;
+                    const handleLabel = `@${bullet.author}`;
+                    const body = (
+                      <>
                         <span className="thread-catch-up-byline">
                           <ProfileAvatar
                             size="sm"
                             src={profile?.avatarUrl ?? null}
                             fallbackInitial={name}
                           />
-                          <span className="thread-catch-up-identity">
-                            <span className="thread-catch-up-name">{name}</span>
-                            <button
-                              type="button"
-                              className="os-surface-chip thread-catch-up-author"
-                              disabled={pending || !onCite}
-                              aria-busy={pending || undefined}
-                              onClick={() => onCite?.(bullet)}
-                            >
-                              {pending ? (
-                                <PulsingDots size="sm" label="Opening reply" />
-                              ) : (
-                                `@${bullet.author}`
-                              )}
-                            </button>
+                          <span className="post-identity-inline-cluster">
+                            <span className="post-identity-name-cluster">
+                              <span className="post-identity-name-wrap">
+                                <span
+                                  className="post-identity-name"
+                                  title={name}
+                                >
+                                  {name}
+                                </span>
+                              </span>
+                            </span>
+                            {pending ? (
+                              <PulsingDots size="sm" label="Opening reply" />
+                            ) : (
+                              <span
+                                className="post-identity-handle"
+                                title={handleLabel}
+                              >
+                                {handleLabel}
+                              </span>
+                            )}
                           </span>
                         </span>
                         <span className="thread-catch-up-text">
                           <CatchUpBulletText
                             text={bullet.text}
                             profiles={profiles}
+                            mentionAs={onCite ? 'link' : 'button'}
                           />
                         </span>
+                      </>
+                    );
+                    if (!onCite) {
+                      return (
+                        <li
+                          key={`${bullet.replyId}:${bullet.text}`}
+                          className="thread-catch-up-item"
+                        >
+                          {body}
+                        </li>
+                      );
+                    }
+                    return (
+                      <li
+                        key={`${bullet.replyId}:${bullet.text}`}
+                        className="thread-catch-up-item"
+                      >
+                        <button
+                          type="button"
+                          className={`thread-catch-up-cite${
+                            pending ? ' is-pending' : ''
+                          }`}
+                          disabled={pending}
+                          aria-busy={pending || undefined}
+                          aria-label={citeLabel}
+                          onClick={() => {
+                            if (!canCite) return;
+                            onCite(bullet);
+                          }}
+                        >
+                          {body}
+                        </button>
                       </li>
                     );
                   })}

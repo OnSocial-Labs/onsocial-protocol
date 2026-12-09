@@ -2595,6 +2595,10 @@ button.market-listing-title-link {
  * like hug drawers — stock OsIconAction / --fg-rgb, including hover + focus.
  * Immersive cover discs are scoped to the host screen’s own header (see
  * above) so portaled slides don’t inherit white/scrim from album/play pages.
+ *
+ * Never paint the square hit box — :not(.is-elevated) was beating the
+ * reader/media disc rules and flashing a rounded-square wash on Back.
+ * Hover wash stays on the circular ::before only.
  */
 .os-app-screen[data-immersive-header='true']
   > .os-app-screen-column
@@ -2604,8 +2608,21 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header:not(.is-elevated)
   .glass-sheet-icon-action:focus-visible {
-  background: var(--app-scrim-media-hover);
+  background: transparent;
+  box-shadow: none;
+  outline: none;
   color: rgb(255 255 255 / 1);
+}
+
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header:not(.is-elevated)
+  .glass-sheet-icon-action:hover::before,
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header:not(.is-elevated)
+  .glass-sheet-icon-action:focus-visible::before {
+  background: var(--app-scrim-media-hover);
 }
 
 /*
@@ -40004,11 +40021,12 @@ a.os-surface-row,
     display: none;
   }
 
+  /* Flush with the thread / reader — no solid plate (title + bullets frame it). */
   .thread-catch-up-panel {
     margin: 0 0 var(--os-gutter, 0.75rem);
     touch-action: pan-y;
     border-radius: 0.9rem;
-    background: var(--glass-surface-solid, var(--surface-solid));
+    background: transparent;
     color: rgb(var(--fg-rgb));
   }
 
@@ -40081,6 +40099,37 @@ a.os-surface-row,
     line-height: 1.45;
   }
 
+  /* Thread cite — whole takeaway row opens the reply (feed row hover). */
+  .thread-catch-up-cite {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--os-media-copy-gap, 0.55rem);
+    box-sizing: border-box;
+    width: calc(100% + 0.5rem);
+    margin: 0 -0.25rem;
+    padding: 0.35rem 0.25rem;
+    border: 0;
+    border-radius: 0.65rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .thread-catch-up-cite:hover,
+  .thread-catch-up-cite:focus-visible {
+    outline: none;
+    background: var(--os-surface-row-hover);
+  }
+
+  .thread-catch-up-cite.is-pending,
+  .thread-catch-up-cite:disabled {
+    cursor: progress;
+  }
+
   .thread-catch-up-item--piece {
     display: flex;
     flex-direction: row;
@@ -40104,6 +40153,7 @@ a.os-surface-row,
     pointer-events: none;
   }
 
+  /* sm avatar + post identity type; whole cite opens the reply. */
   .thread-catch-up-byline {
     display: flex;
     align-items: center;
@@ -40114,43 +40164,14 @@ a.os-surface-row,
     max-width: 100%;
   }
 
-  /* Name then @id, same hug as a reply row's inline cluster. */
-  .thread-catch-up-identity {
-    display: flex;
-    align-items: center;
+  .thread-catch-up-byline > .post-identity-inline-cluster {
     flex: 1 1 auto;
-    flex-wrap: nowrap;
-    gap: 0.28em;
     min-width: 0;
-    max-width: 100%;
-  }
-
-  .thread-catch-up-name {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
   }
 
   .thread-catch-up-text {
     min-width: 0;
     max-width: 100%;
-  }
-
-  .thread-catch-up-panel .thread-catch-up-author.os-surface-chip {
-    display: block;
-    flex: 0 1 auto;
-    box-sizing: border-box;
-    min-width: 0;
-    max-width: 100%;
-    min-height: 1.5rem;
-    padding-block: 0;
-    line-height: 1.5rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .thread-catch-up-trust {
@@ -43069,8 +43090,9 @@ a.os-surface-row,
 }
 
 /*
- * Craft fan — one opaque plate beside Stars. Absolute on both surfaces so
- * open never reflows the tool row (exclusive chrome only fades seats).
+ * Craft fan — bare labels beside Stars (hover wash on chips only). Absolute
+ * on both surfaces so open never reflows the tool row (exclusive chrome
+ * only fades seats).
  */
 .compose-craft-fan {
   z-index: 6;
@@ -43082,7 +43104,7 @@ a.os-surface-row,
   padding: 0.12rem;
   border: 0;
   border-radius: 999px;
-  background: rgb(var(--bg-rgb));
+  background: transparent;
   pointer-events: auto;
 }
 
@@ -43158,7 +43180,7 @@ a.os-surface-row,
     background 160ms ease;
 }
 
-/* Quiet ink wash on the shared plate — no see-through between labels. */
+/* Quiet ink wash on the chip — plate stays clear. */
 .compose-craft-fan-item:hover,
 .compose-craft-fan-item:focus-visible {
   outline: none;

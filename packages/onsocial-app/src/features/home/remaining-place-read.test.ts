@@ -143,16 +143,22 @@ describe('remaining place reads', () => {
     );
   });
 
-  it('keeps folio book share in the header and passes the held copy', () => {
+  it('puts folio book share in the footer with the held copy, not the header', () => {
     const sheet = src('../scarces/scarce-writing-read-sheet.tsx');
+    const panel = src(
+      '../../components/portfolio/portfolio-writing-article-panel.tsx'
+    );
     const layer = src('post-thread-layer.tsx');
     const row = readFileSync(
       join(here, '../collectibles/collectibles-holding-row.tsx'),
       'utf8'
     );
     expect(sheet).toContain('ArticleReadFooter');
-    expect(sheet).toContain('BookReaderShareAction');
+    expect(sheet).toContain('sharePath={sharePath}');
     expect(sheet).toContain('bookReaderSharePath');
+    expect(sheet).not.toContain('BookReaderShareAction');
+    expect(sheet).not.toContain('Share this book');
+    expect(panel).toContain('sharePath?: string | null');
     expect(sheet).toContain('useArticleReaderCatchUp');
     expect(sheet).toContain('readerCatchUp.chip');
     expect(sheet).toContain('readerCatchUp.panel');
