@@ -389,19 +389,18 @@ describe('article place layer discipline', () => {
 });
 
 describe('place underlay and shell leave', () => {
-  it('stamps underlay from the native URL and guards drop while shell lands', () => {
+  it('stamps underlay from App Router pathname and guards drop while shell lands', () => {
     const layer = readFileSync(
       join(layerSrc, 'post-thread-layer.tsx'),
       'utf8'
     );
-    expect(layer).toContain('function underlayPathnameLive');
-    expect(layer).toContain('function captureUnderlayPathname');
-    expect(layer).toContain('captureUnderlayPathname(pathname)');
+    expect(layer).not.toContain('function underlayPathnameLive');
+    expect(layer).not.toContain('function captureUnderlayPathname');
+    expect(layer).toContain('underlayPathRef.current = pathname');
     expect(layer).toContain('pendingShellLandRef.current == null');
     expect(layer).toContain('closingIdRef.current == null');
-    expect(layer).toContain('captureUnderlayPathname(pathname)');
-    expect(layer).toContain('return pathname');
-    expect(layer).toContain('livePath !== underlayPath');
+    expect(layer).toContain('pathname !== underlayPath');
+    expect(layer).not.toContain('livePath !== underlayPath');
     expect(layer).toMatch(
       /finishShellLand[\s\S]*?setProfileHop\(path\)/
     );

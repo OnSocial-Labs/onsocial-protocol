@@ -508,19 +508,6 @@ function commitTrailPlaceLayer(
   });
 }
 
-/**
- * Native URL during a pending shell land (router.replace can lag pathname).
- * Underlay stamp uses App Router pathname so soft nav and the feed agree.
- */
-function underlayPathnameLive(pathname: string): string {
-  if (typeof window === 'undefined') return pathname;
-  return window.location.pathname;
-}
-
-function captureUnderlayPathname(pathname: string): string {
-  return pathname;
-}
-
 /** Prefer the live URL when clearing back onto the same underlay path. */
 function underlayClearHref(underlay: string): string {
   if (typeof window === 'undefined') return underlay;
@@ -1588,9 +1575,8 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
             openedAboveMediaFace: isOsMediaFaceOpen(),
           };
           if (underlayPathRef.current == null) {
-            const underlay = captureUnderlayPathname(pathname);
-            underlayPathRef.current = underlay;
-            setUnderlayPath(underlay);
+            underlayPathRef.current = pathname;
+            setUnderlayPath(pathname);
             if (typeof window !== 'undefined') {
               underlayScrollRef.current = captureUnderlayScroll();
             }
@@ -1709,9 +1695,8 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
         }
 
         if (underlayPathRef.current == null) {
-          const underlay = captureUnderlayPathname(pathname);
-          underlayPathRef.current = underlay;
-          setUnderlayPath(underlay);
+          underlayPathRef.current = pathname;
+          setUnderlayPath(pathname);
           if (typeof window !== 'undefined') {
             underlayScrollRef.current = captureUnderlayScroll();
           }
@@ -1800,9 +1785,8 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
       }
 
       if (underlayPathRef.current == null) {
-        const underlay = captureUnderlayPathname(pathname);
-        underlayPathRef.current = underlay;
-        setUnderlayPath(underlay);
+        underlayPathRef.current = pathname;
+        setUnderlayPath(pathname);
         if (typeof window !== 'undefined') {
           underlayScrollRef.current = captureUnderlayScroll();
         }
@@ -2053,9 +2037,8 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
       }
 
       if (underlayPathRef.current == null) {
-        const underlay = captureUnderlayPathname(pathname);
-        underlayPathRef.current = underlay;
-        setUnderlayPath(underlay);
+        underlayPathRef.current = pathname;
+        setUnderlayPath(pathname);
         if (typeof window !== 'undefined') {
           underlayScrollRef.current = captureUnderlayScroll();
         }
@@ -2100,9 +2083,8 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
       };
 
       if (underlayPathRef.current == null) {
-        const underlay = captureUnderlayPathname(pathname);
-        underlayPathRef.current = underlay;
-        setUnderlayPath(underlay);
+        underlayPathRef.current = pathname;
+        setUnderlayPath(pathname);
         if (typeof window !== 'undefined') {
           underlayScrollRef.current = captureUnderlayScroll();
         }
@@ -2227,9 +2209,8 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
 
       const next = nextDrop(nextStackedLayerZ(liveStack));
       if (underlayPathRef.current == null) {
-        const underlay = captureUnderlayPathname(pathname);
-        underlayPathRef.current = underlay;
-        setUnderlayPath(underlay);
+        underlayPathRef.current = pathname;
+        setUnderlayPath(pathname);
         if (typeof window !== 'undefined') {
           underlayScrollRef.current = captureUnderlayScroll();
         }
@@ -2595,8 +2576,7 @@ function PostThreadLayerProviderInner({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     // While a profile hop is in flight, do not restamp — a late essay must not
     // mint an extra history entry under the parked reader.
-    const livePath = underlayPathnameLive(pathname);
-    if (profileHop || stack.length === 0 || livePath !== underlayPath) return;
+    if (profileHop || stack.length === 0 || pathname !== underlayPath) return;
     if (typeof window === 'undefined') return;
     const top = stack[stack.length - 1];
     if (!top) return;

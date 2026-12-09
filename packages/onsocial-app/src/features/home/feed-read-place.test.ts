@@ -65,8 +65,8 @@ describe('feed read place', () => {
     expect(layer).toContain('entry.feed');
     expect(layer).toContain('WritingReadSheet');
     expect(layer).toContain('openFeedRead');
-    expect(layer).toContain('function underlayPathnameLive');
-    expect(layer).toContain('livePath !== underlayPath');
+    expect(layer).not.toContain('function underlayPathnameLive');
+    expect(layer).toContain('pathname !== underlayPath');
     expect(layer).toContain('reclaimTopPlaceEntry');
     expect(layer).not.toContain(
       'pushPlaceLayerAt(placeLayerHref(entry), depth)'
