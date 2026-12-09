@@ -571,6 +571,8 @@ export function OsWriteDock({
 
   const mediaAtMax = mediaFiles.length >= POST_MEDIA_MAX_FILES;
   const chromeError = error ?? mediaError;
+  const craftPending = Boolean(tighten.pendingMode);
+  const aboveOpen = Boolean(above || chromeError || craftPending);
   dismissErrorRef.current = Boolean(chromeError);
 
   const replyDismissWouldClear = (focusInsideDock: boolean) =>
@@ -678,14 +680,22 @@ export function OsWriteDock({
       onSubmit={(event) => void handleSubmit(event)}
       aria-label={ariaLabel}
     >
-      {/* Always mounted — the shell collapses to 0fr so the chip/error can
-          glide in and out instead of popping the dock taller. */}
+      {/* Always mounted — the shell collapses to 0fr so reply / craft /
+          error chrome glides instead of popping the dock taller.
+          With Replying open, craft overlays the field (main) so the chip
+          does not reflow. Without it, craft seats in this band. */}
       <div
-        className={`os-write-dock-above-shell${above || chromeError ? ' is-open' : ''}`}
-        aria-hidden={!(above || chromeError)}
+        className={`os-write-dock-above-shell${aboveOpen ? ' is-open' : ''}`}
+        aria-hidden={!aboveOpen}
       >
         <div className="os-write-dock-above">
           {above}
+          {craftPending && !above ? (
+            <ComposeCraftPendingStatus
+              mode={tighten.pendingMode}
+              className="os-write-dock-craft-status"
+            />
+          ) : null}
           {chromeError ? (
             <p className="os-write-dock-error" role="alert">
               {chromeError}
@@ -725,10 +735,10 @@ export function OsWriteDock({
             </div>
           ) : (
             <>
-              {tighten.pendingMode ? (
+              {craftPending && above ? (
                 <ComposeCraftPendingStatus
                   mode={tighten.pendingMode}
-                  className="os-write-dock-craft-status"
+                  className="os-write-dock-craft-status os-write-dock-craft-status--overlay"
                 />
               ) : null}
               <textarea

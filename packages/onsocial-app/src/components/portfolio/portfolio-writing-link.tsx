@@ -19,8 +19,8 @@ export function PortfolioWritingAnchor({ accountId }: { accountId: string }) {
 
 /**
  * Face / About entry. The anchor stays in the tree so the first paint matches
- * hydration. Visitors with no articles (or an unknown count) are hidden in CSS
- * before paint. The owner keeps the door.
+ * hydration. No articles (or an unknown count) are hidden in CSS before paint
+ * for every viewer — compose owns create.
  */
 export function PortfolioWritingLink({
   accountId,

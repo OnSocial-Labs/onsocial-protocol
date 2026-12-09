@@ -272,4 +272,26 @@ describe('os write dock helpers', () => {
     expect(writeDockSource).toContain('keyboardOpen');
     expect(writeDockSource).toContain('showCompactBarTools');
   });
+
+  it('overlays craft under Replying like main; seats in above-shell without it', () => {
+    expect(writeDockSource).toContain(
+      'const aboveOpen = Boolean(above || chromeError || craftPending)'
+    );
+    expect(writeDockSource).toContain('craftPending && !above');
+    expect(writeDockSource).toContain('craftPending && above');
+    expect(writeDockSource).toContain(
+      'os-write-dock-craft-status os-write-dock-craft-status--overlay'
+    );
+    const overlay = globalsCss.match(
+      /\.os-write-dock-craft-status--overlay \{[^}]+\}/
+    )?.[0];
+    expect(overlay).toBeTruthy();
+    expect(overlay).toContain('position: absolute');
+    expect(overlay).toContain('bottom: calc(100% + 0.05rem)');
+    const inBand = globalsCss.match(
+      /\.os-write-dock-craft-status \{[^}]+\}/
+    )?.[0];
+    expect(inBand).toBeTruthy();
+    expect(inBand).not.toContain('position: absolute');
+  });
 });

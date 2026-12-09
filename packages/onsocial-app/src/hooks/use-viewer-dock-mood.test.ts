@@ -32,4 +32,18 @@ describe('useViewerDockMood', () => {
       'return undefined;\n  }, [accountId, fetchedMoodStyle]);'
     );
   });
+
+  it('viewer wallet mood never pastes computed face shell onto dock chrome', () => {
+    const source = readFileSync(
+      join(here, 'use-viewer-wallet-mood-vars.ts'),
+      'utf8'
+    );
+    expect(source).not.toContain('usePortfolioMoodVars');
+    expect(source).not.toContain('liveShell');
+    expect(source).not.toContain('isOnOwnPortfolioPage');
+    expect(source).toContain('ViewerWalletMoodSync');
+    expect(source).toContain(
+      'return contextMood ? snapshotFromMood(contextMood) : fetched'
+    );
+  });
 });

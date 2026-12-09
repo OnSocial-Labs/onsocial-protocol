@@ -318,21 +318,24 @@ describe('articleTeaseSource', () => {
 });
 
 describe('shouldShowWritingLink', () => {
-  it('shows for the owner even before articles load', () => {
+  it('hides for everyone until an article exists', () => {
     expect(shouldShowWritingLink({ isOwner: true, hasArticles: null })).toBe(
-      true
+      false
     );
     expect(shouldShowWritingLink({ isOwner: true, hasArticles: false })).toBe(
-      true
+      false
     );
-  });
-
-  it('shows for visitors only after an article exists', () => {
     expect(shouldShowWritingLink({ isOwner: false, hasArticles: null })).toBe(
       false
     );
     expect(shouldShowWritingLink({ isOwner: false, hasArticles: false })).toBe(
       false
+    );
+  });
+
+  it('shows for owner and visitor once an article exists', () => {
+    expect(shouldShowWritingLink({ isOwner: true, hasArticles: true })).toBe(
+      true
     );
     expect(shouldShowWritingLink({ isOwner: false, hasArticles: true })).toBe(
       true

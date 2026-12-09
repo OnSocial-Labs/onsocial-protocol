@@ -44,9 +44,8 @@ test.describe('portfolio writing entry', () => {
     await setE2eGraphWriting(page, 'empty');
     await gotoApp(page, `/@${ACCOUNT}`);
     await dismissNextDevOverlay(page);
-    await expect(page.getByRole('link', { name: 'Writing', exact: true })).toBeVisible({
-      timeout: E2E_CHROME_TIMEOUT_MS,
-    });
+    // Face Writing door only after an article exists; compose owns create.
+    await expect(page.getByRole('link', { name: 'Writing', exact: true })).toBeHidden();
     await gotoApp(page, `/@${ACCOUNT}/writing`);
     await expect(page).toHaveURL(new RegExp(`/@${ACCOUNT}/writing/?$`));
     await expect(page.getByText('Longer pieces live here.')).toBeVisible({

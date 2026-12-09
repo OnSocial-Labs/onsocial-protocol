@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   resolvePortfolioAboutCopy,
@@ -7,8 +10,10 @@ import {
   aboutStillAlt,
   shouldShowPortfolioAboutFaceLede,
   shouldShowPortfolioAboutName,
-  shouldShowPortfolioAboutWork,
+  shouldShowPortfolioAboutOpenPage,
 } from './portfolio-about-layout';
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 describe('aboutStillAlt', () => {
   it('uses the name alone for a single still', () => {
@@ -129,20 +134,31 @@ describe('resolvePortfolioAboutFilmLead', () => {
   });
 });
 
-describe('shouldShowPortfolioAboutWork', () => {
+describe('shouldShowPortfolioAboutOpenPage', () => {
   it('hides the closer on an empty About', () => {
     expect(
-      shouldShowPortfolioAboutWork({ hasEssay: false, stillCount: 0 })
+      shouldShowPortfolioAboutOpenPage({ hasEssay: false, stillCount: 0 })
     ).toBe(false);
   });
 
   it('shows the closer when there is a story or stills', () => {
     expect(
-      shouldShowPortfolioAboutWork({ hasEssay: true, stillCount: 0 })
+      shouldShowPortfolioAboutOpenPage({ hasEssay: true, stillCount: 0 })
     ).toBe(true);
     expect(
-      shouldShowPortfolioAboutWork({ hasEssay: false, stillCount: 2 })
+      shouldShowPortfolioAboutOpenPage({ hasEssay: false, stillCount: 2 })
     ).toBe(true);
+  });
+
+  it('names the About closer Open page like the face pill', () => {
+    const source = readFileSync(
+      join(here, '../components/portfolio/portfolio-about-link.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('PortfolioAboutOpenPageLink');
+    expect(source).toContain('Open page');
+    expect(source).not.toContain('See work');
+    expect(source).not.toContain('PortfolioAboutWorkLink');
   });
 });
 

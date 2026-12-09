@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { Divider } from '@onsocial/ui';
 import { PortfolioAboutCraftPrompt } from '@/components/portfolio/portfolio-about-craft-prompt';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
-import { PortfolioAboutWorkLink } from '@/components/portfolio/portfolio-about-link';
+import { PortfolioAboutOpenPageLink } from '@/components/portfolio/portfolio-about-link';
 import { PortfolioWritingLink } from '@/components/portfolio/portfolio-writing-link';
 import {
   PortfolioAboutIndustry,
@@ -19,7 +19,7 @@ import {
   resolvePortfolioAboutStills,
   shouldShowPortfolioAboutFaceLede,
   shouldShowPortfolioAboutName,
-  shouldShowPortfolioAboutWork,
+  shouldShowPortfolioAboutOpenPage,
   type PortfolioAboutStill,
 } from '@/lib/portfolio-about-layout';
 import type { ProfileAboutPhoto } from '@/lib/profile-about-photos';
@@ -122,7 +122,7 @@ export function PortfolioAboutPanel({
   const showMasthead = showName || hasMastheadLine;
   const showType = showMasthead || showIntro;
   const hasEssay = showIntro || rest.length > 0 || Boolean(filmLead);
-  const showWork = shouldShowPortfolioAboutWork({
+  const showOpenPage = shouldShowPortfolioAboutOpenPage({
     hasEssay,
     stillCount: viewer.length,
   });
@@ -221,7 +221,9 @@ export function PortfolioAboutPanel({
           accountId={accountId}
           articlePresence={articlePresence}
         />
-        {showWork ? <PortfolioAboutWorkLink accountId={accountId} /> : null}
+        {showOpenPage ? (
+          <PortfolioAboutOpenPageLink accountId={accountId} />
+        ) : null}
       </footer>
 
       {viewerPhotos.length > 0 ? (

@@ -232,4 +232,29 @@ describe('mood chrome map', () => {
       /\.scarce-clip-progress-fill \{\s*[\s\S]*?background: color-mix\(in srgb, var\(--protocol-green\)/
     );
   });
+
+  it('paints face depth doors in mood chrome and hides empty Writing for everyone', () => {
+    const aboutLink = globalsCss.match(/\.portfolio-about-link \{[^}]+\}/)?.[0];
+    expect(aboutLink).toBeTruthy();
+    expect(aboutLink).toContain('--mood-accent-chrome');
+    expect(aboutLink).not.toContain('rgb(var(--fg-rgb) / 0.62)');
+
+    const aboutHover = globalsCss.match(
+      /\.portfolio-about-link:hover,\s*\.portfolio-about-link:focus-visible \{[^}]+\}/
+    )?.[0];
+    expect(aboutHover).toBeTruthy();
+    expect(aboutHover).toContain('--mood-accent');
+    expect(aboutHover).not.toContain('protocol-green');
+
+    expect(globalsCss).toMatch(
+      /\.portfolio-writing-slot\[data-articles='false'\],\s*\.portfolio-writing-slot\[data-articles='unknown'\] \{\s*display: none;/
+    );
+    expect(globalsCss).not.toMatch(
+      /html:not\(\[data-portfolio-owner='1'\]\)\s*\.portfolio-writing-slot\[data-articles='false'\]/
+    );
+    expect(globalsCss).not.toContain('See work');
+    expect(globalsCss).not.toMatch(
+      /:is\(\s*\.portfolio-owner-profile-edit,[\s\S]*?\.portfolio-about-link,/
+    );
+  });
 });
