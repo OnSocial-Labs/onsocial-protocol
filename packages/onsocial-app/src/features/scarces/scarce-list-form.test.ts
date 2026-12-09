@@ -10,8 +10,9 @@ describe('ScarceListForm consumer from-post commerce', () => {
     expect(form).not.toContain('fromPost.list');
     expect(form).not.toContain('Edition type');
     expect(form).not.toContain('commerceMode');
+    expect(form).not.toContain('Attach Drop');
+    expect(form).not.toContain('attachCollectionId');
     expect(form).toContain('Create Drop');
-    expect(form).toContain('Attach Drop');
     expect(form).toContain('fromPost.createDrop');
   });
 });

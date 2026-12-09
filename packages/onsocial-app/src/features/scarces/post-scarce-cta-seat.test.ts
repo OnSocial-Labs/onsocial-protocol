@@ -66,7 +66,7 @@ describe('scarce post CTA seat', () => {
     expect(html).toContain('post-card-scarce-cta--pending');
   });
 
-  it('keeps the author List control live when the seed is none', () => {
+  it('keeps the author Drop control live when the seed is none', () => {
     expect(
       scarcePostCtaPhase({
         isRepostShell: false,

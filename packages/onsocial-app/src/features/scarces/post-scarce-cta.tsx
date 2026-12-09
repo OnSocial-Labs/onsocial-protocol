@@ -315,7 +315,7 @@ function linksBesideDropAction(
 
 /**
  * One-line commerce CTA under post media / above engagement.
- * Vocabulary: Mint · Buy · Sell · Drop · List (Amplify lives in engagement row).
+ * Vocabulary: Mint · Buy · Sell · Drop (Amplify lives in engagement row).
  */
 export const PostScarceCta = memo(function PostScarceCta({
   embed,
@@ -368,7 +368,7 @@ export const PostScarceCta = memo(function PostScarceCta({
               onList();
             }}
           >
-            <span className="post-card-scarce-buy-main">List</span>
+            <span className="post-card-scarce-buy-main">Drop</span>
           </button>
         </div>
       );
@@ -544,7 +544,7 @@ export const PostScarceCta = memo(function PostScarceCta({
               onList();
             }}
           >
-            <span className="post-card-scarce-buy-main">List</span>
+            <span className="post-card-scarce-buy-main">Drop</span>
           </button>
         ) : null}
       </div>

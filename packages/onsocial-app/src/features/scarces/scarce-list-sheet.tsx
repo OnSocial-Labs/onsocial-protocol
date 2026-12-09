@@ -27,7 +27,7 @@ interface ScarceListSheetProps {
 }
 
 /**
- * Author sheet: lazy-list a post as a scarce (mint-on-purchase).
+ * Author sheet: create a Drop from a post (mint-on-purchase).
  * Header is the verb only, same slot as Buy and Sell. The author face
  * sits in the body under the preview.
  */
@@ -79,11 +79,11 @@ export function ScarceListSheet({
       open={sheetOpen}
       onClose={requestClose}
       onClosed={handleSheetClosed}
-      verb="List"
-      titleLabel={name ? `List ${name}` : 'List'}
+      verb="Create Drop"
+      titleLabel={name ? `Create Drop ${name}` : 'Create Drop'}
       signal="reputation"
-      closeAriaLabel="Close list scarce"
-      backdropLabel="Close list scarce"
+      closeAriaLabel="Close create drop"
+      backdropLabel="Close create drop"
       keyboardOpen={keyboardOpen}
       moodId={moodId}
       panelStyle={panelStyle}

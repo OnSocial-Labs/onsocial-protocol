@@ -293,10 +293,6 @@ export function ScarceListForm({
   const [storeOptions, setStoreOptions] = useState<AppView[]>([]);
   const [listAppId, setListAppId] = useState('');
   const [seriesInput, setSeriesInput] = useState('');
-  const [existingDrops, setExistingDrops] = useState<
-    Array<{ collectionId: string; title: string }>
-  >([]);
-  const [attachCollectionId, setAttachCollectionId] = useState('');
   const dropIdSuffixRef = useRef(randomDropIdSuffix());
   /** Last Frame scrub — survives Cover switches to Text / Photo. */
   const [frameSeek, setFrameSeek] = useState<number | null>(null);
@@ -335,8 +331,6 @@ export function ScarceListForm({
     if (!accountId) {
       setStoreOptions([]);
       setListAppId('');
-      setExistingDrops([]);
-      setAttachCollectionId('');
       return;
     }
     let cancelled = false;
@@ -347,24 +341,6 @@ export function ScarceListForm({
         current && apps.some((app) => app.appId === current) ? current : ''
       );
     });
-    void createReadOnlyOnSocialClient()
-      .query.scarces.collectionsCurrent({
-        creatorId: accountId,
-        mintingOnly: true,
-        limit: 20,
-      })
-      .then((rows) => {
-        if (cancelled) return;
-        setExistingDrops(
-          rows.map((row) => ({
-            collectionId: row.collectionId,
-            title: row.title?.trim() || row.collectionId,
-          }))
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setExistingDrops([]);
-      });
     return () => {
       cancelled = true;
     };
@@ -606,31 +582,30 @@ export function ScarceListForm({
     editionCount != null &&
     resolvedRoyaltyBps != null;
 
-  /** Why the List button is disabled — quiet, specific, no error tone. */
+  /** Why Create Drop is disabled — quiet, specific, no error tone. */
   const disabledReason =
     !isConnected || pending || canSubmit
       ? null
       : coverPending
         ? 'Grabbing your cover frame…'
         : !normalizedAmount
-          ? 'Enter a price to list.'
+          ? 'Enter a price.'
           : editionCount == null
             ? 'Enter copies between 1 and 100.'
             : resolvedRoyaltyBps == null
               ? 'Enter a royalty between 0 and 50%.'
               : null;
 
-  const listActionLabel = attachCollectionId ? 'Attach Drop' : 'Create Drop';
   const footerState = useMemo((): CommerceSheetFooterState => {
     return {
       visible: true,
-      primaryLabel: isConnected ? listActionLabel : 'Connect',
+      primaryLabel: isConnected ? 'Create Drop' : 'Connect',
       primaryPendingLabel: 'Creating Drop…',
       canSubmit: isConnected ? canSubmit : true,
       pending,
       disabled: pending || (isConnected && !canSubmit),
     };
-  }, [canSubmit, isConnected, listActionLabel, pending]);
+  }, [canSubmit, isConnected, pending]);
 
   useSyncCommerceSheetFooter(footerState, onFooterStateChange);
 
@@ -701,28 +676,6 @@ export function ScarceListForm({
           : {}),
       };
 
-      if (attachCollectionId) {
-        const shell = await createReadOnlyOnSocialClient()
-          .query.scarces.collectionCurrent(attachCollectionId)
-          .catch(() => null);
-        setScarceEmbedOverride(key, {
-          status: 'drop',
-          collectionId: attachCollectionId,
-          priceNear,
-          copies: editionCount,
-          remaining: shell?.remaining ?? editionCount,
-          ...(listAppId
-            ? { appId: listAppId }
-            : shell?.appId?.trim()
-              ? { appId: shell.appId.trim() }
-              : {}),
-          ...(coverMedia ? { mediaUrl: coverMedia } : {}),
-          events: [],
-        });
-        onSuccess?.({ priceNear, listingId: undefined });
-        return;
-      }
-
       const slug =
         slugifyDropTitle(mintTitle) || `post-${post.postId}`.slice(0, 48);
       const collectionId = buildCollectionId(slug, dropIdSuffixRef.current);
@@ -770,7 +723,7 @@ export function ScarceListForm({
       if (cause instanceof WalletConnectedReviewError) {
         setTxResult({
           type: 'info',
-          ...walletMismatchInfoMessage(cause.accountId, listActionLabel),
+          ...walletMismatchInfoMessage(cause.accountId, 'Create Drop'),
         });
         return;
       }
@@ -1003,60 +956,22 @@ export function ScarceListForm({
         ) : null}
       </div>
 
-      {existingDrops.length > 0 ? (
-        <div className="scarce-royalty-field">
-          <p className="scarce-mood-picker-label">Attach existing Drop</p>
-          <div
-            className="app-storage-presets"
-            role="group"
-            aria-label="Attach an existing Drop"
-          >
-            <button
-              type="button"
-              className={`os-surface-chip${!attachCollectionId ? ' is-selected' : ''}`}
-              disabled={pending}
-              onClick={() => setAttachCollectionId('')}
-            >
-              New Drop
-            </button>
-            {existingDrops.map((drop) => (
-              <button
-                key={drop.collectionId}
-                type="button"
-                className={`os-surface-chip${
-                  attachCollectionId === drop.collectionId ? ' is-selected' : ''
-                }`}
-                disabled={pending}
-                onClick={() => setAttachCollectionId(drop.collectionId)}
-              >
-                {drop.title}
-              </button>
-            ))}
-          </div>
-          <p className="scarce-mood-picker-hint">
-            Optional. Link this post’s CTA to a Drop you already have minting.
-          </p>
-        </div>
-      ) : null}
-
-      {!attachCollectionId ? (
-        <div className="scarce-royalty-field">
-          <p className="scarce-mood-picker-label">Series</p>
-          <input
-            type="text"
-            autoComplete="off"
-            value={seriesInput}
-            onChange={(event) => setSeriesInput(event.target.value)}
-            placeholder="Optional series name"
-            aria-label="Series name"
-            className={osFieldBorderedClassName}
-            disabled={pending}
-          />
-          <p className="scarce-mood-picker-hint">
-            Soft branding across Drops. Leave blank for a standalone Drop.
-          </p>
-        </div>
-      ) : null}
+      <div className="scarce-royalty-field">
+        <p className="scarce-mood-picker-label">Series</p>
+        <input
+          type="text"
+          autoComplete="off"
+          value={seriesInput}
+          onChange={(event) => setSeriesInput(event.target.value)}
+          placeholder="Optional series name"
+          aria-label="Series name"
+          className={osFieldBorderedClassName}
+          disabled={pending}
+        />
+        <p className="scarce-mood-picker-hint">
+          Soft branding across Drops. Leave blank for a standalone Drop.
+        </p>
+      </div>
 
       {storeOptions.length > 0 ? (
         <div className="scarce-royalty-field">
