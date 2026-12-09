@@ -210,15 +210,26 @@ const PostQuotesPanel = dynamic(
   { ssr: false }
 );
 
-/** Parked sheets must stay invisible even if a later rule fights the class. */
+/** Reinforce parked/yielded when a later rule fights the class. */
 function ensurePostThreadParkedStyle(): void {
   if (typeof document === 'undefined') return;
   if (document.getElementById('post-thread-sheet-parked-style')) return;
   const style = document.createElement('style');
   style.id = 'post-thread-sheet-parked-style';
   style.textContent =
-    '.glass-sheet-root.post-thread-sheet-parked,.glass-sheet-root.post-thread-sheet-parked *{visibility:hidden!important;pointer-events:none!important}';
+    '.glass-sheet-root.post-thread-sheet-parked{pointer-events:none!important}' +
+    '.glass-sheet-root.post-thread-sheet-yielded,.glass-sheet-root.post-thread-sheet-yielded *{visibility:hidden!important;pointer-events:none!important}';
   document.head.appendChild(style);
+}
+
+function placeSheetRootClass(
+  parked: boolean,
+  yielded?: boolean
+): string | undefined {
+  const classes: string[] = [];
+  if (parked) classes.push('post-thread-sheet-parked');
+  if (yielded) classes.push('post-thread-sheet-yielded');
+  return classes.length > 0 ? classes.join(' ') : undefined;
 }
 
 type PostThreadLayerTarget = {
@@ -603,6 +614,7 @@ function PostThreadSheet({
   layer,
   open,
   parked,
+  yielded = false,
   onClose,
   onClosed,
   onOpenProfile,
@@ -614,6 +626,8 @@ function PostThreadSheet({
   open: boolean;
   /** Portfolio is the screen. Keep this post mounted and quiet underneath. */
   parked: boolean;
+  /** Profile hop — leave paint for the next page. */
+  yielded?: boolean;
   onClose: () => void;
   onClosed: () => void;
   onOpenProfile: (href: string) => void;
@@ -671,7 +685,7 @@ function PostThreadSheet({
   useLayoutEffect(() => {
     if (!parked) return;
     ensurePostThreadParkedStyle();
-    // Class + inject hide the root. Here: inert, hush media, scroll isolation.
+    // Class drops input; inject reinforces when rules fight. Inert + hush media.
     let hushed = false;
     let sheetRoot: HTMLElement | null = null;
     const hush = (node: HTMLMediaElement) => {
@@ -778,7 +792,7 @@ function PostThreadSheet({
         moodStyle={moodStyle}
         panelClassName="post-thread-sheet-panel os-page-chrome-appear"
         bodyClassName="post-thread-sheet-body"
-        rootClassName={parked ? 'post-thread-sheet-parked' : undefined}
+        rootClassName={placeSheetRootClass(parked, yielded)}
         lockScroll={!parked}
         header={null}
       >
@@ -909,6 +923,7 @@ function DropLayerSheet({
   layer,
   open,
   parked,
+  yielded = false,
   onClose,
   onClosed,
   onLeave,
@@ -920,6 +935,8 @@ function DropLayerSheet({
   open: boolean;
   /** Profile, door, or another route is the screen. Keep the drop mounted. */
   parked: boolean;
+  /** Profile hop — leave paint for the next page. */
+  yielded?: boolean;
   onClose: () => void;
   onClosed: () => void;
   onLeave: (href: string) => void;
@@ -949,7 +966,7 @@ function DropLayerSheet({
         moodStyle={moodStyle}
         panelClassName="drop-sheet-panel"
         bodyClassName="drop-sheet-body"
-        rootClassName={parked ? 'post-thread-sheet-parked' : undefined}
+        rootClassName={placeSheetRootClass(parked, yielded)}
         header={null}
       >
         <DockScrollHoldProvider held={parked}>
@@ -2542,6 +2559,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               key={entry.id}
               layer={entry}
               parked={onProfileHop || !isTop}
+              yielded={onProfileHop}
               open={entry.id !== closingId}
               onClose={closePostThread}
               onClosed={() => handleSheetClosed(entry.id)}
@@ -2608,6 +2626,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             key={entry.id}
             layer={entry}
             parked={onProfileHop || !isTop}
+            yielded={onProfileHop}
             onOpenProfile={openProfileFromLayer}
             open={entry.id !== closingId}
             onClose={closePostThread}

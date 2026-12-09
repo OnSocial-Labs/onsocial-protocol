@@ -421,13 +421,25 @@ describe('seeded thread open chunks', () => {
     expect(source).toContain('warmDropPanel');
   });
 
-  it('parks a Read under the top layer the same way a drop or post does', () => {
+  it('parks trail cover painted; readers yield when covered or on profile hop', () => {
     const source = readFileSync(
       join(layerSrc, 'post-thread-layer.tsx'),
       'utf8'
     );
+    expect(source).toContain('function placeSheetRootClass(');
+    expect(source).toContain(
+      'rootClassName={placeSheetRootClass(parked, yielded)}'
+    );
+    expect(source).toContain(
+      '.glass-sheet-root.post-thread-sheet-parked{pointer-events:none!important}'
+    );
+    expect(source).toContain('post-thread-sheet-yielded');
+    expect(source).not.toMatch(
+      /\.post-thread-sheet-parked[^}]*visibility:\s*hidden/
+    );
     expect(source).toContain('parked={onProfileHop || !isTop}');
     expect(source).toContain('yielded={onProfileHop || !isTop}');
+    expect(source).toContain('yielded={onProfileHop}');
     expect(source).not.toContain('const yielded = onProfileHop');
     expect(source).toContain("layer.kind === 'articles'");
     expect(source).toContain('return layer.historyHref');
