@@ -210,16 +210,14 @@ const PostQuotesPanel = dynamic(
   { ssr: false }
 );
 
-/** Reinforce parked/yielded when a later rule fights the class. */
-function ensurePostThreadParkedStyle(): void {
+/**
+ * Drop sticky injects from older builds that hid parked trail cover.
+ * Cover paint lives in globals.css — no runtime style rewrite.
+ */
+function clearLegacyPlaceCoverInject(): void {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('post-thread-sheet-parked-style')) return;
-  const style = document.createElement('style');
-  style.id = 'post-thread-sheet-parked-style';
-  style.textContent =
-    '.glass-sheet-root.post-thread-sheet-parked{pointer-events:none!important}' +
-    '.glass-sheet-root.post-thread-sheet-yielded,.glass-sheet-root.post-thread-sheet-yielded *{visibility:hidden!important;pointer-events:none!important}';
-  document.head.appendChild(style);
+  document.getElementById('post-thread-sheet-parked-style')?.remove();
+  document.getElementById('post-thread-sheet-cover-style')?.remove();
 }
 
 function placeSheetRootClass(
@@ -684,8 +682,7 @@ function PostThreadSheet({
 
   useLayoutEffect(() => {
     if (!parked) return;
-    ensurePostThreadParkedStyle();
-    // Class drops input; inject reinforces when rules fight. Inert + hush media.
+    // Class drops input. Inert + hush media.
     let hushed = false;
     let sheetRoot: HTMLElement | null = null;
     const hush = (node: HTMLMediaElement) => {
@@ -1112,6 +1109,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     underlayPathRef.current = underlayPath;
     profileHopRef.current = profileHop;
   }, [closingId, profileHop, stack, underlayPath]);
+
+  // Clear sticky injects from older builds that hid parked trail cover.
+  useLayoutEffect(() => {
+    clearLegacyPlaceCoverInject();
+  }, []);
 
   // Next left the page we opened over — drop the overlay without an effect.
   // A profile opened from this post is the next screen, not a reason to drop it.
@@ -2337,7 +2339,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     (href: string) => {
       const path = href.split(/[?#]/)[0] ?? href;
       const underlay = underlayPathRef.current;
-      ensurePostThreadParkedStyle();
       // Full-page `/@id/collectibles` is the next screen. Park the place
       // under it so one Back restores that screen. When the vault is already
       // the underlay, clearPlaceLayer lands on that same path — clear the
@@ -2396,7 +2397,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Step off every open screen, then open the next page on that underlay.
       // Relabeling the Read's own entry leaves a Back that does nothing.
       if (!writing) {
-        ensurePostThreadParkedStyle();
         profileHopRef.current = path;
         setProfileHop(path);
         pendingHopRestoreRef.current = true;

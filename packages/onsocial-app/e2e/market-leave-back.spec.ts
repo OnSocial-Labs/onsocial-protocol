@@ -270,6 +270,39 @@ for (const viewport of VIEWPORTS) {
       await expect(drop).toBeVisible();
     });
 
+    test('Read over a Market-backed drop keeps the Drop painted as cover', async ({
+      page,
+    }) => {
+      await setE2eGraphDrop(page, 'default');
+      await setE2eGraphWriting(page, 'shelf');
+      await gotoApp(page, '/market');
+      await dismissNextDevOverlay(page);
+      await expect(page.locator('[data-market-ready]')).toBeVisible({
+        timeout: 15_000,
+      });
+
+      await openUncachedDrop(page, 'night-essay');
+      const drop = page.locator('[data-drop-layer-sheet]');
+      await expect(drop).toBeVisible({ timeout: 15_000 });
+
+      await drop.getByRole('button', { name: 'Read', exact: true }).click();
+      const reader = page.locator(
+        '[data-os-slide-over="true"].feed-article-slide'
+      );
+      await expect(reader).toBeVisible({ timeout: 15_000 });
+
+      const dropRoot = page.locator(
+        '.glass-sheet-root.post-thread-sheet-parked:not(.post-thread-sheet-yielded)'
+      );
+      await expect(dropRoot).toHaveCount(1);
+      await expect
+        .poll(() =>
+          dropRoot.evaluate((el) => getComputedStyle(el).visibility)
+        )
+        .toBe('visible');
+      await expect(page).toHaveURL(/\/market\/?/);
+    });
+
     test('escape on the vault keeps the parked drop', async ({ page }) => {
       await setE2eGraphDrop(page, 'default');
       await setE2eGraphVault(page, 'default');

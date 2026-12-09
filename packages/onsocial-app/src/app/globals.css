@@ -803,13 +803,17 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   padding-bottom: 0.35rem;
 }
 
-/* Covered by the next place — stay painted, drop input. */
+/* Covered by the next place — stay painted, drop input.
+ * Read opens at opacity 0 for a frame; trail cover must stay visible
+ * or Market (and other underlays) flash through. Do not hide parked. */
 .glass-sheet-root.post-thread-sheet-parked {
   pointer-events: none;
 }
 
-/* App Router page is the screen — leave paint so that page shows through. */
+/* App Router page is the screen — leave paint so that page shows through.
+ * Descendants too: a child with visibility:visible would resurrect. */
 .glass-sheet-root.post-thread-sheet-yielded,
+.glass-sheet-root.post-thread-sheet-yielded *,
 .protocol-face-page:not(.is-active) .portfolio-os-layer {
   visibility: hidden;
   pointer-events: none;

@@ -430,9 +430,15 @@ describe('seeded thread open chunks', () => {
     expect(source).toContain(
       'rootClassName={placeSheetRootClass(parked, yielded)}'
     );
+    expect(source).toContain('clearLegacyPlaceCoverInject');
     expect(source).toContain(
-      '.glass-sheet-root.post-thread-sheet-parked{pointer-events:none!important}'
+      "document.getElementById('post-thread-sheet-parked-style')?.remove()"
     );
+    expect(source).toContain(
+      "document.getElementById('post-thread-sheet-cover-style')?.remove()"
+    );
+    expect(source).not.toContain('ensurePostThreadParkedStyle');
+    expect(source).not.toContain('textContent =');
     expect(source).toContain('post-thread-sheet-yielded');
     expect(source).not.toMatch(
       /\.post-thread-sheet-parked[^}]*visibility:\s*hidden/
