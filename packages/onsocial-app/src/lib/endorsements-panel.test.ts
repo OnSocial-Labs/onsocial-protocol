@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ProfileSearchRow } from '@onsocial/sdk';
 import {
@@ -15,6 +18,8 @@ import {
   endorsementVouchTitle,
   humanizeEndorsementTopic,
 } from '@/lib/endorsement-display';
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 describe('enrichEndorsementItem', () => {
   it('turns ipfs avatars into CDN urls and leaves https urls alone', () => {
@@ -87,6 +92,51 @@ describe('endorsement display helpers', () => {
 
   it('names the vouch dialog after the people, not the topic', () => {
     expect(endorsementVouchTitle('Bob', 'Alice')).toBe('Bob’s vouch for Alice');
+  });
+});
+
+describe('endorsement focus sheet composition', () => {
+  it('keeps a clear who line; Share with fans or in the footer cluster', () => {
+    const source = readFileSync(
+      join(here, '../components/panels/endorsement-focus-sheet.tsx'),
+      'utf8'
+    );
+    const css = readFileSync(join(here, '../app/globals.css'), 'utf8');
+    expect(source).toContain('verb="Endorsement"');
+    expect(source).not.toContain('subject={topic}');
+    expect(source).toContain('Vouch for ${targetName} · ${topic}');
+    expect(source).toContain('endorsement-focus-whoswho');
+    expect(source).toContain('StandingIdentity');
+    expect(source).toContain('endorsement-focus-supporters-facepile');
+    expect(source).toContain("one: 'supporter'");
+    expect(source).toContain('showCount');
+    expect(source).toContain('shareInMeta');
+    expect(source).toContain('endorsement-focus-share');
+    expect(source).toContain('standing-row-aside');
+    expect(source).toContain('standing-row-time');
+    expect(source).toContain('{shareInMeta ? (');
+    expect(source).toContain('{!shareInMeta ? shareControl : null}');
+    expect(source).not.toContain('endorsement-focus-meta-time');
+    expect(source).not.toContain('endorsement-focus-supporter-faces');
+    expect(source.indexOf('endorsement-focus-whoswho')).toBeLessThan(
+      source.indexOf('endorsement-focus-note')
+    );
+    expect(css).toContain('.endorsement-focus-supporters-facepile.guild-facepile');
+    expect(css).toContain('--guild-facepile-avatar-size: 1.25rem');
+    expect(source).toMatch(
+      /<OsSheetAction[\s\S]*?ready[\s\S]*?onClick=\{handleSupport\}/
+    );
+    expect(css).toContain(
+      '.endorsement-focus-toolbar > .endorsement-focus-share'
+    );
+    expect(css).toContain(
+      '.endorsement-focus-toolbar .endorsement-focus-support'
+    );
+    expect(css).not.toContain(
+      '.endorsement-focus-toolbar > .endorsement-focus-share:only-child'
+    );
+    expect(css).not.toContain('.endorsement-focus-meta-time');
+    expect(css).not.toContain('.endorsement-focus-supporter-faces');
   });
 });
 

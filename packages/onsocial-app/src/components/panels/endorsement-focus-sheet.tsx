@@ -161,6 +161,12 @@ export function EndorsementFocusSheet({
   const canSupport =
     Boolean(spendTargetId) &&
     (!viewerAccountId || !accountIdsEqual(viewerAccountId, targetAccountId));
+  const underName = topic
+    ? `Vouch for ${targetName} · ${topic}`
+    : `Vouch for ${targetName}`;
+  const hasSupporters = supporterCount > 0;
+  const shareInMeta = hasSupporters;
+  const showFooterActions = viewerOwns || canSupport || !shareInMeta;
 
   const fetchedMood = usePageOwnerMood(
     targetAccountId,
@@ -251,10 +257,19 @@ export function EndorsementFocusSheet({
     setComposeOpen(true);
   }
 
-  // Record sheet, not an action: kind + subject header (Endorsement /
-  // design — the Amplify + work grammar), then note and proof, then who's
-  // who under the media — the same attribution pattern the photo stage
-  // uses. The dialog keeps a people-first accessible name via titleLabel.
+  // Verb-only header. Avatar who answers who → whom → what. Share sits with
+  // fans on the meta band; with no fans it joins the footer action cluster.
+  const shareControl = (
+    <button
+      type="button"
+      className="endorsement-focus-share"
+      aria-label="Share endorsement"
+      onClick={handleShare}
+    >
+      <ShareIcon className="endorsement-focus-share-icon" aria-hidden />
+    </button>
+  );
+
   return (
     <>
       <OsGestureSheet
@@ -262,7 +277,6 @@ export function EndorsementFocusSheet({
         onClose={requestClose}
         onClosed={handleSheetClosed}
         verb="Endorsement"
-        subject={topic}
         titleLabel={endorsementVouchTitle(issuerName, targetName)}
         signal="endorse"
         closeAriaLabel="Close endorsement"
@@ -273,14 +287,9 @@ export function EndorsementFocusSheet({
         titleId={titleId}
         zIndex={zIndex}
         footer={
-          item ? (
+          item && showFooterActions ? (
             <div className="os-sheet-footer endorsement-focus-toolbar">
-              <OsIconAction ariaLabel="Share endorsement" onClick={handleShare}>
-                <ShareIcon
-                  className={`${osIconActionGlyphClassName} glass-sheet-close-icon`}
-                  aria-hidden
-                />
-              </OsIconAction>
+              {!shareInMeta ? shareControl : null}
               {viewerOwns ? (
                 <OsIconAction ariaLabel="Edit endorsement" onClick={handleEdit}>
                   <EditIcon
@@ -297,7 +306,11 @@ export function EndorsementFocusSheet({
                   borderless
                   className="endorsements-endorse-action endorsement-focus-support"
                 >
-                  <OsSheetAction type="button" onClick={handleSupport}>
+                  <OsSheetAction
+                    type="button"
+                    ready
+                    onClick={handleSupport}
+                  >
                     {!isConnected ? 'Connect' : 'Support'}
                   </OsSheetAction>
                 </OsSheetActions>
@@ -308,6 +321,29 @@ export function EndorsementFocusSheet({
       >
         {item ? (
           <div className="endorsement-focus-sheet">
+            <div className="standing-row endorsement-focus-whoswho">
+              <div className="standing-row-main">
+                <Link
+                  href={portfolioPath(issuerAccountId)}
+                  className="standing-row-hit"
+                  scroll={false}
+                  aria-label={`View ${issuerName}'s profile`}
+                />
+                <StandingIdentity
+                  accountId={issuerAccountId}
+                  profileName={item.issuerName ?? undefined}
+                  avatarUrl={item.issuerAvatarUrl ?? null}
+                >
+                  <span className="endorsement-focus-target">{underName}</span>
+                </StandingIdentity>
+              </div>
+              {time ? (
+                <div className="standing-row-aside">
+                  <span className="standing-row-time">{time}</span>
+                </div>
+              ) : null}
+            </div>
+
             {note ? <p className="endorsement-focus-note">{note}</p> : null}
 
             {stageMedia ? (
@@ -326,53 +362,39 @@ export function EndorsementFocusSheet({
               </div>
             ) : null}
 
-            <div className="standing-row endorsement-focus-whoswho">
-              <div className="standing-row-main">
-                <Link
-                  href={portfolioPath(issuerAccountId)}
-                  className="standing-row-hit"
-                  scroll={false}
-                  aria-label={`View ${issuerName}'s profile`}
-                />
-                <StandingIdentity
-                  accountId={issuerAccountId}
-                  profileName={item.issuerName ?? undefined}
-                  avatarUrl={item.issuerAvatarUrl ?? null}
-                >
-                  <span className="endorsement-focus-target">
-                    Vouch for {targetName}
-                  </span>
-                </StandingIdentity>
-              </div>
-            </div>
-
-            <p className="endorsement-focus-meta">
-              Endorsed
-              {time ? ` · ${time}` : ''}
-              {supporterCount > 0 && spendTargetId ? (
-                <>
-                  {' · '}
-                  <button
-                    type="button"
-                    className="endorsement-focus-supporters"
+            {shareInMeta ? (
+              <div className="endorsement-focus-meta">
+                {spendTargetId ? (
+                  <GuildFacepile
+                    memberIds={(supporterPeek ?? []).map(
+                      (row) => row.accountId
+                    )}
+                    profiles={supporterPeekProfiles}
+                    memberCount={supporterCount}
+                    countUnit={{ one: 'supporter', other: 'supporters' }}
+                    slots={Math.min(
+                      3,
+                      Math.max(
+                        1,
+                        supporterPeek && supporterPeek.length > 0
+                          ? supporterPeek.length
+                          : supporterCount
+                      )
+                    )}
+                    showCount
+                    loading={supporterPeek == null}
                     onClick={() => setSupportersOpen(true)}
-                  >
-                    {supporterPeek && supporterPeek.length > 0 ? (
-                      <GuildFacepile
-                        memberIds={supporterPeek.map((row) => row.accountId)}
-                        profiles={supporterPeekProfiles}
-                        showCount={false}
-                        className="endorsement-focus-supporter-faces"
-                      />
-                    ) : null}
+                    className="endorsement-focus-supporters-facepile"
+                  />
+                ) : (
+                  <span className="endorsement-focus-meta-supporters">
                     {supporterCount} supporter
                     {supporterCount === 1 ? '' : 's'}
-                  </button>
-                </>
-              ) : supporterCount > 0 ? (
-                ` · ${supporterCount} supporter${supporterCount === 1 ? '' : 's'}`
-              ) : null}
-            </p>
+                  </span>
+                )}
+                {shareControl}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </OsGestureSheet>

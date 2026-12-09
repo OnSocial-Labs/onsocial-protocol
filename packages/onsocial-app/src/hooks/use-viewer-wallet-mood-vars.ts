@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useViewerWalletMoodContext } from '@/contexts/viewer-wallet-mood-context';
-import { accountIdsEqual } from '@/lib/account-match';
 import { fetchPageConfigFromBrowserProxy } from '@/lib/read-page-config';
 import {
   pageContentDrawerPanelStyle,
@@ -10,11 +9,7 @@ import {
   resolvePortfolioMood,
 } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
-import {
-  useLivePortfolioPageAccount,
-  usePortfolioMoodVars,
-  type PortfolioMoodVarsSnapshot,
-} from '@/hooks/use-portfolio-mood-vars';
+import type { PortfolioMoodVarsSnapshot } from '@/hooks/use-portfolio-mood-vars';
 
 const DISABLED_SNAPSHOT: PortfolioMoodVarsSnapshot = {
   moodId: null,
@@ -118,43 +113,23 @@ function useViewerCommittedMood(
   return DISABLED_SNAPSHOT;
 }
 
-/** Viewer wallet mood — portfolio context, live shell on own page, fetch fallback. */
+/**
+ * Viewer wallet mood — context (owner sync / seed) or committed fetch.
+ * Same resolved chrome on every page; do not paste computed face shell
+ * (light-remapped) onto the dock.
+ * `pageAccountId` kept for callers; owner face sync is ViewerWalletMoodSync.
+ */
 export function useViewerWalletMoodVars(
   walletAccountId: string,
-  pageAccountId: string | undefined,
+  _pageAccountId: string | undefined,
   enabled: boolean
 ): PortfolioMoodVarsSnapshot {
   const { mood: contextMood } = useViewerWalletMoodContext();
-  const livePageAccountId = useLivePortfolioPageAccount(enabled);
-  const resolvedPageAccountId = pageAccountId || livePageAccountId;
-  const isOnOwnPortfolioPage =
-    enabled &&
-    Boolean(walletAccountId) &&
-    Boolean(resolvedPageAccountId) &&
-    accountIdsEqual(resolvedPageAccountId!, walletAccountId);
-
-  const liveShell = usePortfolioMoodVars(
-    resolvedPageAccountId,
-    walletAccountId,
-    isOnOwnPortfolioPage
-  );
 
   const fetched = useViewerCommittedMood(
     walletAccountId,
     enabled && Boolean(walletAccountId) && !contextMood
   );
 
-  const baseSnapshot = contextMood ? snapshotFromMood(contextMood) : fetched;
-
-  if (isOnOwnPortfolioPage && liveShell.moodId) {
-    return {
-      moodId: liveShell.moodId,
-      style: {
-        ...baseSnapshot.style,
-        ...liveShell.style,
-      } as CSSProperties,
-    };
-  }
-
-  return baseSnapshot;
+  return contextMood ? snapshotFromMood(contextMood) : fetched;
 }

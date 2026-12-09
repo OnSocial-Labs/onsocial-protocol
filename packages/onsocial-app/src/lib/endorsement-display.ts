@@ -22,9 +22,9 @@ export function endorsementVouchLine(
 }
 
 /**
- * Accessible dialog name for the vouch sheet — the visible title is the
- * topic, so the accessible name carries who's who. Distinct from
- * {@link endorsementVouchLine}, which the photo stage (stacked above) uses.
+ * Accessible dialog name for the vouch sheet. Visible title is the verb;
+ * who's who and topic live on the body face. Distinct from
+ * {@link endorsementVouchLine} (photo-stage share copy).
  */
 export function endorsementVouchTitle(
   issuerName: string,

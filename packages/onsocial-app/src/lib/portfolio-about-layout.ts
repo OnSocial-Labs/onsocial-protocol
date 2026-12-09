@@ -83,8 +83,8 @@ export function resolvePortfolioAboutFilmLead(opts: {
   return opts.lead?.trim() || null;
 }
 
-/** Closer into Launch — only when About has a story or stills. */
-export function shouldShowPortfolioAboutWork(opts: {
+/** Open page closer — only when About has a story or stills. */
+export function shouldShowPortfolioAboutOpenPage(opts: {
   hasEssay: boolean;
   stillCount: number;
 }): boolean {

@@ -2751,6 +2751,36 @@ button.market-listing-title-link {
   gap: 0.15rem;
 }
 
+/*
+ * Edit sits beside the sm Support pill. Stock OsIconAction is the
+ * sheet-header hit (3.25rem / 1.5rem glyph) — too large for this footer row.
+ * Share lives on the meta band, not here.
+ */
+.endorsement-focus-toolbar > .glass-sheet-icon-action {
+  box-sizing: border-box;
+  width: 2.15rem;
+  height: 2.15rem;
+  min-width: 2.15rem;
+  min-height: 2.15rem;
+  max-width: 2.15rem;
+  max-height: 2.15rem;
+}
+
+.endorsement-focus-toolbar > .glass-sheet-icon-action .glass-sheet-close-icon,
+.endorsement-focus-toolbar > .glass-sheet-icon-action .glass-sheet-icon-action-glyph {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+/*
+ * Meta Share trails the facepile (`margin-left: auto` on the control).
+ * Footer: icon tools stay leading; only Support trails. Never auto-trail
+ * lone Share — that flips the icon seat when Support appears or drops.
+ */
+.endorsement-focus-toolbar > .endorsement-focus-share {
+  margin-left: 0;
+}
+
 .endorsement-focus-toolbar .endorsement-focus-support {
   margin-left: auto;
 }
@@ -11011,7 +11041,11 @@ a.os-surface-row,
     font-weight: 600;
     letter-spacing: 0.01em;
     line-height: 1.3;
-    color: rgb(var(--fg-rgb) / 0.62);
+    /* Host mood chrome — doors, not bio prose. */
+    color: var(
+      --mood-accent-chrome,
+      var(--mood-accent, rgb(var(--fg-rgb) / 0.72))
+    );
     text-decoration: none;
   }
 
@@ -11043,36 +11077,30 @@ a.os-surface-row,
     pointer-events: none;
   }
 
-  /* Writing stays in the tree. Visitors do not see it until an article exists.
-     The owner attribute is set before paint, so this does not pop in. */
+  /* Writing stays in the tree. Hidden until an article exists (every viewer).
+     Compose owns create — empty shelves are not advertised on the face. */
   .portfolio-writing-slot {
     display: contents;
   }
 
-  html:not([data-portfolio-owner='1'])
-    .portfolio-writing-slot[data-articles='false'],
-  html:not([data-portfolio-owner='1'])
-    .portfolio-writing-slot[data-articles='unknown'] {
+  .portfolio-writing-slot[data-articles='false'],
+  .portfolio-writing-slot[data-articles='unknown'] {
     display: none;
   }
 
-  html:not([data-portfolio-owner='1'])
-    .portfolio-depth-links[data-articles='false']:not(
+  .portfolio-depth-links[data-articles='false']:not(
       :has(> .portfolio-about-link)
     ),
-  html:not([data-portfolio-owner='1'])
-    .portfolio-depth-links[data-articles='unknown']:not(
+  .portfolio-depth-links[data-articles='unknown']:not(
       :has(> .portfolio-about-link)
     ) {
     display: none;
   }
 
-  html:not([data-portfolio-owner='1'])
-    .portfolio-about-closer:not(
+  .portfolio-about-closer:not(
       :has(a.portfolio-about-link:not(.portfolio-writing-entry))
     ):has(.portfolio-writing-slot[data-articles='false']),
-  html:not([data-portfolio-owner='1'])
-    .portfolio-about-closer:not(
+  .portfolio-about-closer:not(
       :has(a.portfolio-about-link:not(.portfolio-writing-entry))
     ):has(.portfolio-writing-slot[data-articles='unknown']) {
     display: none;
@@ -11080,7 +11108,7 @@ a.os-surface-row,
 
   .portfolio-about-link:hover,
   .portfolio-about-link:focus-visible {
-    color: var(--protocol-green-hover, var(--protocol-green, #00ec97));
+    color: var(--mood-accent, var(--mood-accent-chrome, rgb(var(--fg-rgb) / 0.88)));
     text-decoration: none;
   }
 
@@ -17067,11 +17095,14 @@ a.os-surface-row,
     --os-field-font-size: 16px;
   }
 
+  /*
+   * Craft pending — in the above-shell when there is no reply chip.
+   * With Replying open, `--overlay` matches main: absolute on the field so
+   * the chip does not reflow.
+   */
   .os-write-dock-craft-status {
-    position: absolute;
-    left: 0;
-    bottom: calc(100% + 0.05rem);
-    z-index: 1;
+    flex: 1 1 0;
+    min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
@@ -17087,6 +17118,14 @@ a.os-surface-row,
     line-height: 1.1;
     pointer-events: none;
     animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
+  }
+
+  .os-write-dock-craft-status--overlay {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 0.05rem);
+    z-index: 1;
+    flex: none;
   }
 
   /* Guild write probe — same seat as Add a reply / locked room copy. */
@@ -23674,9 +23713,9 @@ a.os-surface-row,
   }
 
   /*
-   * Quiet page words — About, Writing, See work, Edit profile, topics,
-   * and the reposted line. Gray at rest. Off a mood they brighten like
-   * Show more. On a mood they use that room's reputation, lightened.
+   * Quiet page words — Edit profile, topics, byline Writing, reposted.
+   * On a mood they use reputation, lightened. Face depth doors
+   * (About · Writing · Open page) keep mood accent chrome instead.
    */
   :is(
       .os-app-screen.os-app-screen--mood,
@@ -23689,7 +23728,6 @@ a.os-surface-row,
       .portfolio-owner-profile-edit,
       .portfolio-topics-link,
       a.portfolio-org-meta-industry,
-      .portfolio-about-link,
       .portfolio-writing-byline a,
       .post-card-repost-line
     ):is(:hover, :focus-visible) {
@@ -42656,58 +42694,127 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.48);
   }
 
+  /* Date · fans-style supporters · Share — same grammar as drop fans. */
   .endorsement-focus-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
     margin: 0;
+    min-height: 2.15rem;
     font-size: var(--os-stamp-size, 0.75rem);
     font-variant-numeric: normal;
     color: rgb(var(--fg-rgb) / 0.45);
   }
 
-  .endorsement-focus-supporters {
+  .endorsement-focus-meta-supporters {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    font: inherit;
+    font-variant-numeric: inherit;
+    color: inherit;
+    white-space: nowrap;
+  }
+
+  .endorsement-focus-supporters-facepile.guild-facepile {
+    display: inline-flex;
+    flex: 0 1 auto;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+    min-height: 1.25rem;
+    max-width: none;
     margin: 0;
     padding: 0;
     border: 0;
     background: transparent;
     color: inherit;
     font: inherit;
-    font-variant-numeric: inherit;
+    line-height: inherit;
+    overflow: visible;
+    white-space: nowrap;
     cursor: pointer;
-    text-decoration: underline;
-    text-decoration-color: rgb(var(--fg-rgb) / 0.22);
-    text-underline-offset: 0.12em;
   }
 
-  .endorsement-focus-supporters:hover,
-  .endorsement-focus-supporters:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.82);
-    text-decoration-color: rgb(var(--fg-rgb) / 0.4);
-    outline: none;
-  }
-
-  /* Inline supporter faces in the meta line — small, quiet, on the text baseline. */
-  .endorsement-focus-supporter-faces.guild-facepile {
-    display: inline-flex;
-    align-items: center;
-    min-height: 0;
-    margin-right: 0.28rem;
-    vertical-align: -0.14em;
-  }
-
-  .endorsement-focus-supporter-faces .guild-facepile-avatars--slots {
-    --guild-facepile-avatar-size: 0.85rem;
-    --guild-facepile-overlap: 0.28rem;
-    height: 0.85rem;
+  .endorsement-focus-supporters-facepile .guild-facepile-avatars--slots {
+    --guild-facepile-avatar-size: 1.25rem;
+    --guild-facepile-overlap: 0.38rem;
+    flex: 0 0 auto;
+    height: 1.25rem;
     overflow: visible;
   }
 
-  .endorsement-focus-supporter-faces .guild-facepile-avatar {
-    width: 0.85rem;
-    height: 0.85rem;
+  .endorsement-focus-supporters-facepile .guild-facepile-avatar,
+  .endorsement-focus-supporters-facepile .guild-facepile-avatar-shimmer {
+    width: 1.25rem !important;
+    height: 1.25rem !important;
+  }
+
+  .endorsement-focus-supporters-facepile .guild-facepile-avatar {
     border-width: 1.5px;
   }
 
-  .endorsement-focus-supporter-faces .guild-facepile-avatar:not(:first-child) {
-    margin-left: -0.28rem;
+  .endorsement-focus-supporters-facepile
+    .guild-facepile-avatar:not(:first-child),
+  .endorsement-focus-supporters-facepile
+    .guild-facepile-avatar-shimmer:not(:first-child) {
+    margin-left: -0.38rem;
+  }
+
+  .endorsement-focus-supporters-facepile .guild-facepile-count {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    color: inherit;
+    white-space: nowrap;
+  }
+
+  .endorsement-focus-supporters-facepile:hover .guild-facepile-count,
+  .endorsement-focus-supporters-facepile:focus-visible .guild-facepile-count {
+    color: rgb(var(--fg-rgb) / 0.82);
+  }
+
+  .endorsement-focus-supporters-facepile:focus-visible {
+    outline: none;
+    box-shadow: var(
+      --os-focus-ring,
+      0 0 0 2px color-mix(in srgb, var(--protocol-blue) 35%, transparent)
+    );
+    border-radius: 0.2rem;
+  }
+
+  .endorsement-focus-share {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.15rem;
+    height: 2.15rem;
+    margin: 0;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: rgb(var(--fg-rgb) / 0.48);
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  .endorsement-focus-share:hover,
+  .endorsement-focus-share:focus-visible {
+    color: rgb(var(--fg-rgb) / 0.88);
+    outline: none;
+  }
+
+  .endorsement-focus-share-icon {
+    display: block;
+    width: 1.05rem;
+    height: 1.05rem;
   }
 
   .endorsement-supporters-sheet-body {
