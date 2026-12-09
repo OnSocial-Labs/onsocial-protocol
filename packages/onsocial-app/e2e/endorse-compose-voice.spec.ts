@@ -234,7 +234,12 @@ test.describe('endorse compose voice', () => {
     await expect(connect).toBeVisible();
     expect(shareBox).not.toBeNull();
     expect(shareBox!.height).toBeLessThanOrEqual(40);
-    expect(shareBox!.y).toBeGreaterThan(mediaBox!.y);
+    // Sticky footer Share can sit above an off-screen media top — seat is
+    // the toolbar, not a document-order y vs media.
+    const connectBox = await connect.boundingBox();
+    expect(connectBox).not.toBeNull();
+    expect(Math.abs(shareBox!.y - connectBox!.y)).toBeLessThan(24);
+    expect(shareBox!.x).toBeLessThan(connectBox!.x);
     await expect(
       vouch.getByRole('button', { name: 'Edit endorsement' })
     ).toHaveCount(0);
