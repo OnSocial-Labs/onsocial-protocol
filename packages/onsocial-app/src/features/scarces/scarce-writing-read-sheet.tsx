@@ -25,6 +25,7 @@ import {
   ArticleReadFooter,
 } from '@/components/portfolio/article-read-screen';
 import { ArticleReadProgress } from '@/components/portfolio/article-read-progress';
+import { WritingReaderShareButton } from '@/components/portfolio/portfolio-writing-article-panel';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useRegisterImmersiveChromeQuiet } from '@/contexts/dock-chrome-context';
 import { useOsDropSheetOpen } from '@/hooks/use-os-drop-sheet-open';
@@ -609,6 +610,12 @@ export function WritingReadSheet({
         onReply={ownsLocalThread ? () => setLocalThreadOpen(true) : undefined}
         sharePath={sharePath}
       />
+    ) : footer == null && sharePath && !connectLocked ? (
+      <div className="scarce-post-medium-chrome article-read-footer">
+        <div className="portfolio-writing-article-actions">
+          <WritingReaderShareButton path={sharePath} title={dialogName} />
+        </div>
+      </div>
     ) : null;
   const postFooter = footer != null && !connectLocked ? footer : articleFooter;
   const connectFooter = connectLocked ? (

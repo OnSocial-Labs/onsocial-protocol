@@ -155,10 +155,12 @@ describe('remaining place reads', () => {
     );
     expect(sheet).toContain('ArticleReadFooter');
     expect(sheet).toContain('sharePath={sharePath}');
+    expect(sheet).toContain('WritingReaderShareButton');
     expect(sheet).toContain('bookReaderSharePath');
     expect(sheet).not.toContain('BookReaderShareAction');
     expect(sheet).not.toContain('Share this book');
     expect(panel).toContain('sharePath?: string | null');
+    expect(panel).toContain('WritingReaderShareButton');
     expect(sheet).toContain('useArticleReaderCatchUp');
     expect(sheet).toContain('readerCatchUp.chip');
     expect(sheet).toContain('readerCatchUp.panel');

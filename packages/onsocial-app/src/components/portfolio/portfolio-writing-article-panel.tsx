@@ -353,6 +353,61 @@ function absoluteArticleUrl(href: string): string | null {
   }
 }
 
+/**
+ * Footer Share for a book / held-copy path when the essay post is not loaded
+ * yet (chapter Read from Collectibles). Same control as the writing row.
+ */
+export function WritingReaderShareButton({
+  path,
+  title,
+}: {
+  path: string;
+  title?: string;
+}) {
+  const { setTxResult } = useAppTransactionFeedback();
+  const [shareCopied, setShareCopied] = useState(false);
+  const name = title?.trim() || 'this book';
+
+  return (
+    <button
+      type="button"
+      className={`portfolio-writing-article-action${
+        shareCopied ? ' is-copied' : ''
+      }`}
+      aria-label={shareCopied ? 'Link copied' : 'Share this article'}
+      title={shareCopied ? 'Link copied' : 'Share'}
+      onClick={() => {
+        const url = absoluteArticleUrl(path);
+        if (!url) return;
+        void (async () => {
+          const result = await shareUrl({
+            url,
+            title: title?.trim() || 'Book',
+            text: `Read “${name}” on OnSocial`,
+          });
+          if (result === 'copied') {
+            setShareCopied(true);
+            window.setTimeout(() => setShareCopied(false), 1600);
+            return;
+          }
+          if (result === 'failed') {
+            setTxResult({
+              type: 'error',
+              msg: 'Couldn’t share this book.',
+            });
+          }
+        })();
+      }}
+    >
+      {shareCopied ? (
+        <CheckIcon className="portfolio-writing-article-action-icon" />
+      ) : (
+        <ShareIcon className="portfolio-writing-article-action-icon" />
+      )}
+    </button>
+  );
+}
+
 export function PortfolioWritingArticlePanel({
   accountId,
   titleLabel,
