@@ -129,7 +129,12 @@ impl ProposalType {
                     }
                 }
             }
-            Self::PathPermissionGrant { path, level, .. } => {
+            Self::PathPermissionGrant {
+                path,
+                level,
+                expires_at,
+                ..
+            } => {
                 if !crate::validation::is_safe_path(path) {
                     return Err(invalid_input!("Invalid group path format"));
                 }
@@ -140,6 +145,12 @@ impl ProposalType {
                 }
                 if !kv_permissions::types::is_valid_permission_level(*level, false) {
                     return Err(invalid_input!("Invalid permission level"));
+                }
+                if let Some(exp) = expires_at {
+                    let at = exp.0;
+                    if at != 0 && at <= near_sdk::env::block_timestamp() {
+                        return Err(invalid_input!("expires_at must be a future timestamp"));
+                    }
                 }
             }
             Self::PathPermissionRevoke { path, .. } => {

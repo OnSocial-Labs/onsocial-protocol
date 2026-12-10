@@ -101,7 +101,7 @@ impl ProposalType {
         let grant = kv_permissions::PermissionGrant {
             path: data.path,
             level: data.level,
-            expires_at: None,
+            expires_at: data.expires_at,
         };
         kv_permissions::grant_permissions(
             ctx.platform,
@@ -112,7 +112,7 @@ impl ProposalType {
             None,
         )?;
 
-        EventBuilder::new(
+        let mut granted = EventBuilder::new(
             EVENT_TYPE_GROUP_UPDATE,
             "path_permission_granted",
             ctx.proposer.clone(),
@@ -121,8 +121,11 @@ impl ProposalType {
         .with_target(data.target_user)
         .with_path(data.path)
         .with_field("level", data.level)
-        .with_field("reason", data.reason)
-        .emit(&mut event_batch);
+        .with_field("reason", data.reason);
+        if let Some(exp) = data.expires_at {
+            granted = granted.with_field("expires_at", exp.to_string());
+        }
+        granted.emit(&mut event_batch);
         event_batch.emit()?;
 
         Ok(())

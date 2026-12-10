@@ -1,3 +1,4 @@
+use near_sdk::json_types::U64;
 use near_sdk::serde_json::Value;
 
 use crate::{SocialError, invalid_input};
@@ -51,12 +52,18 @@ pub(super) fn parse_path_permission_grant(
         .get("reason")
         .and_then(|v| v.as_str())
         .ok_or_else(|| invalid_input!("reason required for path_permission_grant"))?;
+    // `0` is the stored never-expires sentinel. Drop it so the proposal JSON
+    // matches a proposal that omitted the field.
+    let expires_at = crate::validation::parse_optional_u64_field(changes, "expires_at")?
+        .filter(|n| *n != 0)
+        .map(U64);
 
     Ok(crate::domain::groups::ProposalType::PathPermissionGrant {
         target_user,
         path: path.to_string(),
         level,
         reason: reason.to_string(),
+        expires_at,
     })
 }
 

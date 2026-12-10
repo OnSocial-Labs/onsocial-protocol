@@ -11051,3 +11051,390 @@ async fn test_group_update_type_all_variants_round_trip() -> anyhow::Result<()> 
     println!("✅ All 6 GroupUpdateType variants verified for bidirectional consistency");
     Ok(())
 }
+
+async fn execute_action(
+    user: &Account,
+    contract: &Contract,
+    action: Value,
+) -> anyhow::Result<near_workspaces::result::ExecutionFinalResult> {
+    Ok(user
+        .call(contract.id(), "execute")
+        .args_json(json!({ "request": { "action": action } }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(150))
+        .transact()
+        .await?)
+}
+
+async fn fast_forward_past(
+    worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
+    target_ns: u64,
+) -> anyhow::Result<u64> {
+    for _ in 0..40 {
+        let now = worker.view_block().await?.timestamp();
+        if now > target_ns {
+            return Ok(now);
+        }
+        let blocks = (target_ns.saturating_sub(now) / 1_000_000_000).clamp(1, 2_000) + 2;
+        worker.fast_forward(blocks).await?;
+    }
+    anyhow::bail!("sandbox time did not pass {target_ns}")
+}
+
+async fn has_level(
+    contract: &Contract,
+    owner: &Account,
+    grantee: &Account,
+    path: &str,
+    level: u8,
+) -> anyhow::Result<bool> {
+    Ok(contract
+        .view("has_permission")
+        .args_json(json!({
+            "owner": owner.id().to_string(),
+            "grantee": grantee.id().to_string(),
+            "path": path,
+            "level": level
+        }))
+        .await?
+        .json()?)
+}
+
+/// Path permission grant proposals carry an optional nanosecond expiry.
+#[tokio::test]
+async fn test_path_permission_grant_expiry() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_core_onsocial(&worker).await?;
+    let alice = create_user(&root, "alice", TEN_NEAR).await?;
+    let bob = create_user(&root, "bob", TEN_NEAR).await?;
+    let charlie = create_user(&root, "charlie", TEN_NEAR).await?;
+    let group = "grant-expiry";
+
+    let created = execute_action(
+        &alice,
+        &contract,
+        json!({
+            "type": "create_group",
+            "group_id": group,
+            "config": { "member_driven": true, "is_private": true }
+        }),
+    )
+    .await?;
+    assert!(
+        created.is_success(),
+        "create group: {:?}",
+        created.failures()
+    );
+    let invite_bob = execute_action(
+        &alice,
+        &contract,
+        json!({
+            "type": "create_proposal",
+            "group_id": group,
+            "proposal_type": "member_invite",
+            "changes": { "target_user": bob.id().to_string() }
+        }),
+    )
+    .await?;
+    assert!(
+        invite_bob.is_success(),
+        "invite bob: {:?}",
+        invite_bob.failures()
+    );
+    let invite_charlie = execute_action(
+        &alice,
+        &contract,
+        json!({
+            "type": "create_proposal",
+            "group_id": group,
+            "proposal_type": "member_invite",
+            "changes": { "target_user": charlie.id().to_string() }
+        }),
+    )
+    .await?;
+    assert!(
+        invite_charlie.is_success(),
+        "invite charlie: {:?}",
+        invite_charlie.failures()
+    );
+    let charlie_invite_id: String = invite_charlie.json()?;
+    let confirm_charlie = execute_action(
+        &bob,
+        &contract,
+        json!({
+            "type": "vote_on_proposal",
+            "group_id": group,
+            "proposal_id": charlie_invite_id,
+            "approve": true
+        }),
+    )
+    .await?;
+    assert!(
+        confirm_charlie.is_success(),
+        "bob confirms charlie: {:?}",
+        confirm_charlie.failures()
+    );
+
+    let docs = format!("groups/{group}/docs");
+    let bad = execute_action(
+        &alice,
+        &contract,
+        json!({
+            "type": "create_proposal",
+            "group_id": group,
+            "proposal_type": "path_permission_grant",
+            "changes": {
+                "target_user": bob.id().to_string(),
+                "path": docs,
+                "level": 2,
+                "reason": "bad expiry",
+                "expires_at": "nope"
+            }
+        }),
+    )
+    .await?;
+    assert!(bad.is_failure(), "malformed expires_at must be rejected");
+    let bad_text = format!("{:?}", bad.failures());
+    assert!(
+        bad_text.contains("non-negative"),
+        "malformed expiry error: {bad_text}"
+    );
+
+    let past = execute_action(
+        &alice,
+        &contract,
+        json!({
+            "type": "create_proposal",
+            "group_id": group,
+            "proposal_type": "path_permission_grant",
+            "changes": {
+                "target_user": bob.id().to_string(),
+                "path": docs,
+                "level": 2,
+                "reason": "already past",
+                "expires_at": "1"
+            }
+        }),
+    )
+    .await?;
+    assert!(past.is_failure(), "past expires_at must be rejected");
+    let past_text = format!("{:?}", past.failures());
+    assert!(
+        past_text.contains("future timestamp"),
+        "past expiry error: {past_text}"
+    );
+
+    let permanent = execute_action(
+        &alice,
+        &contract,
+        json!({
+            "type": "create_proposal",
+            "group_id": group,
+            "proposal_type": "path_permission_grant",
+            "changes": {
+                "target_user": bob.id().to_string(),
+                "path": docs,
+                "level": 2,
+                "reason": "permanent docs"
+            },
+            "auto_vote": false
+        }),
+    )
+    .await?;
+    assert!(permanent.is_success(), "{:?}", permanent.failures());
+    let permanent_id: String = permanent.json()?;
+    let permanent_key = format!("groups/{group}/proposals/{permanent_id}");
+    let permanent_rows: Vec<Value> = contract
+        .view("get")
+        .args_json(json!({ "keys": [permanent_key.clone()] }))
+        .await?
+        .json()?;
+    let permanent_body = entry_value(&permanent_rows, &permanent_key)
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert!(
+        permanent_body["data"]["PathPermissionGrant"]
+            .get("expires_at")
+            .is_none(),
+        "omitted expiry stays off the stored proposal"
+    );
+    for voter in [&alice, &bob] {
+        let vote = execute_action(
+            voter,
+            &contract,
+            json!({
+                "type": "vote_on_proposal",
+                "group_id": group,
+                "proposal_id": permanent_id,
+                "approve": true
+            }),
+        )
+        .await?;
+        assert!(
+            vote.is_success(),
+            "{:?} vote: {:?}",
+            voter.id(),
+            vote.failures()
+        );
+    }
+    assert!(
+        has_level(&contract, &alice, &bob, &docs, 2).await?,
+        "a proposal without expires_at grants a permanent permission"
+    );
+
+    let now = worker.view_block().await?.timestamp();
+    let expiry = now + 3_600_000_000_000;
+    let timed = execute_action(
+        &alice,
+        &contract,
+        json!({
+            "type": "create_proposal",
+            "group_id": group,
+            "proposal_type": "path_permission_grant",
+            "changes": {
+                "target_user": bob.id().to_string(),
+                "path": format!("groups/{group}/archive"),
+                "level": 2,
+                "reason": "archive for an hour",
+                "expires_at": expiry.to_string()
+            },
+            "auto_vote": false
+        }),
+    )
+    .await?;
+    assert!(timed.is_success(), "{:?}", timed.failures());
+    let timed_logs: Vec<String> = timed.logs().iter().map(|s| s.to_string()).collect();
+    let created_events = find_events_by_operation(&timed_logs, "proposal_created");
+    let created_event = &created_events[0];
+    let grant_expiry = created_event.data[0]
+        .extra
+        .get("value")
+        .and_then(|v| v.get("data"))
+        .and_then(|v| v.get("PathPermissionGrant"))
+        .and_then(|v| v.get("expires_at"))
+        .and_then(|v| v.as_str());
+    assert_eq!(grant_expiry, Some(expiry.to_string().as_str()));
+    let voting_deadline = created_event.data[0]
+        .extra
+        .get("expires_at")
+        .and_then(|v| v.as_str());
+    assert_ne!(
+        voting_deadline,
+        Some(expiry.to_string().as_str()),
+        "top-level expires_at stays the voting deadline"
+    );
+
+    let timed_id: String = timed.json()?;
+    let mut deciding = None;
+    for voter in [&alice, &bob] {
+        deciding = Some(
+            execute_action(
+                voter,
+                &contract,
+                json!({
+                    "type": "vote_on_proposal",
+                    "group_id": group,
+                    "proposal_id": timed_id,
+                    "approve": true
+                }),
+            )
+            .await?,
+        );
+        assert!(deciding.as_ref().unwrap().is_success());
+    }
+    let deciding = deciding.unwrap();
+    let grant_logs: Vec<String> = deciding.logs().iter().map(|s| s.to_string()).collect();
+    let granted_events = find_events_by_operation(&grant_logs, "path_permission_granted");
+    let granted = &granted_events[0];
+    assert_eq!(
+        granted.data[0]
+            .extra
+            .get("expires_at")
+            .and_then(|v| v.as_str()),
+        Some(expiry.to_string().as_str())
+    );
+    let archive = format!("groups/{group}/archive");
+    assert!(has_level(&contract, &alice, &bob, &archive, 2).await?);
+    fast_forward_past(&worker, expiry).await?;
+    assert!(
+        !has_level(&contract, &alice, &bob, &archive, 2).await?,
+        "the grant stops after expires_at"
+    );
+    assert!(
+        has_level(&contract, &alice, &bob, &docs, 2).await?,
+        "the permanent grant is unchanged after the other expiry passes"
+    );
+
+    let skip_at = worker.view_block().await?.timestamp() + 120_000_000_000;
+    let skip = execute_action(
+        &alice,
+        &contract,
+        json!({
+            "type": "create_proposal",
+            "group_id": group,
+            "proposal_type": "path_permission_grant",
+            "changes": {
+                "target_user": bob.id().to_string(),
+                "path": format!("groups/{group}/scratch"),
+                "level": 2,
+                "reason": "scratch",
+                "expires_at": skip_at.to_string()
+            },
+            "auto_vote": false
+        }),
+    )
+    .await?;
+    assert!(skip.is_success(), "{:?}", skip.failures());
+    let skip_id: String = skip.json()?;
+    fast_forward_past(&worker, skip_at).await?;
+    let mut skip_vote = None;
+    for voter in [&alice, &charlie] {
+        skip_vote = Some(
+            execute_action(
+                voter,
+                &contract,
+                json!({
+                    "type": "vote_on_proposal",
+                    "group_id": group,
+                    "proposal_id": skip_id,
+                    "approve": true
+                }),
+            )
+            .await?,
+        );
+        assert!(
+            skip_vote.as_ref().unwrap().is_success(),
+            "vote tx succeeds when the grant expiry has passed: {:?}",
+            skip_vote.as_ref().unwrap().failures()
+        );
+    }
+    let skip_logs: Vec<String> = skip_vote
+        .unwrap()
+        .logs()
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert!(
+        find_events_by_operation(&skip_logs, "path_permission_granted").is_empty(),
+        "a skipped grant does not emit path_permission_granted"
+    );
+    let status_events = find_events_by_operation(&skip_logs, "proposal_status_updated");
+    let status = &status_events[0];
+    assert_eq!(
+        status.data[0].extra.get("status").and_then(|v| v.as_str()),
+        Some("executed_skipped")
+    );
+    assert!(
+        !has_level(
+            &contract,
+            &alice,
+            &bob,
+            &format!("groups/{group}/scratch"),
+            2
+        )
+        .await?
+    );
+
+    Ok(())
+}

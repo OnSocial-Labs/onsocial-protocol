@@ -53,6 +53,7 @@ impl ProposalType {
                 path,
                 level,
                 reason,
+                expires_at,
             } => {
                 let ctx = ExecutionContext {
                     platform,
@@ -64,6 +65,7 @@ impl ProposalType {
                     path,
                     level: *level,
                     reason,
+                    expires_at: expires_at.as_ref().map(|v| v.0).filter(|v| *v != 0),
                 };
                 Self::execute_path_permission_grant(ctx, proposal_id, data)
             }

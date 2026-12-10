@@ -25,6 +25,7 @@ pub mod unit {
     pub mod kv_types_test;
     pub mod members;
     pub mod membership_test;
+    pub mod path_permission_grant_expiry_test;
     pub mod proposal_index_test;
     pub mod sdk_parity_test;
     pub mod stats_test;

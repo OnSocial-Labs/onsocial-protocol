@@ -93,18 +93,18 @@ impl GroupGovernance {
         );
 
         if should_execute {
-            let prev_payer = platform.execution_payer.clone();
-            platform.set_execution_payer(proposer.clone());
-            let exec_result = proposal_type.execute(platform, group_id, &proposal_id, proposer);
-            platform.execution_payer = prev_payer;
-            exec_result?;
+            let status = if proposal_type.should_skip_execution() {
+                ProposalStatus::ExecutedSkipped
+            } else {
+                let prev_payer = platform.execution_payer.clone();
+                platform.set_execution_payer(proposer.clone());
+                let exec_result = proposal_type.execute(platform, group_id, &proposal_id, proposer);
+                platform.execution_payer = prev_payer;
+                exec_result?;
+                ProposalStatus::Executed
+            };
 
-            Self::update_proposal_status(
-                platform,
-                group_id,
-                &proposal_id,
-                ProposalStatus::Executed,
-            )?;
+            Self::update_proposal_status(platform, group_id, &proposal_id, status)?;
         }
 
         let created_at: u64 = proposal_data

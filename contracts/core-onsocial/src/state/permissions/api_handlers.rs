@@ -35,7 +35,7 @@ impl SocialPlatform {
             .map(|v| v as u8)
             .unwrap_or(1); // WRITE
 
-        let expires_at: Option<u64> = value.get("expires_at").and_then(|v| v.as_u64());
+        let expires_at = crate::validation::parse_optional_u64_field(value, "expires_at")?;
 
         let perm = SetPermission {
             grantee,

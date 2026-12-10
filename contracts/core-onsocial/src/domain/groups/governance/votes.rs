@@ -138,30 +138,40 @@ impl GroupGovernance {
                     .and_then(|s| s.parse::<near_sdk::AccountId>().ok())
                     .ok_or_else(|| invalid_input!("Proposal missing proposer"))?;
 
-                let prev_payer = platform.execution_payer.clone();
-                platform.set_execution_payer(proposer.clone());
-                let exec_result = proposal_type.execute(platform, group_id, proposal_id, &proposer);
-                platform.execution_payer = prev_payer;
+                if proposal_type.should_skip_execution() {
+                    Self::update_proposal_status(
+                        platform,
+                        group_id,
+                        proposal_id,
+                        ProposalStatus::ExecutedSkipped,
+                    )?;
+                } else {
+                    let prev_payer = platform.execution_payer.clone();
+                    platform.set_execution_payer(proposer.clone());
+                    let exec_result =
+                        proposal_type.execute(platform, group_id, proposal_id, &proposer);
+                    platform.execution_payer = prev_payer;
 
-                match exec_result {
-                    Ok(()) => {
-                        Self::update_proposal_status(
-                            platform,
-                            group_id,
-                            proposal_id,
-                            ProposalStatus::Executed,
-                        )?;
-                    }
-                    Err(e) => {
-                        if proposal_type.has_recoverable_execution_errors() {
+                    match exec_result {
+                        Ok(()) => {
                             Self::update_proposal_status(
                                 platform,
                                 group_id,
                                 proposal_id,
-                                ProposalStatus::ExecutedSkipped,
+                                ProposalStatus::Executed,
                             )?;
-                        } else {
-                            return Err(e);
+                        }
+                        Err(e) => {
+                            if proposal_type.has_recoverable_execution_errors() {
+                                Self::update_proposal_status(
+                                    platform,
+                                    group_id,
+                                    proposal_id,
+                                    ProposalStatus::ExecutedSkipped,
+                                )?;
+                            } else {
+                                return Err(e);
+                            }
                         }
                     }
                 }

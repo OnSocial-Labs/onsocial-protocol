@@ -11,6 +11,7 @@ import {
   type BroadcastGetter,
 } from '../internal/session-bridge.js';
 import {
+  buildPathPermissionGrantChanges,
   buildSetKeyPermissionAction,
   buildSetPermissionAction,
 } from '../advanced/actions.js';
@@ -181,6 +182,13 @@ export class PermissionsModule {
    *
    * Set `level: 0` (or use `revokeOrPropose`) to revoke.
    *
+   * `expiresAt` is Unix milliseconds. On a direct grant it is forwarded to
+   * `grant()`. On a member-driven `path_permission_grant` a positive value is
+   * written as `expires_at`, nanoseconds in a decimal string. Omit it, or
+   * pass `0`, for a grant that does not expire. A negative, `NaN`, or
+   * non-finite value throws the same `Error` as `buildSetPermissionAction`.
+   * `level: 0` files `path_permission_revoke` and ignores `expiresAt`.
+   *
    * ```ts
    * await os.permissions.grantOrPropose(bob, `groups/${id}/content/`, 1, {
    *   reason: 'New content moderator',
@@ -220,12 +228,13 @@ export class PermissionsModule {
       type: 'create_proposal',
       group_id: groupId,
       proposal_type: 'path_permission_grant',
-      changes: {
-        target_user: grantee,
+      changes: buildPathPermissionGrantChanges({
+        targetUser: grantee,
         path,
         level,
         reason: opts.reason ?? 'Grant path permission',
-      },
+        expiresAt: opts.expiresAt,
+      }),
     });
   }
 
