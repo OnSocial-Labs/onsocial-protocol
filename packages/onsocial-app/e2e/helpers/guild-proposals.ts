@@ -9,6 +9,12 @@ const NOW_NS = Date.now() * 1_000_000;
 const HOUR_NS = 3_600_000_000_000;
 const DAY_NS = 24 * HOUR_NS;
 
+/** Future grant expiry on the active room card. Absent on the other stubs. */
+export const GUILD_ROOM_GRANT_EXPIRES_NS = String(NOW_NS + 30 * DAY_NS);
+export const GUILD_ROOM_GRANT_EXPIRES_ISO = new Date(
+  Number(BigInt(GUILD_ROOM_GRANT_EXPIRES_NS) / 1_000_000n)
+).toISOString();
+
 const VOTING_CONFIG = {
   participation_quorum_bps: 5100,
   majority_threshold_bps: 5001,
@@ -38,7 +44,8 @@ const PROPOSALS = [
   {
     id: GUILD_PROPOSAL_ACTIVE_ROOM_ID,
     sequence_number: 11,
-    title: 'Grant Path Permission on groups/g/spaces/announcements/write to carol.testnet',
+    title:
+      'Grant Path Permission on groups/g/spaces/announcements/write to carol.testnet',
     type: 'path_permission_grant',
     status: 'active',
     description: '',
@@ -49,6 +56,7 @@ const PROPOSALS = [
         target_user: 'carol.testnet',
         path: 'groups/g/spaces/announcements/write',
         reason: '',
+        expires_at: GUILD_ROOM_GRANT_EXPIRES_NS,
       },
     },
     created_at: String(NOW_NS),
@@ -210,7 +218,9 @@ export async function stubGuildProposals(
       const proposalId = url.searchParams.get('proposalId') ?? '';
       await route.fulfill(
         json(
-          proposalId === GUILD_PROPOSAL_ACTIVE_ROOM_ID ? { approve: true } : null
+          proposalId === GUILD_PROPOSAL_ACTIVE_ROOM_ID
+            ? { approve: true }
+            : null
         )
       );
       return;

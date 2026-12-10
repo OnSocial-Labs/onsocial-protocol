@@ -1,7 +1,7 @@
 import type { Proposal, ProposalStatus, ProposalTally } from '@onsocial/sdk';
 import { PERMISSION } from '@onsocial/sdk';
 import { fallbackLabel } from '@/lib/profile-display';
-import { formatPostTimestamp } from '@/lib/post-display';
+import { formatPostTimestamp, resolvePostDate } from '@/lib/post-display';
 
 const BPS_DENOMINATOR = 10_000;
 const NS_PER_MS = 1_000_000n;
@@ -24,16 +24,12 @@ export interface GuildProposalPresentation {
 
 const CHAIN_PERMISSION_TITLE_RE =
   /^Change Permission for (.+) to level (\d+)$/i;
-const CHAIN_PATH_GRANT_TITLE_RE =
-  /^Grant Path Permission on (.+) to (.+)$/i;
+const CHAIN_PATH_GRANT_TITLE_RE = /^Grant Path Permission on (.+) to (.+)$/i;
 const CHAIN_PATH_REVOKE_TITLE_RE =
   /^Revoke Path Permission on (.+) from (.+)$/i;
-const SPACE_WRITE_PATH_RE =
-  /^groups\/[^/]+\/spaces\/([^/]+)\/write\/?$/i;
+const SPACE_WRITE_PATH_RE = /^groups\/[^/]+\/spaces\/([^/]+)\/write\/?$/i;
 
-function readNestedRecord(
-  value: unknown
-): Record<string, unknown> | null {
+function readNestedRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
     : null;
@@ -88,9 +84,7 @@ function readPathPermissionFields(proposal: Proposal): {
   const directPath =
     typeof proposal.data.path === 'string' ? proposal.data.path.trim() : '';
   const directReason =
-    typeof proposal.data.reason === 'string'
-      ? proposal.data.reason.trim()
-      : '';
+    typeof proposal.data.reason === 'string' ? proposal.data.reason.trim() : '';
 
   let titlePath: string | null = null;
   let titleTarget: string | null = null;
@@ -99,7 +93,9 @@ function readPathPermissionFields(proposal: Proposal): {
     titlePath = grantMatch[1]?.trim() || null;
     titleTarget = grantMatch[2]?.trim() || null;
   } else {
-    const revokeMatch = proposal.title?.trim().match(CHAIN_PATH_REVOKE_TITLE_RE);
+    const revokeMatch = proposal.title
+      ?.trim()
+      .match(CHAIN_PATH_REVOKE_TITLE_RE);
     if (revokeMatch) {
       titlePath = revokeMatch[1]?.trim() || null;
       titleTarget = revokeMatch[2]?.trim() || null;
@@ -116,6 +112,45 @@ function readPathPermissionFields(proposal: Proposal): {
         ? proposal.description.trim()
         : '') ||
       null,
+  };
+}
+
+export interface GuildProposalGrantExpiry {
+  label: string;
+  dateTime: string;
+}
+
+function readPathGrantExpiresAt(proposal: Proposal): string | number | null {
+  if (proposal.type !== 'path_permission_grant') return null;
+  const nested = readProposalDataRecord(
+    proposal,
+    'PathPermissionGrant',
+    'path_permission_grant'
+  );
+  const raw = nested?.expires_at;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed || null;
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  return null;
+}
+
+/** Grant expiry on a path-permission proposal. Absent, `0`, and garbage omit the line. */
+export function guildProposalGrantExpiry(
+  proposal: Proposal,
+  now: Date = new Date()
+): GuildProposalGrantExpiry | null {
+  const raw = readPathGrantExpiresAt(proposal);
+  if (raw == null) return null;
+  const date = resolvePostDate(raw);
+  if (!date) return null;
+  const formatted = formatPostTimestamp(raw);
+  if (formatted === 'Unknown time') return null;
+  const verb = date.getTime() <= now.getTime() ? 'Expired' : 'Expires';
+  return {
+    label: `${verb} ${formatted}`,
+    dateTime: date.toISOString(),
   };
 }
 
@@ -143,7 +178,8 @@ export function readPermissionChangeLevel(proposal: Proposal): number | null {
 }
 
 export function readPermissionChangeTarget(proposal: Proposal): string | null {
-  const target = typeof proposal.target === 'string' ? proposal.target.trim() : '';
+  const target =
+    typeof proposal.target === 'string' ? proposal.target.trim() : '';
   if (target) return target;
 
   const nested = readNestedRecord(
@@ -222,7 +258,11 @@ function readGroupUpdateFields(proposal: Proposal): {
   targetAccountId: string | null;
   reason: string | null;
 } {
-  const nested = readProposalDataRecord(proposal, 'GroupUpdate', 'group_update');
+  const nested = readProposalDataRecord(
+    proposal,
+    'GroupUpdate',
+    'group_update'
+  );
   const nestedType =
     typeof nested?.update_type === 'string' ? nested.update_type.trim() : '';
   const nestedTarget =
@@ -241,9 +281,7 @@ function readGroupUpdateFields(proposal: Proposal): {
         ? proposal.target.trim()
         : '';
   const directReason =
-    typeof proposal.data.reason === 'string'
-      ? proposal.data.reason.trim()
-      : '';
+    typeof proposal.data.reason === 'string' ? proposal.data.reason.trim() : '';
 
   const typeFromProposal =
     proposal.type === 'group_update_ban'
@@ -280,7 +318,8 @@ export function guildProposalPresentation(
     : null;
   // Headlines prefer the target's display name when the caller has it
   // (drawer copy); `targetLabel` stays the raw id for handle comparisons.
-  const named = (accountId: string) => profileName?.trim() || fallbackLabel(accountId);
+  const named = (accountId: string) =>
+    profileName?.trim() || fallbackLabel(accountId);
 
   if (proposal.type === 'permission_change') {
     const targetAccountId = readPermissionChangeTarget(proposal);
@@ -330,7 +369,8 @@ export function guildProposalPresentation(
     proposal.type === 'path_permission_grant' ||
     proposal.type === 'path_permission_revoke'
   ) {
-    const { targetAccountId, path, reason } = readPathPermissionFields(proposal);
+    const { targetAccountId, path, reason } =
+      readPathPermissionFields(proposal);
     const roomTitle = path ? roomTitleFromSpaceWritePath(path) : null;
     const isGrant = proposal.type === 'path_permission_grant';
     const name = targetAccountId ? named(targetAccountId) : null;
@@ -444,7 +484,9 @@ export function guildProposalPresentation(
     targetAccountId:
       typeof proposal.target === 'string' ? proposal.target : null,
     targetLabel:
-      typeof proposal.target === 'string' ? fallbackLabel(proposal.target) : null,
+      typeof proposal.target === 'string'
+        ? fallbackLabel(proposal.target)
+        : null,
     roleLabel: null,
     detail: cleanProposalDescription(proposal.description),
     proposerLabel,
@@ -482,9 +524,7 @@ function proposalTypeKind(type: string): string {
   }
 }
 
-function proposalKindTone(
-  type: string
-): GuildProposalPresentation['kindTone'] {
+function proposalKindTone(type: string): GuildProposalPresentation['kindTone'] {
   switch (type) {
     case 'permission_change':
       return 'role';
@@ -533,7 +573,9 @@ function guildProposalFallbackTitle(proposal: Proposal): string {
   }
 }
 
-function cleanProposalDescription(description: string | null | undefined): string | null {
+function cleanProposalDescription(
+  description: string | null | undefined
+): string | null {
   const trimmed = description?.trim();
   if (!trimmed || isChainGeneratedCopy(trimmed)) return null;
   return trimmed;
@@ -710,7 +752,9 @@ export function parseVotingPeriodNs(
   return BigInt(Math.round(amount * Number(unitNs)));
 }
 
-function resolveTimestampNs(value: string | number | null | undefined): bigint | null {
+function resolveTimestampNs(
+  value: string | number | null | undefined
+): bigint | null {
   if (value === null || value === undefined) return null;
   const trimmed = String(value).trim();
   if (!/^\d+$/.test(trimmed)) return null;
@@ -777,7 +821,9 @@ export function guildProposalClosesLabel(
     label: `Closes ${new Intl.DateTimeFormat(undefined, {
       month: 'short',
       day: 'numeric',
-      ...(deadline.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
+      ...(deadline.getFullYear() !== now.getFullYear()
+        ? { year: 'numeric' }
+        : {}),
     }).format(deadline)}`,
     title,
     isExpired: false,

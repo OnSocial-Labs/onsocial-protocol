@@ -19,6 +19,23 @@ fn test_decode_boost_lock() {
 }
 
 #[test]
+fn test_decode_boost_lock_months_decimal_string() {
+    let json = r#"{"standard":"onsocial","version":"1.0.0","event":"BOOST_LOCK","data":[{"amount":"1","months":"48","effective_boost":"1","account_id":"alice.near"}]}"#;
+    let event = decode_boost_event(json, "receipt123", 100, 1000, 0).unwrap();
+    match event.payload.unwrap() {
+        Payload::BoostLock(p) => assert_eq!(p.months, 48),
+        _ => panic!("wrong payload"),
+    }
+
+    let garbage = r#"{"standard":"onsocial","version":"1.0.0","event":"BOOST_LOCK","data":[{"amount":"1","months":"nope","effective_boost":"1","account_id":"alice.near"}]}"#;
+    let event = decode_boost_event(garbage, "receipt123", 100, 1000, 0).unwrap();
+    match event.payload.unwrap() {
+        Payload::BoostLock(p) => assert_eq!(p.months, 0),
+        _ => panic!("wrong payload"),
+    }
+}
+
+#[test]
 fn test_decode_boost_extend() {
     let json = r#"{"standard":"onsocial","version":"1.0.0","event":"BOOST_EXTEND","data":[{"new_months":12,"new_effective_boost":"200000000000000000000","account_id":"alice.near"}]}"#;
     let event = decode_boost_event(json, "receipt123", 100, 1000, 0).unwrap();

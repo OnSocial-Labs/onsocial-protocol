@@ -21,6 +21,7 @@ import {
   osSheetFloatingPanelMetaClassName,
 } from '@onsocial/ui';
 import {
+  guildProposalGrantExpiry,
   guildProposalOutcome,
   guildProposalPresentation,
   guildProposalTallyLabel,
@@ -93,6 +94,7 @@ export function GuildProposalCard({
   focused = false,
 }: GuildProposalCardProps) {
   const presentation = guildProposalPresentation(proposal);
+  const grantExpiry = guildProposalGrantExpiry(proposal);
   const outcome = guildProposalOutcome(proposal, presentation);
   const tallyLabel = outcome.isTerminal ? null : guildProposalTallyLabel(tally);
   const voteProgress = guildProposalVoteProgress(proposal, tally);
@@ -322,6 +324,12 @@ export function GuildProposalCard({
             </p>
           )}
         </div>
+
+        {grantExpiry ? (
+          <p className="guild-proposal-card-action">
+            <time dateTime={grantExpiry.dateTime}>{grantExpiry.label}</time>
+          </p>
+        ) : null}
 
         {showProposer ? (
           <Link

@@ -4,6 +4,7 @@
 //! Verifies that contract EVENT_JSON logs produce correct typed protobuf output.
 
 use crate::block_walker::{block_context, for_each_event_log};
+use crate::core_db_out::core_db_out_impl;
 use crate::pb::core_onsocial::v1::*;
 use crate::process_core_log;
 use crate::tests::mock_block::MockBlockBuilder;
@@ -379,6 +380,119 @@ fn core_permission_update_grant() {
     assert_eq!(pu.level, 2);
     assert_eq!(pu.expires_at, 1_700_000_000_000_000_000);
     assert!(pu.id.ends_with("-permission"));
+}
+
+/// Core emits timestamps as decimal strings (`U64` / `.to_string()`), not JSON numbers.
+#[test]
+fn core_string_timestamps_parse_for_proposal_grant_and_permission() {
+    let proposal_created = r#"{"standard":"onsocial","version":"1.0.0","event":"GROUP_UPDATE","data":[{"operation":"proposal_created","author":"alice.near","partition_id":1561,"group_id":"vote-test","proposal_id":"vote-test_4","sequence_number":4,"proposal_type":"path_permission_grant","proposer":"alice.near","target":"bob.near","auto_vote":false,"created_at":"1772454720920968222","expires_at":"1773059520920968222","locked_member_count":2,"participation_quorum_bps":5100,"majority_threshold_bps":5001,"voting_period":"604800000000000","locked_deposit":"50000000000000000000000","path":"groups/vote-test/proposals/vote-test_4","id":"vote-test_4","type":"proposals","group_path":"proposals/vote-test_4","is_group_content":true,"value":{"data":{"PathPermissionGrant":{"target_user":"bob.near","path":"groups/vote-test/docs","level":2,"reason":"Docs access","expires_at":"1800000000000000000"}}}}]}"#;
+    let path_permission_granted = r#"{"standard":"onsocial","version":"1.0.0","event":"GROUP_UPDATE","data":[{"operation":"path_permission_granted","author":"alice.near","partition_id":1561,"proposal_id":"vote-test_4","target_id":"bob.near","path":"groups/vote-test/docs","id":"docs","type":"docs","group_id":"vote-test","group_path":"docs","is_group_content":true,"level":2,"reason":"Docs access","expires_at":"1800000000000000000"}]}"#;
+    let permission_grant = r#"{"standard":"onsocial","version":"1.0.0","event":"PERMISSION_UPDATE","data":[{"operation":"grant","author":"alice.near","partition_id":1561,"target_id":"bob.near","path":"groups/vote-test/docs","id":"docs","type":"docs","group_id":"vote-test","group_path":"docs","is_group_content":true,"level":2,"expires_at":"1800000000000000000","permission_nonce":1}]}"#;
+
+    let block = MockBlockBuilder::new(100, 1000)
+        .add_receipt(
+            CONTRACT,
+            &[1, 2, 3],
+            vec![proposal_created, path_permission_granted, permission_grant],
+        )
+        .build();
+    let output = run_core_pipeline(&block);
+
+    assert_eq!(output.group_updates.len(), 2);
+    let created = output
+        .group_updates
+        .iter()
+        .find(|update| update.operation == "proposal_created")
+        .unwrap();
+    assert_eq!(created.created_at, 1_772_454_720_920_968_222);
+    assert_eq!(created.voting_period, 604_800_000_000_000);
+    assert_eq!(created.sequence_number, 4);
+    // Top-level expires_at is the voting deadline, not the nested grant expiry.
+    assert_eq!(created.expires_at, 1_773_059_520_920_968_222);
+
+    let granted = output
+        .group_updates
+        .iter()
+        .find(|update| update.operation == "path_permission_granted")
+        .unwrap();
+    assert_eq!(granted.expires_at, 1_800_000_000_000_000_000);
+    assert_eq!(granted.created_at, 0);
+
+    assert_eq!(output.permission_updates.len(), 1);
+    assert_eq!(
+        output.permission_updates[0].expires_at,
+        1_800_000_000_000_000_000
+    );
+    assert_eq!(output.permission_updates[0].permission_nonce, 1);
+
+    let changes = core_db_out_impl(output);
+    assert_eq!(
+        column_value(&changes, "group_updates", "proposal_created", "expires_at"),
+        "1773059520920968222"
+    );
+    assert_eq!(
+        column_value(
+            &changes,
+            "group_updates",
+            "path_permission_granted",
+            "expires_at"
+        ),
+        "1800000000000000000"
+    );
+    assert_eq!(
+        column_value(&changes, "permission_updates", "grant", "expires_at"),
+        "1800000000000000000"
+    );
+}
+
+#[test]
+fn core_u64_reader_rejects_garbage_and_keeps_zero() {
+    let json = r#"{"standard":"onsocial","version":"1.0.0","event":"PERMISSION_UPDATE","data":[{"operation":"grant","author":"alice.near","target_id":"bob.near","path":"alice.near/post","level":2,"expires_at":"nope","permission_nonce":"7"}]}"#;
+    let block = MockBlockBuilder::new(100, 1000)
+        .add_receipt(CONTRACT, &[1], vec![json])
+        .build();
+    let output = run_core_pipeline(&block);
+    let pu = &output.permission_updates[0];
+    assert_eq!(pu.expires_at, 0);
+    assert_eq!(pu.permission_nonce, 7);
+    assert_eq!(pu.level, 2);
+
+    let empty = r#"{"standard":"onsocial","version":"1.0.0","event":"GROUP_UPDATE","data":[{"operation":"proposal_created","author":"alice.near","group_id":"g","created_at":"","expires_at":"-1","voting_period":"1.5","sequence_number":"3"}]}"#;
+    let block = MockBlockBuilder::new(100, 1000)
+        .add_receipt(CONTRACT, &[2], vec![empty])
+        .build();
+    let output = run_core_pipeline(&block);
+    let gu = &output.group_updates[0];
+    assert_eq!(gu.created_at, 0);
+    assert_eq!(gu.expires_at, 0);
+    assert_eq!(gu.voting_period, 0);
+    assert_eq!(gu.sequence_number, 3);
+}
+
+fn column_value(
+    changes: &substreams_database_change::pb::database::DatabaseChanges,
+    table: &str,
+    operation: &str,
+    field: &str,
+) -> String {
+    changes
+        .table_changes
+        .iter()
+        .find(|change| {
+            change.table == table
+                && change
+                    .fields
+                    .iter()
+                    .any(|item| item.name == "operation" && item.new_value == operation)
+        })
+        .and_then(|change| {
+            change
+                .fields
+                .iter()
+                .find(|item| item.name == field)
+                .map(|item| item.new_value.clone())
+        })
+        .unwrap_or_default()
 }
 
 #[test]

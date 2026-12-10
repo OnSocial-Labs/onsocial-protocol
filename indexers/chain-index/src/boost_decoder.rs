@@ -186,7 +186,15 @@ fn str_field(data: &Value, key: &str) -> String {
 }
 
 fn u64_field(data: &Value, key: &str) -> u64 {
-    data.get(key).and_then(|v| v.as_u64()).unwrap_or(0)
+    data.get(key)
+        .and_then(|value| match value {
+            Value::Number(n) => n.as_u64(),
+            Value::String(s) if !s.is_empty() && s.bytes().all(|byte| byte.is_ascii_digit()) => {
+                s.parse().ok()
+            }
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 fn optional_account_field(data: &Value, key: &str) -> String {
