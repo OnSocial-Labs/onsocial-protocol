@@ -7,6 +7,7 @@ import {
   hrefAppLocation,
   isProfileHopLocation,
   isSameAppLocation,
+  profileHopPhase,
 } from '@/lib/app-location';
 
 const layerSrc = join(
@@ -89,6 +90,25 @@ describe('app location', () => {
     expect(isProfileHopLocation('/market', '', null)).toBe(false);
   });
 
+  it('keeps a creator hop active before search state catches up', () => {
+    const hop = '/market?creator=alice.near';
+    expect(profileHopPhase('/market', '', hop, false)).toEqual({
+      landed: false,
+      active: true,
+    });
+    expect(
+      profileHopPhase('/market', 'creator=alice.near', hop, false)
+    ).toEqual({ landed: true, active: true });
+    expect(profileHopPhase('/market', '', hop, true)).toEqual({
+      landed: false,
+      active: false,
+    });
+    expect(profileHopPhase('/home', '', hop, false)).toEqual({
+      landed: false,
+      active: false,
+    });
+  });
+
   it('parks a path-only collectibles hop on that pathname', () => {
     const hop = '/@alice.near/collectibles';
     expect(isProfileHopLocation('/@alice.near/collectibles', '', hop)).toBe(
@@ -107,6 +127,6 @@ describe('app location', () => {
       /isSameAppLocation\(pathname, routerSearch, href\)/g
     );
     expect(pushes).toHaveLength(2);
-    expect(layer).toContain('isProfileHopLocation');
+    expect(layer).toContain('profileHopPhase');
   });
 });

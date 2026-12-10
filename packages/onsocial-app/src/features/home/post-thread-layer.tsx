@@ -57,8 +57,8 @@ import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
 import { accountIdsEqual } from '@/lib/account-match';
 import {
   hrefAppLocation,
-  isProfileHopLocation,
   isSameAppLocation,
+  profileHopPhase,
 } from '@/lib/app-location';
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
@@ -1138,9 +1138,16 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
 
   // Next left the page we opened over — drop the overlay without an effect.
   // A profile opened from this post is the next screen, not a reason to drop it.
-  // Same-path hops (/market → /market?creator=) land only when the search matches.
-  const onProfileHop = isProfileHopLocation(pathname, routerSearch, profileHop);
-  if (onProfileHop && !sawProfileHop) {
+  // A creator hop stays active on the shared pathname before search state
+  // lands, then only while that search still matches.
+  const hopPhase = profileHopPhase(
+    pathname,
+    routerSearch,
+    profileHop,
+    sawProfileHop
+  );
+  const onProfileHop = hopPhase.active;
+  if (hopPhase.landed && !sawProfileHop) {
     setSawProfileHop(true);
   }
   if (
@@ -1148,7 +1155,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     sawProfileHop &&
     underlayPath != null &&
     pathname === underlayPath &&
-    !onProfileHop
+    !hopPhase.landed
   ) {
     setSawProfileHop(false);
     setProfileHop(null);

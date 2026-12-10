@@ -65,3 +65,23 @@ export function isProfileHopLocation(
   if (target.includes('?')) return false;
   return pathname === target;
 }
+
+/**
+ * `active` parks the place stack. A query hop (`/market?creator=`) is active
+ * as soon as the pathname matches, before Next search state catches up —
+ * otherwise that frame looks like a foreign route and unmounts the drop.
+ * After the hop has landed, only a full location match stays active, so
+ * Back from `/market?creator=` to `/market` unparks.
+ */
+export function profileHopPhase(
+  pathname: string,
+  search: string,
+  profileHop: string | null,
+  sawProfileHop: boolean
+): { landed: boolean; active: boolean } {
+  const landed = isProfileHopLocation(pathname, search, profileHop);
+  if (!profileHop) return { landed: false, active: false };
+  const hopPath = hrefAppLocation(profileHop).split('?')[0] || '/';
+  const inFlight = !sawProfileHop && pathname === hopPath;
+  return { landed, active: landed || inFlight };
+}
