@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   WRITE_DOCK_CLARIFY_ARIA,
   WRITE_DOCK_CLARIFYING_LIVE,
@@ -21,6 +21,38 @@ import {
 } from '@/lib/os-write-dock-tighten';
 import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
 import { POST_TEXT_MAX_LENGTH } from '@/lib/post-display';
+
+const { ensureAppGatewayAuthMock, cachedSession } = vi.hoisted(() => ({
+  ensureAppGatewayAuthMock: vi.fn(async (_input: unknown): Promise<string> => {
+    throw new Error('no session');
+  }),
+  cachedSession: {
+    current: null as null | {
+      key: { publicKey: string; sign: () => Promise<Uint8Array> };
+    },
+  },
+}));
+
+vi.mock('@/lib/app-gateway-auth', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/app-gateway-auth')>();
+  return {
+    ...actual,
+    ensureAppGatewayAuth: (
+      input: Parameters<typeof actual.ensureAppGatewayAuth>[0]
+    ) => ensureAppGatewayAuthMock(input),
+  };
+});
+
+vi.mock('@/lib/app-social-session-cache', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/app-social-session-cache')>();
+  return {
+    ...actual,
+    getCachedAppSocialSession: (accountId: string) =>
+      cachedSession.current ?? actual.getCachedAppSocialSession(accountId),
+  };
+});
 
 describe('writeDockShowTighten', () => {
   it('shows for trimmed draft text only', () => {
@@ -161,6 +193,14 @@ describe('readTightenText', () => {
 });
 
 describe('requestTightenDraft', () => {
+  beforeEach(() => {
+    cachedSession.current = null;
+    ensureAppGatewayAuthMock.mockReset();
+    ensureAppGatewayAuthMock.mockImplementation(async () => {
+      throw new Error('no session');
+    });
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -185,6 +225,61 @@ describe('requestTightenDraft', () => {
         body: JSON.stringify({ text: 'Ship Friday.', mode: 'tighten' }),
       })
     );
+    const [, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(init.headers).not.toHaveProperty('X-OnSocial-Viewer');
+    expect(init.headers).not.toHaveProperty('Authorization');
+    expect(ensureAppGatewayAuthMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'alice.near',
+        allowWalletFallback: false,
+      })
+    );
+  });
+
+  it('sends a silent viewer JWT and never the account header', async () => {
+    const session = {
+      key: {
+        publicKey: 'ed25519:abc',
+        sign: async () => new Uint8Array(64),
+      },
+    };
+    cachedSession.current = session;
+    const order: string[] = [];
+    ensureAppGatewayAuthMock.mockImplementation(async () => {
+      order.push('auth');
+      return 'signed.jwt.token';
+    });
+    const fetchMock = vi.fn(async () => {
+      order.push('fetch');
+      return {
+        ok: true,
+        json: async () => ({ text: 'Ship Friday.' }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await requestTightenDraft(
+      'Ship Friday.',
+      new AbortController().signal,
+      'alice.near'
+    );
+    expect(result).toEqual({ ok: true, text: 'Ship Friday.' });
+    expect(order).toEqual(['auth', 'fetch']);
+    expect(ensureAppGatewayAuthMock).toHaveBeenCalledWith({
+      accountId: 'alice.near',
+      session,
+      allowWalletFallback: false,
+    });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(init.headers).toMatchObject({
+      Authorization: 'Bearer signed.jwt.token',
+    });
+    expect(init.headers).not.toHaveProperty('X-OnSocial-Viewer');
   });
 
   it('posts sharpen mode when requested', async () => {
@@ -230,10 +325,7 @@ describe('requestTightenDraft', () => {
   });
 
   it('maps network failure', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockRejectedValue(new TypeError('offline'))
-    );
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
     const result = await requestTightenDraft(
       'Ship Friday.',
       new AbortController().signal

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { NextFunction, Request, Response } from 'express';
+import { verifyToken } from '../auth/index.js';
 import { config } from '../config/index.js';
 import { logger } from '../logger.js';
 import { rateLimitMiddleware } from '../middleware/index.js';
@@ -20,8 +21,15 @@ import {
 
 export const summariesRouter = Router();
 
-/** Set by the app proxy. Trusted only when the service API key authenticated. */
-export const SUMMARY_VIEWER_HEADER = 'x-onsocial-viewer';
+/**
+ * Viewer access JWT from the app proxy.
+ * Must match the app proxy header. `x-onsocial-viewer` is not read.
+ *
+ * authMiddleware prefers `Authorization` and would drop the service key, so
+ * this paid route keeps `X-API-Key` as `req.auth` and verifies the viewer
+ * token here. Invalid or expired tokens are anonymous, never a 401.
+ */
+export const SUMMARY_VIEWER_TOKEN_HEADER = 'x-onsocial-viewer-token';
 
 const AUTHOR_RE = /^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$|^[a-z0-9]$/;
 const POST_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -35,19 +43,34 @@ export function requireSummaryServiceKey(req: Request, res: Response): boolean {
   return false;
 }
 
-/** Viewer account from the proxy. Ignored unless the service key is present. */
-export function trustedSummaryViewer(req: Request): string | null {
-  if (req.auth?.method !== 'apikey') return null;
-  const raw = req.headers[SUMMARY_VIEWER_HEADER];
+function headerToken(req: Request): string | null {
+  const raw = req.headers[SUMMARY_VIEWER_TOKEN_HEADER];
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (typeof value !== 'string') return null;
-  const account = value.trim().toLowerCase();
+  const token = value.trim();
+  return token.length > 0 ? token : null;
+}
+
+/**
+ * Verified viewer account. Only a gateway access JWT counts, and only when
+ * the service key authenticated the request. Client account headers are ignored.
+ */
+export function trustedSummaryViewer(req: Request): string | null {
+  if (req.auth?.method !== 'apikey') return null;
+  const token = headerToken(req);
+  if (!token) return null;
+  const payload = verifyToken(token);
+  if (!payload || typeof payload.accountId !== 'string') return null;
+  if (typeof payload.exp !== 'number') return null;
+  if (payload.kind && payload.kind !== 'access') return null;
+  const account = payload.accountId.trim().toLowerCase();
   return AUTHOR_RE.test(account) ? account : null;
 }
 
 /**
- * Service key required. Buckets are per viewer account, or per IP when the
- * proxy has no viewer. The service key's own account is not the bucket.
+ * Service key required. Buckets are per verified viewer, or per IP when the
+ * request has no valid viewer token. The service key's own account is not
+ * the bucket.
  */
 export function summaryRateLimit(
   req: Request,

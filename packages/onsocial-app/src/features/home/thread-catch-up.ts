@@ -1,6 +1,7 @@
 import type { PostRow } from '@onsocial/sdk';
 import { splitPostRichText } from '@/features/home/post-rich-segments';
 import { parsePostText } from '@/lib/post-display';
+import { summaryAuthorizationHeaders } from '@/lib/summary-viewer-auth';
 import { replyLoadMoreCursor } from '@/lib/thread-first-page';
 
 const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
@@ -39,7 +40,9 @@ export function catchUpScopeLabel(input: {
  * Same text the gateway summarizes: plain post fields, else article body.
  * Do not use parsePostText — it falls back to the whole JSON blob.
  */
-export function catchUpRootTextLength(value: string | null | undefined): number {
+export function catchUpRootTextLength(
+  value: string | null | undefined
+): number {
   const trimmed = (value ?? '').trim();
   if (!trimmed) return 0;
   if (!trimmed.startsWith('{')) return trimmed.length;
@@ -143,7 +146,7 @@ function isGuildCatchUpPost(
  * - Public personal / guild: every audience token is `public` (empty personal
  *   audiences stay unrestricted).
  * - Guild `|members|`: only when `guildMember` — viewer must be in the room;
- *   the gateway re-checks membership with the trusted viewer header.
+ *   the gateway re-checks membership with the verified viewer JWT.
  *
  * Unknown audiences (`null`) are never eligible (Talked about seed race).
  * Guild rows with empty audiences are not enough without an ancestor tip.
@@ -265,9 +268,7 @@ export function catchUpPieceChipVisible(input: {
 }
 
 /** Account ids referenced as @mentions inside Catch me up bullet prose. */
-export function catchUpMentionAccountIds(
-  texts: readonly string[]
-): string[] {
+export function catchUpMentionAccountIds(texts: readonly string[]): string[] {
   const seen = new Set<string>();
   const ids: string[] = [];
   for (const text of texts) {
@@ -377,6 +378,7 @@ export async function requestThreadSummary(
   author: string,
   postId: string,
   signal: AbortSignal,
+  /** Connected account. Used only to mint a silent viewer JWT. */
   viewerAccountId?: string | null,
   scope: CatchUpSummaryScope = 'thread'
 ): Promise<
@@ -386,9 +388,8 @@ export async function requestThreadSummary(
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
+    ...(await summaryAuthorizationHeaders(viewerAccountId)),
   };
-  const viewer = viewerAccountId?.trim().toLowerCase();
-  if (viewer) headers['X-OnSocial-Viewer'] = viewer;
   const response = await fetch('/api/onapi/summaries/thread', {
     method: 'POST',
     headers,

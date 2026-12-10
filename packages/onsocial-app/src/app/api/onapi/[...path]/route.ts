@@ -22,6 +22,7 @@ import {
 } from '@/server/scarces-token-fallback';
 import {
   ALLOWED_PROXY_ROUTES,
+  SUMMARY_VIEWER_TOKEN_HEADER,
   type AllowedProxyRoute,
   type ProxyBodyKind,
 } from '../allowed-proxy-routes';
@@ -112,6 +113,12 @@ function scarcesTokenFallbackResponse(
   });
 }
 
+function readBearerToken(authorization: string | null): string | null {
+  if (!authorization) return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(authorization.trim());
+  return match?.[1] ?? null;
+}
+
 async function getForwardedBody(
   request: NextRequest,
   bodyKind: ProxyBodyKind
@@ -185,18 +192,9 @@ async function proxyOnApiRequest(
     headers.set('Authorization', authorization);
   } else if (apiKey) {
     headers.set('X-API-Key', apiKey);
-    if (route.forwardViewer) {
-      const viewer = request.headers
-        .get('x-onsocial-viewer')
-        ?.trim()
-        .toLowerCase();
-      if (
-        viewer &&
-        (/^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$/.test(viewer) ||
-          /^[a-z0-9]$/.test(viewer))
-      ) {
-        headers.set('X-OnSocial-Viewer', viewer);
-      }
+    if (route.forwardViewerToken) {
+      const token = readBearerToken(request.headers.get('authorization'));
+      if (token) headers.set(SUMMARY_VIEWER_TOKEN_HEADER, token);
     }
   }
 

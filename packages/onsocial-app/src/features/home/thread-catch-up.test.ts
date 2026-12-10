@@ -58,12 +58,48 @@ type RequestThreadSummary = (
   | { ok: false }
 >;
 
-const { requestThreadSummaryState, openPersonPeek } = vi.hoisted(() => ({
+const {
+  requestThreadSummaryState,
+  openPersonPeek,
+  ensureAppGatewayAuthMock,
+  cachedSession,
+} = vi.hoisted(() => ({
   requestThreadSummaryState: {
     actual: null as null | RequestThreadSummary,
   },
   openPersonPeek: vi.fn(),
+    ensureAppGatewayAuthMock: vi.fn(
+      async (_input: unknown): Promise<string> => {
+        throw new Error('no session');
+      }
+    ),
+  cachedSession: {
+    current: null as null | {
+      key: { publicKey: string; sign: () => Promise<Uint8Array> };
+    },
+  },
 }));
+
+vi.mock('@/lib/app-gateway-auth', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/app-gateway-auth')>();
+  return {
+    ...actual,
+    ensureAppGatewayAuth: (
+      input: Parameters<typeof actual.ensureAppGatewayAuth>[0]
+    ) => ensureAppGatewayAuthMock(input),
+  };
+});
+
+vi.mock('@/lib/app-social-session-cache', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/app-social-session-cache')>();
+  return {
+    ...actual,
+    getCachedAppSocialSession: (accountId: string) =>
+      cachedSession.current ?? actual.getCachedAppSocialSession(accountId),
+  };
+});
 
 vi.mock('@/features/home/thread-catch-up', async (importOriginal) => {
   const actual =
@@ -103,6 +139,11 @@ beforeEach(() => {
     onchange: null,
   })) as typeof window.matchMedia;
   Element.prototype.scrollIntoView = () => undefined;
+  cachedSession.current = null;
+  ensureAppGatewayAuthMock.mockReset();
+  ensureAppGatewayAuthMock.mockImplementation(async () => {
+    throw new Error('no session');
+  });
   const actual = requestThreadSummaryState.actual;
   if (actual) {
     vi.mocked(requestThreadSummary).mockReset();
@@ -344,6 +385,8 @@ describe('catch up visibility', () => {
         postId: 'root-post',
       });
       expect(init.headers).not.toHaveProperty('X-OnSocial-Viewer');
+      expect(init.headers).not.toHaveProperty('Authorization');
+      expect(ensureAppGatewayAuthMock).not.toHaveBeenCalled();
       fetchMock.mockClear();
       await requestThreadSummary(
         'alice.near',
@@ -361,6 +404,94 @@ describe('catch up visibility', () => {
         postId: 'root-post',
         scope: 'piece',
       });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('asks for a silent viewer JWT before the summary and never sends the account', async () => {
+    const session = {
+      key: {
+        publicKey: 'ed25519:abc',
+        sign: async () => new Uint8Array(64),
+      },
+    };
+    cachedSession.current = session;
+    const order: string[] = [];
+    ensureAppGatewayAuthMock.mockImplementation(async () => {
+      order.push('auth');
+      return 'signed.jwt.token';
+    });
+    const fetchMock = vi.fn(async () => {
+      order.push('fetch');
+      return new Response(
+        JSON.stringify({
+          bullets: [
+            { text: 'Ship Friday.', replyId: 'r1', author: 'bob.near' },
+          ],
+          replyCount: 1,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const result = await requestThreadSummary(
+        'alice.near',
+        'root-post',
+        new AbortController().signal,
+        'Alice.near'
+      );
+      expect(result.ok).toBe(true);
+      expect(order).toEqual(['auth', 'fetch']);
+      expect(ensureAppGatewayAuthMock).toHaveBeenCalledWith({
+        accountId: 'Alice.near',
+        session,
+        allowWalletFallback: false,
+      });
+      const [, init] = fetchMock.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ];
+      expect(init.headers).toMatchObject({
+        Authorization: 'Bearer signed.jwt.token',
+      });
+      expect(init.headers).not.toHaveProperty('X-OnSocial-Viewer');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('sends the public summary when silent auth cannot get a token', async () => {
+    ensureAppGatewayAuthMock.mockRejectedValue(new Error('no session'));
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            bullets: [{ text: 'Public.', replyId: 'r1', author: 'bob.near' }],
+            replyCount: 1,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const result = await requestThreadSummary(
+        'alice.near',
+        'root-post',
+        new AbortController().signal,
+        'alice.near'
+      );
+      expect(result.ok).toBe(true);
+      expect(ensureAppGatewayAuthMock).toHaveBeenCalledWith(
+        expect.objectContaining({ allowWalletFallback: false })
+      );
+      const [, init] = fetchMock.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ];
+      expect(init.headers).not.toHaveProperty('Authorization');
+      expect(init.headers).not.toHaveProperty('X-OnSocial-Viewer');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -890,12 +1021,14 @@ describe('ThreadCatchUpPanel', () => {
     expect(
       screen.getByText('The essay argues for a careful Friday ship.')
     ).toBeTruthy();
-    expect(container.querySelector('.thread-catch-up-list.is-piece')).toBeTruthy();
-    expect(container.querySelector('.thread-catch-up-item--piece')).toBeTruthy();
-    expect(container.querySelector('.thread-catch-up-byline')).toBeNull();
     expect(
-      screen.queryByRole('button', { name: '@mira.near' })
-    ).toBeNull();
+      container.querySelector('.thread-catch-up-list.is-piece')
+    ).toBeTruthy();
+    expect(
+      container.querySelector('.thread-catch-up-item--piece')
+    ).toBeTruthy();
+    expect(container.querySelector('.thread-catch-up-byline')).toBeNull();
+    expect(screen.queryByRole('button', { name: '@mira.near' })).toBeNull();
   });
 
   it('keeps the reader Catch me up seat while the panel is open', () => {
@@ -905,7 +1038,9 @@ describe('ThreadCatchUpPanel', () => {
         onToggle: () => undefined,
       })
     );
-    expect(container.querySelector('.thread-catch-up-chip.is-reader-open')).toBeNull();
+    expect(
+      container.querySelector('.thread-catch-up-chip.is-reader-open')
+    ).toBeNull();
     rerender(
       createElement(ThreadCatchUpChip, {
         expanded: true,
@@ -913,7 +1048,9 @@ describe('ThreadCatchUpPanel', () => {
         onToggle: () => undefined,
       })
     );
-    const chip = container.querySelector('.thread-catch-up-chip.is-reader-open');
+    const chip = container.querySelector(
+      '.thread-catch-up-chip.is-reader-open'
+    );
     expect(chip).toBeTruthy();
     expect(chip?.getAttribute('aria-hidden')).toBe('true');
     expect(screen.getByRole('button', { hidden: true })).toBeTruthy();
@@ -985,9 +1122,7 @@ describe('ThreadCatchUpPanel', () => {
     render(
       createElement(ThreadCatchUpPanel, {
         phase: 'ready',
-        bullets: [
-          { text: 'A point.', replyId: 'r1', author: 'bob.near' },
-        ],
+        bullets: [{ text: 'A point.', replyId: 'r1', author: 'bob.near' }],
         onCollapse,
         onCite: () => undefined,
       })
