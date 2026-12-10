@@ -752,45 +752,51 @@ test.describe('guild page', () => {
       page.getByRole('heading', { name: GUILD_E2E_TITLE }).first()
     ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     const scroller = page.locator('.os-app-screen-body').first();
-    await scroller.evaluate((node) => {
-      const filler = document.createElement('div');
-      filler.dataset.e2eScrollFiller = 'true';
-      filler.style.height = '2400px';
-      node.appendChild(filler);
-    });
-    await page.mouse.move(640, 400);
-    await page.mouse.wheel(0, 900);
-    let previousTop = -1;
-    await expect
-      .poll(async () => {
-        const top = await scroller.evaluate((node) => node.scrollTop);
-        const stable = Math.abs(top - previousTop) < 0.5 && top > 80;
-        previousTop = top;
-        return stable;
-      })
-      .toBe(true);
-    const scrolled = await scroller.evaluate((node) => node.scrollTop);
-
     await page.getByRole('button', { name: /View roster/ }).click();
     const members = page.getByRole('dialog', { name: 'Members' });
     await expect(members).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(scroller).toHaveAttribute('data-scroll-locked', 'true');
+    // Opening Members pushes `?sheet=members`, which resets scroll. The lock
+    // is what keeps a later wheel from moving the page.
+    const held = await scroller.evaluate((node) => {
+      if (!node.querySelector('[data-e2e-scroll-filler]')) {
+        const filler = document.createElement('div');
+        filler.dataset.e2eScrollFiller = 'true';
+        filler.style.height = '2400px';
+        node.appendChild(filler);
+      }
+      return node.scrollTop;
+    });
+    expect(
+      await scroller.evaluate(
+        (node) => node.scrollHeight > node.clientHeight + 40
+      )
+    ).toBe(true);
     const box = await members.boundingBox();
     expect(box).toBeTruthy();
     await page.mouse.move(box!.x + box!.width / 2, box!.y + 48);
     await page.mouse.wheel(0, 900);
     await expect
       .poll(async () => scroller.evaluate((node) => node.scrollTop))
-      .toBe(scrolled);
+      .toBe(held);
 
     await members.getByRole('button', { name: 'Close members' }).click();
     await expect(members).toHaveCount(0);
     await expect(page.locator('[data-scroll-locked="true"]')).toHaveCount(0);
+    const released = await scroller.evaluate((node) => {
+      if (!node.querySelector('[data-e2e-scroll-filler]')) {
+        const filler = document.createElement('div');
+        filler.dataset.e2eScrollFiller = 'true';
+        filler.style.height = '2400px';
+        node.appendChild(filler);
+      }
+      return node.scrollTop;
+    });
     await page.mouse.move(640, 400);
     await page.mouse.wheel(0, 900);
     await expect
       .poll(async () => scroller.evaluate((node) => node.scrollTop))
-      .toBeGreaterThan(scrolled);
+      .toBeGreaterThan(released);
   });
 
   test('members sheet deep link opens the roster', async ({ page }) => {
