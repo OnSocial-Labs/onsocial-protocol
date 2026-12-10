@@ -1,7 +1,12 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import { OsHugSheet, OsSurfaceRow, OsSurfaceRowList } from '@onsocial/ui';
+import {
+  OsHugSheet,
+  OsSurfaceRow,
+  OsSurfaceRowList,
+  useScrollLock,
+} from '@onsocial/ui';
 import { GuildCountBadge } from '@/features/guilds/guild-count-badge';
 import {
   guildSettingsActions,
@@ -52,6 +57,7 @@ export function GuildSettingsSheet({
   const [openEpoch, setOpenEpoch] = useState(0);
   const closeEpoch = useRef(0);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const actions = guildSettingsActions(viewer);
 
   if (open !== wasOpen) {

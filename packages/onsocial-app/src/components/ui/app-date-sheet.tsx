@@ -21,6 +21,7 @@ import {
   OsSheetAction,
   OsSheetActions,
   OsSheetFooter,
+  useScrollLock,
 } from '@onsocial/ui';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -187,6 +188,7 @@ export function AppDateSheet({
   const pendingFocusRef = useRef<string | null>(null);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   useEffect(() => {
     if (!open) {

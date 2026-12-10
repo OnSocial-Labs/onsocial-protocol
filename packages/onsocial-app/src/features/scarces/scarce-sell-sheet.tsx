@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useId, useState } from 'react';
-import { OsGestureSheet } from '@onsocial/ui';
+import { OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import type { OwnedScarceItem } from '@/features/market/market-listings';
 import {
   CommerceSheetFooter,
@@ -52,6 +52,7 @@ export function ScarceSellSheet({
   const [footerState, setFooterState] =
     useState<CommerceSheetFooterState>(SELL_FOOTER_SEED);
   const sheetOpen = open && !closing && item != null;
+  useScrollLock(open || closing);
   const { panelStyle, keyboardOpen, moodId } =
     useCommerceSheetKeyboard(sheetOpen);
 

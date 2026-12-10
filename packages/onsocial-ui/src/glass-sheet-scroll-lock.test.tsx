@@ -54,6 +54,23 @@ function ParentAndChild({ childOpen }: { childOpen: boolean }) {
   return <Sheet open={childOpen} label="child" />;
 }
 
+/**
+ * DAO boost and the other `open={sheetOpen}` sheets: GlassSheet's `open`
+ * drops when close starts, and the caller holds `open || closing`.
+ */
+function ExitHoldSheet({
+  open,
+  closing,
+  allowed = true,
+}: {
+  open: boolean;
+  closing: boolean;
+  allowed?: boolean;
+}) {
+  useScrollLock(open || closing);
+  return <Sheet open={open && !closing && allowed} label="dao-boost" />;
+}
+
 function Pair({ inner }: { inner: boolean }) {
   return (
     <>
@@ -126,6 +143,18 @@ describe('GlassSheet desktop scroll lock', () => {
     expect(scroller.dataset.scrollLocked).toBe('true');
     render(<ParentAndChild childOpen={false} />);
     expect(scroller.dataset.scrollLocked).toBe('true');
+  });
+
+  it('holds the desktop lock through close after sheet open drops', () => {
+    render(<ExitHoldSheet open closing={false} />);
+    expect(scroller.dataset.scrollLocked).toBe('true');
+    render(<ExitHoldSheet open closing />);
+    expect(scroller.dataset.scrollLocked).toBe('true');
+    const event = new WheelEvent('wheel', { deltaY: 40, cancelable: true });
+    scroller.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    render(<ExitHoldSheet open={false} closing={false} />);
+    expect(scroller.dataset.scrollLocked).toBeUndefined();
   });
 
   it('does not lock a band sheet or an opted-out sheet', () => {

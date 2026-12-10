@@ -15,12 +15,10 @@ import {
   BoxCheckIcon,
   SecurityShieldIcon,
   ShieldCheckIcon,
+  useScrollLock,
 } from '@onsocial/ui';
 import { PROTOCOL_NESTED_CHOICE_Z } from '@/features/protocol/protocol-sheet-z';
-import {
-  GOVERNANCE_DAO_ACCOUNT,
-  TREASURY_DAO_ACCOUNT,
-} from '@/lib/app-config';
+import { GOVERNANCE_DAO_ACCOUNT, TREASURY_DAO_ACCOUNT } from '@/lib/app-config';
 import {
   getBrowserPath,
   getBrowserPathServerSnapshot,
@@ -92,6 +90,7 @@ export function ProtocolIdentityMarkButton({
   }, [actionHref, requestClose, router]);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   return (
     <>

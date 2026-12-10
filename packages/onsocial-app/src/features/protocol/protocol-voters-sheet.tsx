@@ -2,10 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
-import {
-  Divider,
-  OsHugSheet,
-} from '@onsocial/ui';
+import { Divider, OsHugSheet, useScrollLock } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { ProtocolNameTrailing } from '@/features/protocol/protocol-name-trailing';
 import { PROTOCOL_TASK_SHEET_Z } from '@/features/protocol/protocol-sheet-z';
@@ -49,6 +46,7 @@ export function ProtocolVotersSheet({
 }) {
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   const requestClose = useCallback(() => {
     if (closing) return;

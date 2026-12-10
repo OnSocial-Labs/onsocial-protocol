@@ -6,6 +6,7 @@ import {
   OsSurfaceRow,
   OsSurfaceRowList,
   osFloatingPanelCountClassName,
+  useScrollLock,
 } from '@onsocial/ui';
 import type { HubManageSheetId } from '@/features/scarces/hub-manage-sheets';
 import { formatProfileCount } from '@/lib/profile-social-standings';
@@ -41,6 +42,7 @@ export function HubSettingsSheet({
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   if (open !== wasOpen) {
     setWasOpen(open);

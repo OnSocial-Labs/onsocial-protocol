@@ -6,6 +6,7 @@ import {
   OsSheetAction,
   OsSheetActions,
   standingIdentityAccountCopy,
+  useScrollLock,
 } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import {
@@ -67,6 +68,7 @@ export function AppAccessSheet({
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true);

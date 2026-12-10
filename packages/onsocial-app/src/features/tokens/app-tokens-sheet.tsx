@@ -14,6 +14,7 @@ import {
   PlusIcon,
   TokenIcon,
   standingIdentityAccountCopy,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   ActionDrawer,
@@ -58,6 +59,7 @@ export function AppTokensSheet({
   const [tokensAccountId, setTokensAccountId] = useState(accountId);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
@@ -121,9 +123,7 @@ export function AppTokensSheet({
       description: `${token.symbol} · ${token.contractId}${
         token.renounced ? ' · locked' : ''
       }`,
-      leading: (
-        <TokenIcon src={token.icon} label={token.symbol} size="md" />
-      ),
+      leading: <TokenIcon src={token.icon} label={token.symbol} size="md" />,
       onSelect: () => setManageToken(token),
     }));
 

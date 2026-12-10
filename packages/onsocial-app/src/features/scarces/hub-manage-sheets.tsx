@@ -21,6 +21,7 @@ import {
   SuffixField,
   osFieldBorderedClassName,
   useDiscardConfirm,
+  useScrollLock,
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
@@ -449,147 +450,147 @@ export function HubLookSheet({
 
   return (
     <>
-    <HubManageSheetChrome
-      open={open}
-      title="Edit hub"
-      onClose={onClose}
-      pending={pending}
-      dirty={dirty}
-      footer={
-        <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-          <OsSheetAction
-            type="button"
-            ready={dirty}
-            pending={pending}
-            pendingLabel={proposingAsDao ? 'Opening…' : 'Saving…'}
-            disabled={!dirty || pending}
-            onClick={() => void save()}
-          >
-            {proposingAsDao ? 'Propose changes' : 'Save changes'}
-          </OsSheetAction>
-        </OsSheetActions>
-      }
-    >
-      <form
-        className="hub-manage-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
+      <HubManageSheetChrome
+        open={open}
+        title="Edit hub"
+        onClose={onClose}
+        pending={pending}
+        dirty={dirty}
+        footer={
+          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+            <OsSheetAction
+              type="button"
+              ready={dirty}
+              pending={pending}
+              pendingLabel={proposingAsDao ? 'Opening…' : 'Saving…'}
+              disabled={!dirty || pending}
+              onClick={() => void save()}
+            >
+              {proposingAsDao ? 'Propose changes' : 'Save changes'}
+            </OsSheetAction>
+          </OsSheetActions>
+        }
       >
-        <HubLookPreview
-          bannerUrl={displayBannerUrl}
-          logoUrl={displayLogoUrl}
-          name={name}
-          disabled={pending}
-          accept={IMAGE_ACCEPT}
-          bannerPan={bannerPan}
-          logoPan={logoPan}
-          onBannerPanChange={setBannerPan}
-          onLogoPanChange={setLogoPan}
-          onBannerChange={(event) => {
-            const file = event.target.files?.[0] ?? null;
-            event.target.value = '';
-            if (!file) return;
-            const problem = hubLookImageError(file, 'Banner');
-            if (problem) {
-              setError(problem);
-              return;
-            }
-            setError(null);
-            setBannerFile(file);
-            setBannerRemoved(false);
-            setBannerPan(MEDIA_FRAME_PAN_CENTER);
+        <form
+          className="hub-manage-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
           }}
-          onLogoChange={(event) => {
-            const file = event.target.files?.[0] ?? null;
-            event.target.value = '';
-            if (!file) return;
-            const problem = hubLookImageError(file, 'Logo');
-            if (problem) {
-              setError(problem);
-              return;
-            }
-            setError(null);
-            setLogoFile(file);
-            setLogoRemoved(false);
-            setLogoPan(MEDIA_FRAME_PAN_CENTER);
-          }}
-          onRemoveBanner={() => {
-            setBannerFile(null);
-            setBannerRemoved(true);
-            setBannerPan(MEDIA_FRAME_PAN_CENTER);
-          }}
-          onRemoveLogo={() => {
-            setLogoFile(null);
-            setLogoRemoved(true);
-            setLogoPan(MEDIA_FRAME_PAN_CENTER);
+        >
+          <HubLookPreview
+            bannerUrl={displayBannerUrl}
+            logoUrl={displayLogoUrl}
+            name={name}
+            disabled={pending}
+            accept={IMAGE_ACCEPT}
+            bannerPan={bannerPan}
+            logoPan={logoPan}
+            onBannerPanChange={setBannerPan}
+            onLogoPanChange={setLogoPan}
+            onBannerChange={(event) => {
+              const file = event.target.files?.[0] ?? null;
+              event.target.value = '';
+              if (!file) return;
+              const problem = hubLookImageError(file, 'Banner');
+              if (problem) {
+                setError(problem);
+                return;
+              }
+              setError(null);
+              setBannerFile(file);
+              setBannerRemoved(false);
+              setBannerPan(MEDIA_FRAME_PAN_CENTER);
+            }}
+            onLogoChange={(event) => {
+              const file = event.target.files?.[0] ?? null;
+              event.target.value = '';
+              if (!file) return;
+              const problem = hubLookImageError(file, 'Logo');
+              if (problem) {
+                setError(problem);
+                return;
+              }
+              setError(null);
+              setLogoFile(file);
+              setLogoRemoved(false);
+              setLogoPan(MEDIA_FRAME_PAN_CENTER);
+            }}
+            onRemoveBanner={() => {
+              setBannerFile(null);
+              setBannerRemoved(true);
+              setBannerPan(MEDIA_FRAME_PAN_CENTER);
+            }}
+            onRemoveLogo={() => {
+              setLogoFile(null);
+              setLogoRemoved(true);
+              setLogoPan(MEDIA_FRAME_PAN_CENTER);
+            }}
+          />
+
+          <label className="guild-field" htmlFor="hub-look-name">
+            <span>Name</span>
+            <input
+              id="hub-look-name"
+              type="text"
+              value={name}
+              maxLength={60}
+              disabled={pending}
+              onChange={(event) => setName(event.target.value)}
+              onFocus={scrollFieldIntoView}
+              onBlur={() => {
+                const trimmed = name.trim().replace(/\s+/g, ' ');
+                if (trimmed !== name) setName(trimmed);
+              }}
+              className={osFieldBorderedClassName}
+            />
+          </label>
+          <label className="guild-field" htmlFor="hub-look-about">
+            <span>About</span>
+            <textarea
+              id="hub-look-about"
+              rows={3}
+              value={description}
+              maxLength={MAX_DESCRIPTION}
+              disabled={pending}
+              aria-describedby="hub-look-about-count"
+              onChange={(event) => setDescription(event.target.value)}
+              onFocus={scrollFieldIntoView}
+              onBlur={() => {
+                const trimmed = description.trim();
+                if (trimmed !== description) setDescription(trimmed);
+              }}
+              className={osFieldBorderedClassName}
+            />
+            <small id="hub-look-about-count">
+              {description.length}/{MAX_DESCRIPTION}
+            </small>
+          </label>
+          <div className="guild-field">
+            <span>Category</span>
+            <HubCategoriesEditor
+              categories={categories}
+              onChange={setCategories}
+              id="hub-look-categories"
+              disabled={pending}
+            />
+          </div>
+          {error ? <p className="guild-form-error">{error}</p> : null}
+        </form>
+      </HubManageSheetChrome>
+      {daoPropose ? (
+        <HubDaoProposeConfirmSheet
+          open={proposeConfirmOpen}
+          title="Propose hub look?"
+          body="Council reviews a Call that updates this hub’s name, about, look, and categories."
+          daoPropose={daoPropose}
+          pending={pending}
+          onDiscard={() => setProposeConfirmOpen(false)}
+          onPropose={() => {
+            void submitDaoLook();
           }}
         />
-
-        <label className="guild-field" htmlFor="hub-look-name">
-          <span>Name</span>
-          <input
-            id="hub-look-name"
-            type="text"
-            value={name}
-            maxLength={60}
-            disabled={pending}
-            onChange={(event) => setName(event.target.value)}
-            onFocus={scrollFieldIntoView}
-            onBlur={() => {
-              const trimmed = name.trim().replace(/\s+/g, ' ');
-              if (trimmed !== name) setName(trimmed);
-            }}
-            className={osFieldBorderedClassName}
-          />
-        </label>
-        <label className="guild-field" htmlFor="hub-look-about">
-          <span>About</span>
-          <textarea
-            id="hub-look-about"
-            rows={3}
-            value={description}
-            maxLength={MAX_DESCRIPTION}
-            disabled={pending}
-            aria-describedby="hub-look-about-count"
-            onChange={(event) => setDescription(event.target.value)}
-            onFocus={scrollFieldIntoView}
-            onBlur={() => {
-              const trimmed = description.trim();
-              if (trimmed !== description) setDescription(trimmed);
-            }}
-            className={osFieldBorderedClassName}
-          />
-          <small id="hub-look-about-count">
-            {description.length}/{MAX_DESCRIPTION}
-          </small>
-        </label>
-        <div className="guild-field">
-          <span>Category</span>
-          <HubCategoriesEditor
-            categories={categories}
-            onChange={setCategories}
-            id="hub-look-categories"
-            disabled={pending}
-          />
-        </div>
-        {error ? <p className="guild-form-error">{error}</p> : null}
-      </form>
-    </HubManageSheetChrome>
-    {daoPropose ? (
-      <HubDaoProposeConfirmSheet
-        open={proposeConfirmOpen}
-        title="Propose hub look?"
-        body="Council reviews a Call that updates this hub’s name, about, look, and categories."
-        daoPropose={daoPropose}
-        pending={pending}
-        onDiscard={() => setProposeConfirmOpen(false)}
-        onPropose={() => {
-          void submitDaoLook();
-        }}
-      />
-    ) : null}
+      ) : null}
     </>
   );
 }
@@ -619,6 +620,7 @@ export function HubAccessSheet({
   const [error, setError] = useState<string | null>(null);
   const proposingAsDao = Boolean(daoPropose);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const viewport = useVisualViewportSheetMetrics(sheetOpen);
   const panelStyle = useMemo(
     () => commerceSheetKeyboardPanelStyle(viewport),
@@ -911,6 +913,7 @@ export function HubTransferSheet({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const viewport = useVisualViewportSheetMetrics(sheetOpen);
   const panelStyle = useMemo(
     () => commerceSheetKeyboardPanelStyle(viewport),
@@ -1067,167 +1070,167 @@ export function HubTransferSheet({
 
   return (
     <>
-    <OsHugSheet
-      open={sheetOpen}
-      onClose={requestClose}
-      onClosed={handleClosed}
-      label="Transfer hub"
-      copy="Hand ownership to another account"
-      closeAriaLabel="Close transfer hub"
-      backdropLabel="Close transfer hub"
-      showClose={!pending}
-      zIndex={SHEET_Z.list}
-      panelClassName={`hub-manage-sheet-panel hub-manage-sheet-panel--hug hub-transfer-sheet-panel os-sheet-cap-short${
-        keyboardOpen ? ' is-keyboard-open' : ''
-      }`}
-      panelStyle={panelStyle}
-      bodyClassName="hub-manage-sheet-body"
-    >
-      <div className="hub-manage-form">
-        <label className="guild-field" htmlFor="hub-transfer-owner">
-          <span>New owner</span>
-          <NearAccountField
-            id="hub-transfer-owner"
-            value={transferTo}
-            disabled={pending}
-            placeholder={nearAccountPlaceholder()}
-            status={isSelf ? 'found' : accountStatus}
-            statusClass={statusClass}
-            aria-invalid={
-              accountStatus === 'missing' ||
-              accountStatus === 'invalid' ||
-              isSelf
-            }
-            onValueChange={(next) => {
-              setError(null);
-              setTransferTo(next);
-            }}
-          />
-          <small className="hub-manage-hint is-danger">
-            Permanent — you lose owner controls immediately.
-          </small>
-        </label>
-        {searchActive ? (
-          <div className="hub-transfer-search">
-            <ProfileAccountSearchPicks
-              query={transferTo}
-              enabled={!pending}
+      <OsHugSheet
+        open={sheetOpen}
+        onClose={requestClose}
+        onClosed={handleClosed}
+        label="Transfer hub"
+        copy="Hand ownership to another account"
+        closeAriaLabel="Close transfer hub"
+        backdropLabel="Close transfer hub"
+        showClose={!pending}
+        zIndex={SHEET_Z.list}
+        panelClassName={`hub-manage-sheet-panel hub-manage-sheet-panel--hug hub-transfer-sheet-panel os-sheet-cap-short${
+          keyboardOpen ? ' is-keyboard-open' : ''
+        }`}
+        panelStyle={panelStyle}
+        bodyClassName="hub-manage-sheet-body"
+      >
+        <div className="hub-manage-form">
+          <label className="guild-field" htmlFor="hub-transfer-owner">
+            <span>New owner</span>
+            <NearAccountField
+              id="hub-transfer-owner"
+              value={transferTo}
               disabled={pending}
-              excludeAccountIds={[app.ownerId]}
-              viewerAccountId={app.ownerId}
-              onPick={(accountId) => {
+              placeholder={nearAccountPlaceholder()}
+              status={isSelf ? 'found' : accountStatus}
+              statusClass={statusClass}
+              aria-invalid={
+                accountStatus === 'missing' ||
+                accountStatus === 'invalid' ||
+                isSelf
+              }
+              onValueChange={(next) => {
                 setError(null);
-                setTransferTo(accountId);
+                setTransferTo(next);
               }}
             />
-          </div>
-        ) : null}
-        <div className="guild-field">
-          <span>After transfer</span>
-          <div
-            className="app-storage-presets"
-            role="radiogroup"
-            aria-label="After transfer"
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={selectedStay === 'none'}
-              className={`os-surface-chip${
-                selectedStay === 'none' ? ' is-selected' : ''
-              }`}
-              disabled={pending}
-              onClick={() => setStayAs('none')}
+            <small className="hub-manage-hint is-danger">
+              Permanent — you lose owner controls immediately.
+            </small>
+          </label>
+          {searchActive ? (
+            <div className="hub-transfer-search">
+              <ProfileAccountSearchPicks
+                query={transferTo}
+                enabled={!pending}
+                disabled={pending}
+                excludeAccountIds={[app.ownerId]}
+                viewerAccountId={app.ownerId}
+                onPick={(accountId) => {
+                  setError(null);
+                  setTransferTo(accountId);
+                }}
+              />
+            </div>
+          ) : null}
+          <div className="guild-field">
+            <span>After transfer</span>
+            <div
+              className="app-storage-presets"
+              role="radiogroup"
+              aria-label="After transfer"
             >
-              Leave
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={selectedStay === 'moderator'}
-              className={`os-surface-chip${
-                selectedStay === 'moderator' ? ' is-selected' : ''
-              }`}
-              disabled={pending || !canStayAsModerator}
-              onClick={() => setStayAs('moderator')}
-            >
-              Stay as moderator
-            </button>
-            {creatorRosterUsed ? (
               <button
                 type="button"
                 role="radio"
-                aria-checked={selectedStay === 'approved_creator'}
+                aria-checked={selectedStay === 'none'}
                 className={`os-surface-chip${
-                  selectedStay === 'approved_creator' ? ' is-selected' : ''
+                  selectedStay === 'none' ? ' is-selected' : ''
                 }`}
-                disabled={pending || !canStayAsCreator}
-                onClick={() => setStayAs('approved_creator')}
+                disabled={pending}
+                onClick={() => setStayAs('none')}
               >
-                Stay as creator
+                Leave
               </button>
-            ) : null}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selectedStay === 'moderator'}
+                className={`os-surface-chip${
+                  selectedStay === 'moderator' ? ' is-selected' : ''
+                }`}
+                disabled={pending || !canStayAsModerator}
+                onClick={() => setStayAs('moderator')}
+              >
+                Stay as moderator
+              </button>
+              {creatorRosterUsed ? (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={selectedStay === 'approved_creator'}
+                  className={`os-surface-chip${
+                    selectedStay === 'approved_creator' ? ' is-selected' : ''
+                  }`}
+                  disabled={pending || !canStayAsCreator}
+                  onClick={() => setStayAs('approved_creator')}
+                >
+                  Stay as creator
+                </button>
+              ) : null}
+            </div>
+            <div className="hub-transfer-stay-hint">
+              {!canStayAsModerator ? (
+                <small className="hub-manage-hint">
+                  Moderator seats are full ({HUB_MAX_MODERATORS}/
+                  {HUB_MAX_MODERATORS}).
+                </small>
+              ) : null}
+              {creatorRosterUsed && !canStayAsCreator ? (
+                <small className="hub-manage-hint">
+                  Creator seats are full ({HUB_MAX_APPROVED_CREATORS}/
+                  {HUB_MAX_APPROVED_CREATORS}).
+                </small>
+              ) : null}
+            </div>
           </div>
-          <div className="hub-transfer-stay-hint">
-            {!canStayAsModerator ? (
-              <small className="hub-manage-hint">
-                Moderator seats are full ({HUB_MAX_MODERATORS}/
-                {HUB_MAX_MODERATORS}).
-              </small>
+          <div className="hub-transfer-status" aria-live="polite">
+            {!searchActive && isSelf ? (
+              <p className="hub-manage-hint">Choose another account.</p>
             ) : null}
-            {creatorRosterUsed && !canStayAsCreator ? (
-              <small className="hub-manage-hint">
-                Creator seats are full ({HUB_MAX_APPROVED_CREATORS}/
-                {HUB_MAX_APPROVED_CREATORS}).
-              </small>
+            {!searchActive && accountStatus === 'missing' ? (
+              <p className="hub-manage-hint">
+                No NEAR account found for {fallbackLabel(normalizedTo)}.
+              </p>
             ) : null}
+            {error ? <p className="guild-form-error">{error}</p> : null}
           </div>
+          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+            <OsSheetAction
+              type="button"
+              variant="danger"
+              ready={canTransfer}
+              pending={pending}
+              pendingLabel={proposingAsDao ? 'Opening…' : 'Transferring…'}
+              disabled={!canTransfer}
+              onClick={() => void transfer()}
+            >
+              {canTransfer
+                ? proposingAsDao
+                  ? `Propose transfer to ${recipientLabel}`
+                  : `Transfer to ${recipientLabel}`
+                : proposingAsDao
+                  ? 'Propose transfer'
+                  : 'Transfer hub'}
+            </OsSheetAction>
+          </OsSheetActions>
         </div>
-        <div className="hub-transfer-status" aria-live="polite">
-          {!searchActive && isSelf ? (
-            <p className="hub-manage-hint">Choose another account.</p>
-          ) : null}
-          {!searchActive && accountStatus === 'missing' ? (
-            <p className="hub-manage-hint">
-              No NEAR account found for {fallbackLabel(normalizedTo)}.
-            </p>
-          ) : null}
-          {error ? <p className="guild-form-error">{error}</p> : null}
-        </div>
-        <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-          <OsSheetAction
-            type="button"
-            variant="danger"
-            ready={canTransfer}
-            pending={pending}
-            pendingLabel={proposingAsDao ? 'Opening…' : 'Transferring…'}
-            disabled={!canTransfer}
-            onClick={() => void transfer()}
-          >
-            {canTransfer
-              ? proposingAsDao
-                ? `Propose transfer to ${recipientLabel}`
-                : `Transfer to ${recipientLabel}`
-              : proposingAsDao
-                ? 'Propose transfer'
-                : 'Transfer hub'}
-          </OsSheetAction>
-        </OsSheetActions>
-      </div>
-    </OsHugSheet>
-    {daoPropose ? (
-      <HubDaoProposeConfirmSheet
-        open={proposeConfirmOpen}
-        title="Propose hub transfer?"
-        body="Council reviews a Call that hands this hub to the new owner."
-        daoPropose={daoPropose}
-        pending={pending}
-        onDiscard={() => setProposeConfirmOpen(false)}
-        onPropose={() => {
-          void submitDaoTransfer();
-        }}
-      />
-    ) : null}
+      </OsHugSheet>
+      {daoPropose ? (
+        <HubDaoProposeConfirmSheet
+          open={proposeConfirmOpen}
+          title="Propose hub transfer?"
+          body="Council reviews a Call that hands this hub to the new owner."
+          daoPropose={daoPropose}
+          pending={pending}
+          onDiscard={() => setProposeConfirmOpen(false)}
+          onPropose={() => {
+            void submitDaoTransfer();
+          }}
+        />
+      ) : null}
     </>
   );
 }

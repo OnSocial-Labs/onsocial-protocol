@@ -17,6 +17,7 @@ import {
   ShareIcon,
   osIconActionGlyphClassName,
   standingIdentityAccountCopy,
+  useScrollLock,
 } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { StandingIdentity } from '@/components/profile/standing-identity';
@@ -103,6 +104,7 @@ export function EndorsementFocusSheet({
   const [mediaOpen, setMediaOpen] = useState(false);
 
   const sheetOpen = open && !closing && Boolean(item);
+  useScrollLock(open || closing);
   const issuerAccountId = item?.issuer ?? '';
   const targetAccountId = item?.target ?? pageAccountId;
   const issuerName = displayName(
@@ -306,11 +308,7 @@ export function EndorsementFocusSheet({
                   borderless
                   className="endorsements-endorse-action endorsement-focus-support"
                 >
-                  <OsSheetAction
-                    type="button"
-                    ready
-                    onClick={handleSupport}
-                  >
+                  <OsSheetAction type="button" ready onClick={handleSupport}>
                     {!isConnected ? 'Connect' : 'Support'}
                   </OsSheetAction>
                 </OsSheetActions>

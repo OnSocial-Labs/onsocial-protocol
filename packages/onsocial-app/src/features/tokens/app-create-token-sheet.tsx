@@ -23,6 +23,7 @@ import {
   SheetCloseButton,
   TokenIcon,
   osFieldBorderedClassName,
+  useScrollLock,
 } from '@onsocial/ui';
 import { TokenCreateStepThread } from '@/features/tokens/token-create-step-thread';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -103,6 +104,7 @@ export function AppCreateTokenSheet({
   const [templateDetail, setTemplateDetail] = useState<string | null>(null);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) setClosing(false);

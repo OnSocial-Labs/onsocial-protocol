@@ -22,6 +22,7 @@ import {
   osActionDrawerConfirmBodyClassName,
   osActionDrawerConfirmClassName,
   osIconActionGlyphClassName,
+  useScrollLock,
 } from '@onsocial/ui';
 import { ProfileSocialListSkeleton } from '@/components/panels/profile-social-list-row';
 import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
@@ -376,6 +377,7 @@ export function PortfolioListingActionsSheet({
   const [offersItem, setOffersItem] = useState<OwnedScarceItem | null>(null);
   const [focusActionId, setFocusActionId] = useState<string | null>(null);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const moodPreview = usePortfolioMoodPreviewOptional();
   const mood = moodPreview?.effectiveMood ?? null;
   const panelStyle = mood

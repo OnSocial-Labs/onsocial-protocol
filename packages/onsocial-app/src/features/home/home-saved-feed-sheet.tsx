@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { HashtagCount, TickerCount } from '@onsocial/sdk';
-import { OsHugSheet, SearchField } from '@onsocial/ui';
+import { OsHugSheet, SearchField, useScrollLock } from '@onsocial/ui';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { DiscoverFocusListSkeleton } from '@/features/discover/discover-loading-skeleton';
 import {
@@ -84,6 +84,7 @@ export function HomeSavedFeedSheet({
   const [rows, setRows] = useState<SuggestRow[]>([]);
   const [loading, setLoading] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   useEffect(() => {
     if (!open) {

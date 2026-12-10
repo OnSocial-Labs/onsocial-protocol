@@ -13,12 +13,9 @@ import {
   ProtocolMotionArrow,
   SheetHeader,
   osHugSheetBodyClassName,
+  useScrollLock,
 } from '@onsocial/ui';
-import {
-  SheetFactCount,
-  SheetFactRow,
-  SheetFactSection,
-} from '@onsocial/ui';
+import { SheetFactCount, SheetFactRow, SheetFactSection } from '@onsocial/ui';
 import {
   fetchNearAccountCreation,
   nearAccountExplorerHref,
@@ -82,6 +79,7 @@ export function PageJoinedFactsSheet({
       ? meta.daoRoleLabels
       : (fetchedDaoRoles ?? []);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const joinedShort = formatPageDrawerJoinedLabel(meta.joinedAt);
   const joinedFull = formatPageDrawerJoinedFullLabel(meta.joinedAt);
   const explorerHref = nearAccountExplorerHref(pageAccountId);
@@ -247,7 +245,8 @@ export function PageJoinedFactsSheet({
             title={meta.name}
             onClose={requestClose}
             closeAriaLabel="Close"
-          />        </>
+          />{' '}
+        </>
       }
     >
       <div className="guild-facts page-joined-facts">

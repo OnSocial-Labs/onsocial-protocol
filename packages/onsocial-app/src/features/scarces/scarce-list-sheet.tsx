@@ -2,7 +2,7 @@
 
 import { useCallback, useId, useState } from 'react';
 import type { PostRow } from '@onsocial/sdk';
-import { OsGestureSheet } from '@onsocial/ui';
+import { OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import {
   CommerceSheetFooter,
   commerceFooterStatesEqual,
@@ -47,6 +47,7 @@ export function ScarceListSheet({
   const [footerState, setFooterState] =
     useState<CommerceSheetFooterState | null>(null);
   const sheetOpen = open && !closing && post != null;
+  useScrollLock(open || closing);
   const { panelStyle, keyboardOpen, moodId } =
     useCommerceSheetKeyboard(sheetOpen);
   const name = post ? displayName(post.accountId, authorName ?? undefined) : '';

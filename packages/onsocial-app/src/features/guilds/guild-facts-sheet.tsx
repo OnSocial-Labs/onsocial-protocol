@@ -8,6 +8,7 @@ import {
   OsHugSheet,
   ProtocolMotionArrow,
   normalizeSocialTimestamp,
+  useScrollLock,
 } from '@onsocial/ui';
 import { SheetFactCopy, SheetFactRow, SheetFactSection } from '@onsocial/ui';
 import {
@@ -113,6 +114,7 @@ export function GuildFactsSheet({
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const ownerProfiles = usePostAuthorProfiles(ownerId ? [ownerId] : []);
   const ownerProfile = ownerId ? ownerProfiles[ownerId] : null;
   const ownerLabel = ownerId

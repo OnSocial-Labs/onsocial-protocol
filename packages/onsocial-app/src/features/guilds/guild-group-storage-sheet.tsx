@@ -12,6 +12,7 @@ import {
   OsSheetAction,
   OsSheetActions,
   PlusIcon,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   StorageShareGrantsReadout,
@@ -105,6 +106,7 @@ export function GuildGroupStorageSheet({
 }) {
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const { accountId, getSigningWallet } = useAppWallet();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const baseId = useId();

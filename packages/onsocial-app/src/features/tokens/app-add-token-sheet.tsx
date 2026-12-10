@@ -13,6 +13,7 @@ import {
   OsSheetAction,
   OsSheetActions,
   osFieldBorderedClassName,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   getAddTokenAccountError,
@@ -59,6 +60,7 @@ export function AppAddTokenSheet({
   const formId = useId();
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {

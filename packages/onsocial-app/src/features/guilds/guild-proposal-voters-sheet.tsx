@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import type { Proposal } from '@onsocial/sdk';
-import { Divider, OsHugSheet, PulsingDots } from '@onsocial/ui';
+import { Divider, OsHugSheet, PulsingDots, useScrollLock } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { guildProposalPresentation } from '@/features/guilds/guild-proposal-display';
 import {
@@ -41,10 +41,11 @@ export function GuildProposalVotersSheet({
   const [wasOpen, setWasOpen] = useState(open);
   const [entries, setEntries] = useState<GuildProposalVoteEntry[]>([]);
   const [abstainers, setAbstainers] = useState<string[]>([]);
-  const [loadState, setLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>(
-    'idle'
-  );
+  const [loadState, setLoadState] = useState<
+    'idle' | 'loading' | 'ready' | 'error'
+  >('idle');
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -72,9 +73,7 @@ export function GuildProposalVotersSheet({
       ]);
       const derived = deriveGuildProposalVoteEntries(votes);
       setEntries(derived);
-      setAbstainers(
-        deriveGuildProposalAbstainers(page.items ?? [], derived)
-      );
+      setAbstainers(deriveGuildProposalAbstainers(page.items ?? [], derived));
       setLoadState('ready');
     } catch {
       setLoadState('error');

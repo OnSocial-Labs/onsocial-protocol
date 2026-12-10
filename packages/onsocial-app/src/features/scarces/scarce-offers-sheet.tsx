@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { Divider, OsGestureSheet } from '@onsocial/ui';
+import { Divider, OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import {
   useAppWallet,
@@ -80,6 +80,7 @@ export function ScarceOffersSheet({
     Map<string, CollectionCreatorFace>
   >(() => new Map());
   const sheetOpen = open && !closing && item != null;
+  useScrollLock(open || closing);
   const { panelStyle, keyboardOpen, moodId } =
     useCommerceSheetKeyboard(sheetOpen);
   const selectedOffer =

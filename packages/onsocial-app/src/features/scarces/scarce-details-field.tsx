@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { OsHugSheet, osChoiceChipClassName } from '@onsocial/ui';
+import { OsHugSheet, osChoiceChipClassName, useScrollLock } from '@onsocial/ui';
 
 const CHIP_VALUE_CHARS = 28;
 
@@ -26,6 +26,7 @@ export function ScarceDetailsField({
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const resolvedTitle = title.trim() || 'Scarce';
   const body = description?.trim() || null;
   const showBody = Boolean(body && body !== resolvedTitle);

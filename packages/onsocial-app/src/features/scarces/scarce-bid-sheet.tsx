@@ -2,7 +2,7 @@
 
 import { useCallback, useId, useState } from 'react';
 import type { PostRow, PostScarceEmbed } from '@onsocial/sdk';
-import { OsGestureSheet } from '@onsocial/ui';
+import { OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import {
   CommerceSheetFooter,
   commerceFooterStatesEqual,
@@ -75,6 +75,7 @@ export function ScarceBidSheet({
     (post != null || listing != null || embed != null) &&
     Boolean(sellerId) &&
     Boolean(listing?.tokenId ?? embed?.tokenId);
+  useScrollLock(open || closing);
   const { panelStyle, keyboardOpen, moodId } =
     useCommerceSheetKeyboard(sheetOpen);
 

@@ -5,6 +5,7 @@ import {
   OsGestureSheet,
   type GestureSheetSignal,
   type OsGestureSheetSize,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   CommerceSheetFooter,
@@ -51,6 +52,7 @@ export function ProtocolTaskSheet({
   const titleId = useId();
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const { panelStyle, keyboardOpen, moodId } =
     useCommerceSheetKeyboard(sheetOpen);
 

@@ -12,6 +12,7 @@ import {
   replaceSheet,
   SettingsIcon,
   StarMovingIcon,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   ActionDrawer,
@@ -97,6 +98,7 @@ export function DaoManageSheet({
   const [wasOpen, setWasOpen] = useState(open);
   const [heldShowStake, setHeldShowStake] = useState<boolean | null>(null);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const showClaimSupport = Boolean(canProposeCall && claimSupportLabel);
   const nextStake = nextHeldStake({
     open,
@@ -176,10 +178,7 @@ export function DaoManageSheet({
       label: 'Info',
       description: 'Purpose, policy, roles, and your position',
       leading: (
-        <InformationCircleIcon
-          className="os-action-drawer-icon"
-          aria-hidden
-        />
+        <InformationCircleIcon className="os-action-drawer-icon" aria-hidden />
       ),
       onSelect: () => run('info'),
     },

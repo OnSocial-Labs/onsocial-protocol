@@ -26,6 +26,7 @@ import {
   OsSheetFooter,
   osFieldBorderedClassName,
   useDiscardConfirm,
+  useScrollLock,
 } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -159,6 +160,7 @@ export function EndorseComposeSheet({
   const [fieldError, setFieldError] = useState<string | null>(null);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const displayNameValue =
     customDisplayName(pageAccountId, profileName) || null;
   const { name } = commercePartyLines(pageAccountId, displayNameValue);

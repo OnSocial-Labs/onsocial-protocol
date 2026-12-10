@@ -6,6 +6,7 @@ import {
   OsHugSheet,
   OsSheetAction,
   OsSheetActions,
+  useScrollLock,
 } from '@onsocial/ui';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -75,6 +76,7 @@ export function DropStartConfirmSheet({
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const closeLocked = phase === 'uploading' || phase === 'listing';
 
   if (open !== wasOpen) {

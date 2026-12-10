@@ -17,6 +17,7 @@ import {
   osFloatingPanelTriggerMetaClassName,
 } from './floating-panel.js';
 import { OsHugSheet } from './os-hug-sheet.js';
+import { useScrollLock } from './use-scroll-lock.js';
 import { osChoiceChipClassName } from './os-choice-tokens.js';
 
 export {
@@ -281,6 +282,7 @@ export function ChoiceDrawerField<T extends string>({
   const active = options.find((option) => option.value === value);
   const activeLabel = active?.label ?? value;
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const chipSelected =
     open ||
     closing ||
@@ -391,6 +393,7 @@ export function ChoiceDrawerMenu<T extends string>({
   const openEpoch = useRef(0);
   const closeEpoch = useRef(0);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const activeLabel =
     options.find((option) => option.value === value)?.label ?? value;
 

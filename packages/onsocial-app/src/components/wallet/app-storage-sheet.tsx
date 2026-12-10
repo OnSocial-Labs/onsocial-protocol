@@ -16,6 +16,7 @@ import {
   OsSheetAction,
   OsSheetActions,
   standingIdentityAccountCopy,
+  useScrollLock,
 } from '@onsocial/ui';
 import { AmountField } from '@onsocial/ui';
 import { AppStorageSharePanel } from '@/components/wallet/app-storage-share-panel';
@@ -245,6 +246,7 @@ export function AppStorageSheet({
   const [error, setError] = useState<string | null>(null);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const combinedRefreshKey = refreshKey + localRefreshKey;
 
   const platformStorage = usePlatformStorageSummary(

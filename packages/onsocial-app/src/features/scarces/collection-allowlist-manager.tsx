@@ -18,12 +18,10 @@ import {
   OsHugSheet,
   UserPlusIcon,
   osFieldBorderedClassName,
+  useScrollLock,
 } from '@onsocial/ui';
 import type { AllowlistEntry } from '@onsocial/sdk';
-import {
-  OsSheetAction,
-  OsSheetActions,
-} from '@onsocial/ui';
+import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import {
   CreateDisclosure,
   CreateRevealPanel,
@@ -251,12 +249,12 @@ function CollectionAllowlistSheet({
   const [note, setNote] = useState<string | null>(null);
   const initialEntriesRef = useRef(initialEntries);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const isDraft = typeof onApply === 'function';
 
   useEffect(() => {
     initialEntriesRef.current = initialEntries;
   }, [initialEntries]);
-
 
   const clearConfirmRemove = useCallback(() => {
     if (confirmRemoveTimerRef.current != null) {
@@ -433,8 +431,7 @@ function CollectionAllowlistSheet({
           page.items
             .map((row) => ({ memberId: row.memberId.trim() }))
             .filter(
-              (row) =>
-                row.memberId && !accountIdsEqual(row.memberId, creatorId)
+              (row) => row.memberId && !accountIdsEqual(row.memberId, creatorId)
             )
         );
       })
@@ -959,8 +956,7 @@ function CollectionAllowlistSheet({
           accountId: id,
           allocation: allocations[id] ?? 1,
           name:
-            face?.name ||
-            displayName(id, profile?.displayName || undefined),
+            face?.name || displayName(id, profile?.displayName || undefined),
           avatarUrl: face?.avatarUrl ?? profile?.avatarUrl ?? null,
         };
       }),
@@ -993,146 +989,146 @@ function CollectionAllowlistSheet({
 
   return (
     <>
-    <OsHugSheet
-      open={sheetOpen}
-      onClose={requestClose}
-      onClosed={handleClosed}
-      chrome="choice"
-      label="Allowlist"
-      copy={headerCopy}
-      closeAriaLabel="Close allowlist"
-      backdropLabel="Close allowlist"
-      zIndex={SHEET_Z.list}
-      panelClassName="collection-allowlist-sheet-panel os-sheet-cap-standard"
-      bodyClassName="collection-allowlist-sheet-body"
-      footer={
-        <div className="guild-add-member-footer">
-          {note ? (
-            <p className="collection-allowlist-note" role="alert">
-              {note}
-              {undoAllocations ? (
-                <>
-                  {' '}
-                  <button
-                    type="button"
-                    className="collection-allowlist-text-btn os-disabled-ink"
-                    disabled={pending || pasteBusy}
-                    onClick={undoPaste}
-                  >
-                    Undo
-                  </button>
-                </>
-              ) : null}
-            </p>
-          ) : null}
-          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-            <OsSheetAction
-              type="button"
-              variant="primary"
-              ready={canPrimary}
-              disabled={!canPrimary}
-              pending={!isDraft && pending}
-              pendingLabel="Saving…"
-              onClick={() => {
-                if (!isDirty) {
-                  if (isDraft) return;
-                  requestClose();
-                  return;
-                }
-                void handleSave();
-              }}
-            >
-              {saveLabel(stagedCount, pending, isDraft, isDirty)}
-            </OsSheetAction>
-          </OsSheetActions>
-        </div>
-      }
-    >
-      <div className="collection-allowlist-sheet guild-add-member-sheet">
-        <ProfileAccountMultiAddField
-          active={sheetOpen}
-          id="collection-allowlist-account"
-          excludeAccountIds={fieldExcludeIds}
-          blockedAccountIds={[creatorId]}
-          viewerAccountId={viewerId}
-          disabled={pending || pasteBusy}
-          atCap={selectedCount >= ALLOWLIST_SAVE_MAX}
-          onAdd={addFromField}
-        />
-
-        {selectedFaces.length > 0 ? (
-          <div className="collection-allowlist-section">
-            <div className="collection-allowlist-members-head">
-              <p className="collection-allowlist-section-label">
-                Selected · {selectedFaces.length}
+      <OsHugSheet
+        open={sheetOpen}
+        onClose={requestClose}
+        onClosed={handleClosed}
+        chrome="choice"
+        label="Allowlist"
+        copy={headerCopy}
+        closeAriaLabel="Close allowlist"
+        backdropLabel="Close allowlist"
+        zIndex={SHEET_Z.list}
+        panelClassName="collection-allowlist-sheet-panel os-sheet-cap-standard"
+        bodyClassName="collection-allowlist-sheet-body"
+        footer={
+          <div className="guild-add-member-footer">
+            {note ? (
+              <p className="collection-allowlist-note" role="alert">
+                {note}
+                {undoAllocations ? (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="collection-allowlist-text-btn os-disabled-ink"
+                      disabled={pending || pasteBusy}
+                      onClick={undoPaste}
+                    >
+                      Undo
+                    </button>
+                  </>
+                ) : null}
               </p>
-              <button
+            ) : null}
+            <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+              <OsSheetAction
                 type="button"
-                className="collection-allowlist-text-btn os-disabled-ink"
-                disabled={pending || pasteBusy}
-                onClick={clearSelected}
+                variant="primary"
+                ready={canPrimary}
+                disabled={!canPrimary}
+                pending={!isDraft && pending}
+                pendingLabel="Saving…"
+                onClick={() => {
+                  if (!isDirty) {
+                    if (isDraft) return;
+                    requestClose();
+                    return;
+                  }
+                  void handleSave();
+                }}
               >
-                Clear
-              </button>
-            </div>
-            <ul className="collection-allowlist-selected">
-              {selectedFaces.map((face) => {
-                const removing = face.allocation <= 0;
-                return (
-                  <li
-                    key={face.accountId}
-                    className={`collection-allowlist-chip${
-                      removing ? ' is-remove' : ''
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      className="collection-allowlist-chip-main os-disabled-ink"
-                      disabled={pending || pasteBusy}
-                      aria-label={
-                        removing
-                          ? `Edit removal of @${fallbackLabel(face.accountId)}`
-                          : `Edit @${fallbackLabel(face.accountId)}, mint cap ${face.allocation}`
-                      }
-                      onClick={() => setEditingAccountId(face.accountId)}
-                    >
-                      <AccountAvatar
-                        accountId={face.accountId}
-                        src={face.avatarUrl}
-                        fallbackInitial={face.name}
-                        size="sm"
-                        className="collection-allowlist-chip-avatar"
-                      />
-                      <span className="collection-allowlist-chip-label">
-                        {removing ? 'Remove ' : ''}@
-                        {fallbackLabel(face.accountId)}
-                      </span>
-                      {!removing ? (
-                        <span className="collection-allowlist-chip-cap">
-                          {face.allocation}
-                        </span>
-                      ) : null}
-                    </button>
-                    <button
-                      type="button"
-                      className="collection-allowlist-chip-remove os-disabled-ink"
-                      disabled={pending || pasteBusy}
-                      aria-label={`Discard @${fallbackLabel(face.accountId)}`}
-                      onClick={() => discardFromSave(face.accountId)}
-                    >
-                      <MultiplyIcon
-                        aria-hidden
-                        className="collection-allowlist-chip-remove-icon"
-                      />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                {saveLabel(stagedCount, pending, isDraft, isDirty)}
+              </OsSheetAction>
+            </OsSheetActions>
           </div>
-        ) : null}
+        }
+      >
+        <div className="collection-allowlist-sheet guild-add-member-sheet">
+          <ProfileAccountMultiAddField
+            active={sheetOpen}
+            id="collection-allowlist-account"
+            excludeAccountIds={fieldExcludeIds}
+            blockedAccountIds={[creatorId]}
+            viewerAccountId={viewerId}
+            disabled={pending || pasteBusy}
+            atCap={selectedCount >= ALLOWLIST_SAVE_MAX}
+            onAdd={addFromField}
+          />
 
-        <div className="collection-allowlist-sources">
+          {selectedFaces.length > 0 ? (
+            <div className="collection-allowlist-section">
+              <div className="collection-allowlist-members-head">
+                <p className="collection-allowlist-section-label">
+                  Selected · {selectedFaces.length}
+                </p>
+                <button
+                  type="button"
+                  className="collection-allowlist-text-btn os-disabled-ink"
+                  disabled={pending || pasteBusy}
+                  onClick={clearSelected}
+                >
+                  Clear
+                </button>
+              </div>
+              <ul className="collection-allowlist-selected">
+                {selectedFaces.map((face) => {
+                  const removing = face.allocation <= 0;
+                  return (
+                    <li
+                      key={face.accountId}
+                      className={`collection-allowlist-chip${
+                        removing ? ' is-remove' : ''
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="collection-allowlist-chip-main os-disabled-ink"
+                        disabled={pending || pasteBusy}
+                        aria-label={
+                          removing
+                            ? `Edit removal of @${fallbackLabel(face.accountId)}`
+                            : `Edit @${fallbackLabel(face.accountId)}, mint cap ${face.allocation}`
+                        }
+                        onClick={() => setEditingAccountId(face.accountId)}
+                      >
+                        <AccountAvatar
+                          accountId={face.accountId}
+                          src={face.avatarUrl}
+                          fallbackInitial={face.name}
+                          size="sm"
+                          className="collection-allowlist-chip-avatar"
+                        />
+                        <span className="collection-allowlist-chip-label">
+                          {removing ? 'Remove ' : ''}@
+                          {fallbackLabel(face.accountId)}
+                        </span>
+                        {!removing ? (
+                          <span className="collection-allowlist-chip-cap">
+                            {face.allocation}
+                          </span>
+                        ) : null}
+                      </button>
+                      <button
+                        type="button"
+                        className="collection-allowlist-chip-remove os-disabled-ink"
+                        disabled={pending || pasteBusy}
+                        aria-label={`Discard @${fallbackLabel(face.accountId)}`}
+                        onClick={() => discardFromSave(face.accountId)}
+                      >
+                        <MultiplyIcon
+                          aria-hidden
+                          className="collection-allowlist-chip-remove-icon"
+                        />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="collection-allowlist-sources">
             {onListVisible.length > 0 ? (
               <div className="collection-allowlist-section">
                 <p className="collection-allowlist-section-label">
@@ -1319,7 +1315,9 @@ function CollectionAllowlistSheet({
                       id={pasteId}
                       className={osFieldBorderedClassName}
                       value={pasteText}
-                      onChange={(event) => handlePasteTypeIn(event.target.value)}
+                      onChange={(event) =>
+                        handlePasteTypeIn(event.target.value)
+                      }
                       onPaste={handlePasteClipboard}
                       onBlur={handlePasteBlur}
                       placeholder={PASTE_PLACEHOLDER}
@@ -1334,52 +1332,52 @@ function CollectionAllowlistSheet({
                 </div>
               </CreateRevealPanel>
             </div>
-        </div>
-      </div>
-    </OsHugSheet>
-
-    <OsHugSheet
-      open={editingFace != null}
-      onClose={closeEditSheet}
-      chrome="choice"
-      label="Mint cap"
-      {...(confirmingRemove ? { copy: 'Confirm removal' } : {})}
-      closeAriaLabel="Close mint cap"
-      backdropLabel="Close account edit"
-      zIndex={SHEET_Z.nested}
-      titleId={editTitleId}
-      panelClassName="collection-allowlist-edit-sheet-panel os-sheet-cap-short"
-      bodyClassName="collection-allowlist-edit-sheet-body"
-      footer={
-        editingFace ? (
-          <div className="guild-add-member-footer">
-            <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-              <OsSheetAction
-                type="button"
-                variant={confirmingRemove ? 'danger' : 'primary'}
-                ready
-                onClick={
-                  confirmingRemove ? confirmEditRemove : closeEditSheet
-                }
-                onBlur={confirmingRemove ? clearConfirmRemove : undefined}
-              >
-                {confirmingRemove ? 'Remove?' : 'Done'}
-              </OsSheetAction>
-            </OsSheetActions>
           </div>
-        ) : undefined
-      }
-    >
-      {editingFace ? (
-        <AllowlistAccountEditBody
-          face={editingFace}
-          capMax={capMax}
-          confirmingRemove={confirmingRemove}
-          onSetCap={setCapValue}
-          onArmRemove={armConfirmRemove}
-        />
-      ) : null}
-    </OsHugSheet>
+        </div>
+      </OsHugSheet>
+
+      <OsHugSheet
+        open={editingFace != null}
+        onClose={closeEditSheet}
+        chrome="choice"
+        label="Mint cap"
+        {...(confirmingRemove ? { copy: 'Confirm removal' } : {})}
+        closeAriaLabel="Close mint cap"
+        backdropLabel="Close account edit"
+        zIndex={SHEET_Z.nested}
+        titleId={editTitleId}
+        panelClassName="collection-allowlist-edit-sheet-panel os-sheet-cap-short"
+        bodyClassName="collection-allowlist-edit-sheet-body"
+        footer={
+          editingFace ? (
+            <div className="guild-add-member-footer">
+              <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+                <OsSheetAction
+                  type="button"
+                  variant={confirmingRemove ? 'danger' : 'primary'}
+                  ready
+                  onClick={
+                    confirmingRemove ? confirmEditRemove : closeEditSheet
+                  }
+                  onBlur={confirmingRemove ? clearConfirmRemove : undefined}
+                >
+                  {confirmingRemove ? 'Remove?' : 'Done'}
+                </OsSheetAction>
+              </OsSheetActions>
+            </div>
+          ) : undefined
+        }
+      >
+        {editingFace ? (
+          <AllowlistAccountEditBody
+            face={editingFace}
+            capMax={capMax}
+            confirmingRemove={confirmingRemove}
+            onSetCap={setCapValue}
+            onArmRemove={armConfirmRemove}
+          />
+        ) : null}
+      </OsHugSheet>
     </>
   );
 }

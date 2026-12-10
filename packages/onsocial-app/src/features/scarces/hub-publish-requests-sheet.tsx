@@ -3,7 +3,12 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Divider, OsFieldRemove, OsHugSheet } from '@onsocial/ui';
+import {
+  Divider,
+  OsFieldRemove,
+  OsHugSheet,
+  useScrollLock,
+} from '@onsocial/ui';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { standingIdentityLabel } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
@@ -83,6 +88,7 @@ export function HubPublishRequestsSheet({
   const { getSigningWallet } = useAppWalletActions();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   const refresh = useCallback(async () => {
     setLoadError(null);
