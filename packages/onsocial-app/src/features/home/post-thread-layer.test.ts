@@ -390,16 +390,16 @@ describe('article place layer discipline', () => {
 
 describe('place underlay', () => {
   it('stamps underlay from App Router pathname when the route leaves the feed', () => {
-    const layer = readFileSync(
-      join(layerSrc, 'post-thread-layer.tsx'),
-      'utf8'
-    );
+    const layer = readFileSync(join(layerSrc, 'post-thread-layer.tsx'), 'utf8');
     expect(layer).not.toContain('function underlayPathnameLive');
     expect(layer).not.toContain('function captureUnderlayPathname');
-    expect(layer).toContain('underlayPathRef.current = pathname');
+    expect(layer).toContain('captureUnderlayHref(pathname, routerSearch)');
+    expect(layer).not.toContain('underlayPathRef.current = pathname');
     expect(layer).not.toContain('pendingShellLandRef');
-    expect(layer).toContain('pathname !== underlayPath');
+    expect(layer).toContain('pathname !== underlayRoute');
+    expect(layer).toContain('underlayRoutePath(underlayPath)');
     expect(layer).toContain('!isOverlayPlacePathname(pathname)');
+    expect(layer).not.toContain('pathname !== underlayPath');
     expect(layer).not.toContain('livePath !== underlayPath');
     expect(layer).not.toContain('dismissShellOntoHref');
     expect(layer).not.toContain('finishShellLand');

@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import dynamic from 'next/dynamic';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import type { PostRow } from '@onsocial/sdk';
 import {
@@ -55,6 +55,16 @@ import { scarceEmbedsForOpenRoot } from '@/features/scarces/scarce-embed-ledger'
 import { directRepliesToTree } from '@/lib/thread-first-page';
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
 import { accountIdsEqual } from '@/lib/account-match';
+import {
+  appLocationHref,
+  captureUnderlayHref,
+  hrefAppLocation,
+  isSameAppLocation,
+  profileHopClear,
+  profileHopPhase,
+  underlayClearTarget,
+  underlayRoutePath,
+} from '@/lib/app-location';
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
@@ -129,6 +139,7 @@ import {
   beginHistoryBack,
   clearPlaceLayer,
   getPlaceHistoryGuard,
+  PLACE_HISTORY_JUMP_TIMEOUT_MS,
   historyHasPlaceLayer,
   inFlightPopRepair,
   nativeHistoryReplaceState,
@@ -218,6 +229,20 @@ function clearLegacyPlaceCoverInject(): void {
   if (typeof document === 'undefined') return;
   document.getElementById('post-thread-sheet-parked-style')?.remove();
   document.getElementById('post-thread-sheet-cover-style')?.remove();
+}
+
+/** Live Next search, without suspending the place layer (or the app under it). */
+function RouterSearchBridge({
+  onSearch,
+}: {
+  onSearch: (search: string) => void;
+}) {
+  const searchParams = useSearchParams();
+  const search = searchParams?.toString() ?? '';
+  useLayoutEffect(() => {
+    onSearch(search);
+  }, [onSearch, search]);
+  return null;
 }
 
 function placeSheetRootClass(
@@ -498,12 +523,14 @@ function commitTrailPlaceLayer(
   });
 }
 
-/** Prefer the live URL when clearing back onto the same underlay path. */
+/** Place clear writes the captured underlay, and does not strip a live query. */
 function underlayClearHref(underlay: string): string {
-  if (typeof window === 'undefined') return underlay;
-  const underlayPathOnly = underlay.split(/[?#]/)[0] ?? underlay;
-  if (window.location.pathname !== underlayPathOnly) return underlay;
-  return `${window.location.pathname}${window.location.search}`;
+  if (typeof window === 'undefined') return hrefAppLocation(underlay);
+  return underlayClearTarget(
+    underlay,
+    window.location.pathname,
+    window.location.search
+  );
 }
 
 function placeLayerHref(layer: PlaceLayerTarget): string {
@@ -842,9 +869,7 @@ function PostThreadSheet({
                 ) : undefined
               }
             >
-              <ThreadCatchUpHeaderHost
-                host={catchUpSheet ? catchUpHost : null}
-              >
+              <ThreadCatchUpHeaderHost host={catchUpSheet ? catchUpHost : null}>
                 <OsRouteSettle
                   ready={threadPainted}
                   skeleton={
@@ -1077,6 +1102,13 @@ function leavePlaceLayer(
 export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [routerSearch, setRouterSearch] = useState('');
+  const [hopStartSearch, setHopStartSearch] = useState('');
+  const hopPopRef = useRef(false);
+  const sawProfileHopRef = useRef(false);
+  const onRouterSearch = useCallback((search: string) => {
+    setRouterSearch((current) => (current === search ? current : search));
+  }, []);
   const viewerMood = useViewerDockMood();
   const [stack, setStack] = useState<PlaceLayerTarget[]>([]);
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -1117,25 +1149,44 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
 
   // Next left the page we opened over — drop the overlay without an effect.
   // A profile opened from this post is the next screen, not a reason to drop it.
-  const onProfileHop =
-    profileHop != null &&
-    (pathname === profileHop || pathname.startsWith(`${profileHop}?`));
-  if (onProfileHop && !sawProfileHop) {
+  // In flight only while the search is still the pre-hop value. After landing,
+  // Market sort / clear creator stay on this pathname and must not unpark.
+  const hopPhase = profileHopPhase(
+    pathname,
+    routerSearch,
+    profileHop,
+    sawProfileHop,
+    hopStartSearch
+  );
+  const onProfileHop = hopPhase.active;
+  const hopClear = profileHopClear({
+    phase: hopPhase,
+    sawProfileHop,
+    pathname,
+    underlayPath,
+    profileHop,
+    search: routerSearch,
+    hopStartSearch,
+    popped: hopPopRef.current,
+    timedOut: false,
+  });
+  if (hopPhase.landed && !sawProfileHop) {
+    hopPopRef.current = false;
     setSawProfileHop(true);
   }
-  if (
-    profileHop &&
-    sawProfileHop &&
-    underlayPath != null &&
-    pathname === underlayPath
-  ) {
-    setSawProfileHop(false);
+  sawProfileHopRef.current = hopPhase.landed || sawProfileHop;
+  if (hopClear) {
+    hopPopRef.current = false;
+    profileHopRef.current = null;
     setProfileHop(null);
+    setSawProfileHop(false);
+    setHopStartSearch('');
   }
+  const underlayRoute = underlayRoutePath(underlayPath);
   if (
     stack.length > 0 &&
-    underlayPath != null &&
-    pathname !== underlayPath &&
+    underlayRoute != null &&
+    pathname !== underlayRoute &&
     !isOverlayPlacePathname(pathname) &&
     !onProfileHop
   ) {
@@ -1148,6 +1199,28 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       setPlaceHistoryTop(null, 0);
     }
   }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPop = () => {
+      hopPopRef.current = true;
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    if (!profileHop || sawProfileHop) return;
+    const timer = window.setTimeout(() => {
+      if (!profileHopRef.current || sawProfileHopRef.current) return;
+      hopPopRef.current = false;
+      profileHopRef.current = null;
+      setProfileHop(null);
+      setSawProfileHop(false);
+      setHopStartSearch('');
+    }, PLACE_HISTORY_JUMP_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [profileHop, sawProfileHop]);
 
   const mediaFaceCovered =
     stack.some((entry) => entry.id !== closingId) && isOsMediaFaceOpen();
@@ -1337,6 +1410,16 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
    * Opening a new place from that page starts there — the parked stack is
    * only for Back, and must not stay hidden over the new sheet.
    */
+  const stampUnderlay = useCallback(() => {
+    if (underlayPathRef.current != null) return;
+    const href = captureUnderlayHref(pathname, routerSearch);
+    underlayPathRef.current = href;
+    setUnderlayPath(href);
+    if (typeof window !== 'undefined') {
+      underlayScrollRef.current = captureUnderlayScroll();
+    }
+  }, [pathname, routerSearch]);
+
   const releaseParkedHop = useCallback(() => {
     if (!profileHopRef.current) return;
     profileHopRef.current = null;
@@ -1545,13 +1628,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             zIndex: nextStackedLayerZ(liveStack),
             openedAboveMediaFace: isOsMediaFaceOpen(),
           };
-          if (underlayPathRef.current == null) {
-            underlayPathRef.current = pathname;
-            setUnderlayPath(pathname);
-            if (typeof window !== 'undefined') {
-              underlayScrollRef.current = captureUnderlayScroll();
-            }
-          }
+          stampUnderlay();
           closingIdRef.current = null;
           setClosingId(null);
           if (droppedClosing) {
@@ -1573,7 +1650,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       );
       return true;
     },
-    [pathname, publishClosingHistory, releaseParkedHop]
+    [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
   );
 
   const openPostQuotes = useCallback(
@@ -1665,13 +1742,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           return true;
         }
 
-        if (underlayPathRef.current == null) {
-          underlayPathRef.current = pathname;
-          setUnderlayPath(pathname);
-          if (typeof window !== 'undefined') {
-            underlayScrollRef.current = captureUnderlayScroll();
-          }
-        }
+        stampUnderlay();
         closingIdRef.current = null;
         setClosingId(null);
         stackRef.current = [next];
@@ -1687,7 +1758,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       });
       return true;
     },
-    [pathname, publishClosingHistory, releaseParkedHop]
+    [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
   );
 
   const openRead = useCallback(
@@ -1758,13 +1829,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return true;
       }
 
-      if (underlayPathRef.current == null) {
-        underlayPathRef.current = pathname;
-        setUnderlayPath(pathname);
-        if (typeof window !== 'undefined') {
-          underlayScrollRef.current = captureUnderlayScroll();
-        }
-      }
+      stampUnderlay();
       closingIdRef.current = null;
       setClosingId(null);
       stackRef.current = [next];
@@ -1779,7 +1844,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       pushPlaceLayer(placeHref);
       return true;
     },
-    [pathname, publishClosingHistory, releaseParkedHop]
+    [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
   );
 
   const feedReadOpen = useCallback((key: string) => {
@@ -2011,13 +2076,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return true;
       }
 
-      if (underlayPathRef.current == null) {
-        underlayPathRef.current = pathname;
-        setUnderlayPath(pathname);
-        if (typeof window !== 'undefined') {
-          underlayScrollRef.current = captureUnderlayScroll();
-        }
-      }
+      stampUnderlay();
       closingIdRef.current = null;
       setClosingId(null);
       stackRef.current = [next];
@@ -2032,7 +2091,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       pushPlaceLayer(historyHref);
       return true;
     },
-    [pathname, publishClosingHistory, releaseParkedHop]
+    [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
   );
 
   const openDiscoverArticles = useCallback(
@@ -2057,13 +2116,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         zIndex: SHEET_Z.discover,
       };
 
-      if (underlayPathRef.current == null) {
-        underlayPathRef.current = pathname;
-        setUnderlayPath(pathname);
-        if (typeof window !== 'undefined') {
-          underlayScrollRef.current = captureUnderlayScroll();
-        }
-      }
+      stampUnderlay();
       closingIdRef.current = null;
       setClosingId(null);
       stackRef.current = [next];
@@ -2080,7 +2133,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       pushPlaceLayer(historyHref);
       return true;
     },
-    [pathname, publishClosingHistory, releaseParkedHop]
+    [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
   );
 
   const openDrop = useCallback(
@@ -2183,13 +2236,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
 
       const next = nextDrop(nextStackedLayerZ(liveStack));
-      if (underlayPathRef.current == null) {
-        underlayPathRef.current = pathname;
-        setUnderlayPath(pathname);
-        if (typeof window !== 'undefined') {
-          underlayScrollRef.current = captureUnderlayScroll();
-        }
-      }
+      stampUnderlay();
       closingIdRef.current = null;
       setClosingId(null);
       if (droppedClosing) {
@@ -2207,7 +2254,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       commitFirstPlaceLayer(canonical);
       return true;
     },
-    [closePostThread, pathname, publishClosingHistory, releaseParkedHop]
+    [
+      closePostThread,
+      pathname,
+      publishClosingHistory,
+      releaseParkedHop,
+      stampUnderlay,
+    ]
   );
 
   // E2E: open a cold drop sheet without a list seed (was InstantHost).
@@ -2309,35 +2362,57 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     };
   }, [applyDiscoverQueryRepair, beginCloseTop, closePostThread]);
 
-  const handleSheetClosed = useCallback((id: string) => {
-    if (closingIdRef.current !== id) return;
-    closingIdRef.current = null;
-    setClosingId(null);
-    const next = stackRef.current.filter((layer) => layer.id !== id);
-    stackRef.current = next;
-    setStack(next);
-    if (next.length === 0) {
-      setProfileHop(null);
-      setSawProfileHop(false);
-      pendingHopRestoreRef.current = false;
-      underlayPathRef.current = null;
-      setUnderlayPath(null);
-      const saved = underlayScrollRef.current;
-      underlayScrollRef.current = null;
-      if (saved) restoreUnderlayScroll(saved);
-      // A pending close pop must still see depth > 0 so the guard swallows it.
-      if (
-        typeof window !== 'undefined' &&
-        shouldZeroPlaceDepthOnSheetClosed(closePopPendingRef.current)
-      ) {
-        setPlaceHistoryTop(null, 0);
+  const handleSheetClosed = useCallback(
+    (id: string) => {
+      if (closingIdRef.current !== id) return;
+      closingIdRef.current = null;
+      setClosingId(null);
+      const next = stackRef.current.filter((layer) => layer.id !== id);
+      stackRef.current = next;
+      setStack(next);
+      if (next.length === 0) {
+        const stored = underlayPathRef.current;
+        if (stored && typeof window !== 'undefined') {
+          const bar = appLocationHref(
+            window.location.pathname,
+            window.location.search
+          );
+          const target = underlayClearTarget(
+            stored,
+            window.location.pathname,
+            window.location.search
+          );
+          if (
+            underlayRoutePath(bar) === underlayRoutePath(stored) &&
+            target !== bar
+          ) {
+            router.replace(target, { scroll: false });
+          }
+        }
+        setProfileHop(null);
+        setSawProfileHop(false);
+        pendingHopRestoreRef.current = false;
+        underlayPathRef.current = null;
+        setUnderlayPath(null);
+        const saved = underlayScrollRef.current;
+        underlayScrollRef.current = null;
+        if (saved) restoreUnderlayScroll(saved);
+        // A pending close pop must still see depth > 0 so the guard swallows it.
+        if (
+          typeof window !== 'undefined' &&
+          shouldZeroPlaceDepthOnSheetClosed(closePopPendingRef.current)
+        ) {
+          setPlaceHistoryTop(null, 0);
+        }
       }
-    }
-  }, []);
+    },
+    [router]
+  );
 
   const openProfileFromLayer = useCallback(
     (href: string) => {
       const path = href.split(/[?#]/)[0] ?? href;
+      const hop = hrefAppLocation(href);
       const underlay = underlayPathRef.current;
       // Full-page `/@id/collectibles` is the next screen. Park the place
       // under it so one Back restores that screen. When the vault is already
@@ -2347,8 +2422,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const vaultIsUnderlay =
         vaultLeave && (underlay ?? '').split(/[?#]/)[0] === path;
       if (!vaultIsUnderlay) {
-        profileHopRef.current = path;
-        setProfileHop(path);
+        hopPopRef.current = false;
+        setHopStartSearch(routerSearch);
+        profileHopRef.current = hop;
+        setProfileHop(hop);
+        setSawProfileHop(false);
         pendingHopRestoreRef.current = true;
       }
       const finishVaultOrPush = () => {
@@ -2360,12 +2438,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           setUnderlayPath(null);
           setProfileHop(null);
           setSawProfileHop(false);
+          setHopStartSearch('');
           pendingHopRestoreRef.current = false;
           if (typeof window !== 'undefined') {
             setPlaceHistoryTop(null, 0);
           }
         }
-        if (path !== pathname) router.push(href);
+        // `/market` → `/market?creator=` is a real leave. An exact
+        // pathname + search match (collectibles already open) is not.
+        if (!isSameAppLocation(pathname, routerSearch, href)) router.push(href);
       };
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
@@ -2387,18 +2468,22 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
       finishVaultOrPush();
     },
-    [pathname, router]
+    [pathname, router, routerSearch]
   );
 
   const leaveFeedRead = useCallback(
     (href: string) => {
       const path = href.split(/[?#]/)[0] ?? href;
+      const hop = hrefAppLocation(href);
       const writing = isWritingShelfHref(path);
       // Step off every open screen, then open the next page on that underlay.
       // Relabeling the Read's own entry leaves a Back that does nothing.
       if (!writing) {
-        profileHopRef.current = path;
-        setProfileHop(path);
+        hopPopRef.current = false;
+        setHopStartSearch(routerSearch);
+        profileHopRef.current = hop;
+        setProfileHop(hop);
+        setSawProfileHop(false);
         pendingHopRestoreRef.current = true;
       }
       const go = () => {
@@ -2406,7 +2491,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           window.location.assign(href);
           return;
         }
-        if (path !== pathname) router.push(href);
+        if (!isSameAppLocation(pathname, routerSearch, href)) router.push(href);
       };
       const guard = getPlaceHistoryGuard();
       if (
@@ -2423,7 +2508,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
       go();
     },
-    [pathname, router]
+    [pathname, router, routerSearch]
   );
 
   const steppedOrphanRef = useRef(false);
@@ -2442,7 +2527,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     // While a profile hop is in flight, do not restamp — a late essay must not
     // mint an extra history entry under the parked reader.
-    if (profileHop || stack.length === 0 || pathname !== underlayPath) return;
+    if (
+      profileHop ||
+      stack.length === 0 ||
+      pathname !== underlayRoutePath(underlayPath)
+    )
+      return;
     if (typeof window === 'undefined') return;
     const top = stack[stack.length - 1];
     if (!top) return;
@@ -2536,6 +2626,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
 
   return (
     <PostThreadLayerContext.Provider value={value}>
+      <Suspense fallback={null}>
+        <RouterSearchBridge onSearch={onRouterSearch} />
+      </Suspense>
       <PlaceLayerDockClaim
         kind={
           topPlace == null || topPlace.kind === 'articles'
