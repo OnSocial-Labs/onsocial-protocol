@@ -10,6 +10,10 @@ import {
 } from '@/lib/e2e-graph-stubs';
 import { isOnApiSameOriginRequest } from '@/lib/onapi-proxy-origin';
 import {
+  SUMMARY_CLIENT_IP_HEADER,
+  platformClientIp,
+} from '@/lib/platform-client-ip';
+import {
   SCARCES_TOKEN_GATEWAY_TIMEOUT_MS,
   isScarcesTokenGatewayTimeout,
   isScarcesTokenRead,
@@ -195,6 +199,8 @@ async function proxyOnApiRequest(
     if (route.forwardViewerToken) {
       const token = readBearerToken(request.headers.get('authorization'));
       if (token) headers.set(SUMMARY_VIEWER_TOKEN_HEADER, token);
+      const clientIp = platformClientIp(request.headers);
+      if (clientIp) headers.set(SUMMARY_CLIENT_IP_HEADER, clientIp);
     }
   }
 

@@ -54,6 +54,7 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { config } from '../../src/config/index.js';
 import {
+  SUMMARY_CLIENT_IP_HEADER,
   SUMMARY_VIEWER_TOKEN_HEADER,
   summariesRouter,
   summaryRateLimit,
@@ -192,6 +193,66 @@ describe('POST /summaries/thread', () => {
     );
     expect(Number(aliceAgain.headers['x-ratelimit-remaining'])).toBe(
       Number(alice.headers['x-ratelimit-remaining']) - 1
+    );
+  });
+
+  it('keeps a separate rate-limit bucket per logged-out visitor IP', async () => {
+    const app = createApp({ accountId: 'onsocial.near', method: 'apikey' });
+    const send = (ip: string) =>
+      request(app)
+        .post('/summaries/thread')
+        .set(SUMMARY_CLIENT_IP_HEADER, ip)
+        .send({ author: 'alice.near', postId: 'root-post' });
+    const alice = await send('203.0.113.10');
+    const bob = await send('2001:db8::11');
+    const aliceAgain = await send('203.0.113.10');
+    expect(alice.status).toBe(200);
+    expect(bob.status).toBe(200);
+    expect(alice.headers['x-ratelimit-remaining']).toBe(
+      bob.headers['x-ratelimit-remaining']
+    );
+    expect(Number(aliceAgain.headers['x-ratelimit-remaining'])).toBe(
+      Number(alice.headers['x-ratelimit-remaining']) - 1
+    );
+  });
+
+  it('ignores a visitor IP header without the service key', async () => {
+    const spoof = '203.0.113.77';
+    const denied = await request(
+      createApp({ accountId: 'viewer.near', method: 'jwt' })
+    )
+      .post('/summaries/thread')
+      .set(SUMMARY_CLIENT_IP_HEADER, spoof)
+      .send({ author: 'alice.near', postId: 'root-post' });
+    expect(denied.status).toBe(401);
+
+    const app = createApp({ accountId: 'onsocial.near', method: 'apikey' });
+    const first = await request(app)
+      .post('/summaries/thread')
+      .set(SUMMARY_CLIENT_IP_HEADER, spoof)
+      .send({ author: 'alice.near', postId: 'root-post' });
+    const other = await request(app)
+      .post('/summaries/thread')
+      .set(SUMMARY_CLIENT_IP_HEADER, '203.0.113.78')
+      .send({ author: 'alice.near', postId: 'root-post' });
+    expect(first.status).toBe(200);
+    expect(first.headers['x-ratelimit-remaining']).toBe(
+      other.headers['x-ratelimit-remaining']
+    );
+  });
+
+  it('shares the socket IP when the visitor IP is not an address', async () => {
+    const app = createApp({ accountId: 'onsocial.near', method: 'apikey' });
+    const bad = await request(app)
+      .post('/summaries/thread')
+      .set(SUMMARY_CLIENT_IP_HEADER, 'not-an-ip')
+      .send({ author: 'alice.near', postId: 'root-post' });
+    const plain = await request(app)
+      .post('/summaries/thread')
+      .send({ author: 'alice.near', postId: 'root-post' });
+    expect(bad.status).toBe(200);
+    expect(Number(plain.headers['x-ratelimit-remaining'])).toBe(
+      Number(bad.headers['x-ratelimit-remaining']) - 1
     );
   });
 
@@ -451,6 +512,25 @@ describe('POST /summaries/tighten', () => {
     );
     const [fields] = mockLog.mock.calls[0] as [Record<string, unknown>];
     expect(fields.wallet).toBe('alice.near');
+  });
+
+  it('keeps tighten buckets separate per logged-out visitor IP', async () => {
+    const app = createApp({ accountId: 'onsocial.near', method: 'apikey' });
+    const send = (ip: string) =>
+      request(app)
+        .post('/summaries/tighten')
+        .set(SUMMARY_CLIENT_IP_HEADER, ip)
+        .send({ text: 'Ship Friday.' });
+    const alice = await send('203.0.113.20');
+    const bob = await send('203.0.113.21');
+    const aliceAgain = await send('203.0.113.20');
+    expect(alice.status).toBe(200);
+    expect(alice.headers['x-ratelimit-remaining']).toBe(
+      bob.headers['x-ratelimit-remaining']
+    );
+    expect(Number(aliceAgain.headers['x-ratelimit-remaining'])).toBe(
+      Number(alice.headers['x-ratelimit-remaining']) - 1
+    );
   });
 
   it('logs a forged viewer header as anonymous and shares the IP bucket', async () => {

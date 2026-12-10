@@ -104,5 +104,97 @@ describe('OnAPI proxy summaries', () => {
     expect(headers.get('X-API-Key')).toBe('summary-service-key');
     expect(headers.get('x-onsocial-viewer-token')).toBeNull();
     expect(headers.get('x-onsocial-viewer')).toBeNull();
+    expect(headers.get('x-onsocial-client-ip')).toBeNull();
+  });
+
+  it('replaces a client-supplied visitor IP with the platform address', async () => {
+    process.env.ONSOCIAL_API_KEY = 'summary-service-key';
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ bullets: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await POST(
+      summaryRequest(
+        'summaries/thread',
+        {
+          'x-onsocial-client-ip': '198.51.100.99',
+          'x-forwarded-for': '198.51.100.20, 10.0.0.1',
+          'x-real-ip': '203.0.113.8',
+          'x-vercel-forwarded-for': '203.0.113.4, 10.0.0.2',
+        },
+        { author: 'alice.near', postId: 'root' }
+      ),
+      routeContext('summaries/thread')
+    );
+
+    expect(response.status).toBe(200);
+    const headers = new Headers(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers
+    );
+    expect(headers.get('x-onsocial-client-ip')).toBe('203.0.113.4');
+  });
+
+  it('uses x-real-ip when Vercel has not set x-vercel-forwarded-for', async () => {
+    process.env.ONSOCIAL_API_KEY = 'summary-service-key';
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ bullets: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await POST(
+      summaryRequest(
+        'summaries/tighten',
+        {
+          'x-onsocial-client-ip': '198.51.100.99',
+          'x-forwarded-for': '198.51.100.20, 10.0.0.1',
+          'x-real-ip': '203.0.113.8',
+        },
+        { text: 'Ship Friday.' }
+      ),
+      routeContext('summaries/tighten')
+    );
+
+    const headers = new Headers(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers
+    );
+    expect(headers.get('x-onsocial-client-ip')).toBe('203.0.113.8');
+  });
+
+  it('uses the first x-forwarded-for hop when that is the only platform IP', async () => {
+    process.env.ONSOCIAL_API_KEY = 'summary-service-key';
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ bullets: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await POST(
+      summaryRequest(
+        'summaries/thread',
+        {
+          'x-onsocial-client-ip': '198.51.100.99',
+          'x-forwarded-for': '198.51.100.20, 10.0.0.1',
+        },
+        { author: 'alice.near', postId: 'root' }
+      ),
+      routeContext('summaries/thread')
+    );
+
+    const headers = new Headers(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers
+    );
+    expect(headers.get('x-onsocial-client-ip')).toBe('198.51.100.20');
   });
 });

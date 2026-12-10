@@ -328,13 +328,34 @@ export function requireTier(...allowedTiers: Tier[]) {
   };
 }
 
+/** Set by the summary limiter so anonymous buckets can use a visitor IP. */
+const summaryAnonRateKey = Symbol('onsocial.summaryAnonRateKey');
+
+type SummaryRateRequest = Request & {
+  [summaryAnonRateKey]?: string;
+};
+
+export function setSummaryAnonRateKey(
+  req: Request,
+  key: string | undefined
+): void {
+  const target = req as SummaryRateRequest;
+  if (key) target[summaryAnonRateKey] = key;
+  else delete target[summaryAnonRateKey];
+}
+
+function readSummaryAnonRateKey(req: Request): string | undefined {
+  return (req as SummaryRateRequest)[summaryAnonRateKey];
+}
+
 export async function rateLimitMiddleware(
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   const tier: Tier = req.auth?.tier || 'free';
-  const key = req.auth?.accountId || req.ip || 'anonymous';
+  const key =
+    req.auth?.accountId || readSummaryAnonRateKey(req) || req.ip || 'anonymous';
   const baseLimit = config.rateLimits[tier];
   const boostedLimit = resolveBoostedLimitForTier(tier);
   const { base, overflow, overflowPoints } = rateLimiters[tier];
