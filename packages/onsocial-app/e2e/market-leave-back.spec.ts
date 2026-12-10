@@ -161,6 +161,12 @@ for (const viewport of VIEWPORTS) {
       await expect(drop).toHaveCount(1);
       await expect(drop).not.toBeVisible();
 
+      await page.getByRole('button', { name: 'Clear creator filter' }).click();
+      await page.waitForURL(/\/market\/?$/);
+      await expect(drop).toHaveCount(1);
+      await expect(drop).not.toBeVisible();
+      expect(page.url()).not.toContain('/collection/');
+
       await pressDockBack(page);
       await expect(page).toHaveURL(/\/collection\/night-drive/);
       await expect(drop).toBeVisible();

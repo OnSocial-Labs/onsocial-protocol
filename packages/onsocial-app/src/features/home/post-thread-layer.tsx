@@ -58,6 +58,7 @@ import { accountIdsEqual } from '@/lib/account-match';
 import {
   hrefAppLocation,
   isSameAppLocation,
+  profileHopClear,
   profileHopPhase,
 } from '@/lib/app-location';
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
@@ -134,6 +135,7 @@ import {
   beginHistoryBack,
   clearPlaceLayer,
   getPlaceHistoryGuard,
+  PLACE_HISTORY_JUMP_TIMEOUT_MS,
   historyHasPlaceLayer,
   inFlightPopRepair,
   nativeHistoryReplaceState,
@@ -1095,6 +1097,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [routerSearch, setRouterSearch] = useState('');
+  const [hopStartSearch, setHopStartSearch] = useState('');
+  const hopPopRef = useRef(false);
+  const sawProfileHopRef = useRef(false);
   const onRouterSearch = useCallback((search: string) => {
     setRouterSearch((current) => (current === search ? current : search));
   }, []);
@@ -1138,27 +1143,38 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
 
   // Next left the page we opened over — drop the overlay without an effect.
   // A profile opened from this post is the next screen, not a reason to drop it.
-  // A creator hop stays active on the shared pathname before search state
-  // lands, then only while that search still matches.
+  // In flight only while the search is still the pre-hop value. After landing,
+  // Market sort / clear creator stay on this pathname and must not unpark.
   const hopPhase = profileHopPhase(
     pathname,
     routerSearch,
     profileHop,
-    sawProfileHop
+    sawProfileHop,
+    hopStartSearch
   );
   const onProfileHop = hopPhase.active;
+  const hopClear = profileHopClear({
+    phase: hopPhase,
+    sawProfileHop,
+    pathname,
+    underlayPath,
+    profileHop,
+    search: routerSearch,
+    hopStartSearch,
+    popped: hopPopRef.current,
+    timedOut: false,
+  });
   if (hopPhase.landed && !sawProfileHop) {
+    hopPopRef.current = false;
     setSawProfileHop(true);
   }
-  if (
-    profileHop &&
-    sawProfileHop &&
-    underlayPath != null &&
-    pathname === underlayPath &&
-    !hopPhase.landed
-  ) {
-    setSawProfileHop(false);
+  sawProfileHopRef.current = hopPhase.landed || sawProfileHop;
+  if (hopClear) {
+    hopPopRef.current = false;
+    profileHopRef.current = null;
     setProfileHop(null);
+    setSawProfileHop(false);
+    setHopStartSearch('');
   }
   if (
     stack.length > 0 &&
@@ -1176,6 +1192,28 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       setPlaceHistoryTop(null, 0);
     }
   }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPop = () => {
+      hopPopRef.current = true;
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    if (!profileHop || sawProfileHop) return;
+    const timer = window.setTimeout(() => {
+      if (!profileHopRef.current || sawProfileHopRef.current) return;
+      hopPopRef.current = false;
+      profileHopRef.current = null;
+      setProfileHop(null);
+      setSawProfileHop(false);
+      setHopStartSearch('');
+    }, PLACE_HISTORY_JUMP_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [profileHop, sawProfileHop]);
 
   const mediaFaceCovered =
     stack.some((entry) => entry.id !== closingId) && isOsMediaFaceOpen();
@@ -2376,8 +2414,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const vaultIsUnderlay =
         vaultLeave && (underlay ?? '').split(/[?#]/)[0] === path;
       if (!vaultIsUnderlay) {
+        hopPopRef.current = false;
+        setHopStartSearch(routerSearch);
         profileHopRef.current = hop;
         setProfileHop(hop);
+        setSawProfileHop(false);
         pendingHopRestoreRef.current = true;
       }
       const finishVaultOrPush = () => {
@@ -2389,6 +2430,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           setUnderlayPath(null);
           setProfileHop(null);
           setSawProfileHop(false);
+          setHopStartSearch('');
           pendingHopRestoreRef.current = false;
           if (typeof window !== 'undefined') {
             setPlaceHistoryTop(null, 0);
@@ -2429,8 +2471,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Step off every open screen, then open the next page on that underlay.
       // Relabeling the Read's own entry leaves a Back that does nothing.
       if (!writing) {
+        hopPopRef.current = false;
+        setHopStartSearch(routerSearch);
         profileHopRef.current = hop;
         setProfileHop(hop);
+        setSawProfileHop(false);
         pendingHopRestoreRef.current = true;
       }
       const go = () => {

@@ -66,22 +66,82 @@ export function isProfileHopLocation(
   return pathname === target;
 }
 
+export type ProfileHopPhase = {
+  /** Exact pathname + search match. */
+  landed: boolean;
+  /** Park the place stack. */
+  active: boolean;
+  /** Search left the pre-hop value and never matched the target. */
+  abandoned: boolean;
+};
+
 /**
- * `active` parks the place stack. A query hop (`/market?creator=`) is active
- * as soon as the pathname matches, before Next search state catches up —
- * otherwise that frame looks like a foreign route and unmounts the drop.
- * After the hop has landed, only a full location match stays active, so
- * Back from `/market?creator=` to `/market` unparks.
+ * `active` parks the place stack.
+ * A query hop is in flight only while the pathname matches and the search is
+ * still the value from hop start — the frame before Next publishes `?creator=`.
+ * A different search that still is not the target abandons the hop.
+ * After it has landed, the same pathname stays parked across later search
+ * edits (sort, clear creator). Those are not a return to the underlay.
  */
 export function profileHopPhase(
   pathname: string,
   search: string,
   profileHop: string | null,
-  sawProfileHop: boolean
-): { landed: boolean; active: boolean } {
+  sawProfileHop: boolean,
+  hopStartSearch = ''
+): ProfileHopPhase {
   const landed = isProfileHopLocation(pathname, search, profileHop);
-  if (!profileHop) return { landed: false, active: false };
-  const hopPath = hrefAppLocation(profileHop).split('?')[0] || '/';
-  const inFlight = !sawProfileHop && pathname === hopPath;
-  return { landed, active: landed || inFlight };
+  if (!profileHop) return { landed: false, active: false, abandoned: false };
+  const target = hrefAppLocation(profileHop);
+  const hopPath = target.split('?')[0] || '/';
+  const onHopPath = pathname === hopPath;
+  const searchNow = normalizedSearch(search);
+  const start = normalizedSearch(hopStartSearch);
+  const queryHop = target.includes('?');
+  const inFlight =
+    !sawProfileHop && !landed && onHopPath && searchNow === start;
+  const abandoned =
+    !sawProfileHop && !landed && onHopPath && queryHop && searchNow !== start;
+  const settledOnPath = sawProfileHop && onHopPath;
+  return {
+    landed,
+    abandoned,
+    active: landed || inFlight || settledOnPath,
+  };
+}
+
+export type ProfileHopClear = 'abandon' | 'return' | null;
+
+/**
+ * `abandon` — the push never landed. Clear the hop and let the pending
+ * restore put the place entry back.
+ * `return` — Back landed on the underlay. Same clear.
+ * A same-pathname search edit after landing is neither.
+ */
+export function profileHopClear(opts: {
+  phase: ProfileHopPhase;
+  sawProfileHop: boolean;
+  pathname: string;
+  underlayPath: string | null;
+  profileHop: string | null;
+  search: string;
+  hopStartSearch: string;
+  popped: boolean;
+  timedOut: boolean;
+}): ProfileHopClear {
+  if (!opts.profileHop) return null;
+  if (opts.phase.abandoned) return 'abandon';
+  if (opts.timedOut && !opts.phase.landed && !opts.sawProfileHop) {
+    return 'abandon';
+  }
+  if (!opts.sawProfileHop || opts.phase.landed) return null;
+  if (opts.underlayPath == null || opts.pathname !== opts.underlayPath) {
+    return null;
+  }
+  const hopPath = hrefAppLocation(opts.profileHop).split('?')[0] || '/';
+  if (opts.pathname !== hopPath) return 'return';
+  const backToStart =
+    opts.popped &&
+    normalizedSearch(opts.search) === normalizedSearch(opts.hopStartSearch);
+  return backToStart ? 'return' : null;
 }

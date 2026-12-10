@@ -7,6 +7,7 @@ import {
   hrefAppLocation,
   isProfileHopLocation,
   isSameAppLocation,
+  profileHopClear,
   profileHopPhase,
 } from '@/lib/app-location';
 
@@ -90,23 +91,88 @@ describe('app location', () => {
     expect(isProfileHopLocation('/market', '', null)).toBe(false);
   });
 
-  it('keeps a creator hop active before search state catches up', () => {
+  it('stays in flight only while the pre-hop search is unchanged', () => {
     const hop = '/market?creator=alice.near';
-    expect(profileHopPhase('/market', '', hop, false)).toEqual({
+    expect(profileHopPhase('/market', '', hop, false, '')).toEqual({
       landed: false,
       active: true,
+      abandoned: false,
     });
     expect(
-      profileHopPhase('/market', 'creator=alice.near', hop, false)
-    ).toEqual({ landed: true, active: true });
-    expect(profileHopPhase('/market', '', hop, true)).toEqual({
+      profileHopPhase('/market', 'creator=alice.near', hop, false, '')
+    ).toEqual({ landed: true, active: true, abandoned: false });
+    expect(profileHopPhase('/market', 'sort=ending', hop, false, '')).toEqual({
       landed: false,
       active: false,
+      abandoned: true,
     });
-    expect(profileHopPhase('/home', '', hop, false)).toEqual({
+    expect(profileHopPhase('/home', '', hop, false, '')).toEqual({
       landed: false,
       active: false,
+      abandoned: false,
     });
+  });
+
+  it('abandons a hop that never matches and keeps a landed shop across search edits', () => {
+    const hop = '/market?creator=alice.near';
+    const base = {
+      sawProfileHop: false,
+      pathname: '/market',
+      underlayPath: '/market',
+      profileHop: hop,
+      search: 'sort=ending',
+      hopStartSearch: '',
+      popped: false,
+      timedOut: false,
+      phase: profileHopPhase('/market', 'sort=ending', hop, false, ''),
+    };
+    expect(profileHopClear(base)).toBe('abandon');
+    expect(
+      profileHopClear({
+        ...base,
+        search: '',
+        phase: profileHopPhase('/market', '', hop, false, ''),
+        timedOut: true,
+      })
+    ).toBe('abandon');
+
+    const landed = profileHopPhase(
+      '/market',
+      'creator=alice.near&sort=ending',
+      hop,
+      true,
+      ''
+    );
+    expect(landed).toEqual({
+      landed: false,
+      active: true,
+      abandoned: false,
+    });
+    expect(
+      profileHopClear({
+        ...base,
+        sawProfileHop: true,
+        search: 'creator=alice.near&sort=ending',
+        phase: landed,
+      })
+    ).toBeNull();
+    expect(
+      profileHopClear({
+        ...base,
+        sawProfileHop: true,
+        search: '',
+        phase: profileHopPhase('/market', '', hop, true, ''),
+      })
+    ).toBeNull();
+    expect(
+      profileHopClear({
+        ...base,
+        sawProfileHop: true,
+        search: '',
+        popped: true,
+        phase: profileHopPhase('/market', '', hop, true, ''),
+      })
+    ).toBe('return');
   });
 
   it('parks a path-only collectibles hop on that pathname', () => {
@@ -128,5 +194,13 @@ describe('app location', () => {
     );
     expect(pushes).toHaveLength(2);
     expect(layer).toContain('profileHopPhase');
+    expect(layer).toContain('profileHopClear');
+    const clear = layer.slice(
+      layer.indexOf('const hopClear = profileHopClear('),
+      layer.indexOf('const mediaFaceCovered')
+    );
+    expect(clear).toContain('setProfileHop(null)');
+    expect(clear).toContain('profileHopRef.current = null');
+    expect(clear).not.toContain('pendingHopRestoreRef.current = false');
   });
 });
