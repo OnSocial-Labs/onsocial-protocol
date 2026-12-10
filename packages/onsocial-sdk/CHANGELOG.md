@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-`grantOrPropose` throws when `expiresAt` is set on a member-driven `path_permission_grant`. That proposal has no expiry field, so filing it would make the grant permanent after the vote. Omit `expiresAt`, or pass `0`, for no expiry. A direct grant still receives `expiresAt`.
+`grantOrPropose` and `groups.proposePermissionGrant` pass `expiresAt` (Unix milliseconds) through on a member-driven `path_permission_grant` as `expires_at`, a nanosecond decimal string. Omit `expiresAt`, or pass `0`, for a grant that does not expire. A negative, `NaN`, or non-finite `expiresAt` throws. `level: 0` still files `path_permission_revoke` and ignores `expiresAt`. Core must be upgraded before a release of this SDK relies on the field. Until that upgrade, an older core ignores `expires_at` and the grant is permanent.
 
 `grant`, `grantKey`, and `buildSetPermissionAction` write `expires_at` in nanoseconds. The input stays milliseconds (`expiresAt` / `expiresAtMs`). Only the wire `expires_at` changes. `0` and an omitted expiry stay the no-expiry sentinel. Callers must re-grant expiries that `buildSetPermissionAction` and `buildSetKeyPermissionAction` stored on older SDK builds. There is no migration of stored values.
 

@@ -13,4 +13,6 @@ pub(super) struct PathPermissionGrantData<'a> {
     pub path: &'a str,
     pub level: u8,
     pub reason: &'a str,
+    /// Nanoseconds. `None` does not expire.
+    pub expires_at: Option<u64>,
 }

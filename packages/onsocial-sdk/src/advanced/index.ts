@@ -59,6 +59,7 @@ export {
   buildExpireProposalAction,
   // Permissions / session keys
   buildSetPermissionAction,
+  buildPathPermissionGrantChanges,
   buildSetKeyPermissionAction,
   buildSessionKeyGrantAction,
   buildRewardsCreditAction,
@@ -79,6 +80,7 @@ export {
 export type {
   CreateProposalOptions,
   SetPermissionOptions,
+  PathPermissionGrantChanges,
   SetKeyPermissionOptions,
   SessionKeyGrantOptions,
   RequestOptions,

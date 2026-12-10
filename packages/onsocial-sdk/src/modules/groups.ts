@@ -27,6 +27,7 @@ import type {
   Vote,
   TransferOwnershipProposalOptions,
 } from '../types.js';
+import { buildPathPermissionGrantChanges } from '../advanced/actions.js';
 import {
   buildGroupPostSetData,
   buildGroupPostPath,
@@ -498,6 +499,9 @@ export class GroupsModule {
    * For non-member-driven groups (the default), prefer the direct
    * `os.permissions.grant()` API for lower latency.
    *
+   * @param args.expiresAt Unix milliseconds. A positive value is written as
+   * `expires_at`, nanoseconds in a decimal string. Omit it, or pass `0`, for
+   * a grant that does not expire. A negative, `NaN`, or non-finite value throws.
    * @see {@link isMemberDriven} to detect which mode applies.
    */
   async proposePermissionGrant(
@@ -507,6 +511,7 @@ export class GroupsModule {
       path: string;
       level: PermissionLevel;
       reason: string;
+      expiresAt?: number;
     },
     opts?: ProposalCreateOptions
   ): Promise<RelayResponse> {
@@ -514,10 +519,13 @@ export class GroupsModule {
       groupId,
       'path_permission_grant',
       {
-        target_user: args.targetUser,
-        path: args.path,
-        level: args.level,
-        reason: args.reason,
+        ...buildPathPermissionGrantChanges({
+          targetUser: args.targetUser,
+          path: args.path,
+          level: args.level,
+          reason: args.reason,
+          expiresAt: args.expiresAt,
+        }),
       },
       opts
     );

@@ -903,6 +903,41 @@ export function buildSetPermissionAction(
   return action;
 }
 
+/**
+ * `path_permission_grant` proposal `changes`. `expiresAt` is Unix
+ * milliseconds. A positive value is written as `expires_at`, nanoseconds in
+ * a decimal string. `0` and omitted leave the field off (the grant does not
+ * expire). Invalid values throw the same `Error`s as `buildSetPermissionAction`.
+ */
+export interface PathPermissionGrantChanges {
+  target_user: string;
+  path: string;
+  level: number;
+  reason: string;
+  /** Nanoseconds as a decimal string. Absent when the grant does not expire. */
+  expires_at?: string;
+}
+
+export function buildPathPermissionGrantChanges(args: {
+  targetUser: string;
+  path: string;
+  level: number;
+  reason: string;
+  /** Unix milliseconds. `0` and omitted omit `expires_at`. */
+  expiresAt?: number;
+}): PathPermissionGrantChanges {
+  const changes: PathPermissionGrantChanges = {
+    target_user: args.targetUser,
+    path: args.path,
+    level: args.level,
+    reason: args.reason,
+  };
+  if (args.expiresAt !== undefined && args.expiresAt !== 0) {
+    changes.expires_at = keyPermissionExpiresAtNs(args.expiresAt);
+  }
+  return changes;
+}
+
 export interface SetKeyPermissionOptions {
   /** NEAR-format public key, e.g. `ed25519:<base58>`. */
   publicKey: string;

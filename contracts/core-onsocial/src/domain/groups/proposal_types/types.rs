@@ -1,4 +1,4 @@
-use near_sdk::{AccountId, json_types::U64, serde_json::Value};
+use near_sdk::{AccountId, env, json_types::U64, serde_json::Value};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum ProposalType {
@@ -16,6 +16,10 @@ pub enum ProposalType {
         path: String,
         level: u8,
         reason: String,
+        /// Nanoseconds, decimal string on the wire. Absent means the grant does not expire.
+        /// `0` is normalised away at parse time so a no-expiry proposal matches the old JSON.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expires_at: Option<U64>,
     },
     PathPermissionRevoke {
         target_user: AccountId,
@@ -106,6 +110,21 @@ impl ProposalType {
             }
             Self::VotingConfigChange { .. } => "Change Voting Configuration".to_string(),
             Self::CustomProposal { title, .. } => title.clone(),
+        }
+    }
+
+    /// Vote passed, but the grant's expiry is no longer in the future.
+    /// Caller records `executed_skipped` and does not apply the grant.
+    pub fn should_skip_execution(&self) -> bool {
+        match self {
+            Self::PathPermissionGrant {
+                expires_at: Some(exp),
+                ..
+            } => {
+                let at = exp.0;
+                at != 0 && at <= env::block_timestamp()
+            }
+            _ => false,
         }
     }
 

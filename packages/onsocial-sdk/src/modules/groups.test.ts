@@ -322,6 +322,65 @@ describe('GroupsModule governance proposals (signed actions)', () => {
     });
   });
 
+  it('passes expiresAt through on a path permission grant proposal', async () => {
+    const { groups, signed } = makeHarness();
+    await groups.proposePermissionGrant('dao', {
+      targetUser: 'bob.near',
+      path: 'groups/dao/content/',
+      level: 2,
+      reason: 'Docs access',
+      expiresAt: 1_700_000_000_000,
+    });
+    expect(signed[0].action).toEqual({
+      type: 'create_proposal',
+      group_id: 'dao',
+      proposal_type: 'path_permission_grant',
+      changes: {
+        target_user: 'bob.near',
+        path: 'groups/dao/content/',
+        level: 2,
+        reason: 'Docs access',
+        expires_at: '1700000000000000000',
+      },
+    });
+  });
+
+  it('omits expires_at when a path permission grant has no expiry', async () => {
+    const { groups, signed } = makeHarness();
+    await groups.proposePermissionGrant('dao', {
+      targetUser: 'bob.near',
+      path: 'groups/dao/content/',
+      level: 1,
+      reason: 'Docs access',
+      expiresAt: 0,
+    });
+    expect(signed[0].action).toEqual({
+      type: 'create_proposal',
+      group_id: 'dao',
+      proposal_type: 'path_permission_grant',
+      changes: {
+        target_user: 'bob.near',
+        path: 'groups/dao/content/',
+        level: 1,
+        reason: 'Docs access',
+      },
+    });
+  });
+
+  it('rejects NaN expiresAt on a path permission grant proposal', async () => {
+    const { groups, signed } = makeHarness();
+    await expect(
+      groups.proposePermissionGrant('dao', {
+        targetUser: 'bob.near',
+        path: 'groups/dao/content/',
+        level: 1,
+        reason: 'Docs access',
+        expiresAt: Number.NaN,
+      })
+    ).rejects.toThrow('expiresAtMs must be a non-negative integer');
+    expect(signed).toHaveLength(0);
+  });
+
   it('permission-change omits reason when not provided', async () => {
     const { groups, signed } = makeHarness();
     await groups.proposePermissionChange('dao', {

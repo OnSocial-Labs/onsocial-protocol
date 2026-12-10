@@ -353,7 +353,38 @@ describe('PermissionsModule transport (signed actions)', () => {
       });
     });
 
-    it('refuses a member-driven grant proposal when an expiry is set', async () => {
+    it('passes expiresAt through as a nanosecond string on a member-driven grant proposal', async () => {
+      const { permissions, signed, get } = makeHarness();
+      get.mockImplementation(async (path: string) => {
+        if (path === '/relay/latest-block') return { block_height: 100 };
+        if (typeof path === 'string' && path.includes('group-config'))
+          return { member_driven: true };
+        throw new Error(`unexpected GET ${path}`);
+      });
+
+      await permissions.grantOrPropose('bob.near', 'groups/dao/content/', 2, {
+        reason: 'promote',
+        expiresAt: 1_700_000_000_000,
+      });
+
+      expect(signed[0]).toEqual({
+        action: {
+          type: 'create_proposal',
+          group_id: 'dao',
+          proposal_type: 'path_permission_grant',
+          changes: {
+            target_user: 'bob.near',
+            path: 'groups/dao/content/',
+            level: 2,
+            reason: 'promote',
+            expires_at: '1700000000000000000',
+          },
+        },
+        targetContract: CORE_MAINNET,
+      });
+    });
+
+    it('rejects a negative or non-finite expiresAt on a member-driven grant proposal', async () => {
       const { permissions, signed, get } = makeHarness();
       get.mockImplementation(async (path: string) => {
         if (path === '/relay/latest-block') return { block_height: 100 };
@@ -364,10 +395,19 @@ describe('PermissionsModule transport (signed actions)', () => {
 
       await expect(
         permissions.grantOrPropose('bob.near', 'groups/dao/content/', 2, {
-          reason: 'promote',
-          expiresAt: 1_700_000_000_000,
+          expiresAt: -1,
         })
-      ).rejects.toThrow(/expiry/);
+      ).rejects.toThrow('expiresAtMs must be a non-negative integer');
+      await expect(
+        permissions.grantOrPropose('bob.near', 'groups/dao/content/', 2, {
+          expiresAt: Number.NaN,
+        })
+      ).rejects.toThrow('expiresAtMs must be a non-negative integer');
+      await expect(
+        permissions.grantOrPropose('bob.near', 'groups/dao/content/', 2, {
+          expiresAt: Number.POSITIVE_INFINITY,
+        })
+      ).rejects.toThrow('expiresAtMs must be a non-negative integer');
       expect(signed).toHaveLength(0);
     });
 
@@ -385,9 +425,42 @@ describe('PermissionsModule transport (signed actions)', () => {
         expiresAt: 0,
       });
 
-      expect(signed[0]?.action).toMatchObject({
+      expect(signed[0]?.action).toEqual({
         type: 'create_proposal',
+        group_id: 'dao',
         proposal_type: 'path_permission_grant',
+        changes: {
+          target_user: 'bob.near',
+          path: 'groups/dao/content/',
+          level: 2,
+          reason: 'promote',
+        },
+      });
+    });
+
+    it('ignores expiresAt when level 0 files a revoke proposal', async () => {
+      const { permissions, signed, get } = makeHarness();
+      get.mockImplementation(async (path: string) => {
+        if (path === '/relay/latest-block') return { block_height: 100 };
+        if (typeof path === 'string' && path.includes('group-config'))
+          return { member_driven: true };
+        throw new Error(`unexpected GET ${path}`);
+      });
+
+      await permissions.grantOrPropose('bob.near', 'groups/dao/content/', 0, {
+        reason: 'demote',
+        expiresAt: 1_700_000_000_000,
+      });
+
+      expect(signed[0]?.action).toEqual({
+        type: 'create_proposal',
+        group_id: 'dao',
+        proposal_type: 'path_permission_revoke',
+        changes: {
+          target_user: 'bob.near',
+          path: 'groups/dao/content/',
+          reason: 'demote',
+        },
       });
     });
 
