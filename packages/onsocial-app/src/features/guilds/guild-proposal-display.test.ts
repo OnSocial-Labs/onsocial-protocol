@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { formatPostTimestamp } from '@/lib/post-display';
 import {
   guildProposalClosesLabel,
+  guildProposalGrantExpiry,
   guildProposalPresentation,
   guildProposalTallyLabel,
   guildProposalOutcome,
@@ -65,7 +67,11 @@ describe('guild-proposal-display', () => {
     expect(named.targetLabel).toBe('greenghost.onsocial.testnet');
 
     const join = guildProposalPresentation(
-      { ...baseProposal, type: 'join_request', target: 'greenghost.onsocial.testnet' },
+      {
+        ...baseProposal,
+        type: 'join_request',
+        target: 'greenghost.onsocial.testnet',
+      },
       'Green Ghost'
     );
     expect(join.headline).toBe('Green Ghost requested to join');
@@ -90,6 +96,86 @@ describe('guild-proposal-display', () => {
     expect(presentation.kindTone).toBe('access');
     expect(presentation.headline).toBe('Allow sharing in Shipping Room');
     expect(presentation.targetAccountId).toBe('greenghost.onsocial.testnet');
+  });
+
+  it('maps a path grant expiry to Expires or Expired and omits a missing one', () => {
+    const futureNs = '1800000000000000000';
+    const future = new Date(Number(BigInt(futureNs) / 1_000_000n));
+    const grant = {
+      ...baseProposal,
+      type: 'path_permission_grant',
+      data: {
+        PathPermissionGrant: {
+          target_user: 'bob.near',
+          path: 'groups/dao/docs',
+          reason: 'Docs access',
+          expires_at: futureNs,
+        },
+      },
+    };
+
+    const before = guildProposalGrantExpiry(
+      grant,
+      new Date(future.getTime() - 60_000)
+    );
+    expect(before).toEqual({
+      label: `Expires ${formatPostTimestamp(futureNs)}`,
+      dateTime: future.toISOString(),
+    });
+
+    const after = guildProposalGrantExpiry(
+      grant,
+      new Date(future.getTime() + 60_000)
+    );
+    expect(after?.label).toBe(`Expired ${formatPostTimestamp(futureNs)}`);
+
+    expect(
+      guildProposalGrantExpiry({
+        ...grant,
+        data: {
+          PathPermissionGrant: {
+            target_user: 'bob.near',
+            path: 'groups/dao/docs',
+            reason: 'Docs access',
+          },
+        },
+      })
+    ).toBeNull();
+    expect(
+      guildProposalGrantExpiry({
+        ...grant,
+        data: {
+          PathPermissionGrant: {
+            ...grant.data.PathPermissionGrant,
+            expires_at: '0',
+          },
+        },
+      })
+    ).toBeNull();
+    expect(
+      guildProposalGrantExpiry({
+        ...grant,
+        data: {
+          PathPermissionGrant: {
+            ...grant.data.PathPermissionGrant,
+            expires_at: 'nope',
+          },
+        },
+      })
+    ).toBeNull();
+    expect(
+      guildProposalGrantExpiry({
+        ...grant,
+        type: 'path_permission_revoke',
+        data: {
+          PathPermissionRevoke: {
+            target_user: 'bob.near',
+            path: 'groups/dao/docs',
+            expires_at: futureNs,
+          },
+        },
+      })
+    ).toBeNull();
   });
 
   it('formats metadata updates without chain jargon', () => {
@@ -221,15 +307,17 @@ describe('guild-proposal-display', () => {
       status: 'executed',
     });
 
-    expect(guildProposalOutcome(
-      {
-        ...baseProposal,
-        type: 'permission_change',
-        target: 'greenghost.onsocial.testnet',
-        status: 'executed',
-      },
-      presentation
-    )).toEqual({
+    expect(
+      guildProposalOutcome(
+        {
+          ...baseProposal,
+          type: 'permission_change',
+          target: 'greenghost.onsocial.testnet',
+          status: 'executed',
+        },
+        presentation
+      )
+    ).toEqual({
       tone: 'approved',
       stripLabel: 'Approved',
       footerLabel: 'Moderator role applied',
@@ -258,9 +346,24 @@ describe('guild-proposal-display', () => {
 
   it('partitions active and resolved governance proposals', () => {
     const rows = [
-      { ...baseProposal, id: 'a', status: 'active' as const, type: 'permission_change' },
-      { ...baseProposal, id: 'b', status: 'executed' as const, type: 'permission_change' },
-      { ...baseProposal, id: 'j', status: 'active' as const, type: 'join_request' },
+      {
+        ...baseProposal,
+        id: 'a',
+        status: 'active' as const,
+        type: 'permission_change',
+      },
+      {
+        ...baseProposal,
+        id: 'b',
+        status: 'executed' as const,
+        type: 'permission_change',
+      },
+      {
+        ...baseProposal,
+        id: 'j',
+        status: 'active' as const,
+        type: 'join_request',
+      },
     ];
 
     expect(partitionGuildGovernanceProposals(rows)).toEqual({

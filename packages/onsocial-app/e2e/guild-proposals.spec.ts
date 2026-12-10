@@ -4,7 +4,10 @@ import { seedE2eWallet } from './helpers/collection-page';
 import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
 import { setE2eGraphGuild } from './helpers/e2e-graph';
 import { GUILD_E2E_PATH, stubGuildPage } from './helpers/guild-page';
-import { stubGuildProposals } from './helpers/guild-proposals';
+import {
+  GUILD_ROOM_GRANT_EXPIRES_ISO,
+  stubGuildProposals,
+} from './helpers/guild-proposals';
 
 test.describe('guild proposals sheet', () => {
   test('member sees governance cards with progress, own vote, and closed state', async ({
@@ -56,6 +59,13 @@ test.describe('guild proposals sheet', () => {
     await expect(
       roomCard.getByText('Allow to share in Announcements')
     ).toBeVisible();
+    const grantExpiry = roomCard.locator('time', { hasText: /^Expires / });
+    await expect(grantExpiry).toBeVisible();
+    await expect(grantExpiry).toHaveAttribute(
+      'datetime',
+      GUILD_ROOM_GRANT_EXPIRES_ISO
+    );
+    await expect(roleCard.getByText(/^Expires |^Expired /)).toHaveCount(0);
     await expect(
       roomCard.getByText('You supported · 2/7 · need 2 more')
     ).toBeVisible();
