@@ -82,7 +82,7 @@ describe('ScarceRoyaltySplitSheet share stepper', () => {
     expect(input.getAttribute('aria-label')).toBe(
       'Share percent of royalty cut, 50 of 100'
     );
-    expect(input.maxLength).toBe(2);
+    expect(input.maxLength).toBe(3);
     expect(input.style.width).toBe('3ch');
     expect(screen.getByText('/100').className).toContain('collection-qty-max');
     expect(screen.getByText('%').className).toContain('collection-qty-suffix');
@@ -95,6 +95,10 @@ describe('ScarceRoyaltySplitSheet share stepper', () => {
       ).disabled
     ).toBe(false);
 
+    fireEvent.change(input, { target: { value: '1' } });
+    expect(input.value).toBe('1');
+    fireEvent.change(input, { target: { value: '10' } });
+    expect(input.value).toBe('10');
     fireEvent.change(input, { target: { value: '100' } });
     expect(input.value).toBe('99');
     fireEvent.blur(input);

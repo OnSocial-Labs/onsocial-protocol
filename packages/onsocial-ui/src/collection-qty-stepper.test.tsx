@@ -37,7 +37,7 @@ describe('CollectionQtyStepper', () => {
     }) as HTMLInputElement;
     expect(input.value).toBe('50');
     expect(input.style.width).toBe('3ch');
-    expect(input.maxLength).toBe(2);
+    expect(input.maxLength).toBe(3);
     expect(screen.getByText('/100').className).toContain('collection-qty-max');
     expect(screen.getByText('%').className).toContain('collection-qty-suffix');
     expect(screen.queryByText('/99')).toBeNull();
@@ -64,6 +64,10 @@ describe('CollectionQtyStepper', () => {
     }) as HTMLInputElement;
     expect(screen.getByText('/100')).toBeTruthy();
 
+    fireEvent.change(stepped, { target: { value: '1' } });
+    expect(stepped.value).toBe('1');
+    fireEvent.change(stepped, { target: { value: '10' } });
+    expect(stepped.value).toBe('10');
     fireEvent.change(stepped, { target: { value: '100' } });
     expect(stepped.value).toBe('99');
     fireEvent.blur(stepped);
@@ -85,7 +89,7 @@ describe('CollectionQtyStepper', () => {
     const capped = screen.getByRole('textbox', {
       name: 'Share percent of royalty cut, 99 of 100',
     }) as HTMLInputElement;
-    expect(capped.maxLength).toBe(2);
+    expect(capped.maxLength).toBe(3);
     expect(screen.getByText('/100')).toBeTruthy();
     const increase = screen.getByRole('button', {
       name: 'Increase share',
@@ -120,5 +124,27 @@ describe('CollectionQtyStepper', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Increase quantity' }));
     expect(onChange).toHaveBeenCalledWith(51);
+  });
+
+  it('raises a smaller displayMax to max so the field stays wide enough to type the cap', () => {
+    render(
+      <CollectionQtyStepper
+        value={50}
+        min={1}
+        max={100}
+        displayMax={10}
+        decreaseLabel="Decrease quantity"
+        increaseLabel="Increase quantity"
+        onChange={() => {}}
+      />
+    );
+
+    const input = screen.getByRole('textbox', {
+      name: 'Quantity, 50 of 100',
+    }) as HTMLInputElement;
+    expect(input.maxLength).toBe(3);
+    expect(input.style.width).toBe('3ch');
+    expect(screen.getByText('/100')).toBeTruthy();
+    expect(screen.queryByText('/10')).toBeNull();
   });
 });

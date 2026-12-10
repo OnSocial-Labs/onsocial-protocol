@@ -22,7 +22,8 @@ export interface CollectionQtyStepperProps {
   max: number;
   /**
    * Visible total (`/N`, "of N", value width). Defaults to `max`.
-   * Clamp, typing limit, and + stay on `max` when the cap is per row.
+   * Raised to at least `max` so it cannot shrink the field.
+   * Typing may reach that total; the value still snaps to `max`.
    */
   displayMax?: number;
   disabled?: boolean;
@@ -168,8 +169,10 @@ export function CollectionQtyStepper({
 
   const canDecrease = !disabled && value > min;
   const canIncrease = !disabled && value < max;
+  // A smaller displayMax must not narrow the field under the real cap.
+  const shownTotal = Math.max(displayMax, max);
   const valueWidthCh = Math.max(
-    String(displayMax).length,
+    String(shownTotal).length,
     String(min).length,
     1
   );
@@ -211,8 +214,13 @@ export function CollectionQtyStepper({
           style={{ width: `${valueWidthCh}ch` }}
           value={display}
           disabled={disabled}
-          maxLength={Math.max(String(max).length, String(min).length, 1)}
-          aria-label={`${ariaLabel}, ${value} of ${displayMax}`}
+          maxLength={Math.max(
+            String(max).length,
+            String(displayMax).length,
+            String(min).length,
+            1
+          )}
+          aria-label={`${ariaLabel}, ${value} of ${shownTotal}`}
           onFocus={(event) => {
             setDraft(String(valueRef.current));
             event.currentTarget.select();
@@ -255,7 +263,7 @@ export function CollectionQtyStepper({
           }}
         />
         <span className="collection-qty-max" aria-hidden>
-          /{displayMax}
+          /{shownTotal}
         </span>
         {suffix ? (
           <span className="collection-qty-suffix" aria-hidden>
