@@ -360,6 +360,12 @@ export function CreateDropPanel({
   const [extraSheet, setExtraSheet] = useState<DropCreateExtraSheetId | null>(
     null
   );
+  /** Bumps on every open so the same sheet can reopen while it is still closing. */
+  const [extraSheetOpenSeq, setExtraSheetOpenSeq] = useState(0);
+  const openExtraSheet = useCallback((id: DropCreateExtraSheetId) => {
+    setExtraSheetOpenSeq((seq) => seq + 1);
+    setExtraSheet(id);
+  }, []);
   const [createReady, setCreateReady] = useState(false);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const [discardDraftOpen, setDiscardDraftOpen] = useState(false);
@@ -2141,7 +2147,7 @@ export function CreateDropPanel({
     }
     if (dropCreateAllowlistNeedsSaleOpen(draftAllowlist.length, startTime)) {
       setError(null);
-      setExtraSheet('saleRules');
+      openExtraSheet('saleRules');
       setScheduleField('opens');
       saleRowRef.current?.scrollIntoView({
         behavior: 'smooth',
@@ -3867,7 +3873,7 @@ export function CreateDropPanel({
                   label={dropCreateExtraRowLabel('place', { isTicket: true })}
                   value={dropCreatePlaceSummary(placeDraft, true)}
                   disabled={pending}
-                  onClick={() => setExtraSheet('place')}
+                  onClick={() => openExtraSheet('place')}
                 />
               </div>
             ) : null}
@@ -3918,7 +3924,7 @@ export function CreateDropPanel({
                 label={dropCreateExtraRowLabel('renewals', { isTicket })}
                 value={dropCreateRenewalsChoice(renewable)}
                 disabled={pending}
-                onClick={() => setExtraSheet('renewals')}
+                onClick={() => openExtraSheet('renewals')}
               />
             ) : null}
             {isPassKind ? (
@@ -3926,14 +3932,14 @@ export function CreateDropPanel({
                 label={DROP_CREATE_CHECK_INS_LABEL}
                 value={dropCreatePassCheckInsSummary(maxRedeemsInput)}
                 disabled={pending}
-                onClick={() => setExtraSheet('checkIns')}
+                onClick={() => openExtraSheet('checkIns')}
               />
             ) : null}
             <DropCreateExtraRow
               label={dropCreateExtraRowLabel('royalty')}
               value={royaltyRowValue}
               disabled={pending}
-              onClick={() => setExtraSheet('royalty')}
+              onClick={() => openExtraSheet('royalty')}
             />
             <div
               ref={saleRowRef}
@@ -3945,7 +3951,7 @@ export function CreateDropPanel({
                 label={dropCreateExtraRowLabel('saleRules')}
                 value={saleRowValue}
                 disabled={pending}
-                onClick={() => setExtraSheet('saleRules')}
+                onClick={() => openExtraSheet('saleRules')}
               />
               {allowlistNeedsOpen ? (
                 <p className="drop-create-advanced-hint">
@@ -3962,7 +3968,7 @@ export function CreateDropPanel({
               label={dropCreateExtraRowLabel('transferable')}
               value={transferableRowValue}
               disabled={pending}
-              onClick={() => setExtraSheet('transferable')}
+              onClick={() => openExtraSheet('transferable')}
             />
           </DropCreateExtraList>
         </div>
@@ -4052,7 +4058,7 @@ export function CreateDropPanel({
                 label={dropCreateExtraRowLabel('series')}
                 value={dropCreateOptionalSummary(seriesName)}
                 disabled={pending}
-                onClick={() => setExtraSheet('series')}
+                onClick={() => openExtraSheet('series')}
               />
               {createFacetMedium ? (
                 <DropCreateExtraRow
@@ -4061,20 +4067,20 @@ export function CreateDropPanel({
                   })}
                   value={dropCreateFacetsSummary(facets, dropFacetLabel)}
                   disabled={pending}
-                  onClick={() => setExtraSheet('facets')}
+                  onClick={() => openExtraSheet('facets')}
                 />
               ) : null}
               <DropCreateExtraRow
                 label={dropCreateExtraRowLabel('perWallet')}
                 value={perWalletRowValue}
                 disabled={pending}
-                onClick={() => setExtraSheet('perWallet')}
+                onClick={() => openExtraSheet('perWallet')}
               />
               <DropCreateExtraRow
                 label={dropCreateExtraRowLabel('burnable')}
                 value={burnableRowValue}
                 disabled={pending}
-                onClick={() => setExtraSheet('burnable')}
+                onClick={() => openExtraSheet('burnable')}
               />
               {!isPassKind ? (
                 <DropCreateExtraRow
@@ -4089,7 +4095,7 @@ export function CreateDropPanel({
                     maxRedeems: maxRedeemsInput,
                   })}
                   disabled={pending}
-                  onClick={() => setExtraSheet('renewals')}
+                  onClick={() => openExtraSheet('renewals')}
                 />
               ) : null}
               <DropCreateExtraRow
@@ -4146,7 +4152,7 @@ export function CreateDropPanel({
 
       <DropCreateExtraSheet
         open={extraSheet != null}
-        sheetId={extraSheet ?? ''}
+        sheetId={`${extraSheet ?? ''}:${extraSheetOpenSeq}`}
         title={
           extraSheet
             ? dropCreateExtraRowLabel(extraSheet, {

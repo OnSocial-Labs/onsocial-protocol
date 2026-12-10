@@ -769,12 +769,12 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'Postponeable: No' })
     ).toBeVisible();
     await page.getByRole('button', { name: 'Postponeable: No' }).click();
-    await page
-      .getByRole('dialog', { name: 'Postponeable' })
+    const postponeAgain = page.getByRole('dialog', { name: 'Postponeable' });
+    await expect(postponeAgain).toBeVisible();
+    await postponeAgain
       .getByRole('radio', { name: 'Yes', exact: true })
       .click();
-    await page
-      .getByRole('dialog', { name: 'Postponeable' })
+    await postponeAgain
       .getByRole('button', { name: 'Done', exact: true })
       .click();
     await page.getByRole('button', { name: 'Check-ins: 1 scan' }).click();
@@ -1403,7 +1403,9 @@ test.describe('create drop', () => {
     await sale.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(sale).toBeHidden();
 
-    await page.getByRole('button', { name: /^Access ends/ }).click();
+    await page.getByRole('button', { name: 'Renewable: Yes' }).click();
+    const renewable = page.getByRole('dialog', { name: 'Renewable' });
+    await renewable.getByRole('button', { name: /^Access ends/ }).click();
     const accessEnds = page.getByRole('dialog', { name: 'Access ends' });
     await expect(
       accessEnds.getByRole('button', { name: 'No end', exact: true })
@@ -1415,6 +1417,8 @@ test.describe('create drop', () => {
       .getByRole('button', { name: '30 days', exact: true })
       .click();
     await expect(accessEnds).toHaveCount(0);
+    await renewable.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(renewable).toBeHidden();
 
     await page.getByRole('button', { name: /^Sale:/ }).click();
     const anchored = page.getByRole('dialog', { name: 'Sale' });
