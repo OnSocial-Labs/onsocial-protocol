@@ -6,7 +6,7 @@
 use near_workspaces::types::NearToken;
 use near_workspaces::{Account, Contract};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::PathBuf;
 
 use crate::core_onsocial_tests::find_events_by_operation;
 use crate::utils::entry_value;
@@ -27,16 +27,25 @@ fn parse_balance_f64(storage: &Value, field: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// Helper to load the core-onsocial wasm
+/// Helper to load the core-onsocial wasm.
+///
+/// The Core CI sandbox job builds with `cargo build --target wasm32-unknown-unknown`,
+/// which writes `target/wasm32-unknown-unknown/release/`. `make build` writes
+/// `target/near/`. Both are accepted, matching the other sandbox loaders.
 fn load_core_onsocial_wasm() -> anyhow::Result<Vec<u8>> {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let paths = [
-        "../target/near/core_onsocial/core_onsocial.wasm",
-        "target/near/core_onsocial/core_onsocial.wasm",
-        "/code/target/near/core_onsocial/core_onsocial.wasm",
+        manifest.join("../target/wasm32-unknown-unknown/release/core_onsocial.wasm"),
+        manifest.join("../target/near/core_onsocial/core_onsocial.wasm"),
+        PathBuf::from("../target/near/core_onsocial/core_onsocial.wasm"),
+        PathBuf::from("target/near/core_onsocial/core_onsocial.wasm"),
+        PathBuf::from("/code/target/near/core_onsocial/core_onsocial.wasm"),
+        PathBuf::from("../target/wasm32-unknown-unknown/release/core_onsocial.wasm"),
+        PathBuf::from("target/wasm32-unknown-unknown/release/core_onsocial.wasm"),
     ];
 
     for path in paths {
-        if let Ok(wasm) = std::fs::read(Path::new(path)) {
+        if let Ok(wasm) = std::fs::read(&path) {
             return Ok(wasm);
         }
     }
