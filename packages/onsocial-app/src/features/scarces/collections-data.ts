@@ -31,6 +31,11 @@ import {
   parseTicketEventFromExtra,
 } from '@/features/scarces/ticket-event-meta';
 import { createAppOnSocialClient } from '@/lib/create-app-onsocial-client';
+import {
+  fetchIndexedPostsByRefs,
+  fetchPersonalPost,
+  indexedPostRefKey,
+} from '@/lib/fetch-personal-post';
 import { parseArticleSnapshot } from '@/lib/article-post-payload';
 import { parsePostText } from '@/lib/post-display';
 
@@ -1124,27 +1129,87 @@ export async function fetchCollectionPreferIndexer(
   return rpc;
 }
 
+/** Listed Writing post that still needs its chapter body. */
+function writingSourceCoords(
+  view: CollectionView
+): { author: string; postId: string } | null {
+  if (view.readables.length > 0 || view.bookPdf) return null;
+  if ((view.kind ?? '').trim().toLowerCase() !== 'writing') return null;
+  const path = view.sourcePostPath?.trim();
+  if (!path) return null;
+  return parseSourcePostPath(path);
+}
+
+function chapterFromPostValue(
+  view: CollectionView,
+  raw: unknown
+): CollectionView {
+  const path = view.sourcePostPath?.trim() ?? '';
+  const value =
+    typeof raw === 'string'
+      ? raw
+      : raw && typeof raw === 'object'
+        ? JSON.stringify(raw)
+        : '';
+  if (!value.trim()) return view;
+  const article = parseArticleSnapshot(value);
+  const readable = readableFromPostBody({
+    path,
+    title: article?.title || view.title,
+    text: parsePostText(value),
+  });
+  if (!readable) return view;
+  return {
+    ...view,
+    readables: [readable],
+    textAlign: article?.align ?? 'left',
+  };
+}
+
+/**
+ * One indexer round-trip for catalog rows. SSR must not call `social.getOne`
+ * per drop. Absent on the browser, which still reads through `/api/onapi`.
+ */
+async function indexedWritingPosts(
+  views: readonly CollectionView[],
+  client: import('@onsocial/sdk').OnSocial
+): Promise<Map<string, { value?: unknown }> | undefined> {
+  if (typeof window !== 'undefined') return undefined;
+  const refs = [];
+  for (const view of views) {
+    const coords = writingSourceCoords(view);
+    if (coords) refs.push(coords);
+  }
+  if (refs.length === 0) return new Map();
+  try {
+    return await fetchIndexedPostsByRefs(refs, client);
+  } catch {
+    return new Map();
+  }
+}
+
 /** Load onsocial.writing.v1 chapters when manifesto CID is present. */
 export async function hydrateWritingManifest(
-  view: CollectionView
+  view: CollectionView,
+  indexedPosts?: Map<string, { value?: unknown }>
 ): Promise<CollectionView> {
   const cid = view.writingManifestCid?.trim();
-  if (!cid) return hydrateWritingFromSourcePost(view);
+  if (!cid) return hydrateWritingFromSourcePost(view, indexedPosts);
   const url =
     typeof window === 'undefined'
       ? resolveScarceMediaUrl(cid)
       : writingContentUrl(cid);
-  if (!url) return hydrateWritingFromSourcePost(view);
+  if (!url) return hydrateWritingFromSourcePost(view, indexedPosts);
   try {
     const response = await fetch(url);
-    if (!response.ok) return hydrateWritingFromSourcePost(view);
+    if (!response.ok) return hydrateWritingFromSourcePost(view, indexedPosts);
     const json: unknown = await response.json();
     const manifest = parseWritingManifest(json);
-    if (!manifest) return hydrateWritingFromSourcePost(view);
+    if (!manifest) return hydrateWritingFromSourcePost(view, indexedPosts);
     const bookPdf = bookPdfFromManifest(manifest);
     const readables = readablesFromManifest(manifest);
     if (readables.length === 0 && !bookPdf) {
-      return hydrateWritingFromSourcePost(view);
+      return hydrateWritingFromSourcePost(view, indexedPosts);
     }
     return {
       ...view,
@@ -1155,63 +1220,54 @@ export async function hydrateWritingManifest(
         (readables.length > 1 ? 'book' : bookPdf ? 'book' : 'issue'),
     };
   } catch {
-    return hydrateWritingFromSourcePost(view);
+    return hydrateWritingFromSourcePost(view, indexedPosts);
   }
 }
 
 /**
- * Browser reads go through `/api/onapi`. SSR has no Sec-Fetch-Site or Origin,
- * so it uses the server gateway client instead of that proxy.
+ * Listed Writing post — one chapter from the source post.
+ * SSR reads `postsCurrent` only. A miss stays empty so the browser can
+ * fill it through `/api/onapi`. The browser still uses `social.getOne`.
  */
-async function clientForSourcePostRead() {
-  if (typeof window === 'undefined') {
-    const { createServerOnSocialClient } = await import(
-      '@/lib/create-server-onsocial-client'
-    );
-    return createServerOnSocialClient();
-  }
-  const { createReadOnlyOnSocialClient } = await import(
-    '@/lib/create-readonly-onsocial-client'
-  );
-  return createReadOnlyOnSocialClient();
-}
-
-/** Listed Writing post — one chapter from the source post body. */
 async function hydrateWritingFromSourcePost(
-  view: CollectionView
+  view: CollectionView,
+  indexedPosts?: Map<string, { value?: unknown }>
 ): Promise<CollectionView> {
-  if (view.readables.length > 0 || view.bookPdf) return view;
-  if ((view.kind ?? '').trim().toLowerCase() !== 'writing') return view;
-  const path = view.sourcePostPath?.trim();
-  if (!path) return view;
-  const coords = parseSourcePostPath(path);
+  const coords = writingSourceCoords(view);
   if (!coords) return view;
+
+  if (typeof window === 'undefined') {
+    if (indexedPosts) {
+      const row = indexedPosts.get(
+        indexedPostRefKey(coords.author, coords.postId)
+      );
+      if (!row?.value) return view;
+      return chapterFromPostValue(view, row.value);
+    }
+    try {
+      const { createServerOnSocialClient } = await import(
+        '@/lib/create-server-onsocial-client'
+      );
+      const post = await fetchPersonalPost(
+        { author: coords.author, postId: coords.postId },
+        createServerOnSocialClient()
+      );
+      if (!post?.value) return view;
+      return chapterFromPostValue(view, post.value);
+    } catch {
+      return view;
+    }
+  }
+
   try {
-    const client = await clientForSourcePostRead();
-    const entry = await client.social.getOne(
+    const { createReadOnlyOnSocialClient } = await import(
+      '@/lib/create-readonly-onsocial-client'
+    );
+    const entry = await createReadOnlyOnSocialClient().social.getOne(
       `post/${coords.postId}`,
       coords.author
     );
-    const raw = entry?.value;
-    const value =
-      typeof raw === 'string'
-        ? raw
-        : raw && typeof raw === 'object'
-          ? JSON.stringify(raw)
-          : '';
-    if (!value.trim()) return view;
-    const article = parseArticleSnapshot(value);
-    const readable = readableFromPostBody({
-      path,
-      title: article?.title || view.title,
-      text: parsePostText(value),
-    });
-    if (!readable) return view;
-    return {
-      ...view,
-      readables: [readable],
-      textAlign: article?.align ?? 'left',
-    };
+    return chapterFromPostValue(view, entry?.value);
   } catch {
     return view;
   }
@@ -1385,9 +1441,10 @@ export async function fetchCollectionsByAppPage(
       seen.add(row.collectionId?.trim() ?? '');
       indexerViews.push(view);
     }
-    // RPC views arrive hydrated; indexer rows still need the writing pass.
+    // One postsCurrent read for the page. No per-row social.getOne on SSR.
+    const indexedPosts = await indexedWritingPosts(indexerViews, client);
     const views: CollectionView[] = await Promise.all(
-      indexerViews.map(hydrateWritingManifest)
+      indexerViews.map((view) => hydrateWritingManifest(view, indexedPosts))
     );
     const missing = collectionIds.filter(
       (collectionId) => !seen.has(collectionId)
