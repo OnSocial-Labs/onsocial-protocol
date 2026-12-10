@@ -137,11 +137,10 @@ test.describe('create drop', () => {
       page.getByRole('heading', { level: 1, name: 'New drop' })
     ).toBeVisible();
     await expect(page.locator('.drop-create-form')).toHaveCount(1);
-    const overlap = await page.evaluate(
-      () =>
-        Boolean(
-          (window as unknown as { __dropFormOverlap?: boolean }).__dropFormOverlap
-        )
+    const overlap = await page.evaluate(() =>
+      Boolean(
+        (window as unknown as { __dropFormOverlap?: boolean }).__dropFormOverlap
+      )
     );
     expect(overlap).toBe(false);
   });
@@ -659,7 +658,7 @@ test.describe('create drop', () => {
     ).toBeVisible();
   });
 
-  test('tickets show Event on the page and Postpone in More', async ({
+  test('tickets show Event, Postpone, and check-ins on the page', async ({
     page,
   }) => {
     await openCreateDrop(page);
@@ -671,7 +670,28 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'More', exact: true })
     ).toBeVisible();
     await expect(page.getByRole('group', { name: 'Event' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Postpone' })).toBeVisible();
+    const postpone = page.getByRole('group', { name: 'Postpone' });
+    await expect(
+      postpone.getByRole('radio', { name: 'Yes', exact: true })
+    ).toBeChecked();
+    await expect(
+      postpone.getByText(
+        'Pushes the event end later so entry stays open. It does not add scans.'
+      )
+    ).toBeVisible();
+    const checks = postpone.getByRole('textbox', { name: 'Check-ins' });
+    await expect(checks).toHaveValue('1');
+    await expect(
+      postpone.getByText(
+        'How many scans each one allows. Blank or 0 blocks every scan.'
+      )
+    ).toBeVisible();
+    await expect(postpone.getByPlaceholder('No limit')).toHaveCount(0);
     await page.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Postpone: Yes' })
+    ).toHaveCount(0);
     await expect(page.getByText('Starts', { exact: true })).toBeVisible();
     await expect(page.getByText('Ends', { exact: true })).toBeVisible();
     await expect(
@@ -688,9 +708,6 @@ test.describe('create drop', () => {
     );
     await expect(
       page.getByRole('button', { name: 'Location: Required' })
-    ).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Postpone: Yes' })
     ).toBeVisible();
     const eventBox = await page
       .getByRole('group', { name: 'Event' })
@@ -719,25 +736,7 @@ test.describe('create drop', () => {
     await expect(
       page.getByRole('radio', { name: 'Flexible dates', exact: true })
     ).toHaveCount(0);
-
-    await page.getByRole('button', { name: 'Postpone: Yes' }).click();
-    const postpone = page.getByRole('dialog', { name: 'Postpone' });
-    await expect(
-      postpone.getByRole('button', { name: 'About Postpone' })
-    ).toHaveCount(0);
-    await expect(
-      postpone.getByText('Push the event end later if the show moves.')
-    ).toBeVisible();
-    await expect(
-      postpone.getByRole('radio', { name: 'Yes', exact: true })
-    ).toBeChecked();
-    await expect(
-      postpone.getByRole('radio', { name: 'No', exact: true })
-    ).toBeVisible();
-    await postpone.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(
-      page.getByRole('button', { name: 'Postpone: Yes' })
-    ).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Postpone' })).toHaveCount(0);
   });
 
   test('coupons and membership tell the truth on renewals', async ({
@@ -752,32 +751,29 @@ test.describe('create drop', () => {
       access.getByText('When the offer ends — not the sale.')
     ).toBeVisible();
     await expect(access.getByText('Required', { exact: true })).toBeVisible();
+    const renewable = page.getByRole('group', { name: 'Renewable' });
+    await expect(renewable).toBeVisible();
+    await expect(
+      renewable.getByRole('radio', { name: 'Yes', exact: true })
+    ).toBeChecked();
+    await expect(
+      renewable.getByText(
+        'Lets you extend the expiry later. It does not add scans.'
+      )
+    ).toBeVisible();
+    await expect(
+      renewable.getByRole('textbox', { name: 'Check-ins' })
+    ).toHaveValue('1');
+    const accessBox = await access.boundingBox();
+    const renewalsBox = await renewable.boundingBox();
+    expect(accessBox!.y).toBeLessThan(renewalsBox!.y);
+    await expect(
+      renewable.getByText('Access ends', { exact: true })
+    ).toHaveCount(0);
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Renewable: Yes', exact: true })
-    ).toBeVisible();
-    const accessBox = await access.boundingBox();
-    const renewalsBox = await page
-      .getByRole('button', { name: 'Renewable: Yes', exact: true })
-      .boundingBox();
-    expect(accessBox!.y).toBeLessThan(renewalsBox!.y);
-    await page
-      .getByRole('button', { name: 'Renewable: Yes', exact: true })
-      .click();
-    const renewals = page.getByRole('dialog', { name: 'Renewable' });
-    await expect(
-      renewals.getByRole('button', { name: 'About Renewable' })
     ).toHaveCount(0);
-    await expect(
-      renewals.getByText('Yes lets holders renew after it expires.')
-    ).toBeVisible();
-    await expect(
-      renewals.getByText('Access ends', { exact: true })
-    ).toHaveCount(0);
-    await renewals.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(
-      page.getByRole('button', { name: 'Renewable: Yes', exact: true })
-    ).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Transferable: Yes' })
     ).toBeVisible();
@@ -795,21 +791,164 @@ test.describe('create drop', () => {
     await expect(page.getByRole('group', { name: 'Access ends' })).toHaveCount(
       0
     );
+    const membership = page.getByRole('group', { name: 'Renewable' });
+    await expect(
+      membership.getByRole('textbox', { name: 'Check-ins' })
+    ).toHaveValue('1');
+    await expect(
+      membership.getByText(
+        'How many scans each one allows. Blank or 0 blocks every scan.'
+      )
+    ).toBeVisible();
+    await expect(
+      membership.getByText('Access ends', { exact: true })
+    ).toBeVisible();
+    await expect(
+      membership.getByText('When the offer ends — not the sale.')
+    ).toBeVisible();
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Tier: None' })
     ).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Renewable: Yes' })
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Renewable: Yes' }).click();
-    const membershipRenewals = page.getByRole('dialog', { name: 'Renewable' });
+    ).toHaveCount(0);
+  });
+
+  test('a template link applies pass presets, including check-ins', async ({
+    page,
+  }) => {
+    await openCreateDrop(page, '/drops/create?template=ticket');
     await expect(
-      membershipRenewals.getByText('Access ends (optional)')
+      page.getByRole('tab', { name: 'Tickets', exact: true })
+    ).toHaveAttribute('aria-selected', 'true');
+    const postpone = page.getByRole('group', { name: 'Postpone' });
+    await expect(
+      postpone.getByRole('radio', { name: 'Yes', exact: true })
+    ).toBeChecked();
+    await expect(
+      postpone.getByRole('textbox', { name: 'Check-ins' })
+    ).toHaveValue('1');
+    await expect(page.getByPlaceholder('No limit')).toHaveCount(0);
+
+    await openCreateDrop(page, '/drops/create?template=coupon');
+    await expect(
+      page.getByRole('tab', { name: 'Coupons', exact: true })
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(
+      page.getByRole('group', { name: 'Renewable' }).getByRole('textbox', {
+        name: 'Check-ins',
+      })
+    ).toHaveValue('1');
+
+    await openCreateDrop(page, '/drops/create?template=membership');
+    await expect(
+      page.getByRole('tab', { name: 'Memberships', exact: true })
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(
+      page.getByRole('group', { name: 'Renewable' }).getByRole('textbox', {
+        name: 'Check-ins',
+      })
+    ).toHaveValue('1');
+  });
+
+  test('pass check-ins cannot stay blank or zero, and a re-tap restores 1', async ({
+    page,
+  }) => {
+    await openCreateDrop(page, '/drops/create?template=ticket');
+    const checks = page
+      .getByRole('group', { name: 'Postpone' })
+      .getByRole('textbox', { name: 'Check-ins' });
+    await checks.fill('0');
+    await checks.blur();
+    await expect(checks).toHaveValue('1');
+    await checks.fill('');
+    await checks.blur();
+    await expect(checks).toHaveValue('1');
+    await checks.fill('4');
+    await checks.blur();
+    await expect(checks).toHaveValue('4');
+    await page.getByRole('textbox', { name: 'Title' }).fill('Night');
+    await page.getByRole('tab', { name: 'Tickets', exact: true }).click();
+    await expect(checks).toHaveValue('1');
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(
+      'Night'
+    );
+
+    await clickKindTab(page, 'Coupons');
+    await expect(
+      page.getByRole('group', { name: 'Renewable' }).getByRole('textbox', {
+        name: 'Check-ins',
+      })
+    ).toHaveValue('1');
+    await clickKindTab(page, 'Memberships');
+    await expect(
+      page.getByRole('group', { name: 'Renewable' }).getByRole('textbox', {
+        name: 'Check-ins',
+      })
+    ).toHaveValue('1');
+  });
+
+  test('art keeps optional check-ins in the renewals sheet', async ({
+    page,
+  }) => {
+    await openCreateDrop(page);
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('button', { name: 'Renewable: No' }).click();
+    const renewals = page.getByRole('dialog', { name: 'Renewable' });
+    await expect(
+      renewals.getByText(
+        'Lets you extend the expiry later. It does not add scans.'
+      )
     ).toBeVisible();
-    await membershipRenewals
-      .getByRole('button', { name: 'Done', exact: true })
+    const checks = renewals.getByRole('textbox', { name: 'Check-ins' });
+    await expect(checks).toHaveValue('');
+    await expect(
+      renewals.getByText(
+        'How many scans each one allows. Blank or 0 blocks every scan.'
+      )
+    ).toBeVisible();
+    await expect(renewals.getByPlaceholder('No limit')).toHaveCount(0);
+    await checks.fill('0');
+    await checks.blur();
+    await expect(checks).toHaveValue('');
+    await checks.fill('3');
+    await renewals.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Renewable: No · 3 scans' })
+    ).toBeVisible();
+  });
+
+  test('switching from tickets to custom keeps the scan count', async ({
+    page,
+  }) => {
+    await openCreateDrop(page, '/drops/create?template=ticket');
+    const checks = page
+      .getByRole('group', { name: 'Postpone' })
+      .getByRole('textbox', { name: 'Check-ins' });
+    await checks.fill('4');
+    await checks.blur();
+    await clickKindTab(page, 'Custom');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Renewable: Yes · 4 scans' })
+    ).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Renewable: Yes · 4 scans' })
       .click();
+    const renewals = page.getByRole('dialog', { name: 'Renewable' });
+    const kept = renewals.getByRole('textbox', { name: 'Check-ins' });
+    await expect(kept).toHaveValue('4');
+    await kept.fill('');
+    await kept.blur();
+    await expect(kept).toHaveValue('');
+    await renewals.getByRole('button', { name: 'Done', exact: true }).click();
+    await clickKindTab(page, 'Tickets');
+    await expect(
+      page
+        .getByRole('group', { name: 'Postpone' })
+        .getByRole('textbox', { name: 'Check-ins' })
+    ).toHaveValue('1');
   });
 
   test('hub bind leaves to that hub; series query still prefills', async ({
@@ -1067,10 +1206,7 @@ test.describe('create drop', () => {
     await sale.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(sale).toBeHidden();
 
-    await page.getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('button', { name: 'Renewable: Yes' }).click();
-    const renewals = page.getByRole('dialog', { name: 'Renewable' });
-    await renewals.getByRole('button', { name: /^Access ends/ }).click();
+    await page.getByRole('button', { name: /^Access ends/ }).click();
     const accessEnds = page.getByRole('dialog', { name: 'Access ends' });
     await expect(
       accessEnds.getByRole('button', { name: 'No end', exact: true })
@@ -1082,8 +1218,6 @@ test.describe('create drop', () => {
       .getByRole('button', { name: '30 days', exact: true })
       .click();
     await expect(accessEnds).toHaveCount(0);
-    await renewals.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(renewals).toBeHidden();
 
     await page.getByRole('button', { name: /^Sale:/ }).click();
     const anchored = page.getByRole('dialog', { name: 'Sale' });

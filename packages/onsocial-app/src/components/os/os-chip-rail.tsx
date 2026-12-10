@@ -33,6 +33,12 @@ export type OsChipRailSingleProps<TId extends string | null = string> =
     items: ReadonlyArray<OsChipRailItem<TId>>;
     value: TId;
     onValueChange: (id: TId) => void;
+    /**
+     * Fire `onValueChange` when the active chip is tapped again.
+     * Create-drop uses this so a deep-linked kind still receives its presets.
+     * Other rails no-op.
+     */
+    reselect?: boolean;
     /** Optional `id` on each tab button. */
     tabIdFor?: (id: TId) => string | undefined;
     /** Shared or per-tab `aria-controls`. */
@@ -199,7 +205,7 @@ export function OsChipRail<TId extends string | null = string>(
               className={selected ? 'is-active' : undefined}
               disabled={disabled}
               onClick={() => {
-                if (selected) return;
+                if (selected && !single.reselect) return;
                 single.onValueChange(item.id);
               }}
             >

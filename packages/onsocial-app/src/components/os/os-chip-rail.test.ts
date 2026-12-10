@@ -1,8 +1,10 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
+import { fireEvent, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OsChipRail } from '@/components/os/os-chip-rail';
 
@@ -17,7 +19,7 @@ describe('OsChipRail', () => {
       /selection === 'option'[\s\S]*?if \(selected\) return;/
     );
     expect(chipRailTs).toMatch(
-      /OsChipRailSingleProps[\s\S]*?if \(selected\) return;/
+      /OsChipRailSingleProps[\s\S]*?if \(selected && !single\.reselect\) return;/
     );
     expect(chipRailTs).not.toMatch(
       /onClick=\{\(\) => single\.onValueChange\(item\.id\)\}/
@@ -85,5 +87,42 @@ describe('OsChipRail', () => {
     expect(html).toContain('role="listbox"');
     expect(html).toContain('role="option"');
     expect(html).toContain('aria-selected="true"');
+  });
+
+  it('fires a re-tap only when reselect is set', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    const onValueChange = vi.fn();
+    const items = [
+      { id: 'art', label: 'Art' },
+      { id: 'ticket', label: 'Tickets' },
+    ];
+    const view = render(
+      createElement(OsChipRail, {
+        ariaLabel: 'Kind',
+        value: 'ticket',
+        onValueChange,
+        items,
+      })
+    );
+    fireEvent.click(view.getByRole('tab', { name: 'Tickets' }));
+    expect(onValueChange).not.toHaveBeenCalled();
+    view.rerender(
+      createElement(OsChipRail, {
+        ariaLabel: 'Kind',
+        value: 'ticket',
+        reselect: true,
+        onValueChange,
+        items,
+      })
+    );
+    fireEvent.click(view.getByRole('tab', { name: 'Tickets' }));
+    expect(onValueChange).toHaveBeenCalledWith('ticket');
   });
 });

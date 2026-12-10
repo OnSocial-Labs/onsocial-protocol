@@ -17,6 +17,46 @@ export function DropCreateExtraList({ children }: { children: ReactNode }) {
   );
 }
 
+/** Yes / No chips — the same pair the extra sheets use. */
+export function DropCreateChoice({
+  label,
+  on,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  on: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="app-access-options" role="radiogroup" aria-label={label}>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={on}
+        className={`app-access-option os-disabled-ink${on ? ' is-selected' : ''}`}
+        disabled={disabled}
+        onClick={() => onChange(true)}
+      >
+        Yes
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={!on}
+        className={`app-access-option os-disabled-ink${
+          !on ? ' is-selected' : ''
+        }`}
+        disabled={disabled}
+        onClick={() => onChange(false)}
+      >
+        No
+      </button>
+    </div>
+  );
+}
+
 export function DropCreateExtraRow({
   label,
   value,
