@@ -3,6 +3,10 @@ import {
   appCatalogCursor,
   applyDropCommerce,
   applyDropSupply,
+  collectionMintedCountAccessibleLabel,
+  collectionMintedCountLabel,
+  collectionStatusLabel,
+  collectionStatusTone,
   collectionSupplyFromRecord,
   dropCommerceFromCurrent,
   dropSupplyShouldPoll,
@@ -505,6 +509,32 @@ describe('drop commerce patch', () => {
     expect(dropSupplyShouldPoll({ ...live, endTimeMs: now - 1 }, now)).toBe(
       false
     );
+  });
+});
+
+describe('collection product line copy', () => {
+  it('names every status and keeps live distinct from closed and idle', () => {
+    expect(collectionStatusLabel('live')).toBe('Live');
+    expect(collectionStatusLabel('upcoming')).toBe('Starts soon');
+    expect(collectionStatusLabel('sold_out')).toBe('Sold out');
+    expect(collectionStatusLabel('ended')).toBe('Ended');
+    expect(collectionStatusLabel('paused')).toBe('Paused');
+    expect(collectionStatusLabel('cancelled')).toBe('Cancelled');
+    expect(collectionStatusTone('live')).toBe('is-live');
+    expect(collectionStatusTone('sold_out')).toBe('is-closed');
+    expect(collectionStatusTone('ended')).toBe('is-closed');
+    expect(collectionStatusTone('cancelled')).toBe('is-closed');
+    expect(collectionStatusTone('upcoming')).toBe('is-idle');
+    expect(collectionStatusTone('paused')).toBe('is-idle');
+  });
+
+  it('says minted after the count, and of for screen readers', () => {
+    expect(collectionMintedCountLabel(12, 100)).toBe('12/100 minted');
+    expect(collectionMintedCountAccessibleLabel(12, 100)).toBe(
+      '12 of 100 minted'
+    );
+    expect(collectionMintedCountAccessibleLabel(2, 10)).toBe('2 of 10 minted');
+    expect(collectionMintedCountLabel(0, 10)).toBe('0/10 minted');
   });
 });
 

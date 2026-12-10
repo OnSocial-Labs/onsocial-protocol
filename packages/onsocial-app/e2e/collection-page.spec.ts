@@ -34,11 +34,15 @@ test.describe('collection drop page', () => {
     await gotoApp(page, '/collection/quiet-print');
     const skeleton = collectionPageSkeleton(page);
     await expect(skeleton).toBeVisible({ timeout: 8_000 });
-    await expect(skeleton.locator('.collection-commerce-actions')).toBeVisible();
+    await expect(
+      skeleton.locator('.collection-commerce-actions')
+    ).toBeVisible();
     await expect(skeleton.locator('.has-fans-seat')).toBeVisible();
     await expect(skeleton.locator('.collection-product-row')).toBeVisible();
     await expect(skeleton.locator('.collection-progress')).toBeVisible();
-    await expect(skeleton.locator('.drops-discovery-party--lead')).toBeVisible();
+    await expect(
+      skeleton.locator('.drops-discovery-party--lead')
+    ).toBeVisible();
     await expectCollectionPageSettled(page);
   });
 
@@ -127,9 +131,9 @@ test.describe('collection drop page', () => {
         .locator('.collection-use-actions')
         .getByRole('button', { name: 'Play', exact: true })
     ).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Open listen' })
-    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open listen' })).toHaveCount(
+      0
+    );
     await expect(
       page.getByRole('button', { name: 'View full cover' })
     ).toHaveCount(0);
@@ -245,9 +249,9 @@ test.describe('collection drop page', () => {
       const sheet = page.locator('.feed-article-slide');
       await expect(sheet).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
       await expect(sheet).toHaveClass(/is-open/);
-      await expect(sheet.locator('.portfolio-writing-article-title')).toHaveText(
-        'Chapter One'
-      );
+      await expect(
+        sheet.locator('.portfolio-writing-article-title')
+      ).toHaveText('Chapter One');
     });
   });
 
@@ -259,9 +263,9 @@ test.describe('collection drop page', () => {
     const cover = page.getByRole('region', { name: 'Drop cover' });
     const openCover = cover.getByRole('button', { name: 'View full cover' });
     await expect(openCover).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Open listen' })
-    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open listen' })).toHaveCount(
+      0
+    );
     await expect(
       page
         .locator('.collection-use-actions')
@@ -420,9 +424,13 @@ test.describe('collection drop page', () => {
     ).toHaveCount(0);
     await expect(page.locator('.ticket-door-page-actions')).toHaveCount(0);
     await expectConnectVoice(page);
-    await expect(page.locator('.portfolio-summon-hint--connect')).toHaveCount(0);
+    await expect(page.locator('.portfolio-summon-hint--connect')).toHaveCount(
+      0
+    );
     await expect(
-      page.getByRole('main').getByRole('button', { name: 'Connect', exact: true })
+      page
+        .getByRole('main')
+        .getByRole('button', { name: 'Connect', exact: true })
     ).toBeVisible();
   });
 
@@ -679,11 +687,25 @@ test.describe('collection drop page', () => {
     const supply = collectionPageRoot(page).locator(
       '.collection-commerce-supply .sr-only'
     );
-    await expect(supply).toHaveText('2/10');
+    await expect(supply).toHaveText('2 of 10 minted');
+    await expect(
+      collectionPageRoot(page).locator('.collection-commerce-supply-minted')
+    ).toHaveText('minted');
+    await expect(
+      page.locator('.os-app-screen-actions .collection-header-status')
+    ).toHaveText('Live');
+    await expect(
+      collectionPageRoot(page).locator(
+        '.collection-product-row .collection-product-status'
+      )
+    ).toHaveText('Live');
     mintedCount = 5;
-    await expect(supply).toHaveText('5/10', {
+    await expect(supply).toHaveText('5 of 10 minted', {
       timeout: LIVE_DROP_SUPPLY_MS + 4_000,
     });
+    await expect(
+      collectionPageRoot(page).locator('.collection-commerce-supply-minted')
+    ).toHaveText('minted');
     await expect(
       collectionPageRoot(page).locator('.os-rolling-number')
     ).toHaveCount(2);

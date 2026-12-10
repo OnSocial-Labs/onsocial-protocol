@@ -386,6 +386,12 @@ export async function expectCollectionVisitorChrome(page: Page): Promise<void> {
   await expect(root).not.toHaveAttribute('data-collection-use-first', '');
   await expect(root).toHaveAttribute('data-collection-back', '/drops');
   await expect(root.locator('.collection-commerce-supply')).toBeVisible();
+  await expect(
+    root.locator('.collection-commerce-supply .sr-only')
+  ).toContainText('minted');
+  await expect(root.locator('.collection-commerce-supply-minted')).toHaveText(
+    'minted'
+  );
   await expect(root.locator('.collection-product-price')).toContainText('NEAR');
   await expect(root.locator('.collection-progress')).toBeVisible();
   await expect(
@@ -407,5 +413,11 @@ export async function expectCollectionHolderChrome(
   ).toBeVisible();
   // Supply + progress always seat — ownership must not collapse the meter.
   await expect(root.locator('.collection-commerce-supply')).toBeVisible();
+  await expect(
+    root.locator('.collection-commerce-supply .sr-only')
+  ).toContainText('minted');
+  await expect(root.locator('.collection-commerce-supply-minted')).toHaveText(
+    'minted'
+  );
   await expect(root.locator('.collection-progress')).toBeVisible();
 }

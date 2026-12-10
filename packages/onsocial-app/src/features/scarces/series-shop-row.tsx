@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
 import {
+  collectionMintedCountLabel,
   collectionStatusLabel,
+  collectionStatusTone,
   deriveCollectionStatus,
   type CollectionView,
 } from '@/features/scarces/collections-data';
@@ -57,19 +59,18 @@ export function SeriesShopRow({
       ? `${view.priceNear} NEAR`
       : 'Free');
   const supply =
-    view.totalSupply > 0 ? `${view.minted}/${view.totalSupply}` : null;
+    view.totalSupply > 0
+      ? collectionMintedCountLabel(view.minted, view.totalSupply)
+      : null;
   const formatLabel = scarceRowFormatLabel({
     mediumKind: view.kind,
     audioFormat: view.audioFormat,
     writingFormat: view.writingFormat,
   });
-  const metaBits = [
-    clock ? null : collectionStatusLabel(status),
-    formatLabel,
-    creatorLabel,
-    price,
-    supply,
-  ].filter((bit): bit is string => Boolean(bit));
+  const statusLabel = clock ? null : collectionStatusLabel(status);
+  const trailing = [formatLabel, creatorLabel, price, supply].filter(
+    (bit): bit is string => Boolean(bit)
+  );
 
   return (
     <div className="market-listing-row series-shop-row" role="listitem">
@@ -78,7 +79,9 @@ export function SeriesShopRow({
         initial={view}
         className="market-listing-row-open"
         aria-label={
-          action === 'Collect' ? `Open ${view.title}` : `Open drop for ${view.title}`
+          action === 'Collect'
+            ? `Open ${view.title}`
+            : `Open drop for ${view.title}`
         }
       />
       <div
@@ -98,7 +101,17 @@ export function SeriesShopRow({
         <div className="market-listing-head">
           <p className="market-listing-title">{view.title}</p>
         </div>
-        <p className="market-listing-meta">{metaBits.join(' · ')}</p>
+        <p className="market-listing-meta">
+          {statusLabel ? (
+            <span
+              className={`collection-product-status ${collectionStatusTone(status)}`}
+            >
+              {statusLabel}
+            </span>
+          ) : null}
+          {statusLabel && trailing.length > 0 ? ' · ' : null}
+          {trailing.join(' · ')}
+        </p>
       </div>
       <div
         className={`market-listing-action-col collectibles-holding-action-col${
