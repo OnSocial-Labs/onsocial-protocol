@@ -94,8 +94,8 @@ describe('drop create ease polish', () => {
     expect(createDropTs).toMatch(
       /clearGenerateSetMedia\(\);\s*setVariationSource\('generate'\);\s*setStudioOpen\(true\)/
     );
-    expect(createDropTs).toContain(
-      'if (templateIdRef.current === next.id) return;'
+    expect(createDropTs).toMatch(
+      /if \(templateIdRef\.current === next\.id\) \{\s*applyTemplatePresets\(next\);[\s\S]*?return;\s*\}\s*clearPins\(\);/
     );
     expect(createDropTs).toContain('setSupplyInput(');
     expect(createDropTs).not.toMatch(
