@@ -79,8 +79,9 @@ jobs:
       - name: Build core wasm
         run: cargo build -p core-onsocial --release --target wasm32-unknown-unknown
 
-      - name: Sandbox execute_session gate, key permissions, and delegate e2e
+      - name: Sandbox execute_session gate, key permissions, delegate e2e, and grant expiry
         run: |
           cargo test -p onsocial-integration-tests execute_session_gate -- --test-threads=1
           cargo test -p onsocial-integration-tests key_permissions -- --test-threads=1
           cargo test -p onsocial-integration-tests relayer_delegate_e2e -- --test-threads=1
+          cargo test -p onsocial-integration-tests test_path_permission_grant_expiry -- --test-threads=1
