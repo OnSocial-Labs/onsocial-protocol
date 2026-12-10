@@ -134,6 +134,38 @@ for (const viewport of VIEWPORTS) {
       await page.setViewportSize(viewport);
     });
 
+    test('Shop this creator from Market applies that creator filter', async ({
+      page,
+    }) => {
+      await setE2eGraphDrop(page, 'default');
+      await gotoApp(page, '/market');
+      await dismissNextDevOverlay(page);
+      await expect(page.locator('[data-market-ready]')).toBeVisible({
+        timeout: 15_000,
+      });
+      await openUncachedDrop(page, 'night-drive');
+
+      const drop = page.locator('[data-drop-layer-sheet]');
+      await expect(drop).toBeVisible({ timeout: 15_000 });
+      await page.getByRole('link', { name: 'Shop this creator' }).click();
+
+      await page.waitForURL(/\/market\?creator=alice\.near/);
+      const shop = page.locator('[data-market-creator-shop]');
+      await expect(shop).toBeVisible({ timeout: 15_000 });
+      await expect(
+        page.locator('.market-creator-shop .standing-row-handle')
+      ).toHaveText('@alice.near');
+      await expect(
+        page.getByRole('button', { name: 'Clear creator filter' })
+      ).toBeVisible();
+      await expect(drop).toHaveCount(1);
+      await expect(drop).not.toBeVisible();
+
+      await pressDockBack(page);
+      await expect(page).toHaveURL(/\/collection\/night-drive/);
+      await expect(drop).toBeVisible();
+    });
+
     test('dock Back from shop returns to the drop, then home, then the prior screen', async ({
       page,
     }) => {
@@ -296,9 +328,7 @@ for (const viewport of VIEWPORTS) {
       );
       await expect(dropRoot).toHaveCount(1);
       await expect
-        .poll(() =>
-          dropRoot.evaluate((el) => getComputedStyle(el).visibility)
-        )
+        .poll(() => dropRoot.evaluate((el) => getComputedStyle(el).visibility))
         .toBe('visible');
       // Drop may own the URL (no Market history pin). Cover paint is the lock.
       await expect(page).toHaveURL(/\/collection\/night-essay/);

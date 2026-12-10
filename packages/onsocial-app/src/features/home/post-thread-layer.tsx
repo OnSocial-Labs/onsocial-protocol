@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import dynamic from 'next/dynamic';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import type { PostRow } from '@onsocial/sdk';
 import {
@@ -55,6 +55,11 @@ import { scarceEmbedsForOpenRoot } from '@/features/scarces/scarce-embed-ledger'
 import { directRepliesToTree } from '@/lib/thread-first-page';
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
 import { accountIdsEqual } from '@/lib/account-match';
+import {
+  hrefAppLocation,
+  isProfileHopLocation,
+  isSameAppLocation,
+} from '@/lib/app-location';
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
@@ -218,6 +223,20 @@ function clearLegacyPlaceCoverInject(): void {
   if (typeof document === 'undefined') return;
   document.getElementById('post-thread-sheet-parked-style')?.remove();
   document.getElementById('post-thread-sheet-cover-style')?.remove();
+}
+
+/** Live Next search, without suspending the place layer (or the app under it). */
+function RouterSearchBridge({
+  onSearch,
+}: {
+  onSearch: (search: string) => void;
+}) {
+  const searchParams = useSearchParams();
+  const search = searchParams?.toString() ?? '';
+  useLayoutEffect(() => {
+    onSearch(search);
+  }, [onSearch, search]);
+  return null;
 }
 
 function placeSheetRootClass(
@@ -842,9 +861,7 @@ function PostThreadSheet({
                 ) : undefined
               }
             >
-              <ThreadCatchUpHeaderHost
-                host={catchUpSheet ? catchUpHost : null}
-              >
+              <ThreadCatchUpHeaderHost host={catchUpSheet ? catchUpHost : null}>
                 <OsRouteSettle
                   ready={threadPainted}
                   skeleton={
@@ -1077,6 +1094,10 @@ function leavePlaceLayer(
 export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [routerSearch, setRouterSearch] = useState('');
+  const onRouterSearch = useCallback((search: string) => {
+    setRouterSearch((current) => (current === search ? current : search));
+  }, []);
   const viewerMood = useViewerDockMood();
   const [stack, setStack] = useState<PlaceLayerTarget[]>([]);
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -1117,9 +1138,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
 
   // Next left the page we opened over — drop the overlay without an effect.
   // A profile opened from this post is the next screen, not a reason to drop it.
-  const onProfileHop =
-    profileHop != null &&
-    (pathname === profileHop || pathname.startsWith(`${profileHop}?`));
+  // Same-path hops (/market → /market?creator=) land only when the search matches.
+  const onProfileHop = isProfileHopLocation(pathname, routerSearch, profileHop);
   if (onProfileHop && !sawProfileHop) {
     setSawProfileHop(true);
   }
@@ -1127,7 +1147,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     profileHop &&
     sawProfileHop &&
     underlayPath != null &&
-    pathname === underlayPath
+    pathname === underlayPath &&
+    !onProfileHop
   ) {
     setSawProfileHop(false);
     setProfileHop(null);
@@ -2338,6 +2359,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const openProfileFromLayer = useCallback(
     (href: string) => {
       const path = href.split(/[?#]/)[0] ?? href;
+      const hop = hrefAppLocation(href);
       const underlay = underlayPathRef.current;
       // Full-page `/@id/collectibles` is the next screen. Park the place
       // under it so one Back restores that screen. When the vault is already
@@ -2347,8 +2369,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const vaultIsUnderlay =
         vaultLeave && (underlay ?? '').split(/[?#]/)[0] === path;
       if (!vaultIsUnderlay) {
-        profileHopRef.current = path;
-        setProfileHop(path);
+        profileHopRef.current = hop;
+        setProfileHop(hop);
         pendingHopRestoreRef.current = true;
       }
       const finishVaultOrPush = () => {
@@ -2365,7 +2387,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             setPlaceHistoryTop(null, 0);
           }
         }
-        if (path !== pathname) router.push(href);
+        // `/market` → `/market?creator=` is a real leave. An exact
+        // pathname + search match (collectibles already open) is not.
+        if (!isSameAppLocation(pathname, routerSearch, href)) router.push(href);
       };
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
@@ -2387,18 +2411,19 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
       finishVaultOrPush();
     },
-    [pathname, router]
+    [pathname, router, routerSearch]
   );
 
   const leaveFeedRead = useCallback(
     (href: string) => {
       const path = href.split(/[?#]/)[0] ?? href;
+      const hop = hrefAppLocation(href);
       const writing = isWritingShelfHref(path);
       // Step off every open screen, then open the next page on that underlay.
       // Relabeling the Read's own entry leaves a Back that does nothing.
       if (!writing) {
-        profileHopRef.current = path;
-        setProfileHop(path);
+        profileHopRef.current = hop;
+        setProfileHop(hop);
         pendingHopRestoreRef.current = true;
       }
       const go = () => {
@@ -2406,7 +2431,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           window.location.assign(href);
           return;
         }
-        if (path !== pathname) router.push(href);
+        if (!isSameAppLocation(pathname, routerSearch, href)) router.push(href);
       };
       const guard = getPlaceHistoryGuard();
       if (
@@ -2423,7 +2448,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
       go();
     },
-    [pathname, router]
+    [pathname, router, routerSearch]
   );
 
   const steppedOrphanRef = useRef(false);
@@ -2536,6 +2561,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
 
   return (
     <PostThreadLayerContext.Provider value={value}>
+      <Suspense fallback={null}>
+        <RouterSearchBridge onSearch={onRouterSearch} />
+      </Suspense>
       <PlaceLayerDockClaim
         kind={
           topPlace == null || topPlace.kind === 'articles'

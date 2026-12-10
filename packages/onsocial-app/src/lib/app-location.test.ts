@@ -1,0 +1,112 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  appLocationHref,
+  hrefAppLocation,
+  isProfileHopLocation,
+  isSameAppLocation,
+} from '@/lib/app-location';
+
+const layerSrc = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../features/home/post-thread-layer.tsx'
+);
+
+describe('app location', () => {
+  it('treats pathname + search as the location and drops the hash', () => {
+    expect(hrefAppLocation('/market?creator=alice.near#shop')).toBe(
+      '/market?creator=alice.near'
+    );
+    expect(appLocationHref('/market', 'creator=alice.near')).toBe(
+      '/market?creator=alice.near'
+    );
+    expect(appLocationHref('/market', '?creator=alice.near')).toBe(
+      '/market?creator=alice.near'
+    );
+    expect(hrefAppLocation('/@alice.near/collectibles')).toBe(
+      '/@alice.near/collectibles'
+    );
+  });
+
+  it('matches the same query regardless of param order', () => {
+    expect(appLocationHref('/market', 'kind=audio&creator=alice.near')).toBe(
+      hrefAppLocation('/market?creator=alice.near&kind=audio')
+    );
+  });
+
+  it('pushes /market to /market?creator= and skips an exact match', () => {
+    expect(isSameAppLocation('/market', '', '/market?creator=alice.near')).toBe(
+      false
+    );
+    expect(
+      isSameAppLocation(
+        '/market',
+        'creator=alice.near',
+        '/market?creator=alice.near'
+      )
+    ).toBe(true);
+    expect(
+      isSameAppLocation(
+        '/market',
+        'creator=bob.near',
+        '/market?creator=alice.near'
+      )
+    ).toBe(false);
+  });
+
+  it('skips a collectibles leave that is already the current URL', () => {
+    expect(
+      isSameAppLocation(
+        '/@alice.near/collectibles',
+        '',
+        '/@alice.near/collectibles'
+      )
+    ).toBe(true);
+    expect(
+      isSameAppLocation(
+        '/@alice.near/collectibles',
+        'kind=audio',
+        '/@alice.near/collectibles'
+      )
+    ).toBe(false);
+    expect(isSameAppLocation('/home', '', '/@alice.near/collectibles')).toBe(
+      false
+    );
+  });
+
+  it('parks a creator hop only after the search matches', () => {
+    const hop = '/market?creator=alice.near';
+    expect(isProfileHopLocation('/market', '', hop)).toBe(false);
+    expect(isProfileHopLocation('/market', 'creator=alice.near', hop)).toBe(
+      true
+    );
+    expect(isProfileHopLocation('/market', 'creator=bob.near', hop)).toBe(
+      false
+    );
+    expect(isProfileHopLocation('/home', '', hop)).toBe(false);
+    expect(isProfileHopLocation('/market', '', null)).toBe(false);
+  });
+
+  it('parks a path-only collectibles hop on that pathname', () => {
+    const hop = '/@alice.near/collectibles';
+    expect(isProfileHopLocation('/@alice.near/collectibles', '', hop)).toBe(
+      true
+    );
+    expect(
+      isProfileHopLocation('/@alice.near/collectibles', 'kind=audio', hop)
+    ).toBe(true);
+    expect(isProfileHopLocation('/market', '', hop)).toBe(false);
+  });
+
+  it('both place-leave pushes compare pathname and search', () => {
+    const layer = readFileSync(layerSrc, 'utf8');
+    expect(layer).not.toContain('path !== pathname');
+    const pushes = layer.match(
+      /isSameAppLocation\(pathname, routerSearch, href\)/g
+    );
+    expect(pushes).toHaveLength(2);
+    expect(layer).toContain('isProfileHopLocation');
+  });
+});
