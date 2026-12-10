@@ -4,11 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   appLocationHref,
+  captureUnderlayHref,
   hrefAppLocation,
   isProfileHopLocation,
   isSameAppLocation,
   profileHopClear,
   profileHopPhase,
+  underlayRoutePath,
 } from '@/lib/app-location';
 
 const layerSrc = join(
@@ -184,6 +186,60 @@ describe('app location', () => {
       isProfileHopLocation('/@alice.near/collectibles', 'kind=audio', hop)
     ).toBe(true);
     expect(isProfileHopLocation('/market', '', hop)).toBe(false);
+  });
+
+  it('keeps Market filters on the underlay and matches the route without them', () => {
+    expect(captureUnderlayHref('/market', 'kind=audio&sort=price-asc')).toBe(
+      '/market?kind=audio&sort=price-asc'
+    );
+    expect(captureUnderlayHref('/market', '?sort=price-asc&kind=audio')).toBe(
+      '/market?kind=audio&sort=price-asc'
+    );
+    expect(underlayRoutePath('/market?kind=audio&sort=price-asc')).toBe(
+      '/market'
+    );
+    expect(underlayRoutePath('/market')).toBe('/market');
+    expect(underlayRoutePath(null)).toBeNull();
+    const hop = '/market?creator=alice.near';
+    const filtered = '/market?kind=audio&sort=price-asc';
+    expect(
+      profileHopClear({
+        phase: profileHopPhase(
+          '/market',
+          'kind=audio&sort=price-asc',
+          hop,
+          true,
+          ''
+        ),
+        sawProfileHop: true,
+        pathname: '/market',
+        underlayPath: filtered,
+        profileHop: hop,
+        search: 'kind=audio&sort=price-asc',
+        hopStartSearch: 'kind=audio&sort=price-asc',
+        popped: true,
+        timedOut: false,
+      })
+    ).toBe('return');
+    expect(
+      profileHopClear({
+        phase: profileHopPhase(
+          '/market',
+          'kind=audio&sort=ending',
+          hop,
+          true,
+          'kind=audio'
+        ),
+        sawProfileHop: true,
+        pathname: '/market',
+        underlayPath: '/market?kind=audio',
+        profileHop: hop,
+        search: 'kind=audio&sort=ending',
+        hopStartSearch: 'kind=audio',
+        popped: false,
+        timedOut: false,
+      })
+    ).toBeNull();
   });
 
   it('both place-leave pushes compare pathname and search', () => {

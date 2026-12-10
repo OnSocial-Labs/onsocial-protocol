@@ -36,6 +36,20 @@ export function appLocationHref(pathname: string, search = ''): string {
   return query ? `${path}?${query}` : path;
 }
 
+/** Underlay captured when a place opens. Search is part of the page. */
+export function captureUnderlayHref(pathname: string, search = ''): string {
+  return appLocationHref(pathname, search);
+}
+
+/** Route identity. "Still on Market" ignores `?kind=` and sort. */
+export function underlayRoutePath(
+  href: string | null | undefined
+): string | null {
+  if (!href) return null;
+  const path = hrefAppLocation(href).split('?')[0];
+  return path || '/';
+}
+
 /**
  * True when `href` is already the App Router location.
  * `/market` is not `/market?creator=`. An exact match must not push again.
@@ -135,9 +149,8 @@ export function profileHopClear(opts: {
     return 'abandon';
   }
   if (!opts.sawProfileHop || opts.phase.landed) return null;
-  if (opts.underlayPath == null || opts.pathname !== opts.underlayPath) {
-    return null;
-  }
+  const underlayRoute = underlayRoutePath(opts.underlayPath);
+  if (underlayRoute == null || opts.pathname !== underlayRoute) return null;
   const hopPath = hrefAppLocation(opts.profileHop).split('?')[0] || '/';
   if (opts.pathname !== hopPath) return 'return';
   const backToStart =

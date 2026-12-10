@@ -134,6 +134,26 @@ for (const viewport of VIEWPORTS) {
       await page.setViewportSize(viewport);
     });
 
+    test('Back from a drop keeps the Market kind and sort', async ({
+      page,
+    }) => {
+      await setE2eGraphDrop(page, 'default');
+      await gotoApp(page, '/market?kind=audio&sort=price-asc');
+      await dismissNextDevOverlay(page);
+      await expect(page.locator('[data-market-ready]')).toBeVisible({
+        timeout: 15_000,
+      });
+      await openUncachedDrop(page, 'night-drive');
+      const drop = page.locator('[data-drop-layer-sheet]');
+      await expect(drop).toBeVisible({ timeout: 15_000 });
+      await pressDockBack(page);
+      await expect(page).toHaveURL(/\/market\?/);
+      const params = new URL(page.url()).searchParams;
+      expect(params.get('kind')).toBe('audio');
+      expect(params.get('sort')).toBe('price-asc');
+      await expect(drop).toHaveCount(0);
+    });
+
     test('Shop this creator from Market applies that creator filter', async ({
       page,
     }) => {
