@@ -1159,6 +1159,23 @@ export async function hydrateWritingManifest(
   }
 }
 
+/**
+ * Browser reads go through `/api/onapi`. SSR has no Sec-Fetch-Site or Origin,
+ * so it uses the server gateway client instead of that proxy.
+ */
+async function clientForSourcePostRead() {
+  if (typeof window === 'undefined') {
+    const { createServerOnSocialClient } = await import(
+      '@/lib/create-server-onsocial-client'
+    );
+    return createServerOnSocialClient();
+  }
+  const { createReadOnlyOnSocialClient } = await import(
+    '@/lib/create-readonly-onsocial-client'
+  );
+  return createReadOnlyOnSocialClient();
+}
+
 /** Listed Writing post — one chapter from the source post body. */
 async function hydrateWritingFromSourcePost(
   view: CollectionView
@@ -1170,10 +1187,7 @@ async function hydrateWritingFromSourcePost(
   const coords = parseSourcePostPath(path);
   if (!coords) return view;
   try {
-    const { createReadOnlyOnSocialClient } = await import(
-      '@/lib/create-readonly-onsocial-client'
-    );
-    const client = createReadOnlyOnSocialClient();
+    const client = await clientForSourcePostRead();
     const entry = await client.social.getOne(
       `post/${coords.postId}`,
       coords.author

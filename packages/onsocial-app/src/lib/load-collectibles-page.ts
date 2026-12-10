@@ -6,7 +6,6 @@ import {
   fetchCollectionCreatorFaces,
   type CollectionCreatorFace,
 } from '@/features/scarces/collection-creator-face';
-import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 import type { MarketAudioFormatFilter } from '@/features/market/market-audio-format';
 import {
@@ -220,11 +219,8 @@ export async function loadCollectiblesPageData(
       ),
     ];
     const faces =
-      creatorIds.length > 0
-        ? await fetchCollectionCreatorFaces(
-            createReadOnlyOnSocialClient(),
-            creatorIds
-          )
+      creatorIds.length > 0 && client
+        ? await fetchCollectionCreatorFaces(client, creatorIds)
         : new Map();
     return {
       holdings,
