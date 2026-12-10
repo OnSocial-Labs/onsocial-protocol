@@ -19,14 +19,20 @@ describe('OsMediaFaceShell opaque open', () => {
 
 describe('OsMediaFaceShell footer seat with tucked dock', () => {
   it('drops non-transport non-keepDock scarce-read footer to the safe edge', () => {
+    const scarceReadPlain =
+      String.raw`\.os-slide-over\.scarce-read-slide:not\(\s*\.has-face-transport\s*\)\[data-os-slide-over='true'\]:not\(\s*\[data-keep-dock='true'\]\s*\)`;
     expect(globalsCss).toMatch(
-      /\.os-slide-over\.scarce-read-slide:not\(\.has-face-transport\)\[data-os-slide-over='true'\]:not\(\s*\[data-keep-dock='true'\]\s*\)\s*\.os-app-screen-footer\s*\{[^}]*bottom:\s*max\(\s*0\.45rem,\s*env\(safe-area-inset-bottom/
+      new RegExp(
+        `${scarceReadPlain}\\s*\\.os-app-screen-footer\\s*\\{[^}]*bottom:\\s*max\\(\\s*0\\.45rem,\\s*env\\(safe-area-inset-bottom`
+      )
     );
     expect(globalsCss).toMatch(
-      /\.os-slide-over\.scarce-read-slide:not\(\.has-face-transport\)\[data-os-slide-over='true'\]:not\(\s*\[data-keep-dock='true'\]\s*\)\[data-screen-footer='true'\]\s*\.os-app-screen-body\s*\{[^}]*max\(\s*0\.45rem,\s*env\(safe-area-inset-bottom/
+      new RegExp(
+        `${scarceReadPlain}\\s*\\[data-screen-footer='true'\\]\\s*\\.os-app-screen-body\\s*\\{[^}]*max\\(\\s*0\\.45rem,\\s*env\\(safe-area-inset-bottom`
+      )
     );
     expect(globalsCss).toMatch(
-      /\.os-slide-over\.scarce-read-slide:not\(\.has-face-transport\)\[data-os-slide-over='true'\]:not\(\s*\[data-keep-dock='true'\]\s*\)\s*\.os-media-face-footer-glass/
+      new RegExp(`${scarceReadPlain}\\s*\\.os-media-face-footer-glass`)
     );
   });
 

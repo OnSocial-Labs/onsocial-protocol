@@ -50,9 +50,7 @@ import {
   type UpcomingBucket,
 } from '@/features/drops/drops-data';
 import { collectionCreatorFaceSeed } from '@/features/scarces/collection-creator-face';
-import {
-  DropPlaceLink,
-} from '@/features/scarces/drop-place-open';
+import { DropPlaceLink } from '@/features/scarces/drop-place-open';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
 import { dropListClock } from '@/features/drops/drops-row-clock';
 import { socialTimeProps } from '@/lib/post-display';
@@ -62,7 +60,10 @@ import {
   MARKET_MEDIUM_FILTERS,
   type MarketMediumFilter,
 } from '@/features/market/market-medium';
-import { fetchAllowlistRemaining } from '@/features/scarces/collections-data';
+import {
+  collectionMintedCountAccessibleLabel,
+  fetchAllowlistRemaining,
+} from '@/features/scarces/collections-data';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import {
   APP_DROP_CREATE_PATH,
@@ -202,7 +203,7 @@ function dropRowMetaBits(
 ): string[] {
   const supply =
     item.totalSupply != null
-      ? `${item.mintedCount} of ${item.totalSupply}`
+      ? collectionMintedCountAccessibleLabel(item.mintedCount, item.totalSupply)
       : `${item.mintedCount} minted`;
 
   if (sort === 'loved' || sort === 'traded') {
@@ -1344,7 +1345,6 @@ export function DropsPagePanel({
             actions={[{ href: APP_MARKET_PATH, label: 'Open Market' }]}
           />
         </div>
-
       </div>
     </OsAppScreen>
   );

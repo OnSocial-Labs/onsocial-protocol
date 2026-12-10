@@ -120,7 +120,9 @@ import { DropFaceFans } from '@/components/drops/drop-row-fans';
 import { warmDropFanIds } from '@/lib/scarce-drop-fans';
 import {
   applyDropSupply,
+  collectionMintedCountAccessibleLabel,
   collectionStatusLabel,
+  collectionStatusTone,
   deriveCollectionStatus,
   dropSupplyShouldPoll,
   fetchAllowlistRemaining,
@@ -212,14 +214,6 @@ const MINT_ACTIVITY_OPS = new Set([
 const ACTIVITY_PREVIEW_LIMIT = 3;
 
 const EMPTY_ACTIVITY: CollectionActivityRow[] = [];
-
-function statusTone(status: CollectionStatus): string {
-  if (status === 'live') return 'is-live';
-  if (status === 'sold_out' || status === 'ended' || status === 'cancelled') {
-    return 'is-closed';
-  }
-  return 'is-idle';
-}
 
 function scheduleLine(
   view: CollectionView,
@@ -1903,7 +1897,7 @@ export function CollectionPagePanel({
             >
               <div className="collection-product-line">
                 <span
-                  className={`collection-product-status ${statusTone(status)}`}
+                  className={`collection-product-status ${collectionStatusTone(status)}`}
                 >
                   {productStatus}
                 </span>
@@ -1912,7 +1906,10 @@ export function CollectionPagePanel({
                 </span>
                 <span className="collection-commerce-supply">
                   <span className="sr-only">
-                    {view.minted}/{view.totalSupply}
+                    {collectionMintedCountAccessibleLabel(
+                      view.minted,
+                      view.totalSupply
+                    )}
                   </span>
                   <span
                     aria-hidden="true"
@@ -1921,6 +1918,12 @@ export function CollectionPagePanel({
                     <RollingNumber value={view.minted} />
                     <span className="collection-commerce-supply-sep">/</span>
                     <RollingNumber value={view.totalSupply} />
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="collection-commerce-supply-minted"
+                  >
+                    {' minted'}
                   </span>
                 </span>
                 {dollarStickerLabel(view.usdE6) ||
@@ -2193,7 +2196,9 @@ export function CollectionPagePanel({
       scrollRootRef={scrollRootRef}
       actions={
         <>
-          <span className={`collection-header-status ${statusTone(status)}`}>
+          <span
+            className={`collection-header-status ${collectionStatusTone(status)}`}
+          >
             {collectionStatusLabel(status)}
           </span>
           <OsIconAction asChild ariaLabel="Shop this creator">

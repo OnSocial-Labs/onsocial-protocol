@@ -102,6 +102,9 @@ test.describe('series page', () => {
     await expect(
       page.locator('.series-shop-row').filter({ hasText: 'Quiet Print' })
     ).toBeVisible();
+    await expect(
+      page.locator('.series-shop-row').filter({ hasText: 'Night Drive' })
+    ).toContainText('2/10 minted');
   });
 
   test('SSR catalog miss keeps the skeleton until the client fetch settles', async ({
