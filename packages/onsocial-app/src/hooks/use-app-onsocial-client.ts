@@ -122,6 +122,9 @@ export function useAppOnSocialClient() {
         session: bundle.session,
         allowWalletFallback: options?.allowWalletFallback,
       });
+      if (!token) {
+        throw new Error('Gateway auth requires a social session.');
+      }
       bundle.client.auth.setToken(token);
       return { ...bundle, token };
     },

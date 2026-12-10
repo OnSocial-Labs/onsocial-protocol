@@ -27,15 +27,19 @@ export type EnsureAppGatewayAuthInput = {
   /** Prefer silent NEP-413 with this key; wallet only as fallback. */
   session?: Session | null;
   /**
-   * When false, never open a wallet sign prompt (bootstrap / best-effort).
-   * Defaults to true for explicit user actions like Mute.
+   * When false, never open a wallet prompt and never wait on one.
+   * No session key returns null. Defaults to true for actions like Mute.
    */
   allowWalletFallback?: boolean;
 };
 
 let memoryCache: CachedGatewayJwt | null = null;
-/** In-flight auth promises keyed by account — never share across wallets. */
-const authPromises = new Map<string, Promise<string>>();
+/**
+ * In-flight attempts keyed by account. Silent and wallet stay separate so a
+ * Catch me up / Tighten call never waits on someone else's sign-in prompt.
+ */
+const silentAuthPromises = new Map<string, Promise<string>>();
+const walletAuthPromises = new Map<string, Promise<string>>();
 
 function decodePayload(
   token: string
@@ -86,14 +90,16 @@ function writeStoredToken(accountId: string, token: string): void {
 export function clearAppGatewayAuth(accountId?: string | null): void {
   if (!accountId) {
     memoryCache = null;
-    authPromises.clear();
+    silentAuthPromises.clear();
+    walletAuthPromises.clear();
     return;
   }
   const id = accountId.trim().toLowerCase();
   if (memoryCache?.accountId.toLowerCase() === id) {
     memoryCache = null;
   }
-  authPromises.delete(id);
+  silentAuthPromises.delete(id);
+  walletAuthPromises.delete(id);
   try {
     window.sessionStorage.removeItem(storageKey(accountId));
   } catch {
@@ -199,6 +205,36 @@ async function loginWithWallet(
   });
 }
 
+function sessionCanSign(
+  session: Session | null | undefined
+): session is Session {
+  return Boolean(session?.key?.sign && session.key.publicKey);
+}
+
+function trackInFlight(
+  map: Map<string, Promise<string>>,
+  id: string,
+  promise: Promise<string>
+): Promise<string> {
+  const tracked = promise.finally(() => {
+    if (map.get(id) === tracked) map.delete(id);
+  });
+  map.set(id, tracked);
+  return tracked;
+}
+
+async function finishSessionLogin(
+  session: Session,
+  accountId: string
+): Promise<string> {
+  const token = await loginWithSessionKey(session, accountId);
+  if (!isTokenValidForAccount(token, accountId)) {
+    throw new Error('Gateway token account mismatch after session login.');
+  }
+  writeStoredToken(accountId, token);
+  return token;
+}
+
 /** Cached viewer JWT when still valid — no sign prompt. */
 export function getCachedAppGatewayAuth(accountId: string): string | null {
   if (
@@ -220,62 +256,74 @@ export function getCachedAppGatewayAuth(accountId: string): string | null {
  * Ensure a viewer JWT for private gateway prefs (mutes / DMs).
  * Prefers silent session-key NEP-413; wallet signMessage only as fallback.
  * In-flight auth is account-scoped so wallet switches cannot share a JWT.
+ * A silent caller never joins an in-flight wallet prompt.
  */
-export async function ensureAppGatewayAuth(
+export function ensureAppGatewayAuth(
+  input: EnsureAppGatewayAuthInput & { allowWalletFallback: false }
+): Promise<string | null>;
+export function ensureAppGatewayAuth(
   input: EnsureAppGatewayAuthInput
-): Promise<string> {
+): Promise<string>;
+export function ensureAppGatewayAuth(
+  input: EnsureAppGatewayAuthInput
+): Promise<string | null> {
   const { accountId, wallet, session, allowWalletFallback = true } = input;
   const id = accountId.trim().toLowerCase();
   const cached = getCachedAppGatewayAuth(id);
-  if (cached) return cached;
+  if (cached) return Promise.resolve(cached);
 
-  const existing = authPromises.get(id);
+  if (!allowWalletFallback) {
+    const silent = silentAuthPromises.get(id);
+    if (silent) return silent;
+    if (!sessionCanSign(session)) return Promise.resolve(null);
+    return trackInFlight(
+      silentAuthPromises,
+      id,
+      finishSessionLogin(session, id)
+    );
+  }
+
+  const existing = walletAuthPromises.get(id);
   if (existing) return existing;
 
-  const promise = (async () => {
-    if (session?.key?.sign && session.key.publicKey) {
-      try {
-        const token = await loginWithSessionKey(session, id);
-        if (!isTokenValidForAccount(token, id)) {
-          throw new Error(
-            'Gateway token account mismatch after session login.'
+  return trackInFlight(
+    walletAuthPromises,
+    id,
+    (async () => {
+      const silent = silentAuthPromises.get(id);
+      if (silent) {
+        try {
+          return await silent;
+        } catch {
+          // Silent login failed. This caller may still open the wallet.
+        }
+      }
+
+      if (sessionCanSign(session)) {
+        try {
+          return await finishSessionLogin(session, id);
+        } catch (error) {
+          console.warn(
+            'Silent gateway auth via social session failed; falling back to wallet',
+            error
           );
         }
-        writeStoredToken(id, token);
-        return token;
-      } catch (error) {
-        if (!allowWalletFallback) throw error;
-        console.warn(
-          'Silent gateway auth via social session failed; falling back to wallet',
-          error
+      }
+
+      if (!wallet || typeof wallet.signMessage !== 'function') {
+        throw new Error(
+          wallet
+            ? 'Wallet does not support message signing'
+            : 'Gateway auth requires a wallet.'
         );
       }
-    }
 
-    if (!allowWalletFallback) {
-      throw new Error('Gateway auth requires a social session.');
-    }
-
-    if (!wallet || typeof wallet.signMessage !== 'function') {
-      throw new Error(
-        wallet
-          ? 'Wallet does not support message signing'
-          : 'Gateway auth requires a wallet.'
-      );
-    }
-
-    const token = await loginWithWallet(wallet, id);
-    if (!isTokenValidForAccount(token, id)) {
-      throw new Error('Gateway token account mismatch after wallet login.');
-    }
-    writeStoredToken(id, token);
-    return token;
-  })().finally(() => {
-    if (authPromises.get(id) === promise) {
-      authPromises.delete(id);
-    }
-  });
-
-  authPromises.set(id, promise);
-  return promise;
+      const token = await loginWithWallet(wallet, id);
+      if (!isTokenValidForAccount(token, id)) {
+        throw new Error('Gateway token account mismatch after wallet login.');
+      }
+      writeStoredToken(id, token);
+      return token;
+    })()
+  );
 }
