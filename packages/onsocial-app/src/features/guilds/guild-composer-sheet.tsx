@@ -70,6 +70,7 @@ import {
   scrollMobileFieldIntoView,
   useMobileFieldFocusScroll,
 } from '@/hooks/use-mobile-field-focus-scroll';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import { useVisualViewportSheetMetrics } from '@/hooks/use-visual-viewport-sheet';
 import type { PostAuthorProfile } from '@/hooks/use-post-author-profiles';
 import {
@@ -517,7 +518,6 @@ export function ComposerSheet({
   const coverPhotoInputRef = useRef<HTMLInputElement>(null);
   const mediaStripRef = useRef<HTMLDivElement>(null);
   const [appliedMediaSeedKey, setAppliedMediaSeedKey] = useState('');
-  const warningInputRef = useRef<HTMLInputElement>(null);
   const [articleWriting, setArticleWriting] = useState(false);
   const [craftFanOpen, setCraftFanOpen] = useState(false);
   const [articleFormatHost, setArticleFormatHost] =
@@ -727,18 +727,6 @@ export function ComposerSheet({
     }, 280);
     return () => window.clearTimeout(focusTimer);
   }, [open, mode, formKey, initialArticleMode]);
-
-  /* Focus after the choice slide (~320ms) so the keyboard does not yank mid-enter. */
-  useEffect(() => {
-    if (!open || !labelsOpen) return;
-    const focusTimer = window.setTimeout(() => {
-      const field = warningInputRef.current;
-      if (!field) return;
-      field.focus();
-      scrollMobileFieldIntoView(field);
-    }, 360);
-    return () => window.clearTimeout(focusTimer);
-  }, [open, labelsOpen, formKey]);
 
   useEffect(() => {
     if (!open || !placeOpen) return;
@@ -1664,130 +1652,130 @@ export function ComposerSheet({
           moodStyle={viewerMoodStyle}
         >
           <OsPageBodyAppear>
-          <form
-            id={formId}
-            key={formKey}
-            className="guild-composer-sheet-form"
-            data-writing={articleMode ? 'article' : undefined}
-            onSubmit={handleSubmit}
-          >
-            <span id={titleId} className="sr-only">
-              {composerSheetTitle(
-                mode,
-                articleMode,
-                beats.some((beat) => beat.drop)
-              )}
-            </span>
-            {mode === 'reply' && target ? (
-              <div className="guild-composer-reply-flow">
-                <ReplyTargetPreview
-                  post={target}
-                  authorProfile={targetAuthorProfile}
-                />
-                <div className="guild-composer-reply-continue">
-                  <ThreadRail up />
-                  {renderBeat(threadBeats[0] ?? emptySheetBeat(), 0)}
+            <form
+              id={formId}
+              key={formKey}
+              className="guild-composer-sheet-form"
+              data-writing={articleMode ? 'article' : undefined}
+              onSubmit={handleSubmit}
+            >
+              <span id={titleId} className="sr-only">
+                {composerSheetTitle(
+                  mode,
+                  articleMode,
+                  beats.some((beat) => beat.drop)
+                )}
+              </span>
+              {mode === 'reply' && target ? (
+                <div className="guild-composer-reply-flow">
+                  <ReplyTargetPreview
+                    post={target}
+                    authorProfile={targetAuthorProfile}
+                  />
+                  <div className="guild-composer-reply-continue">
+                    <ThreadRail up />
+                    {renderBeat(threadBeats[0] ?? emptySheetBeat(), 0)}
+                  </div>
                 </div>
-              </div>
-            ) : canComposeThread ? (
-              <div
-                className="guild-composer-thread"
-                role="list"
-                aria-label="Thread"
-              >
-                {threadBeats.map((row, index) => (
-                  <div
-                    key={row.id}
-                    role="listitem"
-                    className={[
-                      'guild-composer-thread-item',
-                      index < threadBeats.length - 1 ||
-                      (showThreadPlus && index === threadBeats.length - 1)
-                        ? 'is-down'
-                        : '',
-                      index > 0 ? 'is-up' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    <ThreadRail
-                      up={index > 0}
-                      down={
+              ) : canComposeThread ? (
+                <div
+                  className="guild-composer-thread"
+                  role="list"
+                  aria-label="Thread"
+                >
+                  {threadBeats.map((row, index) => (
+                    <div
+                      key={row.id}
+                      role="listitem"
+                      className={[
+                        'guild-composer-thread-item',
                         index < threadBeats.length - 1 ||
                         (showThreadPlus && index === threadBeats.length - 1)
-                      }
-                    />
-                    {renderBeat(row, index)}
-                  </div>
-                ))}
-                <div
-                  role="listitem"
-                  className={`guild-composer-thread-add${
-                    showThreadPlus ? ' is-open' : ''
-                  }`}
-                  aria-hidden={showThreadPlus ? undefined : true}
-                  inert={showThreadPlus ? undefined : true}
-                >
-                  <div className="guild-composer-thread-add-clip">
-                    <button
-                      type="button"
-                      className={`guild-composer-thread-plus${
-                        canAddThread && !pending ? ' is-ready' : ''
-                      }${plusPressed ? ' is-active' : ''}`}
-                      disabled={!canAddThread || pending}
-                      title={threadPlusHint(threadBeats)}
-                      aria-label={threadPlusHint(threadBeats)}
-                      onMouseDown={(event) => {
-                        if (!canAddThread || pending) return;
-                        event.preventDefault();
-                      }}
-                      onPointerDown={() => {
-                        if (!canAddThread || pending) return;
-                        setPlusPressed(true);
-                      }}
-                      onPointerUp={() => setPlusPressed(false)}
-                      onPointerCancel={() => setPlusPressed(false)}
-                      onPointerLeave={() => setPlusPressed(false)}
-                      onClick={addThreadBeat}
+                          ? 'is-down'
+                          : '',
+                        index > 0 ? 'is-up' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
                     >
-                      {canAddThread && !pending ? (
-                        <PlusCircleFillIcon className="guild-composer-tool-icon" />
-                      ) : (
-                        <PlusCircleIcon className="guild-composer-tool-icon" />
-                      )}
-                    </button>
+                      <ThreadRail
+                        up={index > 0}
+                        down={
+                          index < threadBeats.length - 1 ||
+                          (showThreadPlus && index === threadBeats.length - 1)
+                        }
+                      />
+                      {renderBeat(row, index)}
+                    </div>
+                  ))}
+                  <div
+                    role="listitem"
+                    className={`guild-composer-thread-add${
+                      showThreadPlus ? ' is-open' : ''
+                    }`}
+                    aria-hidden={showThreadPlus ? undefined : true}
+                    inert={showThreadPlus ? undefined : true}
+                  >
+                    <div className="guild-composer-thread-add-clip">
+                      <button
+                        type="button"
+                        className={`guild-composer-thread-plus${
+                          canAddThread && !pending ? ' is-ready' : ''
+                        }${plusPressed ? ' is-active' : ''}`}
+                        disabled={!canAddThread || pending}
+                        title={threadPlusHint(threadBeats)}
+                        aria-label={threadPlusHint(threadBeats)}
+                        onMouseDown={(event) => {
+                          if (!canAddThread || pending) return;
+                          event.preventDefault();
+                        }}
+                        onPointerDown={() => {
+                          if (!canAddThread || pending) return;
+                          setPlusPressed(true);
+                        }}
+                        onPointerUp={() => setPlusPressed(false)}
+                        onPointerCancel={() => setPlusPressed(false)}
+                        onPointerLeave={() => setPlusPressed(false)}
+                        onClick={addThreadBeat}
+                      >
+                        {canAddThread && !pending ? (
+                          <PlusCircleFillIcon className="guild-composer-tool-icon" />
+                        ) : (
+                          <PlusCircleIcon className="guild-composer-tool-icon" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ) : (
-              renderBeat(threadBeats[0] ?? emptySheetBeat(), 0)
-            )}
+              ) : (
+                renderBeat(threadBeats[0] ?? emptySheetBeat(), 0)
+              )}
 
-            <input
-              ref={mediaInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
-              multiple
-              hidden
-              aria-hidden
-              onChange={(event) => void attachMediaFiles(event.target.files)}
-            />
-            <input
-              ref={coverPhotoInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              hidden
-              aria-hidden
-              onChange={(event) =>
-                void attachArticleCoverPhoto(event.target.files)
-              }
-            />
+              <input
+                ref={mediaInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                multiple
+                hidden
+                aria-hidden
+                onChange={(event) => void attachMediaFiles(event.target.files)}
+              />
+              <input
+                ref={coverPhotoInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                hidden
+                aria-hidden
+                onChange={(event) =>
+                  void attachArticleCoverPhoto(event.target.files)
+                }
+              />
 
-            {mediaError ? (
-              <p className="guild-form-error">{mediaError}</p>
-            ) : null}
-            {error ? <p className="guild-form-error">{error}</p> : null}
-          </form>
+              {mediaError ? (
+                <p className="guild-form-error">{mediaError}</p>
+              ) : null}
+              {error ? <p className="guild-form-error">{error}</p> : null}
+            </form>
           </OsPageBodyAppear>
         </OsAppScreen>
       </OsPageSheet>
@@ -1853,7 +1841,7 @@ export function ComposerSheet({
             Content warning
           </span>
           <input
-            ref={warningInputRef}
+            ref={markSheetInitialField}
             className={`${osFieldBorderedClassName} guild-composer-warning-input`}
             value={contentWarning}
             maxLength={80}

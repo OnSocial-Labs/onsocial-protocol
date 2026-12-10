@@ -38,6 +38,7 @@ import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-c
 import { useRegisterImmersiveChromeQuiet } from '@/contexts/dock-chrome-context';
 import { useDockAutoHide } from '@/hooks/use-dock-auto-hide';
 import { scrollMobileFieldIntoView } from '@/hooks/use-mobile-field-focus-scroll';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import {
   keyboardLiftCssVars,
   useVisualViewportSheetMetrics,
@@ -60,7 +61,9 @@ import {
 } from '@/features/scarces/drop-cover-collage-picker';
 import {
   buildCollectionId,
+  dropIdStemFromTitle,
   randomDropIdSuffix,
+  slugifyDropStem,
 } from '@/features/scarces/drop-collection-id';
 import { resolveScarceMediaUrl } from '@/features/market/market-listings';
 import {
@@ -155,11 +158,11 @@ import {
   dropCreatePriceSummary,
   type DropPriceUnit,
   dropCreateDesignDraftDirty,
+  dropCreateLeaveFieldsDirty,
   dropCreateMoreToggle,
   dropCreateRoyaltyDraftDirty,
   dropCreateSetDealCount,
   dropCreateSetDealLabel,
-  dropCreateDropIdSummary,
   dropCreateExtraRowLabel,
   dropCreateFacetsSummary,
   dropCreateOptionalSummary,
@@ -180,7 +183,8 @@ import {
   dropCreateEarlierSaleCloseStays,
   dropCreateAllowlistNeedsSaleOpen,
   dropCreateSaleWindowSummary,
-  dropCreateSaleCloseDisplay,
+  dropCreateSaleCloseShown,
+  dropCreateSaleReviewSummary,
   dropCreateSaleCloseEmptyLabel,
   dropCreateTicketSaleWindow,
   dropCreateScreenTitle,
@@ -191,6 +195,7 @@ import {
   DROP_CREATE_CHECK_INS_LABEL,
   DROP_CREATE_DEFAULT_BURNABLE,
   dropCreateCheckInsCount,
+  dropCreatePassCheckInsSummary,
   dropCreateDraftMaxRedeems,
   dropCreateMaxRedeemsAfterKind,
   dropCreateMaxRedeemsDraft,
@@ -198,6 +203,7 @@ import {
   dropCreateMaxRedeemsValid,
   dropCreatePassMaxRedeemsCommit,
   dropCreateRightsFromTemplate,
+  dropCreateDiscardSeed,
   dropCreateSeed,
   type DropCreateExtraSheetId,
   type DropSetSourceChoice,
@@ -223,7 +229,7 @@ import {
 import { ticketEventExtraFields } from '@/features/scarces/ticket-event-meta';
 import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
 import { SHEET_Z } from '@/lib/sheet-z';
-import { normalizePlaceSlug, placeLabel } from '@/lib/post-place';
+import { normalizePlaceSlug } from '@/lib/post-place';
 import {
   buildRoyaltyMap,
   DEFAULT_ROYALTY_BPS,
@@ -303,15 +309,6 @@ function earlierScheduleBound(a: string, b: string): string | undefined {
   return left < right ? left : right;
 }
 
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 32);
-}
-
 export function CreateDropPanel({
   app = '',
   series = '',
@@ -332,8 +329,7 @@ export function CreateDropPanel({
   const [seed] = useState(() => dropCreateSeed(templateQuery));
   const [templateId, setTemplateId] = useState<DropTemplateId>(seed.templateId);
   const [title, setTitle] = useState('');
-  const [slug, setSlug] = useState('');
-  /** Fixed for this form session — keeps the public-link preview honest. */
+  /** Fixed for this form session — keeps the generated drop ID stable. */
   const [idSuffix, setIdSuffix] = useState(() => randomDropIdSuffix());
   const [description, setDescription] = useState('');
   const [supplyInput, setSupplyInput] = useState('');
@@ -366,9 +362,6 @@ export function CreateDropPanel({
   );
   const [createReady, setCreateReady] = useState(false);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
-  const dropIdRef = useRef<HTMLInputElement>(null);
-  const seriesFieldRef = useRef<HTMLInputElement>(null);
-  const placeFieldRef = useRef<HTMLInputElement>(null);
   const [discardDraftOpen, setDiscardDraftOpen] = useState(false);
   const [leaveAfterDiscard, setLeaveAfterDiscard] = useState(false);
   const [artMode, setArtMode] = useState<DropArtMode>('single');
@@ -599,11 +592,12 @@ export function CreateDropPanel({
   );
 
   const resetCreateForm = useCallback(() => {
+    const seed = dropCreateDiscardSeed(templateQuery, seriesQuery);
     clearPins();
     clearDropFormDraft();
-    setTemplateId('art');
+    skipFormSaveRef.current = true;
+    setTemplateId(seed.templateId);
     setTitle('');
-    setSlug('');
     setIdSuffix(randomDropIdSuffix());
     setDescription('');
     setSupplyInput('');
@@ -620,10 +614,10 @@ export function CreateDropPanel({
     setIsCustomRoyalty(false);
     setCustomRoyaltyInput('');
     setRoyaltyShares([]);
-    setTransferable(true);
+    setTransferable(seed.transferable);
     setBurnable(DROP_CREATE_DEFAULT_BURNABLE);
-    setRenewable(false);
-    setMaxRedeemsInput('');
+    setRenewable(seed.renewable);
+    setMaxRedeemsInput(seed.maxRedeems);
     setDraftAllowlist([]);
     setShowAdvanced(false);
     setDescriptionOpen(false);
@@ -661,10 +655,15 @@ export function CreateDropPanel({
     setGeneratedRarity(null);
     setGenerateJobId(null);
     setStudioOpen(false);
-    setSeriesName('');
+    setDesign(null);
+    builderRef.current?.reset();
+    setSeriesName(seed.seriesName);
     setError(null);
     setDiscardDraftOpen(false);
-  }, [clearPins]);
+    window.setTimeout(() => {
+      skipFormSaveRef.current = false;
+    }, 0);
+  }, [clearPins, seriesQuery, templateQuery]);
 
   // Invalidate pins if the creator changes files after prepare — keep when
   // the local fingerprint still matches the saved draft for this account.
@@ -765,7 +764,6 @@ export function CreateDropPanel({
         draftRestoredRef.current = true;
         setTemplateId(formDraft.templateId);
         setTitle(formDraft.title);
-        setSlug(formDraft.slug);
         setIdSuffix(formDraft.idSuffix);
         setDescription(formDraft.description);
         setDescriptionOpen(dropCreateDescriptionOpen(formDraft.description));
@@ -903,7 +901,7 @@ export function CreateDropPanel({
         accountId,
         templateId,
         title,
-        slug,
+        slug: '',
         idSuffix,
         description,
         seriesName,
@@ -945,7 +943,6 @@ export function CreateDropPanel({
     accountId,
     templateId,
     title,
-    slug,
     idSuffix,
     description,
     seriesName,
@@ -1101,7 +1098,7 @@ export function CreateDropPanel({
     isVariations &&
     variationSource === 'upload' &&
     variationFiles.length > MAX_VARIATIONS;
-  const derivedSlug = useMemo(() => slugify(slug || title), [slug, title]);
+  const derivedSlug = useMemo(() => dropIdStemFromTitle(title), [title]);
   const collectionId = useMemo(
     () =>
       derivedSlug.length >= 3 ? buildCollectionId(derivedSlug, idSuffix) : '',
@@ -1693,9 +1690,7 @@ export function CreateDropPanel({
 
   const hasDiscardableDraft =
     Boolean(title.trim()) ||
-    Boolean(slug.trim()) ||
     Boolean(description.trim()) ||
-    Boolean(seriesName.trim()) ||
     facets.length > 0 ||
     draftAllowlist.length > 0 ||
     needsWalletConfirm ||
@@ -1710,7 +1705,23 @@ export function CreateDropPanel({
       shareCount: royaltyShares.length,
     }) ||
     dropCreateDesignDraftDirty(design) ||
-    generatedSetReady;
+    generatedSetReady ||
+    dropCreateLeaveFieldsDirty({
+      seriesName,
+      seriesQuery,
+      startTime,
+      endTime,
+      eventStarts,
+      eventEnds,
+      placeDraft,
+      accessEnds,
+      maxPerWallet,
+      transferable,
+      burnable,
+      renewable,
+      maxRedeemsInput,
+      template,
+    });
 
   const leaveToParent = useCallback(() => {
     router.push(dropCreateBackHref(appId));
@@ -1805,34 +1816,14 @@ export function CreateDropPanel({
       { label: 'Royalty', value: royaltyValue },
       {
         label: 'Sale',
-        value:
-          isTicket && eventEnds.trim()
-            ? `${startTime ? formatScheduleLabel(startTime) : 'Now'} → ${dropCreateSaleCloseDisplay(
-                {
-                  isTicket: true,
-                  endTimeLabel: endTime ? formatScheduleLabel(endTime) : '',
-                  eventEndsLabel: formatScheduleLabel(eventEnds),
-                  emptyLabel: 'Sold out',
-                }
-              )}`
-            : accessSaleAnchored
-              ? `${startTime ? formatScheduleLabel(startTime) : 'Now'} → ${dropCreateSaleCloseDisplay(
-                  {
-                    isTicket: false,
-                    endTimeLabel: endTime ? formatScheduleLabel(endTime) : '',
-                    eventEndsLabel: '',
-                    accessAnchored: true,
-                    accessEndsLabel: accessEnds
-                      ? formatScheduleLabel(accessEnds)
-                      : '',
-                    emptyLabel: 'Access end',
-                  }
-                )}`
-              : startTime || endTime
-                ? `${startTime ? formatScheduleLabel(startTime) : 'Now'} → ${
-                    endTime ? formatScheduleLabel(endTime) : 'Sold out'
-                  }`
-                : 'Now → sold out',
+        value: dropCreateSaleReviewSummary({
+          opensLabel: startTime ? formatScheduleLabel(startTime) : 'Now',
+          isTicket,
+          endTimeLabel: endTime ? formatScheduleLabel(endTime) : '',
+          eventEndsLabel: eventEnds ? formatScheduleLabel(eventEnds) : '',
+          accessAnchored: accessSaleAnchored,
+          accessEndsLabel: accessEnds ? formatScheduleLabel(accessEnds) : '',
+        }),
       },
     ];
 
@@ -1848,7 +1839,7 @@ export function CreateDropPanel({
     if (isTicket && placeSlug) {
       rows.push({
         label: 'Location',
-        value: placeLabel(placeSlug) ?? placeSlug,
+        value: placeDraft.trim(),
       });
     }
 
@@ -1880,7 +1871,7 @@ export function CreateDropPanel({
     const perWallet = Number.parseInt(perWalletInput, 10);
     if (Number.isSafeInteger(perWallet) && perWallet > 0) {
       rows.push({
-        label: 'Max per wallet',
+        label: dropCreateExtraRowLabel('perWallet'),
         value: `${perWallet} ${template.unit}`,
       });
     }
@@ -2521,7 +2512,7 @@ export function CreateDropPanel({
                 ...(trimmedSeries
                   ? {
                       series: {
-                        id: slugify(trimmedSeries),
+                        id: slugifyDropStem(trimmedSeries),
                         title: trimmedSeries,
                       },
                     }
@@ -2638,6 +2629,7 @@ export function CreateDropPanel({
             creatorId: accountId,
           }),
         });
+        resetCreateForm();
       } catch (cause) {
         if (isWalletUserCancellation(cause)) {
           setConfirmPhase(hasMatchingPin ? 'ready' : 'review');
@@ -2719,6 +2711,7 @@ export function CreateDropPanel({
     setTxResult,
     draftAllowlist,
     router,
+    resetCreateForm,
   ]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -2758,17 +2751,12 @@ export function CreateDropPanel({
     ? DROP_CREATE_OPENS_REQUIRED
     : dropCreateSaleWindowSummary(
         startTime ? formatScheduleLabel(startTime) : 'Now',
-        dropCreateSaleCloseDisplay({
+        dropCreateSaleCloseShown({
           isTicket,
           endTimeLabel: endTime ? formatScheduleLabel(endTime) : '',
           eventEndsLabel: eventEnds ? formatScheduleLabel(eventEnds) : '',
           accessAnchored: accessSaleAnchored,
           accessEndsLabel: accessEnds ? formatScheduleLabel(accessEnds) : '',
-          emptyLabel: isTicket
-            ? 'Event end'
-            : accessSaleAnchored
-              ? 'Access end'
-              : 'no end',
         })
       );
   const perWalletRowValue = dropCreatePerWalletSummary(
@@ -2805,23 +2793,6 @@ export function CreateDropPanel({
     const timer = window.setTimeout(() => descriptionRef.current?.focus(), 360);
     return () => window.clearTimeout(timer);
   }, [descriptionOpen]);
-
-  // Focus after the choice slide (~320ms) so the keyboard does not yank mid-enter.
-  useEffect(() => {
-    if (
-      extraSheet !== 'dropId' &&
-      extraSheet !== 'series' &&
-      extraSheet !== 'place'
-    ) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      if (extraSheet === 'dropId') dropIdRef.current?.focus();
-      else if (extraSheet === 'series') seriesFieldRef.current?.focus();
-      else placeFieldRef.current?.focus();
-    }, 360);
-    return () => window.clearTimeout(timer);
-  }, [extraSheet]);
 
   return (
     <OsAppScreen
@@ -3303,8 +3274,7 @@ export function CreateDropPanel({
                   disabled={pending}
                 />
                 <small>
-                  Hero piece in the packaging cover. Defaults to piece 1 — each
-                  mint still keeps its own artwork.
+                  Shown on the cover. Each mint keeps its own artwork.
                 </small>
               </label>
             ) : null}
@@ -3944,96 +3914,20 @@ export function CreateDropPanel({
               </div>
             ) : null}
             {isPassKind ? (
-              <div
-                className="drop-create-extra-event"
-                role="group"
-                aria-label={dropCreateExtraRowLabel('renewals', { isTicket })}
-              >
-                <div className="drop-create-extra-row is-static">
-                  <span className="drop-create-extra-row-label">
-                    {dropCreateExtraRowLabel('renewals', { isTicket })}
-                  </span>
-                  <DropCreateChoice
-                    label={dropCreateExtraRowLabel('renewals', { isTicket })}
-                    on={renewable}
-                    disabled={pending}
-                    onChange={(next) => {
-                      setRenewable(next);
-                      if (!next && isMembership) setAccessEnds('');
-                    }}
-                  />
-                </div>
-                <p className="drop-create-advanced-hint">
-                  {dropCreateExtraHint('renewals', { isTicket })}
-                </p>
-                <div className="drop-create-extra-row is-static">
-                  <label
-                    className="drop-create-extra-row-label"
-                    htmlFor={fieldId('check-ins')}
-                  >
-                    {DROP_CREATE_CHECK_INS_LABEL}
-                  </label>
-                  <SuffixField
-                    id={fieldId('check-ins')}
-                    chrome="plain"
-                    value={maxRedeemsInput}
-                    onValueChange={(value) =>
-                      setMaxRedeemsInput(dropCreateMaxRedeemsDraft(value))
-                    }
-                    onBlur={() =>
-                      setMaxRedeemsInput((current) =>
-                        dropCreatePassMaxRedeemsCommit(current)
-                      )
-                    }
-                    placeholder="1"
-                    aria-label={DROP_CREATE_CHECK_INS_LABEL}
-                    suffix="scans"
-                    disabled={pending}
-                  />
-                </div>
-                <p className="drop-create-advanced-hint">
-                  {DROP_CREATE_CHECK_INS_HINT}
-                </p>
-                {isMembership && renewable ? (
-                  <>
-                    <div
-                      className={`drop-schedule-cell${
-                        accessEnds ? ' has-value' : ''
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        className="drop-schedule-cell-main"
-                        disabled={pending}
-                        onClick={() => setScheduleField('access')}
-                      >
-                        <span className="drop-schedule-cell-label">
-                          Access ends
-                        </span>
-                        <span className="drop-schedule-cell-value">
-                          {accessEnds
-                            ? formatScheduleLabel(accessEnds)
-                            : 'No end'}
-                        </span>
-                      </button>
-                      {accessEnds ? (
-                        <button
-                          type="button"
-                          className="drop-schedule-cell-clear"
-                          disabled={pending}
-                          aria-label="Clear access end"
-                          onClick={() => setAccessEnds('')}
-                        >
-                          ✕
-                        </button>
-                      ) : null}
-                    </div>
-                    <p className="drop-create-advanced-hint">
-                      {dropCreateExtraHint('access')}
-                    </p>
-                  </>
-                ) : null}
-              </div>
+              <DropCreateExtraRow
+                label={dropCreateExtraRowLabel('renewals', { isTicket })}
+                value={dropCreateRenewalsChoice(renewable)}
+                disabled={pending}
+                onClick={() => setExtraSheet('renewals')}
+              />
+            ) : null}
+            {isPassKind ? (
+              <DropCreateExtraRow
+                label={DROP_CREATE_CHECK_INS_LABEL}
+                value={dropCreatePassCheckInsSummary(maxRedeemsInput)}
+                disabled={pending}
+                onClick={() => setExtraSheet('checkIns')}
+              />
             ) : null}
             <DropCreateExtraRow
               label={dropCreateExtraRowLabel('royalty')}
@@ -4155,12 +4049,6 @@ export function CreateDropPanel({
             ) : null}
             <DropCreateExtraList>
               <DropCreateExtraRow
-                label={dropCreateExtraRowLabel('dropId')}
-                value={dropCreateDropIdSummary(slug)}
-                disabled={pending}
-                onClick={() => setExtraSheet('dropId')}
-              />
-              <DropCreateExtraRow
                 label={dropCreateExtraRowLabel('series')}
                 value={dropCreateOptionalSummary(seriesName)}
                 disabled={pending}
@@ -4268,46 +4156,32 @@ export function CreateDropPanel({
             : ''
         }
         hint={
-          extraSheet && extraSheet !== 'royalty' && extraSheet !== 'renewals'
+          extraSheet &&
+          extraSheet !== 'royalty' &&
+          extraSheet !== 'renewals' &&
+          extraSheet !== 'facets'
             ? dropCreateExtraHint(extraSheet, {
                 isTicket,
                 accessAnchored: accessSaleAnchored,
+                pass: isPassKind,
+                unitSingular: template.unitSingular,
               })
             : undefined
         }
-        onDone={() => setExtraSheet(null)}
+        onDone={() => {
+          if (extraSheet === 'checkIns' && isPassKind) {
+            setMaxRedeemsInput((current) =>
+              dropCreatePassMaxRedeemsCommit(current)
+            );
+          }
+          setExtraSheet(null);
+        }}
       >
-        {extraSheet === 'dropId' ? (
-          <label className="guild-field" htmlFor={fieldId('id')}>
-            <input
-              id={fieldId('id')}
-              ref={dropIdRef}
-              value={slug}
-              onChange={(event) => setSlug(event.target.value)}
-              placeholder={
-                derivedSlug ||
-                (isWriting
-                  ? 'the-quiet-hours'
-                  : isAudio
-                    ? 'night-drive'
-                    : 'genesis-prints')
-              }
-              maxLength={32}
-              disabled={pending}
-              autoComplete="off"
-              aria-label="Drop ID"
-              className={osFieldBorderedClassName}
-            />
-            {collectionId ? (
-              <small>Public link: {collectionPath(collectionId)}</small>
-            ) : null}
-          </label>
-        ) : null}
         {extraSheet === 'series' ? (
           <label className="guild-field" htmlFor={fieldId('series')}>
             <input
               id={fieldId('series')}
-              ref={seriesFieldRef}
+              ref={markSheetInitialField}
               value={seriesName}
               onChange={(event) => setSeriesName(event.target.value)}
               placeholder="Ink Studies"
@@ -4341,6 +4215,7 @@ export function CreateDropPanel({
             onCustomToggle={setIsCustomRoyalty}
             splitZIndex={SHEET_Z.nested}
             hideLabel
+            hubCommission={Boolean(appId)}
           />
         ) : null}
         {extraSheet === 'saleRules' ? (
@@ -4431,7 +4306,6 @@ export function CreateDropPanel({
         ) : null}
         {extraSheet === 'perWallet' ? (
           <label className="guild-field" htmlFor={fieldId('per-wallet')}>
-            <span>Max per wallet</span>
             <SuffixField
               id={fieldId('per-wallet')}
               value={perWalletInput}
@@ -4511,7 +4385,7 @@ export function CreateDropPanel({
           <label className="guild-field" htmlFor={fieldId('place')}>
             <input
               id={fieldId('place')}
-              ref={placeFieldRef}
+              ref={markSheetInitialField}
               className={osFieldBorderedClassName}
               value={placeDraft}
               disabled={pending}
@@ -4521,17 +4395,11 @@ export function CreateDropPanel({
               aria-label={isTicket ? 'Location' : 'Place'}
               onChange={(event) => setPlaceDraft(event.target.value)}
             />
-            {normalizePlaceSlug(placeDraft) ? (
-              <span className="guild-composer-place-hint" aria-hidden>
-                {placeLabel(normalizePlaceSlug(placeDraft)!)}
-              </span>
-            ) : null}
           </label>
         ) : null}
         {extraSheet === 'renewals' ? (
           <div className="drop-create-renewals">
             <div className="guild-field">
-              <span>{dropCreateExtraRowLabel('renewals', { isTicket })}</span>
               <DropCreateChoice
                 label={dropCreateExtraRowLabel('renewals', { isTicket })}
                 on={renewable}
@@ -4545,7 +4413,7 @@ export function CreateDropPanel({
                 {dropCreateExtraHint('renewals', { isTicket })}
               </p>
             </div>
-            {renewable && !template.requiresAccessEnd ? (
+            {renewable && !template.requiresAccessEnd && !isTicket ? (
               <div className="guild-field">
                 <span>Access ends (optional)</span>
                 <div
@@ -4583,30 +4451,52 @@ export function CreateDropPanel({
                 </p>
               </div>
             ) : null}
-            <div className="guild-field">
-              <label htmlFor={fieldId('max-redeems')}>
-                {DROP_CREATE_CHECK_INS_LABEL}
-              </label>
-              <SuffixField
-                id={fieldId('max-redeems')}
-                value={maxRedeemsInput}
-                onValueChange={(value) =>
-                  setMaxRedeemsInput(value.replace(/\D/g, ''))
-                }
-                onBlur={() =>
-                  setMaxRedeemsInput((current) =>
-                    dropCreateMaxRedeemsDraft(current)
-                  )
-                }
-                aria-label={DROP_CREATE_CHECK_INS_LABEL}
-                suffix="scans"
-                disabled={pending}
-              />
-              <p className="os-choice-sheet-hint">
-                {DROP_CREATE_CHECK_INS_HINT}
-              </p>
-            </div>
+            {isPassKind ? null : (
+              <div className="guild-field">
+                <label htmlFor={fieldId('max-redeems')}>
+                  {DROP_CREATE_CHECK_INS_LABEL}
+                </label>
+                <SuffixField
+                  id={fieldId('max-redeems')}
+                  value={maxRedeemsInput}
+                  onValueChange={(value) =>
+                    setMaxRedeemsInput(value.replace(/\D/g, ''))
+                  }
+                  onBlur={() =>
+                    setMaxRedeemsInput((current) =>
+                      dropCreateMaxRedeemsDraft(current)
+                    )
+                  }
+                  aria-label={DROP_CREATE_CHECK_INS_LABEL}
+                  suffix="scans"
+                  disabled={pending}
+                />
+                <p className="os-choice-sheet-hint">
+                  {DROP_CREATE_CHECK_INS_HINT}
+                </p>
+              </div>
+            )}
           </div>
+        ) : null}
+        {extraSheet === 'checkIns' ? (
+          <label className="guild-field" htmlFor={fieldId('check-ins')}>
+            <SuffixField
+              id={fieldId('check-ins')}
+              value={maxRedeemsInput}
+              onValueChange={(value) =>
+                setMaxRedeemsInput(dropCreateMaxRedeemsDraft(value))
+              }
+              onBlur={() =>
+                setMaxRedeemsInput((current) =>
+                  dropCreatePassMaxRedeemsCommit(current)
+                )
+              }
+              placeholder="1"
+              aria-label={DROP_CREATE_CHECK_INS_LABEL}
+              suffix="scans"
+              disabled={pending}
+            />
+          </label>
         ) : null}
       </DropCreateExtraSheet>
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildCollectionId, randomDropIdSuffix } from './drop-collection-id';
+import {
+  buildCollectionId,
+  dropIdStemFromTitle,
+  randomDropIdSuffix,
+  slugifyDropStem,
+} from './drop-collection-id';
 
 describe('buildCollectionId', () => {
   it('joins slug and suffix', () => {
@@ -19,5 +24,43 @@ describe('randomDropIdSuffix', () => {
     const a = randomDropIdSuffix(8);
     const b = randomDropIdSuffix(8);
     expect(a).not.toBe(b);
+  });
+});
+
+describe('slugifyDropStem', () => {
+  it('builds a lowercase stem from the title', () => {
+    expect(slugifyDropStem('Ink Studies')).toBe('ink-studies');
+  });
+
+  it('folds accents into plain letters', () => {
+    expect(slugifyDropStem('Café Noir')).toBe('cafe-noir');
+    expect(slugifyDropStem('Straße')).toBe('strasse');
+  });
+
+  it('caps the stem and drops a hyphen left by the cut', () => {
+    expect(
+      slugifyDropStem('The Quiet Hours — Volume Two, Special Edition')
+    ).toBe('the-quiet-hours-volume-two-speci');
+    expect(slugifyDropStem('abcdefghijklmnopqrstuvwxyzabcdef extra')).toBe(
+      'abcdefghijklmnopqrstuvwxyzabcdef'
+    );
+  });
+});
+
+describe('dropIdStemFromTitle', () => {
+  it('locks the stem to the title', () => {
+    expect(dropIdStemFromTitle('Ink Studies')).toBe('ink-studies');
+    expect(dropIdStemFromTitle('Café Noir')).toBe('cafe-noir');
+  });
+
+  it('uses drop when the title cannot make a stem', () => {
+    expect(dropIdStemFromTitle('AI')).toBe('drop');
+    expect(dropIdStemFromTitle('夜の記録')).toBe('drop');
+    expect(dropIdStemFromTitle('!!!')).toBe('drop');
+  });
+
+  it('stays empty until there is a title', () => {
+    expect(dropIdStemFromTitle('')).toBe('');
+    expect(dropIdStemFromTitle('   ')).toBe('');
   });
 });

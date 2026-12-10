@@ -5,7 +5,7 @@
  * Masthead variant matches the live About · line (tap to edit; drawer removes).
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   ChoiceDrawer,
   MultiplyIcon,
@@ -16,6 +16,7 @@ import {
   osFieldBorderedClassName,
 } from '@onsocial/ui';
 import { useMobileFieldFocusScroll } from '@/hooks/use-mobile-field-focus-scroll';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import {
   buildProfileCraftEditorOptions,
   PROFILE_CRAFT_WRITE_IN,
@@ -47,25 +48,14 @@ export function ProfileTopicsEditor({
   variant = 'default',
 }: ProfileTopicsEditorProps) {
   const writeFormId = useId();
-  const writeInputRef = useRef<HTMLInputElement>(null);
   const scrollFieldIntoView = useMobileFieldFocusScroll();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [writeOpen, setWriteOpen] = useState(false);
   const [writeDraft, setWriteDraft] = useState('');
   const [hint, setHint] = useState<ProfileEditorTagCommitHint | null>(null);
   const atMax = tags.length >= PROFILE_EDITOR_MAX_TAGS;
-  const options = useMemo(
-    () => buildProfileCraftEditorOptions(tags),
-    [tags]
-  );
+  const options = useMemo(() => buildProfileCraftEditorOptions(tags), [tags]);
   const masthead = variant === 'masthead';
-
-  // Focus after the choice slide (~320ms) so the keyboard does not yank mid-enter.
-  useEffect(() => {
-    if (!writeOpen) return;
-    const timer = window.setTimeout(() => writeInputRef.current?.focus(), 360);
-    return () => window.clearTimeout(timer);
-  }, [writeOpen]);
 
   const openPicker = () => {
     if (disabled) return;
@@ -197,7 +187,11 @@ export function ProfileTopicsEditor({
               }
               onClick={openPicker}
             >
-              {tags.length === 0 ? 'Writer, designer…' : atMax ? 'Change' : 'Add'}
+              {tags.length === 0
+                ? 'Writer, designer…'
+                : atMax
+                  ? 'Change'
+                  : 'Add'}
             </button>
           </>
         )}
@@ -248,7 +242,7 @@ export function ProfileTopicsEditor({
         <div className="account-editor-org-meta-field">
           <label className="guild-field" htmlFor={`${writeFormId}-input`}>
             <input
-              ref={writeInputRef}
+              ref={markSheetInitialField}
               aria-label="Craft"
               id={`${writeFormId}-input`}
               className={osFieldBorderedClassName}

@@ -23,21 +23,13 @@ export type AllowlistPasteParseResult = {
 
 const MAX_ALLOCATION = 10_000;
 
-/** Root account TLD for the active app network. */
-export function allowlistAccountTld(): 'near' | 'testnet' {
-  return ACTIVE_NEAR_NETWORK === 'mainnet' ? 'near' : 'testnet';
-}
-
 export function allowlistPastePlaceholder(): string {
   return 'Paste or type accounts…';
 }
 
-/** Quiet format example under the field — network-aware. */
-export function allowlistPasteHint(maxCap?: number | null): string {
-  const tld = allowlistAccountTld();
-  const cap =
-    maxCap != null && maxCap > 0 ? Math.min(2, Math.floor(maxCap)) : 2;
-  return `e.g. alice.${tld} bob.${tld} ${cap} · space or paste · tap to set cap`;
+/** Quiet instruction under the paste field. */
+export function allowlistPasteHint(): string {
+  return 'Separate accounts with spaces. A number after an account sets its cap.';
 }
 
 /** Complete named account or full implicit id — safe to commit on a delimiter. */

@@ -27,15 +27,16 @@ impl crate::domain::groups::core::GroupStorage {
         });
 
         if let Some(updates_obj) = stat_updates.as_object()
-            && let Some(stats_obj) = updated_stats.as_object_mut() {
-                for (key, value) in updates_obj {
-                    stats_obj.insert(key.clone(), value.clone());
-                }
-                stats_obj.insert(
-                    "last_updated".to_string(),
-                    Value::String(env::block_timestamp().to_string()),
-                );
+            && let Some(stats_obj) = updated_stats.as_object_mut()
+        {
+            for (key, value) in updates_obj {
+                stats_obj.insert(key.clone(), value.clone());
             }
+            stats_obj.insert(
+                "last_updated".to_string(),
+                Value::String(env::block_timestamp().to_string()),
+            );
+        }
 
         platform.storage_set(&stats_path, &updated_stats)?;
 

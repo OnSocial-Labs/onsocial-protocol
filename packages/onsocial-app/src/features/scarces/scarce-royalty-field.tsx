@@ -8,6 +8,7 @@ import {
   ROYALTY_PRESETS,
   formatRoyaltyPercent,
   formatRoyaltySplitChipValue,
+  scarceRoyaltyHint,
   normalizeCustomRoyaltyInput,
   parseCustomRoyaltyBps,
   royaltySplitIsDefault,
@@ -25,7 +26,7 @@ export function ScarceRoyaltyField({
   isCustomRoyalty,
   customRoyaltyInput,
   pending = false,
-  hint,
+  hubCommission = false,
   primaryAccountId,
   shares,
   onSharesChange,
@@ -39,8 +40,8 @@ export function ScarceRoyaltyField({
   isCustomRoyalty: boolean;
   customRoyaltyInput: string;
   pending?: boolean;
-  /** Override the default “first sales / resales” hint. */
-  hint?: string;
+  /** First sale may also pay a hub commission. */
+  hubCommission?: boolean;
   /** Wallet that owns the default 100% share (signer / post author). */
   primaryAccountId?: string;
   shares?: RoyaltySplitShare[];
@@ -65,13 +66,12 @@ export function ScarceRoyaltyField({
     resolvedRoyaltyBps > 0 &&
     !royaltySplitIsDefault(activeShares, primaryAccountId ?? '');
 
-  const defaultHint = `Keep first sales after 2%.${
-    resolvedRoyaltyBps != null && resolvedRoyaltyBps > 0
-      ? isSplit
-        ? ` ${formatRoyaltyPercent(resolvedRoyaltyBps)}% on resales · split ${activeShares.length} accounts.`
-        : ` Creator earns ${formatRoyaltyPercent(resolvedRoyaltyBps)}% on resales.`
-      : ' No resale cut.'
-  }`;
+  const defaultHint = scarceRoyaltyHint({
+    royaltyBps: resolvedRoyaltyBps,
+    isSplit,
+    splitCount: activeShares.length,
+    hubCommission,
+  });
 
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitClosing, setSplitClosing] = useState(false);
@@ -202,11 +202,11 @@ export function ScarceRoyaltyField({
         </div>
       ) : null}
 
-      <p className="profile-support-hint scarce-royalty-hint">
-        {hint ?? defaultHint}
-      </p>
+      <p className="profile-support-hint scarce-royalty-hint">{defaultHint}</p>
 
-      {canShowSplit && primaryAccountId && typeof onSharesChange === 'function' ? (
+      {canShowSplit &&
+      primaryAccountId &&
+      typeof onSharesChange === 'function' ? (
         <ScarceRoyaltySplitSheet
           key={splitSession}
           open={splitSheetOpen}

@@ -1,12 +1,12 @@
 #[cfg(test)]
 mod wnear_tests {
+    use crate::Contract;
     use crate::api::wnear::{read_wnear_account, write_wnear_account};
     use crate::tests::test_utils::*;
-    use crate::Contract;
+    use near_sdk::AccountId;
     use near_sdk::json_types::U128;
     use near_sdk::test_utils::accounts;
     use near_sdk::testing_env;
-    use near_sdk::AccountId;
 
     fn wnear() -> AccountId {
         "wrap.near".parse().unwrap()

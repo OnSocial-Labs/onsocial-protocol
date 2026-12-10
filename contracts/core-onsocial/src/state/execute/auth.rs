@@ -1,10 +1,10 @@
 use near_sdk::serde_json::Value;
-use near_sdk::{env, AccountId};
+use near_sdk::{AccountId, env};
 
+use crate::SocialError;
 use crate::domain::authz::session_gate::KeyGate;
 use crate::protocol::{Options, Request};
 use crate::state::models::SocialPlatform;
-use crate::SocialError;
 
 /// Post-auth execution context.
 ///

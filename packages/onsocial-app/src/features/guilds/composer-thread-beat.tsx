@@ -21,7 +21,6 @@ import { ARTICLE_TITLE_MAX } from '@/lib/article-post-payload';
 import type { ComposerBeat } from '@/lib/composer-thread';
 import type { WriteDockCraftMode } from '@/lib/os-write-dock-tighten';
 import { POST_TEXT_MAX_LENGTH } from '@/lib/post-display';
-import { normalizePlaceSlug, placeLabel } from '@/lib/post-place';
 import { postMediaRevokeLocalPreviewUrl } from '@/lib/post-media';
 
 export type ComposerSheetBeat = ComposerBeat & {
@@ -507,11 +506,6 @@ export function ComposerThreadBeat({
                   onScrollField(event);
                 }}
               />
-              {normalizePlaceSlug(row.placeDraft) ? (
-                <span className="guild-composer-place-hint" aria-hidden>
-                  {placeLabel(normalizePlaceSlug(row.placeDraft)!)}
-                </span>
-              ) : null}
             </label>
           ) : null}
         </div>
