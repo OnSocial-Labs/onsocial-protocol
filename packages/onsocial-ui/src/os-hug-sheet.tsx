@@ -14,7 +14,6 @@ import {
   osChoiceSheetPanelClassName,
   osHugSheetBodyClassName,
 } from './os-choice-tokens.js';
-import { useScrollLock } from './use-scroll-lock.js';
 import { cn } from './cn.js';
 
 export { osHugSheetBodyClassName } from './os-choice-tokens.js';
@@ -159,8 +158,6 @@ export function OsHugSheet({
   const closeLabel = closeAriaLabel ?? `Close ${label.toLowerCase()}`;
   const heading = resolveHugSheetHeader({ chrome, label, title, copy });
   const stack = stackProp ?? (chrome === 'choice' ? 'overlay' : 'auto');
-
-  useScrollLock(open);
 
   return (
     <GlassSheet

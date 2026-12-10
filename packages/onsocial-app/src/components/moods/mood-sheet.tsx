@@ -6,7 +6,7 @@ import {
   PAGE_MOOD_CATALOG,
   type PageMoodId,
 } from '@onsocial/sdk';
-import { GlassSheet, SheetHeader, useScrollLock } from '@onsocial/ui';
+import { GlassSheet, SheetHeader } from '@onsocial/ui';
 import {
   MOOD_CONNECT_CTA,
   moodConnectHint,
@@ -62,8 +62,6 @@ export function MoodSheet({
   } = useApplyMood(pageAccountId, { isDao });
   const { isUnlocking } = useUnlockPremiumMood(pageAccountId);
   const proposeOnly = isDao && isOwner && !isAccountOwner;
-
-  useScrollLock(open);
 
   useEffect(() => {
     if (!open) {
