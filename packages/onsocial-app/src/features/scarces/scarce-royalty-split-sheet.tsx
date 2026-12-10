@@ -355,6 +355,7 @@ export function ScarceRoyaltySplitSheet({
                   value={editingShare.percent}
                   min={1}
                   max={draft.length <= 1 ? 100 : 100 - (draft.length - 1)}
+                  displayMax={100}
                   disabled={confirmingRemove || pending || draft.length <= 1}
                   suffix="%"
                   aria-label="Share percent of royalty cut"
