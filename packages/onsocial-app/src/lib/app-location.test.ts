@@ -10,6 +10,7 @@ import {
   isSameAppLocation,
   profileHopClear,
   profileHopPhase,
+  underlayClearTarget,
   underlayRoutePath,
 } from '@/lib/app-location';
 
@@ -200,6 +201,19 @@ describe('app location', () => {
     );
     expect(underlayRoutePath('/market')).toBe('/market');
     expect(underlayRoutePath(null)).toBeNull();
+    expect(
+      underlayClearTarget(
+        '/market?kind=audio&sort=price-asc',
+        '/collection/night-drive',
+        ''
+      )
+    ).toBe('/market?kind=audio&sort=price-asc');
+    expect(
+      underlayClearTarget('/market?kind=audio&sort=price-asc', '/market', '')
+    ).toBe('/market?kind=audio&sort=price-asc');
+    expect(underlayClearTarget('/discover', '/discover', 'q=night')).toBe(
+      '/discover?q=night'
+    );
     const hop = '/market?creator=alice.near';
     const filtered = '/market?kind=audio&sort=price-asc';
     expect(

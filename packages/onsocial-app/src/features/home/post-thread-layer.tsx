@@ -62,6 +62,7 @@ import {
   isSameAppLocation,
   profileHopClear,
   profileHopPhase,
+  underlayClearTarget,
   underlayRoutePath,
 } from '@/lib/app-location';
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
@@ -522,9 +523,14 @@ function commitTrailPlaceLayer(
   });
 }
 
-/** Place clear writes the captured underlay, filters included. */
+/** Place clear writes the captured underlay, and does not strip a live query. */
 function underlayClearHref(underlay: string): string {
-  return hrefAppLocation(underlay);
+  if (typeof window === 'undefined') return hrefAppLocation(underlay);
+  return underlayClearTarget(
+    underlay,
+    window.location.pathname,
+    window.location.search
+  );
 }
 
 function placeLayerHref(layer: PlaceLayerTarget): string {
@@ -2367,16 +2373,20 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       if (next.length === 0) {
         const stored = underlayPathRef.current;
         if (stored && typeof window !== 'undefined') {
-          const want = hrefAppLocation(stored);
           const bar = appLocationHref(
             window.location.pathname,
             window.location.search
           );
+          const target = underlayClearTarget(
+            stored,
+            window.location.pathname,
+            window.location.search
+          );
           if (
-            underlayRoutePath(bar) === underlayRoutePath(want) &&
-            bar !== want
+            underlayRoutePath(bar) === underlayRoutePath(stored) &&
+            target !== bar
           ) {
-            router.replace(want, { scroll: false });
+            router.replace(target, { scroll: false });
           }
         }
         setProfileHop(null);

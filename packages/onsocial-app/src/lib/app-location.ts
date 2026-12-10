@@ -51,6 +51,26 @@ export function underlayRoutePath(
 }
 
 /**
+ * URL to write when a place clears.
+ * Off the underlay route (the drop's `/collection/…`): the captured href.
+ * On that route with a live query: keep it (do not strip Discover `?q=`).
+ * On that route with an empty query: put the captured filters back.
+ */
+export function underlayClearTarget(
+  underlay: string,
+  livePathname: string,
+  liveSearch: string
+): string {
+  const stored = hrefAppLocation(underlay);
+  const route = underlayRoutePath(stored);
+  if (!route || livePathname !== route) return stored;
+  if (normalizedSearch(liveSearch)) {
+    return appLocationHref(livePathname, liveSearch);
+  }
+  return stored;
+}
+
+/**
  * True when `href` is already the App Router location.
  * `/market` is not `/market?creator=`. An exact match must not push again.
  */
