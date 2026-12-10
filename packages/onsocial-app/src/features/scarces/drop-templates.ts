@@ -33,7 +33,11 @@ export interface DropTemplate {
   /** Supply noun — plural and singular. */
   unit: string;
   unitSingular: string;
-  /** Rights presets applied on selection; null leaves the form untouched. */
+  /**
+   * Rights written when the kind changes.
+   * Null is Custom's blank slate (tradable, not renewable, no scan cap),
+   * not the previous kind's values.
+   */
   presets: {
     transferable: boolean;
     renewable: boolean;

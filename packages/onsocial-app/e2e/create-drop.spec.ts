@@ -919,7 +919,7 @@ test.describe('create drop', () => {
     ).toBeVisible();
   });
 
-  test('switching from tickets to custom keeps the scan count', async ({
+  test('switching from tickets to custom does not keep the scan count', async ({
     page,
   }) => {
     await openCreateDrop(page, '/drops/create?template=ticket');
@@ -928,21 +928,33 @@ test.describe('create drop', () => {
       .getByRole('textbox', { name: 'Check-ins' });
     await checks.fill('4');
     await checks.blur();
+    await page.getByRole('textbox', { name: 'Title' }).fill('Studio');
     await clickKindTab(page, 'Custom');
+    await expect(
+      page.getByRole('button', { name: 'Transferable: Yes' })
+    ).toBeVisible();
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await expect(
-      page.getByRole('button', { name: 'Renewable: Yes · 4 scans' })
+      page.getByRole('button', { name: 'Renewable: No' })
     ).toBeVisible();
-    await page
-      .getByRole('button', { name: 'Renewable: Yes · 4 scans' })
-      .click();
+    await page.getByRole('button', { name: 'Renewable: No' }).click();
     const renewals = page.getByRole('dialog', { name: 'Renewable' });
-    const kept = renewals.getByRole('textbox', { name: 'Check-ins' });
-    await expect(kept).toHaveValue('4');
-    await kept.fill('');
-    await kept.blur();
-    await expect(kept).toHaveValue('');
+    const cleared = renewals.getByRole('textbox', { name: 'Check-ins' });
+    await expect(cleared).toHaveValue('');
+    await cleared.fill('2');
+    await cleared.blur();
+    await expect(cleared).toHaveValue('2');
     await renewals.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Renewable: No · 2 scans' })
+    ).toBeVisible();
+    await page.getByRole('tab', { name: 'Custom', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Renewable: No · 2 scans' })
+    ).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(
+      'Studio'
+    );
     await clickKindTab(page, 'Tickets');
     await expect(
       page

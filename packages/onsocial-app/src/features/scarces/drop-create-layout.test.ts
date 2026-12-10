@@ -405,10 +405,15 @@ describe('pass check-ins', () => {
     expect(dropCreateDraftMaxRedeems('writing', '0')).toBe('');
   });
 
-  it('keeps a ticket scan count on custom and does not force the minimum', () => {
+  it('does not carry a previous scan count or rights onto custom', () => {
     const custom = { id: 'custom', kind: 'custom', presets: null };
-    expect(dropCreateMaxRedeemsAfterKind('1', custom)).toBe('1');
-    expect(dropCreateMaxRedeemsAfterKind('4', custom)).toBe('4');
+    expect(dropCreateMaxRedeemsAfterKind('1', custom)).toBe('');
+    expect(dropCreateMaxRedeemsAfterKind('4', custom)).toBe('');
+    expect(dropCreateRightsFromTemplate(custom)).toEqual({
+      transferable: true,
+      renewable: false,
+      maxRedeems: '',
+    });
     expect(dropCreateMaxRedeemsPayload('', false)).toBeNull();
     const ticket = {
       id: 'ticket',
@@ -417,7 +422,6 @@ describe('pass check-ins', () => {
     };
     expect(dropCreateMaxRedeemsAfterKind('', ticket)).toBe('1');
     expect(dropCreateMaxRedeemsAfterKind('8', ticket)).toBe('1');
-    expect(dropCreateRightsFromTemplate(custom).maxRedeems).toBe('');
   });
 });
 

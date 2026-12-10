@@ -993,21 +993,21 @@ export function CreateDropPanel({
   templateIdRef.current = templateId;
 
   const applyTemplatePresets = useCallback((next: DropTemplate) => {
-    // Custom keeps the current scan count. The pass minimum does not follow it.
-    setMaxRedeemsInput((current) =>
-      dropCreateMaxRedeemsAfterKind(current, next)
-    );
-    if (!next.presets) return;
     const rights = dropCreateRightsFromTemplate(next);
     setTransferable(rights.transferable);
     setRenewable(rights.renewable);
+    setMaxRedeemsInput((current) =>
+      dropCreateMaxRedeemsAfterKind(current, next)
+    );
     if (!rights.renewable) setAccessEnds('');
   }, []);
 
   const applyTemplate = useCallback(
     (next: DropTemplate) => {
       // Re-tap restores this kind's rights and leaves the work on the page.
+      // Custom has no presets, so a re-tap does not wipe what they typed.
       if (templateIdRef.current === next.id) {
+        if (!next.presets) return;
         applyTemplatePresets(next);
         if (next.id === 'ticket') setAccessEnds('');
         return;
@@ -1068,7 +1068,7 @@ export function CreateDropPanel({
     const next = dropTemplateFromQuery(templateQuery);
     if (!next) return;
     if (templateIdRef.current === next.id) {
-      applyTemplatePresets(next);
+      if (next.presets) applyTemplatePresets(next);
       return;
     }
     applyTemplate(next);

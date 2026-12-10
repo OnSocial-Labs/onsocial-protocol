@@ -495,7 +495,11 @@ export function dropCreateDraftMaxRedeems(
   return dropCreateMaxRedeemsDraft(raw);
 }
 
-/** Rights a template writes. Custom (`presets: null`) is not applied over the form. */
+/**
+ * Rights a kind change writes.
+ * Custom (`presets: null`) is a blank slate, so a previous scan count,
+ * transfer flag, or renewable flag does not carry over.
+ */
 export function dropCreateRightsFromTemplate(template: {
   id: string;
   kind: string | null;
@@ -518,15 +522,14 @@ export function dropCreateRightsFromTemplate(template: {
   };
 }
 
-/** First paint for `/drops/create`, including `?template=`. */
 /**
  * Scan count after a kind change.
- * Custom has no presets, so a ticket's count (at least 1) stays and is not
- * forced to the pass minimum. Clearing it on Custom is allowed.
+ * Custom has no presets, so the previous count is cleared.
  * Kinds with presets replace it, and pass presets commit at least 1.
+ * The previous count is an input only so a caller cannot merge it back in.
  */
 export function dropCreateMaxRedeemsAfterKind(
-  current: string,
+  _current: string,
   next: {
     id: string;
     kind: string | null;
@@ -537,10 +540,10 @@ export function dropCreateMaxRedeemsAfterKind(
     } | null;
   }
 ): string {
-  if (!next.presets) return current;
   return dropCreateRightsFromTemplate(next).maxRedeems;
 }
 
+/** First paint for `/drops/create`, including `?template=`. */
 export function dropCreateSeed(templateQuery: string): {
   templateId: DropTemplateId;
   transferable: boolean;
