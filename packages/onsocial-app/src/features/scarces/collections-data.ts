@@ -804,6 +804,33 @@ export function collectionStatusLabel(status: CollectionStatus): string {
   }
 }
 
+/** Tone class shared by the header chip and the product-line status. */
+export function collectionStatusTone(
+  status: CollectionStatus
+): 'is-live' | 'is-closed' | 'is-idle' {
+  if (status === 'live') return 'is-live';
+  if (status === 'sold_out' || status === 'ended' || status === 'cancelled') {
+    return 'is-closed';
+  }
+  return 'is-idle';
+}
+
+/** Catalog count: `12/100 minted`. */
+export function collectionMintedCountLabel(
+  minted: number,
+  total: number
+): string {
+  return `${minted}/${total} minted`;
+}
+
+/** Spoken count: `12 of 100 minted`. */
+export function collectionMintedCountAccessibleLabel(
+  minted: number,
+  total: number
+): string {
+  return `${minted} of ${total} minted`;
+}
+
 /** True when anyone can mint / purchase from the drop right now. */
 export function isCollectionMintable(status: CollectionStatus): boolean {
   return status === 'live';

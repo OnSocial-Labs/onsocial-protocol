@@ -248,7 +248,7 @@ describe('Drop place openers', () => {
     expect(vaultLeave).toContain('vaultLeave');
     expect(vaultLeave).toContain('finishVaultOrPush');
     expect(vaultLeave).toContain('setStack([])');
-    expect(vaultLeave).toContain("setUnderlayPath(null)");
+    expect(vaultLeave).toContain('setUnderlayPath(null)');
     // Drop above a keep-dock media face (reply drawer) must publish dock z —
     // posts already did; excluding `kind === 'drop'` left Mint under the sheet.
     expect(layer).not.toContain("top.kind !== 'drop'");
@@ -432,6 +432,41 @@ describe('Drop place openers', () => {
     expect(panel).toContain('isTicketKind');
     expect(panel).toContain('productStatus');
     expect(panel).not.toContain('showCollectiblesEarly');
+  });
+
+  it('keeps product-line status quieter than the header chip and says minted', () => {
+    const panel = src('features/scarces/collection-page-panel.tsx');
+    const css = src('app/globals.css');
+    const series = src('features/scarces/series-shop-row.tsx');
+    const drops = src('features/drops/drops-page-panel.tsx');
+    expect(panel).toContain('collectionMintedCountAccessibleLabel');
+    expect(panel).toContain('collection-commerce-supply-minted');
+    expect(panel).toContain('<RollingNumber value={view.minted} />');
+    expect(panel).toContain('<RollingNumber value={view.totalSupply} />');
+    expect(panel).not.toContain('{view.minted}/{view.totalSupply}');
+    expect(panel).toContain('collection-header-status');
+    expect(panel).toContain('ariaLabel="Shop this creator"');
+    expect(css).toMatch(
+      /\.os-app-screen-actions \.collection-header-status \{[^}]*font-weight:\s*600/
+    );
+    expect(css).not.toMatch(
+      /\.os-app-screen-actions \.collection-header-status \{[^}]*--os-identity-handle-weight/
+    );
+    expect(css).toMatch(
+      /\.collection-product-status\.is-live \{\s*color: var\(--protocol-green, rgb\(var\(--fg-rgb\) \/ 0\.85\)\);\s*font-weight: 650;/
+    );
+    expect(css).toMatch(
+      /\.collection-product-row \.collection-product-status\.is-live,\s*\.market-listing-meta \.collection-product-status\.is-live \{[^}]*font-weight:\s*var\(--os-identity-handle-weight\)/
+    );
+    expect(css).toMatch(
+      /\.collection-product-row \.collection-product-status\.is-live,\s*\.market-listing-meta \.collection-product-status\.is-live \{[^}]*color:\s*var\(--protocol-green/
+    );
+    expect(css).toMatch(
+      /\.collection-commerce-supply \{[^}]*white-space:\s*nowrap/
+    );
+    expect(series).toContain('collectionMintedCountLabel');
+    expect(series).toContain('collection-product-status');
+    expect(drops).toContain('collectionMintedCountAccessibleLabel');
   });
 
   it('cold skeleton paints the same commerce chassis as the settled face', () => {

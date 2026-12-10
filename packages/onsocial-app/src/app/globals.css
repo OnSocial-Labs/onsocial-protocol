@@ -2444,7 +2444,10 @@ button.market-listing-title-link {
  * Discover articles, and every other card slide-over.
  */
 .app-surface > .os-slide-over > .os-app-screen-column > .os-app-screen-header,
-.portfolio-frame > .os-slide-over > .os-app-screen-column > .os-app-screen-header,
+.portfolio-frame
+  > .os-slide-over
+  > .os-app-screen-column
+  > .os-app-screen-header,
 .frame > .os-slide-over > .os-app-screen-column > .os-app-screen-header {
   padding: calc(
       env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem) + 1px
@@ -2767,7 +2770,9 @@ button.market-listing-title-link {
 }
 
 .endorsement-focus-toolbar > .glass-sheet-icon-action .glass-sheet-close-icon,
-.endorsement-focus-toolbar > .glass-sheet-icon-action .glass-sheet-icon-action-glyph {
+.endorsement-focus-toolbar
+  > .glass-sheet-icon-action
+  .glass-sheet-icon-action-glyph {
   width: 1.05rem;
   height: 1.05rem;
 }
@@ -11108,7 +11113,10 @@ a.os-surface-row,
 
   .portfolio-about-link:hover,
   .portfolio-about-link:focus-visible {
-    color: var(--mood-accent, var(--mood-accent-chrome, rgb(var(--fg-rgb) / 0.88)));
+    color: var(
+      --mood-accent,
+      var(--mood-accent-chrome, rgb(var(--fg-rgb) / 0.88))
+    );
     text-decoration: none;
   }
 
@@ -16927,9 +16935,7 @@ a.os-surface-row,
     justify-content: flex-start;
     align-self: stretch;
     /* 16px field × post body leading — first-line avatar center is padding. */
-    --os-write-dock-line-height: calc(
-      16px * var(--os-post-body-leading, 1.5)
-    );
+    --os-write-dock-line-height: calc(16px * var(--os-post-body-leading, 1.5));
     --os-write-dock-compose-max-lines: 4;
     --os-write-dock-reply-max-lines: 3;
   }
@@ -17058,10 +17064,7 @@ a.os-surface-row,
     padding: 0 0.45rem 0 0;
     /* First line on avatar center — padding, not oversized leading. */
     padding-top: calc(
-      (
-          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
-        ) /
-        2
+      (var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)) / 2
     );
   }
 
@@ -17069,10 +17072,7 @@ a.os-surface-row,
     align-items: flex-start;
     padding: 0 0.55rem 0.4rem 0;
     padding-top: calc(
-      (
-          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
-        ) /
-        2
+      (var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)) / 2
     );
   }
 
@@ -17462,20 +17462,14 @@ a.os-surface-row,
     align-items: flex-start;
     padding: 0 0.55rem 0.3rem 0;
     padding-top: calc(
-      (
-          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
-        ) /
-        2
+      (var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)) / 2
     );
   }
 
   .os-write-dock.is-compose-open.is-expanded .os-write-dock-field {
     padding: 0 0.55rem 0.38rem 0;
     padding-top: calc(
-      (
-          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
-        ) /
-        2
+      (var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)) / 2
     );
   }
 
@@ -30183,6 +30177,32 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.7);
   }
 
+  /* Product line + series/hub meta. Thinner than the header chip.
+     Event “next” hints keep the bolder status rules above. */
+  .collection-product-row .collection-product-status,
+  .market-listing-meta .collection-product-status {
+    font-weight: var(--os-identity-handle-weight);
+    color: var(--os-surface-muted);
+  }
+
+  .collection-product-row .collection-product-status.is-live,
+  .market-listing-meta .collection-product-status.is-live {
+    font-weight: var(--os-identity-handle-weight);
+    color: var(--protocol-green, rgb(var(--fg-rgb) / 0.85));
+  }
+
+  .collection-product-row .collection-product-status.is-closed,
+  .market-listing-meta .collection-product-status.is-closed {
+    font-weight: var(--os-identity-handle-weight);
+    color: var(--os-surface-muted);
+  }
+
+  .collection-product-row .collection-product-status.is-idle,
+  .market-listing-meta .collection-product-status.is-idle {
+    font-weight: var(--os-identity-handle-weight);
+    color: var(--os-surface-muted-strong);
+  }
+
   /* Face “Updated” — same stamp as status chips; opens Drop facts. */
   button.collection-product-status.collection-event-updated {
     margin: 0;
@@ -30223,6 +30243,12 @@ a.os-surface-row,
   .collection-commerce-supply {
     font-weight: 650;
     color: var(--os-surface-emphasis);
+    /* Count + "minted" stay one unit so the word cannot wrap under the figures. */
+    white-space: nowrap;
+  }
+
+  .collection-commerce-supply-minted {
+    white-space: pre;
   }
 
   .collection-commerce-supply-figures {
@@ -33393,14 +33419,14 @@ a.os-surface-row,
     overflow: visible;
   }
 
-  .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
-      [data-keep-dock='true']
-    )
+  .os-slide-over.scarce-read-slide:not(
+      .has-face-transport
+    )[data-os-slide-over='true']:not([data-keep-dock='true'])
     .os-app-screen-footer,
   .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
-    .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
-      [data-keep-dock='true']
-    )
+    .os-slide-over.scarce-read-slide:not(
+      .has-face-transport
+    )[data-os-slide-over='true']:not([data-keep-dock='true'])
     .os-app-screen-footer {
     bottom: max(0.45rem, env(safe-area-inset-bottom, 0px));
   }
@@ -33432,12 +33458,16 @@ a.os-surface-row,
       var(--os-motion-ease-slide, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
-  .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+  .os-slide-over.scarce-read-slide:not(
+      .has-face-transport
+    )[data-os-slide-over='true']:not(
       [data-keep-dock='true']
     )[data-screen-footer='true']
     .os-app-screen-body,
   .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
-    .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+    .os-slide-over.scarce-read-slide:not(
+      .has-face-transport
+    )[data-os-slide-over='true']:not(
       [data-keep-dock='true']
     )[data-screen-footer='true']
     .os-app-screen-body {
@@ -33559,9 +33589,9 @@ a.os-surface-row,
     transition: bottom var(--os-motion-dock, 260ms) ease;
   }
 
-  .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
-      [data-keep-dock='true']
-    )
+  .os-slide-over.scarce-read-slide:not(
+      .has-face-transport
+    )[data-os-slide-over='true']:not([data-keep-dock='true'])
     .os-media-face-footer-glass,
   .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
     .scarce-read-slide:not(.has-face-transport):not([data-keep-dock='true'])
@@ -43303,7 +43333,9 @@ a.os-surface-row,
 }
 
 .os-dock-pill.portfolio-summon.is-writing
-  .portfolio-summon-account-column:has(.portfolio-summon-tighten-wrap.is-fan-open) {
+  .portfolio-summon-account-column:has(
+    .portfolio-summon-tighten-wrap.is-fan-open
+  ) {
   z-index: 5;
 }
 
@@ -43841,7 +43873,10 @@ body:has(.portfolio-summon-dock[data-mood='glass'])
     rgb(var(--bg-rgb) / 0.72) 0%,
     rgb(
         var(--bg-rgb) /
-          var(--glass-header-scrim-mid, var(--glass-sheet-header-mid-opacity, 0.52))
+          var(
+            --glass-header-scrim-mid,
+            var(--glass-sheet-header-mid-opacity, 0.52)
+          )
       )
       45%,
     transparent 100%
@@ -47725,9 +47760,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 }
 
 .guild-tags-editor .account-editor-tag-remove:hover > .mage-stroke-icon,
-.guild-tags-editor
-  .account-editor-tag-remove:focus-visible
-  > .mage-stroke-icon,
+.guild-tags-editor .account-editor-tag-remove:focus-visible > .mage-stroke-icon,
 .guild-tags-editor
   .account-editor-tag-remove:hover
   > .account-editor-tag-remove-icon,
@@ -47753,10 +47786,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   .account-editor-tag-remove:focus-visible
   > .account-editor-tag-remove-icon,
 .guild-field .guild-tags-editor .account-editor-tag-remove:hover > svg,
-.guild-field
-  .guild-tags-editor
-  .account-editor-tag-remove:focus-visible
-  > svg {
+.guild-field .guild-tags-editor .account-editor-tag-remove:focus-visible > svg {
   opacity: 0.72;
 }
 
