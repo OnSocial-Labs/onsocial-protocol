@@ -692,7 +692,7 @@ test.describe('collection drop page', () => {
       collectionPageRoot(page).locator('.collection-commerce-supply-minted')
     ).toHaveText('minted');
     await expect(
-      collectionPageRoot(page).locator('.collection-header-status')
+      page.locator('.os-app-screen-actions .collection-header-status')
     ).toHaveText('Live');
     await expect(
       collectionPageRoot(page).locator(
