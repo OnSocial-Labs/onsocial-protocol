@@ -197,6 +197,8 @@ message GroupUpdate {
   uint64 created_at = 30;
   int32 locked_member_count = 31;
   string locked_deposit = 32;
+  // Nanoseconds. proposal_created: voting deadline. path_permission_granted:
+  // grant expiry when set, otherwise 0. Core emits a decimal string.
   uint64 expires_at = 33;
   string tally_path = 34;
   string counter_path = 35;
@@ -276,7 +278,7 @@ message PermissionUpdate {
   string target_id = 9;           // grantee account (grant/revoke)
   string public_key = 10;         // key (grant_key/revoke_key)
   int32 level = 11;               // access level
-  uint64 expires_at = 12;         // expiration timestamp
+  uint64 expires_at = 12;         // grant expiry ns; 0 means none. Decimal string or number.
   string value = 13;              // value or null
   bool deleted = 14;              // true for revokes
   string derived_id = 15;         // derived from path

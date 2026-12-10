@@ -860,6 +860,9 @@ fn extract_group_update(
         created_at: get_u64(&data.extra, "created_at").unwrap_or(0),
         locked_member_count: get_i32(&data.extra, "locked_member_count").unwrap_or(0),
         locked_deposit: get_string(&data.extra, "locked_deposit").unwrap_or_default(),
+        // Same column, two meanings: `proposal_created` stores the voting
+        // deadline; `path_permission_granted` stores the grant expiry when
+        // the event includes one (otherwise 0, no grant expiry).
         expires_at: get_u64(&data.extra, "expires_at").unwrap_or(0),
         tally_path: get_string(&data.extra, "tally_path").unwrap_or_default(),
         counter_path: get_string(&data.extra, "counter_path").unwrap_or_default(),
@@ -1055,8 +1058,25 @@ fn get_bool(extra: &serde_json::Map<String, Value>, key: &str) -> Option<bool> {
     extra.get(key).and_then(|v| v.as_bool())
 }
 
+/// JSON number or a whole decimal string. Empty, signed, float, and overflow
+/// values are `None` so callers keep their existing `unwrap_or(0)` default.
 fn get_u64(extra: &serde_json::Map<String, Value>, key: &str) -> Option<u64> {
-    extra.get(key).and_then(|v| v.as_u64())
+    extra.get(key).and_then(json_u64_value)
+}
+
+fn json_u64_value(value: &Value) -> Option<u64> {
+    match value {
+        Value::Number(n) => n.as_u64(),
+        Value::String(s) => parse_decimal_u64(s),
+        _ => None,
+    }
+}
+
+fn parse_decimal_u64(raw: &str) -> Option<u64> {
+    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse().ok()
 }
 
 fn get_i32(extra: &serde_json::Map<String, Value>, key: &str) -> Option<i32> {

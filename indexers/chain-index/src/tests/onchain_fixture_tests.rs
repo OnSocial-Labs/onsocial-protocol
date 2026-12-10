@@ -224,6 +224,7 @@ fn onchain_core_group_update_vote_cast() {
     assert!(gu.approve);
     assert_eq!(gu.yes_votes, 1);
     assert_eq!(gu.no_votes, 0);
+    assert_eq!(gu.voted_at, 1_772_454_720_920_968_222);
 }
 
 #[test]
@@ -310,6 +311,7 @@ fn onchain_core_permission_update_grant() {
     assert_eq!(pu.target_id, "test02.onsocial.testnet");
     assert_eq!(pu.level, 1);
     assert_eq!(pu.permission_nonce, 1);
+    assert_eq!(pu.expires_at, 0);
 }
 
 // =============================================================================

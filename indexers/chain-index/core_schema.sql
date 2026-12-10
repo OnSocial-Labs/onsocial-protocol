@@ -118,6 +118,10 @@ CREATE TABLE IF NOT EXISTS group_updates (
   created_at BIGINT,
   locked_member_count INTEGER,
   locked_deposit TEXT,
+  -- Nanoseconds as BIGINT (signed max 9.22e18; current ns ~1.8e18 fits).
+  -- Mixed by operation: proposal_created is the voting deadline;
+  -- path_permission_granted is the grant expiry when the event sets one,
+  -- otherwise 0 (no grant expiry). Not a separate column.
   expires_at BIGINT,
   tally_path TEXT,
   counter_path TEXT,
@@ -181,6 +185,8 @@ CREATE TABLE IF NOT EXISTS permission_updates (
   target_id TEXT,
   public_key TEXT,
   level INTEGER,
+  -- Grant expiry in nanoseconds. 0 means the grant does not expire.
+  -- BIGINT signed max 9.22e18 holds current ns timestamps (~1.8e18).
   expires_at BIGINT,
   value TEXT,
   deleted BOOLEAN,
