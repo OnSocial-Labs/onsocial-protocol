@@ -7,7 +7,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { OsGestureSheet } from '@onsocial/ui';
+import { OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import { ProfileSupportForm } from '@/components/portfolio/profile-support-form';
 import {
   CommerceSheetFooter,
@@ -53,6 +53,7 @@ export function ProfileSupportSheet({
   const [footerState, setFooterState] =
     useState<CommerceSheetFooterState | null>(null);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const name = displayName(pageAccountId, profileName ?? undefined);
   const fetchedMood = usePageOwnerMood(pageAccountId, open || closing);
   const effectiveMood = mood ?? fetchedMood;

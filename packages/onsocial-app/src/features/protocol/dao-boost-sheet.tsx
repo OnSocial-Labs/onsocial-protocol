@@ -14,7 +14,11 @@ import {
   type FormEvent,
 } from 'react';
 import type { BoostLockPeriod } from '@onsocial/sdk/advanced';
-import { GlassSheet, osGestureSheetBodyClassName } from '@onsocial/ui';
+import {
+  GlassSheet,
+  osGestureSheetBodyClassName,
+  useScrollLock,
+} from '@onsocial/ui';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { SheetChromeHeader } from '@/components/panels/sheet-chrome-header';
@@ -131,6 +135,7 @@ export function DaoBoostSheet({
   const mood = moodPreview?.effectiveMood ?? null;
   // Governance / Treasury must not mount Propose Boost (fairness gate).
   const sheetOpen = open && !closing && daoBoostProposeAllowed(daoAccountId);
+  useScrollLock(open || closing);
   const { keyboardStyle, keyboardOpen } = useCommerceSheetKeyboard(sheetOpen);
   const panelStyle = useMemo((): CSSProperties | undefined => {
     const moodStyle = mood

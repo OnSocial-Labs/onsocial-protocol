@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
-import { Divider, OsHugSheet, ProtocolMotionArrow } from '@onsocial/ui';
+import {
+  Divider,
+  OsHugSheet,
+  ProtocolMotionArrow,
+  useScrollLock,
+} from '@onsocial/ui';
 import { SheetFactCopy, SheetFactRow, SheetFactSection } from '@onsocial/ui';
 import { formatMarketRelativeTime } from '@/features/market/market-listings';
 import { supplyUnitForMediumKind } from '@/features/scarces/drop-templates';
@@ -22,9 +27,7 @@ import {
   collectionShouldShowAccessEnds,
 } from '@/features/scarces/access-ends-facts';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
-import {
-  DropPlaceLink,
-} from '@/features/scarces/drop-place-open';
+import { DropPlaceLink } from '@/features/scarces/drop-place-open';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
 import {
   ACTIVE_NEAR_EXPLORER_URL,
@@ -146,6 +149,7 @@ export function ScarceListingFactsSheet({
   const [nowMs] = useState(() => Date.now());
   const { moodId, style: moodStyle } = useViewerDockMood();
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   const requestClose = useCallback(() => {
     if (closing) return;

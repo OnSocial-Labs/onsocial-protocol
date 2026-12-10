@@ -10,6 +10,7 @@ import {
   ShieldCheckIcon,
   UserPlusFillIcon,
   UserPlusIcon,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   SheetFactCopy,
@@ -74,6 +75,7 @@ export function HubFactsSheet({
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const ownerProfiles = usePostAuthorProfiles(open ? [app.ownerId] : []);
   const ownerProfile = ownerProfiles[app.ownerId];
   const ownerLabel = collectionCreatorNameLine(
@@ -280,6 +282,7 @@ export function HubCreatorsSheet({
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [addMenuClosing, setAddMenuClosing] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const roster = useHubRoster(app, open);
   const profiles = usePostAuthorProfiles(
     open ? roster.map((row) => row.accountId) : []
@@ -345,9 +348,7 @@ export function HubCreatorsSheet({
         id: 'creator',
         label: 'Add creator',
         description: 'Can publish drops here',
-        leading: (
-          <UserPlusIcon className="os-action-drawer-icon" aria-hidden />
-        ),
+        leading: <UserPlusIcon className="os-action-drawer-icon" aria-hidden />,
         onSelect: () => openAdd('creator'),
       });
     }

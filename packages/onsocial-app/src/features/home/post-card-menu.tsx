@@ -17,6 +17,7 @@ import {
   VolumeMuteIcon,
   VolumeUpIcon,
   replaceSheet,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   ActionDrawer,
@@ -117,6 +118,7 @@ export const PostCardMenu = memo(function PostCardMenu({
   const [closing, setClosing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const isOpen = open && !closing;
+  useScrollLock(open || closing);
   const menuDrawer = useSheetMounted(isOpen);
   const blockDrawer = useSheetMounted(confirmBlock);
   const muteDrawer = useSheetMounted(confirmMute);

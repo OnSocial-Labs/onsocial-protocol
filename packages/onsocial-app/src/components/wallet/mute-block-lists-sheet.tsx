@@ -8,6 +8,7 @@ import {
   UserCheckIcon,
   UserIcon,
   VolumeUpIcon,
+  useScrollLock,
 } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import {
@@ -18,10 +19,7 @@ import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-c
 import { useViewerBlock } from '@/hooks/use-viewer-block';
 import { useViewerMute } from '@/hooks/use-viewer-mute';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
-import {
-  BLOCK_LIST_HINT,
-  MUTE_LIST_HINT,
-} from '@/lib/block-confirm-copy';
+import { BLOCK_LIST_HINT, MUTE_LIST_HINT } from '@/lib/block-confirm-copy';
 import { displayName, fallbackLabel } from '@/lib/profile-display';
 import { portfolioPath } from '@/lib/overlay-routes';
 import { SHEET_Z } from '@/lib/sheet-z';
@@ -65,6 +63,7 @@ export function MuteBlockListsSheet({
   const [rowMenuAccountId, setRowMenuAccountId] = useState<string | null>(null);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const handleClose = useCallback(() => {
     setClosing(true);
   }, []);
@@ -181,10 +180,7 @@ export function MuteBlockListsSheet({
   ]);
 
   const rowMenuLabel = rowMenuAccountId
-    ? displayName(
-        rowMenuAccountId,
-        profiles[rowMenuAccountId]?.displayName
-      )
+    ? displayName(rowMenuAccountId, profiles[rowMenuAccountId]?.displayName)
     : 'Account';
 
   return (

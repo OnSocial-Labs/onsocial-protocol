@@ -2,7 +2,7 @@
 
 import { useCallback, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { OsHugSheet, SheetCloseButton } from '@onsocial/ui';
+import { OsHugSheet, SheetCloseButton, useScrollLock } from '@onsocial/ui';
 import { ReputationBreakdownFacts } from '@/features/leaderboard/reputation-breakdown-facts';
 import { portfolioPath } from '@/lib/overlay-routes';
 import type { ProfileReputation } from '@/lib/profile-signals';
@@ -37,6 +37,7 @@ export function ReputationFactsSheet({
 }) {
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   const requestClose = useCallback(() => {
     setClosing(true);

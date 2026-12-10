@@ -8,6 +8,7 @@ import {
   OsSheetActions,
   OsSheetFooter,
   useDiscardConfirm,
+  useScrollLock,
 } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -108,6 +109,7 @@ export function GuildRoomsSheet({
   snapshotRef.current = snapshot;
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   if (open !== wasOpen) {
     setWasOpen(open);

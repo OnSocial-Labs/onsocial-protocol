@@ -1,7 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useId, useState } from 'react';
-import { OsHugSheet, osFieldBorderedClassName } from '@onsocial/ui';
+import {
+  OsHugSheet,
+  osFieldBorderedClassName,
+  useScrollLock,
+} from '@onsocial/ui';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -46,6 +50,7 @@ export function HubPublishAccessSheet({
   const [refreshKey, setRefreshKey] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   useEffect(() => {
     if (!open) {

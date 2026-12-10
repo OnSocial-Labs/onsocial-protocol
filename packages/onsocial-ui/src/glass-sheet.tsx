@@ -18,6 +18,7 @@ import {
 import { createPortal } from 'react-dom';
 import { cn } from './cn.js';
 import { useKeyboardDrawerFrame } from './keyboard-drawer-frame.js';
+import { useScrollLock } from './use-scroll-lock.js';
 import {
   SHEET_DRAG_ACTIVATION_PX,
   sheetPullPointerCanDrag,
@@ -546,6 +547,12 @@ export interface GlassSheetProps {
    * (`data-keep-dock` — opt out of overlay dock tuck).
    */
   keepDock?: boolean;
+  /**
+   * Block the page scroller while open. Default true.
+   * Parked post threads pass false so the screen in front can still scroll.
+   * Band sheets never lock — they fill a host instead of covering the page.
+   */
+  lockScroll?: boolean;
 }
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
@@ -1324,11 +1331,15 @@ export function GlassSheet({
   portalContainer,
   surface = 'glass',
   keepDock = false,
+  lockScroll = true,
   moodStyle,
   grip,
 }: GlassSheetProps) {
   const opaquePage = surface === 'page';
   const band = sizing === 'band';
+  // One count per open sheet. A nested close only drops its own count, so a
+  // parent sheet (or an exit hold of `open || closing`) stays locked.
+  useScrollLock(open && lockScroll && !band);
   const rootRef = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboardDrawerFrame(
     open && sizing !== 'band',

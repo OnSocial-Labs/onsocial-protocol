@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useState, type CSSProperties } from 'react';
-import { OsHugSheet } from '@onsocial/ui';
+import { OsHugSheet, useScrollLock } from '@onsocial/ui';
 import { AppSocialSwapForm } from '@/components/wallet/app-social-swap-form';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -24,6 +24,7 @@ export function AppSocialSwapSheet({
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   if (open !== wasOpen) {
     setWasOpen(open);

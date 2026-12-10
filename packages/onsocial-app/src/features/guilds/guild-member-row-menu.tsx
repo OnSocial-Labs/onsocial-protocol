@@ -13,6 +13,7 @@ import {
   UserCrossIcon,
   UserIcon,
   UserMinusIcon,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   ActionDrawer,
@@ -176,6 +177,7 @@ export function GuildMemberRowMenu({
   const [copyError, setCopyError] = useState<string | null>(null);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const actions =
     listMode === 'banned'
       ? guildBannedMemberRowActions(member.memberId, manageContext)

@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
-import { Divider, OsHugSheet, ProtocolMotionArrow } from '@onsocial/ui';
+import {
+  Divider,
+  OsHugSheet,
+  ProtocolMotionArrow,
+  useScrollLock,
+} from '@onsocial/ui';
 import { SheetFactCopy, SheetFactRow, SheetFactSection } from '@onsocial/ui';
 import { heldEditionPlural } from '@/features/collectibles/held-editions';
 import {
@@ -120,6 +125,7 @@ export function CollectionFactsSheet({
 }) {
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   const requestClose = useCallback(() => {
     if (closing) return;

@@ -8,7 +8,7 @@ import {
   type CSSProperties,
 } from 'react';
 import type { PostRow } from '@onsocial/sdk';
-import { OsGestureSheet } from '@onsocial/ui';
+import { OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import {
   PostAmplifyForm,
   type PostAmplifySuccessDetail,
@@ -42,6 +42,7 @@ export function PostAmplifySheet({
   const [formKey, setFormKey] = useState(0);
   const [wasOpen, setWasOpen] = useState(open);
   const sheetOpen = open && !closing && post != null;
+  useScrollLock(open || closing);
   const subject = post ? amplifyWorkTitle(post.value, workTitle) : '';
   const authorMood = usePageOwnerMood(
     post?.accountId,

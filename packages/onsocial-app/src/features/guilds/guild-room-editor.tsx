@@ -10,6 +10,7 @@ import {
   osFieldBorderedClassName,
   useDiscardConfirm,
   type ChoiceOption,
+  useScrollLock,
 } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import {
@@ -197,6 +198,7 @@ export function GuildFeedAddRoomSheet({
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const namedDraft = Boolean(title.trim());
   const policyDraft = postPolicy !== 'members';
   const {

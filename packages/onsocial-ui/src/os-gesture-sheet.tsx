@@ -11,7 +11,6 @@ import {
   GestureSheetHeader,
   type GestureSheetSignal,
 } from './gesture-sheet-header.js';
-import { useScrollLock } from './use-scroll-lock.js';
 import { osHugSheetBodyClassName } from './os-choice-tokens.js';
 import { cn } from './cn.js';
 
@@ -101,8 +100,6 @@ export function OsGestureSheet({
 }: OsGestureSheetProps) {
   const generatedTitleId = useId();
   const titleId = titleIdProp ?? generatedTitleId;
-
-  useScrollLock(open);
 
   return (
     <GlassSheet

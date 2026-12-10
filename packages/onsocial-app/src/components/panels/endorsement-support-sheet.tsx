@@ -7,7 +7,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { OsGestureSheet } from '@onsocial/ui';
+import { OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import { EndorsementSupportForm } from '@/components/panels/endorsement-support-form';
 import {
   CommerceSheetFooter,
@@ -60,6 +60,7 @@ export function EndorsementSupportSheet({
   const [footerState, setFooterState] =
     useState<CommerceSheetFooterState | null>(null);
   const sheetOpen = open && !closing && Boolean(target);
+  useScrollLock(open || closing);
   const recipientAccountId = target?.recipientAccountId ?? '';
   const name = displayName(
     recipientAccountId,
@@ -121,7 +122,9 @@ export function EndorsementSupportSheet({
       onClosed={handleSheetClosed}
       verb="Support endorsement"
       titleLabel={
-        recipientAccountId ? `Support endorsement ${name}` : 'Support endorsement'
+        recipientAccountId
+          ? `Support endorsement ${name}`
+          : 'Support endorsement'
       }
       signal="reputation"
       whisper={whisper}

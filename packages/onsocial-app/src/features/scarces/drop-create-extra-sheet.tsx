@@ -6,6 +6,7 @@ import {
   OsSheetAction,
   OsSheetActions,
   OsSheetFooter,
+  useScrollLock,
 } from '@onsocial/ui';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -31,6 +32,7 @@ export function DropCreateExtraSheet({
   const [openEpoch, setOpenEpoch] = useState(0);
   const closeEpoch = useRef(0);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   if (sheetId !== seenSheetId) {
     setSeenSheetId(sheetId);

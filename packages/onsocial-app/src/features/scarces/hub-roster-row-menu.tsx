@@ -10,6 +10,7 @@ import {
   ShieldCheckIcon,
   UserMinusIcon,
   UserPlusIcon,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   ActionDrawer,
@@ -90,6 +91,7 @@ export function HubRosterRowMenu({
   const proposingAsDao = Boolean(daoPropose);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const actions = hubRosterRowActions(row, manageContext);
   const handle = fallbackLabel(row.accountId);
   const spoken = displayName(row.accountId, memberLabel);

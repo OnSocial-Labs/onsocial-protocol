@@ -6,6 +6,7 @@ import {
   SheetFactCopy,
   SheetFactRow,
   SheetFactSection,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   collectionStatusLabel,
@@ -90,6 +91,7 @@ export function TicketDoorEventSheet({
 }) {
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const [doorLogOpen, setDoorLogOpen] = useState(false);
 
   const requestClose = useCallback(() => {

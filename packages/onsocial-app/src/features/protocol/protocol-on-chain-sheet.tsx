@@ -7,6 +7,7 @@ import {
   ProtocolMotionArrow,
   SheetFactRow,
   SheetFactSection,
+  useScrollLock,
 } from '@onsocial/ui';
 import { deriveProtocolProposalView } from '@/features/protocol/protocol-card-view';
 import { formatProtocolDaoProposalForRawDisplay } from '@/features/protocol/protocol-proposal-raw-display';
@@ -29,6 +30,7 @@ export function ProtocolOnChainSheet({
 }) {
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   const requestClose = useCallback(() => {
     if (closing) return;

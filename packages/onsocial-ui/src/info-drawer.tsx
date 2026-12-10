@@ -5,6 +5,7 @@ import { OsSheetAction } from './os-sheet-action.js';
 import { OsSheetActions } from './os-sheet-actions.js';
 import { OsSheetFooter } from './os-sheet-footer.js';
 import { OsHugSheet } from './os-hug-sheet.js';
+import { useScrollLock } from './use-scroll-lock.js';
 
 export interface InfoDrawerProps {
   open: boolean;
@@ -29,6 +30,7 @@ export function InfoDrawer({
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   if (open !== wasOpen) {
     setWasOpen(open);

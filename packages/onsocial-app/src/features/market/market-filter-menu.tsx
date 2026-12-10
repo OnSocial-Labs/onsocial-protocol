@@ -7,6 +7,7 @@ import {
   osFloatingPanelTriggerClassName,
   osFloatingPanelTriggerLabelClassName,
   osFloatingPanelTriggerMetaClassName,
+  useScrollLock,
 } from '@onsocial/ui';
 import { ActionDrawer } from '@/components/ui/action-drawer';
 import { OsChipRail } from '@/components/os/os-chip-rail';
@@ -143,6 +144,7 @@ export function MarketFilterMenu({
   const openEpoch = useRef(0);
   const closeEpoch = useRef(0);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const creatorLabel =
     selectedCreator &&
     (vaultCreators.find((entry) => entry.id === selectedCreator)?.label ??

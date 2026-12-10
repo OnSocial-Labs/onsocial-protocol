@@ -7,7 +7,6 @@ import {
   type GlassSheetPresentation,
   type GlassSheetSurface,
 } from './glass-sheet.js';
-import { useScrollLock } from './use-scroll-lock.js';
 
 /** Full-bleed phone-page panel (hosted clips to OS card radius). */
 export const osPageSheetPanelClassName = 'os-page-sheet-panel';
@@ -91,8 +90,6 @@ export function OsPageSheet({
   lockScroll = true,
   deferEnter = false,
 }: OsPageSheetProps) {
-  useScrollLock(open && lockScroll);
-
   const mergedPanelStyle =
     moodStyle || panelStyle
       ? ({ ...moodStyle, ...panelStyle } as CSSProperties)
@@ -118,6 +115,7 @@ export function OsPageSheet({
       panelClassName={cn(osPageSheetPanelClassName, panelClassName)}
       rootClassName={rootClassName}
       keepDock={keepDock}
+      lockScroll={lockScroll}
       deferEnter={deferEnter}
       {...(mergedPanelStyle ? { panelStyle: mergedPanelStyle } : {})}
       {...(moodStyle ? { moodStyle } : {})}

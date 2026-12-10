@@ -2,11 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { GroupMemberRow } from '@onsocial/sdk';
-import { CheckIcon, Divider, OsHugSheet } from '@onsocial/ui';
-import {
-  OsSheetAction,
-  OsSheetActions,
-} from '@onsocial/ui';
+import { CheckIcon, Divider, OsHugSheet, useScrollLock } from '@onsocial/ui';
+import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { standingIdentityLabel } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -71,6 +68,7 @@ export function GuildSpaceWritersSheet({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
 
   if (open !== wasOpen) {
     setWasOpen(open);

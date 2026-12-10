@@ -171,3 +171,55 @@ describe('phone sheet overflow lock', () => {
     expectOriginal();
   });
 });
+
+describe('desktop sheet overflow lock', () => {
+  let view: Root;
+  let host: HTMLDivElement;
+  let screen: HTMLDivElement;
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+        addListener() {},
+        removeListener() {},
+        dispatchEvent() {
+          return false;
+        },
+        onchange: null,
+      }))
+    );
+    document.documentElement.style.overflow = '';
+    screen = document.createElement('div');
+    screen.className = 'os-app-screen-body';
+    screen.style.overflow = 'auto';
+    document.body.append(screen);
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    view = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => {
+      view.unmount();
+    });
+    host.remove();
+    document.body.replaceChildren();
+    document.documentElement.style.overflow = '';
+    vi.unstubAllGlobals();
+  });
+
+  it('does not set overflow hidden above 767px', () => {
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    act(() => {
+      view.render(<SheetLock active root={root} />);
+    });
+    expect(screen.style.overflow).toBe('auto');
+    expect(document.documentElement.style.overflow).toBe('');
+  });
+});

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useId, useState } from 'react';
-import { OsGestureSheet } from '@onsocial/ui';
+import { OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import {
   CommerceSheetFooter,
   commerceFooterStatesEqual,
@@ -56,6 +56,7 @@ export function ScarceOfferSheet({
     useState<CommerceSheetFooterState | null>(null);
   const ownerId = listing?.ownerId ?? '';
   const sheetOpen = open && !closing && listing != null && Boolean(ownerId);
+  useScrollLock(open || closing);
   const { panelStyle, keyboardOpen, moodId } =
     useCommerceSheetKeyboard(sheetOpen);
   const name = ownerId

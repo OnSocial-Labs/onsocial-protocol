@@ -1,6 +1,6 @@
 'use client';
 
-import { Divider, GlassSheet, SheetHeader, useScrollLock } from '@onsocial/ui';
+import { Divider, GlassSheet, SheetHeader } from '@onsocial/ui';
 import {
   useRef,
   useState,
@@ -151,8 +151,6 @@ export function PortfolioCustomize({
         }
       : {}),
   } as CSSProperties;
-
-  useScrollLock(open);
 
   const openCustomizeSheet = useCallback(() => {
     setDraftSignatureHue(savedSignatureHue);

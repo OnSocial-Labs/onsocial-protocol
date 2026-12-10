@@ -21,6 +21,7 @@ import {
   OsHugSheet,
   OsSheetAction,
   OsSheetActions,
+  useScrollLock,
 } from '@onsocial/ui';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -1269,6 +1270,7 @@ export function DropSaleWindowSheet({
 
   const showSheet = activeSession != null && (open || closing);
   const sheetOpen = Boolean(open && !closing && activeSession);
+  useScrollLock(open || closing);
 
   const requestClose = useCallback(() => {
     if (closing) return;

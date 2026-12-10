@@ -7,6 +7,7 @@ import {
   OsSheetAction,
   OsSheetActions,
   type GlassSheetPresentation,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   ProfileAccountSearchPicks,
@@ -87,6 +88,7 @@ export function ProfileInviteHugSheet({
   const [picked, setPicked] = useState<ProfileInviteAccount | null>(null);
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const normalizedTo = normalizeNearAccountId(transferTo);
   const isSelf =
     Boolean(viewerAccountId) &&

@@ -14,6 +14,7 @@ import {
   OsSheetActions,
   OsSurfaceRow,
   OsSurfaceRowList,
+  useScrollLock,
 } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -93,6 +94,7 @@ export function AppThankTokenSheet({
   const [error, setError] = useState<string | null>(null);
 
   const sheetOpen = open && !closing && Boolean(token);
+  useScrollLock(open || closing);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {

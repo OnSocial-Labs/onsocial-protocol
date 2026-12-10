@@ -9,6 +9,7 @@ import {
   SheetFactCopy,
   SheetFactRow,
   SheetFactSection,
+  useScrollLock,
 } from '@onsocial/ui';
 import {
   accessEndsScheduleFacts,
@@ -58,6 +59,7 @@ export function ScarceAboutSheet({
   const [nowMs] = useState(() => Date.now());
   const { moodId, style: moodStyle } = useViewerDockMood();
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const trimmed = body.trim();
   const headerTitle = title?.trim() || 'About';
   const schedule = ticketEventScheduleFacts(

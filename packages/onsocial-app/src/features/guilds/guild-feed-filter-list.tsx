@@ -6,12 +6,9 @@ import {
   OsHugSheet,
   PlusIcon,
   ProtocolMotionArrow,
+  useScrollLock,
 } from '@onsocial/ui';
-import {
-  SheetFactCount,
-  SheetFactRow,
-  SheetFactSection,
-} from '@onsocial/ui';
+import { SheetFactCount, SheetFactRow, SheetFactSection } from '@onsocial/ui';
 import {
   GUILD_SPACE_KIND_OPTIONS,
   canPostToGuildSpace,
@@ -80,6 +77,7 @@ function GuildRoomFactsSheet({
   const [writersDisplay, setWritersDisplay] =
     useState<GuildSpaceWritersShareDisplay>({ kind: 'loading' });
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const canShare = canPostToGuildSpace(space, viewer);
   const canViewWriters =
     Boolean(onOpenWriters) && space.postPolicy === 'allowlist';
@@ -172,10 +170,7 @@ function GuildRoomFactsSheet({
               )
             }
           />
-          <SheetFactRow
-            label="Rule"
-            value={postPolicyHint(space.postPolicy)}
-          />
+          <SheetFactRow label="Rule" value={postPolicyHint(space.postPolicy)} />
           {viewer.isMember ? (
             <SheetFactRow
               label="You"
@@ -185,10 +180,7 @@ function GuildRoomFactsSheet({
         </SheetFactSection>
 
         <SheetFactSection title="Details">
-          <SheetFactRow
-            label="Type"
-            value={spaceKindLabel(space.kind)}
-          />
+          <SheetFactRow label="Type" value={spaceKindLabel(space.kind)} />
           <SheetFactRow
             label="Who sees this"
             value={audienceLabel(space.audience)}

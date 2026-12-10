@@ -15,6 +15,7 @@ import {
   OsSurfaceRow,
   OsSurfaceRowList,
   TokenIcon,
+  useScrollLock,
 } from '@onsocial/ui';
 import { AppThankTokenSheet } from '@/features/tokens/app-thank-token-sheet';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -70,6 +71,7 @@ export function AppManageTokenSheet({
   const iconInputRef = useRef<HTMLInputElement>(null);
 
   const sheetOpen = open && !closing && Boolean(token);
+  useScrollLock(open || closing);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {

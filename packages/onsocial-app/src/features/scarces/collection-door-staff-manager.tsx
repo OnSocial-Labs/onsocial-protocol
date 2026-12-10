@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MultiplyIcon, OsHugSheet } from '@onsocial/ui';
+import { MultiplyIcon, OsHugSheet, useScrollLock } from '@onsocial/ui';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { ProfileAccountMultiAddField } from '@/components/profile/profile-account-multi-add-field';
@@ -106,6 +106,7 @@ export function CollectionDoorStaffManager({
   }
 
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const isCreator =
     Boolean(accountId) && accountIdsEqual(accountId!, creatorId);
 

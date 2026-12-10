@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import Link from 'next/link';
-import { Divider, OsHugSheet } from '@onsocial/ui';
+import { Divider, OsHugSheet, useScrollLock } from '@onsocial/ui';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { EndorsementListSkeleton } from '@/components/panels/endorsement-list-row';
@@ -35,6 +35,7 @@ export function EndorsementSupportersSheet({
 }: EndorsementSupportersSheetProps) {
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing && Boolean(endorsementId);
+  useScrollLock(open || closing);
   const { supporters, error } = useEndorsementSupporters(endorsementId, {
     enabled: open && Boolean(endorsementId),
     refreshKey,
@@ -68,47 +69,47 @@ export function EndorsementSupportersSheet({
         <EndorsementListSkeleton rows={3} />
       ) : (
         <OsPageBodyAppear>
-      {error ? (
-        <p className="endorsement-supporters-empty">{error}</p>
-      ) : supporters.length === 0 ? (
-        <p className="endorsement-supporters-empty">No supporters yet.</p>
-      ) : (
-        <div className="standing-list endorsement-supporters-list">
-          {supporters.map((row, index) => {
-            const time = formatEndorsementTime({
-              blockTimestamp: row.latestSupportAt ?? 0,
-              since: 0,
-            });
-            const amount = formatSocialCompact(row.totalAmountYocto);
-            return (
-              <div key={row.accountId}>
-                {index > 0 ? <Divider variant="item" /> : null}
-                <div className="standing-row endorsement-supporter-row">
-                  <Link
-                    href={portfolioPath(row.accountId)}
-                    className="standing-row-main"
-                    scroll={false}
-                  >
-                    <StandingIdentity
-                      accountId={row.accountId}
-                      profileName={row.name}
-                      avatarUrl={row.avatarUrl}
-                    />
-                  </Link>
-                  <div className="standing-row-aside">
-                    {time ? (
-                      <span className="standing-row-time">{time}</span>
-                    ) : null}
-                    <span className="endorsement-supporters-amount">
-                      {amount} SOCIAL
-                    </span>
+          {error ? (
+            <p className="endorsement-supporters-empty">{error}</p>
+          ) : supporters.length === 0 ? (
+            <p className="endorsement-supporters-empty">No supporters yet.</p>
+          ) : (
+            <div className="standing-list endorsement-supporters-list">
+              {supporters.map((row, index) => {
+                const time = formatEndorsementTime({
+                  blockTimestamp: row.latestSupportAt ?? 0,
+                  since: 0,
+                });
+                const amount = formatSocialCompact(row.totalAmountYocto);
+                return (
+                  <div key={row.accountId}>
+                    {index > 0 ? <Divider variant="item" /> : null}
+                    <div className="standing-row endorsement-supporter-row">
+                      <Link
+                        href={portfolioPath(row.accountId)}
+                        className="standing-row-main"
+                        scroll={false}
+                      >
+                        <StandingIdentity
+                          accountId={row.accountId}
+                          profileName={row.name}
+                          avatarUrl={row.avatarUrl}
+                        />
+                      </Link>
+                      <div className="standing-row-aside">
+                        {time ? (
+                          <span className="standing-row-time">{time}</span>
+                        ) : null}
+                        <span className="endorsement-supporters-amount">
+                          {amount} SOCIAL
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                );
+              })}
+            </div>
+          )}
         </OsPageBodyAppear>
       )}
     </OsHugSheet>

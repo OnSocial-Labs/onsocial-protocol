@@ -31,6 +31,7 @@ import {
   OsPageSheet,
   SheetBackButton,
   osIconActionGlyphClassName,
+  useScrollLock,
 } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { OsAppScreen } from '@/components/app/os-app-screen';
@@ -866,6 +867,7 @@ export function LeaderboardSheet({
     useState<LeaderboardTrack>(initialTrack);
   const track = trackProp ?? internalTrack;
   const sheetOpen = open && !closing;
+  useScrollLock(open || closing);
   const { moodId: fetchedMoodId, style: fetchedMoodStyle } =
     useViewerWalletMoodVars(
       viewerAccountId ?? '',
@@ -1307,9 +1309,7 @@ export function LeaderboardSheet({
           dockBackHidden
           onDockBack={requestClose}
           backFallbackHref={APP_HOME_PATH}
-          leading={
-            <SheetBackButton onClick={requestClose} ariaLabel="Back" />
-          }
+          leading={<SheetBackButton onClick={requestClose} ariaLabel="Back" />}
           heading={
             <h1 id={titleId} className="os-app-screen-title">
               Leaderboard
