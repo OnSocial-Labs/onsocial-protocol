@@ -112,22 +112,27 @@ jobs:
           # ubuntu-26.04 image 20261207.23.1 on AWS can boot with an empty
           # /etc/apt/sources.list.d/ubuntu.sources (actions/runner-images#15501).
           # apt-get update then reads only packages.microsoft.com, so
-          # `playwright install --with-deps` cannot see resolute packages,
+          # `playwright install --with-deps` cannot see Ubuntu packages,
           # including libwoff1 (universe), which ships libwoff2dec.so.1.0.2.
           # Playwright 1.61+ already lists that package name for ubuntu 26.04.
           sources=/etc/apt/sources.list.d/ubuntu.sources
           if [ ! -s "$sources" ]; then
-            echo "ubuntu.sources is empty; writing the resolute archive"
-            sudo tee "$sources" >/dev/null <<'EOF'
+            codename=$(. /etc/os-release && printf '%s' "$VERSION_CODENAME")
+            if [ -z "$codename" ]; then
+              echo "/etc/os-release has no VERSION_CODENAME"
+              exit 1
+            fi
+            echo "ubuntu.sources is empty; writing the ${codename} archive"
+            sudo tee "$sources" >/dev/null <<EOF
           Types: deb
           URIs: http://archive.ubuntu.com/ubuntu/
-          Suites: resolute resolute-updates resolute-backports
+          Suites: ${codename} ${codename}-updates ${codename}-backports
           Components: main universe restricted multiverse
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 
           Types: deb
           URIs: http://security.ubuntu.com/ubuntu/
-          Suites: resolute-security
+          Suites: ${codename}-security
           Components: main universe restricted multiverse
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
           EOF
@@ -146,14 +151,34 @@ jobs:
             echo "playwright install --with-deps failed (attempt ${attempt}); retrying…"
             sleep $((attempt * 5))
           done
-          mini=$(find "${HOME}/.cache/ms-playwright" -type f -name MiniBrowser -path '*/webkit-*/*' -print -quit)
-          if [ -z "$mini" ]; then
-            echo "WebKit MiniBrowser was not installed"
+          # minibrowser-wpe/MiniBrowser is the shell wrapper. webkit-2311 sets
+          # LD_LIBRARY_PATH to ${MYDIR}/lib:${MYDIR}/sys/lib and execs bin/MiniBrowser.
+          # libGLESv2 and libx264 are dlopen-only, so ldd does not list them.
+          wpe=$(find "${HOME}/.cache/ms-playwright" -type d -name minibrowser-wpe -path '*/webkit-*/*' -print -quit)
+          mini="${wpe}/bin/MiniBrowser"
+          if [ -z "$wpe" ] || [ ! -x "$mini" ] || [ ! -d "${wpe}/lib" ] || [ ! -d "${wpe}/sys/lib" ]; then
+            echo "WebKit ELF is missing or not executable: ${mini}"
             exit 1
           fi
-          echo "ldd $mini"
-          if ldd "$mini" | grep 'not found'; then
+          export LD_LIBRARY_PATH="${wpe}/lib:${wpe}/sys/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          echo "ldd ${mini}"
+          ldd_status=0
+          ldd_out=$(ldd "$mini" 2>&1) || ldd_status=$?
+          printf '%s\n' "$ldd_out"
+          if [ "$ldd_status" -ne 0 ]; then
+            echo "ldd exited ${ldd_status}"
+            exit 1
+          fi
+          if printf '%s\n' "$ldd_out" | grep -E '=>.*not found'; then
             echo "WebKit is missing system libraries"
+            exit 1
+          fi
+          if ! printf '%s\n' "$ldd_out" | grep -q 'libWPEWebKit.*=> /'; then
+            echo "libWPEWebKit was not resolved"
+            exit 1
+          fi
+          if ! printf '%s\n' "$ldd_out" | grep -F 'libwoff2dec.so.1.0.2 => /'; then
+            echo "libwoff2dec.so.1.0.2 was not resolved"
             exit 1
           fi
 
