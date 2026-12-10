@@ -9,6 +9,8 @@ export interface GuildSettingsViewer {
   isOwner: boolean;
   isAdmin: boolean;
   isMember?: boolean;
+  /** Collaborative governance — plain members may open Proposals. */
+  memberDriven?: boolean;
   /** Gated guild, and this viewer can review join requests. */
   canReviewRequests?: boolean;
 }
@@ -40,14 +42,15 @@ const CONFIGURE_ACTIONS: GuildSettingsAction[] = [
 /**
  * Settings rows this viewer can open.
  * Member requests lead on a gated guild for reviewers.
- * Proposals follow, for any member and for owners or admins.
+ * Proposals: owners/admins always; plain members only when member-led.
  * Edit, rooms, and storage stay owner and admin only.
  */
 export function guildSettingsActions(
   viewer: GuildSettingsViewer | null | undefined
 ): GuildSettingsAction[] {
   const canConfigure = Boolean(viewer?.isOwner || viewer?.isAdmin);
-  const canSeeProposals = Boolean(viewer?.isMember) || canConfigure;
+  const canSeeProposals =
+    canConfigure || Boolean(viewer?.memberDriven && viewer?.isMember);
   const rows: GuildSettingsAction[] = [];
   if (viewer?.canReviewRequests) {
     rows.push({

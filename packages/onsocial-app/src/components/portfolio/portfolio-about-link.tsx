@@ -18,8 +18,8 @@ export function PortfolioAboutLink({ accountId }: { accountId: string }) {
   );
 }
 
-/** About closer — leaves the essay for Launch (drawer on the face). */
-export function PortfolioAboutWorkLink({ accountId }: { accountId: string }) {
+/** About closer — leaves the essay for the face page (Open page). */
+export function PortfolioAboutOpenPageLink({ accountId }: { accountId: string }) {
   const dismissOverlay = useOverlayDismissIfMounted();
 
   return (
@@ -34,7 +34,7 @@ export function PortfolioAboutWorkLink({ accountId }: { accountId: string }) {
         requestPortfolioFeedReveal();
       }}
     >
-      See work
+      Open page
     </Link>
   );
 }

@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createElement, useEffect, useState } from 'react';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OsSlideOverScreen } from '@/components/app/os-slide-over-screen';
+
+const globalsCss = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '../../app/globals.css'),
+  'utf8'
+);
 
 const calls = { close: 0, closed: 0 };
 
@@ -90,6 +98,20 @@ describe('OsSlideOverScreen close', () => {
         expect(document.querySelector('.os-slide-over')).toBeNull();
       },
       { timeout: 900, interval: 20 }
+    );
+  });
+});
+
+describe('OsSlideOverScreen card chrome grid', () => {
+  it('puts the hairline 1px back on every card-hosted slide-over header', () => {
+    expect(globalsCss).toContain(
+      '.app-surface > .os-slide-over > .os-app-screen-column > .os-app-screen-header'
+    );
+    expect(globalsCss).toContain(
+      'env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem) + 1px'
+    );
+    expect(globalsCss).not.toMatch(
+      /\.app-surface\s*>\s*\.os-slide-over\.profile-about-edit-slide\s*>\s*\.os-app-screen-column\s*>\s*\.os-app-screen-header/
     );
   });
 });

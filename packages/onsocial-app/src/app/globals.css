@@ -425,6 +425,27 @@
 }
 
 /*
+ * Safe-mode conceal — stamp-chip height. Unlayered so glass-sheet
+ * `--os-icon-hit` (3.25rem) cannot win (same as `.home-feed-sort-btn`).
+ */
+.post-sensitive-badges .post-sensitive-conceal.glass-sheet-icon-action {
+  box-sizing: border-box;
+  width: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  height: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  min-width: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  min-height: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  max-width: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  max-height: calc(var(--os-stamp-size, 0.75rem) * 1.3 + 0.24rem);
+  flex: 0 0 auto;
+  padding: 0;
+}
+
+.post-sensitive-badges .post-sensitive-conceal-icon {
+  width: calc(var(--os-stamp-size, 0.75rem) * 1.15);
+  height: calc(var(--os-stamp-size, 0.75rem) * 1.15);
+}
+
+/*
  * Home Discover jump — unlayered so it beats `a { color: inherit }` and any
  * leftover soft-pill chip. Same nav-band hit as Hot/Recent; mood ink like send.
  */
@@ -782,7 +803,17 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   padding-bottom: 0.35rem;
 }
 
-.glass-sheet-root.post-thread-sheet-parked,
+/* Covered by the next place — stay painted, drop input.
+ * Read opens at opacity 0 for a frame; trail cover must stay visible
+ * or Market (and other underlays) flash through. Do not hide parked. */
+.glass-sheet-root.post-thread-sheet-parked {
+  pointer-events: none;
+}
+
+/* App Router page is the screen — leave paint so that page shows through.
+ * Descendants too: a child with visibility:visible would resurrect. */
+.glass-sheet-root.post-thread-sheet-yielded,
+.glass-sheet-root.post-thread-sheet-yielded *,
 .protocol-face-page:not(.is-active) .portfolio-os-layer {
   visibility: hidden;
   pointer-events: none;
@@ -804,16 +835,15 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   backdrop-filter: none;
 }
 
-/* Dock clearance sits outside the post scroller. Padding inside the
-   scrollport painted a bar when the thread already fit above the pill. */
+/*
+ * Soft post — same float as feed / hard-refresh / drop: clearance lives in
+ * the scrollport so the thread can pass under the pill. Occupied pad on the
+ * opaque sheet body (outside the scroller) painted an empty footer tray the
+ * dock sat in.
+ */
 .glass-sheet-panel.post-thread-sheet-panel
   > .glass-sheet-body.post-thread-sheet-body {
-  /* 1px under the measured pill absorbs subpixel rounding so a thread
-     that ends on the dock does not grow a rail. */
-  padding-bottom: calc(
-    var(--os-summon-dock-occupied, var(--portfolio-dock-clearance, 5.25rem)) -
-      1px
-  );
+  padding-bottom: 0;
 }
 
 .glass-sheet-panel.post-thread-sheet-panel
@@ -822,7 +852,10 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   > .os-app-screen-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding-bottom: 0;
+  padding-bottom: calc(
+    var(--os-summon-dock-occupied, var(--portfolio-dock-clearance, 5.25rem)) +
+      0.4rem
+  );
   scrollbar-width: none;
 }
 
@@ -1920,19 +1953,28 @@ button.market-listing-title-link {
   color: var(--app-on-media-ink);
 }
 
+/*
+ * Disc lives on ::before inside a square 2.35rem hit. The default chrome
+ * focus ring follows that square — kill it; press/focus paint the circle.
+ */
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action:hover,
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action:focus-visible,
+.feed-photo-slide .os-media-face-close.glass-sheet-icon-action:active,
 .scarce-thought-slide .os-media-face-close.glass-sheet-icon-action:hover,
 .scarce-thought-slide
   .os-media-face-close.glass-sheet-icon-action:focus-visible,
+.scarce-thought-slide .os-media-face-close.glass-sheet-icon-action:active,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action:hover,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action:focus-visible,
+.scarce-read-slide:has(.scarce-writing-read)
+  .os-media-face-close.glass-sheet-icon-action:active,
 .ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action:hover,
 .ticket-pass-slide
   .os-app-screen-nav-row
   > .glass-sheet-icon-action:focus-visible,
+.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action:active,
 .feed-article-slide[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header
@@ -1940,28 +1982,42 @@ button.market-listing-title-link {
 .feed-article-slide[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible {
+  .glass-sheet-icon-action:focus-visible,
+.feed-article-slide[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active {
   background: transparent;
+  box-shadow: none;
+  outline: none;
   color: rgb(255 255 255 / 1);
 }
 
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action:hover::before,
 .feed-photo-slide
   .os-media-face-close.glass-sheet-icon-action:focus-visible::before,
+.feed-photo-slide .os-media-face-close.glass-sheet-icon-action:active::before,
 .scarce-thought-slide
   .os-media-face-close.glass-sheet-icon-action:hover::before,
 .scarce-thought-slide
   .os-media-face-close.glass-sheet-icon-action:focus-visible::before,
+.scarce-thought-slide
+  .os-media-face-close.glass-sheet-icon-action:active::before,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action:hover::before,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action:focus-visible::before,
+.scarce-read-slide:has(.scarce-writing-read)
+  .os-media-face-close.glass-sheet-icon-action:active::before,
 .ticket-pass-slide
   .os-app-screen-nav-row
   > .glass-sheet-icon-action:hover::before,
 .ticket-pass-slide
   .os-app-screen-nav-row
   > .glass-sheet-icon-action:focus-visible::before,
+.ticket-pass-slide
+  .os-app-screen-nav-row
+  > .glass-sheet-icon-action:active::before,
 .feed-article-slide[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header
@@ -1969,7 +2025,11 @@ button.market-listing-title-link {
 .feed-article-slide[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible::before {
+  .glass-sheet-icon-action:focus-visible::before,
+.feed-article-slide[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active::before {
   background: var(--app-scrim-media-hover);
 }
 
@@ -2053,18 +2113,23 @@ button.market-listing-title-link {
 
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger:hover,
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger:focus-visible,
+.feed-photo-slide .os-media-face-trailing .post-card-menu-trigger:active,
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger.is-open,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger:hover,
 .scarce-thought-slide
   .os-media-face-trailing
   .post-card-menu-trigger:focus-visible,
+.scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger:active,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger.is-open,
 .feed-article-slide .os-app-screen-actions .post-card-menu-trigger:hover,
 .feed-article-slide
   .os-app-screen-actions
   .post-card-menu-trigger:focus-visible,
+.feed-article-slide .os-app-screen-actions .post-card-menu-trigger:active,
 .feed-article-slide .os-app-screen-actions .post-card-menu-trigger.is-open {
   background: transparent;
+  box-shadow: none;
+  outline: none;
   color: rgb(255 255 255 / 1);
 }
 
@@ -2074,6 +2139,9 @@ button.market-listing-title-link {
   .post-card-menu-trigger:focus-visible::before,
 .feed-photo-slide
   .os-media-face-trailing
+  .post-card-menu-trigger:active::before,
+.feed-photo-slide
+  .os-media-face-trailing
   .post-card-menu-trigger.is-open::before,
 .scarce-thought-slide
   .os-media-face-trailing
@@ -2083,6 +2151,9 @@ button.market-listing-title-link {
   .post-card-menu-trigger:focus-visible::before,
 .scarce-thought-slide
   .os-media-face-trailing
+  .post-card-menu-trigger:active::before,
+.scarce-thought-slide
+  .os-media-face-trailing
   .post-card-menu-trigger.is-open::before,
 .feed-article-slide
   .os-app-screen-actions
@@ -2090,6 +2161,9 @@ button.market-listing-title-link {
 .feed-article-slide
   .os-app-screen-actions
   .post-card-menu-trigger:focus-visible::before,
+.feed-article-slide
+  .os-app-screen-actions
+  .post-card-menu-trigger:active::before,
 .feed-article-slide
   .os-app-screen-actions
   .post-card-menu-trigger.is-open::before {
@@ -2242,6 +2316,10 @@ button.market-listing-title-link {
   opacity: 1;
 }
 
+/*
+ * Same disc-in-slot press as article / media faces: never ring the hit box;
+ * paint hover / focus / active on the circular ::before.
+ */
 .profile-edit-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2250,6 +2328,10 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header
   .glass-sheet-icon-action:focus-visible,
+.profile-edit-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active,
 .guild-edit-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2258,6 +2340,10 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header
   .glass-sheet-icon-action:focus-visible,
+.guild-edit-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active,
 .hub-manage-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2265,8 +2351,14 @@ button.market-listing-title-link {
 .hub-manage-slide
   > .os-app-screen-column
   > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible {
+  .glass-sheet-icon-action:focus-visible,
+.hub-manage-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active {
   background: transparent;
+  box-shadow: none;
+  outline: none;
   color: rgb(255 255 255 / 1);
 }
 
@@ -2278,6 +2370,10 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header
   .glass-sheet-icon-action:focus-visible::before,
+.profile-edit-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active::before,
 .guild-edit-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2286,6 +2382,10 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header
   .glass-sheet-icon-action:focus-visible::before,
+.guild-edit-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active::before,
 .hub-manage-slide
   > .os-app-screen-column
   > .os-app-screen-header
@@ -2293,7 +2393,11 @@ button.market-listing-title-link {
 .hub-manage-slide
   > .os-app-screen-column
   > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible::before {
+  .glass-sheet-icon-action:focus-visible::before,
+.hub-manage-slide
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action:active::before {
   background: var(--app-scrim-media-hover);
 }
 
@@ -2334,23 +2438,14 @@ button.market-listing-title-link {
 }
 
 /*
- * Slide-overs sit at inset -1px for the card hairline; page sheets (Edit /
- * Post / Writings) sit at 0. Nudge About’s header pad so chevron + title
- * land on that same grid — look unchanged, spacing only.
+ * Card-hosted slide-overs bleed `inset: -1px` for the hairline lip. Page
+ * sheets (Post / drop / Edit) sit at 0. Put that 1px back on the header so
+ * back + title share the page chrome grid — article, media faces, About,
+ * Discover articles, and every other card slide-over.
  */
-.portfolio-frame > .os-slide-over.profile-about-edit-slide,
-.app-surface > .os-slide-over.profile-about-edit-slide {
-  inset: -1px;
-}
-
-.portfolio-frame
-  > .os-slide-over.profile-about-edit-slide
-  > .os-app-screen-column
-  > .os-app-screen-header,
-.app-surface
-  > .os-slide-over.profile-about-edit-slide
-  > .os-app-screen-column
-  > .os-app-screen-header {
+.app-surface > .os-slide-over > .os-app-screen-column > .os-app-screen-header,
+.portfolio-frame > .os-slide-over > .os-app-screen-column > .os-app-screen-header,
+.frame > .os-slide-over > .os-app-screen-column > .os-app-screen-header {
   padding: calc(
       env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem) + 1px
     )
@@ -2500,6 +2595,10 @@ button.market-listing-title-link {
  * like hug drawers — stock OsIconAction / --fg-rgb, including hover + focus.
  * Immersive cover discs are scoped to the host screen’s own header (see
  * above) so portaled slides don’t inherit white/scrim from album/play pages.
+ *
+ * Never paint the square hit box — :not(.is-elevated) was beating the
+ * reader/media disc rules and flashing a rounded-square wash on Back.
+ * Hover wash stays on the circular ::before only.
  */
 .os-app-screen[data-immersive-header='true']
   > .os-app-screen-column
@@ -2509,8 +2608,21 @@ button.market-listing-title-link {
   > .os-app-screen-column
   > .os-app-screen-header:not(.is-elevated)
   .glass-sheet-icon-action:focus-visible {
-  background: var(--app-scrim-media-hover);
+  background: transparent;
+  box-shadow: none;
+  outline: none;
   color: rgb(255 255 255 / 1);
+}
+
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header:not(.is-elevated)
+  .glass-sheet-icon-action:hover::before,
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header:not(.is-elevated)
+  .glass-sheet-icon-action:focus-visible::before {
+  background: var(--app-scrim-media-hover);
 }
 
 /*
@@ -2555,7 +2667,8 @@ button.market-listing-title-link {
   border: 0;
   border-radius: 9999px;
   background: transparent;
-  color: rgb(var(--fg-rgb) / 0.72);
+  /* Opaque ink — mute on the glyph (see unlayered mage rules below). */
+  color: rgb(var(--fg-rgb));
   -webkit-appearance: none;
   appearance: none;
   cursor: pointer;
@@ -2566,7 +2679,6 @@ button.market-listing-title-link {
 .guild-hero-action-icon:hover:not(:disabled),
 .guild-hero-action-icon:focus-visible:not(:disabled) {
   background: transparent;
-  color: rgb(var(--fg-rgb) / 0.92);
 }
 
 .guild-hero-action-icon:focus-visible:not(:disabled) {
@@ -2576,7 +2688,6 @@ button.market-listing-title-link {
 
 .guild-hero-action-icon:disabled {
   cursor: default;
-  color: rgb(var(--fg-rgb) / 0.32);
 }
 
 .guild-hero-action-icon.is-pending,
@@ -2638,6 +2749,36 @@ button.market-listing-title-link {
   display: flex;
   align-items: center;
   gap: 0.15rem;
+}
+
+/*
+ * Edit sits beside the sm Support pill. Stock OsIconAction is the
+ * sheet-header hit (3.25rem / 1.5rem glyph) — too large for this footer row.
+ * Share lives on the meta band, not here.
+ */
+.endorsement-focus-toolbar > .glass-sheet-icon-action {
+  box-sizing: border-box;
+  width: 2.15rem;
+  height: 2.15rem;
+  min-width: 2.15rem;
+  min-height: 2.15rem;
+  max-width: 2.15rem;
+  max-height: 2.15rem;
+}
+
+.endorsement-focus-toolbar > .glass-sheet-icon-action .glass-sheet-close-icon,
+.endorsement-focus-toolbar > .glass-sheet-icon-action .glass-sheet-icon-action-glyph {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+/*
+ * Meta Share trails the facepile (`margin-left: auto` on the control).
+ * Footer: icon tools stay leading; only Support trails. Never auto-trail
+ * lone Share — that flips the icon seat when Support appears or drops.
+ */
+.endorsement-focus-toolbar > .endorsement-focus-share {
+  margin-left: 0;
 }
 
 .endorsement-focus-toolbar .endorsement-focus-support {
@@ -3718,7 +3859,7 @@ a.os-surface-row,
     --os-column-width: min(100svw, 36rem);
     --os-column-inset-inline: calc((100svw - var(--os-column-width)) / 2);
 
-    /* Portfolio content column — full hero width on phone; capped on desktop card. */
+    /* Face column — full OS screen width (phone and desktop card share one). */
     --portfolio-content-width: 100%;
     --portfolio-hero-gap: 0.72rem;
     --portfolio-identity-gap: 0.28rem;
@@ -4664,14 +4805,13 @@ a.os-surface-row,
     font-family: var(--app-font-sans);
   }
 
-  /* Page sections drawer — mood-thread sheet matches portfolio typography. */
+  /*
+   * Mood-thread sheets — owner wash / accent only. Body type stays OS sans
+   * (lists, meta, rail). Face identity keeps mood fonts on the portfolio
+   * frame; mood picker row labels set display type themselves.
+   */
   .glass-sheet-panel[data-tone='mood-thread'] {
-    font-family: var(
-      --mood-font-body,
-      var(--font-space-grotesk),
-      system-ui,
-      sans-serif
-    );
+    font-family: var(--app-font-sans);
   }
 
   /* Light theme header scrim — set on :root (see glass tokens block). */
@@ -4698,7 +4838,7 @@ a.os-surface-row,
 
   @media (min-width: 640px) {
     :root {
-      --portfolio-content-width: min(100%, 24rem);
+      /* Card frame only — face column stays 100% (same as phone). */
       --portfolio-hero-gap: 0.85rem;
       --os-dock-clearance-gap: 1.6rem;
     }
@@ -7519,11 +7659,18 @@ a.os-surface-row,
     max-width: 100%;
     position: relative;
     padding-bottom: 0.38rem;
-    font-size: clamp(1.75rem, 7vw, 2.35rem);
+    font-size: clamp(1.55rem, 7.2cqi, 1.85rem);
     line-height: 1.12;
     text-wrap: balance;
     overflow-wrap: break-word;
     color: var(--mood-text);
+  }
+
+  @supports not (width: 1cqi) {
+    .portfolio-frame[data-mood='signature'] .portfolio-name,
+    .profile-edit-slide[data-mood='signature'] .account-editor-name {
+      font-size: 1.7rem;
+    }
   }
 
   .portfolio-frame[data-mood='signature'] .portfolio-name::after,
@@ -7634,11 +7781,18 @@ a.os-surface-row,
   .portfolio-frame[data-mood='broadsheet'] .portfolio-name,
   .profile-edit-slide[data-mood='broadsheet'] .account-editor-name,
   .mood-sheet-item[data-mood='broadsheet'] .mood-sheet-item-label {
-    font-size: clamp(1.45rem, 6vw, 1.95rem);
+    font-size: clamp(1.45rem, 6.8cqi, 1.8rem);
     line-height: 1.22;
     letter-spacing: 0.03em;
     color: var(--mood-text);
     text-wrap: balance;
+  }
+
+  @supports not (width: 1cqi) {
+    .portfolio-frame[data-mood='broadsheet'] .portfolio-name,
+    .profile-edit-slide[data-mood='broadsheet'] .account-editor-name {
+      font-size: 1.6rem;
+    }
   }
 
   .portfolio-frame[data-mood='broadsheet'] .portfolio-handle,
@@ -7726,7 +7880,7 @@ a.os-surface-row,
   .portfolio-frame[data-mood='terminal'] .portfolio-name,
   .profile-edit-slide[data-mood='terminal'] .account-editor-name,
   .mood-sheet-item[data-mood='terminal'] .mood-sheet-item-label {
-    font-size: clamp(1.4rem, 5.8vw, 1.85rem);
+    font-size: clamp(1.35rem, 6.2cqi, 1.65rem);
     line-height: 1.2;
     letter-spacing: -0.01em;
     color: var(--mood-text);
@@ -7734,6 +7888,13 @@ a.os-surface-row,
     text-shadow:
       0 0 10px rgb(57 255 20 / 0.32),
       0 0 22px rgb(57 255 20 / 0.1);
+  }
+
+  @supports not (width: 1cqi) {
+    .portfolio-frame[data-mood='terminal'] .portfolio-name,
+    .profile-edit-slide[data-mood='terminal'] .account-editor-name {
+      font-size: 1.5rem;
+    }
   }
 
   .portfolio-frame[data-mood='terminal'] .portfolio-name::before,
@@ -8144,6 +8305,9 @@ a.os-surface-row,
     width: 100%;
     min-width: 0;
     max-width: var(--portfolio-content-width);
+    /* Name scale tracks this column — not the desktop viewport. */
+    container-type: inline-size;
+    container-name: portfolio-identity;
   }
 
   /* Connected visitor gestures — even trio: Stand · Endorse · Support.
@@ -8153,6 +8317,8 @@ a.os-surface-row,
        matches the person metrics strip. */
     --signals-arrow-size: clamp(0.5625rem, 2.6cqi, 0.625rem);
     --signals-value-size: clamp(0.62rem, 4.7cqi, 0.92rem);
+    --signals-figure-track: -0.05em;
+    --signals-figure: calc(1ch + var(--signals-figure-track));
     container-type: inline-size;
     container-name: portfolio-gestures;
     width: 100%;
@@ -8775,7 +8941,8 @@ a.os-surface-row,
     min-height: 0.82rem;
     font-size: var(--os-control-label-compact-size, 0.8125rem);
     font-weight: 600;
-    font-variant-numeric: tabular-nums;
+    /* Public Sans has no tnum. tabular-nums borrows a system figure face. */
+    font-variant-numeric: normal;
     letter-spacing: -0.02em;
     line-height: 0.82rem;
   }
@@ -9799,16 +9966,24 @@ a.os-surface-row,
     gap: 0.35em 0.45em;
     max-width: 100%;
     min-width: 0;
-    font-size: clamp(1.5rem, 6vw, 2rem);
+    /* Column cqi — prefer one line in the face card; wrap only when needed. */
+    font-size: clamp(1.4rem, 6.25cqi, 1.65rem);
     font-weight: 600;
     letter-spacing: -0.04em;
     line-height: 1.12;
   }
 
+  @supports not (width: 1cqi) {
+    .portfolio-name-row {
+      font-size: 1.55rem;
+    }
+  }
+
   .portfolio-name-row .portfolio-name {
     width: auto;
     max-width: 100%;
-    min-width: 0;
+    /* Keep natural line length; 0 lets flex crush the title into wraps early. */
+    min-width: min(100%, max-content);
     font-size: 1em;
     font-weight: inherit;
     letter-spacing: inherit;
@@ -10866,7 +11041,11 @@ a.os-surface-row,
     font-weight: 600;
     letter-spacing: 0.01em;
     line-height: 1.3;
-    color: rgb(var(--fg-rgb) / 0.62);
+    /* Host mood chrome — doors, not bio prose. */
+    color: var(
+      --mood-accent-chrome,
+      var(--mood-accent, rgb(var(--fg-rgb) / 0.72))
+    );
     text-decoration: none;
   }
 
@@ -10898,36 +11077,30 @@ a.os-surface-row,
     pointer-events: none;
   }
 
-  /* Writing stays in the tree. Visitors do not see it until an article exists.
-     The owner attribute is set before paint, so this does not pop in. */
+  /* Writing stays in the tree. Hidden until an article exists (every viewer).
+     Compose owns create — empty shelves are not advertised on the face. */
   .portfolio-writing-slot {
     display: contents;
   }
 
-  html:not([data-portfolio-owner='1'])
-    .portfolio-writing-slot[data-articles='false'],
-  html:not([data-portfolio-owner='1'])
-    .portfolio-writing-slot[data-articles='unknown'] {
+  .portfolio-writing-slot[data-articles='false'],
+  .portfolio-writing-slot[data-articles='unknown'] {
     display: none;
   }
 
-  html:not([data-portfolio-owner='1'])
-    .portfolio-depth-links[data-articles='false']:not(
+  .portfolio-depth-links[data-articles='false']:not(
       :has(> .portfolio-about-link)
     ),
-  html:not([data-portfolio-owner='1'])
-    .portfolio-depth-links[data-articles='unknown']:not(
+  .portfolio-depth-links[data-articles='unknown']:not(
       :has(> .portfolio-about-link)
     ) {
     display: none;
   }
 
-  html:not([data-portfolio-owner='1'])
-    .portfolio-about-closer:not(
+  .portfolio-about-closer:not(
       :has(a.portfolio-about-link:not(.portfolio-writing-entry))
     ):has(.portfolio-writing-slot[data-articles='false']),
-  html:not([data-portfolio-owner='1'])
-    .portfolio-about-closer:not(
+  .portfolio-about-closer:not(
       :has(a.portfolio-about-link:not(.portfolio-writing-entry))
     ):has(.portfolio-writing-slot[data-articles='unknown']) {
     display: none;
@@ -10935,7 +11108,7 @@ a.os-surface-row,
 
   .portfolio-about-link:hover,
   .portfolio-about-link:focus-visible {
-    color: var(--protocol-green-hover, var(--protocol-green, #00ec97));
+    color: var(--mood-accent, var(--mood-accent-chrome, rgb(var(--fg-rgb) / 0.88)));
     text-decoration: none;
   }
 
@@ -12334,8 +12507,14 @@ a.os-surface-row,
     font-family: var(--font-space-grotesk), system-ui, sans-serif;
   }
 
+  /* Signals strip — mood body for every metric (rolling + reputation figures). */
   .portfolio-frame[data-mood] .portfolio-signals {
-    font-family: var(--app-font-sans);
+    font-family: var(--mood-font-body, var(--app-font-sans));
+  }
+
+  /* DAO face Stand count — same mood body as the signals strip figures. */
+  .portfolio-frame[data-mood] .portfolio-identity-gesture-standing-count {
+    font-family: var(--mood-font-body, var(--app-font-sans));
   }
 
   .portfolio-frame[data-mood='build'] .portfolio-bio,
@@ -12350,17 +12529,6 @@ a.os-surface-row,
   .profile-edit-slide[data-mood='broadsheet'] .account-editor-bio,
   .portfolio-frame[data-mood='broadsheet'] .portfolio-handle,
   .profile-edit-slide[data-mood='broadsheet'] .account-editor-handle {
-    font-family: var(
-      --mood-font-body,
-      var(--font-space-grotesk),
-      system-ui,
-      sans-serif
-    );
-  }
-
-  .portfolio-frame[data-mood='build'] .portfolio-signals,
-  .portfolio-frame[data-mood='terminal'] .portfolio-signals,
-  .portfolio-frame[data-mood='broadsheet'] .portfolio-signals {
     font-family: var(
       --mood-font-body,
       var(--font-space-grotesk),
@@ -15937,8 +16105,22 @@ a.os-surface-row,
   }
 
   /*
+   * Write / reply — seat on the shared keyboard footer pad (not the idle
+   * 0.9rem float). Same float on feed, soft post, and reply drawer — pad
+   * frost is unlayered next to the keyboard plate. Keyboard open reuses
+   * the token and drops safe-area (keys cover the home indicator).
+   */
+  .portfolio-summon-dock.is-writing:not([data-keyboard='open']) {
+    padding-bottom: calc(
+      var(--os-sheet-footer-pad-bottom-keyboard, 0.45rem) +
+        env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  /*
    * Soft keyboard — ride the keys with the lift the write dock publishes.
-   * The gap under the pill is the same one Transfer keeps above the keys.
+   * The 0.45rem inset matches Transfer. Write-pad frost (unlayered) covers
+   * that gap and the pill corners — same recipe as idle writing.
    * Chrome size snaps with that lift. A 260ms glide is a second move, and
    * the feed then chases it.
    * Scroll-hide still eases transform.
@@ -16258,7 +16440,71 @@ a.os-surface-row,
     border-radius: 0 0 0 var(--os-write-dock-radius, 1.625rem);
   }
 
+  /* Tighten wrap — fan blooms horizontally into the compose chrome. */
+  .portfolio-summon-tighten-wrap {
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    align-self: end;
+    z-index: 2;
+  }
+
+  /* Tighten — same under-avatar seat as stacked Back; mood ink always. */
+  .portfolio-summon-tighten {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: manipulation;
+    color: var(
+      --os-dock-handle-ink,
+      var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.55)))
+    );
+  }
+
+  .portfolio-summon-tighten--stacked {
+    width: var(--os-dock-height, 3.25rem);
+    min-width: var(--os-dock-height, 3.25rem);
+    height: var(--os-dock-height, 3.25rem);
+    min-height: var(--os-dock-height, 3.25rem);
+    align-self: end;
+    border-radius: 0 0 0 var(--os-write-dock-radius, 1.625rem);
+  }
+
+  .portfolio-summon-tighten:focus-visible {
+    outline: none;
+  }
+
+  .portfolio-summon-tighten:disabled {
+    cursor: default;
+  }
+
+  .portfolio-summon-tighten-icon {
+    display: block;
+    width: 1.36rem;
+    height: 1.36rem;
+  }
+
+  .portfolio-summon-tighten.is-pending .portfolio-summon-tighten-icon {
+    animation: account-card-pulse 1.2s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .portfolio-summon-tighten.is-pending .portfolio-summon-tighten-icon {
+      animation: none;
+    }
+  }
+
   .portfolio-summon-account-column {
+    position: relative;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
@@ -16286,10 +16532,21 @@ a.os-surface-row,
 
   .portfolio-summon.is-writing.has-dock-back-stacked
     .portfolio-summon-account-column
-    .portfolio-summon-back--stacked {
+    .portfolio-summon-back--stacked,
+  .portfolio-summon.is-writing.has-dock-back-stacked
+    .portfolio-summon-account-column
+    .portfolio-summon-tighten-wrap,
+  .portfolio-summon.is-writing.has-dock-back-stacked
+    .portfolio-summon-account-column
+    .portfolio-summon-tighten--stacked {
     grid-row: 2;
     align-self: stretch;
     margin-top: 0;
+  }
+
+  .portfolio-summon.is-writing.has-dock-back-stacked
+    .portfolio-summon-account-column {
+    overflow: visible;
   }
 
   .portfolio-summon-account-column .portfolio-summon-account {
@@ -16669,7 +16926,10 @@ a.os-surface-row,
     /* Top-stack — growing lines must not shove the first line (flex-end did). */
     justify-content: flex-start;
     align-self: stretch;
-    --os-write-dock-line-height: var(--portfolio-summon-avatar-size, 1.85rem);
+    /* 16px field × post body leading — first-line avatar center is padding. */
+    --os-write-dock-line-height: calc(
+      16px * var(--os-post-body-leading, 1.5)
+    );
     --os-write-dock-compose-max-lines: 4;
     --os-write-dock-reply-max-lines: 3;
   }
@@ -16735,13 +16995,14 @@ a.os-surface-row,
   }
 
   .os-write-dock-above-shell.is-open > .os-write-dock-above {
-    padding: 0.28rem 0.45rem 0;
+    /* Inline start owned by writing pill → write-dock media-copy gap. */
+    padding: 0.28rem 0.45rem 0 0;
   }
 
   .os-write-dock.is-expanded
     .os-write-dock-above-shell.is-open
     > .os-write-dock-above {
-    padding: 0.5rem 0.65rem 0.2rem;
+    padding: 0.5rem 0.65rem 0.2rem 0;
   }
 
   .os-write-dock-bar {
@@ -16787,17 +17048,18 @@ a.os-surface-row,
   }
 
   .os-write-dock-field {
+    position: relative;
     flex: 1 1 auto;
     display: flex;
     align-items: flex-start;
     min-width: 0;
     min-height: var(--os-dock-height, 3.25rem);
-    padding: 0 0.45rem 0 0.4rem;
-    /* Lock first line to avatar center forever — never re-center as rows add. */
+    /* Inline start comes from the writing pill → write-dock media-copy gap. */
+    padding: 0 0.45rem 0 0;
+    /* First line on avatar center — padding, not oversized leading. */
     padding-top: calc(
       (
-          var(--os-dock-height, 3.25rem) -
-            var(--portfolio-summon-avatar-size, 1.85rem)
+          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
         ) /
         2
     );
@@ -16805,11 +17067,10 @@ a.os-surface-row,
 
   .os-write-dock.is-expanded .os-write-dock-field {
     align-items: flex-start;
-    padding: 0 0.55rem 0.4rem 0.45rem;
+    padding: 0 0.55rem 0.4rem 0;
     padding-top: calc(
       (
-          var(--os-dock-height, 3.25rem) -
-            var(--portfolio-summon-avatar-size, 1.85rem)
+          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
         ) /
         2
     );
@@ -16821,9 +17082,9 @@ a.os-surface-row,
     min-width: 0;
     resize: none;
     min-height: 0;
-    max-height: var(--portfolio-summon-avatar-size, 1.85rem);
+    max-height: var(--os-write-dock-line-height);
     overflow-y: hidden;
-    line-height: var(--portfolio-summon-avatar-size, 1.85rem);
+    line-height: var(--os-write-dock-line-height);
     padding: 0;
     border: 0;
     background: transparent;
@@ -16832,6 +17093,60 @@ a.os-surface-row,
     /* 16px — iOS zooms the page when a focused field is under 16px. */
     font-size: 16px;
     --os-field-font-size: 16px;
+  }
+
+  /*
+   * Craft pending — in the above-shell when there is no reply chip.
+   * With Replying open, `--overlay` matches main: absolute on the field so
+   * the chip does not reflow.
+   */
+  .os-write-dock-craft-status {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(
+      --os-dock-handle-ink,
+      var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.72)))
+    );
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.1;
+    pointer-events: none;
+    animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
+  }
+
+  .os-write-dock-craft-status--overlay {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 0.05rem);
+    z-index: 1;
+    flex: none;
+  }
+
+  /* Guild write probe — same seat as Add a reply / locked room copy. */
+  .os-write-dock-access-pending {
+    display: flex;
+    align-items: center;
+    min-height: var(--os-write-dock-line-height);
+    min-width: 0;
+    pointer-events: none;
+  }
+
+  .os-write-dock-input.is-craft-pending {
+    animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .os-write-dock-craft-status,
+    .os-write-dock-input.is-craft-pending {
+      animation: none;
+      opacity: 0.72;
+    }
   }
 
   .os-write-dock-input::placeholder {
@@ -17000,11 +17315,16 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.92);
   }
 
+  /* Compact attach chip — same corner dismiss as compose / marks. Thumb
+     clears the shared 1.35rem chip; height stays under the dock tools row. */
   .os-write-dock-preview {
-    display: flex;
+    position: relative;
+    display: block;
     flex: 0 0 auto;
-    align-items: center;
-    gap: 0.3rem;
+    width: calc(var(--os-dock-height, 3.25rem) - 0.75rem);
+    height: calc(var(--os-dock-height, 3.25rem) - 0.75rem);
+    border-radius: 0.4rem;
+    overflow: visible;
   }
 
   .os-write-dock-preview-strip {
@@ -17023,13 +17343,17 @@ a.os-surface-row,
 
   .os-write-dock-preview-el {
     display: block;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: 0.4rem;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
     object-fit: cover;
   }
 
-  .os-write-dock-preview-remove,
+  .os-write-dock-preview .os-media-dismiss {
+    top: 0.15rem;
+    right: 0.15rem;
+  }
+
   .os-write-dock-reply-cancel {
     flex-shrink: 0;
     border: 0;
@@ -17037,18 +17361,6 @@ a.os-surface-row,
     padding: 0;
     cursor: pointer;
     touch-action: manipulation;
-  }
-
-  .os-write-dock-preview-remove {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: rgb(var(--fg-rgb) / 0.5);
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-
-  .os-write-dock-reply-cancel {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -17057,7 +17369,8 @@ a.os-surface-row,
     min-width: 2rem;
     min-height: var(--os-dock-height, 3.25rem);
     margin: -0.35rem 0;
-    color: rgb(var(--fg-rgb) / 0.5);
+    /* Opaque ink — mute on the glyph (see unlayered mage rules below). */
+    color: rgb(var(--fg-rgb));
   }
 
   /* Empty reply clears on keyboard dismiss or an outside tap. The close stays
@@ -17066,12 +17379,14 @@ a.os-surface-row,
     display: none;
   }
 
-  .os-write-dock-preview-remove:hover,
-  .os-write-dock-preview-remove:focus-visible,
   .os-write-dock-reply-cancel:hover,
   .os-write-dock-reply-cancel:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.9);
     outline: none;
+  }
+
+  .os-write-dock-reply-cancel .glass-sheet-close-icon {
+    width: var(--os-writing-tool-glyph, 1.36rem);
+    height: var(--os-writing-tool-glyph, 1.36rem);
   }
 
   .os-write-dock-reply {
@@ -17145,22 +17460,20 @@ a.os-surface-row,
   /* Same first-line pad as idle — don’t change padding when rows wrap. */
   .os-write-dock.is-compose-open .os-write-dock-field {
     align-items: flex-start;
-    padding: 0 0.55rem 0.3rem 0.45rem;
+    padding: 0 0.55rem 0.3rem 0;
     padding-top: calc(
       (
-          var(--os-dock-height, 3.25rem) -
-            var(--portfolio-summon-avatar-size, 1.85rem)
+          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
         ) /
         2
     );
   }
 
   .os-write-dock.is-compose-open.is-expanded .os-write-dock-field {
-    padding: 0 0.55rem 0.38rem 0.45rem;
+    padding: 0 0.55rem 0.38rem 0;
     padding-top: calc(
       (
-          var(--os-dock-height, 3.25rem) -
-            var(--portfolio-summon-avatar-size, 1.85rem)
+          var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)
         ) /
         2
     );
@@ -17219,21 +17532,7 @@ a.os-surface-row,
 
   .os-write-dock-footer-tools .os-write-dock-preview {
     align-self: center;
-    gap: 0.2rem;
     margin: 0;
-  }
-
-  .os-write-dock-footer-tools .os-write-dock-preview-el {
-    width: 1.65rem;
-    height: 1.65rem;
-    border-radius: 0.35rem;
-  }
-
-  .os-write-dock-footer-tools .os-write-dock-preview-remove {
-    width: 1.1rem;
-    height: 1.1rem;
-    margin-left: 0.1rem;
-    font-size: var(--os-identity-name-size, 0.9375rem);
   }
 
   .os-write-dock-footer-actions {
@@ -20560,7 +20859,7 @@ a.os-surface-row,
   }
 
   .account-editor-name-wrap .account-editor-shimmer-name {
-    height: calc(clamp(1.38rem, 5.4vw, 1.9rem) * 1.12);
+    height: calc(clamp(1.38rem, 6.5cqi, 1.75rem) * 1.12);
     width: 9.25rem;
     max-width: 70%;
     border-radius: 0.4rem;
@@ -21047,6 +21346,8 @@ a.os-surface-row,
     width: 100%;
     min-width: 0;
     position: relative;
+    container-type: inline-size;
+    container-name: account-editor-name;
   }
 
   .account-editor-name {
@@ -21057,13 +21358,19 @@ a.os-surface-row,
     background: transparent;
     text-align: center;
     font-family: var(--font-space-grotesk), system-ui, sans-serif;
-    font-size: clamp(1.38rem, 5.4vw, 1.9rem);
+    font-size: clamp(1.38rem, 6.5cqi, 1.75rem);
     font-weight: 600;
     letter-spacing: -0.04em;
     line-height: 1.12;
     text-wrap: balance;
     color: rgb(var(--fg-rgb) / 0.96);
     outline: none;
+  }
+
+  @supports not (width: 1cqi) {
+    .account-editor-name {
+      font-size: 1.55rem;
+    }
   }
 
   .profile-edit-slide[data-mood] .account-editor-name {
@@ -22114,13 +22421,14 @@ a.os-surface-row,
     border: 0;
     border-radius: 9999px;
     background: transparent;
-    color: rgb(var(--fg-rgb) / 0.4);
+    /* Opaque ink — mute on the glyph (see unlayered Multiply clear rules). */
+    color: rgb(var(--fg-rgb));
     cursor: pointer;
-    transition: color 160ms ease;
   }
 
-  .account-editor-tag-remove:hover {
-    color: rgb(var(--fg-rgb) / 0.82);
+  .account-editor-tag-remove:hover,
+  .account-editor-tag-remove:focus-visible {
+    outline: none;
   }
 
   .account-editor-tag-remove-icon {
@@ -22409,6 +22717,17 @@ a.os-surface-row,
     }
   }
 
+  /* Soft draft pulse while Tighten / Sharpen thinks — keep text readable. */
+  @keyframes compose-craft-field-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.62;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .os-surface-row,
     .os-surface-chip,
@@ -22646,7 +22965,8 @@ a.os-surface-row,
     border-radius: 9999px;
     background: transparent;
     box-shadow: none;
-    color: rgb(var(--fg-rgb) / 0.45);
+    /* Opaque ink — mute on the glyph (see unlayered Multiply clear rules). */
+    color: rgb(var(--fg-rgb));
     font-size: 0;
     line-height: 1;
     letter-spacing: 0;
@@ -22655,7 +22975,6 @@ a.os-surface-row,
 
   .home-feed-chip-bar .home-feed-chip-remove:hover,
   .home-feed-chip-bar .home-feed-chip-remove:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.84);
     background: rgb(var(--fg-rgb) / 0.08);
     outline: none;
   }
@@ -22937,14 +23256,6 @@ a.os-surface-row,
     contain-intrinsic-size: none;
   }
 
-  /*
-   * Catch-up scroll briefly holds CV open so a short ease to top does not
-   * thrash placeholder ↔ real sizes (reads as flicker).
-   */
-  .os-app-screen-body.is-feed-catch-up-scrolling .home-feed-block {
-    content-visibility: visible;
-  }
-
   .home-feed-list.is-refreshing {
     opacity: 0.72;
     transition: opacity var(--os-motion-appear, 280ms)
@@ -22987,10 +23298,8 @@ a.os-surface-row,
     gap: 0.4rem;
     width: max-content;
     max-width: min(100%, 16rem);
-    height: var(--os-dock-height, 3.25rem);
-    min-height: var(--os-dock-height, 3.25rem);
     margin: 0;
-    padding: 0 0.9rem 0 0.65rem;
+    padding: 0 0.85rem 0 0.6rem;
     color: rgb(var(--fg-rgb) / 0.78);
     font-size: var(--os-control-label-compact-size, 0.8125rem);
     font-weight: 550;
@@ -23019,8 +23328,8 @@ a.os-surface-row,
   }
 
   .home-feed-new-posts-face {
-    width: 1.35rem;
-    height: 1.35rem;
+    width: 1.15rem;
+    height: 1.15rem;
     border: 1.5px solid rgb(var(--bg-rgb) / 0.85);
     box-shadow: none;
   }
@@ -23404,9 +23713,9 @@ a.os-surface-row,
   }
 
   /*
-   * Quiet page words — About, Writing, See work, Edit profile, topics,
-   * and the reposted line. Gray at rest. Off a mood they brighten like
-   * Show more. On a mood they use that room's reputation, lightened.
+   * Quiet page words — Edit profile, topics, byline Writing, reposted.
+   * On a mood they use reputation, lightened. Face depth doors
+   * (About · Writing · Open page) keep mood accent chrome instead.
    */
   :is(
       .os-app-screen.os-app-screen--mood,
@@ -23419,7 +23728,6 @@ a.os-surface-row,
       .portfolio-owner-profile-edit,
       .portfolio-topics-link,
       a.portfolio-org-meta-industry,
-      .portfolio-about-link,
       .portfolio-writing-byline a,
       .post-card-repost-line
     ):is(:hover, :focus-visible) {
@@ -23489,6 +23797,9 @@ a.os-surface-row,
   .post-card--openable .post-card-menu,
   .post-card--openable .post-card-menu-panel,
   .post-card--openable .post-card-menu-panel *,
+  /* Open-post Stand — trailing beside name; same island as ⋮ / react. */
+  .post-card--openable .post-identity-trailing,
+  .post-card--openable .standing-action,
   .post-card--openable .post-card-show-more,
   .post-card--openable .post-card-body-block.is-fold-closed,
   .post-card--openable .os-hashtag,
@@ -23499,7 +23810,14 @@ a.os-surface-row,
   .post-card--openable .post-card-scarce-buy,
   .post-card--openable .post-card-scarce-link,
   .post-card--openable .post-card-scarce-read,
-  .post-card--openable .scarce-post-preview {
+  .post-card--openable .scarce-post-preview,
+  /* Safe mode gate — Show / badges / conceal hit in place; body still opens. */
+  .post-card--openable .post-sensitive-gate,
+  .post-card--openable .post-sensitive-blur,
+  .post-card--openable .post-sensitive-badges,
+  .post-card--openable .post-sensitive-gate .os-chip-action,
+  .post-card--openable .post-sensitive-blur .os-chip-action,
+  .post-card--openable .post-sensitive-conceal {
     pointer-events: auto;
   }
 
@@ -24321,17 +24639,19 @@ a.os-surface-row,
     transform: translate(-50%, -50%);
   }
 
+  /* Same byline→body rhythm as `.post-card-copy`. */
   .post-sensitive-content {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.12rem;
     min-width: 0;
   }
 
   .post-sensitive-badges {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.35rem;
+    align-items: center;
+    gap: var(--os-app-chrome-chip-gap, 0.28rem);
   }
 
   .post-sensitive-badge {
@@ -24350,21 +24670,18 @@ a.os-surface-row,
     white-space: nowrap;
   }
 
+  /* Label + Show chip — no feature-only bordered card. */
   .post-sensitive-gate {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.45rem;
-    margin-top: 0.15rem;
-    padding: 0.7rem 0.85rem;
-    border-radius: 0.65rem;
-    background: rgb(var(--fg-rgb) / 0.05);
-    border: 1px solid rgb(var(--fg-rgb) / 0.08);
+    gap: var(--os-app-chrome-chip-gap, 0.28rem);
+    margin-top: 0.12rem;
+    min-width: 0;
   }
 
   .post-sensitive-gate.is-compact {
-    padding: 0.5rem 0.65rem;
-    gap: 0.35rem;
+    gap: var(--os-app-chrome-chip-gap, 0.28rem);
   }
 
   .post-sensitive-gate-label {
@@ -24375,29 +24692,11 @@ a.os-surface-row,
     word-break: break-word;
   }
 
-  .post-sensitive-gate-reveal {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: rgb(var(--fg-rgb) / 0.92);
-    font: inherit;
-    font-size: var(--os-identity-meta-size, 0.875rem);
-    font-weight: 560;
-    cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 0.12em;
-    touch-action: manipulation;
-  }
-
-  .post-sensitive-gate-reveal:focus-visible {
-    outline: 2px solid rgb(var(--fg-rgb) / 0.35);
-    outline-offset: 2px;
-  }
+  /* Conceal eye size is unlayered (beats glass-sheet `--os-icon-hit`). */
 
   .post-sensitive-blur {
     position: relative;
-    margin-top: 0.15rem;
+    margin-top: 0.12rem;
     min-width: 0;
     overflow: hidden;
     border-radius: 0.65rem;
@@ -25529,17 +25828,25 @@ a.os-surface-row,
   /*
    * Face digits keep one column each. A 1 turning into an 8 stays the
    * same width. The window hides the wheel, not the glyph in the line.
+   * Inherit mood body (signals strip + DAO Stand count) — do not keep
+   * Public Sans locked on rolling counts while reputation figures follow
+   * the mood.
    */
-  .portfolio-signals .os-rolling-number.is-face {
+  .portfolio-signals .os-rolling-number.is-face,
+  .portfolio-identity-gesture-standing-count .os-rolling-number.is-face {
     display: inline-flex;
     align-items: center;
     height: 1em;
     letter-spacing: 0;
+    font-family: inherit;
     font-variant-numeric: normal;
     line-height: 1;
   }
 
   .portfolio-signals .os-rolling-number.is-face .os-rolling-digit,
+  .portfolio-identity-gesture-standing-count
+    .os-rolling-number.is-face
+    .os-rolling-digit,
   .portfolio-signals .signal-figure {
     width: var(--signals-figure);
     min-width: var(--signals-figure);
@@ -25556,7 +25863,10 @@ a.os-surface-row,
     justify-content: center;
   }
 
-  .portfolio-signals .os-rolling-number.is-face .os-rolling-digit-strip {
+  .portfolio-signals .os-rolling-number.is-face .os-rolling-digit-strip,
+  .portfolio-identity-gesture-standing-count
+    .os-rolling-number.is-face
+    .os-rolling-digit-strip {
     width: 100%;
   }
 
@@ -25567,7 +25877,8 @@ a.os-surface-row,
     letter-spacing: 0;
   }
 
-  .portfolio-signals .signal-figure.is-dot {
+  .portfolio-signals .signal-figure.is-dot,
+  .portfolio-signals .signal-figure.is-sep {
     width: auto;
     min-width: 0;
     max-width: none;
@@ -25575,7 +25886,10 @@ a.os-surface-row,
     overflow: visible;
   }
 
-  .portfolio-signals .os-rolling-number.is-face .os-rolling-digit-cell {
+  .portfolio-signals .os-rolling-number.is-face .os-rolling-digit-cell,
+  .portfolio-identity-gesture-standing-count
+    .os-rolling-number.is-face
+    .os-rolling-digit-cell {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -25584,7 +25898,10 @@ a.os-surface-row,
     letter-spacing: 0;
   }
 
-  .portfolio-signals .os-rolling-number.is-face .os-rolling-sep {
+  .portfolio-signals .os-rolling-number.is-face .os-rolling-sep,
+  .portfolio-identity-gesture-standing-count
+    .os-rolling-number.is-face
+    .os-rolling-sep {
     display: flex;
     align-items: center;
     flex: 0 0 auto;
@@ -27340,8 +27657,7 @@ a.os-surface-row,
   }
 
   .media-download-ring.is-indeterminate .media-download-ring-fill,
-  .feed-photo-slide--thread.is-thread-dragging .os-media-face-hero,
-  .feed-photo-slide--thread.is-thread-dragging .feed-photo-thread-host {
+  .feed-photo-slide--thread.is-thread-dragging .os-media-face-hero {
     transition: none;
   }
 
@@ -31947,14 +32263,13 @@ a.os-surface-row,
     border: 0;
     border-radius: 0;
     background: transparent;
-    color: rgb(var(--fg-rgb) / 0.45);
+    /* Opaque ink — mute on the glyph (see unlayered Multiply clear rules). */
+    color: rgb(var(--fg-rgb));
     cursor: pointer;
-    transition: color 160ms ease;
   }
 
   .collection-allowlist-chip-remove:hover,
   .collection-allowlist-chip-remove:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.88);
     background: transparent;
     outline: none;
   }
@@ -32372,6 +32687,17 @@ a.os-surface-row,
     gap: 1.15rem;
   }
 
+  /* Packaging art-card scale — piece picker + drop cover share one cap. */
+  .drop-create-form {
+    --drop-cover-card: min(100%, 15rem);
+  }
+
+  @media (min-width: 768px) {
+    .drop-create-form {
+      --drop-cover-card: min(100%, 22rem);
+    }
+  }
+
   .dao-create-form {
     display: flex;
     flex-direction: column;
@@ -32725,32 +33051,6 @@ a.os-surface-row,
     opacity: 0.45;
   }
 
-  .drop-cover-seat-shell.is-insert-target::before {
-    content: '';
-    position: absolute;
-    z-index: 2;
-    top: 0.35rem;
-    bottom: 0.35rem;
-    left: -0.15rem;
-    width: 0.18rem;
-    border-radius: 999px;
-    background: var(--os-surface-ink, #111);
-    pointer-events: none;
-  }
-
-  .drop-cover-seat-shell.is-insert-after::after {
-    content: '';
-    position: absolute;
-    z-index: 2;
-    top: 0.35rem;
-    bottom: 0.35rem;
-    right: -0.15rem;
-    width: 0.18rem;
-    border-radius: 999px;
-    background: var(--os-surface-ink, #111);
-    pointer-events: none;
-  }
-
   .drop-cover-seat-shell.is-reorderable .drop-cover-seat--zoom {
     cursor: grab;
     touch-action: none;
@@ -32790,11 +33090,8 @@ a.os-surface-row,
   }
 
   .drop-variation-set-strip {
-    /*
-     * One centered row — same idea as the drop-cover collage thumb.
-     * Fluid tiles so 4 + overflow stay on a single line.
-     */
-    --drop-seat-tile: clamp(3.6rem, 17vw, 5.25rem);
+    /* Recognition-safe strip — still under packaging art-card scale. */
+    --drop-seat-tile: clamp(5rem, 22vw, 6.75rem);
     display: flex;
     flex-wrap: nowrap;
     justify-content: center;
@@ -32856,7 +33153,8 @@ a.os-surface-row,
 
   .app-surface > .os-slide-over {
     position: absolute;
-    /* Cover full OS page including the 1px soft hairline lip. */
+    /* Cover full OS page including the 1px soft hairline lip.
+     * Header pad adds that 1px back (unlayered) so chrome matches page sheets. */
     inset: -1px;
     width: auto;
     height: auto;
@@ -32926,6 +33224,17 @@ a.os-surface-row,
      * (writing jacket, glass chrome) cannot blur scrolling content.
      */
     transform: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /*
+   * Covering readers (media faces + article / writing Read) hide the underlay —
+   * opaque on frame 1. Compose appear fade would flash the underlay identity.
+   * Closing still uses `.is-closing` below.
+   */
+  .os-slide-over.os-media-face:not(.is-closing),
+  .os-slide-over.feed-article-slide:not(.is-closing) {
     opacity: 1;
     pointer-events: auto;
   }
@@ -33064,9 +33373,11 @@ a.os-surface-row,
   }
 
   /*
-   * Read keeps the face summon dock — footer rides above it and tracks live
-   * occupied height. Do NOT pin to the safe edge on jacket-quiet alone —
-   * dock may still be visible. Keyboard press tucks icons (data-keyboard).
+   * Default seat is above the summon dock (keepDock / transport). When the
+   * face itself tucks the dock (no keepDock, no transport), drop to the safe
+   * edge — same as listen. Do not key that drop off home-only
+   * `.os-app-screen > .portfolio-summon-dock.is-scroll-hidden`; portfolio
+   * portals into `.portfolio-frame` with the dock in a sibling layer.
    */
   .os-slide-over.scarce-read-slide[data-os-slide-over='true']
     .os-app-screen-footer {
@@ -33082,16 +33393,18 @@ a.os-surface-row,
     overflow: visible;
   }
 
+  .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )
+    .os-app-screen-footer,
   .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
-    .os-slide-over.scarce-read-slide[data-os-slide-over='true']
+    .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )
     .os-app-screen-footer {
     bottom: max(0.45rem, env(safe-area-inset-bottom, 0px));
   }
 
-  /*
-   * Video/photo transport lives IN the slide footer (OS column), under
-   * engagement — pin the whole stack to the safe edge while summon is tucked.
-   */
   /*
    * Icons keep the article seat (above the dock slot); the transport hangs
    * below them into the dock slot — the write-bar position on article faces.
@@ -33119,8 +33432,14 @@ a.os-surface-row,
       var(--os-motion-ease-slide, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
+  .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )[data-screen-footer='true']
+    .os-app-screen-body,
   .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
-    .os-slide-over.scarce-read-slide[data-os-slide-over='true'][data-screen-footer='true']
+    .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )[data-screen-footer='true']
     .os-app-screen-body {
     padding-bottom: calc(
       max(0.45rem, env(safe-area-inset-bottom, 0px)) +
@@ -33240,8 +33559,12 @@ a.os-surface-row,
     transition: bottom var(--os-motion-dock, 260ms) ease;
   }
 
+  .os-slide-over.scarce-read-slide:not(.has-face-transport)[data-os-slide-over='true']:not(
+      [data-keep-dock='true']
+    )
+    .os-media-face-footer-glass,
   .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
-    .scarce-read-slide
+    .scarce-read-slide:not(.has-face-transport):not([data-keep-dock='true'])
     .os-media-face-footer-glass {
     bottom: 0;
   }
@@ -33705,6 +34028,34 @@ a.os-surface-row,
   .feed-photo-slide--zoom-exit .feed-photo-image,
   .feed-photo-slide--zoom-exit .feed-photo-video-wrap {
     opacity: 0;
+  }
+
+  /*
+   * Shared-element open: opaque face on frame 1 so feed identity cannot
+   * bleed through the compose appear fade while the clone flies. Exit
+   * stays opaque until the return clone lands, then the closing class
+   * resumes its fade.
+   */
+  .os-slide-over.feed-photo-slide--zoom-enter,
+  .os-slide-over.feed-photo-slide--zoom-enter.is-closing,
+  .os-slide-over.feed-photo-slide--zoom-exit,
+  .os-slide-over.feed-photo-slide--zoom-exit.is-closing {
+    opacity: 1;
+    transition: none;
+    pointer-events: auto;
+  }
+
+  .os-slide-over.feed-photo-slide--zoom-exit.is-closing {
+    pointer-events: none;
+  }
+
+  /* Chrome after the hero lands — hide identity/footer during enter flight. */
+  .feed-photo-slide--zoom-enter .feed-photo-caption,
+  .feed-photo-slide--zoom-enter .os-media-face-footer-stack,
+  .feed-photo-slide--zoom-enter .os-media-face-close,
+  .feed-photo-slide--zoom-enter .os-media-face-trailing {
+    opacity: 0;
+    pointer-events: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -34290,16 +34641,31 @@ a.os-surface-row,
   }
 
   /*
-   * Reply thread — film and drawer share the face. Drawer height is
-   * `--feed-thread-band`; the stage flexes into the rest so the video
-   * scales up instead of sitting under a sheet.
+   * Reply thread — absolute pane (article seating) + in-body flex spacer so
+   * the film lifts into the rest. Spacer uses flex-basis % (height), not
+   * padding-% (width). Drawer stays flush to the screen bottom.
    */
   .feed-photo-slide--thread.os-media-face--fixed-stage .os-media-face-body {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
     max-height: 100%;
     min-height: 0;
+    padding-bottom: 0;
+  }
+
+  .feed-photo-slide--thread.os-media-face--fixed-stage
+    .os-media-face-body::after {
+    content: '';
+    flex: 0 0 var(--feed-thread-band, 58%);
+    pointer-events: none;
+    transition: flex-basis 320ms cubic-bezier(0.2, 0.9, 0.24, 1);
+  }
+
+  .feed-photo-slide--thread.is-thread-dragging.os-media-face--fixed-stage
+    .os-media-face-body::after {
+    transition: none;
   }
 
   /*
@@ -34360,31 +34726,9 @@ a.os-surface-row,
     z-index: 7;
   }
 
-  .feed-photo-thread-host {
-    position: relative;
-    flex: 0 0 var(--feed-thread-band, 58%);
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    height: var(--feed-thread-band, 58%);
-    max-height: var(--feed-thread-band, 58%);
-    margin-inline: calc(-1 * var(--os-screen-body-pad-x, 0.75rem));
-    margin-bottom: -0.55rem;
-    z-index: 8;
-    overflow: hidden;
-    border-radius: 1.25rem 1.25rem 0 0;
-    clip-path: inset(0 round 1.25rem 1.25rem 0 0);
-    pointer-events: auto;
-    background: transparent;
-    transition:
-      flex-basis 320ms cubic-bezier(0.2, 0.9, 0.24, 1),
-      height 320ms cubic-bezier(0.2, 0.9, 0.24, 1),
-      max-height 320ms cubic-bezier(0.2, 0.9, 0.24, 1);
-  }
-
   /*
-   * Listen + reply — same drawer as a photo. Art yields; scrub and play
-   * stay in the band above the thread. The track keeps playing.
+   * Listen + reply — same absolute drawer as a photo. Art yields; scrub and
+   * play stay in the band above the thread. The track keeps playing.
    */
   .scarce-listen-slide.feed-photo-slide--thread.os-media-face--fixed-stage
     .os-slide-over-content.scarce-listen-slide-body {
@@ -34446,16 +34790,10 @@ a.os-surface-row,
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .feed-photo-thread-host,
-    .feed-face-thread-pane {
+    .feed-face-thread-pane,
+    .feed-photo-slide--thread.os-media-face--fixed-stage
+      .os-media-face-body::after {
       transition: none;
-    }
-  }
-
-  @media (min-width: 640px) {
-    .feed-photo-thread-host {
-      margin-inline: calc(-1 * var(--os-screen-body-pad-x, 0.75rem));
-      margin-bottom: -0.75rem;
     }
   }
 
@@ -34975,19 +35313,41 @@ a.os-surface-row,
     scroll-padding-bottom: var(--os-caret-drop-clearance, 3.25rem);
   }
 
+  /*
+   * Manage grid — same body inset as Post (chrome owns the absolute
+   * header). Shared slide content pads sides to 0 for image-first
+   * enlarge; this sheet is a tile manage surface.
+   */
+  .drop-variation-set-slide .os-slide-over-content {
+    padding-top: var(--os-screen-body-pad-top, 0.15rem);
+    padding-right: max(
+      var(--os-screen-body-pad-x, 0.75rem),
+      env(safe-area-inset-right, 0px)
+    );
+    padding-bottom: var(--os-screen-body-pad-bottom, 1.5rem);
+    padding-left: max(
+      var(--os-screen-body-pad-x, 0.75rem),
+      env(safe-area-inset-left, 0px)
+    );
+  }
+
   .drop-variation-set-slide-grid {
-    --drop-seat-tile: clamp(4.5rem, 22vw, 6rem);
+    /* Fill the manage column — tiles grow, never postage-stamp. */
+    --drop-seat-tile-min: 5.5rem;
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(auto-fill, var(--drop-seat-tile));
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(var(--drop-seat-tile-min), 1fr)
+    );
     gap: 0.4rem;
-    justify-content: center;
-    justify-items: center;
+    justify-content: stretch;
+    justify-items: stretch;
   }
 
   .drop-variation-set-slide-grid .drop-cover-seat-shell {
-    width: var(--drop-seat-tile);
-    min-width: var(--drop-seat-tile);
+    width: 100%;
+    min-width: 0;
   }
 
   .drop-variation-set-slide-grid.is-reordering {
@@ -35000,20 +35360,17 @@ a.os-surface-row,
     cursor: grabbing;
   }
 
-  .drop-variation-set-slide-footer {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    justify-content: center;
-    padding: 0;
-    pointer-events: auto;
+  /* Packaging art card between style arrows — not the compact set strip. */
+  .drop-collage-thumb-grid {
+    flex: 0 1 auto;
+    width: var(--drop-cover-card, min(100%, 15rem));
+    max-width: var(--drop-cover-card, min(100%, 15rem));
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  /* One cell of the same seat grid — cannot flex-shrink beside arrows. */
-  .drop-collage-thumb-grid {
-    flex: 0 0 auto;
-    width: var(--drop-seat-tile, 6rem);
-    grid-template-columns: var(--drop-seat-tile, 6rem);
+  .drop-collage-thumb-grid .drop-cover-seat-shell {
+    width: 100%;
+    min-width: 0;
   }
 
   .drop-collage-thumb-empty {
@@ -35041,35 +35398,11 @@ a.os-surface-row,
     transition: border-color 160ms ease;
   }
 
+  /* Inset only — paint / hit-slop live on shared `.os-media-dismiss`. */
   .drop-cover-seat-remove {
-    position: absolute;
     top: 0.25rem;
     right: 0.25rem;
     z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.35rem;
-    height: 1.35rem;
-    padding: 0;
-    border: 0;
-    border-radius: 9999px;
-    background: var(--app-scrim-media-hover);
-    color: rgb(255 255 255 / 0.9);
-    cursor: pointer;
-  }
-
-  /* Invisible hit-area expansion — tile corner button stays visually small. */
-  .drop-cover-seat-remove::after {
-    content: '';
-    position: absolute;
-    inset: -0.6rem;
-  }
-
-  .drop-cover-seat-remove:hover:not(:disabled),
-  .drop-cover-seat-remove:focus-visible {
-    background: rgb(0 0 0 / 0.72);
-    outline: none;
   }
 
   .drop-cover-seat img {
@@ -35122,6 +35455,7 @@ a.os-surface-row,
   }
 
   .drop-collage-field {
+    /* Inherits --drop-cover-card from .drop-create-form. */
     gap: 0.55rem;
   }
 
@@ -35977,6 +36311,38 @@ a.os-surface-row,
    * Override .drop-studio .guild-field (border/padding/bg: none) without
    * bringing back 1px card chrome.
    */
+  /* Live stack — same art-card scale as packaging cover. */
+  .gen-stack-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+  }
+
+  .gen-stack-preview img {
+    width: var(--drop-cover-card, min(100%, 15rem));
+    max-width: 100%;
+    aspect-ratio: 1;
+    object-fit: contain;
+    border-radius: 0.75rem;
+    background:
+      repeating-conic-gradient(
+          rgb(var(--fg-rgb) / 0.12) 0% 25%,
+          transparent 0% 50%
+        )
+        0 0 / 10px 10px,
+      rgb(var(--fg-rgb) / 0.04);
+  }
+
+  .gen-stack-preview small {
+    margin: 0;
+    font-size: var(--os-stamp-size, 0.75rem);
+    line-height: 1.35;
+    color: rgb(var(--fg-rgb) / 0.55);
+    text-align: center;
+  }
+
   .drop-studio .guild-field.gen-layer {
     gap: 0.65rem;
     padding: 0.75rem;
@@ -36936,25 +37302,35 @@ a.os-surface-row,
    * glyph and its fade sit on the page face with the same start.
    */
   .drop-create-title,
-  .drop-create-deal-line > .drop-create-deal-count {
+  .drop-create-deal-line .drop-create-deal-count {
     padding-inline-start: calc(
       var(--os-field-plain-rule-overhang, 1.25rem) / 2
     );
   }
 
-  /* Supply · price as one spoken line. Plain chrome inherits this size.
-     Column gap matches plain field residual (overhang is inside each value). */
+  /* Supply · price as one spoken line. Wrap when digits + units outgrow the
+     column — lead (count·) stays together; price can take the next row. */
   .drop-create-deal-line {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.15rem 0.35rem;
+    column-gap: 0.35rem;
+    row-gap: 0.35rem;
     min-width: 0;
     max-width: 100%;
     font-size: 1.15rem;
     font-weight: 650;
     letter-spacing: -0.02em;
     line-height: 1.2;
+  }
+
+  .drop-create-deal-lead {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    gap: 0.15rem 0.35rem;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .drop-create-deal-sep {
@@ -37001,14 +37377,14 @@ a.os-surface-row,
   }
 
   /* Empty artwork/cover is a stage, not a dashed form well.
-   * 1×1 like wallets / player — capped so a square does not eat the screen. */
+   * 1×1 like wallets / player — capped via --drop-cover-card. */
   .drop-create-form .drop-cover-picker.drop-create-piece {
     padding: 0;
     border: 0;
     background: rgb(var(--fg-rgb) / 0.05);
     aspect-ratio: 1 / 1;
-    width: min(100%, 15rem);
-    max-width: 15rem;
+    width: var(--drop-cover-card);
+    max-width: var(--drop-cover-card);
     margin-inline: auto;
   }
 
@@ -37018,14 +37394,6 @@ a.os-surface-row,
     background: rgb(var(--fg-rgb) / 0.07);
     box-shadow: inset 0 0 0 1px
       rgb(var(--signal-reputation-rgb, 0 236 151) / 0.45);
-  }
-
-  /* Phone keeps the 15rem cap. A wide column lets the square grow, still short of the type. */
-  @media (min-width: 768px) {
-    .drop-create-form .drop-cover-picker.drop-create-piece {
-      width: min(100%, 22rem);
-      max-width: 22rem;
-    }
   }
 
   .drop-create-title {
@@ -39791,12 +40159,40 @@ a.os-surface-row,
     display: none;
   }
 
+  /* Flush with the thread / reader — no solid plate (title + bullets frame it). */
   .thread-catch-up-panel {
     margin: 0 0 var(--os-gutter, 0.75rem);
     touch-action: pan-y;
     border-radius: 0.9rem;
-    background: var(--glass-surface-solid, var(--surface-solid));
+    background: transparent;
     color: rgb(var(--fg-rgb));
+  }
+
+  /*
+   * Reader Catch up mounts above the essay print. Immersive header is
+   * absolute over the body — clear the same band as the article print so
+   * the panel title / × are not covered (and scrollIntoView respects it).
+   */
+  .feed-article-slide .thread-catch-up-panel,
+  .portfolio-writing-article-screen .thread-catch-up-panel {
+    box-sizing: border-box;
+    margin-top: calc(
+      env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem) +
+        var(--os-app-screen-nav-row-height, var(--os-nav-band, 2.35rem)) +
+        0.35rem
+    );
+    margin-inline: var(--os-screen-body-pad-x, 0.75rem);
+    scroll-margin-top: calc(
+      env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem) +
+        var(--os-app-screen-nav-row-height, var(--os-nav-band, 2.35rem)) +
+        0.35rem
+    );
+  }
+
+  /* Panel owns the immersive clear — don't pad the print twice. */
+  .os-app-screen[data-immersive-header='true']:has(.thread-catch-up-panel)
+    .portfolio-writing.portfolio-writing-article {
+    padding-top: 0.35rem;
   }
 
   .thread-catch-up-panel .thread-catch-up-header {
@@ -39824,6 +40220,11 @@ a.os-surface-row,
     list-style: none;
   }
 
+  /* Piece skim — plain takeaways, no reply bylines (flex-safe markers). */
+  .thread-catch-up-list.is-piece {
+    gap: 0.55rem;
+  }
+
   .thread-catch-up-item {
     display: flex;
     flex-direction: column;
@@ -39836,6 +40237,61 @@ a.os-surface-row,
     line-height: 1.45;
   }
 
+  /* Thread cite — whole takeaway row opens the reply (feed row hover). */
+  .thread-catch-up-cite {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--os-media-copy-gap, 0.55rem);
+    box-sizing: border-box;
+    width: calc(100% + 0.5rem);
+    margin: 0 -0.25rem;
+    padding: 0.35rem 0.25rem;
+    border: 0;
+    border-radius: 0.65rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .thread-catch-up-cite:hover,
+  .thread-catch-up-cite:focus-visible {
+    outline: none;
+    background: var(--os-surface-row-hover);
+  }
+
+  .thread-catch-up-cite.is-pending,
+  .thread-catch-up-cite:disabled {
+    cursor: progress;
+  }
+
+  .thread-catch-up-item--piece {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 0.45em;
+  }
+
+  .thread-catch-up-item--piece::before {
+    content: '';
+    flex: 0 0 0.35em;
+    width: 0.35em;
+    height: 0.35em;
+    margin-top: 0.55em;
+    border-radius: 9999px;
+    background: rgb(var(--fg-rgb) / 0.55);
+  }
+
+  /* Reader: hold the Catch me up seat while the panel is open. */
+  .thread-catch-up-chip.is-reader-open {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* sm avatar + post identity type; whole cite opens the reply. */
   .thread-catch-up-byline {
     display: flex;
     align-items: center;
@@ -39846,43 +40302,14 @@ a.os-surface-row,
     max-width: 100%;
   }
 
-  /* Name then @id, same hug as a reply row's inline cluster. */
-  .thread-catch-up-identity {
-    display: flex;
-    align-items: center;
+  .thread-catch-up-byline > .post-identity-inline-cluster {
     flex: 1 1 auto;
-    flex-wrap: nowrap;
-    gap: 0.28em;
     min-width: 0;
-    max-width: 100%;
-  }
-
-  .thread-catch-up-name {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
   }
 
   .thread-catch-up-text {
     min-width: 0;
     max-width: 100%;
-  }
-
-  .thread-catch-up-panel .thread-catch-up-author.os-surface-chip {
-    display: block;
-    flex: 0 1 auto;
-    box-sizing: border-box;
-    min-width: 0;
-    max-width: 100%;
-    min-height: 1.5rem;
-    padding-block: 0;
-    line-height: 1.5rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .thread-catch-up-trust {
@@ -40043,16 +40470,16 @@ a.os-surface-row,
   }
 
   .guild-thread-ancestor > .post-card {
-    margin: 0;
-    padding: 0.35rem 0 0.85rem;
+    /* Same ±0.25rem side bleed as feed / replies — hover wash width matches. */
+    margin: 0 -0.25rem;
+    padding: 0.35rem 0.25rem 0.85rem;
   }
 
   .guild-thread-ancestor .post-card-body {
     color: rgb(var(--fg-rgb) / 0.72);
   }
 
-  /* Thread context cards use 0.35rem top padding and zero side margins.
-     The rail column stays the face width; only the pad differs. */
+  /* Thread context cards use a shorter top pad; side bleed stays with the feed. */
   .guild-thread-ancestor.post-thread-item,
   .guild-thread-root.post-thread-item {
     --thread-pad-top: var(--os-post-open-pad-top);
@@ -40116,8 +40543,9 @@ a.os-surface-row,
   }
 
   .guild-thread-root > .post-card {
-    margin: 0;
-    padding: var(--os-post-open-pad-top) 0;
+    /* Feed card side bleed — open-post hover wash matches replies. */
+    margin: 0 -0.25rem;
+    padding: var(--os-post-open-pad-top) 0.25rem;
     /* Same edge as `.post-thread-item > .post-card` — adding the rail class
        must not drop a 1px border and nudge the avatar left. */
     border-width: 0;
@@ -40411,9 +40839,48 @@ a.os-surface-row,
     display: inline-flex;
     align-items: center;
     justify-content: flex-end;
+    gap: 0;
     min-height: 0;
     height: 100%;
     pointer-events: none;
+  }
+
+  /* Tighten sits before the counter — must receive taps through the end slot. */
+  .guild-composer-toolbar-end .guild-composer-tool-slot,
+  .guild-composer-toolbar-end .guild-composer-tool,
+  .guild-composer-toolbar-end .guild-composer-craft-wrap {
+    pointer-events: auto;
+  }
+
+  .guild-composer-craft-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Fan plate overlays left of Stars — seat size stays fixed (no CLS). */
+  .guild-composer-craft-wrap.is-fan-open {
+    z-index: 3;
+  }
+
+  .guild-composer-toolbar-end:has(.guild-composer-craft-wrap.is-fan-open)
+    .guild-composer-tool-slot-clip {
+    overflow: visible;
+  }
+
+  /*
+   * Exclusive craft chrome — tools + count exit as one unit; geometry stays.
+   * Instant hide (no width collapse, no opacity fight with the fan mount).
+   */
+  .guild-composer-toolbar:has(.guild-composer-craft-wrap.is-fan-open)
+    > .guild-composer-toolbar-tools,
+  .guild-composer-toolbar:has(.guild-composer-craft-wrap.is-fan-open)
+    .guild-composer-char-count {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: none;
   }
 
   .guild-composer-toolbar-post {
@@ -40609,6 +41076,16 @@ a.os-surface-row,
       opacity 160ms ease;
   }
 
+  /* Tighten owns the trailing wall — only while the Stars slot is open
+     (collapsed slots still mount the icon, so class-only :has is wrong). */
+  .guild-composer-toolbar-end:has(
+      .guild-composer-tool-slot.is-open .guild-composer-tool--tighten
+    )
+    .guild-composer-char-count {
+    padding-inline-end: 0.2rem;
+    background: transparent;
+  }
+
   .guild-composer-sheet-form[data-writing='article']
     .guild-composer-char-count {
     min-width: 4.75rem;
@@ -40696,6 +41173,35 @@ a.os-surface-row,
     position: relative;
     width: 100%;
     min-width: 0;
+  }
+
+  .guild-composer-craft-status {
+    margin: 0 0 0.2rem;
+    padding: 0;
+    color: var(
+      --os-dock-handle-ink,
+      var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.72)))
+    );
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.2;
+    animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
+  }
+
+  .guild-composer-input-shell.is-craft-pending,
+  .guild-composer-row-copy > .is-craft-pending {
+    animation: compose-craft-field-pulse 1.8s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .guild-composer-craft-status,
+    .guild-composer-input-shell.is-craft-pending,
+    .guild-composer-row-copy > .is-craft-pending {
+      animation: none;
+      opacity: 0.72;
+    }
   }
 
   .guild-composer-input-backdrop {
@@ -41968,12 +42474,7 @@ a.os-surface-row,
   .guild-field .guild-tags-editor .account-editor-tag-remove {
     width: 0.9rem;
     height: 0.9rem;
-    color: rgb(var(--fg-rgb) / 0.35);
-  }
-
-  .guild-tags-editor .account-editor-tag-remove:hover,
-  .guild-field .guild-tags-editor .account-editor-tag-remove:hover {
-    color: rgb(var(--fg-rgb) / 0.72);
+    color: rgb(var(--fg-rgb));
   }
 
   .guild-tags-editor .account-editor-tag-remove-icon,
@@ -42193,58 +42694,127 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.48);
   }
 
+  /* Date · fans-style supporters · Share — same grammar as drop fans. */
   .endorsement-focus-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
     margin: 0;
+    min-height: 2.15rem;
     font-size: var(--os-stamp-size, 0.75rem);
     font-variant-numeric: normal;
     color: rgb(var(--fg-rgb) / 0.45);
   }
 
-  .endorsement-focus-supporters {
+  .endorsement-focus-meta-supporters {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    font: inherit;
+    font-variant-numeric: inherit;
+    color: inherit;
+    white-space: nowrap;
+  }
+
+  .endorsement-focus-supporters-facepile.guild-facepile {
+    display: inline-flex;
+    flex: 0 1 auto;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+    min-height: 1.25rem;
+    max-width: none;
     margin: 0;
     padding: 0;
     border: 0;
     background: transparent;
     color: inherit;
     font: inherit;
-    font-variant-numeric: inherit;
+    line-height: inherit;
+    overflow: visible;
+    white-space: nowrap;
     cursor: pointer;
-    text-decoration: underline;
-    text-decoration-color: rgb(var(--fg-rgb) / 0.22);
-    text-underline-offset: 0.12em;
   }
 
-  .endorsement-focus-supporters:hover,
-  .endorsement-focus-supporters:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.82);
-    text-decoration-color: rgb(var(--fg-rgb) / 0.4);
-    outline: none;
-  }
-
-  /* Inline supporter faces in the meta line — small, quiet, on the text baseline. */
-  .endorsement-focus-supporter-faces.guild-facepile {
-    display: inline-flex;
-    align-items: center;
-    min-height: 0;
-    margin-right: 0.28rem;
-    vertical-align: -0.14em;
-  }
-
-  .endorsement-focus-supporter-faces .guild-facepile-avatars--slots {
-    --guild-facepile-avatar-size: 0.85rem;
-    --guild-facepile-overlap: 0.28rem;
-    height: 0.85rem;
+  .endorsement-focus-supporters-facepile .guild-facepile-avatars--slots {
+    --guild-facepile-avatar-size: 1.25rem;
+    --guild-facepile-overlap: 0.38rem;
+    flex: 0 0 auto;
+    height: 1.25rem;
     overflow: visible;
   }
 
-  .endorsement-focus-supporter-faces .guild-facepile-avatar {
-    width: 0.85rem;
-    height: 0.85rem;
+  .endorsement-focus-supporters-facepile .guild-facepile-avatar,
+  .endorsement-focus-supporters-facepile .guild-facepile-avatar-shimmer {
+    width: 1.25rem !important;
+    height: 1.25rem !important;
+  }
+
+  .endorsement-focus-supporters-facepile .guild-facepile-avatar {
     border-width: 1.5px;
   }
 
-  .endorsement-focus-supporter-faces .guild-facepile-avatar:not(:first-child) {
-    margin-left: -0.28rem;
+  .endorsement-focus-supporters-facepile
+    .guild-facepile-avatar:not(:first-child),
+  .endorsement-focus-supporters-facepile
+    .guild-facepile-avatar-shimmer:not(:first-child) {
+    margin-left: -0.38rem;
+  }
+
+  .endorsement-focus-supporters-facepile .guild-facepile-count {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    color: inherit;
+    white-space: nowrap;
+  }
+
+  .endorsement-focus-supporters-facepile:hover .guild-facepile-count,
+  .endorsement-focus-supporters-facepile:focus-visible .guild-facepile-count {
+    color: rgb(var(--fg-rgb) / 0.82);
+  }
+
+  .endorsement-focus-supporters-facepile:focus-visible {
+    outline: none;
+    box-shadow: var(
+      --os-focus-ring,
+      0 0 0 2px color-mix(in srgb, var(--protocol-blue) 35%, transparent)
+    );
+    border-radius: 0.2rem;
+  }
+
+  .endorsement-focus-share {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.15rem;
+    height: 2.15rem;
+    margin: 0;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: rgb(var(--fg-rgb) / 0.48);
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  .endorsement-focus-share:hover,
+  .endorsement-focus-share:focus-visible {
+    color: rgb(var(--fg-rgb) / 0.88);
+    outline: none;
+  }
+
+  .endorsement-focus-share-icon {
+    display: block;
+    width: 1.05rem;
+    height: 1.05rem;
   }
 
   .endorsement-supporters-sheet-body {
@@ -42601,41 +43171,17 @@ a.os-surface-row,
   border-radius: var(--os-write-dock-radius) !important;
 }
 
+/* Avatar → compose column — same gutter as media→copy; no write divider. */
+.os-dock-pill.portfolio-summon.is-writing > .os-write-dock {
+  padding-inline-start: var(--os-media-copy-gap, 0.55rem);
+}
+
 /*
- * Pen ↔ write bar — crossfade the faces inside the persistent pill shell.
- * Into write: the outgoing rest face lingers as a fading overlay (full pill
- * width, grip un-flexed so it sits exactly where the content-sized pill had
- * it) while the write bar fades/rises in. Back to rest only the incoming
- * face animates — the pill shrinks at the same beat, so no overlay.
+ * Pen ↔ write bar — land the incoming face with a short rise. Never overlay
+ * the prior face (rest icons must not sit centered on the write seat).
  */
-.os-dock-pill.portfolio-summon > .os-dock-pill-swap-out {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  animation: os-dock-pill-face-out 140ms ease-in both;
-}
-
-.os-dock-pill.portfolio-summon
-  > .os-dock-pill-swap-out
-  .portfolio-summon-grip-zone {
-  flex: none;
-}
-
-.os-dock-pill.portfolio-summon.is-crossfading > *:not(.os-dock-pill-swap-out) {
+.os-dock-pill.portfolio-summon.is-crossfading > * {
   animation: os-dock-pill-face-in 190ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-
-@keyframes os-dock-pill-face-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
 }
 
 @keyframes os-dock-pill-face-in {
@@ -42650,12 +43196,7 @@ a.os-surface-row,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .os-dock-pill.portfolio-summon > .os-dock-pill-swap-out {
-    display: none;
-  }
-
-  .os-dock-pill.portfolio-summon.is-crossfading
-    > *:not(.os-dock-pill-swap-out) {
+  .os-dock-pill.portfolio-summon.is-crossfading > * {
     animation: none;
   }
 }
@@ -42690,7 +43231,11 @@ a.os-surface-row,
 }
 
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
-  .portfolio-summon-back--stacked {
+  .portfolio-summon-back--stacked,
+.os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
+  .portfolio-summon-tighten-wrap,
+.os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
+  .portfolio-summon-tighten--stacked {
   width: var(--os-dock-height, 3.25rem);
   min-width: var(--os-dock-height, 3.25rem);
   height: var(--os-dock-height, 3.25rem);
@@ -42699,10 +43244,137 @@ a.os-surface-row,
 }
 
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
+  .portfolio-summon-tighten-wrap
+  .portfolio-summon-tighten--stacked {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+}
+
+.os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
   .portfolio-summon-back--stacked
-  .portfolio-summon-back-icon {
+  .portfolio-summon-back-icon,
+.os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
+  .portfolio-summon-tighten--stacked
+  .portfolio-summon-tighten-icon {
   width: 1.36rem;
   height: 1.36rem;
+}
+
+/*
+ * Craft fan — bare labels beside Stars (hover wash on chips only). Absolute
+ * on both surfaces so open never reflows the tool row (exclusive chrome
+ * only fades seats).
+ */
+.compose-craft-fan {
+  z-index: 6;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  padding: 0.12rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  pointer-events: auto;
+}
+
+.compose-craft-fan--dock {
+  position: absolute;
+  left: calc(100% + 0.3rem);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+}
+
+.compose-craft-fan--composer {
+  position: absolute;
+  right: calc(100% + 0.2rem);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+}
+
+/* Craft fan blooms into the draft — clip off, avatar column above write tools. */
+.os-dock-pill.is-writing:has(.portfolio-summon-tighten-wrap.is-fan-open) {
+  overflow: visible;
+}
+
+.os-dock-pill.portfolio-summon.is-writing
+  .portfolio-summon-account-column:has(.portfolio-summon-tighten-wrap.is-fan-open) {
+  z-index: 5;
+}
+
+.portfolio-summon-tighten-wrap.is-fan-open {
+  z-index: 2;
+}
+
+/*
+ * Dock exclusive craft chrome — whole tool rows exit as one unit (compact
+ * bar + footer), same contract as the public composer toolbar. Chips must
+ * never paint over media / expand / send.
+ */
+.os-dock-pill.is-writing:has(.portfolio-summon-tighten-wrap.is-fan-open)
+  .os-write-dock-bar-actions,
+.os-dock-pill.is-writing:has(.portfolio-summon-tighten-wrap.is-fan-open)
+  .os-write-dock-footer {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
+
+.compose-craft-fan-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0.4rem 0.65rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(
+    --os-dock-handle-ink,
+    var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.78)))
+  );
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    color 160ms ease,
+    background 160ms ease;
+}
+
+/* Quiet ink wash on the chip — plate stays clear. */
+.compose-craft-fan-item:hover,
+.compose-craft-fan-item:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, rgb(var(--fg-rgb)) 7%, transparent);
+  color: var(
+    --os-dock-handle-ink,
+    var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.92)))
+  );
+}
+
+/* Tighten — mood ink always (matches armed send). Unlayered to beat muted chrome. */
+.portfolio-summon-tighten:not(:disabled),
+.portfolio-summon-tighten.is-pending:disabled {
+  color: var(
+    --os-dock-handle-ink,
+    var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.55)))
+  );
+}
+
+.portfolio-summon-tighten .portfolio-summon-tighten-icon {
+  color: inherit;
 }
 
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back:not(
@@ -42785,9 +43457,9 @@ a.os-surface-row,
     .os-write-dock-above-shell.is-open
   ):not(:has(.os-write-dock-footer-shell.is-open))
   .os-write-dock-input {
-  height: var(--portfolio-summon-avatar-size, 1.85rem);
-  min-height: var(--portfolio-summon-avatar-size, 1.85rem);
-  max-height: var(--portfolio-summon-avatar-size, 1.85rem);
+  height: var(--os-write-dock-line-height);
+  min-height: var(--os-write-dock-line-height);
+  max-height: var(--os-write-dock-line-height);
   overflow-y: hidden;
 }
 
@@ -42803,23 +43475,20 @@ a.os-surface-row,
   height: var(--os-dock-height, 3.25rem);
   max-height: var(--os-dock-height, 3.25rem);
   padding-bottom: 0;
-  /* Re-assert first-line center with the nav avatar token (not the 1.6rem fallback). */
+  /* First line on avatar center via pad — leading matches post body. */
   padding-top: calc(
-    (
-        var(--os-dock-height, 3.25rem) -
-          var(--portfolio-summon-avatar-size, 1.85rem)
-      ) /
-      2
+    (var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)) / 2
   );
 }
 
-/* Reply chip keeps the feed's quiet pad. The expanded pad fattened the pill. */
+/* Reply chip keeps the feed's quiet pad. The expanded pad fattened the pill.
+   Inline start is the writing pill → write-dock media-copy gap. */
 .os-dock-pill.portfolio-summon.is-writing:has(
     .os-write-dock-above-shell.is-open
   ):not(:has(.os-write-dock-footer-shell.is-open))
   .os-write-dock.is-expanded
   .os-write-dock-above {
-  padding: 0.28rem 0.45rem 0;
+  padding: 0.28rem 0.45rem 0 0;
 }
 
 .os-dock-pill.portfolio-summon.is-writing.has-dock-back-stacked
@@ -42829,11 +43498,7 @@ a.os-surface-row,
   .os-write-dock.is-compose-open.is-expanded
   .os-write-dock-field {
   padding-top: calc(
-    (
-        var(--os-dock-height, 3.25rem) -
-          var(--portfolio-summon-avatar-size, 1.85rem)
-      ) /
-      2
+    (var(--os-dock-height, 3.25rem) - var(--os-write-dock-line-height)) / 2
   );
 }
 
@@ -42901,23 +43566,20 @@ a.os-surface-row,
 }
 
 /*
- * Hug inset owns the sides. Bottom keeps the summon dock clear — hug sheets
- * do not sit under that dock. Unlayered so it beats `.os-hug-sheet-body`.
+ * Media reply drawer — match soft post: page surface, root pad 0, sheet body
+ * pad 0 (occupied on the opaque body was the footer tray under the pill),
+ * clearance on the embed inside the scroller, shared write-pad gap/fade.
+ * Unlayered so it beats keepDock `.glass-sheet-body` clearance.
  */
-.feed-photo-thread-body.os-hug-sheet-body {
-  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+.feed-photo-thread-body {
+  padding: 0.2rem var(--os-sheet-pad-inline, 0.75rem) 0;
 }
 
-/*
- * Band stacks scrim + frost at ~0.56 each — content read as a black cover.
- * Own the fill on the panel frost; keep scrim as a light enter wash only.
- */
-.feed-photo-thread-panel {
-  --glass-sheet-body-opacity: 0.92;
-}
-
-.feed-photo-thread-sheet > .glass-sheet-band-scrim {
-  background: rgb(var(--bg-rgb) / 0.28);
+.feed-photo-thread-body .feed-media-thread-embed {
+  padding-bottom: calc(
+    var(--os-summon-dock-occupied, var(--portfolio-dock-clearance, 5.25rem)) +
+      0.4rem
+  );
 }
 
 /*
@@ -42934,14 +43596,15 @@ body:has(.feed-face-thread) .portfolio-summon-dock {
   pointer-events: none;
 }
 
-/* Band thread already clears the dock in its body. Root pad would shrink it. */
+/* Band thread — scrollport owns clearance; root pad would be a second tray. */
 .feed-photo-thread-sheet.glass-sheet-root[data-keep-dock='true'] {
   padding-bottom: 0;
 }
 
-/* Drop clears the pill in the scrollport (same as /collection). Root pad
-   was a second empty band under short collections. */
-.glass-sheet-root[data-keep-dock='true']:has(.drop-sheet-panel) {
+/* Drop / post — scrollport owns occupied clearance; root keepDock pad would
+   be a second empty tray under the floating reply dock. */
+.glass-sheet-root[data-keep-dock='true']:has(.drop-sheet-panel),
+.glass-sheet-root[data-keep-dock='true']:has(.post-thread-sheet-panel) {
   padding-bottom: 0;
 }
 
@@ -43030,6 +43693,20 @@ body:has(.feed-face-thread) .portfolio-summon-dock .portfolio-summon {
  */
 .feed-photo-slide--thread.os-media-face--fixed-stage .os-media-face-body {
   padding-top: env(safe-area-inset-top, 0px);
+  /* Beat writing-read body footer pad (layered) — no solid strip under drawer. */
+  padding-bottom: 0;
+}
+
+/*
+ * Reply open — footer chrome is opacity-hidden but data-screen-footer stays.
+ * That still reserved dock + footer-band pad on the screen body, so the
+ * in-flow thread host sat above an empty face strip the dock lived in.
+ * Articles never hit it: their pane mounts outside the body (bottom: 0).
+ * Unlayered so it beats scarce-read / photo footer-band body pads.
+ */
+.os-slide-over.feed-photo-slide--thread[data-os-slide-over='true'][data-screen-footer='true']
+  .os-app-screen-body {
+  padding-bottom: 0;
 }
 
 /*
@@ -43037,9 +43714,12 @@ body:has(.feed-face-thread) .portfolio-summon-dock .portfolio-summon {
  * Catch-up composes `.os-dock-pill`; share the launcher ::before recipe exactly.
  * Mood fill: dock tokens live under `.portfolio-summon-dock` — mirror with `:has`.
  */
+/* Unlayered height — beats `.os-dock-pill` min-height outside @layer. */
 .os-dock-pill.home-feed-new-posts-pill {
   align-items: center;
   justify-content: center;
+  height: var(--os-nav-band, 2.35rem);
+  min-height: var(--os-nav-band, 2.35rem);
 }
 
 body:has(.portfolio-summon-dock[data-mood]:not([data-mood='glass']))
@@ -43131,6 +43811,46 @@ body:has(.portfolio-summon-dock[data-mood='glass'])
   backdrop-filter: blur(20px) saturate(1.3);
 }
 
+/*
+ * Write pad frost — one reply edge on feed, soft post, and reply drawer.
+ * Idle and keyboard-open share this: gap under the round pill + enough
+ * height to cover the corner radius (not a square shelf, not a full plate).
+ * Drop-create lifts the same host without `data-keyboard` on the dock.
+ * Standard backdrop-filter only (Lightning drops a -webkit- pair).
+ */
+.portfolio-summon-dock.is-writing::before,
+.os-app-screen:has(
+    .drop-create-form[data-keyboard='open']:not(.hub-create-form)
+  )
+  > .portfolio-summon-dock::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(
+    var(--os-sheet-footer-pad-bottom-keyboard, 0.45rem) +
+      env(safe-area-inset-bottom, 0px) +
+      var(--os-write-dock-radius, calc(var(--os-dock-height, 3.25rem) / 2)) +
+      var(--os-dock-bottom-offset, 0.9rem)
+  );
+  pointer-events: none;
+  background: linear-gradient(
+    0deg,
+    rgb(var(--bg-rgb) / 0.72) 0%,
+    rgb(
+        var(--bg-rgb) /
+          var(--glass-header-scrim-mid, var(--glass-sheet-header-mid-opacity, 0.52))
+      )
+      45%,
+    transparent 100%
+  );
+  backdrop-filter: blur(20px) saturate(1.3);
+  -webkit-mask-image: linear-gradient(to top, #000 40%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 40%, transparent 100%);
+}
+
 .gate-install-slot .gate-install-reserve {
   pointer-events: none;
 }
@@ -43163,6 +43883,17 @@ body:has(.portfolio-summon-dock[data-mood='glass'])
   .os-dock-pill.home-feed-new-posts-pill::before {
     backdrop-filter: none;
     background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94));
+  }
+
+  .portfolio-summon-dock.is-writing::before,
+  .os-app-screen:has(
+      .drop-create-form[data-keyboard='open']:not(.hub-create-form)
+    )
+    > .portfolio-summon-dock::before {
+    backdrop-filter: none;
+    background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94));
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 
   .os-dock-pill.gate-connect-button {
@@ -46883,6 +47614,30 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   opacity: 0.26;
 }
 
+/* Tighten — mood ink always (same language as dock Stars A / armed send). */
+.guild-composer-tool.guild-composer-tool--tighten:not(:disabled)
+  > .guild-composer-tool-icon,
+.guild-composer-tool.guild-composer-tool--tighten.is-pending:disabled
+  > .guild-composer-tool-icon {
+  color: var(
+    --os-dock-handle-ink,
+    var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.55)))
+  );
+  opacity: 1;
+}
+
+.guild-composer-tool.guild-composer-tool--tighten.is-pending
+  > .guild-composer-tool-icon {
+  animation: account-card-pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guild-composer-tool.guild-composer-tool--tighten.is-pending
+    > .guild-composer-tool-icon {
+    animation: none;
+  }
+}
+
 .os-write-dock-tool > .os-write-dock-media-icon,
 .os-write-dock-tool > .os-write-dock-expand-icon {
   color: rgb(var(--fg-rgb));
@@ -46901,6 +47656,130 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 .os-write-dock-tool.is-active > .os-write-dock-media-icon,
 .os-write-dock-tool.is-active > .os-write-dock-expand-icon {
   opacity: 0.92;
+}
+
+/* Reply × — same opaque ink + opacity ladder as media / expand (not color α). */
+.os-write-dock-reply-cancel > .mage-stroke-icon,
+.os-write-dock-reply-cancel > .glass-sheet-close-icon,
+.os-write-dock-reply-cancel > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.5;
+}
+
+.os-write-dock-reply-cancel:hover > .mage-stroke-icon,
+.os-write-dock-reply-cancel:focus-visible > .mage-stroke-icon,
+.os-write-dock-reply-cancel:hover > .glass-sheet-close-icon,
+.os-write-dock-reply-cancel:focus-visible > .glass-sheet-close-icon,
+.os-write-dock-reply-cancel:hover > svg,
+.os-write-dock-reply-cancel:focus-visible > svg {
+  opacity: 0.92;
+}
+
+/* Multiply / chrome clears — opaque ink + opacity (not color α). */
+.home-feed-chip-remove > .mage-stroke-icon,
+.home-feed-chip-remove > .home-feed-chip-remove-icon,
+.home-feed-chip-remove > svg,
+.collection-allowlist-chip-remove > .mage-stroke-icon,
+.collection-allowlist-chip-remove > .collection-allowlist-chip-remove-icon,
+.collection-allowlist-chip-remove > svg,
+.account-editor-tag-remove > .mage-stroke-icon,
+.account-editor-tag-remove > .account-editor-tag-remove-icon,
+.account-editor-tag-remove > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.45;
+}
+
+.home-feed-chip-remove:hover > .mage-stroke-icon,
+.home-feed-chip-remove:focus-visible > .mage-stroke-icon,
+.home-feed-chip-remove:hover > .home-feed-chip-remove-icon,
+.home-feed-chip-remove:focus-visible > .home-feed-chip-remove-icon,
+.home-feed-chip-remove:hover > svg,
+.home-feed-chip-remove:focus-visible > svg,
+.collection-allowlist-chip-remove:hover > .mage-stroke-icon,
+.collection-allowlist-chip-remove:focus-visible > .mage-stroke-icon,
+.collection-allowlist-chip-remove:hover
+  > .collection-allowlist-chip-remove-icon,
+.collection-allowlist-chip-remove:focus-visible
+  > .collection-allowlist-chip-remove-icon,
+.collection-allowlist-chip-remove:hover > svg,
+.collection-allowlist-chip-remove:focus-visible > svg,
+.account-editor-tag-remove:hover > .mage-stroke-icon,
+.account-editor-tag-remove:focus-visible > .mage-stroke-icon,
+.account-editor-tag-remove:hover > .account-editor-tag-remove-icon,
+.account-editor-tag-remove:focus-visible > .account-editor-tag-remove-icon,
+.account-editor-tag-remove:hover > svg,
+.account-editor-tag-remove:focus-visible > svg {
+  opacity: 0.88;
+}
+
+.guild-tags-editor .account-editor-tag-remove > .mage-stroke-icon,
+.guild-tags-editor .account-editor-tag-remove > .account-editor-tag-remove-icon,
+.guild-tags-editor .account-editor-tag-remove > svg,
+.guild-field .guild-tags-editor .account-editor-tag-remove > .mage-stroke-icon,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove
+  > .account-editor-tag-remove-icon,
+.guild-field .guild-tags-editor .account-editor-tag-remove > svg {
+  opacity: 0.35;
+}
+
+.guild-tags-editor .account-editor-tag-remove:hover > .mage-stroke-icon,
+.guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > .mage-stroke-icon,
+.guild-tags-editor
+  .account-editor-tag-remove:hover
+  > .account-editor-tag-remove-icon,
+.guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > .account-editor-tag-remove-icon,
+.guild-tags-editor .account-editor-tag-remove:hover > svg,
+.guild-tags-editor .account-editor-tag-remove:focus-visible > svg,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:hover
+  > .mage-stroke-icon,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > .mage-stroke-icon,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:hover
+  > .account-editor-tag-remove-icon,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > .account-editor-tag-remove-icon,
+.guild-field .guild-tags-editor .account-editor-tag-remove:hover > svg,
+.guild-field
+  .guild-tags-editor
+  .account-editor-tag-remove:focus-visible
+  > svg {
+  opacity: 0.72;
+}
+
+.guild-hero-action-icon > .mage-stroke-icon,
+.guild-hero-action-icon > .glass-sheet-close-icon,
+.guild-hero-action-icon > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.72;
+}
+
+.guild-hero-action-icon:hover:not(:disabled) > .mage-stroke-icon,
+.guild-hero-action-icon:focus-visible:not(:disabled) > .mage-stroke-icon,
+.guild-hero-action-icon:hover:not(:disabled) > .glass-sheet-close-icon,
+.guild-hero-action-icon:focus-visible:not(:disabled) > .glass-sheet-close-icon,
+.guild-hero-action-icon:hover:not(:disabled) > svg,
+.guild-hero-action-icon:focus-visible:not(:disabled) > svg {
+  opacity: 0.92;
+}
+
+.guild-hero-action-icon:disabled > .mage-stroke-icon,
+.guild-hero-action-icon:disabled > .glass-sheet-close-icon,
+.guild-hero-action-icon:disabled > svg {
+  opacity: 0.32;
 }
 
 .os-write-dock-tool:disabled > .os-write-dock-media-icon,
@@ -47988,10 +48867,10 @@ button.portfolio-page-chevron.glass-sheet-icon-action:focus-visible {
   }
 }
 
-/* Post page skeleton. Unlayered so it beats the feed card's negative margin. */
+/* Post page skeleton. Unlayered so it beats the feed card; keep side bleed. */
 .guilds-page > .post-row-skeleton-list .post-card--skeleton {
-  margin: 0;
-  padding: var(--os-post-open-pad-top) 0;
+  margin: 0 -0.25rem;
+  padding: var(--os-post-open-pad-top) 0.25rem;
   border-width: 0;
   box-shadow: inset 0 0 0 var(--os-post-card-edge, 1px) transparent;
 }

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  getLastAmplifyAuthorId,
   getViewerAmplifyEpoch,
   recordViewerAmplifyConfirmed,
   subscribeViewerAmplifyConfirmed,
@@ -14,13 +13,13 @@ describe('viewer amplify epoch', () => {
 
     recordViewerAmplifyConfirmed('alice.near');
     expect(getViewerAmplifyEpoch()).toBe(before + 1);
-    expect(getLastAmplifyAuthorId()).toBe('alice.near');
     expect(listener).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenLastCalledWith({ authorId: 'alice.near' });
 
     recordViewerAmplifyConfirmed();
     expect(getViewerAmplifyEpoch()).toBe(before + 2);
     expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenLastCalledWith({ authorId: null });
 
     unsubscribe();
     recordViewerAmplifyConfirmed();

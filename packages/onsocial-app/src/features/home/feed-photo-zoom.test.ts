@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   containFitRect,
@@ -5,6 +8,13 @@ import {
   zoomOriginFromTile,
   zoomRectsEqual,
 } from '@/features/home/feed-photo-zoom';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const globalsCss = readFileSync(join(here, '../../app/globals.css'), 'utf8');
+const enlargeSource = readFileSync(
+  join(here, 'feed-photo-enlarge-screen.tsx'),
+  'utf8'
+);
 
 describe('containFitRect', () => {
   it('letterboxes a wide image into a tall box', () => {
@@ -145,6 +155,49 @@ describe('rectFromRectLike', () => {
   it('copies the four box fields', () => {
     expect(rectFromRectLike({ left: 1, top: 2, width: 3, height: 4 })).toEqual(
       { left: 1, top: 2, width: 3, height: 4 }
+    );
+  });
+});
+
+describe('shared-element zoom enter cover', () => {
+  it('keeps the face opaque and chrome quiet until the clone lands', () => {
+    expect(globalsCss).toMatch(
+      /\.os-slide-over\.feed-photo-slide--zoom-enter[\s\S]*?opacity:\s*1/
+    );
+    expect(globalsCss).toMatch(
+      /\.feed-photo-slide--zoom-enter \.feed-photo-caption[\s\S]*?opacity:\s*0/
+    );
+    expect(globalsCss).toContain(
+      '.feed-photo-slide--zoom-enter .os-media-face-footer-stack'
+    );
+    expect(enlargeSource).toContain('zoomEnterCover');
+    expect(enlargeSource).toContain('setZoomEnterCover(false)');
+    expect(enlargeSource).toMatch(
+      /if \(!open\) \{\s*zoomEnteredRef\.current = false/
+    );
+  });
+
+  it('arms enter cover on cold mount and holds the clone through decode', () => {
+    expect(enlargeSource).toMatch(
+      /useState\(\s*\(\)\s*=>\s*Boolean\(zoomOrigin\)\s*&&\s*!prefersReducedMotion\(\)/
+    );
+    expect(enlargeSource).toContain("addEventListener('transitionend'");
+    expect(enlargeSource).toContain('waitForStageDecode');
+    expect(enlargeSource).toContain('zoomCloneRef');
+    expect(enlargeSource).not.toContain("querySelector('.feed-photo-zoom-clone')");
+    // Enter flight uses a one-shot remeasure after morph starts.
+    expect(enlargeSource).toContain('One remeasure after the morph starts');
+    expect(enlargeSource).toMatch(
+      /if \(!zoomEnterActive \|\| !zoomFlying\) return;/
+    );
+  });
+});
+
+describe('activatable feed thumbs', () => {
+  it('load eager so zoomOriginFromTile can capture a decoded still', () => {
+    const mediaSource = readFileSync(join(here, 'post-media.tsx'), 'utf8');
+    expect(mediaSource).toMatch(
+      /loading=\{\s*item\.url\.startsWith\('blob:'\)\s*\|\|\s*isActivatable\s*\?\s*'eager'\s*:\s*'lazy'\s*\}/
     );
   });
 });

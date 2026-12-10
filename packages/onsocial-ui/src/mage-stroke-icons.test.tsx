@@ -69,6 +69,7 @@ import {
   ShopIcon,
   TagIcon,
   StarMovingIcon,
+  StarsAIcon,
   StarsCIcon,
   StopIcon,
   SlidersHorizontalIcon,
@@ -82,6 +83,8 @@ import {
   VideoPlayerIcon,
   VolumeMuteIcon,
   VolumeUpIcon,
+  EyeIcon,
+  EyeOffIcon,
 } from './mage-stroke-icons.js';
 
 describe('stroke icons', () => {
@@ -188,6 +191,7 @@ describe('stroke icons', () => {
     expect(typeof ShopIcon).toBe('function');
     expect(typeof TagIcon).toBe('function');
     expect(typeof StarMovingIcon).toBe('function');
+    expect(typeof StarsAIcon).toBe('function');
     expect(typeof StarsCIcon).toBe('function');
     expect(typeof StopIcon).toBe('function');
     expect(typeof DotsCircleIcon).toBe('function');
@@ -198,5 +202,7 @@ describe('stroke icons', () => {
     expect(typeof VideoPlayerIcon).toBe('function');
     expect(typeof VolumeMuteIcon).toBe('function');
     expect(typeof VolumeUpIcon).toBe('function');
+    expect(typeof EyeIcon).toBe('function');
+    expect(typeof EyeOffIcon).toBe('function');
   });
 });

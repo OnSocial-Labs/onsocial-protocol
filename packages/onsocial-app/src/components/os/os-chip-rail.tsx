@@ -170,7 +170,10 @@ export function OsChipRail<TId extends string | null = string>(
                 aria-selected={selected}
                 className={selected ? 'is-active' : undefined}
                 disabled={disabled}
-                onClick={() => option.onValueChange(item.id)}
+                onClick={() => {
+                  if (selected) return;
+                  option.onValueChange(item.id);
+                }}
               >
                 {item.label}
               </button>
@@ -195,7 +198,10 @@ export function OsChipRail<TId extends string | null = string>(
               aria-selected={selected}
               className={selected ? 'is-active' : undefined}
               disabled={disabled}
-              onClick={() => single.onValueChange(item.id)}
+              onClick={() => {
+                if (selected) return;
+                single.onValueChange(item.id);
+              }}
             >
               {item.label}
             </button>

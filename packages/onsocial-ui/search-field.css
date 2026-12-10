@@ -112,14 +112,13 @@
     border: 0;
     border-radius: 0;
     background: transparent;
-    color: var(--os-surface-muted, rgb(var(--fg-rgb) / 0.55));
+    /* Opaque ink — mute on the glyph (Multiply joins stack with color α). */
+    color: rgb(var(--fg-rgb));
     cursor: pointer;
-    transition: color 160ms ease;
   }
 
   .search-field-clear:hover,
   .search-field-clear:focus-visible {
-    color: var(--os-surface-emphasis, rgb(var(--fg-rgb) / 0.88));
     outline: none;
   }
 
@@ -250,14 +249,25 @@
   opacity: 0;
 }
 
+.search-field .search-field-clear,
 .search-field.sheet-control .search-field-clear,
 .search-field.os-floating-panel-search .search-field-clear {
-  color: var(--os-surface-muted);
+  color: rgb(var(--fg-rgb));
 }
 
-.search-field.sheet-control .search-field-clear:hover,
-.search-field.sheet-control .search-field-clear:focus-visible,
-.search-field.os-floating-panel-search .search-field-clear:hover,
-.search-field.os-floating-panel-search .search-field-clear:focus-visible {
-  color: var(--os-surface-emphasis);
+.search-field .search-field-clear > .search-field-clear-icon,
+.search-field .search-field-clear > .mage-stroke-icon,
+.search-field .search-field-clear > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.55;
+  transition: opacity 160ms ease;
+}
+
+.search-field .search-field-clear:hover > .search-field-clear-icon,
+.search-field .search-field-clear:focus-visible > .search-field-clear-icon,
+.search-field .search-field-clear:hover > .mage-stroke-icon,
+.search-field .search-field-clear:focus-visible > .mage-stroke-icon,
+.search-field .search-field-clear:hover > svg,
+.search-field .search-field-clear:focus-visible > svg {
+  opacity: 0.88;
 }

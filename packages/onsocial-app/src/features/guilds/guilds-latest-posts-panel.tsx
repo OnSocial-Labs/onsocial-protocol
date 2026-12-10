@@ -16,6 +16,7 @@ import type { GuildSummaryCardModel } from '@/features/guilds/guild-summary-card
 import { guildDisplayName } from '@/features/guilds/guild-card-display';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { useResolvedGroupPosts } from '@/hooks/use-quoted-posts';
+import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import { APP_HOME_PATH } from '@/lib/app-routes';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import {
@@ -64,6 +65,7 @@ export function GuildsLatestPostsPanel({
   accountId: string | null;
   myGuilds: GuildSummaryCardModel[] | null;
 }) {
+  const { safeMode } = useViewerSafeMode();
   const [peeks, setPeeks] = useState<GuildPostPeek[] | null>(() =>
     readLauncherLatestSession('guilds', accountId)
   );
@@ -292,6 +294,7 @@ export function GuildsLatestPostsPanel({
           resolvedByPath: resolvedPosts,
           viewerAccountId: accountId,
           authorDisplayName: authorProfiles[peek.author]?.displayName,
+          safeMode,
         });
         const profile = authorProfiles[display.accountId];
         const relationTargetId = display.relation

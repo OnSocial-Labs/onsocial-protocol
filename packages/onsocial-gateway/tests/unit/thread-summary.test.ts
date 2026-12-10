@@ -6,11 +6,21 @@ import {
   THREAD_SUMMARY_WORD_CAP,
   THREAD_SUMMARY_WORD_LIMIT,
   audienceTokens,
+  buildPieceSummaryMessages,
   buildSummaryMessages,
+  contentPostPath,
   isPublicPersonalPost,
+  isMemberReadableThreadPost,
+  isPublicThreadPost,
+  normalizeSummaryScope,
+  parseContentPostPath,
   parseSummaryBullets,
+  pieceSummarySystemPrompt,
+  postTextFromValue,
   selectSummaryPosts,
   summarizeThread,
+  summaryAuthorNameForPrompt,
+  threadSummarySystemPrompt,
   type NearAiClient,
   type SummarySourcePost,
   type ThreadSummaryResult,
@@ -84,6 +94,60 @@ describe('public personal posts', () => {
         parentPath: 'alice.near/groups/dao/content/post/g1',
       })
     ).toBe(false);
+    expect(
+      isPublicThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|public|',
+      })
+    ).toBe(true);
+    expect(
+      isPublicThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|members|',
+      })
+    ).toBe(false);
+    expect(
+      isMemberReadableThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|members|',
+      })
+    ).toBe(true);
+    expect(
+      isMemberReadableThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|public|members|',
+      })
+    ).toBe(true);
+    expect(
+      isMemberReadableThreadPost({
+        isGroupContent: false,
+        audiences: '|members|',
+      })
+    ).toBe(false);
+    expect(
+      isMemberReadableThreadPost({
+        isGroupContent: true,
+        groupId: 'dao',
+        audiences: '|standing|',
+      })
+    ).toBe(false);
+    expect(contentPostPath('alice.near', 'p1', 'dao')).toBe(
+      'alice.near/groups/dao/content/post/p1'
+    );
+    expect(
+      parseContentPostPath('alice.near/groups/dao/content/post/p1')
+    ).toEqual({ accountId: 'alice.near', groupId: 'dao', postId: 'p1' });
+    expect(
+      postTextFromValue(
+        JSON.stringify({
+          x: { onsocial: { article: { title: 'Title', body: 'Long body.' } } },
+        })
+      )
+    ).toBe('Long body.');
   });
 
   it('fails closed when the group flag or audience list is missing or invalid', () => {
@@ -209,11 +273,15 @@ describe('parseSummaryBullets', () => {
     expect(parsed.bullets[1]?.author).toBe('cara.near');
   });
 
-  it('keeps a 25-word point whole', () => {
-    const text =
-      'The group agreed to ship the public thread summary on Friday now after Cara said the date was too soon for a careful review today.';
-    expect(text.split(' ')).toHaveLength(25);
+  it('keeps a past-target point whole when under the hard cap', () => {
+    expect(THREAD_SUMMARY_WORD_LIMIT).toBe(30);
+    expect(THREAD_SUMMARY_WORD_CAP).toBe(55);
+    const text = Array.from(
+      { length: THREAD_SUMMARY_WORD_LIMIT + 5 },
+      (_, index) => `word${index}`
+    ).join(' ');
     expect(text.split(' ').length).toBeGreaterThan(THREAD_SUMMARY_WORD_LIMIT);
+    expect(text.split(' ').length).toBeLessThanOrEqual(THREAD_SUMMARY_WORD_CAP);
     const parsed = parseSummaryBullets(
       JSON.stringify({ bullets: [{ text, replyId: 'r1' }] }),
       posts
@@ -221,7 +289,12 @@ describe('parseSummaryBullets', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.bullets).toHaveLength(1);
-    expect(parsed.bullets[0]?.text).toBe(text);
+    expect(parsed.bullets[0]?.text).toBe(
+      `Word0 ${text.slice('word0 '.length)}.`
+    );
+    expect(parsed.bullets[0]?.text.split(' ')).toHaveLength(
+      THREAD_SUMMARY_WORD_LIMIT + 5
+    );
     expect(parsed.bullets[0]?.text.includes('…')).toBe(false);
     expect(parsed.bullets[0]?.text.includes('...')).toBe(false);
   });
@@ -444,7 +517,8 @@ describe('summarizeThread', () => {
         replies: [...replies].reverse(),
       }),
     });
-    expect(result.outcome).toBe('empty');
+    expect(result.outcome).toBe('invalid');
+    expect(result.status).toBe(502);
     const ids = user.split('\n').flatMap((line) => {
       try {
         const parsed = JSON.parse(line) as { replyId?: string };
@@ -579,7 +653,7 @@ describe('bullet cleaning defects', () => {
     expect(near.calls).toBe(2);
   });
 
-  it('keeps a genuine empty bullet list as the empty outcome', async () => {
+  it('soft-fails when [] survives reinforce despite usable post text', async () => {
     const near = clientReturning([JSON.stringify({ bullets: [] })]);
     const result = await summarizeThread('alice.near', 'root', {
       apiKey: 'test-key',
@@ -598,10 +672,84 @@ describe('bullet cleaning defects', () => {
         ],
       }),
     });
+    expect(result.outcome).toBe('invalid');
+    expect(result.status).toBe(502);
+    expect(result.code).toBe('summary_invalid');
+    expect(result.bullets).toEqual([]);
+    expect(near.calls).toBe(2);
+  });
+
+  it('keeps a genuine empty bullet list when every post text is blank', async () => {
+    const near = clientReturning([JSON.stringify({ bullets: [] })]);
+    const blankRoot = post('root', '   ', {
+      author: 'alice.near',
+      blockHeight: 1,
+    });
+    const result = await summarizeThread('alice.near', 'root', {
+      apiKey: 'test-key',
+      model: 'z-ai/glm-5.3-flash',
+      maxReplies: 60,
+      maxChars: 12_000,
+      client: near,
+      loadThread: async () => ({
+        kind: 'ok',
+        root: blankRoot,
+        replies: [post('r1', '', { author: 'bob.near', blockHeight: 2 })],
+      }),
+    });
     expect(result.outcome).toBe('empty');
     expect(result.status).toBe(200);
     expect(result.bullets).toEqual([]);
     expect(near.calls).toBe(1);
+  });
+
+  it('reinforces once when the model returns [] despite usable post text', async () => {
+    const payloads: Array<Array<{ role: string; content: string }>> = [];
+    const near: NearAiClient = {
+      async complete(messages) {
+        payloads.push(messages);
+        if (payloads.length === 1) {
+          return {
+            content: JSON.stringify({ bullets: [] }),
+            id: 'chatcmpl-empty',
+            model: 'z-ai/glm-5.3-flash',
+            usage: null,
+          };
+        }
+        return {
+          content: JSON.stringify({
+            bullets: [
+              {
+                text: 'Ship the public thread summary.',
+                replyId: 'root',
+              },
+            ],
+          }),
+          id: 'chatcmpl-recover',
+          model: 'z-ai/glm-5.3-flash',
+          usage: null,
+        };
+      },
+    };
+    const result = await summarizeThread('alice.near', 'root', {
+      apiKey: 'test-key',
+      model: 'z-ai/glm-5.3-flash',
+      maxReplies: 60,
+      maxChars: 12_000,
+      client: near,
+      loadThread: async () => ({
+        kind: 'ok',
+        root,
+        replies: [post('r1', 'Nice.', { author: 'bob.near', blockHeight: 2 })],
+      }),
+    });
+    expect(result.outcome).toBe('ok');
+    expect(result.bullets).toHaveLength(1);
+    expect(result.bullets[0]?.replyId).toBe('root');
+    expect(payloads).toHaveLength(2);
+    expect(payloads[1]?.at(-1)?.content.toLowerCase()).toContain(
+      'previous answer used []'
+    );
   });
 
   it('keeps a valid point from the retry after every first point was dropped', async () => {
@@ -702,6 +850,63 @@ describe('bullet cleaning defects', () => {
     );
   });
 
+  it('requires one root gist and reply coverage on live threads', () => {
+    const prompt = threadSummarySystemPrompt().toLowerCase();
+    expect(prompt).toContain(
+      'bullets has 1 to 3 items whenever any post has usable text'
+    );
+    expect(prompt).toContain('use [] only when every post text is empty');
+    expect(prompt).toContain('at most one root-gist bullet');
+    expect(prompt).toContain(
+      'add a second root-cited bullet only when the root has two distinct claims'
+    );
+    expect(prompt).toContain(
+      'include at least one reply-cited bullet about the exchange'
+    );
+    expect(prompt).toContain(
+      'do not leave a live reply thread looking like post-only'
+    );
+    expect(prompt).toContain('prefer authorname from the input');
+    expect(prompt).toContain('do not paste bare account ids');
+  });
+
+  it('asks piece mode for up to three takeaways from the root only', () => {
+    expect(normalizeSummaryScope('piece')).toBe('piece');
+    expect(normalizeSummaryScope('thread')).toBe('thread');
+    expect(normalizeSummaryScope('other')).toBe('thread');
+    const prompt = pieceSummarySystemPrompt().toLowerCase();
+    expect(prompt).toContain('1 to 3 items');
+    expect(prompt).toContain('cite only the root replyid');
+    expect(prompt).toContain('there are no replies in scope');
+    expect(prompt).not.toContain('reply-cited');
+    expect(prompt).not.toContain('byline');
+    const messages = buildPieceSummaryMessages(
+      post('root', 'A long essay about shipping carefully.', {
+        author: 'alice.near',
+      })
+    );
+    expect(messages[0]?.content).toBe(pieceSummarySystemPrompt());
+    expect(messages[1]?.content).toContain('"replyId":"root"');
+    expect(messages[1]?.content).not.toContain('Nested replies');
+  });
+
+  it('includes authorName in the payload when it differs from the id', () => {
+    expect(summaryAuthorNameForPrompt('bob.near', 'Robert')).toBe('Robert');
+    expect(summaryAuthorNameForPrompt('bob.near', 'bob.near')).toBeUndefined();
+    expect(summaryAuthorNameForPrompt('bob.near', '  ')).toBeUndefined();
+    const messages = buildSummaryMessages([
+      post('r1', 'Ship Friday.', {
+        author: 'bob.near',
+        authorName: 'Robert',
+      }),
+      post('r2', 'Monday works.', { author: 'cara.near' }),
+    ]);
+    const user = messages[1]?.content ?? '';
+    expect(user).toContain('"authorName":"Robert"');
+    expect(user).toContain('"author":"bob.near"');
+    expect(user).not.toContain('"authorName":"cara');
+  });
+
   it('capitalises a dash-led point after the leftover space is trimmed', () => {
     const parsed = parseSummaryBullets(
       JSON.stringify({
@@ -794,6 +999,76 @@ describe('thread summary cache', () => {
     expect(near.calls).toBe(1);
   });
 
+  it('does not share a members summary cache hit with the public partition', async () => {
+    const cache = new ThreadSummaryCache();
+    const near = clientReturning([
+      JSON.stringify({
+        bullets: [{ text: 'Members plan the drop.', replyId: 'r1' }],
+      }),
+      JSON.stringify({
+        bullets: [{ text: 'Public plan differs.', replyId: 'r1' }],
+      }),
+    ]);
+    const memberLoad = async () => ({
+      kind: 'ok' as const,
+      root,
+      replies: [
+        post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+      ],
+      cachePartition: 'member:bob.near',
+    });
+    const publicLoad = async () => ({
+      kind: 'ok' as const,
+      root,
+      replies: [
+        post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+      ],
+      cachePartition: 'public',
+    });
+    const member = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread: memberLoad,
+      cache,
+    });
+    const pub = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread: publicLoad,
+      cache,
+    });
+    expect(member.outcome).toBe('ok');
+    expect(pub.outcome).toBe('ok');
+    expect(member.bullets[0]?.text).toBe('Members plan the drop.');
+    expect(pub.bullets[0]?.text).toBe('Public plan differs.');
+    expect(near.calls).toBe(2);
+  });
+
+  it('does not cache an empty summary so a later ask can recover', async () => {
+    const cache = new ThreadSummaryCache();
+    const near = clientReturning([JSON.stringify({ bullets: [] })]);
+    const loadThread = async () => ({
+      kind: 'ok' as const,
+      root: post('root', '   ', { author: 'alice.near', blockHeight: 1 }),
+      replies: [] as SummarySourcePost[],
+    });
+    const first = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread,
+      cache,
+    });
+    const second = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      loadThread,
+      cache,
+    });
+    expect(first.outcome).toBe('empty');
+    expect(second.outcome).toBe('empty');
+    expect(near.calls).toBe(2);
+  });
+
   it('calls the model again when the reply count changes', async () => {
     const cache = new ThreadSummaryCache();
     const near = clientReturning([
@@ -832,6 +1107,58 @@ describe('thread summary cache', () => {
     expect(near.calls).toBe(2);
     expect(second.replyCount).toBe(2);
     expect(second.bullets[0]?.replyId).toBe('r2');
+  });
+
+  it('keeps piece summaries on a separate cache from thread', async () => {
+    const cache = new ThreadSummaryCache();
+    const near = clientReturning([
+      JSON.stringify({
+        bullets: [
+          { text: 'Ship the public summary path.', replyId: 'root' },
+          { text: 'Keep replies out of the piece ask.', replyId: 'root' },
+        ],
+      }),
+      JSON.stringify({
+        bullets: [{ text: 'They agreed to ship Friday.', replyId: 'r1' }],
+      }),
+    ]);
+    const loadThread = async () => ({
+      kind: 'ok' as const,
+      root,
+      replies: [
+        post('r1', 'Ship it Friday.', { author: 'bob.near', blockHeight: 2 }),
+      ],
+    });
+    const piece = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      cache,
+      loadThread,
+      scope: 'piece',
+    });
+    expect(piece.replyCount).toBe(0);
+    expect(piece.bullets.every((bullet) => bullet.replyId === 'root')).toBe(
+      true
+    );
+    expect(near.calls).toBe(1);
+    const pieceAgain = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      cache,
+      loadThread,
+      scope: 'piece',
+    });
+    expect(near.calls).toBe(1);
+    expect(pieceAgain.bullets).toEqual(piece.bullets);
+    const thread = await summarizeThread('alice.near', 'root', {
+      ...depsBase,
+      client: near,
+      cache,
+      loadThread,
+      scope: 'thread',
+    });
+    expect(near.calls).toBe(2);
+    expect(thread.bullets[0]?.replyId).toBe('r1');
   });
 });
 

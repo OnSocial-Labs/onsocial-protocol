@@ -5,6 +5,7 @@ import {
   dropFacetLabel,
   dropFacetsExtraFields,
   ensureGenerativeFacet,
+  withoutGenerativeFacet,
   inferAudioFormatFromPlayableCount,
   normalizeDropFacets,
   parseAudioFormat,
@@ -91,6 +92,12 @@ describe('drop-facets', () => {
       'photo',
       '3d',
     ]);
+  });
+
+  it('drops the generative stamp when leaving generate', () => {
+    expect(withoutGenerativeFacet(['generative', 'photo'])).toEqual(['photo']);
+    expect(withoutGenerativeFacet(['photo'])).toEqual(['photo']);
+    expect(withoutGenerativeFacet([])).toEqual([]);
   });
 
   it('parses and infers audioFormat', () => {

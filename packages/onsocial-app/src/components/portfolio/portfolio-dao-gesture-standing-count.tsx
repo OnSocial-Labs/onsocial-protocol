@@ -32,7 +32,12 @@ export function PortfolioDaoGestureStandingCount({
       <span className="signal-group signal-group-standing" aria-hidden>
         <ProtocolMotionArrow className="signal-metric-arrow" />
         <span className="signal-value">
-          <RollingNumber value={count} rollSignal={countRoll} grouped />
+          <RollingNumber
+            value={count}
+            rollSignal={countRoll}
+            grouped
+            textRest
+          />
         </span>
       </span>
     </Link>

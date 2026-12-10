@@ -243,9 +243,11 @@ export const txToastSuccess = {
   guildProposalCanceled: 'Proposal canceled.',
   guildLeft: 'Guild left.',
   postPublished: 'Posted.',
+  writeDockTightenAlreadyTight: 'Already tight.',
+  writeDockSharpenAlreadySharp: 'Already sharp.',
+  writeDockClarifyAlreadyClear: 'Already clear.',
   threadPublished: 'Thread posted.',
   replyPublished: 'Reply posted.',
-  viewThread: 'View thread',
   quotePublished: 'Quote posted.',
   repostPublished: 'Reposted.',
   unrepostPublished: 'Repost removed.',
@@ -350,6 +352,19 @@ export const scarceAskNote = {
   fewerLeft: (count: number) => (count === 1 ? '1 left.' : `${count} left.`),
 } as const;
 
+/**
+ * Neutral / info toast — capability guidance, not a failed transaction.
+ * Frost fill stays white; icon is the quiet info mark.
+ */
+export const txToastInfo = {
+  /** Locked reply seat — one short line in the field. */
+  guildJoinToReply: 'Join this guild to reply.',
+  /** Quote / repost toast — names every gated action. */
+  guildJoinToEngage: 'Join this guild to reply, quote, or repost.',
+  guildCannotReplyInRoom: 'You cannot reply in this room.',
+  guildLoadFailed: 'Could not load this guild.',
+} as const;
+
 export const txToastError = {
   collectSocialFailed: 'Could not collect SOCIAL.',
   joinRallyFailed: 'Could not join the rally.',
@@ -376,6 +391,9 @@ export const txToastError = {
   guildMembershipFailed: 'Could not update guild membership.',
   postFailed: 'Could not publish post.',
   threadCatchUpFailed: "Couldn't summarize right now",
+  writeDockTightenFailed: "Couldn't tighten right now",
+  writeDockSharpenFailed: "Couldn't sharpen right now",
+  writeDockClarifyFailed: "Couldn't clarify right now",
   threadPartial: (posted: number, total: number) =>
     `Posted ${posted} of ${total}.`,
   replyFailed: 'Could not post reply.',

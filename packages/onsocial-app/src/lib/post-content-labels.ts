@@ -46,14 +46,19 @@ export function postHasContentLabels(labels: PostContentLabels): boolean {
 /** How `PostSensitiveGate` should render for the current viewer state. */
 export type SensitiveGateMode = 'passthrough' | 'labeled' | 'hide' | 'blur';
 
+/**
+ * Safe-mode gate mode.
+ * NSFW with visual media → blur in place; NSFW text-only / CW → hide interstitial.
+ */
 export function resolveSensitiveGateMode(
   labels: PostContentLabels,
   safeMode: boolean,
-  revealed: boolean
+  revealed: boolean,
+  hasVisualMedia = false
 ): SensitiveGateMode {
   if (!postHasContentLabels(labels)) return 'passthrough';
   if (!safeMode || revealed) return 'labeled';
-  if (labels.nsfw) return 'blur';
+  if (labels.nsfw && hasVisualMedia) return 'blur';
   return 'hide';
 }
 

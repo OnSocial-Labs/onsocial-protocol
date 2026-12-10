@@ -26,6 +26,7 @@ export function FeedReadLayerScreen({
   zIndex,
   openedAboveMediaFace,
   parked,
+  yielded = false,
   open,
   layerId,
   onReadThread,
@@ -36,8 +37,10 @@ export function FeedReadLayerScreen({
   face: FeedReadFace;
   zIndex: number;
   openedAboveMediaFace: boolean;
-  /** Profile, post, or a drop above this reader. Keep it mounted. */
+  /** Covered by a place above, or a profile hop. Keep it mounted. */
   parked: boolean;
+  /** Profile hop — leave paint so the App Router page shows through. */
+  yielded?: boolean;
   open: boolean;
   /** Place-stack id. Reply state is reported under this key. */
   layerId: string;
@@ -82,6 +85,7 @@ export function FeedReadLayerScreen({
       <FeedArticleReadScreen
         open={open}
         parked={parked}
+        yielded={yielded}
         onPlaceLeave={onLeave}
         onOpenChange={(next) => {
           if (!next) onClose();

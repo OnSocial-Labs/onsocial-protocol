@@ -281,12 +281,16 @@ export function articleExcerpt(value: string): string {
   );
 }
 
-/** Owner always sees Writing. Visitors only after at least one article. */
+/**
+ * Face Writing door — only when an article exists.
+ * Compose owns create; empty shelves are not advertised on the face.
+ * `isOwner` kept for callers; visibility no longer differs by ownership.
+ */
 export function shouldShowWritingLink(opts: {
   isOwner: boolean;
   hasArticles: boolean | null;
 }): boolean {
-  if (opts.isOwner) return true;
+  void opts.isOwner;
   return opts.hasArticles === true;
 }
 

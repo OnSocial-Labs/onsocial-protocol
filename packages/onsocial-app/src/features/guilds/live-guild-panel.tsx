@@ -181,6 +181,7 @@ import { hydrateScarceEmbedsForPosts } from '@/lib/feed-paint-hydrate';
 import {
   txToastConfirming,
   txToastError,
+  txToastInfo,
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
@@ -469,7 +470,13 @@ export function LiveGuildPanel({
   );
   const canConfigure = canConfigureGuild(viewer);
   const canReviewRequests = Boolean(config?.accessGated && canManageGuild);
-  const settingsViewer = viewer ? { ...viewer, canReviewRequests } : null;
+  const settingsViewer = viewer
+    ? {
+        ...viewer,
+        memberDriven: Boolean(config?.memberDriven),
+        canReviewRequests,
+      }
+    : null;
   const canOpenSettings = canOpenGuildSettings(settingsViewer);
   const canAddMember = canConfigure;
 
@@ -1089,7 +1096,7 @@ export function LiveGuildPanel({
     if (mode !== 'post' && target) {
       const threadChannel = target.channel ?? composerSpace?.id ?? null;
       if (!canPostInChannel(threadChannel)) {
-        setModalError('You cannot reply in this room.');
+        setModalError(txToastInfo.guildCannotReplyInRoom);
         return;
       }
     }
@@ -1253,29 +1260,45 @@ export function LiveGuildPanel({
     }
   };
 
-  const openFullReply = (target: PostRow, draft?: WriteDockSubmit) => {
-    const channel =
-      target.channel ??
-      (composerSpace ? guildSpaceFeedChannel(composerSpace) : null);
-    if (!canPostInChannel(channel)) return;
-    setModalError(null);
-    const seed = writeDockExpandSeed(
-      writeDockDraftKey('post', postKey(target)),
-      { text: draft?.text ?? '', files: draft?.files ?? [] }
-    );
-    setComposer({
-      mode: 'reply',
-      target,
-      initialText: seed.initialText,
-      initialFiles: seed.initialFiles,
-    });
-  };
+  const startReplyRef = useRef<
+    (
+      post: PostRow,
+      opts?: { blockedMessage?: string | null }
+    ) => void
+  >(() => {});
+
+  /** Dock enlarge and card expand share one full-composer path. */
+  const expandReply = useCallback(
+    (target: PostRow, draft?: WriteDockSubmit) => {
+      const channel =
+        target.channel ??
+        (composerSpace ? guildSpaceFeedChannel(composerSpace) : null);
+      if (!canPostInChannel(channel)) {
+        startReplyRef.current(target, {
+          blockedMessage: txToastInfo.guildCannotReplyInRoom,
+        });
+        return;
+      }
+      setModalError(null);
+      const seed = writeDockExpandSeed(
+        writeDockDraftKey('post', postKey(target)),
+        { text: draft?.text ?? '', files: draft?.files ?? [] }
+      );
+      setComposer({
+        mode: 'reply',
+        target,
+        initialText: seed.initialText,
+        initialFiles: seed.initialFiles,
+      });
+    },
+    [canPostInChannel, composerSpace]
+  );
 
   const { startReply, clearReply } = useFeedReplyWriteDock({
     enabled: Boolean(canCompose),
     sheetOpen: Boolean(composer),
     authorNameFor: (accountId) => postAuthorProfiles[accountId]?.displayName,
-    onExpand: openFullReply,
+    onExpand: expandReply,
     onConfirmed: (reply) => {
       setLocalPosts((current) => {
         if (current.some((row) => postKey(row) === postKey(reply))) {
@@ -1286,13 +1309,19 @@ export function LiveGuildPanel({
       scheduleReconcile();
     },
   });
+  startReplyRef.current = startReply;
 
   const replyHandler = canCompose
     ? (post: PostRow) => {
         const channel =
           post.channel ??
           (composerSpace ? guildSpaceFeedChannel(composerSpace) : null);
-        if (!canPostInChannel(channel)) return;
+        if (!canPostInChannel(channel)) {
+          startReply(post, {
+            blockedMessage: txToastInfo.guildCannotReplyInRoom,
+          });
+          return;
+        }
         startReply(post);
       }
     : undefined;
@@ -1302,7 +1331,12 @@ export function LiveGuildPanel({
           const channel =
             post.channel ??
             (composerSpace ? guildSpaceFeedChannel(composerSpace) : null);
-          if (!canPostInChannel(channel)) return;
+          if (!canPostInChannel(channel)) {
+            startReply(post, {
+              blockedMessage: txToastInfo.guildCannotReplyInRoom,
+            });
+            return;
+          }
           clearReply();
           openComposerModal('quote')(post);
         }
@@ -1313,7 +1347,12 @@ export function LiveGuildPanel({
           const channel =
             post.channel ??
             (composerSpace ? guildSpaceFeedChannel(composerSpace) : null);
-          if (!canPostInChannel(channel)) return;
+          if (!canPostInChannel(channel)) {
+            startReply(post, {
+              blockedMessage: txToastInfo.guildCannotReplyInRoom,
+            });
+            return;
+          }
           void withSharePending(post, async () => {
             if (!accountId) return;
             try {
@@ -1590,7 +1629,7 @@ export function LiveGuildPanel({
                               void castVote(post, optionIndex);
                             }}
                             onReply={replyHandler}
-                            onExpandReply={openFullReply}
+                            onExpandReply={canCompose ? expandReply : undefined}
                             onQuote={quoteHandler}
                             onRepost={repostHandler}
                             onUndoRepost={undoRepostHandler}

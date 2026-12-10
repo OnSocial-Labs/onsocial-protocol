@@ -1,23 +1,41 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
+  replyWriteFieldUp,
   writeDockCanSend,
   writeDockDraftKey,
   writeDockInputHeightPx,
   writeDockInputLineHeightPx,
   writeDockInputMaxLines,
   writeDockIsThoughtEnlarge,
-  writeDockReplyPlaceholder,
   writeDockReplyPreview,
   writeDockReplySpokenName,
   swallowFollowingPointerClick,
   writeDockShouldClearReplyOnDismiss,
   writeDockShouldSendOnEnter,
+  writeDockFooterOpen,
   writeDockShowCompactBarTools,
   writeDockShowExpand,
   writeDockShowMedia,
   writeDockShowSend,
 } from '@/lib/os-write-dock';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const writeDockSource = readFileSync(
+  join(here, '../components/os/os-write-dock.tsx'),
+  'utf8'
+);
+const globalsCss = readFileSync(join(here, '../app/globals.css'), 'utf8');
+const mediaDismissCss = readFileSync(
+  join(
+    here,
+    '../../../onsocial-ui/profile-editor-media.css'
+  ),
+  'utf8'
+);
 
 describe('os write dock helpers', () => {
   it('enables send when there is text or media', () => {
@@ -43,6 +61,26 @@ describe('os write dock helpers', () => {
   it('shows media in the footer once the compose session opens', () => {
     expect(writeDockShowMedia(false)).toBe(false);
     expect(writeDockShowMedia(true)).toBe(true);
+  });
+
+  it('opens footer tools for keyboard or draft, not a sticky empty session', () => {
+    const idle = {
+      hasContent: false,
+      hasError: false,
+      pending: false,
+      keyboardOpen: false,
+    };
+    expect(writeDockFooterOpen(idle)).toBe(false);
+    expect(writeDockFooterOpen({ ...idle, keyboardOpen: true })).toBe(true);
+    expect(writeDockFooterOpen({ ...idle, hasContent: true })).toBe(true);
+    expect(writeDockFooterOpen({ ...idle, hasError: true })).toBe(true);
+    expect(writeDockFooterOpen({ ...idle, pending: true })).toBe(true);
+    /* Empty + keys down folds — media|expand return to the one-line bar. */
+    expect(
+      writeDockShowCompactBarTools(
+        writeDockFooterOpen({ ...idle, keyboardOpen: false, hasContent: false })
+      )
+    ).toBe(true);
   });
 
   it('shows compact bar tools only while the footer is closed', () => {
@@ -92,13 +130,36 @@ describe('os write dock helpers', () => {
 
   it('names a nested reply or falls back', () => {
     expect(WRITE_DOCK_ADD_REPLY_PLACEHOLDER).toBe('Add a reply…');
-    expect(writeDockReplyPlaceholder(null)).toBe(WRITE_DOCK_ADD_REPLY_PLACEHOLDER);
-    expect(writeDockReplyPlaceholder('  Ada  ')).toBe('Reply to Ada…');
     expect(writeDockReplySpokenName('alice.testnet')).toBe('Alice');
     expect(writeDockReplySpokenName('alice.testnet', 'Night')).toBe('Night');
     expect(writeDockReplySpokenName('alice.testnet', 'alice.testnet')).toBe(
       'Alice'
     );
+  });
+
+  it('keeps reply-field chrome up when retarget probe keeps the chip', () => {
+    expect(replyWriteFieldUp(null)).toBe(false);
+    expect(
+      replyWriteFieldUp({
+        accessPending: true,
+        placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
+      })
+    ).toBe(false);
+    expect(
+      replyWriteFieldUp({
+        accessPending: true,
+        above: { type: 'chip' },
+        onClearReply: () => {},
+        placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
+      })
+    ).toBe(true);
+    expect(
+      replyWriteFieldUp({
+        accessPending: false,
+        onClearReply: () => {},
+        placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
+      })
+    ).toBe(true);
   });
 
   it('previews the answered post as one truncated line', () => {
@@ -111,6 +172,24 @@ describe('os write dock helpers', () => {
     expect(writeDockReplyPreview('line one\n\nline two')).toBe(
       'line one line two'
     );
+    expect(
+      writeDockReplyPreview(
+        JSON.stringify({
+          v: 1,
+          text: 'secret ending',
+          contentWarning: 'Spoilers',
+        }),
+        96,
+        true
+      )
+    ).toBe('Spoilers');
+    expect(
+      writeDockReplyPreview(
+        JSON.stringify({ v: 1, text: 'nsfw body', nsfw: true }),
+        96,
+        true
+      )
+    ).toBe('Sensitive content');
     const long = writeDockReplyPreview('x'.repeat(140));
     expect(long.endsWith('…')).toBe(true);
     expect(long.length).toBeLessThanOrEqual(97);
@@ -165,10 +244,54 @@ describe('os write dock helpers', () => {
 
   it('snaps compose height to full lines', () => {
     const line = writeDockInputLineHeightPx(16);
+    expect(line).toBe(24);
     expect(writeDockInputMaxLines(false)).toBe(4);
     expect(writeDockInputMaxLines(true)).toBe(3);
     expect(writeDockInputHeightPx(line, 4)).toBe(line);
     expect(writeDockInputHeightPx(line * 2.1, 4)).toBe(line * 3);
     expect(writeDockInputHeightPx(line * 5, 3)).toBe(line * 3);
+  });
+
+  it('uses the shared media dismiss chip on attach previews', () => {
+    expect(writeDockSource).toContain('OsMediaDismiss');
+    expect(writeDockSource).toContain('Remove attached media');
+    expect(writeDockSource).not.toContain('os-write-dock-preview-remove');
+    expect(globalsCss).not.toMatch(/\.os-write-dock-preview-remove\b/);
+    expect(globalsCss).toMatch(
+      /\.os-write-dock-preview \{[\s\S]*?position: relative;/
+    );
+    expect(mediaDismissCss).toMatch(
+      /\.os-media-dismiss::after \{[\s\S]*?inset: -0\.6rem;/
+    );
+  });
+
+  it('folds the footer from keyboard or draft only — no sticky empty session', () => {
+    expect(writeDockSource).not.toContain('composeExpanded');
+    expect(writeDockSource).not.toContain('collapseComposeSessionIfEmpty');
+    expect(writeDockSource).toContain('writeDockFooterOpen({');
+    expect(writeDockSource).toContain('keyboardOpen');
+    expect(writeDockSource).toContain('showCompactBarTools');
+  });
+
+  it('overlays craft under Replying like main; seats in above-shell without it', () => {
+    expect(writeDockSource).toContain(
+      'const aboveOpen = Boolean(above || chromeError || craftPending)'
+    );
+    expect(writeDockSource).toContain('craftPending && !above');
+    expect(writeDockSource).toContain('craftPending && above');
+    expect(writeDockSource).toContain(
+      'os-write-dock-craft-status os-write-dock-craft-status--overlay'
+    );
+    const overlay = globalsCss.match(
+      /\.os-write-dock-craft-status--overlay \{[^}]+\}/
+    )?.[0];
+    expect(overlay).toBeTruthy();
+    expect(overlay).toContain('position: absolute');
+    expect(overlay).toContain('bottom: calc(100% + 0.05rem)');
+    const inBand = globalsCss.match(
+      /\.os-write-dock-craft-status \{[^}]+\}/
+    )?.[0];
+    expect(inBand).toBeTruthy();
+    expect(inBand).not.toContain('position: absolute');
   });
 });

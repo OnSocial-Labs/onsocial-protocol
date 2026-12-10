@@ -45,6 +45,17 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Mention as button (Catch me up peek) — match link token box in prose. */
+button.os-mention {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: inherit;
+}
+
 :is(
   .os-hashtag,
   .os-mention,

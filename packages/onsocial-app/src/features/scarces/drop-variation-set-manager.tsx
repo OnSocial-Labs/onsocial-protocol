@@ -2,7 +2,7 @@
 
 /**
  * Variation set on create-drop: one compact strip on the form, full manage
- * slide-over for zoom / Main / remove / drag-reorder (small sets only).
+ * slide-over for zoom / Cover / remove / drag-reorder (small sets only).
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -11,9 +11,12 @@ import { ChevronLeftIcon } from '@onsocial/ui';
 import { OsSlideOverScreen } from '@/components/app/os-slide-over-screen';
 import { DropSeatTile } from '@/features/scarces/drop-artwork-preview';
 import { reorderByInsert } from '@/features/scarces/drop-track-order';
+import {
+  VARIATION_SET_STRIP_LIMIT,
+  variationSetStripIndexes,
+} from '@/features/scarces/drop-variation-set-strip';
 
-/** First-row strip on the create form — rest live in the manage slide-over. */
-export const VARIATION_SET_STRIP_LIMIT = 4;
+export { VARIATION_SET_STRIP_LIMIT, variationSetStripIndexes };
 
 /** Undo a FLIP translate so hit-testing uses the landing slot, not the slide. */
 function layoutShift(el: HTMLElement): { x: number; y: number } {
@@ -293,15 +296,12 @@ export function DropVariationSetManager({
           dragFrom,
           insertAt
         );
-  const strip = previews.slice(0, VARIATION_SET_STRIP_LIMIT);
-  const overflow = Math.max(0, totalCount - strip.length);
+  const stripIndexes = variationSetStripIndexes(previews.length, coverSeat);
+  const overflow = Math.max(0, totalCount - stripIndexes.length);
 
   const pieceLabel = `${totalCount.toLocaleString()} ${
     totalCount === 1 ? 'piece' : 'pieces'
   }`;
-  const manageSubtitle = canSort
-    ? `${pieceLabel} · drag to reorder`
-    : pieceLabel;
 
   return (
     <div className="guild-field drop-variation-set-field">
@@ -317,7 +317,8 @@ export function DropVariationSetManager({
         className="drop-cover-seat-grid drop-variation-set-strip"
         aria-label="Set preview"
       >
-        {strip.map((src, index) => {
+        {stripIndexes.map((index) => {
+          const src = previews[index]!;
           const seat = index + 1;
           return (
             <DropSeatTile
@@ -351,34 +352,38 @@ export function DropVariationSetManager({
         open={manageOpen}
         onClose={() => setManageOpen(false)}
         title="Your set"
-        subtitle={manageSubtitle}
         closeAriaLabel="Back"
         closeIcon={
           <ChevronLeftIcon className="glass-sheet-close-icon" aria-hidden />
         }
         className="drop-variation-set-slide"
         footer={
-          <div
-            className="app-storage-presets drop-variation-set-actions"
-            role="group"
-            aria-label="Set actions"
-          >
-            <button
-              type="button"
-              className="os-surface-chip"
-              disabled={disabled || !canAddMore}
-              onClick={onAddMore}
+          <div className="drop-variation-set-footer">
+            <span className="drop-variation-set-footer-status" aria-live="polite">
+              {pieceLabel}
+            </span>
+            <div
+              className="app-storage-presets drop-variation-set-actions"
+              role="group"
+              aria-label="Set actions"
             >
-              Add more
-            </button>
-            <button
-              type="button"
-              className="os-surface-chip"
-              disabled={disabled}
-              onClick={onReplace}
-            >
-              Replace set
-            </button>
+              <button
+                type="button"
+                className="os-surface-chip"
+                disabled={disabled || !canAddMore}
+                onClick={onAddMore}
+              >
+                Add more
+              </button>
+              <button
+                type="button"
+                className="os-surface-chip"
+                disabled={disabled}
+                onClick={onReplace}
+              >
+                Replace set
+              </button>
+            </div>
           </div>
         }
       >
@@ -423,7 +428,7 @@ export function DropVariationSetManager({
             >
               <img src={previews[dragFrom]} alt="" draggable={false} />
               {coverSeat === dragFrom + 1 ? (
-                <span className="drop-cover-seat-badge">Main</span>
+                <span className="drop-cover-seat-badge">Cover</span>
               ) : null}
             </div>,
             document.body

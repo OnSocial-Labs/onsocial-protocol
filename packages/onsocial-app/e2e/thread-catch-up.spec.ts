@@ -419,7 +419,7 @@ async function expectSettledPost(page: Page, beforeY: number): Promise<void> {
   expect(second).toBeGreaterThan(beforeY);
 }
 
-test('Catch me up shows Catching up and settles the post after the summary grows', async ({
+test('Catch me up shows shimmer while summarizing and settles after growth', async ({
   page,
 }) => {
   await stubThread(page, true);
@@ -433,8 +433,9 @@ test('Catch me up shows Catching up and settles the post after the summary grows
 
   const panel = page.getByRole('region', { name: 'Catch me up' });
   const status = panel.getByRole('status');
-  await expect(status).toBeVisible();
   await expect(status).toHaveText('Catching up\u2026');
+  await expect(status).toHaveClass(/sr-only/);
+  await expect(panel.locator('.thread-catch-up-shimmer')).toBeVisible();
   await expect(panel.getByRole('heading', { name: 'Catch up' })).toBeVisible();
   await expect(page.locator('.thread-catch-up-chip button')).toHaveAttribute(
     'aria-busy',
@@ -478,7 +479,8 @@ test('Catch me up snaps the summary height under reduced motion', async ({
   await chip.click();
 
   const panel = page.getByRole('region', { name: 'Catch me up' });
-  await expect(panel.getByRole('status')).toBeVisible();
+  await expect(panel.locator('.thread-catch-up-shimmer')).toBeVisible();
+  await expect(panel.getByRole('status')).toHaveClass(/sr-only/);
   await page.evaluate(() => document.fonts.ready);
   const beforeY = await documentTop(page);
   try {

@@ -1,18 +1,95 @@
 import type { PostRow } from '@onsocial/sdk';
+import { splitPostRichText } from '@/features/home/post-rich-segments';
+import { parsePostText } from '@/lib/post-display';
 import { replyLoadMoreCursor } from '@/lib/thread-first-page';
 
 const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
 
 export const THREAD_CATCH_UP_ERROR = "Couldn't summarize right now";
-export const THREAD_CATCH_UP_EMPTY = 'Not much to catch up on yet';
 export const THREAD_CATCH_UP_LOADING = 'Catching up\u2026';
 export const THREAD_CATCH_UP_HEADING = 'Catch up';
 export const THREAD_CATCH_UP_AI_LABEL = 'AI-written';
 export const THREAD_CATCH_UP_CLOSE = 'Close catch up';
+export const THREAD_CATCH_UP_POST_SCOPE = 'from this post';
+export const THREAD_CATCH_UP_PIECE_SCOPE = 'from this piece';
+
+/** Thread = conversation. Piece = reader writing takeaways. */
+export type CatchUpSummaryScope = 'thread' | 'piece';
+
+/** Long root with no text replies can still offer a post TL;DR. */
+export const CATCH_UP_POST_SUMMARY_MIN_CHARS = 480;
 
 export function catchUpCoverageLabel(replyCount: number): string {
   const count = Math.max(0, Math.trunc(replyCount));
   return `from ${count} ${count === 1 ? 'reply' : 'replies'}`;
+}
+
+export function catchUpScopeLabel(input: {
+  replyCount: number | null;
+  postOnly?: boolean;
+  piece?: boolean;
+}): string {
+  if (input.piece) return THREAD_CATCH_UP_PIECE_SCOPE;
+  if (input.postOnly) return THREAD_CATCH_UP_POST_SCOPE;
+  if (input.replyCount == null || input.replyCount <= 0) return '';
+  return catchUpCoverageLabel(input.replyCount);
+}
+
+/**
+ * Same text the gateway summarizes: plain post fields, else article body.
+ * Do not use parsePostText — it falls back to the whole JSON blob.
+ */
+export function catchUpRootTextLength(value: string | null | undefined): number {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed) return 0;
+  if (!trimmed.startsWith('{')) return trimmed.length;
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      text?: unknown;
+      body?: unknown;
+      content?: unknown;
+      x?: { onsocial?: { article?: { body?: unknown; title?: unknown } } };
+    };
+    if (typeof parsed.text === 'string' && parsed.text.trim()) {
+      return parsed.text.trim().length;
+    }
+    if (typeof parsed.body === 'string' && parsed.body.trim()) {
+      return parsed.body.trim().length;
+    }
+    if (typeof parsed.content === 'string' && parsed.content.trim()) {
+      return parsed.content.trim().length;
+    }
+    const article = parsed.x?.onsocial?.article;
+    if (typeof article?.body === 'string' && article.body.trim()) {
+      return article.body.trim().length;
+    }
+    if (typeof article?.title === 'string' && article.title.trim()) {
+      return article.title.trim().length;
+    }
+  } catch {
+    return trimmed.length;
+  }
+  return 0;
+}
+
+export function catchUpTextBearingReplyCount(
+  posts: readonly Pick<PostRow, 'value'>[]
+): number {
+  let count = 0;
+  for (const post of posts) {
+    if (parsePostText(post.value).trim()) count += 1;
+  }
+  return count;
+}
+
+export function catchUpUsesPostSummary(input: {
+  textBearingReplyCount: number;
+  rootTextLength: number;
+}): boolean {
+  return (
+    input.textBearingReplyCount === 0 &&
+    input.rootTextLength >= CATCH_UP_POST_SUMMARY_MIN_CHARS
+  );
 }
 
 export function readCatchUpReplyCount(body: unknown): number | null {
@@ -55,7 +132,72 @@ export interface ThreadCatchUpBullet {
   author: string;
 }
 
-/** Same rule the gateway enforces: personal, and only the `public` audience. */
+function isGuildCatchUpPost(
+  post: Pick<PostRow, 'groupId' | 'isGroupContent'>
+): boolean {
+  return post.isGroupContent === true || Boolean(post.groupId?.trim());
+}
+
+/**
+ * Catch me up eligibility.
+ * - Public personal / guild: every audience token is `public` (empty personal
+ *   audiences stay unrestricted).
+ * - Guild `|members|`: only when `guildMember` — viewer must be in the room;
+ *   the gateway re-checks membership with the trusted viewer header.
+ *
+ * Unknown audiences (`null`) are never eligible (Talked about seed race).
+ * Guild rows with empty audiences are not enough without an ancestor tip.
+ */
+export function isCatchUpEligibleRoot(
+  post: Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'>,
+  options?: { guildMember?: boolean }
+): boolean {
+  if (post.audiences == null) return false;
+  const tokens = audienceTokens(post.audiences);
+  const guild = isGuildCatchUpPost(post);
+  if (guild && tokens.length === 0) return false;
+  if (tokens.every((token) => token === 'public')) return true;
+  if (
+    options?.guildMember &&
+    guild &&
+    tokens.every((token) => token === 'public' || token === 'members')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Mid guild replies often store empty audiences; the conversation tip holds
+ * the room. Prefer a non-empty audience from the opened post or an ancestor.
+ */
+export function catchUpAudienceSource(
+  opened:
+    | Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'>
+    | null
+    | undefined,
+  ancestors: readonly Pick<
+    PostRow,
+    'audiences' | 'groupId' | 'isGroupContent'
+  >[] = []
+): Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'> | null {
+  if (!opened) return null;
+  if (opened.audiences != null && opened.audiences.trim() !== '') {
+    return opened;
+  }
+  for (const ancestor of ancestors) {
+    if (ancestor.audiences != null && ancestor.audiences.trim() !== '') {
+      return {
+        audiences: ancestor.audiences,
+        groupId: opened.groupId ?? ancestor.groupId,
+        isGroupContent: opened.isGroupContent ?? ancestor.isGroupContent,
+      };
+    }
+  }
+  return opened;
+}
+
+/** Personal-only public root (guild posts use isCatchUpEligibleRoot). */
 export function isPublicPersonalThreadPost(
   post: Pick<PostRow, 'isGroupContent' | 'groupId' | 'audiences' | 'parentPath'>
 ): boolean {
@@ -63,8 +205,7 @@ export function isPublicPersonalThreadPost(
   if (post.groupId?.trim()) return false;
   const parent = post.parentPath?.trim() ?? '';
   if (GROUP_POST_PATH.test(parent)) return false;
-  const tokens = audienceTokens(post.audiences);
-  return tokens.every((token) => token === 'public');
+  return isCatchUpEligibleRoot(post);
 }
 
 export function audienceTokens(raw: string | null | undefined): string[] {
@@ -84,15 +225,61 @@ export function catchUpChipVisible(input: {
    */
   mediaDrawer: boolean;
   ready: boolean;
-  post: Pick<
-    PostRow,
-    'isGroupContent' | 'groupId' | 'audiences' | 'parentPath'
-  > | null;
-  replyCount: number;
+  post: Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'> | null;
+  textBearingReplyCount: number;
+  rootTextLength: number;
+  /** Guild sheet: viewer is a resolved member of the room. */
+  guildMember?: boolean;
 }): boolean {
   if (input.mediaDrawer || !input.ready || !input.post) return false;
-  if (input.replyCount < 1) return false;
-  return isPublicPersonalThreadPost(input.post);
+  if (
+    !isCatchUpEligibleRoot(input.post, {
+      guildMember: input.guildMember,
+    })
+  ) {
+    return false;
+  }
+  if (input.textBearingReplyCount >= 1) return true;
+  return catchUpUsesPostSummary({
+    textBearingReplyCount: input.textBearingReplyCount,
+    rootTextLength: input.rootTextLength,
+  });
+}
+
+/** Reader (article / essay / book post) — piece takeaways, replies ignored. */
+export function catchUpPieceChipVisible(input: {
+  ready: boolean;
+  post: Pick<PostRow, 'audiences' | 'groupId' | 'isGroupContent'> | null;
+  rootTextLength: number;
+  guildMember?: boolean;
+}): boolean {
+  if (!input.ready || !input.post) return false;
+  if (
+    !isCatchUpEligibleRoot(input.post, {
+      guildMember: input.guildMember,
+    })
+  ) {
+    return false;
+  }
+  return input.rootTextLength >= CATCH_UP_POST_SUMMARY_MIN_CHARS;
+}
+
+/** Account ids referenced as @mentions inside Catch me up bullet prose. */
+export function catchUpMentionAccountIds(
+  texts: readonly string[]
+): string[] {
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const text of texts) {
+    for (const segment of splitPostRichText(text)) {
+      if (segment.type !== 'mention') continue;
+      const id = segment.accountId.trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
 }
 
 export function readCatchUpBullets(
@@ -115,6 +302,21 @@ export function readCatchUpBullets(
     parsed.push({ text, replyId, author });
   }
   return parsed;
+}
+
+/**
+ * Reader piece must stay writing-only. A thread-shaped payload means the
+ * gateway ignored `scope: "piece"` (or cited a reply) — reject it.
+ */
+export function isPieceSummaryPayload(input: {
+  postId: string;
+  bullets: readonly ThreadCatchUpBullet[];
+  replyCount: number | null;
+}): boolean {
+  if (input.replyCount != null && input.replyCount > 0) return false;
+  const rootId = input.postId.trim();
+  if (!rootId || input.bullets.length === 0) return false;
+  return input.bullets.every((bullet) => bullet.replyId === rootId);
 }
 
 type ReplyCursor = ReturnType<typeof replyLoadMoreCursor>;
@@ -175,7 +377,8 @@ export async function requestThreadSummary(
   author: string,
   postId: string,
   signal: AbortSignal,
-  viewerAccountId?: string | null
+  viewerAccountId?: string | null,
+  scope: CatchUpSummaryScope = 'thread'
 ): Promise<
   | { ok: true; bullets: ThreadCatchUpBullet[]; replyCount: number | null }
   | { ok: false }
@@ -189,7 +392,11 @@ export async function requestThreadSummary(
   const response = await fetch('/api/onapi/summaries/thread', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ author, postId }),
+    body: JSON.stringify({
+      author,
+      postId,
+      ...(scope === 'piece' ? { scope: 'piece' } : {}),
+    }),
     signal,
     cache: 'no-store',
   });
@@ -202,5 +409,12 @@ export async function requestThreadSummary(
   }
   const bullets = readCatchUpBullets(body);
   if (!bullets) return { ok: false };
-  return { ok: true, bullets, replyCount: readCatchUpReplyCount(body) };
+  const replyCount = readCatchUpReplyCount(body);
+  if (
+    scope === 'piece' &&
+    !isPieceSummaryPayload({ postId, bullets, replyCount })
+  ) {
+    return { ok: false };
+  }
+  return { ok: true, bullets, replyCount };
 }

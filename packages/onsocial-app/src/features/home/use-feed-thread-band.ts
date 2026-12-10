@@ -103,10 +103,31 @@ export function useFeedThreadBand(open: boolean, onDismiss: () => void) {
    */
   const hostRef = useRef<{
     varHost: HTMLElement;
+    /** Absolute reply pane — needs its own band var (not under body). */
+    paneEl: HTMLElement | null;
     slideEl: HTMLElement | null;
     jacket: boolean;
     sheet: HTMLElement | null;
   } | null>(null);
+
+  const paintBandVars = (
+    host: NonNullable<typeof hostRef.current>,
+    next: number
+  ) => {
+    const bandValue = `${(next * 100).toFixed(1)}%`;
+    host.varHost.style.setProperty('--feed-thread-band', bandValue);
+    if (host.paneEl && host.paneEl !== host.varHost) {
+      host.paneEl.style.setProperty('--feed-thread-band', bandValue);
+    }
+    if (host.jacket) {
+      const t = threadJacketT(true, next);
+      host.varHost.style.setProperty('--feed-jacket-t', t.toFixed(3));
+      host.slideEl?.classList.toggle(
+        'feed-photo-slide--thread-jacket',
+        t > 0.4
+      );
+    }
+  };
   const dismissRef = useRef(onDismiss);
   /*
    * Bumped on every snap so the stamp effect commits even when the snap
@@ -120,18 +141,7 @@ export function useFeedThreadBand(open: boolean, onDismiss: () => void) {
     const host = hostRef.current;
     if (!host) return;
     hostRef.current = null;
-    host.varHost.style.setProperty(
-      '--feed-thread-band',
-      `${(band * 100).toFixed(1)}%`
-    );
-    if (host.jacket) {
-      const t = threadJacketT(true, band);
-      host.varHost.style.setProperty('--feed-jacket-t', t.toFixed(3));
-      host.slideEl?.classList.toggle(
-        'feed-photo-slide--thread-jacket',
-        t > 0.4
-      );
-    }
+    paintBandVars(host, band);
     /* One frame with the drag cover still painted, then drop the inline
      * vars so the 320ms scrim transition eases blur and opacity back. */
     const sheet = host.sheet;
@@ -166,9 +176,15 @@ export function useFeedThreadBand(open: boolean, onDismiss: () => void) {
   }, [open]);
 
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    const face =
+    const column = event.currentTarget.closest('.os-app-screen-column');
+    const body =
       event.currentTarget.closest('.os-media-face-body') ??
-      event.currentTarget.closest('.os-app-screen-column');
+      (column instanceof HTMLElement
+        ? column.querySelector('.os-media-face-body')
+        : null);
+    const face =
+      (body instanceof HTMLElement ? body : null) ??
+      (column instanceof HTMLElement ? column : null);
     const faceH = face instanceof HTMLElement ? face.clientHeight : 0;
     if (faceH <= 0) return;
     dragRef.current = {
@@ -190,16 +206,28 @@ export function useFeedThreadBand(open: boolean, onDismiss: () => void) {
     if (!state.active && Math.abs(deltaY) < DRAG_ACTIVATION_PX) return;
     if (!state.active) {
       state.active = true;
+      const column = event.currentTarget.closest('.os-app-screen-column');
+      const paneEl = event.currentTarget.closest('.feed-face-thread-pane');
+      const bodyEl =
+        event.currentTarget.closest('.os-media-face-body') ??
+        (column instanceof HTMLElement
+          ? column.querySelector('.os-media-face-body')
+          : null);
+      /* Media jacket vars live on the face body; article band lives on the pane. */
       const varHost =
-        event.currentTarget.closest('.feed-face-thread-pane') ??
-        event.currentTarget.closest('.os-media-face-body');
-      if (varHost instanceof HTMLElement) {
+        bodyEl instanceof HTMLElement
+          ? bodyEl
+          : paneEl instanceof HTMLElement
+            ? paneEl
+            : null;
+      if (varHost) {
         const slideEl = event.currentTarget.closest(
           '.feed-photo-slide--thread'
         );
         const sheet = event.currentTarget.closest('.feed-photo-thread-sheet');
         hostRef.current = {
           varHost,
+          paneEl: paneEl instanceof HTMLElement ? paneEl : null,
           slideEl: slideEl instanceof HTMLElement ? slideEl : null,
           jacket: varHost.style.getPropertyValue('--feed-jacket-t') !== '',
           sheet: sheet instanceof HTMLElement ? sheet : null,
@@ -224,18 +252,7 @@ export function useFeedThreadBand(open: boolean, onDismiss: () => void) {
     bandRef.current = next;
     const host = hostRef.current;
     if (host) {
-      host.varHost.style.setProperty(
-        '--feed-thread-band',
-        `${(next * 100).toFixed(1)}%`
-      );
-      if (host.jacket) {
-        const t = threadJacketT(true, next);
-        host.varHost.style.setProperty('--feed-jacket-t', t.toFixed(3));
-        host.slideEl?.classList.toggle(
-          'feed-photo-slide--thread-jacket',
-          t > 0.4
-        );
-      }
+      paintBandVars(host, next);
     } else {
       setBand(next);
     }

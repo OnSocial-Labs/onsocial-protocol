@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useState } from 'react';
 import {
+  AmountField,
   ChoiceDrawerField,
   osFieldBorderedClassName,
   type ChoiceOption,
@@ -74,6 +75,9 @@ import {
   PROTOCOL_CONFIRM_Z,
   PROTOCOL_NESTED_CHOICE_Z,
 } from '@/features/protocol/protocol-sheet-z';
+
+/** Same input depth as storage / commerce NEAR amount fields. */
+const PROTOCOL_BOND_NEAR_INPUT_DECIMALS = 5;
 
 function tryNearToYocto(value: string): string | null {
   try {
@@ -663,17 +667,17 @@ export function ProtocolSettingsSheet({
 
               {actionId === 'update_parameters' ? (
                 <>
-                  <label className="guild-field">
+                  <div className="guild-field">
                     <span>Proposal bond (NEAR)</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
+                    <AmountField
+                      aria-label="Proposal bond in NEAR"
                       value={bondNear}
-                      onChange={(event) => setBondNear(event.target.value)}
+                      onValueChange={setBondNear}
+                      maxDecimals={PROTOCOL_BOND_NEAR_INPUT_DECIMALS}
+                      unit="NEAR"
                       disabled={pending}
-                      className={osFieldBorderedClassName}
                     />
-                  </label>
+                  </div>
                   <label className="guild-field">
                     <span>Voting period (days)</span>
                     <input

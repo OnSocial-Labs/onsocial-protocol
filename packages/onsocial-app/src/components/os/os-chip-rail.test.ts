@@ -1,9 +1,32 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OsChipRail } from '@/components/os/os-chip-rail';
 
+const chipRailTs = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), 'os-chip-rail.tsx'),
+  'utf8'
+);
+
 describe('OsChipRail', () => {
+  it('no-ops when the active single or option chip is re-tapped', () => {
+    expect(chipRailTs).toMatch(
+      /selection === 'option'[\s\S]*?if \(selected\) return;/
+    );
+    expect(chipRailTs).toMatch(
+      /OsChipRailSingleProps[\s\S]*?if \(selected\) return;/
+    );
+    expect(chipRailTs).not.toMatch(
+      /onClick=\{\(\) => single\.onValueChange\(item\.id\)\}/
+    );
+    expect(chipRailTs).not.toMatch(
+      /onClick=\{\(\) => option\.onValueChange\(item\.id\)\}/
+    );
+  });
+
   it('renders a single-select tablist with aria-selected', () => {
     const html = renderToStaticMarkup(
       createElement(OsChipRail, {

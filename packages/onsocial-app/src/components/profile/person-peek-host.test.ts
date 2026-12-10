@@ -27,6 +27,10 @@ const launcherPeek = readFileSync(
   join(__dirname, '../launcher-home/launcher-peek-row.tsx'),
   'utf8'
 );
+const catchUpPanel = readFileSync(
+  join(__dirname, '../../features/home/thread-catch-up-panel.tsx'),
+  'utf8'
+);
 
 describe('PersonPeekHost contract', () => {
   it('exposes stable actions and one sheet', () => {
@@ -62,5 +66,12 @@ describe('PersonPeekHost contract', () => {
     expect(catalog).toContain('personPeek');
     expect(launcherPeek).toContain('usePersonPeekPress');
     expect(launcherPeek).toContain('personPeekable');
+  });
+
+  it('Catch me up AI mentions tap the host peek (not a portfolio hop)', () => {
+    expect(catchUpPanel).toContain('usePersonPeek');
+    expect(catchUpPanel).toContain('openPersonPeek');
+    expect(catchUpPanel).toContain('button');
+    expect(catchUpPanel).not.toContain('portfolioPath');
   });
 });

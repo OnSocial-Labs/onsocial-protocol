@@ -36,6 +36,7 @@ import {
   isWritingShelfIndexHref,
 } from '@/components/portfolio/account-place-link';
 import { PostCardMenu } from '@/features/home/post-card-menu';
+import { useArticleReaderCatchUp } from '@/features/home/thread-catch-up-panel';
 import { parseInAppDropLayerHref } from '@/lib/app-routes';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
 import { postThreadPath } from '@/lib/post-routes';
@@ -234,6 +235,8 @@ export type ArticleReadFooterProps = {
   commerce?: ReactNode;
   onReply?: () => void;
   shareExtras?: ActionDrawerItem[];
+  /** Book / held-copy path — footer Share uses this instead of the essay URL. */
+  sharePath?: string | null;
   /** Feed post controls. Omit for the Writing like / save / reply / share row. */
   footer?: ReactNode;
   /** Book / issue pages. Replaces the essay and keeps this overlay's footer. */
@@ -273,6 +276,7 @@ export function ArticleReadFooter({
   commerce,
   onReply,
   shareExtras,
+  sharePath,
 }: ArticleReadFooterProps & {
   post: PortfolioWritingArticlePanelProps['post'];
 }) {
@@ -287,6 +291,7 @@ export function ArticleReadFooter({
         post={post}
         onReply={onReply}
         shareExtras={shareExtras}
+        sharePath={sharePath}
       />
     </div>
   );
@@ -296,6 +301,7 @@ export function ArticleReadFooter({
 export function ArticleReadOverlay({
   open,
   parked = false,
+  yielded = false,
   onPlaceLeave,
   onOpenChange,
   onClosed,
@@ -312,8 +318,10 @@ export function ArticleReadOverlay({
 }: PortfolioWritingArticlePanelProps &
   ArticleReadFooterProps & {
     open: boolean;
-    /** Parked under a profile or post opened from this reader. */
+    /** Covered by a place above, or a profile hop. Stay mounted and keep the dock. */
     parked?: boolean;
+    /** Profile hop — leave paint so the App Router page shows through. */
+    yielded?: boolean;
     /** Author, Writing, and Open post. Writing full-loads; the rest park. */
     onPlaceLeave?: (href: string) => void;
     onOpenChange: (open: boolean) => void;
@@ -411,6 +419,10 @@ export function ArticleReadOverlay({
     <ArticleReadFooter post={current} />
   );
   const showWakeFooter = Boolean(resolvedFooter) && wakeFooter && !writePinned;
+  const readerCatchUp = useArticleReaderCatchUp({
+    post: current,
+    open,
+  });
 
   return (
     <OsSlideOverScreen
@@ -423,23 +435,26 @@ export function ArticleReadOverlay({
       closeAriaLabel="Back from article"
       closeIcon={<ChevronLeftIcon className="glass-sheet-close-icon" />}
       actions={
-        <ArticleReaderMenu
-          post={current}
-          authorName={
-            current.accountId === panel.accountId
-              ? panel.titleLabel
-              : current.accountId
-          }
-          avatarUrl={
-            current.accountId === panel.accountId ? panel.avatarUrl : null
-          }
-          zIndex={overlayZ.sheet}
-          onOpenPost={() => onOpenChange(false)}
-          onPlaceLeave={onPlaceLeave}
-        />
+        <>
+          {readerCatchUp.chip}
+          <ArticleReaderMenu
+            post={current}
+            authorName={
+              current.accountId === panel.accountId
+                ? panel.titleLabel
+                : current.accountId
+            }
+            avatarUrl={
+              current.accountId === panel.accountId ? panel.avatarUrl : null
+            }
+            zIndex={overlayZ.sheet}
+            onOpenPost={() => onOpenChange(false)}
+            onPlaceLeave={onPlaceLeave}
+          />
+        </>
       }
       zIndex={faceZ}
-      yielded={parked}
+      yielded={yielded}
       keepDock={parked || writePinned || threadOpen || dropSheetOpen}
       scrollRootRef={scrollRootRef}
       className={`${ARTICLE_READ_CLASS}${quiet ? ' is-chrome-quiet' : ''}${
@@ -469,6 +484,7 @@ export function ArticleReadOverlay({
         onPointerDownCapture={onPlaceLeave ? onPointerDownCapture : undefined}
         onClickCapture={onPlaceLeave ? onClickCapture : undefined}
       >
+        {readerCatchUp.panel}
         {renderBody ? (
           <>
             <ArticleReadProgress progress={progress} />
@@ -518,6 +534,10 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
     returnSearch
   );
   useRegisterImmersiveChromeQuiet(true);
+  const readerCatchUp = useArticleReaderCatchUp({
+    post: current,
+    open: true,
+  });
 
   const onShelfBack = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!consumeWritingShelf(panel.accountId)) return;
@@ -561,21 +581,25 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
         </OsIconAction>
       }
       actions={
-        <ArticleReaderMenu
-          post={current}
-          authorName={
-            current.accountId === panel.accountId
-              ? panel.titleLabel
-              : current.accountId
-          }
-          avatarUrl={
-            current.accountId === panel.accountId ? panel.avatarUrl : null
-          }
-          zIndex={overlayZ.sheet}
-        />
+        <>
+          {readerCatchUp.chip}
+          <ArticleReaderMenu
+            post={current}
+            authorName={
+              current.accountId === panel.accountId
+                ? panel.titleLabel
+                : current.accountId
+            }
+            avatarUrl={
+              current.accountId === panel.accountId ? panel.avatarUrl : null
+            }
+            zIndex={overlayZ.sheet}
+          />
+        </>
       }
       footer={<ArticleReadFooter post={current} />}
     >
+      {readerCatchUp.panel}
       <ArticleReadBody
         {...panel}
         post={current}

@@ -9,9 +9,10 @@ import {
 } from '@/contexts/compose-launcher-context';
 import { useReplyWriteDock } from '@/hooks/use-reply-write-dock';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
+import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import {
+  WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
   writeDockDraftKey,
-  writeDockReplyPlaceholder,
   writeDockReplyPreview,
   writeDockReplySpokenName,
 } from '@/lib/os-write-dock';
@@ -32,10 +33,33 @@ export function useFeedReplyWriteDock({
   onConfirmed?: (reply: PostRow, target: PostRow) => void;
 }) {
   const [target, setTarget] = useState<PostRow | null>(null);
+  /** Field-seat PulsingDots while membership / room policy resolves. */
+  const [accessPending, setAccessPending] = useState(false);
+  /**
+   * Cold open hides the reply chip during probe. Retarget keeps the chip so
+   * the write shell does not collapse to the idle dock pill.
+   */
+  const [keepChipWhilePending, setKeepChipWhilePending] = useState(false);
+  /** Room policy block — field shows the reason; typing stays off. */
+  const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
   const focusWriteDock = useFocusWriteDock();
+  const { safeMode } = useViewerSafeMode();
 
   const startReply = useCallback(
-    (post: PostRow) => {
+    (
+      post: PostRow,
+      opts?: {
+        accessPending?: boolean;
+        blockedMessage?: string | null;
+        /** Retarget — keep reply chip / tools morph while the field probes. */
+        keepChip?: boolean;
+      }
+    ) => {
+      const blocked = opts?.blockedMessage?.trim() || null;
+      const pending = Boolean(opts?.accessPending) && !blocked;
+      setAccessPending(pending);
+      setKeepChipWhilePending(pending ? Boolean(opts?.keepChip) : false);
+      setBlockedMessage(blocked);
       setTarget(post);
       queueMicrotask(() => focusWriteDock());
     },
@@ -43,12 +67,21 @@ export function useFeedReplyWriteDock({
   );
 
   const clearReply = useCallback(() => {
+    setAccessPending(false);
+    setKeepChipWhilePending(false);
+    setBlockedMessage(null);
     setTarget((current) => {
       if (current) {
         clearWriteDockDraft(writeDockDraftKey('post', postKey(current)));
       }
       return null;
     });
+  }, []);
+
+  /** Lock the field on the current chip — used when already writing. */
+  const setReplyAccessPending = useCallback((pending: boolean) => {
+    setAccessPending(pending);
+    setKeepChipWhilePending(pending);
   }, []);
 
   const fetchedProfiles = usePostAuthorProfiles(
@@ -61,39 +94,68 @@ export function useFeedReplyWriteDock({
         authorNameFor?.(target.accountId) ??
           fetchedProfiles[target.accountId]?.displayName
       );
+  // Cold probe: dots only. Retarget probe: keep chip so morph stays tools.
   const above = useMemo(() => {
     if (!target || !name) return null;
+    if (accessPending && !keepChipWhilePending) return null;
     return (
       <OsWriteDockReplyChip
         label={name}
-        preview={writeDockReplyPreview(target.value) || null}
+        preview={writeDockReplyPreview(target.value, 96, safeMode) || null}
         onCancel={clearReply}
       />
     );
-  }, [clearReply, name, target]);
+  }, [
+    accessPending,
+    clearReply,
+    keepChipWhilePending,
+    name,
+    safeMode,
+    target,
+  ]);
 
   const handleExpand = useCallback(
     (payload: WriteDockSubmit) => {
-      if (!target) return;
+      if (!target || blockedMessage || accessPending) return;
       onExpand(target, payload);
     },
-    [onExpand, target]
+    [accessPending, blockedMessage, onExpand, target]
   );
+
+  const revisionPhase = accessPending
+    ? 'probing'
+    : blockedMessage
+      ? 'blocked'
+      : 'open';
 
   useReplyWriteDock({
     target,
     enabled: (enabled ?? true) && Boolean(target) && !sheetOpen,
-    placeholder: writeDockReplyPlaceholder(name),
+    accessPending,
+    blockedMessage,
+    placeholder: blockedMessage ?? WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
     above,
-    revision: target ? postKey(target) : '',
-    draftKey: target ? writeDockDraftKey('post', postKey(target)) : undefined,
-    onExpand: target ? handleExpand : undefined,
+    revision: target ? `${postKey(target)}:${revisionPhase}` : '',
+    draftKey:
+      target && !blockedMessage && !accessPending
+        ? writeDockDraftKey('post', postKey(target))
+        : undefined,
+    onExpand:
+      target && !blockedMessage && !accessPending ? handleExpand : undefined,
     onClearReply: clearReply,
     onConfirmed: (reply, confirmedTarget) => {
       onConfirmed?.(reply, confirmedTarget);
+      setAccessPending(false);
+      setKeepChipWhilePending(false);
+      setBlockedMessage(null);
       setTarget(null);
     },
   });
 
-  return { startReply, clearReply, replyTarget: target };
+  return {
+    startReply,
+    clearReply,
+    setReplyAccessPending,
+    replyTarget: target,
+  };
 }

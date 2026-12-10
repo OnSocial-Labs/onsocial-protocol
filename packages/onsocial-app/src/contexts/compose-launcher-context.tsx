@@ -18,6 +18,10 @@ import {
   topComposeStack,
   upsertComposeStack,
 } from '@/lib/compose-launcher-stack';
+import type {
+  WriteDockCraftMode,
+  WriteDockTightenPhase,
+} from '@/lib/os-write-dock-tighten';
 
 type ComposeAction = () => void;
 
@@ -45,6 +49,11 @@ export interface WriteDockRegistration {
   ariaLabel?: string;
   disabled?: boolean;
   pending?: boolean;
+  /**
+   * Guild write probe — PulsingDots in the field seat before Add a reply /
+   * locked room copy. Not the send spinner.
+   */
+  accessPending?: boolean;
   error?: string | null;
   above?: ReactNode;
   accept?: string;
@@ -76,12 +85,23 @@ export type ComposeLauncherSurface =
 
 export type WriteDockMorph = 'idle' | 'tools' | 'expanded';
 
+/** Under-avatar Stars A seat while composing. Null hides the control. */
+export type WriteDockTightenSeat = {
+  phase: WriteDockTightenPhase;
+  pendingMode: WriteDockCraftMode | null;
+  fanOpen: boolean;
+  setFanOpen: (open: boolean) => void;
+  onToggle: () => void;
+  onCraft: (mode: WriteDockCraftMode) => void;
+} | null;
+
 interface ComposeLauncherContextValue {
   surface: ComposeLauncherSurface | null;
   writePinned: boolean;
   writeDockMorph: WriteDockMorph;
   /** True once the write dock has draft text or media — drives back-under-avatar morph. */
   writeDockHasDraft: boolean;
+  writeDockTighten: WriteDockTightenSeat;
   upsertCompose: (item: ComposeStackItem) => void;
   claimCompose: (item: ComposeStackItem) => void;
   popCompose: (id: string) => void;
@@ -90,6 +110,7 @@ interface ComposeLauncherContextValue {
   setWritePinned: (pinned: boolean) => void;
   setWriteDockMorph: (morph: WriteDockMorph) => void;
   setWriteDockHasDraft: (hasDraft: boolean) => void;
+  setWriteDockTighten: (seat: WriteDockTightenSeat) => void;
 }
 
 const ComposeLauncherContext =
@@ -100,6 +121,8 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
   const [writePinned, setWritePinned] = useState(false);
   const [writeDockMorph, setWriteDockMorph] = useState<WriteDockMorph>('idle');
   const [writeDockHasDraft, setWriteDockHasDraft] = useState(false);
+  const [writeDockTighten, setWriteDockTighten] =
+    useState<WriteDockTightenSeat>(null);
   const writeFocusRef = useRef<(() => void) | null>(null);
   /** Focus asked before the dock mounted (lazy reply) — fire on register. */
   const pendingWriteFocusRef = useRef(false);
@@ -172,6 +195,7 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
       writePinned: writing && writePinned,
       writeDockMorph: writing ? writeDockMorph : 'idle',
       writeDockHasDraft: writing && writeDockHasDraft,
+      writeDockTighten: writing ? writeDockTighten : null,
       upsertCompose,
       claimCompose,
       popCompose,
@@ -180,6 +204,7 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
       setWritePinned,
       setWriteDockMorph,
       setWriteDockHasDraft,
+      setWriteDockTighten,
     }),
     [
       claimCompose,
@@ -190,6 +215,7 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
       upsertCompose,
       writeDockHasDraft,
       writeDockMorph,
+      writeDockTighten,
       writePinned,
       writing,
     ]
@@ -218,6 +244,10 @@ export function useWriteDockHasDraft(): boolean {
   return useContext(ComposeLauncherContext)?.writeDockHasDraft ?? false;
 }
 
+export function useWriteDockTighten(): WriteDockTightenSeat {
+  return useContext(ComposeLauncherContext)?.writeDockTighten ?? null;
+}
+
 export function useFocusWriteDock(): () => void {
   return (
     useContext(ComposeLauncherContext)?.focusWriteDock ?? (() => undefined)
@@ -231,6 +261,7 @@ export function useWriteDockChrome() {
     setWritePinned: context?.setWritePinned,
     setWriteDockMorph: context?.setWriteDockMorph,
     setWriteDockHasDraft: context?.setWriteDockHasDraft,
+    setWriteDockTighten: context?.setWriteDockTighten,
   };
 }
 
@@ -286,11 +317,15 @@ export function useClaimDropSheetCompose(
   const claimCompose = context?.claimCompose;
   const popCompose = context?.popCompose;
   const entryRef = useRef(entry);
+  /** Kind only — action stays on the ref so the claim effect does not re-fire every render. */
+  const kind = entry?.kind ?? null;
 
   useLayoutEffect(() => {
     entryRef.current = entry;
   }, [entry]);
 
+  // Depend on active + kind only. A bare layout effect re-popped / re-claimed
+  // every commit and fought hard-route (pop) vs soft-drop (claim) on the same id.
   useLayoutEffect(() => {
     if (!claimCompose || !popCompose) return;
     if (!active) {
@@ -312,7 +347,7 @@ export function useClaimDropSheetCompose(
         },
       },
     });
-  });
+  }, [active, kind, claimCompose, popCompose]);
 
   // Unmount only — never pop in the claim effect cleanup while still active
   // (that setState looped: pop → claim → pop).
@@ -329,12 +364,14 @@ export function useRegisterWriteDock(entry: WriteDockRegistration | null) {
   const popCompose = context?.popCompose;
   const id = useId();
   const entryRef = useRef(entry);
+  const hasEntry = Boolean(entry);
   const key = entry
     ? [
         entry.placeholder,
         entry.ariaLabel ?? '',
         entry.disabled ? '1' : '0',
         entry.pending ? '1' : '0',
+        entry.accessPending ? '1' : '0',
         entry.error ?? '',
         entry.accept ?? '',
         entry.revision ?? '',
@@ -349,10 +386,14 @@ export function useRegisterWriteDock(entry: WriteDockRegistration | null) {
     entryRef.current = entry;
   }, [entry]);
 
-  /* Layout effect — the dock swap paints the same frame as the trigger
-   * (lazy reply mounts felt a beat late with a passive effect). */
+  /* Upsert in place on chip/draft/target swaps — never pop+push (that drops
+   * the write stack for a frame and flashes the rest dock between replies). */
   useLayoutEffect(() => {
-    if (!upsertCompose || !popCompose || !entryRef.current) return;
+    if (!upsertCompose || !popCompose) return;
+    if (!hasEntry || !entryRef.current) {
+      popCompose(id);
+      return;
+    }
     const current = entryRef.current;
     upsertCompose({
       id,
@@ -370,6 +411,10 @@ export function useRegisterWriteDock(entry: WriteDockRegistration | null) {
           : undefined,
       },
     });
+  }, [hasEntry, id, key, popCompose, upsertCompose]);
+
+  useLayoutEffect(() => {
+    if (!popCompose) return;
     return () => popCompose(id);
-  }, [id, key, popCompose, upsertCompose]);
+  }, [id, popCompose]);
 }

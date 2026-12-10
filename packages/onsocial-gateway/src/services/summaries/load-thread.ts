@@ -1,13 +1,18 @@
 import { config } from '../../config/index.js';
+import { getProfileName } from '../compose/profileLookup.js';
 import {
   THREAD_SUMMARY_REPLY_CAP,
-  isPublicPersonalPost,
-  parsePersonalPostPath,
-  personalPostPath,
+  contentPostPath,
+  isMemberReadableThreadPost,
+  isPublicThreadPost,
+  parseContentPostPath,
   postTextFromValue,
+  summaryAuthorNameForPrompt,
   type LoadedThread,
   type SummarySourcePost,
 } from './thread-summary.js';
+
+type ThreadVisibility = (post: SummarySourcePost) => boolean;
 
 const ANCESTOR_LIMIT = 8;
 
@@ -125,11 +130,12 @@ async function loadReplyVisibility(
 async function loadDescendantReplyRows(
   openedAuthor: string,
   openedPostId: string,
+  openedGroupId: string | null | undefined,
   limit: number
 ): Promise<HasuraReplyRow[]> {
   const seen = new Set<string>();
   const collected: HasuraReplyRow[] = [];
-  let frontier = [personalPostPath(openedAuthor, openedPostId)];
+  let frontier = [contentPostPath(openedAuthor, openedPostId, openedGroupId)];
   while (frontier.length > 0 && collected.length < limit) {
     const room = limit - collected.length;
     const data = await hasura<{ threadReplies?: HasuraReplyRow[] }>(
@@ -163,7 +169,7 @@ async function loadDescendantReplyRows(
       if (seen.has(key)) continue;
       seen.add(key);
       collected.push(row);
-      next.push(personalPostPath(replyAuthor, replyId));
+      next.push(contentPostPath(replyAuthor, replyId, row.groupId));
       if (collected.length >= limit) break;
     }
     if (next.length === 0) break;
@@ -194,40 +200,115 @@ function toSource(row: HasuraPostRow): SummarySourcePost {
   };
 }
 
+/** Soft-fill authorName for the model — never blocks Catch me up on lookup miss. */
+async function withAuthorNames(
+  posts: readonly SummarySourcePost[]
+): Promise<SummarySourcePost[]> {
+  const authors = [
+    ...new Set(posts.map((post) => post.author.trim()).filter(Boolean)),
+  ];
+  if (authors.length === 0) return [...posts];
+  const names = new Map<string, string>();
+  await Promise.all(
+    authors.map(async (author) => {
+      try {
+        const label = summaryAuthorNameForPrompt(
+          author,
+          await getProfileName(author)
+        );
+        if (label) names.set(author, label);
+      } catch {
+        // Soft miss — model still gets author id.
+      }
+    })
+  );
+  if (names.size === 0) return [...posts];
+  return posts.map((post) => {
+    const authorName = names.get(post.author);
+    return authorName ? { ...post, authorName } : post;
+  });
+}
+
+async function isGroupMember(
+  groupId: string,
+  memberId: string
+): Promise<boolean> {
+  const data = await hasura<{
+    groupMembersCurrent?: Array<{ memberId?: string | null }>;
+  }>(
+    `query SummaryGroupMember($groupId: String!, $memberId: String!) {
+      groupMembersCurrent(
+        where: {
+          groupId: { _eq: $groupId }
+          memberId: { _eq: $memberId }
+        }
+        limit: 1
+      ) {
+        memberId
+      }
+    }`,
+    { groupId, memberId }
+  );
+  const row = data.groupMembersCurrent?.[0];
+  return Boolean(row?.memberId?.trim());
+}
+
 /**
- * Load the opened post and prove the chain is a public personal thread.
- * Replies are the newest page, newest first. Non-public replies are dropped.
+ * Load the opened post for Catch me up.
+ * Public threads: no viewer required.
+ * Guild `|members|` threads: trusted viewer must be a group member.
  */
-export async function loadPublicThread(
+export async function loadSummaryThread(
   author: string,
-  postId: string
+  postId: string,
+  viewer: string | null
 ): Promise<LoadedThread> {
   const rootRow = await loadPost(author, postId);
   if (!rootRow?.postId || !rootRow.accountId) return { kind: 'missing' };
   const root = toSource(rootRow);
-  if (!isPublicPersonalPost(root)) return { kind: 'not_public' };
 
-  const seen = new Set<string>([personalPostPath(author, postId)]);
+  const rootPublic = isPublicThreadPost(root);
+  const rootMemberReadable = isMemberReadableThreadPost(root);
+  if (!rootPublic && !rootMemberReadable) return { kind: 'not_public' };
+
+  let cachePartition = 'public';
+  let visible: ThreadVisibility = isPublicThreadPost;
+
+  if (!rootPublic) {
+    const groupId = root.groupId?.trim() ?? '';
+    const member = viewer?.trim().toLowerCase() ?? '';
+    if (!groupId || !member) return { kind: 'not_public' };
+    if (!(await isGroupMember(groupId, member))) return { kind: 'not_public' };
+    cachePartition = `member:${member}`;
+    visible = isMemberReadableThreadPost;
+  }
+
+  const rootPath = contentPostPath(author, postId, root.groupId);
+  const seen = new Set<string>([rootPath]);
   let parentPath = root.parentPath?.trim() ?? '';
   for (let depth = 0; parentPath && depth < ANCESTOR_LIMIT; depth += 1) {
     if (seen.has(parentPath)) return { kind: 'not_public' };
     seen.add(parentPath);
-    const ref = parsePersonalPostPath(parentPath);
+    const ref = parseContentPostPath(parentPath);
     if (!ref) return { kind: 'not_public' };
     const ancestor = await loadPost(ref.accountId, ref.postId);
     if (!ancestor) return { kind: 'not_public' };
     const source = toSource(ancestor);
-    if (!isPublicPersonalPost(source)) return { kind: 'not_public' };
+    if (!visible(source)) return { kind: 'not_public' };
     parentPath = source.parentPath?.trim() ?? '';
   }
   if (parentPath) return { kind: 'not_public' };
 
   // One past the cap so a full page means the thread is longer than the cap.
   // Descendants of the opened post: its replies, then replies to those.
-  // root_path is the thread top, so it misses a post opened in the middle.
   const limit =
     (config.threadSummaryMaxReplies || THREAD_SUMMARY_REPLY_CAP) + 1;
-  const replyRows = await loadDescendantReplyRows(author, postId, limit);
+  const replyRows = await loadDescendantReplyRows(
+    author,
+    postId,
+    root.groupId,
+    limit
+  );
 
   const candidates: SummarySourcePost[] = [];
   for (const row of replyRows) {
@@ -256,9 +337,26 @@ export async function loadPublicThread(
       audiences: row.audiences,
       parentPath: row.parentPath ?? reply.parentPath,
     };
-    if (!isPublicPersonalPost(checked)) continue;
+    if (!visible(checked)) continue;
     replies.push(checked);
   }
 
-  return { kind: 'ok', root, replies };
+  const [namedRoot, ...namedReplies] = await withAuthorNames([
+    root,
+    ...replies,
+  ]);
+  return {
+    kind: 'ok',
+    root: namedRoot ?? root,
+    replies: namedReplies,
+    cachePartition,
+  };
+}
+
+/** Public-only load (no viewer). Prefer {@link loadSummaryThread}. */
+export async function loadPublicThread(
+  author: string,
+  postId: string
+): Promise<LoadedThread> {
+  return loadSummaryThread(author, postId, null);
 }

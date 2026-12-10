@@ -15,7 +15,7 @@ import { SCARCE_HERO_WIDTHS, SQUARE_ART_SIZES } from '@/lib/hero-img-variants';
 import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import { useRegisterImmersiveChromeQuiet } from '@/contexts/dock-chrome-context';
 import { useOsDropSheetOpen } from '@/hooks/use-os-drop-sheet-open';
-import { FeedMediaThreadSheet } from '@/features/home/feed-media-thread-sheet';
+import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
 import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import {
   threadJacketT,
@@ -229,7 +229,6 @@ export function ScarceFeedMediumSheet({
           writingFormat,
         },
         cover: cover?.trim() || null,
-        editionToken: tokenId,
         accountId: viewerAccountId,
         historyHref: `${window.location.pathname}${window.location.search}`,
       });
@@ -399,23 +398,23 @@ export function ScarceFeedMediumSheet({
               } as CSSProperties)
             : undefined
         }
+        pane={
+          <FeedFaceThreadPane
+            open={threadActive}
+            onDismiss={dismissThread}
+            author={threadAuthor}
+            postId={threadPostId}
+            initialRoot={threadRoot}
+            band={threadBand}
+            gripHandlers={gripHandlers}
+            dragging={threadDragging}
+          />
+        }
       >
         {}
         <div className="scarce-thought-body" onClick={handleArtTap}>
           <div className="scarce-thought-stage">{coverArt}</div>
         </div>
-        {threadActive && threadAuthor && threadPostId ? (
-          <div className="feed-photo-thread-host">
-            <FeedMediaThreadSheet
-              author={threadAuthor}
-              postId={threadPostId}
-              initialRoot={threadRoot}
-              band={threadBand}
-              gripHandlers={gripHandlers}
-              onClose={dismissThread}
-            />
-          </div>
-        ) : null}
       </OsMediaFaceShell>
     );
   }

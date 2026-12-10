@@ -61,10 +61,9 @@ const FEED_POST_ROW_FIELDS_NO_HEAT = FEED_POST_ROW_FIELDS.replace(
   ' '
 ).trim();
 
-const FEED_POST_ROW_FIELDS_WITH_ROOT = `${FEED_POST_ROW_FIELDS}
-  rootPath rootAuthor`;
-const FEED_POST_ROW_FIELDS_NO_HEAT_WITH_ROOT = `${FEED_POST_ROW_FIELDS_NO_HEAT}
-  rootPath rootAuthor`;
+/** Same as base — root columns live on FEED_POST_ROW_FIELDS now. */
+const FEED_POST_ROW_FIELDS_WITH_ROOT = FEED_POST_ROW_FIELDS;
+const FEED_POST_ROW_FIELDS_NO_HEAT_WITH_ROOT = FEED_POST_ROW_FIELDS_NO_HEAT;
 
 function withAmplifyCountFallback(
   query: string,

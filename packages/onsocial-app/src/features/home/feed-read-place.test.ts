@@ -62,12 +62,12 @@ describe('feed read place', () => {
     );
     expect(screen).toContain('data-feed-session={feedSession ?? undefined}');
     expect(layer).toContain('FeedReadLayerScreen');
+    expect(layer).toContain('yielded={onProfileHop || !isTop}');
     expect(layer).toContain('entry.feed');
     expect(layer).toContain('WritingReadSheet');
     expect(layer).toContain('openFeedRead');
-    expect(layer).toContain(
-      'if (profileHop || stack.length === 0 || pathname !== underlayPath) return;'
-    );
+    expect(layer).not.toContain('function underlayPathnameLive');
+    expect(layer).toContain('pathname !== underlayPath');
     expect(layer).toContain('reclaimTopPlaceEntry');
     expect(layer).not.toContain(
       'pushPlaceLayerAt(placeLayerHref(entry), depth)'

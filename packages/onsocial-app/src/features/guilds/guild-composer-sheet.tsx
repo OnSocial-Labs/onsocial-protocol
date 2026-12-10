@@ -41,6 +41,8 @@ import { composerCommitCopy } from '@/features/guilds/composer-commit-copy';
 import { ThreadRail } from '@/features/home/thread-rail';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useViewerProfileShellContext } from '@/contexts/viewer-profile-shell-context';
+import { ComposeCraftTool } from '@/components/os/compose-craft-tool';
+import { useComposerTighten } from '@/hooks/use-composer-tighten';
 import { useViewerWalletMoodVars } from '@/hooks/use-viewer-wallet-mood-vars';
 import {
   pageContentDrawerPanelStyle,
@@ -517,16 +519,11 @@ export function ComposerSheet({
   const [appliedMediaSeedKey, setAppliedMediaSeedKey] = useState('');
   const warningInputRef = useRef<HTMLInputElement>(null);
   const [articleWriting, setArticleWriting] = useState(false);
+  const [craftFanOpen, setCraftFanOpen] = useState(false);
   const [articleFormatHost, setArticleFormatHost] =
     useState<HTMLDivElement | null>(null);
   const viewport = useVisualViewportSheetMetrics(open);
   const keyboardOpen = viewport.isMobile && viewport.lift > 0;
-  const keyboardStyle = useMemo((): CSSProperties | undefined => {
-    if (!keyboardOpen) return undefined;
-    return {
-      ['--os-keyboard-lift' as string]: `${viewport.lift}px`,
-    } as CSSProperties;
-  }, [keyboardOpen, viewport.lift]);
   const postingAsDao = authorTargets?.mode === 'dao';
   const threadBeats = composerBeatsForThread(beats);
   const safeFocus = Math.min(focusedBeat, Math.max(0, threadBeats.length - 1));
@@ -544,6 +541,14 @@ export function ComposerSheet({
     articleTitle,
     articleAlign,
   } = beat;
+  /* Nested field hugs own the keyboard seat — do not lift the page under them. */
+  const nestedFieldDrawerOpen = labelsOpen || placeOpen;
+  const keyboardStyle = useMemo((): CSSProperties | undefined => {
+    if (!keyboardOpen || nestedFieldDrawerOpen) return undefined;
+    return {
+      ['--os-keyboard-lift' as string]: `${viewport.lift}px`,
+    } as CSSProperties;
+  }, [keyboardOpen, nestedFieldDrawerOpen, viewport.lift]);
   const articleTitleTrimmed = Boolean(articleTitle.trim());
   const toolbarState = {
     mode,
@@ -574,6 +579,20 @@ export function ComposerSheet({
       );
     });
   };
+
+  const tighten = useComposerTighten({
+    text,
+    disabled: pending,
+    viewerAccountId: accountId,
+    resetKey: `${formKey}:${beat.id}`,
+    applyText: (next) => patchBeat(safeFocus, { text: next }),
+  });
+  /* Fresh sheet open — drop every beat's revert buffer. */
+  useEffect(() => {
+    tighten.resetAll();
+    // Only when the composer session key changes, not on beat focus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resetAll is stable; tighten identity is not
+  }, [formKey]);
 
   const patchFocused = (partial: Partial<SheetBeat>) => {
     patchBeat(focusedBeat, partial);
@@ -709,6 +728,7 @@ export function ComposerSheet({
     return () => window.clearTimeout(focusTimer);
   }, [open, mode, formKey, initialArticleMode]);
 
+  /* Focus after the choice slide (~320ms) so the keyboard does not yank mid-enter. */
   useEffect(() => {
     if (!open || !labelsOpen) return;
     const focusTimer = window.setTimeout(() => {
@@ -716,7 +736,7 @@ export function ComposerSheet({
       if (!field) return;
       field.focus();
       scrollMobileFieldIntoView(field);
-    }, 40);
+    }, 360);
     return () => window.clearTimeout(focusTimer);
   }, [open, labelsOpen, formKey]);
 
@@ -727,7 +747,7 @@ export function ComposerSheet({
       if (!field) return;
       field.focus();
       scrollMobileFieldIntoView(field);
-    }, 40);
+    }, 360);
     return () => window.clearTimeout(focusTimer);
   }, [open, placeOpen, formKey]);
 
@@ -1024,6 +1044,7 @@ export function ComposerSheet({
   const canPost =
     publishBeats.length > 0 &&
     !pending &&
+    !tighten.busy &&
     threadPollReady &&
     publishBeats.every(
       (row) =>
@@ -1243,6 +1264,8 @@ export function ComposerSheet({
         muted={canComposeThread && threadBeats.length > 1 && !focused}
         focused={focused}
         pending={pending}
+        craftPending={focused && tighten.busy}
+        craftPendingMode={focused ? tighten.pendingMode : null}
         canComposeThread={canComposeThread}
         beatCount={threadBeats.length}
         showDestinationMenus={showDestinationMenus}
@@ -1264,7 +1287,12 @@ export function ComposerSheet({
           if (articleFormatFocusStays(event, articleFormatHost)) return;
           setArticleWriting(false);
         }}
-        onPatch={(patch) => patchBeat(index, patch)}
+        onPatch={(patch) => {
+          if (focused && typeof patch.text === 'string') {
+            tighten.onTextChange(row.text, patch.text);
+          }
+          patchBeat(index, patch);
+        }}
         onRemove={
           threadBeats.length > 1 ? () => removeThreadBeat(index) : undefined
         }
@@ -1312,9 +1340,9 @@ export function ComposerSheet({
         { id: 'article', label: 'Article' },
       ]}
       value={articleMode ? 'article' : 'post'}
-      disabled={pending}
+      disabled={pending || tighten.busy}
       onValueChange={(next) => {
-        if (pending) return;
+        if (pending || tighten.busy) return;
         if (next === 'article' && !articleMode) toggleArticle();
         if (next === 'post' && articleMode) toggleArticle();
       }}
@@ -1326,7 +1354,7 @@ export function ComposerSheet({
       <ProfileEssayFormatToolbar
         align={articleAlign}
         onAlignChange={(next) => patchBeat(safeFocus, { articleAlign: next })}
-        disabled={pending}
+        disabled={pending || tighten.busy}
         chromeRef={setArticleFormatHost}
         alignGroupLabel="Article alignment"
       />
@@ -1356,6 +1384,7 @@ export function ComposerSheet({
               disabled={
                 !canUseMedia ||
                 pending ||
+                tighten.busy ||
                 (!articleMode && mediaFiles.length >= POST_MEDIA_MAX_FILES)
               }
               title={
@@ -1395,7 +1424,7 @@ export function ComposerSheet({
             <button
               type="button"
               className={`guild-composer-tool${pollEnabled ? ' is-active' : ''}`}
-              disabled={!canUsePoll || pending}
+              disabled={!canUsePoll || pending || tighten.busy}
               title={
                 canUsePoll
                   ? pollEnabled
@@ -1428,7 +1457,7 @@ export function ComposerSheet({
             <button
               type="button"
               className={`guild-composer-tool${dropDraft ? ' is-active' : ''}`}
-              disabled={!canUseDrop || pending}
+              disabled={!canUseDrop || pending || tighten.busy}
               title={
                 canUseDrop
                   ? dropDraft
@@ -1457,7 +1486,7 @@ export function ComposerSheet({
               }
               aria-pressed={Boolean(dropDraft)}
               onClick={() => {
-                if (!canUseDrop || pending) return;
+                if (!canUseDrop || pending || tighten.busy) return;
                 setDropPickerOpen(true);
               }}
             >
@@ -1472,7 +1501,7 @@ export function ComposerSheet({
             <button
               type="button"
               className={`guild-composer-tool${placeOpen ? ' is-active' : ''}`}
-              disabled={!canUsePlace || pending}
+              disabled={!canUsePlace || pending || tighten.busy}
               title={
                 canUsePlace
                   ? placeOpen
@@ -1503,7 +1532,7 @@ export function ComposerSheet({
               className={`guild-composer-tool${
                 contentWarning.trim() || nsfw ? ' is-active' : ''
               }`}
-              disabled={pending}
+              disabled={pending || tighten.busy}
               title={
                 contentWarning.trim() || nsfw
                   ? 'Edit content labels'
@@ -1549,6 +1578,17 @@ export function ComposerSheet({
           >
             {showProgress ? progressLabel : '\u00a0'}
           </span>
+          <ComposerToolSlot open={tighten.show}>
+            <ComposeCraftTool
+              phase={tighten.phase}
+              pendingMode={tighten.pendingMode}
+              busy={tighten.busy}
+              disabled={pending || !tighten.show}
+              onToggle={tighten.onToggle}
+              onCraft={tighten.onCraft}
+              onFanOpenChange={setCraftFanOpen}
+            />
+          </ComposerToolSlot>
         </div>
       </div>
     </div>
@@ -1568,7 +1608,7 @@ export function ComposerSheet({
         moodStyle={viewerMoodStyle}
         panelStyle={keyboardStyle}
         panelClassName={`guild-composer-sheet-panel os-page-chrome-appear${
-          keyboardOpen ? ' is-keyboard-open' : ''
+          keyboardOpen && !nestedFieldDrawerOpen ? ' is-keyboard-open' : ''
         }`}
         bodyClassName="guild-composer-sheet-body"
         header={null}
@@ -1611,10 +1651,10 @@ export function ComposerSheet({
                 type="submit"
                 form={formId}
                 variant="primary"
-                ready={canPost}
+                ready={canPost && !craftFanOpen}
                 pending={pending}
                 pendingLabel={commitCopy.pendingLabel}
-                disabled={!canPost}
+                disabled={!canPost || craftFanOpen}
               >
                 {commitCopy.label}
               </OsSheetAction>
@@ -1851,6 +1891,8 @@ export function ComposerSheet({
           <OsSheetAction
             type="button"
             variant="primary"
+            ready
+            disabled={pending}
             onClick={() => setLabelsOpen(false)}
           >
             Done

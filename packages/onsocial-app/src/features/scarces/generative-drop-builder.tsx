@@ -38,6 +38,7 @@ import { fetchGenerativeRarityFromCid } from '@/features/scarces/variation-set-t
 import {
   assertSameCanvasSize,
   pngSizeFromBytes,
+  readTraitImageSize,
   comboAttributes,
   GENERATIVE_RARITY_FILE,
   maxCombinations,
@@ -62,6 +63,8 @@ interface BuilderTrait {
   weight: string;
   file: File;
   url: string;
+  width: number;
+  height: number;
 }
 
 interface BuilderLayer {
@@ -179,6 +182,8 @@ export function GenerativeDropBuilder({
   const [supplyInput, setSupplyInput] = useState('100');
   const [status, setStatus] = useState<BuilderStatus>({ kind: 'idle' });
   const [previews, setPreviews] = useState<string[]>([]);
+  /** Live composite of the first trait on each ready layer. */
+  const [stackPreview, setStackPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Which trait tile is open for name / weight editing. */
   const [editingTrait, setEditingTrait] = useState<{
@@ -188,6 +193,10 @@ export function GenerativeDropBuilder({
   const traitInputRef = useRef<HTMLInputElement>(null);
   const traitTargetLayerRef = useRef<string | null>(null);
   const traitNameInputRef = useRef<HTMLInputElement>(null);
+  const layersRef = useRef(layers);
+  layersRef.current = layers;
+  const stackPreviewRef = useRef<string | null>(null);
+  stackPreviewRef.current = stackPreview;
   /** Jobs started in this session — skip the resume effect for those. */
   const localJobRef = useRef<string | null>(null);
   const remotePollRef = useRef(remotePoll);
@@ -238,41 +247,82 @@ export function GenerativeDropBuilder({
     traitInputRef.current?.click();
   }, []);
 
-  const onTraitFiles = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = '';
-    const layerId = traitTargetLayerRef.current;
-    if (!layerId || files.length === 0) return;
+  const onTraitFiles = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(event.target.files ?? []);
+      event.target.value = '';
+      const layerId = traitTargetLayerRef.current;
+      if (!layerId || files.length === 0) return;
 
-    for (const file of files) {
-      if (!isPostImageMime(file.type) || file.type === 'image/jpeg') {
-        setError('Use PNG or WebP layers — transparency is what stacks.');
+      for (const file of files) {
+        if (!isPostImageMime(file.type) || file.type === 'image/jpeg') {
+          setError('Use PNG or WebP layers — transparency is what stacks.');
+          return;
+        }
+        if (file.size > POST_IMAGE_MAX_BYTES) {
+          setError('Each layer image must be 5 MB or smaller.');
+          return;
+        }
+      }
+
+      const layer = layersRef.current.find((entry) => entry.id === layerId);
+      if (!layer) return;
+      const room = MAX_TRAITS_PER_LAYER - layer.traits.length;
+      if (room <= 0) return;
+
+      const existingSizes = layersRef.current.flatMap((entry) =>
+        entry.traits.map((trait) => ({
+          width: trait.width,
+          height: trait.height,
+        }))
+      );
+      let canvas: { width: number; height: number } | null =
+        existingSizes.length > 0 ? assertSameCanvasSize(existingSizes) : null;
+
+      const accepted: BuilderTrait[] = [];
+      let sizeError: string | null = null;
+      for (const file of files.slice(0, room)) {
+        try {
+          const size = await readTraitImageSize(file);
+          if (canvas) {
+            assertSameCanvasSize([canvas, size]);
+          } else {
+            canvas = size;
+          }
+          accepted.push({
+            id: newId(),
+            // Stable defaults — export filenames stay out of trait names.
+            name: `Trait ${layer.traits.length + accepted.length + 1}`,
+            weight: '1',
+            file,
+            url: URL.createObjectURL(file),
+            width: size.width,
+            height: size.height,
+          });
+        } catch (cause) {
+          sizeError =
+            cause instanceof Error
+              ? cause.message
+              : 'Could not read that image — use a PNG or WebP.';
+          break;
+        }
+      }
+
+      if (accepted.length === 0) {
+        setError(sizeError);
         return;
       }
-      if (file.size > POST_IMAGE_MAX_BYTES) {
-        setError('Each layer image must be 5 MB or smaller.');
-        return;
-      }
-    }
-
-    setError(null);
-    setLayers((prev) =>
-      prev.map((layer) => {
-        if (layer.id !== layerId) return layer;
-        const room = MAX_TRAITS_PER_LAYER - layer.traits.length;
-        const start = layer.traits.length;
-        const added = files.slice(0, room).map((file, index) => ({
-          id: newId(),
-          // Stable defaults — export filenames (e.g. "Adobe Express") stay out.
-          name: `Trait ${start + index + 1}`,
-          weight: '1',
-          file,
-          url: URL.createObjectURL(file),
-        }));
-        return { ...layer, traits: [...layer.traits, ...added] };
-      })
-    );
-  }, []);
+      setError(sizeError);
+      setLayers((prev) =>
+        prev.map((entry) =>
+          entry.id === layerId
+            ? { ...entry, traits: [...entry.traits, ...accepted] }
+            : entry
+        )
+      );
+    },
+    []
+  );
 
   const removeTrait = useCallback((layerId: string, traitId: string) => {
     setEditingTrait((current) =>
@@ -345,6 +395,94 @@ export function GenerativeDropBuilder({
     if (!editingTrait) return;
     traitNameInputRef.current?.focus();
   }, [editingTrait]);
+
+  useEffect(() => {
+    return () => {
+      if (stackPreviewRef.current) {
+        URL.revokeObjectURL(stackPreviewRef.current);
+      }
+    };
+  }, []);
+
+  const stackKey = readyLayers
+    .map(
+      (layer) =>
+        `${layer.id}:${layer.traits[0]?.id ?? ''}:${layer.traits[0]?.width ?? 0}x${layer.traits[0]?.height ?? 0}`
+    )
+    .join('|');
+
+  useEffect(() => {
+    let cancelled = false;
+    const ready = layersRef.current.filter(
+      (layer) => layer.traits.length > 0
+    );
+    if (ready.length === 0 || !stackKey) {
+      setStackPreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      return;
+    }
+
+    const run = async () => {
+      try {
+        assertSameCanvasSize(
+          ready.flatMap((layer) =>
+            layer.traits.map((trait) => ({
+              width: trait.width,
+              height: trait.height,
+            }))
+          )
+        );
+        const bitmaps = await Promise.all(
+          ready.map((layer) => createImageBitmap(layer.traits[0]!.file))
+        );
+        if (cancelled) {
+          bitmaps.forEach((bitmap) => bitmap.close());
+          return;
+        }
+        const width = bitmaps[0]!.width;
+        const height = bitmaps[0]!.height;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          bitmaps.forEach((bitmap) => bitmap.close());
+          throw new Error('Canvas is unavailable in this browser.');
+        }
+        ctx.clearRect(0, 0, width, height);
+        for (const bitmap of bitmaps) {
+          ctx.drawImage(bitmap, 0, 0, width, height);
+        }
+        bitmaps.forEach((bitmap) => bitmap.close());
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (out) =>
+              out ? resolve(out) : reject(new Error('Could not render preview')),
+            'image/png'
+          );
+        });
+        if (cancelled) return;
+        const url = URL.createObjectURL(blob);
+        setStackPreview((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return url;
+        });
+      } catch {
+        if (!cancelled) {
+          setStackPreview((prev) => {
+            if (prev) URL.revokeObjectURL(prev);
+            return null;
+          });
+        }
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [stackKey]);
 
   const moveLayer = useCallback((layerId: string, delta: -1 | 1) => {
     setLayers((prev) => {
@@ -467,7 +605,7 @@ export function GenerativeDropBuilder({
             label:
               job.state === 'pinning'
                 ? 'Pinning to IPFS…'
-                : `Rendering ${job.progress.done.toLocaleString()}/${job.progress.total.toLocaleString()} on OnSocial…`,
+                : `Rendering ${job.progress.done.toLocaleString()}/${job.progress.total.toLocaleString()} on the server…`,
           });
           await new Promise((resolve) => setTimeout(resolve, REMOTE_POLL_MS));
           try {
@@ -604,7 +742,7 @@ export function GenerativeDropBuilder({
             label:
               job.state === 'pinning'
                 ? 'Pinning to IPFS…'
-                : `Rendering ${job.progress.done.toLocaleString()}/${job.progress.total.toLocaleString()} on OnSocial…`,
+                : `Rendering ${job.progress.done.toLocaleString()}/${job.progress.total.toLocaleString()} on the server…`,
           });
           await new Promise((resolve) => setTimeout(resolve, REMOTE_POLL_MS));
           try {
@@ -662,6 +800,10 @@ export function GenerativeDropBuilder({
       prev.forEach((url) => URL.revokeObjectURL(url));
       return [];
     });
+    setStackPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
     setError(null);
     setEditingTrait(null);
   }, []);
@@ -677,6 +819,13 @@ export function GenerativeDropBuilder({
 
   return (
     <div className="gen-builder">
+      {stackPreview ? (
+        <div className="gen-stack-preview" aria-label="Sample stack">
+          <img src={stackPreview} alt="" />
+          <small>Sample stack · first trait of each layer</small>
+        </div>
+      ) : null}
+
       {layers.map((layer, layerIndex) => {
         const editing =
           editingTrait?.layerId === layer.id
@@ -883,7 +1032,7 @@ export function GenerativeDropBuilder({
           {possible > 0
             ? supplyValid
               ? isRemoteSet
-                ? `Big set — rendered on OnSocial (a few minutes). Keep this screen open while it runs.`
+                ? `Big set — rendered on the server (a few minutes). Keep this screen open while it runs.`
                 : `${Math.min(possible, MAX_REMOTE_PIECES).toLocaleString()} unique pieces possible with these layers · same pixel size on every image · higher weight = more common · tap a tile to rename`
               : `Pick ${MIN_PIECES}–${Math.min(possible, MAX_REMOTE_PIECES).toLocaleString()} pieces — that's the most unique combinations these layers allow.`
             : 'Add trait images to each layer to unlock generating.'}

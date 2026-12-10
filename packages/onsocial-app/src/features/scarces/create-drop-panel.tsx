@@ -37,6 +37,7 @@ import { OsChipRail } from '@/components/os/os-chip-rail';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useRegisterImmersiveChromeQuiet } from '@/contexts/dock-chrome-context';
 import { useDockAutoHide } from '@/hooks/use-dock-auto-hide';
+import { scrollMobileFieldIntoView } from '@/hooks/use-mobile-field-focus-scroll';
 import {
   keyboardLiftCssVars,
   useVisualViewportSheetMetrics,
@@ -103,6 +104,7 @@ import {
   ensureGenerativeFacet,
   normalizeDropFacetMedium,
   normalizeDropFacets,
+  withoutGenerativeFacet,
 } from '@/features/scarces/drop-facets';
 import {
   DROP_TEMPLATES,
@@ -183,8 +185,10 @@ import {
   dropCreateScreenTitle,
   dropCreateTransferableSummary,
   dropCreateBurnableSummary,
+  dropSetSourceSwitchIsNoop,
   DROP_CREATE_DEFAULT_BURNABLE,
   type DropCreateExtraSheetId,
+  type DropSetSourceChoice,
 } from '@/features/scarces/drop-create-layout';
 import {
   DropCreateExtraList,
@@ -445,6 +449,10 @@ export function CreateDropPanel({
   const variationPickModeRef = useRef<'replace' | 'append'>('replace');
   const variationFilesRef = useRef(variationFiles);
   variationFilesRef.current = variationFiles;
+  const variationSourceRef = useRef(variationSource);
+  variationSourceRef.current = variationSource;
+  const artModeRef = useRef(artMode);
+  artModeRef.current = artMode;
   const errorRef = useRef<HTMLParagraphElement>(null);
   const saleRowRef = useRef<HTMLDivElement>(null);
   const scrollRootRef = useRef<HTMLElement | null>(null);
@@ -458,7 +466,9 @@ export function CreateDropPanel({
 
   const handleFormFocusCapture = useCallback(
     (event: FocusEvent<HTMLFormElement>) => {
-      if (isFormFieldTarget(event.target)) setFormFieldFocused(true);
+      if (!isFormFieldTarget(event.target)) return;
+      setFormFieldFocused(true);
+      scrollMobileFieldIntoView(event.target);
     },
     []
   );
@@ -491,6 +501,88 @@ export function CreateDropPanel({
     setGenerateJobId(null);
     clearDropPinDraft();
   }, []);
+
+  /** Drop upload media so collage / supply cannot leak onto Generate. */
+  const clearUploadSetMedia = useCallback(() => {
+    setVariationFiles([]);
+    setVariationPreviews((prev) => {
+      prev.forEach((url) => URL.revokeObjectURL(url));
+      return [];
+    });
+    setPinnedLargeSet(null);
+    clearDropPinDraftIfKind(accountId, 'large-set');
+    setCoverSeatInput('1');
+    setCollage(emptyCollageSelection());
+    setRandomAssign(true);
+    setSupplyInput('');
+  }, [accountId]);
+
+  /** Drop generate / pin media so Upload starts empty. */
+  const clearGenerateSetMedia = useCallback(() => {
+    setVariationsCid('');
+    setTraitsCid('');
+    setVariationsExt('png');
+    setGeneratedNote(null);
+    setGeneratedRarity(null);
+    setGeneratedPreviews((prev) => {
+      prev.forEach((url) => URL.revokeObjectURL(url));
+      return [];
+    });
+    setGenerateJobId(null);
+    clearDropPinDraftIfKind(accountId, 'generate-job');
+    setStudioOpen(false);
+    setDesign(null);
+    builderRef.current?.reset();
+    setCoverSeatInput('1');
+    setCollage(emptyCollageSelection());
+    setSupplyInput('');
+    setFacets((prev) => withoutGenerativeFacet(prev));
+  }, [accountId]);
+
+  const clearSingleArtMedia = useCallback(() => {
+    setImageFile(null);
+    setImagePreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  }, []);
+
+  /**
+   * Upload ↔ Generate radio — clear the inactive path. No-op when the
+   * choice already matches (pinned CID counts as Generate).
+   */
+  const selectVariationSource = useCallback(
+    (next: DropSetSourceChoice) => {
+      const current = variationSourceRef.current;
+      if (dropSetSourceSwitchIsNoop(current, next)) return;
+      if (next === 'generate') {
+        clearUploadSetMedia();
+        setVariationSource('generate');
+        return;
+      }
+      clearGenerateSetMedia();
+      setVariationSource('upload');
+    },
+    [clearGenerateSetMedia, clearUploadSetMedia]
+  );
+
+  /** One artwork ↔ Set — silent clear of the inactive path. */
+  const selectArtMode = useCallback(
+    (next: DropArtMode) => {
+      if (artModeRef.current === next) return;
+      if (next === 'single') {
+        clearUploadSetMedia();
+        clearGenerateSetMedia();
+        setVariationSource('upload');
+        setArtMode('single');
+        return;
+      }
+      clearSingleArtMedia();
+      setSupplyInput('');
+      setArtMode('variations');
+    },
+    [clearGenerateSetMedia, clearSingleArtMedia, clearUploadSetMedia]
+  );
 
   const resetCreateForm = useCallback(() => {
     clearPins();
@@ -881,9 +973,23 @@ export function CreateDropPanel({
     }
   }, [error]);
 
+  const templateIdRef = useRef(templateId);
+  templateIdRef.current = templateId;
+
   const applyTemplate = useCallback(
     (next: DropTemplate) => {
+      // Same chip re-tap — do not wipe media (rail always fires onValueChange).
+      if (templateIdRef.current === next.id) return;
       clearPins();
+      clearUploadSetMedia();
+      clearGenerateSetMedia();
+      clearSingleArtMedia();
+      setTrackFiles([]);
+      setTrackLyrics([]);
+      setChapterFiles([]);
+      setBookPdfFile(null);
+      setSupplyInput('');
+      setVariationSource('upload');
       setTemplateId(next.id);
       setFacets([]);
       setBurnable(DROP_CREATE_DEFAULT_BURNABLE);
@@ -906,19 +1012,23 @@ export function CreateDropPanel({
       setExtraSheet(null);
       setStudioOpen(false);
       if (next.id === 'audio') {
-        setArtMode('single');
         setMusicFormat('single');
       }
       if (next.id === 'writing') {
-        setArtMode('single');
         setWritingFormat('issue');
-        setBookPdfFile(null);
-      } else {
-        setBookPdfFile(null);
+      }
+      // Sets only belong on Art / Custom — other kinds start as one piece.
+      if (next.id !== 'art' && next.id !== 'custom') {
+        setArtMode('single');
       }
       setError(null);
     },
-    [clearPins]
+    [
+      clearGenerateSetMedia,
+      clearPins,
+      clearSingleArtMedia,
+      clearUploadSetMedia,
+    ]
   );
 
   const isAudio = templateId === 'audio';
@@ -1390,7 +1500,7 @@ export function CreateDropPanel({
     [syncVariationPreviews]
   );
 
-  /** Drag reorder — Main follows the same file identity. */
+  /** Drag reorder — Cover seat follows the same file identity. */
   const reorderVariations = useCallback(
     (from: number, insertAt: number) => {
       const existing = variationFilesRef.current;
@@ -2000,7 +2110,7 @@ export function CreateDropPanel({
     }
 
     if (!collectionId) {
-      setError('Add a title so OnSocial can build a drop ID.');
+      setError('Add a title to build a drop ID.');
       return;
     }
 
@@ -2068,7 +2178,7 @@ export function CreateDropPanel({
         return;
       }
       if (!collectionId) {
-        setError('Add a title so OnSocial can build a drop ID.');
+        setError('Add a title to build a drop ID.');
         setConfirmPhase('review');
         return;
       }
@@ -2741,7 +2851,7 @@ export function CreateDropPanel({
                   ? 'Connect'
                   : needsWalletConfirm
                     ? 'Continue'
-                    : 'Publish'}
+                    : 'Review'}
               </OsSheetAction>
             </OsSheetActions>
           </>
@@ -2935,7 +3045,7 @@ export function CreateDropPanel({
                       !isVariations ? ' is-selected' : ''
                     }`}
                     disabled={pending}
-                    onClick={() => setArtMode('single')}
+                    onClick={() => selectArtMode('single')}
                   >
                     One artwork
                   </button>
@@ -2947,7 +3057,7 @@ export function CreateDropPanel({
                       isVariations ? ' is-selected' : ''
                     }`}
                     disabled={pending}
-                    onClick={() => setArtMode('variations')}
+                    onClick={() => selectArtMode('variations')}
                   >
                     Set of variations
                   </button>
@@ -2966,7 +3076,7 @@ export function CreateDropPanel({
                         variationSource === 'upload' ? ' is-selected' : ''
                       }`}
                       disabled={pending}
-                      onClick={() => setVariationSource('upload')}
+                      onClick={() => selectVariationSource('upload')}
                     >
                       Upload images
                     </button>
@@ -2978,7 +3088,7 @@ export function CreateDropPanel({
                         isGeneratedSet || isPinnedSet ? ' is-selected' : ''
                       }`}
                       disabled={pending}
-                      onClick={() => setVariationSource('generate')}
+                      onClick={() => selectVariationSource('generate')}
                     >
                       Generate layers
                     </button>
@@ -3112,18 +3222,8 @@ export function CreateDropPanel({
                     className="os-surface-chip"
                     disabled={pending}
                     onClick={() => {
-                      builderRef.current?.reset();
+                      clearGenerateSetMedia();
                       setVariationSource('generate');
-                      setVariationsCid('');
-                      setTraitsCid('');
-                      setGeneratedNote(null);
-                      setGeneratedRarity(null);
-                      setGeneratedPreviews((prev) => {
-                        prev.forEach((url) => URL.revokeObjectURL(url));
-                        return [];
-                      });
-                      setGenerateJobId(null);
-                      clearDropPinDraftIfKind(accountId, 'generate-job');
                       setStudioOpen(true);
                     }}
                   >
@@ -3133,7 +3233,11 @@ export function CreateDropPanel({
               </>
             ) : null}
 
-            {isPinnedSet || generatedSetReady || isLargeUpload ? (
+            {/*
+              Cover seat: upload strip / manage sets Cover. Number field
+              only when there is no strip (pinned CID or generated set).
+            */}
+            {isPinnedSet || generatedSetReady ? (
               <label className="guild-field" htmlFor={fieldId('cover-seat')}>
                 <span>Cover piece</span>
                 <SuffixField
@@ -3535,7 +3639,7 @@ export function CreateDropPanel({
         <div className="drop-create-deal" data-drop-create-section="deal">
           <div className="drop-create-deal-line">
             {dealShowsSupply ? (
-              <>
+              <div className="drop-create-deal-lead">
                 <span className="sr-only">Supply</span>
                 <SuffixField
                   value={supplyInput}
@@ -3551,9 +3655,9 @@ export function CreateDropPanel({
                 <span className="drop-create-deal-sep" aria-hidden>
                   ·
                 </span>
-              </>
+              </div>
             ) : setDealLabel ? (
-              <>
+              <div className="drop-create-deal-lead">
                 <span className="drop-create-deal-count">
                   <span className="drop-create-deal-count-value">
                     {setDealLabel.value}
@@ -3565,7 +3669,7 @@ export function CreateDropPanel({
                 <span className="drop-create-deal-sep" aria-hidden>
                   ·
                 </span>
-              </>
+              </div>
             ) : null}
             <span className="sr-only">Price per {template.unitSingular}</span>
             <AmountField

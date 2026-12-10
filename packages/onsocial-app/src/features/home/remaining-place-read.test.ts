@@ -37,7 +37,9 @@ describe('remaining place reads', () => {
     expect(sheet).toContain('onOpenChange(false)');
     expect(sheet).not.toContain('WritingReadSheet');
     expect(sheet).not.toContain('lockedHint');
-    expect(sheet).not.toContain('FeedFaceThreadPane');
+    expect(sheet).toContain('FeedFaceThreadPane');
+    expect(sheet).toContain('pane={');
+    expect(sheet).not.toContain('feed-photo-thread-host');
     expect(sheet).toContain('ScarceClipPlayer');
     expect(sheet).toContain('OsMediaFaceShell');
     const face = src('../../components/os/os-media-face-shell.tsx');
@@ -139,6 +141,32 @@ describe('remaining place reads', () => {
     expect(layer).toContain(
       'topOpen && topPlace?.kind === \'read\' ? topPlace.id : null'
     );
+  });
+
+  it('puts folio book share in the footer with the held copy, not the header', () => {
+    const sheet = src('../scarces/scarce-writing-read-sheet.tsx');
+    const panel = src(
+      '../../components/portfolio/portfolio-writing-article-panel.tsx'
+    );
+    const layer = src('post-thread-layer.tsx');
+    const row = readFileSync(
+      join(here, '../collectibles/collectibles-holding-row.tsx'),
+      'utf8'
+    );
+    expect(sheet).toContain('ArticleReadFooter');
+    expect(sheet).toContain('sharePath={sharePath}');
+    expect(sheet).toContain('WritingReaderShareButton');
+    expect(sheet).toContain('bookReaderSharePath');
+    expect(sheet).not.toContain('BookReaderShareAction');
+    expect(sheet).not.toContain('Share this book');
+    expect(panel).toContain('sharePath?: string | null');
+    expect(panel).toContain('WritingReaderShareButton');
+    expect(sheet).toContain('useArticleReaderCatchUp');
+    expect(sheet).toContain('readerCatchUp.chip');
+    expect(sheet).toContain('readerCatchUp.panel');
+    expect(layer).toContain('tokenId={layer.tokenId}');
+    expect(layer).toContain('editionToken?: string | null');
+    expect(row).toContain('editionToken: item.tokenId');
   });
 
   it('pins Chapter One on the book-face fixture', () => {

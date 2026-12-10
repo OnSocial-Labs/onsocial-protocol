@@ -63,9 +63,13 @@ describe('expandCollageSrcsForStyle', () => {
   it('pads style-minimum layouts; pack/grid/mosaic keep real counts', () => {
     expect(expandCollageSrcsForStyle(['a'], 'duet')).toHaveLength(2);
     expect(expandCollageSrcsForStyle(['a', 'b'], 'single')).toEqual(['a']);
+    expect(expandCollageSrcsForStyle(['a'], 'film')).toHaveLength(2);
+    expect(expandCollageSrcsForStyle(['a', 'b', 'c', 'd'], 'film')).toHaveLength(
+      3
+    );
     expect(
-      expandCollageSrcsForStyle(['a'], 'film').length
-    ).toBeGreaterThanOrEqual(3);
+      expandCollageSrcsForStyle(['a', 'b', 'c', 'd', 'e', 'f', 'g'], 'pack')
+    ).toHaveLength(6);
     expect(
       expandCollageSrcsForStyle(['a'], 'orbit').length
     ).toBeGreaterThanOrEqual(4);
@@ -90,10 +94,10 @@ describe('layoutCollageRects — all styles stay clean in the square', () => {
     single: [1],
     duet: [1, 2],
     orbit: [1, 2, 3, 4, 5, 6],
-    pack: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    pack: [1, 2, 3, 4, 5, 6],
     grid: [1, 2, 3, 4, 5, 6, 7, 8, 9],
     mosaic: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16],
-    film: [1, 2, 3, 4],
+    film: [1, 2, 3],
   };
 
   for (const style of COLLAGE_STYLES) {
@@ -128,11 +132,16 @@ describe('layoutCollageRects — all styles stay clean in the square', () => {
   }
 
   it('film gates are square (art fills cleanly)', () => {
-    for (const n of [3, 4]) {
-      const rects = layoutCollageRects('film', n, SIZE);
+    for (const n of [2, 3]) {
+      const rects = layoutCollageRects('film', n, SIZE, {
+        showTitle: false,
+        showLabel: false,
+      });
       for (const r of rects) {
         expect(Math.abs(r.w - r.h)).toBeLessThan(EPS);
       }
+      // Packaging-scale strip — larger than the old 4-wide ribbon (~0.19).
+      expect(rects[0]!.h).toBeGreaterThan(SIZE * 0.25);
     }
   });
 
@@ -140,6 +149,17 @@ describe('layoutCollageRects — all styles stay clean in the square', () => {
     const [a, b] = layoutCollageRects('duet', 2, SIZE);
     expect(a?.h).toBeCloseTo(b?.h ?? 0, 5);
     expect(a?.y).toBeCloseTo(b?.y ?? 0, 5);
+  });
+
+  it('duet with one seat fills the content box', () => {
+    const rects = layoutCollageRects('duet', 1, SIZE, {
+      showTitle: false,
+      showLabel: false,
+    });
+    expect(rects).toHaveLength(1);
+    const r = rects[0]!;
+    expect(r.w).toBeGreaterThan(SIZE * 0.7);
+    expect(r.h).toBeGreaterThan(SIZE * 0.7);
   });
 
   it('single is one full packaging face', () => {
@@ -183,12 +203,36 @@ describe('layoutCollageRects — all styles stay clean in the square', () => {
     expect(bottom).toHaveLength(2);
   });
 
+  it('grid × 3 is a 2+1 nest, not a letterboxed strip', () => {
+    const rects = layoutCollageRects('grid', 3, SIZE, {
+      showTitle: false,
+      showLabel: false,
+    });
+    expect(rects).toHaveLength(3);
+    const top = rects.slice(0, 2);
+    const bottom = rects.slice(2);
+    expect(top).toHaveLength(2);
+    expect(bottom).toHaveLength(1);
+    expect(Math.abs(top[0]!.y - top[1]!.y)).toBeLessThan(EPS);
+    expect(bottom[0]!.y).toBeGreaterThan(top[0]!.y + top[0]!.h - EPS);
+    const topMid =
+      (Math.min(...top.map((r) => r.x)) +
+        Math.max(...top.map((r) => r.x + r.w))) /
+      2;
+    const bottomMid = bottom[0]!.x + bottom[0]!.w / 2;
+    expect(Math.abs(topMid - bottomMid)).toBeLessThan(EPS);
+    // Cells stay equal squares and fill more height than a 3-wide row.
+    expect(top[0]!.w).toBeCloseTo(top[0]!.h, 5);
+    expect(top[0]!.h).toBeGreaterThan(SIZE * 0.3);
+  });
+
   it('mosaic fills the content box with no dead paper under hero', () => {
     for (const n of [3, 5, 7, 9]) {
-      const rects = layoutCollageRects('mosaic', n, SIZE);
+      const chrome = { showTitle: true, showLabel: true };
+      const rects = layoutCollageRects('mosaic', n, SIZE, chrome);
       expect(rects).toHaveLength(n);
-      const top = collageTitleBand(SIZE);
-      const bottom = collageLabelBand(SIZE);
+      const top = collageTitleBand(SIZE, true);
+      const bottom = collageLabelBand(SIZE, true);
       const boxY = Math.max(SAFE, top);
       const boxBottom = SIZE - Math.max(SAFE, bottom);
       const padX = Math.max(SIZE * 0.028, SAFE);
@@ -205,7 +249,7 @@ describe('layoutCollageRects — all styles stay clean in the square', () => {
   });
 
   it('pack odd fans stay balanced around the hero', () => {
-    for (const n of [3, 5, 7, 9]) {
+    for (const n of [3, 5]) {
       const rects = layoutCollageRects('pack', n, SIZE);
       const hero = rects[0]!;
       const mid = SIZE / 2;
@@ -217,11 +261,12 @@ describe('layoutCollageRects — all styles stay clean in the square', () => {
     }
   });
 
-  it('title/label bands keep seats on the paper outside type', () => {
-    const top = collageTitleBand(SIZE);
-    const bottom = collageLabelBand(SIZE);
+  it('active title/label bands keep seats on the paper outside type', () => {
+    const chrome = { showTitle: true, showLabel: true };
+    const top = collageTitleBand(SIZE, true);
+    const bottom = collageLabelBand(SIZE, true);
     for (const style of COLLAGE_STYLES) {
-      const rects = layoutCollageRects(style, 4, SIZE);
+      const rects = layoutCollageRects(style, 4, SIZE, chrome);
       expect(rects.length).toBeGreaterThan(0);
       for (const r of rects) {
         const b = collageRectBounds(r);
@@ -231,7 +276,9 @@ describe('layoutCollageRects — all styles stay clean in the square', () => {
     }
   });
 
-  it('toggling chrome opts does not reflow seats', () => {
+  it('unused chrome bands collapse so seats grow', () => {
+    expect(collageTitleBand(SIZE, false)).toBe(SAFE);
+    expect(collageLabelBand(SIZE, false)).toBe(SAFE);
     const off = layoutCollageRects('pack', 5, SIZE, {
       showTitle: false,
       showLabel: false,
@@ -240,25 +287,62 @@ describe('layoutCollageRects — all styles stay clean in the square', () => {
       showTitle: true,
       showLabel: true,
     });
-    expect(off).toEqual(on);
+    expect(off).not.toEqual(on);
+    const offHero = off[0]!;
+    const onHero = on[0]!;
+    expect(offHero.w * offHero.h).toBeGreaterThan(onHero.w * onHero.h);
   });
 
-  it('pack fans hero front-center with soft rotate', () => {
-    const rects = layoutCollageRects('pack', 5, SIZE);
+  it('pack fans a dominant hero with smaller backs', () => {
+    const rects = layoutCollageRects('pack', 5, SIZE, {
+      showTitle: false,
+      showLabel: false,
+    });
+    const withChrome = layoutCollageRects('pack', 5, SIZE, {
+      showTitle: true,
+      showLabel: true,
+    });
     const hero = rects[0]!;
     const mid = SIZE / 2;
     const heroCx = hero.x + hero.w / 2;
     expect(Math.abs(heroCx - mid)).toBeLessThan(SIZE * 0.04);
     expect(hero.rot ?? 0).toBe(0);
     expect(rects.slice(1).some((r) => (r.rot ?? 0) !== 0)).toBe(true);
+    for (const back of rects.slice(1)) {
+      expect(hero.w).toBeGreaterThan(back.w);
+    }
+    // Deck fills more of the frame when chrome is off than when bands reserve paper.
+    expect(hero.w).toBeGreaterThan(withChrome[0]!.w);
+    expect(hero.w).toBeGreaterThan(SIZE * 0.48);
+  });
+
+  it('pack backs peek past the hero on the width axis', () => {
+    const rects = layoutCollageRects('pack', 5, SIZE, {
+      showTitle: false,
+      showLabel: false,
+    });
+    const hero = rects[0]!;
+    const heroLeft = hero.x;
+    const heroRight = hero.x + hero.w;
+    const leftBack = rects.filter((r) => r.x + r.w / 2 < SIZE / 2 - 1);
+    const rightBack = rects.filter((r) => r.x + r.w / 2 > SIZE / 2 + 1);
+    expect(leftBack.length).toBeGreaterThan(0);
+    expect(rightBack.length).toBeGreaterThan(0);
+    const leftEdge = Math.min(...leftBack.map((r) => collageRectBounds(r).minX));
+    const rightEdge = Math.max(
+      ...rightBack.map((r) => collageRectBounds(r).maxX)
+    );
+    // Visible width peek — not a near-total overlap under the hero.
+    expect(heroLeft - leftEdge).toBeGreaterThan(hero.w * 0.12);
+    expect(rightEdge - heroRight).toBeGreaterThan(hero.w * 0.12);
   });
 });
 
 describe('collageSafePad', () => {
-  it('clears 0.75rem radius on mid-size covers (10% of square)', () => {
-    expect(COLLAGE_FRAME_RADIUS_RATIO).toBe(0.1);
-    expect(collageSafePad(1200)).toBe(120);
-    expect(collageSafePad(120)).toBe(12);
+  it('clears the packaging-card clip without a heavy mat (~5.5% of square)', () => {
+    expect(COLLAGE_FRAME_RADIUS_RATIO).toBe(0.055);
+    expect(collageSafePad(1200)).toBeCloseTo(66, 5);
+    expect(collageSafePad(120)).toBeCloseTo(6.6, 5);
   });
 });
 

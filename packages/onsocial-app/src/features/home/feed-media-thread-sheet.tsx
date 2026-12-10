@@ -123,13 +123,18 @@ export function FeedMediaThreadSheet({
       open
       onClose={onClose}
       sizing="band"
+      /* Same page surface as soft post overlay — solid fill + shared write-pad
+         gap/fade; glass frost under the pill was the full-bg tray. */
+      surface="page"
       dragDismiss={false}
       keepDock
       ariaLabelledBy={titleId}
       backdropLabel="Close post"
       rootClassName="feed-photo-thread-sheet"
       panelClassName="feed-photo-thread-panel"
-      bodyClassName="feed-photo-thread-body os-hug-sheet-body"
+      /* Soft post zeros the sheet body; clearance lives on the embed — hug
+         footer pad was a tray under the floating dock. */
+      bodyClassName="feed-photo-thread-body"
       header={
         <SheetHeader
           className="feed-photo-thread-header"
@@ -189,8 +194,8 @@ export function FeedMediaThreadSheet({
 }
 
 /**
- * Reply thread over a reader. The page keeps scrolling underneath.
- * Drag the grip down to return to the same place.
+ * Absolute bottom reply host — same flush seating for article readers and
+ * media faces. Pass band + gripHandlers when the parent owns film lift.
  */
 export function FeedFaceThreadPane({
   open,
@@ -198,14 +203,26 @@ export function FeedFaceThreadPane({
   author,
   postId,
   initialRoot = null,
+  band: bandControlled,
+  gripHandlers: gripControlled,
+  dragging: draggingControlled,
 }: {
   open: boolean;
   onDismiss: () => void;
   author: string | null;
   postId: string | null;
   initialRoot?: PostRow | null;
+  band?: number;
+  gripHandlers?: FeedThreadGripHandlers;
+  dragging?: boolean;
 }) {
-  const { band, dragging, gripHandlers } = useFeedThreadBand(open, onDismiss);
+  const controlled = bandControlled != null && gripControlled != null;
+  const internal = useFeedThreadBand(open && !controlled, onDismiss);
+  const band = controlled ? bandControlled : internal.band;
+  const gripHandlers = controlled ? gripControlled : internal.gripHandlers;
+  const dragging = controlled
+    ? Boolean(draggingControlled)
+    : internal.dragging;
   if (!open || !author || !postId) return null;
   return (
     <div

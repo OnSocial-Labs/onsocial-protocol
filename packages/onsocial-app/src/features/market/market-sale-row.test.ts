@@ -9,11 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchMarketSales } from '@/features/market/market-listings';
 import {
   MarketSaleRow,
-  marketSaleDetailHref,
   marketSalePriceLabel,
   salePartyAccountId,
   salePartyLead,
 } from '@/features/market/market-sale-row';
+import { marketListingRowTarget } from '@/features/market/market-row-targets';
 
 const viewNearContract = vi.fn();
 
@@ -52,6 +52,15 @@ const rowSrc = join(
   'market-sale-row.tsx'
 );
 
+describe('MarketSaleRow open target', () => {
+  it('shares the listing drop-first target helper', () => {
+    const src = readFileSync(rowSrc, 'utf8');
+    expect(src).toContain('marketListingRowTarget');
+    expect(src).not.toContain('marketSaleDetailHref');
+    expect(src).toContain('DropPlaceLink');
+  });
+});
+
 describe('marketSalePriceLabel', () => {
   it('rounds the NEAR after a dollar sticker to 2 decimals', () => {
     expect(
@@ -68,25 +77,34 @@ describe('marketSalePriceLabel', () => {
     ).toBe('$1 · 0.20 NEAR');
   });
 
-  it('opens the post when the sale has one', () => {
+  it('opens the drop even when the sale also has a post', () => {
     expect(
-      marketSaleDetailHref({
+      marketListingRowTarget({
         postHref: '/@alice.near/posts/1',
         tokenId: 'drop-1:3',
       })
-    ).toEqual({ href: '/@alice.near/posts/1', kind: 'post' });
+    ).toEqual({ href: '/collection/drop-1', kind: 'drop' });
   });
 
-  it('opens the drop when the sale has no post', () => {
-    expect(marketSaleDetailHref({ tokenId: 'drop-1:3' })).toEqual({
+  it('opens the drop from an edition token', () => {
+    expect(marketListingRowTarget({ tokenId: 'drop-1:3' })).toEqual({
       href: '/collection/drop-1',
       kind: 'drop',
     });
   });
 
+  it('opens the post when there is no drop', () => {
+    expect(
+      marketListingRowTarget({
+        tokenId: 's:abc',
+        postHref: '/@alice.near/posts/42',
+      })
+    ).toEqual({ href: '/@alice.near/posts/42', kind: 'post' });
+  });
+
   it('stays plain when a post scarce has no post link', () => {
-    expect(marketSaleDetailHref({ tokenId: 's:abc' })).toBeNull();
-    expect(marketSaleDetailHref({})).toBeNull();
+    expect(marketListingRowTarget({ tokenId: 's:abc' })).toBeNull();
+    expect(marketListingRowTarget({})).toBeNull();
   });
 
   it('keeps a NEAR sale at 4 decimals', () => {

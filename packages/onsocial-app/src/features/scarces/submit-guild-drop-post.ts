@@ -40,7 +40,6 @@ import {
   type ComposerBeatWriteModel,
 } from '@/lib/composer-thread-batch';
 import { submitPersonalPost } from '@/features/home/submit-personal-post';
-import { postThreadPath } from '@/lib/post-routes';
 
 type TrackTransaction = (input: {
   txHashes: string[];
@@ -195,12 +194,6 @@ async function submitGuildThreadBatch(args: {
     successMessage: txToastSuccess.threadPublished,
     failureMessage: txToastError.guildPostFailed,
     ...(args.silent ? { silent: true } : {}),
-    ...(!args.silent && first
-      ? {
-          actionHref: postThreadPath(first),
-          actionLabel: txToastSuccess.viewThread,
-        }
-      : {}),
   });
   if (!confirmed) {
     return {
@@ -350,12 +343,6 @@ async function submitGuildThread(args: {
     submittedMessage: txToastConfirming.postingToGuild,
     successMessage: txToastSuccess.threadPublished,
     failureMessage: txToastError.guildPostFailed,
-    ...(first
-      ? {
-          actionHref: postThreadPath(first),
-          actionLabel: txToastSuccess.viewThread,
-        }
-      : {}),
   });
 
   return {

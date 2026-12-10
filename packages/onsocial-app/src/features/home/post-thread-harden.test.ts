@@ -61,6 +61,40 @@ describe('post thread harden contracts', () => {
     expect(focus).not.toContain("behavior: 'smooth'");
   });
 
+  it('every cite re-pulses even when the reply is already on screen', () => {
+    const focus = readFileSync(
+      join(here, '../../hooks/use-thread-focus-reply.ts'),
+      'utf8'
+    );
+    expect(focus).toContain('focusEpoch');
+    expect(focus).toContain('setFocusEpoch');
+    expect(focus).toContain('beginFocus');
+  });
+
+  it('folded cite targets open the post the reply answered', () => {
+    const focus = readFileSync(
+      join(here, '../../hooks/use-thread-focus-reply.ts'),
+      'utf8'
+    );
+    expect(focus).toContain('resolveFoldedFocusPost');
+    expect(focus).toContain('openFoldedFocus');
+    for (const file of [
+      'live-personal-post-panel.tsx',
+      '../guilds/live-guild-post-panel.tsx',
+    ]) {
+      const source = readFileSync(join(here, file), 'utf8');
+      expect(source).toContain('foldedReplyForFocus');
+      expect(source).toContain('foldedCiteFocusHref');
+      expect(source).toContain('catchUpThreadRef');
+      expect(source).toContain('catchUpThreadRefReady');
+    }
+    const guild = readFileSync(
+      join(here, '../guilds/live-guild-post-panel.tsx'),
+      'utf8'
+    );
+    expect(guild).toContain('guildMember: viewerAccessResolved && viewerAccess.isMember');
+  });
+
   it('deep-link focus waits for land then releases the seat guard before scroll', () => {
     const focus = readFileSync(
       join(here, '../../hooks/use-thread-focus-reply.ts'),

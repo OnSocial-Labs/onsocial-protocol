@@ -183,7 +183,7 @@ test.describe('endorse compose voice', () => {
     await expect(vouch.locator('.gesture-sheet-verb')).toHaveText(
       'Endorsement'
     );
-    await expect(vouch.locator('.gesture-sheet-subject')).toHaveText('design');
+    await expect(vouch.locator('.gesture-sheet-subject')).toHaveCount(0);
     await expect(vouch.locator('.gesture-sheet-person')).toHaveCount(0);
     await expect(vouch.locator('.gesture-sheet-handle')).toHaveCount(0);
     await expect(vouch.locator('.gesture-sheet-whisper')).toHaveCount(0);
@@ -198,15 +198,25 @@ test.describe('endorse compose voice', () => {
     );
     await expect(whoswho.locator('.standing-row-avatar-slot')).toBeVisible();
     await expect(whoswho.locator('.endorsement-focus-target')).toHaveText(
-      'Vouch for Alice'
+      'Vouch for Alice · design'
     );
+    await expect(whoswho.locator('.standing-row-aside .standing-row-time')).toBeVisible();
+    await expect(vouch.locator('.endorsement-focus-meta')).toHaveCount(0);
+    const noteBox = await vouch.locator('.endorsement-focus-note').boundingBox();
     const mediaBox = await vouch
       .locator('.endorsement-focus-media')
       .boundingBox();
     const whoswhoBox = await whoswho.boundingBox();
+    const timeBox = await whoswho
+      .locator('.standing-row-aside .standing-row-time')
+      .boundingBox();
+    expect(noteBox).not.toBeNull();
     expect(mediaBox).not.toBeNull();
     expect(whoswhoBox).not.toBeNull();
-    expect(whoswhoBox!.y).toBeGreaterThan(mediaBox!.y);
+    expect(timeBox).not.toBeNull();
+    expect(whoswhoBox!.y).toBeLessThan(noteBox!.y);
+    expect(noteBox!.y).toBeLessThan(mediaBox!.y);
+    expect(timeBox!.x).toBeGreaterThan(whoswhoBox!.x);
     await expect(vouch.getByText('Clear product work.')).toBeVisible();
     const share = vouch.getByRole('button', {
       name: 'Share endorsement',
@@ -215,9 +225,21 @@ test.describe('endorse compose voice', () => {
     await expect(share).toBeVisible();
     await expect(share).toBeInViewport();
     await expect(share).toHaveText('');
+    await expect(share).toHaveClass(/endorsement-focus-share/);
     await expect(
-      vouch.getByRole('button', { name: 'Connect', exact: true })
+      vouch.locator('.endorsement-focus-toolbar [aria-label="Share endorsement"]')
     ).toBeVisible();
+    const shareBox = await share.boundingBox();
+    const connect = vouch.getByRole('button', { name: 'Connect', exact: true });
+    await expect(connect).toBeVisible();
+    expect(shareBox).not.toBeNull();
+    expect(shareBox!.height).toBeLessThanOrEqual(40);
+    // Sticky footer Share can sit above an off-screen media top — seat is
+    // the toolbar, not a document-order y vs media.
+    const connectBox = await connect.boundingBox();
+    expect(connectBox).not.toBeNull();
+    expect(Math.abs(shareBox!.y - connectBox!.y)).toBeLessThan(24);
+    expect(shareBox!.x).toBeLessThan(connectBox!.x);
     await expect(
       vouch.getByRole('button', { name: 'Edit endorsement' })
     ).toHaveCount(0);
@@ -316,7 +338,23 @@ test.describe('endorse compose voice', () => {
 
     const entry = vouch.getByRole('button', { name: /2 supporters/ });
     await expect(entry).toBeVisible();
+    await expect(entry).toHaveClass(
+      /endorsement-focus-supporters-facepile/
+    );
     await expect(entry.locator('.guild-facepile-avatar')).toHaveCount(2);
+    await expect(entry.locator('.guild-facepile-count')).toHaveText(
+      '2 supporters'
+    );
+    const meta = vouch.locator('.endorsement-focus-meta');
+    await expect(meta).toBeVisible();
+    await expect(
+      meta.getByRole('button', { name: 'Share endorsement', exact: true })
+    ).toBeVisible();
+    await expect(
+      vouch.locator(
+        '.endorsement-focus-toolbar [aria-label="Share endorsement"]'
+      )
+    ).toHaveCount(0);
 
     await entry.click();
     const sheet = page.getByRole('dialog', { name: 'Supporters' });

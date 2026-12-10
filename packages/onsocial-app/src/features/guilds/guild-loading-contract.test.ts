@@ -39,4 +39,14 @@ describe('guild loading contract', () => {
     expect(loading).toContain('PostRowSkeleton');
     expect(loading).toContain('data-guild-page-skeleton');
   });
+
+  it('wires feed expand-reply to the defined expandReply handler', () => {
+    const source = readFileSync(join(guildDir, 'live-guild-panel.tsx'), 'utf8');
+    expect(source).toMatch(/const expandReply = useCallback/);
+    expect(source).toContain('onExpand: expandReply');
+    expect(source).toContain(
+      'onExpandReply={canCompose ? expandReply : undefined}'
+    );
+    expect(source).not.toContain('onExpandReply={openFullReply}');
+  });
 });

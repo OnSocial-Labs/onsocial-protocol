@@ -1,16 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Divider,
-  MultiplyIcon,
-  OsHugSheet,
-  SearchField,
-  UserPlusIcon,
-} from '@onsocial/ui';
+import { MultiplyIcon, OsHugSheet } from '@onsocial/ui';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
-import { StandingIdentity } from '@/components/profile/standing-identity';
+import { ProfileAccountMultiAddField } from '@/components/profile/profile-account-multi-add-field';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
@@ -22,16 +16,7 @@ import {
 import type { PassStaffVoice } from '@/features/scarces/ticket-pass-payload';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { accountIdsEqual } from '@/lib/account-match';
-import {
-  fetchDiscoverProfiles,
-  type DiscoverProfileSummary,
-} from '@/lib/discover-profiles';
 import { OsRowAction } from '@/lib/os-row-action';
-import {
-  PROFILE_SEARCH_MAX_QUERY_LENGTH,
-  PROFILE_SEARCH_MIN_QUERY_LENGTH,
-  normalizeProfileSearchQuery,
-} from '@/lib/profile-account-search';
 import { displayName, fallbackLabel } from '@/lib/profile-display';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
@@ -40,8 +25,6 @@ import {
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
-
-const SEARCH_DEBOUNCE_MS = 220;
 
 function sortedAccountKey(accounts: string[]): string {
   return [...accounts]
@@ -65,7 +48,7 @@ function saveStaffLabel(
 
 /**
  * Creator Door / redeem staff manager — draft roster, one wallet confirm.
- * Search + chips match royalty split / allowlist pickers.
+ * Account field + chips match royalty split / allowlist pickers.
  */
 export function CollectionDoorStaffManager({
   collectionId,
@@ -100,12 +83,6 @@ export function CollectionDoorStaffManager({
   const [saved, setSaved] = useState<string[]>([]);
   /** Editable draft while the sheet is open. */
   const [draft, setDraft] = useState<string[]>([]);
-  const [query, setQuery] = useState('');
-  const [searchProfiles, setSearchProfiles] = useState<
-    DiscoverProfileSummary[]
-  >([]);
-  const [searchPending, setSearchPending] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
   const [draftFaces, setDraftFaces] = useState<
     Record<string, { name: string | null; avatarUrl: string | null }>
   >({});
@@ -122,10 +99,6 @@ export function CollectionDoorStaffManager({
     setWasOpen(open);
     if (open) {
       setClosing(false);
-      setQuery('');
-      setSearchProfiles([]);
-      setSearchPending(false);
-      setSearchError(null);
       setLoadError(null);
       setRosterReady(false);
       setDraft(saved);
@@ -171,44 +144,6 @@ export function CollectionDoorStaffManager({
   );
   const profiles = usePostAuthorProfiles(profileIds);
 
-  const normalizedQuery = normalizeProfileSearchQuery(query);
-  const searchActive =
-    normalizedQuery.length >= PROFILE_SEARCH_MIN_QUERY_LENGTH;
-
-  useEffect(() => {
-    if (!sheetOpen || !searchActive) return;
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setSearchPending(true);
-      setSearchError(null);
-      void fetchDiscoverProfiles(
-        normalizedQuery,
-        accountId ?? null,
-        0,
-        controller.signal
-      )
-        .then((response) => {
-          if (controller.signal.aborted) return;
-          setSearchProfiles(response.profiles);
-          setSearchPending(false);
-        })
-        .catch((cause) => {
-          if (controller.signal.aborted) return;
-          setSearchProfiles([]);
-          setSearchPending(false);
-          setSearchError(
-            cause instanceof Error ? cause.message : 'Search failed.'
-          );
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [accountId, normalizedQuery, searchActive, sheetOpen]);
-
   const requestClose = useCallback(() => setClosing(true), []);
   const handleClosed = useCallback(() => {
     setClosing(false);
@@ -223,22 +158,23 @@ export function CollectionDoorStaffManager({
   );
 
   const addToDraft = useCallback(
-    (profile: DiscoverProfileSummary) => {
-      if (pending) return;
-      const account = profile.accountId.trim().toLowerCase();
-      if (!account || isDraftStaff(account)) return;
-      if (draft.length >= MAX_COLLECTION_REDEEMERS) return;
+    (
+      accountId: string,
+      face?: { name?: string | null; avatarUrl?: string | null }
+    ) => {
+      if (pending) return false;
+      const account = accountId.trim().toLowerCase();
+      if (!account || isDraftStaff(account)) return false;
+      if (draft.length >= MAX_COLLECTION_REDEEMERS) return false;
       setDraft((prev) => [...prev, account]);
       setDraftFaces((prev) => ({
         ...prev,
         [account]: {
-          name: profile.name,
-          avatarUrl: profile.avatarUrl,
+          name: face?.name ?? null,
+          avatarUrl: face?.avatarUrl ?? null,
         },
       }));
-      setQuery('');
-      setSearchProfiles([]);
-      setSearchError(null);
+      return true;
     },
     [draft.length, isDraftStaff, pending]
   );
@@ -271,9 +207,6 @@ export function CollectionDoorStaffManager({
       });
       if (confirmed) {
         setSaved(draft);
-        setQuery('');
-        setSearchProfiles([]);
-        setSearchError(null);
         requestClose();
       }
     } catch (error) {
@@ -302,10 +235,7 @@ export function CollectionDoorStaffManager({
     trackTransaction,
   ]);
 
-  const visibleSearchProfiles = useMemo(
-    () => searchProfiles.filter((profile) => !isDraftStaff(profile.accountId)),
-    [isDraftStaff, searchProfiles]
-  );
+  const fieldExcludeIds = draft;
 
   if (!isCreator) return null;
 
@@ -367,28 +297,19 @@ export function CollectionDoorStaffManager({
             : `Add up to ${MAX_COLLECTION_REDEEMERS} wallets that can check in passes. You always can.`}
         </p>
 
-        <SearchField
-          value={query}
-          onValueChange={(next) => {
-            if (pending || atCap) return;
-            setQuery(next);
-            const normalized = normalizeProfileSearchQuery(next);
-            if (normalized.length < PROFILE_SEARCH_MIN_QUERY_LENGTH) {
-              setSearchProfiles([]);
-              setSearchPending(false);
-              setSearchError(null);
-            }
-          }}
-          placeholder="Search to add"
-          ariaLabel={
+        <ProfileAccountMultiAddField
+          active={sheetOpen}
+          id={
             voice === 'redeem'
-              ? 'Search to add redeem staff'
-              : 'Search to add door staff'
+              ? 'collection-redeem-staff-account'
+              : 'collection-door-staff-account'
           }
-          maxLength={PROFILE_SEARCH_MAX_QUERY_LENGTH}
-          clearAriaLabel="Clear staff search"
-          chrome="sheet"
-          className="collection-allowlist-search"
+          excludeAccountIds={fieldExcludeIds}
+          blockedAccountIds={[creatorId]}
+          viewerAccountId={accountId ?? null}
+          disabled={pending}
+          atCap={atCap}
+          onAdd={addToDraft}
         />
 
         {loadError ? (
@@ -457,65 +378,6 @@ export function CollectionDoorStaffManager({
         ) : (
           <p className="ticket-door-hint">No {staffNoun} yet.</p>
         )}
-
-        {searchActive ? (
-          <div className="collection-allowlist-section">
-            {searchPending && searchProfiles.length === 0 ? (
-              <p className="guild-add-member-hint">Searching…</p>
-            ) : null}
-            {searchError ? (
-              <p className="guild-form-error" role="alert">
-                {searchError}
-              </p>
-            ) : null}
-            {!searchPending && searchProfiles.length === 0 && !searchError ? (
-              <p className="guild-add-member-hint">No profiles found.</p>
-            ) : null}
-            {!searchPending &&
-            searchProfiles.length > 0 &&
-            visibleSearchProfiles.length === 0 &&
-            !searchError ? (
-              <p className="guild-add-member-hint">
-                Already on staff — keep typing to find more.
-              </p>
-            ) : null}
-            {visibleSearchProfiles.length > 0 ? (
-              <div
-                className="standing-list guild-add-member-results"
-                role="listbox"
-                aria-label="Search results"
-              >
-                {visibleSearchProfiles.map((profile, index) => (
-                  <div key={profile.accountId}>
-                    {index > 0 ? <Divider variant="item" /> : null}
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={false}
-                      className="guild-add-member-result os-disabled-ink"
-                      disabled={pending || atCap}
-                      onClick={() => addToDraft(profile)}
-                    >
-                      <StandingIdentity
-                        accountId={profile.accountId}
-                        profileName={profile.name}
-                        avatarUrl={profile.avatarUrl}
-                      />
-                      <UserPlusIcon
-                        aria-hidden
-                        className="collection-allowlist-row-add"
-                      />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : atCap ? (
-          <p className="guild-add-member-hint">
-            {`Maximum ${MAX_COLLECTION_REDEEMERS} staff.`}
-          </p>
-        ) : null}
       </div>
     </OsHugSheet>
   );

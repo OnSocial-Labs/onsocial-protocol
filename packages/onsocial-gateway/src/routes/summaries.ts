@@ -4,12 +4,19 @@ import { config } from '../config/index.js';
 import { logger } from '../logger.js';
 import { rateLimitMiddleware } from '../middleware/index.js';
 import { createNearAiClient } from '../services/summaries/near-ai.js';
-import { loadPublicThread } from '../services/summaries/load-thread.js';
+import { loadSummaryThread } from '../services/summaries/load-thread.js';
 import { threadSummaryCache } from '../services/summaries/thread-summary-cache.js';
 import {
+  normalizeSummaryScope,
   summarizeThread,
   type ThreadSummaryResult,
 } from '../services/summaries/thread-summary.js';
+import {
+  normalizeTightenInput,
+  normalizeTightenMode,
+  tightenDraft,
+  type TightenDraftResult,
+} from '../services/summaries/tighten-draft.js';
 
 export const summariesRouter = Router();
 
@@ -69,14 +76,18 @@ export function summaryRateLimit(
 
 function readThreadRef(
   body: unknown
-): { author: string; postId: string } | null {
+): { author: string; postId: string; scope: 'thread' | 'piece' } | null {
   if (!body || typeof body !== 'object') return null;
   const record = body as Record<string, unknown>;
   const author =
     typeof record.author === 'string' ? record.author.trim().toLowerCase() : '';
   const postId = typeof record.postId === 'string' ? record.postId.trim() : '';
   if (!AUTHOR_RE.test(author) || !POST_ID_RE.test(postId)) return null;
-  return { author, postId };
+  return {
+    author,
+    postId,
+    scope: normalizeSummaryScope(record.scope),
+  };
 }
 
 function logSummary(
@@ -118,8 +129,9 @@ summariesRouter.post('/thread', async (req: Request, res: Response) => {
     maxReplies: config.threadSummaryMaxReplies,
     maxChars: config.threadSummaryMaxChars,
     client: createNearAiClient(),
-    loadThread: () => loadPublicThread(ref.author, ref.postId),
+    loadThread: () => loadSummaryThread(ref.author, ref.postId, wallet),
     cache: threadSummaryCache,
+    scope: ref.scope,
   });
 
   logSummary(wallet, threadId, result);
@@ -138,6 +150,78 @@ summariesRouter.post('/thread', async (req: Request, res: Response) => {
       result.code === 'summary_unavailable'
         ? 'Summaries are unavailable'
         : 'Could not summarize this thread',
+    code: result.code,
+  });
+});
+
+function logTighten(
+  wallet: string | null,
+  mode: string,
+  result: TightenDraftResult
+): void {
+  logger.info(
+    {
+      wallet,
+      mode,
+      inferenceId: result.inferenceId,
+      model: result.model,
+      latencyMs: result.latencyMs,
+      promptTokens: result.usage?.promptTokens ?? null,
+      completionTokens: result.usage?.completionTokens ?? null,
+      totalTokens: result.usage?.totalTokens ?? null,
+      outcome: result.outcome,
+    },
+    'tighten draft'
+  );
+}
+
+summariesRouter.post('/tighten', async (req: Request, res: Response) => {
+  if (!requireSummaryServiceKey(req, res)) return;
+  const wallet = trustedSummaryViewer(req);
+  const body =
+    req.body && typeof req.body === 'object'
+      ? (req.body as { text?: unknown; mode?: unknown })
+      : null;
+  const draft = normalizeTightenInput(body?.text ?? null);
+  const mode = normalizeTightenMode(body?.mode);
+  if (!draft) {
+    res.status(400).json({
+      error: 'text is required',
+      code: 'bad_request',
+    });
+    return;
+  }
+
+  const result = await tightenDraft(draft, {
+    apiKey: config.nearAiApiKey,
+    model: config.nearAiModel,
+    client: createNearAiClient(),
+    mode,
+  });
+
+  logTighten(wallet, mode, result);
+  res.set('Cache-Control', 'no-store');
+
+  if (result.status === 200 && result.text) {
+    res.status(200).json({ text: result.text });
+    return;
+  }
+
+  const unavailable =
+    mode === 'sharpen'
+      ? 'Sharpen is unavailable'
+      : mode === 'clarify'
+        ? 'Clarify is unavailable'
+        : 'Tighten is unavailable';
+  const failed =
+    mode === 'sharpen'
+      ? "Couldn't sharpen right now"
+      : mode === 'clarify'
+        ? "Couldn't clarify right now"
+        : "Couldn't tighten right now";
+
+  res.status(result.status).json({
+    error: result.code === 'tighten_unavailable' ? unavailable : failed,
     code: result.code,
   });
 });

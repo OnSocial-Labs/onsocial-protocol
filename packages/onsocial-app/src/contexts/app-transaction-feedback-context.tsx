@@ -43,3 +43,8 @@ export function useAppTransactionFeedback() {
   }
   return context;
 }
+
+/** Skeleton / inert docks — toast is optional. */
+export function useOptionalAppTransactionFeedback() {
+  return useContext(AppTransactionFeedbackContext);
+}

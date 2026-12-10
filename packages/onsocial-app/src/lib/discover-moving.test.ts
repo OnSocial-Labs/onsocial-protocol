@@ -20,6 +20,12 @@ import {
   postHasAmplifyHeat,
   recentPosterIds,
   selectHotPosts,
+  catchUpThreadRef,
+  catchUpThreadRefReady,
+  foldedCiteFocusHref,
+  indexedConversationRootRef,
+  repliedToThreadFocusHref,
+  threadRootRefFromReply,
   talkedAboutParentRefs,
   talkedAboutReplies,
   talkedAboutThreadHref,
@@ -263,6 +269,111 @@ describe('discover-moving', () => {
         parentPath: 'alice.near/post/root-1',
       })
     ).toBe('/@alice.near/posts/root-1?reply=r1');
+  });
+
+  it('resolves conversation root from rootPath when indexed', () => {
+    expect(
+      threadRootRefFromReply({
+        parentAuthor: 'bob.near',
+        parentPath: 'bob.near/post/mid',
+        rootAuthor: 'alice.near',
+        rootPath: 'alice.near/post/root-1',
+      })
+    ).toEqual({ author: 'alice.near', postId: 'root-1' });
+  });
+
+  it('lands Talked about on the parent the reply answered', () => {
+    expect(
+      talkedAboutThreadHref({
+        ...post('cara.near', 'nested'),
+        parentAuthor: 'bob.near',
+        parentPath: 'bob.near/post/mid',
+        rootAuthor: 'alice.near',
+        rootPath: 'alice.near/post/root-1',
+      })
+    ).toBe('/@bob.near/posts/mid?reply=nested');
+    expect(
+      repliedToThreadFocusHref({
+        ...post('cara.near', 'nested'),
+        parentAuthor: 'bob.near',
+        parentPath: 'bob.near/post/mid',
+      })
+    ).toBe('/@bob.near/posts/mid?reply=nested');
+  });
+
+  it('Catch me up summarizes the indexed conversation top from a mid sheet', () => {
+    expect(
+      catchUpThreadRef(
+        {
+          ...post('bob.near', 'mid'),
+          rootAuthor: 'alice.near',
+          rootPath: 'alice.near/post/root-1',
+        },
+        { author: 'bob.near', postId: 'mid' }
+      )
+    ).toEqual({ author: 'alice.near', postId: 'root-1' });
+    expect(
+      catchUpThreadRef(post('alice.near', 'root-1'), {
+        author: 'fallback.near',
+        postId: 'x',
+      })
+    ).toEqual({ author: 'alice.near', postId: 'root-1' });
+    expect(
+      indexedConversationRootRef({
+        rootAuthor: 'alice.near',
+        rootPath: 'alice.near/post/root-1',
+      })
+    ).toEqual({ author: 'alice.near', postId: 'root-1' });
+  });
+
+  it('waits for ancestor tip before Catch me up on a nested sheet without rootPath', () => {
+    const mid = {
+      ...post('bob.near', 'mid'),
+      parentAuthor: 'alice.near',
+      parentPath: 'alice.near/post/root-1',
+    };
+    expect(
+      catchUpThreadRefReady(mid, {
+        ancestorsReady: false,
+        hasAncestorTop: false,
+      })
+    ).toBe(false);
+    expect(
+      catchUpThreadRefReady(mid, {
+        ancestorsReady: true,
+        hasAncestorTop: true,
+      })
+    ).toBe(true);
+    expect(
+      catchUpThreadRef(mid, { author: 'bob.near', postId: 'mid' }, null)
+    ).toEqual({ author: 'bob.near', postId: 'mid' });
+    expect(
+      catchUpThreadRef(
+        mid,
+        { author: 'bob.near', postId: 'mid' },
+        { author: 'alice.near', postId: 'root-1' }
+      )
+    ).toEqual({ author: 'alice.near', postId: 'root-1' });
+    expect(
+      catchUpThreadRefReady(post('alice.near', 'root-1'), {
+        ancestorsReady: false,
+        hasAncestorTop: false,
+      })
+    ).toBe(true);
+  });
+
+  it('folded cite href opens the answered post unless that is the opened page', () => {
+    const nested = {
+      ...post('cara.near', 'nested'),
+      parentAuthor: 'bob.near',
+      parentPath: 'bob.near/post/mid',
+    };
+    expect(foldedCiteFocusHref(nested, 'root-1')).toBe(
+      '/@bob.near/posts/mid?reply=nested'
+    );
+    expect(foldedCiteFocusHref(nested, 'mid')).toBe(
+      '/@cara.near/posts/nested?reply=nested'
+    );
   });
 
   it('keeps the newest sale per drop', () => {

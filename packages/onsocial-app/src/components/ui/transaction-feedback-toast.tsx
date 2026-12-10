@@ -22,7 +22,7 @@ export type TransactionFeedback = {
   pendingPhase?: 'wallet' | 'chain';
   /** Nearblocks tx link — icon only; omit when an in-app action is shown. */
   explorerHref?: string | null;
-  /** In-app follow-up (e.g. View thread) — text link under the message. */
+  /** In-app recovery link under the message (not product navigation). */
   actionHref?: string | null;
   actionLabel?: string | null;
   /** In-app retry / continue — text control under the message. */

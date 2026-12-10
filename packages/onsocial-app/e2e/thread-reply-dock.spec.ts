@@ -207,7 +207,7 @@ async function openThreadDrawer(page: Page) {
  * the write dock at that reply (chip + focus) without losing the feed behind it.
  */
 test.describe('thread reply dock', () => {
-  test('dock crossfades faces on feed reply open and cancel', async ({
+  test('dock lands write without rest-icon overlay on open and cancel', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -222,40 +222,23 @@ test.describe('thread reply dock', () => {
     const feed = page.locator('.home-feed-list');
     await expect(feed).toContainText('Root post');
 
-    // Arm before the tap — the outgoing rest face rides a 200ms overlay while
-    // the write bar fades in.
-    const overlay = page.locator('.os-dock-pill-swap-out');
-    const overlaySeen = overlay
-      .waitFor({ state: 'visible', timeout: 15_000 })
-      .then(
-        () => true,
-        () => false
-      );
+    // Rest icons must never overlay the write seat.
     await feed
       .getByRole('button', { name: 'Reply to this post' })
       .first()
       .click();
-    expect(await overlaySeen).toBe(true);
-
-    // Overlay unmounts after the swap; the write bar + reply chip stay.
-    await expect(overlay).toHaveCount(0, { timeout: 5_000 });
+    await expect(page.locator('.os-dock-pill-swap-out')).toHaveCount(0);
     const chip = page.locator('.os-write-dock-reply');
     await expect(chip).toBeVisible({ timeout: 10_000 });
     await expect(chip).toContainText('Alice');
 
     // Empty reply — blurring the field (keyboard dismiss) drops the chip.
-    const crossfading = page.locator('.os-dock-pill.is-crossfading');
-    const refaded = crossfading
-      .waitFor({ state: 'visible', timeout: 15_000 })
-      .then(
-        () => true,
-        () => false
-      );
     await page.locator('.os-write-dock-input').blur();
-    expect(await refaded).toBe(true);
-    await expect(overlay).toHaveCount(0);
+    await expect(page.locator('.os-dock-pill-swap-out')).toHaveCount(0);
     await expect(chip).toHaveCount(0);
-    await expect(crossfading).toHaveCount(0, { timeout: 5_000 });
+    await expect(page.locator('.os-dock-pill.is-crossfading')).toHaveCount(0, {
+      timeout: 5_000,
+    });
   });
 
   test('one-line reply keeps the avatar centered on the typing field', async ({

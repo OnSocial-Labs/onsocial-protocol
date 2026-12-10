@@ -28,6 +28,7 @@ import {
 import { OsWriteDockReplyChip } from '@/components/os/os-write-dock';
 import { useReplyWriteDock } from '@/hooks/use-reply-write-dock';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import {
   writeDockDraftKey,
   WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
@@ -57,9 +58,30 @@ import { ThreadDiscoverPeek } from '@/features/home/thread-discover-peek';
 import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import { ThreadFoldLink } from '@/features/home/thread-fold-button';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
+import {
+  catchUpAudienceSource,
+  catchUpChipVisible,
+  catchUpMentionAccountIds,
+  catchUpRootTextLength,
+  catchUpTextBearingReplyCount,
+  citeNeedsPaging,
+  expandRepliesToTarget,
+  THREAD_CITE_PAGE_SIZE,
+} from '@/features/home/thread-catch-up';
+import {
+  ThreadCatchUpChip,
+  ThreadCatchUpHeaderSlot,
+  ThreadCatchUpPanel,
+  useThreadCatchUp,
+} from '@/features/home/thread-catch-up-panel';
 import { postMetaFromText } from '@/features/home/post-mentions';
 import { placesMetaFromComposer } from '@/lib/post-place';
-import { dispatchPersonalQuoteConfirmed } from '@/features/scarces/drop-compose-host';
+import { isOpenThreadReplyParent } from '@/features/home/feed-reply-open';
+import {
+  dispatchPersonalQuoteConfirmed,
+  subscribePersonalReplyConfirmed,
+} from '@/features/scarces/drop-compose-host';
 import { seedScarceEmbedsFromSsr } from '@/features/scarces/scarce-embed-ledger';
 import {
   ComposerSheet,
@@ -81,6 +103,7 @@ import {
   guildPostPath,
 } from '@/features/guilds/guilds-data';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import {
   seedPostAuthorProfilesFromFeed,
   usePostAuthorProfiles,
@@ -106,7 +129,17 @@ import {
   useQuotedPosts,
 } from '@/hooks/use-quoted-posts';
 import { collectRelationTargetAccountIds } from '@/lib/post-relation';
-import { postQuotesPath } from '@/lib/post-routes';
+import {
+  catchUpThreadRef,
+  catchUpThreadRefReady,
+  foldedCiteFocusHref,
+  parentPostRefFromReply,
+} from '@/lib/discover-moving';
+import {
+  appendThreadFocusReply,
+  postQuotesPath,
+  postThreadPath,
+} from '@/lib/post-routes';
 import {
   resolveThreadShareRow,
   threadShareRowHref,
@@ -122,6 +155,8 @@ import {
 } from '@/features/guilds/use-guild-thread-data';
 import {
   buildReplyRows,
+  foldedReplyForFocus,
+  leafThreadNode,
   threadReplyRowKey,
   threadRootContinued,
   withoutIndexedPosts,
@@ -143,6 +178,7 @@ import {
 import {
   txToastConfirming,
   txToastError,
+  txToastInfo,
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
@@ -244,6 +280,7 @@ export function LiveGuildPostPanel({
   } = useAppWallet();
   const { getClient } = useAppOnSocialClient();
   const { setTxResult, trackTransaction } = useAppTransactionFeedback();
+  const { safeMode } = useViewerSafeMode();
   const router = useRouter();
   const searchParams = useSearchParams();
   const ownerZ = usePostLayerOwnerZ();
@@ -262,6 +299,7 @@ export function LiveGuildPostPanel({
     shareTailReady,
     seededEngagement,
     conversation,
+    setConversation,
     replyTree,
     setReplyTree,
     localReplies,
@@ -273,6 +311,8 @@ export function LiveGuildPostPanel({
     viewerAccess,
     viewerAccessResolved,
     hasMoreReplies,
+    setHasMoreReplies,
+    hasMoreRepliesRef,
     loadingMore,
     loadMoreError,
     rootPath,
@@ -340,6 +380,11 @@ export function LiveGuildPostPanel({
   const resolveFocusRowKeyRef = useRef<(postId: string) => string | null>(
     () => null
   );
+  const resolveFoldedFocusPostRef = useRef<(postId: string) => PostRow | null>(
+    () => null
+  );
+  const openFoldedFocusRef = useRef<(post: PostRow) => boolean>(() => false);
+  const { openPostThread } = usePostThreadLayer();
   // Quotes read newest-first — your fresh quote leads the list.
   const quotes = useMemo(
     () => [
@@ -487,6 +532,9 @@ export function LiveGuildPostPanel({
       resolveFocusRowKey: (postId) => resolveFocusRowKeyRef.current(postId),
       revealRow: (key) => revealReplyRowRef.current(key),
       releaseLandSeatGuard: releaseSeatGuard,
+      resolveFoldedFocusPost: (postId) =>
+        resolveFoldedFocusPostRef.current(postId),
+      openFoldedFocus: (post) => openFoldedFocusRef.current(post),
     }
   );
   const permalinkReady = threadCoverReady({
@@ -495,6 +543,57 @@ export function LiveGuildPostPanel({
     repliesResolved,
     rootFromFeed,
   });
+  const textBearingReplyCount = catchUpTextBearingReplyCount(replyPosts);
+  const rootTextLength = catchUpRootTextLength(conversation.root?.value);
+  const ancestorTop = useMemo(() => {
+    const top = ancestorChain[0];
+    if (!top) return null;
+    return { author: top.accountId, postId: top.postId };
+  }, [ancestorChain]);
+  const catchUpRef = useMemo(
+    () => catchUpThreadRef(conversation.root, { author, postId }, ancestorTop),
+    [conversation.root, author, postId, ancestorTop]
+  );
+  const catchUpReady = catchUpThreadRefReady(conversation.root, {
+    ancestorsReady,
+    hasAncestorTop: Boolean(ancestorTop),
+  });
+  const catchUpAudiencePost = useMemo(
+    () => catchUpAudienceSource(conversation.root, ancestorChain),
+    [conversation.root, ancestorChain]
+  );
+  const showCatchUp =
+    catchUpReady &&
+    catchUpChipVisible({
+      mediaDrawer: hideRootMedia,
+      ready: permalinkReady && loadState === 'ready',
+      post: catchUpAudiencePost,
+      textBearingReplyCount,
+      rootTextLength,
+      guildMember: viewerAccessResolved && viewerAccess.isMember,
+    });
+  const catchUp = useThreadCatchUp({
+    author: catchUpRef.author,
+    postId: catchUpRef.postId,
+    enabled: showCatchUp,
+    viewerAccountId: accountId,
+    onOpen: releaseSeatGuard,
+    onError: (message) => setTxResult({ type: 'error', msg: message }),
+  });
+  const catchUpAuthorIds = useMemo(() => {
+    if (!catchUp.open) return [];
+    const authors = catchUp.bullets.map((bullet) => bullet.author);
+    const mentioned = catchUpMentionAccountIds(
+      catchUp.bullets.map((bullet) => bullet.text)
+    );
+    return [...new Set([...authors, ...mentioned])];
+  }, [catchUp.open, catchUp.bullets]);
+  const catchUpProfiles = usePostAuthorProfiles(catchUpAuthorIds);
+  const [citeNote, setCiteNote] = useState<
+    'unavailable' | 'unreachable' | 'error' | null
+  >(null);
+  const [pendingReplyId, setPendingReplyId] = useState<string | null>(null);
+  const lastCiteRef = useRef<{ replyId: string; author: string } | null>(null);
   const sortedReplyRows = useMemo(
     () => sortThreadReplyRows(replyRows, replySort, engagement),
     [replyRows, replySort, engagement]
@@ -590,6 +689,9 @@ export function LiveGuildPostPanel({
   });
   revealReplyRowRef.current = revealReplyRow;
   resolveFocusRowKeyRef.current = (pendingId: string) => {
+    if (conversation.root?.postId === pendingId) {
+      return postKey(conversation.root);
+    }
     for (let index = 0; index < sortedReplyRows.length; index += 1) {
       const row = sortedReplyRows[index]!;
       if (row.kind === 'post' && row.post.postId === pendingId) {
@@ -597,6 +699,28 @@ export function LiveGuildPostPanel({
       }
     }
     return null;
+  };
+  resolveFoldedFocusPostRef.current = (pendingId: string) =>
+    foldedReplyForFocus(sortedReplyRows, pendingId);
+  openFoldedFocusRef.current = (post: PostRow) => {
+    const withGroup = { ...post, groupId: post.groupId ?? groupId };
+    const href = foldedCiteFocusHref(withGroup, postId);
+    const parent = parentPostRefFromReply(withGroup);
+    const seedSelf = !parent || parent.postId === postId;
+    const painted =
+      parent && !seedSelf
+        ? sortedReplyRows.find(
+            (row) => row.kind === 'post' && row.post.postId === parent.postId
+          )
+        : null;
+    const root = seedSelf
+      ? post
+      : painted?.kind === 'post'
+        ? painted.post
+        : null;
+    if (openPostThread({ href, root, context: sheetContext })) return true;
+    router.push(href);
+    return true;
   };
 
   useEffect(() => {
@@ -731,22 +855,37 @@ export function LiveGuildPostPanel({
       scheduleReconcile();
       return;
     }
+    insertConfirmedReply(confirmedRow);
+  };
+
+  const insertConfirmedReply = (optimisticPost: PostRow) => {
     setLocalReplies((current) =>
-      current.some((row) => postKey(row) === postKey(confirmedRow))
+      current.some((row) => postKey(row) === postKey(optimisticPost))
         ? current
-        : [...current, confirmedRow]
+        : [...current, optimisticPost]
     );
     setReplyTree((current) =>
-      graftConfirmedReply(current, confirmedRow, rootPath)
+      graftConfirmedReply(current, optimisticPost, rootPath)
     );
-    threadFocus.requestFocus(confirmedRow);
+    threadFocus.requestFocus(optimisticPost);
     patchThreadCachesAfterConfirmedReply({
       rootPath,
-      reply: confirmedRow,
+      reply: optimisticPost,
       kind: 'guild',
     });
     scheduleReconcile();
   };
+  const insertConfirmedReplyRef = useRef(insertConfirmedReply);
+  insertConfirmedReplyRef.current = insertConfirmedReply;
+
+  useEffect(() => {
+    const root = conversation.root;
+    if (!root) return;
+    return subscribePersonalReplyConfirmed(({ parent, reply }) => {
+      if (!isOpenThreadReplyParent(root, parent)) return;
+      insertConfirmedReplyRef.current(reply);
+    });
+  }, [conversation.root]);
 
   const openComposerModal = (mode: ComposerMode) => (target: PostRow) => {
     setModalMode(mode);
@@ -763,7 +902,7 @@ export function LiveGuildPostPanel({
 
     const channel = target.channel ?? threadChannel;
     if (!canPostInChannel(channel)) {
-      setModalError('You cannot reply in this room.');
+      setModalError(txToastInfo.guildCannotReplyInRoom);
       return;
     }
 
@@ -824,49 +963,63 @@ export function LiveGuildPostPanel({
   };
 
   const focusWriteDock = useFocusWriteDock();
-  /** Join lives on the guild page — post pages only toast + send you there. */
+  const [dockBlockedMessage, setDockBlockedMessage] = useState<string | null>(
+    null
+  );
+  /** Join / room → locked dock in place (Join CTA stays on the guild page). */
   const gateGuildWrite = useCallback(
-    (channel: string | null | undefined): boolean => {
-      if (!accountId || !postAccessReady) return true;
-      if (canPostInChannel(channel)) return true;
-      if (!viewerAccess.isMember) {
-        setTxResult({
-          type: 'error',
-          msg: 'Join this guild to reply, quote, or repost.',
-        });
-        router.push(guildPath(groupId));
-        return false;
-      }
-      setTxResult({ type: 'error', msg: 'You cannot reply in this room.' });
-      return false;
+    (channel: string | null | undefined): 'ok' | 'join' | 'room' => {
+      if (!accountId || !postAccessReady) return 'ok';
+      if (canPostInChannel(channel)) return 'ok';
+      if (!viewerAccess.isMember) return 'join';
+      return 'room';
     },
-    [
-      accountId,
-      canPostInChannel,
-      groupId,
-      postAccessReady,
-      router,
-      setTxResult,
-      viewerAccess.isMember,
-    ]
+    [accountId, canPostInChannel, postAccessReady, viewerAccess.isMember]
+  );
+  const denyGuildWrite = useCallback(
+    (post: PostRow, gate: 'join' | 'room') => {
+      setDockBlockedMessage(
+        gate === 'join'
+          ? txToastInfo.guildJoinToReply
+          : txToastInfo.guildCannotReplyInRoom
+      );
+      setDockTarget(post);
+      focusWriteDock();
+    },
+    [focusWriteDock]
   );
   const replyHandler = (post: PostRow) => {
     const channel = post.channel ?? threadChannel;
-    if (!gateGuildWrite(channel)) return;
+    const gate = gateGuildWrite(channel);
+    if (gate !== 'ok') {
+      denyGuildWrite(post, gate);
+      return;
+    }
+    setDockBlockedMessage(null);
     setDockTarget(post);
     focusWriteDock();
   };
   const quoteHandler = canPostInThread
     ? (post: PostRow) => {
         const channel = post.channel ?? threadChannel;
-        if (!gateGuildWrite(channel)) return;
+        const gate = gateGuildWrite(channel);
+        if (gate !== 'ok') {
+          denyGuildWrite(post, gate);
+          return;
+        }
+        setDockBlockedMessage(null);
         setModalSeed({ text: '', files: [] });
         openComposerModal('quote')(post);
       }
     : undefined;
   const expandReply = (post: PostRow, payload: WriteDockSubmit) => {
     const channel = post.channel ?? threadChannel;
-    if (!gateGuildWrite(channel)) return;
+    const gate = gateGuildWrite(channel);
+    if (gate !== 'ok') {
+      denyGuildWrite(post, gate);
+      return;
+    }
+    setDockBlockedMessage(null);
     const draftKey = threadDraftKey ?? writeDockDraftKey('post', postKey(post));
     const seed = writeDockExpandSeed(draftKey, payload);
     setModalSeed({ text: seed.initialText, files: seed.initialFiles });
@@ -875,7 +1028,11 @@ export function LiveGuildPostPanel({
   const repostHandler = canPostInThread
     ? (post: PostRow) => {
         const channel = post.channel ?? threadChannel;
-        if (!gateGuildWrite(channel)) return;
+        const gate = gateGuildWrite(channel);
+        if (gate !== 'ok') {
+          denyGuildWrite(post, gate);
+          return;
+        }
         void withSharePending(post, async () => {
           if (!accountId) return;
           try {
@@ -943,14 +1100,18 @@ export function LiveGuildPostPanel({
     : undefined;
   const writePreview =
     nestedDockReply && writeTarget
-      ? writeDockReplyPreview(writeTarget.value)
+      ? writeDockReplyPreview(writeTarget.value, 96, safeMode)
       : '';
+  const clearDockReply = () => {
+    setDockBlockedMessage(null);
+    setDockTarget(null);
+  };
   const writeAbove =
     nestedDockReply && writeName ? (
       <OsWriteDockReplyChip
         label={writeName}
         preview={writePreview || null}
-        onCancel={() => setDockTarget(null)}
+        onCancel={clearDockReply}
       />
     ) : null;
   useReplyWriteDock({
@@ -958,31 +1119,26 @@ export function LiveGuildPostPanel({
     enabled:
       replyDockEnabled &&
       Boolean(root) &&
-      (!accountId || !postAccessReady || canPostInThread),
+      (Boolean(dockBlockedMessage) ||
+        !accountId ||
+        !postAccessReady ||
+        canPostInThread),
     disabled: Boolean(modalTarget),
+    blockedMessage: dockBlockedMessage,
     placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
     above: writeAbove,
-    onClearReply: nestedDockReply ? () => setDockTarget(null) : undefined,
-    revision: writeTarget ? postKey(writeTarget) : '',
-    draftKey: threadDraftKey,
-    onExpand: writeTarget
-      ? (payload) => expandReply(writeTarget, payload)
-      : undefined,
+    onClearReply: nestedDockReply || dockBlockedMessage ? clearDockReply : undefined,
+    revision: writeTarget
+      ? `${postKey(writeTarget)}:${dockBlockedMessage ? 'blocked' : 'open'}`
+      : '',
+    draftKey: dockBlockedMessage ? undefined : threadDraftKey,
+    onExpand:
+      writeTarget && !dockBlockedMessage
+        ? (payload) => expandReply(writeTarget, payload)
+        : undefined,
     onConfirmed: (reply) => {
-      setLocalReplies((current) =>
-        current.some((row) => postKey(row) === postKey(reply))
-          ? current
-          : [...current, reply]
-      );
-      setReplyTree((current) => graftConfirmedReply(current, reply, rootPath));
-      threadFocus.requestFocus(reply);
-      patchThreadCachesAfterConfirmedReply({
-        rootPath,
-        reply,
-        kind: 'guild',
-      });
-      scheduleReconcile();
-      setDockTarget(null);
+      insertConfirmedReply(reply);
+      clearDockReply();
     },
   });
 
@@ -1124,11 +1280,132 @@ export function LiveGuildPostPanel({
     rootMargin: '1400px 0px',
   });
 
+  const focusCitedReply = (bullet: { replyId: string; author: string }) => {
+    setCiteNote(null);
+    lastCiteRef.current = bullet;
+    releaseSeatGuard();
+    // Painted + folded — folded cites open the parent (same as Talked about).
+    const focusableReplyIds = replyRows.flatMap((row) =>
+      row.kind === 'post'
+        ? [row.post.postId]
+        : row.hidden.map((post) => post.postId)
+    );
+    if (
+      !citeNeedsPaging({
+        replyId: bullet.replyId,
+        openedPostId: postId,
+        paintedReplyIds: focusableReplyIds,
+      })
+    ) {
+      threadFocus.requestFocus({
+        accountId: bullet.author,
+        postId: bullet.replyId,
+      });
+      return;
+    }
+    setPendingReplyId(bullet.replyId);
+    void (async () => {
+      try {
+        const client = createReadOnlyOnSocialClient();
+        const result = await expandRepliesToTarget({
+          replyId: bullet.replyId,
+          loaded: conversation.replies,
+          pageSize: THREAD_CITE_PAGE_SIZE,
+          fetchPage: (cursor) =>
+            client.query.threads.repliesByPath(rootPath, {
+              limit: THREAD_CITE_PAGE_SIZE,
+              ...cursor,
+            }),
+        });
+        if (result.status === 'error') {
+          setCiteNote('error');
+          return;
+        }
+        if (
+          result.status === 'unreachable' ||
+          result.status === 'missing'
+        ) {
+          const href = appendThreadFocusReply(
+            postThreadPath({
+              accountId: bullet.author,
+              postId: bullet.replyId,
+              groupId: conversation.root?.groupId ?? groupId,
+            }),
+            bullet.replyId
+          );
+          if (!openPostThread({ href, context: sheetContext })) {
+            router.push(href);
+          }
+          return;
+        }
+        if (result.status === 'expanded') {
+          hasMoreRepliesRef.current = result.hasMore;
+          setHasMoreReplies(result.hasMore);
+          setConversation((current) => {
+            const seen = new Set(current.replies.map((post) => postKey(post)));
+            const fresh = result.replies.filter(
+              (post) => !seen.has(postKey(post))
+            );
+            return { ...current, replies: [...current.replies, ...fresh] };
+          });
+          setReplyTree((current) => {
+            const seen = new Set(current.map((node) => postKey(node.post)));
+            const fresh = result.replies.filter(
+              (post) => !seen.has(postKey(post))
+            );
+            return [
+              ...current,
+              ...fresh.map((post) =>
+                leafThreadNode(post, postContentPath(post))
+              ),
+            ];
+          });
+        }
+        threadFocus.requestFocus({
+          accountId: bullet.author,
+          postId: bullet.replyId,
+        });
+      } finally {
+        setPendingReplyId((current) =>
+          current === bullet.replyId ? null : current
+        );
+      }
+    })();
+  };
+
+  const catchUpChip = showCatchUp ? (
+    <ThreadCatchUpChip
+      expanded={catchUp.open}
+      pending={catchUp.open && catchUp.phase === 'loading'}
+      onToggle={catchUp.toggle}
+    />
+  ) : null;
+
   const threadBody = (
     <div
       ref={threadHostRef}
       className={hideRootMedia ? 'feed-media-thread-embed' : GUILDS_PAGE_CLASS}
     >
+      {catchUp.open ? (
+        <ThreadCatchUpPanel
+          phase={catchUp.phase}
+          bullets={catchUp.bullets}
+          profiles={{ ...postAuthorProfiles, ...catchUpProfiles }}
+          replyCount={catchUp.replyCount}
+          postOnly={catchUp.postOnly}
+          onCollapse={() => {
+            setCiteNote(null);
+            setPendingReplyId(null);
+            catchUp.collapse();
+          }}
+          citeNote={citeNote}
+          pendingReplyId={pendingReplyId}
+          onCiteRetry={() => {
+            if (lastCiteRef.current) focusCitedReply(lastCiteRef.current);
+          }}
+          onCite={focusCitedReply}
+        />
+      ) : null}
       {loadState === 'missing' ? (
         <section className="guild-state-card">
           <p>We could not find this guild post in the indexed feed yet.</p>
@@ -1381,6 +1658,7 @@ export function LiveGuildPostPanel({
   if (embedded) {
     return (
       <>
+        <ThreadCatchUpHeaderSlot>{catchUpChip}</ThreadCatchUpHeaderSlot>
         {threadBody}
         {threadChrome}
       </>
@@ -1394,6 +1672,7 @@ export function LiveGuildPostPanel({
       compactChrome
       backFallbackHref={guildPath(groupId)}
       leading={<OsHeaderBack fallbackHref={guildPath(groupId)} />}
+      actions={catchUpChip ?? undefined}
     >
       <OsRouteSettle
         ready={permalinkReady}

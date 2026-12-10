@@ -27,8 +27,8 @@ export function profileAccountSearchActive(
 }
 
 /**
- * Discover profile rows while typing a NEAR account — same pick list as
- * scarce transfer and guild add-member.
+ * Discover profile rows while typing an account — same pick list as
+ * transfer, invite, and multi-add sheets.
  */
 export function ProfileAccountSearchPicks({
   query,
@@ -38,8 +38,8 @@ export function ProfileAccountSearchPicks({
   disabled = false,
   onPick,
   viewerAccountId = null,
-  emptyHint = 'No profiles found.',
-  listAriaLabel = 'OnSocial profiles',
+  emptyHint = null,
+  listAriaLabel = 'Matching profiles',
 }: {
   query: string;
   excludeAccountIds?: readonly string[];
@@ -53,7 +53,8 @@ export function ProfileAccountSearchPicks({
   disabled?: boolean;
   onPick: (accountId: string) => void;
   viewerAccountId?: string | null;
-  emptyHint?: string;
+  /** Optional empty copy. Default is silent — lip / results own the state. */
+  emptyHint?: string | null;
   listAriaLabel?: string;
 }) {
   const [profiles, setProfiles] = useState<DiscoverProfileSummary[]>([]);
@@ -123,20 +124,25 @@ export function ProfileAccountSearchPicks({
 
   if (!searchActive) return null;
 
+  const showEmpty =
+    Boolean(emptyHint) &&
+    !pending &&
+    visibleProfiles.length === 0 &&
+    !error;
+  const showList = visibleProfiles.length > 0;
+  if (!error && !showEmpty && !showList) return null;
+
   return (
     <div className="collection-allowlist-section">
-      {pending && visibleProfiles.length === 0 ? (
-        <p className="guild-add-member-hint">Searching…</p>
-      ) : null}
       {error ? (
         <p className="guild-form-error" role="alert">
           {error}
         </p>
       ) : null}
-      {!pending && visibleProfiles.length === 0 && !error ? (
+      {showEmpty ? (
         <p className="guild-add-member-hint">{emptyHint}</p>
       ) : null}
-      {visibleProfiles.length > 0 ? (
+      {showList ? (
         <div
           className={`standing-list guild-add-member-results${
             pending ? ' is-refreshing' : ''

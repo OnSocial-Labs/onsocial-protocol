@@ -238,7 +238,7 @@ describe('home feed pull wiring', () => {
     expect(hook).toContain("pointerType === 'mouse'");
     expect(hook).toContain('passive: false');
     expect(hook).toContain('[data-feed-session="covered"]');
-    expect(hook).not.toContain('scrollFeedToNewest');
+    expect(hook).not.toContain('jumpFeedToNewest');
     expect(hook).not.toContain('.scrollTo(');
     const anchorStart = css.indexOf('  .home-feed-pull {');
     const anchorEnd = css.indexOf('  .home-feed-pull-pill {');

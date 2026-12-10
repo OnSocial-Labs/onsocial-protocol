@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type MutableRefObject,
   type SetStateAction,
 } from 'react';
 import type { GroupConversation, PostRow, ThreadNode } from '@onsocial/sdk';
@@ -46,6 +47,11 @@ import {
   rowSeedRevision,
   type ThreadRootRevision,
 } from '@/lib/row-seed-root';
+import {
+  feedOriginSeedLocalReplies,
+  patchThreadCachesAfterConfirmedReply,
+  withConfirmedLocalsInThreadPage,
+} from '@/lib/thread-confirmed-reply';
 import {
   readGuildThreadSession,
   writeGuildThreadSession,
@@ -104,6 +110,7 @@ export function useGuildThreadData({
   /** Engagement the panel's `usePostEngagement` should seed from. */
   seededEngagement: PostEngagementMap | null;
   conversation: GroupConversation;
+  setConversation: Dispatch<SetStateAction<GroupConversation>>;
   replyTree: ThreadNode[];
   setReplyTree: Dispatch<SetStateAction<ThreadNode[]>>;
   localReplies: PostRow[];
@@ -122,6 +129,8 @@ export function useGuildThreadData({
   pendingJoinProposalId: string | null;
   viewerAccessResolved: boolean;
   hasMoreReplies: boolean;
+  setHasMoreReplies: Dispatch<SetStateAction<boolean>>;
+  hasMoreRepliesRef: MutableRefObject<boolean>;
   loadingMore: boolean;
   loadMoreError: string | null;
   rootPath: string;
@@ -193,7 +202,11 @@ export function useGuildThreadData({
   );
   const firstPagePaintedRef = useRef(sessionSeed.fromCache);
   const hasMoreRepliesRef = useRef(Boolean(seeded?.hasMoreReplies));
-  const [localReplies, setLocalReplies] = useState<PostRow[]>([]);
+  const [localReplies, setLocalReplies] = useState<PostRow[]>(() =>
+    feedOriginSeedLocalReplies(seeded)
+  );
+  const localRepliesRef = useRef(localReplies);
+  localRepliesRef.current = localReplies;
   const [localQuotes, setLocalQuotes] = useState<PostRow[]>([]);
   const [guildStructure, setGuildStructure] =
     useState<GuildStructureDocument | null>(null);
@@ -296,18 +309,25 @@ export function useGuildThreadData({
               }
               const seedRoot = seeded?.root ?? null;
               if (seedRoot) {
-                writeGuildThreadSession(rootPath, {
-                  root: seedRoot,
-                  replies: first.replies,
-                  quotes: seeded?.quotes ?? [],
-                  replyTree: pageTree,
-                  hasMoreReplies: first.hasMore,
-                  guildName: seeded?.guildName ?? null,
-                  memberDriven: seeded?.memberDriven ?? false,
-                  accessGated: seeded?.accessGated ?? false,
-                  engagement: engagementLatestRef?.current ?? {},
-                  scarceEmbeds: scarceEmbedsForOpenRoot(seedRoot),
-                });
+                writeGuildThreadSession(
+                  rootPath,
+                  withConfirmedLocalsInThreadPage(
+                    {
+                      root: seedRoot,
+                      replies: first.replies,
+                      quotes: seeded?.quotes ?? [],
+                      replyTree: pageTree,
+                      hasMoreReplies: first.hasMore,
+                      guildName: seeded?.guildName ?? null,
+                      memberDriven: seeded?.memberDriven ?? false,
+                      accessGated: seeded?.accessGated ?? false,
+                      engagement: engagementLatestRef?.current ?? {},
+                      scarceEmbeds: scarceEmbedsForOpenRoot(seedRoot),
+                    },
+                    localRepliesRef.current,
+                    rootPath
+                  )
+                );
               }
             }
           } catch {
@@ -409,18 +429,25 @@ export function useGuildThreadData({
               }
               if (root && sessionTree) {
                 const meta = guildMetaRef.current;
-                writeGuildThreadSession(rootPath, {
-                  root,
-                  replies: sessionTree.map((node) => node.post),
-                  quotes: seeded?.quotes ?? [],
-                  replyTree: sessionTree,
-                  hasMoreReplies: hasMoreRepliesRef.current,
-                  guildName: meta.guildName,
-                  memberDriven: meta.memberDriven,
-                  accessGated: meta.accessGated,
-                  engagement: engagementLatestRef?.current ?? {},
-                  scarceEmbeds: scarceEmbedsForOpenRoot(root),
-                });
+                writeGuildThreadSession(
+                  rootPath,
+                  withConfirmedLocalsInThreadPage(
+                    {
+                      root,
+                      replies: sessionTree.map((node) => node.post),
+                      quotes: seeded?.quotes ?? [],
+                      replyTree: sessionTree,
+                      hasMoreReplies: hasMoreRepliesRef.current,
+                      guildName: meta.guildName,
+                      memberDriven: meta.memberDriven,
+                      accessGated: meta.accessGated,
+                      engagement: engagementLatestRef?.current ?? {},
+                      scarceEmbeds: scarceEmbedsForOpenRoot(root),
+                    },
+                    localRepliesRef.current,
+                    rootPath
+                  )
+                );
               }
             })
             .catch(() => {
@@ -529,6 +556,17 @@ export function useGuildThreadData({
   useEffect(() => {
     setRootRevision(null);
   }, [threadKey]);
+
+  useEffect(() => {
+    const seeds = feedOriginSeedLocalReplies(seeded);
+    for (const reply of seeds) {
+      patchThreadCachesAfterConfirmedReply({
+        rootPath,
+        reply,
+        kind: 'guild',
+      });
+    }
+  }, [rootPath, seeded]);
 
   useEffect(() => {
     setViewerAccessResolved(false);
@@ -661,6 +699,7 @@ export function useGuildThreadData({
     shareTailReady,
     seededEngagement: seeded?.engagement ?? null,
     conversation,
+    setConversation,
     replyTree,
     setReplyTree,
     localReplies,
@@ -679,6 +718,8 @@ export function useGuildThreadData({
     pendingJoinProposalId,
     viewerAccessResolved,
     hasMoreReplies,
+    setHasMoreReplies,
+    hasMoreRepliesRef,
     loadingMore,
     loadMoreError,
     rootPath,

@@ -34,7 +34,6 @@ import {
   txToastError,
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
-import { appendThreadFocusReply, postThreadPath } from '@/lib/post-routes';
 import { splitComposerThread } from '@/lib/composer-thread';
 import {
   allocateThreadPostIds,
@@ -277,12 +276,6 @@ async function submitPersonalThreadBatch(args: {
     successMessage: txToastSuccess.threadPublished,
     failureMessage: txToastError.postFailed,
     ...(args.silent ? { silent: true } : {}),
-    ...(!args.silent && first
-      ? {
-          actionHref: postThreadPath(first),
-          actionLabel: txToastSuccess.viewThread,
-        }
-      : {}),
   });
   if (!confirmed) {
     return {
@@ -426,12 +419,6 @@ async function submitPersonalThread(args: {
     submittedMessage: txToastConfirming.posting,
     successMessage: txToastSuccess.threadPublished,
     failureMessage: txToastError.postFailed,
-    ...(first
-      ? {
-          actionHref: postThreadPath(first),
-          actionLabel: txToastSuccess.viewThread,
-        }
-      : {}),
   });
 
   return {
@@ -599,12 +586,6 @@ export async function submitPersonalPost(args: {
     txHashes,
     ...toastCopy(mode),
     ...(args.silent ? { silent: true } : {}),
-    ...(mode === 'reply' && target
-      ? {
-          actionHref: appendThreadFocusReply(postThreadPath(target), newPostId),
-          actionLabel: txToastSuccess.viewThread,
-        }
-      : {}),
   });
 
   if (!confirmed) {

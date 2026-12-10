@@ -72,19 +72,31 @@ describe('resolveSensitiveGateMode', () => {
     expect(resolveSensitiveGateMode(labels, false, false)).toBe('labeled');
   });
 
-  it('blurs NSFW under Safe mode (even with a warning)', () => {
-    expect(resolveSensitiveGateMode({ nsfw: true }, true, false)).toBe('blur');
+  it('blurs NSFW only when visual media is present', () => {
+    expect(resolveSensitiveGateMode({ nsfw: true }, true, false)).toBe('hide');
+    expect(resolveSensitiveGateMode({ nsfw: true }, true, false, true)).toBe(
+      'blur'
+    );
     expect(
       resolveSensitiveGateMode(
         { nsfw: true, contentWarning: '18+' },
         true,
-        false
+        false,
+        true
       )
     ).toBe('blur');
-    expect(resolveSensitiveGateMode({ nsfw: true }, true, true)).toBe(
+    expect(
+      resolveSensitiveGateMode(
+        { nsfw: true, contentWarning: '18+' },
+        true,
+        false,
+        false
+      )
+    ).toBe('hide');
+    expect(resolveSensitiveGateMode({ nsfw: true }, true, true, true)).toBe(
       'labeled'
     );
-    expect(resolveSensitiveGateMode({ nsfw: true }, false, false)).toBe(
+    expect(resolveSensitiveGateMode({ nsfw: true }, false, false, true)).toBe(
       'labeled'
     );
   });

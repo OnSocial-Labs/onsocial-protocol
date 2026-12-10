@@ -1315,6 +1315,25 @@ export function StarMovingIcon(props: MageStrokeIconProps) {
   );
 }
 
+/** `stars-a` — compose polish / Tighten affordance (stroke). */
+export function StarsAIcon({
+  strokeWidth = 2,
+  ...props
+}: MageStrokeIconProps & { strokeWidth?: number }) {
+  return (
+    <MageStrokeSvg {...props}>
+      <path
+        d="m14.92 3.582l-.624 1.86a4.75 4.75 0 0 1-3.029 3.031l-1.882.625a.316.316 0 0 0 0 .602l1.882.625a4.74 4.74 0 0 1 3.005 3.007l.625 1.884a.317.317 0 0 0 .6 0l.649-1.86a4.75 4.75 0 0 1 3.005-3.007l1.881-.625a.316.316 0 0 0 0-.602l-1.858-.649a4.74 4.74 0 0 1-3.028-3.031l-.625-1.884a.317.317 0 0 0-.6.024m-8.062 8.601l-.446 1.328a3.4 3.4 0 0 1-2.163 2.165l-1.345.447a.225.225 0 0 0-.112.347a.23.23 0 0 0 .112.083l1.345.446a3.39 3.39 0 0 1 2.146 2.148l.446 1.346a.226.226 0 0 0 .43 0l.462-1.329a3.4 3.4 0 0 1 2.146-2.148l1.345-.446a.226.226 0 0 0 0-.43l-1.328-.464a3.39 3.39 0 0 1-2.163-2.165l-.446-1.345a.226.226 0 0 0-.43.017"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </MageStrokeSvg>
+  );
+}
+
 /** `stars-c` — drop / scarce affordance (stroke). */
 export function StarsCIcon({
   strokeWidth = 2,
@@ -1949,6 +1968,54 @@ export function CalendarIcon(props: MageStrokeIconProps) {
         d="M7 2.625V6.625"
         stroke="currentColor"
         strokeWidth={MAGE_STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </MageStrokeSvg>
+  );
+}
+
+/** `eye` — visible / show. */
+export function EyeIcon(props: MageStrokeIconProps) {
+  return (
+    <MageStrokeSvg {...props}>
+      <path
+        d="M2.899 12.735a1.87 1.87 0 0 1 0-1.47c.808-1.92 2.1-3.535 3.716-4.647S10.103 4.945 12 5.004c1.897-.059 3.768.502 5.385 1.614s2.908 2.727 3.716 4.647a1.87 1.87 0 0 1 0 1.47c-.808 1.92-2.1 3.535-3.716 4.647S13.897 19.055 12 18.996c-1.897.059-3.768-.502-5.385-1.614S3.707 14.655 2.9 12.735"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <path
+        d="M12 15.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </MageStrokeSvg>
+  );
+}
+
+/** `eye-off` — conceal / hide. */
+export function EyeOffIcon(props: MageStrokeIconProps) {
+  return (
+    <MageStrokeSvg {...props}>
+      <path
+        d="M5.45 16.92a10.8 10.8 0 0 1-2.55-3.71a1.85 1.85 0 0 1 0-1.46A10.6 10.6 0 0 1 6.62 7.1A9 9 0 0 1 12 5.48a8.8 8.8 0 0 1 4 .85m2.56 1.72a10.85 10.85 0 0 1 2.54 3.7a1.85 1.85 0 0 1 0 1.46a10.6 10.6 0 0 1-3.72 4.65A9 9 0 0 1 12 19.48a8.8 8.8 0 0 1-4-.85"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <path
+        d="M8.71 13.65a3.3 3.3 0 0 1-.21-1.17a3.5 3.5 0 0 1 3.5-3.5c.4-.002.796.07 1.17.21m2.12 2.12c.14.374.212.77.21 1.17a3.5 3.5 0 0 1-3.5 3.5a3.3 3.3 0 0 1-1.17-.21M3 20L19 4"
+        stroke="currentColor"
+        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="none"

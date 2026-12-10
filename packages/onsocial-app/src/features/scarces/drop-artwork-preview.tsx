@@ -213,18 +213,14 @@ interface DropSeatTileProps {
   src: string;
   label: string;
   disabled?: boolean;
-  /** Main badge when this seat fronts the drop. */
+  /** Cover badge when this seat fronts the packaging collage. */
   selected?: boolean;
   onRemove?: () => void;
-  /** When set, zoom footer offers “Use in cover” for non-main pieces. */
+  /** When set, zoom footer offers “Use in cover” for non-cover pieces. */
   onSetCover?: () => void;
   /** Press-and-move reorder. A short move lifts the piece; a tap still zooms. */
   reorderable?: boolean;
   isDragging?: boolean;
-  /** Kept for callers that still mark a gap. The set page uses a moving slot. */
-  isInsertTarget?: boolean;
-  /** Kept for callers that still mark a gap. The set page uses a moving slot. */
-  isInsertAfter?: boolean;
   onReorderArm?: () => void;
   onReorderMove?: (clientX: number, clientY: number) => void;
   onReorderEnd?: (clientX: number, clientY: number) => void;
@@ -243,8 +239,6 @@ export function DropSeatTile({
   onSetCover,
   reorderable = false,
   isDragging = false,
-  isInsertTarget = false,
-  isInsertAfter = false,
   onReorderArm,
   onReorderMove,
   onReorderEnd,
@@ -393,11 +387,9 @@ export function DropSeatTile({
     <div
       data-set-tile
       data-seat-index={tileIndex}
-      className={`drop-cover-seat-shell${selected ? ' is-selected' : ''}${
-        isDragging ? ' is-dragging' : ''
-      }${isInsertTarget ? ' is-insert-target' : ''}${
-        isInsertAfter ? ' is-insert-after' : ''
-      }${reorderable ? ' is-reorderable' : ''}`}
+      className={`drop-cover-seat-shell${isDragging ? ' is-dragging' : ''}${
+        reorderable ? ' is-reorderable' : ''
+      }`}
     >
       <button
         ref={buttonRef}
@@ -407,7 +399,7 @@ export function DropSeatTile({
         }`}
         aria-label={
           selected
-            ? `${label}, main piece`
+            ? `${label}, cover piece`
             : reorderable
               ? `${label} · drag to reorder`
               : label
@@ -440,7 +432,7 @@ export function DropSeatTile({
         }}
       >
         <img src={src} alt="" draggable={false} />
-        {selected ? <span className="drop-cover-seat-badge">Main</span> : null}
+        {selected ? <span className="drop-cover-seat-badge">Cover</span> : null}
       </button>
       {onRemove ? (
         <OsMediaDismiss

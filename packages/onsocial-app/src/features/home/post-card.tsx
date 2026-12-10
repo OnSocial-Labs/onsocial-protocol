@@ -1665,7 +1665,14 @@ function PostCardImpl({
             />
           </div>
         </header>
-        <PostSensitiveGate labels={labels} safeMode={safeMode}>
+        <PostSensitiveGate
+          labels={labels}
+          safeMode={safeMode}
+          hasVisualMedia={
+            !hideMedia &&
+            (hasMedia || Boolean(articleCover) || showScarceArt)
+          }
+        >
           <PostCardBody
             relationContext={relationContext}
             relationTargetProfileName={relationTargetProfileName}
@@ -1994,6 +2001,7 @@ function PostCardImpl({
             if (!open) {
               setEnlargeOverride(null);
               setPhotoThreadOpen(false);
+              setPhotoZoomOrigin(null);
             }
           }}
           onClosed={photoScreen.onClosed}

@@ -112,6 +112,11 @@ export type OsMediaFaceShellProps = {
    * `listen:${faceOwnerId}` so it never shares a keyless cover's faceOwnerId.
    */
   historySeat?: boolean;
+  /**
+   * Absolute reply host — sibling of body/footer (article pane seating).
+   * Keeps the drawer flush to the screen bottom under the floating dock.
+   */
+  pane?: ReactNode;
   children: ReactNode;
 };
 
@@ -152,6 +157,7 @@ export function OsMediaFaceShell({
   mediaPostKey = null,
   faceOwnerId = null,
   historySeat = true,
+  pane = null,
   children,
 }: OsMediaFaceShellProps) {
   const frostStyle = osChromeFrostStyle();
@@ -254,6 +260,7 @@ export function OsMediaFaceShell({
       className={slideClass}
       contentClassName={contentClassName}
       footer={screenFooter}
+      pane={pane}
     >
       <div className={faceBodyClass} style={bodyStyle}>
         {progress}

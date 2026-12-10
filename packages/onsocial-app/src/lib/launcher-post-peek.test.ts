@@ -79,6 +79,40 @@ describe('launcher-post-peek', () => {
     expect(display.relation).toBeNull();
   });
 
+  it('redacts labeled excerpts under Safe mode, including bare-repost originals', () => {
+    const original: PostRow = {
+      accountId: 'bob.testnet',
+      postId: 'p1',
+      value: JSON.stringify({
+        v: 1,
+        text: 'secret ending',
+        contentWarning: 'Spoilers',
+      }),
+      blockHeight: 1,
+      blockTimestamp: 1,
+      groupId: 'grp_test',
+    };
+
+    const display = resolveLauncherPostPeekDisplay({
+      peek: {
+        author: 'alice.testnet',
+        postId: 'repost-1',
+        value: '',
+        blockTimestamp: 2,
+        href: '/groups/grp_test/post/repost-1',
+        refType: 'repost',
+        refPath: 'bob.testnet/groups/grp_test/content/post/p1',
+      },
+      resolvedByPath: {
+        'bob.testnet/groups/grp_test/content/post/p1': original,
+      },
+      safeMode: true,
+    });
+
+    expect(display.excerpt).toBe('Spoilers');
+    expect(display.accountId).toBe('bob.testnet');
+  });
+
   it('formats reply targets with name and handle when profile is known', () => {
     const target = formatLauncherRelationTarget('bob.near', 'Bob');
     expect(target.label).toBe('Bob @bob.near');
