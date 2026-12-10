@@ -1,4 +1,5 @@
 import { POST_TEXT_MAX_LENGTH } from '@/lib/post-display';
+import { summaryAuthorizationHeaders } from '@/lib/summary-viewer-auth';
 
 export const WRITE_DOCK_TIGHTEN_ERROR = "Couldn't tighten right now";
 export const WRITE_DOCK_SHARPEN_ERROR = "Couldn't sharpen right now";
@@ -16,10 +17,7 @@ export type WriteDockTightenPhase = 'ready' | 'pending' | 'applied';
 export type WriteDockCraftMode = 'tighten' | 'sharpen' | 'clarify';
 
 /** Text present and in budget — same readiness language as send, text-only. */
-export function writeDockShowTighten(
-  text: string,
-  disabled = false
-): boolean {
+export function writeDockShowTighten(text: string, disabled = false): boolean {
   if (disabled) return false;
   const trimmed = text.trim();
   return Boolean(trimmed) && text.length <= POST_TEXT_MAX_LENGTH;
@@ -61,9 +59,7 @@ export function writeDockCraftUnchangedCopy(mode: WriteDockCraftMode): string {
   return 'Already tight.';
 }
 
-export function normalizeWriteDockCraftMode(
-  raw: unknown
-): WriteDockCraftMode {
+export function normalizeWriteDockCraftMode(raw: unknown): WriteDockCraftMode {
   if (raw === 'sharpen') return 'sharpen';
   if (raw === 'clarify') return 'clarify';
   return 'tighten';
@@ -102,6 +98,7 @@ export function writeDockTightenUnchanged(
 export async function requestTightenDraft(
   text: string,
   signal: AbortSignal,
+  /** Connected account. Used only to mint a silent viewer JWT. */
   viewerAccountId?: string | null,
   mode: WriteDockCraftMode = 'tighten'
 ): Promise<{ ok: true; text: string } | { ok: false; aborted?: boolean }> {
@@ -109,9 +106,8 @@ export async function requestTightenDraft(
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
+    ...(await summaryAuthorizationHeaders(viewerAccountId)),
   };
-  const viewer = viewerAccountId?.trim().toLowerCase();
-  if (viewer) headers['X-OnSocial-Viewer'] = viewer;
   let response: Response;
   try {
     response = await fetch('/api/onapi/summaries/tighten', {

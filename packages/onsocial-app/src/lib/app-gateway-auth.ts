@@ -19,7 +19,11 @@ type CachedGatewayJwt = {
 
 export type EnsureAppGatewayAuthInput = {
   accountId: string;
-  wallet: NearWalletBase;
+  /**
+   * Wallet `signMessage` fallback. Omit on silent paths
+   * (`allowWalletFallback: false`) so nothing can open a wallet prompt.
+   */
+  wallet?: NearWalletBase | null;
   /** Prefer silent NEP-413 with this key; wallet only as fallback. */
   session?: Session | null;
   /**
@@ -233,7 +237,9 @@ export async function ensureAppGatewayAuth(
       try {
         const token = await loginWithSessionKey(session, id);
         if (!isTokenValidForAccount(token, id)) {
-          throw new Error('Gateway token account mismatch after session login.');
+          throw new Error(
+            'Gateway token account mismatch after session login.'
+          );
         }
         writeStoredToken(id, token);
         return token;
@@ -248,6 +254,14 @@ export async function ensureAppGatewayAuth(
 
     if (!allowWalletFallback) {
       throw new Error('Gateway auth requires a social session.');
+    }
+
+    if (!wallet || typeof wallet.signMessage !== 'function') {
+      throw new Error(
+        wallet
+          ? 'Wallet does not support message signing'
+          : 'Gateway auth requires a wallet.'
+      );
     }
 
     const token = await loginWithWallet(wallet, id);

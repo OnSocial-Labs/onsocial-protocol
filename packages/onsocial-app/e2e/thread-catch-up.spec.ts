@@ -494,6 +494,47 @@ test('Catch me up snaps the summary height under reduced motion', async ({
   }
 });
 
+test('a logged-out visitor gets the public Catch me up', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.removeItem('onsocial.app.wallet.accountId');
+    localStorage.removeItem('onsocial.e2e.accountId');
+    sessionStorage.clear();
+  });
+  await stubThread(page, true);
+  const seen: { authorization?: string; viewer?: string } = {};
+  await page.route('**/api/onapi/summaries/thread', async (route) => {
+    const headers = route.request().headers();
+    seen.authorization = headers.authorization;
+    seen.viewer = headers['x-onsocial-viewer'];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        replyCount: 2,
+        bullets: [
+          {
+            text: 'The public thread ships Friday.',
+            replyId: 'reply-one',
+            author: 'bob.near',
+          },
+        ],
+      }),
+    });
+  });
+
+  await gotoApp(page, `/@${AUTHOR}/posts/${POST_ID}`);
+  await dismissNextDevOverlay(page);
+  const chip = page.getByRole('button', { name: 'Catch me up' });
+  await expect(chip).toBeVisible({ timeout: 30_000 });
+  await chip.click();
+  const panel = page.getByRole('region', { name: 'Catch me up' });
+  await expect(
+    panel.getByText('The public thread ships Friday.')
+  ).toBeVisible();
+  expect(seen.viewer).toBeUndefined();
+  expect(seen.authorization).toBeUndefined();
+});
+
 test('Catch me up stays hidden when the post has no replies', async ({
   page,
 }) => {

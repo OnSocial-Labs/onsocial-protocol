@@ -5,7 +5,7 @@ import cookieParser from 'cookie-parser';
 import { pinoHttp } from 'pino-http';
 
 import { config, validateRevolutBillingConfig } from './config/index.js';
-import { logger } from './logger.js';
+import { httpLogSerializers, logger } from './logger.js';
 import {
   authMiddleware,
   rateLimitMiddleware,
@@ -56,8 +56,8 @@ app.use(express.json({ limit: '10mb' }));
 // Cookie parser (needed for refresh token cookie)
 app.use(cookieParser());
 
-// Logging
-app.use(pinoHttp({ logger }));
+// Logging. Serializers drop viewer JWTs, API keys, and cookies on every route.
+app.use(pinoHttp({ logger, serializers: httpLogSerializers }));
 
 // Trust proxy (Caddy reverse proxy)
 app.set('trust proxy', 1);

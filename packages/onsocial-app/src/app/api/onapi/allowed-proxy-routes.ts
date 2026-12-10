@@ -21,11 +21,15 @@ export interface AllowedProxyRoute {
    */
   optionalApiKey?: boolean;
   /**
-   * Copy a same-origin viewer account onto the upstream request.
-   * The gateway trusts it only together with the service API key.
+   * Copy the browser `Authorization` bearer into `x-onsocial-viewer-token`
+   * and still attach the server API key. The gateway verifies that JWT.
+   * A client `x-onsocial-viewer` account header is never copied.
    */
-  forwardViewer?: boolean;
+  forwardViewerToken?: boolean;
 }
+
+/** Must match the gateway `SUMMARY_VIEWER_TOKEN_HEADER`. */
+export const SUMMARY_VIEWER_TOKEN_HEADER = 'x-onsocial-viewer-token';
 
 export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
   { method: 'POST', path: 'storage/upload', body: 'form' },
@@ -291,14 +295,14 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     method: 'POST',
     path: 'summaries/thread',
     body: 'json',
-    forwardViewer: true,
+    forwardViewerToken: true,
   },
   // Tighten — compose polish. Same NEAR AI path as Catch me up.
   {
     method: 'POST',
     path: 'summaries/tighten',
     body: 'json',
-    forwardViewer: true,
+    forwardViewerToken: true,
   },
 
   // Public community dapp board (listed https sites).
