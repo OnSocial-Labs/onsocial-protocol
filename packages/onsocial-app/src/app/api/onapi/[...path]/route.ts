@@ -8,7 +8,10 @@ import {
   extractGraphRequest,
   resolveE2eGraphStub,
 } from '@/lib/e2e-graph-stubs';
-import { isOnApiSameOriginRequest } from '@/lib/onapi-proxy-origin';
+import {
+  isOnApiSameOriginRequest,
+  onApiDeploymentOrigins,
+} from '@/lib/onapi-proxy-origin';
 import {
   SUMMARY_CLIENT_IP_HEADER,
   platformClientIp,
@@ -67,11 +70,14 @@ function buildTargetUrl(pathSegments: string[], search: string): string {
 function isSameOriginRequest(request: NextRequest): boolean {
   return isOnApiSameOriginRequest({
     origin: request.headers.get('origin'),
+    referer: request.headers.get('referer'),
+    secFetchSite: request.headers.get('sec-fetch-site'),
     nextOrigin: request.nextUrl.origin,
     host: request.headers.get('host'),
     forwardedHost: request.headers.get('x-forwarded-host'),
     forwardedProto: request.headers.get('x-forwarded-proto'),
     protocol: request.nextUrl.protocol,
+    extraOrigins: onApiDeploymentOrigins(),
   });
 }
 

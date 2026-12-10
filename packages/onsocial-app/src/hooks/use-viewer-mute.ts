@@ -77,6 +77,7 @@ export function useViewerMute(options: UseViewerMuteOptions = {}) {
           allowWalletFallback: false,
         });
       }
+      if (!token) return;
       client.auth.setToken(token);
       const { mutes } = await client.mutes.list();
       const ids = mutes.map((m) => canonicalAccountId(m.mutedAccountId));

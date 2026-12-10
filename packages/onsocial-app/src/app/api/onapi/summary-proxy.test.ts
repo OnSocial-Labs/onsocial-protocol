@@ -197,4 +197,51 @@ describe('OnAPI proxy summaries', () => {
     );
     expect(headers.get('x-onsocial-client-ip')).toBe('198.51.100.20');
   });
+
+  it('rejects a script that sends no browser site headers', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await POST(
+      new NextRequest('http://localhost:3060/api/onapi/summaries/thread', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ author: 'alice.near', postId: 'root' }),
+      }),
+      routeContext('summaries/thread')
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: 'Cross-origin OnAPI proxy requests are not allowed',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts a same-origin GET-style fetch that omits Origin', async () => {
+    process.env.ONSOCIAL_API_KEY = 'summary-service-key';
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ bullets: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await POST(
+      new NextRequest('http://localhost:3060/api/onapi/summaries/thread', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'sec-fetch-site': 'same-origin',
+        },
+        body: JSON.stringify({ author: 'alice.near', postId: 'root' }),
+      }),
+      routeContext('summaries/thread')
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
 });
