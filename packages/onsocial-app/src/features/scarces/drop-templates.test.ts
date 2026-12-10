@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { MARKET_MEDIUM_FILTERS } from '@/features/market/market-medium';
-import { DROP_TEMPLATES, supplyUnitForMediumKind } from './drop-templates';
+import {
+  DROP_TEMPLATES,
+  dropTemplateFromQuery,
+  supplyUnitForMediumKind,
+} from './drop-templates';
 
 describe('DROP_TEMPLATES', () => {
   it('has unique ids and complete copy', () => {
@@ -104,6 +108,23 @@ describe('DROP_TEMPLATES', () => {
         expect(Number.isSafeInteger(parsed) && parsed >= 1).toBe(true);
       }
     }
+  });
+
+  it('pass kinds preset one check-in so a blank is never unlimited', () => {
+    for (const id of ['ticket', 'coupon', 'membership'] as const) {
+      expect(DROP_TEMPLATES.find((t) => t.id === id)?.presets?.maxRedeems).toBe(
+        '1'
+      );
+    }
+  });
+
+  it('reads a create-page template query', () => {
+    expect(dropTemplateFromQuery('ticket')?.id).toBe('ticket');
+    expect(dropTemplateFromQuery(' coupon ')?.id).toBe('coupon');
+    expect(dropTemplateFromQuery('membership')?.id).toBe('membership');
+    expect(dropTemplateFromQuery('custom')?.presets).toBeNull();
+    expect(dropTemplateFromQuery('')).toBeNull();
+    expect(dropTemplateFromQuery('nope')).toBeNull();
   });
 
   it('custom leaves rights presets untouched and stamps kind custom', () => {

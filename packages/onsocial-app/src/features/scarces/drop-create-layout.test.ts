@@ -29,9 +29,18 @@ import {
   dropCreateFacetsSummary,
   dropCreateOptionalSummary,
   dropCreatePlaceSummary,
+  DROP_CREATE_CHECK_INS_HINT,
+  dropCreateCheckInsCount,
+  dropCreateDraftMaxRedeems,
+  dropCreateMaxRedeemsAfterKind,
+  dropCreateMaxRedeemsPayload,
+  dropCreateMaxRedeemsValid,
+  dropCreatePassMaxRedeemsCommit,
   dropCreateRenewalsChoice,
   dropCreateRenewalsHint,
   dropCreateRenewalsSummary,
+  dropCreateRightsFromTemplate,
+  dropCreateSeed,
   dropCreateRenewalsOpen,
   dropCreateRoyaltySummary,
   dropCreatePerWalletInput,
@@ -309,9 +318,11 @@ describe('dropSetSourceSwitchIsNoop', () => {
 });
 
 describe('dropCreateRenewalsHint', () => {
-  it('explains postpone for tickets', () => {
+  it('explains postpone for tickets and expiry for other kinds', () => {
     expect(dropCreateRenewalsHint(true)).toMatch(/event end later/);
-    expect(dropCreateRenewalsHint(false)).toMatch(/renew/);
+    expect(dropCreateRenewalsHint(true)).toMatch(/does not add scans/);
+    expect(dropCreateRenewalsHint(false)).toMatch(/extend the expiry/);
+    expect(dropCreateRenewalsHint(false)).toMatch(/does not add scans/);
   });
 });
 
@@ -341,8 +352,76 @@ describe('dropCreateExtraHint', () => {
       'Upload finished images, or generate a set from stacked layers.'
     );
     expect(dropCreateExtraHint('renewals')).toBe(
-      'Yes lets holders renew after it expires.'
+      'Lets you extend the expiry later. It does not add scans.'
     );
+  });
+});
+
+describe('pass check-ins', () => {
+  it('commits blank and zero to 1 and keeps a higher count', () => {
+    expect(dropCreatePassMaxRedeemsCommit('')).toBe('1');
+    expect(dropCreatePassMaxRedeemsCommit('0')).toBe('1');
+    expect(dropCreatePassMaxRedeemsCommit('4')).toBe('4');
+    expect(dropCreatePassMaxRedeemsCommit('0008')).toBe('8');
+    expect(DROP_CREATE_CHECK_INS_HINT).toMatch(/Blank or 0 blocks every scan/);
+    expect(DROP_CREATE_CHECK_INS_HINT).not.toMatch(/No limit/);
+  });
+
+  it('always sends at least 1 for a pass and omits a blank non-pass', () => {
+    expect(dropCreateMaxRedeemsPayload('', true)).toBe(1);
+    expect(dropCreateMaxRedeemsPayload('0', true)).toBe(1);
+    expect(dropCreateMaxRedeemsPayload('3', true)).toBe(3);
+    expect(dropCreateMaxRedeemsPayload('', false)).toBeNull();
+    expect(dropCreateMaxRedeemsPayload('0', false)).toBeNull();
+    expect(dropCreateMaxRedeemsPayload('3', false)).toBe(3);
+    expect(dropCreateMaxRedeemsValid('', false)).toBe(true);
+    expect(dropCreateMaxRedeemsValid('2', false)).toBe(true);
+    expect(dropCreateCheckInsCount('')).toBeNull();
+    expect(dropCreateCheckInsCount('1')).toBe('1 scan');
+    expect(dropCreateCheckInsCount('4')).toBe('4 scans');
+  });
+
+  it('fills a pass deep link and clamps a blank pass draft', () => {
+    expect(dropCreateSeed('ticket')).toMatchObject({
+      templateId: 'ticket',
+      renewable: true,
+      maxRedeems: '1',
+      transferable: true,
+    });
+    expect(dropCreateSeed('coupon').maxRedeems).toBe('1');
+    expect(dropCreateSeed('membership')).toMatchObject({
+      templateId: 'membership',
+      renewable: true,
+      transferable: false,
+      maxRedeems: '1',
+    });
+    expect(dropCreateSeed('').templateId).toBe('art');
+    expect(dropCreateSeed('nope').maxRedeems).toBe('');
+    expect(dropCreateDraftMaxRedeems('ticket', '')).toBe('1');
+    expect(dropCreateDraftMaxRedeems('coupon', '0')).toBe('1');
+    expect(dropCreateDraftMaxRedeems('membership', '6')).toBe('6');
+    expect(dropCreateDraftMaxRedeems('art', '')).toBe('');
+    expect(dropCreateDraftMaxRedeems('custom', '1')).toBe('1');
+    expect(dropCreateDraftMaxRedeems('writing', '0')).toBe('');
+  });
+
+  it('does not carry a previous scan count or rights onto custom', () => {
+    const custom = { id: 'custom', kind: 'custom', presets: null };
+    expect(dropCreateMaxRedeemsAfterKind('1', custom)).toBe('');
+    expect(dropCreateMaxRedeemsAfterKind('4', custom)).toBe('');
+    expect(dropCreateRightsFromTemplate(custom)).toEqual({
+      transferable: true,
+      renewable: false,
+      maxRedeems: '',
+    });
+    expect(dropCreateMaxRedeemsPayload('', false)).toBeNull();
+    const ticket = {
+      id: 'ticket',
+      kind: 'ticket',
+      presets: { transferable: true, renewable: true, maxRedeems: '1' },
+    };
+    expect(dropCreateMaxRedeemsAfterKind('', ticket)).toBe('1');
+    expect(dropCreateMaxRedeemsAfterKind('8', ticket)).toBe('1');
   });
 });
 
@@ -386,6 +465,14 @@ describe('dropCreate summaries', () => {
         accessEndsLabel: '8 Sep',
       })
     ).toBe('Yes · 8 Sep');
+    expect(
+      dropCreateRenewalsSummary({
+        on: true,
+        maxRedeems: '1',
+        accessEndsLabel: '8 Sep',
+      })
+    ).toBe('Yes · 1 scan · 8 Sep');
+    expect(dropCreateRenewalsSummary({ on: false, maxRedeems: '' })).toBe('No');
     expect(dropCreateSaleWindowSummary('Now', 'no end')).toBe('Now · no end');
     expect(dropCreateAllowlistNeedsSaleOpen(0, '')).toBe(false);
     expect(dropCreateAllowlistNeedsSaleOpen(2, '')).toBe(true);

@@ -89,8 +89,8 @@ export function DropCreateExtraSheet({
         </OsSheetFooter>
       }
     >
-      {hint ? <p className="os-choice-sheet-hint">{hint}</p> : null}
       {children}
+      {hint ? <p className="os-choice-sheet-hint">{hint}</p> : null}
     </OsHugSheet>
   );
 }

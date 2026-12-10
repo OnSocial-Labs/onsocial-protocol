@@ -1,4 +1,10 @@
 import { DEFAULT_ROYALTY_BPS } from '@/features/scarces/scarce-royalty';
+import {
+  dropTemplateFromQuery,
+  DROP_TEMPLATES,
+  type DropTemplateId,
+} from '@/features/scarces/drop-templates';
+import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
 
 /** Maker-page field order: the work, then the name, then the deal, then description. */
 export const DROP_CREATE_SECTION_ORDER = [
@@ -334,8 +340,8 @@ export function dropCreateExtraHint(
       return 'Yes lets them transfer and resell. No keeps the edition with them.';
     case 'renewals':
       return opts.isTicket
-        ? 'Push the event end later if the show moves.'
-        : 'Yes lets holders renew after it expires.';
+        ? 'Pushes the event end later so entry stays open. It does not add scans.'
+        : 'Lets you extend the expiry later. It does not add scans.';
     case 'place':
       return opts.isTicket
         ? 'Where it happens — city, venue, or room.'
@@ -416,26 +422,165 @@ export function dropCreateAllowlistSummary(
   return count === 1 ? '1 account' : `${count} accounts`;
 }
 
+/** Contract `max_redeems` is `Option<u32>`. There is no unlimited value. */
+export const DROP_CREATE_MAX_REDEEMS = 4_294_967_295;
+
+export const DROP_CREATE_CHECK_INS_LABEL = 'Check-ins';
+
+/** Blank and 0 are not “no limit” — the contract rejects every scan. */
+export const DROP_CREATE_CHECK_INS_HINT =
+  'How many scans each one allows. Blank or 0 blocks every scan.';
+
+/** Digits only. Leading zeros drop, so a typed 0 becomes blank. */
+export function dropCreateMaxRedeemsDraft(raw: string): string {
+  return raw.replace(/\D/g, '').replace(/^0+/, '');
+}
+
+/** Pass kinds commit at least 1. Blank or 0 snaps back to 1. */
+export function dropCreatePassMaxRedeemsCommit(raw: string): string {
+  const digits = dropCreateMaxRedeemsDraft(raw);
+  const count = Number.parseInt(digits, 10);
+  if (!Number.isSafeInteger(count) || count < 1) return '1';
+  if (count > DROP_CREATE_MAX_REDEEMS) return String(DROP_CREATE_MAX_REDEEMS);
+  return String(count);
+}
+
+export function dropCreateMaxRedeemsValid(raw: string, pass: boolean): boolean {
+  if (pass) return true;
+  const digits = dropCreateMaxRedeemsDraft(raw);
+  if (!digits) return true;
+  const count = Number.parseInt(digits, 10);
+  return (
+    Number.isSafeInteger(count) &&
+    count >= 1 &&
+    count <= DROP_CREATE_MAX_REDEEMS
+  );
+}
+
+/** `null` omits the field, so the drop cannot be scanned. Pass kinds never omit. */
+export function dropCreateMaxRedeemsPayload(
+  raw: string,
+  pass: boolean
+): number | null {
+  if (pass) return Number.parseInt(dropCreatePassMaxRedeemsCommit(raw), 10);
+  const digits = dropCreateMaxRedeemsDraft(raw);
+  if (!digits) return null;
+  const count = Number.parseInt(digits, 10);
+  if (
+    !Number.isSafeInteger(count) ||
+    count < 1 ||
+    count > DROP_CREATE_MAX_REDEEMS
+  ) {
+    return null;
+  }
+  return count;
+}
+
+/** Closed-row scan count. Blank and 0 stay unnamed. */
+export function dropCreateCheckInsCount(raw: string): string | null {
+  const count = dropCreateMaxRedeemsPayload(raw, false);
+  if (count == null) return null;
+  return count === 1 ? '1 scan' : `${count} scans`;
+}
+
 /**
- * Renewable / Postpone row. Tickets and coupons keep the date on its own
- * cell, so this row is only Yes or No. Membership can still name an optional end.
+ * A restored draft wins. A ticket, coupon, or membership draft that is
+ * blank or 0 still commits 1. Other kinds keep a blank.
+ */
+export function dropCreateDraftMaxRedeems(
+  templateId: string,
+  raw: string
+): string {
+  if (isPassMediumKind(templateId)) return dropCreatePassMaxRedeemsCommit(raw);
+  return dropCreateMaxRedeemsDraft(raw);
+}
+
+/**
+ * Rights a kind change writes.
+ * Custom (`presets: null`) is a blank slate, so a previous scan count,
+ * transfer flag, or renewable flag does not carry over.
+ */
+export function dropCreateRightsFromTemplate(template: {
+  id: string;
+  kind: string | null;
+  presets: {
+    transferable: boolean;
+    renewable: boolean;
+    maxRedeems: string;
+  } | null;
+}): { transferable: boolean; renewable: boolean; maxRedeems: string } {
+  const pass = isPassMediumKind(template.kind ?? template.id);
+  if (!template.presets) {
+    return { transferable: true, renewable: false, maxRedeems: '' };
+  }
+  return {
+    transferable: template.presets.transferable,
+    renewable: template.presets.renewable,
+    maxRedeems: pass
+      ? dropCreatePassMaxRedeemsCommit(template.presets.maxRedeems)
+      : template.presets.maxRedeems,
+  };
+}
+
+/**
+ * Scan count after a kind change.
+ * Custom has no presets, so the previous count is cleared.
+ * Kinds with presets replace it, and pass presets commit at least 1.
+ * The previous count is an input only so a caller cannot merge it back in.
+ */
+export function dropCreateMaxRedeemsAfterKind(
+  _current: string,
+  next: {
+    id: string;
+    kind: string | null;
+    presets: {
+      transferable: boolean;
+      renewable: boolean;
+      maxRedeems: string;
+    } | null;
+  }
+): string {
+  return dropCreateRightsFromTemplate(next).maxRedeems;
+}
+
+/** First paint for `/drops/create`, including `?template=`. */
+export function dropCreateSeed(templateQuery: string): {
+  templateId: DropTemplateId;
+  transferable: boolean;
+  renewable: boolean;
+  maxRedeems: string;
+} {
+  const template = dropTemplateFromQuery(templateQuery) ?? DROP_TEMPLATES[0]!;
+  return {
+    templateId: template.id,
+    ...dropCreateRightsFromTemplate(template),
+  };
+}
+
+/**
+ * Non-pass renewals row. Yes or No, a scan count when one is set, and an
+ * optional access end. Pass kinds do not use this row.
  */
 export function dropCreateRenewalsSummary({
   on,
   isTicket = false,
   accessEndsLabel = '',
   requiresAccessEnd = false,
+  maxRedeems = '',
 }: {
   on: boolean;
   isTicket?: boolean;
   accessEndsLabel?: string;
   requiresAccessEnd?: boolean;
+  /** Carried scan cap. Blank stays off the row. */
+  maxRedeems?: string;
 }): string {
   const choice = dropCreateRenewalsChoice(on);
   if (isTicket || requiresAccessEnd) return choice;
   const end = accessEndsLabel.trim();
-  if (end) return `${choice} · ${end}`;
-  return choice;
+  return [choice, dropCreateCheckInsCount(maxRedeems), end || null]
+    .filter((part): part is string => Boolean(part))
+    .join(' · ');
 }
 
 export function dropCreateSaleWindowSummary(

@@ -38,6 +38,15 @@
   padding-top: 0.5rem;
 }
 
+.drop-create-extra-row.is-static {
+  cursor: default;
+}
+
+.drop-create-extra-row.is-static .app-access-options {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
 .drop-create-sale-row.is-required .drop-create-extra-row-value {
   color: rgb(var(--fg-rgb) / 0.92);
 }

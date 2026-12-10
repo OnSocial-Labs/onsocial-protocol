@@ -33,7 +33,11 @@ export interface DropTemplate {
   /** Supply noun — plural and singular. */
   unit: string;
   unitSingular: string;
-  /** Rights presets applied on selection; null leaves the form untouched. */
+  /**
+   * Rights written when the kind changes.
+   * Null is Custom's blank slate (tradable, not renewable, no scan cap),
+   * not the previous kind's values.
+   */
   presets: {
     transferable: boolean;
     renewable: boolean;
@@ -53,8 +57,7 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     label: 'Art',
     helpTitle: 'Art drop',
     tagline: 'Limited editions fans collect until they sell out.',
-    hint:
-      'Good for prints, photography, and digital art. One shared image, or a set — upload finished pieces or Generate layers from same-size transparent PNG/WebP. e.g. “Genesis Prints” — 25 at 1 NEAR. Tradable by default. Sale starts now.',
+    hint: 'Good for prints, photography, and digital art. One shared image, or a set — upload finished pieces or Generate layers from same-size transparent PNG/WebP. e.g. “Genesis Prints” — 25 at 1 NEAR. Tradable by default. Sale starts now.',
     kind: 'art',
     unit: 'editions',
     unitSingular: 'edition',
@@ -66,8 +69,7 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     label: 'Writing',
     helpTitle: 'Writing drop',
     tagline: 'Capped copies of a book or issue.',
-    hint:
-      'Good for books, zines, and ebooks. Write a single essay on your Writing shelf and list it. e.g. “Field Notes Vol. 1” — 100 copies with a cover image. Tradable by default.',
+    hint: 'Good for books, zines, and ebooks. Write a single essay on your Writing shelf and list it. e.g. “Field Notes Vol. 1” — 100 copies with a cover image. Tradable by default.',
     kind: 'writing',
     unit: 'copies',
     unitSingular: 'copy',
@@ -78,9 +80,9 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     id: 'audio',
     label: 'Audio',
     helpTitle: 'Audio drop',
-    tagline: 'Music, podcast, or audiobook — one cover, shared playable release.',
-    hint:
-      'Good for singles, albums, podcasts, and audiobooks. Split long shows into episodes or chapters (≤20 MB each). Fans play in the app. Sale starts now.',
+    tagline:
+      'Music, podcast, or audiobook — one cover, shared playable release.',
+    hint: 'Good for singles, albums, podcasts, and audiobooks. Split long shows into episodes or chapters (≤20 MB each). Fans play in the app. Sale starts now.',
     kind: 'audio',
     unit: 'editions',
     unitSingular: 'edition',
@@ -92,8 +94,7 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     label: 'Tickets',
     helpTitle: 'Ticket drop',
     tagline: 'Event entry — one redeem per ticket.',
-    hint:
-      'Good for shows, meetups, and conferences. e.g. “Neartopia Night” — 200 tickets, event end after doors close. Postpone stays on so you can push the end if the show moves; sale window is buy-only.',
+    hint: 'Good for shows, meetups, and conferences. e.g. “Neartopia Night” — 200 tickets, event end after doors close. Postpone stays on so you can push the end if the show moves; sale window is buy-only.',
     kind: 'ticket',
     unit: 'tickets',
     unitSingular: 'ticket',
@@ -106,8 +107,7 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     label: 'Coupons',
     helpTitle: 'Coupon drop',
     tagline: 'Redeemable perks with an expiry date.',
-    hint:
-      'Good for merch discounts, early access, and partner offers. e.g. “20% off studio gear” until 30 Sep. One redeem. The sale can close earlier.',
+    hint: 'Good for merch discounts, early access, and partner offers. e.g. “20% off studio gear” until 30 Sep. One redeem. The sale can close earlier.',
     kind: 'coupon',
     unit: 'coupons',
     unitSingular: 'coupon',
@@ -120,12 +120,11 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     label: 'Memberships',
     helpTitle: 'Membership drop',
     tagline: 'Renewable passes that stay with the member.',
-    hint:
-      'Good for fan clubs, seasons, and creator subscriptions. e.g. “Season Two Pass” — non-transferable, renewable each season.',
+    hint: 'Good for fan clubs, seasons, and creator subscriptions. e.g. “Season Two Pass” — non-transferable, renewable each season.',
     kind: 'membership',
     unit: 'passes',
     unitSingular: 'pass',
-    presets: { transferable: false, renewable: true, maxRedeems: '' },
+    presets: { transferable: false, renewable: true, maxRedeems: '1' },
     openAdvanced: false,
   },
   {
@@ -133,8 +132,7 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     label: 'Custom',
     helpTitle: 'Custom drop',
     tagline: 'Start from scratch — you set the rules.',
-    hint:
-      'Good when no preset fits — bundles, experiments, or mixed media. e.g. combine transfer rules, renewals, redeem limits, allowlists, and sale windows yourself. Royalty, sale, and transfer sit on the page.',
+    hint: 'Good when no preset fits — bundles, experiments, or mixed media. e.g. combine transfer rules, renewals, redeem limits, allowlists, and sale windows yourself. Royalty, sale, and transfer sit on the page.',
     kind: 'custom',
     unit: 'editions',
     unitSingular: 'edition',
@@ -153,4 +151,11 @@ export function supplyUnitForMediumKind(
   if (key === 'thought') return { unit: 'copies', unitSingular: 'copy' };
   if (key === 'music') return { unit: 'editions', unitSingular: 'edition' };
   return { unit: 'editions', unitSingular: 'edition' };
+}
+
+/** `?template=` on the create page. Unknown values stay unset. */
+export function dropTemplateFromQuery(raw: string): DropTemplate | null {
+  const id = raw.trim();
+  if (!id) return null;
+  return DROP_TEMPLATES.find((template) => template.id === id) ?? null;
 }
