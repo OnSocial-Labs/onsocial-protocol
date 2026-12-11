@@ -312,7 +312,9 @@ describe('DM media deploy wiring', () => {
       expect(source).toContain('${DM_MEDIA_S3_BUCKET:-}');
       expect(source).toContain('${DM_MEDIA_S3_ENDPOINT:-}');
       expect(source).toContain('${DM_MEDIA_S3_REGION:-}');
-      expect(source).not.toMatch(/your-objectstorage|onsocial-dm-media-testnet/);
+      expect(source).not.toMatch(
+        /your-objectstorage|onsocial-dm-media-testnet/
+      );
     }
   });
 });
