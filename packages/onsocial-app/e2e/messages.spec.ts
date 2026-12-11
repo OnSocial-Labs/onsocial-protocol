@@ -1,0 +1,478 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import {
+  accountPublicKey,
+  buildDmDeviceRecord,
+  bytesToBase64,
+  canonicalAcctMessage,
+  dmAcctRecipient,
+  dmConversationId,
+  generateDmDevice,
+  sealDmMedia,
+  sealDmMessage,
+  signNep413,
+  type DmDeviceKeys,
+  type DmDeviceRecord,
+  type DmMailboxMessage,
+} from '../../onsocial-sdk/dist/modules/dm/index.js';
+import { dismissNextDevOverlay, gotoApp } from './helpers';
+import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
+
+const DM_DEVICE_DB = 'onsocial-dm';
+const DM_DEVICE_STORE = 'devices';
+const DM_PLAINTEXT_DOMAIN = 'onsocial-dm-v1:body';
+
+const ALICE = 'alice.testnet';
+const BOB = 'bob.testnet';
+const PNG = Uint8Array.from(
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  )
+);
+
+function walletSign(message: string, nonce: Uint8Array, recipient: string) {
+  const wallet = generateDmDevice();
+  return {
+    publicKey: accountPublicKey(wallet.ed25519PublicKey),
+    signature: bytesToBase64(
+      signNep413({
+        secretKey: wallet.ed25519SecretKey,
+        message,
+        nonce,
+        recipient,
+      })
+    ),
+  };
+}
+
+function signedRecord(accountId: string, device: DmDeviceKeys): DmDeviceRecord {
+  const nonce = new Uint8Array(32);
+  crypto.getRandomValues(nonce);
+  const network = 'testnet' as const;
+  const contractId = 'core.onsocial.testnet';
+  const message = canonicalAcctMessage({
+    accountId,
+    deviceId: device.id,
+    ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
+    mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
+    network,
+    contractId,
+  });
+  const acct = walletSign(message, nonce, dmAcctRecipient(network, contractId));
+  return buildDmDeviceRecord({
+    accountId,
+    network,
+    contractId,
+    device,
+    acct: { nonce, publicKey: acct.publicKey, signature: acct.signature },
+  });
+}
+
+function rpcBytes(value: unknown): number[] {
+  return Array.from(Buffer.from(JSON.stringify(value)));
+}
+
+function encodeMediaPlaintext(input: {
+  text: string;
+  media: Array<{
+    id: string;
+    contentType: 'image/png';
+    key: string;
+    nonce: string;
+  }>;
+}): string {
+  return JSON.stringify({
+    v: 1,
+    domain: DM_PLAINTEXT_DOMAIN,
+    text: input.text,
+    media: input.media,
+  });
+}
+
+async function seedLocalDevice(page: Page, device: DmDeviceKeys) {
+  const stored = {
+    accountId: ALICE,
+    id: device.id,
+    ed25519PublicKey: bytesToBase64(device.ed25519PublicKey),
+    ed25519SecretKey: bytesToBase64(device.ed25519SecretKey),
+    mlKemPublicKey: bytesToBase64(device.mlKemPublicKey),
+    mlKemSecretKey: bytesToBase64(device.mlKemSecretKey),
+  };
+  await page.addInitScript(
+    async ({ dbName, store, row }) => {
+      await new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open(dbName, 1);
+        open.onupgradeneeded = () => {
+          if (!open.result.objectStoreNames.contains(store)) {
+            open.result.createObjectStore(store, { keyPath: 'accountId' });
+          }
+        };
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction(store, 'readwrite');
+          tx.objectStore(store).put(row);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        };
+      });
+    },
+    { dbName: DM_DEVICE_DB, store: DM_DEVICE_STORE, row: stored }
+  );
+}
+
+function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
+  const handler = async (route: Route) => {
+    const body = route.request().postData() ?? '{}';
+    const parsed = JSON.parse(body) as {
+      params?: {
+        request_type?: string;
+        method_name?: string;
+        args_base64?: string;
+      };
+    };
+    const params = parsed.params ?? {};
+    if (params.request_type === 'view_access_key') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 'onsocial-dm',
+          result: { permission: 'FullAccess' },
+        }),
+      });
+      return;
+    }
+    const args = JSON.parse(
+      Buffer.from(params.args_base64 ?? '', 'base64').toString('utf8')
+    ) as { prefix?: string; key?: string; account_id?: string };
+    let value: unknown = null;
+    if (params.method_name === 'get_storage_balance') {
+      value = { balance: '0' };
+    } else if (params.method_name === 'list_keys') {
+      const accountId = Object.keys(records).find((id) =>
+        (args.prefix ?? '').startsWith(`${id}/`)
+      );
+      value = (records[accountId ?? ''] ?? []).map((record) => ({
+        key: `${record.acct_sig.account_id}/dm_device/${record.device_id}`,
+        block_height: '1',
+        value: record,
+      }));
+    } else if (params.method_name === 'get_one') {
+      const accountId = args.account_id ?? '';
+      const deviceId = String(args.key ?? '').replace(/^dm_device\//, '');
+      const record = (records[accountId] ?? []).find(
+        (item) => item.device_id === deviceId
+      );
+      value = record
+        ? { value: record, deleted: false }
+        : { value: null, deleted: true };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'onsocial-dm',
+        result: { result: rpcBytes(value) },
+      }),
+    });
+  };
+  return page.route(
+    /rpc\.testnet\.near\.org|test\.rpc\.fastnear\.com/,
+    handler
+  );
+}
+
+async function settle(page: Page) {
+  await page.evaluate(async () => {
+    await Promise.all(
+      document
+        .getAnimations()
+        .map((animation) => animation.finished.catch(() => undefined))
+    );
+  });
+}
+
+async function still(page: Page, name: string) {
+  if (process.env.DM_STILLS !== '1') return;
+  const current = page.viewportSize();
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({
+      width,
+      height: width === 390 ? 844 : 900,
+    });
+    await settle(page);
+    await page.screenshot({
+      path: test.info().outputPath(`${name}-${width}.png`),
+      animations: 'disabled',
+    });
+  }
+  if (current) await page.setViewportSize(current);
+}
+
+test.describe('DM v1 messages and devices', () => {
+  test('shows the inbox, thread, and a sent text and photo', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const aliceRecord = signedRecord(ALICE, alice);
+    const bobRecord = signedRecord(BOB, bob);
+    const other = generateDmDevice();
+    const otherRecord = signedRecord(ALICE, other);
+    const conversationId = dmConversationId(ALICE, BOB);
+    const text = sealDmMessage({
+      id: '11'.repeat(16),
+      sender: bob,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      recipientDevices: [
+        {
+          accountId: ALICE,
+          deviceId: alice.id,
+          ed25519PublicKey: alice.ed25519PublicKey,
+          mlKemPublicKey: alice.mlKemPublicKey,
+        },
+      ],
+      plaintext: 'See you at the studio.',
+    });
+    const photo = sealDmMedia(PNG);
+    const mediaId = '22'.repeat(16);
+    const mediaText = sealDmMessage({
+      id: '33'.repeat(16),
+      sender: bob,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      recipientDevices: [
+        {
+          accountId: ALICE,
+          deviceId: alice.id,
+          ed25519PublicKey: alice.ed25519PublicKey,
+          mlKemPublicKey: alice.mlKemPublicKey,
+        },
+      ],
+      plaintext: encodeMediaPlaintext({
+        text: 'Studio still',
+        media: [
+          {
+            id: mediaId,
+            contentType: 'image/png',
+            key: bytesToBase64(photo.key),
+            nonce: bytesToBase64(photo.nonce),
+          },
+        ],
+      }),
+    });
+    const wrapFor = (
+      sealed: ReturnType<typeof sealDmMessage>
+    ): DmMailboxMessage['wrap'] => {
+      const wrap = sealed.wraps.find(
+        (item) => item.recipientDeviceId === alice.id
+      );
+      if (!wrap) throw new Error('missing wrap');
+      return wrap;
+    };
+    const mailbox = (
+      sealed: ReturnType<typeof sealDmMessage>,
+      at: string
+    ): DmMailboxMessage => ({
+      id: sealed.id,
+      conversationId,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      senderDeviceId: bob.id,
+      createdAt: at,
+      ciphertext: sealed.ciphertext,
+      nonce: sealed.nonce,
+      signature: sealed.signature,
+      signatureDomain: sealed.signatureDomain,
+      wrapHashes: sealed.wrapHashes,
+      wrap: wrapFor(sealed),
+      acks: [],
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [aliceRecord, otherRecord],
+      [BOB]: [bobRecord],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
+      });
+    });
+    await page.route(
+      '**/api/onapi/data/platform-allowance**',
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            current_allowance: 0,
+            first_write_ns: 1,
+            config: { onboarding_bytes: 6000 },
+          }),
+        });
+      }
+    );
+
+    let messages: DmMailboxMessage[] = [];
+    await page.route(
+      '**/api/onapi/developer/dm/v1/messages**',
+      async (route) => {
+        if (route.request().method() === 'GET') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ messages, nextCursor: null }),
+          });
+          return;
+        }
+        const body = route.request().postDataJSON() as { id?: string };
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            message: {
+              id: body.id,
+              createdAt: '2026-06-01T12:00:00.000Z',
+              conversationId,
+            },
+          }),
+        });
+      }
+    );
+    await page.route('**/api/onapi/developer/dm/v1/media**', async (route) => {
+      const url = route.request().url();
+      if (route.request().method() === 'GET') {
+        await route.fulfill({
+          status: 200,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'X-OnSocial-DM-Media-Content-Type': 'image/png',
+            'X-OnSocial-DM-Media-Nonce': bytesToBase64(photo.nonce),
+            'X-OnSocial-DM-Media-Sha256': 'ab'.repeat(32),
+          },
+          body: Buffer.from(photo.ciphertext),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          media: {
+            id: mediaId,
+            contentType: 'image/png',
+            byteLength: photo.ciphertext.length,
+            sha256: 'ab'.repeat(32),
+            nonce: bytesToBase64(photo.nonce),
+            createdAt: '2026-06-01T12:00:00.000Z',
+          },
+        }),
+      });
+      expect(url).toContain('/developer/dm/v1/media');
+    });
+
+    await gotoApp(page, '/messages');
+    await dismissNextDevOverlay(page);
+    await expect(
+      page.getByText('No messages yet.', { exact: true })
+    ).toBeVisible();
+    await still(page, 'inbox-empty');
+
+    messages = [
+      mailbox(text, '2026-06-01T12:00:00.000Z'),
+      mailbox(mediaText, '2026-06-01T12:01:00.000Z'),
+    ];
+    await page.reload();
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('Studio still')).toBeVisible();
+    await still(page, 'inbox-populated');
+    await page.getByRole('button', { name: /Studio still/ }).click();
+    await expect(page.getByText('See you at the studio.')).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Download photo' })
+    ).toBeVisible();
+    await still(page, 'thread-text-media');
+
+    await page.getByRole('textbox', { name: 'Message' }).fill('On my way.');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByText('On my way.')).toBeVisible();
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'still.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(PNG),
+    });
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(
+      page.getByRole('link', { name: 'Download photo' })
+    ).toHaveCount(2);
+
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.getByRole('button', { name: /^You, @/ }).click();
+    await page
+      .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
+      .click();
+    await page.getByRole('button', { name: /^Devices/ }).click();
+    const devices = page.getByRole('dialog', { name: 'Devices' });
+    await expect(devices.getByText('This device')).toBeVisible();
+    await expect(devices.getByText('Registered device')).toBeVisible();
+    await still(page, 'devices-list');
+    await devices.getByRole('button', { name: /Registered device/ }).click();
+    await expect(
+      devices.getByRole('button', { name: 'Revoke device' })
+    ).toBeVisible();
+    await still(page, 'devices-revoke');
+    await devices.getByRole('button', { name: 'Revoke device' }).click();
+    await expect(devices.getByText('Registered device')).toHaveCount(0);
+  });
+
+  test('registers this device from the Devices sheet', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await installRpc(page, { [ALICE]: [] });
+    await page.route(
+      '**/api/onapi/data/platform-allowance**',
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            current_allowance: 0,
+            first_write_ns: 1,
+            config: { onboarding_bytes: 6000 },
+          }),
+        });
+      }
+    );
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: [], nextCursor: null }),
+      });
+    });
+    await gotoApp(page, '/messages');
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('Set up this device')).toBeVisible();
+    await page.getByRole('button', { name: /^You, @/ }).click();
+    await page
+      .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
+      .click();
+    await page.getByRole('button', { name: /^Devices/ }).click();
+    const devices = page.getByRole('dialog', { name: 'Devices' });
+    await devices.getByRole('button', { name: 'Register this device' }).click();
+    await expect(devices.getByText('This device')).toBeVisible({
+      timeout: 30_000,
+    });
+  });
+});

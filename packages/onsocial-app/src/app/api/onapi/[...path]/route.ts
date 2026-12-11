@@ -37,7 +37,27 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const FORWARDED_RESPONSE_HEADERS = ['content-type', 'cache-control'] as const;
+const FORWARDED_RESPONSE_HEADERS = [
+  'content-type',
+  'cache-control',
+  'x-onsocial-dm-media-content-type',
+  'x-onsocial-dm-media-nonce',
+  'x-onsocial-dm-media-sha256',
+] as const;
+
+const DM_REQUEST_HEADERS = [
+  'x-onsocial-dm-device',
+  'x-onsocial-dm-sig',
+  'x-onsocial-dm-ts',
+] as const;
+
+function isDmV1Path(pathSegments: string[]): boolean {
+  return (
+    pathSegments[0] === 'developer' &&
+    pathSegments[1] === 'dm' &&
+    pathSegments[2] === 'v1'
+  );
+}
 
 function pathMatchesAllowed(routePath: string, path: string): boolean {
   if (routePath.endsWith('/*')) {
@@ -89,7 +109,7 @@ function getErrorMessage(error: unknown): string {
 
 function upstreamResponse(
   status: number,
-  body: string,
+  body: BodyInit,
   upstreamHeaders: { get(name: string): string | null }
 ): NextResponse {
   const responseHeaders = new Headers({ 'Cache-Control': 'no-store' });
@@ -135,6 +155,10 @@ async function getForwardedBody(
 ): Promise<BodyInit | undefined> {
   if (bodyKind === 'none') return undefined;
   if (bodyKind === 'form') return request.formData();
+  if (bodyKind === 'binary') {
+    const bytes = await request.arrayBuffer();
+    return bytes.byteLength > 0 ? bytes : undefined;
+  }
 
   const body = await request.text();
   return body.length > 0 ? body : undefined;
@@ -215,6 +239,16 @@ async function proxyOnApiRequest(
       'Content-Type',
       request.headers.get('content-type') ?? 'application/json'
     );
+  } else if (route.body === 'binary') {
+    const contentType = request.headers.get('content-type');
+    if (contentType) headers.set('Content-Type', contentType);
+  }
+
+  if (isDmV1Path(pathSegments)) {
+    for (const name of DM_REQUEST_HEADERS) {
+      const value = request.headers.get(name);
+      if (value) headers.set(name, value);
+    }
   }
 
   const targetUrl = buildTargetUrl(pathSegments, request.nextUrl.search);
@@ -246,6 +280,10 @@ async function proxyOnApiRequest(
 
   try {
     const response = await fetch(targetUrl, init);
+    if (route.body === 'binary') {
+      const bytes = await response.arrayBuffer();
+      return upstreamResponse(response.status, bytes, response.headers);
+    }
     const responseBody = await response.text();
     if (
       scarcesTokenFallback &&

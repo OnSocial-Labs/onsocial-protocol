@@ -1,6 +1,7 @@
 // DM v1 client: device registration, text mailbox, and acks.
 
 import { buildCoreSetAction } from '../../advanced/actions.js';
+import { socialStorageUsage } from '../../internal/post-storage-budget.js';
 import {
   NeedsWalletConfirmationError,
   type Session,
@@ -20,6 +21,7 @@ import type {
 } from '../../types.js';
 import { base64ToBytes, bytesToBase64 } from './bytes.js';
 import {
+  listDmDeviceRecords,
   loadVerifiedDmDevice,
   readStorageQuote,
   walletStorageDepositYocto,
@@ -120,6 +122,24 @@ export interface DmDeviceRegistrationResult {
   path: DmRegistrationPath;
   relay: RelayResponse;
   record: DmDeviceRecord;
+  storageBytes: number;
+  allowanceBytes: number;
+}
+
+export interface RevokeDmDeviceInput {
+  accountId: string;
+  deviceId: string;
+  /** Skip the allowance read and use this remaining-byte figure. */
+  allowanceBytes?: number;
+  /** Skip the independent storage-balance read on the wallet path. */
+  storageQuote?: StorageQuote;
+  walletSigner?: WalletBroadcastSigner;
+}
+
+export interface RevokeDmDeviceResult {
+  path: DmRegistrationPath;
+  relay: RelayResponse;
+  deviceId: string;
   storageBytes: number;
   allowanceBytes: number;
 }
@@ -287,63 +307,69 @@ export class DmModule {
       },
     });
     const storageBytes = dmDeviceStorageBytes(accountId, record);
-    let allowanceBytes =
-      input.allowanceBytes ?? (await this.readAllowanceBytes(accountId));
     const action = buildCoreSetAction({
       [dmDevicePath(record.device_id)]: record,
     });
-    const delegateAvailable = fullAccessExecuteDelegateAvailable(session);
-    const preferred = chooseDeviceRegistrationPath({
-      storageBytes,
-      allowanceBytes,
-      delegateAvailable,
-    });
-    const walletSigner = this.resolveWalletSigner(input.walletSigner);
-
-    if (preferred === 'delegate' && session) {
-      try {
-        const relay = await this.submit(
-          session,
-          action,
-          'gateway',
-          DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO
-        );
-        return {
-          path: 'delegate',
-          relay,
-          record,
-          storageBytes,
-          allowanceBytes,
-        };
-      } catch (error) {
-        if (!shouldFallbackDeviceRegistration(error)) throw error;
-        if (error instanceof RelayExecutionError) {
-          // The sponsored write was rejected on chain. Do not trust the
-          // earlier allowance estimate. walletDeposit reads storage itself.
-          allowanceBytes = 0;
-        }
-      }
-    }
-
-    if (!walletSigner) {
-      throw new DmRegistrationError(
-        'DM device registration needs a FullAccess delegate signer or a wallet signer.'
-      );
-    }
-    const deposit = await this.walletDeposit(
+    const written = await this.commitDeviceWrite({
       accountId,
-      storageBytes,
-      allowanceBytes,
-      input.storageQuote
-    );
-    const relay = await this.submit(
       session,
       action,
-      { kind: 'wallet', signer: walletSigner },
-      deposit,
-      { refund_unused_deposit: true }
-    );
-    return { path: 'wallet', relay, record, storageBytes, allowanceBytes };
+      storageBytes,
+      allowanceBytes: input.allowanceBytes,
+      storageQuote: input.storageQuote,
+      walletSigner: input.walletSigner,
+      label: 'dm.registerDevice',
+    });
+    return { ...written, record };
+  }
+
+  /**
+   * Active `dm_device/*` records for an account.
+   * Null, tombstoned, and invalid entries are skipped.
+   */
+  async listDevices(accountId: string): Promise<DmDeviceRecord[]> {
+    return listDmDeviceRecords({
+      accountId,
+      network: this.http.network,
+      contractId: resolveContractId(this.http.network, 'core'),
+      fetchImpl: this.options.rpcFetch,
+      rpcUrls: this.options.rpcUrls,
+    });
+  }
+
+  /**
+   * Delete `dm_device/<deviceId>` by writing null through core.
+   * Uses the same delegate-or-wallet fallback as registration.
+   */
+  async revokeDevice(
+    input: RevokeDmDeviceInput
+  ): Promise<RevokeDmDeviceResult> {
+    const accountId = input.accountId.trim().toLowerCase();
+    const deviceId = input.deviceId.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(deviceId)) {
+      throw new DmRegistrationError(
+        'Device id is not a registered device.',
+        'DEVICE_NOT_REGISTERED'
+      );
+    }
+    const session = this.getSession();
+    if (session && session.accountId !== accountId) {
+      throw new DmRegistrationError(
+        'Device registration account must match the attached session.'
+      );
+    }
+    const path = dmDevicePath(deviceId);
+    const written = await this.commitDeviceWrite({
+      accountId,
+      session,
+      action: buildCoreSetAction({ [path]: null }),
+      storageBytes: socialStorageUsage(`${accountId}/${path}`, null),
+      allowanceBytes: input.allowanceBytes,
+      storageQuote: input.storageQuote,
+      walletSigner: input.walletSigner,
+      label: 'dm.revokeDevice',
+    });
+    return { ...written, deviceId };
   }
 
   async getDevice(
@@ -668,19 +694,98 @@ export class DmModule {
     });
   }
 
+  private async commitDeviceWrite(input: {
+    accountId: string;
+    session: Session | null;
+    action: ReturnType<typeof buildCoreSetAction>;
+    storageBytes: number;
+    allowanceBytes?: number;
+    storageQuote?: StorageQuote;
+    walletSigner?: WalletBroadcastSigner;
+    label: string;
+  }): Promise<{
+    path: DmRegistrationPath;
+    relay: RelayResponse;
+    storageBytes: number;
+    allowanceBytes: number;
+  }> {
+    let allowanceBytes =
+      input.allowanceBytes ?? (await this.readAllowanceBytes(input.accountId));
+    const delegateAvailable = fullAccessExecuteDelegateAvailable(input.session);
+    const preferred = chooseDeviceRegistrationPath({
+      storageBytes: input.storageBytes,
+      allowanceBytes,
+      delegateAvailable,
+    });
+    const walletSigner = this.resolveWalletSigner(input.walletSigner);
+
+    if (preferred === 'delegate' && input.session) {
+      try {
+        const relay = await this.submit(
+          input.session,
+          input.action,
+          'gateway',
+          DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
+          undefined,
+          input.label
+        );
+        return {
+          path: 'delegate',
+          relay,
+          storageBytes: input.storageBytes,
+          allowanceBytes,
+        };
+      } catch (error) {
+        if (!shouldFallbackDeviceRegistration(error)) throw error;
+        if (error instanceof RelayExecutionError) {
+          // The sponsored write was rejected on chain. Do not trust the
+          // earlier allowance estimate. walletDeposit reads storage itself.
+          allowanceBytes = 0;
+        }
+      }
+    }
+
+    if (!walletSigner) {
+      throw new DmRegistrationError(
+        'DM device registration needs a FullAccess delegate signer or a wallet signer.'
+      );
+    }
+    const deposit = await this.walletDeposit(
+      input.accountId,
+      input.storageBytes,
+      allowanceBytes,
+      input.storageQuote
+    );
+    const relay = await this.submit(
+      input.session,
+      input.action,
+      { kind: 'wallet', signer: walletSigner },
+      deposit,
+      { refund_unused_deposit: true },
+      input.label
+    );
+    return {
+      path: 'wallet',
+      relay,
+      storageBytes: input.storageBytes,
+      allowanceBytes,
+    };
+  }
+
   private submit(
     session: Session | null,
     action: ReturnType<typeof buildCoreSetAction>,
     broadcast: BroadcastTarget,
     depositYocto: bigint,
-    requestOptions?: Record<string, unknown>
+    requestOptions?: Record<string, unknown>,
+    label = 'dm.registerDevice'
   ): Promise<RelayResponse> {
     return signAndRelay(
       this.http,
       session,
       action,
       resolveContractId(this.http.network, 'core'),
-      'dm.registerDevice',
+      label,
       {
         depositYocto,
         methodName: 'execute',

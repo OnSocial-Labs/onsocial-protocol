@@ -4,7 +4,11 @@
 import { resolveContractId } from '../../internal/contracts.js';
 import type { Network } from '../../types.js';
 import { bytesToBase64 } from './bytes.js';
-import { NEAR_STORAGE_BYTE_COST_YOCTO, dmDevicePath } from './domain.js';
+import {
+  DM_DEVICE_PATH_PREFIX,
+  NEAR_STORAGE_BYTE_COST_YOCTO,
+  dmDevicePath,
+} from './domain.js';
 import {
   parseAccountPublicKey,
   verifyDmDeviceRecord,
@@ -166,6 +170,76 @@ export async function readStorageQuote(input: {
     byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
     balanceYocto: parseStorageBalance(value),
   };
+}
+
+/**
+ * Read `dm_device/*` from core.
+ * Tombstones and records that fail `verifyDmDeviceRecord` are omitted.
+ */
+export async function listDmDeviceRecords(input: {
+  accountId: string;
+  network: Network;
+  contractId?: string;
+  rpcUrl?: string;
+  rpcUrls?: readonly string[];
+  fetchImpl?: typeof fetch;
+}): Promise<DmDeviceRecord[]> {
+  const accountId = input.accountId.trim().toLowerCase();
+  const contractId = input.contractId ?? dmCoreContractId(input.network);
+  const prefix = `${accountId}/${DM_DEVICE_PATH_PREFIX}`;
+  const records: DmDeviceRecord[] = [];
+  const seen = new Set<string>();
+  let fromKey: string | undefined;
+
+  for (let page = 0; page < 20; page += 1) {
+    const listed = await callFunction({
+      rpcUrls: rpcUrlsFrom(input),
+      contractId,
+      methodName: 'list_keys',
+      args: {
+        prefix,
+        from_key: fromKey ?? null,
+        limit: 50,
+        with_values: true,
+      },
+      fetchImpl: input.fetchImpl,
+    });
+    if (!Array.isArray(listed) || listed.length === 0) break;
+
+    let lastKey = '';
+    for (const entry of listed) {
+      if (!entry || typeof entry !== 'object') continue;
+      const row = entry as { key?: unknown; value?: unknown };
+      if (typeof row.key !== 'string' || !row.key.startsWith(prefix)) continue;
+      lastKey = row.key;
+      if (seen.has(row.key)) continue;
+      seen.add(row.key);
+      if (row.value == null) continue;
+      const parsed = parseListedValue(row.value);
+      const check = verifyDmDeviceRecord(parsed, accountId, {
+        network: input.network,
+        contractId,
+      });
+      if (!check.ok) continue;
+      const deviceId = row.key.slice(prefix.length);
+      if (check.record.device_id !== deviceId) continue;
+      records.push(check.record);
+    }
+
+    if (listed.length < 50 || !lastKey || lastKey === fromKey) break;
+    fromKey = lastKey;
+  }
+
+  return records;
+}
+
+function parseListedValue(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
 }
 
 /** Read `dm_device/<id>` from core and require a FullAccess account signature. */

@@ -702,6 +702,8 @@ export type {
   DmSendResult,
   DmWrapWire,
   RegisterDmDeviceInput,
+  RevokeDmDeviceInput,
+  RevokeDmDeviceResult,
 } from './modules/dm/index.js';
 export {
   StorageAccountModule,

@@ -122,9 +122,9 @@ async function signedRecord(
   });
 }
 
-function rpcRecordFetch(record: unknown): typeof fetch {
+function rpcBytesFetch(value: unknown): typeof fetch {
   return (async () => {
-    const payload = JSON.stringify({ value: record, deleted: false });
+    const payload = JSON.stringify(value);
     const bytes = Array.from(new TextEncoder().encode(payload));
     return {
       ok: true,
@@ -132,6 +132,10 @@ function rpcRecordFetch(record: unknown): typeof fetch {
       json: async () => ({ result: { result: bytes } }),
     };
   }) as typeof fetch;
+}
+
+function rpcRecordFetch(record: unknown): typeof fetch {
+  return rpcBytesFetch({ value: record, deleted: false });
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -913,6 +917,130 @@ describe('DM v1 device registration', () => {
         allowanceBytes: 0,
       })
     ).rejects.toBeInstanceOf(DmRegistrationError);
+  });
+});
+
+describe('DM v1 device list and revoke', () => {
+  it('lists verified dm_device records and skips null, tombstoned, and invalid entries', async () => {
+    const accountId = 'alice.testnet';
+    const wallet = walletSigner();
+    const active = generateDmDevice();
+    const invalid = generateDmDevice();
+    const activeRecord = await signedRecord(accountId, active, wallet);
+    const invalidRecord = await signedRecord(accountId, invalid, wallet);
+    invalidRecord.acct_sig = {
+      ...invalidRecord.acct_sig,
+      signature: bytesToBase64(new Uint8Array(64)),
+    };
+    const prefix = `${accountId}/dm_device/`;
+    const { HttpClient } = await import('../../internal/http.js');
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        rpcFetch: rpcBytesFetch([
+          {
+            key: `${prefix}${active.id}`,
+            block_height: '10',
+            value: activeRecord,
+          },
+          {
+            key: `${prefix}${invalid.id}`,
+            block_height: '11',
+            value: invalidRecord,
+          },
+          {
+            key: `${prefix}${'ab'.repeat(32)}`,
+            block_height: '12',
+            value: null,
+          },
+          {
+            key: `${prefix}${'cd'.repeat(32)}`,
+            block_height: '13',
+          },
+        ]),
+      }
+    );
+
+    const listed = await mod.listDevices(accountId);
+    expect(listed.map((record) => record.device_id)).toEqual([active.id]);
+  });
+
+  it('revokes a device by writing null through the delegate, then the wallet', async () => {
+    const accountId = 'alice.testnet';
+    const deviceId = 'ab'.repeat(32);
+    let delegateBody = '';
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/relay/latest-block')) {
+        return jsonResponse({ block_height: 50 });
+      }
+      if (target.includes('/data/platform-allowance')) {
+        return jsonResponse({
+          current_allowance: 0,
+          first_write_ns: null,
+          config: { onboarding_bytes: 6000 },
+        });
+      }
+      if (target.includes('/relay/delegate')) {
+        delegateBody = String(init?.body);
+        return jsonResponse({ txHash: 'revoked-delegate' });
+      }
+      return jsonResponse({ error: `unexpected ${target}` }, 500);
+    });
+    const { HttpClient } = await import('../../internal/http.js');
+    const delegated = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: fetch as unknown as typeof fetch,
+      }),
+      () => fullAccessSession(accountId)
+    );
+    const viaDelegate = await delegated.revokeDevice({
+      accountId,
+      deviceId,
+    });
+    expect(viaDelegate.path).toBe('delegate');
+    expect(viaDelegate.deviceId).toBe(deviceId);
+    const posted = JSON.parse(delegateBody) as { signed_delegate: string };
+    const decoded = decodeDelegate(posted.signed_delegate);
+    expect(decoded.methodName).toBe('execute');
+    expect(decoded.deposit).toBe(1n);
+    expect(decoded.args).toContain(`"dm_device/${deviceId}":null`);
+
+    const signer = vi.fn(async () => ({ txHash: 'revoked-wallet' }));
+    const paid = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null
+    );
+    const viaWallet = await paid.revokeDevice({
+      accountId,
+      deviceId,
+      allowanceBytes: 0,
+      storageQuote: ZERO_BALANCE_QUOTE,
+      walletSigner: signer,
+    });
+    expect(viaWallet.path).toBe('wallet');
+    expect(viaWallet.relay.txHash).toBe('revoked-wallet');
+    const call = signer.mock.calls[0]?.[0] as {
+      actions: Array<{
+        args: { request: { action: { data: Record<string, unknown> } } };
+      }>;
+    };
+    expect(call.actions[0]?.args.request.action.data).toEqual({
+      [`dm_device/${deviceId}`]: null,
+    });
   });
 });
 

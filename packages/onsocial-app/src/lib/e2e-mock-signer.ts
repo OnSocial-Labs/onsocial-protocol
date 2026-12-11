@@ -1,4 +1,11 @@
 import type { NearWalletBase } from '@hot-labs/near-connect';
+import {
+  accountPublicKey,
+  bytesToBase64,
+  generateDmDevice,
+  signNep413,
+  type DmDeviceKeys,
+} from '@onsocial/sdk';
 import { e2eWalletPaintAllowed } from '@/lib/e2e-wallet-account';
 
 /** Keep in sync with Playwright `seedE2eMockSigner`. */
@@ -84,6 +91,13 @@ function actionCalls(
  * Paint-only wallet. Records FunctionCalls, then throws so Playwright can
  * assert the intended write without spending testnet NEAR.
  */
+let e2eDmKey: DmDeviceKeys | null = null;
+
+function e2eAccountKey(): DmDeviceKeys {
+  e2eDmKey ??= generateDmDevice();
+  return e2eDmKey;
+}
+
 export function createE2eMockWallet(accountId: string): NearWalletBase {
   const signerId = accountId.trim();
   return {
@@ -123,6 +137,27 @@ export function createE2eMockWallet(accountId: string): NearWalletBase {
         }
       }
       return finishMockSend();
+    },
+    async signMessage(params: {
+      message: string;
+      recipient: string;
+      nonce: Uint8Array;
+      callbackUrl?: string;
+    }) {
+      const key = e2eAccountKey();
+      return {
+        accountId: signerId,
+        publicKey: accountPublicKey(key.ed25519PublicKey),
+        signature: bytesToBase64(
+          signNep413({
+            secretKey: key.ed25519SecretKey,
+            message: params.message,
+            nonce: params.nonce,
+            recipient: params.recipient,
+            callbackUrl: params.callbackUrl,
+          })
+        ),
+      };
     },
   } as unknown as NearWalletBase;
 }

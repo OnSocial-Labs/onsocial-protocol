@@ -1,0 +1,225 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import type { DmDeviceRecord } from '@onsocial/sdk';
+import {
+  OsActionDrawerConfirm,
+  OsHugSheet,
+  OsSheetAction,
+  OsSheetActions,
+  OsSurfaceRow,
+  OsSurfaceRowList,
+} from '@onsocial/ui';
+import { ListLoadError } from '@/components/panels/list-load-error';
+import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import { readDmDevice } from '@/features/messages/dm-device-store';
+import { useDmDevice } from '@/features/messages/use-dm-device';
+import { SHEET_Z } from '@/lib/sheet-z';
+import './messages.css';
+
+function shortDeviceId(deviceId: string): string {
+  if (deviceId.length < 12) return deviceId;
+  return `${deviceId.slice(0, 6)}…${deviceId.slice(-4)}`;
+}
+
+export function DmDevicesBody({
+  devices,
+  currentDeviceId,
+  loading,
+  error,
+  registering,
+  revokePending,
+  revoking,
+  onRetry,
+  onRegister,
+  onAskRevoke,
+  onCancelRevoke,
+  onConfirmRevoke,
+}: {
+  devices: DmDeviceRecord[];
+  currentDeviceId: string | null;
+  loading: boolean;
+  error: string | null;
+  registering: boolean;
+  revokePending: boolean;
+  revoking: DmDeviceRecord | null;
+  onRetry: () => void;
+  onRegister: () => void;
+  onAskRevoke: (device: DmDeviceRecord) => void;
+  onCancelRevoke: () => void;
+  onConfirmRevoke: () => void;
+}) {
+  const registeredHere = devices.some(
+    (device) => device.device_id === currentDeviceId
+  );
+
+  if (revoking) {
+    return (
+      <OsActionDrawerConfirm
+        variant="danger"
+        confirmLabel="Revoke device"
+        pending={revokePending}
+        pendingLabel="Revoking"
+        body={`${shortDeviceId(revoking.device_id)} will no longer open messages.`}
+        onConfirm={onConfirmRevoke}
+        onCancel={onCancelRevoke}
+      />
+    );
+  }
+
+  return (
+    <div className="messages-devices">
+      {error ? (
+        <ListLoadError message={error} onRetry={onRetry} />
+      ) : loading ? (
+        <p className="standing-panel-empty-primary" role="status">
+          Loading devices…
+        </p>
+      ) : devices.length === 0 ? (
+        <div className="standing-panel-empty-block">
+          <div className="standing-panel-empty-state">
+            <p className="standing-panel-empty-primary">No devices yet.</p>
+          </div>
+        </div>
+      ) : (
+        <OsSurfaceRowList aria-label="Devices">
+          {devices.map((device) => {
+            const current = device.device_id === currentDeviceId;
+            return (
+              <OsSurfaceRow
+                key={device.device_id}
+                label={shortDeviceId(device.device_id)}
+                description={current ? 'This browser' : 'Registered device'}
+                badge={current ? 'This device' : undefined}
+                trailing="none"
+                onClick={() => onAskRevoke(device)}
+              />
+            );
+          })}
+        </OsSurfaceRowList>
+      )}
+      {registeredHere ? null : (
+        <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+          <OsSheetAction
+            type="button"
+            variant="primary"
+            ready
+            pending={registering}
+            pendingLabel="Registering"
+            onClick={onRegister}
+          >
+            Register this device
+          </OsSheetAction>
+        </OsSheetActions>
+      )}
+    </div>
+  );
+}
+
+export function DmDevicesSheet({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { getClient } = useAppOnSocialClient();
+  const { registerThisDevice, revokeDevice } = useDmDevice();
+  const [devices, setDevices] = useState<DmDeviceRecord[]>([]);
+  const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [registering, setRegistering] = useState(false);
+  const [revoking, setRevoking] = useState<DmDeviceRecord | null>(null);
+  const [revokePending, setRevokePending] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const { client, accountId } = await getClient();
+      const [listed, local] = await Promise.all([
+        client.dm.listDevices(accountId),
+        readDmDevice(accountId),
+      ]);
+      setCurrentDeviceId(local?.id ?? null);
+      setDevices(listed.filter((device) => !hidden.has(device.device_id)));
+    } catch {
+      setError("Devices didn't load.");
+    } finally {
+      setLoading(false);
+    }
+  }, [getClient, hidden]);
+
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [open, load]);
+
+  const register = async () => {
+    setRegistering(true);
+    setError(null);
+    try {
+      const { device, record } = await registerThisDevice();
+      setCurrentDeviceId(device.id);
+      setDevices((current) => {
+        const next = current.filter(
+          (item) => item.device_id !== record.device_id
+        );
+        return [...next, record];
+      });
+    } catch {
+      setError("This device didn't register.");
+    } finally {
+      setRegistering(false);
+    }
+  };
+
+  const confirmRevoke = async () => {
+    if (!revoking) return;
+    setRevokePending(true);
+    try {
+      await revokeDevice(revoking.device_id);
+      const id = revoking.device_id;
+      setHidden((current) => new Set(current).add(id));
+      setDevices((current) =>
+        current.filter((device) => device.device_id !== id)
+      );
+      setRevoking(null);
+    } catch {
+      setError("That device didn't revoke.");
+    } finally {
+      setRevokePending(false);
+    }
+  };
+
+  return (
+    <OsHugSheet
+      open={open}
+      onClose={onClose}
+      label="Devices"
+      zIndex={SHEET_Z.nested}
+      panelClassName="messages-devices-sheet"
+      chrome="plain"
+    >
+      <DmDevicesBody
+        devices={devices}
+        currentDeviceId={currentDeviceId}
+        loading={loading && devices.length === 0}
+        error={error}
+        registering={registering}
+        revokePending={revokePending}
+        revoking={revoking}
+        onRetry={() => void load()}
+        onRegister={() => void register()}
+        onAskRevoke={setRevoking}
+        onCancelRevoke={() => setRevoking(null)}
+        onConfirmRevoke={() => void confirmRevoke()}
+      />
+    </OsHugSheet>
+  );
+}

@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { generateDmDevice } from '@onsocial/sdk';
+import { groupDmInbox, messagesInThread } from './dm-conversations';
+import { deserializeDmDevice, serializeDmDevice } from './dm-device-store';
+import {
+  decodeDmPlaintext,
+  dmPreviewLabel,
+  encodeDmPlaintext,
+} from './dm-plaintext';
+import type { DmMailboxMessage } from '@onsocial/sdk';
+
+function message(
+  id: string,
+  conversationId: string,
+  createdAt: string
+): DmMailboxMessage {
+  return {
+    id,
+    conversationId,
+    senderAccountId: 'alice.testnet',
+    recipientAccountId: 'bob.testnet',
+    senderDeviceId: 'aa',
+    createdAt,
+    ciphertext: 'c',
+    nonce: 'n',
+    signature: 's',
+    signatureDomain: 'onsocial-dm-v1:message',
+    wrapHashes: [],
+    wrap: {
+      recipientAccountId: 'bob.testnet',
+      recipientDeviceId: 'bb',
+      kemCiphertext: 'k',
+      wrappedKey: 'w',
+      wrapNonce: 'wn',
+    },
+    acks: [],
+  };
+}
+
+describe('DM plaintext and inbox grouping', () => {
+  it('keeps text plain and round-trips a media envelope', () => {
+    expect(encodeDmPlaintext({ text: 'hello', media: [] })).toBe('hello');
+    expect(decodeDmPlaintext('hello')).toEqual({ text: 'hello', media: [] });
+    const encoded = encodeDmPlaintext({
+      text: 'look',
+      media: [
+        {
+          id: 'm1',
+          contentType: 'image/png',
+          key: 'a2V5',
+          nonce: 'bm9uY2U=',
+        },
+      ],
+    });
+    expect(decodeDmPlaintext(encoded)).toEqual({
+      text: 'look',
+      media: [
+        {
+          id: 'm1',
+          contentType: 'image/png',
+          key: 'a2V5',
+          nonce: 'bm9uY2U=',
+        },
+      ],
+    });
+    expect(dmPreviewLabel({ text: '', media: [] })).toBe('Encrypted message');
+    expect(
+      dmPreviewLabel({
+        text: '',
+        media: [
+          {
+            id: 'm',
+            contentType: 'video/mp4',
+            key: 'a2V5',
+            nonce: 'bm9uY2U=',
+          },
+        ],
+      })
+    ).toBe('Video');
+  });
+
+  it('groups the newest message per conversation', () => {
+    const older = message(
+      '1',
+      'alice.testnet::bob.testnet',
+      '2026-01-01T00:00:00.000Z'
+    );
+    const newer = message(
+      '2',
+      'alice.testnet::bob.testnet',
+      '2026-01-02T00:00:00.000Z'
+    );
+    const other = message(
+      '3',
+      'alice.testnet::carol.testnet',
+      '2026-01-03T00:00:00.000Z'
+    );
+    expect(groupDmInbox([older, other, newer]).map((row) => row.id)).toEqual([
+      '3',
+      '2',
+    ]);
+    expect(
+      messagesInThread([newer, older, other], 'alice.testnet::bob.testnet').map(
+        (row) => row.id
+      )
+    ).toEqual(['1', '2']);
+  });
+
+  it('round-trips a device without putting the secret in the id check', () => {
+    const device = generateDmDevice();
+    const stored = serializeDmDevice('Alice.Testnet', device);
+    expect(stored.accountId).toBe('alice.testnet');
+    expect(stored.id).toBe(device.id);
+    expect(stored.ed25519SecretKey).not.toBe(stored.id);
+    expect(deserializeDmDevice(stored)?.id).toBe(device.id);
+    expect(deserializeDmDevice({ ...stored, id: '00'.repeat(32) })).toBeNull();
+  });
+});

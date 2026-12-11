@@ -1,6 +1,6 @@
 /** Allowlist for the same-origin OnAPI proxy (kept out of route.ts for Next typed routes). */
 
-export type ProxyBodyKind = 'none' | 'json' | 'form';
+export type ProxyBodyKind = 'none' | 'json' | 'form' | 'binary';
 
 export interface AllowedProxyRoute {
   method: 'GET' | 'POST' | 'DELETE';
@@ -312,4 +312,15 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     body: 'none',
     optionalApiKey: true,
   },
+
+  // DM v1. Media bodies stay binary; JSON mailbox routes stay text.
+  // `media` is listed before the one-segment wildcard so uploads are not parsed as JSON.
+  { method: 'POST', path: 'developer/dm/v1/media', body: 'binary' },
+  { method: 'GET', path: 'developer/dm/v1/media/*', body: 'binary' },
+  { method: 'GET', path: 'developer/dm/v1/messages', body: 'none' },
+  { method: 'POST', path: 'developer/dm/v1/messages', body: 'json' },
+  { method: 'GET', path: 'developer/dm/v1/messages/*', body: 'none' },
+  { method: 'POST', path: 'developer/dm/v1/acks', body: 'json' },
+  { method: 'GET', path: 'developer/dm/v1/*', body: 'none' },
+  { method: 'POST', path: 'developer/dm/v1/*', body: 'json' },
 ];
