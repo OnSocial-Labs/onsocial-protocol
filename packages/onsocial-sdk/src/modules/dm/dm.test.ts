@@ -49,8 +49,8 @@ function peer(accountId: string, device: DmDeviceKeys): DmPublicDevice {
   };
 }
 
-function walletSigner() {
-  const keys = ed25519.keygen();
+function walletSigner(seed?: Uint8Array) {
+  const keys = seed ? ed25519.keygen(seed) : ed25519.keygen();
   return {
     keys,
     signAcct: async (input: {
@@ -274,7 +274,11 @@ describe('DM v1 crypto', () => {
 
   it('keeps mldsa null and rejects a record whose account signature does not match', async () => {
     const device = generateDmDevice();
-    const wallet = walletSigner();
+    // Base58 account keys vary by one character. A fixed seed keeps the
+    // storage-byte snapshot stable.
+    const wallet = walletSigner(
+      Uint8Array.from({ length: 32 }, (_, i) => i + 1)
+    );
     const mod = new DmModule({ network: 'testnet' } as never);
     await expect(
       mod.registerDevice({
