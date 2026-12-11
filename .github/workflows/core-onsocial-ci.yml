@@ -66,6 +66,7 @@ jobs:
           retention-days: 7
 
   sandbox:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     name: Sandbox key and delegate tests
     runs-on: ubuntu-26.04
     steps:

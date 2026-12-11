@@ -319,15 +319,8 @@ export class DmModule {
         if (!shouldFallbackDeviceRegistration(error)) throw error;
         if (error instanceof RelayExecutionError) {
           // The sponsored write was rejected on chain. Do not trust the
-          // earlier allowance estimate, and re-read prepaid storage when
-          // the caller did not supply a quote.
+          // earlier allowance estimate. walletDeposit reads storage itself.
           allowanceBytes = 0;
-          if (!input.storageQuote && !this.options.storageQuote) {
-            input.storageQuote = await readStorageQuote({
-              accountId,
-              network: this.http.network,
-            });
-          }
         }
       }
     }
@@ -664,6 +657,8 @@ export class DmModule {
       (await readStorageQuote({
         accountId,
         network: this.http.network,
+        rpcUrls: this.options.rpcUrls,
+        fetchImpl: this.options.rpcFetch,
       }));
     return walletStorageDepositYocto({
       storageBytes,
