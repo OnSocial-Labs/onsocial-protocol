@@ -20,6 +20,7 @@ import { developerRouter } from './routes/developer.js';
 import { notificationRouter } from './routes/notifications.js';
 import { muteRouter } from './routes/mutes.js';
 import { dmRouter } from './routes/dm.js';
+import { dmV1Router } from './routes/dm-v1.js';
 import { subscriptionRouter } from './routes/subscription.js';
 import { webhookRouter } from './routes/webhooks.js';
 import { graphRouter } from './routes/graph.js';
@@ -78,6 +79,7 @@ app.get('/health', (_req, res) => {
       'rpc',
       'subscriptions',
       'summaries',
+      'dm',
     ],
   });
 });
@@ -135,6 +137,7 @@ app.use('/developer', subscriptionRouter); // before developerRouter — /plans 
 app.use('/developer', analyticsRouter);
 app.use('/developer', notificationRouter);
 app.use('/developer', muteRouter);
+app.use('/developer', dmV1Router);
 app.use('/developer', dmRouter);
 app.use('/developer', developerRouter);
 

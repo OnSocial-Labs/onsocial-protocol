@@ -34,6 +34,10 @@
     "check": "pnpm lint && pnpm format:check && pnpm build && pnpm test && publint"
   },
   "dependencies": {
+    "@noble/ciphers": "1.3.0",
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.0",
+    "@noble/post-quantum": "0.7.1",
     "@onsocial/text-card": "workspace:*"
   },
   "devDependencies": {

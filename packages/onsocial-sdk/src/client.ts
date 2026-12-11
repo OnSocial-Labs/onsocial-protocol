@@ -36,6 +36,7 @@ import { PagesModule } from './modules/pages.js';
 import { StandingsModule } from './modules/standings.js';
 import { BlocksModule } from './modules/blocks.js';
 import { MutesModule } from './modules/mutes.js';
+import { DmModule } from './modules/dm/index.js';
 import { StorageAccountModule } from './modules/storage-account.js';
 import type { Session } from './advanced/session.js';
 import { composeAndSign, signAndRelay } from './internal/session-bridge.js';
@@ -168,6 +169,7 @@ function findMintedTokenId(value: unknown, depth = 0): string | undefined {
  * | `os.rpc`              | Raw NEAR JSON-RPC on this same host and key                  |
  * | `os.webhooks`         | Webhook endpoints (pro+)                                     |
  * | `os.notifications`    | Inbox read (all tiers); events/rules (pro+)                  |
+ * | `os.dm`               | Per-device E2EE text mailbox (DM v1)                         |
  * | `os.query`            | Typed GraphQL helpers over indexed data (see below)          |
  *
  * `os.query` sub-namespaces:
@@ -276,6 +278,8 @@ export class OnSocial {
   readonly blocks: BlocksModule;
   /** Mutes — private off-chain mute prefs (gateway). */
   readonly mutes: MutesModule;
+  /** DM v1 — per-device encrypted text mailbox. */
+  readonly dm: DmModule;
   /** Scarces / NFTs (mint, collections, marketplace, offers). */
   readonly scarces: ScarcesModule;
   /** Rewards (credit, claim, balance). */
@@ -528,6 +532,22 @@ export class OnSocial {
     this.standings = new StandingsModule(this.social, this.query);
     this.blocks = new BlocksModule(this.social, this.query);
     this.mutes = new MutesModule(this.http);
+    this.dm = new DmModule(
+      this.http,
+      () => this._session,
+      getBroadcast,
+      () => {
+        const broadcast = this._defaultBroadcast;
+        if (
+          broadcast &&
+          typeof broadcast === 'object' &&
+          broadcast.kind === 'wallet'
+        ) {
+          return broadcast.signer;
+        }
+        return undefined;
+      }
+    );
 
     // Grouped namespaces — same instances, organised for discoverability.
     this.content = {

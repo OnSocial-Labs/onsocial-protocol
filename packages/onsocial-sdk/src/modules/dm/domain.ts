@@ -1,0 +1,196 @@
+// Domain labels and canonical byte strings for DM v1.
+// The gateway verifies these exact strings. Keep the line order stable.
+
+import { sha256 } from '@noble/hashes/sha2';
+import { bytesToHex, utf8ToBytes as hashUtf8 } from '@noble/hashes/utils';
+
+export const DM_V1_DOMAIN = 'onsocial-dm-v1';
+export const DM_V1_MESSAGE_DOMAIN = 'onsocial-dm-v1:message';
+export const DM_V1_WRAP_DOMAIN = 'onsocial-dm-v1:wrap';
+export const DM_V1_ACK_DOMAIN = 'onsocial-dm-v1:ack';
+export const DM_V1_DEVICE_AUTH_DOMAIN = 'onsocial-dm-v1:device-auth';
+export const DM_V1_ACCT_DOMAIN = 'onsocial-dm-v1:acct';
+/** NEP-413 recipient for the wallet account signature on a device record. */
+export const DM_V1_ACCT_RECIPIENT = 'onsocial-dm-v1';
+
+export const DM_DEVICE_ID_HEADER = 'x-onsocial-dm-device';
+export const DM_DEVICE_SIG_HEADER = 'x-onsocial-dm-sig';
+export const DM_DEVICE_TS_HEADER = 'x-onsocial-dm-ts';
+
+/** Platform onboarding allowance the first sponsored write draws from. */
+export const PLATFORM_ONBOARDING_ALLOWANCE_BYTES = 6000;
+/** Inner `core.execute` deposit for a FullAccess NEP-366 device registration. */
+export const DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO = 1n;
+
+/** FIPS 203 Table 3, ML-KEM-1024. */
+export const ML_KEM_1024_PUBLIC_KEY_BYTES = 1568;
+export const ML_KEM_1024_SECRET_KEY_BYTES = 3168;
+export const ML_KEM_1024_CIPHERTEXT_BYTES = 1568;
+export const ML_KEM_1024_SHARED_SECRET_BYTES = 32;
+
+export const SECRETBOX_KEY_BYTES = 32;
+export const SECRETBOX_NONCE_BYTES = 24;
+export const ED25519_PUBLIC_KEY_BYTES = 32;
+export const ED25519_SECRET_KEY_BYTES = 32;
+export const ED25519_SIGNATURE_BYTES = 64;
+export const NEP413_NONCE_BYTES = 32;
+
+export const DM_V1_MAX_CIPHERTEXT_BYTES = 64 * 1024;
+export const DM_V1_MAX_PLAINTEXT_BYTES =
+  DM_V1_MAX_CIPHERTEXT_BYTES - 16; /* poly1305 tag */
+export const DM_V1_MAX_WRAPS = 32;
+export const DM_DEVICE_AUTH_SKEW_MS = 5 * 60 * 1000;
+export const DM_V1_PAGE_DEFAULT = 50;
+export const DM_V1_PAGE_MAX = 100;
+
+export const DM_DEVICE_PATH_PREFIX = 'dm_device/';
+
+export function dmDevicePath(deviceId: string): string {
+  return `${DM_DEVICE_PATH_PREFIX}${deviceId}`;
+}
+
+export function dmConversationId(a: string, b: string): string {
+  return [a, b].sort().join('::');
+}
+
+/** Sorted-key JSON so a device-auth body hash does not depend on key order. */
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record)
+    .filter((key) => record[key] !== undefined)
+    .sort();
+  return `{${keys
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+    .join(',')}}`;
+}
+
+/** SHA-256 hex of the canonical body. GET/HEAD use the empty input. */
+export function dmBodySha256(body: unknown | undefined): string {
+  if (body === undefined) return bytesToHex(sha256(new Uint8Array()));
+  return bytesToHex(sha256(hashUtf8(canonicalJson(body))));
+}
+
+function lines(domain: string, rows: string[]): Uint8Array {
+  return hashUtf8(`${[domain, 'v:1', ...rows].join('\n')}\n`);
+}
+
+export function canonicalDeviceAuthBytes(input: {
+  accountId: string;
+  deviceId: string;
+  method: string;
+  path: string;
+  timestampMs: number;
+  bodySha256: string;
+}): Uint8Array {
+  return lines(DM_V1_DEVICE_AUTH_DOMAIN, [
+    `account:${input.accountId}`,
+    `device:${input.deviceId}`,
+    `method:${input.method.toUpperCase()}`,
+    `path:${input.path}`,
+    `ts:${input.timestampMs}`,
+    `body:${input.bodySha256}`,
+  ]);
+}
+
+export interface DmWrapRef {
+  recipientAccountId: string;
+  recipientDeviceId: string;
+}
+
+export interface DmWrapMaterial extends DmWrapRef {
+  kemCiphertext: string;
+  wrappedKey: string;
+  wrapNonce: string;
+}
+
+/** SHA-256 of one wrap. Readers check their wrap against this list. */
+export function commitWrap(wrap: DmWrapMaterial): string {
+  return bytesToHex(
+    sha256(
+      hashUtf8(
+        [
+          wrap.recipientAccountId,
+          wrap.recipientDeviceId,
+          wrap.kemCiphertext,
+          wrap.wrappedKey,
+          wrap.wrapNonce,
+        ].join('|')
+      )
+    )
+  );
+}
+
+export function commitWraps(wraps: readonly DmWrapMaterial[]): string[] {
+  return wraps.map(commitWrap).sort();
+}
+
+export function canonicalMessageBytes(input: {
+  id: string;
+  senderAccountId: string;
+  senderDeviceId: string;
+  recipientAccountId: string;
+  nonce: string;
+  ciphertext: string;
+  wrapCommitments: readonly string[];
+}): Uint8Array {
+  const wraps = [...input.wrapCommitments].sort().join(',');
+  return lines(DM_V1_MESSAGE_DOMAIN, [
+    `id:${input.id}`,
+    `sender:${input.senderAccountId}`,
+    `sender_device:${input.senderDeviceId}`,
+    `recipient:${input.recipientAccountId}`,
+    `nonce:${input.nonce}`,
+    `ciphertext:${input.ciphertext}`,
+    `wraps:${wraps}`,
+  ]);
+}
+
+export function canonicalAckBytes(input: {
+  messageId: string;
+  accountId: string;
+  deviceId: string;
+}): Uint8Array {
+  return lines(DM_V1_ACK_DOMAIN, [
+    `message_id:${input.messageId}`,
+    `account:${input.accountId}`,
+    `device:${input.deviceId}`,
+  ]);
+}
+
+/** Wallet NEP-413 message that binds an account to a device record. */
+export function canonicalAcctMessage(input: {
+  accountId: string;
+  deviceId: string;
+  ed25519PublicKeyB64: string;
+  mlKemPublicKeyB64: string;
+}): string {
+  return [
+    DM_V1_ACCT_DOMAIN,
+    'v:1',
+    `account:${input.accountId}`,
+    `device:${input.deviceId}`,
+    `ed25519:${input.ed25519PublicKeyB64}`,
+    `ml_kem1024:${input.mlKemPublicKeyB64}`,
+  ].join('\n');
+}
+
+export function randomMessageId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return bytesToHex(bytes);
+}
+
+export function decodeHex(value: string): Uint8Array | null {
+  if (!/^[0-9a-f]+$/.test(value) || value.length % 2 !== 0) return null;
+  const out = new Uint8Array(value.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+export { bytesToHex };
