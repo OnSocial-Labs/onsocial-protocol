@@ -69,8 +69,11 @@ export {
 
 export {
   assertFullAccessKey,
+  defaultDmRpcUrls,
   dmCoreContractId,
+  DM_STORAGE_DEPOSIT_MARGIN_BYTES,
   independentNearRpcUrl,
+  parseDmRpcUrls,
   loadVerifiedDmDevice,
   queryAccessKeyPermission,
   readStorageQuote,

@@ -656,6 +656,7 @@ export {
   dmAcctRecipient,
   dmBodySha256,
   dmConversationId,
+  defaultDmRpcUrls,
   dmCoreContractId,
   dmDeviceAuthHeaders,
   dmMediaAuthBody,

@@ -51,7 +51,7 @@ async function deviceFrom(req: Request) {
     path: req.originalUrl,
     body: method === 'GET' || method === 'HEAD' ? undefined : req.body,
   });
-  await requireOnChainDmDevice(device.accountId, device.deviceId);
+  await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
   return device;
 }
 
@@ -165,7 +165,7 @@ dmV1Router.post(
         path: req.originalUrl,
         body: dmMediaAuthBody({ id, contentType, nonce, file }),
       });
-      await requireOnChainDmDevice(device.accountId, device.deviceId);
+      await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
       const row = await uploadDmMedia({
         device,
         id,

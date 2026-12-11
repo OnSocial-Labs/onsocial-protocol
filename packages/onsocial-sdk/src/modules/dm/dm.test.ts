@@ -23,6 +23,8 @@ import {
   dmDeviceStorageBytes,
   fullAccessExecuteDelegateAvailable,
   generateDmDevice,
+  loadVerifiedDmDevice,
+  DM_STORAGE_DEPOSIT_MARGIN_BYTES,
   NEAR_STORAGE_BYTE_COST_YOCTO,
   openDmText,
   PLATFORM_ONBOARDING_ALLOWANCE_BYTES,
@@ -118,6 +120,18 @@ async function signedRecord(
     device,
     acct: { nonce, publicKey: acct.publicKey, signature: acct.signature },
   });
+}
+
+function rpcRecordFetch(record: unknown): typeof fetch {
+  return (async () => {
+    const payload = JSON.stringify({ value: record, deleted: false });
+    const bytes = Array.from(new TextEncoder().encode(payload));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ result: { result: bytes } }),
+    };
+  }) as typeof fetch;
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -284,6 +298,25 @@ describe('DM v1 crypto', () => {
     expect(signed.acct_sig.recipient).toBe(
       'onsocial-dm-v1:mainnet:core.onsocial.near'
     );
+    expect(
+      verifyDmDeviceRecord(signed, 'alice.near', {
+        network: 'mainnet',
+        contractId: 'core.onsocial.near',
+      }).ok
+    ).toBe(true);
+    expect(
+      verifyDmDeviceRecord(signed, 'alice.near', {
+        network: 'testnet',
+        contractId: 'core.onsocial.testnet',
+      }).ok
+    ).toBe(false);
+    const testnetRecord = await signedRecord('alice.testnet', device, wallet);
+    expect(
+      verifyDmDeviceRecord(testnetRecord, 'alice.testnet', {
+        network: 'mainnet',
+        contractId: 'core.onsocial.near',
+      }).ok
+    ).toBe(false);
     const nonce = new Uint8Array(32);
     const bound = nep413Hash('message', nonce, signed.acct_sig.recipient);
     const callback = nep413Hash(
@@ -351,7 +384,10 @@ describe('DM v1 device registration', () => {
         byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
         balanceYocto: 0n,
       })
-    ).toBe(2801n * NEAR_STORAGE_BYTE_COST_YOCTO);
+    ).toBe(
+      (2800n + BigInt(DM_STORAGE_DEPOSIT_MARGIN_BYTES)) *
+        NEAR_STORAGE_BYTE_COST_YOCTO
+    );
     expect(
       walletStorageDepositYocto({
         storageBytes: 2800,
@@ -359,7 +395,10 @@ describe('DM v1 device registration', () => {
         byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
         balanceYocto: 0n,
       })
-    ).toBe(2801n * NEAR_STORAGE_BYTE_COST_YOCTO);
+    ).toBe(
+      (2800n + BigInt(DM_STORAGE_DEPOSIT_MARGIN_BYTES)) *
+        NEAR_STORAGE_BYTE_COST_YOCTO
+    );
     expect(allowanceBytesForDeviceRecord(null)).toBe(6000);
     expect(
       allowanceBytesForDeviceRecord({
@@ -580,29 +619,36 @@ describe('DM v1 device registration', () => {
     ).toBe(paidDeposit);
 
     let delegateAttempts = 0;
-    const exhausted = new DmModule(
-      new (await import('../../internal/http.js')).HttpClient({
-        network: 'testnet',
-        gatewayUrl: 'https://gateway.test',
-        fetch: vi.fn(async (url: string) => {
-          const target = String(url);
-          if (target.includes('/relay/latest-block')) {
-            return jsonResponse({ block_height: 50 });
-          }
-          if (target.includes('/relay/delegate')) {
-            delegateAttempts += 1;
-            return jsonResponse(
-              {
-                error: 'storage allowance exhausted',
-                code: 'ALLOWANCE_EXHAUSTED',
-              },
-              400
-            );
-          }
-          return jsonResponse({ error: 'unexpected' }, 500);
-        }) as unknown as typeof fetch,
-      }),
-      () => fullAccessSession(accountId)
+    const { HttpClient, RelayExecutionError } = await import(
+      '../../internal/http.js'
+    );
+    const relayFetch = vi.fn(async (url: string) => {
+      const target = String(url);
+      if (target.includes('/relay/latest-block')) {
+        return jsonResponse({ block_height: 50 });
+      }
+      if (target.includes('/relay/delegate')) {
+        delegateAttempts += 1;
+        return jsonResponse({
+          success: false,
+          status: 'failure',
+          error: 'Smart contract panicked: storage allowance exhausted',
+          tx_hash: 'reverted-on-chain',
+        });
+      }
+      return jsonResponse({ error: 'unexpected' }, 500);
+    });
+    const relayHttp = new HttpClient({
+      network: 'testnet',
+      gatewayUrl: 'https://gateway.test',
+      fetch: relayFetch as unknown as typeof fetch,
+    });
+    await expect(
+      relayHttp.post('/relay/delegate?wait=true', { signed_delegate: 'x' })
+    ).rejects.toBeInstanceOf(RelayExecutionError);
+    delegateAttempts = 0;
+    const exhausted = new DmModule(relayHttp, () =>
+      fullAccessSession(accountId)
     );
     const paid = await exhausted.registerDevice({
       accountId,
@@ -615,6 +661,16 @@ describe('DM v1 device registration', () => {
     expect(delegateAttempts).toBe(1);
     expect(paid.path).toBe('wallet');
     expect(paid.relay.txHash).toBe('wallet-fallback');
+    const chainFailureDeposit = walletStorageDepositYocto({
+      storageBytes: paid.storageBytes,
+      remainingAllowanceBytes: 0,
+      byteCostYocto: ZERO_BALANCE_QUOTE.byteCostYocto,
+      balanceYocto: 0n,
+    }).toString();
+    const lastCall = signer.mock.calls.at(-1)?.[0] as {
+      actions: Array<{ deposit: string }>;
+    };
+    expect(lastCall.actions[0]?.deposit).toBe(chainFailureDeposit);
   });
 
   it('rejects a forged account signature and a key that is not FullAccess', async () => {
@@ -637,6 +693,7 @@ describe('DM v1 device registration', () => {
       () => undefined,
       {
         fullAccessVerifier: async () => 'FunctionCall',
+        rpcFetch: rpcRecordFetch(record),
       }
     );
     await expect(
@@ -658,7 +715,10 @@ describe('DM v1 device registration', () => {
       () => null,
       () => undefined,
       () => undefined,
-      { fullAccessVerifier: async () => 'missing' }
+      {
+        fullAccessVerifier: async () => 'missing',
+        rpcFetch: rpcRecordFetch(forgedRecord),
+      }
     );
     await expect(missing.getDevice(accountId, device.id)).rejects.toMatchObject(
       {
@@ -690,6 +750,7 @@ describe('DM v1 device registration', () => {
           lookups += 1;
           return 'FullAccess';
         },
+        rpcFetch: rpcRecordFetch(tampered),
       }
     );
     await expect(local.getDevice(accountId, device.id)).rejects.toMatchObject({
@@ -730,41 +791,48 @@ describe('DM v1 device registration', () => {
       acks: [],
     };
     const { HttpClient } = await import('../../internal/http.js');
-    const httpFor = (value: unknown) =>
+    const httpFor = () =>
       new HttpClient({
         network: 'testnet',
         gatewayUrl: 'https://gateway.test',
-        fetch: vi.fn(async () =>
-          jsonResponse({ value, deleted: false })
-        ) as unknown as typeof fetch,
+        fetch: vi.fn() as unknown as typeof fetch,
       });
     const opened = new DmModule(
-      httpFor(record),
+      httpFor(),
       () => null,
       () => undefined,
       () => undefined,
-      { fullAccessVerifier: async () => 'FullAccess' }
+      {
+        fullAccessVerifier: async () => 'FullAccess',
+        rpcFetch: rpcRecordFetch(record),
+      }
     );
     await expect(opened.openText(message, bob)).resolves.toBe('hello');
 
     const other = await signedRecord('alice.testnet', bob, wallet);
     const mismatched = new DmModule(
-      httpFor(other),
+      httpFor(),
       () => null,
       () => undefined,
       () => undefined,
-      { fullAccessVerifier: async () => 'FullAccess' }
+      {
+        fullAccessVerifier: async () => 'FullAccess',
+        rpcFetch: rpcRecordFetch(other),
+      }
     );
     await expect(mismatched.openText(message, bob)).rejects.toMatchObject({
       code: 'DEVICE_RECORD_INVALID',
     });
 
     const notFullAccess = new DmModule(
-      httpFor(record),
+      httpFor(),
       () => null,
       () => undefined,
       () => undefined,
-      { fullAccessVerifier: async () => 'FunctionCall' }
+      {
+        fullAccessVerifier: async () => 'FunctionCall',
+        rpcFetch: rpcRecordFetch(record),
+      }
     );
     await expect(notFullAccess.open(message, bob)).rejects.toMatchObject({
       code: 'KEY_NOT_FULL_ACCESS',
@@ -800,6 +868,31 @@ describe('DM v1 device registration', () => {
       })
     ).rejects.toThrow(/allowance/i);
     expect(signer).not.toHaveBeenCalled();
+  });
+
+  it('reads the next RPC url when the first one fails', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const record = await signedRecord(accountId, device, wallet);
+    const seen: string[] = [];
+    const loaded = await loadVerifiedDmDevice({
+      accountId,
+      deviceId: device.id,
+      network: 'testnet',
+      rpcUrls: ['https://first.invalid', 'https://second.example'],
+      verifier: async () => 'FullAccess',
+      fetchImpl: (async (url: string) => {
+        seen.push(String(url));
+        if (String(url).includes('first.invalid')) {
+          throw new Error('rpc down');
+        }
+        return rpcRecordFetch(record)(url);
+      }) as typeof fetch,
+    });
+    expect(loaded.device_id).toBe(device.id);
+    expect(seen[0]).toContain('first.invalid');
+    expect(seen.some((url) => url.includes('second.example'))).toBe(true);
   });
 
   it('refuses to register when neither delegate nor wallet signing is available', async () => {

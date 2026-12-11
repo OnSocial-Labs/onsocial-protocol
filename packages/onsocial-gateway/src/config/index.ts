@@ -195,6 +195,14 @@ export const config = {
 
   // NEAR
   nearNetwork: process.env.NEAR_NETWORK || 'testnet',
+  /**
+   * Public NEAR RPCs for DM device checks. Comma-separated
+   * `DM_NEAR_RPC_URLS` replaces the defaults. The first URL is tried first.
+   */
+  dmNearRpcUrls: (process.env.DM_NEAR_RPC_URLS ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0),
   nearRpcUrl: resolveNearRpcUrl(
     (process.env.NEAR_NETWORK || 'testnet') as Network,
     {

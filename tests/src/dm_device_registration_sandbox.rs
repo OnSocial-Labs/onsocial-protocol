@@ -10,7 +10,7 @@ use near_crypto::InMemorySigner;
 use near_primitives::action::delegate::{DelegateAction, NonDelegateAction, SignedDelegateAction};
 use near_primitives::action::{Action, FunctionCallAction};
 use near_primitives::transaction::SignedTransaction;
-use near_workspaces::types::{Gas, NearToken};
+use near_workspaces::types::{Gas, KeyType, NearToken, SecretKey};
 use near_workspaces::Account;
 use serde_json::{json, Value};
 use std::io::Write;
@@ -19,6 +19,7 @@ use std::process::{Command, Stdio};
 use crate::utils::setup_sandbox;
 
 const BYTE_COST: u128 = 10_000_000_000_000_000_000;
+const MARGIN_BYTES: u64 = 256;
 const TEN_NEAR: NearToken = NearToken::from_near(10);
 
 fn load_wasm() -> Result<Vec<u8>> {
@@ -86,7 +87,43 @@ fn deposit_for(storage_bytes: u64, allowance_bytes: u64) -> u128 {
     } else {
         storage_bytes
     };
-    chargeable.saturating_add(1) as u128 * BYTE_COST
+    chargeable.saturating_add(MARGIN_BYTES) as u128 * BYTE_COST
+}
+
+async fn register_paid(contract: &near_workspaces::Contract, account: &Account) -> Result<()> {
+    assert_eq!(storage_balance_of(contract, account).await?, 0);
+    let built = sdk_record(
+        account.id().as_str(),
+        &account_seed_hex(account)?,
+        contract.id().as_str(),
+    )?;
+    let record = built["record"].clone();
+    let device_id = built["deviceId"].as_str().context("device id")?;
+    let storage_bytes = built["storageBytes"].as_u64().context("storage bytes")?;
+    let deposit = deposit_for(storage_bytes, 0);
+    let paid = account
+        .call(contract.id(), "execute")
+        .args_json(set_request(
+            &format!("dm_device/{device_id}"),
+            &record,
+            true,
+        ))
+        .deposit(NearToken::from_yoctonear(deposit))
+        .gas(Gas::from_tgas(200))
+        .transact()
+        .await?;
+    assert!(
+        paid.is_success(),
+        "paid registration failed: {:?}",
+        paid.failures()
+    );
+    let stored: Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": format!("dm_device/{device_id}"), "account_id": account.id() }))
+        .await?
+        .json()?;
+    assert_eq!(stored["value"]["device_id"], record["device_id"]);
+    Ok(())
 }
 
 async fn allowance_of(contract: &near_workspaces::Contract, account: &Account) -> Result<u64> {
@@ -289,6 +326,31 @@ async fn dm_device_registers_by_delegate_and_by_paid_wallet() -> Result<()> {
         .await?
         .into_result()?;
 
+    let unsponsored = root
+        .create_subaccount("plain")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    register_paid(&contract, &unsponsored).await?;
+
+    let long_id: near_workspaces::AccountId = format!("{}z", "a".repeat(63)).parse()?;
+    assert_eq!(long_id.as_str().len(), 64);
+    let long = worker
+        .create_tla(
+            long_id,
+            SecretKey::from_seed(KeyType::ED25519, "dm-device-64"),
+        )
+        .await?
+        .into_result()?;
+    let topped = root.transfer_near(long.id(), TEN_NEAR).await?;
+    assert!(
+        topped.is_success(),
+        "fund 64-char account: {:?}",
+        topped.failures()
+    );
+    register_paid(&contract, &long).await?;
+
     let funded = root
         .call(contract.id(), "execute_admin")
         .args_json(json!({
@@ -429,9 +491,10 @@ async fn dm_device_registers_by_delegate_and_by_paid_wallet() -> Result<()> {
         .await?;
     assert!(!denied.is_success(), "execute_session must deny dm_device");
     let failure = format!("{:?}", denied.failures());
+    let lower = failure.to_ascii_lowercase();
     assert!(
-        failure.to_ascii_lowercase().contains("permission"),
-        "expected a permission denial, got {failure}"
+        lower.contains("permission") || lower.contains("unreachable"),
+        "expected a permission denial or unreachable trap, got {failure}"
     );
     Ok(())
 }

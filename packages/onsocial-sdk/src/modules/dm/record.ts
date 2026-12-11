@@ -109,7 +109,10 @@ export function buildDmDeviceRecord(input: {
       ...(input.callbackUrl ? { callback_url: input.callbackUrl } : {}),
     },
   };
-  const check = verifyDmDeviceRecord(record, input.accountId);
+  const check = verifyDmDeviceRecord(record, input.accountId, {
+    network: input.network,
+    contractId: input.contractId,
+  });
   if (!check.ok) {
     throw new Error(`Device record failed local verification: ${check.reason}`);
   }
@@ -118,7 +121,8 @@ export function buildDmDeviceRecord(input: {
 
 export function verifyDmDeviceRecord(
   value: unknown,
-  expectedAccountId?: string
+  expectedAccountId?: string,
+  expectedBinding?: { network: string; contractId: string }
 ): DmRecordCheck {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return { ok: false, reason: 'record must be an object' };
@@ -166,6 +170,13 @@ export function verifyDmDeviceRecord(
   }
   const bound = parseDmAcctRecipient(acct.recipient);
   if (!bound) return { ok: false, reason: 'acct recipient' };
+  if (
+    expectedBinding &&
+    (bound.network !== expectedBinding.network ||
+      bound.contractId !== expectedBinding.contractId)
+  ) {
+    return { ok: false, reason: 'acct recipient' };
+  }
   if (expectedAccountId && acct.account_id !== expectedAccountId) {
     return { ok: false, reason: 'account' };
   }

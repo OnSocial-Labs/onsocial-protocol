@@ -6,7 +6,7 @@ import {
   type Session,
 } from '../../advanced/session.js';
 import { resolveContractId } from '../../internal/contracts.js';
-import { OnSocialError, type HttpClient } from '../../internal/http.js';
+import { RelayExecutionError, type HttpClient } from '../../internal/http.js';
 import {
   signAndRelay,
   type BroadcastGetter,
@@ -20,7 +20,7 @@ import type {
 } from '../../types.js';
 import { base64ToBytes, bytesToBase64 } from './bytes.js';
 import {
-  assertFullAccessKey,
+  loadVerifiedDmDevice,
   readStorageQuote,
   walletStorageDepositYocto,
   type FullAccessVerifier,
@@ -55,7 +55,6 @@ import {
   chooseDeviceRegistrationPath,
   dmDeviceStorageBytes,
   fullAccessExecuteDelegateAvailable,
-  verifyDmDeviceRecord,
   type DmDeviceRecord,
   type DmRegistrationPath,
 } from './record.js';
@@ -79,18 +78,15 @@ import {
 
 export { DmRegistrationError } from './errors.js';
 
-const WALLET_FALLBACK_CODES = new Set([
-  'ALLOWANCE_EXHAUSTED',
-  'STORAGE_ALLOWANCE_EXHAUSTED',
-  'INSUFFICIENT_STORAGE',
-  'STORAGE_BALANCE',
-]);
-
 export interface DmModuleOptions {
   /** Replaces the independent `view_access_key` read. Tests inject this. */
   fullAccessVerifier?: FullAccessVerifier;
   /** Replaces the independent storage-balance read. Tests inject this. */
   storageQuote?: StorageQuote;
+  /** Replaces `fetch` for the public NEAR RPC. Tests inject this. */
+  rpcFetch?: typeof fetch;
+  /** Primary URL plus fallbacks. Defaults to the public list for the network. */
+  rpcUrls?: readonly string[];
 }
 
 export interface DmAcctSignerInput {
@@ -188,11 +184,9 @@ export interface DmMediaDownload {
 }
 
 function shouldFallbackDeviceRegistration(error: unknown): boolean {
-  if (error instanceof NeedsWalletConfirmationError) return true;
   return (
-    error instanceof OnSocialError &&
-    error.code != null &&
-    WALLET_FALLBACK_CODES.has(error.code)
+    error instanceof NeedsWalletConfirmationError ||
+    error instanceof RelayExecutionError
   );
 }
 
@@ -293,7 +287,7 @@ export class DmModule {
       },
     });
     const storageBytes = dmDeviceStorageBytes(accountId, record);
-    const allowanceBytes =
+    let allowanceBytes =
       input.allowanceBytes ?? (await this.readAllowanceBytes(accountId));
     const action = buildCoreSetAction({
       [dmDevicePath(record.device_id)]: record,
@@ -323,6 +317,18 @@ export class DmModule {
         };
       } catch (error) {
         if (!shouldFallbackDeviceRegistration(error)) throw error;
+        if (error instanceof RelayExecutionError) {
+          // The sponsored write was rejected on chain. Do not trust the
+          // earlier allowance estimate, and re-read prepaid storage when
+          // the caller did not supply a quote.
+          allowanceBytes = 0;
+          if (!input.storageQuote && !this.options.storageQuote) {
+            input.storageQuote = await readStorageQuote({
+              accountId,
+              network: this.http.network,
+            });
+          }
+        }
       }
     }
 
@@ -351,31 +357,25 @@ export class DmModule {
     accountId: string,
     deviceId: string
   ): Promise<DmDeviceRecord | null> {
-    const params = new URLSearchParams({
-      key: dmDevicePath(deviceId),
-      accountId,
-    });
-    const entry = await this.http.get<{
-      value?: unknown;
-      deleted?: boolean;
-    }>(`/data/get-one?${params}`);
-    if (!entry || entry.deleted || entry.value == null) return null;
-    const value =
-      typeof entry.value === 'string' ? JSON.parse(entry.value) : entry.value;
-    const check = verifyDmDeviceRecord(value, accountId);
-    if (!check.ok || check.record.device_id !== deviceId.trim().toLowerCase()) {
-      throw new DmRegistrationError(
-        `On-chain device record failed verification: ${check.ok ? 'device_id' : check.reason}`,
-        'DEVICE_RECORD_INVALID'
-      );
+    try {
+      return await loadVerifiedDmDevice({
+        accountId,
+        deviceId: deviceId.trim().toLowerCase(),
+        network: this.http.network,
+        contractId: resolveContractId(this.http.network, 'core'),
+        verifier: this.options.fullAccessVerifier,
+        fetchImpl: this.options.rpcFetch,
+        rpcUrls: this.options.rpcUrls,
+      });
+    } catch (error) {
+      if (
+        error instanceof DmRegistrationError &&
+        error.code === 'DEVICE_NOT_REGISTERED'
+      ) {
+        return null;
+      }
+      throw error;
     }
-    await assertFullAccessKey({
-      accountId,
-      publicKey: check.record.acct_sig.public_key,
-      network: this.http.network,
-      verifier: this.options.fullAccessVerifier,
-    });
-    return check.record;
   }
 
   async send(input: {

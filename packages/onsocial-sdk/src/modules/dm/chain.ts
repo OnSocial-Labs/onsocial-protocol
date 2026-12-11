@@ -16,6 +16,7 @@ export type AccessKeyPermission = 'FullAccess' | 'FunctionCall' | 'missing';
 
 export interface FullAccessQuery {
   rpcUrl: string;
+  rpcUrls?: readonly string[];
   accountId: string;
   publicKey: string;
 }
@@ -32,9 +33,25 @@ export interface StorageQuote {
 }
 
 export function independentNearRpcUrl(network: Network): string {
+  return defaultDmRpcUrls(network)[0];
+}
+
+/** Public RPCs tried in order. `DM_NEAR_RPC_URLS` replaces this list. */
+export function defaultDmRpcUrls(network: Network): readonly string[] {
   return network === 'mainnet'
-    ? 'https://rpc.mainnet.near.org'
-    : 'https://rpc.testnet.near.org';
+    ? ['https://rpc.mainnet.near.org', 'https://free.rpc.fastnear.com']
+    : ['https://rpc.testnet.near.org', 'https://test.rpc.fastnear.com'];
+}
+
+export function parseDmRpcUrls(
+  value: string | undefined,
+  network: Network
+): string[] {
+  const listed = (value ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  return listed.length > 0 ? listed : [...defaultDmRpcUrls(network)];
 }
 
 export function dmCoreContractId(network: Network): string {
@@ -47,10 +64,13 @@ export function dmCoreContractId(network: Network): string {
  * Core applies the onboarding allowance only when the whole write fits.
  * A remainder smaller than the record does not reduce the cost, so the
  * attached amount is `storageBytes * storage_byte_cost` once the allowance
- * is exhausted. One extra byte of margin keeps a 0-balance account off the
- * exact cost. `refund_unused_deposit` returns anything the contract does
- * not keep, including that margin and any prepaid balance.
+ * is exhausted. 256 extra bytes cover key and trie overhead the byte
+ * estimate can miss. `refund_unused_deposit` returns anything the contract
+ * does not keep, including that margin and any prepaid balance.
  */
+
+/** Extra bytes attached on the user-paid path and refunded if unused. */
+export const DM_STORAGE_DEPOSIT_MARGIN_BYTES = 256;
 export function walletStorageDepositYocto(input: {
   storageBytes: number;
   remainingAllowanceBytes: number;
@@ -67,17 +87,224 @@ export function walletStorageDepositYocto(input: {
   const bytes = Math.max(0, Math.ceil(input.storageBytes));
   const allowance = Math.max(0, input.remainingAllowanceBytes);
   const chargeable = allowance >= bytes ? 0 : bytes;
-  const margin = input.marginBytes ?? 1;
+  const margin = input.marginBytes ?? DM_STORAGE_DEPOSIT_MARGIN_BYTES;
   return (BigInt(chargeable) + BigInt(margin)) * input.byteCostYocto;
 }
 
 export async function queryAccessKeyPermission(
-  input: FullAccessQuery & { fetchImpl?: typeof fetch }
+  input: FullAccessQuery & {
+    fetchImpl?: typeof fetch;
+    rpcUrls?: readonly string[];
+    network?: Network;
+  }
 ): Promise<AccessKeyPermission> {
-  const fetchImpl = input.fetchImpl ?? fetch;
+  const urls = rpcUrlsFrom(input);
+  return firstRpc(urls, (rpcUrl) =>
+    queryAccessKeyAt(rpcUrl, input.fetchImpl, input)
+  );
+}
+
+export async function assertFullAccessKey(input: {
+  accountId: string;
+  publicKey: string;
+  network: Network;
+  rpcUrl?: string;
+  rpcUrls?: readonly string[];
+  verifier?: FullAccessVerifier;
+  fetchImpl?: typeof fetch;
+}): Promise<void> {
+  const parsed = parseAccountPublicKey(input.publicKey);
+  if (!parsed) {
+    throw new DmRegistrationError(
+      'Device account key is not an Ed25519 key.',
+      'KEY_NOT_FULL_ACCESS'
+    );
+  }
+  const urls = rpcUrlsFrom(input);
+  const verifier = input.verifier ?? queryAccessKeyPermission;
+  let permission: AccessKeyPermission;
+  try {
+    permission = await verifier({
+      rpcUrl: urls[0] ?? independentNearRpcUrl(input.network),
+      rpcUrls: urls,
+      accountId: input.accountId,
+      publicKey: input.publicKey,
+    });
+  } catch (error) {
+    if (error instanceof DmRegistrationError) throw error;
+    throw new DmRegistrationError(
+      'NEAR access-key verification failed.',
+      'RPC_FAILED'
+    );
+  }
+  if (permission === 'FullAccess') return;
+  throw new DmRegistrationError(
+    permission === 'FunctionCall'
+      ? 'Device account key is FunctionCall-only.'
+      : 'Device account key is not an active FullAccess key.',
+    permission === 'FunctionCall' ? 'KEY_NOT_FULL_ACCESS' : 'KEY_MISSING'
+  );
+}
+
+export async function readStorageQuote(input: {
+  accountId: string;
+  network: Network;
+  contractId?: string;
+  rpcUrl?: string;
+  rpcUrls?: readonly string[];
+  fetchImpl?: typeof fetch;
+}): Promise<StorageQuote> {
+  const contractId = input.contractId ?? dmCoreContractId(input.network);
+  const value = await callFunction({
+    rpcUrls: rpcUrlsFrom(input),
+    contractId,
+    methodName: 'get_storage_balance',
+    args: { account_id: input.accountId },
+    fetchImpl: input.fetchImpl,
+  });
+  return {
+    byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
+    balanceYocto: parseStorageBalance(value),
+  };
+}
+
+/** Read `dm_device/<id>` from core and require a FullAccess account signature. */
+export async function loadVerifiedDmDevice(input: {
+  accountId: string;
+  deviceId: string;
+  network: Network;
+  contractId?: string;
+  rpcUrl?: string;
+  rpcUrls?: readonly string[];
+  fetchImpl?: typeof fetch;
+  verifier?: FullAccessVerifier;
+}): Promise<DmDeviceRecord> {
+  const contractId = input.contractId ?? dmCoreContractId(input.network);
+  const urls = rpcUrlsFrom(input);
+  const entry = await callFunction({
+    rpcUrls: urls,
+    contractId,
+    methodName: 'get_one',
+    args: {
+      key: dmDevicePath(input.deviceId),
+      account_id: input.accountId,
+    },
+    fetchImpl: input.fetchImpl,
+  });
+  const record = recordFromEntry(
+    entry,
+    input.accountId,
+    input.deviceId,
+    input.network,
+    contractId
+  );
+  await assertFullAccessKey({
+    accountId: input.accountId,
+    publicKey: record.acct_sig.public_key,
+    network: input.network,
+    rpcUrls: urls,
+    verifier: input.verifier,
+    fetchImpl: input.fetchImpl,
+  });
+  return record;
+}
+
+function recordFromEntry(
+  entry: unknown,
+  accountId: string,
+  deviceId: string,
+  network: Network,
+  contractId: string
+): DmDeviceRecord {
+  if (!entry || typeof entry !== 'object') {
+    throw new DmRegistrationError(
+      'Device is not registered.',
+      'DEVICE_NOT_REGISTERED'
+    );
+  }
+  const view = entry as { value?: unknown; deleted?: boolean };
+  if (view.deleted || view.value == null) {
+    throw new DmRegistrationError(
+      'Device is not registered.',
+      'DEVICE_NOT_REGISTERED'
+    );
+  }
+  const value =
+    typeof view.value === 'string' ? parseJson(view.value) : view.value;
+  const check = verifyDmDeviceRecord(value, accountId, {
+    network,
+    contractId,
+  });
+  if (!check.ok || check.record.device_id !== deviceId) {
+    throw new DmRegistrationError(
+      'On-chain device record failed verification.',
+      'DEVICE_RECORD_INVALID'
+    );
+  }
+  return check.record;
+}
+
+function parseStorageBalance(value: unknown): bigint {
+  if (value == null) return 0n;
+  if (typeof value !== 'object') {
+    throw new DmRegistrationError(
+      'Storage balance could not be read.',
+      'RPC_FAILED'
+    );
+  }
+  const balance = (value as { balance?: unknown }).balance;
+  if (typeof balance === 'string' && /^\d+$/.test(balance)) {
+    return BigInt(balance);
+  }
+  throw new DmRegistrationError(
+    'Storage balance could not be read.',
+    'RPC_FAILED'
+  );
+}
+
+interface RpcBody {
+  error?: unknown;
+  result?: { permission?: unknown; result?: number[] };
+}
+
+function rpcUrlsFrom(input: {
+  network?: Network;
+  rpcUrl?: string;
+  rpcUrls?: readonly string[];
+}): string[] {
+  if (input.rpcUrls && input.rpcUrls.length > 0) return [...input.rpcUrls];
+  if (input.rpcUrl) return [input.rpcUrl];
+  return [...defaultDmRpcUrls(input.network ?? 'testnet')];
+}
+
+async function firstRpc<T>(
+  urls: readonly string[],
+  run: (rpcUrl: string) => Promise<T>
+): Promise<T> {
+  let last: unknown;
+  for (const url of urls) {
+    try {
+      return await run(url);
+    } catch (error) {
+      if (error instanceof DmRegistrationError && error.code !== 'RPC_FAILED') {
+        throw error;
+      }
+      last = error;
+    }
+  }
+  if (last instanceof DmRegistrationError) throw last;
+  throw new DmRegistrationError('NEAR RPC failed.', 'RPC_FAILED');
+}
+
+async function queryAccessKeyAt(
+  rpcUrl: string,
+  fetchImpl: typeof fetch | undefined,
+  input: FullAccessQuery
+): Promise<AccessKeyPermission> {
+  const fetchCall = fetchImpl ?? fetch;
   let body: RpcBody;
   try {
-    const response = await fetchImpl(input.rpcUrl, {
+    const response = await fetchCall(rpcUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -133,166 +360,31 @@ export async function queryAccessKeyPermission(
   );
 }
 
-export async function assertFullAccessKey(input: {
-  accountId: string;
-  publicKey: string;
-  network: Network;
-  rpcUrl?: string;
-  verifier?: FullAccessVerifier;
-  fetchImpl?: typeof fetch;
-}): Promise<void> {
-  const parsed = parseAccountPublicKey(input.publicKey);
-  if (!parsed) {
-    throw new DmRegistrationError(
-      'Device account key is not an Ed25519 key.',
-      'KEY_NOT_FULL_ACCESS'
-    );
-  }
-  const rpcUrl = input.rpcUrl ?? independentNearRpcUrl(input.network);
-  const verifier = input.verifier ?? queryAccessKeyPermission;
-  let permission: AccessKeyPermission;
-  try {
-    permission = await verifier({
-      rpcUrl,
-      accountId: input.accountId,
-      publicKey: input.publicKey,
-    });
-  } catch (error) {
-    if (error instanceof DmRegistrationError) throw error;
-    throw new DmRegistrationError(
-      'NEAR access-key verification failed.',
-      'RPC_FAILED'
-    );
-  }
-  if (permission === 'FullAccess') return;
-  throw new DmRegistrationError(
-    permission === 'FunctionCall'
-      ? 'Device account key is FunctionCall-only.'
-      : 'Device account key is not an active FullAccess key.',
-    permission === 'FunctionCall' ? 'KEY_NOT_FULL_ACCESS' : 'KEY_MISSING'
-  );
-}
-
-export async function readStorageQuote(input: {
-  accountId: string;
-  network: Network;
-  contractId?: string;
-  rpcUrl?: string;
-  fetchImpl?: typeof fetch;
-}): Promise<StorageQuote> {
-  const rpcUrl = input.rpcUrl ?? independentNearRpcUrl(input.network);
-  const contractId = input.contractId ?? dmCoreContractId(input.network);
-  const value = await callFunction({
-    rpcUrl,
-    contractId,
-    methodName: 'get_storage_balance',
-    args: { account_id: input.accountId },
-    fetchImpl: input.fetchImpl,
-  });
-  return {
-    byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
-    balanceYocto: parseStorageBalance(value),
-  };
-}
-
-/** Read `dm_device/<id>` from core and require a FullAccess account signature. */
-export async function loadVerifiedDmDevice(input: {
-  accountId: string;
-  deviceId: string;
-  network: Network;
-  contractId?: string;
-  rpcUrl?: string;
-  fetchImpl?: typeof fetch;
-  verifier?: FullAccessVerifier;
-}): Promise<DmDeviceRecord> {
-  const contractId = input.contractId ?? dmCoreContractId(input.network);
-  const rpcUrl = input.rpcUrl ?? independentNearRpcUrl(input.network);
-  const entry = await callFunction({
-    rpcUrl,
-    contractId,
-    methodName: 'get_one',
-    args: {
-      key: dmDevicePath(input.deviceId),
-      account_id: input.accountId,
-    },
-    fetchImpl: input.fetchImpl,
-  });
-  const record = recordFromEntry(entry, input.accountId, input.deviceId);
-  await assertFullAccessKey({
-    accountId: input.accountId,
-    publicKey: record.acct_sig.public_key,
-    network: input.network,
-    rpcUrl,
-    verifier: input.verifier,
-    fetchImpl: input.fetchImpl,
-  });
-  return record;
-}
-
-function recordFromEntry(
-  entry: unknown,
-  accountId: string,
-  deviceId: string
-): DmDeviceRecord {
-  if (!entry || typeof entry !== 'object') {
-    throw new DmRegistrationError(
-      'Device is not registered.',
-      'DEVICE_NOT_REGISTERED'
-    );
-  }
-  const view = entry as { value?: unknown; deleted?: boolean };
-  if (view.deleted || view.value == null) {
-    throw new DmRegistrationError(
-      'Device is not registered.',
-      'DEVICE_NOT_REGISTERED'
-    );
-  }
-  const value =
-    typeof view.value === 'string' ? parseJson(view.value) : view.value;
-  const check = verifyDmDeviceRecord(value, accountId);
-  if (!check.ok || check.record.device_id !== deviceId) {
-    throw new DmRegistrationError(
-      'On-chain device record failed verification.',
-      'DEVICE_RECORD_INVALID'
-    );
-  }
-  return check.record;
-}
-
-function parseStorageBalance(value: unknown): bigint {
-  if (value == null) return 0n;
-  if (typeof value !== 'object') {
-    throw new DmRegistrationError(
-      'Storage balance could not be read.',
-      'RPC_FAILED'
-    );
-  }
-  const balance = (value as { balance?: unknown }).balance;
-  if (typeof balance === 'string' && /^\d+$/.test(balance)) {
-    return BigInt(balance);
-  }
-  throw new DmRegistrationError(
-    'Storage balance could not be read.',
-    'RPC_FAILED'
-  );
-}
-
-interface RpcBody {
-  error?: unknown;
-  result?: { permission?: unknown; result?: number[] };
-}
-
 async function callFunction(input: {
-  rpcUrl: string;
+  rpcUrls: readonly string[];
   contractId: string;
   methodName: string;
   args: Record<string, unknown>;
   fetchImpl?: typeof fetch;
 }): Promise<unknown> {
-  const fetchImpl = input.fetchImpl ?? fetch;
+  return firstRpc(input.rpcUrls, (rpcUrl) =>
+    callFunctionAt(rpcUrl, input.fetchImpl, input)
+  );
+}
+
+async function callFunctionAt(
+  rpcUrl: string,
+  fetchImpl: typeof fetch | undefined,
+  input: {
+    contractId: string;
+    methodName: string;
+    args: Record<string, unknown>;
+  }
+): Promise<unknown> {
+  const fetchCall = fetchImpl ?? fetch;
   let body: RpcBody;
   try {
-    const response = await fetchImpl(input.rpcUrl, {
+    const response = await fetchCall(rpcUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
