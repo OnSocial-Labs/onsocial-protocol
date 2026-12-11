@@ -34,6 +34,12 @@ const TABLES_BY_MIGRATION: Record<string, string[]> = {
   '014_developer_app_listing.sql': ['developer_apps'],
   '016_billing_invoices.sql': ['developer_invoices'],
   '017_invoice_hardening.sql': ['developer_invoices'],
+  '023_dm_v1.sql': [
+    'dm_v1.dm_messages',
+    'dm_v1.dm_wraps',
+    'dm_v1.dm_device_acks',
+    'dm_v1.dm_media',
+  ],
 };
 
 function requireDatabaseUrl(): string {
@@ -75,9 +81,10 @@ async function tableExists(
   client: Client,
   tableName: string
 ): Promise<boolean> {
+  const qualified = tableName.includes('.') ? tableName : `public.${tableName}`;
   const result = await client.query<{ reg: string | null }>(
     `SELECT to_regclass($1) AS reg`,
-    [`public.${tableName}`]
+    [qualified]
   );
   return result.rows[0]?.reg !== null;
 }

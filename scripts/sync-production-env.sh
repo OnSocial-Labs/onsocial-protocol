@@ -238,6 +238,32 @@ apply_network_config() {
   if [ "$NETWORK" = "testnet" ]; then
     env_upsert "DAO_PROPOSAL_FLEET_BACKFILL" "1"
   fi
+
+  # Access keys stay pass-through. Testnet gets the known object-storage
+  # location. Mainnet does not receive those testnet defaults.
+  pass_through_env DM_MEDIA_S3_ACCESS_KEY_ID
+  pass_through_env DM_MEDIA_S3_SECRET_ACCESS_KEY
+  if [ "$NETWORK" = "testnet" ]; then
+    env_upsert "DM_MEDIA_S3_BUCKET" "onsocial-dm-media-testnet"
+    env_upsert "DM_MEDIA_S3_ENDPOINT" "https://nbg1.your-objectstorage.com"
+    env_upsert "DM_MEDIA_S3_REGION" "nbg1"
+  else
+    pass_through_env DM_MEDIA_S3_BUCKET
+    pass_through_env DM_MEDIA_S3_ENDPOINT
+    pass_through_env DM_MEDIA_S3_REGION
+  fi
+}
+
+pass_through_env() {
+  local key="$1"
+  local value="${!key:-}"
+  if [ -n "$value" ]; then
+    env_upsert "$key" "$value"
+    return 0
+  fi
+  if [ -z "$(env_read_value "$key")" ]; then
+    env_upsert "$key" ""
+  fi
 }
 
 while [ $# -gt 0 ]; do

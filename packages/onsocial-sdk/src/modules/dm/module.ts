@@ -1,0 +1,693 @@
+// DM v1 client: device registration, text mailbox, and acks.
+
+import { buildCoreSetAction } from '../../advanced/actions.js';
+import {
+  NeedsWalletConfirmationError,
+  type Session,
+} from '../../advanced/session.js';
+import { resolveContractId } from '../../internal/contracts.js';
+import { RelayExecutionError, type HttpClient } from '../../internal/http.js';
+import {
+  signAndRelay,
+  type BroadcastGetter,
+  type SessionGetter,
+} from '../../internal/session-bridge.js';
+import type {
+  BroadcastTarget,
+  PlatformAllowanceInfo,
+  RelayResponse,
+  WalletBroadcastSigner,
+} from '../../types.js';
+import { base64ToBytes, bytesToBase64 } from './bytes.js';
+import {
+  loadVerifiedDmDevice,
+  readStorageQuote,
+  walletStorageDepositYocto,
+  type FullAccessVerifier,
+  type StorageQuote,
+} from './chain.js';
+import { signEd25519 } from './crypto.js';
+import type { DmDeviceKeys } from './crypto.js';
+import {
+  DM_DEVICE_ID_HEADER,
+  DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
+  DM_DEVICE_SIG_HEADER,
+  DM_DEVICE_TS_HEADER,
+  DM_MEDIA_NONCE_HEADER,
+  DM_MEDIA_SHA_HEADER,
+  DM_MEDIA_TYPE_HEADER,
+  DM_V1_ACK_DOMAIN,
+  DM_V1_PAGE_DEFAULT,
+  NEP413_NONCE_BYTES,
+  bytesToHex,
+  canonicalAckBytes,
+  canonicalAcctMessage,
+  canonicalDeviceAuthBytes,
+  dmAcctRecipient,
+  dmBodySha256,
+  dmDevicePath,
+  randomMessageId,
+} from './domain.js';
+import { DmRegistrationError } from './errors.js';
+import {
+  allowanceBytesForDeviceRecord,
+  buildDmDeviceRecord,
+  chooseDeviceRegistrationPath,
+  dmDeviceStorageBytes,
+  fullAccessExecuteDelegateAvailable,
+  type DmDeviceRecord,
+  type DmRegistrationPath,
+} from './record.js';
+import {
+  assertDmMediaContentType,
+  dmMediaAuthBody,
+  mediaCiphertextSha256,
+  mediaNonceBase64,
+  mediaNonceBytes,
+  openDmMedia,
+  sealDmMedia,
+} from './media.js';
+import {
+  openDmMessage,
+  openDmText,
+  sealDmMessage,
+  type DmCipherEnvelope,
+  type DmPublicDevice,
+  type DmWrapWire,
+} from './seal.js';
+
+export { DmRegistrationError } from './errors.js';
+
+export interface DmModuleOptions {
+  /** Replaces the independent `view_access_key` read. Tests inject this. */
+  fullAccessVerifier?: FullAccessVerifier;
+  /** Replaces the independent storage-balance read. Tests inject this. */
+  storageQuote?: StorageQuote;
+  /** Replaces `fetch` for the public NEAR RPC. Tests inject this. */
+  rpcFetch?: typeof fetch;
+  /** Primary URL plus fallbacks. Defaults to the public list for the network. */
+  rpcUrls?: readonly string[];
+}
+
+export interface DmAcctSignerInput {
+  message: string;
+  recipient: string;
+  nonce: Uint8Array;
+  callbackUrl?: string;
+}
+
+export interface DmAcctSignature {
+  /** Base64 Ed25519 signature over the NEP-413 hash. */
+  signature: string;
+  /** `ed25519:<base58>` wallet public key. */
+  publicKey: string;
+}
+
+export interface RegisterDmDeviceInput {
+  accountId: string;
+  device: DmDeviceKeys;
+  signAcct: (input: DmAcctSignerInput) => Promise<DmAcctSignature>;
+  /** Skip the allowance read and use this remaining-byte figure. */
+  allowanceBytes?: number;
+  /** Skip the independent storage-balance read on the wallet path. */
+  storageQuote?: StorageQuote;
+  /** NEP-413 callback URL included in the account-signature hash. */
+  callbackUrl?: string;
+  walletSigner?: WalletBroadcastSigner;
+}
+
+export interface DmDeviceRegistrationResult {
+  path: DmRegistrationPath;
+  relay: RelayResponse;
+  record: DmDeviceRecord;
+  storageBytes: number;
+  allowanceBytes: number;
+}
+
+export type DmMailboxWrap = DmWrapWire;
+
+export interface DmMailboxAck {
+  accountId: string;
+  deviceId: string;
+  ackedAt: string;
+  signature: string;
+  signatureDomain: string;
+}
+
+export interface DmMailboxMessage {
+  id: string;
+  conversationId: string;
+  senderAccountId: string;
+  recipientAccountId: string;
+  senderDeviceId: string;
+  createdAt: string;
+  ciphertext: string;
+  nonce: string;
+  signature: string;
+  signatureDomain: string;
+  wrapHashes: string[];
+  wrap: DmMailboxWrap;
+  acks: DmMailboxAck[];
+}
+
+export interface DmMailboxPage {
+  messages: DmMailboxMessage[];
+  nextCursor: string | null;
+}
+
+export interface DmSendResult {
+  message: { id: string; createdAt: string; conversationId: string };
+  envelope: DmCipherEnvelope;
+}
+
+export interface DmMediaRecord {
+  id: string;
+  contentType: string;
+  byteLength: number;
+  sha256: string;
+  nonce: string;
+  createdAt: string;
+}
+
+export interface DmMediaUploadResult {
+  media: DmMediaRecord;
+  key: Uint8Array;
+  nonce: Uint8Array;
+}
+
+export interface DmMediaDownload {
+  id: string;
+  contentType: string;
+  nonce: Uint8Array;
+  sha256: string;
+  ciphertext: Uint8Array;
+}
+
+function shouldFallbackDeviceRegistration(error: unknown): boolean {
+  return (
+    error instanceof NeedsWalletConfirmationError ||
+    error instanceof RelayExecutionError
+  );
+}
+
+function randomNonce(): Uint8Array {
+  const nonce = new Uint8Array(NEP413_NONCE_BYTES);
+  crypto.getRandomValues(nonce);
+  return nonce;
+}
+
+export function dmDeviceAuthHeaders(input: {
+  accountId: string;
+  device: DmDeviceKeys;
+  method: string;
+  path: string;
+  body?: unknown;
+  nowMs?: number;
+}): Record<string, string> {
+  const timestampMs = input.nowMs ?? Date.now();
+  const method = input.method.toUpperCase();
+  const bodySha256 =
+    method === 'GET' || method === 'HEAD'
+      ? dmBodySha256(undefined)
+      : dmBodySha256(input.body);
+  const message = canonicalDeviceAuthBytes({
+    accountId: input.accountId,
+    deviceId: input.device.id,
+    method,
+    path: input.path,
+    timestampMs,
+    bodySha256,
+  });
+  return {
+    [DM_DEVICE_ID_HEADER]: input.device.id,
+    [DM_DEVICE_SIG_HEADER]: bytesToBase64(
+      signEd25519(message, input.device.ed25519SecretKey)
+    ),
+    [DM_DEVICE_TS_HEADER]: String(timestampMs),
+  };
+}
+
+/**
+ * Per-device encrypted text mailbox.
+ *
+ * Device records are written on chain at `dm_device/<id>` through a
+ * 1-yoctoNEAR FullAccess NEP-366 delegate to `core.execute` while the
+ * record still fits in the platform onboarding allowance. When that
+ * allowance is exhausted or no FullAccess delegate signer is attached,
+ * registration falls back to a user-paid wallet transaction.
+ */
+export class DmModule {
+  constructor(
+    private readonly http: HttpClient,
+    private readonly getSession: SessionGetter = () => null,
+    private readonly getBroadcast: BroadcastGetter = () => undefined,
+    private readonly getWalletSigner: () =>
+      | WalletBroadcastSigner
+      | undefined = () => undefined,
+    private readonly options: DmModuleOptions = {}
+  ) {}
+
+  async registerDevice(
+    input: RegisterDmDeviceInput
+  ): Promise<DmDeviceRegistrationResult> {
+    const accountId = input.accountId.trim().toLowerCase();
+    const session = this.getSession();
+    if (session && session.accountId !== accountId) {
+      throw new DmRegistrationError(
+        'Device registration account must match the attached session.'
+      );
+    }
+    const nonce = randomNonce();
+    const contractId = resolveContractId(this.http.network, 'core');
+    const recipient = dmAcctRecipient(this.http.network, contractId);
+    const preview = canonicalAcctMessage({
+      accountId,
+      deviceId: input.device.id,
+      ed25519PublicKeyB64: bytesToBase64(input.device.ed25519PublicKey),
+      mlKemPublicKeyB64: bytesToBase64(input.device.mlKemPublicKey),
+      network: this.http.network,
+      contractId,
+    });
+    const acct = await input.signAcct({
+      message: preview,
+      recipient,
+      nonce,
+      ...(input.callbackUrl ? { callbackUrl: input.callbackUrl } : {}),
+    });
+    const record = buildDmDeviceRecord({
+      accountId,
+      network: this.http.network,
+      contractId,
+      device: input.device,
+      callbackUrl: input.callbackUrl,
+      acct: {
+        nonce,
+        publicKey: acct.publicKey,
+        signature: acct.signature,
+      },
+    });
+    const storageBytes = dmDeviceStorageBytes(accountId, record);
+    let allowanceBytes =
+      input.allowanceBytes ?? (await this.readAllowanceBytes(accountId));
+    const action = buildCoreSetAction({
+      [dmDevicePath(record.device_id)]: record,
+    });
+    const delegateAvailable = fullAccessExecuteDelegateAvailable(session);
+    const preferred = chooseDeviceRegistrationPath({
+      storageBytes,
+      allowanceBytes,
+      delegateAvailable,
+    });
+    const walletSigner = this.resolveWalletSigner(input.walletSigner);
+
+    if (preferred === 'delegate' && session) {
+      try {
+        const relay = await this.submit(
+          session,
+          action,
+          'gateway',
+          DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO
+        );
+        return {
+          path: 'delegate',
+          relay,
+          record,
+          storageBytes,
+          allowanceBytes,
+        };
+      } catch (error) {
+        if (!shouldFallbackDeviceRegistration(error)) throw error;
+        if (error instanceof RelayExecutionError) {
+          // The sponsored write was rejected on chain. Do not trust the
+          // earlier allowance estimate. walletDeposit reads storage itself.
+          allowanceBytes = 0;
+        }
+      }
+    }
+
+    if (!walletSigner) {
+      throw new DmRegistrationError(
+        'DM device registration needs a FullAccess delegate signer or a wallet signer.'
+      );
+    }
+    const deposit = await this.walletDeposit(
+      accountId,
+      storageBytes,
+      allowanceBytes,
+      input.storageQuote
+    );
+    const relay = await this.submit(
+      session,
+      action,
+      { kind: 'wallet', signer: walletSigner },
+      deposit,
+      { refund_unused_deposit: true }
+    );
+    return { path: 'wallet', relay, record, storageBytes, allowanceBytes };
+  }
+
+  async getDevice(
+    accountId: string,
+    deviceId: string
+  ): Promise<DmDeviceRecord | null> {
+    try {
+      return await loadVerifiedDmDevice({
+        accountId,
+        deviceId: deviceId.trim().toLowerCase(),
+        network: this.http.network,
+        contractId: resolveContractId(this.http.network, 'core'),
+        verifier: this.options.fullAccessVerifier,
+        fetchImpl: this.options.rpcFetch,
+        rpcUrls: this.options.rpcUrls,
+      });
+    } catch (error) {
+      if (
+        error instanceof DmRegistrationError &&
+        error.code === 'DEVICE_NOT_REGISTERED'
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async send(input: {
+    senderAccountId: string;
+    device: DmDeviceKeys;
+    recipientAccountId: string;
+    recipientDevices: readonly DmPublicDevice[];
+    copyDevices?: readonly DmPublicDevice[];
+    plaintext: string | Uint8Array;
+    id?: string;
+  }): Promise<DmSendResult> {
+    const senderAccountId = input.senderAccountId.trim().toLowerCase();
+    const recipientAccountId = input.recipientAccountId.trim().toLowerCase();
+    const envelope = sealDmMessage({
+      id: input.id ?? randomMessageId(),
+      sender: input.device,
+      senderAccountId,
+      recipientAccountId,
+      recipientDevices: input.recipientDevices,
+      copyDevices: input.copyDevices,
+      plaintext: input.plaintext,
+    });
+    const body = {
+      id: envelope.id,
+      recipientAccountId: envelope.recipientAccountId,
+      ciphertext: envelope.ciphertext,
+      nonce: envelope.nonce,
+      signature: envelope.signature,
+      signatureDomain: envelope.signatureDomain,
+      wraps: envelope.wraps,
+    };
+    const path = '/developer/dm/v1/messages';
+    const posted = await this.http.post<{
+      message: { id: string; createdAt: string; conversationId: string };
+    }>(
+      path,
+      body,
+      dmDeviceAuthHeaders({
+        accountId: senderAccountId,
+        device: input.device,
+        method: 'POST',
+        path,
+        body,
+      })
+    );
+    return { message: posted.message, envelope };
+  }
+
+  async list(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    limit?: number;
+    cursor?: string;
+  }): Promise<DmMailboxPage> {
+    const params = new URLSearchParams();
+    params.set('limit', String(input.limit ?? DM_V1_PAGE_DEFAULT));
+    if (input.cursor) params.set('cursor', input.cursor);
+    const path = `/developer/dm/v1/messages?${params}`;
+    return this.http.get<DmMailboxPage>(
+      path,
+      dmDeviceAuthHeaders({
+        accountId: input.accountId.trim().toLowerCase(),
+        device: input.device,
+        method: 'GET',
+        path,
+      })
+    );
+  }
+
+  async ack(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    messageId: string;
+  }): Promise<{ ack: DmMailboxAck & { messageId: string } }> {
+    const accountId = input.accountId.trim().toLowerCase();
+    const message = canonicalAckBytes({
+      messageId: input.messageId,
+      accountId,
+      deviceId: input.device.id,
+    });
+    const body = {
+      messageId: input.messageId,
+      signature: bytesToBase64(
+        signEd25519(message, input.device.ed25519SecretKey)
+      ),
+      signatureDomain: DM_V1_ACK_DOMAIN,
+    };
+    const path = '/developer/dm/v1/acks';
+    return this.http.post(
+      path,
+      body,
+      dmDeviceAuthHeaders({
+        accountId,
+        device: input.device,
+        method: 'POST',
+        path,
+        body,
+      })
+    );
+  }
+
+  async open(
+    message: DmMailboxMessage,
+    reader: DmDeviceKeys
+  ): Promise<Uint8Array> {
+    const senderEd25519PublicKey = await this.senderKey(message);
+    return openDmMessage({
+      envelope: {
+        id: message.id,
+        senderAccountId: message.senderAccountId,
+        senderDeviceId: message.senderDeviceId,
+        recipientAccountId: message.recipientAccountId,
+        ciphertext: message.ciphertext,
+        nonce: message.nonce,
+        signature: message.signature,
+        signatureDomain: message.signatureDomain,
+        wraps: [message.wrap],
+        wrapHashes: message.wrapHashes,
+      },
+      reader,
+      senderEd25519PublicKey,
+    });
+  }
+
+  async uploadMedia(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    contentType: string;
+    plaintext: Uint8Array;
+    id?: string;
+  }): Promise<DmMediaUploadResult> {
+    const accountId = input.accountId.trim().toLowerCase();
+    const contentType = assertDmMediaContentType(input.contentType);
+    const sealed = sealDmMedia(input.plaintext);
+    const id = input.id ?? randomMessageId();
+    const sha256 = mediaCiphertextSha256(sealed.ciphertext);
+    const nonce = mediaNonceBase64(sealed.nonce);
+    const body = dmMediaAuthBody({
+      id,
+      contentType,
+      nonce,
+      sha256,
+      byteLength: sealed.ciphertext.length,
+    });
+    const path = '/developer/dm/v1/media';
+    const form = new FormData();
+    form.set('id', id);
+    form.set('contentType', contentType);
+    form.set('nonce', nonce);
+    form.set(
+      'file',
+      new Blob([Uint8Array.from(sealed.ciphertext)]),
+      'media.bin'
+    );
+    const posted = await this.http.requestForm<{ media: DmMediaRecord }>(
+      'POST',
+      path,
+      form,
+      dmDeviceAuthHeaders({
+        accountId,
+        device: input.device,
+        method: 'POST',
+        path,
+        body,
+      })
+    );
+    return { media: posted.media, key: sealed.key, nonce: sealed.nonce };
+  }
+
+  async downloadMedia(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    id: string;
+  }): Promise<DmMediaDownload> {
+    const accountId = input.accountId.trim().toLowerCase();
+    const path = `/developer/dm/v1/media/${encodeURIComponent(input.id)}`;
+    const response = await this.http.getBytes(
+      path,
+      dmDeviceAuthHeaders({
+        accountId,
+        device: input.device,
+        method: 'GET',
+        path,
+      })
+    );
+    const contentType = response.headers.get(DM_MEDIA_TYPE_HEADER) ?? '';
+    const nonceHeader = response.headers.get(DM_MEDIA_NONCE_HEADER) ?? '';
+    const sha256 = response.headers.get(DM_MEDIA_SHA_HEADER) ?? '';
+    return {
+      id: input.id,
+      contentType: assertDmMediaContentType(contentType),
+      nonce: mediaNonceBytes(nonceHeader),
+      sha256,
+      ciphertext: response.body,
+    };
+  }
+
+  openMedia(sealed: {
+    key: Uint8Array;
+    nonce: Uint8Array;
+    ciphertext: Uint8Array;
+  }): Uint8Array {
+    return openDmMedia(sealed);
+  }
+
+  async openText(
+    message: DmMailboxMessage,
+    reader: DmDeviceKeys
+  ): Promise<string> {
+    return openDmText({
+      envelope: {
+        id: message.id,
+        senderAccountId: message.senderAccountId,
+        senderDeviceId: message.senderDeviceId,
+        recipientAccountId: message.recipientAccountId,
+        ciphertext: message.ciphertext,
+        nonce: message.nonce,
+        signature: message.signature,
+        signatureDomain: message.signatureDomain,
+        wraps: [message.wrap],
+        wrapHashes: message.wrapHashes,
+      },
+      reader,
+      senderEd25519PublicKey: await this.senderKey(message),
+    });
+  }
+
+  private async readAllowanceBytes(accountId: string): Promise<number> {
+    try {
+      const info = await this.http.get<PlatformAllowanceInfo>(
+        `/data/platform-allowance?accountId=${encodeURIComponent(accountId)}`
+      );
+      return allowanceBytesForDeviceRecord(info);
+    } catch {
+      return allowanceBytesForDeviceRecord(null);
+    }
+  }
+
+  private resolveWalletSigner(
+    explicit: WalletBroadcastSigner | undefined
+  ): WalletBroadcastSigner | undefined {
+    if (explicit) return explicit;
+    const fromClient = this.getWalletSigner();
+    if (fromClient) return fromClient;
+    const broadcast = this.getBroadcast();
+    if (
+      broadcast &&
+      typeof broadcast === 'object' &&
+      broadcast.kind === 'wallet'
+    ) {
+      return broadcast.signer;
+    }
+    return undefined;
+  }
+
+  private async senderKey(message: DmMailboxMessage): Promise<Uint8Array> {
+    const record = await this.getDevice(
+      message.senderAccountId,
+      message.senderDeviceId
+    );
+    if (!record) {
+      throw new DmRegistrationError(
+        'Sender device is not registered.',
+        'SENDER_UNREGISTERED'
+      );
+    }
+    const key = base64ToBytes(record.ed25519);
+    if (!key || bytesToHex(key) !== message.senderDeviceId) {
+      throw new DmRegistrationError(
+        'Sender key does not match the registered device.',
+        'SENDER_KEY_MISMATCH'
+      );
+    }
+    return key;
+  }
+
+  private async walletDeposit(
+    accountId: string,
+    storageBytes: number,
+    allowanceBytes: number,
+    explicit: StorageQuote | undefined
+  ): Promise<bigint> {
+    const quote =
+      explicit ??
+      this.options.storageQuote ??
+      (await readStorageQuote({
+        accountId,
+        network: this.http.network,
+        rpcUrls: this.options.rpcUrls,
+        fetchImpl: this.options.rpcFetch,
+      }));
+    return walletStorageDepositYocto({
+      storageBytes,
+      remainingAllowanceBytes: allowanceBytes,
+      byteCostYocto: quote.byteCostYocto,
+      balanceYocto: quote.balanceYocto,
+    });
+  }
+
+  private submit(
+    session: Session | null,
+    action: ReturnType<typeof buildCoreSetAction>,
+    broadcast: BroadcastTarget,
+    depositYocto: bigint,
+    requestOptions?: Record<string, unknown>
+  ): Promise<RelayResponse> {
+    return signAndRelay(
+      this.http,
+      session,
+      action,
+      resolveContractId(this.http.network, 'core'),
+      'dm.registerDevice',
+      {
+        depositYocto,
+        methodName: 'execute',
+        wait: true,
+        broadcast,
+        ...(requestOptions ? { requestOptions } : {}),
+      }
+    );
+  }
+}

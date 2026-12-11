@@ -1,0 +1,215 @@
+import { Router } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import multer from 'multer';
+import {
+  DM_DEVICE_ID_HEADER,
+  DM_DEVICE_SIG_HEADER,
+  DM_DEVICE_TS_HEADER,
+  DM_MEDIA_NONCE_HEADER,
+  DM_MEDIA_SHA_HEADER,
+  DM_MEDIA_TYPE_HEADER,
+} from '@onsocial/sdk';
+import { requireAuth } from '../middleware/index.js';
+import { DmMailboxError } from '../services/dm/errors.js';
+import {
+  dmMediaAuthBody,
+  dmMediaMaxBytes,
+  downloadDmMedia,
+  publicMedia,
+  uploadDmMedia,
+} from '../services/dm/media.js';
+import { requireOnChainDmDevice } from '../services/dm/device-chain.js';
+import {
+  ackDmMessage,
+  authenticateDmDevice,
+  getDmMessage,
+  listDmMessages,
+  sendDmMessage,
+} from '../services/dm/service.js';
+
+/**
+ * DM v1 text mailbox. Mounted beside the v2 410 router in `routes/dm.ts`.
+ * Those stubs are unchanged. This router only owns `/dm/v1/*`.
+ */
+export const dmV1Router = Router();
+
+dmV1Router.use('/dm/v1', requireAuth);
+
+function header(req: Request, name: string): string | undefined {
+  const value = req.header(name);
+  return value && value.trim() ? value.trim() : undefined;
+}
+
+async function deviceFrom(req: Request) {
+  const method = req.method.toUpperCase();
+  const device = authenticateDmDevice({
+    accountId: req.auth?.accountId ?? '',
+    deviceId: header(req, DM_DEVICE_ID_HEADER),
+    signature: header(req, DM_DEVICE_SIG_HEADER),
+    timestamp: header(req, DM_DEVICE_TS_HEADER),
+    method,
+    path: req.originalUrl,
+    body: method === 'GET' || method === 'HEAD' ? undefined : req.body,
+  });
+  await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
+  return device;
+}
+
+function fail(
+  req: Request,
+  res: Response,
+  error: unknown,
+  fallback: string
+): void {
+  if (error instanceof DmMailboxError) {
+    res.status(error.status).json({ error: error.message, code: error.code });
+    return;
+  }
+  req.log.error({ error }, fallback);
+  res.status(500).json({ error: fallback });
+}
+
+dmV1Router.post('/dm/v1/messages', async (req: Request, res: Response) => {
+  try {
+    const device = await deviceFrom(req);
+    const result = await sendDmMessage(device, req.body);
+    res.status(result.created ? 201 : 200).json({ message: result.message });
+  } catch (error) {
+    fail(req, res, error, 'Failed to send message');
+  }
+});
+
+dmV1Router.get('/dm/v1/messages', async (req: Request, res: Response) => {
+  try {
+    const device = await deviceFrom(req);
+    const page = await listDmMessages(device, {
+      limit: req.query.limit,
+      cursor: req.query.cursor,
+    });
+    res.json(page);
+  } catch (error) {
+    fail(req, res, error, 'Failed to list messages');
+  }
+});
+
+dmV1Router.get(
+  '/dm/v1/messages/:messageId',
+  async (req: Request, res: Response) => {
+    try {
+      const device = await deviceFrom(req);
+      const message = await getDmMessage(
+        device,
+        String(req.params.messageId ?? '')
+      );
+      res.json({ message });
+    } catch (error) {
+      fail(req, res, error, 'Failed to read message');
+    }
+  }
+);
+
+function uploadCiphertext(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: dmMediaMaxBytes() },
+  }).single('file')(req, res, (error: unknown) => {
+    if (error && typeof error === 'object' && 'code' in error) {
+      const code = String((error as { code?: string }).code);
+      if (code === 'LIMIT_FILE_SIZE') {
+        res
+          .status(413)
+          .json({ error: 'Media is too large', code: 'MEDIA_TOO_LARGE' });
+        return;
+      }
+    }
+    if (error) {
+      res.status(400).json({ error: 'Media upload failed', code: 'MALFORMED' });
+      return;
+    }
+    next();
+  });
+}
+
+dmV1Router.post(
+  '/dm/v1/media',
+  uploadCiphertext,
+  async (req: Request, res: Response) => {
+    try {
+      if (
+        !header(req, DM_DEVICE_ID_HEADER) ||
+        !header(req, DM_DEVICE_SIG_HEADER) ||
+        !header(req, DM_DEVICE_TS_HEADER)
+      ) {
+        await deviceFrom(req);
+      }
+      const file = req.file?.buffer;
+      if (!file || file.length === 0) {
+        res
+          .status(400)
+          .json({ error: 'Media file is required', code: 'MALFORMED' });
+        return;
+      }
+      const id = String(req.body?.id ?? '');
+      const contentType = String(req.body?.contentType ?? '');
+      const nonce = String(req.body?.nonce ?? '');
+      const device = authenticateDmDevice({
+        accountId: req.auth?.accountId ?? '',
+        deviceId: header(req, DM_DEVICE_ID_HEADER),
+        signature: header(req, DM_DEVICE_SIG_HEADER),
+        timestamp: header(req, DM_DEVICE_TS_HEADER),
+        method: 'POST',
+        path: req.originalUrl,
+        body: dmMediaAuthBody({ id, contentType, nonce, file }),
+      });
+      await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
+      const row = await uploadDmMedia({
+        device,
+        id,
+        contentType,
+        nonce,
+        file: { bytes: file },
+      });
+      res.status(201).json({ media: publicMedia(row) });
+    } catch (error) {
+      fail(req, res, error, 'Failed to upload media');
+    }
+  }
+);
+
+dmV1Router.get('/dm/v1/media/:mediaId', async (req: Request, res: Response) => {
+  try {
+    await deviceFrom(req);
+    const result = await downloadDmMedia(String(req.params.mediaId ?? ''));
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader(DM_MEDIA_TYPE_HEADER, result.media.contentType);
+    res.setHeader(DM_MEDIA_NONCE_HEADER, result.media.nonce);
+    res.setHeader(DM_MEDIA_SHA_HEADER, result.media.ciphertextSha256);
+    res.setHeader('Content-Length', String(result.bytes.byteLength));
+    res.status(200).send(Buffer.from(result.bytes));
+  } catch (error) {
+    fail(req, res, error, 'Failed to download media');
+  }
+});
+
+dmV1Router.post('/dm/v1/acks', async (req: Request, res: Response) => {
+  try {
+    const device = await deviceFrom(req);
+    const result = await ackDmMessage(device, req.body);
+    res.status(result.created ? 201 : 200).json({
+      ack: {
+        messageId: result.ack.messageId,
+        accountId: result.ack.accountId,
+        deviceId: result.ack.deviceId,
+        ackedAt: result.ack.ackedAt,
+        signature: result.ack.signature,
+        signatureDomain: result.ack.signatureDomain,
+      },
+    });
+  } catch (error) {
+    fail(req, res, error, 'Failed to ack message');
+  }
+});

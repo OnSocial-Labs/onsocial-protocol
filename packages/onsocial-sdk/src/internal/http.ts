@@ -168,7 +168,8 @@ export class HttpClient {
     method: string,
     path: string,
     body?: unknown,
-    retried = false
+    retried = false,
+    extraHeaders?: Record<string, string>
   ): Promise<T> {
     // Auto-wait: compose writes inherently broadcast a transaction. Without
     // ?wait=true the relayer returns a tx_hash before the inner action runs,
@@ -185,9 +186,10 @@ export class HttpClient {
         ? `${path}${path.includes('?') ? '&' : '?'}wait=true`
         : path;
     const url = `${this.baseUrl}${effectivePath}`;
-    const headers = this._headers(
-      body !== undefined ? { 'Content-Type': 'application/json' } : undefined
-    );
+    const headers = this._headers({
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...extraHeaders,
+    });
 
     // Inject actor_id for compose/relay POSTs whenever configured. Browser
     // clients often have no local apiKey (the app proxy adds X-API-Key).
@@ -222,7 +224,7 @@ export class HttpClient {
       ) {
         const refreshed = await this._onUnauthorized();
         if (refreshed) {
-          return this.request<T>(method, path, body, true);
+          return this.request<T>(method, path, body, true, extraHeaders);
         }
       }
       const err: ApiError = await res.json().catch(() => ({
@@ -239,7 +241,8 @@ export class HttpClient {
   async requestForm<T>(
     method: string,
     path: string,
-    form: FormData
+    form: FormData,
+    extraHeaders?: Record<string, string>
   ): Promise<T> {
     // Auto-wait for compose POSTs (see request() for rationale).
     const effectivePath =
@@ -254,7 +257,7 @@ export class HttpClient {
         : path;
     const url = `${this.baseUrl}${effectivePath}`;
     // Don't set Content-Type — browser/node will add boundary automatically
-    const headers = this._headers();
+    const headers = this._headers(extraHeaders);
 
     // Inject actor_id for compose/relay FormData POSTs whenever configured.
     // Browser clients often have no local apiKey (the app proxy adds X-API-Key).
@@ -281,13 +284,39 @@ export class HttpClient {
   }
 
   /** GET shorthand. */
-  get<T>(path: string): Promise<T> {
-    return this.request<T>('GET', path);
+  get<T>(path: string, extraHeaders?: Record<string, string>): Promise<T> {
+    return this.request<T>('GET', path, undefined, false, extraHeaders);
   }
 
   /** POST shorthand (JSON). */
-  post<T>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>('POST', path, body);
+  post<T>(
+    path: string,
+    body?: unknown,
+    extraHeaders?: Record<string, string>
+  ): Promise<T> {
+    return this.request<T>('POST', path, body, false, extraHeaders);
+  }
+
+  /** Binary GET. Used by the DM media download. */
+  async getBytes(
+    path: string,
+    extraHeaders?: Record<string, string>
+  ): Promise<{ body: Uint8Array; headers: Headers }> {
+    const url = `${this.baseUrl}${path}`;
+    const res = await this._fetch(url, {
+      method: 'GET',
+      headers: this._headers(extraHeaders),
+    });
+    if (!res.ok) {
+      const err: ApiError = await res.json().catch(() => ({
+        error: `HTTP ${res.status}`,
+      }));
+      throw new OnSocialError(res.status, err);
+    }
+    return {
+      body: new Uint8Array(await res.arrayBuffer()),
+      headers: res.headers,
+    };
   }
 
   /** DELETE shorthand. */

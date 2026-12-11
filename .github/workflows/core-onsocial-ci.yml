@@ -10,6 +10,9 @@ on:
       - 'Cargo.lock'
       - '.github/workflows/core-onsocial-ci.yml'
       - 'makefiles/contracts.mk'
+      - 'packages/onsocial-sdk/**'
+      - 'packages/onsocial-text-card/**'
+      - 'pnpm-lock.yaml'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
@@ -20,6 +23,9 @@ on:
       - 'Cargo.lock'
       - '.github/workflows/core-onsocial-ci.yml'
       - 'makefiles/contracts.mk'
+      - 'packages/onsocial-sdk/**'
+      - 'packages/onsocial-text-card/**'
+      - 'pnpm-lock.yaml'
   workflow_dispatch:
 
 jobs:
@@ -79,9 +85,26 @@ jobs:
       - name: Build core wasm
         run: cargo build -p core-onsocial --release --target wasm32-unknown-unknown
 
-      - name: Sandbox execute_session gate, key permissions, delegate e2e, and grant expiry
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: 'pnpm-lock.yaml'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the SDK record helper
+        run: pnpm --filter @onsocial/text-card run build && pnpm --filter @onsocial/sdk run build
+
+      - name: Sandbox execute_session gate, key permissions, delegate e2e, grant expiry, and DM device registration
         run: |
           cargo test -p onsocial-integration-tests execute_session_gate -- --test-threads=1
           cargo test -p onsocial-integration-tests key_permissions -- --test-threads=1
           cargo test -p onsocial-integration-tests relayer_delegate_e2e -- --test-threads=1
           cargo test -p onsocial-integration-tests test_path_permission_grant_expiry -- --test-threads=1
+          CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests dm_device_registers_by_delegate_and_by_paid_wallet -- --test-threads=1
