@@ -48,12 +48,10 @@ import {
   splitAllowlistTypeIn,
 } from '@/features/scarces/collection-allowlist-parse';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
-import { fetchAllowlistAllocation } from '@/features/scarces/collections-data';
 import { probeNearAccountExists } from '@/hooks/use-near-account-status';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { accountIdsEqual } from '@/lib/account-match';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
-import { OsRowAction } from '@/lib/os-row-action';
 import { displayName, fallbackLabel } from '@/lib/profile-display';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
@@ -82,20 +80,6 @@ interface SelectedFace {
   accountId: string;
   name: string;
   avatarUrl: string | null;
-}
-
-function accountsFromExtraData(extraData: string | null): string[] {
-  if (!extraData?.trim()) return [];
-  try {
-    const parsed = JSON.parse(extraData) as { accounts?: unknown };
-    if (!Array.isArray(parsed.accounts)) return [];
-    return parsed.accounts
-      .filter((value): value is string => typeof value === 'string')
-      .map((value) => value.trim())
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
 }
 
 /** Same identity lines as Support / Sales drawers. */
@@ -365,33 +349,15 @@ function CollectionAllowlistSheet({
     }
 
     void client.query.scarces
-      .collection(liveCollectionId, { limit: 80 })
-      .then(async (rows) => {
+      .allowlist({ collectionId: liveCollectionId, limit: 200 })
+      .then((rows) => {
         if (cancelled) return;
-        const live = new Set<string>();
-        for (const row of [...rows].reverse()) {
-          if (row.operation === 'allowlist_update') {
-            for (const id of accountsFromExtraData(row.extraData)) {
-              live.add(id.toLowerCase());
-            }
-          } else if (row.operation === 'allowlist_remove') {
-            for (const id of accountsFromExtraData(row.extraData)) {
-              live.delete(id.toLowerCase());
-            }
-          }
-        }
-        const candidates = [...live];
         const caps: Record<string, number> = {};
-        await Promise.all(
-          candidates.map(async (id) => {
-            const allocation = await fetchAllowlistAllocation(
-              liveCollectionId,
-              id
-            );
-            if (allocation > 0) caps[id] = allocation;
-          })
-        );
-        if (cancelled) return;
+        for (const row of rows) {
+          const id = row.accountId.trim().toLowerCase();
+          const n = Math.floor(Number(row.allocation));
+          if (id && Number.isSafeInteger(n) && n > 0) caps[id] = n;
+        }
         setListCaps(caps);
         setRecentAccounts(Object.keys(caps).sort());
       })
@@ -998,6 +964,7 @@ function CollectionAllowlistSheet({
         onClose={requestClose}
         onClosed={handleClosed}
         chrome="choice"
+        stack="auto"
         label="Allowlist"
         copy={headerCopy}
         closeAriaLabel="Close allowlist"
@@ -1396,40 +1363,42 @@ function CollectionAllowlistSheet({
  */
 export { CollectionAllowlistSheet };
 
+/** Owner Manage opens this sheet — no face row (Admit stays on the drop face). */
 export function CollectionAllowlistManager({
   collectionId,
   creatorId,
   maxPerWallet = null,
-  hasList = false,
   earlyAccessActive = true,
+  open: openProp,
+  onOpenChange,
 }: {
   collectionId: string;
   creatorId: string;
   /** Drop max per wallet — allowlist caps cannot exceed this when set. */
   maxPerWallet?: number | null;
-  /** True when the drop already has allowlist entries. */
-  hasList?: boolean;
   /** Before Opens the list gates minting. */
   earlyAccessActive?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = openProp ?? uncontrolledOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      onOpenChange?.(next);
+      if (openProp === undefined) setUncontrolledOpen(next);
+    },
+    [onOpenChange, openProp]
+  );
 
   return (
-    <>
-      <div className="collection-reading-row">
-        <p className="collection-section-label">Allowlist</p>
-        <OsRowAction onClick={() => setOpen(true)}>
-          {hasList ? 'Manage' : 'Add'}
-        </OsRowAction>
-      </div>
-      <CollectionAllowlistSheet
-        open={open}
-        collectionId={collectionId}
-        creatorId={creatorId}
-        maxPerWallet={maxPerWallet}
-        earlyAccessActive={earlyAccessActive}
-        onClose={() => setOpen(false)}
-      />
-    </>
+    <CollectionAllowlistSheet
+      open={open}
+      collectionId={collectionId}
+      creatorId={creatorId}
+      maxPerWallet={maxPerWallet}
+      earlyAccessActive={earlyAccessActive}
+      onClose={() => setOpen(false)}
+    />
   );
 }

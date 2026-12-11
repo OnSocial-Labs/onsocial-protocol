@@ -111,7 +111,8 @@ message ScarcesEvent {
   string token_ids = 65;        // JSON array
   string prices = 66;           // JSON array
   string receivers = 67;        // JSON array
-  string accounts = 68;         // JSON array (allowlist)
+  string accounts = 68;         // JSON array (allowlist account ids)
+  string allocations = 69;      // JSON array of u32 caps (parallel to accounts)
 
   // --- Contract config fields ---
   string old_version = 70;

@@ -252,6 +252,7 @@ export function CollectionDoorStaffManager({
       onClose={requestClose}
       onClosed={handleClosed}
       chrome="choice"
+      stack="auto"
       label={voice === 'redeem' ? 'Redeem staff' : 'Door staff'}
       copy={
         voice === 'redeem'
@@ -264,7 +265,7 @@ export function CollectionDoorStaffManager({
       backdropLabel={
         voice === 'redeem' ? 'Close redeem staff' : 'Close door staff'
       }
-      zIndex={SHEET_Z.shellManager}
+      zIndex={SHEET_Z.list}
       panelClassName="scarce-commerce-sheet-panel collection-allowlist-sheet-panel os-sheet-cap-standard"
       bodyClassName="scarce-commerce-sheet-body collection-allowlist-sheet-body"
       footer={

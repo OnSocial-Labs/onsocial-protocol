@@ -15,8 +15,14 @@ import {
   osActionDrawerIconClassName,
 } from './action-drawer.js';
 
-const actionDrawerSrc = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), 'action-drawer.tsx'),
+const here = dirname(fileURLToPath(import.meta.url));
+const actionDrawerSrc = readFileSync(join(here, 'action-drawer.tsx'), 'utf8');
+const confirmSrc = readFileSync(
+  join(here, 'os-action-drawer-confirm.tsx'),
+  'utf8'
+);
+const choiceDrawerCss = readFileSync(
+  join(here, '../os-choice-drawer.css'),
   'utf8'
 );
 
@@ -65,5 +71,16 @@ describe('choice / action drawer class names', () => {
     expect(actionDrawerSrc).toContain('{children}');
     expect(actionDrawerSrc).toContain('items && items.length > 0');
     expect(actionDrawerSrc).toContain('chrome="choice"');
+  });
+
+  it('keeps Cancel mounted while confirm is pending (stable stack height)', () => {
+    expect(confirmSrc).toContain('is-slot-reserved');
+    expect(confirmSrc).not.toMatch(/\{!pending\s*\?\s*\(/);
+    expect(choiceDrawerCss).toContain(
+      '.os-action-drawer-confirm-cancel.is-slot-reserved'
+    );
+    expect(choiceDrawerCss).toContain(
+      'min-height: var(--os-sheet-action-height, 2.875rem)'
+    );
   });
 });

@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS scarces_events (
   prices TEXT,
   receivers TEXT,
   accounts TEXT,
+  allocations TEXT,
 
   -- Contract config
   old_version TEXT,
@@ -264,6 +265,21 @@ CREATE INDEX IF NOT EXISTS idx_scarces_app_creators_app_role
   ON scarces_app_creators(app_id, role);
 CREATE INDEX IF NOT EXISTS idx_scarces_app_creators_account
   ON scarces_app_creators(account_id);
+
+-- Sink-maintained drop allowlist roster (upsert on update, delete on remove / alloc 0).
+CREATE TABLE IF NOT EXISTS scarces_allowlist (
+  id TEXT PRIMARY KEY,
+  collection_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  allocation INTEGER NOT NULL,
+  updated_block_height BIGINT NOT NULL DEFAULT 0,
+  updated_block_timestamp BIGINT NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_scarces_allowlist_collection
+  ON scarces_allowlist(collection_id);
+CREATE INDEX IF NOT EXISTS idx_scarces_allowlist_account
+  ON scarces_allowlist(account_id);
 
 -- Hub publish inbox. One row per app and account; removed on cancel, unblock, or approve.
 CREATE TABLE IF NOT EXISTS scarces_publish_requests (

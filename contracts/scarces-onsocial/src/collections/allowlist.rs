@@ -24,6 +24,7 @@ impl Contract {
         let before = self.storage_usage_flushed();
 
         let mut accounts = Vec::with_capacity(entries.len());
+        let mut allocations = Vec::with_capacity(entries.len());
         for entry in &entries {
             let key = format!("{}:al:{}", collection_id, entry.account_id);
             if entry.allocation > 0 {
@@ -32,6 +33,7 @@ impl Contract {
                 self.collection_allowlist.remove(&key);
             }
             accounts.push(entry.account_id.clone());
+            allocations.push(entry.allocation);
         }
 
         let after = self.storage_usage_flushed();
@@ -49,7 +51,7 @@ impl Contract {
             }
         }
 
-        events::emit_allowlist_updated(actor_id, collection_id, &accounts, entries.len() as u32);
+        events::emit_allowlist_updated(actor_id, collection_id, &accounts, &allocations);
         Ok(())
     }
 

@@ -1012,6 +1012,7 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
       'prices',
       'receivers',
       'accounts',
+      'allocations',
       'old_version',
       'new_version',
       'total_fee_bps',
@@ -1128,6 +1129,17 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
       'role',
       'added_block_height',
       'added_block_timestamp',
+    ],
+  },
+  {
+    name: 'scarces_allowlist',
+    columns: [
+      'id',
+      'collection_id',
+      'account_id',
+      'allocation',
+      'updated_block_height',
+      'updated_block_timestamp',
     ],
   },
   {

@@ -1,6 +1,7 @@
 use crate::tests::test_utils::*;
 use crate::*;
 use near_sdk::json_types::U128;
+use near_sdk::serde_json::{self, json};
 use near_sdk::testing_env;
 
 fn app_id() -> String {
@@ -305,6 +306,23 @@ fn set_allowlist_happy() {
 
     let key = format!("al:al:{}", buyer());
     assert_eq!(*contract.collection_allowlist.get(&key).unwrap(), 3);
+
+    let logs = near_sdk::test_utils::get_logs();
+    let event = logs
+        .iter()
+        .find_map(|line| {
+            let json = line.strip_prefix("EVENT_JSON:")?;
+            let value: serde_json::Value = serde_json::from_str(json).ok()?;
+            let op = value
+                .pointer("/data/0/operation")
+                .and_then(|v| v.as_str())?;
+            (op == "allowlist_update").then_some(value)
+        })
+        .expect("allowlist_update event");
+    let data = &event["data"][0];
+    assert_eq!(data["accounts"], json!([buyer().to_string()]));
+    assert_eq!(data["allocations"], json!([3]));
+    assert_eq!(data["entries_count"], json!(1));
 }
 
 #[test]

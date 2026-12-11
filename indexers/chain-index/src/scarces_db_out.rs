@@ -19,6 +19,7 @@ pub(crate) fn scarces_db_out_impl(output: ScarcesOutput) -> DatabaseChanges {
         apply_active_offer(&mut tables, event);
         apply_app_pool(&mut tables, event);
         apply_collections_current(&mut tables, event);
+        apply_allowlist(&mut tables, event);
         apply_quick_mint_token(&mut tables, event);
     }
 
@@ -110,6 +111,7 @@ pub(crate) fn write_scarces_event(tables: &mut Tables, e: &ScarcesEvent) {
     row.set("prices", &e.prices);
     row.set("receivers", &e.receivers);
     row.set("accounts", &e.accounts);
+    row.set("allocations", &e.allocations);
 
     // Contract config
     row.set("old_version", &e.old_version);
@@ -754,6 +756,37 @@ fn app_creator_key(app_id: &str, role: &str, account_id: &str) -> String {
     format!("{app_id}:{role}:{account_id}")
 }
 
+fn allowlist_key(collection_id: &str, account_id: &str) -> String {
+    format!("{collection_id}:{account_id}")
+}
+
+fn parse_json_string_array(raw: &str) -> Vec<String> {
+    match serde_json::from_str::<Value>(raw) {
+        Ok(Value::Array(items)) => items
+            .into_iter()
+            .filter_map(|item| match item {
+                Value::String(s) if !s.trim().is_empty() => Some(s),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn parse_json_u32_array(raw: &str) -> Vec<u32> {
+    match serde_json::from_str::<Value>(raw) {
+        Ok(Value::Array(items)) => items
+            .into_iter()
+            .filter_map(|item| match item {
+                Value::Number(n) => n.as_u64().map(|n| n as u32),
+                Value::String(s) => s.parse().ok(),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn publish_request_key(app_id: &str, account_id: &str) -> String {
     format!("{app_id}/{account_id}")
 }
@@ -1170,6 +1203,51 @@ pub(crate) fn apply_collections_current(tables: &mut Tables, e: &ScarcesEvent) {
         }
         "delete" => {
             tables.delete_row("scarces_collections_current", collection_id);
+        }
+        _ => {}
+    }
+}
+
+/// Live drop allowlist roster (mint caps). Upsert on `allowlist_update` when
+/// allocations are present; delete on remove or allocation 0. Pre-allocation
+/// events stay events-only so the table is never guessed wrong.
+pub(crate) fn apply_allowlist(tables: &mut Tables, e: &ScarcesEvent) {
+    if e.event_type != "COLLECTION_UPDATE" {
+        return;
+    }
+    let Some(collection_id) = non_empty(&e.collection_id) else {
+        return;
+    };
+
+    match e.operation.as_str() {
+        "allowlist_update" => {
+            let accounts = parse_json_string_array(&e.accounts);
+            let allocations = parse_json_u32_array(&e.allocations);
+            if accounts.is_empty() || accounts.len() != allocations.len() {
+                return;
+            }
+            for (account_id, allocation) in accounts.into_iter().zip(allocations) {
+                let key = allowlist_key(collection_id, &account_id);
+                if allocation == 0 {
+                    tables.delete_row("scarces_allowlist", &key);
+                    continue;
+                }
+                let row = tables.upsert_row("scarces_allowlist", &key);
+                row.set("id", &key);
+                row.set("collection_id", collection_id);
+                row.set("account_id", account_id);
+                row.set("allocation", allocation);
+                row.set("updated_block_height", e.block_height);
+                row.set("updated_block_timestamp", e.block_timestamp);
+            }
+        }
+        "allowlist_remove" => {
+            for account_id in parse_json_string_array(&e.accounts) {
+                tables.delete_row(
+                    "scarces_allowlist",
+                    allowlist_key(collection_id, &account_id),
+                );
+            }
         }
         _ => {}
     }

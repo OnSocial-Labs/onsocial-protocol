@@ -1566,27 +1566,6 @@ export async function fetchAllowlistRemaining(
   }
 }
 
-/** Stored allowlist mint cap for a wallet (0 = not on list). */
-export async function fetchAllowlistAllocation(
-  collectionId: string,
-  accountId: string
-): Promise<number> {
-  const id = collectionId.trim();
-  const account = accountId.trim();
-  if (!id || !account) return 0;
-  try {
-    const allocation = await viewNearContract<number>(
-      SCARCES_CONTRACT,
-      'get_allowlist_allocation',
-      { collection_id: id, account_id: account }
-    );
-    const n = Math.floor(Number(allocation));
-    return Number.isFinite(n) ? Math.max(0, n) : 0;
-  } catch {
-    return 0;
-  }
-}
-
 /**
  * First owned edition token id for this drop, or null.
  * Prefers indexer `scarcesTokenOwners`; falls back to RPC ownership scan.

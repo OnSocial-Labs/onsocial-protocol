@@ -734,7 +734,7 @@ SQLEOF
         fi
       done
 
-      for relation in scarces_apps scarces_app_creators scarces_tokens_current; do
+      for relation in scarces_apps scarces_app_creators scarces_allowlist scarces_tokens_current; do
         exists="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
           SELECT to_regclass('"'"'public.${relation}'"'"') IS NOT NULL;
         ")"
@@ -757,7 +757,9 @@ SQLEOF
         idx_scarces_tokens_current_source_post \
         idx_scarces_tokens_current_medium_kind \
         idx_scarces_apps_owner \
-        idx_scarces_app_creators_app_role
+        idx_scarces_app_creators_app_role \
+        idx_scarces_allowlist_collection \
+        idx_scarces_allowlist_account
       do
         exists="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
           SELECT to_regclass('"'"'public.${index_name}'"'"') IS NOT NULL;

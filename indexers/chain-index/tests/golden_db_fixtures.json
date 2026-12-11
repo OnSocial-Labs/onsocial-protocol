@@ -1074,6 +1074,65 @@
     ]
   },
   {
+    "name": "scarces_allowlist_update_roster",
+    "contract": "scarces",
+    "receiver_id": "scarces.onsocial.testnet",
+    "block_height": 245000030,
+    "block_timestamp": 1776000010,
+    "receipt_seed": [130, 131],
+    "logs": [
+      {
+        "standard": "onsocial",
+        "version": "1.0.0",
+        "event": "COLLECTION_UPDATE",
+        "data": [
+          {
+            "operation": "allowlist_update",
+            "author": "creator.onsocial.testnet",
+            "collection_id": "drop:wl-1",
+            "accounts": ["buyer.onsocial.testnet", "fan.onsocial.testnet"],
+            "allocations": [3, 1],
+            "entries_count": 2
+          }
+        ]
+      }
+    ],
+    "expected_table_counts": {
+      "scarces_events": 1,
+      "scarces_allowlist": 2
+    },
+    "expected_rows": [
+      {
+        "table": "scarces_events",
+        "fields": {
+          "event_type": "COLLECTION_UPDATE",
+          "operation": "allowlist_update",
+          "collection_id": "drop:wl-1",
+          "accounts": "[\"buyer.onsocial.testnet\",\"fan.onsocial.testnet\"]",
+          "allocations": "[3,1]"
+        }
+      },
+      {
+        "table": "scarces_allowlist",
+        "fields": {
+          "id": "drop:wl-1:buyer.onsocial.testnet",
+          "collection_id": "drop:wl-1",
+          "account_id": "buyer.onsocial.testnet",
+          "allocation": "3"
+        }
+      },
+      {
+        "table": "scarces_allowlist",
+        "fields": {
+          "id": "drop:wl-1:fan.onsocial.testnet",
+          "collection_id": "drop:wl-1",
+          "account_id": "fan.onsocial.testnet",
+          "allocation": "1"
+        }
+      }
+    ]
+  },
+  {
     "name": "core_post_set_posts_current",
     "contract": "core",
     "receiver_id": "core.onsocial.testnet",

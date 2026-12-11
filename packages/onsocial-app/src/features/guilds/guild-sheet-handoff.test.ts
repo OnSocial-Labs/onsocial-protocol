@@ -38,4 +38,15 @@ describe('settings drawer handoff wiring', () => {
     expect(settings).toContain('setOpenEpoch(openEpoch + 1)');
     expect(settings).toContain('setClosing(false)');
   });
+
+  it('member Add storage claims replace before opening the pool sheet', () => {
+    const menu = readFileSync(
+      join(guildsDir, 'guild-member-row-menu.tsx'),
+      'utf8'
+    );
+    expect(menu).toContain("action.id === 'add-storage'");
+    expect(menu).toMatch(
+      /action\.id === 'add-storage'[\s\S]*?replaceSheet\(\)[\s\S]*?onAddStorage/
+    );
+  });
 });

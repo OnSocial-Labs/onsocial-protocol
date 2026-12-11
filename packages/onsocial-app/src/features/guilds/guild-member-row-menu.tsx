@@ -13,6 +13,7 @@ import {
   UserCrossIcon,
   UserIcon,
   UserMinusIcon,
+  replaceSheet,
   useScrollLock,
 } from '@onsocial/ui';
 import {
@@ -218,6 +219,7 @@ export function GuildMemberRowMenu({
       }
 
       if (action.id === 'add-storage') {
+        replaceSheet();
         onAddStorage?.(member.memberId);
         requestClose();
         return;

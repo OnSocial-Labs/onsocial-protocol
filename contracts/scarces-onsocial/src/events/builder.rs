@@ -93,6 +93,18 @@ impl IntoEventValue for &[AccountId] {
     }
 }
 
+impl IntoEventValue for &[u32] {
+    fn into_event_value(self) -> Value {
+        Value::Array(self.iter().map(|n| Value::Number((*n).into())).collect())
+    }
+}
+
+impl IntoEventValue for Vec<u32> {
+    fn into_event_value(self) -> Value {
+        Value::Array(self.into_iter().map(|n| Value::Number(n.into())).collect())
+    }
+}
+
 pub(crate) struct EventBuilder {
     event_type: &'static str,
     operation: &'static str,

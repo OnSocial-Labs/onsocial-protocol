@@ -116,6 +116,7 @@ pub fn decode_scarces_event(
         prices: json_array_field(data, "prices"),
         receivers: json_array_field(data, "receivers"),
         accounts: json_array_field(data, "accounts"),
+        allocations: json_array_field(data, "allocations"),
 
         // Contract config
         old_version: str_field(data, "old_version"),

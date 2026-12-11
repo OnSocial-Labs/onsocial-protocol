@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   postponeCloseBound,
+  postponeCloseEmptyLabel,
   postponeEntryLead,
   postponeNowLine,
+  postponeOpenBound,
+  postponeOpenEmptyLabel,
+  postponeStartOk,
   postponeStartOpen,
   saleCloseMatchesEventEnd,
 } from '@/features/scarces/drop-extend-entry-panel';
@@ -50,6 +54,57 @@ describe('postpone drums', () => {
     );
     expect(postponeNowLine(null, null)).toBeNull();
   });
+
+  it('names the current open and asks for a later close when empty', () => {
+    const start = new Date(2026, 9, 24, 7, 30).getTime();
+    expect(postponeOpenEmptyLabel(start)).toBe(`Keep ${eventClockLabel(start)}`);
+    expect(postponeOpenEmptyLabel(null)).toBe('Keep current');
+    expect(postponeCloseEmptyLabel()).toBe('Choose a later close');
+  });
+
+  it('floors a changed open at the current open, not only now', () => {
+    expect(
+      postponeOpenBound('2026-12-14T07:30', '2026-12-11T21:28')
+    ).toBe('2026-12-14T07:30');
+    expect(
+      postponeOpenBound('2026-12-14T07:30', '2026-12-15T09:00')
+    ).toBe('2026-12-15T09:00');
+  });
+
+  it('rejects a doors open earlier than the current open', () => {
+    const now = new Date(2026, 11, 11, 21, 0).getTime();
+    const currentOpen = new Date(2026, 11, 14, 7, 30).getTime();
+    const earlierOpen = new Date(2026, 11, 12, 21, 27).getTime();
+    const laterOpen = new Date(2026, 11, 15, 10, 0).getTime();
+    const laterClose = new Date(2026, 11, 17, 21, 27).getTime();
+    expect(
+      postponeStartOk({
+        canMoveStart: true,
+        startsMs: earlierOpen,
+        endsMs: laterClose,
+        nowMs: now,
+        currentStartsAtMs: currentOpen,
+      })
+    ).toBe(false);
+    expect(
+      postponeStartOk({
+        canMoveStart: true,
+        startsMs: laterOpen,
+        endsMs: laterClose,
+        nowMs: now,
+        currentStartsAtMs: currentOpen,
+      })
+    ).toBe(true);
+    expect(
+      postponeStartOk({
+        canMoveStart: true,
+        startsMs: undefined,
+        endsMs: laterClose,
+        nowMs: now,
+        currentStartsAtMs: currentOpen,
+      })
+    ).toBe(true);
+  });
 });
 
 describe('postpone entry lead', () => {
@@ -67,26 +122,26 @@ describe('postpone entry lead', () => {
 
   it('says the sale follows when the close is the event end', () => {
     expect(postponeEntryLead(EVENT_END_MS, EVENT_END_MS)).toBe(
-      'The sale stays open until this new end. Passes already sold stay valid.'
+      'The sale runs until the new doors close. Passes already sold stay valid.'
     );
     expect(postponeEntryLead(EVENT_END_MS, EVENT_END_MS - 20_000)).toBe(
-      'The sale stays open until this new end. Passes already sold stay valid.'
+      'The sale runs until the new doors close. Passes already sold stay valid.'
     );
   });
 
   it('keeps an earlier sale close on its own clock', () => {
     const saleMs = EVENT_END_MS - 60_000;
     expect(postponeEntryLead(EVENT_END_MS, saleMs)).toBe(
-      `Passes stay valid until this end. The sale still closes ${eventClockLabel(saleMs)}.`
+      `Passes already sold stay valid until the new doors close. The sale still ends ${eventClockLabel(saleMs)}.`
     );
   });
 
   it('stops a sale with no close at the new event end', () => {
     expect(postponeEntryLead(EVENT_END_MS, null)).toBe(
-      'The sale stays open until this new end. Passes already sold stay valid.'
+      'The sale runs until the new doors close. Passes already sold stay valid.'
     );
     expect(postponeEntryLead(EVENT_END_MS, undefined)).toBe(
-      'The sale stays open until this new end. Passes already sold stay valid.'
+      'The sale runs until the new doors close. Passes already sold stay valid.'
     );
   });
 });

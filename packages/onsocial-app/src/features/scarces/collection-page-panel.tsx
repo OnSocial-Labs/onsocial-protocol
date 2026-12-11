@@ -50,7 +50,6 @@ import {
 import { useCollectiblesNowPlayingOptional } from '@/contexts/collectibles-now-playing-context';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import { CollectionAllowlistManager } from '@/features/scarces/collection-allowlist-manager';
 import {
   CollectionAboutSheet,
   CollectionAboutTeaser,
@@ -141,13 +140,6 @@ import {
   useLiveDropSupply,
 } from '@/features/scarces/use-live-drop-supply';
 import { requestDropCompose } from '@/features/scarces/drop-compose-draft';
-import {
-  canCancelDrop,
-  canDeleteDrop,
-  canExtendTicketEntry,
-  canPauseDrop,
-  canResumeDrop,
-} from '@/features/scarces/drop-owner-actions';
 import { prefetchDropRead } from '@/features/scarces/drop-read-ahead';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
 import { listedArticleReaderHref } from '@/features/scarces/drop-writing';
@@ -163,7 +155,6 @@ import { CollectionEventGuests } from '@/features/events/event-guests-sheet';
 import { collectionGuestRoster } from '@/features/events/event-guests';
 import { eventWindowFor } from '@/features/events/events-catalog';
 import { TicketShowPassSheet } from '@/features/scarces/ticket-show-pass-sheet';
-import { CollectionDoorLogSheet } from '@/features/scarces/collection-door-log-sheet';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { useScarceCollectionSaves } from '@/hooks/use-scarce-collection-saves';
 import { useScarceDropLoves } from '@/hooks/use-scarce-drop-loves';
@@ -560,7 +551,6 @@ export function CollectionPagePanel({
   );
   const [activityOpen, setActivityOpen] = useState(false);
   const [activityClosing, setActivityClosing] = useState(false);
-  const [doorLogOpen, setDoorLogOpen] = useState(false);
   const [factsOpen, setFactsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [coverListenOpen, setCoverListenOpen] = useState(false);
@@ -1155,25 +1145,6 @@ export function CollectionPagePanel({
     setRefreshKey((k) => k + 1);
   }, []);
 
-  const showOwnerManage =
-    isOwner &&
-    (canPauseDrop(status) ||
-      canResumeDrop(status) ||
-      canCancelDrop(status) ||
-      (view != null && canDeleteDrop(view.minted, status)) ||
-      (view != null &&
-        canExtendTicketEntry({
-          kind: view.kind,
-          renewable: view.renewable,
-          status,
-          eventEndsAtMs: view.eventEndsAtMs,
-        })) ||
-      (view != null &&
-        isPassMediumKind((view.kind ?? '').trim().toLowerCase()) &&
-        view.maxRedeems != null &&
-        view.maxRedeems > 0) ||
-      status === 'cancelled');
-
   const handleOwnerManaged = useCallback(
     (
       change:
@@ -1604,16 +1575,26 @@ export function CollectionPagePanel({
                   status={status}
                   minted={view.minted}
                   priceNear={view.priceNear}
+                  usdE6={view.usdE6}
                   kind={view.kind}
                   renewable={view.renewable}
                   eventEndsAtMs={view.eventEndsAtMs}
                   eventStartsAtMs={view.eventStartsAtMs}
                   saleClosesAtMs={view.endTimeMs}
-                  owner={showOwnerManage}
+                  owner={isOwner}
                   onOpenFacts={() => setFactsOpen(true)}
                   doorStaff={
                     isPassKind && view.maxRedeems != null && view.maxRedeems > 0
                       ? { creatorId: view.creatorId, voice: staffVoice }
+                      : null
+                  }
+                  allowlist={
+                    status === 'upcoming'
+                      ? {
+                          creatorId: view.creatorId,
+                          maxPerWallet: view.maxPerWallet,
+                          hasList: view.hasAllowlist,
+                        }
                       : null
                   }
                   onManaged={handleOwnerManaged}
@@ -2078,54 +2059,25 @@ export function CollectionPagePanel({
           voice={staffVoice}
         />
 
-        {canDoor || (isOwner && status === 'upcoming') ? (
+        {canDoor ? (
           <section
             className="collection-reading"
             aria-label={isOwner ? 'Host tools' : 'Door'}
           >
-            {canDoor ? (
-              <>
-                <div className="collection-reading-row">
-                  <p className="collection-section-label">
-                    {staffVoice === 'redeem' ? 'Counter' : 'Door'}
-                  </p>
-                  <OsRowAction
-                    href={
-                      staffVoice === 'redeem'
-                        ? collectionRedeemPath(view.collectionId)
-                        : collectionDoorPath(view.collectionId)
-                    }
-                  >
-                    {staffVoice === 'redeem' ? 'Redeem' : 'Admit'}
-                  </OsRowAction>
-                </div>
-                <div className="collection-reading-row">
-                  <p className="collection-section-label">
-                    {staffVoice === 'redeem' ? 'Redeem log' : 'Door log'}
-                  </p>
-                  <OsRowAction onClick={() => setDoorLogOpen(true)}>
-                    Scans
-                  </OsRowAction>
-                </div>
-              </>
-            ) : null}
-            {canDoor ? (
-              <CollectionDoorLogSheet
-                open={doorLogOpen}
-                onClose={() => setDoorLogOpen(false)}
-                collectionId={view.collectionId}
-                voice={staffVoice}
-              />
-            ) : null}
-            {isOwner && status === 'upcoming' ? (
-              <CollectionAllowlistManager
-                collectionId={view.collectionId}
-                creatorId={view.creatorId}
-                maxPerWallet={view.maxPerWallet}
-                hasList={view.hasAllowlist}
-                earlyAccessActive
-              />
-            ) : null}
+            <div className="collection-reading-row">
+              <p className="collection-section-label">
+                {staffVoice === 'redeem' ? 'Counter' : 'Door'}
+              </p>
+              <OsRowAction
+                href={
+                  staffVoice === 'redeem'
+                    ? collectionRedeemPath(view.collectionId)
+                    : collectionDoorPath(view.collectionId)
+                }
+              >
+                {staffVoice === 'redeem' ? 'Redeem' : 'Admit'}
+              </OsRowAction>
+            </div>
           </section>
         ) : null}
 

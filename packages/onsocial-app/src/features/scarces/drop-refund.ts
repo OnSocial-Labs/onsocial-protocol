@@ -1,10 +1,58 @@
 import { nearToYocto, yoctoToNear } from '@/lib/app-near-rpc';
+import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 
 /** Contract default claim window (90 days). */
 export const DEFAULT_REFUND_CLAIM_DAYS = 90;
 
 /** Contract minimum claim window (7 days). */
 export const MIN_REFUND_CLAIM_DAYS = 7;
+
+/** Same depth as cancel AmountField. */
+export const DROP_CANCEL_NEAR_INPUT_DECIMALS = 5;
+
+/** Dollar ask present — cancel refund needs an indicative NEAR quote. */
+export function dropCancelHasDollarAsk(
+  usdE6?: string | null
+): boolean {
+  return dollarStickerLabel(usdE6) != null;
+}
+
+/**
+ * Initial refund-per-ticket NEAR before any USD quote.
+ * Dollar asks start at `0` (cancel without a pool stays available); a
+ * pristine field is lifted by the indicative quote. Free / missing → `0`.
+ */
+export function dropCancelNearSeedFromAsk(input: {
+  priceNear?: string | null;
+  usdE6?: string | null;
+}): string {
+  if (dropCancelHasDollarAsk(input.usdE6)) return '0';
+  const seed = input.priceNear?.trim().replace(/,/g, '') || '0';
+  if (!/^\d+(\.\d*)?$/.test(seed)) return '0';
+  const n = Number.parseFloat(seed);
+  if (!Number.isFinite(n) || n <= 0) return '0';
+  return seed;
+}
+
+/** Apply an indicative quote only while the owner has not edited the field. */
+export function dropCancelApplyQuotedNear(input: {
+  pristine: boolean;
+  quotedNear: string;
+}): string | null {
+  if (!input.pristine) return null;
+  const next = input.quotedNear.trim();
+  return next ? next : null;
+}
+
+/** Indicative unit yocto → AmountField NEAR string. */
+export function dropCancelNearInputFromYocto(unitYocto: bigint): string {
+  if (unitYocto <= 0n) return '';
+  const near = yoctoToNear(unitYocto.toString());
+  const n = Number.parseFloat(near);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const fixed = n.toFixed(DROP_CANCEL_NEAR_INPUT_DECIMALS);
+  return fixed.replace(/\.?0+$/, '') || '';
+}
 
 const NS_PER_DAY = 24 * 60 * 60 * 1_000_000_000;
 

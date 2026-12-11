@@ -28,9 +28,11 @@
  *   --os-identity-handle-hover    @id when the profile cluster is hovered
  *   --os-stamp-size               corner / aside dates / sheet eyebrows
  *   --os-meta-size                alias of identity-meta (counts, guild, relation)
- *   --os-control-label-size       primary sheet / commit button label
+ *   --os-control-label-size       md control label (choice / non-stack)
  *   --os-control-label-compact-size  row-compact footer labels
  *   --os-control-label-sm-size    sm pills (Buy / Join / chips)
+ *   Stack sheet CTAs (os-sheet-action): height --os-sheet-action-height
+ *   (2.875rem, all viewports); label --os-identity-name-size.
  *   --os-title-size               sheet / screen chrome title (1.05rem)
  *   --os-menu-glyph-size          inline ⋮ glyph (1.125rem — Mage padding offset)
  *   --os-menu-hit-size            inline ⋮ layout box (1.35rem)

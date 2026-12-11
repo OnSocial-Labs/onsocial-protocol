@@ -149,6 +149,7 @@ export { GOVERNANCE_OPERATIONS } from './governance.js';
 export type {
   ScarcesActiveListingRow,
   ScarcesActiveOfferRow,
+  ScarcesAllowlistRow,
   ScarcesCollectionCurrentRow,
   ScarcesEventRow,
   ScarcesOwnedTokenRow,

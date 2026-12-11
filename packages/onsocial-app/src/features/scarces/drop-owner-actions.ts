@@ -160,6 +160,8 @@ export async function extendTicketEntryAccess(
     collectionId: string;
     newExpiresAtMs: number;
     newStartsAtMs?: number | null;
+    /** When set, a changed open must be strictly later (postpone, not pull in). */
+    currentStartsAtMs?: number | null;
   }
 ): Promise<{ responses: RelayResponse[]; eventEndsAtMs: number }> {
   const eventEndsAtMs = Math.floor(input.newExpiresAtMs);
@@ -175,6 +177,14 @@ export async function extendTicketEntryAccess(
       eventStartsAtMs >= eventEndsAtMs)
   ) {
     throw new Error('New start must be in the future and before the new end.');
+  }
+  if (
+    eventStartsAtMs != null &&
+    input.currentStartsAtMs != null &&
+    Number.isFinite(input.currentStartsAtMs) &&
+    eventStartsAtMs <= input.currentStartsAtMs
+  ) {
+    throw new Error('New start must be later than the current doors open.');
   }
 
   const client = createAppScarcesWalletClient(accountId, wallet);
