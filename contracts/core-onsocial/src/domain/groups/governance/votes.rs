@@ -65,20 +65,19 @@ impl GroupGovernance {
             ));
         }
 
-        if !is_owner
-            && let Some(ref member_info) = member_info {
-                let joined_at = member_info
-                    .get("joined_at")
-                    .and_then(|v| v.as_str())
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0);
+        if !is_owner && let Some(ref member_info) = member_info {
+            let joined_at = member_info
+                .get("joined_at")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
 
-                if joined_at > tally.created_at.0 {
-                    return Err(invalid_input!(
-                        "Cannot vote: you joined the group after this proposal was created"
-                    ));
-                }
+            if joined_at > tally.created_at.0 {
+                return Err(invalid_input!(
+                    "Cannot vote: you joined the group after this proposal was created"
+                ));
             }
+        }
 
         let status =
             ProposalStatus::from_json_status(proposal_data.get("status").and_then(|v| v.as_str()))?;

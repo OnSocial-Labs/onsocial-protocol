@@ -9,15 +9,17 @@ const source = readFileSync(
 );
 
 describe('composer nested field drawers', () => {
-  it('defers content-labels and place focus until after the enter slide', () => {
-    expect(source).toMatch(
-      /if \(!open \|\| !labelsOpen\) return;[\s\S]*?\}, 360\);/
-    );
+  it('focuses the content-warning field when the labels drawer opens', () => {
+    expect(source).toContain('ref={markSheetInitialField}');
+    expect(source).not.toMatch(/if \(!open \|\| !labelsOpen\) return;/);
+  });
+
+  it('defers place focus until after the enter slide', () => {
     expect(source).toMatch(
       /if \(!open \|\| !placeOpen\) return;[\s\S]*?\}, 360\);/
     );
     expect(source).not.toMatch(
-      /if \(!open \|\| !labelsOpen\) return;[\s\S]*?\}, 40\);/
+      /if \(!open \|\| !placeOpen\) return;[\s\S]*?\}, 40\);/
     );
   });
 
@@ -29,7 +31,7 @@ describe('composer nested field drawers', () => {
       /if \(!keyboardOpen \|\| nestedFieldDrawerOpen\) return undefined;/
     );
     expect(source).toContain(
-      'keyboardOpen && !nestedFieldDrawerOpen ? \' is-keyboard-open\' : \'\''
+      "keyboardOpen && !nestedFieldDrawerOpen ? ' is-keyboard-open' : ''"
     );
   });
 

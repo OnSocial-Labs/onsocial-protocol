@@ -3,6 +3,7 @@ import {
   buildRoyaltyMap,
   defaultRoyaltyShares,
   equalizeRoyaltyShares,
+  scarceRoyaltyHint,
   setRoyaltySharePercent,
   validateRoyaltyShares,
 } from '@/features/scarces/scarce-royalty';
@@ -83,5 +84,28 @@ describe('scarce royalty split helpers', () => {
     expect(
       buildRoyaltyMap(1000, [{ accountId: 'a.near', percent: 40 }])
     ).toBeUndefined();
+  });
+});
+
+describe('scarceRoyaltyHint', () => {
+  it('names the marketplace fee and the maker’s resale cut', () => {
+    expect(
+      scarceRoyaltyHint({ royaltyBps: 1000, isSplit: false, splitCount: 1 })
+    ).toBe(
+      'You keep first sales after the 2% marketplace fee. You earn 10% on resales.'
+    );
+    expect(
+      scarceRoyaltyHint({ royaltyBps: 0, isSplit: false, splitCount: 0 })
+    ).toBe('You keep first sales after the 2% marketplace fee. No resale cut.');
+    expect(
+      scarceRoyaltyHint({
+        royaltyBps: 1000,
+        isSplit: true,
+        splitCount: 2,
+        hubCommission: true,
+      })
+    ).toBe(
+      'You keep first sales after the 2% marketplace fee. A hub commission may also apply. 10% on resales · split 2 accounts.'
+    );
   });
 });

@@ -381,7 +381,7 @@ export function DropCoverCollagePicker({
                   value={value.paper}
                   options={paperOptions}
                   disabled={disabled || rendering}
-                  copy="Background finish — same papers as mint-from-post."
+                  copy="Background finish."
                   chipLeading={
                     <ScarceFinishSwatch
                       bgFrom={chipPaperHex}
@@ -406,7 +406,7 @@ export function DropCoverCollagePicker({
                   value={value.font}
                   options={fontOptions}
                   disabled={disabled || rendering}
-                  copy="Title voice — same Formats as mint-from-post cards."
+                  copy="Title typeface."
                   chipLeading={
                     <CollageFontSwatch font={value.font} size="chip" />
                   }

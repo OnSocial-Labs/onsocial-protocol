@@ -40,7 +40,6 @@ import {
   buildRoyaltyMap,
   DEFAULT_ROYALTY_BPS,
   defaultRoyaltyShares,
-  formatRoyaltyPercent,
   parseCustomRoyaltyBps,
   validateRoyaltyShares,
   type RoyaltySplitShare,
@@ -72,6 +71,7 @@ import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-
 import {
   buildCollectionId,
   randomDropIdSuffix,
+  slugifyDropStem,
 } from '@/features/scarces/drop-collection-id';
 import { useMobileFieldFocusScroll } from '@/hooks/use-mobile-field-focus-scroll';
 import { finalizeAmountInput, normalizeAmountInput } from '@/lib/amount-input';
@@ -96,15 +96,6 @@ import {
 } from '@/lib/wallet-errors';
 
 const CREATE_DROP_STORAGE_NEAR = STORAGE_DEPOSIT_PRESETS_NEAR[0];
-
-function slugifyDropTitle(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
-}
 
 const NEAR_INPUT_DECIMALS = 5;
 const MIN_PRICE_NEAR = '0.01';
@@ -676,10 +667,11 @@ export function ScarceListForm({
           : {}),
       };
 
+      const titleStem = slugifyDropStem(mintTitle, 48);
       const slug =
-        slugifyDropTitle(mintTitle) || `post-${post.postId}`.slice(0, 48);
+        titleStem.length >= 3 ? titleStem : `post-${post.postId}`.slice(0, 48);
       const collectionId = buildCollectionId(slug, dropIdSuffixRef.current);
-      const seriesId = slugifyDropTitle(seriesInput);
+      const seriesId = slugifyDropStem(seriesInput, 48);
       const response = await client.scarces.fromPost.createDrop(
         post,
         priceNear,
@@ -969,7 +961,7 @@ export function ScarceListForm({
           disabled={pending}
         />
         <p className="scarce-mood-picker-hint">
-          Soft branding across Drops. Leave blank for a standalone Drop.
+          Group later drops under one name.
         </p>
       </div>
 
@@ -1117,13 +1109,7 @@ export function ScarceListForm({
         shares={royaltyShares}
         onSharesChange={setRoyaltyShares}
         splitZIndex={nestZIndex}
-        hint={`Keep first sales after 2%.${
-          resolvedRoyaltyBps && resolvedRoyaltyBps > 0
-            ? royaltyShares.length > 1
-              ? ` ${formatRoyaltyPercent(resolvedRoyaltyBps)}% on resales · split ${royaltyShares.length} accounts.`
-              : ` Author earns ${formatRoyaltyPercent(resolvedRoyaltyBps)}% on resales.`
-            : ' No resale cut.'
-        }`}
+        hubCommission={Boolean(listAppId)}
         onRoyaltyBpsChange={setRoyaltyBps}
         onCustomRoyaltyChange={setCustomRoyaltyInput}
         onCustomToggle={setIsCustomRoyalty}

@@ -37737,11 +37737,6 @@ a.os-surface-row,
     margin: 0;
   }
 
-  .drop-facets-optional {
-    font-weight: 400;
-    opacity: 0.55;
-  }
-
   .drop-facets-chip-row {
     flex-wrap: wrap;
   }
@@ -41859,17 +41854,6 @@ a.os-surface-row,
 
   .guild-composer-place-input {
     width: 100%;
-  }
-
-  .guild-composer-place-hint {
-    display: inline-block;
-    margin-top: 0.28rem;
-    padding: 0.15rem 0.45rem;
-    border-radius: 0.45rem;
-    background: rgb(var(--fg-rgb) / 0.06);
-    color: rgb(var(--fg-rgb) / 0.62);
-    font-size: var(--os-stamp-size, 0.75rem);
-    font-weight: 600;
   }
 
   .guild-composer-label-chip {

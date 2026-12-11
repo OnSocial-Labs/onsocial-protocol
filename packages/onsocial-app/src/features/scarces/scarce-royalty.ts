@@ -13,6 +13,26 @@ export const MAX_ROYALTY_RECIPIENTS = 10;
 /** Protocol marketplace fee on primary + secondary sales (matches contract default). */
 export const MARKETPLACE_FEE_BPS = 200;
 
+/** First-sale fee and resale cut, in the maker's own voice. */
+export function scarceRoyaltyHint(opts: {
+  royaltyBps: number | null;
+  isSplit: boolean;
+  splitCount: number;
+  hubCommission?: boolean;
+}): string {
+  const fee = formatRoyaltyPercent(MARKETPLACE_FEE_BPS);
+  const first = `You keep first sales after the ${fee}% marketplace fee.${
+    opts.hubCommission ? ' A hub commission may also apply.' : ''
+  }`;
+  if (opts.royaltyBps != null && opts.royaltyBps > 0) {
+    if (opts.isSplit) {
+      return `${first} ${formatRoyaltyPercent(opts.royaltyBps)}% on resales · split ${opts.splitCount} accounts.`;
+    }
+    return `${first} You earn ${formatRoyaltyPercent(opts.royaltyBps)}% on resales.`;
+  }
+  return `${first} No resale cut.`;
+}
+
 /** One recipient’s share of the total resale cut (percents must sum to 100). */
 export interface RoyaltySplitShare {
   accountId: string;

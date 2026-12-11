@@ -129,18 +129,19 @@ mod event_emission_tests {
         for log in logs {
             if let Some(event) = decode_event(&log)
                 && let Some(data) = event.data.first()
-                    && data.partition_id.is_some() {
-                        found_partition_metadata = true;
-                        let partition = data.partition_id.unwrap();
+                && data.partition_id.is_some()
+            {
+                found_partition_metadata = true;
+                let partition = data.partition_id.unwrap();
 
-                        assert!(
-                            partition < NUM_PARTITIONS,
-                            "Partition ID should be < {}",
-                            NUM_PARTITIONS
-                        );
+                assert!(
+                    partition < NUM_PARTITIONS,
+                    "Partition ID should be < {}",
+                    NUM_PARTITIONS
+                );
 
-                        println!("✓ Partition metadata: partition_id={}", partition);
-                    }
+                println!("✓ Partition metadata: partition_id={}", partition);
+            }
         }
 
         assert!(
@@ -219,10 +220,11 @@ mod event_emission_tests {
 
         for log in logs {
             if let Some(event) = decode_event(&log)
-                && let Some(data) = event.data.first() {
-                    assert_eq!(data.author, alice.as_str(), "Author should be the signer");
-                    println!("✓ Event author: {}", data.author);
-                }
+                && let Some(data) = event.data.first()
+            {
+                assert_eq!(data.author, alice.as_str(), "Author should be the signer");
+                println!("✓ Event author: {}", data.author);
+            }
         }
 
         println!("✅ Event author test passed");
@@ -254,11 +256,12 @@ mod event_emission_tests {
         for log in logs {
             if let Some(event) = decode_event(&log)
                 && event.event == "GROUP_UPDATE"
-                    && let Some(data) = event.data.first()
-                        && data.operation == "create_group" {
-                            found_group_update = true;
-                            println!("✓ Found GROUP_UPDATE/create_group event");
-                        }
+                && let Some(data) = event.data.first()
+                && data.operation == "create_group"
+            {
+                found_group_update = true;
+                println!("✓ Found GROUP_UPDATE/create_group event");
+            }
         }
 
         assert!(
@@ -298,10 +301,11 @@ mod event_emission_tests {
         for log in logs {
             if let Some(event) = decode_event(&log)
                 && let Some(data) = event.data.first()
-                    && data.operation == "add_member" {
-                        found_add_member = true;
-                        println!("✓ Found add_member event: type={}", event.event);
-                    }
+                && data.operation == "add_member"
+            {
+                found_add_member = true;
+                println!("✓ Found add_member event: type={}", event.event);
+            }
         }
 
         assert!(found_add_member, "Should emit add_member event");

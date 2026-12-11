@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   DROP_CREATE_SECTION_ORDER,
-  dropCreateAdvancedExtraAction,
-  dropCreateAdvancedExtraOpen,
   dropCreateAttachAction,
   dropCreateAttachHint,
   dropCreateDescriptionOpen,
@@ -13,24 +11,24 @@ import {
   dropCreatePriceFields,
   dropCreatePriceSummary,
   dropCreateDesignDraftDirty,
+  dropCreateLeaveFieldsDirty,
   dropCreateMoreToggle,
   dropCreateRoyaltyDraftDirty,
   dropCreateDealShowsSupplyField,
   dropCreateSetDealCount,
   dropCreateSetDealLabel,
-  dropCreateFacetsAction,
-  dropCreateFacetsOpen,
   dropCreatePiecePickerClass,
-  dropCreateAllowlistOpen,
   dropCreateAllowlistSummary,
-  dropCreateDropIdSummary,
   dropCreateExtraHint,
   dropCreateExtraRowLabel,
   dropCreateFacetsSummary,
   dropCreateOptionalSummary,
   dropCreatePlaceSummary,
   DROP_CREATE_CHECK_INS_HINT,
+  DROP_CREATE_PASS_CHECK_INS_HINT,
   dropCreateCheckInsCount,
+  dropCreateCheckInsHint,
+  dropCreatePassCheckInsSummary,
   dropCreateDraftMaxRedeems,
   dropCreateMaxRedeemsAfterKind,
   dropCreateMaxRedeemsPayload,
@@ -40,19 +38,19 @@ import {
   dropCreateRenewalsHint,
   dropCreateRenewalsSummary,
   dropCreateRightsFromTemplate,
+  dropCreateDiscardSeed,
   dropCreateSeed,
-  dropCreateRenewalsOpen,
   dropCreateRoyaltySummary,
   dropCreatePerWalletInput,
   dropCreatePerWalletSummary,
   dropSetReorderIntent,
-  dropCreateSaleRulesSummary,
-  dropCreateSetSourceSummary,
   dropSetSourcePath,
   dropSetSourceSwitchIsNoop,
   dropCreateAllowlistNeedsSaleOpen,
   dropCreateSaleWindowSummary,
   dropCreateSaleCloseDisplay,
+  dropCreateSaleCloseShown,
+  dropCreateSaleReviewSummary,
   dropCreateSaleCloseEmptyLabel,
   DROP_CREATE_COUPON_EARLIER_CLOSE_HINT,
   DROP_CREATE_EARLIER_SALE_CLOSE_HINT,
@@ -64,8 +62,6 @@ import {
   dropCreateBurnableSummary,
   dropRightsFacts,
   dropCreateRoyaltyOpen,
-  dropCreateSaleRulesOpen,
-  dropCreateSaleWindowOpen,
   dropCreateScreenTitle,
 } from '@/features/scarces/drop-create-layout';
 import { DEFAULT_ROYALTY_BPS } from '@/features/scarces/scarce-royalty';
@@ -150,7 +146,7 @@ describe('dropCreateAttachHint', () => {
       '.md for the reader · PDF ok · ≤500 KB text / 20 MB PDF'
     );
     expect(dropCreateAttachHint('book', { maxChapters: 100 })).toBe(
-      '2–100 chapters · .md for reading'
+      '2–100 chapters · .md for reading · ≤500 KB each'
     );
     for (const hint of [
       dropCreateAttachHint('single'),
@@ -224,6 +220,72 @@ describe('drop create draft dirtiness', () => {
     ).toBe(true);
   });
 
+  it('leaves a series prefill quiet and notices later field edits', () => {
+    const art = {
+      id: 'art',
+      kind: 'art',
+      presets: { transferable: true, renewable: false, maxRedeems: '' },
+    };
+    const ticket = {
+      id: 'ticket',
+      kind: 'ticket',
+      presets: { transferable: true, renewable: true, maxRedeems: '1' },
+    };
+    const clean = {
+      seriesName: 'Night Roads',
+      seriesQuery: 'Night Roads',
+      startTime: '',
+      endTime: '',
+      eventStarts: '',
+      eventEnds: '',
+      placeDraft: '',
+      accessEnds: '',
+      maxPerWallet: '',
+      transferable: true,
+      burnable: false,
+      renewable: false,
+      maxRedeemsInput: '',
+      template: art,
+    };
+    expect(dropCreateLeaveFieldsDirty(clean)).toBe(false);
+    expect(dropCreateLeaveFieldsDirty({ ...clean, seriesName: '' })).toBe(true);
+    expect(
+      dropCreateLeaveFieldsDirty({ ...clean, seriesName: 'Night Roads 2' })
+    ).toBe(true);
+    expect(
+      dropCreateLeaveFieldsDirty({ ...clean, seriesName: '', seriesQuery: '' })
+    ).toBe(false);
+    expect(
+      dropCreateLeaveFieldsDirty({ ...clean, startTime: '2026-09-24T18:00' })
+    ).toBe(true);
+    expect(dropCreateLeaveFieldsDirty({ ...clean, placeDraft: 'Lisbon' })).toBe(
+      true
+    );
+    expect(dropCreateLeaveFieldsDirty({ ...clean, maxPerWallet: '2' })).toBe(
+      true
+    );
+    expect(dropCreateLeaveFieldsDirty({ ...clean, transferable: false })).toBe(
+      true
+    );
+    expect(dropCreateLeaveFieldsDirty({ ...clean, burnable: true })).toBe(true);
+    expect(
+      dropCreateLeaveFieldsDirty({
+        ...clean,
+        renewable: true,
+        maxRedeemsInput: '1',
+        template: ticket,
+      })
+    ).toBe(false);
+    expect(
+      dropCreateLeaveFieldsDirty({
+        ...clean,
+        renewable: true,
+        maxRedeemsInput: '4',
+        template: ticket,
+      })
+    ).toBe(true);
+  });
+
   it('treats layers or a running generate as a draft', () => {
     expect(dropCreateDesignDraftDirty(null)).toBe(false);
     expect(
@@ -241,34 +303,6 @@ describe('drop create draft dirtiness', () => {
   });
 });
 
-describe('dropCreateAdvancedExtraOpen', () => {
-  it('waits until the maker asks or a draft already has a value', () => {
-    expect(dropCreateAdvancedExtraOpen('')).toBe(false);
-    expect(dropCreateAdvancedExtraOpen('  ')).toBe(false);
-    expect(dropCreateAdvancedExtraOpen('Ink Studies')).toBe(true);
-    expect(dropCreateAdvancedExtraOpen('', true)).toBe(true);
-  });
-});
-
-describe('dropCreateAdvancedExtraAction', () => {
-  it('names Advanced extras like Add a description, not a form label', () => {
-    expect(dropCreateAdvancedExtraAction('dropId')).toBe('Set a drop ID');
-    expect(dropCreateAdvancedExtraAction('series')).toBe('Add to a series');
-    expect(dropCreateAdvancedExtraAction('royalty')).toBe('Set a royalty');
-    expect(dropCreateAdvancedExtraAction('saleRules')).toBe('Set sale rules');
-    expect(dropCreateAdvancedExtraAction('renewals')).toBe('Set renewable');
-    expect(dropCreateAdvancedExtraAction('renewals', { isTicket: true })).toBe(
-      'Allow postpone'
-    );
-    expect(dropCreateAdvancedExtraAction('allowlist')).toBe('Add an allowlist');
-    expect(dropCreateAdvancedExtraAction('place')).toBe('Add a place');
-    expect(dropCreateAdvancedExtraAction('place', { isTicket: true })).toBe(
-      'Add a location'
-    );
-    expect(dropCreateAdvancedExtraAction('burnable')).toBe('Set burnable');
-  });
-});
-
 describe('dropCreateRenewalsChoice', () => {
   it('says Yes when they can postpone or renew', () => {
     expect(dropCreateRenewalsChoice(true)).toBe('Yes');
@@ -278,31 +312,22 @@ describe('dropCreateRenewalsChoice', () => {
 
 describe('dropCreateExtraRowLabel', () => {
   it('names the row, not a Set a… link', () => {
-    expect(dropCreateExtraRowLabel('dropId')).toBe('Drop ID');
     expect(dropCreateExtraRowLabel('saleRules')).toBe('Sale');
     expect(dropCreateExtraRowLabel('perWallet')).toBe('Per wallet');
     expect(dropCreateExtraRowLabel('transferable')).toBe('Transferable');
     expect(dropCreateExtraRowLabel('burnable')).toBe('Burnable');
     expect(dropCreateExtraRowLabel('renewals')).toBe('Renewable');
     expect(dropCreateExtraRowLabel('renewals', { isTicket: true })).toBe(
-      'Postpone'
+      'Postponeable'
     );
+    expect(dropCreateExtraRowLabel('checkIns')).toBe('Check-ins');
     expect(dropCreateExtraRowLabel('facets', { facetLabel: 'Style' })).toBe(
       'Style'
     );
-    expect(dropCreateExtraRowLabel('setSource')).toBe('Images');
     expect(dropCreateExtraRowLabel('place')).toBe('Place');
     expect(dropCreateExtraRowLabel('place', { isTicket: true })).toBe(
       'Location'
     );
-  });
-});
-
-describe('dropCreateSetSourceSummary', () => {
-  it('reads the full choice, and a pinned set stays Generate layers', () => {
-    expect(dropCreateSetSourceSummary('upload')).toBe('Upload images');
-    expect(dropCreateSetSourceSummary('generate')).toBe('Generate layers');
-    expect(dropCreateSetSourceSummary('cid')).toBe('Generate layers');
   });
 });
 
@@ -319,17 +344,19 @@ describe('dropSetSourceSwitchIsNoop', () => {
 
 describe('dropCreateRenewalsHint', () => {
   it('explains postpone for tickets and expiry for other kinds', () => {
-    expect(dropCreateRenewalsHint(true)).toMatch(/event end later/);
-    expect(dropCreateRenewalsHint(true)).toMatch(/does not add scans/);
-    expect(dropCreateRenewalsHint(false)).toMatch(/extend the expiry/);
-    expect(dropCreateRenewalsHint(false)).toMatch(/does not add scans/);
+    expect(dropCreateRenewalsHint(true)).toBe(
+      'Yes lets you move the event end to a later time.'
+    );
+    expect(dropCreateRenewalsHint(false)).toBe(
+      'Yes lets you extend the end date.'
+    );
   });
 });
 
 describe('dropCreateExtraHint', () => {
   it('is one line in the drawer, not a question', () => {
-    expect(dropCreateExtraHint('dropId')).toMatch(/from your title/);
     expect(dropCreateExtraHint('event')).toBe('');
+    expect(dropCreateExtraHint('facets')).toBe('');
     expect(dropCreateExtraHint('access')).toMatch(/offer ends/);
     expect(dropCreateExtraHint('renewals', { isTicket: true })).toBe(
       dropCreateRenewalsHint(true)
@@ -341,18 +368,45 @@ describe('dropCreateExtraHint', () => {
     expect(dropCreateExtraHint('saleRules', { accessAnchored: true })).toBe(
       'Opens now. Closes when access ends unless you set an earlier close.'
     );
-    expect(dropCreateExtraHint('perWallet')).toMatch(/one wallet/);
+    expect(dropCreateExtraHint('perWallet')).toBe('Up to the edition count.');
+    expect(dropCreateExtraHint('perWallet', { unitSingular: 'ticket' })).toBe(
+      'Up to the ticket count.'
+    );
+    expect(dropCreateExtraHint('perWallet', { unitSingular: 'copy' })).toBe(
+      'Up to the copy count.'
+    );
+    expect(dropCreateExtraHint('perWallet', { unitSingular: 'coupon' })).toBe(
+      'Up to the coupon count.'
+    );
+    expect(dropCreateExtraHint('perWallet', { unitSingular: 'pass' })).toBe(
+      'Up to the pass count.'
+    );
     expect(dropCreateExtraHint('transferable')).toBe(
       'Yes lets them transfer and resell. No keeps the edition with them.'
     );
+    expect(
+      dropCreateExtraHint('transferable', { unitSingular: 'ticket' })
+    ).toBe('Yes lets them transfer and resell. No keeps the ticket with them.');
     expect(dropCreateExtraHint('burnable')).toBe(
       'Yes lets the holder destroy their edition. Gone for good, no refund.'
     );
-    expect(dropCreateExtraHint('setSource')).toBe(
-      'Upload finished images, or generate a set from stacked layers.'
+    expect(dropCreateExtraHint('burnable', { unitSingular: 'ticket' })).toBe(
+      'Yes lets the holder destroy their ticket. Gone for good, no refund.'
+    );
+    expect(dropCreateExtraHint('series')).toBe(
+      'Group later drops under one name.'
+    );
+    expect(dropCreateExtraHint('place', { isTicket: true })).toBe(
+      'Where it happens — city, venue, or room.'
     );
     expect(dropCreateExtraHint('renewals')).toBe(
-      'Lets you extend the expiry later. It does not add scans.'
+      'Yes lets you extend the end date.'
+    );
+    expect(dropCreateExtraHint('checkIns')).toBe(
+      DROP_CREATE_PASS_CHECK_INS_HINT
+    );
+    expect(dropCreateExtraHint('checkIns', { pass: false })).toBe(
+      DROP_CREATE_CHECK_INS_HINT
     );
   });
 });
@@ -365,6 +419,14 @@ describe('pass check-ins', () => {
     expect(dropCreatePassMaxRedeemsCommit('0008')).toBe('8');
     expect(DROP_CREATE_CHECK_INS_HINT).toMatch(/Blank or 0 blocks every scan/);
     expect(DROP_CREATE_CHECK_INS_HINT).not.toMatch(/No limit/);
+    expect(DROP_CREATE_PASS_CHECK_INS_HINT).toMatch(/At least 1/);
+    expect(DROP_CREATE_PASS_CHECK_INS_HINT).not.toMatch(/blocks every scan/);
+    expect(dropCreateCheckInsHint(true)).toBe(DROP_CREATE_PASS_CHECK_INS_HINT);
+    expect(dropCreateCheckInsHint(false)).toBe(DROP_CREATE_CHECK_INS_HINT);
+    expect(dropCreatePassCheckInsSummary('')).toBe('1 scan');
+    expect(dropCreatePassCheckInsSummary('0')).toBe('1 scan');
+    expect(dropCreatePassCheckInsSummary('1')).toBe('1 scan');
+    expect(dropCreatePassCheckInsSummary('4')).toBe('4 scans');
   });
 
   it('always sends at least 1 for a pass and omits a blank non-pass', () => {
@@ -397,6 +459,19 @@ describe('pass check-ins', () => {
     });
     expect(dropCreateSeed('').templateId).toBe('art');
     expect(dropCreateSeed('nope').maxRedeems).toBe('');
+    expect(dropCreateDiscardSeed('ticket', 'Night Roads')).toMatchObject({
+      templateId: 'ticket',
+      renewable: true,
+      maxRedeems: '1',
+      transferable: true,
+      seriesName: 'Night Roads',
+    });
+    expect(dropCreateDiscardSeed('membership').transferable).toBe(false);
+    expect(dropCreateDiscardSeed('').templateId).toBe('art');
+    expect(dropCreateDiscardSeed('nope').seriesName).toBe('');
+    expect(
+      dropCreateDiscardSeed('ticket', `  ${'A'.repeat(60)}  `).seriesName
+    ).toBe('A'.repeat(48));
     expect(dropCreateDraftMaxRedeems('ticket', '')).toBe('1');
     expect(dropCreateDraftMaxRedeems('coupon', '0')).toBe('1');
     expect(dropCreateDraftMaxRedeems('membership', '6')).toBe('6');
@@ -427,8 +502,6 @@ describe('pass check-ins', () => {
 
 describe('dropCreate summaries', () => {
   it('shows the picked value, or the default', () => {
-    expect(dropCreateDropIdSummary('')).toBe('From title');
-    expect(dropCreateDropIdSummary('ink-studies')).toBe('ink-studies');
     expect(dropCreateOptionalSummary('')).toBe('None');
     expect(dropCreateOptionalSummary('Ink Studies')).toBe('Ink Studies');
     expect(dropCreatePlaceSummary('', true)).toBe('Required');
@@ -473,7 +546,7 @@ describe('dropCreate summaries', () => {
       })
     ).toBe('Yes · 1 scan · 8 Sep');
     expect(dropCreateRenewalsSummary({ on: false, maxRedeems: '' })).toBe('No');
-    expect(dropCreateSaleWindowSummary('Now', 'no end')).toBe('Now · no end');
+    expect(dropCreateSaleWindowSummary('Now', 'No end')).toBe('Now · No end');
     expect(dropCreateAllowlistNeedsSaleOpen(0, '')).toBe(false);
     expect(dropCreateAllowlistNeedsSaleOpen(2, '')).toBe(true);
     expect(dropCreateAllowlistNeedsSaleOpen(2, '2026-09-30T21:49')).toBe(false);
@@ -566,7 +639,7 @@ describe('dropCreate summaries', () => {
         isTicket: true,
         endTimeLabel: '',
         eventEndsLabel: 'Sep 25, 2026, 9:54 PM',
-        emptyLabel: 'no end',
+        emptyLabel: 'No end',
       })
     ).toBe('Sep 25, 2026, 9:54 PM');
     expect(
@@ -574,9 +647,9 @@ describe('dropCreate summaries', () => {
         isTicket: false,
         endTimeLabel: '',
         eventEndsLabel: 'Sep 25, 2026, 9:54 PM',
-        emptyLabel: 'no end',
+        emptyLabel: 'No end',
       })
-    ).toBe('no end');
+    ).toBe('No end');
     expect(
       dropCreateSaleCloseDisplay({
         isTicket: false,
@@ -611,6 +684,65 @@ describe('dropCreate summaries', () => {
     expect(dropCreateSaleCloseEmptyLabel(false)).toBe('No end');
     expect(dropCreateSaleCloseEmptyLabel('access')).toBe('Access end');
     expect(dropCreateSaleCloseEmptyLabel('none')).toBe('No end');
+    expect(
+      dropCreateSaleCloseShown({
+        isTicket: false,
+        endTimeLabel: '',
+        eventEndsLabel: '',
+      })
+    ).toBe('No end');
+    expect(
+      dropCreateSaleReviewSummary({
+        opensLabel: 'Now',
+        isTicket: false,
+        endTimeLabel: '',
+        eventEndsLabel: '',
+      })
+    ).toBe('Now → No end');
+    expect(
+      dropCreateSaleReviewSummary({
+        opensLabel: 'Now',
+        isTicket: false,
+        endTimeLabel: 'Sep 24, 2026, 9:54 PM',
+        eventEndsLabel: '',
+      })
+    ).toBe('Now → Sep 24, 2026, 9:54 PM');
+    expect(
+      dropCreateSaleReviewSummary({
+        opensLabel: 'Now',
+        isTicket: true,
+        endTimeLabel: '',
+        eventEndsLabel: 'Sep 25, 2026, 9:54 PM',
+      })
+    ).toBe('Now → Sep 25, 2026, 9:54 PM');
+    expect(
+      dropCreateSaleReviewSummary({
+        opensLabel: 'Now',
+        isTicket: true,
+        endTimeLabel: '',
+        eventEndsLabel: '',
+      })
+    ).toBe('Now → Event end');
+    expect(
+      dropCreateSaleReviewSummary({
+        opensLabel: 'Now',
+        isTicket: false,
+        endTimeLabel: '',
+        eventEndsLabel: '',
+        accessAnchored: true,
+        accessEndsLabel: 'Sep 30, 2026, 9:54 PM',
+      })
+    ).toBe('Now → Sep 30, 2026, 9:54 PM');
+    expect(
+      dropCreateSaleReviewSummary({
+        opensLabel: 'Now',
+        isTicket: false,
+        endTimeLabel: '',
+        eventEndsLabel: '',
+        accessAnchored: true,
+        accessEndsLabel: '',
+      })
+    ).toBe('Now → Access end');
     expect(dropCreatePerWalletSummary('', 'editions')).toBe('No limit');
     expect(dropCreatePerWalletSummary('0', 'editions')).toBe('No limit');
     expect(dropCreatePerWalletSummary('2', 'editions')).toBe('2 editions');
@@ -636,7 +768,7 @@ describe('dropCreate summaries', () => {
         renewable: true,
         isTicket: true,
       })
-    ).toEqual(['Transferable', 'Burnable', 'Postpone']);
+    ).toEqual(['Transferable', 'Burnable', 'Postponeable']);
     expect(
       dropRightsFacts({
         transferable: false,
@@ -652,143 +784,12 @@ describe('dropCreate summaries', () => {
       })
     ).toEqual(['Transferable']);
     expect(
-      dropCreateSaleRulesSummary({
-        opensLabel: 'Now',
-        closesLabel: 'no end',
-        maxPerWallet: '',
-        transferable: true,
-      })
-    ).toBe('Now · no end');
-    expect(
       dropCreateRoyaltySummary({
         percentLabel: '10%',
         isNone: false,
         splitCount: 1,
       })
     ).toBe('10%');
-  });
-});
-
-describe('dropCreateSaleWindowOpen', () => {
-  it('waits on now / no end until the maker asks or sets a time', () => {
-    expect(dropCreateSaleWindowOpen('', '')).toBe(false);
-    expect(dropCreateSaleWindowOpen('  ', '  ')).toBe(false);
-    expect(dropCreateSaleWindowOpen('', '', true)).toBe(true);
-    expect(dropCreateSaleWindowOpen('2026-09-08T10:00', '')).toBe(true);
-    expect(dropCreateSaleWindowOpen('', '2026-09-09T18:00')).toBe(true);
-  });
-});
-
-describe('dropCreateSaleRulesOpen', () => {
-  it('waits on now / no cap / transferable until the maker asks or changes one', () => {
-    expect(
-      dropCreateSaleRulesOpen({
-        startTime: '',
-        endTime: '',
-        maxPerWallet: '',
-        transferable: true,
-      })
-    ).toBe(false);
-    expect(
-      dropCreateSaleRulesOpen({
-        startTime: '',
-        endTime: '',
-        maxPerWallet: '',
-        transferable: true,
-        forcedOpen: true,
-      })
-    ).toBe(true);
-    expect(
-      dropCreateSaleRulesOpen({
-        startTime: '2026-09-08T10:00',
-        endTime: '',
-        maxPerWallet: '',
-        transferable: true,
-      })
-    ).toBe(true);
-    expect(
-      dropCreateSaleRulesOpen({
-        startTime: '',
-        endTime: '',
-        maxPerWallet: '2',
-        transferable: true,
-      })
-    ).toBe(true);
-    expect(
-      dropCreateSaleRulesOpen({
-        startTime: '',
-        endTime: '',
-        maxPerWallet: '',
-        transferable: false,
-      })
-    ).toBe(true);
-    expect(
-      dropCreateSaleRulesOpen({
-        startTime: '',
-        endTime: '',
-        maxPerWallet: '',
-        transferable: false,
-        defaultTransferable: false,
-      })
-    ).toBe(false);
-  });
-});
-
-describe('dropCreateRenewalsOpen', () => {
-  it('waits on off / no cap until the maker asks or a kind needs them', () => {
-    expect(
-      dropCreateRenewalsOpen({
-        renewable: false,
-        maxRedeems: '',
-        accessEnds: '',
-      })
-    ).toBe(false);
-    expect(
-      dropCreateRenewalsOpen({
-        renewable: false,
-        maxRedeems: '',
-        accessEnds: '',
-        forcedOpen: true,
-      })
-    ).toBe(true);
-    expect(
-      dropCreateRenewalsOpen({
-        renewable: true,
-        maxRedeems: '',
-        accessEnds: '',
-      })
-    ).toBe(true);
-    expect(
-      dropCreateRenewalsOpen({
-        renewable: true,
-        defaultRenewable: true,
-        maxRedeems: '',
-        accessEnds: '',
-      })
-    ).toBe(false);
-    expect(
-      dropCreateRenewalsOpen({
-        renewable: false,
-        maxRedeems: '1',
-        accessEnds: '',
-      })
-    ).toBe(true);
-    expect(
-      dropCreateRenewalsOpen({
-        renewable: false,
-        maxRedeems: '',
-        accessEnds: '',
-        requiresAccessEnd: true,
-      })
-    ).toBe(true);
-  });
-});
-
-describe('dropCreateAllowlistOpen', () => {
-  it('waits until the maker asks or a draft already has accounts', () => {
-    expect(dropCreateAllowlistOpen(0)).toBe(false);
-    expect(dropCreateAllowlistOpen(1)).toBe(true);
-    expect(dropCreateAllowlistOpen(0, true)).toBe(true);
   });
 });
 
@@ -826,26 +827,6 @@ describe('dropCreateRoyaltyOpen', () => {
         isSplit: true,
       })
     ).toBe(true);
-  });
-});
-
-describe('dropCreateFacetsOpen', () => {
-  it('waits until the maker asks or a draft already picked chips', () => {
-    expect(dropCreateFacetsOpen([])).toBe(false);
-    expect(dropCreateFacetsOpen(['generative'])).toBe(true);
-    expect(dropCreateFacetsOpen([], true)).toBe(true);
-  });
-});
-
-describe('dropCreateFacetsAction', () => {
-  it('names the add-toggle from the field label', () => {
-    expect(dropCreateFacetsAction('Style')).toBe('Add a style');
-    expect(dropCreateFacetsAction('Genre')).toBe('Add a genre');
-    expect(dropCreateFacetsAction('Subject')).toBe('Add a subject');
-    expect(dropCreateFacetsAction('Occasion')).toBe('Add an occasion');
-    expect(dropCreateFacetsAction('Offer')).toBe('Add an offer');
-    expect(dropCreateFacetsAction('Tier')).toBe('Add a tier');
-    expect(dropCreateFacetsAction('Theme')).toBe('Add a theme');
   });
 });
 

@@ -150,7 +150,7 @@ export function dropCreateAttachHint(
     case 'issue':
       return '.md for the reader · PDF ok · ≤500 KB text / 20 MB PDF';
     case 'book':
-      return `2–${limits.maxChapters ?? 100} chapters · .md for reading`;
+      return `2–${limits.maxChapters ?? 100} chapters · .md for reading · ≤500 KB each`;
   }
 }
 
@@ -219,46 +219,53 @@ export function dropCreateDesignDraftDirty(
   return design.working || design.layers > 0 || design.traits > 0;
 }
 
-/** Optional Advanced extras wait — open when the maker asks, or a draft already has one. */
-export function dropCreateAdvancedExtraOpen(
-  value: string,
-  forcedOpen = false
-): boolean {
-  return forcedOpen || Boolean(value.trim());
-}
-
-export type DropCreateAdvancedExtra =
-  | 'dropId'
-  | 'series'
-  | 'royalty'
-  | 'saleRules'
-  | 'renewals'
-  | 'allowlist'
-  | 'place'
-  | 'burnable';
-
-export function dropCreateAdvancedExtraAction(
-  kind: DropCreateAdvancedExtra,
-  opts: { isTicket?: boolean } = {}
-): string {
-  switch (kind) {
-    case 'dropId':
-      return 'Set a drop ID';
-    case 'series':
-      return 'Add to a series';
-    case 'royalty':
-      return 'Set a royalty';
-    case 'saleRules':
-      return 'Set sale rules';
-    case 'renewals':
-      return opts.isTicket ? 'Allow postpone' : 'Set renewable';
-    case 'allowlist':
-      return 'Add an allowlist';
-    case 'place':
-      return opts.isTicket ? 'Add a location' : 'Add a place';
-    case 'burnable':
-      return 'Set burnable';
+/**
+ * Leave prompt for fields the saved draft already keeps.
+ * The link’s series prefill and the current kind’s starting rights stay quiet.
+ */
+export function dropCreateLeaveFieldsDirty(opts: {
+  seriesName: string;
+  seriesQuery: string;
+  startTime: string;
+  endTime: string;
+  eventStarts: string;
+  eventEnds: string;
+  placeDraft: string;
+  accessEnds: string;
+  maxPerWallet: string;
+  transferable: boolean;
+  burnable: boolean;
+  renewable: boolean;
+  maxRedeemsInput: string;
+  template: {
+    id: string;
+    kind: string | null;
+    presets: {
+      transferable: boolean;
+      renewable: boolean;
+      maxRedeems: string;
+    } | null;
+  };
+}): boolean {
+  if (opts.seriesName.trim() !== opts.seriesQuery.trim().slice(0, 48).trim()) {
+    return true;
   }
+  if (
+    opts.startTime.trim() ||
+    opts.endTime.trim() ||
+    opts.eventStarts.trim() ||
+    opts.eventEnds.trim() ||
+    opts.placeDraft.trim() ||
+    opts.accessEnds.trim() ||
+    opts.maxPerWallet.trim()
+  ) {
+    return true;
+  }
+  const rights = dropCreateRightsFromTemplate(opts.template);
+  if (opts.transferable !== rights.transferable) return true;
+  if (opts.renewable !== rights.renewable) return true;
+  if (opts.burnable !== DROP_CREATE_DEFAULT_BURNABLE) return true;
+  return opts.maxRedeemsInput.trim() !== rights.maxRedeems.trim();
 }
 
 /** Postpone / renewals — Yes means you can push the end later. */
@@ -267,7 +274,6 @@ export function dropCreateRenewalsChoice(on: boolean): string {
 }
 
 export type DropCreateExtraSheetId =
-  | 'dropId'
   | 'series'
   | 'facets'
   | 'royalty'
@@ -275,9 +281,9 @@ export type DropCreateExtraSheetId =
   | 'perWallet'
   | 'transferable'
   | 'renewals'
+  | 'checkIns'
   | 'place'
-  | 'burnable'
-  | 'setSource';
+  | 'burnable';
 
 /** Short row label — the value on the right is what they picked. */
 export function dropCreateExtraRowLabel(
@@ -285,8 +291,6 @@ export function dropCreateExtraRowLabel(
   opts: { isTicket?: boolean; facetLabel?: string } = {}
 ): string {
   switch (kind) {
-    case 'dropId':
-      return 'Drop ID';
     case 'series':
       return 'Series';
     case 'facets':
@@ -300,32 +304,50 @@ export function dropCreateExtraRowLabel(
     case 'transferable':
       return 'Transferable';
     case 'renewals':
-      return opts.isTicket ? 'Postpone' : 'Renewable';
+      return opts.isTicket ? 'Postponeable' : 'Renewable';
+    case 'checkIns':
+      return DROP_CREATE_CHECK_INS_LABEL;
     case 'allowlist':
       return 'Allowlist';
     case 'place':
       return opts.isTicket ? 'Location' : 'Place';
     case 'burnable':
       return 'Burnable';
-    case 'setSource':
-      return 'Images';
   }
+}
+
+/** Pass check-ins stay at least 1. Blank or 0 snaps back on blur. */
+export const DROP_CREATE_PASS_CHECK_INS_HINT =
+  'How many scans each one allows. At least 1.';
+
+export function dropCreateCheckInsHint(pass: boolean): string {
+  return pass ? DROP_CREATE_PASS_CHECK_INS_HINT : DROP_CREATE_CHECK_INS_HINT;
+}
+
+/** Closed pass row. Blank and 0 still read as the committed 1 scan. */
+export function dropCreatePassCheckInsSummary(raw: string): string {
+  return (
+    dropCreateCheckInsCount(dropCreatePassMaxRedeemsCommit(raw)) ?? '1 scan'
+  );
 }
 
 /** One quiet line in the extra drawer — not a second InfoDrawer. */
 export function dropCreateExtraHint(
-  kind: DropCreateExtraSheetId | 'event' | 'access' | 'allowlist',
-  opts: { isTicket?: boolean; accessAnchored?: boolean } = {}
+  kind: DropCreateExtraSheetId | 'event' | 'access',
+  opts: {
+    isTicket?: boolean;
+    accessAnchored?: boolean;
+    pass?: boolean;
+    unitSingular?: string;
+  } = {}
 ): string {
   switch (kind) {
-    case 'dropId':
-      return 'Filled from your title — edit only for a custom link.';
     case 'series':
-      return 'Optional — group later drops under one name.';
+      return 'Group later drops under one name.';
     case 'facets':
-      return 'Optional tags for discovery.';
+      return '';
     case 'royalty':
-      return 'Creator cut on resales.';
+      return '';
     case 'saleRules':
       if (opts.isTicket) {
         return 'Opens now. Closes at the event end unless you set an earlier close.';
@@ -335,35 +357,24 @@ export function dropCreateExtraHint(
       }
       return 'When collectors can mint.';
     case 'perWallet':
-      return 'Cap how many one wallet can collect, up to the edition count.';
+      return `Up to the ${opts.unitSingular?.trim() || 'edition'} count.`;
     case 'transferable':
-      return 'Yes lets them transfer and resell. No keeps the edition with them.';
+      return `Yes lets them transfer and resell. No keeps the ${opts.unitSingular?.trim() || 'edition'} with them.`;
     case 'renewals':
       return opts.isTicket
-        ? 'Pushes the event end later so entry stays open. It does not add scans.'
-        : 'Lets you extend the expiry later. It does not add scans.';
+        ? 'Yes lets you move the event end to a later time.'
+        : 'Yes lets you extend the end date.';
+    case 'checkIns':
+      return dropCreateCheckInsHint(opts.pass !== false);
     case 'place':
-      return opts.isTicket
-        ? 'Where it happens — city, venue, or room.'
-        : 'Optional venue — city, festival, or room.';
-    case 'allowlist':
-      return 'Early mint. Needs Opens in Sale.';
+      return 'Where it happens — city, venue, or room.';
     case 'event':
       return '';
     case 'access':
       return 'When the offer ends — not the sale.';
     case 'burnable':
-      return 'Yes lets the holder destroy their edition. Gone for good, no refund.';
-    case 'setSource':
-      return 'Upload finished images, or generate a set from stacked layers.';
+      return `Yes lets the holder destroy their ${opts.unitSingular?.trim() || 'edition'}. Gone for good, no refund.`;
   }
-}
-
-/** Closed set-source line. A pinned set stays on Generate layers. */
-export function dropCreateSetSourceSummary(
-  source: 'upload' | 'generate' | 'cid'
-): 'Upload images' | 'Generate layers' {
-  return source === 'upload' ? 'Upload images' : 'Generate layers';
 }
 
 /** Radio choice — pinned CID counts as the Generate path. */
@@ -385,10 +396,6 @@ export function dropSetSourceSwitchIsNoop(
 
 export function dropCreateRenewalsHint(isTicket: boolean): string {
   return dropCreateExtraHint('renewals', { isTicket });
-}
-
-export function dropCreateDropIdSummary(slug: string): string {
-  return slug.trim() || 'From title';
 }
 
 export function dropCreateOptionalSummary(value: string): string {
@@ -554,6 +561,23 @@ export function dropCreateSeed(templateQuery: string): {
   return {
     templateId: template.id,
     ...dropCreateRightsFromTemplate(template),
+  };
+}
+
+/** Discard returns to the link’s kind, rights, and series. */
+export function dropCreateDiscardSeed(
+  templateQuery: string,
+  seriesQuery = ''
+): {
+  templateId: DropTemplateId;
+  transferable: boolean;
+  renewable: boolean;
+  maxRedeems: string;
+  seriesName: string;
+} {
+  return {
+    ...dropCreateSeed(templateQuery),
+    seriesName: seriesQuery.trim().slice(0, 48),
   };
 }
 
@@ -723,6 +747,38 @@ export function dropCreateSaleCloseDisplay(input: {
   return input.emptyLabel;
 }
 
+/** Close words shared by the Sale row and review. */
+export function dropCreateSaleCloseShown(input: {
+  isTicket: boolean;
+  endTimeLabel: string;
+  eventEndsLabel: string;
+  accessAnchored?: boolean;
+  accessEndsLabel?: string;
+}): string {
+  return dropCreateSaleCloseDisplay({
+    isTicket: input.isTicket,
+    endTimeLabel: input.endTimeLabel,
+    eventEndsLabel: input.eventEndsLabel,
+    accessAnchored: input.accessAnchored,
+    accessEndsLabel: input.accessEndsLabel,
+    emptyLabel: dropCreateSaleCloseEmptyLabel(
+      input.isTicket ? 'event' : input.accessAnchored ? 'access' : 'none'
+    ),
+  });
+}
+
+/** Review sale line. Same close words as the Sale row. */
+export function dropCreateSaleReviewSummary(input: {
+  opensLabel: string;
+  isTicket: boolean;
+  endTimeLabel: string;
+  eventEndsLabel: string;
+  accessAnchored?: boolean;
+  accessEndsLabel?: string;
+}): string {
+  return `${input.opensLabel} → ${dropCreateSaleCloseShown(input)}`;
+}
+
 /**
  * Stored per-wallet cap. Empty and 0 mean no limit.
  * When the edition count is known, the cap cannot rise above it.
@@ -799,31 +855,11 @@ export function dropRightsFacts({
   return [
     transferable ? 'Transferable' : 'Not transferable',
     burnable === true ? 'Burnable' : burnable === false ? 'Not burnable' : null,
-    renewable ? (isTicket ? 'Postpone' : 'Renewable') : null,
+    renewable ? (isTicket ? 'Postponeable' : 'Renewable') : null,
   ].filter((part): part is string => part != null);
 }
 
 export const DROP_CREATE_DEFAULT_BURNABLE = false;
-
-export function dropCreateSaleRulesSummary({
-  opensLabel,
-  closesLabel,
-  maxPerWallet,
-  transferable,
-}: {
-  opensLabel: string;
-  closesLabel: string;
-  maxPerWallet: string;
-  transferable: boolean;
-}): string {
-  const parts = [dropCreateSaleWindowSummary(opensLabel, closesLabel)];
-  const perWallet = dropCreatePerWalletInput(maxPerWallet, null);
-  if (perWallet) {
-    parts.push(dropCreatePerWalletSummary(perWallet, 'each'));
-  }
-  if (!transferable) parts.push(dropCreateTransferableSummary(false));
-  return parts.join(' · ');
-}
 
 export function dropCreateRoyaltySummary({
   percentLabel,
@@ -837,70 +873,6 @@ export function dropCreateRoyaltySummary({
   if (isNone) return 'None';
   if (splitCount > 1) return `${percentLabel} · ${splitCount} recipients`;
   return percentLabel;
-}
-
-/** Sale window waits — default is now / no end until the maker asks or sets one. */
-export function dropCreateSaleWindowOpen(
-  startTime: string,
-  endTime: string,
-  forcedOpen = false
-): boolean {
-  return forcedOpen || Boolean(startTime.trim() || endTime.trim());
-}
-
-/** Sale rules wait — window, wallet cap, and transfer stay default until asked. */
-export function dropCreateSaleRulesOpen({
-  startTime,
-  endTime,
-  maxPerWallet,
-  transferable,
-  defaultTransferable = true,
-  forcedOpen = false,
-}: {
-  startTime: string;
-  endTime: string;
-  maxPerWallet: string;
-  transferable: boolean;
-  defaultTransferable?: boolean;
-  forcedOpen?: boolean;
-}): boolean {
-  return (
-    dropCreateSaleWindowOpen(startTime, endTime, forcedOpen) ||
-    Boolean(maxPerWallet.trim()) ||
-    transferable !== defaultTransferable
-  );
-}
-
-/** Renewals wait — default off / no cap until the maker asks or a kind needs them. */
-export function dropCreateRenewalsOpen({
-  renewable,
-  defaultRenewable = false,
-  maxRedeems,
-  accessEnds,
-  requiresAccessEnd = false,
-  forcedOpen = false,
-}: {
-  renewable: boolean;
-  defaultRenewable?: boolean;
-  maxRedeems: string;
-  accessEnds: string;
-  requiresAccessEnd?: boolean;
-  forcedOpen?: boolean;
-}): boolean {
-  return (
-    forcedOpen ||
-    requiresAccessEnd ||
-    renewable !== defaultRenewable ||
-    Boolean(maxRedeems.trim() || accessEnds.trim())
-  );
-}
-
-/** Allowlist waits — open when the maker asks, or a draft already has accounts. */
-export function dropCreateAllowlistOpen(
-  accountCount: number,
-  forcedOpen = false
-): boolean {
-  return forcedOpen || accountCount > 0;
 }
 
 /** Royalty pills wait — default 10% stays unless the maker asks or changed it. */
@@ -921,20 +893,4 @@ export function dropCreateRoyaltyOpen({
     isSplit ||
     royaltyBps !== DEFAULT_ROYALTY_BPS
   );
-}
-
-/** Facet chips wait — open when the maker asks, or a draft already picked some. */
-export function dropCreateFacetsOpen(
-  facets: readonly string[],
-  forcedOpen = false
-): boolean {
-  return forcedOpen || facets.length > 0;
-}
-
-/** Add-toggle copy from the field label (Style → Add a style). */
-export function dropCreateFacetsAction(fieldLabel: string): string {
-  const word = fieldLabel.trim().toLowerCase();
-  if (!word) return 'Add a category';
-  if (word === 'occasion' || word === 'offer') return `Add an ${word}`;
-  return `Add a ${word}`;
 }

@@ -3,10 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const panel = readFileSync(join(__dirname, 'create-drop-panel.tsx'), 'utf8');
-const globals = readFileSync(
-  join(__dirname, '../../app/globals.css'),
-  'utf8'
-);
+const globals = readFileSync(join(__dirname, '../../app/globals.css'), 'utf8');
 
 describe('create drop commit failures', () => {
   it('routes chain / pin upload failures to the toast, not the form card', () => {
@@ -32,6 +29,18 @@ describe('create drop deal line', () => {
     expect(globals).toMatch(
       /\.drop-create-deal-line\s*\{[^}]*flex-wrap:\s*wrap/s
     );
+  });
+});
+
+describe('create drop field drawers', () => {
+  it('focuses Series and Place when those drawers open', () => {
+    expect(panel).toContain('ref={markSheetInitialField}');
+    expect(panel.match(/ref=\{markSheetInitialField\}/g)?.length).toBe(2);
+    expect(panel).not.toContain('dropIdRef');
+    expect(panel).not.toContain('seriesFieldRef');
+    expect(panel).not.toContain('placeFieldRef');
+    expect(panel).not.toContain("extraSheet === 'dropId'");
+    expect(panel).not.toMatch(/extraSheet !== 'dropId'[\s\S]*?\}, 360\);/);
   });
 });
 

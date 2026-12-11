@@ -5,7 +5,7 @@
 mod contract_lifecycle_tests {
     use crate::state::models::ContractStatus;
     use crate::tests::test_utils::*;
-    use crate::{config::GovernanceConfig, Contract};
+    use crate::{Contract, config::GovernanceConfig};
     use near_sdk::test_utils::get_logs;
 
     #[test]

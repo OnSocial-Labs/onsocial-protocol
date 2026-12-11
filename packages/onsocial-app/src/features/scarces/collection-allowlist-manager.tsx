@@ -33,6 +33,12 @@ import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-c
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import {
+  allowlistDraftCanCommit,
+  allowlistDraftChanged,
+  allowlistDraftEntries,
+  allowlistSheetActionLabel,
+} from '@/features/scarces/collection-allowlist-draft';
+import {
   allowlistCapStepperMax,
   allowlistPasteHint,
   allowlistPastePlaceholder,
@@ -76,22 +82,6 @@ interface SelectedFace {
   accountId: string;
   name: string;
   avatarUrl: string | null;
-}
-
-function saveLabel(
-  count: number,
-  pending: boolean,
-  draft: boolean,
-  dirty: boolean
-): string {
-  if (pending) return 'Saving…';
-  if (!dirty) return draft ? 'Select accounts' : 'Done';
-  if (draft) {
-    if (count === 1) return 'Add 1 account';
-    return `Add ${count} accounts`;
-  }
-  if (count === 1) return 'Save 1 account';
-  return `Save ${count} accounts`;
 }
 
 function accountsFromExtraData(extraData: string | null): string[] {
@@ -231,6 +221,7 @@ function CollectionAllowlistSheet({
   const [membersLoading, setMembersLoading] = useState(false);
   /** accountId → mint cap (`0` = remove from chain allowlist). */
   const [allocations, setAllocations] = useState<Record<string, number>>({});
+  const [openedDraft, setOpenedDraft] = useState<Record<string, number>>({});
   const [faces, setFaces] = useState<Record<string, SelectedFace>>({});
   const [guildOpen, setGuildOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -298,6 +289,7 @@ function CollectionAllowlistSheet({
       setSelectedGuildId(null);
       setMembers([]);
       setAllocations({});
+      setOpenedDraft({});
       setFaces({});
       setGuildOpen(false);
       setPasteOpen(false);
@@ -314,11 +306,11 @@ function CollectionAllowlistSheet({
     }
 
     const seed = initialEntriesRef.current;
+    const nextAlloc: Record<string, number> = {};
+    const nextFaces: Record<string, SelectedFace> = {};
     if (seed && seed.length > 0) {
-      const nextAlloc: Record<string, number> = {};
-      const nextFaces: Record<string, SelectedFace> = {};
       for (const entry of seed) {
-        const id = entry.account_id.trim();
+        const id = entry.account_id.trim().toLowerCase();
         if (!id) continue;
         const allocation =
           Number.isSafeInteger(entry.allocation) && entry.allocation > 0
@@ -331,9 +323,10 @@ function CollectionAllowlistSheet({
           avatarUrl: null,
         };
       }
-      setAllocations(nextAlloc);
-      setFaces(nextFaces);
     }
+    setAllocations(nextAlloc);
+    setOpenedDraft({ ...nextAlloc });
+    setFaces(nextFaces);
   }, [clearConfirmRemove, open]);
 
   useEffect(() => {
@@ -867,7 +860,7 @@ function CollectionAllowlistSheet({
     }
 
     if (isDraft) {
-      onApply?.(mergedEntries);
+      onApply?.(allowlistDraftEntries(mergedEntries));
       requestClose();
       return;
     }
@@ -926,23 +919,34 @@ function CollectionAllowlistSheet({
   const selectedGuild = guilds.find((g) => g.groupId === selectedGuildId);
   const capMax = allowlistCapStepperMax(maxPerWallet);
   const stagedCount = mergedEntries.length;
-  const isDirty = stagedCount > 0;
+  const isDirty = isDraft
+    ? allowlistDraftChanged(openedDraft, allocations)
+    : stagedCount > 0;
   const onListCount = recentAccounts.length;
   const canPrimary = isDraft
-    ? isDirty && !pasteBusy && stagedCount <= ALLOWLIST_SAVE_MAX
+    ? allowlistDraftCanCommit({
+        dirty: isDirty,
+        count: stagedCount,
+        pasteBusy,
+        max: ALLOWLIST_SAVE_MAX,
+      })
     : isDirty
       ? stagedCount <= ALLOWLIST_SAVE_MAX && !pending && !pasteBusy
       : !pending && !pasteBusy;
   const headerPhase = isDraft
-    ? 'mint before Opens'
+    ? 'Can mint before Opens'
     : earlyAccessActive
-      ? 'early access before Opens'
-      : 'public mint is open';
-  const headerCopy = isDirty
-    ? `${stagedCount}/${ALLOWLIST_SAVE_MAX} to save · ${headerPhase}`
-    : onListCount > 0
-      ? `${onListCount} on list · ${headerPhase}`
-      : `Empty · ${headerPhase}`;
+      ? 'Early access before Opens'
+      : 'Public mint is open';
+  const headerCopy = isDraft
+    ? stagedCount > 0
+      ? `${stagedCount}/${ALLOWLIST_SAVE_MAX} to save · ${headerPhase}`
+      : `Empty · ${headerPhase}`
+    : isDirty
+      ? `${stagedCount}/${ALLOWLIST_SAVE_MAX} to save · ${headerPhase}`
+      : onListCount > 0
+        ? `${onListCount} on list · ${headerPhase}`
+        : `Empty · ${headerPhase}`;
   const onListVisible = useMemo(
     () => recentAccounts.filter((id) => !isSelected(id)),
     [recentAccounts, isSelected]
@@ -1031,14 +1035,18 @@ function CollectionAllowlistSheet({
                 pendingLabel="Saving…"
                 onClick={() => {
                   if (!isDirty) {
-                    if (isDraft) return;
                     requestClose();
                     return;
                   }
                   void handleSave();
                 }}
               >
-                {saveLabel(stagedCount, pending, isDraft, isDirty)}
+                {allowlistSheetActionLabel({
+                  count: stagedCount,
+                  pending,
+                  draft: isDraft,
+                  dirty: isDirty,
+                })}
               </OsSheetAction>
             </OsSheetActions>
           </div>
@@ -1325,7 +1333,7 @@ function CollectionAllowlistSheet({
                       disabled={pending || pasteBusy}
                     />
                   </label>
-                  <small>{allowlistPasteHint(maxPerWallet)}</small>
+                  <small>{allowlistPasteHint()}</small>
                   {pasteBusy ? (
                     <p className="guild-add-member-hint">Checking accounts…</p>
                   ) : null}

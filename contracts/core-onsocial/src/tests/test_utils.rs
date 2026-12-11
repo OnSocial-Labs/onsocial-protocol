@@ -580,24 +580,25 @@ pub fn test_remove_member_bypass_proposals(
     // Update member count
     let stats_key = format!("groups/{}/stats", group_id);
     if let Some(mut stats) = contract.platform.storage_get(&stats_key)
-        && let Some(obj) = stats.as_object_mut() {
-            let current_count = obj
-                .get("total_members")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
-            obj.insert(
-                "total_members".to_string(),
-                json!(current_count.saturating_sub(1)),
-            );
-            obj.insert(
-                "last_updated".to_string(),
-                json!(env::block_timestamp().to_string()),
-            );
-            contract
-                .platform
-                .storage_set(&stats_key, &stats)
-                .expect("Test setup: failed to update stats");
-        }
+        && let Some(obj) = stats.as_object_mut()
+    {
+        let current_count = obj
+            .get("total_members")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        obj.insert(
+            "total_members".to_string(),
+            json!(current_count.saturating_sub(1)),
+        );
+        obj.insert(
+            "last_updated".to_string(),
+            json!(env::block_timestamp().to_string()),
+        );
+        contract
+            .platform
+            .storage_set(&stats_key, &stats)
+            .expect("Test setup: failed to update stats");
+    }
 }
 
 /// Decode and verify contract events from logs (NEP-297 JSON format)

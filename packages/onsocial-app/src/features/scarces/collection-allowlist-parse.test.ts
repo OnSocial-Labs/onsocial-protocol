@@ -86,7 +86,9 @@ describe('parseAllowlistPaste', () => {
       expect(result.wrongNetwork).toEqual(['alice.near']);
     } else {
       const result = parseAllowlistPaste('alice.testnet 1 bob.near 2');
-      expect(result.entries).toEqual([{ account_id: 'bob.near', allocation: 2 }]);
+      expect(result.entries).toEqual([
+        { account_id: 'bob.near', allocation: 2 },
+      ]);
       expect(result.wrongNetwork).toEqual(['alice.testnet']);
     }
   });
@@ -127,10 +129,9 @@ describe('allowlistPastePlaceholder', () => {
 });
 
 describe('allowlistPasteHint', () => {
-  it('shows a compact network-aware example', () => {
-    const tld = ACTIVE_NEAR_NETWORK === 'mainnet' ? 'near' : 'testnet';
-    expect(allowlistPasteHint(2)).toBe(
-      `e.g. alice.${tld} bob.${tld} 2 · space or paste · tap to set cap`
+  it('says how to separate accounts and set a cap', () => {
+    expect(allowlistPasteHint()).toBe(
+      'Separate accounts with spaces. A number after an account sets its cap.'
     );
   });
 });

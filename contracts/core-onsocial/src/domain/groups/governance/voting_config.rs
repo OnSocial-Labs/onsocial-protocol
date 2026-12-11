@@ -61,11 +61,11 @@ impl GroupGovernance {
         let config_key = format!("groups/{}/config", group_id);
         if let Some(config) = platform.storage_get(&config_key)
             && let Some(voting_config_val) = config.get("voting_config")
-                && let Ok(voting_config) =
-                    serde_json::from_value::<VotingConfig>(voting_config_val.clone())
-                {
-                    return voting_config.sanitized();
-                }
+            && let Ok(voting_config) =
+                serde_json::from_value::<VotingConfig>(voting_config_val.clone())
+        {
+            return voting_config.sanitized();
+        }
         VotingConfig::default()
     }
 
