@@ -139,7 +139,7 @@
   padding: 0.35rem var(--os-proposal-inset-x) 0.55rem;
 }
 
-/* Compact footer actions — same density as guild / protocol CTAs */
+/* Compact footer actions — size="sm" owns height/type; layout only here. */
 .os-proposal-card-actions.os-sheet-actions--row-compact {
   width: auto;
   gap: 0.3rem;
@@ -154,9 +154,4 @@
   flex: 0 0 auto;
   width: auto;
   min-width: 0;
-  min-height: 1.7rem;
-  padding: 0.22rem 0.65rem;
-  font-size: var(--os-control-label-sm-size, var(--os-stamp-size, 0.75rem));
-  font-weight: 600;
-  line-height: 1;
 }

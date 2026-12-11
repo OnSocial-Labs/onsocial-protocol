@@ -272,9 +272,9 @@
 }
 
 /*
- * Same footprint as OsSheetAction (full width + 2.75rem). Own class —
- * no fill/border so solid primary/danger stay the only pill in the stack.
- * Ink = armed ladder step so Cancel never reads disabled.
+ * Same footprint as OsSheetAction (full width + --os-sheet-action-height).
+ * Own class — quiet fill, no solid chrome so primary/danger stay the only
+ * pill in the stack. Ink = armed ladder step so Cancel never reads disabled.
  */
 .os-action-drawer-confirm-cancel {
   display: inline-flex;
@@ -283,16 +283,16 @@
   align-self: stretch;
   width: 100%;
   margin: 0;
-  min-height: var(--os-icon-hit, 3.25rem);
-  padding: 0.7rem 1rem;
+  min-height: var(--os-sheet-action-height, 2.875rem);
+  padding: 0.72rem 1.1rem;
   border: 0;
   border-radius: 9999px;
   background: var(--os-surface-fill-quiet, rgb(var(--fg-rgb) / 0.035));
   color: var(--os-action-ink-armed, rgb(var(--fg-rgb) / 0.94));
   font: inherit;
   font-size: var(
-    --os-control-label-size,
-    var(--os-identity-meta-size, 0.875rem)
+    --os-identity-name-size,
+    var(--os-control-label-size, 0.9375rem)
   );
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -304,6 +304,13 @@
   color: rgb(var(--fg-rgb));
   background: var(--os-action-bg, rgb(var(--fg-rgb) / 0.07));
   outline: none;
+}
+
+/* Pending — keep footprint; primary pulse must not collapse the stack. */
+.os-action-drawer-confirm-cancel.is-slot-reserved,
+.os-action-drawer-confirm-cancel[aria-hidden='true'] {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .os-action-drawer-confirm-cancel.is-danger {

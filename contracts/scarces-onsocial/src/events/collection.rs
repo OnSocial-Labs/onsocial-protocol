@@ -368,12 +368,13 @@ pub fn emit_allowlist_updated(
     actor_id: &AccountId,
     collection_id: &str,
     accounts: &[AccountId],
-    entries_count: u32,
+    allocations: &[u32],
 ) {
     EventBuilder::new(COLLECTION, "allowlist_update", actor_id)
         .field("collection_id", collection_id)
         .field("accounts", accounts)
-        .field("entries_count", entries_count)
+        .field("allocations", allocations)
+        .field("entries_count", accounts.len() as u32)
         .emit();
 }
 

@@ -71,11 +71,16 @@ export function OsActionDrawerConfirm({
           {confirmLabel}
         </OsSheetAction>
       </OsSheetActions>
-      {!pending ? (
-        <OsActionDrawerConfirmCancel onClick={onCancel}>
-          {cancelLabel}
-        </OsActionDrawerConfirmCancel>
-      ) : null}
+      {/* Always mount Cancel — hide while pending so the stack height does not jump. */}
+      <OsActionDrawerConfirmCancel
+        onClick={onCancel}
+        disabled={pending}
+        tabIndex={pending ? -1 : undefined}
+        aria-hidden={pending || undefined}
+        className={pending ? 'is-slot-reserved' : undefined}
+      >
+        {cancelLabel}
+      </OsActionDrawerConfirmCancel>
     </div>
   );
 }

@@ -453,6 +453,7 @@ jobs:
             indexers/chain-index/social_spend_schema_views.sql \
             indexers/chain-index/migrations/20261124_feed_keyset_indexes.sql \
             indexers/chain-index/migrations/20261125_saves_feed_keyset_index.sql \
+            indexers/chain-index/migrations/20261211_scarces_allowlist.sql \
             "root@${{ env.DEPLOY_HOST }}:/opt/onsocial/indexer-views/"
           scp -i ~/.ssh/deploy_key /tmp/deploy_gsm.env \
             "root@${{ env.DEPLOY_HOST }}:/opt/onsocial/deploy_gsm.env"
@@ -596,6 +597,16 @@ jobs:
             }
             apply_keyset_indexes
             echo "✅ feed keyset indexes ready (pre-views)"
+
+            # Table migrations (idempotent IF NOT EXISTS). Must land before
+            # Hasura sync so new catalog tables are trackable.
+            echo "Applying scarces allowlist migration..."
+            dc cp "$VIEW_DIR/20261211_scarces_allowlist.sql" \
+              "postgres:/tmp/indexer-views/20261211_scarces_allowlist.sql" </dev/null
+            dc exec -T postgres \
+              psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+              -f "/tmp/indexer-views/20261211_scarces_allowlist.sql" </dev/null
+            echo "✅ scarces_allowlist ready"
 
             # One transaction. Core views publish an empty heat stub, and
             # leaderboard_schema_views.sql drops profile_discover before its

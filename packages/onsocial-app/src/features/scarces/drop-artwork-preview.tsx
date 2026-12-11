@@ -452,6 +452,7 @@ export function DropSeatTile({
             <OsSheetActions
               className="drop-art-overlay-actions"
               layout="row-compact"
+              size="sm"
               tone="frosted-primary"
               borderless
             >

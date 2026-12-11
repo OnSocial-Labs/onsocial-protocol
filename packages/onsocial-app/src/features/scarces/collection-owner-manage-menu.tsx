@@ -6,10 +6,12 @@ import {
   CancelIcon,
   DotsVerticalIcon,
   InformationCircleIcon,
+  OsHugSheet,
   PauseFillIcon,
   PlayFillIcon,
   TimeIcon,
   TrashIcon,
+  UsersIcon,
   replaceSheet,
   UserPlusIcon,
 } from '@onsocial/ui';
@@ -22,8 +24,13 @@ import { DropDeleteConfirmPanel } from '@/components/wallet/drop-delete-confirm-
 import { DropWithdrawRefundsConfirmPanel } from '@/components/wallet/drop-withdraw-refunds-confirm-panel';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { CollectionAllowlistManager } from '@/features/scarces/collection-allowlist-manager';
 import type { CollectionStatus } from '@/features/scarces/collections-data';
 import { CollectionDoorStaffManager } from '@/features/scarces/collection-door-staff-manager';
+import {
+  collectionOwnerAllowlistInManage,
+  collectionOwnerManageTrigger,
+} from '@/features/scarces/collection-owner-manage-gates';
 import { DropExtendEntryPanel } from '@/features/scarces/drop-extend-entry-panel';
 import type { PassStaffVoice } from '@/features/scarces/ticket-pass-payload';
 import {
@@ -41,7 +48,10 @@ import {
   withdrawUnclaimedDropRefunds,
 } from '@/features/scarces/drop-owner-actions';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
+import { DROP_CANCEL_SHEET_COPY } from '@/lib/drop-cancel-confirm-copy';
 import { dropDeleteConfirmCopy } from '@/lib/drop-delete-confirm-copy';
+import { OsRowAction } from '@/lib/os-row-action';
+import { SHEET_Z } from '@/lib/sheet-z';
 import {
   txToastConfirming,
   txToastError,
@@ -56,10 +66,11 @@ const SCARCES_CONTRACT =
     ? 'scarces.onsocial.near'
     : 'scarces.onsocial.testnet';
 
-type ManagePanel = 'menu' | 'cancel' | 'delete' | 'withdraw' | 'extend';
+type ManagePanel = 'menu' | 'delete' | 'withdraw';
 
 /**
- * Drop page ⋮ — Drop facts for everyone. Owner tools join the same drawer.
+ * Drop page manage — owner OsRowAction Manage; visitors keep ⋮ for Drop facts.
+ * Owner setup (allowlist, door staff, lifecycle) shares the same drawer.
  */
 export function CollectionOwnerManageMenu({
   collectionId,
@@ -67,12 +78,14 @@ export function CollectionOwnerManageMenu({
   status,
   minted,
   priceNear = null,
+  usdE6 = null,
   kind = null,
   renewable = false,
   eventEndsAtMs = null,
   eventStartsAtMs = null,
   saleClosesAtMs = null,
   doorStaff = null,
+  allowlist = null,
   owner = false,
   onOpenFacts,
   onManaged,
@@ -83,6 +96,8 @@ export function CollectionOwnerManageMenu({
   status: CollectionStatus;
   minted: number;
   priceNear?: string | null;
+  /** Dollar ask — cancel refund prefills NEAR from the buy quote. */
+  usdE6?: string | null;
   kind?: string | null;
   renewable?: boolean;
   eventEndsAtMs?: number | null;
@@ -91,7 +106,13 @@ export function CollectionOwnerManageMenu({
   saleClosesAtMs?: number | null;
   /** Pass drops: Door staff / Redeem staff opens from this drawer. */
   doorStaff?: { creatorId: string; voice: PassStaffVoice } | null;
-  /** Owner tools. Visitors still get the ⋮ when facts is set. */
+  /** Upcoming owner: allowlist sheet opens from this drawer. */
+  allowlist?: {
+    creatorId: string;
+    maxPerWallet?: number | null;
+    hasList?: boolean;
+  } | null;
+  /** Owner tools + Manage label. Visitors still get the ⋮ when facts is set. */
   owner?: boolean;
   onOpenFacts?: () => void;
   zIndex?: number;
@@ -109,6 +130,9 @@ export function CollectionOwnerManageMenu({
   const { setTxResult, trackTransaction } = useAppTransactionFeedback();
   const [open, setOpen] = useState(false);
   const [staffOpen, setStaffOpen] = useState(false);
+  const [allowlistOpen, setAllowlistOpen] = useState(false);
+  const [extendOpen, setExtendOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [panel, setPanel] = useState<ManagePanel>('menu');
   const [ownerPending, setOwnerPending] = useState(false);
   const [refundDeadlineMs, setRefundDeadlineMs] = useState<number | null>(null);
@@ -130,6 +154,10 @@ export function CollectionOwnerManageMenu({
     refundDeadlineMs,
     refundPoolYocto,
   });
+  const showAllowlist =
+    allowlist != null &&
+    collectionOwnerAllowlistInManage({ owner, status });
+  const manageTrigger = collectionOwnerManageTrigger(owner);
 
   useEffect(() => {
     if (status !== 'cancelled') {
@@ -267,7 +295,7 @@ export function CollectionOwnerManageMenu({
           failureMessage: txToastError.cancelCollectionFailed,
         });
         if (confirmed) {
-          close();
+          setCancelOpen(false);
           onManaged('cancelled');
         }
       } catch (error) {
@@ -284,7 +312,6 @@ export function CollectionOwnerManageMenu({
       }
     },
     [
-      close,
       collectionId,
       getSigningWallet,
       isConnected,
@@ -348,6 +375,7 @@ export function CollectionOwnerManageMenu({
           collectionId,
           newExpiresAtMs: input.newExpiresAtMs,
           newStartsAtMs: input.newStartsAtMs,
+          currentStartsAtMs: eventStartsAtMs,
         });
         const confirmed = await trackTransaction({
           txHashes: responses.flatMap((r) => collectRelayTxHashes(r)),
@@ -356,7 +384,7 @@ export function CollectionOwnerManageMenu({
           failureMessage: txToastError.extendTicketEntryFailed,
         });
         if (confirmed) {
-          close();
+          setExtendOpen(false);
           onManaged('entry_extended');
         }
       } catch (error) {
@@ -373,8 +401,8 @@ export function CollectionOwnerManageMenu({
       }
     },
     [
-      close,
       collectionId,
+      eventStartsAtMs,
       getSigningWallet,
       isConnected,
       onManaged,
@@ -414,7 +442,26 @@ export function CollectionOwnerManageMenu({
         disabled: ownerPending,
         leading: <TimeIcon className="os-action-drawer-icon" aria-hidden />,
         onSelect: () => {
-          setPanel('extend');
+          replaceSheet();
+          close();
+          setExtendOpen(true);
+        },
+      });
+    }
+    if (showAllowlist) {
+      list.push({
+        id: 'allowlist',
+        section: 'Sale',
+        label: 'Allowlist',
+        description: allowlist?.hasList
+          ? 'Who can mint before the sale opens'
+          : 'Add accounts before the sale opens',
+        disabled: ownerPending,
+        leading: <UsersIcon className="os-action-drawer-icon" aria-hidden />,
+        onSelect: () => {
+          replaceSheet();
+          close();
+          setAllowlistOpen(true);
         },
       });
     }
@@ -483,12 +530,14 @@ export function CollectionOwnerManageMenu({
         id: 'cancel',
         section: 'Refunds',
         label: 'Cancel drop',
-        description: 'Stop the drop and fund ticket refunds',
+        description: 'Stop minting. Optionally fund ticket refunds',
         destructive: true,
         disabled: ownerPending,
         leading: <CancelIcon className="os-action-drawer-icon" aria-hidden />,
         onSelect: () => {
-          setPanel('cancel');
+          replaceSheet();
+          close();
+          setCancelOpen(true);
         },
       });
     }
@@ -522,12 +571,14 @@ export function CollectionOwnerManageMenu({
     }
     return list;
   }, [
+    allowlist?.hasList,
     close,
     doorStaff,
     onOpenFacts,
     owner,
     ownerPending,
     runLifecycle,
+    showAllowlist,
     showCancel,
     showDelete,
     showExtend,
@@ -545,6 +596,7 @@ export function CollectionOwnerManageMenu({
       showCancel ||
       showWithdraw ||
       showExtend ||
+      showAllowlist ||
       Boolean(doorStaff) ||
       status === 'cancelled');
   if (!hasOwnerTools && !onOpenFacts) return null;
@@ -554,30 +606,35 @@ export function CollectionOwnerManageMenu({
   const drawerLabel =
     panel === 'delete'
       ? deleteConfirm.title
-      : panel === 'cancel'
-        ? `Cancel ${dropTitle}?`
-        : panel === 'withdraw'
-          ? `Withdraw unclaimed from ${dropTitle}?`
-          : panel === 'extend'
-            ? `Postpone · ${dropTitle}`
-            : dropTitle;
+      : panel === 'withdraw'
+        ? `Withdraw unclaimed from ${dropTitle}?`
+        : dropTitle;
 
   return (
     <div
-      className={`drops-discovery-row-menu post-card-menu collection-product-manage${
-        open ? ' is-open' : ''
-      }`}
+      className={`drops-discovery-row-menu collection-product-manage${
+        manageTrigger === 'more' ? ' post-card-menu' : ''
+      }${open ? ' is-open' : ''}`}
     >
-      <button
-        type="button"
-        className={`post-card-menu-trigger${open ? ' is-open' : ''}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`More for ${dropTitle}`}
-        onClick={() => setOpen(true)}
-      >
-        <DotsVerticalIcon className="post-card-menu-icon" aria-hidden />
-      </button>
+      {manageTrigger === 'manage' ? (
+        <OsRowAction
+          aria-label={`Manage ${dropTitle}`}
+          onClick={() => setOpen(true)}
+        >
+          Manage
+        </OsRowAction>
+      ) : (
+        <button
+          type="button"
+          className={`post-card-menu-trigger${open ? ' is-open' : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`More for ${dropTitle}`}
+          onClick={() => setOpen(true)}
+        >
+          <DotsVerticalIcon className="post-card-menu-icon" aria-hidden />
+        </button>
+      )}
       <ActionDrawer
         open={open}
         onClose={
@@ -610,19 +667,6 @@ export function CollectionOwnerManageMenu({
             onCancel={() => setPanel('menu')}
           />
         ) : null}
-        {panel === 'cancel' ? (
-          <DropCancelConfirmPanel
-            collectionId={collectionId}
-            title={dropTitle}
-            minted={minted}
-            priceNear={priceNear}
-            pending={ownerPending}
-            onConfirm={(input) => {
-              void runCancel(input);
-            }}
-            onCancel={() => setPanel('menu')}
-          />
-        ) : null}
         {panel === 'withdraw' ? (
           <DropWithdrawRefundsConfirmPanel
             title={dropTitle}
@@ -633,7 +677,49 @@ export function CollectionOwnerManageMenu({
             onCancel={() => setPanel('menu')}
           />
         ) : null}
-        {panel === 'extend' ? (
+      </ActionDrawer>
+      {showCancel ? (
+        <OsHugSheet
+          open={cancelOpen}
+          onClose={() => setCancelOpen(false)}
+          chrome="choice"
+          stack="auto"
+          label={`Cancel ${dropTitle}?`}
+          copy={DROP_CANCEL_SHEET_COPY}
+          closeAriaLabel="Close cancel drop"
+          backdropLabel="Close cancel drop"
+          zIndex={SHEET_Z.list}
+          panelClassName="os-sheet-cap-standard"
+        >
+          {cancelOpen ? (
+            <DropCancelConfirmPanel
+              collectionId={collectionId}
+              title={dropTitle}
+              minted={minted}
+              priceNear={priceNear}
+              usdE6={usdE6}
+              pending={ownerPending}
+              onConfirm={(input) => {
+                void runCancel(input);
+              }}
+              onCancel={() => setCancelOpen(false)}
+            />
+          ) : null}
+        </OsHugSheet>
+      ) : null}
+      {showExtend ? (
+        <OsHugSheet
+          open={extendOpen}
+          onClose={() => setExtendOpen(false)}
+          chrome="choice"
+          stack="auto"
+          label="Postpone entry"
+          copy={dropTitle}
+          closeAriaLabel="Close postpone"
+          backdropLabel="Close postpone"
+          zIndex={SHEET_Z.list}
+          panelClassName="os-sheet-cap-standard"
+        >
           <DropExtendEntryPanel
             currentEndsAtMs={eventEndsAtMs}
             currentStartsAtMs={eventStartsAtMs}
@@ -643,8 +729,8 @@ export function CollectionOwnerManageMenu({
               void runExtend(input);
             }}
           />
-        ) : null}
-      </ActionDrawer>
+        </OsHugSheet>
+      ) : null}
       {doorStaff ? (
         <CollectionDoorStaffManager
           collectionId={collectionId}
@@ -653,6 +739,16 @@ export function CollectionOwnerManageMenu({
           hideRow
           open={staffOpen}
           onOpenChange={setStaffOpen}
+        />
+      ) : null}
+      {showAllowlist && allowlist ? (
+        <CollectionAllowlistManager
+          collectionId={collectionId}
+          creatorId={allowlist.creatorId}
+          maxPerWallet={allowlist.maxPerWallet}
+          earlyAccessActive
+          open={allowlistOpen}
+          onOpenChange={setAllowlistOpen}
         />
       ) : null}
     </div>

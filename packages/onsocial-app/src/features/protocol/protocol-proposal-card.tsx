@@ -650,6 +650,7 @@ export function ProtocolProposalCard({
                   {canAct ? (
                     <OsSheetActions
                       layout="row-compact"
+                      size="sm"
                       tone="frosted-primary"
                       borderless
                       className={`${osProposalCardActionsClassName} protocol-card-footer-actions protocol-vote-actions`}

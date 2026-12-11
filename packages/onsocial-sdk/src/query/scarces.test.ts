@@ -58,6 +58,39 @@ describe('ScarcesQuery.activeListings', () => {
   });
 });
 
+describe('ScarcesQuery.allowlist', () => {
+  it('queries by collection and optional account', async () => {
+    const { mod, spies } = makeQuery(() => ({
+      data: { scarcesAllowlist: [] },
+    }));
+    const q = new ScarcesQuery(mod);
+    await q.allowlist({
+      collectionId: 'drop-1',
+      accountId: 'alice.near',
+      limit: 20,
+    });
+    const req = spies.graphql.mock.calls[0]![0];
+    expect(req.variables).toEqual({
+      collectionId: 'drop-1',
+      accountId: 'alice.near',
+      limit: 20,
+      offset: 0,
+    });
+    expect(req.query).toContain('scarcesAllowlist');
+    expect(req.query).toContain('collectionId: {_eq: $collectionId}');
+    expect(req.query).toContain('accountId: {_eq: $accountId}');
+  });
+
+  it('returns empty when collectionId is blank', async () => {
+    const { mod, spies } = makeQuery(() => ({
+      data: { scarcesAllowlist: [{ id: 'x' }] },
+    }));
+    const q = new ScarcesQuery(mod);
+    await expect(q.allowlist({ collectionId: '  ' })).resolves.toEqual([]);
+    expect(spies.graphql).not.toHaveBeenCalled();
+  });
+});
+
 describe('ScarcesQuery.collectionsCurrent', () => {
   it('filters by sourcePostPaths with _in and dedupes paths', async () => {
     const { mod, spies } = makeQuery(() => ({

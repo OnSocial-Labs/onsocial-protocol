@@ -41,6 +41,20 @@ export function saleCloseMatchesEventEnd(
   );
 }
 
+/** Later of now and the current open. Datetime-local sorts. */
+export function postponeOpenBound(
+  currentOpenLocal: string,
+  floor: string
+): string {
+  return (
+    [floor, currentOpenLocal]
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .sort()
+      .at(-1) ?? floor
+  );
+}
+
 /** Later of now, the current close, and a chosen open. Datetime-local sorts. */
 export function postponeCloseBound(
   currentCloseLocal: string,
@@ -89,6 +103,24 @@ export function postponeDraftLabel(local: string): string {
   return eventClockLabel(ms);
 }
 
+/** Empty doors-open cell — keep the current clock unless they pick. */
+export function postponeOpenEmptyLabel(
+  currentStartsAtMs: number | null | undefined
+): string {
+  const label =
+    currentStartsAtMs != null &&
+    Number.isFinite(currentStartsAtMs) &&
+    currentStartsAtMs > 0
+      ? eventClockLabel(currentStartsAtMs)
+      : '';
+  return label ? `Keep ${label}` : 'Keep current';
+}
+
+/** Empty doors-close cell — postpone requires a later end. */
+export function postponeCloseEmptyLabel(): string {
+  return 'Choose a later close';
+}
+
 /** Start can move only while the original start is still ahead. */
 export function postponeStartOpen(
   currentStartsAtMs: number | null | undefined,
@@ -99,6 +131,35 @@ export function postponeStartOpen(
     Number.isFinite(currentStartsAtMs) &&
     currentStartsAtMs > nowMs
   );
+}
+
+/**
+ * Changed doors open must stay ahead of now, strictly later than the
+ * current open, and before the new close. Empty draft = keep current.
+ */
+export function postponeStartOk({
+  canMoveStart,
+  startsMs,
+  endsMs,
+  nowMs,
+  currentStartsAtMs,
+}: {
+  canMoveStart: boolean;
+  startsMs: number | undefined;
+  endsMs: number | undefined;
+  nowMs: number;
+  currentStartsAtMs: number | null | undefined;
+}): boolean {
+  if (!canMoveStart || startsMs == null) return true;
+  if (endsMs == null || startsMs <= nowMs || startsMs >= endsMs) return false;
+  if (
+    currentStartsAtMs != null &&
+    Number.isFinite(currentStartsAtMs) &&
+    startsMs <= currentStartsAtMs
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /** What the owner reads before they confirm a new entry end. */
@@ -114,9 +175,9 @@ export function postponeEntryLead(
     saleClosesAtMs <= 0 ||
     saleCloseMatchesEventEnd(saleClosesAtMs, eventEndsAtMs)
   ) {
-    return 'The sale stays open until this new end. Passes already sold stay valid.';
+    return 'The sale runs until the new doors close. Passes already sold stay valid.';
   }
-  return `Passes stay valid until this end. The sale still closes ${eventClockLabel(saleClosesAtMs)}.`;
+  return `Passes already sold stay valid until the new doors close. The sale still ends ${eventClockLabel(saleClosesAtMs)}.`;
 }
 
 /**
@@ -145,6 +206,10 @@ export function DropExtendEntryPanel({
     currentEndsAtMs != null
       ? toDatetimeLocalValue(new Date(currentEndsAtMs))
       : '';
+  const currentOpenLocal =
+    currentStartsAtMs != null
+      ? toDatetimeLocalValue(new Date(currentStartsAtMs))
+      : '';
   const canMoveStart = postponeStartOpen(currentStartsAtMs, nowMs);
   const [draft, setDraft] = useState('');
   const [startDraft, setStartDraft] = useState('');
@@ -155,12 +220,16 @@ export function DropExtendEntryPanel({
   const startsMs = startDraft ? localDateTimeToMs(startDraft) : undefined;
   const laterThanCurrent =
     currentEndsAtMs == null || (endsMs != null && endsMs > currentEndsAtMs);
-  const startOk =
-    !canMoveStart ||
-    startsMs == null ||
-    (startsMs > nowMs && endsMs != null && startsMs < endsMs);
+  const startOk = postponeStartOk({
+    canMoveStart,
+    startsMs,
+    endsMs,
+    nowMs,
+    currentStartsAtMs,
+  });
   const canConfirm =
     endsMs != null && endsMs > nowMs && laterThanCurrent && startOk && !pending;
+  const openMin = postponeOpenBound(currentOpenLocal, floor);
   const closeMin = postponeCloseBound(currentLocal, startDraft, floor);
   const nowLine = postponeNowLine(currentStartsAtMs, currentEndsAtMs);
 
@@ -182,7 +251,9 @@ export function DropExtendEntryPanel({
           >
             <span className="drop-schedule-cell-label">Doors open</span>
             <span className="drop-schedule-cell-value">
-              {startDraft ? postponeDraftLabel(startDraft) : 'Keep current'}
+              {startDraft
+                ? postponeDraftLabel(startDraft)
+                : postponeOpenEmptyLabel(currentStartsAtMs)}
             </span>
           </button>
         </div>
@@ -196,7 +267,7 @@ export function DropExtendEntryPanel({
         >
           <span className="drop-schedule-cell-label">Doors close</span>
           <span className="drop-schedule-cell-value">
-            {draft ? postponeDraftLabel(draft) : 'Pick a time'}
+            {draft ? postponeDraftLabel(draft) : postponeCloseEmptyLabel()}
           </span>
         </button>
       </div>
@@ -224,10 +295,11 @@ export function DropExtendEntryPanel({
           open={startPickerOpen}
           field="eventStarts"
           value={startDraft}
-          minValue={floor}
+          minValue={openMin}
           maxValue={draft || undefined}
           allowClear
           title="Doors open"
+          minError="Must be later than the current open."
           maxError="Must be before doors close."
           zIndex={SHEET_Z.nestedConfirm}
           onClose={() => setStartPickerOpen(false)}

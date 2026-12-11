@@ -26581,15 +26581,13 @@ a.os-surface-row,
     gap: 0;
   }
 
+  /* size="sm" owns height/type; keep hug width for the overlay CTA. */
   .drop-art-overlay-actions.os-sheet-actions--row-compact .os-sheet-action,
   .drop-art-overlay-actions.os-sheet-actions--row-compact
     .os-sheet-action--primary {
     flex: 0 0 auto;
     width: auto;
     min-width: 8.5rem;
-    min-height: 2.5rem;
-    padding: 0.55rem 1.25rem;
-    font-size: var(--os-identity-meta-size, 0.875rem);
   }
 
   .drop-art-overlay-actions.os-sheet-actions--borderless
@@ -30265,11 +30263,12 @@ a.os-surface-row,
     font-weight: 500;
   }
 
+  /* Title-trail manage: ⋮ stays menu-hit; owner Manage is OsRowAction (hug height). */
   .collection-product-manage {
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    height: 1.35rem;
+    min-height: var(--os-menu-hit-size, 1.35rem);
   }
 
   /* Play title — hold ⋮ hit while ownership resolves. */
@@ -30296,6 +30295,11 @@ a.os-surface-row,
     font-size: var(--os-stamp-size, 0.75rem);
     line-height: 1.35;
     color: rgb(var(--fg-rgb) / 0.55);
+  }
+
+  /* Stable whisper seats — loading ↔ ask ↔ pool swaps must not shove fields. */
+  .drop-cancel-meta--seat {
+    min-height: calc(var(--os-stamp-size, 0.75rem) * 1.35);
   }
 
   .ticket-claim-refund-actions {
@@ -45288,13 +45292,9 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   gap: 0.45rem;
 }
 
-.protocol-vote-sheet-actions.os-sheet-actions--row-compact .os-sheet-action,
-.protocol-vote-sheet-actions.os-sheet-actions--stack .os-sheet-action {
-  min-height: 2.75rem;
-}
-
 /*
  * Vote sheet CTAs — app action solids (primary / danger).
+ * Height stays on --os-sheet-action-height (shared stack recipe).
  * Remove keeps danger chrome with expire-amber tokens (not red).
  */
 .protocol-vote-sheet-actions.protocol-vote-actions

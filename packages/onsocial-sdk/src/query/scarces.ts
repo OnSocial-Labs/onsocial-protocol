@@ -15,6 +15,7 @@
 //   `collectionTradeStats()` → `scarces_collections_trade_stats`
 // Owned inventory: `ownedBy()` → `scarces_token_owners`
 // Open offers: `activeOffers()` → `scarces_active_offers`
+// Drop allowlist roster: `allowlist()` → `scarces_allowlist`
 // (sink-maintained). Buy/bid still verify against the scarces contract.
 // ---------------------------------------------------------------------------
 
@@ -303,6 +304,26 @@ const SCARCES_ACTIVE_OFFER_FIELDS = `
   expiresAt
   createdBlockHeight
   createdBlockTimestamp
+  updatedBlockHeight
+  updatedBlockTimestamp
+`;
+
+/** Live allowlist row from sink-maintained `scarces_allowlist`. */
+export interface ScarcesAllowlistRow {
+  id: string;
+  collectionId: string;
+  accountId: string;
+  /** Configured mint cap (not remaining). */
+  allocation: number;
+  updatedBlockHeight: number;
+  updatedBlockTimestamp: string | number;
+}
+
+const SCARCES_ALLOWLIST_FIELDS = `
+  id
+  collectionId
+  accountId
+  allocation
   updatedBlockHeight
   updatedBlockTimestamp
 `;
@@ -1580,6 +1601,59 @@ export class ScarcesQuery {
       },
     });
     return res.data?.scarcesEvents ?? [];
+  }
+
+  /**
+   * Live drop allowlist roster (configured mint caps). Backed by
+   * `scarces_allowlist` — not the event log. Remaining mints still come from
+   * the contract view at action time.
+   *
+   * ```ts
+   * const rows = await os.query.scarces.allowlist({ collectionId: 'drop-1' });
+   * ```
+   */
+  async allowlist(
+    opts: {
+      collectionId: string;
+      accountId?: string;
+      limit?: number;
+      offset?: number;
+    }
+  ): Promise<ScarcesAllowlistRow[]> {
+    const collectionId = opts.collectionId.trim();
+    if (!collectionId) return [];
+    const limit = opts.limit ?? 200;
+    const offset = opts.offset ?? 0;
+    const variables: Record<string, unknown> = {
+      collectionId,
+      limit,
+      offset,
+    };
+    const params = [
+      '$collectionId: String!',
+      '$limit: Int!',
+      '$offset: Int!',
+    ];
+    const where = ['collectionId: {_eq: $collectionId}'];
+    if (opts.accountId?.trim()) {
+      params.push('$accountId: String!');
+      variables.accountId = opts.accountId.trim();
+      where.push('accountId: {_eq: $accountId}');
+    }
+    const res = await this._q.graphql<{
+      scarcesAllowlist: ScarcesAllowlistRow[];
+    }>({
+      query: `query ScarcesAllowlist(${params.join(', ')}) {
+        scarcesAllowlist(
+          where: { ${where.join(', ')} },
+          limit: $limit,
+          offset: $offset,
+          orderBy: [{accountId: ASC}]
+        ) { ${SCARCES_ALLOWLIST_FIELDS} }
+      }`,
+      variables,
+    });
+    return res.data?.scarcesAllowlist ?? [];
   }
 
   /**

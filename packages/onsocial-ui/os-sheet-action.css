@@ -67,6 +67,12 @@
     --os-action-danger-solid-ink: #fff;
     --os-action-lift: rgb(0 0 0 / 0.3);
     --os-action-lift-hover: rgb(0 0 0 / 0.36);
+
+    /*
+     * Stack / row sheet CTAs — one height on every viewport (former sm+
+     * recipe). Dock / icon hits stay on --os-control-primary (3.25rem).
+     */
+    --os-sheet-action-height: 2.875rem;
   }
 
   @media (prefers-color-scheme: light) {
@@ -120,8 +126,8 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: var(--os-control-primary, 3.25rem);
-  padding: 0.7rem 1rem;
+  min-height: var(--os-sheet-action-height, 2.875rem);
+  padding: 0.72rem 1.1rem;
   border: 1px solid var(--os-action-border);
   border-radius: 9999px;
   background: transparent;
@@ -129,7 +135,10 @@
   -webkit-appearance: none;
   appearance: none;
   font: inherit;
-  font-size: var(--os-control-label-size, 0.875rem);
+  font-size: var(
+    --os-identity-name-size,
+    var(--os-control-label-size, 0.9375rem)
+  );
   font-weight: 600;
   letter-spacing: -0.01em;
   cursor: pointer;
@@ -496,31 +505,6 @@
   }
 }
 
-@media (min-width: 640px) {
-  .os-sheet-action {
-    min-height: 2.875rem;
-    padding: 0.72rem 1.1rem;
-    font-size: var(
-      --os-identity-name-size,
-      var(--os-control-label-size, 0.9375rem)
-    );
-  }
-}
-
-@media (max-width: 380px) {
-  .os-sheet-action {
-    min-height: var(--os-control-primary, 2.625rem);
-    padding: 0.62rem 0.9rem;
-    font-size: var(--os-control-label-compact-size, 0.8125rem);
-  }
-
-  .os-sheet-actions--row-compact .os-sheet-action {
-    min-height: var(--os-control-primary, 2.5rem);
-    padding: 0.55rem 0.65rem;
-    font-size: var(--os-control-label-sm-size, 0.75rem);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .os-sheet-action {
     transition: none;
@@ -588,7 +572,7 @@
 }
 
 .os-sheet-actions--row-compact .os-sheet-action {
-  min-height: var(--os-control-primary, 3.25rem);
+  min-height: var(--os-sheet-action-height, 2.875rem);
   padding: 0.65rem 0.75rem;
   font-size: var(--os-control-label-compact-size, 0.8125rem);
 }

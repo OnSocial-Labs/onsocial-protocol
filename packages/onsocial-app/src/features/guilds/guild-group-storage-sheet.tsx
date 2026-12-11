@@ -7,7 +7,6 @@ import {
   AmountFieldMetaRow,
   ChevronLeftIcon,
   ChevronRightIcon,
-  GLASS_SHEET_PEEK_RATIO,
   OsHugSheet,
   OsSheetAction,
   OsSheetActions,
@@ -55,7 +54,6 @@ import {
   GUILD_STORAGE_DEFAULT_HINT,
   GUILD_STORAGE_GRANT_HINT,
   GUILD_STORAGE_LABEL,
-  GUILD_STORAGE_POOL_DEPOSIT_HINT,
   isValidShareBytesPerRecipient,
   isValidStorageAmountInput,
   MAX_STORAGE_SHARE_RECIPIENTS,
@@ -575,8 +573,6 @@ export function GuildGroupStorageSheet({
       closeAriaLabel="Close"
       backdropLabel="Close guild storage"
       zIndex={zIndex}
-      initialDetent="peek"
-      peekRatio={GLASS_SHEET_PEEK_RATIO}
       headerClassName="account-storage-header"
       panelClassName="account-storage-panel os-sheet-cap-tall"
     >
@@ -662,9 +658,6 @@ export function GuildGroupStorageSheet({
                   {needsFunding ? 'Fund guild pool' : 'Add to guild pool'}
                 </OsSheetAction>
               </OsSheetActions>
-              <p className="app-storage-hint app-storage-hint--compact">
-                {GUILD_STORAGE_POOL_DEPOSIT_HINT}
-              </p>
             </div>
           ) : null}
 

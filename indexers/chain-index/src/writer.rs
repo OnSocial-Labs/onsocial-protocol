@@ -146,6 +146,7 @@ fn single_pk_column(table: &str) -> Result<&'static str> {
         | "token_events"
         | "scarces_events"
         | "scarces_app_creators"
+        | "scarces_allowlist"
         | "scarces_publish_requests"
         | "social_spend_events" => {
             "id"

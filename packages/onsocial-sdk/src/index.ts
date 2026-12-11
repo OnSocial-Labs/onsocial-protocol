@@ -348,6 +348,7 @@ export type {
   BoostCreditPurchaseRow,
   ScarcesActiveListingRow,
   ScarcesActiveOfferRow,
+  ScarcesAllowlistRow,
   ScarcesCollectionCurrentRow,
   ScarcesEventRow,
   ScarcesOwnedTokenRow,

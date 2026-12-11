@@ -1,7 +1,7 @@
 use crate::pb::scarces::v1::*;
 use crate::scarces_db_out::{
-    apply_active_listing, apply_active_offer, apply_app_pool, apply_collections_current,
-    apply_quick_mint_token, scarces_db_out_impl, write_scarces_event,
+    apply_active_listing, apply_active_offer, apply_allowlist, apply_app_pool,
+    apply_collections_current, apply_quick_mint_token, scarces_db_out_impl, write_scarces_event,
 };
 use substreams_database_change::pb::database::DatabaseChanges;
 use substreams_database_change::pb::database::table_change::Operation;
@@ -1739,4 +1739,76 @@ fn quick_mint_extra_only_uses_the_same_source_post_parser() {
         find_field_for_pk(&changes, "scarces_tokens_current", "s:19", "medium_kind"),
         Some("video")
     );
+}
+
+#[test]
+fn allowlist_update_upserts_roster() {
+    let mut tables = Tables::new();
+    let mut update = make_event("COLLECTION_UPDATE", "allowlist_update");
+    update.collection_id = "drop-wl".into();
+    update.accounts = r#"["alice.near"]"#.into();
+    update.allocations = "[3]".into();
+    apply_allowlist(&mut tables, &update);
+    let changes = tables.to_database_changes();
+
+    assert_eq!(count_table_rows(&changes, "scarces_allowlist"), 1);
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_allowlist",
+            "drop-wl:alice.near",
+            "allocation"
+        ),
+        Some("3")
+    );
+}
+
+#[test]
+fn allowlist_update_zero_allocation_deletes() {
+    let mut tables = Tables::new();
+    let mut update = make_event("COLLECTION_UPDATE", "allowlist_update");
+    update.collection_id = "drop-wl".into();
+    update.accounts = r#"["bob.near"]"#.into();
+    update.allocations = "[0]".into();
+    apply_allowlist(&mut tables, &update);
+    let changes = tables.to_database_changes();
+
+    let rows = changes
+        .table_changes
+        .iter()
+        .filter(|tc| tc.table == "scarces_allowlist")
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 1);
+    assert!(matches!(rows[0].operation(), Operation::Delete));
+    assert!(format!("{:?}", rows[0].primary_key).contains("drop-wl:bob.near"));
+}
+
+#[test]
+fn allowlist_remove_deletes_roster_row() {
+    let mut tables = Tables::new();
+    let mut remove = make_event("COLLECTION_UPDATE", "allowlist_remove");
+    remove.collection_id = "drop-wl".into();
+    remove.accounts = r#"["alice.near"]"#.into();
+    apply_allowlist(&mut tables, &remove);
+    let changes = tables.to_database_changes();
+
+    let rows = changes
+        .table_changes
+        .iter()
+        .filter(|tc| tc.table == "scarces_allowlist")
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 1);
+    assert!(matches!(rows[0].operation(), Operation::Delete));
+}
+
+#[test]
+fn allowlist_update_without_allocations_is_noop() {
+    let mut tables = Tables::new();
+    let mut update = make_event("COLLECTION_UPDATE", "allowlist_update");
+    update.collection_id = "drop-wl".into();
+    update.accounts = r#"["alice.near"]"#.into();
+    update.allocations = String::new();
+    apply_allowlist(&mut tables, &update);
+    let changes = tables.to_database_changes();
+    assert_eq!(count_table_rows(&changes, "scarces_allowlist"), 0);
 }
