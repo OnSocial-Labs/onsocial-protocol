@@ -194,6 +194,7 @@ export function keyboardFrameNeedsSeat(
  */
 export function readKeyboardDrawerMetrics(): KeyboardDrawerMetrics {
   if (typeof window === 'undefined') return IDLE;
+  if (typeof window.matchMedia !== 'function') return IDLE;
   const isMobile = window.matchMedia(
     `(max-width: ${MOBILE_MAX_WIDTH_PX}px)`
   ).matches;
@@ -723,7 +724,10 @@ export function useKeyboardDrawerFrame(
 
   useLayoutEffect(() => {
     if (!active || typeof document === 'undefined') return;
-    if (!window.matchMedia(`(max-width: ${MOBILE_MAX_WIDTH_PX}px)`).matches) {
+    if (
+      typeof window.matchMedia !== 'function' ||
+      !window.matchMedia(`(max-width: ${MOBILE_MAX_WIDTH_PX}px)`).matches
+    ) {
       return;
     }
     const root = rootRef?.current ?? null;
