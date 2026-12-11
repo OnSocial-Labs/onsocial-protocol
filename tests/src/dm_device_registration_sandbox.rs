@@ -23,9 +23,19 @@ const MARGIN_BYTES: u64 = 256;
 const TEN_NEAR: NearToken = NearToken::from_near(10);
 
 fn load_wasm() -> Result<Vec<u8>> {
-    let path = std::env::var("CORE_ONSOCIAL_WASM")
+    let raw = std::env::var("CORE_ONSOCIAL_WASM")
         .context("CORE_ONSOCIAL_WASM must name the core wasm to deploy")?;
-    std::fs::read(&path).with_context(|| format!("reading {path}"))
+    let given = std::path::PathBuf::from(&raw);
+    // Cargo runs the test with the package directory as cwd, so a repo-root
+    // relative path would miss `target/`. Resolve those from the workspace root.
+    let path = if given.is_absolute() {
+        given
+    } else {
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(given)
+    };
+    std::fs::read(&path).with_context(|| format!("reading {}", path.display()))
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
