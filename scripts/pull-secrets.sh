@@ -144,6 +144,10 @@ if [ "$NEAR_NETWORK" != "mainnet" ]; then
   if [ -n "$value" ]; then
     echo "DM_MEDIA_S3_SECRET_ACCESS_KEY=$value"
   fi
+  # Non-secret testnet object-storage location. Mainnet does not receive these.
+  echo "DM_MEDIA_S3_BUCKET=onsocial-dm-media-testnet"
+  echo "DM_MEDIA_S3_ENDPOINT=https://nbg1.your-objectstorage.com"
+  echo "DM_MEDIA_S3_REGION=nbg1"
 fi
 
 for name in "${OPTIONAL_SECRETS[@]}"; do

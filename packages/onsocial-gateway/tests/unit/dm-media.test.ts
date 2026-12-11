@@ -291,22 +291,28 @@ describe('DM media deploy wiring', () => {
     'utf8'
   );
 
-  it('maps testnet GSM key names and leaves bucket, endpoint, and region empty', () => {
+  it('maps testnet GSM key names and keeps object-storage location off mainnet compose', () => {
     expect(pull).toContain('DM_MEDIA_S3_ACCESS_KEY_ID_TESTNET');
     expect(pull).toContain('echo "DM_MEDIA_S3_ACCESS_KEY_ID=$value"');
     expect(pull).toContain('DM_MEDIA_S3_SECRET_ACCESS_KEY_TESTNET');
     expect(pull).toContain('echo "DM_MEDIA_S3_SECRET_ACCESS_KEY=$value"');
     expect(pull).toContain('"$NEAR_NETWORK" != "mainnet"');
+    expect(pull).toContain('DM_MEDIA_S3_BUCKET=onsocial-dm-media-testnet');
+    expect(pull).toContain(
+      'DM_MEDIA_S3_ENDPOINT=https://nbg1.your-objectstorage.com'
+    );
+    expect(pull).toContain('DM_MEDIA_S3_REGION=nbg1');
     expect(pull).not.toContain('DM_MEDIA_S3_ACCESS_KEY_ID_MAINNET');
     expect(pull).not.toContain('DM_MEDIA_S3_SECRET_ACCESS_KEY_MAINNET');
-    for (const source of [compose, appCompose, sync]) {
-      expect(source).toContain('DM_MEDIA_S3_BUCKET');
-      expect(source).toContain('DM_MEDIA_S3_ENDPOINT');
-      expect(source).toContain('DM_MEDIA_S3_REGION');
-      expect(source).not.toMatch(/your-objectstorage|fsn1|nbg1|hel1/i);
+    expect(sync).toContain('onsocial-dm-media-testnet');
+    expect(sync).toContain('https://nbg1.your-objectstorage.com');
+    expect(sync).toContain('env_upsert "DM_MEDIA_S3_REGION" "nbg1"');
+    expect(sync).toContain('if [ "$NETWORK" = "testnet" ]');
+    for (const source of [compose, appCompose]) {
+      expect(source).toContain('${DM_MEDIA_S3_BUCKET:-}');
+      expect(source).toContain('${DM_MEDIA_S3_ENDPOINT:-}');
+      expect(source).toContain('${DM_MEDIA_S3_REGION:-}');
+      expect(source).not.toMatch(/your-objectstorage|onsocial-dm-media-testnet/);
     }
-    expect(compose).toContain('${DM_MEDIA_S3_BUCKET:-}');
-    expect(appCompose).toContain('${DM_MEDIA_S3_ENDPOINT:-}');
-    expect(sync).toContain('pass_through_env DM_MEDIA_S3_BUCKET');
   });
 });
