@@ -183,17 +183,54 @@ export async function listDmDeviceRecords(input: {
   rpcUrl?: string;
   rpcUrls?: readonly string[];
   fetchImpl?: typeof fetch;
+  /** Replaces `view_access_key`. One lookup is cached per public key. */
+  verifier?: FullAccessVerifier;
 }): Promise<DmDeviceRecord[]> {
   const accountId = input.accountId.trim().toLowerCase();
   const contractId = input.contractId ?? dmCoreContractId(input.network);
   const prefix = `${accountId}/${DM_DEVICE_PATH_PREFIX}`;
+  const urls = rpcUrlsFrom(input);
   const records: DmDeviceRecord[] = [];
   const seen = new Set<string>();
+  const access = new Map<string, AccessKeyPermission>();
   let fromKey: string | undefined;
+
+  const permissionFor = async (
+    publicKey: string
+  ): Promise<AccessKeyPermission> => {
+    const cached = access.get(publicKey);
+    if (cached) return cached;
+    let permission: AccessKeyPermission;
+    try {
+      permission = input.verifier
+        ? await input.verifier({
+            rpcUrl: urls[0] ?? independentNearRpcUrl(input.network),
+            rpcUrls: urls,
+            accountId,
+            publicKey,
+          })
+        : await queryAccessKeyPermission({
+            rpcUrl: urls[0] ?? independentNearRpcUrl(input.network),
+            rpcUrls: urls,
+            accountId,
+            publicKey,
+            fetchImpl: input.fetchImpl,
+            network: input.network,
+          });
+    } catch (error) {
+      if (error instanceof DmRegistrationError) throw error;
+      throw new DmRegistrationError(
+        'NEAR access-key verification failed.',
+        'RPC_FAILED'
+      );
+    }
+    access.set(publicKey, permission);
+    return permission;
+  };
 
   for (let page = 0; page < 20; page += 1) {
     const listed = await callFunction({
-      rpcUrls: rpcUrlsFrom(input),
+      rpcUrls: urls,
       contractId,
       methodName: 'list_keys',
       args: {
@@ -223,6 +260,8 @@ export async function listDmDeviceRecords(input: {
       if (!check.ok) continue;
       const deviceId = row.key.slice(prefix.length);
       if (check.record.device_id !== deviceId) continue;
+      const permission = await permissionFor(check.record.acct_sig.public_key);
+      if (permission !== 'FullAccess') continue;
       records.push(check.record);
     }
 

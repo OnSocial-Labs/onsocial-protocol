@@ -137,4 +137,30 @@ describe('OnAPI proxy DM v1', () => {
     expect(response.headers.get('X-OnSocial-DM-Media-Nonce')).toBe('bm9uY2U=');
     expect(response.headers.get('X-OnSocial-DM-Media-Sha256')).toBe('abc123');
   });
+
+  it('rejects an unlisted DM route and a parent-segment traversal', async () => {
+    process.env.ONSOCIAL_API_KEY = 'dm-proxy-key';
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const unlisted = new NextRequest(
+      'http://localhost:3060/api/onapi/developer/dm/v1/x',
+      {
+        method: 'GET',
+        headers: { origin: 'http://localhost:3060' },
+      }
+    );
+    const missing = await GET(unlisted, routeContext('developer/dm/v1/x'));
+    expect(missing.status).toBe(404);
+
+    const traversal = new NextRequest(
+      'http://localhost:3060/api/onapi/developer/dm/v1/..',
+      {
+        method: 'GET',
+        headers: { origin: 'http://localhost:3060' },
+      }
+    );
+    const escaped = await GET(traversal, routeContext('developer/dm/v1/..'));
+    expect(escaped.status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

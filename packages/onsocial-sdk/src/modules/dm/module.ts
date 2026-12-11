@@ -1,7 +1,6 @@
 // DM v1 client: device registration, text mailbox, and acks.
 
 import { buildCoreSetAction } from '../../advanced/actions.js';
-import { socialStorageUsage } from '../../internal/post-storage-budget.js';
 import {
   NeedsWalletConfirmationError,
   type Session,
@@ -334,6 +333,7 @@ export class DmModule {
       contractId: resolveContractId(this.http.network, 'core'),
       fetchImpl: this.options.rpcFetch,
       rpcUrls: this.options.rpcUrls,
+      verifier: this.options.fullAccessVerifier,
     });
   }
 
@@ -359,17 +359,50 @@ export class DmModule {
       );
     }
     const path = dmDevicePath(deviceId);
-    const written = await this.commitDeviceWrite({
-      accountId,
+    const action = buildCoreSetAction({ [path]: null });
+    const walletSigner = this.resolveWalletSigner(input.walletSigner);
+    // A delete frees storage, so the write is 1 yoctoNEAR either way.
+    if (fullAccessExecuteDelegateAvailable(session) && session) {
+      try {
+        const relay = await this.submit(
+          session,
+          action,
+          'gateway',
+          DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
+          undefined,
+          'dm.revokeDevice'
+        );
+        return {
+          path: 'delegate',
+          relay,
+          deviceId,
+          storageBytes: 0,
+          allowanceBytes: 0,
+        };
+      } catch (error) {
+        if (!shouldFallbackDeviceRegistration(error)) throw error;
+      }
+    }
+    if (!walletSigner) {
+      throw new DmRegistrationError(
+        'DM device registration needs a FullAccess delegate signer or a wallet signer.'
+      );
+    }
+    const relay = await this.submit(
       session,
-      action: buildCoreSetAction({ [path]: null }),
-      storageBytes: socialStorageUsage(`${accountId}/${path}`, null),
-      allowanceBytes: input.allowanceBytes,
-      storageQuote: input.storageQuote,
-      walletSigner: input.walletSigner,
-      label: 'dm.revokeDevice',
-    });
-    return { ...written, deviceId };
+      action,
+      { kind: 'wallet', signer: walletSigner },
+      DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
+      { refund_unused_deposit: true },
+      'dm.revokeDevice'
+    );
+    return {
+      path: 'wallet',
+      relay,
+      deviceId,
+      storageBytes: 0,
+      allowanceBytes: 0,
+    };
   }
 
   async getDevice(

@@ -144,12 +144,32 @@ export async function readDmDevice(
 ): Promise<DmDeviceKeys | null> {
   if (indexedAvailable()) {
     try {
-      return await readIndexed(accountId);
+      const stored = await readIndexed(accountId);
+      if (stored) return stored;
     } catch {
       return readLocal(accountId);
     }
   }
   return readLocal(accountId);
+}
+
+export async function deleteDmDevice(accountId: string): Promise<void> {
+  const id = accountId.trim().toLowerCase();
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(storageKey(id));
+  }
+  if (!indexedAvailable()) return;
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(DM_DEVICE_STORE, 'readwrite');
+      tx.objectStore(DM_DEVICE_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Device store failed'));
+    });
+  } finally {
+    db.close();
+  }
 }
 
 export async function writeDmDevice(

@@ -1,4 +1,9 @@
-import { dmConversationId, type DmMailboxMessage } from '@onsocial/sdk';
+import {
+  DM_V1_MAX_WRAPS,
+  dmConversationId,
+  type DmMailboxMessage,
+  type DmPublicDevice,
+} from '@onsocial/sdk';
 
 export function dmPeerAccountId(
   conversationId: string,
@@ -36,6 +41,40 @@ export function groupDmInbox(
   return [...latest.values()].sort((a, b) =>
     a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0
   );
+}
+
+export function selectDmWrapTargets(input: {
+  self: DmPublicDevice;
+  recipients: readonly DmPublicDevice[];
+  ownCopies: readonly DmPublicDevice[];
+  max?: number;
+}):
+  | { recipients: DmPublicDevice[]; copies: DmPublicDevice[] }
+  | { error: string } {
+  const max = input.max ?? DM_V1_MAX_WRAPS;
+  const recipients = uniqueDevices(input.recipients);
+  if (recipients.length + 1 > max) {
+    return { error: 'They have too many devices to message at once.' };
+  }
+  const room = max - recipients.length - 1;
+  const others = uniqueDevices(input.ownCopies).filter(
+    (device) => device.deviceId !== input.self.deviceId
+  );
+  return {
+    recipients,
+    copies: [input.self, ...others.slice(0, Math.max(0, room))],
+  };
+}
+
+function uniqueDevices(devices: readonly DmPublicDevice[]): DmPublicDevice[] {
+  const seen = new Set<string>();
+  const out: DmPublicDevice[] = [];
+  for (const device of devices) {
+    if (seen.has(device.deviceId)) continue;
+    seen.add(device.deviceId);
+    out.push(device);
+  }
+  return out;
 }
 
 export function messagesInThread(

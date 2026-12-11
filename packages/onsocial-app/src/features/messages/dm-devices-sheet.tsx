@@ -12,7 +12,10 @@ import {
 } from '@onsocial/ui';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
-import { readDmDevice } from '@/features/messages/dm-device-store';
+import {
+  deleteDmDevice,
+  readDmDevice,
+} from '@/features/messages/dm-device-store';
 import { useDmDevice } from '@/features/messages/use-dm-device';
 import { SHEET_Z } from '@/lib/sheet-z';
 import './messages.css';
@@ -127,7 +130,6 @@ export function DmDevicesSheet({
   const { registerThisDevice, revokeDevice } = useDmDevice();
   const [devices, setDevices] = useState<DmDeviceRecord[]>([]);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -144,13 +146,13 @@ export function DmDevicesSheet({
         readDmDevice(accountId),
       ]);
       setCurrentDeviceId(local?.id ?? null);
-      setDevices(listed.filter((device) => !hidden.has(device.device_id)));
+      setDevices(listed);
     } catch {
       setError("Devices didn't load.");
     } finally {
       setLoading(false);
     }
-  }, [getClient, hidden]);
+  }, [getClient]);
 
   useEffect(() => {
     if (!open) return;
@@ -183,14 +185,18 @@ export function DmDevicesSheet({
     if (!revoking) return;
     setRevokePending(true);
     try {
-      await revokeDevice(revoking.device_id);
+      const accountId = await revokeDevice(revoking.device_id);
       const id = revoking.device_id;
-      setHidden((current) => new Set(current).add(id));
+      if (id === currentDeviceId) {
+        await deleteDmDevice(accountId);
+        setCurrentDeviceId(null);
+      }
       setDevices((current) =>
         current.filter((device) => device.device_id !== id)
       );
       setRevoking(null);
     } catch {
+      setRevoking(null);
       setError("That device didn't revoke.");
     } finally {
       setRevokePending(false);

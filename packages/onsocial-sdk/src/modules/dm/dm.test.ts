@@ -969,6 +969,7 @@ describe('DM v1 device list and revoke', () => {
             block_height: '13',
           },
         ]),
+        fullAccessVerifier: async () => 'FullAccess',
       }
     );
 
@@ -1045,6 +1046,238 @@ describe('DM v1 device list and revoke', () => {
     expect(call.actions[0]?.args.request.action.data).toEqual({
       [`dm_device/${deviceId}`]: null,
     });
+    expect(
+      (signer.mock.calls[0]?.[0] as { actions: Array<{ deposit: string }> })
+        .actions[0]?.deposit
+    ).toBe('1');
+    expect(viaWallet.storageBytes).toBe(0);
+  });
+
+  it('drops devices whose account key is missing or FunctionCall-only and caches the lookup', async () => {
+    const accountId = 'alice.testnet';
+    const wallet = walletSigner();
+    const kept = generateDmDevice();
+    const dropped = generateDmDevice();
+    const alsoKept = generateDmDevice();
+    const keptRecord = await signedRecord(accountId, kept, wallet);
+    const sharedRecord = await signedRecord(accountId, alsoKept, wallet);
+    const droppedRecord = await signedRecord(
+      accountId,
+      dropped,
+      walletSigner()
+    );
+    const prefix = `${accountId}/dm_device/`;
+    let lookups = 0;
+    const { HttpClient } = await import('../../internal/http.js');
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        rpcFetch: rpcBytesFetch([
+          { key: `${prefix}${kept.id}`, value: keptRecord },
+          { key: `${prefix}${alsoKept.id}`, value: sharedRecord },
+          { key: `${prefix}${dropped.id}`, value: droppedRecord },
+        ]),
+        fullAccessVerifier: async ({ publicKey }) => {
+          lookups += 1;
+          return publicKey === droppedRecord.acct_sig.public_key
+            ? 'FunctionCall'
+            : 'FullAccess';
+        },
+      }
+    );
+    const listed = await mod.listDevices(accountId);
+    expect(listed.map((record) => record.device_id).sort()).toEqual(
+      [kept.id, alsoKept.id].sort()
+    );
+    expect(lookups).toBe(2);
+
+    const missing = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        rpcFetch: rpcBytesFetch([
+          { key: `${prefix}${kept.id}`, value: keptRecord },
+        ]),
+        fullAccessVerifier: async () => 'missing',
+      }
+    );
+    await expect(missing.listDevices(accountId)).resolves.toEqual([]);
+
+    const failed = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        rpcFetch: rpcBytesFetch([
+          { key: `${prefix}${kept.id}`, value: keptRecord },
+        ]),
+        fullAccessVerifier: async () => {
+          throw new DmRegistrationError('rpc down', 'RPC_FAILED');
+        },
+      }
+    );
+    await expect(failed.listDevices(accountId)).rejects.toMatchObject({
+      code: 'RPC_FAILED',
+    });
+  });
+
+  it('pages past 50 devices and skips a mismatched id, a string that is not the account, and a foreign account', async () => {
+    const accountId = 'alice.testnet';
+    const wallet = walletSigner();
+    const devices = Array.from({ length: 51 }, () => generateDmDevice());
+    const records = await Promise.all(
+      devices.map((device) => signedRecord(accountId, device, wallet))
+    );
+    const foreign = await signedRecord(
+      'bob.testnet',
+      generateDmDevice(),
+      wallet
+    );
+    const mismatched = records[0]!;
+    const prefix = `${accountId}/dm_device/`;
+    const pageOne = records.slice(0, 50).map((record, index) => ({
+      key: `${prefix}${record.device_id}`,
+      value: index === 0 ? JSON.stringify(record) : record,
+    }));
+    const { HttpClient } = await import('../../internal/http.js');
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        params?: { args_base64?: string };
+      };
+      const args = JSON.parse(
+        Buffer.from(body.params?.args_base64 ?? '', 'base64').toString('utf8')
+      ) as { from_key?: string | null };
+      const entries = args.from_key
+        ? [
+            {
+              key: `${prefix}${records[50]!.device_id}`,
+              value: records[50],
+            },
+            {
+              key: `${prefix}${'ee'.repeat(32)}`,
+              value: mismatched,
+            },
+            {
+              key: `${prefix}${foreign.device_id}`,
+              value: foreign,
+            },
+          ]
+        : pageOne;
+      const bytes = Array.from(
+        new TextEncoder().encode(JSON.stringify(entries))
+      );
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ result: { result: bytes } }),
+      };
+    });
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        rpcFetch: fetch as unknown as typeof fetch,
+        fullAccessVerifier: async () => 'FullAccess',
+      }
+    );
+    const listed = await mod.listDevices(accountId);
+    expect(listed).toHaveLength(51);
+    expect(listed.map((record) => record.device_id)).toContain(
+      records[50]!.device_id
+    );
+    expect(listed.map((record) => record.device_id)).not.toContain(
+      foreign.device_id
+    );
+    expect(listed.map((record) => record.device_id)).not.toContain(
+      'ee'.repeat(32)
+    );
+  });
+
+  it('rejects an invalid device id and a session for a different account', async () => {
+    const { HttpClient } = await import('../../internal/http.js');
+    const http = new HttpClient({
+      network: 'testnet',
+      gatewayUrl: 'https://gateway.test',
+      fetch: vi.fn() as unknown as typeof fetch,
+    });
+    const mod = new DmModule(http, () => fullAccessSession('bob.testnet'));
+    await expect(
+      mod.revokeDevice({
+        accountId: 'alice.testnet',
+        deviceId: 'not-a-device',
+      })
+    ).rejects.toMatchObject({ code: 'DEVICE_NOT_REGISTERED' });
+    await expect(
+      mod.revokeDevice({
+        accountId: 'alice.testnet',
+        deviceId: 'ab'.repeat(32),
+      })
+    ).rejects.toThrow(/account must match/i);
+  });
+
+  it('falls back to a 1-yocto wallet revoke when the relay reports execution failure', async () => {
+    const accountId = 'alice.testnet';
+    const deviceId = 'ab'.repeat(32);
+    const { HttpClient } = await import('../../internal/http.js');
+    const signer = vi.fn(async () => ({ txHash: 'revoked-after-relay' }));
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn(async (url: string) => {
+          const target = String(url);
+          if (target.includes('/relay/latest-block')) {
+            return jsonResponse({ block_height: 50 });
+          }
+          if (target.includes('/relay/delegate')) {
+            return jsonResponse({
+              success: false,
+              status: 'failure',
+              error: 'Smart contract panicked: storage allowance exhausted',
+              tx_hash: 'reverted-on-chain',
+            });
+          }
+          return jsonResponse({ error: 'unexpected' }, 500);
+        }) as unknown as typeof fetch,
+      }),
+      () => fullAccessSession(accountId)
+    );
+    const paid = await mod.revokeDevice({
+      accountId,
+      deviceId,
+      walletSigner: signer,
+    });
+    expect(paid.path).toBe('wallet');
+    expect(paid.storageBytes).toBe(0);
+    expect(paid.relay.txHash).toBe('revoked-after-relay');
+    const call = signer.mock.calls[0]?.[0] as {
+      actions: Array<{ deposit: string }>;
+    };
+    expect(call.actions[0]?.deposit).toBe('1');
   });
 });
 

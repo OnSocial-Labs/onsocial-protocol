@@ -73,6 +73,13 @@ function findAllowedRoute(
   method: string,
   pathSegments: string[]
 ): AllowedProxyRoute | null {
+  if (
+    pathSegments.some(
+      (segment) => segment.length === 0 || segment === '.' || segment === '..'
+    )
+  ) {
+    return null;
+  }
   const path = pathSegments.join('/');
   return (
     ALLOWED_PROXY_ROUTES.find(

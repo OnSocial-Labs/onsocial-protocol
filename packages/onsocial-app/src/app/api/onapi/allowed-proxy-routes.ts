@@ -313,14 +313,11 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     optionalApiKey: true,
   },
 
-  // DM v1. Media bodies stay binary; JSON mailbox routes stay text.
-  // `media` is listed before the one-segment wildcard so uploads are not parsed as JSON.
+  // DM v1. Only the routes the SDK calls. Media bodies stay binary.
   { method: 'POST', path: 'developer/dm/v1/media', body: 'binary' },
   { method: 'GET', path: 'developer/dm/v1/media/*', body: 'binary' },
   { method: 'GET', path: 'developer/dm/v1/messages', body: 'none' },
   { method: 'POST', path: 'developer/dm/v1/messages', body: 'json' },
   { method: 'GET', path: 'developer/dm/v1/messages/*', body: 'none' },
   { method: 'POST', path: 'developer/dm/v1/acks', body: 'json' },
-  { method: 'GET', path: 'developer/dm/v1/*', body: 'none' },
-  { method: 'POST', path: 'developer/dm/v1/*', body: 'json' },
 ];

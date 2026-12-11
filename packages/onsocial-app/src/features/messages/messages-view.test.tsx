@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DmDeviceRecord } from '@onsocial/sdk';
+import { DM_V1_MAX_PLAINTEXT_BYTES, type DmDeviceRecord } from '@onsocial/sdk';
 import { DmDevicesBody } from './dm-devices-sheet';
 import { DmComposer, DmInbox, DmThreadTimeline } from './messages-views';
 
@@ -54,6 +54,7 @@ describe('DM inbox, thread, and devices', () => {
   it('shows decrypted text and an encrypted photo in the thread', () => {
     render(
       <DmThreadTimeline
+        peerLabel="Bob"
         rows={[
           {
             id: 'text',
@@ -61,14 +62,6 @@ describe('DM inbox, thread, and devices', () => {
             text: 'See you at the studio.',
             sealed: false,
             at: '2026-01-02T15:04:00.000Z',
-            media: [],
-          },
-          {
-            id: 'photo',
-            mine: true,
-            text: 'Studio still',
-            sealed: false,
-            at: '2026-01-02T15:05:00.000Z',
             media: [
               {
                 id: 'media-1',
@@ -78,19 +71,32 @@ describe('DM inbox, thread, and devices', () => {
               },
             ],
           },
+          {
+            id: 'photo',
+            mine: true,
+            text: 'Studio still',
+            sealed: false,
+            at: '2026-01-02T15:05:00.000Z',
+            media: [],
+          },
         ]}
       />
     );
     expect(screen.getByText('See you at the studio.')).toBeTruthy();
     expect(screen.getByText('Studio still')).toBeTruthy();
     expect(
-      screen.getByRole('link', { name: 'Download photo' }).getAttribute('href')
+      screen.getByRole('img', { name: 'Photo from Bob' }).getAttribute('src')
     ).toBe('blob:photo');
+    const download = screen.getByRole('link', { name: 'Download photo' });
+    expect(download.getAttribute('href')).toBe('blob:photo');
+    expect(download.getAttribute('download')).toBe('media-1.png');
   });
 
   it('sends text and rejects a file that is not a photo or video', async () => {
     const onSend = vi.fn(async () => undefined);
-    render(<DmComposer pending={false} error={null} onSend={onSend} />);
+    const { rerender } = render(
+      <DmComposer pending={false} error={null} onSend={onSend} />
+    );
     expect(
       screen.getByRole('button', { name: 'Attach photo or video' })
     ).toBeTruthy();
@@ -110,6 +116,38 @@ describe('DM inbox, thread, and devices', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(onSend).toHaveBeenCalledWith({ text: 'hello', file: null });
+
+    rerender(
+      <DmComposer
+        pending={false}
+        error="That message didn't send."
+        onSend={onSend}
+      />
+    );
+    expect(screen.getByRole('alert').textContent).toMatch(/photo or video/i);
+  });
+
+  it('blocks a message over the plaintext cap', () => {
+    render(
+      <DmComposer
+        pending={false}
+        error={null}
+        onSend={vi.fn(async () => undefined)}
+      />
+    );
+    const box = screen.getByRole('textbox', { name: 'Message' });
+    const value = 'a'.repeat(DM_V1_MAX_PLAINTEXT_BYTES + 1);
+    const setValue = Object.getOwnPropertyDescriptor(
+      window.HTMLTextAreaElement.prototype,
+      'value'
+    )?.set;
+    setValue?.call(box, value);
+    fireEvent.input(box);
+    expect(
+      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    expect(screen.getByRole('alert').textContent).toMatch(/64 KB/);
   });
 
   it('lists devices, confirms revoke, and offers register', () => {

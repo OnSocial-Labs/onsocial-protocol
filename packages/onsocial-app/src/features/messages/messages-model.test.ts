@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { generateDmDevice } from '@onsocial/sdk';
-import { groupDmInbox, messagesInThread } from './dm-conversations';
+import {
+  groupDmInbox,
+  messagesInThread,
+  selectDmWrapTargets,
+} from './dm-conversations';
 import { deserializeDmDevice, serializeDmDevice } from './dm-device-store';
 import {
   decodeDmPlaintext,
@@ -114,5 +118,35 @@ describe('DM plaintext and inbox grouping', () => {
     expect(stored.ed25519SecretKey).not.toBe(stored.id);
     expect(deserializeDmDevice(stored)?.id).toBe(device.id);
     expect(deserializeDmDevice({ ...stored, id: '00'.repeat(32) })).toBeNull();
+  });
+
+  it('keeps the sender copy and drops extra devices past the wrap cap', () => {
+    const device = (id: string) =>
+      ({
+        accountId: 'alice.testnet',
+        deviceId: id,
+        ed25519PublicKey: new Uint8Array(),
+        mlKemPublicKey: new Uint8Array(),
+      }) as const;
+    const self = device('self');
+    const recipients = Array.from({ length: 32 }, (_, index) =>
+      device(`r${index}`)
+    );
+    expect(
+      selectDmWrapTargets({
+        self,
+        recipients,
+        ownCopies: [device('own')],
+      })
+    ).toEqual({ error: 'They have too many devices to message at once.' });
+    const fitted = selectDmWrapTargets({
+      self,
+      recipients: recipients.slice(0, 30),
+      ownCopies: [self, device('own-a'), device('own-b')],
+    });
+    expect(fitted).toEqual({
+      recipients: recipients.slice(0, 30),
+      copies: [self, device('own-a')],
+    });
   });
 });

@@ -1,7 +1,11 @@
 'use client';
 
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { DM_V1_MAX_MEDIA_BYTES, isDmMediaContentType } from '@onsocial/sdk';
+import {
+  DM_V1_MAX_MEDIA_BYTES,
+  DM_V1_MAX_PLAINTEXT_BYTES,
+  isDmMediaContentType,
+} from '@onsocial/sdk';
 import {
   ImageIcon,
   OsField,
@@ -88,13 +92,18 @@ export function DmInbox({
   );
 }
 
-export function DmThreadTimeline({ rows }: { rows: DmThreadRow[] }) {
+export function DmThreadTimeline({
+  rows,
+  peerLabel,
+}: {
+  rows: DmThreadRow[];
+  peerLabel: string;
+}) {
   return (
     <ol className="messages-thread" aria-label="Conversation">
       {rows.map((row, index) => {
         const dayKey = dmLocalDayKey(row.at);
-        const previous =
-          index > 0 ? dmLocalDayKey(rows[index - 1]?.at) : null;
+        const previous = index > 0 ? dmLocalDayKey(rows[index - 1]?.at) : null;
         const showDay = dayKey !== previous;
         return (
           <li key={row.id}>
@@ -110,7 +119,12 @@ export function DmThreadTimeline({ rows }: { rows: DmThreadRow[] }) {
                 <p className="messages-bubble-text">{row.text}</p>
               ) : null}
               {row.media.map((item) => (
-                <DmMediaPreview key={item.id} item={item} />
+                <DmMediaPreview
+                  key={item.id}
+                  item={item}
+                  mine={row.mine}
+                  peerLabel={peerLabel}
+                />
               ))}
               <time dateTime={row.at} title={formatAbsoluteDmTime(row.at)}>
                 {formatDmBubbleTime(row.at)}
@@ -123,9 +137,45 @@ export function DmThreadTimeline({ rows }: { rows: DmThreadRow[] }) {
   );
 }
 
-function DmMediaPreview({ item }: { item: DmThreadMedia }) {
+function mediaExtension(contentType: string): string {
+  switch (contentType) {
+    case 'image/jpeg':
+      return 'jpg';
+    case 'image/png':
+      return 'png';
+    case 'image/webp':
+      return 'webp';
+    case 'image/gif':
+      return 'gif';
+    case 'video/mp4':
+      return 'mp4';
+    case 'video/webm':
+      return 'webm';
+    case 'video/quicktime':
+      return 'mov';
+    default:
+      return 'bin';
+  }
+}
+
+function DmMediaPreview({
+  item,
+  mine,
+  peerLabel,
+}: {
+  item: DmThreadMedia;
+  mine: boolean;
+  peerLabel: string;
+}) {
   const video = item.contentType.startsWith('video/');
   const label = video ? 'Download video' : 'Download photo';
+  const alt = mine
+    ? video
+      ? 'Video'
+      : 'Photo'
+    : video
+      ? `Video from ${peerLabel}`
+      : `Photo from ${peerLabel}`;
   if (item.failed) {
     return (
       <p className="messages-bubble-text" role="alert">
@@ -149,11 +199,16 @@ function DmMediaPreview({ item }: { item: DmThreadMedia }) {
           controls
           playsInline
           preload="metadata"
+          aria-label={alt}
         />
       ) : (
-        <img className="messages-media" src={item.url} alt="" />
+        <img className="messages-media" src={item.url} alt={alt} />
       )}
-      <a className="messages-media-download" href={item.url} download={item.id}>
+      <a
+        className="messages-media-download"
+        href={item.url}
+        download={`${item.id}.${mediaExtension(item.contentType)}`}
+      >
         {label}
       </a>
     </>
@@ -174,8 +229,13 @@ export function DmComposer({
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
-  const canSend = (text.trim().length > 0 || file !== null) && !pending;
-  const alert = localError ?? error;
+  const textBytes = new TextEncoder().encode(text).length;
+  const tooLong = textBytes > DM_V1_MAX_PLAINTEXT_BYTES;
+  const canSend =
+    (text.trim().length > 0 || file !== null) && !pending && !tooLong;
+  const alert = tooLong
+    ? 'Messages need to be 64 KB or smaller.'
+    : (localError ?? error);
 
   const attach = (list: FileList | null) => {
     const next = list?.[0];
@@ -238,7 +298,11 @@ export function DmComposer({
           disabled={pending}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault();
               void submit();
             }

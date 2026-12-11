@@ -15,10 +15,11 @@ import {
   type DmMailboxMessage,
 } from '../../onsocial-sdk/dist/modules/dm/index.js';
 import { dismissNextDevOverlay, gotoApp } from './helpers';
-import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
+import {
+  readE2eSignerCalls,
+  seedE2eMockSigner,
+} from './helpers/e2e-mock-signer';
 
-const DM_DEVICE_DB = 'onsocial-dm';
-const DM_DEVICE_STORE = 'devices';
 const DM_PLAINTEXT_DOMAIN = 'onsocial-dm-v1:body';
 
 const ALICE = 'alice.testnet';
@@ -98,26 +99,12 @@ async function seedLocalDevice(page: Page, device: DmDeviceKeys) {
     mlKemPublicKey: bytesToBase64(device.mlKemPublicKey),
     mlKemSecretKey: bytesToBase64(device.mlKemSecretKey),
   };
-  await page.addInitScript(
-    async ({ dbName, store, row }) => {
-      await new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open(dbName, 1);
-        open.onupgradeneeded = () => {
-          if (!open.result.objectStoreNames.contains(store)) {
-            open.result.createObjectStore(store, { keyPath: 'accountId' });
-          }
-        };
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const tx = open.result.transaction(store, 'readwrite');
-          tx.objectStore(store).put(row);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        };
-      });
-    },
-    { dbName: DM_DEVICE_DB, store: DM_DEVICE_STORE, row: stored }
-  );
+  await page.addInitScript((row) => {
+    window.localStorage.setItem(
+      `onsocial.dm.device.${row.accountId}`,
+      JSON.stringify(row)
+    );
+  }, stored);
 }
 
 function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
@@ -348,8 +335,8 @@ test.describe('DM v1 messages and devices', () => {
         });
       }
     );
+    const mediaPosts: string[] = [];
     await page.route('**/api/onapi/developer/dm/v1/media**', async (route) => {
-      const url = route.request().url();
       if (route.request().method() === 'GET') {
         await route.fulfill({
           status: 200,
@@ -363,6 +350,7 @@ test.describe('DM v1 messages and devices', () => {
         });
         return;
       }
+      mediaPosts.push(route.request().url());
       await route.fulfill({
         status: 201,
         contentType: 'application/json',
@@ -377,7 +365,6 @@ test.describe('DM v1 messages and devices', () => {
           },
         }),
       });
-      expect(url).toContain('/developer/dm/v1/media');
     });
 
     await gotoApp(page, '/messages');
@@ -396,6 +383,7 @@ test.describe('DM v1 messages and devices', () => {
     await expect(page.getByText('Studio still')).toBeVisible();
     await still(page, 'inbox-populated');
     await page.getByRole('button', { name: /Studio still/ }).click();
+    await expect(page).toHaveURL(/\/messages\?thread=/);
     await expect(page.getByText('See you at the studio.')).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Download photo' })
@@ -403,20 +391,28 @@ test.describe('DM v1 messages and devices', () => {
     await still(page, 'thread-text-media');
 
     await page.getByRole('textbox', { name: 'Message' }).fill('On my way.');
-    await page.getByRole('button', { name: 'Send' }).click();
-    await expect(page.getByText('On my way.')).toBeVisible();
-
     await page.locator('input[type="file"]').setInputFiles({
       name: 'still.png',
       mimeType: 'image/png',
       buffer: Buffer.from(PNG),
     });
-    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByText('still.png')).toBeVisible();
+    const send = page.getByRole('button', { name: 'Send' });
+    await expect(send).toBeEnabled();
+    await send.evaluate((button: HTMLButtonElement) => button.click());
+    await expect(page.getByText('On my way.')).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Download photo' })
     ).toHaveCount(2);
+    expect(
+      mediaPosts.some((url) => url.includes('/developer/dm/v1/media'))
+    ).toBe(true);
 
     await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).not.toHaveURL(/thread=/);
+    await expect(
+      page.getByRole('navigation', { name: 'Messages' })
+    ).toBeVisible();
     await page.getByRole('button', { name: /^You, @/ }).click();
     await page
       .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
@@ -433,6 +429,8 @@ test.describe('DM v1 messages and devices', () => {
     await still(page, 'devices-revoke');
     await devices.getByRole('button', { name: 'Revoke device' }).click();
     await expect(devices.getByText('Registered device')).toHaveCount(0);
+    const calls = await readE2eSignerCalls(page);
+    expect(JSON.stringify(calls)).toContain(`"dm_device/${other.id}":null`);
   });
 
   test('registers this device from the Devices sheet', async ({ page }) => {
@@ -474,5 +472,10 @@ test.describe('DM v1 messages and devices', () => {
     await expect(devices.getByText('This device')).toBeVisible({
       timeout: 30_000,
     });
+    const calls = await readE2eSignerCalls(page);
+    const payload = JSON.stringify(calls);
+    expect(payload).toContain('dm_device/');
+    expect(payload).toContain('"mldsa":null');
+    expect(payload).not.toMatch(/"dm_device\/[0-9a-f]{64}":null/);
   });
 });
