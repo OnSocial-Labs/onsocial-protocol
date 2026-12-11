@@ -1612,14 +1612,12 @@ export class ScarcesQuery {
    * const rows = await os.query.scarces.allowlist({ collectionId: 'drop-1' });
    * ```
    */
-  async allowlist(
-    opts: {
-      collectionId: string;
-      accountId?: string;
-      limit?: number;
-      offset?: number;
-    }
-  ): Promise<ScarcesAllowlistRow[]> {
+  async allowlist(opts: {
+    collectionId: string;
+    accountId?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<ScarcesAllowlistRow[]> {
     const collectionId = opts.collectionId.trim();
     if (!collectionId) return [];
     const limit = opts.limit ?? 200;
@@ -1629,11 +1627,7 @@ export class ScarcesQuery {
       limit,
       offset,
     };
-    const params = [
-      '$collectionId: String!',
-      '$limit: Int!',
-      '$offset: Int!',
-    ];
+    const params = ['$collectionId: String!', '$limit: Int!', '$offset: Int!'];
     const where = ['collectionId: {_eq: $collectionId}'];
     if (opts.accountId?.trim()) {
       params.push('$accountId: String!');
