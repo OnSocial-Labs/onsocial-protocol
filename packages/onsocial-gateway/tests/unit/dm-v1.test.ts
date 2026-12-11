@@ -12,6 +12,7 @@ import {
 } from '@onsocial/sdk';
 import { dmRouter } from '../../src/routes/dm.js';
 import { dmV1Router } from '../../src/routes/dm-v1.js';
+import { __setDmDeviceChainVerifierForTests } from '../../src/services/dm/device-chain.js';
 import { __resetDmMailboxForTests } from '../../src/services/dm/store.js';
 
 function peer(accountId: string, device: DmDeviceKeys) {
@@ -77,6 +78,7 @@ function authed(
 describe('DM v1 mailbox', () => {
   beforeEach(() => {
     __resetDmMailboxForTests();
+    __setDmDeviceChainVerifierForTests(async () => ({ ok: true }));
   });
 
   it('stores ciphertext, returns one wrap, and still opens', async () => {
@@ -375,6 +377,43 @@ describe('DM v1 mailbox', () => {
   });
 });
 
+describe('DM v1 on-chain device registration', () => {
+  beforeEach(() => {
+    __resetDmMailboxForTests();
+  });
+
+  it('accepts a registered device and rejects an unregistered or forged one', async () => {
+    const alice = generateDmDevice();
+    const path = '/developer/dm/v1/messages?limit=1';
+    __setDmDeviceChainVerifierForTests(async ({ deviceId }) =>
+      deviceId === alice.id
+        ? { ok: true }
+        : { ok: false, reason: 'dm_device is not registered' }
+    );
+    const allowed = await request(createApp('alice.near'))
+      .get(path)
+      .set(authed('alice.near', alice, 'GET', path));
+    expect(allowed.status).toBe(200);
+
+    const forged = generateDmDevice();
+    const denied = await request(createApp('alice.near'))
+      .get(path)
+      .set(authed('alice.near', forged, 'GET', path));
+    expect(denied.status).toBe(401);
+    expect(denied.body.code).toBe('DEVICE_NOT_REGISTERED');
+
+    __setDmDeviceChainVerifierForTests(async () => ({
+      ok: false,
+      reason: 'Device account key is FunctionCall-only.',
+    }));
+    const functionCall = await request(createApp('alice.near'))
+      .get(path)
+      .set(authed('alice.near', alice, 'GET', path));
+    expect(functionCall.status).toBe(401);
+    expect(functionCall.body.code).toBe('DEVICE_NOT_REGISTERED');
+  });
+});
+
 describe('DM v1 migration', () => {
   const sql = readFileSync(
     new URL('../../migrations/023_dm_v1.sql', import.meta.url),
@@ -386,19 +425,24 @@ describe('DM v1 migration', () => {
   );
 
   it('creates the v1 tables, indexes, and domain constraints', () => {
-    expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_messages');
-    expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_media');
-    expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_wraps');
-    expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_device_acks');
+    expect(sql).toContain('CREATE SCHEMA IF NOT EXISTS dm_v1');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_v1.dm_messages');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_v1.dm_media');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_v1.dm_wraps');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_v1.dm_device_acks');
     expect(sql).toContain("signature_domain = 'onsocial-dm-v1:message'");
     expect(sql).toContain("signature_domain = 'onsocial-dm-v1:ack'");
     expect(sql).toContain('idx_dm_v1_messages_recipient_created');
     expect(sql).toContain('idx_dm_v1_wraps_device');
     expect(sql).toContain('idx_dm_v1_acks_device');
-    expect(sql).toContain('REFERENCES dm_messages (id) ON DELETE CASCADE');
-    expect(sql).not.toMatch(/\bplaintext\s+TEXT\b/i);
-    expect(runner).toContain(
-      "'023_dm_v1.sql': ['dm_messages', 'dm_wraps', 'dm_device_acks', 'dm_media']"
+    expect(sql).toContain(
+      'REFERENCES dm_v1.dm_messages (id) ON DELETE CASCADE'
     );
+    expect(sql).not.toMatch(/\bplaintext\s+TEXT\b/i);
+    expect(runner).toContain("'dm_v1.dm_messages'");
+    expect(runner).toContain("'dm_v1.dm_wraps'");
+    expect(runner).toContain("'dm_v1.dm_device_acks'");
+    expect(runner).toContain("'dm_v1.dm_media'");
+    expect(runner).toContain('tableName.includes');
   });
 });

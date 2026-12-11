@@ -8,7 +8,6 @@ import { base64ToBytes, bytesToBase64 } from './bytes.js';
 import { verifyNep413, type DmDeviceKeys } from './crypto.js';
 import {
   DM_V1_ACCT_DOMAIN,
-  DM_V1_ACCT_RECIPIENT,
   DM_V1_DOMAIN,
   ED25519_PUBLIC_KEY_BYTES,
   ML_KEM_1024_PUBLIC_KEY_BYTES,
@@ -17,17 +16,21 @@ import {
   bytesToHex,
   canonicalAcctMessage,
   decodeHex,
+  dmAcctRecipient,
   dmDevicePath,
+  parseDmAcctRecipient,
 } from './domain.js';
 
 export interface DmAcctSig {
   domain: typeof DM_V1_ACCT_DOMAIN;
-  recipient: typeof DM_V1_ACCT_RECIPIENT;
-  message: string;
+  /** `onsocial-dm-v1:<network>:<contractId>`. */
+  recipient: string;
   nonce: string;
   public_key: string;
   signature: string;
   account_id: string;
+  /** Present only when the wallet included a NEP-413 callback URL. */
+  callback_url?: string;
 }
 
 export interface DmDeviceRecord {
@@ -70,8 +73,11 @@ export function parseAccountPublicKey(publicKey: string): Uint8Array | null {
 
 export function buildDmDeviceRecord(input: {
   accountId: string;
+  network: 'mainnet' | 'testnet';
+  contractId: string;
   device: Pick<DmDeviceKeys, 'id' | 'ed25519PublicKey' | 'mlKemPublicKey'>;
   acct: { nonce: Uint8Array; publicKey: string; signature: string };
+  callbackUrl?: string | null;
 }): DmDeviceRecord {
   const deviceId = bytesToHex(input.device.ed25519PublicKey);
   if (deviceId !== input.device.id) {
@@ -85,12 +91,7 @@ export function buildDmDeviceRecord(input: {
   }
   const ed25519B64 = bytesToBase64(input.device.ed25519PublicKey);
   const mlKemB64 = bytesToBase64(input.device.mlKemPublicKey);
-  const message = canonicalAcctMessage({
-    accountId: input.accountId,
-    deviceId,
-    ed25519PublicKeyB64: ed25519B64,
-    mlKemPublicKeyB64: mlKemB64,
-  });
+  const recipient = dmAcctRecipient(input.network, input.contractId);
   const record: DmDeviceRecord = {
     v: 1,
     domain: DM_V1_DOMAIN,
@@ -100,12 +101,12 @@ export function buildDmDeviceRecord(input: {
     mldsa: null,
     acct_sig: {
       domain: DM_V1_ACCT_DOMAIN,
-      recipient: DM_V1_ACCT_RECIPIENT,
-      message,
+      recipient,
       nonce: bytesToBase64(input.acct.nonce),
       public_key: input.acct.publicKey,
       signature: input.acct.signature,
       account_id: input.accountId,
+      ...(input.callbackUrl ? { callback_url: input.callbackUrl } : {}),
     },
   };
   const check = verifyDmDeviceRecord(record, input.accountId);
@@ -157,24 +158,31 @@ export function verifyDmDeviceRecord(
   }
   if (acct.domain !== DM_V1_ACCT_DOMAIN)
     return { ok: false, reason: 'acct domain' };
-  if (acct.recipient !== DM_V1_ACCT_RECIPIENT) {
+  if (
+    typeof acct.recipient !== 'string' ||
+    typeof acct.account_id !== 'string'
+  ) {
     return { ok: false, reason: 'acct recipient' };
   }
-  if (typeof acct.account_id !== 'string' || typeof acct.message !== 'string') {
-    return { ok: false, reason: 'acct message' };
-  }
+  const bound = parseDmAcctRecipient(acct.recipient);
+  if (!bound) return { ok: false, reason: 'acct recipient' };
   if (expectedAccountId && acct.account_id !== expectedAccountId) {
     return { ok: false, reason: 'account' };
+  }
+  if (
+    acct.callback_url !== undefined &&
+    typeof acct.callback_url !== 'string'
+  ) {
+    return { ok: false, reason: 'acct callback' };
   }
   const expectedMessage = canonicalAcctMessage({
     accountId: acct.account_id,
     deviceId: record.device_id,
     ed25519PublicKeyB64: record.ed25519,
     mlKemPublicKeyB64: record.ml_kem1024,
+    network: bound.network,
+    contractId: bound.contractId,
   });
-  if (acct.message !== expectedMessage) {
-    return { ok: false, reason: 'acct message' };
-  }
   const nonce =
     typeof acct.nonce === 'string' ? base64ToBytes(acct.nonce) : null;
   const signature =
@@ -193,10 +201,11 @@ export function verifyDmDeviceRecord(
   }
   const valid = verifyNep413({
     publicKey,
-    message: acct.message,
+    message: expectedMessage,
     nonce,
-    recipient: DM_V1_ACCT_RECIPIENT,
+    recipient: acct.recipient,
     signature,
+    callbackUrl: acct.callback_url,
   });
   if (!valid) return { ok: false, reason: 'acct signature' };
   return { ok: true, record: record as DmDeviceRecord };

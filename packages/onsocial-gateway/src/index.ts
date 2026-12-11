@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { DM_MEDIA_EXPOSED_HEADERS } from '@onsocial/sdk';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { pinoHttp } from 'pino-http';
@@ -46,6 +47,7 @@ app.use(
   cors({
     credentials: true,
     origin: config.corsOrigins === '*' ? true : createCorsOriginResolver(),
+    exposedHeaders: [...DM_MEDIA_EXPOSED_HEADERS],
   })
 );
 // Webhook route — BEFORE auth/json middleware (needs raw body, no auth)

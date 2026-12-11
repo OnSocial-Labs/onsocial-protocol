@@ -4,15 +4,21 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import {
+  DM_MEDIA_EXPOSED_HEADERS,
+  DM_MEDIA_NONCE_HEADER,
+  DM_MEDIA_SHA_HEADER,
+  DM_MEDIA_TYPE_HEADER,
   dmDeviceAuthHeaders,
   dmMediaAuthBody,
   generateDmDevice,
   type DmDeviceKeys,
 } from '@onsocial/sdk';
+import cors from 'cors';
 
 function sha256Hex(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
+import { __setDmDeviceChainVerifierForTests } from '../../src/services/dm/device-chain.js';
 import { dmV1Router } from '../../src/routes/dm-v1.js';
 import {
   __setDmMediaBackendForTests,
@@ -26,6 +32,13 @@ import {
 
 function createApp(accountId?: string) {
   const app = express();
+  app.use(
+    cors({
+      credentials: true,
+      origin: true,
+      exposedHeaders: [...DM_MEDIA_EXPOSED_HEADERS],
+    })
+  );
   app.use(express.json());
   app.use((req, _res, next) => {
     if (accountId) {
@@ -87,6 +100,7 @@ function authHeaders(
 describe('DM v1 encrypted media', () => {
   beforeEach(() => {
     __resetDmMailboxForTests();
+    __setDmDeviceChainVerifierForTests(async () => ({ ok: true }));
     __setDmMediaBackendForTests({
       unconfigured: true,
       store: null,
@@ -174,6 +188,7 @@ describe('DM v1 encrypted media', () => {
     const getPath = `/developer/dm/v1/media/${id}`;
     const downloaded = await request(createApp('bob.near'))
       .get(getPath)
+      .set('Origin', 'https://app.example')
       .set(authHeaders('bob.near', bob, getPath, undefined, 'GET'))
       .buffer(true)
       .parse((res, callback) => {
@@ -184,8 +199,19 @@ describe('DM v1 encrypted media', () => {
     expect(downloaded.status).toBe(200);
     expect(Buffer.isBuffer(downloaded.body)).toBe(true);
     expect(downloaded.body.equals(bytes)).toBe(true);
-    expect(downloaded.headers['x-onsocial-dm-media-type']).toBe('image/webp');
-    expect(downloaded.headers['x-onsocial-dm-media-nonce']).toBe(nonce);
+    expect(downloaded.headers[DM_MEDIA_TYPE_HEADER.toLowerCase()]).toBe(
+      'image/webp'
+    );
+    expect(downloaded.headers[DM_MEDIA_NONCE_HEADER.toLowerCase()]).toBe(nonce);
+    expect(downloaded.headers[DM_MEDIA_SHA_HEADER.toLowerCase()]).toBe(
+      meta.sha256
+    );
+    const exposed = String(
+      downloaded.headers['access-control-expose-headers'] ?? ''
+    );
+    for (const name of DM_MEDIA_EXPOSED_HEADERS) {
+      expect(exposed).toContain(name);
+    }
     expect(downloaded.headers['content-type']).toContain(
       'application/octet-stream'
     );

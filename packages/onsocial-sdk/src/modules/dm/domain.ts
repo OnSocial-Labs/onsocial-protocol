@@ -10,8 +10,15 @@ export const DM_V1_WRAP_DOMAIN = 'onsocial-dm-v1:wrap';
 export const DM_V1_ACK_DOMAIN = 'onsocial-dm-v1:ack';
 export const DM_V1_DEVICE_AUTH_DOMAIN = 'onsocial-dm-v1:device-auth';
 export const DM_V1_ACCT_DOMAIN = 'onsocial-dm-v1:acct';
-/** NEP-413 recipient for the wallet account signature on a device record. */
+/**
+ * Legacy recipient label. New records use `dmAcctRecipient(network, contractId)`,
+ * which starts with this domain so a verifier can tell a DM account signature
+ * from any other NEP-413 payload.
+ */
 export const DM_V1_ACCT_RECIPIENT = 'onsocial-dm-v1';
+
+/** NEAR protocol `storage_byte_cost`. One byte is 10^19 yoctoNEAR. */
+export const NEAR_STORAGE_BYTE_COST_YOCTO = 10n ** 19n;
 
 export const DM_DEVICE_ID_HEADER = 'x-onsocial-dm-device';
 export const DM_DEVICE_SIG_HEADER = 'x-onsocial-dm-sig';
@@ -65,9 +72,14 @@ export function isDmMediaContentType(
   return (DM_V1_MEDIA_CONTENT_TYPES as readonly string[]).includes(value);
 }
 
-export const DM_MEDIA_TYPE_HEADER = 'x-onsocial-dm-media-type';
-export const DM_MEDIA_NONCE_HEADER = 'x-onsocial-dm-media-nonce';
-export const DM_MEDIA_SHA_HEADER = 'x-onsocial-dm-media-sha256';
+export const DM_MEDIA_TYPE_HEADER = 'X-OnSocial-DM-Media-Content-Type';
+export const DM_MEDIA_NONCE_HEADER = 'X-OnSocial-DM-Media-Nonce';
+export const DM_MEDIA_SHA_HEADER = 'X-OnSocial-DM-Media-Sha256';
+export const DM_MEDIA_EXPOSED_HEADERS = [
+  DM_MEDIA_TYPE_HEADER,
+  DM_MEDIA_NONCE_HEADER,
+  DM_MEDIA_SHA_HEADER,
+] as const;
 
 export const DM_DEVICE_PATH_PREFIX = 'dm_device/';
 
@@ -193,15 +205,38 @@ export function canonicalAcctMessage(input: {
   deviceId: string;
   ed25519PublicKeyB64: string;
   mlKemPublicKeyB64: string;
+  network: string;
+  contractId: string;
 }): string {
   return [
     DM_V1_ACCT_DOMAIN,
     'v:1',
     `account:${input.accountId}`,
     `device:${input.deviceId}`,
+    `network:${input.network}`,
+    `contract:${input.contractId}`,
     `ed25519:${input.ed25519PublicKeyB64}`,
     `ml_kem1024:${input.mlKemPublicKeyB64}`,
   ].join('\n');
+}
+
+export function dmAcctRecipient(network: string, contractId: string): string {
+  return `${DM_V1_DOMAIN}:${network}:${contractId}`;
+}
+
+export function parseDmAcctRecipient(
+  recipient: string
+): { network: 'mainnet' | 'testnet'; contractId: string } | null {
+  const prefix = `${DM_V1_DOMAIN}:`;
+  if (!recipient.startsWith(prefix)) return null;
+  const rest = recipient.slice(prefix.length);
+  const split = rest.indexOf(':');
+  if (split <= 0 || split === rest.length - 1) return null;
+  const network = rest.slice(0, split);
+  const contractId = rest.slice(split + 1);
+  if (network !== 'mainnet' && network !== 'testnet') return null;
+  if (!/^[a-z0-9._-]+$/.test(contractId)) return null;
+  return { network, contractId };
 }
 
 export function randomMessageId(): string {

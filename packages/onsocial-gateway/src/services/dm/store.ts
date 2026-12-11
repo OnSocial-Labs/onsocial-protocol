@@ -192,7 +192,7 @@ function parseWrapHashes(value: unknown): string[] {
     !Array.isArray(parsed) ||
     parsed.some((item) => typeof item !== 'string')
   ) {
-    throw new Error('dm_messages.wrap_hashes is not a string array');
+    throw new Error('dm_v1.dm_messages.wrap_hashes is not a string array');
   }
   return parsed as string[];
 }
@@ -224,7 +224,7 @@ class PostgresDmStore implements DmStore {
     try {
       await client.query('BEGIN');
       const existing = await client.query(
-        `SELECT * FROM dm_messages WHERE id = $1`,
+        `SELECT * FROM dm_v1.dm_messages WHERE id = $1`,
         [message.id]
       );
       if (existing.rows[0]) {
@@ -242,7 +242,7 @@ class PostgresDmStore implements DmStore {
         return { outcome: 'replayed', message: stored };
       }
       await client.query(
-        `INSERT INTO dm_messages (
+        `INSERT INTO dm_v1.dm_messages (
            id, conversation_id, sender_account_id, recipient_account_id,
            sender_device_id, created_at, ciphertext, nonce, signature,
            signature_domain, wrap_hashes
@@ -290,8 +290,8 @@ class PostgresDmStore implements DmStore {
       `SELECT m.*, w.recipient_account_id AS wrap_account_id,
               w.recipient_device_id AS wrap_device_id,
               w.kem_ciphertext, w.wrapped_key, w.wrap_nonce
-       FROM dm_messages m
-       JOIN dm_wraps w
+       FROM dm_v1.dm_messages m
+       JOIN dm_v1.dm_wraps w
          ON w.message_id = m.id
         AND w.recipient_account_id = $1
         AND w.recipient_device_id = $2
@@ -314,8 +314,8 @@ class PostgresDmStore implements DmStore {
       `SELECT m.*, w.recipient_account_id AS wrap_account_id,
               w.recipient_device_id AS wrap_device_id,
               w.kem_ciphertext, w.wrapped_key, w.wrap_nonce
-       FROM dm_messages m
-       JOIN dm_wraps w
+       FROM dm_v1.dm_messages m
+       JOIN dm_v1.dm_wraps w
          ON w.message_id = m.id
         AND w.recipient_account_id = $1
         AND w.recipient_device_id = $2
@@ -329,7 +329,7 @@ class PostgresDmStore implements DmStore {
   async listAcks(messageIds: string[]): Promise<StoredAck[]> {
     if (messageIds.length === 0) return [];
     const result = await this.pool.query(
-      `SELECT * FROM dm_device_acks WHERE message_id = ANY($1::text[])`,
+      `SELECT * FROM dm_v1.dm_device_acks WHERE message_id = ANY($1::text[])`,
       [messageIds]
     );
     return result.rows.map((row) => ackFromRow(row as Record<string, unknown>));
@@ -337,7 +337,7 @@ class PostgresDmStore implements DmStore {
 
   async insertAck(ack: StoredAck): Promise<'created' | 'replayed'> {
     const result = await this.pool.query(
-      `INSERT INTO dm_device_acks (
+      `INSERT INTO dm_v1.dm_device_acks (
          message_id, account_id, device_id, acked_at, signature, signature_domain
        ) VALUES ($1,$2,$3,$4,$5,$6)
        ON CONFLICT (message_id, account_id, device_id) DO NOTHING
@@ -356,7 +356,7 @@ class PostgresDmStore implements DmStore {
 
   async insertMedia(media: StoredMedia): Promise<void> {
     await this.pool.query(
-      `INSERT INTO dm_media (
+      `INSERT INTO dm_v1.dm_media (
          id, owner_account_id, owner_device_id, content_type, byte_length,
          ciphertext_sha256, nonce, object_key, created_at
        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -376,7 +376,7 @@ class PostgresDmStore implements DmStore {
 
   async getMedia(id: string): Promise<StoredMedia | null> {
     const result = await this.pool.query(
-      `SELECT * FROM dm_media WHERE id = $1`,
+      `SELECT * FROM dm_v1.dm_media WHERE id = $1`,
       [id]
     );
     const row = result.rows[0] as Record<string, unknown> | undefined;
@@ -386,7 +386,7 @@ class PostgresDmStore implements DmStore {
 
 async function insertWrap(client: PoolClient, wrap: StoredWrap): Promise<void> {
   await client.query(
-    `INSERT INTO dm_wraps (
+    `INSERT INTO dm_v1.dm_wraps (
        message_id, recipient_account_id, recipient_device_id,
        kem_ciphertext, wrapped_key, wrap_nonce
      ) VALUES ($1,$2,$3,$4,$5,$6)`,

@@ -185,23 +185,30 @@ function encodeString(value: string): Uint8Array {
 
 /**
  * SHA-256 of the NEP-413 payload. Matches the gateway wallet-login hash:
- * magic || message || nonce || recipient || no callback URL.
+ * magic || message || nonce || recipient || optional callback URL.
+ * A missing callback is a single zero byte. A present callback is `1` plus
+ * the borsh string.
  */
 export function nep413Hash(
   message: string,
   nonce: Uint8Array,
-  recipient: string
+  recipient: string,
+  callbackUrl?: string | null
 ): Uint8Array {
   if (nonce.length !== NEP413_NONCE_BYTES) {
     throw new Error('NEP-413 nonce must be 32 bytes');
   }
+  const callback =
+    callbackUrl == null
+      ? new Uint8Array([0])
+      : concatBytes([new Uint8Array([1]), encodeString(callbackUrl)]);
   return sha256(
     concatBytes([
       encodeU32(NEP413_MAGIC),
       encodeString(message),
       nonce,
       encodeString(recipient),
-      new Uint8Array([0]),
+      callback,
     ])
   );
 }
@@ -211,9 +218,10 @@ export function signNep413(input: {
   message: string;
   nonce: Uint8Array;
   recipient: string;
+  callbackUrl?: string | null;
 }): Uint8Array {
   return signEd25519(
-    nep413Hash(input.message, input.nonce, input.recipient),
+    nep413Hash(input.message, input.nonce, input.recipient, input.callbackUrl),
     input.secretKey
   );
 }
@@ -224,11 +232,17 @@ export function verifyNep413(input: {
   nonce: Uint8Array;
   recipient: string;
   signature: Uint8Array;
+  callbackUrl?: string | null;
 }): boolean {
   try {
     return verifyEd25519(
       input.signature,
-      nep413Hash(input.message, input.nonce, input.recipient),
+      nep413Hash(
+        input.message,
+        input.nonce,
+        input.recipient,
+        input.callbackUrl
+      ),
       input.publicKey
     );
   } catch {

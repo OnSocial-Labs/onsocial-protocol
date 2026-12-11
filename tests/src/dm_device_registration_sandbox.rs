@@ -1,0 +1,437 @@
+//! Sandbox proof for dm_device registration.
+//!
+//! The wasm path comes from CORE_ONSOCIAL_WASM so the same test runs against
+//! the plain cargo wasm and the cargo-near shipping wasm.
+
+use anyhow::{Context, Result};
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
+use near_crypto::InMemorySigner;
+use near_primitives::action::delegate::{DelegateAction, NonDelegateAction, SignedDelegateAction};
+use near_primitives::action::{Action, FunctionCallAction};
+use near_primitives::transaction::SignedTransaction;
+use near_workspaces::types::{Gas, NearToken};
+use near_workspaces::Account;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+use crate::utils::setup_sandbox;
+
+const BYTE_COST: u128 = 10_000_000_000_000_000_000;
+const TEN_NEAR: NearToken = NearToken::from_near(10);
+
+fn load_wasm() -> Result<Vec<u8>> {
+    let path = std::env::var("CORE_ONSOCIAL_WASM")
+        .context("CORE_ONSOCIAL_WASM must name the core wasm to deploy")?;
+    std::fs::read(&path).with_context(|| format!("reading {path}"))
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn account_seed_hex(account: &Account) -> Result<String> {
+    let secret = account
+        .secret_key()
+        .to_string()
+        .parse::<near_crypto::SecretKey>()?;
+    let near_crypto::SecretKey::ED25519(key) = secret else {
+        anyhow::bail!("account key is not ed25519");
+    };
+    Ok(hex_encode(&key.0[..32]))
+}
+
+fn sdk_record(account_id: &str, seed_hex: &str, contract_id: &str) -> Result<Value> {
+    let script = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join("dm-device-record.mjs");
+    let payload = json!({
+        "accountId": account_id,
+        "seedHex": seed_hex,
+        "network": "testnet",
+        "contractId": contract_id,
+    });
+    let mut child = Command::new("node")
+        .arg(&script)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("spawn sdk record builder")?;
+    child
+        .stdin
+        .take()
+        .context("record builder stdin")?
+        .write_all(serde_json::to_vec(&payload)?.as_slice())?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "sdk record builder failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    serde_json::from_slice(&output.stdout).context("sdk record json")
+}
+
+fn deposit_for(storage_bytes: u64, allowance_bytes: u64) -> u128 {
+    let chargeable = if allowance_bytes >= storage_bytes {
+        0
+    } else {
+        storage_bytes
+    };
+    chargeable.saturating_add(1) as u128 * BYTE_COST
+}
+
+async fn allowance_of(contract: &near_workspaces::Contract, account: &Account) -> Result<u64> {
+    let view: Value = contract
+        .view("get_platform_allowance")
+        .args_json(json!({ "account_id": account.id() }))
+        .await?
+        .json()?;
+    Ok(view["current_allowance"].as_u64().unwrap_or(0))
+}
+
+async fn storage_balance_of(
+    contract: &near_workspaces::Contract,
+    account: &Account,
+) -> Result<u128> {
+    let view: Option<Value> = contract
+        .view("get_storage_balance")
+        .args_json(json!({ "account_id": account.id() }))
+        .await?
+        .json()?;
+    let Some(view) = view else {
+        return Ok(0);
+    };
+    let text = view["balance"].as_str().unwrap_or("0");
+    Ok(text.parse().unwrap_or(0))
+}
+
+fn set_request(path: &str, value: &Value, refund: bool) -> Value {
+    json!({
+        "request": {
+            "action": { "type": "set", "data": { path: value } },
+            "options": if refund { json!({ "refund_unused_deposit": true }) } else { Value::Null }
+        }
+    })
+}
+
+fn find_failure(value: &Value) -> Option<Value> {
+    match value {
+        Value::Object(map) => {
+            if let Some(failure) = map.get("Failure") {
+                return Some(failure.clone());
+            }
+            for child in map.values() {
+                if let Some(found) = find_failure(child) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        Value::Array(items) => {
+            for child in items {
+                if let Some(found) = find_failure(child) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn broadcast_signed_tx(rpc: &str, signed: &SignedTransaction) -> Result<Value> {
+    let encoded = B64.encode(borsh::to_vec(signed)?);
+    let body = serde_json::to_vec(&json!({
+        "jsonrpc": "2.0",
+        "id": "dm-delegate",
+        "method": "broadcast_tx_commit",
+        "params": [encoded],
+    }))?;
+    let mut child = Command::new("curl")
+        .args([
+            "-sS",
+            "-X",
+            "POST",
+            rpc,
+            "-H",
+            "content-type: application/json",
+            "--data-binary",
+            "@-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("curl sandbox rpc")?;
+    child.stdin.take().context("curl stdin")?.write_all(&body)?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "sandbox rpc failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    serde_json::from_slice(&output.stdout).context("sandbox rpc json")
+}
+
+async fn submit_delegate(
+    worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
+    alice: &Account,
+    relayer: &Account,
+    contract_id: &near_workspaces::AccountId,
+    args: Vec<u8>,
+    deposit: u128,
+) -> Result<Value> {
+    let secret = alice
+        .secret_key()
+        .to_string()
+        .parse::<near_crypto::SecretKey>()?;
+    let public_key = secret.public_key();
+    let inner_signer = InMemorySigner::from_secret_key(alice.id().as_str().parse()?, secret);
+    let access = alice
+        .view_access_key(&alice.secret_key().public_key())
+        .await?;
+    let block = worker.view_block().await?;
+    let inner = Action::FunctionCall(Box::new(FunctionCallAction {
+        method_name: "execute".into(),
+        args,
+        gas: near_primitives::gas::Gas::from_teragas(200),
+        deposit: NearToken::from_yoctonear(deposit),
+    }));
+    let inner: NonDelegateAction = inner.try_into().context("function call action")?;
+    let delegate = DelegateAction {
+        sender_id: alice.id().as_str().parse()?,
+        receiver_id: contract_id.as_str().parse()?,
+        actions: vec![inner],
+        nonce: access.nonce + 1,
+        max_block_height: block.height() + 100,
+        public_key,
+    };
+    let signature = inner_signer.sign(delegate.get_nep461_hash().as_ref());
+    let signed = SignedDelegateAction {
+        delegate_action: delegate,
+        signature,
+    };
+    assert!(signed.verify(), "delegate must self-verify");
+
+    let relayer_secret = relayer
+        .secret_key()
+        .to_string()
+        .parse::<near_crypto::SecretKey>()?;
+    let relayer_id: near_primitives::types::AccountId = relayer.id().as_str().parse()?;
+    let alice_id: near_primitives::types::AccountId = alice.id().as_str().parse()?;
+    let relayer_signer = InMemorySigner::from_secret_key(relayer_id.clone(), relayer_secret);
+    let relayer_access = relayer
+        .view_access_key(&relayer.secret_key().public_key())
+        .await?;
+    let block_hash = near_primitives::hash::CryptoHash(block.hash().0);
+    let tx = SignedTransaction::from_actions(
+        relayer_access.nonce + 1,
+        relayer_id,
+        alice_id,
+        &relayer_signer,
+        vec![Action::Delegate(Box::new(signed))],
+        block_hash,
+    );
+    let response = broadcast_signed_tx(&worker.rpc_addr(), &tx)?;
+    if response.get("error").is_some() {
+        anyhow::bail!("delegate broadcast failed: {response}");
+    }
+    let status = &response["result"]["status"];
+    if status.get("Failure").is_some() {
+        anyhow::bail!("delegate transaction failed: {status}");
+    }
+    Ok(response)
+}
+
+#[tokio::test]
+async fn dm_device_registers_by_delegate_and_by_paid_wallet() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let wasm = load_wasm()?;
+    let contract = worker.dev_deploy(&wasm).await?;
+    let initialized = contract.call("new").args_json(json!({})).transact().await?;
+    assert!(
+        initialized.is_success(),
+        "new: {:?}",
+        initialized.failures()
+    );
+    let activated = contract
+        .call("activate_contract")
+        .deposit(NearToken::from_yoctonear(1))
+        .transact()
+        .await?;
+    assert!(
+        activated.is_success(),
+        "activate: {:?}",
+        activated.failures()
+    );
+
+    let alice = root
+        .create_subaccount("alice")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    let relayer = root
+        .create_subaccount("relayer")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+
+    let funded = root
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": {
+                        "storage/platform_pool_deposit": {
+                            "amount": "1000000000000000000000000"
+                        }
+                    }
+                },
+                "options": { "refund_unused_deposit": true }
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?;
+    assert!(
+        funded.is_success(),
+        "platform pool deposit failed: {:?}",
+        funded.failures()
+    );
+
+    let seed = account_seed_hex(&alice)?;
+    let built = sdk_record(alice.id().as_str(), &seed, contract.id().as_str())?;
+    let record = built["record"].clone();
+    let device_id = built["deviceId"].as_str().context("device id")?.to_string();
+    let storage_bytes = built["storageBytes"].as_u64().context("storage bytes")?;
+    eprintln!("DM_DEVICE_RECORD_BYTES={storage_bytes}");
+    assert!(storage_bytes < 3200, "record is {storage_bytes} bytes");
+    assert!(
+        storage_bytes * 2 < 6000,
+        "two records must fit in 6000 bytes"
+    );
+    assert!(record["acct_sig"].get("message").is_none());
+
+    let path = format!("dm_device/{device_id}");
+    let delegated = submit_delegate(
+        &worker,
+        &alice,
+        &relayer,
+        contract.id(),
+        serde_json::to_vec(&set_request(&path, &record, true))?,
+        1,
+    )
+    .await?;
+    assert!(
+        delegated["result"]["status"].get("Failure").is_none(),
+        "delegate registration failed: {delegated}"
+    );
+    if let Some(failure) = find_failure(&delegated) {
+        anyhow::bail!("delegate receipt failed: {failure}");
+    }
+
+    let stored: Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": path, "account_id": alice.id() }))
+        .await?
+        .json()?;
+    assert_eq!(stored["value"]["device_id"], record["device_id"]);
+    assert!(stored["value"]["acct_sig"].get("message").is_none());
+    assert_eq!(storage_balance_of(&contract, &alice).await?, 0);
+    let remaining = allowance_of(&contract, &alice).await?;
+    assert!(remaining < 6000);
+    assert!(remaining + storage_bytes <= 6000);
+
+    for index in 0..40 {
+        let left = allowance_of(&contract, &alice).await?;
+        if left == 0 {
+            break;
+        }
+        let pad = "x".repeat(48);
+        let wrote = alice
+            .call(contract.id(), "execute")
+            .args_json(set_request(
+                &format!("pad/{index}"),
+                &Value::String(pad),
+                true,
+            ))
+            .deposit(NearToken::from_yoctonear(1))
+            .gas(Gas::from_tgas(80))
+            .transact()
+            .await?;
+        if !wrote.is_success() {
+            break;
+        }
+    }
+    let exhausted = allowance_of(&contract, &alice).await?;
+    assert!(
+        exhausted < storage_bytes,
+        "allowance {exhausted} still covers a {storage_bytes} byte device"
+    );
+    assert_eq!(storage_balance_of(&contract, &alice).await?, 0);
+
+    let second = sdk_record(alice.id().as_str(), &seed, contract.id().as_str())?;
+    let second_record = second["record"].clone();
+    let second_id = second["deviceId"]
+        .as_str()
+        .context("second device")?
+        .to_string();
+    let second_bytes = second["storageBytes"].as_u64().context("second bytes")?;
+    let deposit = deposit_for(second_bytes, exhausted);
+    assert_ne!(deposit, 1);
+    let paid = alice
+        .call(contract.id(), "execute")
+        .args_json(set_request(
+            &format!("dm_device/{second_id}"),
+            &second_record,
+            true,
+        ))
+        .deposit(NearToken::from_yoctonear(deposit))
+        .gas(Gas::from_tgas(200))
+        .transact()
+        .await?;
+    assert!(
+        paid.is_success(),
+        "wallet registration with {deposit} yocto failed: {:?}",
+        paid.failures()
+    );
+    let saved: Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": format!("dm_device/{second_id}"),
+            "account_id": alice.id()
+        }))
+        .await?
+        .json()?;
+    assert_eq!(saved["value"]["device_id"], second_record["device_id"]);
+
+    let denied = alice
+        .call(contract.id(), "execute_session")
+        .args_json(set_request("dm_device/denied", &json!({ "v": 1 }), false))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?;
+    assert!(!denied.is_success(), "execute_session must deny dm_device");
+    let failure = format!("{:?}", denied.failures());
+    assert!(
+        failure.to_ascii_lowercase().contains("permission"),
+        "expected a permission denial, got {failure}"
+    );
+    Ok(())
+}

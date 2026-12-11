@@ -11,22 +11,31 @@ import { bytesToBase64 } from './bytes.js';
 import {
   accountPublicKey,
   allowanceBytesForDeviceRecord,
+  buildDmDeviceRecord,
+  canonicalAcctMessage,
   chooseDeviceRegistrationPath,
   DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
   DM_V1_DOMAIN,
   DM_V1_MESSAGE_DOMAIN,
   DmModule,
   DmRegistrationError,
+  dmAcctRecipient,
   dmDeviceStorageBytes,
   fullAccessExecuteDelegateAvailable,
   generateDmDevice,
+  NEAR_STORAGE_BYTE_COST_YOCTO,
   openDmText,
   PLATFORM_ONBOARDING_ALLOWANCE_BYTES,
   sealDmMessage,
+  nep413Hash,
   signNep413,
   verifyDmDeviceRecord,
+  walletStorageDepositYocto,
   type DmDeviceKeys,
+  type DmDeviceRecord,
+  type DmMailboxMessage,
   type DmPublicDevice,
+  type StorageQuote,
 } from './index.js';
 
 function peer(accountId: string, device: DmDeviceKeys): DmPublicDevice {
@@ -72,6 +81,42 @@ function fullAccessSession(accountId: string): Session {
       publicKey: `ed25519:${base58Encode(keys.publicKey)}`,
       sign: async (message) => ed25519.sign(message, keys.secretKey),
     },
+  });
+}
+
+const ZERO_BALANCE_QUOTE: StorageQuote = {
+  byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
+  balanceYocto: 0n,
+};
+
+async function signedRecord(
+  accountId: string,
+  device: DmDeviceKeys,
+  wallet: ReturnType<typeof walletSigner>,
+  network: 'mainnet' | 'testnet' = 'testnet',
+  contractId = 'core.onsocial.testnet'
+): Promise<DmDeviceRecord> {
+  const nonce = new Uint8Array(32);
+  crypto.getRandomValues(nonce);
+  const message = canonicalAcctMessage({
+    accountId,
+    deviceId: device.id,
+    ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
+    mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
+    network,
+    contractId,
+  });
+  const acct = await wallet.signAcct({
+    message,
+    recipient: dmAcctRecipient(network, contractId),
+    nonce,
+  });
+  return buildDmDeviceRecord({
+    accountId,
+    network,
+    contractId,
+    device,
+    acct: { nonce, publicKey: acct.publicKey, signature: acct.signature },
   });
 }
 
@@ -185,6 +230,13 @@ describe('DM v1 crypto', () => {
     expect(() =>
       openDmText({
         envelope: { ...sealed, wraps: bobWrap },
+        reader: bob,
+        senderEd25519PublicKey: bob.ed25519PublicKey,
+      })
+    ).toThrow(/sender key/i);
+    expect(() =>
+      openDmText({
+        envelope: { ...sealed, wraps: bobWrap },
         reader: carol,
         senderEd25519PublicKey: alice.ed25519PublicKey,
       })
@@ -205,7 +257,7 @@ describe('DM v1 crypto', () => {
   it('keeps mldsa null and rejects a record whose account signature does not match', async () => {
     const device = generateDmDevice();
     const wallet = walletSigner();
-    const mod = new DmModule({} as never);
+    const mod = new DmModule({ network: 'testnet' } as never);
     await expect(
       mod.registerDevice({
         accountId: 'alice.near',
@@ -219,42 +271,50 @@ describe('DM v1 crypto', () => {
       })
     ).rejects.toThrow(/verification/i);
 
-    const signed = await (async () => {
-      const nonce = new Uint8Array(32);
-      crypto.getRandomValues(nonce);
-      const { buildDmDeviceRecord } = await import('./record.js');
-      const { canonicalAcctMessage } = await import('./domain.js');
-      const message = canonicalAcctMessage({
-        accountId: 'alice.near',
-        deviceId: device.id,
-        ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
-        mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
-      });
-      const acct = await wallet.signAcct({
-        message,
-        recipient: 'onsocial-dm-v1',
-        nonce,
-      });
-      return buildDmDeviceRecord({
-        accountId: 'alice.near',
-        device,
-        acct: { nonce, publicKey: acct.publicKey, signature: acct.signature },
-      });
-    })();
+    const signed = await signedRecord(
+      'alice.near',
+      device,
+      wallet,
+      'mainnet',
+      'core.onsocial.near'
+    );
     expect(signed.domain).toBe(DM_V1_DOMAIN);
     expect(signed.mldsa).toBeNull();
+    expect(signed.acct_sig).not.toHaveProperty('message');
+    expect(signed.acct_sig.recipient).toBe(
+      'onsocial-dm-v1:mainnet:core.onsocial.near'
+    );
+    const nonce = new Uint8Array(32);
+    const bound = nep413Hash('message', nonce, signed.acct_sig.recipient);
+    const callback = nep413Hash(
+      'message',
+      nonce,
+      signed.acct_sig.recipient,
+      'https://example.test/callback'
+    );
+    expect(Buffer.from(callback).equals(Buffer.from(bound))).toBe(false);
+    const storedBytes = dmDeviceStorageBytes('alice.near', signed);
+    expect(storedBytes).toBe(2780);
+    expect(storedBytes * 2).toBeLessThan(PLATFORM_ONBOARDING_ALLOWANCE_BYTES);
     expect(verifyDmDeviceRecord(signed, 'alice.near').ok).toBe(true);
-    expect(
-      verifyDmDeviceRecord({ ...signed, mldsa: 'present' }, 'alice.near').ok
-    ).toBe(false);
     expect(
       verifyDmDeviceRecord(
         {
           ...signed,
-          acct_sig: {
-            ...signed.acct_sig,
-            message: 'onsocial-dm-v1:acct\nv:1\nnope',
-          },
+          acct_sig: { ...signed.acct_sig, message: 'not stored' },
+        },
+        'alice.near'
+      ).ok
+    ).toBe(true);
+    expect(
+      verifyDmDeviceRecord({ ...signed, mldsa: 'present' }, 'alice.near').ok
+    ).toBe(false);
+    const forgedSignature = bytesToBase64(new Uint8Array(64));
+    expect(
+      verifyDmDeviceRecord(
+        {
+          ...signed,
+          acct_sig: { ...signed.acct_sig, signature: forgedSignature },
         },
         'alice.near'
       ).ok
@@ -284,6 +344,22 @@ describe('DM v1 device registration', () => {
   it('draws the 6,000 B onboarding allowance before a later balance', () => {
     expect(PLATFORM_ONBOARDING_ALLOWANCE_BYTES).toBe(6000);
     expect(DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO).toBe(1n);
+    expect(
+      walletStorageDepositYocto({
+        storageBytes: 2800,
+        remainingAllowanceBytes: 0,
+        byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
+        balanceYocto: 0n,
+      })
+    ).toBe(2801n * NEAR_STORAGE_BYTE_COST_YOCTO);
+    expect(
+      walletStorageDepositYocto({
+        storageBytes: 2800,
+        remainingAllowanceBytes: 70,
+        byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
+        balanceYocto: 0n,
+      })
+    ).toBe(2801n * NEAR_STORAGE_BYTE_COST_YOCTO);
     expect(allowanceBytesForDeviceRecord(null)).toBe(6000);
     expect(
       allowanceBytesForDeviceRecord({
@@ -417,7 +493,8 @@ describe('DM v1 device registration', () => {
       accountId,
       device,
       signAcct: wallet.signAcct,
-      allowanceBytes: 1,
+      allowanceBytes: 0,
+      storageQuote: ZERO_BALANCE_QUOTE,
       walletSigner: signer,
     });
     expect(result.path).toBe('wallet');
@@ -437,7 +514,21 @@ describe('DM v1 device registration', () => {
     };
     expect(call.receiverId).toBe('core.onsocial.testnet');
     expect(call.actions[0]?.methodName).toBe('execute');
-    expect(call.actions[0]?.deposit).toBe('1');
+    const expectedDeposit = walletStorageDepositYocto({
+      storageBytes: result.storageBytes,
+      remainingAllowanceBytes: 0,
+      byteCostYocto: ZERO_BALANCE_QUOTE.byteCostYocto,
+      balanceYocto: 0n,
+    }).toString();
+    expect(call.actions[0]?.deposit).toBe(expectedDeposit);
+    expect(call.actions[0]?.deposit).not.toBe('1');
+    expect(
+      (
+        call.actions[0]?.args.request as {
+          options?: { refund_unused_deposit?: boolean };
+        }
+      ).options?.refund_unused_deposit
+    ).toBe(true);
     const record = Object.values(
       call.actions[0]?.args.request.action.data ?? {}
     )[0];
@@ -473,9 +564,20 @@ describe('DM v1 device registration', () => {
       device,
       signAcct: wallet.signAcct,
       allowanceBytes: 6000,
+      storageQuote: ZERO_BALANCE_QUOTE,
       walletSigner: signer,
     });
     expect(unavailable.path).toBe('wallet');
+    const paidDeposit = walletStorageDepositYocto({
+      storageBytes: unavailable.storageBytes,
+      remainingAllowanceBytes: 6000,
+      byteCostYocto: ZERO_BALANCE_QUOTE.byteCostYocto,
+      balanceYocto: 0n,
+    }).toString();
+    expect(
+      (signer.mock.calls[0]?.[0] as { actions: Array<{ deposit: string }> })
+        .actions[0]?.deposit
+    ).toBe(paidDeposit);
 
     let delegateAttempts = 0;
     const exhausted = new DmModule(
@@ -489,7 +591,13 @@ describe('DM v1 device registration', () => {
           }
           if (target.includes('/relay/delegate')) {
             delegateAttempts += 1;
-            return jsonResponse({ error: 'storage allowance exhausted' }, 400);
+            return jsonResponse(
+              {
+                error: 'storage allowance exhausted',
+                code: 'ALLOWANCE_EXHAUSTED',
+              },
+              400
+            );
           }
           return jsonResponse({ error: 'unexpected' }, 500);
         }) as unknown as typeof fetch,
@@ -501,11 +609,197 @@ describe('DM v1 device registration', () => {
       device,
       signAcct: wallet.signAcct,
       allowanceBytes: 6000,
+      storageQuote: ZERO_BALANCE_QUOTE,
       walletSigner: signer,
     });
     expect(delegateAttempts).toBe(1);
     expect(paid.path).toBe('wallet');
     expect(paid.relay.txHash).toBe('wallet-fallback');
+  });
+
+  it('rejects a forged account signature and a key that is not FullAccess', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const record = await signedRecord(accountId, device, wallet);
+    const { HttpClient } = await import('../../internal/http.js');
+    const http = new HttpClient({
+      network: 'testnet',
+      gatewayUrl: 'https://gateway.test',
+      fetch: vi.fn(async () =>
+        jsonResponse({ value: record, deleted: false })
+      ) as unknown as typeof fetch,
+    });
+    const functionCall = new DmModule(
+      http,
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        fullAccessVerifier: async () => 'FunctionCall',
+      }
+    );
+    await expect(
+      functionCall.getDevice(accountId, device.id)
+    ).rejects.toMatchObject({
+      code: 'KEY_NOT_FULL_ACCESS',
+    });
+
+    const forged = walletSigner();
+    const forgedRecord = await signedRecord(accountId, device, forged);
+    const missing = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn(async () =>
+          jsonResponse({ value: forgedRecord, deleted: false })
+        ) as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      { fullAccessVerifier: async () => 'missing' }
+    );
+    await expect(missing.getDevice(accountId, device.id)).rejects.toMatchObject(
+      {
+        code: 'KEY_MISSING',
+      }
+    );
+
+    let lookups = 0;
+    const tampered = {
+      ...record,
+      acct_sig: {
+        ...record.acct_sig,
+        signature: bytesToBase64(new Uint8Array(64)),
+      },
+    };
+    const local = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn(async () =>
+          jsonResponse({ value: tampered, deleted: false })
+        ) as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        fullAccessVerifier: async () => {
+          lookups += 1;
+          return 'FullAccess';
+        },
+      }
+    );
+    await expect(local.getDevice(accountId, device.id)).rejects.toMatchObject({
+      code: 'DEVICE_RECORD_INVALID',
+    });
+    expect(lookups).toBe(0);
+  });
+
+  it('opens a message only with the registered sender key', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const wallet = walletSigner();
+    const sealed = sealDmMessage({
+      id: '0123456789abcdef',
+      sender: alice,
+      senderAccountId: 'alice.testnet',
+      recipientAccountId: 'bob.testnet',
+      recipientDevices: [peer('bob.testnet', bob)],
+      plaintext: 'hello',
+    });
+    const bobWrap = sealed.wraps.filter(
+      (wrap) => wrap.recipientDeviceId === bob.id
+    );
+    const record = await signedRecord('alice.testnet', alice, wallet);
+    const message: DmMailboxMessage = {
+      id: sealed.id,
+      conversationId: 'alice.testnet::bob.testnet',
+      senderAccountId: sealed.senderAccountId,
+      recipientAccountId: sealed.recipientAccountId,
+      senderDeviceId: sealed.senderDeviceId,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      ciphertext: sealed.ciphertext,
+      nonce: sealed.nonce,
+      signature: sealed.signature,
+      signatureDomain: sealed.signatureDomain,
+      wrapHashes: sealed.wrapHashes,
+      wrap: bobWrap[0]!,
+      acks: [],
+    };
+    const { HttpClient } = await import('../../internal/http.js');
+    const httpFor = (value: unknown) =>
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn(async () =>
+          jsonResponse({ value, deleted: false })
+        ) as unknown as typeof fetch,
+      });
+    const opened = new DmModule(
+      httpFor(record),
+      () => null,
+      () => undefined,
+      () => undefined,
+      { fullAccessVerifier: async () => 'FullAccess' }
+    );
+    await expect(opened.openText(message, bob)).resolves.toBe('hello');
+
+    const other = await signedRecord('alice.testnet', bob, wallet);
+    const mismatched = new DmModule(
+      httpFor(other),
+      () => null,
+      () => undefined,
+      () => undefined,
+      { fullAccessVerifier: async () => 'FullAccess' }
+    );
+    await expect(mismatched.openText(message, bob)).rejects.toMatchObject({
+      code: 'DEVICE_RECORD_INVALID',
+    });
+
+    const notFullAccess = new DmModule(
+      httpFor(record),
+      () => null,
+      () => undefined,
+      () => undefined,
+      { fullAccessVerifier: async () => 'FunctionCall' }
+    );
+    await expect(notFullAccess.open(message, bob)).rejects.toMatchObject({
+      code: 'KEY_NOT_FULL_ACCESS',
+    });
+  });
+
+  it('does not fall back to a wallet when the relay error has no typed code', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const signer = vi.fn(async () => ({ txHash: 'should-not-run' }));
+    const mod = new DmModule(
+      new (await import('../../internal/http.js')).HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn(async (url: string) => {
+          if (String(url).includes('/relay/latest-block')) {
+            return jsonResponse({ block_height: 50 });
+          }
+          return jsonResponse({ error: 'storage allowance exhausted' }, 400);
+        }) as unknown as typeof fetch,
+      }),
+      () => fullAccessSession(accountId)
+    );
+    await expect(
+      mod.registerDevice({
+        accountId,
+        device,
+        signAcct: wallet.signAcct,
+        allowanceBytes: 6000,
+        storageQuote: ZERO_BALANCE_QUOTE,
+        walletSigner: signer,
+      })
+    ).rejects.toThrow(/allowance/i);
+    expect(signer).not.toHaveBeenCalled();
   });
 
   it('refuses to register when neither delegate nor wallet signing is available', async () => {

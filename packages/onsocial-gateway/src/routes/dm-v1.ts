@@ -18,6 +18,7 @@ import {
   publicMedia,
   uploadDmMedia,
 } from '../services/dm/media.js';
+import { requireOnChainDmDevice } from '../services/dm/device-chain.js';
 import {
   ackDmMessage,
   authenticateDmDevice,
@@ -39,9 +40,9 @@ function header(req: Request, name: string): string | undefined {
   return value && value.trim() ? value.trim() : undefined;
 }
 
-function deviceFrom(req: Request): ReturnType<typeof authenticateDmDevice> {
+async function deviceFrom(req: Request) {
   const method = req.method.toUpperCase();
-  return authenticateDmDevice({
+  const device = authenticateDmDevice({
     accountId: req.auth?.accountId ?? '',
     deviceId: header(req, DM_DEVICE_ID_HEADER),
     signature: header(req, DM_DEVICE_SIG_HEADER),
@@ -50,6 +51,8 @@ function deviceFrom(req: Request): ReturnType<typeof authenticateDmDevice> {
     path: req.originalUrl,
     body: method === 'GET' || method === 'HEAD' ? undefined : req.body,
   });
+  await requireOnChainDmDevice(device.accountId, device.deviceId);
+  return device;
 }
 
 function fail(
@@ -68,7 +71,7 @@ function fail(
 
 dmV1Router.post('/dm/v1/messages', async (req: Request, res: Response) => {
   try {
-    const device = deviceFrom(req);
+    const device = await deviceFrom(req);
     const result = await sendDmMessage(device, req.body);
     res.status(result.created ? 201 : 200).json({ message: result.message });
   } catch (error) {
@@ -78,7 +81,7 @@ dmV1Router.post('/dm/v1/messages', async (req: Request, res: Response) => {
 
 dmV1Router.get('/dm/v1/messages', async (req: Request, res: Response) => {
   try {
-    const device = deviceFrom(req);
+    const device = await deviceFrom(req);
     const page = await listDmMessages(device, {
       limit: req.query.limit,
       cursor: req.query.cursor,
@@ -93,7 +96,7 @@ dmV1Router.get(
   '/dm/v1/messages/:messageId',
   async (req: Request, res: Response) => {
     try {
-      const device = deviceFrom(req);
+      const device = await deviceFrom(req);
       const message = await getDmMessage(
         device,
         String(req.params.messageId ?? '')
@@ -141,7 +144,7 @@ dmV1Router.post(
         !header(req, DM_DEVICE_SIG_HEADER) ||
         !header(req, DM_DEVICE_TS_HEADER)
       ) {
-        deviceFrom(req);
+        await deviceFrom(req);
       }
       const file = req.file?.buffer;
       if (!file || file.length === 0) {
@@ -162,6 +165,7 @@ dmV1Router.post(
         path: req.originalUrl,
         body: dmMediaAuthBody({ id, contentType, nonce, file }),
       });
+      await requireOnChainDmDevice(device.accountId, device.deviceId);
       const row = await uploadDmMedia({
         device,
         id,
@@ -178,7 +182,7 @@ dmV1Router.post(
 
 dmV1Router.get('/dm/v1/media/:mediaId', async (req: Request, res: Response) => {
   try {
-    deviceFrom(req);
+    await deviceFrom(req);
     const result = await downloadDmMedia(String(req.params.mediaId ?? ''));
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader(DM_MEDIA_TYPE_HEADER, result.media.contentType);
@@ -193,7 +197,7 @@ dmV1Router.get('/dm/v1/media/:mediaId', async (req: Request, res: Response) => {
 
 dmV1Router.post('/dm/v1/acks', async (req: Request, res: Response) => {
   try {
-    const device = deviceFrom(req);
+    const device = await deviceFrom(req);
     const result = await ackDmMessage(device, req.body);
     res.status(result.created ? 201 : 200).json({
       ack: {

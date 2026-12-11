@@ -9,9 +9,11 @@ export {
   DM_V1_ACK_DOMAIN,
   DM_V1_DEVICE_AUTH_DOMAIN,
   DM_V1_DOMAIN,
+  DM_MEDIA_EXPOSED_HEADERS,
   DM_MEDIA_NONCE_HEADER,
   DM_MEDIA_SHA_HEADER,
   DM_MEDIA_TYPE_HEADER,
+  NEAR_STORAGE_BYTE_COST_YOCTO,
   DM_V1_MAX_CIPHERTEXT_BYTES,
   DM_V1_MAX_MEDIA_BYTES,
   DM_V1_MAX_PLAINTEXT_BYTES,
@@ -38,9 +40,11 @@ export {
   commitWrap,
   commitWraps,
   decodeHex,
+  dmAcctRecipient,
   dmBodySha256,
   dmConversationId,
   dmDevicePath,
+  parseDmAcctRecipient,
   isDmMediaContentType,
   type DmMediaContentType,
   type DmWrapRef,
@@ -62,6 +66,19 @@ export {
   verifyNep413,
   type DmDeviceKeys,
 } from './crypto.js';
+
+export {
+  assertFullAccessKey,
+  dmCoreContractId,
+  independentNearRpcUrl,
+  loadVerifiedDmDevice,
+  queryAccessKeyPermission,
+  readStorageQuote,
+  walletStorageDepositYocto,
+  type AccessKeyPermission,
+  type FullAccessVerifier,
+  type StorageQuote,
+} from './chain.js';
 
 export {
   accountPublicKey,

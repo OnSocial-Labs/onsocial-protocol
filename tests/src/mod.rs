@@ -29,6 +29,8 @@ pub mod execute_app_auth;
 #[cfg(test)]
 pub mod execute_session_gate_tests;
 #[cfg(test)]
+pub mod dm_device_registration_sandbox;
+#[cfg(test)]
 pub mod relayer_delegate_e2e_tests;
 #[cfg(test)]
 pub mod key_permissions_tests;

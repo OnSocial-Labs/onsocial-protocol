@@ -6,7 +6,7 @@ import {
   type Session,
 } from '../../advanced/session.js';
 import { resolveContractId } from '../../internal/contracts.js';
-import type { HttpClient } from '../../internal/http.js';
+import { OnSocialError, type HttpClient } from '../../internal/http.js';
 import {
   signAndRelay,
   type BroadcastGetter,
@@ -18,7 +18,14 @@ import type {
   RelayResponse,
   WalletBroadcastSigner,
 } from '../../types.js';
-import { bytesToBase64 } from './bytes.js';
+import { base64ToBytes, bytesToBase64 } from './bytes.js';
+import {
+  assertFullAccessKey,
+  readStorageQuote,
+  walletStorageDepositYocto,
+  type FullAccessVerifier,
+  type StorageQuote,
+} from './chain.js';
 import { signEd25519 } from './crypto.js';
 import type { DmDeviceKeys } from './crypto.js';
 import {
@@ -32,13 +39,16 @@ import {
   DM_V1_ACK_DOMAIN,
   DM_V1_PAGE_DEFAULT,
   NEP413_NONCE_BYTES,
+  bytesToHex,
   canonicalAckBytes,
   canonicalAcctMessage,
   canonicalDeviceAuthBytes,
+  dmAcctRecipient,
   dmBodySha256,
   dmDevicePath,
   randomMessageId,
 } from './domain.js';
+import { DmRegistrationError } from './errors.js';
 import {
   allowanceBytesForDeviceRecord,
   buildDmDeviceRecord,
@@ -67,18 +77,27 @@ import {
   type DmWrapWire,
 } from './seal.js';
 
-export class DmRegistrationError extends Error {
-  readonly code = 'DM_REGISTRATION_UNAVAILABLE' as const;
-  constructor(message: string) {
-    super(message);
-    this.name = 'DmRegistrationError';
-  }
+export { DmRegistrationError } from './errors.js';
+
+const WALLET_FALLBACK_CODES = new Set([
+  'ALLOWANCE_EXHAUSTED',
+  'STORAGE_ALLOWANCE_EXHAUSTED',
+  'INSUFFICIENT_STORAGE',
+  'STORAGE_BALANCE',
+]);
+
+export interface DmModuleOptions {
+  /** Replaces the independent `view_access_key` read. Tests inject this. */
+  fullAccessVerifier?: FullAccessVerifier;
+  /** Replaces the independent storage-balance read. Tests inject this. */
+  storageQuote?: StorageQuote;
 }
 
 export interface DmAcctSignerInput {
   message: string;
   recipient: string;
   nonce: Uint8Array;
+  callbackUrl?: string;
 }
 
 export interface DmAcctSignature {
@@ -94,6 +113,10 @@ export interface RegisterDmDeviceInput {
   signAcct: (input: DmAcctSignerInput) => Promise<DmAcctSignature>;
   /** Skip the allowance read and use this remaining-byte figure. */
   allowanceBytes?: number;
+  /** Skip the independent storage-balance read on the wallet path. */
+  storageQuote?: StorageQuote;
+  /** NEP-413 callback URL included in the account-signature hash. */
+  callbackUrl?: string;
   walletSigner?: WalletBroadcastSigner;
 }
 
@@ -166,9 +189,10 @@ export interface DmMediaDownload {
 
 function shouldFallbackDeviceRegistration(error: unknown): boolean {
   if (error instanceof NeedsWalletConfirmationError) return true;
-  const message = error instanceof Error ? error.message : '';
-  return /allowance|exhausted|insufficient|not enough storage|storage balance/i.test(
-    message
+  return (
+    error instanceof OnSocialError &&
+    error.code != null &&
+    WALLET_FALLBACK_CODES.has(error.code)
   );
 }
 
@@ -225,7 +249,8 @@ export class DmModule {
     private readonly getBroadcast: BroadcastGetter = () => undefined,
     private readonly getWalletSigner: () =>
       | WalletBroadcastSigner
-      | undefined = () => undefined
+      | undefined = () => undefined,
+    private readonly options: DmModuleOptions = {}
   ) {}
 
   async registerDevice(
@@ -239,15 +264,28 @@ export class DmModule {
       );
     }
     const nonce = randomNonce();
-    const preview = buildUnsignedAcctMessage(accountId, input.device);
+    const contractId = resolveContractId(this.http.network, 'core');
+    const recipient = dmAcctRecipient(this.http.network, contractId);
+    const preview = canonicalAcctMessage({
+      accountId,
+      deviceId: input.device.id,
+      ed25519PublicKeyB64: bytesToBase64(input.device.ed25519PublicKey),
+      mlKemPublicKeyB64: bytesToBase64(input.device.mlKemPublicKey),
+      network: this.http.network,
+      contractId,
+    });
     const acct = await input.signAcct({
       message: preview,
-      recipient: 'onsocial-dm-v1',
+      recipient,
       nonce,
+      ...(input.callbackUrl ? { callbackUrl: input.callbackUrl } : {}),
     });
     const record = buildDmDeviceRecord({
       accountId,
+      network: this.http.network,
+      contractId,
       device: input.device,
+      callbackUrl: input.callbackUrl,
       acct: {
         nonce,
         publicKey: acct.publicKey,
@@ -270,7 +308,12 @@ export class DmModule {
 
     if (preferred === 'delegate' && session) {
       try {
-        const relay = await this.submit(session, action, 'gateway');
+        const relay = await this.submit(
+          session,
+          action,
+          'gateway',
+          DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO
+        );
         return {
           path: 'delegate',
           relay,
@@ -288,10 +331,19 @@ export class DmModule {
         'DM device registration needs a FullAccess delegate signer or a wallet signer.'
       );
     }
-    const relay = await this.submit(session, action, {
-      kind: 'wallet',
-      signer: walletSigner,
-    });
+    const deposit = await this.walletDeposit(
+      accountId,
+      storageBytes,
+      allowanceBytes,
+      input.storageQuote
+    );
+    const relay = await this.submit(
+      session,
+      action,
+      { kind: 'wallet', signer: walletSigner },
+      deposit,
+      { refund_unused_deposit: true }
+    );
     return { path: 'wallet', relay, record, storageBytes, allowanceBytes };
   }
 
@@ -311,11 +363,18 @@ export class DmModule {
     const value =
       typeof entry.value === 'string' ? JSON.parse(entry.value) : entry.value;
     const check = verifyDmDeviceRecord(value, accountId);
-    if (!check.ok) {
+    if (!check.ok || check.record.device_id !== deviceId.trim().toLowerCase()) {
       throw new DmRegistrationError(
-        `On-chain device record failed verification: ${check.reason}`
+        `On-chain device record failed verification: ${check.ok ? 'device_id' : check.reason}`,
+        'DEVICE_RECORD_INVALID'
       );
     }
+    await assertFullAccessKey({
+      accountId,
+      publicKey: check.record.acct_sig.public_key,
+      network: this.http.network,
+      verifier: this.options.fullAccessVerifier,
+    });
     return check.record;
   }
 
@@ -418,11 +477,11 @@ export class DmModule {
     );
   }
 
-  open(
+  async open(
     message: DmMailboxMessage,
-    reader: DmDeviceKeys,
-    senderEd25519PublicKey: Uint8Array
-  ): Uint8Array {
+    reader: DmDeviceKeys
+  ): Promise<Uint8Array> {
+    const senderEd25519PublicKey = await this.senderKey(message);
     return openDmMessage({
       envelope: {
         id: message.id,
@@ -522,11 +581,10 @@ export class DmModule {
     return openDmMedia(sealed);
   }
 
-  openText(
+  async openText(
     message: DmMailboxMessage,
-    reader: DmDeviceKeys,
-    senderEd25519PublicKey: Uint8Array
-  ): string {
+    reader: DmDeviceKeys
+  ): Promise<string> {
     return openDmText({
       envelope: {
         id: message.id,
@@ -541,7 +599,7 @@ export class DmModule {
         wrapHashes: message.wrapHashes,
       },
       reader,
-      senderEd25519PublicKey,
+      senderEd25519PublicKey: await this.senderKey(message),
     });
   }
 
@@ -573,10 +631,54 @@ export class DmModule {
     return undefined;
   }
 
+  private async senderKey(message: DmMailboxMessage): Promise<Uint8Array> {
+    const record = await this.getDevice(
+      message.senderAccountId,
+      message.senderDeviceId
+    );
+    if (!record) {
+      throw new DmRegistrationError(
+        'Sender device is not registered.',
+        'SENDER_UNREGISTERED'
+      );
+    }
+    const key = base64ToBytes(record.ed25519);
+    if (!key || bytesToHex(key) !== message.senderDeviceId) {
+      throw new DmRegistrationError(
+        'Sender key does not match the registered device.',
+        'SENDER_KEY_MISMATCH'
+      );
+    }
+    return key;
+  }
+
+  private async walletDeposit(
+    accountId: string,
+    storageBytes: number,
+    allowanceBytes: number,
+    explicit: StorageQuote | undefined
+  ): Promise<bigint> {
+    const quote =
+      explicit ??
+      this.options.storageQuote ??
+      (await readStorageQuote({
+        accountId,
+        network: this.http.network,
+      }));
+    return walletStorageDepositYocto({
+      storageBytes,
+      remainingAllowanceBytes: allowanceBytes,
+      byteCostYocto: quote.byteCostYocto,
+      balanceYocto: quote.balanceYocto,
+    });
+  }
+
   private submit(
     session: Session | null,
     action: ReturnType<typeof buildCoreSetAction>,
-    broadcast: BroadcastTarget
+    broadcast: BroadcastTarget,
+    depositYocto: bigint,
+    requestOptions?: Record<string, unknown>
   ): Promise<RelayResponse> {
     return signAndRelay(
       this.http,
@@ -585,23 +687,12 @@ export class DmModule {
       resolveContractId(this.http.network, 'core'),
       'dm.registerDevice',
       {
-        depositYocto: DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
+        depositYocto,
         methodName: 'execute',
         wait: true,
         broadcast,
+        ...(requestOptions ? { requestOptions } : {}),
       }
     );
   }
-}
-
-function buildUnsignedAcctMessage(
-  accountId: string,
-  device: DmDeviceKeys
-): string {
-  return canonicalAcctMessage({
-    accountId,
-    deviceId: device.id,
-    ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
-    mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
-  });
 }

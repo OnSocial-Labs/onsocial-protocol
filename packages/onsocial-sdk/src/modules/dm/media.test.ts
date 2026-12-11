@@ -52,9 +52,9 @@ describe('DM v1 encrypted media', () => {
         ok: true,
         status: 200,
         headers: new Headers({
-          'x-onsocial-dm-media-type': 'video/mp4',
-          'x-onsocial-dm-media-nonce': nonceOf(cipher),
-          'x-onsocial-dm-media-sha256': 'abc',
+          'X-OnSocial-DM-Media-Content-Type': 'video/mp4',
+          'X-OnSocial-DM-Media-Nonce': nonceOf(cipher),
+          'X-OnSocial-DM-Media-Sha256': 'abc',
         }),
         arrayBuffer: async () => cipher.buffer,
         json: async () => ({}),

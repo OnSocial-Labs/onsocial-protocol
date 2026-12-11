@@ -1,0 +1,337 @@
+// Independent NEAR RPC checks for DM device records.
+// These calls go to a public RPC, never the OnSocial gateway.
+
+import { resolveContractId } from '../../internal/contracts.js';
+import type { Network } from '../../types.js';
+import { bytesToBase64 } from './bytes.js';
+import { NEAR_STORAGE_BYTE_COST_YOCTO, dmDevicePath } from './domain.js';
+import {
+  parseAccountPublicKey,
+  verifyDmDeviceRecord,
+  type DmDeviceRecord,
+} from './record.js';
+import { DmRegistrationError } from './errors.js';
+
+export type AccessKeyPermission = 'FullAccess' | 'FunctionCall' | 'missing';
+
+export interface FullAccessQuery {
+  rpcUrl: string;
+  accountId: string;
+  publicKey: string;
+}
+
+export type FullAccessVerifier = (
+  input: FullAccessQuery
+) => Promise<AccessKeyPermission>;
+
+export interface StorageQuote {
+  /** Protocol `storage_byte_cost`, 10^19 yoctoNEAR on NEAR. */
+  byteCostYocto: bigint;
+  /** Prepaid `get_storage_balance` for the account. `0` when the account has none. */
+  balanceYocto: bigint;
+}
+
+export function independentNearRpcUrl(network: Network): string {
+  return network === 'mainnet'
+    ? 'https://rpc.mainnet.near.org'
+    : 'https://rpc.testnet.near.org';
+}
+
+export function dmCoreContractId(network: Network): string {
+  return resolveContractId(network, 'core');
+}
+
+/**
+ * User-paid registration deposit.
+ *
+ * Core applies the onboarding allowance only when the whole write fits.
+ * A remainder smaller than the record does not reduce the cost, so the
+ * attached amount is `storageBytes * storage_byte_cost` once the allowance
+ * is exhausted. One extra byte of margin keeps a 0-balance account off the
+ * exact cost. `refund_unused_deposit` returns anything the contract does
+ * not keep, including that margin and any prepaid balance.
+ */
+export function walletStorageDepositYocto(input: {
+  storageBytes: number;
+  remainingAllowanceBytes: number;
+  byteCostYocto: bigint;
+  balanceYocto: bigint;
+  marginBytes?: number;
+}): bigint {
+  if (input.byteCostYocto <= 0n || input.balanceYocto < 0n) {
+    throw new DmRegistrationError(
+      'Storage quote is not usable.',
+      'STORAGE_QUOTE_INVALID'
+    );
+  }
+  const bytes = Math.max(0, Math.ceil(input.storageBytes));
+  const allowance = Math.max(0, input.remainingAllowanceBytes);
+  const chargeable = allowance >= bytes ? 0 : bytes;
+  const margin = input.marginBytes ?? 1;
+  return (BigInt(chargeable) + BigInt(margin)) * input.byteCostYocto;
+}
+
+export async function queryAccessKeyPermission(
+  input: FullAccessQuery & { fetchImpl?: typeof fetch }
+): Promise<AccessKeyPermission> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  let body: RpcBody;
+  try {
+    const response = await fetchImpl(input.rpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'onsocial-dm-access-key',
+        method: 'query',
+        params: {
+          request_type: 'view_access_key',
+          finality: 'final',
+          account_id: input.accountId,
+          public_key: input.publicKey,
+        },
+      }),
+    });
+    body = (await response.json()) as RpcBody;
+    if (!response.ok) {
+      throw new DmRegistrationError(
+        'NEAR access-key verification failed.',
+        'RPC_FAILED'
+      );
+    }
+  } catch (error) {
+    if (error instanceof DmRegistrationError) throw error;
+    throw new DmRegistrationError(
+      'NEAR access-key verification failed.',
+      'RPC_FAILED'
+    );
+  }
+  if (body.error) {
+    const detail = JSON.stringify(body.error);
+    if (
+      /does not exist|AccessKeyDoesNotExist|unknown access key/i.test(detail)
+    ) {
+      return 'missing';
+    }
+    throw new DmRegistrationError(
+      'NEAR access-key verification failed.',
+      'RPC_FAILED'
+    );
+  }
+  const permission = body.result?.permission;
+  if (permission === 'FullAccess') return 'FullAccess';
+  if (
+    permission &&
+    typeof permission === 'object' &&
+    'FunctionCall' in permission
+  ) {
+    return 'FunctionCall';
+  }
+  throw new DmRegistrationError(
+    'NEAR access-key verification failed.',
+    'RPC_FAILED'
+  );
+}
+
+export async function assertFullAccessKey(input: {
+  accountId: string;
+  publicKey: string;
+  network: Network;
+  rpcUrl?: string;
+  verifier?: FullAccessVerifier;
+  fetchImpl?: typeof fetch;
+}): Promise<void> {
+  const parsed = parseAccountPublicKey(input.publicKey);
+  if (!parsed) {
+    throw new DmRegistrationError(
+      'Device account key is not an Ed25519 key.',
+      'KEY_NOT_FULL_ACCESS'
+    );
+  }
+  const rpcUrl = input.rpcUrl ?? independentNearRpcUrl(input.network);
+  const verifier = input.verifier ?? queryAccessKeyPermission;
+  let permission: AccessKeyPermission;
+  try {
+    permission = await verifier({
+      rpcUrl,
+      accountId: input.accountId,
+      publicKey: input.publicKey,
+    });
+  } catch (error) {
+    if (error instanceof DmRegistrationError) throw error;
+    throw new DmRegistrationError(
+      'NEAR access-key verification failed.',
+      'RPC_FAILED'
+    );
+  }
+  if (permission === 'FullAccess') return;
+  throw new DmRegistrationError(
+    permission === 'FunctionCall'
+      ? 'Device account key is FunctionCall-only.'
+      : 'Device account key is not an active FullAccess key.',
+    permission === 'FunctionCall' ? 'KEY_NOT_FULL_ACCESS' : 'KEY_MISSING'
+  );
+}
+
+export async function readStorageQuote(input: {
+  accountId: string;
+  network: Network;
+  contractId?: string;
+  rpcUrl?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<StorageQuote> {
+  const rpcUrl = input.rpcUrl ?? independentNearRpcUrl(input.network);
+  const contractId = input.contractId ?? dmCoreContractId(input.network);
+  const value = await callFunction({
+    rpcUrl,
+    contractId,
+    methodName: 'get_storage_balance',
+    args: { account_id: input.accountId },
+    fetchImpl: input.fetchImpl,
+  });
+  return {
+    byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
+    balanceYocto: parseStorageBalance(value),
+  };
+}
+
+/** Read `dm_device/<id>` from core and require a FullAccess account signature. */
+export async function loadVerifiedDmDevice(input: {
+  accountId: string;
+  deviceId: string;
+  network: Network;
+  contractId?: string;
+  rpcUrl?: string;
+  fetchImpl?: typeof fetch;
+  verifier?: FullAccessVerifier;
+}): Promise<DmDeviceRecord> {
+  const contractId = input.contractId ?? dmCoreContractId(input.network);
+  const rpcUrl = input.rpcUrl ?? independentNearRpcUrl(input.network);
+  const entry = await callFunction({
+    rpcUrl,
+    contractId,
+    methodName: 'get_one',
+    args: {
+      key: dmDevicePath(input.deviceId),
+      account_id: input.accountId,
+    },
+    fetchImpl: input.fetchImpl,
+  });
+  const record = recordFromEntry(entry, input.accountId, input.deviceId);
+  await assertFullAccessKey({
+    accountId: input.accountId,
+    publicKey: record.acct_sig.public_key,
+    network: input.network,
+    rpcUrl,
+    verifier: input.verifier,
+    fetchImpl: input.fetchImpl,
+  });
+  return record;
+}
+
+function recordFromEntry(
+  entry: unknown,
+  accountId: string,
+  deviceId: string
+): DmDeviceRecord {
+  if (!entry || typeof entry !== 'object') {
+    throw new DmRegistrationError(
+      'Device is not registered.',
+      'DEVICE_NOT_REGISTERED'
+    );
+  }
+  const view = entry as { value?: unknown; deleted?: boolean };
+  if (view.deleted || view.value == null) {
+    throw new DmRegistrationError(
+      'Device is not registered.',
+      'DEVICE_NOT_REGISTERED'
+    );
+  }
+  const value =
+    typeof view.value === 'string' ? parseJson(view.value) : view.value;
+  const check = verifyDmDeviceRecord(value, accountId);
+  if (!check.ok || check.record.device_id !== deviceId) {
+    throw new DmRegistrationError(
+      'On-chain device record failed verification.',
+      'DEVICE_RECORD_INVALID'
+    );
+  }
+  return check.record;
+}
+
+function parseStorageBalance(value: unknown): bigint {
+  if (value == null) return 0n;
+  if (typeof value !== 'object') {
+    throw new DmRegistrationError(
+      'Storage balance could not be read.',
+      'RPC_FAILED'
+    );
+  }
+  const balance = (value as { balance?: unknown }).balance;
+  if (typeof balance === 'string' && /^\d+$/.test(balance)) {
+    return BigInt(balance);
+  }
+  throw new DmRegistrationError(
+    'Storage balance could not be read.',
+    'RPC_FAILED'
+  );
+}
+
+interface RpcBody {
+  error?: unknown;
+  result?: { permission?: unknown; result?: number[] };
+}
+
+async function callFunction(input: {
+  rpcUrl: string;
+  contractId: string;
+  methodName: string;
+  args: Record<string, unknown>;
+  fetchImpl?: typeof fetch;
+}): Promise<unknown> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  let body: RpcBody;
+  try {
+    const response = await fetchImpl(input.rpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'onsocial-dm-view',
+        method: 'query',
+        params: {
+          request_type: 'call_function',
+          finality: 'final',
+          account_id: input.contractId,
+          method_name: input.methodName,
+          args_base64: bytesToBase64(utf8(JSON.stringify(input.args))),
+        },
+      }),
+    });
+    body = (await response.json()) as RpcBody;
+    if (!response.ok || body.error) {
+      throw new DmRegistrationError('NEAR view call failed.', 'RPC_FAILED');
+    }
+  } catch (error) {
+    if (error instanceof DmRegistrationError) throw error;
+    throw new DmRegistrationError('NEAR view call failed.', 'RPC_FAILED');
+  }
+  const bytes = body.result?.result;
+  if (!Array.isArray(bytes)) {
+    throw new DmRegistrationError('NEAR view call failed.', 'RPC_FAILED');
+  }
+  const text = new TextDecoder().decode(Uint8Array.from(bytes));
+  return parseJson(text);
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new DmRegistrationError('NEAR view call failed.', 'RPC_FAILED');
+  }
+}
+
+function utf8(value: string): Uint8Array {
+  return new TextEncoder().encode(value);
+}

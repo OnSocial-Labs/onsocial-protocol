@@ -22,6 +22,7 @@ import {
   DM_V1_MAX_PLAINTEXT_BYTES,
   DM_V1_MAX_WRAPS,
   DM_V1_MESSAGE_DOMAIN,
+  bytesToHex,
   canonicalMessageBytes,
   commitWrap,
   commitWraps,
@@ -213,6 +214,12 @@ export function openDmMessage(input: {
   }
   if (!envelope.wrapHashes.includes(commitWrap(wrap))) {
     throw new DmCryptoError('WRAP_NOT_FOUND', 'Wrap is not in the signed set');
+  }
+  if (bytesToHex(input.senderEd25519PublicKey) !== envelope.senderDeviceId) {
+    throw new DmCryptoError(
+      'SENDER_KEY_MISMATCH',
+      'Sender key does not match the device id'
+    );
   }
   const message = canonicalMessageBytes({
     id: envelope.id,
