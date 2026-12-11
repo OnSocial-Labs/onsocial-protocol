@@ -313,11 +313,42 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     optionalApiKey: true,
   },
 
-  // DM v1. Only the routes the SDK calls. Media bodies stay binary.
-  { method: 'POST', path: 'developer/dm/v1/media', body: 'binary' },
-  { method: 'GET', path: 'developer/dm/v1/media/*', body: 'binary' },
-  { method: 'GET', path: 'developer/dm/v1/messages', body: 'none' },
-  { method: 'POST', path: 'developer/dm/v1/messages', body: 'json' },
-  { method: 'GET', path: 'developer/dm/v1/messages/*', body: 'none' },
-  { method: 'POST', path: 'developer/dm/v1/acks', body: 'json' },
+  // DM v1. Only the routes the SDK calls. The user's full JWT is forwarded.
+  // The server API key is never a fallback on these routes.
+  {
+    method: 'POST',
+    path: 'developer/dm/v1/media',
+    body: 'binary',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'GET',
+    path: 'developer/dm/v1/media/*',
+    body: 'binary',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'GET',
+    path: 'developer/dm/v1/messages',
+    body: 'none',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'POST',
+    path: 'developer/dm/v1/messages',
+    body: 'json',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'GET',
+    path: 'developer/dm/v1/messages/*',
+    body: 'none',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'POST',
+    path: 'developer/dm/v1/acks',
+    body: 'json',
+    forwardAuthorization: true,
+  },
 ];

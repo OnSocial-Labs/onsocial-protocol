@@ -128,11 +128,12 @@ export interface DmDeviceRegistrationResult {
 export interface RevokeDmDeviceInput {
   accountId: string;
   deviceId: string;
-  /** Skip the allowance read and use this remaining-byte figure. */
-  allowanceBytes?: number;
-  /** Skip the independent storage-balance read on the wallet path. */
-  storageQuote?: StorageQuote;
   walletSigner?: WalletBroadcastSigner;
+  /**
+   * Account the wallet will sign as. Required when revocation uses the
+   * wallet, and it must equal `accountId`.
+   */
+  signerAccountId?: string;
 }
 
 export interface RevokeDmDeviceResult {
@@ -355,7 +356,7 @@ export class DmModule {
     const session = this.getSession();
     if (session && session.accountId !== accountId) {
       throw new DmRegistrationError(
-        'Device registration account must match the attached session.'
+        'Revocation account must match the attached session.'
       );
     }
     const path = dmDevicePath(deviceId);
@@ -385,7 +386,14 @@ export class DmModule {
     }
     if (!walletSigner) {
       throw new DmRegistrationError(
-        'DM device registration needs a FullAccess delegate signer or a wallet signer.'
+        'DM device revocation needs a FullAccess delegate signer or a wallet signer.'
+      );
+    }
+    const signerAccountId = input.signerAccountId?.trim().toLowerCase();
+    if (!signerAccountId || signerAccountId !== accountId) {
+      throw new DmRegistrationError(
+        'Revocation wallet must sign for the same account.',
+        'ACCOUNT_MISMATCH'
       );
     }
     const relay = await this.submit(

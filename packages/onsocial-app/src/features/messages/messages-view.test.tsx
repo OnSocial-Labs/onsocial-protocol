@@ -173,7 +173,8 @@ describe('DM inbox, thread, and devices', () => {
         onConfirmRevoke={vi.fn()}
       />
     );
-    expect(screen.getByText('This device')).toBeTruthy();
+    expect(screen.getByText(/This device/)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Revoke/ })).toHaveLength(2);
     expect(
       screen.queryByRole('button', { name: 'Register this device' })
     ).toBeNull();
@@ -184,12 +185,12 @@ describe('DM inbox, thread, and devices', () => {
     rerender(
       <DmDevicesBody
         devices={[DEVICE, other]}
-        currentDeviceId={null}
+        currentDeviceId={DEVICE.device_id}
         loading={false}
         error={null}
         registering={false}
         revokePending={false}
-        revoking={other}
+        revoking={DEVICE}
         onRetry={vi.fn()}
         onRegister={onRegister}
         onAskRevoke={onAskRevoke}
@@ -197,6 +198,8 @@ describe('DM inbox, thread, and devices', () => {
         onConfirmRevoke={onConfirm}
       />
     );
+    expect(screen.getByText(/1-yoctoNEAR/)).toBeTruthy();
+    expect(screen.getByText(/keys will be deleted/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Revoke device' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Revoke device' }));
     expect(onConfirm).toHaveBeenCalledOnce();
@@ -218,6 +221,8 @@ describe('DM inbox, thread, and devices', () => {
       />
     );
     expect(screen.getByText('No devices yet.')).toBeTruthy();
+    expect(screen.getByText(/NEP-413/)).toBeTruthy();
+    expect(screen.getByText(/0\.025–0\.03 NEAR/)).toBeTruthy();
     fireEvent.click(
       screen.getByRole('button', { name: 'Register this device' })
     );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateDmDevice } from '@onsocial/sdk';
+import { generateDmDevice, OnSocialError } from '@onsocial/sdk';
 import {
   groupDmInbox,
   messagesInThread,
@@ -7,10 +7,13 @@ import {
 } from './dm-conversations';
 import { deserializeDmDevice, serializeDmDevice } from './dm-device-store';
 import {
+  DM_APP_MEDIA_MAX_BYTES,
   decodeDmPlaintext,
+  dmMediaSizeError,
   dmPreviewLabel,
   encodeDmPlaintext,
 } from './dm-plaintext';
+import { mailboxNeedsDeviceSetup } from './dm-device-gate';
 import type { DmMailboxMessage } from '@onsocial/sdk';
 
 function message(
@@ -148,5 +151,35 @@ describe('DM plaintext and inbox grouping', () => {
       recipients: recipients.slice(0, 30),
       copies: [self, device('own-a')],
     });
+  });
+
+  it('accepts a 4 MiB attachment and rejects one byte over', () => {
+    expect(dmMediaSizeError(DM_APP_MEDIA_MAX_BYTES)).toBeNull();
+    expect(dmMediaSizeError(DM_APP_MEDIA_MAX_BYTES + 1)).toBe(
+      'Photos and videos need to be 4 MB or smaller.'
+    );
+  });
+
+  it('returns a revoked local device to the setup card', () => {
+    const localId = 'ab'.repeat(32);
+    expect(
+      mailboxNeedsDeviceSetup({
+        localDeviceId: localId,
+        registeredDeviceIds: ['cd'.repeat(32)],
+      })
+    ).toBe(true);
+    expect(
+      mailboxNeedsDeviceSetup({
+        error: new OnSocialError(401, { error: 'unregistered device' }),
+        localDeviceId: localId,
+        registeredDeviceIds: null,
+      })
+    ).toBe(true);
+    expect(
+      mailboxNeedsDeviceSetup({
+        localDeviceId: localId,
+        registeredDeviceIds: [localId],
+      })
+    ).toBe(false);
   });
 });

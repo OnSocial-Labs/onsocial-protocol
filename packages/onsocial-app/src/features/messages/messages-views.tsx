@@ -1,11 +1,7 @@
 'use client';
 
 import { useId, useRef, useState, type FormEvent } from 'react';
-import {
-  DM_V1_MAX_MEDIA_BYTES,
-  DM_V1_MAX_PLAINTEXT_BYTES,
-  isDmMediaContentType,
-} from '@onsocial/sdk';
+import { DM_V1_MAX_PLAINTEXT_BYTES, isDmMediaContentType } from '@onsocial/sdk';
 import {
   ImageIcon,
   OsField,
@@ -18,7 +14,10 @@ import {
   osFieldSoftClassName,
 } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
-import { dmMediaAccept } from '@/features/messages/dm-plaintext';
+import {
+  dmMediaAccept,
+  dmMediaSizeError,
+} from '@/features/messages/dm-plaintext';
 import {
   dmLocalDayKey,
   formatAbsoluteDmTime,
@@ -51,8 +50,6 @@ export interface DmThreadRow {
   at: string;
   media: DmThreadMedia[];
 }
-
-const MEDIA_PLAINTEXT_TAG = 16;
 
 export function DmInbox({
   rows,
@@ -245,8 +242,9 @@ export function DmComposer({
       setFile(null);
       return;
     }
-    if (next.size + MEDIA_PLAINTEXT_TAG > DM_V1_MAX_MEDIA_BYTES) {
-      setLocalError('Photos and videos need to be 32 MB or smaller.');
+    const tooLarge = dmMediaSizeError(next.size);
+    if (tooLarge) {
+      setLocalError(tooLarge);
       setFile(null);
       return;
     }

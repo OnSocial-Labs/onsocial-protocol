@@ -19,7 +19,6 @@ export function useDmDevice() {
     if (!device) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       device = generateDmDevice();
-      await writeDmDevice(accountId, device);
     }
     const result = await client.dm.registerDevice({
       accountId,
@@ -27,6 +26,7 @@ export function useDmDevice() {
       signAcct: dmAcctSigner(wallet, accountId),
       walletSigner: dmWalletSigner(wallet, accountId),
     });
+    await writeDmDevice(accountId, device);
     return { accountId, device, record: result.record };
   }, [getClient]);
 
@@ -36,6 +36,7 @@ export function useDmDevice() {
       await client.dm.revokeDevice({
         accountId,
         deviceId,
+        signerAccountId: accountId,
         walletSigner: dmWalletSigner(wallet, accountId),
       });
       return accountId;

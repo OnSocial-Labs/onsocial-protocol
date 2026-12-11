@@ -18,7 +18,7 @@
   margin: 0;
   text-align: center;
   font-size: var(--os-stamp-size);
-  color: var(--protocol-blue-ink);
+  color: var(--os-surface-muted-strong);
 }
 
 .messages-bubble {
@@ -44,8 +44,15 @@
 }
 
 .messages-bubble time,
-.messages-media-download,
 .messages-device-badge {
+  font-size: var(--os-stamp-size);
+  color: var(--os-surface-muted-strong);
+}
+
+.messages-media-download {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   font-size: var(--os-stamp-size);
   color: var(--protocol-blue-ink);
 }
@@ -67,9 +74,10 @@
 
 .messages-composer {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--os-gutter);
   width: 100%;
+  padding-inline: var(--os-gutter);
 }
 
 .messages-composer-field {
@@ -107,5 +115,15 @@
 .messages-inbox-time {
   flex-shrink: 0;
   font-size: var(--os-stamp-size);
-  color: var(--protocol-blue-ink);
+  color: var(--os-surface-muted-strong);
+}
+
+.messages-devices .messages-revoke-badge {
+  color: var(--protocol-red);
+}
+
+.messages-register-note {
+  margin: 0;
+  font-size: var(--os-stamp-size);
+  color: var(--os-surface-muted-strong);
 }

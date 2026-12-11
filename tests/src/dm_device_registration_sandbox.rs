@@ -508,3 +508,163 @@ async fn dm_device_registers_by_delegate_and_by_paid_wallet() -> Result<()> {
     );
     Ok(())
 }
+
+async fn register_paid_id(
+    contract: &near_workspaces::Contract,
+    account: &Account,
+) -> Result<String> {
+    let built = sdk_record(
+        account.id().as_str(),
+        &account_seed_hex(account)?,
+        contract.id().as_str(),
+    )?;
+    let record = built["record"].clone();
+    let device_id = built["deviceId"].as_str().context("device id")?.to_string();
+    let storage_bytes = built["storageBytes"].as_u64().context("storage bytes")?;
+    let deposit = deposit_for(storage_bytes, allowance_of(contract, account).await?);
+    let paid = account
+        .call(contract.id(), "execute")
+        .args_json(set_request(
+            &format!("dm_device/{device_id}"),
+            &record,
+            true,
+        ))
+        .deposit(NearToken::from_yoctonear(deposit))
+        .gas(Gas::from_tgas(200))
+        .transact()
+        .await?;
+    assert!(
+        paid.is_success(),
+        "paid registration failed: {:?}",
+        paid.failures()
+    );
+    Ok(device_id)
+}
+
+async fn list_device_keys(
+    contract: &near_workspaces::Contract,
+    account: &Account,
+    from_key: Option<&str>,
+    limit: u32,
+) -> Result<Vec<Value>> {
+    let listed: Vec<Value> = contract
+        .view("list_keys")
+        .args_json(json!({
+            "prefix": format!("{}/dm_device/", account.id()),
+            "from_key": from_key,
+            "limit": limit,
+            "with_values": true,
+        }))
+        .await?
+        .json()?;
+    Ok(listed)
+}
+
+#[tokio::test]
+async fn dm_device_revoke_null_deposit_and_list_keys_pages() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let wasm = load_wasm()?;
+    let contract = worker.dev_deploy(&wasm).await?;
+    let initialized = contract.call("new").args_json(json!({})).transact().await?;
+    assert!(
+        initialized.is_success(),
+        "new: {:?}",
+        initialized.failures()
+    );
+    let activated = contract
+        .call("activate_contract")
+        .deposit(NearToken::from_yoctonear(1))
+        .transact()
+        .await?;
+    assert!(
+        activated.is_success(),
+        "activate: {:?}",
+        activated.failures()
+    );
+
+    let alice = root
+        .create_subaccount("alice")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    let relayer = root
+        .create_subaccount("relayer")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+
+    let first_id = register_paid_id(&contract, &alice).await?;
+    let second_id = register_paid_id(&contract, &alice).await?;
+    let first_key = format!("{}/dm_device/{first_id}", alice.id());
+    let second_key = format!("{}/dm_device/{second_id}", alice.id());
+
+    let page = list_device_keys(&contract, &alice, None, 1).await?;
+    assert_eq!(page.len(), 1, "limit 1 returns the first device");
+    let cursor = page[0]["key"].as_str().context("page cursor")?.to_string();
+    let next = list_device_keys(&contract, &alice, Some(&cursor), 1).await?;
+    assert_eq!(next.len(), 1, "from_key returns the next device");
+    assert_ne!(next[0]["key"].as_str(), Some(cursor.as_str()));
+    let seen = [
+        page[0]["key"].as_str().unwrap_or(""),
+        next[0]["key"].as_str().unwrap_or(""),
+    ];
+    assert!(seen.contains(&first_key.as_str()));
+    assert!(seen.contains(&second_key.as_str()));
+
+    let delegated = submit_delegate(
+        &worker,
+        &alice,
+        &relayer,
+        contract.id(),
+        serde_json::to_vec(&set_request(
+            &format!("dm_device/{first_id}"),
+            &Value::Null,
+            true,
+        ))?,
+        1,
+    )
+    .await?;
+    assert!(
+        delegated["result"]["status"].get("Failure").is_none(),
+        "delegate revoke failed: {delegated}"
+    );
+    if let Some(failure) = find_failure(&delegated) {
+        anyhow::bail!("delegate revoke receipt failed: {failure}");
+    }
+
+    let after_delegate = list_device_keys(&contract, &alice, None, 50).await?;
+    assert_eq!(after_delegate.len(), 1);
+    assert_eq!(after_delegate[0]["key"].as_str(), Some(second_key.as_str()));
+    let tombstone: Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": format!("dm_device/{first_id}"), "account_id": alice.id() }))
+        .await?
+        .json()?;
+    assert!(tombstone["value"].is_null(), "revoked device stays unread");
+
+    let wallet = alice
+        .call(contract.id(), "execute")
+        .args_json(set_request(
+            &format!("dm_device/{second_id}"),
+            &Value::Null,
+            true,
+        ))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(
+        wallet.is_success(),
+        "wallet revoke failed: {:?}",
+        wallet.failures()
+    );
+    let after_wallet = list_device_keys(&contract, &alice, None, 50).await?;
+    assert!(
+        after_wallet.is_empty(),
+        "list_keys must omit tombstones, got {after_wallet:?}"
+    );
+    Ok(())
+}

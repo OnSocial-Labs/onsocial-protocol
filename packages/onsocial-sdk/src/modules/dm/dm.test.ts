@@ -8,6 +8,7 @@ import { Session } from '../../advanced/session.js';
 import { __resetLatestBlockCache } from '../../internal/session-bridge.js';
 import { OnSocial } from '../../client.js';
 import { bytesToBase64 } from './bytes.js';
+import { listDmDeviceRecords, resetDmAccessPermissionCache } from './chain.js';
 import {
   accountPublicKey,
   allowanceBytesForDeviceRecord,
@@ -380,6 +381,7 @@ describe('DM v1 crypto', () => {
 describe('DM v1 device registration', () => {
   beforeEach(() => {
     __resetLatestBlockCache();
+    resetDmAccessPermissionCache();
   });
 
   it('draws the 6,000 B onboarding allowance before a later balance', () => {
@@ -1032,8 +1034,7 @@ describe('DM v1 device list and revoke', () => {
     const viaWallet = await paid.revokeDevice({
       accountId,
       deviceId,
-      allowanceBytes: 0,
-      storageQuote: ZERO_BALANCE_QUOTE,
+      signerAccountId: accountId,
       walletSigner: signer,
     });
     expect(viaWallet.path).toBe('wallet');
@@ -1097,6 +1098,9 @@ describe('DM v1 device list and revoke', () => {
       [kept.id, alsoKept.id].sort()
     );
     expect(lookups).toBe(2);
+    await mod.listDevices(accountId);
+    expect(lookups).toBe(2);
+    resetDmAccessPermissionCache();
 
     const missing = new DmModule(
       new HttpClient({
@@ -1115,6 +1119,7 @@ describe('DM v1 device list and revoke', () => {
       }
     );
     await expect(missing.listDevices(accountId)).resolves.toEqual([]);
+    resetDmAccessPermissionCache();
 
     const failed = new DmModule(
       new HttpClient({
@@ -1269,6 +1274,7 @@ describe('DM v1 device list and revoke', () => {
     const paid = await mod.revokeDevice({
       accountId,
       deviceId,
+      signerAccountId: accountId,
       walletSigner: signer,
     });
     expect(paid.path).toBe('wallet');
@@ -1278,6 +1284,133 @@ describe('DM v1 device list and revoke', () => {
       actions: Array<{ deposit: string }>;
     };
     expect(call.actions[0]?.deposit).toBe('1');
+  });
+
+  it('rejects a wallet revoke whose signer account differs', async () => {
+    const { HttpClient } = await import('../../internal/http.js');
+    const signer = vi.fn(async () => ({ txHash: 'unused' }));
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null
+    );
+    await expect(
+      mod.revokeDevice({
+        accountId: 'alice.testnet',
+        deviceId: 'ab'.repeat(32),
+        signerAccountId: 'bob.testnet',
+        walletSigner: signer,
+      })
+    ).rejects.toMatchObject({ code: 'ACCOUNT_MISMATCH' });
+    expect(signer).not.toHaveBeenCalled();
+  });
+
+  it('throws when device keys fill the 20-page cap', async () => {
+    let pages = 0;
+    const fetch = vi.fn(async () => {
+      pages += 1;
+      const entries = Array.from({ length: 50 }, (_, index) => ({
+        key: `alice.testnet/dm_device/page-${pages}-key-${index}`,
+        value: null,
+      }));
+      const bytes = Array.from(
+        new TextEncoder().encode(JSON.stringify(entries))
+      );
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ result: { result: bytes } }),
+      };
+    });
+    await expect(
+      listDmDeviceRecords({
+        accountId: 'alice.testnet',
+        network: 'testnet',
+        fetchImpl: fetch as unknown as typeof fetch,
+        verifier: async () => 'FullAccess',
+      })
+    ).rejects.toMatchObject({ code: 'DEVICE_LIST_TRUNCATED' });
+    expect(pages).toBe(20);
+  });
+
+  it('throws instead of verifying more than 32 distinct account keys', async () => {
+    const accountId = 'alice.testnet';
+    const devices = Array.from({ length: 33 }, () => generateDmDevice());
+    const records = await Promise.all(
+      devices.map(async (device) =>
+        signedRecord(accountId, device, walletSigner())
+      )
+    );
+    const prefix = `${accountId}/dm_device/`;
+    await expect(
+      listDmDeviceRecords({
+        accountId,
+        network: 'testnet',
+        fetchImpl: rpcBytesFetch(
+          records.map((record) => ({
+            key: `${prefix}${record.device_id}`,
+            value: record,
+          }))
+        ),
+        verifier: async () => 'FullAccess',
+      })
+    ).rejects.toMatchObject({ code: 'DEVICE_KEY_FANOUT' });
+  });
+
+  it('looks up account keys with bounded concurrency and a timeout', async () => {
+    const accountId = 'alice.testnet';
+    const devices = Array.from({ length: 8 }, () => generateDmDevice());
+    const records = await Promise.all(
+      devices.map(async (device) =>
+        signedRecord(accountId, device, walletSigner())
+      )
+    );
+    const prefix = `${accountId}/dm_device/`;
+    let active = 0;
+    let maxActive = 0;
+    const listed = await listDmDeviceRecords({
+      accountId,
+      network: 'testnet',
+      fetchImpl: rpcBytesFetch(
+        records.map((record) => ({
+          key: `${prefix}${record.device_id}`,
+          value: record,
+        }))
+      ),
+      verifier: async () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        active -= 1;
+        return 'FullAccess';
+      },
+    });
+    expect(listed).toHaveLength(8);
+    expect(maxActive).toBeGreaterThan(1);
+    expect(maxActive).toBeLessThanOrEqual(4);
+
+    const slow = await signedRecord(
+      accountId,
+      generateDmDevice(),
+      walletSigner()
+    );
+    await expect(
+      listDmDeviceRecords({
+        accountId,
+        network: 'testnet',
+        lookupTimeoutMs: 20,
+        fetchImpl: rpcBytesFetch([
+          { key: `${prefix}${slow.device_id}`, value: slow },
+        ]),
+        verifier: () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve('FullAccess'), 200);
+          }),
+      })
+    ).rejects.toMatchObject({ code: 'RPC_FAILED' });
   });
 });
 

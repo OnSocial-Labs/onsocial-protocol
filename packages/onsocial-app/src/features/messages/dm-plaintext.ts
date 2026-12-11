@@ -24,6 +24,19 @@ export function dmMediaAccept(): string {
   return DM_V1_MEDIA_CONTENT_TYPES.join(',');
 }
 
+/**
+ * App proxy media cap. Vercel rejects function request bodies over 4.5 MB,
+ * so the composer and `/api/onapi` stop at 4 MiB.
+ */
+export const DM_APP_MEDIA_MAX_BYTES = 4 * 1024 * 1024;
+
+export function dmMediaSizeError(size: number): string | null {
+  if (size > DM_APP_MEDIA_MAX_BYTES) {
+    return 'Photos and videos need to be 4 MB or smaller.';
+  }
+  return null;
+}
+
 export function encodeDmPlaintext(input: DmPlaintext): string {
   if (input.media.length === 0) return input.text;
   return JSON.stringify({

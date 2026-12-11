@@ -41,6 +41,10 @@ import {
   selectDmWrapTargets,
 } from '@/features/messages/dm-conversations';
 import { readDmDevice } from '@/features/messages/dm-device-store';
+import {
+  DM_REGISTER_DEVICE_COPY,
+  mailboxNeedsDeviceSetup,
+} from '@/features/messages/dm-device-gate';
 import { useDmDevice } from '@/features/messages/use-dm-device';
 import {
   DmComposer,
@@ -173,14 +177,30 @@ export function MessagesPanel({
       if (loadId.current !== id) return;
       const keys = await readDmDevice(accountId);
       if (loadId.current !== id) return;
-      setDevice(keys);
       if (!keys) {
+        setDevice(null);
         setMessages([]);
         setOpened({});
         setCursor(null);
         setPhase('ready');
         return;
       }
+      const registered = await client.dm.listDevices(accountId);
+      if (loadId.current !== id) return;
+      if (
+        mailboxNeedsDeviceSetup({
+          localDeviceId: keys.id,
+          registeredDeviceIds: registered.map((record) => record.device_id),
+        })
+      ) {
+        setDevice(null);
+        setMessages([]);
+        setOpened({});
+        setCursor(null);
+        setPhase('ready');
+        return;
+      }
+      setDevice(keys);
       const page = await client.dm.list({ accountId, device: keys });
       if (loadId.current !== id) return;
       const decrypted = await openMessages(client, keys, page.messages);
@@ -190,8 +210,22 @@ export function MessagesPanel({
       setCursor(page.nextCursor);
       setPhase('ready');
       void fillProfiles(client, page.messages, accountId, setProfiles);
-    } catch {
+    } catch (error) {
       if (loadId.current !== id) return;
+      if (
+        mailboxNeedsDeviceSetup({
+          error,
+          localDeviceId: null,
+          registeredDeviceIds: null,
+        })
+      ) {
+        setDevice(null);
+        setMessages([]);
+        setOpened({});
+        setCursor(null);
+        setPhase('ready');
+        return;
+      }
       setPhase('error');
     }
   }, [accountId, getClient, openMessages]);
@@ -502,7 +536,7 @@ export function MessagesPanel({
           <OsNoticeCard
             align="start"
             title="Set up this device"
-            body="Messages stay encrypted. Register this browser so you can read and send them."
+            body={`Messages stay encrypted. ${DM_REGISTER_DEVICE_COPY}`}
             {...(registerError
               ? {
                   children: <p role="alert">{registerError}</p>,

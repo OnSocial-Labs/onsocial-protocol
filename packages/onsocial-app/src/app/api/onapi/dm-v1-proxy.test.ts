@@ -14,6 +14,33 @@ function routeContext(path: string) {
   return { params: Promise.resolve({ path: path.split('/') }) };
 }
 
+const SIGNING_ACCOUNT = 'alice.testnet';
+
+/** Full user JWT: accountId, no appId. Gateway copies this payload onto req.auth. */
+function userJwt(accountId: string): string {
+  const header = Buffer.from(
+    JSON.stringify({ alg: 'none', typ: 'JWT' })
+  ).toString('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({ accountId, kind: 'access', tier: 'free' })
+  ).toString('base64url');
+  return `${header}.${payload}.sig`;
+}
+
+function gatewayAuthAccount(authorization: string | null): {
+  accountId: string;
+  appId?: string;
+} {
+  const token = authorization?.replace(/^Bearer\s+/i, '') ?? '';
+  const part = token.split('.')[1] ?? '';
+  return JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as {
+    accountId: string;
+    appId?: string;
+  };
+}
+
+const USER_AUTH = `Bearer ${userJwt(SIGNING_ACCOUNT)}`;
+
 describe('OnAPI proxy DM v1', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -37,6 +64,7 @@ describe('OnAPI proxy DM v1', () => {
         method: 'POST',
         headers: {
           origin: 'http://localhost:3060',
+          authorization: USER_AUTH,
           'content-type': 'application/json',
           'x-onsocial-dm-device': 'device-1',
           'x-onsocial-dm-sig': 'c2ln',
@@ -59,7 +87,12 @@ describe('OnAPI proxy DM v1', () => {
       `${ACTIVE_API_URL.replace(/\/$/, '')}/developer/dm/v1/messages`
     );
     const headers = new Headers(init.headers);
-    expect(headers.get('X-API-Key')).toBe('dm-proxy-key');
+    expect(headers.get('X-API-Key')).toBeNull();
+    expect(headers.get('Authorization')).toBe(USER_AUTH);
+    const auth = gatewayAuthAccount(headers.get('Authorization'));
+    expect(auth.accountId).toBe(SIGNING_ACCOUNT);
+    expect(auth.appId).toBeUndefined();
+    expect(response.headers.get('cache-control')).toBe('no-store');
     expect(headers.get('x-onsocial-dm-device')).toBe('device-1');
     expect(headers.get('x-onsocial-dm-sig')).toBe('c2ln');
     expect(headers.get('x-onsocial-dm-ts')).toBe('1700000000000');
@@ -82,6 +115,7 @@ describe('OnAPI proxy DM v1', () => {
         status: 200,
         headers: {
           'content-type': 'application/octet-stream',
+          'cache-control': 'public, max-age=60',
           'X-OnSocial-DM-Media-Content-Type': 'image/png',
           'X-OnSocial-DM-Media-Nonce': 'bm9uY2U=',
           'X-OnSocial-DM-Media-Sha256': 'abc123',
@@ -96,6 +130,7 @@ describe('OnAPI proxy DM v1', () => {
         method: 'POST',
         headers: {
           origin: 'http://localhost:3060',
+          authorization: USER_AUTH,
           'content-type': 'multipart/form-data; boundary=dm',
           'x-onsocial-dm-device': 'device-1',
           'x-onsocial-dm-sig': 'c2ln',
@@ -117,6 +152,7 @@ describe('OnAPI proxy DM v1', () => {
         method: 'GET',
         headers: {
           origin: 'http://localhost:3060',
+          authorization: USER_AUTH,
           'x-onsocial-dm-device': 'device-1',
           'x-onsocial-dm-sig': 'c2ln',
           'x-onsocial-dm-ts': '1700000000000',
@@ -136,6 +172,50 @@ describe('OnAPI proxy DM v1', () => {
     );
     expect(response.headers.get('X-OnSocial-DM-Media-Nonce')).toBe('bm9uY2U=');
     expect(response.headers.get('X-OnSocial-DM-Media-Sha256')).toBe('abc123');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const downloadHeaders = new Headers(fetchMock.mock.calls[1]?.[1]?.headers);
+    expect(downloadHeaders.get('X-API-Key')).toBeNull();
+    expect(downloadHeaders.get('Authorization')).toBe(USER_AUTH);
+  });
+
+  it('rejects a DM upload over 4 MiB and a missing user JWT', async () => {
+    process.env.ONSOCIAL_API_KEY = 'dm-proxy-key';
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const oversized = new NextRequest(
+      'http://localhost:3060/api/onapi/developer/dm/v1/media',
+      {
+        method: 'POST',
+        headers: {
+          origin: 'http://localhost:3060',
+          authorization: USER_AUTH,
+          'content-type': 'application/octet-stream',
+        },
+        body: new Uint8Array(4 * 1024 * 1024 + 1),
+      }
+    );
+    const rejected = await POST(
+      oversized,
+      routeContext('developer/dm/v1/media')
+    );
+    expect(rejected.status).toBe(413);
+    expect(await rejected.json()).toEqual({
+      error: 'Photos and videos need to be 4 MB or smaller.',
+    });
+
+    const anonymous = new NextRequest(
+      'http://localhost:3060/api/onapi/developer/dm/v1/messages',
+      {
+        method: 'GET',
+        headers: { origin: 'http://localhost:3060' },
+      }
+    );
+    const denied = await GET(
+      anonymous,
+      routeContext('developer/dm/v1/messages')
+    );
+    expect(denied.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('rejects an unlisted DM route and a parent-segment traversal', async () => {

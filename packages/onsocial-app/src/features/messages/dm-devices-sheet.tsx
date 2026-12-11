@@ -17,6 +17,10 @@ import {
   readDmDevice,
 } from '@/features/messages/dm-device-store';
 import { useDmDevice } from '@/features/messages/use-dm-device';
+import {
+  DM_REGISTER_DEVICE_COPY,
+  dmRevokeConfirmBody,
+} from '@/features/messages/dm-device-gate';
 import { SHEET_Z } from '@/lib/sheet-z';
 import './messages.css';
 
@@ -63,7 +67,10 @@ export function DmDevicesBody({
         confirmLabel="Revoke device"
         pending={revokePending}
         pendingLabel="Revoking"
-        body={`${shortDeviceId(revoking.device_id)} will no longer open messages.`}
+        body={dmRevokeConfirmBody(
+          shortDeviceId(revoking.device_id),
+          revoking.device_id === currentDeviceId
+        )}
         onConfirm={onConfirmRevoke}
         onCancel={onCancelRevoke}
       />
@@ -92,9 +99,14 @@ export function DmDevicesBody({
               <OsSurfaceRow
                 key={device.device_id}
                 label={shortDeviceId(device.device_id)}
-                description={current ? 'This browser' : 'Registered device'}
-                badge={current ? 'This device' : undefined}
-                trailing="none"
+                description={
+                  current ? 'This browser · This device' : 'Registered device'
+                }
+                trailing={
+                  <span className="os-surface-row-badge messages-revoke-badge">
+                    Revoke
+                  </span>
+                }
                 onClick={() => onAskRevoke(device)}
               />
             );
@@ -102,18 +114,21 @@ export function DmDevicesBody({
         </OsSurfaceRowList>
       )}
       {registeredHere ? null : (
-        <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-          <OsSheetAction
-            type="button"
-            variant="primary"
-            ready
-            pending={registering}
-            pendingLabel="Registering"
-            onClick={onRegister}
-          >
-            Register this device
-          </OsSheetAction>
-        </OsSheetActions>
+        <>
+          <p className="messages-register-note">{DM_REGISTER_DEVICE_COPY}</p>
+          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+            <OsSheetAction
+              type="button"
+              variant="primary"
+              ready
+              pending={registering}
+              pendingLabel="Registering"
+              onClick={onRegister}
+            >
+              Register this device
+            </OsSheetAction>
+          </OsSheetActions>
+        </>
       )}
     </div>
   );
