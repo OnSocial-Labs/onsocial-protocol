@@ -34,7 +34,7 @@ const TABLES_BY_MIGRATION: Record<string, string[]> = {
   '014_developer_app_listing.sql': ['developer_apps'],
   '016_billing_invoices.sql': ['developer_invoices'],
   '017_invoice_hardening.sql': ['developer_invoices'],
-  '023_dm_v1.sql': ['dm_messages', 'dm_wraps', 'dm_device_acks'],
+  '023_dm_v1.sql': ['dm_messages', 'dm_wraps', 'dm_device_acks', 'dm_media'],
 };
 
 function requireDatabaseUrl(): string {

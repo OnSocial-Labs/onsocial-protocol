@@ -132,6 +132,20 @@ if [ -n "$value" ]; then
   echo "TELEGRAM_BOT_TOKEN=$value"
 fi
 
+# Testnet GSM names for the DM media object store. Mainnet is left unset
+# until a mainnet secret name exists. Values are emitted as KEY=VALUE the
+# same way as TELEGRAM_BOT_TOKEN; this script does not print them elsewhere.
+if [ "$NEAR_NETWORK" != "mainnet" ]; then
+  value="$(fetch_secret "DM_MEDIA_S3_ACCESS_KEY_ID_TESTNET" || true)"
+  if [ -n "$value" ]; then
+    echo "DM_MEDIA_S3_ACCESS_KEY_ID=$value"
+  fi
+  value="$(fetch_secret "DM_MEDIA_S3_SECRET_ACCESS_KEY_TESTNET" || true)"
+  if [ -n "$value" ]; then
+    echo "DM_MEDIA_S3_SECRET_ACCESS_KEY=$value"
+  fi
+fi
+
 for name in "${OPTIONAL_SECRETS[@]}"; do
   value="$(fetch_secret "$name" || true)"
   if [ -n "$value" ]; then

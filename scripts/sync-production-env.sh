@@ -238,6 +238,26 @@ apply_network_config() {
   if [ "$NETWORK" = "testnet" ]; then
     env_upsert "DAO_PROPOSAL_FLEET_BACKFILL" "1"
   fi
+
+  # Pass through. Empty until the bucket, endpoint, and region are supplied.
+  # Do not replace a value already merged from GSM or the process environment.
+  pass_through_env DM_MEDIA_S3_ACCESS_KEY_ID
+  pass_through_env DM_MEDIA_S3_SECRET_ACCESS_KEY
+  pass_through_env DM_MEDIA_S3_BUCKET
+  pass_through_env DM_MEDIA_S3_ENDPOINT
+  pass_through_env DM_MEDIA_S3_REGION
+}
+
+pass_through_env() {
+  local key="$1"
+  local value="${!key:-}"
+  if [ -n "$value" ]; then
+    env_upsert "$key" "$value"
+    return 0
+  fi
+  if [ -z "$(env_read_value "$key")" ]; then
+    env_upsert "$key" ""
+  fi
 }
 
 while [ $# -gt 0 ]; do

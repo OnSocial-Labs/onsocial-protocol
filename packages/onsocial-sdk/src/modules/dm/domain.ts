@@ -43,6 +43,32 @@ export const DM_DEVICE_AUTH_SKEW_MS = 5 * 60 * 1000;
 export const DM_V1_PAGE_DEFAULT = 50;
 export const DM_V1_PAGE_MAX = 100;
 
+/** HKDF info for a client-encrypted media blob. */
+export const DM_V1_MEDIA_DOMAIN = 'onsocial-dm-v1:media';
+/** Ciphertext cap for one encrypted image or video blob. */
+export const DM_V1_MAX_MEDIA_BYTES = 32 * 1024 * 1024;
+export const DM_V1_MEDIA_CONTENT_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+] as const;
+
+export type DmMediaContentType = (typeof DM_V1_MEDIA_CONTENT_TYPES)[number];
+
+export function isDmMediaContentType(
+  value: string
+): value is DmMediaContentType {
+  return (DM_V1_MEDIA_CONTENT_TYPES as readonly string[]).includes(value);
+}
+
+export const DM_MEDIA_TYPE_HEADER = 'x-onsocial-dm-media-type';
+export const DM_MEDIA_NONCE_HEADER = 'x-onsocial-dm-media-nonce';
+export const DM_MEDIA_SHA_HEADER = 'x-onsocial-dm-media-sha256';
+
 export const DM_DEVICE_PATH_PREFIX = 'dm_device/';
 
 export function dmDevicePath(deviceId: string): string {

@@ -9,9 +9,15 @@ export {
   DM_V1_ACK_DOMAIN,
   DM_V1_DEVICE_AUTH_DOMAIN,
   DM_V1_DOMAIN,
+  DM_MEDIA_NONCE_HEADER,
+  DM_MEDIA_SHA_HEADER,
+  DM_MEDIA_TYPE_HEADER,
   DM_V1_MAX_CIPHERTEXT_BYTES,
+  DM_V1_MAX_MEDIA_BYTES,
   DM_V1_MAX_PLAINTEXT_BYTES,
   DM_V1_MAX_WRAPS,
+  DM_V1_MEDIA_CONTENT_TYPES,
+  DM_V1_MEDIA_DOMAIN,
   DM_V1_MESSAGE_DOMAIN,
   DM_V1_PAGE_DEFAULT,
   DM_V1_PAGE_MAX,
@@ -35,6 +41,8 @@ export {
   dmBodySha256,
   dmConversationId,
   dmDevicePath,
+  isDmMediaContentType,
+  type DmMediaContentType,
   type DmWrapRef,
 } from './domain.js';
 
@@ -72,6 +80,14 @@ export {
 } from './record.js';
 
 export {
+  dmMediaAuthBody,
+  mediaCiphertextSha256,
+  openDmMedia,
+  sealDmMedia,
+  type DmSealedMedia,
+} from './media.js';
+
+export {
   DmCryptoError,
   openDmMessage,
   openDmText,
@@ -92,6 +108,8 @@ export {
   type DmMailboxMessage,
   type DmMailboxPage,
   type DmMailboxWrap,
+  type DmMediaDownload,
+  type DmMediaUploadResult,
   type DmSendResult,
   type RegisterDmDeviceInput,
 } from './module.js';

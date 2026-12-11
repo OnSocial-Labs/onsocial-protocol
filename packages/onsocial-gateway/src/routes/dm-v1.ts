@@ -1,12 +1,23 @@
 import { Router } from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import multer from 'multer';
 import {
   DM_DEVICE_ID_HEADER,
   DM_DEVICE_SIG_HEADER,
   DM_DEVICE_TS_HEADER,
+  DM_MEDIA_NONCE_HEADER,
+  DM_MEDIA_SHA_HEADER,
+  DM_MEDIA_TYPE_HEADER,
 } from '@onsocial/sdk';
 import { requireAuth } from '../middleware/index.js';
 import { DmMailboxError } from '../services/dm/errors.js';
+import {
+  dmMediaAuthBody,
+  dmMediaMaxBytes,
+  downloadDmMedia,
+  publicMedia,
+  uploadDmMedia,
+} from '../services/dm/media.js';
 import {
   ackDmMessage,
   authenticateDmDevice,
@@ -93,6 +104,92 @@ dmV1Router.get(
     }
   }
 );
+
+function uploadCiphertext(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: dmMediaMaxBytes() },
+  }).single('file')(req, res, (error: unknown) => {
+    if (error && typeof error === 'object' && 'code' in error) {
+      const code = String((error as { code?: string }).code);
+      if (code === 'LIMIT_FILE_SIZE') {
+        res
+          .status(413)
+          .json({ error: 'Media is too large', code: 'MEDIA_TOO_LARGE' });
+        return;
+      }
+    }
+    if (error) {
+      res.status(400).json({ error: 'Media upload failed', code: 'MALFORMED' });
+      return;
+    }
+    next();
+  });
+}
+
+dmV1Router.post(
+  '/dm/v1/media',
+  uploadCiphertext,
+  async (req: Request, res: Response) => {
+    try {
+      if (
+        !header(req, DM_DEVICE_ID_HEADER) ||
+        !header(req, DM_DEVICE_SIG_HEADER) ||
+        !header(req, DM_DEVICE_TS_HEADER)
+      ) {
+        deviceFrom(req);
+      }
+      const file = req.file?.buffer;
+      if (!file || file.length === 0) {
+        res
+          .status(400)
+          .json({ error: 'Media file is required', code: 'MALFORMED' });
+        return;
+      }
+      const id = String(req.body?.id ?? '');
+      const contentType = String(req.body?.contentType ?? '');
+      const nonce = String(req.body?.nonce ?? '');
+      const device = authenticateDmDevice({
+        accountId: req.auth?.accountId ?? '',
+        deviceId: header(req, DM_DEVICE_ID_HEADER),
+        signature: header(req, DM_DEVICE_SIG_HEADER),
+        timestamp: header(req, DM_DEVICE_TS_HEADER),
+        method: 'POST',
+        path: req.originalUrl,
+        body: dmMediaAuthBody({ id, contentType, nonce, file }),
+      });
+      const row = await uploadDmMedia({
+        device,
+        id,
+        contentType,
+        nonce,
+        file: { bytes: file },
+      });
+      res.status(201).json({ media: publicMedia(row) });
+    } catch (error) {
+      fail(req, res, error, 'Failed to upload media');
+    }
+  }
+);
+
+dmV1Router.get('/dm/v1/media/:mediaId', async (req: Request, res: Response) => {
+  try {
+    deviceFrom(req);
+    const result = await downloadDmMedia(String(req.params.mediaId ?? ''));
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader(DM_MEDIA_TYPE_HEADER, result.media.contentType);
+    res.setHeader(DM_MEDIA_NONCE_HEADER, result.media.nonce);
+    res.setHeader(DM_MEDIA_SHA_HEADER, result.media.ciphertextSha256);
+    res.setHeader('Content-Length', String(result.bytes.byteLength));
+    res.status(200).send(Buffer.from(result.bytes));
+  } catch (error) {
+    fail(req, res, error, 'Failed to download media');
+  }
+});
 
 dmV1Router.post('/dm/v1/acks', async (req: Request, res: Response) => {
   try {

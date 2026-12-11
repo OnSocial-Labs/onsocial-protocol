@@ -26,6 +26,9 @@ import {
   DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
   DM_DEVICE_SIG_HEADER,
   DM_DEVICE_TS_HEADER,
+  DM_MEDIA_NONCE_HEADER,
+  DM_MEDIA_SHA_HEADER,
+  DM_MEDIA_TYPE_HEADER,
   DM_V1_ACK_DOMAIN,
   DM_V1_PAGE_DEFAULT,
   NEP413_NONCE_BYTES,
@@ -46,6 +49,15 @@ import {
   type DmDeviceRecord,
   type DmRegistrationPath,
 } from './record.js';
+import {
+  assertDmMediaContentType,
+  dmMediaAuthBody,
+  mediaCiphertextSha256,
+  mediaNonceBase64,
+  mediaNonceBytes,
+  openDmMedia,
+  sealDmMedia,
+} from './media.js';
 import {
   openDmMessage,
   openDmText,
@@ -127,6 +139,29 @@ export interface DmMailboxPage {
 export interface DmSendResult {
   message: { id: string; createdAt: string; conversationId: string };
   envelope: DmCipherEnvelope;
+}
+
+export interface DmMediaRecord {
+  id: string;
+  contentType: string;
+  byteLength: number;
+  sha256: string;
+  nonce: string;
+  createdAt: string;
+}
+
+export interface DmMediaUploadResult {
+  media: DmMediaRecord;
+  key: Uint8Array;
+  nonce: Uint8Array;
+}
+
+export interface DmMediaDownload {
+  id: string;
+  contentType: string;
+  nonce: Uint8Array;
+  sha256: string;
+  ciphertext: Uint8Array;
 }
 
 function shouldFallbackDeviceRegistration(error: unknown): boolean {
@@ -404,6 +439,87 @@ export class DmModule {
       reader,
       senderEd25519PublicKey,
     });
+  }
+
+  async uploadMedia(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    contentType: string;
+    plaintext: Uint8Array;
+    id?: string;
+  }): Promise<DmMediaUploadResult> {
+    const accountId = input.accountId.trim().toLowerCase();
+    const contentType = assertDmMediaContentType(input.contentType);
+    const sealed = sealDmMedia(input.plaintext);
+    const id = input.id ?? randomMessageId();
+    const sha256 = mediaCiphertextSha256(sealed.ciphertext);
+    const nonce = mediaNonceBase64(sealed.nonce);
+    const body = dmMediaAuthBody({
+      id,
+      contentType,
+      nonce,
+      sha256,
+      byteLength: sealed.ciphertext.length,
+    });
+    const path = '/developer/dm/v1/media';
+    const form = new FormData();
+    form.set('id', id);
+    form.set('contentType', contentType);
+    form.set('nonce', nonce);
+    form.set(
+      'file',
+      new Blob([Uint8Array.from(sealed.ciphertext)]),
+      'media.bin'
+    );
+    const posted = await this.http.requestForm<{ media: DmMediaRecord }>(
+      'POST',
+      path,
+      form,
+      dmDeviceAuthHeaders({
+        accountId,
+        device: input.device,
+        method: 'POST',
+        path,
+        body,
+      })
+    );
+    return { media: posted.media, key: sealed.key, nonce: sealed.nonce };
+  }
+
+  async downloadMedia(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    id: string;
+  }): Promise<DmMediaDownload> {
+    const accountId = input.accountId.trim().toLowerCase();
+    const path = `/developer/dm/v1/media/${encodeURIComponent(input.id)}`;
+    const response = await this.http.getBytes(
+      path,
+      dmDeviceAuthHeaders({
+        accountId,
+        device: input.device,
+        method: 'GET',
+        path,
+      })
+    );
+    const contentType = response.headers.get(DM_MEDIA_TYPE_HEADER) ?? '';
+    const nonceHeader = response.headers.get(DM_MEDIA_NONCE_HEADER) ?? '';
+    const sha256 = response.headers.get(DM_MEDIA_SHA_HEADER) ?? '';
+    return {
+      id: input.id,
+      contentType: assertDmMediaContentType(contentType),
+      nonce: mediaNonceBytes(nonceHeader),
+      sha256,
+      ciphertext: response.body,
+    };
+  }
+
+  openMedia(sealed: {
+    key: Uint8Array;
+    nonce: Uint8Array;
+    ciphertext: Uint8Array;
+  }): Uint8Array {
+    return openDmMedia(sealed);
   }
 
   openText(

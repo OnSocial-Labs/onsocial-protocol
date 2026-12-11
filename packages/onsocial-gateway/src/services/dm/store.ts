@@ -55,6 +55,20 @@ export interface DmStore {
   ): Promise<MailboxEntry | null>;
   listAcks(messageIds: string[]): Promise<StoredAck[]>;
   insertAck(ack: StoredAck): Promise<'created' | 'replayed'>;
+  insertMedia(media: StoredMedia): Promise<void>;
+  getMedia(id: string): Promise<StoredMedia | null>;
+}
+
+export interface StoredMedia {
+  id: string;
+  ownerAccountId: string;
+  ownerDeviceId: string;
+  contentType: string;
+  byteLength: number;
+  ciphertextSha256: string;
+  nonce: string;
+  objectKey: string;
+  createdAt: string;
 }
 
 function sameMessage(a: StoredMessage, b: StoredMessage): boolean {
@@ -83,6 +97,7 @@ class MemoryDmStore implements DmStore {
   private messages = new Map<string, StoredMessage>();
   private wraps = new Map<string, StoredWrap[]>();
   private acks = new Map<string, StoredAck>();
+  private media = new Map<string, StoredMedia>();
 
   async insertMessage(
     message: StoredMessage,
@@ -152,6 +167,17 @@ class MemoryDmStore implements DmStore {
     if (this.acks.has(key)) return 'replayed';
     this.acks.set(key, ack);
     return 'created';
+  }
+
+  async insertMedia(media: StoredMedia): Promise<void> {
+    if (this.media.has(media.id)) {
+      throw new DmMailboxError(409, 'DUPLICATE', 'Media id already exists');
+    }
+    this.media.set(media.id, media);
+  }
+
+  async getMedia(id: string): Promise<StoredMedia | null> {
+    return this.media.get(id) ?? null;
   }
 }
 
@@ -327,6 +353,35 @@ class PostgresDmStore implements DmStore {
     );
     return result.rowCount ? 'created' : 'replayed';
   }
+
+  async insertMedia(media: StoredMedia): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO dm_media (
+         id, owner_account_id, owner_device_id, content_type, byte_length,
+         ciphertext_sha256, nonce, object_key, created_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        media.id,
+        media.ownerAccountId,
+        media.ownerDeviceId,
+        media.contentType,
+        media.byteLength,
+        media.ciphertextSha256,
+        media.nonce,
+        media.objectKey,
+        media.createdAt,
+      ]
+    );
+  }
+
+  async getMedia(id: string): Promise<StoredMedia | null> {
+    const result = await this.pool.query(
+      `SELECT * FROM dm_media WHERE id = $1`,
+      [id]
+    );
+    const row = result.rows[0] as Record<string, unknown> | undefined;
+    return row ? mediaFromRow(row) : null;
+  }
 }
 
 async function insertWrap(client: PoolClient, wrap: StoredWrap): Promise<void> {
@@ -358,6 +413,20 @@ function entryFromJoin(row: Record<string, unknown>): MailboxEntry {
       wrappedKey: String(row.wrapped_key),
       wrapNonce: String(row.wrap_nonce),
     },
+  };
+}
+
+function mediaFromRow(row: Record<string, unknown>): StoredMedia {
+  return {
+    id: String(row.id),
+    ownerAccountId: String(row.owner_account_id),
+    ownerDeviceId: String(row.owner_device_id),
+    contentType: String(row.content_type),
+    byteLength: Number(row.byte_length),
+    ciphertextSha256: String(row.ciphertext_sha256),
+    nonce: String(row.nonce),
+    objectKey: String(row.object_key),
+    createdAt: iso(row.created_at),
   };
 }
 

@@ -79,3 +79,39 @@ COMMENT ON COLUMN dm_messages.signature_domain IS 'Must be onsocial-dm-v1:messag
 COMMENT ON COLUMN dm_messages.wrap_hashes IS 'Sorted SHA-256 commitments of every device wrap.';
 COMMENT ON TABLE dm_wraps IS 'Per-device ML-KEM-1024 wraps of the message key.';
 COMMENT ON TABLE dm_device_acks IS 'Per-device Ed25519 acks over onsocial-dm-v1:ack.';
+
+CREATE TABLE IF NOT EXISTS dm_media (
+  id                  TEXT        PRIMARY KEY,
+  owner_account_id    TEXT        NOT NULL,
+  owner_device_id     TEXT        NOT NULL,
+  content_type        TEXT        NOT NULL,
+  byte_length         INTEGER     NOT NULL,
+  ciphertext_sha256   TEXT        NOT NULL,
+  nonce               TEXT        NOT NULL,
+  object_key          TEXT        NOT NULL UNIQUE,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT dm_v1_media_type_chk
+    CHECK (content_type IN (
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+      'video/mp4',
+      'video/webm',
+      'video/quicktime'
+    )),
+  CONSTRAINT dm_v1_media_size_chk
+    CHECK (byte_length > 0 AND byte_length <= 33554432),
+  CONSTRAINT dm_v1_media_payload_chk
+    CHECK (
+      octet_length(ciphertext_sha256) > 0
+      AND octet_length(nonce) > 0
+      AND octet_length(object_key) > 0
+    )
+);
+
+CREATE INDEX IF NOT EXISTS idx_dm_v1_media_owner_created
+  ON dm_media (owner_account_id, created_at DESC);
+
+COMMENT ON TABLE dm_media IS 'DM v1 encrypted media metadata. Object bytes live in object storage.';
+COMMENT ON COLUMN dm_media.nonce IS 'XSalsa20-Poly1305 nonce (base64). The media key is not stored.';

@@ -387,6 +387,7 @@ describe('DM v1 migration', () => {
 
   it('creates the v1 tables, indexes, and domain constraints', () => {
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_messages');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_media');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_wraps');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS dm_device_acks');
     expect(sql).toContain("signature_domain = 'onsocial-dm-v1:message'");
@@ -397,7 +398,7 @@ describe('DM v1 migration', () => {
     expect(sql).toContain('REFERENCES dm_messages (id) ON DELETE CASCADE');
     expect(sql).not.toMatch(/\bplaintext\s+TEXT\b/i);
     expect(runner).toContain(
-      "'023_dm_v1.sql': ['dm_messages', 'dm_wraps', 'dm_device_acks']"
+      "'023_dm_v1.sql': ['dm_messages', 'dm_wraps', 'dm_device_acks', 'dm_media']"
     );
   });
 });
