@@ -446,7 +446,9 @@ test.describe('DM v1 messages and devices', () => {
       .click();
     await page.getByRole('button', { name: /^Devices/ }).click();
     const devices = page.getByRole('dialog', { name: 'Devices' });
-    await expect(devices.getByText('This device')).toBeVisible();
+    await expect(
+      devices.getByText('This browser · This device', { exact: true })
+    ).toBeVisible();
     await expect(devices.getByText('Registered device')).toBeVisible();
     await still(page, 'devices-list');
     await devices.getByRole('button', { name: /Registered device/ }).click();
@@ -497,7 +499,9 @@ test.describe('DM v1 messages and devices', () => {
     await page.getByRole('button', { name: /^Devices/ }).click();
     const devices = page.getByRole('dialog', { name: 'Devices' });
     await devices.getByRole('button', { name: 'Register this device' }).click();
-    await expect(devices.getByText('This device')).toBeVisible({
+    await expect(
+      devices.getByText('This browser · This device', { exact: true })
+    ).toBeVisible({
       timeout: 30_000,
     });
     const calls = await readE2eSignerCalls(page);
