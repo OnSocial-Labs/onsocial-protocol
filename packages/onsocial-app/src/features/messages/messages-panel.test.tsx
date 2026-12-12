@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { DmDeviceKeys, DmDeviceRecord } from '@onsocial/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolvePortfolioMoodForId } from '@/lib/moods/resolve';
 import { DM_PEER_NEEDS_DEVICE } from './dm-device-gate';
 import { MessagesPanel } from './messages-panel';
 
@@ -14,6 +15,32 @@ const dm = vi.hoisted(() => ({
   local: null as DmDeviceKeys | null,
   devices: {} as Record<string, DmDeviceRecord[]>,
   register: vi.fn(async () => undefined),
+  lookup: async (
+    _id: string
+  ): Promise<{ name: string | null; avatar: string | null } | null> => null,
+  mood: null as ReturnType<typeof resolvePortfolioMoodForId> | null,
+}));
+
+vi.mock('next/link', () => ({
+  default: ({
+    children,
+    href,
+    scroll: _scroll,
+    ...rest
+  }: {
+    children?: React.ReactNode;
+    href: string;
+    scroll?: boolean;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock('@/hooks/use-page-owner-mood', () => ({
+  usePageOwnerMood: (accountId: string | null, enabled: boolean) =>
+    enabled && accountId ? dm.mood : null,
 }));
 
 vi.mock('next/navigation', () => ({
@@ -39,13 +66,29 @@ vi.mock('@/components/app/os-app-screen', () => ({
     title,
     children,
     footer,
+    heading,
+    leading,
+    moodId,
+    moodStyle,
   }: {
     title: string;
     children: React.ReactNode;
     footer?: React.ReactNode;
+    heading?: React.ReactNode;
+    leading?: React.ReactNode;
+    moodId?: string | null;
+    moodStyle?: Record<string, string>;
   }) => (
-    <section>
+    <section
+      data-testid="os-app-screen"
+      {...(moodId !== undefined ? { 'data-mood': moodId ?? '' } : {})}
+      {...(moodStyle !== undefined
+        ? { 'data-mood-style': JSON.stringify(moodStyle) }
+        : {})}
+    >
       <h1>{title}</h1>
+      {leading}
+      {heading}
       {children}
       {footer}
     </section>
@@ -78,7 +121,7 @@ vi.mock('@/features/messages/dm-gateway-auth', () => ({
       },
       query: {
         profiles: {
-          lookup: async () => null,
+          lookup: (id: string) => dm.lookup(id),
         },
       },
     },
@@ -97,6 +140,8 @@ afterEach(() => {
   cleanup();
   dm.local = null;
   dm.devices = {};
+  dm.mood = null;
+  dm.lookup = async () => null;
   dm.register.mockReset();
   dm.register.mockResolvedValue(undefined);
 });
@@ -160,5 +205,56 @@ describe('MessagesPanel deep links', () => {
       (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
+  });
+
+  it('washes the thread with the peer mood and leaves the inbox on the viewer default', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.mood = resolvePortfolioMoodForId({}, 'journal');
+    const { unmount } = render(
+      <MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />
+    );
+    await screen.findByRole('heading', { name: BOB });
+    const thread = screen.getByTestId('os-app-screen');
+    expect(thread.getAttribute('data-mood')).toBe('journal');
+    const style = JSON.parse(
+      thread.getAttribute('data-mood-style') ?? '{}'
+    ) as Record<string, string>;
+    expect(style['--mood-preset-bg']).toBeTruthy();
+    expect(style['--mood-preset-bg-light']).toBeTruthy();
+    expect(style['--mood-signal-endorse']).toBeTruthy();
+    expect(style['--mood-font-display']).toBeUndefined();
+    expect(style['--signal-endorse']).toBeUndefined();
+    unmount();
+
+    render(<MessagesPanel />);
+    const inbox = await screen.findByTestId('os-app-screen');
+    expect(inbox.hasAttribute('data-mood')).toBe(false);
+    expect(inbox.hasAttribute('data-mood-style')).toBe(false);
+    expect(screen.getByRole('heading', { name: 'Messages' })).toBeTruthy();
+  });
+
+  it('links the peer avatar and name to their portfolio', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.lookup = async (id) =>
+      id === BOB
+        ? { name: 'Ada Lovelace', avatar: 'https://cdn.example/ada.png' }
+        : null;
+    render(<MessagesPanel initialPeerId={BOB} />);
+    const link = await screen.findByRole('link', { name: /Ada Lovelace/ });
+    expect(link.getAttribute('href')).toBe(`/@${BOB}`);
+    expect(link.className).toContain('os-chrome-subject');
+    expect(link.className).toContain('messages-thread-subject');
+    expect(link.querySelector('.os-chrome-subject__name')?.textContent).toBe(
+      'Ada Lovelace'
+    );
+    expect(link.querySelector('.os-chrome-subject__handle')?.textContent).toBe(
+      `@${BOB}`
+    );
+    expect(link.querySelector('.profile-avatar')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
   });
 });

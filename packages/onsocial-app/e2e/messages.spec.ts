@@ -134,6 +134,19 @@ async function seedLocalDevice(page: Page, device: DmDeviceKeys) {
   }, stored);
 }
 
+async function stubPeerPageMood(page: Page, accountId: string, moodId: string) {
+  await page.route('**/api/onapi/data/get-one**', async (route) => {
+    const value = route.request().url().includes(accountId)
+      ? { mood: { id: moodId } }
+      : null;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ deleted: false, value }),
+    });
+  });
+}
+
 function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
   const handler = async (route: Route) => {
     const body = route.request().postData() ?? '{}';
@@ -316,12 +329,28 @@ test.describe('DM v1 messages and devices', () => {
       [BOB]: [bobRecord],
     });
     await page.route('**/api/onapi/graph/query', async (route) => {
+      const bob = (route.request().postData() ?? '').includes(BOB);
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
+        body: JSON.stringify({
+          data: {
+            profileSearch: bob
+              ? [
+                  {
+                    accountId: BOB,
+                    name: 'Ada Lovelace',
+                    avatar: null,
+                    bio: null,
+                  },
+                ]
+              : [],
+            profileKinds: [],
+          },
+        }),
       });
     });
+    await stubPeerPageMood(page, BOB, 'journal');
     await page.route(
       '**/api/onapi/data/platform-allowance**',
       async (route) => {
@@ -416,6 +445,16 @@ test.describe('DM v1 messages and devices', () => {
     await page.getByRole('button', { name: /Studio still/ }).click();
     await expect(page).toHaveURL(/\/messages\?thread=/);
     await expect(page.getByText('See you at the studio.')).toBeVisible();
+    await expect(page.locator('a.messages-thread-subject')).toHaveAttribute(
+      'href',
+      `/@${BOB}`
+    );
+    await expect(
+      page.getByRole('link', { name: /Ada Lovelace/ })
+    ).toBeVisible();
+    await expect(
+      page.locator('.os-app-screen[data-mood="journal"]')
+    ).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Download photo' })
     ).toBeVisible();
@@ -432,6 +471,7 @@ test.describe('DM v1 messages and devices', () => {
     await expect(send).toBeEnabled();
     await send.evaluate((button: HTMLButtonElement) => button.click());
     await expect(page.getByText('On my way.')).toBeVisible();
+    await expect(page.locator('.messages-bubble.is-mine')).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Download photo' })
     ).toHaveCount(2);
@@ -595,12 +635,28 @@ test.describe('DM v1 messages and devices', () => {
       [BOB]: [signedRecord(BOB, bob)],
     });
     await page.route('**/api/onapi/graph/query', async (route) => {
+      const bob = (route.request().postData() ?? '').includes(BOB);
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
+        body: JSON.stringify({
+          data: {
+            profileSearch: bob
+              ? [
+                  {
+                    accountId: BOB,
+                    name: 'Ada Lovelace',
+                    avatar: null,
+                    bio: null,
+                  },
+                ]
+              : [],
+            profileKinds: [],
+          },
+        }),
       });
     });
+    await stubPeerPageMood(page, BOB, 'journal');
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
       await route.fulfill({
         status: 200,
@@ -612,7 +668,16 @@ test.describe('DM v1 messages and devices', () => {
     await dismissNextDevOverlay(page);
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
     await expect(page.getByText('Set up this device')).toHaveCount(0);
-    await expect(page.getByText(BOB).first()).toBeVisible();
+    await expect(page.locator('a.messages-thread-subject')).toHaveAttribute(
+      'href',
+      `/@${BOB}`
+    );
+    await expect(
+      page.getByRole('link', { name: /Ada Lovelace/ })
+    ).toBeVisible();
+    await expect(
+      page.locator('.os-app-screen[data-mood="journal"]')
+    ).toBeVisible();
   });
 
   test('badges an inbox peer who has no live device', async ({ page }) => {
@@ -683,7 +748,9 @@ test.describe('DM v1 messages and devices', () => {
     );
     await gotoApp(page, '/messages');
     await dismissNextDevOverlay(page);
-    await expect(page.getByRole('button', { name: /carol\.testnet/ })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /carol\.testnet/ })
+    ).toBeVisible();
     await expect(page.getByText('Not on messages yet')).toBeVisible();
     await still(page, 'inbox-not-on-messages');
   });

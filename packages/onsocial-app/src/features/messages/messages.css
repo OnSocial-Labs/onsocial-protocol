@@ -25,15 +25,54 @@
   display: flex;
   flex-direction: column;
   gap: var(--os-gutter);
+  box-sizing: border-box;
   max-width: min(100%, 28rem);
   padding: var(--os-gutter);
+  border: 1px solid rgb(var(--fg-rgb) / 0.16);
   border-radius: var(--os-write-dock-radius, 1.625rem);
   background: var(--glass-surface-solid, var(--surface-solid));
-  color: var(--fg);
+  color: rgb(var(--fg-rgb) / 0.96);
 }
 
 .messages-bubble.is-mine {
   margin-left: auto;
+  border-color: color-mix(
+    in srgb,
+    var(--signal-endorse, var(--protocol-gold)) 28%,
+    transparent
+  );
+  background: color-mix(
+    in srgb,
+    var(--signal-endorse, var(--protocol-gold)) 16%,
+    var(--glass-surface-solid, var(--surface-solid))
+  );
+}
+
+/* Light theirs needs a fill that is not the page. Mine stays an 8% endorse tint. */
+:root[data-theme='light'] .messages-bubble {
+  border-color: rgb(var(--fg-rgb) / 0.18);
+  background: color-mix(
+    in srgb,
+    rgb(var(--fg-rgb)) 6%,
+    var(--glass-surface-solid, var(--surface-solid))
+  );
+}
+
+:root[data-theme='light'] .messages-bubble.is-mine {
+  background: color-mix(
+    in srgb,
+    var(--signal-endorse, var(--protocol-gold)) 8%,
+    var(--glass-surface-solid, var(--surface-solid))
+  );
+}
+
+.messages-bubble:focus-visible,
+.messages-bubble :focus-visible,
+.messages-media-download:focus-visible {
+  scroll-margin-bottom: calc(
+    var(--portfolio-dock-clearance, 5.25rem) +
+      var(--os-screen-footer-band, 5.5rem)
+  );
 }
 
 .messages-bubble-text {
@@ -129,14 +168,32 @@
 }
 
 .messages-composer .glass-sheet-icon-action:focus-visible,
+.messages-composer
+  .os-sheet-actions.os-sheet-actions--borderless
+  .os-sheet-action:focus-visible,
+.messages-composer textarea.messages-composer-input:focus-visible,
 .messages-devices .os-surface-row:focus-visible,
-.messages-devices .os-sheet-action:focus-visible,
+.messages-devices
+  .os-sheet-actions.os-sheet-actions--borderless
+  .os-sheet-action:focus-visible,
 .messages-backup .os-surface-row:focus-visible,
-.messages-backup .os-sheet-action:focus-visible,
+.messages-backup
+  .os-sheet-actions.os-sheet-actions--borderless
+  .os-sheet-action:focus-visible,
 .messages-backup textarea:focus-visible,
-.messages-backup input:focus-visible {
-  outline: none;
-  box-shadow: var(--os-focus-ring);
+.messages-backup input:focus-visible,
+a.os-chrome-subject.messages-thread-subject:focus-visible,
+.messages-media-download:focus-visible {
+  outline: 2px solid var(--protocol-blue-ink);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+a.messages-thread-subject {
+  max-width: 100%;
+  min-width: var(--os-avatar-nav, 1.85rem);
+  min-height: var(--os-app-screen-nav-row-height, 2.35rem);
+  --os-title-size: var(--os-identity-name-size, 0.9375rem);
 }
 
 .messages-backup {
@@ -177,13 +234,13 @@
 .messages-backup-title {
   margin: 0;
   font-size: var(--os-title-size);
-  color: var(--fg);
+  color: rgb(var(--fg-rgb) / 0.96);
 }
 
 .messages-backup-error {
   margin: 0;
   font-size: var(--os-stamp-size);
-  color: var(--protocol-red);
+  color: var(--protocol-red-ink);
 }
 
 .messages-word-list {
@@ -194,7 +251,7 @@
   padding: 0;
   list-style: none;
   font-size: var(--os-post-body-size, 1rem);
-  color: var(--fg);
+  color: rgb(var(--fg-rgb) / 0.96);
 }
 
 .messages-word-list span {
@@ -236,7 +293,7 @@
 }
 
 .messages-devices .messages-revoke-badge {
-  color: var(--protocol-red);
+  color: var(--protocol-red-ink);
 }
 
 .messages-register-note {
