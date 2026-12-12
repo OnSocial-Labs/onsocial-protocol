@@ -4,6 +4,7 @@ import {
   type DmAcctSignature,
   type DmAcctSignerInput,
 } from '@onsocial/sdk';
+import { noteSignedAccountPublicKey } from '@/lib/account-key-posture';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { appWalletBroadcastSigner } from '@/lib/create-app-onsocial-client';
 
@@ -20,6 +21,7 @@ export function dmAcctSigner(wallet: NearWalletBase, accountId: string) {
       recipient: input.recipient,
       nonce: input.nonce,
     });
+    noteSignedAccountPublicKey(accountId, signed.publicKey);
     return {
       signature: signed.signature,
       publicKey: signed.publicKey,

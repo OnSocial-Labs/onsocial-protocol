@@ -119,6 +119,37 @@ export async function accountOwnsPublicKey(
   }
 }
 
+/**
+ * Public keys from `view_access_key_list`.
+ * ML-DSA entries arrive as `ml-dsa-65-hash:`. Null when the query fails.
+ */
+export async function listAccessKeyPublicKeys(
+  accountId: string
+): Promise<string[] | null> {
+  const owner = accountId.trim();
+  if (!owner) return null;
+  try {
+    const res = await getRpc().call<{
+      keys?: Array<{ public_key?: string }>;
+      error?: unknown;
+    }>('query', {
+      request_type: 'view_access_key_list',
+      finality: 'final',
+      account_id: owner,
+    });
+    if (res.error) return null;
+    const result = res.result;
+    if (!result || result.error) return null;
+    if (!Array.isArray(result.keys)) return null;
+    return result.keys
+      .map((entry) => entry.public_key?.trim() ?? '')
+      .filter((key) => key.length > 0);
+  } catch (error) {
+    if (isUnknownAccessKeyError(error)) return [];
+    return null;
+  }
+}
+
 /** Read on-chain function-call key limits for session metadata. */
 export async function viewFunctionCallAccessKey(
   accountId: string,

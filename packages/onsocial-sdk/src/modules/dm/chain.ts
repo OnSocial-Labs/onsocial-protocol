@@ -10,7 +10,7 @@ import {
   dmDevicePath,
 } from './domain.js';
 import {
-  parseAccountPublicKey,
+  canonicalAccountPublicKey,
   verifyDmDeviceRecord,
   type DmDeviceRecord,
 } from './record.js';
@@ -178,10 +178,10 @@ export async function assertFullAccessKey(input: {
   verifier?: FullAccessVerifier;
   fetchImpl?: typeof fetch;
 }): Promise<void> {
-  const parsed = parseAccountPublicKey(input.publicKey);
-  if (!parsed) {
+  const publicKey = canonicalAccountPublicKey(input.publicKey);
+  if (!publicKey) {
     throw new DmRegistrationError(
-      'Device account key is not an Ed25519 key.',
+      'Device account key is not an Ed25519 or ML-DSA-65 key.',
       'KEY_NOT_FULL_ACCESS'
     );
   }
@@ -193,7 +193,7 @@ export async function assertFullAccessKey(input: {
       rpcUrl: urls[0] ?? independentNearRpcUrl(input.network),
       rpcUrls: urls,
       accountId: input.accountId,
-      publicKey: input.publicKey,
+      publicKey,
     });
   } catch (error) {
     if (error instanceof DmRegistrationError) throw error;
@@ -480,7 +480,20 @@ function parseStorageBalance(value: unknown): bigint {
 
 interface RpcBody {
   error?: unknown;
-  result?: { permission?: unknown; result?: number[] };
+  result?: { permission?: unknown; result?: number[]; error?: unknown };
+}
+
+function accessKeyErrorDetail(body: RpcBody): string | null {
+  if (body.error != null) return JSON.stringify(body.error);
+  const nested = body.result?.error;
+  if (nested == null || nested === '') return null;
+  return typeof nested === 'string' ? nested : JSON.stringify(nested);
+}
+
+function isMissingAccessKeyDetail(detail: string): boolean {
+  return /does not exist|AccessKeyDoesNotExist|unknown access key/i.test(
+    detail
+  );
 }
 
 function rpcUrlsFrom(input: {
@@ -549,13 +562,9 @@ async function queryAccessKeyAt(
       'RPC_FAILED'
     );
   }
-  if (body.error) {
-    const detail = JSON.stringify(body.error);
-    if (
-      /does not exist|AccessKeyDoesNotExist|unknown access key/i.test(detail)
-    ) {
-      return 'missing';
-    }
+  const detail = accessKeyErrorDetail(body);
+  if (detail) {
+    if (isMissingAccessKeyDetail(detail)) return 'missing';
     throw new DmRegistrationError(
       'NEAR access-key verification failed.',
       'RPC_FAILED'

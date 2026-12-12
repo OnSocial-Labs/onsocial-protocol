@@ -4,7 +4,7 @@ import { base58Encode } from '../../advanced/bootstrap.js';
 import { parseEd25519PublicKey } from '../../advanced/nep366.js';
 import { methodForSessionKey } from '../../advanced/session.js';
 import { socialStorageUsage } from '../../internal/post-storage-budget.js';
-import { base64ToBytes, bytesToBase64 } from './bytes.js';
+import { base58Decode, base64ToBytes, bytesToBase64 } from './bytes.js';
 import { verifyNep413, type DmDeviceKeys } from './crypto.js';
 import {
   DM_BACKUP_ARGON2_M_KIB,
@@ -14,6 +14,7 @@ import {
   DM_V1_ACCT_DOMAIN,
   DM_V1_DOMAIN,
   ED25519_PUBLIC_KEY_BYTES,
+  ML_DSA_65_PUBLIC_KEY_BYTES,
   ML_KEM_1024_PUBLIC_KEY_BYTES,
   NEP413_NONCE_BYTES,
   PLATFORM_ONBOARDING_ALLOWANCE_BYTES,
@@ -76,7 +77,12 @@ export interface DmAllowanceView {
   config?: { onboarding_bytes?: number };
 }
 
+const ML_DSA_65_PREFIX = 'ml-dsa-65:';
+
 export function accountPublicKey(raw: Uint8Array): string {
+  if (raw.length === ML_DSA_65_PUBLIC_KEY_BYTES) {
+    return `${ML_DSA_65_PREFIX}${base58Encode(raw)}`;
+  }
   if (raw.length !== ED25519_PUBLIC_KEY_BYTES) {
     throw new Error('Account public key must be 32 bytes');
   }
@@ -84,14 +90,39 @@ export function accountPublicKey(raw: Uint8Array): string {
 }
 
 export function parseAccountPublicKey(publicKey: string): Uint8Array | null {
-  if (!publicKey.startsWith('ed25519:')) return null;
-  try {
-    return parseEd25519PublicKey(publicKey);
-  } catch {
-    const raw = base64ToBytes(publicKey.slice('ed25519:'.length));
-    if (!raw || raw.length !== ED25519_PUBLIC_KEY_BYTES) return null;
-    return raw;
+  if (publicKey.startsWith('ed25519:')) {
+    try {
+      return parseEd25519PublicKey(publicKey);
+    } catch {
+      const raw = base64ToBytes(publicKey.slice('ed25519:'.length));
+      if (!raw || raw.length !== ED25519_PUBLIC_KEY_BYTES) return null;
+      return raw;
+    }
   }
+  if (
+    publicKey.length > ML_DSA_65_PREFIX.length &&
+    publicKey.slice(0, ML_DSA_65_PREFIX.length).toLowerCase() ===
+      ML_DSA_65_PREFIX
+  ) {
+    try {
+      const raw = base58Decode(publicKey.slice(ML_DSA_65_PREFIX.length));
+      if (raw.length !== ML_DSA_65_PUBLIC_KEY_BYTES) return null;
+      return raw;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** `ed25519:` strings stay as the wallet sent them. ML-DSA prefixes normalize. */
+export function canonicalAccountPublicKey(publicKey: string): string | null {
+  if (publicKey.startsWith('ed25519:')) {
+    return parseAccountPublicKey(publicKey) ? publicKey : null;
+  }
+  const raw = parseAccountPublicKey(publicKey);
+  if (!raw || raw.length !== ML_DSA_65_PUBLIC_KEY_BYTES) return null;
+  return accountPublicKey(raw);
 }
 
 export function buildDmDeviceRecord(input: {
@@ -112,6 +143,10 @@ export function buildDmDeviceRecord(input: {
   if (input.acct.nonce.length !== NEP413_NONCE_BYTES) {
     throw new Error('NEP-413 nonce must be 32 bytes');
   }
+  const accountKey = canonicalAccountPublicKey(input.acct.publicKey);
+  if (!accountKey) {
+    throw new Error('Account public key is not ed25519 or ml-dsa-65');
+  }
   const ed25519B64 = bytesToBase64(input.device.ed25519PublicKey);
   const mlKemB64 = bytesToBase64(input.device.mlKemPublicKey);
   const recipient = dmAcctRecipient(input.network, input.contractId);
@@ -126,7 +161,7 @@ export function buildDmDeviceRecord(input: {
       domain: DM_V1_ACCT_DOMAIN,
       recipient,
       nonce: bytesToBase64(input.acct.nonce),
-      public_key: input.acct.publicKey,
+      public_key: accountKey,
       signature: input.acct.signature,
       account_id: input.accountId,
       ...(input.callbackUrl ? { callback_url: input.callbackUrl } : {}),
@@ -160,6 +195,10 @@ export function buildDmBackupDeviceRecord(input: {
   if (input.acct.nonce.length !== NEP413_NONCE_BYTES) {
     throw new Error('NEP-413 nonce must be 32 bytes');
   }
+  const accountKey = canonicalAccountPublicKey(input.acct.publicKey);
+  if (!accountKey) {
+    throw new Error('Account public key is not ed25519 or ml-dsa-65');
+  }
   const kdf = input.kdf ?? DM_BACKUP_KDF;
   if (!validKdf(kdf)) {
     throw new Error('Backup KDF parameters are invalid');
@@ -178,7 +217,7 @@ export function buildDmBackupDeviceRecord(input: {
       domain: DM_V1_ACCT_DOMAIN,
       recipient,
       nonce: bytesToBase64(input.acct.nonce),
-      public_key: input.acct.publicKey,
+      public_key: accountKey,
       signature: input.acct.signature,
       account_id: input.accountId,
       ...(input.callbackUrl ? { callback_url: input.callbackUrl } : {}),

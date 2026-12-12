@@ -62,6 +62,9 @@ export const SECRETBOX_NONCE_BYTES = 24;
 export const ED25519_PUBLIC_KEY_BYTES = 32;
 export const ED25519_SECRET_KEY_BYTES = 32;
 export const ED25519_SIGNATURE_BYTES = 64;
+/** FIPS 204 ML-DSA-65. NEAR writes the full key as `ml-dsa-65:`. */
+export const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+export const ML_DSA_65_SIGNATURE_BYTES = 3309;
 export const NEP413_NONCE_BYTES = 32;
 
 export const DM_V1_MAX_CIPHERTEXT_BYTES = 64 * 1024;

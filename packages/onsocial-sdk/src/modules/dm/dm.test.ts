@@ -373,8 +373,10 @@ describe('DM v1 crypto', () => {
     expect(src).toMatch(/ml_kem1024/);
     expect(src).toMatch(/xsalsa20poly1305/);
     expect(src).toMatch(/hkdf/);
+    expect(src).toMatch(/ml_dsa65/);
+    expect(src).not.toMatch(/ml_dsa44|ml_dsa87/);
     expect(src).not.toMatch(
-      /\bx25519\b|\bp384\b|\bxwing\b|X-Wing|ml_kem512|ml_kem768|ml_dsa|hybrid\.js/
+      /\bx25519\b|\bp384\b|\bxwing\b|X-Wing|ml_kem512|ml_kem768|hybrid\.js/
     );
   });
 });
