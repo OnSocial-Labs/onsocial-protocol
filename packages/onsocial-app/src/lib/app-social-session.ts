@@ -21,6 +21,12 @@ import { extractNearTransactionHashes } from '@/lib/app-near-rpc';
 import { FULL_SESSION_KEY_ALLOWANCE_YOCTO } from '@/lib/app-session-sponsor';
 import { viewFunctionCallAccessKey } from '@/lib/near-access-key';
 import {
+  accountPrefersWalletDirectSigning,
+  clearWalletDirectSigning,
+  isEd25519FunctionCallKeyRejected,
+  rememberWalletDirectSigning,
+} from '@/lib/wallet-direct-signing';
+import {
   accountNeedsAppSessionSponsor,
   fundAppSessionIfNeeded,
   resolveAppSessionKeyAllowanceYocto,
@@ -413,6 +419,8 @@ export async function renewAppSocialSession(input: {
     return true;
   }
 
+  if (accountPrefersWalletDirectSigning(input.accountId)) return false;
+
   await fundAppSessionIfNeeded(input.accountId);
   const allowanceYocto = await resolveAppSessionKeyAllowanceYocto(
     input.accountId
@@ -420,7 +428,13 @@ export async function renewAppSocialSession(input: {
   const addKeyOptions = appSessionConnectOptions(sessionKey, allowanceYocto);
   if (!addKeyOptions) return false;
 
-  await input.connectWithOptions(addKeyOptions);
+  try {
+    await input.connectWithOptions(addKeyOptions);
+  } catch (error) {
+    if (!isEd25519FunctionCallKeyRejected(error)) throw error;
+    rememberWalletDirectSigning(input.accountId);
+    return false;
+  }
   await completeAppSessionAfterConnect(input.accountId, sessionKey);
   return Boolean(await restoreAppSocialSession(input.accountId));
 }
@@ -430,6 +444,7 @@ export async function grantAppSocialSession(input: {
   accountId: string;
   connectWithOptions: AppSessionConnectFn;
 }): Promise<boolean> {
+  clearWalletDirectSigning(input.accountId);
   if (await restoreAppSocialSession(input.accountId)) {
     clearStoredPendingSessionKey(input.accountId);
     return true;
@@ -533,6 +548,8 @@ export async function bootstrapAppSocialSession(
     return true;
   }
 
+  if (accountPrefersWalletDirectSigning(accountId)) return false;
+
   if (await accountNeedsAppSessionSponsor(accountId)) {
     hooks?.onFunding?.();
     await fundAppSessionIfNeeded(accountId);
@@ -548,7 +565,13 @@ export async function bootstrapAppSocialSession(
   }
 
   hooks?.onWalletPrompt?.();
-  await connectWithOptions(addKeyOptions);
+  try {
+    await connectWithOptions(addKeyOptions);
+  } catch (error) {
+    if (!isEd25519FunctionCallKeyRejected(error)) throw error;
+    rememberWalletDirectSigning(accountId);
+    return false;
+  }
   hooks?.onConfirming?.();
   await completeAppSessionAfterConnect(accountId, pendingSessionKey);
   return Boolean(await restoreAppSocialSession(accountId));

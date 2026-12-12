@@ -66,6 +66,11 @@ import { readE2eWalletAccountId } from '@/lib/e2e-wallet-account';
 import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 import { clearDropHoldHintCookie } from '@/lib/drop-hold-hint';
 import { writeWalletAccountHintCookie } from '@/lib/wallet-account-hint';
+import {
+  accountPrefersWalletDirectSigning,
+  isEd25519FunctionCallKeyRejected,
+  rememberWalletDirectSigning,
+} from '@/lib/wallet-direct-signing';
 
 const WALLET_ACCOUNT_EVENT = 'onsocial:wallet-account';
 
@@ -268,6 +273,7 @@ async function resolveBundledAppConnect(
   forcePicker: boolean
 ) {
   if (forcePicker || !storedHint) return null;
+  if (accountPrefersWalletDirectSigning(storedHint)) return null;
 
   const plan = await resolveAppSessionPlan(storedHint);
   const needsSponsor = plan.sessionReady
@@ -769,31 +775,32 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
    * cancel or timeout. Quiet restore alone would leave them connected with no
    * session key — continue AddKey for that account when the wallet is signed in.
    */
-  const finishSessionAfterSignedInConnect = useCallback(async (): Promise<boolean> => {
-    const connector = connectorRef.current;
-    if (!connector) return false;
-    try {
-      const { wallet: connectedWallet, accounts } =
-        await connector.getConnectedWallet();
-      const nextAccountId = pickRestoredAccountId(
-        accounts,
-        readStoredWalletAccountId()
-      );
-      if (!connectedWallet || !nextAccountId) return false;
-      acceptedWalletRef.current = connectedWallet;
-      setWallet(connectedWallet);
-      setAccountId(nextAccountId);
-      writeStoredWalletAccountId(nextAccountId);
-      if (await restoreAppSocialSession(nextAccountId)) {
-        finishSessionFeedback(true);
+  const finishSessionAfterSignedInConnect =
+    useCallback(async (): Promise<boolean> => {
+      const connector = connectorRef.current;
+      if (!connector) return false;
+      try {
+        const { wallet: connectedWallet, accounts } =
+          await connector.getConnectedWallet();
+        const nextAccountId = pickRestoredAccountId(
+          accounts,
+          readStoredWalletAccountId()
+        );
+        if (!connectedWallet || !nextAccountId) return false;
+        acceptedWalletRef.current = connectedWallet;
+        setWallet(connectedWallet);
+        setAccountId(nextAccountId);
+        writeStoredWalletAccountId(nextAccountId);
+        if (await restoreAppSocialSession(nextAccountId)) {
+          finishSessionFeedback(true);
+          return true;
+        }
+        await ensureSocialSession(nextAccountId);
         return true;
+      } catch {
+        return false;
       }
-      await ensureSocialSession(nextAccountId);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [ensureSocialSession, finishSessionFeedback]);
+    }, [ensureSocialSession, finishSessionFeedback]);
 
   const connect = useCallback(async () => {
     const resolvedAccountId = resolvedAccountIdRef.current;
@@ -861,7 +868,24 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
 
         await ensureSocialSession(nextAccountId);
       } catch (error) {
-        if (error instanceof WalletPickerTimeoutError) {
+        let caught = error;
+        if (bundled && storedHint && isEd25519FunctionCallKeyRejected(caught)) {
+          rememberWalletDirectSigning(storedHint);
+          try {
+            const { wallet: connectedWallet, accountId: nextAccountId } =
+              await openPicker(storedHint, {});
+            acceptedWalletRef.current = connectedWallet;
+            setWallet(connectedWallet);
+            setAccountId(nextAccountId);
+            writeStoredWalletAccountId(nextAccountId);
+            setHasSocialSession(false);
+            clearSessionFeedback();
+            return;
+          } catch (retryError) {
+            caught = retryError;
+          }
+        }
+        if (caught instanceof WalletPickerTimeoutError) {
           const continued = await finishSessionAfterSignedInConnect();
           if (!continued) {
             setSessionFeedback(
@@ -870,37 +894,37 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
           }
           return;
         }
-        if (error instanceof WalletConnectedReviewError) {
+        if (caught instanceof WalletConnectedReviewError) {
           clearSessionFeedback();
           return;
         }
         if (bundled) {
-          if (isWalletUserCancellation(error)) {
+          if (isWalletUserCancellation(caught)) {
             setSessionFeedback(
               sessionRecoverFeedback('info', txToastSession.canceled)
             );
           } else if (
             !(
-              error instanceof Error &&
-              error.message.startsWith('Select a wallet account')
+              caught instanceof Error &&
+              caught.message.startsWith('Select a wallet account')
             )
           ) {
-            console.warn('OnSocial session bootstrap failed', error);
+            console.warn('OnSocial session bootstrap failed', caught);
             setSessionFeedback(
               sessionRecoverFeedback('error', txToastSession.failed)
             );
           } else {
             clearSessionFeedback();
           }
-        } else if (isWalletUserCancellation(error)) {
+        } else if (isWalletUserCancellation(caught)) {
           clearSessionFeedback();
         }
-        if (isWalletUserCancellation(error)) {
+        if (isWalletUserCancellation(caught)) {
           // Create approve + dismiss: wallet signed in, connect rejected — open AddKey.
           await finishSessionAfterSignedInConnect();
           return;
         }
-        throw error;
+        throw caught;
       } finally {
         if (bundled) setIsBootstrappingSession(false);
       }

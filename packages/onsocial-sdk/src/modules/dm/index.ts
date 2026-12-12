@@ -105,6 +105,7 @@ export {
   DM_BACKUP_KDF,
   dmDeviceStorageBytes,
   fullAccessExecuteDelegateAvailable,
+  canonicalAccountPublicKey,
   parseAccountPublicKey,
   verifyDmDeviceRecord,
   type DmAcctSig,

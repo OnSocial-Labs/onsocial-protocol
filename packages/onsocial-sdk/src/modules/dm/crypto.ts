@@ -2,13 +2,15 @@
 // Message bodies use XSalsa20-Poly1305 secretbox.
 // Wrap keys are HKDF-SHA-256 over a standalone ML-KEM-1024 shared secret.
 // Device identity and per-message signatures are Ed25519.
-// Account binding is a wallet NEP-413 signature. ML-DSA is not used.
+// Account binding is a wallet NEP-413 signature (ed25519 or ml-dsa-65).
+// The device record's mldsa field stays null.
 
 import { xsalsa20poly1305 } from '@noble/ciphers/salsa';
 import { ed25519 } from '@noble/curves/ed25519';
 import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha2';
 import { randomBytes, utf8ToBytes } from '@noble/hashes/utils';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 import { concatBytes } from './bytes.js';
 import {
@@ -16,6 +18,8 @@ import {
   ED25519_PUBLIC_KEY_BYTES,
   ED25519_SECRET_KEY_BYTES,
   ED25519_SIGNATURE_BYTES,
+  ML_DSA_65_PUBLIC_KEY_BYTES,
+  ML_DSA_65_SIGNATURE_BYTES,
   ML_KEM_1024_CIPHERTEXT_BYTES,
   ML_KEM_1024_PUBLIC_KEY_BYTES,
   ML_KEM_1024_SHARED_SECRET_BYTES,
@@ -235,16 +239,25 @@ export function verifyNep413(input: {
   callbackUrl?: string | null;
 }): boolean {
   try {
-    return verifyEd25519(
-      input.signature,
-      nep413Hash(
-        input.message,
-        input.nonce,
-        input.recipient,
-        input.callbackUrl
-      ),
-      input.publicKey
+    const hash = nep413Hash(
+      input.message,
+      input.nonce,
+      input.recipient,
+      input.callbackUrl
     );
+    if (
+      input.publicKey.length === ED25519_PUBLIC_KEY_BYTES &&
+      input.signature.length === ED25519_SIGNATURE_BYTES
+    ) {
+      return verifyEd25519(input.signature, hash, input.publicKey);
+    }
+    if (
+      input.publicKey.length === ML_DSA_65_PUBLIC_KEY_BYTES &&
+      input.signature.length === ML_DSA_65_SIGNATURE_BYTES
+    ) {
+      return ml_dsa65.verify(input.signature, hash, input.publicKey);
+    }
+    return false;
   } catch {
     return false;
   }

@@ -407,6 +407,9 @@ importers:
       '@lighthouse-web3/sdk':
         specifier: ^0.4.4
         version: 0.4.4(bufferutil@4.0.9)(utf-8-validate@5.0.10)
+      '@noble/post-quantum':
+        specifier: 0.7.1
+        version: 0.7.1
       '@onsocial/rpc':
         specifier: workspace:*
         version: link:../onsocial-rpc

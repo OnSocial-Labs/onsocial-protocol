@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { createHash } from 'crypto';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import nacl from 'tweetnacl';
 import tweetnacl_util from 'tweetnacl-util';
 
@@ -315,6 +316,205 @@ describe('Challenge-based auth', () => {
       publicKeyBase64
     );
     expect(result.valid).toBe(true);
+  });
+});
+
+const BASE58_ALPHABET =
+  '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+function base58Encode(bytes: Uint8Array): string {
+  const digits = [0];
+  for (const byte of bytes) {
+    let carry = byte;
+    for (let j = 0; j < digits.length; j++) {
+      carry += digits[j] << 8;
+      digits[j] = carry % 58;
+      carry = (carry / 58) | 0;
+    }
+    while (carry > 0) {
+      digits.push(carry % 58);
+      carry = (carry / 58) | 0;
+    }
+  }
+  let str = '';
+  for (const byte of bytes) {
+    if (byte !== 0) break;
+    str += '1';
+  }
+  for (let i = digits.length - 1; i >= 0; i--) {
+    str += BASE58_ALPHABET[digits[i]];
+  }
+  return str;
+}
+
+describe('ML-DSA-65 auth', () => {
+  const accountId = 'alice.testnet';
+  let secretKey: Uint8Array;
+  let publicKey: string;
+  let handle: string;
+
+  beforeAll(() => {
+    const key = ml_dsa65.keygen();
+    secretKey = key.secretKey;
+    publicKey = `ml-dsa-65:${base58Encode(key.publicKey)}`;
+    const digest = createHash('sha3-256')
+      .update('near:ml-dsa-65-pubkey-hash:v1')
+      .update(key.publicKey)
+      .digest();
+    handle = `ml-dsa-65-hash:${base58Encode(new Uint8Array(digest))}`;
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function signMlDsa(challenge: {
+    message: string;
+    recipient: string;
+    nonce: string;
+  }): string {
+    const nonceBytes = Uint8Array.from(atob(challenge.nonce), (c) =>
+      c.charCodeAt(0)
+    );
+    const hash = serializeAndHash(
+      challenge.message,
+      nonceBytes,
+      challenge.recipient
+    );
+    return Buffer.from(ml_dsa65.sign(hash, secretKey)).toString('base64');
+  }
+
+  it('keeps ed25519 verification on the existing path', async () => {
+    const keyPair = nacl.sign.keyPair();
+    const edKey = `ed25519:${encodeBase64(keyPair.publicKey)}`;
+    vi.mocked(rpcQuery).mockResolvedValue({
+      keys: [{ public_key: edKey }],
+    });
+    const challenge = createAuthChallenge(accountId);
+    const signature = signChallenge(challenge, keyPair.secretKey);
+    const result = await verifyNearSignature(
+      accountId,
+      challenge.message,
+      signature,
+      edKey
+    );
+    expect(result.valid).toBe(true);
+    expect(vi.mocked(rpcQuery).mock.calls[0]?.[0]).toMatchObject({
+      request_type: 'view_access_key_list',
+    });
+  });
+
+  it('accepts a valid ml-dsa-65 signature matched by hash', async () => {
+    vi.mocked(rpcQuery).mockResolvedValue({
+      keys: [{ public_key: handle }],
+    });
+    const challenge = createAuthChallenge(accountId);
+    const result = await verifyNearSignature(
+      accountId,
+      challenge.message,
+      signMlDsa(challenge),
+      `ML-DSA-65:${publicKey.slice('ml-dsa-65:'.length)}`
+    );
+    expect(result.valid).toBe(true);
+  });
+
+  it('accepts a valid ml-dsa-65 signature matched by view_access_key', async () => {
+    vi.mocked(rpcQuery).mockImplementation(async (params) => {
+      const request = params as { request_type?: string };
+      if (request.request_type === 'view_access_key') {
+        return { permission: 'FullAccess', nonce: 1 };
+      }
+      return { keys: [] };
+    });
+    const challenge = createAuthChallenge(accountId);
+    const result = await verifyNearSignature(
+      accountId,
+      challenge.message,
+      signMlDsa(challenge),
+      publicKey
+    );
+    expect(result.valid).toBe(true);
+  });
+
+  it('rejects a tampered message', async () => {
+    const challenge = createAuthChallenge(accountId);
+    const result = await verifyNearSignature(
+      accountId,
+      `${challenge.message}\nextra`,
+      signMlDsa(challenge),
+      publicKey
+    );
+    expect(result.valid).toBe(false);
+    expect(result.error).toBe('Message does not match challenge');
+  });
+
+  it('rejects a signature from a different ml-dsa-65 key', async () => {
+    vi.mocked(rpcQuery).mockResolvedValue({
+      keys: [{ public_key: handle }],
+    });
+    const challenge = createAuthChallenge(accountId);
+    const other = ml_dsa65.keygen();
+    const nonceBytes = Uint8Array.from(atob(challenge.nonce), (c) =>
+      c.charCodeAt(0)
+    );
+    const hash = serializeAndHash(
+      challenge.message,
+      nonceBytes,
+      challenge.recipient
+    );
+    const signature = Buffer.from(
+      ml_dsa65.sign(hash, other.secretKey)
+    ).toString('base64');
+    const result = await verifyNearSignature(
+      accountId,
+      challenge.message,
+      signature,
+      publicKey
+    );
+    expect(result.valid).toBe(false);
+    expect(result.error).toBe('Invalid signature');
+  });
+
+  it('rejects a missing on-chain key from HTTP 200 result.error', async () => {
+    vi.mocked(rpcQuery).mockImplementation(async (params) => {
+      const request = params as { request_type?: string; public_key?: string };
+      if (request.request_type === 'view_access_key') {
+        return {
+          error: `access key ${request.public_key} does not exist while viewing`,
+        };
+      }
+      return { keys: [{ public_key: 'ed25519:not-the-key' }] };
+    });
+    const challenge = createAuthChallenge(accountId);
+    const result = await verifyNearSignature(
+      accountId,
+      challenge.message,
+      signMlDsa(challenge),
+      publicKey
+    );
+    expect(result.valid).toBe(false);
+    expect(result.error).toBe('Public key does not belong to account');
+  });
+
+  it('rejects an unknown prefix and a short ml-dsa-65 key', async () => {
+    const challenge = createAuthChallenge(accountId);
+    const prefix = await verifyNearSignature(
+      accountId,
+      challenge.message,
+      encodeBase64(new Uint8Array(64)),
+      'ml-dsa-44:abcd'
+    );
+    expect(prefix.valid).toBe(false);
+    expect(prefix.error).toBe('Invalid public key format');
+
+    const length = await verifyNearSignature(
+      accountId,
+      challenge.message,
+      encodeBase64(new Uint8Array(64)),
+      'ml-dsa-65:111'
+    );
+    expect(length.valid).toBe(false);
+    expect(length.error).toBe('Invalid public key format');
   });
 });
 

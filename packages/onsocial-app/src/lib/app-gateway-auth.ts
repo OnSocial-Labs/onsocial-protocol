@@ -2,6 +2,7 @@
 
 import type { NearWalletBase } from '@hot-labs/near-connect';
 import type { Session } from '@onsocial/sdk/advanced';
+import { noteSignedAccountPublicKey } from '@/lib/account-key-posture';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { BROWSER_GATEWAY_PROXY } from '@/lib/app-gateway-url';
 import {
@@ -197,6 +198,7 @@ async function loginWithWallet(
     nonce: base64ToBytes(challenge.nonce),
   });
 
+  noteSignedAccountPublicKey(accountId, signed.publicKey);
   return exchangeLogin({
     accountId: signed.accountId,
     message: challenge.message,

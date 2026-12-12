@@ -31,6 +31,44 @@ export function base64ToBytes(value: string): Uint8Array | null {
   }
 }
 
+const BASE58_ALPHABET =
+  '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const BASE58_MAP = (() => {
+  const map = new Int8Array(128).fill(-1);
+  for (let i = 0; i < BASE58_ALPHABET.length; i++) {
+    map[BASE58_ALPHABET.charCodeAt(i)] = i;
+  }
+  return map;
+})();
+
+/** Strict base58. Used for `ml-dsa-65:` account keys (1952 bytes). */
+export function base58Decode(value: string): Uint8Array {
+  if (value.length === 0) return new Uint8Array(0);
+  let zeros = 0;
+  while (zeros < value.length && value[zeros] === '1') zeros++;
+  const size = Math.ceil((value.length * 733) / 1000) + 1;
+  const b256 = new Uint8Array(size);
+  let length = 0;
+  for (let i = zeros; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    let carry = code < 128 ? BASE58_MAP[code] : -1;
+    if (carry < 0) throw new Error('Invalid base58 character');
+    let j = 0;
+    for (let k = size - 1; (carry !== 0 || j < length) && k >= 0; k--, j++) {
+      carry += 58 * b256[k];
+      b256[k] = carry & 0xff;
+      carry >>= 8;
+    }
+    if (carry !== 0) throw new Error('base58 overflow');
+    length = j;
+  }
+  let start = size - length;
+  while (start < size && b256[start] === 0) start++;
+  const out = new Uint8Array(zeros + (size - start));
+  out.set(b256.subarray(start), zeros);
+  return out;
+}
+
 export function utf8ToBytes(value: string): Uint8Array {
   return new TextEncoder().encode(value);
 }

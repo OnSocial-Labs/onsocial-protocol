@@ -72,8 +72,8 @@ authRouter.post('/challenge', (req: Request, res: Response) => {
  * Body: {
  *   accountId: string,
  *   message: string,      // the challenge message (signed by wallet)
- *   signature: string,    // base64 encoded ed25519 signature
- *   publicKey: string,    // ed25519:<base64 or base58>
+ *   signature: string,    // base64 signature (ed25519 or ml-dsa-65)
+ *   publicKey: string,    // ed25519: or ml-dsa-65:
  * }
  */
 authRouter.post('/login', async (req: Request, res: Response) => {
