@@ -359,15 +359,14 @@ describe('DM message contrast', () => {
   });
 
   it('keeps bubble, backup, and word-list ink on --fg-rgb', () => {
-    expect(css).not.toMatch(/var\(--fg\)(?![\w-])/);
     for (const selector of [
       '.messages-bubble',
       '.messages-backup-title',
       '.messages-word-list',
     ]) {
-      expect(ruleDecls(selector).color ?? '').toMatch(
-        /rgb\(\s*var\(--fg-rgb\)\s*\/\s*0\.96\s*\)/
-      );
+      const color = ruleDecls(selector).color ?? '';
+      expect(color).toMatch(/rgb\(\s*var\(--fg-rgb\)\s*\/\s*0\.96\s*\)/);
+      expect(color).not.toMatch(/var\(--fg\)(?![\w-])/);
     }
   });
 
@@ -465,7 +464,8 @@ describe('DM message contrast', () => {
     );
     for (const name of [
       '.messages-composer .glass-sheet-icon-action:focus-visible',
-      '.messages-composer .os-sheet-actions.os-sheet-actions--borderless .os-sheet-action:focus-visible',
+      '.messages-composer .messages-composer-send:focus-visible',
+      '.messages-composer .os-media-dismiss:focus-visible',
       '.messages-composer textarea.messages-composer-input:focus-visible',
       '.messages-devices .os-surface-row:focus-visible',
       '.messages-devices .os-sheet-actions.os-sheet-actions--borderless .os-sheet-action:focus-visible',
@@ -484,6 +484,25 @@ describe('DM message contrast', () => {
     ]) {
       expect(selectors).toContain(name);
     }
+    const composerRing = rules.find((rule) =>
+      rule.selectors.some(
+        (selector) =>
+          selector.includes('.messages-composer') &&
+          selector.includes(':focus-visible')
+      )
+    );
+    expect(composerRing?.body ?? '').toContain(
+      'var(--os-surface-emphasis, var(--fg))'
+    );
+    expect(composerRing?.body ?? '').not.toContain('protocol-blue-ink');
+    expect(composerRing?.body ?? '').toMatch(/outline-offset:\s*2px/);
+    const armed = ruleDecls('.messages-composer-send:not(:disabled)');
+    expect(armed.background).toBe('rgb(var(--fg-rgb))');
+    expect(armed.color).toBe('var(--bg)');
+    expect(ruleDecls('.messages-composer-send')['min-width'] ?? '').toContain(
+      'var(--os-control-primary'
+    );
+    expect(ruleDecls('.messages-composer-send')['border-radius']).toBe('999px');
     for (const preset of presets) {
       for (const mode of ['light', 'dark'] as const) {
         const page = moodBackground(preset.id, mode);

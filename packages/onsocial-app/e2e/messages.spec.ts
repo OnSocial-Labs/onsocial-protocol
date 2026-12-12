@@ -226,6 +226,7 @@ async function stillThemes(page: Page, name: string) {
         width,
         height: width === 390 ? 844 : 900,
       });
+      await settle(page);
       await page.screenshot({
         path: `${dir}/${name}-${theme}-${width}.png`,
         animations: 'disabled',
@@ -241,10 +242,12 @@ async function stillThemes(page: Page, name: string) {
 
 async function settle(page: Page) {
   await page.evaluate(async () => {
+    const pending = document.getAnimations().filter((animation) => {
+      const iterations = animation.effect?.getComputedTiming().iterations;
+      return iterations !== Infinity;
+    });
     await Promise.all(
-      document
-        .getAnimations()
-        .map((animation) => animation.finished.catch(() => undefined))
+      pending.map((animation) => animation.finished.catch(() => undefined))
     );
   });
 }
@@ -494,9 +497,19 @@ test.describe('DM v1 messages and devices', () => {
       mimeType: 'image/png',
       buffer: Buffer.from(PNG),
     });
-    await expect(page.getByText('still.png')).toBeVisible();
+    const preview = page.getByRole('img', { name: 'still.png' });
+    await expect(preview).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Remove attachment' })
+    ).toBeVisible();
     const send = page.getByRole('button', { name: 'Send' });
     await expect(send).toBeEnabled();
+    const sendBox = await send.boundingBox();
+    expect(sendBox).not.toBeNull();
+    expect(sendBox!.width).toBeGreaterThanOrEqual(40);
+    expect(sendBox!.height).toBeGreaterThanOrEqual(40);
+    await page.locator('.messages-composer').scrollIntoViewIfNeeded();
+    await stillThemes(page, 'thread-composer-attachment');
     await send.evaluate((button: HTMLButtonElement) => button.click());
     await expect(page.getByText('On my way.')).toBeVisible();
     await expect(page.locator('.messages-bubble.is-mine')).toBeVisible();
@@ -816,7 +829,10 @@ test.describe('DM v1 messages and devices', () => {
       )
     ).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await expect(sheet.locator('.messages-composer--sheet')).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: 'Message' })).toBeVisible();
     await still(page, 'compose-sheet-no-device');
+    await stillThemes(page, 'profile-compose-sheet');
   });
 
   test('searches people, shows unread, retries a failed send, and explains DM v1', async ({

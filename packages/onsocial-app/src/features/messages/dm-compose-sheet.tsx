@@ -351,6 +351,7 @@ export function DmComposeSheet({
             <div className="messages-compose-footer">
               <DmComposer
                 key={formKey}
+                variant="sheet"
                 pending={sending}
                 error={sendError}
                 sendBlockedReason={

@@ -941,6 +941,7 @@ export function MessagesPanel({
         actions={<MessagesPrivateInfoTrigger />}
         footer={
           <DmComposer
+            variant="thread"
             pending={false}
             error={null}
             sendBlockedReason={
