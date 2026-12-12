@@ -465,7 +465,7 @@ describe('DM message contrast', () => {
     for (const name of [
       '.messages-composer .glass-sheet-icon-action:focus-visible',
       '.messages-composer .messages-composer-send:focus-visible',
-      '.messages-composer .os-media-dismiss:focus-visible',
+      '.messages-composer-block .os-media-dismiss:focus-visible',
       '.messages-composer textarea.messages-composer-input:focus-visible',
       '.messages-devices .os-surface-row:focus-visible',
       '.messages-devices .os-sheet-actions.os-sheet-actions--borderless .os-sheet-action:focus-visible',
@@ -536,6 +536,7 @@ describe('DM message contrast', () => {
     );
     expect(bubbleFocus?.body ?? '').toMatch(/scroll-margin-bottom\s*:/);
     expect(bubbleFocus?.body ?? '').toContain('var(--portfolio-dock-clearance');
+    expect(bubbleFocus?.body ?? '').toContain('var(--messages-composer-height');
     expect(bubbleFocus?.body ?? '').toContain('var(--os-screen-footer-band');
   });
 
@@ -550,8 +551,13 @@ describe('DM message contrast', () => {
     expect(block['border-top'] ?? '').toContain('rgb(var(--fg-rgb)');
     const threadPad = ruleDecls('.messages-thread')['padding-bottom'] ?? '';
     expect(threadPad).toContain('var(--portfolio-dock-clearance');
+    expect(threadPad).toContain('var(--messages-composer-height');
     expect(threadPad).toContain('var(--os-screen-footer-band');
     expect(ruleDecls('.messages-composer')['box-sizing']).toBe('border-box');
+    expect(ruleDecls('.messages-attach-preview')['padding-inline']).toBe(
+      'var(--os-gutter)'
+    );
+    expect(ruleDecls('.messages-composer-block').gap).toBe('var(--os-gutter)');
   });
 
   it('gives the thread subject a 24px target', () => {

@@ -465,7 +465,29 @@ test.describe('DM v1 messages and devices', () => {
     ).toBeVisible();
     await still(page, 'inbox-empty');
 
+    const earlier = Array.from({ length: 10 }, (_, index) => {
+      const sealed = sealDmMessage({
+        id: (index + 4).toString(16).padStart(2, '0').repeat(16),
+        sender: bob,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        recipientDevices: [
+          {
+            accountId: ALICE,
+            deviceId: alice.id,
+            ed25519PublicKey: alice.ed25519PublicKey,
+            mlKemPublicKey: alice.mlKemPublicKey,
+          },
+        ],
+        plaintext: `Earlier note ${index + 1}.`,
+      });
+      return mailbox(
+        sealed,
+        `2026-06-01T11:${String(index).padStart(2, '0')}:00.000Z`
+      );
+    });
     messages = [
+      ...earlier,
       mailbox(text, '2026-06-01T12:00:00.000Z'),
       mailbox(mediaText, '2026-06-01T12:01:00.000Z'),
     ];
@@ -491,7 +513,9 @@ test.describe('DM v1 messages and devices', () => {
     ).toBeVisible();
     await still(page, 'thread-text-media');
 
-    await page.getByRole('textbox', { name: 'Message' }).fill('On my way.');
+    await page
+      .getByRole('textbox', { name: 'Message' })
+      .fill('Line 1\nLine 2\nLine 3\nLine 4');
     await page.locator('input[type="file"]').setInputFiles({
       name: 'still.png',
       mimeType: 'image/png',
@@ -502,23 +526,54 @@ test.describe('DM v1 messages and devices', () => {
     await expect(
       page.getByRole('button', { name: 'Remove attachment' })
     ).toBeVisible();
+    const clearance = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>(
+        '.os-app-screen-body'
+      );
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      const bubble = document.querySelector<HTMLElement>(
+        '.messages-thread > li:last-child .messages-bubble'
+      );
+      const composer = document.querySelector<HTMLElement>(
+        '.messages-composer-block'
+      );
+      const screen = document.querySelector<HTMLElement>('.os-app-screen');
+      const bubbleRect = bubble?.getBoundingClientRect();
+      const composerRect = composer?.getBoundingClientRect();
+      return {
+        composerHeight:
+          screen?.style.getPropertyValue('--messages-composer-height') ?? '',
+        bubbleBottom: bubbleRect?.bottom ?? null,
+        composerTop: composerRect?.top ?? null,
+      };
+    });
+    expect(clearance.composerHeight.endsWith('px')).toBe(true);
+    expect(Number.parseFloat(clearance.composerHeight)).toBeGreaterThan(88);
+    expect(clearance.bubbleBottom).not.toBeNull();
+    expect(clearance.composerTop).not.toBeNull();
+    expect(clearance.bubbleBottom!).toBeLessThanOrEqual(
+      clearance.composerTop! + 1
+    );
+    await page.locator('.messages-composer').scrollIntoViewIfNeeded();
+    await stillThemes(page, 'thread-composer-attachment');
+    await page.getByRole('textbox', { name: 'Message' }).fill('On my way.');
     const send = page.getByRole('button', { name: 'Send' });
     await expect(send).toBeEnabled();
     const sendBox = await send.boundingBox();
     expect(sendBox).not.toBeNull();
     expect(sendBox!.width).toBeGreaterThanOrEqual(40);
     expect(sendBox!.height).toBeGreaterThanOrEqual(40);
-    await page.locator('.messages-composer').scrollIntoViewIfNeeded();
-    await stillThemes(page, 'thread-composer-attachment');
     await send.evaluate((button: HTMLButtonElement) => button.click());
     await expect(page.getByText('On my way.')).toBeVisible();
     await expect(page.locator('.messages-bubble.is-mine')).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Download photo' })
     ).toHaveCount(2);
-    expect(
-      mediaPosts.some((url) => url.includes('/developer/dm/v1/media'))
-    ).toBe(true);
+    await expect
+      .poll(() =>
+        mediaPosts.some((url) => url.includes('/developer/dm/v1/media'))
+      )
+      .toBe(true);
 
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).not.toHaveURL(/thread=/);

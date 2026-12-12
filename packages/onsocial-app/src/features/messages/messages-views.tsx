@@ -138,6 +138,31 @@ export function DmInbox({
   );
 }
 
+/** Thread list clearance tracks the absolute composer footer as it grows. */
+export function DmThreadClearance() {
+  const anchorRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const screen = anchor?.closest<HTMLElement>('.os-app-screen');
+    const footer = screen?.querySelector<HTMLElement>('.os-app-screen-footer');
+    if (!screen || !footer) return;
+    const sync = () => {
+      const height = Math.ceil(footer.getBoundingClientRect().height);
+      screen.style.setProperty('--messages-composer-height', `${height}px`);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(footer);
+    return () => {
+      observer.disconnect();
+      screen.style.removeProperty('--messages-composer-height');
+    };
+  }, []);
+
+  return <div ref={anchorRef} hidden />;
+}
+
 export function DmThreadTimeline({
   rows,
   peerLabel,
@@ -552,6 +577,14 @@ export function DmComposer({
 
   return (
     <div className="messages-composer-block">
+      {file ? (
+        <DmComposerAttachment
+          file={file}
+          previewUrl={previewUrl}
+          disabled={busy}
+          onRemove={clearAttachment}
+        />
+      ) : null}
       <form
         className={`messages-composer messages-composer--${variant}`}
         aria-label="Message"
@@ -590,14 +623,6 @@ export function DmComposer({
               }
             }}
           />
-          {file ? (
-            <DmComposerAttachment
-              file={file}
-              previewUrl={previewUrl}
-              disabled={busy}
-              onRemove={clearAttachment}
-            />
-          ) : null}
         </OsField>
         <OsIconAction
           ariaLabel="Attach photo or video"

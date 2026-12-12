@@ -457,6 +457,16 @@ describe('DM inbox, thread, and devices', () => {
       const img = screen.getByRole('img', { name: 'still.png' });
       expect(img.getAttribute('src')).toBe(created[0]);
       expect(input.value).toBe('');
+      const preview = img.closest('.messages-attach-preview');
+      const row = document.querySelector('.messages-composer');
+      expect(
+        preview?.parentElement?.classList.contains('messages-composer-block')
+      ).toBe(true);
+      expect(row?.contains(preview)).toBe(false);
+      expect(
+        preview?.compareDocumentPosition(row as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
       fireEvent.click(
         screen.getByRole('button', { name: 'Remove attachment' })
       );
