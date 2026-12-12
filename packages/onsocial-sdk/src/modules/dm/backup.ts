@@ -101,6 +101,35 @@ export interface DmHistoryGrant {
   recipientAccountId?: string | null;
   conversationId?: string | null;
   messageCreatedAt?: string | null;
+  /** Original envelope author. Not the device that posted the grant. */
+  messageSenderAccountId?: string | null;
+  messageSenderDeviceId?: string | null;
+  messageSignature?: string | null;
+  messageWrapHashes?: string[] | null;
+  /** How many grants the sender will post for this transfer. */
+  totalGrants?: number | null;
+}
+
+export interface HistoryGrantInput {
+  accountId: string;
+  senderDeviceId: string;
+  targetDeviceId: string;
+  messageId: string;
+  token: string | null;
+  exp: number;
+  kemCiphertext: string;
+  wrappedKey: string;
+  wrapNonce: string;
+  ciphertext?: string | null;
+  messageNonce?: string | null;
+  recipientAccountId?: string | null;
+  conversationId?: string | null;
+  messageCreatedAt?: string | null;
+  messageSenderAccountId?: string | null;
+  messageSenderDeviceId?: string | null;
+  messageSignature?: string | null;
+  messageWrapHashes?: readonly string[] | null;
+  totalGrants?: number | null;
 }
 
 export function normalizeRecoveryPhrase(phrase: string): string {
@@ -478,24 +507,19 @@ export function verifyQrTransferTarget(
   return { ok: true };
 }
 
-export function canonicalHistoryGrantBytes(input: {
-  accountId: string;
-  senderDeviceId: string;
-  targetDeviceId: string;
-  messageId: string;
-  token: string | null;
-  exp: number;
-  kemCiphertext: string;
-  wrappedKey: string;
-  wrapNonce: string;
-  ciphertext?: string | null;
-  messageNonce?: string | null;
-  recipientAccountId?: string | null;
-  conversationId?: string | null;
-  messageCreatedAt?: string | null;
-}): Uint8Array {
+export function canonicalHistoryGrantBytes(
+  input: HistoryGrantInput
+): Uint8Array {
+  return canonicalHistoryGrantMessage(input);
+}
+
+/** Signed bytes for one history grant, including the original envelope author. */
+export function canonicalHistoryGrantMessage(
+  input: HistoryGrantInput
+): Uint8Array {
   const field = (value: string | null | undefined) =>
     value && value.length > 0 ? value : '-';
+  const wraps = [...(input.messageWrapHashes ?? [])].sort().join(',');
   return textBytes(
     [
       DM_V1_HISTORY_GRANT_DOMAIN,
@@ -514,6 +538,11 @@ export function canonicalHistoryGrantBytes(input: {
       `recipient:${field(input.recipientAccountId)}`,
       `conversation:${field(input.conversationId)}`,
       `created:${field(input.messageCreatedAt)}`,
+      `message_sender:${field(input.messageSenderAccountId)}`,
+      `message_sender_device:${field(input.messageSenderDeviceId)}`,
+      `message_signature:${field(input.messageSignature)}`,
+      `message_wraps:${wraps || '-'}`,
+      `total:${input.totalGrants && input.totalGrants > 0 ? input.totalGrants : '-'}`,
     ].join('\n') + '\n'
   );
 }
@@ -532,6 +561,11 @@ export function sealHistoryGrant(input: {
   recipientAccountId?: string | null;
   conversationId?: string | null;
   messageCreatedAt?: string | null;
+  messageSenderAccountId?: string | null;
+  messageSenderDeviceId?: string | null;
+  messageSignature?: string | null;
+  messageWrapHashes?: readonly string[] | null;
+  totalGrants?: number | null;
 }): DmHistoryGrant {
   if (input.messageKey.length !== SECRETBOX_KEY_BYTES) {
     throw new DmBackupError('MALFORMED', 'Message key must be 32 bytes');
@@ -562,6 +596,11 @@ export function sealHistoryGrant(input: {
       recipientAccountId: input.recipientAccountId,
       conversationId: input.conversationId,
       messageCreatedAt: input.messageCreatedAt,
+      messageSenderAccountId: input.messageSenderAccountId,
+      messageSenderDeviceId: input.messageSenderDeviceId,
+      messageSignature: input.messageSignature,
+      messageWrapHashes: input.messageWrapHashes,
+      totalGrants: input.totalGrants,
     }),
     input.sender.ed25519SecretKey
   );
@@ -584,6 +623,13 @@ export function sealHistoryGrant(input: {
     recipientAccountId: input.recipientAccountId ?? null,
     conversationId: input.conversationId ?? null,
     messageCreatedAt: input.messageCreatedAt ?? null,
+    messageSenderAccountId: input.messageSenderAccountId ?? null,
+    messageSenderDeviceId: input.messageSenderDeviceId ?? null,
+    messageSignature: input.messageSignature ?? null,
+    messageWrapHashes: input.messageWrapHashes
+      ? [...input.messageWrapHashes]
+      : null,
+    totalGrants: input.totalGrants ?? null,
   };
 }
 
@@ -618,6 +664,11 @@ export function historyGrantForMessage(input: {
   recipientAccountId?: string | null;
   conversationId?: string | null;
   messageCreatedAt?: string | null;
+  messageSenderAccountId?: string | null;
+  messageSenderDeviceId?: string | null;
+  messageSignature?: string | null;
+  messageWrapHashes?: readonly string[] | null;
+  totalGrants?: number | null;
 }): DmHistoryGrant {
   return sealHistoryGrant({
     sender: input.sender,
@@ -632,6 +683,11 @@ export function historyGrantForMessage(input: {
     recipientAccountId: input.recipientAccountId,
     conversationId: input.conversationId,
     messageCreatedAt: input.messageCreatedAt,
+    messageSenderAccountId: input.messageSenderAccountId,
+    messageSenderDeviceId: input.messageSenderDeviceId,
+    messageSignature: input.messageSignature,
+    messageWrapHashes: input.messageWrapHashes,
+    totalGrants: input.totalGrants,
   });
 }
 

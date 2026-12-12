@@ -8,6 +8,7 @@ import {
   backupDeviceFromPhrase,
   base64ToBytes,
   createQrLinkPayload,
+  decodeHex,
   dmDeviceFingerprint,
   encodeQrLink,
   generateRecoveryPhrase,
@@ -47,10 +48,12 @@ import {
   importBackupMailbox,
   setRestoreNotice,
   writeRestoredHistory,
+  type RestoredHistoryItem,
 } from '@/features/messages/dm-history-store';
 import {
   eachMailboxPage,
   ingestQrGrants,
+  recordQrIntake,
 } from '@/features/messages/dm-qr-transfer';
 import {
   passkeyPrfAvailable,
@@ -66,8 +69,13 @@ type QrSession = { code: string; imageUrl: string; exp: number; token: string };
 function useQrIntake(setStatus: (status: string) => void) {
   const getDmClient = useDmGatewayClient();
   const timer = useRef<number | null>(null);
+  const inFlight = useRef(false);
+  const seen = useRef(new Set<string>());
+  const total = useRef<number | null>(null);
+  const generation = useRef(0);
 
   const stopIntake = () => {
+    generation.current += 1;
     if (timer.current != null) {
       window.clearInterval(timer.current);
       timer.current = null;
@@ -76,59 +84,116 @@ function useQrIntake(setStatus: (status: string) => void) {
 
   const startIntake = (session: QrSession) => {
     stopIntake();
+    const gen = ++generation.current;
+    seen.current = new Set();
+    total.current = null;
     const run = async () => {
+      if (generation.current !== gen || inFlight.current) return;
       if (Date.now() >= session.exp) {
-        setStatus('This code expired.');
+        const progress = recordQrIntake(seen.current, [], total.current, true);
+        setStatus(
+          progress.count > 0
+            ? `Saved ${progress.count} messages.`
+            : 'This code expired.'
+        );
         stopIntake();
         return;
       }
+      inFlight.current = true;
       try {
         const { client, accountId } = await getDmClient(false);
+        if (generation.current !== gen) return;
         const local = await readDmDevice(accountId);
-        if (!local) return;
+        if (!local || generation.current !== gen) return;
         const page = await client.dm.listHistoryGrants({
           accountId,
           device: local,
           token: session.token,
         });
+        if (generation.current !== gen) return;
+        for (const grant of page.grants) {
+          if (grant.totalGrants && grant.totalGrants > 0) {
+            total.current = Math.max(total.current ?? 0, grant.totalGrants);
+          }
+        }
         const taken = await ingestQrGrants({
           grants: page.grants,
           reader: local,
           token: session.token,
           nowMs: Date.now(),
-          senderKey: async (senderDeviceId) => {
-            const record = await client.dm.getDevice(accountId, senderDeviceId);
-            if (!record) return null;
-            return base64ToBytes(record.ed25519);
+          senderKey: async (senderAccountId, deviceId) => {
+            const record = await client.dm.getDevice(senderAccountId, deviceId);
+            if (record) {
+              const key = base64ToBytes(record.ed25519);
+              return key ? { key, unverified: false } : null;
+            }
+            if (!/^[0-9a-f]{64}$/.test(deviceId)) return null;
+            const key = decodeHex(deviceId);
+            return key ? { key, unverified: true } : null;
           },
         });
-        if (taken.ackIds.length > 0) {
-          await writeRestoredHistory(accountId, local, taken.items);
+        if (generation.current !== gen) return;
+        const freshIds: string[] = [];
+        const freshItems: RestoredHistoryItem[] = [];
+        for (let index = 0; index < taken.ackIds.length; index += 1) {
+          const id = taken.ackIds[index];
+          if (!id || seen.current.has(id)) continue;
+          freshIds.push(id);
+          const item = taken.items[index];
+          if (item) freshItems.push(item);
+        }
+        if (freshIds.length > 0) {
+          await writeRestoredHistory(accountId, local, freshItems);
+          if (generation.current !== gen) return;
           await client.dm.ackHistoryGrants({
             accountId,
             device: local,
-            ids: taken.ackIds,
+            ids: freshIds,
           });
-          const saved = `Saved ${taken.items.length} messages.`;
+        }
+        if (generation.current !== gen) return;
+        const progress = recordQrIntake(
+          seen.current,
+          freshIds,
+          total.current,
+          false
+        );
+        const saved =
+          progress.count > 0
+            ? progress.done || total.current == null
+              ? `Saved ${progress.count} messages.`
+              : `Saved ${progress.count} of ${total.current} messages.`
+            : null;
+        if (progress.done) {
           setStatus(
-            taken.skipped > 0
-              ? `${saved} ${taken.skipped} stayed sealed.`
-              : saved
+            saved
+              ? taken.skipped > 0
+                ? `${saved} ${taken.skipped} stayed sealed.`
+                : saved
+              : 'Waiting for the other device.'
           );
           stopIntake();
           return;
         }
         setStatus(
-          taken.skipped > 0
-            ? 'Waiting for the other device. Some grants could not be opened.'
-            : 'Waiting for the other device.'
+          saved
+            ? taken.skipped > 0
+              ? `${saved} Some grants could not be opened.`
+              : saved
+            : taken.skipped > 0
+              ? 'Waiting for the other device. Some grants could not be opened.'
+              : 'Waiting for the other device.'
         );
       } catch {
-        setStatus('Waiting for the other device.');
+        if (generation.current === gen) {
+          setStatus('Waiting for the other device.');
+        }
+      } finally {
+        inFlight.current = false;
       }
     };
-    void run();
     timer.current = window.setInterval(() => void run(), 2000);
+    void run();
   };
 
   useEffect(() => stopIntake, []);
@@ -414,6 +479,11 @@ export function DmDeviceBackupSteps({
           recipientAccountId: message.recipientAccountId,
           conversationId: message.conversationId,
           messageCreatedAt: message.createdAt,
+          messageSenderAccountId: message.senderAccountId,
+          messageSenderDeviceId: message.senderDeviceId,
+          messageSignature: message.signature,
+          messageWrapHashes: message.wrapHashes,
+          totalGrants: messages.length,
         })
       );
       for (let index = 0; index < grants.length; index += 100) {

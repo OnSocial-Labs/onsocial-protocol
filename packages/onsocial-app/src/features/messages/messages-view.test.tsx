@@ -98,6 +98,37 @@ describe('DM inbox, thread, and devices', () => {
     const download = screen.getByRole('link', { name: 'Download photo' });
     expect(download.getAttribute('href')).toBe('blob:photo');
     expect(download.getAttribute('download')).toBe('media-1.png');
+    expect(screen.queryByText('Unverified sender')).toBeNull();
+  });
+
+  it('notes an unverified sender only on that message', () => {
+    render(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        rows={[
+          {
+            id: 'verified',
+            mine: false,
+            text: 'Still signed.',
+            sealed: false,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+          },
+          {
+            id: 'revoked',
+            mine: false,
+            text: 'Old device.',
+            sealed: false,
+            at: '2026-01-02T15:05:00.000Z',
+            media: [],
+            senderUnverified: true,
+          },
+        ]}
+      />
+    );
+    expect(screen.getAllByText('Unverified sender')).toHaveLength(1);
+    expect(screen.getByText('Still signed.')).toBeTruthy();
+    expect(screen.getByText('Old device.')).toBeTruthy();
   });
 
   it('sends text and rejects a file that is not a photo or video', async () => {

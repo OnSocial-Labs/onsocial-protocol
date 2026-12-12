@@ -181,6 +181,18 @@ export interface DmMailboxAck {
   signatureDomain: string;
 }
 
+export interface DmOpenResult {
+  plaintext: Uint8Array;
+  /** True only when the sender device was gone and the 64-hex id was the key. */
+  senderUnverified: boolean;
+}
+
+export interface DmOpenTextResult {
+  text: string;
+  /** True only when the sender device was gone and the 64-hex id was the key. */
+  senderUnverified: boolean;
+}
+
 export interface DmMailboxMessage {
   id: string;
   conversationId: string;
@@ -638,27 +650,30 @@ export class DmModule {
     message: DmMailboxMessage,
     reader: DmDeviceKeys,
     options?: { allowRevokedSender?: boolean }
-  ): Promise<Uint8Array> {
-    const senderEd25519PublicKey = await this.senderKey(
+  ): Promise<DmOpenResult> {
+    const sender = await this.senderKey(
       message,
       options?.allowRevokedSender === true
     );
-    return openDmMessage({
-      envelope: {
-        id: message.id,
-        senderAccountId: message.senderAccountId,
-        senderDeviceId: message.senderDeviceId,
-        recipientAccountId: message.recipientAccountId,
-        ciphertext: message.ciphertext,
-        nonce: message.nonce,
-        signature: message.signature,
-        signatureDomain: message.signatureDomain,
-        wraps: [message.wrap],
-        wrapHashes: message.wrapHashes,
-      },
-      reader,
-      senderEd25519PublicKey,
-    });
+    return {
+      plaintext: openDmMessage({
+        envelope: {
+          id: message.id,
+          senderAccountId: message.senderAccountId,
+          senderDeviceId: message.senderDeviceId,
+          recipientAccountId: message.recipientAccountId,
+          ciphertext: message.ciphertext,
+          nonce: message.nonce,
+          signature: message.signature,
+          signatureDomain: message.signatureDomain,
+          wraps: [message.wrap],
+          wrapHashes: message.wrapHashes,
+        },
+        reader,
+        senderEd25519PublicKey: sender.key,
+      }),
+      senderUnverified: sender.unverified,
+    };
   }
 
   async uploadMedia(input: {
@@ -746,26 +761,30 @@ export class DmModule {
     message: DmMailboxMessage,
     reader: DmDeviceKeys,
     options?: { allowRevokedSender?: boolean }
-  ): Promise<string> {
-    return openDmText({
-      envelope: {
-        id: message.id,
-        senderAccountId: message.senderAccountId,
-        senderDeviceId: message.senderDeviceId,
-        recipientAccountId: message.recipientAccountId,
-        ciphertext: message.ciphertext,
-        nonce: message.nonce,
-        signature: message.signature,
-        signatureDomain: message.signatureDomain,
-        wraps: [message.wrap],
-        wrapHashes: message.wrapHashes,
-      },
-      reader,
-      senderEd25519PublicKey: await this.senderKey(
-        message,
-        options?.allowRevokedSender === true
-      ),
-    });
+  ): Promise<DmOpenTextResult> {
+    const sender = await this.senderKey(
+      message,
+      options?.allowRevokedSender === true
+    );
+    return {
+      text: openDmText({
+        envelope: {
+          id: message.id,
+          senderAccountId: message.senderAccountId,
+          senderDeviceId: message.senderDeviceId,
+          recipientAccountId: message.recipientAccountId,
+          ciphertext: message.ciphertext,
+          nonce: message.nonce,
+          signature: message.signature,
+          signatureDomain: message.signatureDomain,
+          wraps: [message.wrap],
+          wrapHashes: message.wrapHashes,
+        },
+        reader,
+        senderEd25519PublicKey: sender.key,
+      }),
+      senderUnverified: sender.unverified,
+    };
   }
 
   async getBackupBlob(): Promise<DmBackupBlobRecord | null> {
@@ -921,7 +940,7 @@ export class DmModule {
   private async senderKey(
     message: DmMailboxMessage,
     allowRevoked = false
-  ): Promise<Uint8Array> {
+  ): Promise<{ key: Uint8Array; unverified: boolean }> {
     const record = await this.getDevice(
       message.senderAccountId,
       message.senderDeviceId
@@ -929,7 +948,9 @@ export class DmModule {
     if (!record) {
       if (allowRevoked) {
         const historical = decodeHex(message.senderDeviceId);
-        if (historical?.length === ED25519_PUBLIC_KEY_BYTES) return historical;
+        if (historical?.length === ED25519_PUBLIC_KEY_BYTES) {
+          return { key: historical, unverified: true };
+        }
       }
       throw new DmRegistrationError(
         'Sender device is not registered.',
@@ -943,7 +964,7 @@ export class DmModule {
         'SENDER_KEY_MISMATCH'
       );
     }
-    return key;
+    return { key, unverified: false };
   }
 
   private async walletDeposit(

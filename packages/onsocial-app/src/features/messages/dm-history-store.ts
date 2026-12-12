@@ -23,19 +23,37 @@ export interface RestoredHistoryItem {
   recipientAccountId: string;
   createdAt: string;
   text: string;
+  senderUnverified?: boolean;
+}
+
+/** Local copy of one restored message. `senderUnverified` is stored in the clear. */
+export interface StoredDmMessage {
+  id: string;
+  conversationId: string;
+  senderAccountId: string;
+  recipientAccountId: string;
+  createdAt: string;
+  senderUnverified?: boolean;
+  iv: string;
+  ciphertext: string;
 }
 
 interface StoredHistory {
   accountId: string;
-  items: Array<{
-    id: string;
-    conversationId: string;
-    senderAccountId: string;
-    recipientAccountId: string;
-    createdAt: string;
-    iv: string;
-    ciphertext: string;
-  }>;
+  items: StoredDmMessage[];
+}
+
+/** Keep earlier rows. A repeated id is replaced. Order is oldest first. */
+export function mergeRestoredItems(
+  existing: readonly RestoredHistoryItem[],
+  incoming: readonly RestoredHistoryItem[]
+): RestoredHistoryItem[] {
+  const byId = new Map<string, RestoredHistoryItem>();
+  for (const item of existing) byId.set(item.id, item);
+  for (const item of incoming) byId.set(item.id, item);
+  return [...byId.values()].sort((a, b) =>
+    a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0
+  );
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -88,9 +106,13 @@ export async function writeRestoredHistory(
   device: DmDeviceKeys,
   items: readonly RestoredHistoryItem[]
 ): Promise<void> {
+  const merged = mergeRestoredItems(
+    await readRestoredHistory(accountId, device),
+    items
+  );
   const key = await wrappingKey(device);
   const stored: StoredHistory['items'] = [];
-  for (const item of items) {
+  for (const item of merged) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ciphertext = new Uint8Array(
       await crypto.subtle.encrypt(
@@ -105,6 +127,7 @@ export async function writeRestoredHistory(
       senderAccountId: item.senderAccountId,
       recipientAccountId: item.recipientAccountId,
       createdAt: item.createdAt,
+      ...(item.senderUnverified ? { senderUnverified: true } : {}),
       iv: bytesToBase64(iv),
       ciphertext: bytesToBase64(ciphertext),
     });
@@ -164,6 +187,7 @@ export async function readRestoredHistory(
           recipientAccountId: item.recipientAccountId,
           createdAt: item.createdAt,
           text,
+          ...(item.senderUnverified ? { senderUnverified: true } : {}),
         });
       } catch {
         continue;
@@ -182,7 +206,9 @@ export async function importBackupMailbox(input: {
     messages: DmMailboxMessage[];
     nextCursor: string | null;
   }>;
-  openText: (message: DmMailboxMessage) => Promise<string>;
+  openText: (
+    message: DmMailboxMessage
+  ) => Promise<{ text: string; senderUnverified?: boolean }>;
 }): Promise<{ items: RestoredHistoryItem[]; skipped: number }> {
   const items: RestoredHistoryItem[] = [];
   let skipped = 0;
@@ -191,13 +217,15 @@ export async function importBackupMailbox(input: {
     const page = await input.list(cursor);
     for (const message of page.messages) {
       try {
+        const opened = await input.openText(message);
         items.push({
           id: message.id,
           conversationId: message.conversationId,
           senderAccountId: message.senderAccountId,
           recipientAccountId: message.recipientAccountId,
           createdAt: message.createdAt,
-          text: await input.openText(message),
+          text: opened.text,
+          ...(opened.senderUnverified ? { senderUnverified: true } : {}),
         });
       } catch {
         skipped += 1;

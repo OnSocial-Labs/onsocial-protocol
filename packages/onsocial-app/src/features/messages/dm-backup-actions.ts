@@ -4,5 +4,15 @@ export async function publishPasskeyBackup(steps: {
   putBackupBlob: () => Promise<unknown>;
 }): Promise<void> {
   await steps.registerBackupDevice();
-  await steps.putBackupBlob();
+  try {
+    await steps.putBackupBlob();
+  } catch {
+    try {
+      await steps.putBackupBlob();
+    } catch {
+      throw new Error(
+        'The backup key was saved on chain, but the encrypted blob upload failed. Redo backup setup.'
+      );
+    }
+  }
 }

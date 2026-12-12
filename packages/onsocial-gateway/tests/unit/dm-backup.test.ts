@@ -5,6 +5,7 @@ import request from 'supertest';
 import {
   DM_BACKUP_DEVICE_ID,
   DM_V1_HISTORY_GRANT_DOMAIN,
+  DM_V1_MAX_CIPHERTEXT_BYTES,
   bytesToBase64,
   dmDeviceAuthHeaders,
   generateDmDevice,
@@ -19,7 +20,7 @@ import { purgeAckedDmMailbox } from '../../src/services/dm/service.js';
 
 function createApp(accountId?: string) {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
   app.use((req, _res, next) => {
     if (accountId) {
       req.auth = {
@@ -410,6 +411,51 @@ describe('DM v1 backup blob and history grants', () => {
       .get(otherPath)
       .set(authed('alice.near', target, 'GET', otherPath));
     expect(others.body.grants).toEqual([]);
+  });
+
+  it('rejects an oversized history-grant ciphertext and a short message nonce', async () => {
+    const alice = generateDmDevice();
+    const target = generateDmDevice();
+    const now = Date.now();
+    const token = 'ab'.repeat(32);
+    const live = sealHistoryGrant({
+      sender: alice,
+      accountId: 'alice.near',
+      target: {
+        accountId: 'alice.near',
+        deviceId: target.id,
+        ed25519PublicKey: target.ed25519PublicKey,
+        mlKemPublicKey: target.mlKemPublicKey,
+      },
+      messageId: '0123456789abcdef',
+      messageKey: new Uint8Array(32).fill(3),
+      token,
+      exp: now + 60_000,
+    });
+    const path = '/developer/dm/v1/history-grants';
+    const huge = {
+      ...live,
+      id: 'ciphertexttoolarge',
+      ciphertext: bytesToBase64(new Uint8Array(DM_V1_MAX_CIPHERTEXT_BYTES + 1)),
+    };
+    const oversized = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, { grants: [huge] }))
+      .send({ grants: [huge] });
+    expect(oversized.status).toBe(413);
+    expect(oversized.body.code).toBe('CIPHERTEXT_TOO_LARGE');
+
+    const shortNonce = {
+      ...live,
+      id: 'shortnoncegrant01',
+      messageNonce: bytesToBase64(new Uint8Array(8)),
+    };
+    const nonce = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, { grants: [shortNonce] }))
+      .send({ grants: [shortNonce] });
+    expect(nonce.status).toBe(400);
+    expect(nonce.body.code).toBe('MALFORMED');
   });
 });
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+`os.dm.open` and `os.dm.openText` return `{ plaintext, senderUnverified }` and `{ text, senderUnverified }`. Pass `allowRevokedSender: true` to open a message after its sender device was deleted: the public key is the historical 64-hex `senderDeviceId`, and `senderUnverified` is `true`. A device that still verifies on chain has `senderUnverified: false`. Without `allowRevokedSender`, a missing sender device still throws.
+
+A history grant signs the original envelope author (`messageSenderAccountId`, `messageSenderDeviceId`, `messageSignature`, `messageWrapHashes`) and `totalGrants`, the number of grants in that transfer.
+
 `os.dm.listDevices` returns `dm_device/backup` with the other device records. That record uses `device_id: "backup"`, `role: "backup"`, and `kdf` (`alg`, `m`, `t`, `p`). The account signature covers `role` and `kdf` when they are present, so a later edit of those fields no longer verifies. A normal device record omits both fields and keeps the previous account-signature bytes.
 
 Gateway mailbox reads drop a device wrap 24 hours after that device acks it. Wraps addressed to `device_id: "backup"` stay. A message row is removed only after every wrap is gone. Each read purges at most 200 wraps for the caller account.

@@ -170,9 +170,8 @@ export function MessagesPanel({
       const next: Record<string, OpenedMessage> = {};
       for (const message of page) {
         try {
-          next[message.id] = decodeDmPlaintext(
-            await client.dm.openText(message, keys)
-          );
+          const opened = await client.dm.openText(message, keys);
+          next[message.id] = decodeDmPlaintext(opened.text);
         } catch {
           next[message.id] = 'sealed';
         }
@@ -521,6 +520,7 @@ export function MessagesPanel({
             sealed: false,
             at: item.createdAt,
             media: [],
+            ...(item.senderUnverified ? { senderUnverified: true } : {}),
           })),
       ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
     : [];

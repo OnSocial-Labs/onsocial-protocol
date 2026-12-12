@@ -4,6 +4,8 @@ import {
   DM_BACKUP_DEVICE_ID,
   DM_QR_TTL_MS,
   DM_V1_HISTORY_GRANT_DOMAIN,
+  DM_V1_MAX_CIPHERTEXT_BYTES,
+  DM_V1_MAX_WRAPS,
   ED25519_SIGNATURE_BYTES,
   ML_KEM_1024_CIPHERTEXT_BYTES,
   SECRETBOX_NONCE_BYTES,
@@ -248,9 +250,37 @@ function parseGrant(
   }
   const ciphertext = optionalBase64(grant.ciphertext, 'ciphertext');
   const messageNonce = optionalBase64(grant.messageNonce, 'messageNonce');
+  if (
+    ciphertext &&
+    (base64ToBytes(ciphertext)?.length ?? 0) > DM_V1_MAX_CIPHERTEXT_BYTES
+  ) {
+    throw new DmMailboxError(
+      413,
+      'CIPHERTEXT_TOO_LARGE',
+      'Ciphertext is too large'
+    );
+  }
+  if (
+    messageNonce &&
+    base64ToBytes(messageNonce)?.length !== SECRETBOX_NONCE_BYTES
+  ) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant message nonce must be 24 bytes'
+    );
+  }
   const recipientAccountId = optionalAccount(grant.recipientAccountId);
   const conversationId = optionalLine(grant.conversationId);
   const messageCreatedAt = optionalLine(grant.messageCreatedAt);
+  const messageSenderAccountId = optionalAccount(
+    grant.messageSenderAccountId,
+    'message sender'
+  );
+  const messageSenderDeviceId = optionalDevice(grant.messageSenderDeviceId);
+  const messageSignature = optionalMessageSignature(grant.messageSignature);
+  const messageWrapHashes = optionalWrapHashes(grant.messageWrapHashes);
+  const totalGrants = optionalTotal(grant.totalGrants);
   const message = canonicalHistoryGrantBytes({
     accountId: device.accountId,
     senderDeviceId: device.deviceId,
@@ -266,6 +296,11 @@ function parseGrant(
     recipientAccountId,
     conversationId,
     messageCreatedAt,
+    messageSenderAccountId,
+    messageSenderDeviceId,
+    messageSignature,
+    messageWrapHashes,
+    totalGrants,
   });
   if (!verifyEd25519(signatureBytes, message, device.publicKey)) {
     throw new DmMailboxError(
@@ -294,6 +329,11 @@ function parseGrant(
     recipientAccountId,
     conversationId,
     messageCreatedAt,
+    messageSenderAccountId,
+    messageSenderDeviceId,
+    messageSignature,
+    messageWrapHashes,
+    totalGrants,
   };
 }
 
@@ -309,13 +349,78 @@ function optionalLine(value: unknown): string | null {
   return value;
 }
 
-function optionalAccount(value: unknown): string | null {
+function optionalAccount(value: unknown, label = 'recipient'): string | null {
   if (value == null || value === '') return null;
   if (typeof value !== 'string' || !/^[a-z0-9._-]{2,64}$/.test(value)) {
     throw new DmMailboxError(
       400,
       'MALFORMED',
-      'History grant recipient is invalid'
+      `History grant ${label} is invalid`
+    );
+  }
+  return value;
+}
+
+function optionalDevice(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !DEVICE_RE.test(value)) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant message sender device is invalid'
+    );
+  }
+  return value;
+}
+
+function optionalMessageSignature(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  const text = requireText(value, 'messageSignature');
+  if (base64ToBytes(text)?.length !== ED25519_SIGNATURE_BYTES) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant message signature is invalid'
+    );
+  }
+  return text;
+}
+
+function optionalWrapHashes(value: unknown): string[] | null {
+  if (value == null) return null;
+  if (!Array.isArray(value) || value.length > DM_V1_MAX_WRAPS) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant wrap hashes are invalid'
+    );
+  }
+  const hashes: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || !DEVICE_RE.test(item)) {
+      throw new DmMailboxError(
+        400,
+        'MALFORMED',
+        'History grant wrap hashes are invalid'
+      );
+    }
+    hashes.push(item);
+  }
+  return hashes;
+}
+
+function optionalTotal(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > 100_000
+  ) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant total is invalid'
     );
   }
   return value;

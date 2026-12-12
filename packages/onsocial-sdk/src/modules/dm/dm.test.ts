@@ -818,7 +818,10 @@ describe('DM v1 device registration', () => {
         rpcFetch: rpcRecordFetch(record),
       }
     );
-    await expect(opened.openText(message, bob)).resolves.toBe('hello');
+    await expect(opened.openText(message, bob)).resolves.toEqual({
+      text: 'hello',
+      senderUnverified: false,
+    });
 
     const other = await signedRecord('alice.testnet', bob, wallet);
     const mismatched = new DmModule(
@@ -1591,8 +1594,11 @@ describe('DM v1 backup device record', () => {
       }
     );
     await expect(mod.openText(message, bob)).rejects.toThrow(/not registered/i);
-    expect(await mod.openText(message, bob, { allowRevokedSender: true })).toBe(
-      'still here'
-    );
+    expect(
+      await mod.openText(message, bob, { allowRevokedSender: true })
+    ).toEqual({
+      text: 'still here',
+      senderUnverified: true,
+    });
   });
 });

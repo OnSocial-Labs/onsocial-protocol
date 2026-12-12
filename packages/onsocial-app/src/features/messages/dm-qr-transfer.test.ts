@@ -6,7 +6,12 @@ import {
   sealDmMessage,
 } from '@onsocial/sdk';
 import { publishPasskeyBackup } from './dm-backup-actions';
-import { eachMailboxPage, ingestQrGrants } from './dm-qr-transfer';
+import { mergeRestoredItems } from './dm-history-store';
+import {
+  eachMailboxPage,
+  ingestQrGrants,
+  recordQrIntake,
+} from './dm-qr-transfer';
 
 describe('QR history transfer', () => {
   it('pages every mailbox page, then decrypts, stores, and acks the grant', async () => {
@@ -90,13 +95,21 @@ describe('QR history transfer', () => {
       recipientAccountId: 'bob.testnet',
       conversationId: 'alice.testnet::bob.testnet',
       messageCreatedAt: '2026-01-01T00:00:00.000Z',
+      messageSenderAccountId: 'alice.testnet',
+      messageSenderDeviceId: sender.id,
+      messageSignature: first.signature,
+      messageWrapHashes: first.wrapHashes,
+      totalGrants: 1,
     });
     const taken = await ingestQrGrants({
       grants: [grant],
       reader,
       token,
       nowMs: now,
-      senderKey: async () => sender.ed25519PublicKey,
+      senderKey: async () => ({
+        key: sender.ed25519PublicKey,
+        unverified: false,
+      }),
     });
     expect(taken.items.map((item) => item.text)).toEqual(['page one']);
     expect(taken.ackIds).toEqual([grant.id]);
@@ -115,6 +128,214 @@ describe('QR history transfer', () => {
       })
     ).rejects.toThrow('wallet declined');
     expect(putBackupBlob).not.toHaveBeenCalled();
+  });
+
+  it('retries the blob upload once after the backup key is on chain', async () => {
+    const putBackupBlob = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce(undefined);
+    await publishPasskeyBackup({
+      registerBackupDevice: async () => undefined,
+      putBackupBlob,
+    });
+    expect(putBackupBlob).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the chain key was saved when the blob upload fails twice', async () => {
+    const putBackupBlob = vi.fn(async () => {
+      throw new Error('network');
+    });
+    await expect(
+      publishPasskeyBackup({
+        registerBackupDevice: async () => undefined,
+        putBackupBlob,
+      })
+    ).rejects.toThrow(/saved on chain/i);
+    expect(putBackupBlob).toHaveBeenCalledTimes(2);
+  });
+
+  it('stores a peer-sent message under the original sender', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const next = generateDmDevice();
+    const sealed = sealDmMessage({
+      id: 'cccccccccccccccc',
+      sender: alice,
+      senderAccountId: 'alice.testnet',
+      recipientAccountId: 'bob.testnet',
+      recipientDevices: [
+        {
+          accountId: 'bob.testnet',
+          deviceId: bob.id,
+          ed25519PublicKey: bob.ed25519PublicKey,
+          mlKemPublicKey: bob.mlKemPublicKey,
+        },
+      ],
+      plaintext: 'from alice',
+    });
+    const now = Date.now();
+    const token = 'cd'.repeat(32);
+    const grant = historyGrantForMessage({
+      sender: bob,
+      accountId: 'bob.testnet',
+      target: {
+        accountId: 'bob.testnet',
+        deviceId: next.id,
+        ed25519PublicKey: next.ed25519PublicKey,
+        mlKemPublicKey: next.mlKemPublicKey,
+      },
+      messageId: sealed.id,
+      wrap: sealed.wraps.find((item) => item.recipientDeviceId === bob.id)!,
+      token,
+      exp: now + 60_000,
+      ciphertext: sealed.ciphertext,
+      messageNonce: sealed.nonce,
+      recipientAccountId: 'bob.testnet',
+      conversationId: 'alice.testnet::bob.testnet',
+      messageCreatedAt: '2026-01-01T00:00:00.000Z',
+      messageSenderAccountId: 'alice.testnet',
+      messageSenderDeviceId: alice.id,
+      messageSignature: sealed.signature,
+      messageWrapHashes: sealed.wrapHashes,
+      totalGrants: 1,
+    });
+    const taken = await ingestQrGrants({
+      grants: [grant],
+      reader: next,
+      token,
+      nowMs: now,
+      senderKey: async (accountId, deviceId) => {
+        if (accountId === 'bob.testnet' && deviceId === bob.id) {
+          return { key: bob.ed25519PublicKey, unverified: false };
+        }
+        if (accountId === 'alice.testnet' && deviceId === alice.id) {
+          return { key: alice.ed25519PublicKey, unverified: false };
+        }
+        return null;
+      },
+    });
+    expect(taken.items).toHaveLength(1);
+    expect(taken.items[0]?.senderAccountId).toBe('alice.testnet');
+    expect(taken.items[0]?.text).toBe('from alice');
+    expect(taken.items[0]?.senderUnverified).toBeUndefined();
+    expect(taken.ackIds).toEqual([grant.id]);
+  });
+
+  it('rejects a grant whose message signature was tampered', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const next = generateDmDevice();
+    const sealed = sealDmMessage({
+      id: 'dddddddddddddddd',
+      sender: alice,
+      senderAccountId: 'alice.testnet',
+      recipientAccountId: 'bob.testnet',
+      recipientDevices: [
+        {
+          accountId: 'bob.testnet',
+          deviceId: bob.id,
+          ed25519PublicKey: bob.ed25519PublicKey,
+          mlKemPublicKey: bob.mlKemPublicKey,
+        },
+      ],
+      plaintext: 'from alice',
+    });
+    const now = Date.now();
+    const token = 'ef'.repeat(32);
+    const grant = historyGrantForMessage({
+      sender: bob,
+      accountId: 'bob.testnet',
+      target: {
+        accountId: 'bob.testnet',
+        deviceId: next.id,
+        ed25519PublicKey: next.ed25519PublicKey,
+        mlKemPublicKey: next.mlKemPublicKey,
+      },
+      messageId: sealed.id,
+      wrap: sealed.wraps.find((item) => item.recipientDeviceId === bob.id)!,
+      token,
+      exp: now + 60_000,
+      ciphertext: sealed.ciphertext,
+      messageNonce: sealed.nonce,
+      recipientAccountId: 'bob.testnet',
+      conversationId: 'alice.testnet::bob.testnet',
+      messageCreatedAt: '2026-01-01T00:00:00.000Z',
+      messageSenderAccountId: 'alice.testnet',
+      messageSenderDeviceId: alice.id,
+      messageSignature: bytesToBase64(new Uint8Array(64).fill(9)),
+      messageWrapHashes: sealed.wrapHashes,
+      totalGrants: 1,
+    });
+    const taken = await ingestQrGrants({
+      grants: [grant],
+      reader: next,
+      token,
+      nowMs: now,
+      senderKey: async (accountId, deviceId) => {
+        if (accountId === 'bob.testnet' && deviceId === bob.id) {
+          return { key: bob.ed25519PublicKey, unverified: false };
+        }
+        return { key: alice.ed25519PublicKey, unverified: false };
+      },
+    });
+    expect(taken.items).toEqual([]);
+    expect(taken.ackIds).toEqual([]);
+    expect(taken.skipped).toBe(1);
+  });
+
+  it('keeps accepting grants until the signed total arrives', () => {
+    const seen = new Set<string>();
+    const first = Array.from({ length: 100 }, (_, index) => `g${index}`);
+    expect(recordQrIntake(seen, first, 150, false)).toEqual({
+      count: 100,
+      done: false,
+    });
+    const rest = Array.from({ length: 50 }, (_, index) => `h${index}`);
+    expect(recordQrIntake(seen, rest, 150, false)).toEqual({
+      count: 150,
+      done: true,
+    });
+    expect(recordQrIntake(seen, ['late'], 150, true)).toEqual({
+      count: 151,
+      done: true,
+    });
+  });
+
+  it('merges restored messages without dropping earlier rows', () => {
+    const merged = mergeRestoredItems(
+      [
+        {
+          id: 'older',
+          conversationId: 'alice.testnet::bob.testnet',
+          senderAccountId: 'alice.testnet',
+          recipientAccountId: 'bob.testnet',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          text: 'keep',
+        },
+      ],
+      [
+        {
+          id: 'newer',
+          conversationId: 'alice.testnet::bob.testnet',
+          senderAccountId: 'bob.testnet',
+          recipientAccountId: 'alice.testnet',
+          createdAt: '2026-01-02T00:00:00.000Z',
+          text: 'add',
+        },
+        {
+          id: 'older',
+          conversationId: 'alice.testnet::bob.testnet',
+          senderAccountId: 'alice.testnet',
+          recipientAccountId: 'bob.testnet',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          text: 'replaced',
+        },
+      ]
+    );
+    expect(merged.map((item) => item.id)).toEqual(['older', 'newer']);
+    expect(merged[0]?.text).toBe('replaced');
+    expect(merged[1]?.text).toBe('add');
   });
 });
 

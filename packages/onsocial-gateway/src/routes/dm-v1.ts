@@ -111,6 +111,11 @@ function wireGrant(grant: StoredHistoryGrant) {
     recipientAccountId: grant.recipientAccountId,
     conversationId: grant.conversationId,
     messageCreatedAt: grant.messageCreatedAt,
+    messageSenderAccountId: grant.messageSenderAccountId,
+    messageSenderDeviceId: grant.messageSenderDeviceId,
+    messageSignature: grant.messageSignature,
+    messageWrapHashes: grant.messageWrapHashes,
+    totalGrants: grant.totalGrants,
   };
 }
 

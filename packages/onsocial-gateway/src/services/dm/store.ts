@@ -73,6 +73,11 @@ export interface StoredHistoryGrant {
   recipientAccountId: string | null;
   conversationId: string | null;
   messageCreatedAt: string | null;
+  messageSenderAccountId: string | null;
+  messageSenderDeviceId: string | null;
+  messageSignature: string | null;
+  messageWrapHashes: string[] | null;
+  totalGrants: number | null;
 }
 
 export interface DmStore {
@@ -714,8 +719,13 @@ class PostgresDmStore implements DmStore {
            expires_at, message_id, kem_ciphertext, wrapped_key, wrap_nonce,
            signature, signature_domain, created_at,
            ciphertext, message_nonce, recipient_account_id, conversation_id,
-           message_created_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+           message_created_at, message_sender_account_id,
+           message_sender_device_id, message_signature, message_wrap_hashes,
+           total_grants
+         ) VALUES (
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+           $19,$20,$21,$22,$23
+         )`,
         [
           grant.id,
           grant.accountId,
@@ -735,6 +745,13 @@ class PostgresDmStore implements DmStore {
           grant.recipientAccountId,
           grant.conversationId,
           grant.messageCreatedAt,
+          grant.messageSenderAccountId,
+          grant.messageSenderDeviceId,
+          grant.messageSignature,
+          grant.messageWrapHashes
+            ? JSON.stringify(grant.messageWrapHashes)
+            : null,
+          grant.totalGrants,
         ]
       );
       saved.push(grant);
@@ -876,7 +893,37 @@ function grantFromRow(row: Record<string, unknown>): StoredHistoryGrant {
       row.conversation_id == null ? null : String(row.conversation_id),
     messageCreatedAt:
       row.message_created_at == null ? null : String(row.message_created_at),
+    messageSenderAccountId:
+      row.message_sender_account_id == null
+        ? null
+        : String(row.message_sender_account_id),
+    messageSenderDeviceId:
+      row.message_sender_device_id == null
+        ? null
+        : String(row.message_sender_device_id),
+    messageSignature:
+      row.message_signature == null ? null : String(row.message_signature),
+    messageWrapHashes: wrapHashesFromRow(row.message_wrap_hashes),
+    totalGrants:
+      row.total_grants == null || row.total_grants === ''
+        ? null
+        : Number(row.total_grants),
   };
+}
+
+function wrapHashesFromRow(value: unknown): string[] | null {
+  if (value == null) return null;
+  const parsed = typeof value === 'string' ? safeJson(value) : value;
+  if (!Array.isArray(parsed)) return null;
+  return parsed.map((item) => String(item));
+}
+
+function safeJson(value: string): unknown {
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 function ackFromRow(row: Record<string, unknown>): StoredAck {
