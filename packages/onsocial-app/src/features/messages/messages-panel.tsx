@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import Link from 'next/link';
 import {
   base64ToBytes,
   type DmDeviceKeys,
@@ -8,9 +10,10 @@ import {
   type DmMailboxMessage,
   type OnSocial,
 } from '@onsocial/sdk';
-import { OsAppChromePage } from '@onsocial/ui';
+import { OsAppChromePage, osChromeSubjectClassName } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsHeaderBack } from '@/components/app/os-header-back';
+import { OsChromeSubject } from '@/components/profile/os-chrome-subject';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import {
@@ -41,6 +44,7 @@ import {
 import { dmWrapPlan, uploadDmAttachment } from '@/features/messages/dm-send';
 import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
 import { useDmDevice } from '@/features/messages/use-dm-device';
+import { usePageOwnerMood } from '@/hooks/use-page-owner-mood';
 import {
   DmComposer,
   DmEmptyCopy,
@@ -52,11 +56,39 @@ import {
 } from '@/features/messages/messages-views';
 import { accountIdsEqual } from '@/lib/account-match';
 import { APP_HOME_PATH, APP_MESSAGES_PATH } from '@/lib/app-routes';
+import {
+  pageContentDrawerPanelStyle,
+  supportSheetPanelStyle,
+} from '@/lib/moods/resolve';
+import type { ResolvedMood } from '@/lib/moods/types';
+import { portfolioPath } from '@/lib/overlay-routes';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
 import './messages.css';
 
 type OpenedMessage = DmPlaintext | 'sealed';
+
+/** Peer wash + signal hues. Typography stays the OS face. */
+function peerThreadMoodProps(mood: ResolvedMood | null): {
+  moodId: string | null;
+  moodStyle: CSSProperties;
+} {
+  if (!mood) {
+    return { moodId: null, moodStyle: {} };
+  }
+  const moodSignals = Object.fromEntries(
+    Object.entries(supportSheetPanelStyle(mood.cssVars)).filter(([key]) =>
+      key.startsWith('--mood-signal-')
+    )
+  );
+  return {
+    moodId: mood.id,
+    moodStyle: {
+      ...pageContentDrawerPanelStyle(mood.cssVars),
+      ...moodSignals,
+    },
+  };
+}
 
 type PeerReach = 'pending' | 'ready' | 'unreachable';
 
@@ -626,8 +658,10 @@ export function MessagesPanel({
               ? 'register'
               : null;
   const showThread = !blocked && Boolean(activeThreadId && peerId);
+  const peerMood = usePageOwnerMood(peerId, showThread);
+  const threadMood = useMemo(() => peerThreadMoodProps(peerMood), [peerMood]);
 
-  if (showThread) {
+  if (showThread && peerId) {
     return (
       <OsAppScreen
         title={peerTitle}
@@ -635,10 +669,31 @@ export function MessagesPanel({
         glassChrome
         dockBack={false}
         backFallbackHref={APP_MESSAGES_PATH}
+        moodId={threadMood.moodId}
+        moodStyle={threadMood.moodStyle}
         leading={
           <OsHeaderBack fallbackHref={APP_MESSAGES_PATH} onBack={leaveThread} />
         }
-        heading={<p className="os-app-screen-title">{peerTitle}</p>}
+        heading={
+          <Link
+            href={portfolioPath(peerId)}
+            className={`${osChromeSubjectClassName} messages-thread-subject`}
+            scroll={false}
+            title={
+              knownProfile?.name?.trim()
+                ? `${peerTitle} (@${peerId})`
+                : peerTitle
+            }
+          >
+            <OsChromeSubject
+              accountId={peerId}
+              profileName={knownProfile?.name ?? null}
+              avatarUrl={knownProfile?.avatar ?? null}
+              avatarSize="sm"
+              unstyled
+            />
+          </Link>
+        }
         footer={
           <DmComposer
             pending={sending}
