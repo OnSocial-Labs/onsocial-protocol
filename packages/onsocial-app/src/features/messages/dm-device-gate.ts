@@ -10,6 +10,10 @@ export class DmGatewayAuthRequiredError extends Error {
   }
 }
 
+/** Shown when a peer has no live messaging device. */
+export const DM_PEER_NEEDS_DEVICE =
+  'They need to register a device before they can read this.';
+
 /** Shown before the wallet signs a device registration. */
 export const DM_REGISTER_DEVICE_COPY =
   'Registering signs a NEAR account message (NEP-413). If the storage allowance is used up, the wallet opens a deposit of about 0.025–0.03 NEAR. Unused deposit is refunded.';

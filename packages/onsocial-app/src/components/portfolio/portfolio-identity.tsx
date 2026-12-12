@@ -202,6 +202,7 @@ export function PortfolioIdentity({
             location={locationLabel}
             initialJobs={openJobs}
             initialOffers={initialOffers}
+            avatarUrl={avatarUrl}
           />
         ) : displayKind === 'dao' ? (
           <PortfolioOrgMetaLine
@@ -221,6 +222,7 @@ export function PortfolioIdentity({
             locationLabel={locationLabel}
             kind="person"
             initialOffers={initialOffers}
+            avatarUrl={avatarUrl}
           />
         )}
         {summary ? (

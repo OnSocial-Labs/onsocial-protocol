@@ -43,6 +43,25 @@ export function groupDmInbox(
   );
 }
 
+/**
+ * A backup record can be wrapped so a later restore opens those messages.
+ * It is not a device the person can read on. `selectDmWrapTargets` keeps
+ * every device it is given — drop backups before the "can they read this"
+ * check, then pass the full list into the wrap plan.
+ */
+export function isDmBackupDevice(record: {
+  device_id: string;
+  role?: string | null;
+}): boolean {
+  return record.device_id === 'backup' || record.role === 'backup';
+}
+
+export function activeDmMessagingDevices<
+  T extends { device_id: string; role?: string | null },
+>(records: readonly T[]): T[] {
+  return records.filter((record) => !isDmBackupDevice(record));
+}
+
 export function selectDmWrapTargets(input: {
   self: DmPublicDevice;
   recipients: readonly DmPublicDevice[];

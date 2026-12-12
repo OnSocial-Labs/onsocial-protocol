@@ -190,10 +190,26 @@
   border-radius: var(--os-write-dock-radius, 1.625rem);
 }
 
+.messages-inbox-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 1;
+  min-width: 0;
+  text-align: end;
+}
+
 .messages-inbox-time {
   flex-shrink: 0;
   font-size: var(--os-stamp-size);
   color: var(--os-surface-muted-strong);
+}
+
+.messages-inbox-unavailable {
+  font-size: var(--os-stamp-size);
+  line-height: 1.45;
+  color: var(--os-surface-muted-strong);
+  white-space: normal;
 }
 
 .messages-devices .messages-revoke-badge {

@@ -14,7 +14,11 @@ import {
   type DmDeviceRecord,
   type DmMailboxMessage,
 } from '../../onsocial-sdk/dist/modules/dm/index.js';
-import { dismissNextDevOverlay, gotoApp } from './helpers';
+import {
+  dismissNextDevOverlay,
+  E2E_CHROME_TIMEOUT_MS,
+  gotoApp,
+} from './helpers';
 import {
   readE2eSignerCalls,
   seedE2eMockSigner,
@@ -509,5 +513,214 @@ test.describe('DM v1 messages and devices', () => {
     expect(payload).toContain('dm_device/');
     expect(payload).toContain('"mldsa":null');
     expect(payload).not.toMatch(/"dm_device\/[0-9a-f]{64}":null/);
+  });
+
+  test('unregistered ?thread= shows device setup, not an empty thread', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
+    await installRpc(page, { [ALICE]: [] });
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: [], nextCursor: null }),
+      });
+    });
+    await gotoApp(
+      page,
+      `/messages?thread=${encodeURIComponent(dmConversationId(ALICE, BOB))}`
+    );
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('Set up this device')).toBeVisible();
+    await expect(
+      page.getByText('No messages yet.', { exact: true })
+    ).toHaveCount(0);
+    await still(page, 'unregistered-thread');
+  });
+
+  test('disables Send up front when the peer has no live device', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const alice = generateDmDevice();
+    const aliceRecord = signedRecord(ALICE, alice);
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, { [ALICE]: [aliceRecord], [BOB]: [] });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
+      });
+    });
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: [], nextCursor: null }),
+      });
+    });
+    await gotoApp(
+      page,
+      `/messages?thread=${encodeURIComponent(dmConversationId(ALICE, BOB))}`
+    );
+    await dismissNextDevOverlay(page);
+    const reason = page.getByText(
+      'They need to register a device before they can read this.'
+    );
+    await expect(reason).toBeVisible();
+    const send = page.getByRole('button', { name: 'Send' });
+    await expect(send).toBeDisabled();
+    await page.getByRole('textbox', { name: 'Message' }).fill('hello');
+    await expect(send).toBeDisabled();
+    await still(page, 'peer-unreachable');
+  });
+
+  test('?peer= opens that conversation after this device is registered', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, bob)],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
+      });
+    });
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: [], nextCursor: null }),
+      });
+    });
+    await gotoApp(page, `/messages?peer=${encodeURIComponent(BOB)}`);
+    await dismissNextDevOverlay(page);
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    await expect(page.getByText('Set up this device')).toHaveCount(0);
+    await expect(page.getByText(BOB).first()).toBeVisible();
+  });
+
+  test('badges an inbox peer who has no live device', async ({ page }) => {
+    test.setTimeout(120_000);
+    const alice = generateDmDevice();
+    const carol = generateDmDevice();
+    const carolId = 'carol.testnet';
+    const conversationId = dmConversationId(ALICE, carolId);
+    const text = sealDmMessage({
+      id: '44'.repeat(16),
+      sender: carol,
+      senderAccountId: carolId,
+      recipientAccountId: ALICE,
+      recipientDevices: [
+        {
+          accountId: ALICE,
+          deviceId: alice.id,
+          ed25519PublicKey: alice.ed25519PublicKey,
+          mlKemPublicKey: alice.mlKemPublicKey,
+        },
+      ],
+      plaintext: 'Are you around?',
+    });
+    const wrap = text.wraps.find((item) => item.recipientDeviceId === alice.id);
+    if (!wrap) throw new Error('missing wrap');
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [carolId]: [],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
+      });
+    });
+    await page.route(
+      '**/api/onapi/developer/dm/v1/messages**',
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            messages: [
+              {
+                id: text.id,
+                conversationId,
+                senderAccountId: carolId,
+                recipientAccountId: ALICE,
+                senderDeviceId: carol.id,
+                createdAt: '2026-06-01T12:00:00.000Z',
+                ciphertext: text.ciphertext,
+                nonce: text.nonce,
+                signature: text.signature,
+                signatureDomain: text.signatureDomain,
+                wrapHashes: text.wrapHashes,
+                wrap,
+                acks: [],
+              },
+            ],
+            nextCursor: null,
+          }),
+        });
+      }
+    );
+    await gotoApp(page, '/messages');
+    await dismissNextDevOverlay(page);
+    await expect(page.getByRole('button', { name: /carol\.testnet/ })).toBeVisible();
+    await expect(page.getByText('Not on messages yet')).toBeVisible();
+    await still(page, 'inbox-not-on-messages');
+  });
+
+  test('Message on a profile opens the compose sheet for that peer', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const alice = generateDmDevice();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
+      });
+    });
+    await gotoApp(page, '/@bob.testnet');
+    await dismissNextDevOverlay(page);
+    const message = page.getByRole('button', { name: /^Message\b/ });
+    await expect(message).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [],
+    });
+    await message.click();
+    const sheet = page.getByRole('dialog', { name: /Message/ });
+    await expect(sheet).toBeVisible();
+    await expect(
+      sheet.getByText(
+        'They need to register a device before they can read this.'
+      )
+    ).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await still(page, 'compose-sheet-no-device');
   });
 });

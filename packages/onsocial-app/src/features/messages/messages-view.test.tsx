@@ -59,6 +59,36 @@ describe('DM inbox, thread, and devices', () => {
     expect(onOpen).toHaveBeenCalledWith('alice.testnet::bob.testnet');
   });
 
+  it('shows a text badge when a peer is not on messages', () => {
+    render(
+      <DmInbox
+        rows={[
+          {
+            id: 'alice.testnet::carol.testnet',
+            peerAccountId: 'carol.testnet',
+            title: 'Carol',
+            preview: 'Encrypted message',
+            at: '2026-01-02T15:04:00.000Z',
+            avatarUrl: null,
+            notOnMessages: true,
+          },
+          {
+            id: 'alice.testnet::bob.testnet',
+            peerAccountId: 'bob.testnet',
+            title: 'Bob',
+            preview: 'See you at the studio.',
+            at: '2026-01-02T15:05:00.000Z',
+            avatarUrl: null,
+          },
+        ]}
+        onOpen={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Not on messages yet')).toBeTruthy();
+    expect(screen.getAllByText('Not on messages yet')).toHaveLength(1);
+    expect(screen.getByText('Bob')).toBeTruthy();
+  });
+
   it('shows decrypted text and an encrypted photo in the thread', () => {
     render(
       <DmThreadTimeline
@@ -164,6 +194,29 @@ describe('DM inbox, thread, and devices', () => {
       />
     );
     expect(screen.getByRole('alert').textContent).toMatch(/photo or video/i);
+  });
+
+  it('disables Send up front when the peer has no device', () => {
+    render(
+      <DmComposer
+        pending={false}
+        error={null}
+        sendBlockedReason="They need to register a device before they can read this."
+        onSend={vi.fn(async () => undefined)}
+      />
+    );
+    const send = screen.getByRole('button', {
+      name: 'Send',
+    }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toMatch(/register a device/i);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
+      target: { value: 'hello' },
+    });
+    expect(
+      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
   });
 
   it('blocks a message over the plaintext cap', () => {

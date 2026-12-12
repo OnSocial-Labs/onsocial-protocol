@@ -12,6 +12,8 @@ import {
 } from '@onsocial/ui';
 import { OfferAddedTime } from '@/components/portfolio/offer-added-time';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
+import { useAppWallet } from '@/contexts/app-wallet-context';
+import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
 import { messagesPath } from '@/lib/app-routes';
 import { profileBioPlainPreview } from '@/lib/profile-bio-rich';
 import { SHEET_Z } from '@/lib/sheet-z';
@@ -110,16 +112,22 @@ export function PortfolioOffersSheet({
   onClose,
   offers,
   profileName,
+  pageAccountId,
+  avatarUrl = null,
   zIndex = SHEET_Z.list,
 }: {
   open: boolean;
   onClose: () => void;
   offers: OfferRecord[];
   profileName: string;
+  pageAccountId: string;
+  avatarUrl?: string | null;
   zIndex?: number;
 }) {
   const router = useRouter();
+  const { isConnected } = useAppWallet();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [messageOpen, setMessageOpen] = useState(false);
 
   if (!open && selectedId !== null) setSelectedId(null);
 
@@ -185,10 +193,24 @@ export function PortfolioOffersSheet({
           if (single) onClose();
           else setSelectedId(null);
         }}
-        onMessage={() => router.push(messagesPath())}
+        onMessage={() => {
+          if (!isConnected) {
+            router.push(messagesPath({ peer: pageAccountId }));
+            return;
+          }
+          setMessageOpen(true);
+        }}
         profileName={profileName}
         offer={selected}
         zIndex={detailZ}
+      />
+      <DmComposeSheet
+        open={messageOpen}
+        pageAccountId={pageAccountId}
+        profileName={profileName}
+        avatarUrl={avatarUrl}
+        onOpenChange={setMessageOpen}
+        zIndex={detailZ + 2}
       />
     </>
   );

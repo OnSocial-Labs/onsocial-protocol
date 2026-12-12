@@ -1,11 +1,19 @@
 'use client';
 
-import { useId, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { DM_V1_MAX_PLAINTEXT_BYTES, isDmMediaContentType } from '@onsocial/sdk';
 import {
   ImageIcon,
   OsField,
   OsIconAction,
+  OsNoticeCard,
   OsSheetAction,
   OsSheetActions,
   OsSurfaceRow,
@@ -13,7 +21,9 @@ import {
   PulsingDots,
   osFieldSoftClassName,
 } from '@onsocial/ui';
+import { ListLoadError } from '@/components/panels/list-load-error';
 import { AccountAvatar } from '@/components/profile/account-avatar';
+import { DM_REGISTER_DEVICE_COPY } from '@/features/messages/dm-device-gate';
 import {
   dmMediaAccept,
   dmMediaSizeError,
@@ -33,6 +43,8 @@ export interface DmInboxRow {
   preview: string;
   at: string;
   avatarUrl: string | null;
+  /** Peer has no live messaging device. Text, not colour alone. */
+  notOnMessages?: boolean;
 }
 
 export interface DmThreadMedia {
@@ -75,13 +87,20 @@ export function DmInbox({
             />
           }
           trailing={
-            <time
-              className="messages-inbox-time"
-              dateTime={row.at}
-              title={formatAbsoluteDmTime(row.at)}
-            >
-              {formatRelativeDmTime(row.at)}
-            </time>
+            <span className="messages-inbox-aside">
+              {row.notOnMessages ? (
+                <span className="messages-inbox-unavailable">
+                  Not on messages yet
+                </span>
+              ) : null}
+              <time
+                className="messages-inbox-time"
+                dateTime={row.at}
+                title={formatAbsoluteDmTime(row.at)}
+              >
+                {formatRelativeDmTime(row.at)}
+              </time>
+            </span>
           }
           onClick={() => onOpen(row.id)}
         />
@@ -216,13 +235,77 @@ function DmMediaPreview({
   );
 }
 
+export function DmEmptyCopy({
+  primary,
+  action,
+}: {
+  primary: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="standing-panel-empty-block is-centered">
+      <div className="standing-panel-empty-state">
+        <p className="standing-panel-empty-primary">{primary}</p>
+        {action ? (
+          <div className="standing-panel-empty-actions">{action}</div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function DmRegisterCard({
+  registering,
+  error,
+  onRegister,
+}: {
+  registering: boolean;
+  error: string | null;
+  onRegister: () => void;
+}) {
+  return (
+    <OsNoticeCard
+      align="start"
+      title="Set up this device"
+      body={`Messages stay encrypted. ${DM_REGISTER_DEVICE_COPY}`}
+      {...(error
+        ? {
+            children: <ListLoadError message={error} onRetry={onRegister} />,
+          }
+        : {})}
+      footer={
+        <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+          <OsSheetAction
+            type="button"
+            variant="primary"
+            ready
+            pending={registering}
+            pendingLabel="Registering"
+            onClick={onRegister}
+          >
+            Register this device
+          </OsSheetAction>
+        </OsSheetActions>
+      }
+    />
+  );
+}
+
 export function DmComposer({
   pending,
   error,
+  sendBlockedReason = null,
+  sendLocked = false,
+  onDraftChange,
   onSend,
 }: {
   pending: boolean;
   error: string | null;
+  /** Peer cannot read a message. Shown before Send, and Send stays off. */
+  sendBlockedReason?: string | null;
+  /** Check still running — Send stays off, with no unreachable copy yet. */
+  sendLocked?: boolean;
+  onDraftChange?: (dirty: boolean) => void;
   onSend: (input: { text: string; file: File | null }) => Promise<void> | void;
 }) {
   const fieldId = useId();
@@ -232,11 +315,20 @@ export function DmComposer({
   const [localError, setLocalError] = useState<string | null>(null);
   const textBytes = new TextEncoder().encode(text).length;
   const tooLong = textBytes > DM_V1_MAX_PLAINTEXT_BYTES;
+  const blocked = Boolean(sendBlockedReason) || sendLocked;
   const canSend =
-    (text.trim().length > 0 || file !== null) && !pending && !tooLong;
+    !blocked &&
+    (text.trim().length > 0 || file !== null) &&
+    !pending &&
+    !tooLong;
   const alert = tooLong
     ? 'Messages need to be 64 KB or smaller.'
-    : (localError ?? error);
+    : (localError ?? sendBlockedReason ?? error);
+  const dirty = text.trim().length > 0 || file !== null;
+
+  useEffect(() => {
+    onDraftChange?.(dirty);
+  }, [dirty, onDraftChange]);
 
   const attach = (list: FileList | null) => {
     const next = list?.[0];

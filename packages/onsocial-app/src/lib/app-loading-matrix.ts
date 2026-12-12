@@ -310,7 +310,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     refreshing: 'Keep visible conversations',
     appending: 'Footer PulsingDots (OsLoadMore)',
     empty:
-      'standing-panel-empty-state — No messages yet. Signed out or missing JWT: Sign in. Unregistered device: OsNoticeCard setup.',
+      'standing-panel-empty-state — No messages yet. Signed out or missing JWT: Sign in. Unregistered device, including ?thread= and ?peer=: OsNoticeCard setup, never the empty thread.',
     error: 'ListLoadError when nothing is painted',
     routeFallback: 'preserve-shell',
     implementationFiles: [

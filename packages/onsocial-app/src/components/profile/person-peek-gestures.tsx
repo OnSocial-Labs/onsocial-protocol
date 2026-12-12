@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ProtocolMotionArrow, PulsingDots } from '@onsocial/ui';
 import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
+import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
+import { SHEET_Z } from '@/lib/sheet-z';
 import { ProfileSupportSheet } from '@/components/portfolio/profile-support-sheet';
 import { messagesPath } from '@/lib/app-routes';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -57,6 +59,7 @@ export function PersonPeekGestures({
   const { isMuting } = useViewerMute();
   const [supportOpen, setSupportOpen] = useState(false);
   const [endorseOpen, setEndorseOpen] = useState(false);
+  const [messageOpen, setMessageOpen] = useState(false);
 
   const pending = isStandingPendingForTarget(pageAccountId);
   const endorsePending = isEndorsePendingForTarget(pageAccountId);
@@ -120,7 +123,7 @@ export function PersonPeekGestures({
           <button
             type="button"
             className="person-peek-gesture person-peek-gesture--message group"
-            onClick={() => router.push(messagesPath())}
+            onClick={() => router.push(messagesPath({ peer: pageAccountId }))}
           >
             Message
           </button>
@@ -235,7 +238,7 @@ export function PersonPeekGestures({
               disabled={messagingBlocked}
               onClick={() => {
                 if (messagingBlocked) return;
-                router.push(messagesPath());
+                setMessageOpen(true);
               }}
               aria-label={
                 viewerMuted
@@ -259,13 +262,23 @@ export function PersonPeekGestures({
         onOpenChange={setSupportOpen}
       />
       {!isDao ? (
-        <EndorseComposeSheet
-          open={endorseOpen}
-          pageAccountId={pageAccountId}
-          profileName={profileName}
-          avatarUrl={avatarUrl}
-          onOpenChange={setEndorseOpen}
-        />
+        <>
+          <EndorseComposeSheet
+            open={endorseOpen}
+            pageAccountId={pageAccountId}
+            profileName={profileName}
+            avatarUrl={avatarUrl}
+            onOpenChange={setEndorseOpen}
+          />
+          <DmComposeSheet
+            open={messageOpen}
+            pageAccountId={pageAccountId}
+            profileName={profileName}
+            avatarUrl={avatarUrl}
+            onOpenChange={setMessageOpen}
+            zIndex={SHEET_Z.nested}
+          />
+        </>
       ) : null}
     </div>
   );

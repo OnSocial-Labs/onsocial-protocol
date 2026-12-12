@@ -9,9 +9,15 @@ export const metadata: Metadata = {
 export default async function MessagesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ thread?: string }>;
+  searchParams: Promise<{ thread?: string; peer?: string }>;
 }) {
   const params = await searchParams;
   const thread = params.thread?.trim() || null;
-  return <MessagesPanel initialThreadId={thread} />;
+  const peer = params.peer?.trim().toLowerCase() || null;
+  return (
+    <MessagesPanel
+      initialThreadId={thread}
+      initialPeerId={thread ? null : peer}
+    />
+  );
 }
