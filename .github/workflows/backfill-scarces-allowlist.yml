@@ -1,0 +1,91 @@
+name: Backfill scarces allowlist (Testnet)
+
+# One-shot / rare: upsert scarces_allowlist from event log + RPC.
+# Does not restart the neardata reader or Hasura.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'DRY_RUN=1 (no writes)'
+        type: boolean
+        default: true
+
+env:
+  DEPLOY_HOST: 135.181.110.183
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  backfill:
+    name: Backfill scarces_allowlist
+    runs-on: ubuntu-26.04
+    environment: testnet
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Authenticate to GCP (Workload Identity Federation)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: 'projects/87856119115/locations/global/workloadIdentityPools/github-ci/providers/github-oidc'
+          service_account: 'github-ci-deploy@onsocial-protocol.iam.gserviceaccount.com'
+
+      - name: Fetch SSH key from Secret Manager
+        id: ssh
+        run: |
+          gcloud secrets versions access latest \
+            --secret="hetzner-testnet-ssh-key" > /tmp/deploy_key
+          chmod 600 /tmp/deploy_key
+          while IFS= read -r line; do
+            [ -n "$line" ] && echo "::add-mask::$line"
+          done < /tmp/deploy_key
+          echo "key<<SSHEOF" >> "$GITHUB_OUTPUT"
+          cat /tmp/deploy_key >> "$GITHUB_OUTPUT"
+          echo "SSHEOF" >> "$GITHUB_OUTPUT"
+          rm -f /tmp/deploy_key
+
+      - name: Upload backfill script
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ steps.ssh.outputs.key }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ env.DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+          scp -i ~/.ssh/deploy_key \
+            indexers/chain-index/scripts/backfill_scarces_allowlist.mjs \
+            "root@${{ env.DEPLOY_HOST }}:/tmp/backfill_scarces_allowlist.mjs"
+
+      - name: Run backfill via gateway container
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=20 \
+            "root@${{ env.DEPLOY_HOST }}" \
+            "DRY_RUN=${DRY_RUN} bash -s" <<'EOF'
+          set -euo pipefail
+          cd /opt/onsocial
+          if [ ! -f .env.production ]; then
+            echo "❌ Missing /opt/onsocial/.env.production"
+            exit 1
+          fi
+          set -a
+          # shellcheck disable=SC1091
+          source .env.production
+          set +a
+          dc() { docker compose --env-file .env.production "$@"; }
+          DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+          dc cp /tmp/backfill_scarces_allowlist.mjs gateway:/tmp/backfill_scarces_allowlist.mjs
+          echo "Running backfill DRY_RUN=${DRY_RUN:-0}"
+          dc exec -T \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e DRY_RUN="${DRY_RUN:-0}" \
+            -e NEAR_RPC_URL="${NEAR_RPC_URL:-https://test.rpc.fastnear.com}" \
+            -e SCARCES_CONTRACT="${SCARCES_CONTRACT:-scarces.onsocial.testnet}" \
+            -w /app/packages/onsocial-gateway \
+            gateway \
+            node /tmp/backfill_scarces_allowlist.mjs
+          EOF
