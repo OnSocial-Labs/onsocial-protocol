@@ -514,6 +514,21 @@ describe('DM message contrast', () => {
     expect(bubbleFocus?.body ?? '').toContain('var(--os-screen-footer-band');
   });
 
+  it('keeps the composer opaque and bubbles from stretching edge to edge', () => {
+    expect(ruleDecls('.messages-bubble')['max-width']).toBe('min(85%, 28rem)');
+    const block = ruleDecls('.messages-composer-block');
+    expect(block.background).toBe(
+      'var(--glass-surface-solid, var(--surface-solid))'
+    );
+    expect(block['padding-inline']).toBe('var(--os-gutter)');
+    expect(block['padding-block']).toBe('var(--os-gutter)');
+    expect(block['border-top'] ?? '').toContain('rgb(var(--fg-rgb)');
+    const threadPad = ruleDecls('.messages-thread')['padding-bottom'] ?? '';
+    expect(threadPad).toContain('var(--portfolio-dock-clearance');
+    expect(threadPad).toContain('var(--os-screen-footer-band');
+    expect(ruleDecls('.messages-composer')['box-sizing']).toBe('border-box');
+  });
+
   it('gives the thread subject a 24px target', () => {
     const subject = ruleDecls('a.messages-thread-subject');
     expect(subject['min-height'] ?? '').toContain(

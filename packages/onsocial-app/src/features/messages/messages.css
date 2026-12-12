@@ -11,6 +11,10 @@
   gap: var(--os-gutter);
   margin: 0;
   padding: 0;
+  padding-bottom: calc(
+    var(--portfolio-dock-clearance, 5.25rem) +
+      var(--os-screen-footer-band, 5.5rem)
+  );
   list-style: none;
 }
 
@@ -26,7 +30,7 @@
   flex-direction: column;
   gap: var(--os-gutter);
   box-sizing: border-box;
-  max-width: min(100%, 28rem);
+  max-width: min(85%, 28rem);
   padding: var(--os-gutter);
   border: 1px solid rgb(var(--fg-rgb) / 0.16);
   border-radius: var(--os-write-dock-radius, 1.625rem);
@@ -114,13 +118,19 @@
 .messages-composer-block {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   width: 100%;
   gap: var(--os-gutter);
+  padding-block: var(--os-gutter);
+  padding-inline: var(--os-gutter);
+  border-top: 1px solid rgb(var(--fg-rgb) / 0.12);
+  background: var(--glass-surface-solid, var(--surface-solid));
 }
 
 .messages-composer {
   display: flex;
   align-items: center;
+  box-sizing: border-box;
   gap: var(--os-gutter);
   width: 100%;
   padding-inline: var(--os-gutter);
