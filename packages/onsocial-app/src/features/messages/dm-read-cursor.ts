@@ -40,6 +40,15 @@ function emptyRecord(accountId: string): DmReadCursorRecord {
   return { accountId: accountKey(accountId), readAt: {}, peerAt: {} };
 }
 
+/** `localStorage` access itself can throw (blocked storage, missing window). */
+function safeLocalStorage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
 function emit(): void {
   for (const listener of listeners) listener();
 }
@@ -65,12 +74,13 @@ function readRecord(accountId: string): DmReadCursorRecord {
   const id = accountKey(accountId);
   if (!id) return SERVER_RECORD;
   if (cached?.accountId === id) return cached;
-  if (typeof localStorage === 'undefined') {
+  const storage = safeLocalStorage();
+  if (!storage) {
     cached = emptyRecord(id);
     return cached;
   }
   try {
-    const raw = localStorage.getItem(storageKey(id));
+    const raw = storage.getItem(storageKey(id));
     if (!raw) {
       cached = emptyRecord(id);
       return cached;
@@ -100,11 +110,16 @@ function readRecord(accountId: string): DmReadCursorRecord {
 
 function writeRecord(next: DmReadCursorRecord): void {
   cached = next;
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(
-      storageKey(next.accountId),
-      JSON.stringify({ readAt: next.readAt, peerAt: next.peerAt })
-    );
+  const storage = safeLocalStorage();
+  if (storage) {
+    try {
+      storage.setItem(
+        storageKey(next.accountId),
+        JSON.stringify({ readAt: next.readAt, peerAt: next.peerAt })
+      );
+    } catch {
+      // QuotaExceededError / SecurityError: keep the in-memory cursor.
+    }
   }
   emit();
 }
@@ -228,13 +243,18 @@ export function useDmUnreadCount(accountId: string | null): number {
 /** Test isolation. Drops the in-memory snapshot and this origin's cursors. */
 export function resetDmReadCursorStore(): void {
   cached = null;
-  if (typeof localStorage !== 'undefined') {
-    const keys: string[] = [];
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (key?.startsWith(STORAGE_PREFIX)) keys.push(key);
+  const storage = safeLocalStorage();
+  if (storage) {
+    try {
+      const keys: string[] = [];
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (key?.startsWith(STORAGE_PREFIX)) keys.push(key);
+      }
+      for (const key of keys) storage.removeItem(key);
+    } catch {
+      // A blocked store must not crash reset.
     }
-    for (const key of keys) localStorage.removeItem(key);
   }
   emit();
 }

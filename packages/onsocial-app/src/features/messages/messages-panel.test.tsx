@@ -399,4 +399,25 @@ describe('MessagesPanel deep links', () => {
     ).toBeTruthy();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
+
+  it('renders when localStorage throws SecurityError', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+    });
+    try {
+      expect(() => resetDmReadCursorStore()).not.toThrow();
+      render(<MessagesPanel />);
+      expect(
+        await screen.findByRole('heading', { name: 'Messages' })
+      ).toBeTruthy();
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(window, 'localStorage', descriptor);
+      }
+    }
+  });
 });

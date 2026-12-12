@@ -1,16 +1,20 @@
 /** @vitest-environment jsdom */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   formatPortfolioUnreadBadge,
+  getDmReadCursor,
   markDmThreadRead,
   peerMessageTimes,
   portfolioMessagesAriaLabel,
   publishDmPeerTimes,
   resetDmReadCursorStore,
+  subscribeDmReadCursor,
   threadIsUnread,
   totalDmUnread,
-  getDmReadCursor,
+  useDmReadCursor,
+  useDmUnreadCount,
 } from './dm-read-cursor';
 
 const ALICE = 'alice.testnet';
@@ -76,5 +80,57 @@ describe('local DM read cursor', () => {
     expect(portfolioMessagesAriaLabel(0)).toBe('Messages');
     expect(portfolioMessagesAriaLabel(12)).toBe('Messages, 12 unread');
     expect(portfolioMessagesAriaLabel(12)).not.toContain('9+');
+  });
+
+  it('keeps the cursor in memory and emits when setItem throws', () => {
+    const setItem = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new DOMException('quota', 'QuotaExceededError');
+      });
+    const heard = vi.fn();
+    const unsubscribe = subscribeDmReadCursor(heard);
+    try {
+      const thread = 'alice.testnet::bob.testnet';
+      expect(() =>
+        publishDmPeerTimes(ALICE, {
+          [thread]: ['2026-06-01T12:00:00.000Z'],
+        })
+      ).not.toThrow();
+      expect(totalDmUnread(getDmReadCursor(ALICE))).toBe(1);
+      expect(heard).toHaveBeenCalled();
+      heard.mockClear();
+      expect(() =>
+        markDmThreadRead(ALICE, thread, '2026-06-01T12:00:00.000Z')
+      ).not.toThrow();
+      expect(totalDmUnread(getDmReadCursor(ALICE))).toBe(0);
+      expect(heard).toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+      setItem.mockRestore();
+    }
+  });
+
+  it('renders the cursor hooks when localStorage throws SecurityError', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+    });
+    try {
+      expect(() => resetDmReadCursorStore()).not.toThrow();
+      const cursor = renderHook(() => useDmReadCursor(ALICE));
+      const count = renderHook(() => useDmUnreadCount(ALICE));
+      expect(cursor.result.current.accountId).toBe(ALICE);
+      expect(cursor.result.current.peerAt).toEqual({});
+      expect(count.result.current).toBe(0);
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(window, 'localStorage', descriptor);
+      }
+      resetDmReadCursorStore();
+    }
   });
 });

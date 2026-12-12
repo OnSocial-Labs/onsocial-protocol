@@ -108,4 +108,24 @@ describe('owner portfolio Messages badge', () => {
     expect(messages.getAttribute('aria-label')).toBe('Messages');
     expect(messages.textContent).not.toContain('9+');
   });
+
+  it('renders when localStorage throws SecurityError', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+    });
+    try {
+      expect(() => resetDmReadCursorStore()).not.toThrow();
+      render(<PortfolioOwnerPayoutMarks accountId={ALICE} />);
+      const messages = await screen.findByRole('button', { name: 'Messages' });
+      expect(messages.getAttribute('aria-label')).toBe('Messages');
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(window, 'localStorage', descriptor);
+      }
+    }
+  });
 });
