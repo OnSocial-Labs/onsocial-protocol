@@ -226,6 +226,7 @@ async function stillThemes(page: Page, name: string) {
         width,
         height: width === 390 ? 844 : 900,
       });
+      await settle(page);
       await page.screenshot({
         path: `${dir}/${name}-${theme}-${width}.png`,
         animations: 'disabled',
@@ -241,10 +242,12 @@ async function stillThemes(page: Page, name: string) {
 
 async function settle(page: Page) {
   await page.evaluate(async () => {
+    const pending = document.getAnimations().filter((animation) => {
+      const iterations = animation.effect?.getComputedTiming().iterations;
+      return iterations !== Infinity;
+    });
     await Promise.all(
-      document
-        .getAnimations()
-        .map((animation) => animation.finished.catch(() => undefined))
+      pending.map((animation) => animation.finished.catch(() => undefined))
     );
   });
 }
@@ -462,7 +465,29 @@ test.describe('DM v1 messages and devices', () => {
     ).toBeVisible();
     await still(page, 'inbox-empty');
 
+    const earlier = Array.from({ length: 10 }, (_, index) => {
+      const sealed = sealDmMessage({
+        id: (index + 4).toString(16).padStart(2, '0').repeat(16),
+        sender: bob,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        recipientDevices: [
+          {
+            accountId: ALICE,
+            deviceId: alice.id,
+            ed25519PublicKey: alice.ed25519PublicKey,
+            mlKemPublicKey: alice.mlKemPublicKey,
+          },
+        ],
+        plaintext: `Earlier note ${index + 1}.`,
+      });
+      return mailbox(
+        sealed,
+        `2026-06-01T11:${String(index).padStart(2, '0')}:00.000Z`
+      );
+    });
     messages = [
+      ...earlier,
       mailbox(text, '2026-06-01T12:00:00.000Z'),
       mailbox(mediaText, '2026-06-01T12:01:00.000Z'),
     ];
@@ -488,24 +513,71 @@ test.describe('DM v1 messages and devices', () => {
     ).toBeVisible();
     await still(page, 'thread-text-media');
 
-    await page.getByRole('textbox', { name: 'Message' }).fill('On my way.');
+    await page
+      .getByRole('textbox', { name: 'Message' })
+      .fill('Line 1\nLine 2\nLine 3\nLine 4');
     await page.locator('input[type="file"]').setInputFiles({
       name: 'still.png',
       mimeType: 'image/png',
       buffer: Buffer.from(PNG),
     });
-    await expect(page.getByText('still.png')).toBeVisible();
+    const preview = page.getByRole('img', { name: 'still.png' });
+    await expect(preview).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Remove attachment' })
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Number.parseFloat(
+            document
+              .querySelector<HTMLElement>('.os-app-screen')
+              ?.style.getPropertyValue('--messages-composer-height') || ''
+          )
+        )
+      )
+      .toBeGreaterThan(88);
+    const clearance = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>(
+        '.os-app-screen-body'
+      );
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      const bubble = document.querySelector<HTMLElement>(
+        '.messages-thread > li:last-child .messages-bubble'
+      );
+      const composer = document.querySelector<HTMLElement>(
+        '.messages-composer-block'
+      );
+      return {
+        bubbleBottom: bubble?.getBoundingClientRect().bottom ?? null,
+        composerTop: composer?.getBoundingClientRect().top ?? null,
+      };
+    });
+    expect(clearance.bubbleBottom).not.toBeNull();
+    expect(clearance.composerTop).not.toBeNull();
+    expect(clearance.bubbleBottom!).toBeLessThanOrEqual(
+      clearance.composerTop! + 1
+    );
+    await page.locator('.messages-composer').scrollIntoViewIfNeeded();
+    await stillThemes(page, 'thread-composer-attachment');
+    await page.getByRole('textbox', { name: 'Message' }).fill('On my way.');
     const send = page.getByRole('button', { name: 'Send' });
     await expect(send).toBeEnabled();
+    const sendBox = await send.boundingBox();
+    expect(sendBox).not.toBeNull();
+    expect(sendBox!.width).toBeGreaterThanOrEqual(40);
+    expect(sendBox!.height).toBeGreaterThanOrEqual(40);
     await send.evaluate((button: HTMLButtonElement) => button.click());
     await expect(page.getByText('On my way.')).toBeVisible();
     await expect(page.locator('.messages-bubble.is-mine')).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Download photo' })
     ).toHaveCount(2);
-    expect(
-      mediaPosts.some((url) => url.includes('/developer/dm/v1/media'))
-    ).toBe(true);
+    await expect
+      .poll(() =>
+        mediaPosts.some((url) => url.includes('/developer/dm/v1/media'))
+      )
+      .toBe(true);
 
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).not.toHaveURL(/thread=/);
@@ -816,7 +888,10 @@ test.describe('DM v1 messages and devices', () => {
       )
     ).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await expect(sheet.locator('.messages-composer--sheet')).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: 'Message' })).toBeVisible();
     await still(page, 'compose-sheet-no-device');
+    await stillThemes(page, 'profile-compose-sheet');
   });
 
   test('searches people, shows unread, retries a failed send, and explains DM v1', async ({
@@ -1036,6 +1111,14 @@ test.describe('DM v1 messages and devices', () => {
     await expect(page.locator('.messages-bubble [role="alert"]')).toHaveCount(
       1
     );
+    // The clearance observer reflows the thread on the next frame, so the
+    // retry can lose its layout box between visible and the first measure.
+    await expect
+      .poll(async () => {
+        const next = await retry.boundingBox();
+        return next != null && next.width >= 24 && next.height >= 24;
+      })
+      .toBe(true);
     const box = await retry.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.width).toBeGreaterThanOrEqual(24);
@@ -1048,8 +1131,10 @@ test.describe('DM v1 messages and devices', () => {
     await about.click();
     const dialog = page.getByRole('dialog', { name: 'Private messages' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(/passkey/i)).toBeVisible();
-    await expect(dialog.getByText(/12-word/)).toBeVisible();
+    const detail = dialog.locator('.os-info-drawer-detail');
+    await expect(detail).toBeVisible();
+    await expect(detail).toContainText(/passkey/i);
+    await expect(detail).toContainText('12-word');
     await expect(dialog.getByText(/Register this device/)).toBeVisible();
     await expect(dialog.getByText(/recovery code/i)).toHaveCount(0);
     await expect(dialog.getByText(/\bunlock\b/i)).toHaveCount(0);
@@ -1060,7 +1145,7 @@ test.describe('DM v1 messages and devices', () => {
     await retry.click();
     await expect(retry).toHaveCount(0);
     await expect(page.getByText('On my way.')).toBeVisible();
-    expect(sendPosts).toBe(2);
+    await expect.poll(() => sendPosts).toBe(2);
 
     const unreadTimes = Array.from(
       { length: 12 },

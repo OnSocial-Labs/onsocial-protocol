@@ -3,6 +3,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -10,9 +11,11 @@ import {
 } from 'react';
 import { DM_V1_MAX_PLAINTEXT_BYTES, isDmMediaContentType } from '@onsocial/sdk';
 import {
+  DirectionUpFillIcon,
   ImageIcon,
   OsField,
   OsIconAction,
+  OsMediaDismiss,
   OsNoticeCard,
   OsSheetAction,
   OsSheetActions,
@@ -133,6 +136,31 @@ export function DmInbox({
       ))}
     </OsSurfaceRowList>
   );
+}
+
+/** Thread list clearance tracks the absolute composer footer as it grows. */
+export function DmThreadClearance() {
+  const anchorRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const screen = anchor?.closest<HTMLElement>('.os-app-screen');
+    const footer = screen?.querySelector<HTMLElement>('.os-app-screen-footer');
+    if (!screen || !footer) return;
+    const sync = () => {
+      const height = Math.ceil(footer.getBoundingClientRect().height);
+      screen.style.setProperty('--messages-composer-height', `${height}px`);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(footer);
+    return () => {
+      observer.disconnect();
+      screen.style.removeProperty('--messages-composer-height');
+    };
+  }, []);
+
+  return <div ref={anchorRef} hidden />;
 }
 
 export function DmThreadTimeline({
@@ -336,7 +364,111 @@ export function DmRegisterCard({
   );
 }
 
+const DM_COMPOSER_LINE_FALLBACK = 1.35;
+
+export type DmComposerVariant = 'thread' | 'sheet';
+
+function dmComposerLines(variant: DmComposerVariant): {
+  min: number;
+  max: number;
+} {
+  return variant === 'sheet' ? { min: 3, max: 6 } : { min: 1, max: 4 };
+}
+
+/** Used line box plus the field's padding, so height snaps to whole lines. */
+function dmComposerLineBox(style: CSSStyleDeclaration): {
+  linePx: number;
+  chromePx: number;
+} {
+  const fontSize = parseFloat(style.fontSize);
+  const fontPx = Number.isFinite(fontSize) && fontSize > 0 ? fontSize : 16;
+  const raw = style.lineHeight.trim();
+  const parsed = parseFloat(raw);
+  let linePx = fontPx * DM_COMPOSER_LINE_FALLBACK;
+  if (Number.isFinite(parsed) && parsed > 0) {
+    linePx = raw.endsWith('px') ? parsed : parsed * fontPx;
+  }
+  const pad =
+    (parseFloat(style.paddingTop) || 0) +
+    (parseFloat(style.paddingBottom) || 0);
+  const border =
+    (parseFloat(style.borderTopWidth) || 0) +
+    (parseFloat(style.borderBottomWidth) || 0);
+  return { linePx, chromePx: pad + border };
+}
+
+function dmComposerHeightPx(
+  scrollHeight: number,
+  minLines: number,
+  maxLines: number,
+  linePx: number,
+  chromePx: number
+): { height: number; max: number; scroll: boolean } {
+  const content = Math.max(0, scrollHeight - chromePx);
+  const lines = Math.min(
+    maxLines,
+    Math.max(minLines, Math.ceil(Math.max(0, content - 1) / linePx))
+  );
+  const height = Math.round(lines * linePx + chromePx);
+  const max = Math.round(maxLines * linePx + chromePx);
+  return { height, max, scroll: height >= max };
+}
+
+function dmAttachmentName(file: File): string {
+  const base = file.name.split(/[/\\]/).pop()?.trim() ?? '';
+  if (base) return base;
+  return file.type.startsWith('video/') ? 'Video' : 'Photo';
+}
+
+function syncDmComposerHeight(
+  el: HTMLTextAreaElement,
+  variant: DmComposerVariant
+) {
+  const { min, max } = dmComposerLines(variant);
+  const { linePx, chromePx } = dmComposerLineBox(getComputedStyle(el));
+  el.style.height = '0px';
+  el.style.minHeight = '0px';
+  el.style.maxHeight = 'none';
+  const next = dmComposerHeightPx(el.scrollHeight, min, max, linePx, chromePx);
+  el.style.minHeight = '';
+  el.style.maxHeight = `${next.max}px`;
+  el.style.height = `${next.height}px`;
+  el.style.overflowY = next.scroll ? 'auto' : 'hidden';
+}
+
+function DmComposerAttachment({
+  file,
+  previewUrl,
+  disabled,
+  onRemove,
+}: {
+  file: File;
+  previewUrl: string | null;
+  disabled: boolean;
+  onRemove: () => void;
+}) {
+  const name = dmAttachmentName(file);
+  const image = file.type.startsWith('image/') && previewUrl;
+  return (
+    <div className="messages-attach-preview">
+      {image ? (
+        <img className="messages-attach-thumb" src={previewUrl} alt={name} />
+      ) : (
+        <div className="messages-attach-chip">
+          <span className="messages-attach-chip-name">{name}</span>
+        </div>
+      )}
+      <OsMediaDismiss
+        label="Remove attachment"
+        disabled={disabled}
+        onClick={onRemove}
+      />
+    </div>
+  );
+}
+
 export function DmComposer({
+  variant = 'thread',
   pending,
   error,
   sendBlockedReason = null,
@@ -344,6 +476,7 @@ export function DmComposer({
   onDraftChange,
   onSend,
 }: {
+  variant?: DmComposerVariant;
   pending: boolean;
   error: string | null;
   /** Peer cannot read a message. Shown before Send, and Send stays off. */
@@ -355,8 +488,12 @@ export function DmComposer({
 }) {
   const fieldId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<{ file: File; url: string } | null>(
+    null
+  );
   const [localError, setLocalError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const textBytes = new TextEncoder().encode(text).length;
@@ -369,14 +506,39 @@ export function DmComposer({
     ? 'Messages need to be 64 KB or smaller.'
     : (localError ?? (sendBlockedReason ? null : error));
   const dirty = text.trim().length > 0 || file !== null;
+  const lines = dmComposerLines(variant);
+  const previewUrl = preview?.file === file ? preview.url : null;
 
   useEffect(() => {
     onDraftChange?.(dirty);
   }, [dirty, onDraftChange]);
 
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    syncDmComposerHeight(el, variant);
+  }, [text, variant]);
+
+  useLayoutEffect(() => {
+    if (!file || !file.type.startsWith('image/')) {
+      setPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview({ file, url });
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+
+  const clearFileInput = () => {
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
   const attach = (list: FileList | null) => {
     const next = list?.[0];
     if (!next) return;
+    clearFileInput();
     if (!isDmMediaContentType(next.type)) {
       setLocalError('Attach a photo or video.');
       setFile(null);
@@ -392,6 +554,11 @@ export function DmComposer({
     setFile(next);
   };
 
+  const clearAttachment = () => {
+    setFile(null);
+    clearFileInput();
+  };
+
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!canSend) return;
@@ -405,13 +572,21 @@ export function DmComposer({
     }
     setText('');
     setFile(null);
-    if (fileRef.current) fileRef.current.value = '';
+    clearFileInput();
   };
 
   return (
     <div className="messages-composer-block">
+      {file ? (
+        <DmComposerAttachment
+          file={file}
+          previewUrl={previewUrl}
+          disabled={busy}
+          onRemove={clearAttachment}
+        />
+      ) : null}
       <form
-        className="messages-composer"
+        className={`messages-composer messages-composer--${variant}`}
         aria-label="Message"
         onSubmit={(event) => void submit(event)}
       >
@@ -426,16 +601,14 @@ export function DmComposer({
           disabled={busy}
           onChange={(event) => attach(event.target.files)}
         />
-        <OsField
-          className="messages-composer-field"
-          hint={fieldAlert ? <span role="alert">{fieldAlert}</span> : undefined}
-        >
+        <OsField className="messages-composer-field">
           <textarea
+            ref={textRef}
             id={fieldId}
             className={`${osFieldSoftClassName} messages-composer-input`}
             aria-label="Message"
             placeholder="Message"
-            rows={1}
+            rows={lines.min}
             value={text}
             disabled={busy}
             onChange={(event) => setText(event.target.value)}
@@ -450,7 +623,6 @@ export function DmComposer({
               }
             }}
           />
-          {file ? <p className="messages-attach-name">{file.name}</p> : null}
         </OsField>
         <OsIconAction
           ariaLabel="Attach photo or video"
@@ -459,20 +631,24 @@ export function DmComposer({
         >
           <ImageIcon className="glass-sheet-icon-action-glyph" aria-hidden />
         </OsIconAction>
-        <OsSheetActions layout="row-compact" size="sm" borderless>
-          <OsSheetAction
-            type="submit"
-            variant="primary"
-            ready={canSend}
-            pending={busy}
-            pendingLabel="Sending"
-            disabled={!canSend}
-            aria-label={busy ? 'Sending' : 'Send'}
-          >
-            Send
-          </OsSheetAction>
-        </OsSheetActions>
+        <button
+          type="submit"
+          className="messages-composer-send"
+          disabled={!canSend}
+          aria-label={busy ? 'Sending' : 'Send'}
+          aria-busy={busy}
+        >
+          <DirectionUpFillIcon
+            className="messages-composer-send-icon"
+            aria-hidden
+          />
+        </button>
       </form>
+      {fieldAlert ? (
+        <p className="messages-composer-blocked" role="alert">
+          {fieldAlert}
+        </p>
+      ) : null}
       {sendBlockedReason ? (
         <p className="messages-composer-blocked" role="alert">
           {sendBlockedReason}

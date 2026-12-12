@@ -226,7 +226,9 @@ describe('MessagesPanel deep links', () => {
     dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
     render(<MessagesPanel initialPeerId={BOB} />);
     expect(await screen.findByRole('heading', { name: BOB })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy();
+    const field = screen.getByRole('textbox', { name: 'Message' });
+    expect((field as HTMLTextAreaElement).rows).toBe(1);
+    expect(document.querySelector('.messages-composer--thread')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Messages' })).toBeNull();
   });
 

@@ -58,6 +58,7 @@ import {
   DmEmptyCopy,
   DmInbox,
   DmRegisterCard,
+  DmThreadClearance,
   DmThreadTimeline,
   type DmInboxRow,
   type DmThreadRow,
@@ -941,6 +942,7 @@ export function MessagesPanel({
         actions={<MessagesPrivateInfoTrigger />}
         footer={
           <DmComposer
+            variant="thread"
             pending={false}
             error={null}
             sendBlockedReason={
@@ -952,6 +954,7 @@ export function MessagesPanel({
         }
       >
         <OsAppChromePage className="messages-panel">
+          <DmThreadClearance />
           {threadRows.length === 0 ? (
             <DmEmptyCopy primary="No messages yet." />
           ) : (
