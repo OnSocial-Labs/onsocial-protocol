@@ -1,4 +1,4 @@
-use near_sdk::{AccountId, PublicKey};
+use near_sdk::{AccountId, CurveType, PublicKey, env};
 
 use crate::errors::SocialError;
 use crate::events::{EventBatch, EventBuilder};
@@ -6,8 +6,16 @@ use crate::state::models::SocialPlatform;
 
 use super::types::{NONE, PermissionGrant, is_valid_permission_level, key_permission_level};
 
+/// Storage-key prefix for an ML-DSA-65 handle.
+///
+/// The canonical key string is `ml-dsa-65:` plus base58. This prefix uses `-`
+/// where that form uses `:`, and it is not `ed25519:` or `secp256k1:`, so a
+/// handle cannot collide with a classical storage segment or with the full
+/// ML-DSA-65 string.
+const MLDSA65_STORAGE_HANDLE_PREFIX: &str = "ml-dsa-65-sha256:";
+
 pub(crate) fn build_key_permission_key(owner: &str, public_key: &PublicKey, path: &str) -> String {
-    let key_str = String::from(public_key);
+    let key_str = public_key_storage_segment(public_key);
     let subpath = path.strip_prefix(&format!("{}/", owner)).unwrap_or(path);
 
     if subpath.is_empty() || subpath == owner {
@@ -15,6 +23,38 @@ pub(crate) fn build_key_permission_key(owner: &str, public_key: &PublicKey, path
     } else {
         format!("{}/key_permissions/{}/{}", owner, key_str, subpath)
     }
+}
+
+/// Segment stored under `{owner}/key_permissions/{segment}`.
+///
+/// `ed25519` and `secp256k1` stay `String::from(public_key)`, byte for byte.
+/// An ML-DSA-65 key string is about 2,676 bytes. NEAR rejects storage keys
+/// longer than 2,048 bytes, so those keys use a fixed SHA-256 handle.
+fn public_key_storage_segment(public_key: &PublicKey) -> String {
+    match public_key.curve_type() {
+        CurveType::ED25519 | CurveType::SECP256K1 => String::from(public_key),
+        CurveType::MLDSA65 => mldsa65_storage_handle(public_key),
+    }
+}
+
+/// `ml-dsa-65-sha256:` plus lowercase hex of SHA-256 over the canonical
+/// public-key bytes (curve tag, then the 1,952 key bytes). 81 bytes, fixed.
+fn mldsa65_storage_handle(public_key: &PublicKey) -> String {
+    let digest = env::sha256(public_key.as_bytes());
+    let mut handle = String::with_capacity(MLDSA65_STORAGE_HANDLE_PREFIX.len() + digest.len() * 2);
+    handle.push_str(MLDSA65_STORAGE_HANDLE_PREFIX);
+    handle.push_str(&encode_hex(&digest));
+    handle
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(char::from(HEX[usize::from(byte >> 4)]));
+        out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    out
 }
 
 pub fn grant_permissions_to_key(

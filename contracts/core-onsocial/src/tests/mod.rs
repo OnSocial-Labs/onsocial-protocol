@@ -21,6 +21,7 @@ pub mod unit {
     pub mod group_test;
     pub mod io_operations_test;
     pub mod key_index_test;
+    pub mod key_permission_storage_key_test;
     pub mod kv_eval_test;
     pub mod kv_types_test;
     pub mod members;
