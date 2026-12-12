@@ -1,5 +1,7 @@
 //! Database changes writer for scarces events, active listings, and open offers.
 
+use std::collections::BTreeMap;
+
 use crate::pb::scarces::v1::*;
 use serde_json::Value;
 use substreams_database_change::pb::database::DatabaseChanges;
@@ -12,6 +14,9 @@ pub fn scarces_db_out(output: ScarcesOutput) -> Result<DatabaseChanges, substrea
 
 pub(crate) fn scarces_db_out_impl(output: ScarcesOutput) -> DatabaseChanges {
     let mut tables = Tables::new();
+    // Last allowlist op in block order wins. Flushing inside the loop panics in
+    // substreams-database-change 3.0.0 when one key is deleted and then upserted.
+    let mut allowlist_ops: BTreeMap<String, AllowlistOp> = BTreeMap::new();
 
     for event in &output.events {
         write_scarces_event(&mut tables, event);
@@ -19,10 +24,11 @@ pub(crate) fn scarces_db_out_impl(output: ScarcesOutput) -> DatabaseChanges {
         apply_active_offer(&mut tables, event);
         apply_app_pool(&mut tables, event);
         apply_collections_current(&mut tables, event);
-        apply_allowlist(&mut tables, event);
+        collect_allowlist_ops(&mut allowlist_ops, event);
         apply_quick_mint_token(&mut tables, event);
     }
 
+    flush_allowlist_ops(&mut tables, &allowlist_ops);
     tables.to_database_changes()
 }
 
@@ -1208,10 +1214,32 @@ pub(crate) fn apply_collections_current(tables: &mut Tables, e: &ScarcesEvent) {
     }
 }
 
+/// One roster write for `(collection_id, account_id)` after the block is coalesced.
+enum AllowlistOp {
+    Upsert {
+        collection_id: String,
+        account_id: String,
+        allocation: u32,
+        block_height: u64,
+        block_timestamp: u64,
+    },
+    Delete,
+}
+
 /// Live drop allowlist roster (mint caps). Upsert on `allowlist_update` when
 /// allocations are present; delete on remove or allocation 0. Pre-allocation
 /// events stay events-only so the table is never guessed wrong.
+///
+/// Single-event entry used by unit tests. The block writer collects into one
+/// map and flushes after the event loop; this helper does the same for one event.
+#[cfg(test)]
 pub(crate) fn apply_allowlist(tables: &mut Tables, e: &ScarcesEvent) {
+    let mut ops = BTreeMap::new();
+    collect_allowlist_ops(&mut ops, e);
+    flush_allowlist_ops(tables, &ops);
+}
+
+fn collect_allowlist_ops(ops: &mut BTreeMap<String, AllowlistOp>, e: &ScarcesEvent) {
     if e.event_type != "COLLECTION_UPDATE" {
         return;
     }
@@ -1228,28 +1256,54 @@ pub(crate) fn apply_allowlist(tables: &mut Tables, e: &ScarcesEvent) {
             }
             for (account_id, allocation) in accounts.into_iter().zip(allocations) {
                 let key = allowlist_key(collection_id, &account_id);
-                if allocation == 0 {
-                    tables.delete_row("scarces_allowlist", &key);
-                    continue;
-                }
-                let row = tables.upsert_row("scarces_allowlist", &key);
-                row.set("id", &key);
-                row.set("collection_id", collection_id);
-                row.set("account_id", account_id);
-                row.set("allocation", allocation);
-                row.set("updated_block_height", e.block_height);
-                row.set("updated_block_timestamp", e.block_timestamp);
+                let op = if allocation == 0 {
+                    AllowlistOp::Delete
+                } else {
+                    AllowlistOp::Upsert {
+                        collection_id: collection_id.to_string(),
+                        account_id,
+                        allocation,
+                        block_height: e.block_height,
+                        block_timestamp: e.block_timestamp,
+                    }
+                };
+                ops.insert(key, op);
             }
         }
         "allowlist_remove" => {
             for account_id in parse_json_string_array(&e.accounts) {
-                tables.delete_row(
-                    "scarces_allowlist",
+                ops.insert(
                     allowlist_key(collection_id, &account_id),
+                    AllowlistOp::Delete,
                 );
             }
         }
         _ => {}
+    }
+}
+
+fn flush_allowlist_ops(tables: &mut Tables, ops: &BTreeMap<String, AllowlistOp>) {
+    for (key, op) in ops {
+        match op {
+            AllowlistOp::Delete => {
+                tables.delete_row("scarces_allowlist", key);
+            }
+            AllowlistOp::Upsert {
+                collection_id,
+                account_id,
+                allocation,
+                block_height,
+                block_timestamp,
+            } => {
+                let row = tables.upsert_row("scarces_allowlist", key);
+                row.set("id", key);
+                row.set("collection_id", collection_id);
+                row.set("account_id", account_id);
+                row.set("allocation", *allocation);
+                row.set("updated_block_height", *block_height);
+                row.set("updated_block_timestamp", *block_timestamp);
+            }
+        }
     }
 }
 

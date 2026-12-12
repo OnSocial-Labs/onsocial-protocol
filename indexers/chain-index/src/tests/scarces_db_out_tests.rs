@@ -1812,3 +1812,246 @@ fn allowlist_update_without_allocations_is_noop() {
     let changes = tables.to_database_changes();
     assert_eq!(count_table_rows(&changes, "scarces_allowlist"), 0);
 }
+
+fn allowlist_event(
+    id: &str,
+    operation: &str,
+    collection_id: &str,
+    accounts: &str,
+    allocations: &str,
+    block_height: u64,
+) -> ScarcesEvent {
+    let mut event = make_event("COLLECTION_UPDATE", operation);
+    event.id = id.to_string();
+    event.collection_id = collection_id.to_string();
+    event.accounts = accounts.to_string();
+    event.allocations = allocations.to_string();
+    event.block_height = block_height;
+    event.block_timestamp = 1_700_000_000_000_000_000 + block_height;
+    event
+}
+
+fn allowlist_block(events: Vec<ScarcesEvent>) -> DatabaseChanges {
+    scarces_db_out_impl(ScarcesOutput {
+        block_height: events.first().map(|event| event.block_height).unwrap_or(0),
+        block_timestamp: events
+            .first()
+            .map(|event| event.block_timestamp)
+            .unwrap_or(0),
+        block_hash: String::new(),
+        events,
+    })
+}
+
+fn allowlist_rows_for<'a>(
+    changes: &'a DatabaseChanges,
+    pk: &str,
+) -> Vec<&'a substreams_database_change::pb::database::TableChange> {
+    changes
+        .table_changes
+        .iter()
+        .filter(|change| {
+            change.table == "scarces_allowlist" && format!("{:?}", change.primary_key).contains(pk)
+        })
+        .collect()
+}
+
+fn assert_allowlist_upsert(
+    changes: &DatabaseChanges,
+    pk: &str,
+    allocation: &str,
+    block_height: &str,
+) {
+    let rows = allowlist_rows_for(changes, pk);
+    assert_eq!(rows.len(), 1, "one scarces_allowlist row for {pk}");
+    assert!(matches!(rows[0].operation(), Operation::Upsert));
+    let (collection_id, account_id) = pk
+        .split_once(':')
+        .unwrap_or_else(|| panic!("allowlist pk {pk} is collection:account"));
+    assert_eq!(
+        find_field_for_pk(changes, "scarces_allowlist", pk, "id"),
+        Some(pk)
+    );
+    assert_eq!(
+        find_field_for_pk(changes, "scarces_allowlist", pk, "collection_id"),
+        Some(collection_id)
+    );
+    assert_eq!(
+        find_field_for_pk(changes, "scarces_allowlist", pk, "account_id"),
+        Some(account_id)
+    );
+    assert_eq!(
+        find_field_for_pk(changes, "scarces_allowlist", pk, "allocation"),
+        Some(allocation)
+    );
+    assert_eq!(
+        find_field_for_pk(changes, "scarces_allowlist", pk, "updated_block_height"),
+        Some(block_height)
+    );
+}
+
+fn assert_allowlist_delete(changes: &DatabaseChanges, pk: &str) {
+    let rows = allowlist_rows_for(changes, pk);
+    assert_eq!(rows.len(), 1, "one scarces_allowlist row for {pk}");
+    assert!(matches!(rows[0].operation(), Operation::Delete));
+    assert_eq!(
+        find_field_for_pk(changes, "scarces_allowlist", pk, "allocation"),
+        None
+    );
+}
+
+/// Same block: `allowlist_remove` then `allowlist_update` for one roster key.
+/// `Tables` panics on delete-then-upsert unless the block keeps only the last op.
+#[test]
+fn allowlist_same_block_delete_then_upsert() {
+    let changes = allowlist_block(vec![
+        allowlist_event(
+            "al-a-remove",
+            "allowlist_remove",
+            "drop-wl",
+            r#"["alice.near"]"#,
+            "",
+            10,
+        ),
+        allowlist_event(
+            "al-a-set",
+            "allowlist_update",
+            "drop-wl",
+            r#"["alice.near"]"#,
+            "[4]",
+            11,
+        ),
+    ]);
+
+    assert_eq!(count_table_rows(&changes, "scarces_events"), 2);
+    assert_eq!(count_table_rows(&changes, "scarces_allowlist"), 1);
+    assert_allowlist_upsert(&changes, "drop-wl:alice.near", "4", "11");
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_allowlist",
+            "drop-wl:alice.near",
+            "updated_block_timestamp"
+        ),
+        Some("1700000000000000011")
+    );
+}
+
+/// Same block: upsert then `allowlist_remove`. The block emits one delete.
+#[test]
+fn allowlist_same_block_upsert_then_delete() {
+    let changes = allowlist_block(vec![
+        allowlist_event(
+            "al-b-set",
+            "allowlist_update",
+            "drop-wl",
+            r#"["alice.near"]"#,
+            "[4]",
+            20,
+        ),
+        allowlist_event(
+            "al-b-remove",
+            "allowlist_remove",
+            "drop-wl",
+            r#"["alice.near"]"#,
+            "",
+            21,
+        ),
+    ]);
+
+    assert_eq!(count_table_rows(&changes, "scarces_events"), 2);
+    assert_eq!(count_table_rows(&changes, "scarces_allowlist"), 1);
+    assert_allowlist_delete(&changes, "drop-wl:alice.near");
+}
+
+/// Same block: allocation 0 (delete) then a non-zero allocation (upsert).
+#[test]
+fn allowlist_same_block_zero_then_set() {
+    let changes = allowlist_block(vec![
+        allowlist_event(
+            "al-c-zero",
+            "allowlist_update",
+            "drop-wl",
+            r#"["alice.near"]"#,
+            "[0]",
+            30,
+        ),
+        allowlist_event(
+            "al-c-set",
+            "allowlist_update",
+            "drop-wl",
+            r#"["alice.near"]"#,
+            "[7]",
+            31,
+        ),
+    ]);
+
+    assert_eq!(count_table_rows(&changes, "scarces_events"), 2);
+    assert_eq!(count_table_rows(&changes, "scarces_allowlist"), 1);
+    assert_allowlist_upsert(&changes, "drop-wl:alice.near", "7", "31");
+}
+
+/// One `allowlist_update` lists the same account twice. The later allocation wins.
+/// Allocation 0 then a non-zero cap is a delete followed by an upsert on that key.
+#[test]
+fn allowlist_same_block_duplicate_account_in_update() {
+    let zero_then_set = allowlist_block(vec![allowlist_event(
+        "al-d-zero-set",
+        "allowlist_update",
+        "drop-wl",
+        r#"["alice.near","alice.near"]"#,
+        "[0,8]",
+        40,
+    )]);
+    assert_eq!(count_table_rows(&zero_then_set, "scarces_events"), 1);
+    assert_eq!(count_table_rows(&zero_then_set, "scarces_allowlist"), 1);
+    assert_allowlist_upsert(&zero_then_set, "drop-wl:alice.near", "8", "40");
+
+    let last_positive = allowlist_block(vec![allowlist_event(
+        "al-d-last",
+        "allowlist_update",
+        "drop-wl",
+        r#"["alice.near","alice.near"]"#,
+        "[1,9]",
+        41,
+    )]);
+    assert_eq!(count_table_rows(&last_positive, "scarces_allowlist"), 1);
+    assert_allowlist_upsert(&last_positive, "drop-wl:alice.near", "9", "41");
+}
+
+/// A colliding key does not drop a different `(collection_id, account_id)` in the same block.
+#[test]
+fn allowlist_same_block_distinct_keys_coexist() {
+    let changes = allowlist_block(vec![
+        allowlist_event(
+            "al-e-remove",
+            "allowlist_remove",
+            "drop-wl",
+            r#"["alice.near"]"#,
+            "",
+            50,
+        ),
+        allowlist_event(
+            "al-e-set",
+            "allowlist_update",
+            "drop-wl",
+            r#"["alice.near","bob.near"]"#,
+            "[4,2]",
+            51,
+        ),
+        allowlist_event(
+            "al-e-other",
+            "allowlist_update",
+            "drop-other",
+            r#"["alice.near"]"#,
+            "[5]",
+            52,
+        ),
+    ]);
+
+    assert_eq!(count_table_rows(&changes, "scarces_events"), 3);
+    assert_eq!(count_table_rows(&changes, "scarces_allowlist"), 3);
+    assert_allowlist_upsert(&changes, "drop-wl:alice.near", "4", "51");
+    assert_allowlist_upsert(&changes, "drop-wl:bob.near", "2", "51");
+    assert_allowlist_upsert(&changes, "drop-other:alice.near", "5", "52");
+}
