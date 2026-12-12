@@ -1,0 +1,111 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PortfolioOwnerPayoutMarks } from '@/components/portfolio/portfolio-owner-payout-marks';
+import {
+  publishDmPeerTimes,
+  resetDmReadCursorStore,
+} from '@/features/messages/dm-read-cursor';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: () => {},
+    replace: () => {},
+    refresh: () => {},
+    back: () => {},
+  }),
+}));
+
+vi.mock('@/hooks/use-app-onsocial-client', () => ({
+  useAppOnSocialClient: () => ({
+    getClient: async () => ({
+      accountId: 'alice.testnet',
+      client: {},
+      wallet: { signAndSendTransaction: async () => ({}) },
+    }),
+  }),
+}));
+
+vi.mock('@/contexts/app-transaction-feedback-context', () => ({
+  useAppTransactionFeedback: () => ({
+    setTxResult: () => {},
+    trackTransaction: async () => true,
+  }),
+}));
+
+vi.mock('@/features/boost/boost-sheet-host', () => ({
+  useBoostSheet: () => ({ openBoostSheet: () => {} }),
+}));
+
+vi.mock('@/features/boost/use-boost-position', () => ({
+  useBoostPosition: () => ({
+    loaded: true,
+    status: 'ready',
+    hasPosition: false,
+    lockedYocto: '0',
+    canUnlock: false,
+    claimableYocto: 0n,
+  }),
+}));
+
+vi.mock('@/features/rally/rally-sheet-host', () => ({
+  useRallySheet: () => ({
+    occasion: { loaded: true },
+    mark: { visible: false, loaded: true },
+    openRallySheet: () => {},
+  }),
+}));
+
+vi.mock('@/lib/social-spend-profile', () => ({
+  fetchProfileSupportBalanceYocto: async () => 0n,
+}));
+
+vi.mock('@/lib/scarce-creator-earnings', () => ({
+  fetchScarceCreatorEarnings: async () => ({ totalYocto: '0', items: [] }),
+  formatEarningsNearCompact: () => '',
+}));
+
+vi.mock('@/features/scarces/listing-actions', () => ({
+  fetchListingActions: async () => ({ items: [] }),
+}));
+
+const ALICE = 'alice.testnet';
+
+beforeEach(() => {
+  resetDmReadCursorStore();
+});
+
+afterEach(() => {
+  cleanup();
+  resetDmReadCursorStore();
+});
+
+describe('owner portfolio Messages badge', () => {
+  it('caps the visible count at 9+ and speaks the full count', async () => {
+    const times = Array.from(
+      { length: 12 },
+      (_, index) => `2026-06-01T12:${String(index).padStart(2, '0')}:00.000Z`
+    );
+    publishDmPeerTimes(ALICE, {
+      'alice.testnet::zoe.testnet': times,
+    });
+    render(<PortfolioOwnerPayoutMarks accountId={ALICE} />);
+    const messages = await screen.findByRole('button', {
+      name: 'Messages, 12 unread',
+    });
+    expect(messages.textContent).toContain('9+');
+    expect(messages.textContent).not.toContain('12');
+    expect(
+      messages.querySelector('.portfolio-payout-mark-amount--unread')
+        ?.textContent
+    ).toBe('9+');
+  });
+
+  it('leaves the Messages mark unlabeled when nothing is unread', async () => {
+    render(<PortfolioOwnerPayoutMarks accountId={ALICE} />);
+    const messages = await screen.findByRole('button', { name: 'Messages' });
+    expect(messages.getAttribute('aria-label')).toBe('Messages');
+    expect(messages.textContent).not.toContain('9+');
+  });
+});

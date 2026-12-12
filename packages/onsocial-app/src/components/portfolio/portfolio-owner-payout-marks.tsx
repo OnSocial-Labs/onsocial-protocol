@@ -27,6 +27,11 @@ import {
   type ListingActionItem,
 } from '@/features/scarces/listing-actions';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
+import {
+  formatPortfolioUnreadBadge,
+  portfolioMessagesAriaLabel,
+  useDmUnreadCount,
+} from '@/features/messages/dm-read-cursor';
 import { messagesPath } from '@/lib/app-routes';
 import { extractNearTransactionHashes } from '@/lib/app-near-rpc';
 import { refreshAppSocialBalanceAfterClaim } from '@/lib/app-social-balance-sync';
@@ -70,6 +75,9 @@ export function PortfolioOwnerPayoutMarks({
   const [listingsOpen, setListingsOpen] = useState(false);
   const boost = useBoostPosition(accountId);
   const rally = useRallySheet();
+  const unreadCount = useDmUnreadCount(accountId);
+  const unreadBadge =
+    unreadCount > 0 ? formatPortfolioUnreadBadge(unreadCount) : '';
 
   const refreshSupport = useCallback(
     async (options: { fresh?: boolean } = {}) => {
@@ -344,13 +352,22 @@ export function PortfolioOwnerPayoutMarks({
               type="button"
               className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
               onClick={() => router.push(messagesPath())}
-              aria-label="Messages"
+              aria-label={portfolioMessagesAriaLabel(unreadCount)}
             >
               <span className="signal-group signal-group-standing" aria-hidden>
-                <span className="portfolio-payout-mark-icon portfolio-payout-mark-icon--messages">
+                <span
+                  className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--messages${
+                    unreadBadge ? ' portfolio-payout-mark-icon--nudge' : ''
+                  }`}
+                >
                   <MessageFillIcon className="portfolio-payout-mark-svg" />
                 </span>
               </span>
+              {unreadBadge ? (
+                <span className="portfolio-payout-mark-amount portfolio-payout-mark-amount--unread">
+                  {unreadBadge}
+                </span>
+              ) : null}
             </button>
           </div>
         )}

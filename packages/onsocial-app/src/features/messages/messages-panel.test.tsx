@@ -1,25 +1,71 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import type { DmDeviceKeys, DmDeviceRecord } from '@onsocial/sdk';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvePortfolioMoodForId } from '@/lib/moods/resolve';
 import { DM_PEER_NEEDS_DEVICE } from './dm-device-gate';
+import { resetDmReadCursorStore } from './dm-read-cursor';
 import { MessagesPanel } from './messages-panel';
 
 const ALICE = 'alice.testnet';
 const BOB = 'bob.testnet';
 const DEVICE_ID = 'ab'.repeat(32);
 
-const dm = vi.hoisted(() => ({
-  local: null as DmDeviceKeys | null,
-  devices: {} as Record<string, DmDeviceRecord[]>,
-  register: vi.fn(async () => undefined),
-  lookup: async (
-    _id: string
-  ): Promise<{ name: string | null; avatar: string | null } | null> => null,
-  mood: null as ReturnType<typeof resolvePortfolioMoodForId> | null,
-}));
+const dm = vi.hoisted(() => {
+  const bag = {
+    local: null as DmDeviceKeys | null,
+    devices: {} as Record<string, DmDeviceRecord[]>,
+    register: vi.fn(async () => undefined),
+    lookup: async (
+      _id: string
+    ): Promise<{ name: string | null; avatar: string | null } | null> => null,
+    mood: null as ReturnType<typeof resolvePortfolioMoodForId> | null,
+    mailbox: [] as Array<Record<string, unknown>>,
+    plaintext: null as string | null,
+    people: [] as Array<{
+      accountId: string;
+      name: string | null;
+      avatar: string | null;
+    }>,
+    getClient: async () => ({
+      accountId: 'alice.testnet',
+      client: {
+        dm: {
+          listDevices: async (id: string) => bag.devices[id] ?? [],
+          list: async () => ({ messages: bag.mailbox, nextCursor: null }),
+          openText: async () => {
+            if (bag.plaintext == null) throw new Error('sealed');
+            return bag.plaintext;
+          },
+          send: async () => {
+            throw new Error("That message didn't send.");
+          },
+        },
+        query: {
+          profiles: {
+            lookup: (id: string) => bag.lookup(id),
+            search: async (opts?: { query?: string }) => {
+              const needle = (opts?.query ?? '').toLowerCase();
+              return bag.people.filter(
+                (row) =>
+                  row.accountId.toLowerCase().includes(needle) ||
+                  (row.name ?? '').toLowerCase().includes(needle)
+              );
+            },
+          },
+        },
+      },
+    }),
+  };
+  return bag;
+});
 
 vi.mock('next/link', () => ({
   default: ({
@@ -68,6 +114,7 @@ vi.mock('@/components/app/os-app-screen', () => ({
     footer,
     heading,
     leading,
+    actions,
     moodId,
     moodStyle,
   }: {
@@ -76,6 +123,7 @@ vi.mock('@/components/app/os-app-screen', () => ({
     footer?: React.ReactNode;
     heading?: React.ReactNode;
     leading?: React.ReactNode;
+    actions?: React.ReactNode;
     moodId?: string | null;
     moodStyle?: Record<string, string>;
   }) => (
@@ -89,6 +137,7 @@ vi.mock('@/components/app/os-app-screen', () => ({
       <h1>{title}</h1>
       {leading}
       {heading}
+      {actions}
       {children}
       {footer}
     </section>
@@ -112,20 +161,7 @@ vi.mock('@/features/messages/use-dm-device', () => ({
 }));
 
 vi.mock('@/features/messages/dm-gateway-auth', () => ({
-  useDmGatewayClient: () => async () => ({
-    accountId: ALICE,
-    client: {
-      dm: {
-        listDevices: async (id: string) => dm.devices[id] ?? [],
-        list: async () => ({ messages: [], nextCursor: null }),
-      },
-      query: {
-        profiles: {
-          lookup: (id: string) => dm.lookup(id),
-        },
-      },
-    },
-  }),
+  useDmGatewayClient: () => dm.getClient,
 }));
 
 function liveRecord(id: string): DmDeviceRecord {
@@ -136,14 +172,31 @@ function liveRecord(id: string): DmDeviceRecord {
   } as DmDeviceRecord;
 }
 
+beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+    onchange: null,
+  })) as typeof window.matchMedia;
+});
+
 afterEach(() => {
   cleanup();
   dm.local = null;
   dm.devices = {};
   dm.mood = null;
+  dm.mailbox = [];
+  dm.plaintext = null;
+  dm.people = [];
   dm.lookup = async () => null;
   dm.register.mockReset();
   dm.register.mockResolvedValue(undefined);
+  resetDmReadCursorStore();
 });
 
 describe('MessagesPanel deep links', () => {
@@ -256,5 +309,94 @@ describe('MessagesPanel deep links', () => {
     );
     expect(link.querySelector('.profile-avatar')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+  });
+
+  it('filters the inbox, badges people who are not on messages, and marks a thread unread', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.plaintext = 'See you at the studio.';
+    dm.lookup = async (id) =>
+      id === BOB ? { name: 'Ada Lovelace', avatar: null } : null;
+    dm.mailbox = [
+      {
+        id: 'm1',
+        conversationId: `${ALICE}::${BOB}`,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        senderDeviceId: 'cd'.repeat(32),
+        createdAt: '2026-06-01T12:00:00.000Z',
+        ciphertext: 'c',
+        nonce: 'n',
+        signature: 's',
+        signatureDomain: 'onsocial-dm-v1',
+        wrapHashes: [],
+        wrap: {},
+        acks: [],
+      },
+    ];
+    dm.people = [{ accountId: 'dave.testnet', name: 'Dave', avatar: null }];
+    render(<MessagesPanel />);
+    const row = await screen.findByRole('button', { name: /Ada Lovelace/ });
+    expect(row.textContent).toMatch(/unread/i);
+    const pip = row.querySelector('.messages-unread-pip');
+    expect(pip?.getAttribute('aria-hidden')).toBe('true');
+    expect(pip?.hasAttribute('aria-label')).toBe(false);
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Search messages and people' }),
+      { target: { value: 'zzz' } }
+    );
+    expect(await screen.findByText('No matches.')).toBeTruthy();
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Search messages and people' }),
+      { target: { value: 'dave' } }
+    );
+    const dave = await screen.findByRole('button', { name: /Dave/ });
+    expect(dave.textContent).toMatch(/Not on messages yet/);
+    expect((dave as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(dave);
+    expect(
+      screen
+        .queryAllByRole('textbox')
+        .some((field) => field.getAttribute('aria-label') === 'Message')
+    ).toBe(false);
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Search messages and people' }),
+      { target: { value: '' } }
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Ada Lovelace/ })
+    );
+    expect(
+      await screen.findByRole('textbox', { name: 'Message' })
+    ).toBeTruthy();
+  });
+
+  it('shows a pending bubble, then one retry alert when send fails', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    render(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+    const field = await screen.findByRole('textbox', { name: 'Message' });
+    fireEvent.change(field, { target: { value: 'hello there' } });
+    await waitFor(() => {
+      expect(
+        (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+          .disabled
+      ).toBe(false);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('hello there')).toBeTruthy();
+    const retry = await screen.findByRole('button', {
+      name: "Couldn't send · Retry",
+    });
+    expect(retry.tagName).toBe('BUTTON');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert').textContent).toMatch(/Couldn't send/);
+    fireEvent.click(retry);
+    expect(
+      await screen.findByRole('button', { name: "Couldn't send · Retry" })
+    ).toBeTruthy();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 });

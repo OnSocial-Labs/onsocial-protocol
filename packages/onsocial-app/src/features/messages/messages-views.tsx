@@ -23,6 +23,7 @@ import {
 } from '@onsocial/ui';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { AccountAvatar } from '@/components/profile/account-avatar';
+import { DmBubbleText } from '@/features/messages/dm-bubble-text';
 import { DM_REGISTER_DEVICE_COPY } from '@/features/messages/dm-device-gate';
 import {
   dmMediaAccept,
@@ -45,6 +46,12 @@ export interface DmInboxRow {
   avatarUrl: string | null;
   /** Peer has no live messaging device. Text, not colour alone. */
   notOnMessages?: boolean;
+  /** People search hit with no device. The row does not open a thread. */
+  nonStartable?: boolean;
+  /** Peer message newer than the local read cursor. */
+  unread?: boolean;
+  /** People results have no conversation time. */
+  hideTime?: boolean;
 }
 
 export interface DmThreadMedia {
@@ -62,22 +69,36 @@ export interface DmThreadRow {
   at: string;
   media: DmThreadMedia[];
   senderUnverified?: boolean;
+  /** Optimistic send. Absent once the mailbox copy is stored. */
+  sendState?: 'pending' | 'failed';
 }
 
 export function DmInbox({
   rows,
   onOpen,
+  label = 'Messages',
 }: {
   rows: DmInboxRow[];
   onOpen: (conversationId: string) => void;
+  label?: string;
 }) {
   return (
-    <OsSurfaceRowList aria-label="Messages">
+    <OsSurfaceRowList aria-label={label}>
       {rows.map((row) => (
         <OsSurfaceRow
           key={row.id}
-          label={row.title}
+          label={
+            row.unread ? (
+              <>
+                {row.title}
+                <span className="sr-only"> unread</span>
+              </>
+            ) : (
+              row.title
+            )
+          }
           description={row.preview}
+          disabled={row.nonStartable === true}
           leading={
             <AccountAvatar
               accountId={row.peerAccountId}
@@ -88,21 +109,26 @@ export function DmInbox({
           }
           trailing={
             <span className="messages-inbox-aside">
+              {row.unread ? (
+                <span className="messages-unread-pip" aria-hidden="true" />
+              ) : null}
               {row.notOnMessages ? (
                 <span className="messages-inbox-unavailable">
                   Not on messages yet
                 </span>
               ) : null}
-              <time
-                className="messages-inbox-time"
-                dateTime={row.at}
-                title={formatAbsoluteDmTime(row.at)}
-              >
-                {formatRelativeDmTime(row.at)}
-              </time>
+              {row.hideTime ? null : (
+                <time
+                  className="messages-inbox-time"
+                  dateTime={row.at}
+                  title={formatAbsoluteDmTime(row.at)}
+                >
+                  {formatRelativeDmTime(row.at)}
+                </time>
+              )}
             </span>
           }
-          onClick={() => onOpen(row.id)}
+          onClick={row.nonStartable ? undefined : () => onOpen(row.id)}
         />
       ))}
     </OsSurfaceRowList>
@@ -112,9 +138,11 @@ export function DmInbox({
 export function DmThreadTimeline({
   rows,
   peerLabel,
+  onRetry,
 }: {
   rows: DmThreadRow[];
   peerLabel: string;
+  onRetry?: (id: string) => void;
 }) {
   return (
     <ol className="messages-thread" aria-label="Conversation">
@@ -132,9 +160,9 @@ export function DmThreadTimeline({
                 <p className="messages-bubble-text">
                   Couldn&apos;t open this message.
                 </p>
-              ) : row.text ? (
-                <p className="messages-bubble-text">{row.text}</p>
-              ) : null}
+              ) : (
+                <DmBubbleText text={row.text} />
+              )}
               {row.senderUnverified ? (
                 <p className="messages-device-badge">Unverified sender</p>
               ) : null}
@@ -146,9 +174,26 @@ export function DmThreadTimeline({
                   peerLabel={peerLabel}
                 />
               ))}
-              <time dateTime={row.at} title={formatAbsoluteDmTime(row.at)}>
-                {formatDmBubbleTime(row.at)}
-              </time>
+              {row.sendState === 'pending' ? (
+                <span className="messages-bubble-pending">Sending</span>
+              ) : row.sendState === 'failed' ? (
+                <>
+                  <p className="sr-only" role="alert">
+                    Couldn&apos;t send. Retry.
+                  </p>
+                  <button
+                    type="button"
+                    className="messages-send-retry"
+                    onClick={() => onRetry?.(row.id)}
+                  >
+                    Couldn&apos;t send · Retry
+                  </button>
+                </>
+              ) : (
+                <time dateTime={row.at} title={formatAbsoluteDmTime(row.at)}>
+                  {formatDmBubbleTime(row.at)}
+                </time>
+              )}
             </article>
           </li>
         );
@@ -313,14 +358,13 @@ export function DmComposer({
   const [text, setText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const textBytes = new TextEncoder().encode(text).length;
   const tooLong = textBytes > DM_V1_MAX_PLAINTEXT_BYTES;
   const blocked = Boolean(sendBlockedReason) || sendLocked;
+  const busy = pending || submitting;
   const canSend =
-    !blocked &&
-    (text.trim().length > 0 || file !== null) &&
-    !pending &&
-    !tooLong;
+    !blocked && (text.trim().length > 0 || file !== null) && !busy && !tooLong;
   const fieldAlert = tooLong
     ? 'Messages need to be 64 KB or smaller.'
     : (localError ?? (sendBlockedReason ? null : error));
@@ -351,10 +395,13 @@ export function DmComposer({
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!canSend) return;
+    setSubmitting(true);
     try {
       await onSend({ text: text.trim(), file });
     } catch {
       return;
+    } finally {
+      setSubmitting(false);
     }
     setText('');
     setFile(null);
@@ -376,7 +423,7 @@ export function DmComposer({
           hidden
           tabIndex={-1}
           aria-hidden
-          disabled={pending}
+          disabled={busy}
           onChange={(event) => attach(event.target.files)}
         />
         <OsField
@@ -390,7 +437,7 @@ export function DmComposer({
             placeholder="Message"
             rows={1}
             value={text}
-            disabled={pending}
+            disabled={busy}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
               if (
@@ -407,7 +454,7 @@ export function DmComposer({
         </OsField>
         <OsIconAction
           ariaLabel="Attach photo or video"
-          disabled={pending}
+          disabled={busy}
           onClick={() => fileRef.current?.click()}
         >
           <ImageIcon className="glass-sheet-icon-action-glyph" aria-hidden />
@@ -417,10 +464,10 @@ export function DmComposer({
             type="submit"
             variant="primary"
             ready={canSend}
-            pending={pending}
+            pending={busy}
             pendingLabel="Sending"
             disabled={!canSend}
-            aria-label={pending ? 'Sending' : 'Send'}
+            aria-label={busy ? 'Sending' : 'Send'}
           >
             Send
           </OsSheetAction>

@@ -1,10 +1,16 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DM_V1_MAX_PLAINTEXT_BYTES, type DmDeviceRecord } from '@onsocial/sdk';
 import { DmDevicesBody } from './dm-devices-sheet';
 import { DmComposer, DmInbox, DmThreadTimeline } from './messages-views';
+import {
+  DM_PRIVATE_INFO_DETAIL,
+  DM_PRIVATE_INFO_SUMMARY,
+  DM_PRIVATE_INFO_TITLE,
+  MessagesPrivateInfoTrigger,
+} from './messages-private-info-drawer';
 import {
   DmBackupSection,
   DmPhraseEntry,
@@ -13,6 +19,23 @@ import {
   formatQrCountdown,
 } from './dm-backup-views';
 import { dmPasskeyRpId } from './dm-passkey';
+
+vi.mock('next/link', () => ({
+  default: ({
+    children,
+    href,
+    scroll: _scroll,
+    ...rest
+  }: {
+    children?: React.ReactNode;
+    href: string;
+    scroll?: boolean;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 
 const DEVICE = {
   v: 1,
@@ -30,6 +53,25 @@ const DEVICE = {
     account_id: 'alice.testnet',
   },
 } as DmDeviceRecord;
+
+beforeEach(() => {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+    onchange: null,
+  })) as typeof window.matchMedia;
+});
 
 afterEach(() => {
   cleanup();
@@ -400,6 +442,130 @@ describe('DM backup and QR screens', () => {
     expect(
       screen.getByRole('button', { name: 'Enter recovery words' })
     ).toBeTruthy();
+  });
+
+  it('names an unread row without labeling the pip', () => {
+    render(
+      <DmInbox
+        rows={[
+          {
+            id: 'alice.testnet::bob.testnet',
+            peerAccountId: 'bob.testnet',
+            title: 'Bob',
+            preview: 'See you at the studio.',
+            at: '2026-01-02T15:04:00.000Z',
+            avatarUrl: null,
+            unread: true,
+          },
+        ]}
+        onOpen={vi.fn()}
+      />
+    );
+    const row = screen.getByRole('button', { name: /Bob/ });
+    expect(row.textContent).toMatch(/unread/);
+    const pip = row.querySelector('.messages-unread-pip');
+    expect(pip?.getAttribute('aria-hidden')).toBe('true');
+    expect(pip?.getAttribute('aria-label')).toBeNull();
+  });
+
+  it('renders hashtag, mention, ticker, and url chips in a bubble', () => {
+    render(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        rows={[
+          {
+            id: 'rich',
+            mine: false,
+            text: 'see #gm @bob.testnet $SOCIAL https://onsocial.id/hello',
+            sealed: false,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+          },
+        ]}
+      />
+    );
+    expect(screen.getByRole('link', { name: '#gm' }).getAttribute('href')).toBe(
+      '/home?tag=gm'
+    );
+    expect(
+      screen.getByRole('link', { name: '@bob.testnet' }).getAttribute('href')
+    ).toBe('/@bob.testnet');
+    expect(
+      screen.getByRole('link', { name: '$SOCIAL' }).getAttribute('href')
+    ).toBe('/home?ticker=social');
+    const url = screen.getByRole('link', { name: /onsocial\.id/ });
+    expect(url.getAttribute('href')).toBe('https://onsocial.id/hello');
+    for (const name of ['#gm', '@bob.testnet', '$SOCIAL']) {
+      expect(screen.getByRole('link', { name }).className).toMatch(
+        /os-hashtag|os-mention|os-ticker/
+      );
+    }
+    expect(url.className).toContain('os-link');
+  });
+
+  it('shows a pending bubble and one retry button when send fails', () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        onRetry={onRetry}
+        rows={[
+          {
+            id: 'local-1',
+            mine: true,
+            text: 'On my way.',
+            sealed: false,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+            sendState: 'pending',
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText('Sending')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    rerender(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        onRetry={onRetry}
+        rows={[
+          {
+            id: 'local-1',
+            mine: true,
+            text: 'On my way.',
+            sealed: false,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+            sendState: 'failed',
+          },
+        ]}
+      />
+    );
+    const retry = screen.getByRole('button', { name: "Couldn't send · Retry" });
+    expect(retry.tagName).toBe('BUTTON');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    fireEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledWith('local-1');
+  });
+
+  it('opens DM v1 privacy copy from the question mark', () => {
+    const copy = `${DM_PRIVATE_INFO_SUMMARY} ${DM_PRIVATE_INFO_DETAIL}`;
+    expect(copy).toMatch(/passkey/i);
+    expect(copy).toMatch(/12-word/);
+    expect(copy).toMatch(/Register this device/);
+    expect(copy.toLowerCase()).not.toMatch(/recovery code/);
+    expect(copy.toLowerCase()).not.toMatch(/unlock/);
+    render(<MessagesPrivateInfoTrigger />);
+    const trigger = screen.getByRole('button', {
+      name: 'About private messages',
+    });
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: DM_PRIVATE_INFO_TITLE });
+    expect(dialog.textContent).toMatch(/passkey/i);
+    expect(dialog.textContent).toMatch(/12-word/);
+    expect(dialog.textContent?.toLowerCase()).not.toMatch(/recovery code/);
+    expect(dialog.textContent?.toLowerCase()).not.toMatch(/unlock/);
   });
 
   it('locks passkey relying party ids', () => {
