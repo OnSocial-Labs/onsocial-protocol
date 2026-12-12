@@ -518,6 +518,38 @@ describe('ML-DSA-65 auth', () => {
   });
 });
 
+describe('oversized login keys', () => {
+  const accountId = 'alice.testnet';
+
+  async function rejectOversizedKey(publicKey: string): Promise<void> {
+    vi.clearAllMocks();
+    const challenge = createAuthChallenge(accountId);
+    const started = performance.now();
+    const result = await verifyNearSignature(
+      accountId,
+      challenge.message,
+      encodeBase64(new Uint8Array(64)),
+      publicKey
+    );
+    expect(performance.now() - started).toBeLessThan(50);
+    expect(result).toEqual({
+      valid: false,
+      error: 'Invalid public key format',
+    });
+    expect(rpcQuery).not.toHaveBeenCalled();
+  }
+
+  it('rejects an ed25519 key longer than 60 characters without decoding', async () => {
+    await rejectOversizedKey(`ed25519:${'1'.repeat(61)}`);
+    await rejectOversizedKey(`ed25519:${'1'.repeat(80_000)}`);
+  });
+
+  it('rejects an ml-dsa-65 key longer than 2700 characters without decoding', async () => {
+    await rejectOversizedKey(`ml-dsa-65:${'1'.repeat(2701)}`);
+    await rejectOversizedKey(`ML-DSA-65:${'1'.repeat(80_000)}`);
+  });
+});
+
 describe('JWT tokens', () => {
   it('generates and verifies a valid token', async () => {
     const token = await generateToken('bob.testnet');

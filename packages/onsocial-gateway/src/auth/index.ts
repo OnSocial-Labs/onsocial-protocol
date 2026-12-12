@@ -21,6 +21,18 @@ const AUTH_PREFIX = 'OnSocial API Auth';
 /** FIPS 204 ML-DSA-65 sizes on the NEAR wire. */
 const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
 const ML_DSA_65_SIGNATURE_BYTES = 3309;
+/**
+ * Login is unauthenticated. Base58 decode is quadratic, so refuse a payload
+ * longer than a real key before decoding it.
+ * 32 raw bytes encode to at most 44 base58 characters.
+ * 1952 raw bytes encode to at most 2667.
+ * Signatures on this route are base64, not base58: 64 bytes is 88 characters
+ * and 3309 bytes is 4412.
+ */
+const ED25519_KEY_TEXT_MAX = 60;
+const ML_DSA_65_KEY_TEXT_MAX = 2700;
+const ED25519_SIGNATURE_TEXT_MAX = 88;
+const ML_DSA_65_SIGNATURE_TEXT_MAX = 4412;
 const ML_DSA_65_PREFIX = 'ml-dsa-65:';
 const ML_DSA_65_HASH_PREFIX = 'ml-dsa-65-hash:';
 /** Domain tag hashed ahead of the raw public key. See NEAR `MlDsa65PubkeyV1`. */
@@ -337,9 +349,10 @@ function serializeNep413Payload(input: {
 function parsePublicKey(publicKey: string): Uint8Array | null {
   const [curve, keyData] = publicKey.split(':');
 
-  if (curve !== 'ed25519') {
+  if (curve !== 'ed25519' || !keyData) {
     return null;
   }
+  if (keyData.length > ED25519_KEY_TEXT_MAX) return null;
 
   try {
     // Try base64 first (common wallet public-key encoding)
@@ -364,6 +377,9 @@ function parsePublicKey(publicKey: string): Uint8Array | null {
  * Simple base58 decoder for NEAR public keys
  */
 function base58Decode(str: string): Uint8Array {
+  if (str.length > ED25519_KEY_TEXT_MAX) {
+    throw new Error('base58 key is too long');
+  }
   const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
   const bytes: number[] = [];
 
@@ -404,6 +420,9 @@ const BASE58_MAP = (() => {
 
 /** Byte-exact base58 for 1952-byte ML-DSA keys. Ed25519 keeps `base58Decode`. */
 function base58DecodeExact(value: string): Uint8Array {
+  if (value.length > ML_DSA_65_KEY_TEXT_MAX) {
+    throw new Error('base58 key is too long');
+  }
   if (value.length === 0) return new Uint8Array(0);
   let zeros = 0;
   while (zeros < value.length && value[zeros] === '1') zeros++;
@@ -444,8 +463,10 @@ function parseMlDsaPublicKey(publicKey: string): Uint8Array | null {
   const colon = publicKey.indexOf(':');
   if (colon <= 0) return null;
   if (publicKey.slice(0, colon).toLowerCase() !== 'ml-dsa-65') return null;
+  const encoded = publicKey.slice(colon + 1);
+  if (encoded.length > ML_DSA_65_KEY_TEXT_MAX) return null;
   try {
-    const raw = base58DecodeExact(publicKey.slice(colon + 1));
+    const raw = base58DecodeExact(encoded);
     if (raw.length !== ML_DSA_65_PUBLIC_KEY_BYTES) return null;
     return raw;
   } catch {
@@ -499,7 +520,7 @@ function listedMlDsaKeyMatches(
   if (!listed) return false;
   if (listed === fullKey) return true;
   const parts = keyPrefix(listed);
-  if (!parts) return false;
+  if (!parts || parts.data.length > ML_DSA_65_KEY_TEXT_MAX) return false;
   try {
     if (parts.curve === ML_DSA_65_HASH_PREFIX.slice(0, -1)) {
       return sameBytes(base58DecodeExact(parts.data), handle);
@@ -623,6 +644,9 @@ function verifyEd25519AuthSignature(
   if (!pubKeyBytes || pubKeyBytes.length !== 32) {
     return { valid: false, error: 'Invalid public key format' };
   }
+  if (signature.length > ED25519_SIGNATURE_TEXT_MAX) {
+    return { valid: false, error: 'Invalid signature length' };
+  }
 
   let signatureBytes: Uint8Array;
   try {
@@ -664,6 +688,9 @@ function verifyMlDsaAuthSignature(
   const pubKeyBytes = parseMlDsaPublicKey(publicKey);
   if (!pubKeyBytes) {
     return { valid: false, error: 'Invalid public key format' };
+  }
+  if (signature.length > ML_DSA_65_SIGNATURE_TEXT_MAX) {
+    return { valid: false, error: 'Invalid signature length' };
   }
 
   let signatureBytes: Uint8Array;
