@@ -2009,6 +2009,8 @@ mod tests {
             start_time: Instant::now(),
             request_count: AtomicU64::new(0),
             ready: AtomicBool::new(true),
+            #[cfg(feature = "gcp")]
+            kms_client: None,
         });
 
         let request = axum::extract::Request::builder()
