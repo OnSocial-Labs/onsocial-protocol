@@ -13,7 +13,9 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
-const MAX_BODY_SIZE: usize = 1024 * 1024; // 1 MB
+/// HTTP body cap for every route. An ML-DSA-65 `SignedDelegateAction` is about
+/// 5.3 KB of borsh and about 7.1 KB of base64, so this stays far above that payload.
+pub(crate) const MAX_BODY_SIZE: usize = 1024 * 1024; // 1 MB
 const MAX_CONCURRENT_EXECUTE: usize = 256;
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 

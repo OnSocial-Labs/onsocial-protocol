@@ -353,6 +353,238 @@ async fn delegate_e2e_inner_receipt_attributed_to_user() -> Result<()> {
 }
 
 #[tokio::test]
+async fn delegate_e2e_ml_dsa_65_session_writes_profile() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let wasm = load_core_wasm()?;
+    let contract = worker.dev_deploy(&wasm).await?;
+    let init = contract.call("new").args_json(json!({})).transact().await?;
+    assert!(init.is_success(), "new: {:?}", init.failures());
+    let activate = contract
+        .call("activate_contract")
+        .deposit(NearToken::from_yoctonear(1))
+        .transact()
+        .await?;
+    assert!(activate.is_success(), "activate: {:?}", activate.failures());
+
+    let alice = root
+        .create_subaccount("alice")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    let relayer = root
+        .create_subaccount("relayer")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+
+    let res = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": { "storage/deposit": { "amount": ONE_NEAR.as_yoctonear().to_string() } }
+                },
+                "options": null
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?;
+    assert!(
+        res.is_success(),
+        "alice storage deposit failed: {:?}",
+        res.failures()
+    );
+
+    let session_sk = SecretKey::from_seed(KeyType::MLDSA65, "relayer-e2e-mldsa");
+    let session_pk = session_sk.public_key();
+    assert!(matches!(session_pk.key_type(), KeyType::MLDSA65));
+    let session_pk_text = session_pk.to_string();
+    assert!(
+        session_pk_text.starts_with("ml-dsa-65:") && session_pk_text.len() > 2_500,
+        "session key string len {}",
+        session_pk_text.len()
+    );
+    let session_signer =
+        InMemorySigner::from_secret_key(alice.id().as_str().parse().unwrap(), session_sk.clone());
+
+    let add_key_res = alice
+        .batch(alice.id())
+        .add_key(
+            crypto_to_ws_pk(&session_pk),
+            AccessKey::function_call_access(
+                contract.id(),
+                &["execute_session"],
+                Some(NearToken::from_millinear(250)),
+            ),
+        )
+        .transact()
+        .await?;
+    assert!(
+        add_key_res.is_success(),
+        "AddKey of ML-DSA-65 session key failed: {:?}",
+        add_key_res.failures()
+    );
+
+    let rpc_url = worker.rpc_addr();
+    let rpc = RpcClient::new(&rpc_url, &rpc_url);
+    let relayer_id: near_primitives::types::AccountId = relayer.id().as_str().parse().unwrap();
+    let contract_id: near_primitives::types::AccountId = contract.id().as_str().parse().unwrap();
+    let relayer_sk = ws_to_crypto_sk(relayer.secret_key());
+    let relayer_pk = relayer_sk.public_key();
+    let relayer_nonce = rpc.query_access_key(&relayer_id, &relayer_pk).await?.nonce;
+    let key_pool = Arc::new(build_relayer_key_pool(
+        &relayer_id,
+        &relayer_sk,
+        relayer_nonce,
+        tempdir_path("relayer_e2e_mldsa_store"),
+    ));
+
+    let mut config = Config::default();
+    config.rpc_url = rpc_url.clone();
+    config.fallback_rpc_url = rpc_url.clone();
+    config.relayer_account_id = relayer_id.to_string();
+    config.allowed_contracts = vec![contract_id.to_string()];
+
+    let state = Arc::new(AppState {
+        config,
+        rpc,
+        key_pool,
+        allowed_contracts: vec![contract_id.clone()],
+        allowed_methods: vec!["execute_session".into(), "execute_app".into()],
+        delegate_rate_limit: Arc::new(onsocial_relayer::rate_limit::DelegateRateLimit::new(
+            60,
+            std::time::Duration::from_secs(60),
+        )),
+        delegate_access_keys: Arc::new(onsocial_relayer::rate_limit::AccessKeyCache::new(
+            std::time::Duration::from_secs(30),
+            100,
+        )),
+        start_time: Instant::now(),
+        request_count: AtomicU64::new(0),
+        ready: AtomicBool::new(true),
+    });
+    let router = create_router(state.clone());
+
+    let session_alice: near_primitives::types::AccountId = alice.id().as_str().parse().unwrap();
+    let mut session_view = None;
+    let mut last_lookup = None;
+    for _ in 0..20 {
+        match state
+            .rpc
+            .query_access_key(&session_alice, &session_pk)
+            .await
+        {
+            Ok(view) => {
+                session_view = Some(view);
+                break;
+            }
+            Err(error) => {
+                last_lookup = Some(error);
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
+    }
+    let session_nonce = session_view
+        .ok_or_else(|| anyhow::anyhow!("ML-DSA-65 session key not visible yet: {last_lookup:?}"))?
+        .nonce
+        + 1;
+    let (_block_hash, block_height) = state.rpc.latest_block().await?;
+
+    let inner_args = serde_json::to_vec(&json!({
+        "request": {
+            "action": {
+                "type": "set",
+                "data": { "profile/name": "Alice via ml-dsa-65" }
+            },
+            "options": null
+        }
+    }))?;
+    let inner_fc = Action::FunctionCall(Box::new(FunctionCallAction {
+        method_name: "execute_session".into(),
+        args: inner_args,
+        gas: near_primitives::gas::Gas::from_teragas(100),
+        deposit: NearToken::from_yoctonear(0),
+    }));
+    let delegate = DelegateAction {
+        sender_id: session_alice.clone(),
+        receiver_id: contract_id.clone(),
+        actions: vec![inner_fc.try_into().expect("function call")],
+        nonce: session_nonce,
+        max_block_height: block_height + 100,
+        public_key: session_pk.clone(),
+    };
+    let signature = session_signer.sign(delegate.get_nep461_hash().as_ref());
+    let signed_delegate = SignedDelegateAction {
+        delegate_action: delegate,
+        signature,
+    };
+    assert!(
+        signed_delegate.verify(),
+        "ML-DSA-65 SignedDelegateAction must self-verify"
+    );
+
+    let bytes = borsh::to_vec(&signed_delegate)?;
+    let encoded = B64.encode(&bytes);
+    assert!(
+        (5_200..8_192).contains(&bytes.len()),
+        "borsh SignedDelegateAction len {} (expected ~5.3 KB)",
+        bytes.len()
+    );
+    assert!(
+        (7_000..12_000).contains(&encoded.len()),
+        "base64 len {} (expected ~7.1 KB)",
+        encoded.len()
+    );
+    let body = serde_json::to_vec(&json!({ "signed_delegate": encoded }))?;
+    assert!(
+        body.len() < 1024 * 1024,
+        "delegate JSON {} exceeds the relayer body cap",
+        body.len()
+    );
+    let request = Request::builder()
+        .method("POST")
+        .uri("/execute_delegate?wait=true")
+        .header("content-type", "application/json")
+        .body(Body::from(body))?;
+
+    let response = router.oneshot(request).await?;
+    let status = response.status();
+    let body_bytes = response.into_body().collect().await?.to_bytes();
+    let body_value: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap_or_else(|e| {
+        json!({ "_decode_error": e.to_string(), "_raw": String::from_utf8_lossy(&body_bytes).to_string() })
+    });
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "expected 200 OK, got {status}: {body_value}"
+    );
+    assert_eq!(
+        body_value["success"].as_bool(),
+        Some(true),
+        "relayer reported failure: {body_value}"
+    );
+
+    let v: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": "profile/name", "account_id": alice.id().to_string() }))
+        .await?
+        .json()?;
+    assert_eq!(
+        v.get("value"),
+        Some(&json!("Alice via ml-dsa-65")),
+        "expected alice's profile/name to be written via an ML-DSA-65 delegate, got: {v}"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn delegate_e2e_rejects_disallowed_inner_receiver() -> Result<()> {
     // Inner-receiver allowlist enforcement — relayer must NOT broadcast a
     // delegate that targets a contract outside `allowed_contracts`.
