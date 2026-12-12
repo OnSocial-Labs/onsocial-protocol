@@ -27,6 +27,12 @@ Tiers come from **Revolut subscriptions** (or admin wallets → `service`), not 
 
 `ADMIN_WALLETS` always resolve to `service`.
 
+## DM v1 mailbox
+
+`/developer/dm/v1/*` stores ciphertext only. A history grant's message ciphertext is rejected above 64 KiB, and its message nonce must be 24 bytes. A device wrap is deleted 24 hours after that device acks it. Wraps for `device_id: "backup"` are kept, and the message row remains until no wraps are left. A list or read purges at most 200 wraps for the signed-in account.
+
+`device_id: "backup"` may `GET` mailbox and history-grant routes. The signature is checked against the on-chain `dm_device/backup` Ed25519 key. Any other method returns `403 BACKUP_FETCH_ONLY` before a chain lookup. `os.dm.listDevices` includes that record (`role`, `kdf`).
+
 ## Surfaces (selection)
 
 | Area          | Paths              | Role                                                                                                                                        |

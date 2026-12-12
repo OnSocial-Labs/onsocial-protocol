@@ -351,4 +351,40 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     body: 'json',
     forwardAuthorization: true,
   },
+  {
+    method: 'GET',
+    path: 'developer/dm/v1/backup',
+    body: 'none',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'POST',
+    path: 'developer/dm/v1/backup',
+    body: 'json',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'DELETE',
+    path: 'developer/dm/v1/backup',
+    body: 'none',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'GET',
+    path: 'developer/dm/v1/history-grants',
+    body: 'none',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'POST',
+    path: 'developer/dm/v1/history-grants',
+    body: 'json',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'POST',
+    path: 'developer/dm/v1/history-grants/ack',
+    body: 'json',
+    forwardAuthorization: true,
+  },
 ];

@@ -5,6 +5,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DM_V1_MAX_PLAINTEXT_BYTES, type DmDeviceRecord } from '@onsocial/sdk';
 import { DmDevicesBody } from './dm-devices-sheet';
 import { DmComposer, DmInbox, DmThreadTimeline } from './messages-views';
+import {
+  DmBackupSection,
+  DmPhraseEntry,
+  DmQrPanel,
+  DmRestoreChoices,
+  formatQrCountdown,
+} from './dm-backup-views';
+import { dmPasskeyRpId } from './dm-passkey';
 
 const DEVICE = {
   v: 1,
@@ -90,6 +98,37 @@ describe('DM inbox, thread, and devices', () => {
     const download = screen.getByRole('link', { name: 'Download photo' });
     expect(download.getAttribute('href')).toBe('blob:photo');
     expect(download.getAttribute('download')).toBe('media-1.png');
+    expect(screen.queryByText('Unverified sender')).toBeNull();
+  });
+
+  it('notes an unverified sender only on that message', () => {
+    render(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        rows={[
+          {
+            id: 'verified',
+            mine: false,
+            text: 'Still signed.',
+            sealed: false,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+          },
+          {
+            id: 'revoked',
+            mine: false,
+            text: 'Old device.',
+            sealed: false,
+            at: '2026-01-02T15:05:00.000Z',
+            media: [],
+            senderUnverified: true,
+          },
+        ]}
+      />
+    );
+    expect(screen.getAllByText('Unverified sender')).toHaveLength(1);
+    expect(screen.getByText('Still signed.')).toBeTruthy();
+    expect(screen.getByText('Old device.')).toBeTruthy();
   });
 
   it('sends text and rejects a file that is not a photo or video', async () => {
@@ -227,5 +266,99 @@ describe('DM inbox, thread, and devices', () => {
       screen.getByRole('button', { name: 'Register this device' })
     );
     expect(onRegister).toHaveBeenCalledOnce();
+  });
+});
+
+describe('DM backup and QR screens', () => {
+  it('offers backup setup, recovery words, and QR transfer', () => {
+    const onSetup = vi.fn();
+    const onTransfer = vi.fn();
+    const onReceive = vi.fn();
+    render(
+      <DmBackupSection
+        configured={false}
+        onSetup={onSetup}
+        onShowWords={vi.fn()}
+        onTransfer={onTransfer}
+        onReceive={onReceive}
+      />
+    );
+    expect(screen.getByText('Backup & Restore')).toBeTruthy();
+    expect(screen.getByText('No encrypted history backup yet.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Set up backup/ }));
+    expect(onSetup).toHaveBeenCalledOnce();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Transfer history via QR/ })
+    );
+    expect(onTransfer).toHaveBeenCalledOnce();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Receive on this device/ })
+    );
+    expect(onReceive).toHaveBeenCalledOnce();
+  });
+
+  it('shows a wrong-words error and a QR countdown', () => {
+    const onSubmit = vi.fn();
+    render(
+      <DmPhraseEntry
+        pending={false}
+        error="Wrong words."
+        onSubmit={onSubmit}
+        onBack={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('alert').textContent).toBe('Wrong words.');
+    fireEvent.change(screen.getByLabelText('12 words'), {
+      target: {
+        value: 'one two three four five six seven eight nine ten eleven twelve',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(onSubmit).toHaveBeenCalledOnce();
+
+    const exp = Date.now() + 5 * 60 * 1000;
+    expect(formatQrCountdown(exp, exp - 5 * 60 * 1000)).toBe('5:00');
+    render(
+      <DmQrPanel
+        title="Receive on this device"
+        code='{"v":1}'
+        imageUrl="data:image/png;base64,aaa"
+        exp={exp}
+        error={null}
+        onBack={vi.fn()}
+      />
+    );
+    expect(
+      screen.getByRole('img', { name: 'History transfer QR' })
+    ).toBeTruthy();
+    expect(screen.getByText(/Expires in/)).toBeTruthy();
+    render(
+      <DmRestoreChoices
+        hasBackup
+        passkey={false}
+        onPasskey={vi.fn()}
+        onWords={vi.fn()}
+        onQr={vi.fn()}
+        onFresh={vi.fn()}
+        pending={false}
+        freshPending={false}
+      />
+    );
+    expect(
+      screen.getByRole('button', { name: 'Enter recovery words' })
+    ).toBeTruthy();
+  });
+
+  it('locks passkey relying party ids', () => {
+    expect(dmPasskeyRpId('localhost', 'testnet')).toBe('localhost');
+    expect(dmPasskeyRpId('127.0.0.1', 'mainnet')).toBe('127.0.0.1');
+    expect(dmPasskeyRpId('testnet.app.onsocial.id', 'testnet')).toBe(
+      'testnet.app.onsocial.id'
+    );
+    expect(dmPasskeyRpId('preview.example', 'testnet')).toBe(
+      'testnet.app.onsocial.id'
+    );
+    expect(dmPasskeyRpId('onsocial.id', 'mainnet')).toBe('onsocial.id');
+    expect(dmPasskeyRpId('app.onsocial.id', 'mainnet')).toBe('onsocial.id');
   });
 });

@@ -1,4 +1,5 @@
 import {
+  DM_BACKUP_DEVICE_ID,
   DM_DEVICE_AUTH_SKEW_MS,
   DM_V1_ACK_DOMAIN,
   DM_V1_MAX_CIPHERTEXT_BYTES,
@@ -94,6 +95,8 @@ export function authenticateDmDevice(input: {
   path: string;
   body: unknown | undefined;
   nowMs?: number;
+  /** On-chain ed25519 key for `device_id: "backup"`. Fetch-only. */
+  backupPublicKey?: Uint8Array;
 }): DmDeviceContext {
   const accountId = normalizeAccountId(input.accountId);
   if (!accountId) {
@@ -111,13 +114,34 @@ export function authenticateDmDevice(input: {
     );
   }
   const deviceId = input.deviceId.trim().toLowerCase();
-  const publicKey = decodeHex(deviceId);
-  if (!publicKey || publicKey.length !== ED25519_PUBLIC_KEY_BYTES) {
-    throw new DmMailboxError(
-      401,
-      'DEVICE_AUTH_INVALID',
-      'Device id is not a key'
-    );
+  const method = input.method.toUpperCase();
+  const backup = deviceId === DM_BACKUP_DEVICE_ID;
+  let publicKey: Uint8Array | null;
+  if (backup) {
+    if (method !== 'GET' && method !== 'HEAD') {
+      throw new DmMailboxError(
+        403,
+        'BACKUP_FETCH_ONLY',
+        'Backup device is fetch-only'
+      );
+    }
+    publicKey = input.backupPublicKey ?? null;
+    if (!publicKey || publicKey.length !== ED25519_PUBLIC_KEY_BYTES) {
+      throw new DmMailboxError(
+        401,
+        'DEVICE_AUTH_INVALID',
+        'Backup key is not registered'
+      );
+    }
+  } else {
+    publicKey = decodeHex(deviceId);
+    if (!publicKey || publicKey.length !== ED25519_PUBLIC_KEY_BYTES) {
+      throw new DmMailboxError(
+        401,
+        'DEVICE_AUTH_INVALID',
+        'Device id is not a key'
+      );
+    }
   }
   const signature = base64ToBytes(input.signature.trim());
   if (!signature || signature.length !== ED25519_SIGNATURE_BYTES) {
@@ -146,9 +170,8 @@ export function authenticateDmDevice(input: {
       'Device authentication expired'
     );
   }
-  const method = input.method.toUpperCase();
   const bodySha256 =
-    method === 'GET' || method === 'HEAD'
+    method === 'GET' || method === 'HEAD' || method === 'DELETE'
       ? dmBodySha256(undefined)
       : dmBodySha256(input.body);
   const message = canonicalDeviceAuthBytes({
@@ -207,10 +230,11 @@ function parseWraps(
       typeof wrap.recipientDeviceId === 'string'
         ? wrap.recipientDeviceId.trim().toLowerCase()
         : '';
+    const backupDevice = deviceId === DM_BACKUP_DEVICE_ID;
     if (
       !recipient ||
-      !decodeHex(deviceId) ||
-      decodeHex(deviceId)?.length !== 32
+      (!backupDevice &&
+        (!decodeHex(deviceId) || decodeHex(deviceId)?.length !== 32))
     ) {
       throw new DmMailboxError(400, 'INVALID_WRAP', 'Wrap device is invalid');
     }
@@ -449,10 +473,19 @@ export function encodeDmCursor(createdAt: string, id: string): string {
     .replace(/=+$/g, '');
 }
 
+export async function purgeAckedDmMailbox(
+  nowMs = Date.now(),
+  accountId?: string
+): Promise<number> {
+  if (!accountId) return 0;
+  return dmStore().purgeAckedEnvelopes(nowMs, accountId);
+}
+
 export async function listDmMessages(
   device: DmDeviceContext,
   query: { limit?: unknown; cursor?: unknown }
 ): Promise<{ messages: DmWireMessage[]; nextCursor: string | null }> {
+  await purgeAckedDmMailbox(Date.now(), device.accountId);
   const limit = pageLimit(query.limit);
   const before = decodeCursor(query.cursor);
   const entries = await dmStore().listForDevice(

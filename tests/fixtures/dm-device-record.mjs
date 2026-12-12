@@ -3,7 +3,9 @@
 
 import { ed25519 } from '../../packages/onsocial-sdk/node_modules/@noble/curves/esm/ed25519.js';
 import {
+  DM_BACKUP_KDF,
   accountPublicKey,
+  buildDmBackupDeviceRecord,
   buildDmDeviceRecord,
   bytesToBase64,
   canonicalAcctMessage,
@@ -27,13 +29,16 @@ const nonce = new Uint8Array(32);
 crypto.getRandomValues(nonce);
 const network = input.network;
 const contractId = input.contractId;
+const backup = input.backup === true;
+const deviceId = backup ? 'backup' : device.id;
 const message = canonicalAcctMessage({
   accountId: input.accountId,
-  deviceId: device.id,
+  deviceId,
   ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
   mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
   network,
   contractId,
+  ...(backup ? { role: 'backup', kdf: DM_BACKUP_KDF } : {}),
 });
 const recipient = dmAcctRecipient(network, contractId);
 const signature = signNep413({
@@ -42,17 +47,27 @@ const signature = signNep413({
   nonce,
   recipient,
 });
-const record = buildDmDeviceRecord({
-  accountId: input.accountId,
-  network,
-  contractId,
-  device,
-  acct: {
-    nonce,
-    publicKey: accountPublicKey(ed25519.getPublicKey(secret)),
-    signature: bytesToBase64(signature),
-  },
-});
+const acct = {
+  nonce,
+  publicKey: accountPublicKey(ed25519.getPublicKey(secret)),
+  signature: bytesToBase64(signature),
+};
+const record = backup
+  ? buildDmBackupDeviceRecord({
+      accountId: input.accountId,
+      network,
+      contractId,
+      device,
+      kdf: DM_BACKUP_KDF,
+      acct,
+    })
+  : buildDmDeviceRecord({
+      accountId: input.accountId,
+      network,
+      contractId,
+      device,
+      acct,
+    });
 
 process.stdout.write(
   JSON.stringify({

@@ -49,6 +49,7 @@ export interface DmThreadRow {
   sealed: boolean;
   at: string;
   media: DmThreadMedia[];
+  senderUnverified?: boolean;
 }
 
 export function DmInbox({
@@ -114,6 +115,9 @@ export function DmThreadTimeline({
                 </p>
               ) : row.text ? (
                 <p className="messages-bubble-text">{row.text}</p>
+              ) : null}
+              {row.senderUnverified ? (
+                <p className="messages-device-badge">Unverified sender</p>
               ) : null}
               {row.media.map((item) => (
                 <DmMediaPreview

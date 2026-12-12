@@ -7,6 +7,10 @@ import { socialStorageUsage } from '../../internal/post-storage-budget.js';
 import { base64ToBytes, bytesToBase64 } from './bytes.js';
 import { verifyNep413, type DmDeviceKeys } from './crypto.js';
 import {
+  DM_BACKUP_ARGON2_M_KIB,
+  DM_BACKUP_ARGON2_P,
+  DM_BACKUP_ARGON2_T,
+  DM_BACKUP_DEVICE_ID,
   DM_V1_ACCT_DOMAIN,
   DM_V1_DOMAIN,
   ED25519_PUBLIC_KEY_BYTES,
@@ -33,6 +37,21 @@ export interface DmAcctSig {
   callback_url?: string;
 }
 
+export interface DmKdfParams {
+  alg: 'argon2id';
+  /** Memory cost in KiB. Production backup uses 65,536 (64 MiB). */
+  m: number;
+  t: number;
+  p: number;
+}
+
+export const DM_BACKUP_KDF: DmKdfParams = {
+  alg: 'argon2id',
+  m: DM_BACKUP_ARGON2_M_KIB,
+  t: DM_BACKUP_ARGON2_T,
+  p: DM_BACKUP_ARGON2_P,
+};
+
 export interface DmDeviceRecord {
   v: 1;
   domain: typeof DM_V1_DOMAIN;
@@ -41,6 +60,10 @@ export interface DmDeviceRecord {
   ml_kem1024: string;
   mldsa: null;
   acct_sig: DmAcctSig;
+  /** Set only for the account history key at `dm_device/backup`. */
+  role?: 'backup';
+  /** Argon2id parameters used to derive the backup root. Honored on restore. */
+  kdf?: DmKdfParams;
 }
 
 export type DmRecordCheck =
@@ -119,6 +142,78 @@ export function buildDmDeviceRecord(input: {
   return record;
 }
 
+export function buildDmBackupDeviceRecord(input: {
+  accountId: string;
+  network: 'mainnet' | 'testnet';
+  contractId: string;
+  device: Pick<DmDeviceKeys, 'ed25519PublicKey' | 'mlKemPublicKey'>;
+  kdf?: DmKdfParams;
+  acct: { nonce: Uint8Array; publicKey: string; signature: string };
+  callbackUrl?: string | null;
+}): DmDeviceRecord {
+  if (input.device.ed25519PublicKey.length !== ED25519_PUBLIC_KEY_BYTES) {
+    throw new Error('Ed25519 public key must be 32 bytes');
+  }
+  if (input.device.mlKemPublicKey.length !== ML_KEM_1024_PUBLIC_KEY_BYTES) {
+    throw new Error('ML-KEM-1024 public key must be 1568 bytes');
+  }
+  if (input.acct.nonce.length !== NEP413_NONCE_BYTES) {
+    throw new Error('NEP-413 nonce must be 32 bytes');
+  }
+  const kdf = input.kdf ?? DM_BACKUP_KDF;
+  if (!validKdf(kdf)) {
+    throw new Error('Backup KDF parameters are invalid');
+  }
+  const recipient = dmAcctRecipient(input.network, input.contractId);
+  const record: DmDeviceRecord = {
+    v: 1,
+    domain: DM_V1_DOMAIN,
+    device_id: DM_BACKUP_DEVICE_ID,
+    ed25519: bytesToBase64(input.device.ed25519PublicKey),
+    ml_kem1024: bytesToBase64(input.device.mlKemPublicKey),
+    mldsa: null,
+    role: 'backup',
+    kdf,
+    acct_sig: {
+      domain: DM_V1_ACCT_DOMAIN,
+      recipient,
+      nonce: bytesToBase64(input.acct.nonce),
+      public_key: input.acct.publicKey,
+      signature: input.acct.signature,
+      account_id: input.accountId,
+      ...(input.callbackUrl ? { callback_url: input.callbackUrl } : {}),
+    },
+  };
+  const check = verifyDmDeviceRecord(record, input.accountId, {
+    network: input.network,
+    contractId: input.contractId,
+  });
+  if (!check.ok) {
+    throw new Error(`Backup record failed local verification: ${check.reason}`);
+  }
+  return record;
+}
+
+function validKdf(value: unknown): value is DmKdfParams {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const kdf = value as Partial<DmKdfParams>;
+  return (
+    kdf.alg === 'argon2id' &&
+    kdfParam(kdf.m, 8, 256 * 1024) &&
+    kdfParam(kdf.t, 1, 16) &&
+    kdfParam(kdf.p, 1, 4)
+  );
+}
+
+function kdfParam(value: unknown, min: number, max: number): boolean {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+  );
+}
+
 export function verifyDmDeviceRecord(
   value: unknown,
   expectedAccountId?: string,
@@ -131,12 +226,24 @@ export function verifyDmDeviceRecord(
   if (record.v !== 1) return { ok: false, reason: 'version' };
   if (record.domain !== DM_V1_DOMAIN) return { ok: false, reason: 'domain' };
   if (record.mldsa !== null) return { ok: false, reason: 'mldsa' };
+  if (record.role !== undefined && record.role !== 'backup') {
+    return { ok: false, reason: 'role' };
+  }
+  if (record.kdf !== undefined && !validKdf(record.kdf)) {
+    return { ok: false, reason: 'kdf' };
+  }
   if (typeof record.device_id !== 'string') {
     return { ok: false, reason: 'device_id' };
   }
-  const deviceKey = decodeHex(record.device_id);
-  if (!deviceKey || deviceKey.length !== ED25519_PUBLIC_KEY_BYTES) {
-    return { ok: false, reason: 'device_id' };
+  const backup = record.device_id === DM_BACKUP_DEVICE_ID;
+  if (backup !== (record.role === 'backup')) {
+    return { ok: false, reason: backup ? 'role' : 'device_id' };
+  }
+  if (!backup) {
+    const deviceKey = decodeHex(record.device_id);
+    if (!deviceKey || deviceKey.length !== ED25519_PUBLIC_KEY_BYTES) {
+      return { ok: false, reason: 'device_id' };
+    }
   }
   if (
     typeof record.ed25519 !== 'string' ||
@@ -146,11 +253,10 @@ export function verifyDmDeviceRecord(
   }
   const ed = base64ToBytes(record.ed25519);
   const kem = base64ToBytes(record.ml_kem1024);
-  if (
-    !ed ||
-    ed.length !== ED25519_PUBLIC_KEY_BYTES ||
-    bytesToHex(ed) !== record.device_id
-  ) {
+  if (!ed || ed.length !== ED25519_PUBLIC_KEY_BYTES) {
+    return { ok: false, reason: 'ed25519' };
+  }
+  if (!backup && bytesToHex(ed) !== record.device_id) {
     return { ok: false, reason: 'ed25519' };
   }
   if (!kem || kem.length !== ML_KEM_1024_PUBLIC_KEY_BYTES) {
@@ -193,6 +299,8 @@ export function verifyDmDeviceRecord(
     mlKemPublicKeyB64: record.ml_kem1024,
     network: bound.network,
     contractId: bound.contractId,
+    ...(record.role === 'backup' ? { role: 'backup' as const } : {}),
+    ...(record.kdf ? { kdf: record.kdf } : {}),
   });
   const nonce =
     typeof acct.nonce === 'string' ? base64ToBytes(acct.nonce) : null;

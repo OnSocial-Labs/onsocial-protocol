@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+`os.dm.open` and `os.dm.openText` still return the plaintext bytes and the UTF-8 string. `os.dm.openWithStatus` and `os.dm.openTextWithStatus` return `{ plaintext, senderUnverified }` and `{ text, senderUnverified }`. Pass `allowRevokedSender: true` to open a message after its sender device was deleted: the public key is the historical 64-hex `senderDeviceId`, and `senderUnverified` is `true`. A device that still verifies on chain has `senderUnverified: false`. Without `allowRevokedSender`, a missing sender device still throws.
+
+A history grant signs the original envelope author (`messageSenderAccountId`, `messageSenderDeviceId`, `messageSignature`, `messageWrapHashes`) and `totalGrants`, the number of grants in that transfer.
+
+`os.dm.listDevices` returns `dm_device/backup` with the other device records. That record uses `device_id: "backup"`, `role: "backup"`, and `kdf` (`alg`, `m`, `t`, `p`). The account signature covers `role` and `kdf` when they are present, so a later edit of those fields no longer verifies. A normal device record omits both fields and keeps the previous account-signature bytes.
+
+Gateway mailbox reads drop a device wrap 24 hours after that device acks it. Wraps addressed to `device_id: "backup"` stay. A message row is removed only after every wrap is gone. Each read purges at most 200 wraps for the caller account.
+
 `os.dm.listDevices` reads `dm_device/*` from core and keeps a record only when its account key is FullAccess. A list past 1000 keys, or more than 32 distinct account keys, throws instead of returning a partial set. Access-key lookups are cached for 30 seconds. `os.dm.revokeDevice` deletes `dm_device/<id>` with a 1-yoctoNEAR deposit on the delegate path and on the wallet fallback. The wallet path requires the signer account to match `accountId`.
 
 `grantOrPropose` and `groups.proposePermissionGrant` pass `expiresAt` (Unix milliseconds) through on a member-driven `path_permission_grant` as `expires_at`, a nanosecond decimal string. Omit `expiresAt`, or pass `0`, for a grant that does not expire. A negative, `NaN`, or non-finite `expiresAt` throws. `level: 0` still files `path_permission_revoke` and ignores `expiresAt`. Core must be upgraded before a release of this SDK relies on the field. Until that upgrade, an older core ignores `expires_at` and the grant is permanent.

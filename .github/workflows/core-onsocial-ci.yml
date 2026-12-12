@@ -107,4 +107,4 @@ jobs:
           cargo test -p onsocial-integration-tests key_permissions -- --test-threads=1
           cargo test -p onsocial-integration-tests relayer_delegate_e2e -- --test-threads=1
           cargo test -p onsocial-integration-tests test_path_permission_grant_expiry -- --test-threads=1
-          CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests dm_device_registers_by_delegate_and_by_paid_wallet -- --test-threads=1
+          CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests dm_ -- --test-threads=1

@@ -25,6 +25,7 @@ import {
   fullAccessExecuteDelegateAvailable,
   generateDmDevice,
   loadVerifiedDmDevice,
+  signNep413,
   DM_STORAGE_DEPOSIT_MARGIN_BYTES,
   NEAR_STORAGE_BYTE_COST_YOCTO,
   openDmText,
@@ -818,6 +819,14 @@ describe('DM v1 device registration', () => {
       }
     );
     await expect(opened.openText(message, bob)).resolves.toBe('hello');
+    expect(await opened.open(message, bob)).toBeInstanceOf(Uint8Array);
+    await expect(opened.openTextWithStatus(message, bob)).resolves.toEqual({
+      text: 'hello',
+      senderUnverified: false,
+    });
+    await expect(opened.openWithStatus(message, bob)).resolves.toMatchObject({
+      senderUnverified: false,
+    });
 
     const other = await signedRecord('alice.testnet', bob, wallet);
     const mismatched = new DmModule(
@@ -1502,5 +1511,105 @@ describe('DM v1 mailbox client', () => {
     expect(
       new OnSocial({ fetch: fetch as unknown as typeof fetch }).dm
     ).toBeInstanceOf(DmModule);
+  });
+});
+
+describe('DM v1 backup device record', () => {
+  it('keeps a normal device record free of the backup role', () => {
+    const device = generateDmDevice();
+    const accountId = 'alice.testnet';
+    const nonce = new Uint8Array(32);
+    const network = 'testnet' as const;
+    const contractId = 'core.onsocial.testnet';
+    const message = canonicalAcctMessage({
+      accountId,
+      deviceId: device.id,
+      ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
+      mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
+      network,
+      contractId,
+    });
+    const wallet = generateDmDevice();
+    const record = buildDmDeviceRecord({
+      accountId,
+      network,
+      contractId,
+      device,
+      acct: {
+        nonce,
+        publicKey: accountPublicKey(wallet.ed25519PublicKey),
+        signature: bytesToBase64(
+          signNep413({
+            secretKey: wallet.ed25519SecretKey,
+            message,
+            nonce,
+            recipient: dmAcctRecipient(network, contractId),
+          })
+        ),
+      },
+    });
+    expect(record.role).toBeUndefined();
+    expect(record.kdf).toBeUndefined();
+    expect(verifyDmDeviceRecord(record, accountId).ok).toBe(true);
+    expect(
+      verifyDmDeviceRecord({ ...record, device_id: 'backup' }, accountId).ok
+    ).toBe(false);
+  });
+
+  it('opens a message whose sender device was revoked', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const envelope = sealDmMessage({
+      id: '0123456789abcdef',
+      sender: alice,
+      senderAccountId: 'alice.testnet',
+      recipientAccountId: 'bob.testnet',
+      recipientDevices: [peer('bob.testnet', bob)],
+      plaintext: 'still here',
+    });
+    const message = {
+      id: envelope.id,
+      conversationId: 'alice.testnet::bob.testnet',
+      senderAccountId: 'alice.testnet',
+      recipientAccountId: 'bob.testnet',
+      senderDeviceId: alice.id,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      ciphertext: envelope.ciphertext,
+      nonce: envelope.nonce,
+      signature: envelope.signature,
+      signatureDomain: envelope.signatureDomain,
+      wrapHashes: envelope.wrapHashes,
+      wrap: envelope.wraps.find((item) => item.recipientDeviceId === bob.id)!,
+      acks: [],
+    };
+    const { HttpClient } = await import('../../internal/http.js');
+    const http = new HttpClient({
+      network: 'testnet',
+      gatewayUrl: 'https://gateway.test',
+      fetch: (async () => jsonResponse({})) as unknown as typeof fetch,
+    });
+    const mod = new DmModule(
+      http,
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        rpcFetch: rpcBytesFetch({ value: null, deleted: true }),
+        rpcUrls: ['https://rpc.test'],
+      }
+    );
+    await expect(mod.openText(message, bob)).rejects.toThrow(/not registered/i);
+    await expect(mod.open(message, bob)).rejects.toThrow(/not registered/i);
+    expect(
+      await mod.openTextWithStatus(message, bob, { allowRevokedSender: true })
+    ).toEqual({
+      text: 'still here',
+      senderUnverified: true,
+    });
+    const revoked = await mod.openWithStatus(message, bob, {
+      allowRevokedSender: true,
+    });
+    expect(revoked.senderUnverified).toBe(true);
+    expect(new TextDecoder().decode(revoked.plaintext)).toBe('still here');
   });
 });

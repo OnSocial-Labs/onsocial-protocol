@@ -11,6 +11,7 @@ import {
 } from '@onsocial/sdk';
 import { requireAuth } from '../middleware/index.js';
 import { DmMailboxError } from '../services/dm/errors.js';
+import type { StoredHistoryGrant } from '../services/dm/store.js';
 import {
   dmMediaAuthBody,
   dmMediaMaxBytes,
@@ -18,7 +19,18 @@ import {
   publicMedia,
   uploadDmMedia,
 } from '../services/dm/media.js';
-import { requireOnChainDmDevice } from '../services/dm/device-chain.js';
+import {
+  requireBackupSigningKey,
+  requireOnChainDmDevice,
+} from '../services/dm/device-chain.js';
+import {
+  ackHistoryGrants,
+  listHistoryGrants,
+  postHistoryGrants,
+  readBackupBlob,
+  removeBackupBlob,
+  writeBackupBlob,
+} from '../services/dm/backup.js';
 import {
   ackDmMessage,
   authenticateDmDevice,
@@ -40,8 +52,26 @@ function header(req: Request, name: string): string | undefined {
   return value && value.trim() ? value.trim() : undefined;
 }
 
-async function deviceFrom(req: Request) {
+function rejectBackupWrite(req: Request): void {
   const method = req.method.toUpperCase();
+  const deviceId = header(req, DM_DEVICE_ID_HEADER)?.toLowerCase();
+  if (deviceId === 'backup' && method !== 'GET' && method !== 'HEAD') {
+    throw new DmMailboxError(
+      403,
+      'BACKUP_FETCH_ONLY',
+      'Backup device is fetch-only'
+    );
+  }
+}
+
+async function deviceFrom(req: Request) {
+  rejectBackupWrite(req);
+  const method = req.method.toUpperCase();
+  const deviceId = header(req, DM_DEVICE_ID_HEADER)?.toLowerCase();
+  const backupPublicKey =
+    deviceId === 'backup'
+      ? await requireBackupSigningKey(req.auth?.accountId ?? '', req.ip)
+      : undefined;
   const device = authenticateDmDevice({
     accountId: req.auth?.accountId ?? '',
     deviceId: header(req, DM_DEVICE_ID_HEADER),
@@ -49,10 +79,44 @@ async function deviceFrom(req: Request) {
     timestamp: header(req, DM_DEVICE_TS_HEADER),
     method,
     path: req.originalUrl,
-    body: method === 'GET' || method === 'HEAD' ? undefined : req.body,
+    body:
+      method === 'GET' || method === 'HEAD' || method === 'DELETE'
+        ? undefined
+        : req.body,
+    backupPublicKey,
   });
-  await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
+  if (device.deviceId !== 'backup') {
+    await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
+  }
   return device;
+}
+
+function wireGrant(grant: StoredHistoryGrant) {
+  return {
+    v: 1 as const,
+    id: grant.id,
+    accountId: grant.accountId,
+    senderDeviceId: grant.senderDeviceId,
+    targetDeviceId: grant.targetDeviceId,
+    messageId: grant.messageId,
+    token: grant.token,
+    exp: Date.parse(grant.expiresAt),
+    kemCiphertext: grant.kemCiphertext,
+    wrappedKey: grant.wrappedKey,
+    wrapNonce: grant.wrapNonce,
+    signature: grant.signature,
+    signatureDomain: grant.signatureDomain,
+    ciphertext: grant.ciphertext,
+    messageNonce: grant.messageNonce,
+    recipientAccountId: grant.recipientAccountId,
+    conversationId: grant.conversationId,
+    messageCreatedAt: grant.messageCreatedAt,
+    messageSenderAccountId: grant.messageSenderAccountId,
+    messageSenderDeviceId: grant.messageSenderDeviceId,
+    messageSignature: grant.messageSignature,
+    messageWrapHashes: grant.messageWrapHashes,
+    totalGrants: grant.totalGrants,
+  };
 }
 
 function fail(
@@ -139,6 +203,7 @@ dmV1Router.post(
   uploadCiphertext,
   async (req: Request, res: Response) => {
     try {
+      rejectBackupWrite(req);
       if (
         !header(req, DM_DEVICE_ID_HEADER) ||
         !header(req, DM_DEVICE_SIG_HEADER) ||
@@ -194,6 +259,72 @@ dmV1Router.get('/dm/v1/media/:mediaId', async (req: Request, res: Response) => {
     fail(req, res, error, 'Failed to download media');
   }
 });
+
+dmV1Router.get('/dm/v1/backup', async (req: Request, res: Response) => {
+  try {
+    const accountId = req.auth?.accountId ?? '';
+    const blob = accountId ? await readBackupBlob(accountId) : null;
+    res.json({ blob });
+  } catch (error) {
+    fail(req, res, error, 'Failed to read backup');
+  }
+});
+
+dmV1Router.post('/dm/v1/backup', async (req: Request, res: Response) => {
+  try {
+    const device = await deviceFrom(req);
+    const blob = await writeBackupBlob(device, req.body);
+    res.status(200).json({ blob });
+  } catch (error) {
+    fail(req, res, error, 'Failed to save backup');
+  }
+});
+
+dmV1Router.delete('/dm/v1/backup', async (req: Request, res: Response) => {
+  try {
+    const device = await deviceFrom(req);
+    await removeBackupBlob(device);
+    res.status(204).end();
+  } catch (error) {
+    fail(req, res, error, 'Failed to delete backup');
+  }
+});
+
+dmV1Router.post(
+  '/dm/v1/history-grants',
+  async (req: Request, res: Response) => {
+    try {
+      const device = await deviceFrom(req);
+      const grants = await postHistoryGrants(device, req.body);
+      res.status(201).json({ grants: grants.map(wireGrant) });
+    } catch (error) {
+      fail(req, res, error, 'Failed to store history grant');
+    }
+  }
+);
+
+dmV1Router.get('/dm/v1/history-grants', async (req: Request, res: Response) => {
+  try {
+    const device = await deviceFrom(req);
+    const grants = await listHistoryGrants(device, req.query.t);
+    res.json({ grants: grants.map(wireGrant) });
+  } catch (error) {
+    fail(req, res, error, 'Failed to list history grants');
+  }
+});
+
+dmV1Router.post(
+  '/dm/v1/history-grants/ack',
+  async (req: Request, res: Response) => {
+    try {
+      const device = await deviceFrom(req);
+      const acked = await ackHistoryGrants(device, req.body);
+      res.json({ acked });
+    } catch (error) {
+      fail(req, res, error, 'Failed to ack history grant');
+    }
+  }
+);
 
 dmV1Router.post('/dm/v1/acks', async (req: Request, res: Response) => {
   try {

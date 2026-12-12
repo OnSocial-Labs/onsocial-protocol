@@ -10,6 +10,28 @@ export const DM_V1_WRAP_DOMAIN = 'onsocial-dm-v1:wrap';
 export const DM_V1_ACK_DOMAIN = 'onsocial-dm-v1:ack';
 export const DM_V1_DEVICE_AUTH_DOMAIN = 'onsocial-dm-v1:device-auth';
 export const DM_V1_ACCT_DOMAIN = 'onsocial-dm-v1:acct';
+/** Literal `dm_device/backup` id. Not a hex session key. */
+export const DM_BACKUP_DEVICE_ID = 'backup';
+/** Prefix mixed into the Argon2id salt before SHA-256. */
+export const DM_V1_BACKUP_SALT_DOMAIN = 'onsocial-dm-v1/backup-salt';
+/** HKDF info for `seed_B` from the Argon2id root. */
+export const DM_V1_BACKUP_SEED_INFO = 'onsocial-dm-v1/backup-seed';
+/** HKDF info for the backup Ed25519 seed (`sig_B`). */
+export const DM_V1_BACKUP_ED25519_INFO = 'onsocial-dm-v1/backup-ed25519';
+/** HKDF info for the backup ML-KEM-1024 seed. */
+export const DM_V1_BACKUP_MLKEM_INFO = 'onsocial-dm-v1/backup-mlkem';
+/** WebAuthn PRF salt label. The 32-byte salt is SHA-256 of this string. */
+export const DM_V1_PRF_SALT = 'onsocial-dm-v1/prf';
+/** HKDF info for the passkey wrap key. */
+export const DM_V1_PASSKEY_WRAP_INFO = 'onsocial-dm-v1/passkey-wrap';
+export const DM_V1_HISTORY_GRANT_DOMAIN = 'onsocial-dm-v1:history-grant';
+export const DM_V1_DEVICE_FP_DOMAIN = 'onsocial-dm-v1:device-fp';
+/** QR transfer link lifetime. The payload carries no keys. */
+export const DM_QR_TTL_MS = 5 * 60 * 1000;
+/** Argon2id memory in KiB. 65,536 KiB is 64 MiB. */
+export const DM_BACKUP_ARGON2_M_KIB = 64 * 1024;
+export const DM_BACKUP_ARGON2_T = 3;
+export const DM_BACKUP_ARGON2_P = 1;
 /**
  * Legacy recipient label. New records use `dmAcctRecipient(network, contractId)`,
  * which starts with this domain so a verifier can tell a DM account signature
@@ -207,8 +229,12 @@ export function canonicalAcctMessage(input: {
   mlKemPublicKeyB64: string;
   network: string;
   contractId: string;
+  /** Present for `dm_device/backup` so a path grantee cannot swap the role. */
+  role?: 'backup';
+  /** Present when the record stores Argon2id parameters. */
+  kdf?: { alg: 'argon2id'; m: number; t: number; p: number };
 }): string {
-  return [
+  const rows = [
     DM_V1_ACCT_DOMAIN,
     'v:1',
     `account:${input.accountId}`,
@@ -217,7 +243,14 @@ export function canonicalAcctMessage(input: {
     `contract:${input.contractId}`,
     `ed25519:${input.ed25519PublicKeyB64}`,
     `ml_kem1024:${input.mlKemPublicKeyB64}`,
-  ].join('\n');
+  ];
+  if (input.role) rows.push(`role:${input.role}`);
+  if (input.kdf) {
+    rows.push(
+      `kdf:${input.kdf.alg}:${input.kdf.m}:${input.kdf.t}:${input.kdf.p}`
+    );
+  }
+  return rows.join('\n');
 }
 
 export function dmAcctRecipient(network: string, contractId: string): string {
