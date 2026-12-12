@@ -818,8 +818,13 @@ describe('DM v1 device registration', () => {
         rpcFetch: rpcRecordFetch(record),
       }
     );
-    await expect(opened.openText(message, bob)).resolves.toEqual({
+    await expect(opened.openText(message, bob)).resolves.toBe('hello');
+    expect(await opened.open(message, bob)).toBeInstanceOf(Uint8Array);
+    await expect(opened.openTextWithStatus(message, bob)).resolves.toEqual({
       text: 'hello',
+      senderUnverified: false,
+    });
+    await expect(opened.openWithStatus(message, bob)).resolves.toMatchObject({
       senderUnverified: false,
     });
 
@@ -1594,11 +1599,17 @@ describe('DM v1 backup device record', () => {
       }
     );
     await expect(mod.openText(message, bob)).rejects.toThrow(/not registered/i);
+    await expect(mod.open(message, bob)).rejects.toThrow(/not registered/i);
     expect(
-      await mod.openText(message, bob, { allowRevokedSender: true })
+      await mod.openTextWithStatus(message, bob, { allowRevokedSender: true })
     ).toEqual({
       text: 'still here',
       senderUnverified: true,
     });
+    const revoked = await mod.openWithStatus(message, bob, {
+      allowRevokedSender: true,
+    });
+    expect(revoked.senderUnverified).toBe(true);
+    expect(new TextDecoder().decode(revoked.plaintext)).toBe('still here');
   });
 });

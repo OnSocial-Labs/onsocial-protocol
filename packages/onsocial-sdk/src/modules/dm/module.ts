@@ -648,6 +648,13 @@ export class DmModule {
 
   async open(
     message: DmMailboxMessage,
+    reader: DmDeviceKeys
+  ): Promise<Uint8Array> {
+    return (await this.openWithStatus(message, reader)).plaintext;
+  }
+
+  async openWithStatus(
+    message: DmMailboxMessage,
     reader: DmDeviceKeys,
     options?: { allowRevokedSender?: boolean }
   ): Promise<DmOpenResult> {
@@ -758,6 +765,13 @@ export class DmModule {
   }
 
   async openText(
+    message: DmMailboxMessage,
+    reader: DmDeviceKeys
+  ): Promise<string> {
+    return (await this.openTextWithStatus(message, reader)).text;
+  }
+
+  async openTextWithStatus(
     message: DmMailboxMessage,
     reader: DmDeviceKeys,
     options?: { allowRevokedSender?: boolean }

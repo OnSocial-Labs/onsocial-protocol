@@ -170,8 +170,9 @@ export function MessagesPanel({
       const next: Record<string, OpenedMessage> = {};
       for (const message of page) {
         try {
-          const opened = await client.dm.openText(message, keys);
-          next[message.id] = decodeDmPlaintext(opened.text);
+          next[message.id] = decodeDmPlaintext(
+            await client.dm.openText(message, keys)
+          );
         } catch {
           next[message.id] = 'sealed';
         }

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-`os.dm.open` and `os.dm.openText` return `{ plaintext, senderUnverified }` and `{ text, senderUnverified }`. Pass `allowRevokedSender: true` to open a message after its sender device was deleted: the public key is the historical 64-hex `senderDeviceId`, and `senderUnverified` is `true`. A device that still verifies on chain has `senderUnverified: false`. Without `allowRevokedSender`, a missing sender device still throws.
+`os.dm.open` and `os.dm.openText` still return the plaintext bytes and the UTF-8 string. `os.dm.openWithStatus` and `os.dm.openTextWithStatus` return `{ plaintext, senderUnverified }` and `{ text, senderUnverified }`. Pass `allowRevokedSender: true` to open a message after its sender device was deleted: the public key is the historical 64-hex `senderDeviceId`, and `senderUnverified` is `true`. A device that still verifies on chain has `senderUnverified: false`. Without `allowRevokedSender`, a missing sender device still throws.
 
 A history grant signs the original envelope author (`messageSenderAccountId`, `messageSenderDeviceId`, `messageSignature`, `messageWrapHashes`) and `totalGrants`, the number of grants in that transfer.
 

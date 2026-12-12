@@ -739,7 +739,7 @@ export function DmRestorePanel({
             ...(cursor ? { cursor } : {}),
           }),
         openText: (message) =>
-          client.dm.openText(message, backupKeys, {
+          client.dm.openTextWithStatus(message, backupKeys, {
             allowRevokedSender: true,
           }),
       });
@@ -788,7 +788,7 @@ export function DmRestorePanel({
             ...(cursor ? { cursor } : {}),
           }),
         openText: (message) =>
-          client.dm.openText(message, backupKeys, {
+          client.dm.openTextWithStatus(message, backupKeys, {
             allowRevokedSender: true,
           }),
       });
