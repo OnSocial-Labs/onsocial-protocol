@@ -526,6 +526,17 @@ test.describe('DM v1 messages and devices', () => {
     await expect(
       page.getByRole('button', { name: 'Remove attachment' })
     ).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Number.parseFloat(
+            document
+              .querySelector<HTMLElement>('.os-app-screen')
+              ?.style.getPropertyValue('--messages-composer-height') || ''
+          )
+        )
+      )
+      .toBeGreaterThan(88);
     const clearance = await page.evaluate(() => {
       const scroller = document.querySelector<HTMLElement>(
         '.os-app-screen-body'
@@ -537,18 +548,11 @@ test.describe('DM v1 messages and devices', () => {
       const composer = document.querySelector<HTMLElement>(
         '.messages-composer-block'
       );
-      const screen = document.querySelector<HTMLElement>('.os-app-screen');
-      const bubbleRect = bubble?.getBoundingClientRect();
-      const composerRect = composer?.getBoundingClientRect();
       return {
-        composerHeight:
-          screen?.style.getPropertyValue('--messages-composer-height') ?? '',
-        bubbleBottom: bubbleRect?.bottom ?? null,
-        composerTop: composerRect?.top ?? null,
+        bubbleBottom: bubble?.getBoundingClientRect().bottom ?? null,
+        composerTop: composer?.getBoundingClientRect().top ?? null,
       };
     });
-    expect(clearance.composerHeight.endsWith('px')).toBe(true);
-    expect(Number.parseFloat(clearance.composerHeight)).toBeGreaterThan(88);
     expect(clearance.bubbleBottom).not.toBeNull();
     expect(clearance.composerTop).not.toBeNull();
     expect(clearance.bubbleBottom!).toBeLessThanOrEqual(
@@ -1107,6 +1111,14 @@ test.describe('DM v1 messages and devices', () => {
     await expect(page.locator('.messages-bubble [role="alert"]')).toHaveCount(
       1
     );
+    // The clearance observer reflows the thread on the next frame, so the
+    // retry can lose its layout box between visible and the first measure.
+    await expect
+      .poll(async () => {
+        const next = await retry.boundingBox();
+        return next != null && next.width >= 24 && next.height >= 24;
+      })
+      .toBe(true);
     const box = await retry.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.width).toBeGreaterThanOrEqual(24);
@@ -1119,8 +1131,10 @@ test.describe('DM v1 messages and devices', () => {
     await about.click();
     const dialog = page.getByRole('dialog', { name: 'Private messages' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(/passkey/i)).toBeVisible();
-    await expect(dialog.getByText(/12-word/)).toBeVisible();
+    const detail = dialog.locator('.os-info-drawer-detail');
+    await expect(detail).toBeVisible();
+    await expect(detail).toContainText(/passkey/i);
+    await expect(detail).toContainText('12-word');
     await expect(dialog.getByText(/Register this device/)).toBeVisible();
     await expect(dialog.getByText(/recovery code/i)).toHaveCount(0);
     await expect(dialog.getByText(/\bunlock\b/i)).toHaveCount(0);
@@ -1131,7 +1145,7 @@ test.describe('DM v1 messages and devices', () => {
     await retry.click();
     await expect(retry).toHaveCount(0);
     await expect(page.getByText('On my way.')).toBeVisible();
-    expect(sendPosts).toBe(2);
+    await expect.poll(() => sendPosts).toBe(2);
 
     const unreadTimes = Array.from(
       { length: 12 },
