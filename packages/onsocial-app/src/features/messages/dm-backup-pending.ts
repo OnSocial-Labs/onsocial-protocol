@@ -1,25 +1,22 @@
 const DB_NAME = 'onsocial-dm-backup';
 const STORE = 'pending';
-const SESSION_PREFIX = 'onsocial.dm.backup.pending.';
 
 interface PendingRow {
   accountId: string;
   iv: string;
   ciphertext: string;
-}
-
-function sessionKeyName(accountId: string): string {
-  return `${SESSION_PREFIX}${accountId.trim().toLowerCase()}`;
+  key: CryptoKey;
 }
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(STORE)) {
-        db.createObjectStore(STORE, { keyPath: 'accountId' });
+      if (db.objectStoreNames.contains(STORE)) {
+        db.deleteObjectStore(STORE);
       }
+      db.createObjectStore(STORE, { keyPath: 'accountId' });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () =>
@@ -27,19 +24,26 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-/** Phrase stays wrapped in IndexedDB until the 3-word check is acknowledged. */
+function asBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength
+  ) as ArrayBuffer;
+}
+
+/**
+ * The wrap key is a non-extractable CryptoKey stored only in IndexedDB.
+ * Closing the step deletes the row, which drops the key.
+ */
 export async function writePendingPhrase(
   accountId: string,
   phrase: string
 ): Promise<void> {
   const id = accountId.trim().toLowerCase();
-  const raw = crypto.getRandomValues(new Uint8Array(32));
-  const key = await crypto.subtle.importKey(
-    'raw',
-    asBuffer(raw),
-    'AES-GCM',
+  const key = await crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
     false,
-    ['encrypt']
+    ['encrypt', 'decrypt']
   );
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = new Uint8Array(
@@ -49,14 +53,17 @@ export async function writePendingPhrase(
       asBuffer(new TextEncoder().encode(phrase))
     )
   );
-  sessionStorage.setItem(sessionKeyName(id), bytesToBase64(raw));
   const db = await openDb();
   try {
     await put(db, {
       accountId: id,
       iv: bytesToBase64(iv),
       ciphertext: bytesToBase64(ciphertext),
+      key,
     });
+  } catch (error) {
+    await clearPendingPhrase(id);
+    throw error;
   } finally {
     db.close();
   }
@@ -66,30 +73,22 @@ export async function readPendingPhrase(
   accountId: string
 ): Promise<string | null> {
   const id = accountId.trim().toLowerCase();
-  const raw = sessionStorage.getItem(sessionKeyName(id));
-  if (!raw) return null;
+  if (typeof indexedDB === 'undefined') return null;
   const db = await openDb();
   try {
     const row = await get(db, id);
-    if (!row) return null;
-    const keyBytes = base64ToBytes(raw);
+    if (!row?.key) return null;
     const iv = base64ToBytes(row.iv);
     const ciphertext = base64ToBytes(row.ciphertext);
-    if (!keyBytes || !iv || !ciphertext) return null;
-    const key = await crypto.subtle.importKey(
-      'raw',
-      asBuffer(keyBytes),
-      'AES-GCM',
-      false,
-      ['decrypt']
-    );
+    if (!iv || !ciphertext) return null;
     const opened = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: asBuffer(iv) },
-      key,
+      row.key,
       asBuffer(ciphertext)
     );
     return new TextDecoder().decode(opened);
   } catch {
+    await clearPendingPhrase(id);
     return null;
   } finally {
     db.close();
@@ -98,7 +97,6 @@ export async function readPendingPhrase(
 
 export async function clearPendingPhrase(accountId: string): Promise<void> {
   const id = accountId.trim().toLowerCase();
-  sessionStorage.removeItem(sessionKeyName(id));
   if (typeof indexedDB === 'undefined') return;
   const db = await openDb();
   try {
@@ -108,6 +106,8 @@ export async function clearPendingPhrase(accountId: string): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Backup store failed'));
     });
+  } catch {
+    return;
   } finally {
     db.close();
   }
@@ -133,13 +133,6 @@ function get(db: IDBDatabase, accountId: string): Promise<PendingRow | null> {
     request.onerror = () =>
       reject(request.error ?? new Error('Backup store failed'));
   });
-}
-
-function asBuffer(bytes: Uint8Array): ArrayBuffer {
-  return bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength
-  ) as ArrayBuffer;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {

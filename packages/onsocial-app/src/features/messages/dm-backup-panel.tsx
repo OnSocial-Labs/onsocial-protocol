@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   DM_BACKUP_DEVICE_ID,
@@ -22,6 +22,12 @@ import {
   type DmDeviceRecord,
 } from '@onsocial/sdk';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
+import { publishPasskeyBackup } from '@/features/messages/dm-backup-actions';
+import {
+  DM_BACKUP_COVERS_COPY,
+  DM_BACKUP_REPLACE_COPY,
+  DM_BACKUP_WALLET_COPY,
+} from '@/features/messages/dm-device-gate';
 import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
 import {
   clearPendingPhrase,
@@ -39,8 +45,13 @@ import {
 import { readDmDevice } from '@/features/messages/dm-device-store';
 import {
   importBackupMailbox,
+  setRestoreNotice,
   writeRestoredHistory,
 } from '@/features/messages/dm-history-store';
+import {
+  eachMailboxPage,
+  ingestQrGrants,
+} from '@/features/messages/dm-qr-transfer';
 import {
   passkeyPrfAvailable,
   requestPasskeyPrf,
@@ -50,12 +61,88 @@ import { dmAcctSigner, dmWalletSigner } from '@/features/messages/dm-wallet';
 
 type SetupStep = 'choose' | 'words' | 'qr';
 
+type QrSession = { code: string; imageUrl: string; exp: number; token: string };
+
+function useQrIntake(setStatus: (status: string) => void) {
+  const getDmClient = useDmGatewayClient();
+  const timer = useRef<number | null>(null);
+
+  const stopIntake = () => {
+    if (timer.current != null) {
+      window.clearInterval(timer.current);
+      timer.current = null;
+    }
+  };
+
+  const startIntake = (session: QrSession) => {
+    stopIntake();
+    const run = async () => {
+      if (Date.now() >= session.exp) {
+        setStatus('This code expired.');
+        stopIntake();
+        return;
+      }
+      try {
+        const { client, accountId } = await getDmClient(false);
+        const local = await readDmDevice(accountId);
+        if (!local) return;
+        const page = await client.dm.listHistoryGrants({
+          accountId,
+          device: local,
+          token: session.token,
+        });
+        const taken = await ingestQrGrants({
+          grants: page.grants,
+          reader: local,
+          token: session.token,
+          nowMs: Date.now(),
+          senderKey: async (senderDeviceId) => {
+            const record = await client.dm.getDevice(accountId, senderDeviceId);
+            if (!record) return null;
+            return base64ToBytes(record.ed25519);
+          },
+        });
+        if (taken.ackIds.length > 0) {
+          await writeRestoredHistory(accountId, local, taken.items);
+          await client.dm.ackHistoryGrants({
+            accountId,
+            device: local,
+            ids: taken.ackIds,
+          });
+          const saved = `Saved ${taken.items.length} messages.`;
+          setStatus(
+            taken.skipped > 0
+              ? `${saved} ${taken.skipped} stayed sealed.`
+              : saved
+          );
+          stopIntake();
+          return;
+        }
+        setStatus(
+          taken.skipped > 0
+            ? 'Waiting for the other device. Some grants could not be opened.'
+            : 'Waiting for the other device.'
+        );
+      } catch {
+        setStatus('Waiting for the other device.');
+      }
+    };
+    void run();
+    timer.current = window.setInterval(() => void run(), 2000);
+  };
+
+  useEffect(() => stopIntake, []);
+  return { startIntake, stopIntake };
+}
+
 export function DmDeviceBackupSteps({
   mode,
+  backupConfigured = false,
   onBack,
   onChanged,
 }: {
   mode: 'setup' | 'words' | 'transfer' | 'receive';
+  backupConfigured?: boolean;
   onBack: () => void;
   onChanged: () => void;
 }) {
@@ -65,12 +152,12 @@ export function DmDeviceBackupSteps({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState<string[] | null>(null);
-  const [qr, setQr] = useState<{
-    code: string;
-    imageUrl: string;
-    exp: number;
-  } | null>(null);
+  const [qr, setQr] = useState<QrSession | null>(null);
   const [paste, setPaste] = useState('');
+  const [replaceArmed, setReplaceArmed] = useState(false);
+  const [pendingAccount, setPendingAccount] = useState<string | null>(null);
+  const [receiveStatus, setReceiveStatus] = useState<string | null>(null);
+  const { startIntake, stopIntake } = useQrIntake(setReceiveStatus);
 
   const beginPhrase = async () => {
     setError(null);
@@ -80,6 +167,7 @@ export function DmDeviceBackupSteps({
       const existing = await readPendingPhrase(accountId);
       const words = (existing ?? generateRecoveryPhrase()).split(' ');
       if (!existing) await writePendingPhrase(accountId, words.join(' '));
+      setPendingAccount(accountId);
       setPhrase(words);
     } catch {
       setError("Those words didn't save on this device.");
@@ -120,6 +208,7 @@ export function DmDeviceBackupSteps({
         }
       }
       await clearPendingPhrase(accountId);
+      setPendingAccount(null);
       onChanged();
       onBack();
     } catch (caught) {
@@ -146,21 +235,25 @@ export function DmDeviceBackupSteps({
       const local = await readDmDevice(accountId);
       if (!local) throw new Error('Register this device first.');
       const current = await client.dm.getBackupBlob();
-      await client.dm.putBackupBlob({
-        accountId,
-        device: local,
-        blob: {
-          credentialId: prf.credentialId,
-          seq: (current?.seq ?? 0) + 1,
-          nonce: blob.nonce,
-          ciphertext: blob.ciphertext,
-        },
-      });
-      await client.dm.registerBackupDevice({
-        accountId,
-        device,
-        signAcct: dmAcctSigner(wallet, accountId),
-        walletSigner: dmWalletSigner(wallet, accountId),
+      await publishPasskeyBackup({
+        registerBackupDevice: () =>
+          client.dm.registerBackupDevice({
+            accountId,
+            device,
+            signAcct: dmAcctSigner(wallet, accountId),
+            walletSigner: dmWalletSigner(wallet, accountId),
+          }),
+        putBackupBlob: () =>
+          client.dm.putBackupBlob({
+            accountId,
+            device: local,
+            blob: {
+              credentialId: prf.credentialId,
+              seq: (current?.seq ?? 0) + 1,
+              nonce: blob.nonce,
+              ciphertext: blob.ciphertext,
+            },
+          }),
       });
       onChanged();
       onBack();
@@ -234,7 +327,15 @@ export function DmDeviceBackupSteps({
         width: 280,
         errorCorrectionLevel: 'M',
       });
-      setQr({ code, imageUrl, exp: payload.exp });
+      const session = {
+        code,
+        imageUrl,
+        exp: payload.exp,
+        token: payload.t,
+      };
+      setQr(session);
+      setReceiveStatus('Waiting for the other device.');
+      startIntake(session);
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "That code didn't start."
@@ -287,8 +388,14 @@ export function DmDeviceBackupSteps({
       const ed = base64ToBytes(record.ed25519);
       const kem = base64ToBytes(record.ml_kem1024);
       if (!ed || !kem) throw new Error('That device record is invalid.');
-      const page = await client.dm.list({ accountId, device: local });
-      const grants = page.messages.map((message) =>
+      const messages = await eachMailboxPage((cursor) =>
+        client.dm.list({
+          accountId,
+          device: local,
+          ...(cursor ? { cursor } : {}),
+        })
+      );
+      const grants = messages.map((message) =>
         historyGrantForMessage({
           sender: local,
           accountId,
@@ -302,10 +409,19 @@ export function DmDeviceBackupSteps({
           wrap: message.wrap,
           token: payload.t,
           exp: payload.exp,
+          ciphertext: message.ciphertext,
+          messageNonce: message.nonce,
+          recipientAccountId: message.recipientAccountId,
+          conversationId: message.conversationId,
+          messageCreatedAt: message.createdAt,
         })
       );
-      if (grants.length > 0) {
-        await client.dm.postHistoryGrants({ accountId, device: local, grants });
+      for (let index = 0; index < grants.length; index += 100) {
+        await client.dm.postHistoryGrants({
+          accountId,
+          device: local,
+          grants: grants.slice(index, index + 100),
+        });
       }
       onBack();
     } catch (caught) {
@@ -357,7 +473,18 @@ export function DmDeviceBackupSteps({
         imageUrl={qr?.imageUrl ?? null}
         exp={qr?.exp ?? null}
         error={error}
-        onBack={onBack}
+        status={receiveStatus}
+        onCopy={
+          qr
+            ? () => {
+                void navigator.clipboard.writeText(qr.code);
+              }
+            : undefined
+        }
+        onBack={() => {
+          stopIntake();
+          onBack();
+        }}
       />
     );
   }
@@ -390,6 +517,8 @@ export function DmDeviceBackupSteps({
         error={error}
         onConfirm={(answers) => void confirmPhrase(answers)}
         onBack={() => {
+          if (pendingAccount) void clearPendingPhrase(pendingAccount);
+          setPendingAccount(null);
           setPhrase(null);
           setError(null);
         }}
@@ -402,6 +531,9 @@ export function DmDeviceBackupSteps({
       pending={pending}
       error={error}
       passkey={passkeyPrfAvailable()}
+      backupConfigured={backupConfigured}
+      replaceArmed={replaceArmed}
+      onArm={() => setReplaceArmed(true)}
       onPhrase={() => void beginPhrase()}
       onPasskey={() => void beginPasskey()}
       onBack={onBack}
@@ -409,10 +541,19 @@ export function DmDeviceBackupSteps({
   );
 }
 
+function skippedCopy(skipped: number): string {
+  return skipped === 1
+    ? '1 message stayed sealed. Its sender device could not be verified.'
+    : `${skipped} messages stayed sealed. Their sender devices could not be verified.`;
+}
+
 function MethodChoice({
   pending,
   error,
   passkey,
+  backupConfigured,
+  replaceArmed,
+  onArm,
   onPhrase,
   onPasskey,
   onBack,
@@ -420,13 +561,26 @@ function MethodChoice({
   pending: boolean;
   error: string | null;
   passkey: boolean;
+  backupConfigured: boolean;
+  replaceArmed: boolean;
+  onArm: () => void;
   onPhrase: () => void;
   onPasskey: () => void;
   onBack: () => void;
 }) {
+  const locked = backupConfigured && !replaceArmed;
   return (
     <div className="messages-backup">
-      <p className="messages-backup-title">Set up backup</p>
+      <p className="messages-backup-title">
+        {backupConfigured ? 'Change backup method' : 'Set up backup'}
+      </p>
+      <p className="messages-register-note">{DM_BACKUP_COVERS_COPY}</p>
+      <p className="messages-register-note">{DM_BACKUP_WALLET_COPY}</p>
+      {backupConfigured ? (
+        <p className="messages-backup-error" role="alert">
+          {DM_BACKUP_REPLACE_COPY}
+        </p>
+      ) : null}
       <p className="messages-register-note">
         {passkey
           ? 'Passkey is the default when this browser supports it. Recovery words stay behind a fresh unlock.'
@@ -438,7 +592,12 @@ function MethodChoice({
         </p>
       ) : null}
       <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-        {passkey ? (
+        {locked ? (
+          <OsSheetAction type="button" variant="danger" ready onClick={onArm}>
+            Replace backup
+          </OsSheetAction>
+        ) : null}
+        {passkey && !locked ? (
           <OsSheetAction
             type="button"
             variant="primary"
@@ -450,16 +609,18 @@ function MethodChoice({
             Use passkey
           </OsSheetAction>
         ) : null}
-        <OsSheetAction
-          type="button"
-          variant={passkey ? 'ghost' : 'primary'}
-          ready={!passkey}
-          pending={pending && !passkey}
-          pendingLabel="Preparing words"
-          onClick={onPhrase}
-        >
-          Use recovery words
-        </OsSheetAction>
+        {!locked ? (
+          <OsSheetAction
+            type="button"
+            variant={passkey ? 'ghost' : 'primary'}
+            ready={!passkey}
+            pending={pending && !passkey}
+            pendingLabel="Preparing words"
+            onClick={onPhrase}
+          >
+            Use recovery words
+          </OsSheetAction>
+        ) : null}
         <OsSheetAction type="button" variant="ghost" onClick={onBack}>
           Back
         </OsSheetAction>
@@ -484,11 +645,9 @@ export function DmRestorePanel({
   const [step, setStep] = useState<SetupStep>('choose');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [qr, setQr] = useState<{
-    code: string;
-    imageUrl: string;
-    exp: number;
-  } | null>(null);
+  const [qr, setQr] = useState<QrSession | null>(null);
+  const [receiveStatus, setReceiveStatus] = useState<string | null>(null);
+  const { startIntake, stopIntake } = useQrIntake(setReceiveStatus);
 
   const restorePhrase = async (phrase: string) => {
     if (!backup) return;
@@ -502,16 +661,24 @@ export function DmRestorePanel({
         record: backup,
       });
       const { device } = await registerThisDevice();
-      const items = await importBackupMailbox({
+      const imported = await importBackupMailbox({
         list: async (cursor) =>
           client.dm.list({
             accountId,
             device: backupKeys,
             ...(cursor ? { cursor } : {}),
           }),
-        openText: (message) => client.dm.openText(message, backupKeys),
+        openText: (message) =>
+          client.dm.openText(message, backupKeys, {
+            allowRevokedSender: true,
+          }),
       });
-      await writeRestoredHistory(accountId, device, items);
+      await writeRestoredHistory(accountId, device, imported.items);
+      if (imported.skipped > 0) setRestoreNotice(skippedCopy(imported.skipped));
+      if (imported.items.length === 0 && imported.skipped > 0) {
+        setError(skippedCopy(imported.skipped));
+        return;
+      }
       onRestored();
     } catch (caught) {
       setError(
@@ -543,16 +710,24 @@ export function DmRestorePanel({
       });
       const backupKeys = restoreBackupFromRoot(opened.root, backup);
       const { device } = await registerThisDevice();
-      const items = await importBackupMailbox({
+      const imported = await importBackupMailbox({
         list: async (cursor) =>
           client.dm.list({
             accountId,
             device: backupKeys,
             ...(cursor ? { cursor } : {}),
           }),
-        openText: (message) => client.dm.openText(message, backupKeys),
+        openText: (message) =>
+          client.dm.openText(message, backupKeys, {
+            allowRevokedSender: true,
+          }),
       });
-      await writeRestoredHistory(accountId, device, items);
+      await writeRestoredHistory(accountId, device, imported.items);
+      if (imported.skipped > 0) setRestoreNotice(skippedCopy(imported.skipped));
+      if (imported.items.length === 0 && imported.skipped > 0) {
+        setError(skippedCopy(imported.skipped));
+        return;
+      }
       onRestored();
     } catch (caught) {
       setError(
@@ -586,7 +761,15 @@ export function DmRestorePanel({
         width: 280,
         errorCorrectionLevel: 'M',
       });
-      setQr({ code, imageUrl, exp: payload.exp });
+      const session = {
+        code,
+        imageUrl,
+        exp: payload.exp,
+        token: payload.t,
+      };
+      setQr(session);
+      setReceiveStatus('Waiting for the other device.');
+      startIntake(session);
       setStep('qr');
     } catch {
       setError("This device didn't register.");
@@ -616,7 +799,18 @@ export function DmRestorePanel({
         imageUrl={qr?.imageUrl ?? null}
         exp={qr?.exp ?? null}
         error={error}
-        onBack={() => onRestored()}
+        status={receiveStatus}
+        onCopy={
+          qr
+            ? () => {
+                void navigator.clipboard.writeText(qr.code);
+              }
+            : undefined
+        }
+        onBack={() => {
+          stopIntake();
+          onRestored();
+        }}
       />
     );
   }

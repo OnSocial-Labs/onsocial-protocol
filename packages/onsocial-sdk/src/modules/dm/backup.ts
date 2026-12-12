@@ -95,6 +95,12 @@ export interface DmHistoryGrant {
   wrapNonce: string;
   signature: string;
   signatureDomain: typeof DM_V1_HISTORY_GRANT_DOMAIN;
+  /** Ciphertext of the original message. Signed with the grant. */
+  ciphertext?: string | null;
+  messageNonce?: string | null;
+  recipientAccountId?: string | null;
+  conversationId?: string | null;
+  messageCreatedAt?: string | null;
 }
 
 export function normalizeRecoveryPhrase(phrase: string): string {
@@ -482,7 +488,14 @@ export function canonicalHistoryGrantBytes(input: {
   kemCiphertext: string;
   wrappedKey: string;
   wrapNonce: string;
+  ciphertext?: string | null;
+  messageNonce?: string | null;
+  recipientAccountId?: string | null;
+  conversationId?: string | null;
+  messageCreatedAt?: string | null;
 }): Uint8Array {
+  const field = (value: string | null | undefined) =>
+    value && value.length > 0 ? value : '-';
   return textBytes(
     [
       DM_V1_HISTORY_GRANT_DOMAIN,
@@ -496,6 +509,11 @@ export function canonicalHistoryGrantBytes(input: {
       `kem:${input.kemCiphertext}`,
       `wrapped:${input.wrappedKey}`,
       `nonce:${input.wrapNonce}`,
+      `ciphertext:${field(input.ciphertext)}`,
+      `message_nonce:${field(input.messageNonce)}`,
+      `recipient:${field(input.recipientAccountId)}`,
+      `conversation:${field(input.conversationId)}`,
+      `created:${field(input.messageCreatedAt)}`,
     ].join('\n') + '\n'
   );
 }
@@ -509,6 +527,11 @@ export function sealHistoryGrant(input: {
   token?: string | null;
   exp: number;
   id?: string;
+  ciphertext?: string | null;
+  messageNonce?: string | null;
+  recipientAccountId?: string | null;
+  conversationId?: string | null;
+  messageCreatedAt?: string | null;
 }): DmHistoryGrant {
   if (input.messageKey.length !== SECRETBOX_KEY_BYTES) {
     throw new DmBackupError('MALFORMED', 'Message key must be 32 bytes');
@@ -534,6 +557,11 @@ export function sealHistoryGrant(input: {
       kemCiphertext: kem,
       wrappedKey: wrapped,
       wrapNonce: nonce,
+      ciphertext: input.ciphertext,
+      messageNonce: input.messageNonce,
+      recipientAccountId: input.recipientAccountId,
+      conversationId: input.conversationId,
+      messageCreatedAt: input.messageCreatedAt,
     }),
     input.sender.ed25519SecretKey
   );
@@ -551,6 +579,11 @@ export function sealHistoryGrant(input: {
     wrapNonce: nonce,
     signature: bytesToBase64(signature),
     signatureDomain: DM_V1_HISTORY_GRANT_DOMAIN,
+    ciphertext: input.ciphertext ?? null,
+    messageNonce: input.messageNonce ?? null,
+    recipientAccountId: input.recipientAccountId ?? null,
+    conversationId: input.conversationId ?? null,
+    messageCreatedAt: input.messageCreatedAt ?? null,
   };
 }
 
@@ -580,6 +613,11 @@ export function historyGrantForMessage(input: {
   wrap: DmWrapWire;
   token?: string | null;
   exp: number;
+  ciphertext?: string | null;
+  messageNonce?: string | null;
+  recipientAccountId?: string | null;
+  conversationId?: string | null;
+  messageCreatedAt?: string | null;
 }): DmHistoryGrant {
   return sealHistoryGrant({
     sender: input.sender,
@@ -589,7 +627,36 @@ export function historyGrantForMessage(input: {
     messageKey: messageKeyFromWrap(input.sender, input.wrap),
     token: input.token,
     exp: input.exp,
+    ciphertext: input.ciphertext,
+    messageNonce: input.messageNonce,
+    recipientAccountId: input.recipientAccountId,
+    conversationId: input.conversationId,
+    messageCreatedAt: input.messageCreatedAt,
   });
+}
+
+/** Open the granted message key and the signed ciphertext, when the grant carries one. */
+export function openHistoryGrantText(input: {
+  grant: DmHistoryGrant;
+  reader: DmDeviceKeys;
+  senderPublicKey: Uint8Array;
+  nowMs?: number;
+  token?: string | null;
+}): string {
+  const key = openHistoryGrant(input);
+  const nonce = input.grant.messageNonce
+    ? base64ToBytes(input.grant.messageNonce)
+    : null;
+  const ciphertext = input.grant.ciphertext
+    ? base64ToBytes(input.grant.ciphertext)
+    : null;
+  if (!nonce || !ciphertext) {
+    throw new DmBackupError(
+      'MALFORMED',
+      'History grant has no message ciphertext'
+    );
+  }
+  return bytesToUtf8(secretboxOpen(key, nonce, ciphertext));
 }
 
 export function openHistoryGrant(input: {

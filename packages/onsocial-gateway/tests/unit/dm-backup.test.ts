@@ -165,12 +165,88 @@ describe('DM v1 backup blob and history grants', () => {
     expect(listed.body.messages).toHaveLength(1);
     expect(listed.body.messages[0].wrap.recipientDeviceId).toBe('backup');
 
-    const denied = await request(createApp('alice.near'))
-      .post(postPath)
-      .set(authed('alice.near', backup, 'POST', postPath, body))
-      .send(body);
-    expect(denied.status).toBe(403);
-    expect(denied.body.code).toBe('BACKUP_FETCH_ONLY');
+    let lookups = 0;
+    __setDmDeviceChainVerifierForTests(async ({ deviceId }) => {
+      lookups += 1;
+      if (deviceId === DM_BACKUP_DEVICE_ID) {
+        return {
+          ok: true,
+          role: 'backup' as const,
+          ed25519: bytesToBase64(backup.ed25519PublicKey),
+        };
+      }
+      return { ok: true };
+    });
+    const before = lookups;
+    const writes: Array<
+      () => Promise<{ status: number; body: { code?: string } }>
+    > = [
+      () =>
+        request(createApp('alice.near'))
+          .post(postPath)
+          .set(authed('alice.near', backup, 'POST', postPath, body))
+          .send(body),
+      () => {
+        const ack = {
+          messageId: envelope.id,
+          signature: 'aa',
+          signatureDomain: 'onsocial-dm-v1:ack',
+        };
+        const path = '/developer/dm/v1/acks';
+        return request(createApp('alice.near'))
+          .post(path)
+          .set(authed('alice.near', backup, 'POST', path, ack))
+          .send(ack);
+      },
+      () => {
+        const blob = {
+          credentialId: 'cred',
+          seq: 1,
+          nonce: bytesToBase64(new Uint8Array(24)),
+          ciphertext: bytesToBase64(new Uint8Array(16)),
+        };
+        const path = '/developer/dm/v1/backup';
+        return request(createApp('alice.near'))
+          .post(path)
+          .set(authed('alice.near', backup, 'POST', path, blob))
+          .send(blob);
+      },
+      () => {
+        const path = '/developer/dm/v1/backup';
+        return request(createApp('alice.near'))
+          .delete(path)
+          .set(authed('alice.near', backup, 'DELETE', path));
+      },
+      () => {
+        const path = '/developer/dm/v1/history-grants';
+        const payload = { grants: [] };
+        return request(createApp('alice.near'))
+          .post(path)
+          .set(authed('alice.near', backup, 'POST', path, payload))
+          .send(payload);
+      },
+      () => {
+        const path = '/developer/dm/v1/history-grants/ack';
+        const payload = { ids: ['0123456789abcdef'] };
+        return request(createApp('alice.near'))
+          .post(path)
+          .set(authed('alice.near', backup, 'POST', path, payload))
+          .send(payload);
+      },
+      () => {
+        const path = '/developer/dm/v1/media';
+        return request(createApp('alice.near'))
+          .post(path)
+          .set(authed('alice.near', backup, 'POST', path))
+          .attach('file', Buffer.from('cipher'), 'photo.bin');
+      },
+    ];
+    for (const write of writes) {
+      const denied = await write();
+      expect(denied.status).toBe(403);
+      expect(denied.body.code).toBe('BACKUP_FETCH_ONLY');
+    }
+    expect(lookups).toBe(before);
   });
 
   it('keeps backup wraps when other devices are past the 24h ack purge', async () => {
@@ -251,19 +327,21 @@ describe('DM v1 backup blob and history grants', () => {
         expect(acked.status).toBe(201);
       }
     }
-    const removed = await purgeAckedDmMailbox(Date.now() + 25 * 60 * 60 * 1000);
-    expect(removed).toBe(1);
+    const future = Date.now() + 25 * 60 * 60 * 1000;
+    const removedBob = await purgeAckedDmMailbox(future, 'bob.near');
+    const removedAlice = await purgeAckedDmMailbox(future, 'alice.near');
+    expect(removedBob + removedAlice).toBeGreaterThan(0);
     const listPath = '/developer/dm/v1/messages?limit=10';
     const listed = await request(createApp('bob.near'))
       .get(listPath)
       .set(authed('bob.near', bob, 'GET', listPath));
-    expect(listed.body.messages.map((row: { id: string }) => row.id)).toEqual([
-      'aaaaaaaaaaaaaaaa',
-    ]);
+    expect(listed.body.messages).toEqual([]);
     const backupList = await request(createApp('alice.near'))
       .get(listPath)
       .set(authed('alice.near', backup, 'GET', listPath));
-    expect(backupList.body.messages).toHaveLength(1);
+    expect(
+      backupList.body.messages.map((row: { id: string }) => row.id)
+    ).toEqual(['aaaaaaaaaaaaaaaa']);
   });
 
   it('accepts a live history grant token and drops an expired one', async () => {

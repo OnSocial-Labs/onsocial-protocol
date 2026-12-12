@@ -4,6 +4,18 @@ const DB_NAME = 'onsocial-dm-history';
 const STORE = 'restored';
 const INFO = 'onsocial-dm-v1/local-history';
 
+let restoreNotice: string | null = null;
+
+export function setRestoreNotice(text: string): void {
+  restoreNotice = text;
+}
+
+export function takeRestoreNotice(): string | null {
+  const notice = restoreNotice;
+  restoreNotice = null;
+  return notice;
+}
+
 export interface RestoredHistoryItem {
   id: string;
   conversationId: string;
@@ -171,8 +183,9 @@ export async function importBackupMailbox(input: {
     nextCursor: string | null;
   }>;
   openText: (message: DmMailboxMessage) => Promise<string>;
-}): Promise<RestoredHistoryItem[]> {
+}): Promise<{ items: RestoredHistoryItem[]; skipped: number }> {
   const items: RestoredHistoryItem[] = [];
+  let skipped = 0;
   let cursor: string | undefined;
   do {
     const page = await input.list(cursor);
@@ -187,12 +200,12 @@ export async function importBackupMailbox(input: {
           text: await input.openText(message),
         });
       } catch {
-        continue;
+        skipped += 1;
       }
     }
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
-  return items;
+  return { items, skipped };
 }
 
 function bytesToBase64(bytes: Uint8Array): string {

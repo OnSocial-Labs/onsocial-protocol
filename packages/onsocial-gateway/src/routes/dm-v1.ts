@@ -11,6 +11,7 @@ import {
 } from '@onsocial/sdk';
 import { requireAuth } from '../middleware/index.js';
 import { DmMailboxError } from '../services/dm/errors.js';
+import type { StoredHistoryGrant } from '../services/dm/store.js';
 import {
   dmMediaAuthBody,
   dmMediaMaxBytes,
@@ -51,7 +52,20 @@ function header(req: Request, name: string): string | undefined {
   return value && value.trim() ? value.trim() : undefined;
 }
 
+function rejectBackupWrite(req: Request): void {
+  const method = req.method.toUpperCase();
+  const deviceId = header(req, DM_DEVICE_ID_HEADER)?.toLowerCase();
+  if (deviceId === 'backup' && method !== 'GET' && method !== 'HEAD') {
+    throw new DmMailboxError(
+      403,
+      'BACKUP_FETCH_ONLY',
+      'Backup device is fetch-only'
+    );
+  }
+}
+
 async function deviceFrom(req: Request) {
+  rejectBackupWrite(req);
   const method = req.method.toUpperCase();
   const deviceId = header(req, DM_DEVICE_ID_HEADER)?.toLowerCase();
   const backupPublicKey =
@@ -75,6 +89,29 @@ async function deviceFrom(req: Request) {
     await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
   }
   return device;
+}
+
+function wireGrant(grant: StoredHistoryGrant) {
+  return {
+    v: 1 as const,
+    id: grant.id,
+    accountId: grant.accountId,
+    senderDeviceId: grant.senderDeviceId,
+    targetDeviceId: grant.targetDeviceId,
+    messageId: grant.messageId,
+    token: grant.token,
+    exp: Date.parse(grant.expiresAt),
+    kemCiphertext: grant.kemCiphertext,
+    wrappedKey: grant.wrappedKey,
+    wrapNonce: grant.wrapNonce,
+    signature: grant.signature,
+    signatureDomain: grant.signatureDomain,
+    ciphertext: grant.ciphertext,
+    messageNonce: grant.messageNonce,
+    recipientAccountId: grant.recipientAccountId,
+    conversationId: grant.conversationId,
+    messageCreatedAt: grant.messageCreatedAt,
+  };
 }
 
 function fail(
@@ -161,6 +198,7 @@ dmV1Router.post(
   uploadCiphertext,
   async (req: Request, res: Response) => {
     try {
+      rejectBackupWrite(req);
       if (
         !header(req, DM_DEVICE_ID_HEADER) ||
         !header(req, DM_DEVICE_SIG_HEADER) ||
@@ -253,7 +291,7 @@ dmV1Router.post(
     try {
       const device = await deviceFrom(req);
       const grants = await postHistoryGrants(device, req.body);
-      res.status(201).json({ grants });
+      res.status(201).json({ grants: grants.map(wireGrant) });
     } catch (error) {
       fail(req, res, error, 'Failed to store history grant');
     }
@@ -264,7 +302,7 @@ dmV1Router.get('/dm/v1/history-grants', async (req: Request, res: Response) => {
   try {
     const device = await deviceFrom(req);
     const grants = await listHistoryGrants(device, req.query.t);
-    res.json({ grants });
+    res.json({ grants: grants.map(wireGrant) });
   } catch (error) {
     fail(req, res, error, 'Failed to list history grants');
   }

@@ -273,6 +273,7 @@ export function DmDevicesSheet({
       {backupStep ? (
         <DmDeviceBackupSteps
           mode={backupStep}
+          backupConfigured={backupConfigured}
           onBack={() => setBackupStep(null)}
           onChanged={() => void load()}
         />

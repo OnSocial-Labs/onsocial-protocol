@@ -1547,4 +1547,52 @@ describe('DM v1 backup device record', () => {
       verifyDmDeviceRecord({ ...record, device_id: 'backup' }, accountId).ok
     ).toBe(false);
   });
+
+  it('opens a message whose sender device was revoked', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const envelope = sealDmMessage({
+      id: '0123456789abcdef',
+      sender: alice,
+      senderAccountId: 'alice.testnet',
+      recipientAccountId: 'bob.testnet',
+      recipientDevices: [peer('bob.testnet', bob)],
+      plaintext: 'still here',
+    });
+    const message = {
+      id: envelope.id,
+      conversationId: 'alice.testnet::bob.testnet',
+      senderAccountId: 'alice.testnet',
+      recipientAccountId: 'bob.testnet',
+      senderDeviceId: alice.id,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      ciphertext: envelope.ciphertext,
+      nonce: envelope.nonce,
+      signature: envelope.signature,
+      signatureDomain: envelope.signatureDomain,
+      wrapHashes: envelope.wrapHashes,
+      wrap: envelope.wraps.find((item) => item.recipientDeviceId === bob.id)!,
+      acks: [],
+    };
+    const { HttpClient } = await import('../../internal/http.js');
+    const http = new HttpClient({
+      network: 'testnet',
+      gatewayUrl: 'https://gateway.test',
+      fetch: (async () => jsonResponse({})) as unknown as typeof fetch,
+    });
+    const mod = new DmModule(
+      http,
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        rpcFetch: rpcBytesFetch({ value: null, deleted: true }),
+        rpcUrls: ['https://rpc.test'],
+      }
+    );
+    await expect(mod.openText(message, bob)).rejects.toThrow(/not registered/i);
+    expect(await mod.openText(message, bob, { allowRevokedSender: true })).toBe(
+      'still here'
+    );
+  });
 });

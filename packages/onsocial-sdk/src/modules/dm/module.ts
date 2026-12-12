@@ -41,9 +41,11 @@ import {
   DM_V1_ACK_DOMAIN,
   DM_V1_HISTORY_GRANT_DOMAIN,
   DM_V1_PAGE_DEFAULT,
+  ED25519_PUBLIC_KEY_BYTES,
   NEP413_NONCE_BYTES,
   bytesToHex,
   canonicalAckBytes,
+  decodeHex,
   canonicalAcctMessage,
   canonicalDeviceAuthBytes,
   dmAcctRecipient,
@@ -53,6 +55,7 @@ import {
 } from './domain.js';
 import { DmRegistrationError } from './errors.js';
 import {
+  DM_BACKUP_KDF,
   allowanceBytesForDeviceRecord,
   buildDmBackupDeviceRecord,
   buildDmDeviceRecord,
@@ -370,6 +373,7 @@ export class DmModule {
     const nonce = randomNonce();
     const contractId = resolveContractId(this.http.network, 'core');
     const recipient = dmAcctRecipient(this.http.network, contractId);
+    const kdf = input.kdf ?? DM_BACKUP_KDF;
     const preview = canonicalAcctMessage({
       accountId,
       deviceId: DM_BACKUP_DEVICE_ID,
@@ -377,6 +381,8 @@ export class DmModule {
       mlKemPublicKeyB64: bytesToBase64(input.device.mlKemPublicKey),
       network: this.http.network,
       contractId,
+      role: 'backup',
+      kdf,
     });
     const acct = await input.signAcct({
       message: preview,
@@ -389,7 +395,7 @@ export class DmModule {
       network: this.http.network,
       contractId,
       device: input.device,
-      kdf: input.kdf,
+      kdf,
       callbackUrl: input.callbackUrl,
       acct: {
         nonce,
@@ -630,9 +636,13 @@ export class DmModule {
 
   async open(
     message: DmMailboxMessage,
-    reader: DmDeviceKeys
+    reader: DmDeviceKeys,
+    options?: { allowRevokedSender?: boolean }
   ): Promise<Uint8Array> {
-    const senderEd25519PublicKey = await this.senderKey(message);
+    const senderEd25519PublicKey = await this.senderKey(
+      message,
+      options?.allowRevokedSender === true
+    );
     return openDmMessage({
       envelope: {
         id: message.id,
@@ -734,7 +744,8 @@ export class DmModule {
 
   async openText(
     message: DmMailboxMessage,
-    reader: DmDeviceKeys
+    reader: DmDeviceKeys,
+    options?: { allowRevokedSender?: boolean }
   ): Promise<string> {
     return openDmText({
       envelope: {
@@ -750,7 +761,10 @@ export class DmModule {
         wrapHashes: message.wrapHashes,
       },
       reader,
-      senderEd25519PublicKey: await this.senderKey(message),
+      senderEd25519PublicKey: await this.senderKey(
+        message,
+        options?.allowRevokedSender === true
+      ),
     });
   }
 
@@ -904,12 +918,19 @@ export class DmModule {
     return undefined;
   }
 
-  private async senderKey(message: DmMailboxMessage): Promise<Uint8Array> {
+  private async senderKey(
+    message: DmMailboxMessage,
+    allowRevoked = false
+  ): Promise<Uint8Array> {
     const record = await this.getDevice(
       message.senderAccountId,
       message.senderDeviceId
     );
     if (!record) {
+      if (allowRevoked) {
+        const historical = decodeHex(message.senderDeviceId);
+        if (historical?.length === ED25519_PUBLIC_KEY_BYTES) return historical;
+      }
       throw new DmRegistrationError(
         'Sender device is not registered.',
         'SENDER_UNREGISTERED'

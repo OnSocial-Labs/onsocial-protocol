@@ -131,6 +131,26 @@
   overflow-wrap: anywhere;
 }
 
+.messages-backup textarea {
+  resize: none;
+  line-height: 1.45;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.messages-backup textarea.messages-transfer-code {
+  box-sizing: border-box;
+  height: 6.75rem;
+  max-height: 6.75rem;
+  padding-bottom: 0.65rem;
+  line-height: 1.45rem;
+  overflow-y: auto;
+}
+
+.messages-devices .messages-backup {
+  margin-top: var(--os-gutter);
+}
+
 .messages-backup-title {
   margin: 0;
   font-size: var(--os-title-size);

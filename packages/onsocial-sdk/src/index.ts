@@ -687,6 +687,7 @@ export {
   isDmMediaContentType,
   openDmMedia,
   openHistoryGrant,
+  openHistoryGrantText,
   parseQrLink,
   passkeyPrfSalt,
   qrLinkLive,

@@ -299,6 +299,8 @@ export function verifyDmDeviceRecord(
     mlKemPublicKeyB64: record.ml_kem1024,
     network: bound.network,
     contractId: bound.contractId,
+    ...(record.role === 'backup' ? { role: 'backup' as const } : {}),
+    ...(record.kdf ? { kdf: record.kdf } : {}),
   });
   const nonce =
     typeof acct.nonce === 'string' ? base64ToBytes(acct.nonce) : null;

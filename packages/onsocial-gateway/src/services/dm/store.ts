@@ -3,8 +3,10 @@ import { DM_BACKUP_DEVICE_ID } from '@onsocial/sdk';
 import { logger } from '../../logger.js';
 import { DmMailboxError } from './errors.js';
 
-/** Active-device envelopes purge 24h after every non-backup ack. */
+/** Active-device wraps purge 24h after that device acks. Backup wraps stay. */
 export const DM_ACK_PURGE_MS = 24 * 60 * 60 * 1000;
+/** One mailbox read purges at most this many wraps, then empty messages. */
+export const DM_PURGE_BATCH = 200;
 
 export interface StoredMessage {
   id: string;
@@ -66,6 +68,11 @@ export interface StoredHistoryGrant {
   signatureDomain: string;
   createdAt: string;
   ackedAt: string | null;
+  ciphertext: string | null;
+  messageNonce: string | null;
+  recipientAccountId: string | null;
+  conversationId: string | null;
+  messageCreatedAt: string | null;
 }
 
 export interface DmStore {
@@ -87,7 +94,7 @@ export interface DmStore {
   insertAck(ack: StoredAck): Promise<'created' | 'replayed'>;
   insertMedia(media: StoredMedia): Promise<void>;
   getMedia(id: string): Promise<StoredMedia | null>;
-  purgeAckedEnvelopes(nowMs: number): Promise<number>;
+  purgeAckedEnvelopes(nowMs: number, accountId: string): Promise<number>;
   getBackupBlob(accountId: string): Promise<StoredBackupBlob | null>;
   putBackupBlob(blob: StoredBackupBlob): Promise<StoredBackupBlob>;
   deleteBackupBlob(accountId: string): Promise<boolean>;
@@ -130,7 +137,9 @@ function sameGrant(a: StoredHistoryGrant, b: StoredHistoryGrant): boolean {
     a.kemCiphertext === b.kemCiphertext &&
     a.wrappedKey === b.wrappedKey &&
     a.wrapNonce === b.wrapNonce &&
-    a.signature === b.signature
+    a.signature === b.signature &&
+    a.ciphertext === b.ciphertext &&
+    a.messageNonce === b.messageNonce
   );
 }
 
@@ -245,42 +254,44 @@ class MemoryDmStore implements DmStore {
     return this.media.get(id) ?? null;
   }
 
-  async purgeAckedEnvelopes(nowMs: number): Promise<number> {
+  async purgeAckedEnvelopes(nowMs: number, accountId: string): Promise<number> {
     const cutoff = nowMs - DM_ACK_PURGE_MS;
     let removed = 0;
-    for (const message of [...this.messages.values()]) {
-      const wraps = this.wraps.get(message.id) ?? [];
-      if (
-        wraps.some((wrap) => wrap.recipientDeviceId === DM_BACKUP_DEVICE_ID)
-      ) {
-        continue;
+    for (const [messageId, wraps] of [...this.wraps.entries()]) {
+      if (removed >= DM_PURGE_BATCH) break;
+      const kept: StoredWrap[] = [];
+      for (const wrap of wraps) {
+        if (
+          removed < DM_PURGE_BATCH &&
+          wrap.recipientAccountId === accountId &&
+          wrap.recipientDeviceId !== DM_BACKUP_DEVICE_ID &&
+          this.ackOlderThan(wrap, cutoff)
+        ) {
+          removed += 1;
+          continue;
+        }
+        kept.push(wrap);
       }
-      const active = wraps.filter(
-        (wrap) => wrap.recipientDeviceId !== DM_BACKUP_DEVICE_ID
-      );
-      if (active.length === 0) continue;
-      const acks = [...this.acks.values()].filter(
-        (ack) =>
-          ack.messageId === message.id && ack.deviceId !== DM_BACKUP_DEVICE_ID
-      );
-      const allAcked = active.every((wrap) =>
-        acks.some(
-          (ack) =>
-            ack.accountId === wrap.recipientAccountId &&
-            ack.deviceId === wrap.recipientDeviceId
-        )
-      );
-      if (!allAcked) continue;
-      const latest = Math.max(...acks.map((ack) => Date.parse(ack.ackedAt)));
-      if (!Number.isFinite(latest) || latest > cutoff) continue;
-      this.messages.delete(message.id);
-      this.wraps.delete(message.id);
-      for (const key of [...this.acks.keys()]) {
-        if (key.startsWith(`${message.id}:`)) this.acks.delete(key);
+      if (kept.length === 0) {
+        this.messages.delete(messageId);
+        this.wraps.delete(messageId);
+        for (const key of [...this.acks.keys()]) {
+          if (key.startsWith(`${messageId}:`)) this.acks.delete(key);
+        }
+      } else {
+        this.wraps.set(messageId, kept);
       }
-      removed += 1;
     }
     return removed;
+  }
+
+  private ackOlderThan(wrap: StoredWrap, cutoff: number): boolean {
+    const ack = this.acks.get(
+      `${wrap.messageId}:${wrap.recipientAccountId}:${wrap.recipientDeviceId}`
+    );
+    if (!ack) return false;
+    const at = Date.parse(ack.ackedAt);
+    return Number.isFinite(at) && at <= cutoff;
   }
 
   async getBackupBlob(accountId: string): Promise<StoredBackupBlob | null> {
@@ -572,39 +583,44 @@ class PostgresDmStore implements DmStore {
     return row ? mediaFromRow(row) : null;
   }
 
-  async purgeAckedEnvelopes(nowMs: number): Promise<number> {
+  async purgeAckedEnvelopes(nowMs: number, accountId: string): Promise<number> {
     const cutoff = new Date(nowMs - DM_ACK_PURGE_MS).toISOString();
-    const result = await this.pool.query(
-      `DELETE FROM dm_v1.dm_messages AS m
-       WHERE NOT EXISTS (
-         SELECT 1 FROM dm_v1.dm_wraps b
-         WHERE b.message_id = m.id
-           AND b.recipient_device_id = $2
-       )
-       AND EXISTS (
-         SELECT 1 FROM dm_v1.dm_wraps w
-         WHERE w.message_id = m.id
+    const wraps = await this.pool.query(
+      `WITH doomed AS (
+         SELECT w.message_id, w.recipient_account_id, w.recipient_device_id
+         FROM dm_v1.dm_wraps w
+         JOIN dm_v1.dm_device_acks a
+           ON a.message_id = w.message_id
+          AND a.account_id = w.recipient_account_id
+          AND a.device_id = w.recipient_device_id
+         WHERE w.recipient_account_id = $1
            AND w.recipient_device_id <> $2
+           AND a.acked_at <= $3::timestamptz
+         LIMIT $4
        )
-       AND NOT EXISTS (
-         SELECT 1 FROM dm_v1.dm_wraps w
-         WHERE w.message_id = m.id
-           AND w.recipient_device_id <> $2
-           AND NOT EXISTS (
-             SELECT 1 FROM dm_v1.dm_device_acks a
-             WHERE a.message_id = w.message_id
-               AND a.account_id = w.recipient_account_id
-               AND a.device_id = w.recipient_device_id
-           )
-       )
-       AND (
-         SELECT MAX(a.acked_at) FROM dm_v1.dm_device_acks a
-         WHERE a.message_id = m.id
-           AND a.device_id <> $2
-       ) <= $1::timestamptz`,
-      [cutoff, DM_BACKUP_DEVICE_ID]
+       DELETE FROM dm_v1.dm_wraps w
+       USING doomed d
+       WHERE w.message_id = d.message_id
+         AND w.recipient_account_id = d.recipient_account_id
+         AND w.recipient_device_id = d.recipient_device_id`,
+      [accountId, DM_BACKUP_DEVICE_ID, cutoff, DM_PURGE_BATCH]
     );
-    return result.rowCount ?? 0;
+    await this.pool.query(
+      `WITH empty AS (
+         SELECT m.id
+         FROM dm_v1.dm_messages m
+         WHERE (m.sender_account_id = $1 OR m.recipient_account_id = $1)
+           AND NOT EXISTS (
+             SELECT 1 FROM dm_v1.dm_wraps w WHERE w.message_id = m.id
+           )
+         LIMIT $2
+       )
+       DELETE FROM dm_v1.dm_messages m
+       USING empty e
+       WHERE m.id = e.id`,
+      [accountId, DM_PURGE_BATCH]
+    );
+    return wraps.rowCount ?? 0;
   }
 
   async getBackupBlob(accountId: string): Promise<StoredBackupBlob | null> {
@@ -696,8 +712,10 @@ class PostgresDmStore implements DmStore {
         `INSERT INTO dm_v1.dm_history_grants (
            id, account_id, sender_device_id, target_device_id, token,
            expires_at, message_id, kem_ciphertext, wrapped_key, wrap_nonce,
-           signature, signature_domain, created_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+           signature, signature_domain, created_at,
+           ciphertext, message_nonce, recipient_account_id, conversation_id,
+           message_created_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [
           grant.id,
           grant.accountId,
@@ -712,6 +730,11 @@ class PostgresDmStore implements DmStore {
           grant.signature,
           grant.signatureDomain,
           grant.createdAt,
+          grant.ciphertext,
+          grant.messageNonce,
+          grant.recipientAccountId,
+          grant.conversationId,
+          grant.messageCreatedAt,
         ]
       );
       saved.push(grant);
@@ -843,6 +866,16 @@ function grantFromRow(row: Record<string, unknown>): StoredHistoryGrant {
     signatureDomain: String(row.signature_domain),
     createdAt: iso(row.created_at),
     ackedAt: row.acked_at == null ? null : iso(row.acked_at),
+    ciphertext: row.ciphertext == null ? null : String(row.ciphertext),
+    messageNonce: row.message_nonce == null ? null : String(row.message_nonce),
+    recipientAccountId:
+      row.recipient_account_id == null
+        ? null
+        : String(row.recipient_account_id),
+    conversationId:
+      row.conversation_id == null ? null : String(row.conversation_id),
+    messageCreatedAt:
+      row.message_created_at == null ? null : String(row.message_created_at),
   };
 }
 

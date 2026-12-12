@@ -60,6 +60,19 @@ fn account_seed_hex(account: &Account) -> Result<String> {
 }
 
 fn sdk_record(account_id: &str, seed_hex: &str, contract_id: &str) -> Result<Value> {
+    sdk_record_kind(account_id, seed_hex, contract_id, false)
+}
+
+fn sdk_backup_record(account_id: &str, seed_hex: &str, contract_id: &str) -> Result<Value> {
+    sdk_record_kind(account_id, seed_hex, contract_id, true)
+}
+
+fn sdk_record_kind(
+    account_id: &str,
+    seed_hex: &str,
+    contract_id: &str,
+    backup: bool,
+) -> Result<Value> {
     let script = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")
         .join("dm-device-record.mjs");
@@ -68,6 +81,7 @@ fn sdk_record(account_id: &str, seed_hex: &str, contract_id: &str) -> Result<Val
         "seedHex": seed_hex,
         "network": "testnet",
         "contractId": contract_id,
+        "backup": backup,
     });
     let mut child = Command::new("node")
         .arg(&script)
@@ -667,5 +681,62 @@ async fn dm_device_registers_by_delegate_and_by_paid_wallet_revoke_and_list_keys
         after_wallet.is_empty(),
         "list_keys must omit tombstones, got {after_wallet:?}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn dm_backup_device_registers_on_plain_wasm() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let wasm = load_wasm()?;
+    let contract = worker.dev_deploy(&wasm).await?;
+    let initialized = contract.call("new").args_json(json!({})).transact().await?;
+    assert!(initialized.is_success(), "new: {:?}", initialized.failures());
+    let activated = contract
+        .call("activate_contract")
+        .deposit(NearToken::from_yoctonear(1))
+        .transact()
+        .await?;
+    assert!(
+        activated.is_success(),
+        "activate: {:?}",
+        activated.failures()
+    );
+    let alice = root
+        .create_subaccount("backup")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    let built = sdk_backup_record(
+        alice.id().as_str(),
+        &account_seed_hex(&alice)?,
+        contract.id().as_str(),
+    )?;
+    let record = built["record"].clone();
+    assert_eq!(record["device_id"], "backup");
+    assert_eq!(record["role"], "backup");
+    assert_eq!(record["kdf"]["alg"], "argon2id");
+    let storage_bytes = built["storageBytes"].as_u64().context("storage bytes")?;
+    let wrote = alice
+        .call(contract.id(), "execute")
+        .args_json(set_request("dm_device/backup", &record, true))
+        .deposit(NearToken::from_yoctonear(deposit_for(storage_bytes, 0)))
+        .gas(Gas::from_tgas(200))
+        .transact()
+        .await?;
+    assert!(
+        wrote.is_success(),
+        "backup registration failed: {:?}",
+        wrote.failures()
+    );
+    let stored: Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": "dm_device/backup", "account_id": alice.id() }))
+        .await?
+        .json()?;
+    assert_eq!(stored["value"]["device_id"], "backup");
+    assert_eq!(stored["value"]["role"], "backup");
+    assert_eq!(stored["value"]["kdf"]["m"], 65536);
     Ok(())
 }

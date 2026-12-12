@@ -44,6 +44,7 @@ import { DmRestorePanel } from '@/features/messages/dm-backup-panel';
 import { readDmDevice } from '@/features/messages/dm-device-store';
 import {
   readRestoredHistory,
+  takeRestoreNotice,
   type RestoredHistoryItem,
 } from '@/features/messages/dm-history-store';
 import {
@@ -119,6 +120,7 @@ export function MessagesPanel({
   const [registerError, setRegisterError] = useState<string | null>(null);
   const [chainDevices, setChainDevices] = useState<DmDeviceRecord[]>([]);
   const [restored, setRestored] = useState<RestoredHistoryItem[]>([]);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const loadId = useRef(0);
   const urlsRef = useRef<string[]>([]);
   const openedThread = useRef(false);
@@ -227,6 +229,7 @@ export function MessagesPanel({
       setOpened(decrypted);
       setCursor(page.nextCursor);
       setRestored(await readRestoredHistory(accountId, keys));
+      setRestoreNotice(takeRestoreNotice());
       setPhase('ready');
       void fillProfiles(client, page.messages, accountId, setProfiles);
     } catch (error) {
@@ -625,7 +628,21 @@ export function MessagesPanel({
             }
           />
         ) : rows.length === 0 ? (
-          <EmptyCopy primary="No messages yet." />
+          <>
+            {restoreNotice ? (
+              <p className="messages-backup-error" role="alert">
+                {restoreNotice}
+              </p>
+            ) : null}
+            <EmptyCopy primary="No messages yet." />
+          </>
+        ) : restoreNotice ? (
+          <>
+            <p className="messages-backup-error" role="alert">
+              {restoreNotice}
+            </p>
+            <DmInbox rows={rows} onOpen={openThread} />
+          </>
         ) : (
           <>
             <DmInbox rows={rows} onOpen={openThread} />

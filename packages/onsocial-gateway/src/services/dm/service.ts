@@ -473,15 +473,19 @@ export function encodeDmCursor(createdAt: string, id: string): string {
     .replace(/=+$/g, '');
 }
 
-export async function purgeAckedDmMailbox(nowMs = Date.now()): Promise<number> {
-  return dmStore().purgeAckedEnvelopes(nowMs);
+export async function purgeAckedDmMailbox(
+  nowMs = Date.now(),
+  accountId?: string
+): Promise<number> {
+  if (!accountId) return 0;
+  return dmStore().purgeAckedEnvelopes(nowMs, accountId);
 }
 
 export async function listDmMessages(
   device: DmDeviceContext,
   query: { limit?: unknown; cursor?: unknown }
 ): Promise<{ messages: DmWireMessage[]; nextCursor: string | null }> {
-  await purgeAckedDmMailbox();
+  await purgeAckedDmMailbox(Date.now(), device.accountId);
   const limit = pageLimit(query.limit);
   const before = decodeCursor(query.cursor);
   const entries = await dmStore().listForDevice(

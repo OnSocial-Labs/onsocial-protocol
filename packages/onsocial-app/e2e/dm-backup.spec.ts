@@ -61,6 +61,7 @@ function signedBackup(accountId: string, device: DmDeviceKeys): DmDeviceRecord {
   crypto.getRandomValues(nonce);
   const network = 'testnet' as const;
   const contractId = 'core.onsocial.testnet';
+  const kdf = { alg: 'argon2id' as const, m: 8, t: 1, p: 1 };
   const message = canonicalAcctMessage({
     accountId,
     deviceId: DM_BACKUP_DEVICE_ID,
@@ -68,6 +69,8 @@ function signedBackup(accountId: string, device: DmDeviceKeys): DmDeviceRecord {
     mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
     network,
     contractId,
+    role: 'backup',
+    kdf,
   });
   const acct = walletSign(message, nonce, dmAcctRecipient(network, contractId));
   return buildDmBackupDeviceRecord({
@@ -75,7 +78,7 @@ function signedBackup(accountId: string, device: DmDeviceKeys): DmDeviceRecord {
     network,
     contractId,
     device,
-    kdf: { alg: 'argon2id', m: 8, t: 1, p: 1 },
+    kdf,
     acct: { nonce, publicKey: acct.publicKey, signature: acct.signature },
   });
 }

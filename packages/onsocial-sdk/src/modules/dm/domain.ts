@@ -229,8 +229,12 @@ export function canonicalAcctMessage(input: {
   mlKemPublicKeyB64: string;
   network: string;
   contractId: string;
+  /** Present for `dm_device/backup` so a path grantee cannot swap the role. */
+  role?: 'backup';
+  /** Present when the record stores Argon2id parameters. */
+  kdf?: { alg: 'argon2id'; m: number; t: number; p: number };
 }): string {
-  return [
+  const rows = [
     DM_V1_ACCT_DOMAIN,
     'v:1',
     `account:${input.accountId}`,
@@ -239,7 +243,14 @@ export function canonicalAcctMessage(input: {
     `contract:${input.contractId}`,
     `ed25519:${input.ed25519PublicKeyB64}`,
     `ml_kem1024:${input.mlKemPublicKeyB64}`,
-  ].join('\n');
+  ];
+  if (input.role) rows.push(`role:${input.role}`);
+  if (input.kdf) {
+    rows.push(
+      `kdf:${input.kdf.alg}:${input.kdf.m}:${input.kdf.t}:${input.kdf.p}`
+    );
+  }
+  return rows.join('\n');
 }
 
 export function dmAcctRecipient(network: string, contractId: string): string {

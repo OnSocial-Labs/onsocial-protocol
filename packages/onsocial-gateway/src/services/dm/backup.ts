@@ -246,6 +246,11 @@ function parseGrant(
       'History grant signature is invalid'
     );
   }
+  const ciphertext = optionalBase64(grant.ciphertext, 'ciphertext');
+  const messageNonce = optionalBase64(grant.messageNonce, 'messageNonce');
+  const recipientAccountId = optionalAccount(grant.recipientAccountId);
+  const conversationId = optionalLine(grant.conversationId);
+  const messageCreatedAt = optionalLine(grant.messageCreatedAt);
   const message = canonicalHistoryGrantBytes({
     accountId: device.accountId,
     senderDeviceId: device.deviceId,
@@ -256,6 +261,11 @@ function parseGrant(
     kemCiphertext,
     wrappedKey,
     wrapNonce,
+    ciphertext,
+    messageNonce,
+    recipientAccountId,
+    conversationId,
+    messageCreatedAt,
   });
   if (!verifyEd25519(signatureBytes, message, device.publicKey)) {
     throw new DmMailboxError(
@@ -279,7 +289,41 @@ function parseGrant(
     signatureDomain: DM_V1_HISTORY_GRANT_DOMAIN,
     createdAt: new Date(nowMs).toISOString(),
     ackedAt: null,
+    ciphertext,
+    messageNonce,
+    recipientAccountId,
+    conversationId,
+    messageCreatedAt,
   };
+}
+
+function optionalLine(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || value.length > 200) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant field is invalid'
+    );
+  }
+  return value;
+}
+
+function optionalAccount(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !/^[a-z0-9._-]{2,64}$/.test(value)) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant recipient is invalid'
+    );
+  }
+  return value;
+}
+
+function optionalBase64(value: unknown, label: string): string | null {
+  if (value == null || value === '') return null;
+  return requireText(value, label);
 }
 
 function requireToken(value: unknown): string {

@@ -133,6 +133,7 @@ export {
   messageKeyFromWrap,
   normalizeRecoveryPhrase,
   openHistoryGrant,
+  openHistoryGrantText,
   parseQrLink,
   passkeyPrfSalt,
   passkeyWrapKey,

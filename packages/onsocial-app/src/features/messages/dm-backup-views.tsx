@@ -9,6 +9,10 @@ import {
   OsSurfaceRowList,
   osFieldSoftClassName,
 } from '@onsocial/ui';
+import {
+  DM_BACKUP_COVERS_COPY,
+  DM_BACKUP_WALLET_COPY,
+} from '@/features/messages/dm-device-gate';
 
 export function formatQrCountdown(exp: number, now: number): string {
   const left = Math.max(0, exp - now);
@@ -102,6 +106,7 @@ export function DmRestoreChoices({
         This device has no messages yet. Restore a backup, or take a code from a
         device that already has them.
       </p>
+      <p className="messages-register-note">{DM_BACKUP_WALLET_COPY}</p>
       <OsSheetActions layout="stack" tone="frosted-primary" borderless>
         {hasBackup && passkey ? (
           <OsSheetAction
@@ -231,6 +236,8 @@ export function DmPhraseReveal({
       <p className="messages-register-note">
         Confirm three words. Backup stays pending until this matches.
       </p>
+      <p className="messages-register-note">{DM_BACKUP_COVERS_COPY}</p>
+      <p className="messages-register-note">{DM_BACKUP_WALLET_COPY}</p>
       {slots.map((slot, index) => (
         <OsField key={slot} label={`Word ${slot + 1}`}>
           <input
@@ -276,7 +283,9 @@ export function DmQrPanel({
   imageUrl,
   exp,
   error,
+  status,
   paste,
+  onCopy,
   onBack,
 }: {
   title: string;
@@ -284,6 +293,8 @@ export function DmQrPanel({
   imageUrl: string | null;
   exp: number | null;
   error: string | null;
+  status?: string | null;
+  onCopy?: () => void;
   paste?: {
     value: string;
     onChange: (value: string) => void;
@@ -318,16 +329,28 @@ export function DmQrPanel({
           height={280}
         />
       ) : null}
+      {status ? (
+        <p className="messages-register-note" role="status">
+          {status}
+        </p>
+      ) : null}
       {code ? (
         <OsField label="Transfer code">
           <textarea
-            className={osFieldSoftClassName}
+            className={`${osFieldSoftClassName} messages-transfer-code`}
             readOnly
-            rows={4}
+            rows={3}
             value={code}
             aria-label="Transfer code"
           />
         </OsField>
+      ) : null}
+      {code && onCopy ? (
+        <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+          <OsSheetAction type="button" variant="ghost" onClick={onCopy}>
+            Copy code
+          </OsSheetAction>
+        </OsSheetActions>
       ) : null}
       {paste ? (
         <form

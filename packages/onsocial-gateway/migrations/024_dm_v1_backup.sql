@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS dm_v1.dm_history_grants (
   signature_domain    TEXT        NOT NULL,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   acked_at            TIMESTAMPTZ,
+  ciphertext          TEXT,
+  message_nonce       TEXT,
+  recipient_account_id TEXT,
+  conversation_id     TEXT,
+  message_created_at  TEXT,
   CONSTRAINT dm_v1_grants_domain_chk
     CHECK (signature_domain = 'onsocial-dm-v1:history-grant'),
   CONSTRAINT dm_v1_grants_payload_chk CHECK (

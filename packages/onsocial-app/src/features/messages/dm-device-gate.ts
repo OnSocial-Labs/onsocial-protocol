@@ -14,6 +14,16 @@ export class DmGatewayAuthRequiredError extends Error {
 export const DM_REGISTER_DEVICE_COPY =
   'Registering signs a NEAR account message (NEP-413). If the storage allowance is used up, the wallet opens a deposit of about 0.025–0.03 NEAR. Unused deposit is refunded.';
 
+/** Shown before a backup or restore step opens the wallet. */
+export const DM_BACKUP_WALLET_COPY =
+  'This signs a NEAR account message (NEP-413) and writes the record with core.set. The deposit is 1 yoctoNEAR when the storage allowance covers it, or a wallet-paid storage deposit of about 0.025–0.03 NEAR. Unused deposit is refunded.';
+
+export const DM_BACKUP_COVERS_COPY =
+  'A backup covers messages sent after it is set up.';
+
+export const DM_BACKUP_REPLACE_COPY =
+  'Replacing this backup creates a new key. Messages saved with the old backup cannot be opened.';
+
 export function dmRevokeConfirmBody(
   shortId: string,
   thisBrowser: boolean
@@ -52,9 +62,7 @@ export function isUnregisteredDeviceError(error: unknown): boolean {
 }
 
 /** Auth failures stay on sign-in. Only a revoked device opens setup. */
-export function dmMailboxFailure(
-  error: unknown
-): 'auth' | 'setup' | 'error' {
+export function dmMailboxFailure(error: unknown): 'auth' | 'setup' | 'error' {
   if (isDmGatewayAuthError(error)) return 'auth';
   if (
     mailboxNeedsDeviceSetup({

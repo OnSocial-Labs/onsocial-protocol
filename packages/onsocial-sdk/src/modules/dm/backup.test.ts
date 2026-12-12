@@ -96,6 +96,8 @@ describe('DM v1 recovery phrase and backup device', () => {
       mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
       network,
       contractId,
+      role: 'backup',
+      kdf: TINY_KDF,
     });
     const acct = walletSign(
       message,
@@ -299,5 +301,44 @@ describe('DM v1 QR transfer and history grants', () => {
       ok: false,
       reason: 'fp',
     });
+  });
+
+  it('binds role and kdf into the account signature', () => {
+    const device = generateDmDevice();
+    const nonce = new Uint8Array(32);
+    const network = 'testnet' as const;
+    const contractId = 'core.onsocial.testnet';
+    const kdf = TINY_KDF;
+    const message = canonicalAcctMessage({
+      accountId: 'alice.testnet',
+      deviceId: DM_BACKUP_DEVICE_ID,
+      ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
+      mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
+      network,
+      contractId,
+      role: 'backup',
+      kdf,
+    });
+    expect(message).toContain('role:backup');
+    expect(message).toContain('kdf:argon2id:8:1:1');
+    const acct = walletSign(
+      message,
+      nonce,
+      dmAcctRecipient(network, contractId)
+    );
+    const record = buildDmBackupDeviceRecord({
+      accountId: 'alice.testnet',
+      network,
+      contractId,
+      device,
+      kdf,
+      acct: { nonce, publicKey: acct.publicKey, signature: acct.signature },
+    });
+    expect(verifyDmDeviceRecord(record, 'alice.testnet').ok).toBe(true);
+    const tampered = {
+      ...record,
+      kdf: { ...kdf, m: 65536 },
+    };
+    expect(verifyDmDeviceRecord(tampered, 'alice.testnet').ok).toBe(false);
   });
 });
