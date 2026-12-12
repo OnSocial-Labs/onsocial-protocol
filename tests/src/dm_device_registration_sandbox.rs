@@ -561,7 +561,8 @@ async fn list_device_keys(
 }
 
 #[tokio::test]
-async fn dm_device_revoke_null_deposit_and_list_keys_pages() -> Result<()> {
+async fn dm_device_registers_by_delegate_and_by_paid_wallet_revoke_and_list_keys_pages(
+) -> Result<()> {
     let worker = setup_sandbox().await?;
     let root = worker.root_account()?;
     let wasm = load_wasm()?;

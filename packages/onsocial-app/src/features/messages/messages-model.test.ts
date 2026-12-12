@@ -13,7 +13,10 @@ import {
   dmPreviewLabel,
   encodeDmPlaintext,
 } from './dm-plaintext';
-import { mailboxNeedsDeviceSetup } from './dm-device-gate';
+import {
+  dmMailboxFailure,
+  mailboxNeedsDeviceSetup,
+} from './dm-device-gate';
 import type { DmMailboxMessage } from '@onsocial/sdk';
 
 function message(
@@ -170,11 +173,25 @@ describe('DM plaintext and inbox grouping', () => {
     ).toBe(true);
     expect(
       mailboxNeedsDeviceSetup({
-        error: new OnSocialError(401, { error: 'unregistered device' }),
+        error: new OnSocialError(401, {
+          error: 'Device is not registered',
+          code: 'DEVICE_NOT_REGISTERED',
+        }),
         localDeviceId: localId,
         registeredDeviceIds: null,
       })
     ).toBe(true);
+    const missingJwt = new OnSocialError(401, {
+      error: 'Authentication required',
+    });
+    expect(
+      mailboxNeedsDeviceSetup({
+        error: missingJwt,
+        localDeviceId: localId,
+        registeredDeviceIds: [localId],
+      })
+    ).toBe(false);
+    expect(dmMailboxFailure(missingJwt)).toBe('auth');
     expect(
       mailboxNeedsDeviceSetup({
         localDeviceId: localId,

@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react';
 import { generateDmDevice } from '@onsocial/sdk';
-import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
 import {
   readDmDevice,
   writeDmDevice,
@@ -11,10 +11,10 @@ import { dmAcctSigner, dmWalletSigner } from '@/features/messages/dm-wallet';
 
 /** Register or revoke a DM device. Wallet fallback is always attached. */
 export function useDmDevice() {
-  const { getClient } = useAppOnSocialClient();
+  const getDmClient = useDmGatewayClient();
 
   const registerThisDevice = useCallback(async () => {
-    const { client, accountId, wallet } = await getClient();
+    const { client, accountId, wallet } = await getDmClient(true);
     let device = await readDmDevice(accountId);
     if (!device) {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -28,11 +28,11 @@ export function useDmDevice() {
     });
     await writeDmDevice(accountId, device);
     return { accountId, device, record: result.record };
-  }, [getClient]);
+  }, [getDmClient]);
 
   const revokeDevice = useCallback(
     async (deviceId: string) => {
-      const { client, accountId, wallet } = await getClient();
+      const { client, accountId, wallet } = await getDmClient(true);
       await client.dm.revokeDevice({
         accountId,
         deviceId,
@@ -41,7 +41,7 @@ export function useDmDevice() {
       });
       return accountId;
     },
-    [getClient]
+    [getDmClient]
   );
 
   return { registerThisDevice, revokeDevice };

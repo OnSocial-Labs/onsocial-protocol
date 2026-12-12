@@ -33,7 +33,7 @@ import {
   type AllowedProxyRoute,
   type ProxyBodyKind,
 } from '../allowed-proxy-routes';
-import { DM_APP_MEDIA_MAX_BYTES } from '@/features/messages/dm-plaintext';
+import { DM_APP_MEDIA_PROXY_MAX_BYTES } from '@/features/messages/dm-plaintext';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -291,7 +291,7 @@ async function proxyOnApiRequest(
     route.body === 'binary' &&
     request.method === 'POST' &&
     body instanceof ArrayBuffer &&
-    body.byteLength > DM_APP_MEDIA_MAX_BYTES
+    body.byteLength > DM_APP_MEDIA_PROXY_MAX_BYTES
   ) {
     return NextResponse.json(
       { error: 'Photos and videos need to be 4 MB or smaller.' },

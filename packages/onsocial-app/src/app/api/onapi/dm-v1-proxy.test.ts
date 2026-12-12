@@ -2,6 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { ACTIVE_API_URL } from '@/lib/app-config';
 import { GET, POST } from './[...path]/route';
+import {
+  DM_APP_MEDIA_MAX_BYTES,
+  DM_APP_MEDIA_PROXY_MAX_BYTES,
+} from '@/features/messages/dm-plaintext';
 
 const ORIGINAL_API_KEY = process.env.ONSOCIAL_API_KEY;
 
@@ -178,30 +182,64 @@ describe('OnAPI proxy DM v1', () => {
     expect(downloadHeaders.get('Authorization')).toBe(USER_AUTH);
   });
 
-  it('rejects a DM upload over 4 MiB and a missing user JWT', async () => {
+  it('accepts a 4 MiB multipart ciphertext and rejects a body over the proxy cap', async () => {
     process.env.ONSOCIAL_API_KEY = 'dm-proxy-key';
-    const fetchMock = vi.fn();
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ media: { id: 'media-1' } }), {
+          status: 201,
+          headers: { 'content-type': 'application/json' },
+        })
+    );
     vi.stubGlobal('fetch', fetchMock);
-    const oversized = new NextRequest(
-      'http://localhost:3060/api/onapi/developer/dm/v1/media',
-      {
+    const boundary = 'dmboundary';
+    const multipart = (fileBytes: number) => {
+      const head = Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="id"\r\n\r\nmedia-1\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="contentType"\r\n\r\nimage/png\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="nonce"\r\n\r\nbm9uY2U=\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="media.bin"\r\nContent-Type: application/octet-stream\r\n\r\n`
+      );
+      const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+      return Buffer.concat([head, Buffer.alloc(fileBytes, 7), tail]);
+    };
+    const accepted = multipart(DM_APP_MEDIA_MAX_BYTES);
+    expect(accepted.byteLength).toBeGreaterThan(DM_APP_MEDIA_MAX_BYTES);
+    expect(accepted.byteLength).toBeLessThanOrEqual(DM_APP_MEDIA_PROXY_MAX_BYTES);
+    const posted = await POST(
+      new NextRequest('http://localhost:3060/api/onapi/developer/dm/v1/media', {
         method: 'POST',
         headers: {
           origin: 'http://localhost:3060',
           authorization: USER_AUTH,
-          'content-type': 'application/octet-stream',
+          'content-type': `multipart/form-data; boundary=${boundary}`,
         },
-        body: new Uint8Array(4 * 1024 * 1024 + 1),
-      }
+        body: new Uint8Array(accepted),
+      }),
+      routeContext('developer/dm/v1/media')
     );
+    expect(posted.status).toBe(201);
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const rejectedBody = multipart(DM_APP_MEDIA_PROXY_MAX_BYTES);
+    expect(rejectedBody.byteLength).toBeGreaterThan(DM_APP_MEDIA_PROXY_MAX_BYTES);
     const rejected = await POST(
-      oversized,
+      new NextRequest('http://localhost:3060/api/onapi/developer/dm/v1/media', {
+        method: 'POST',
+        headers: {
+          origin: 'http://localhost:3060',
+          authorization: USER_AUTH,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        body: new Uint8Array(rejectedBody),
+      }),
       routeContext('developer/dm/v1/media')
     );
     expect(rejected.status).toBe(413);
     expect(await rejected.json()).toEqual({
       error: 'Photos and videos need to be 4 MB or smaller.',
     });
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     const anonymous = new NextRequest(
       'http://localhost:3060/api/onapi/developer/dm/v1/messages',
@@ -215,7 +253,7 @@ describe('OnAPI proxy DM v1', () => {
       routeContext('developer/dm/v1/messages')
     );
     expect(denied.status).toBe(401);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it('rejects an unlisted DM route and a parent-segment traversal', async () => {

@@ -25,10 +25,16 @@ export function dmMediaAccept(): string {
 }
 
 /**
- * App proxy media cap. Vercel rejects function request bodies over 4.5 MB,
- * so the composer and `/api/onapi` stop at 4 MiB.
+ * Composer file cap. Vercel rejects function bodies over 4.5 MB (4_718_592).
  */
 export const DM_APP_MEDIA_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Proxy body cap. A 4 MiB file becomes ciphertext plus a 16-byte AEAD tag
+ * and multipart fields, so the route allows 64 KiB of that overhead
+ * (4_259_840) and still stays under the 4.5 MB function limit.
+ */
+export const DM_APP_MEDIA_PROXY_MAX_BYTES = DM_APP_MEDIA_MAX_BYTES + 64 * 1024;
 
 export function dmMediaSizeError(size: number): string | null {
   if (size > DM_APP_MEDIA_MAX_BYTES) {

@@ -90,6 +90,29 @@ function encodeMediaPlaintext(input: {
   });
 }
 
+function gatewayJwt(accountId: string): string {
+  const header = Buffer.from(
+    JSON.stringify({ alg: 'none', typ: 'JWT' })
+  ).toString('base64');
+  const payload = Buffer.from(
+    JSON.stringify({
+      accountId,
+      exp: Math.floor(Date.now() / 1000) + 60 * 60,
+    })
+  ).toString('base64');
+  return `${header}.${payload}.e2e`;
+}
+
+async function seedGatewayJwt(page: Page, accountId: string) {
+  const token = gatewayJwt(accountId);
+  await page.addInitScript(
+    ([id, jwt]) => {
+      window.sessionStorage.setItem(`onsocial.app.gateway.jwt.${id}`, jwt);
+    },
+    [accountId.toLowerCase(), token] as const
+  );
+}
+
 async function seedLocalDevice(page: Page, device: DmDeviceKeys) {
   const stored = {
     accountId: ALICE,
@@ -282,6 +305,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
       [ALICE]: [aliceRecord, otherRecord],
@@ -314,6 +338,9 @@ test.describe('DM v1 messages and devices', () => {
       '**/api/onapi/developer/dm/v1/messages**',
       async (route) => {
         if (route.request().method() === 'GET') {
+          expect(route.request().headers().authorization ?? '').toMatch(
+            /^Bearer /
+          );
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
@@ -437,6 +464,7 @@ test.describe('DM v1 messages and devices', () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
     await installRpc(page, { [ALICE]: [] });
     await page.route(
       '**/api/onapi/data/platform-allowance**',

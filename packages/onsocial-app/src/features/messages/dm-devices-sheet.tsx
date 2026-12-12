@@ -11,7 +11,7 @@ import {
   OsSurfaceRowList,
 } from '@onsocial/ui';
 import { ListLoadError } from '@/components/panels/list-load-error';
-import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
 import {
   deleteDmDevice,
   readDmDevice,
@@ -20,6 +20,7 @@ import { useDmDevice } from '@/features/messages/use-dm-device';
 import {
   DM_REGISTER_DEVICE_COPY,
   dmRevokeConfirmBody,
+  isDmGatewayAuthError,
 } from '@/features/messages/dm-device-gate';
 import { SHEET_Z } from '@/lib/sheet-z';
 import './messages.css';
@@ -141,7 +142,7 @@ export function DmDevicesSheet({
   open: boolean;
   onClose: () => void;
 }) {
-  const { getClient } = useAppOnSocialClient();
+  const getDmClient = useDmGatewayClient();
   const { registerThisDevice, revokeDevice } = useDmDevice();
   const [devices, setDevices] = useState<DmDeviceRecord[]>([]);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
@@ -155,19 +156,23 @@ export function DmDevicesSheet({
     setLoading(true);
     setError(null);
     try {
-      const { client, accountId } = await getClient();
+      const { client, accountId } = await getDmClient(false);
       const [listed, local] = await Promise.all([
         client.dm.listDevices(accountId),
         readDmDevice(accountId),
       ]);
       setCurrentDeviceId(local?.id ?? null);
       setDevices(listed);
-    } catch {
-      setError("Devices didn't load.");
+    } catch (error) {
+      setError(
+        isDmGatewayAuthError(error)
+          ? 'Sign in to see your devices.'
+          : "Devices didn't load."
+      );
     } finally {
       setLoading(false);
     }
-  }, [getClient]);
+  }, [getDmClient]);
 
   useEffect(() => {
     if (!open) return;

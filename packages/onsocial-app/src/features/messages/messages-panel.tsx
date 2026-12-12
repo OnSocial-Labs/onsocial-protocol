@@ -43,8 +43,10 @@ import {
 import { readDmDevice } from '@/features/messages/dm-device-store';
 import {
   DM_REGISTER_DEVICE_COPY,
+  dmMailboxFailure,
   mailboxNeedsDeviceSetup,
 } from '@/features/messages/dm-device-gate';
+import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
 import { useDmDevice } from '@/features/messages/use-dm-device';
 import {
   DmComposer,
@@ -53,7 +55,6 @@ import {
   type DmInboxRow,
   type DmThreadRow,
 } from '@/features/messages/messages-views';
-import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { APP_HOME_PATH, APP_MESSAGES_PATH } from '@/lib/app-routes';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
@@ -91,10 +92,12 @@ export function MessagesPanel({
   initialThreadId?: string | null;
 }) {
   const { accountId, isLoading, connect } = useAppWallet();
-  const { getClient } = useAppOnSocialClient();
+  const getDmClient = useDmGatewayClient();
   const { registerThisDevice } = useDmDevice();
   const [threadId, setThreadId] = useState<string | null>(initialThreadId);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'auth' | 'error'>(
+    'loading'
+  );
   const [device, setDevice] = useState<DmDeviceKeys | null>(null);
   const [messages, setMessages] = useState<DmMailboxMessage[]>([]);
   const [opened, setOpened] = useState<Record<string, OpenedMessage>>({});
@@ -173,7 +176,7 @@ export function MessagesPanel({
     const id = ++loadId.current;
     setPhase((current) => (current === 'ready' ? current : 'loading'));
     try {
-      const { client } = await getClient();
+      const { client } = await getDmClient(false);
       if (loadId.current !== id) return;
       const keys = await readDmDevice(accountId);
       if (loadId.current !== id) return;
@@ -212,13 +215,12 @@ export function MessagesPanel({
       void fillProfiles(client, page.messages, accountId, setProfiles);
     } catch (error) {
       if (loadId.current !== id) return;
-      if (
-        mailboxNeedsDeviceSetup({
-          error,
-          localDeviceId: null,
-          registeredDeviceIds: null,
-        })
-      ) {
+      const failure = dmMailboxFailure(error);
+      if (failure === 'auth') {
+        setPhase('auth');
+        return;
+      }
+      if (failure === 'setup') {
         setDevice(null);
         setMessages([]);
         setOpened({});
@@ -228,7 +230,7 @@ export function MessagesPanel({
       }
       setPhase('error');
     }
-  }, [accountId, getClient, openMessages]);
+  }, [accountId, getDmClient, openMessages]);
 
   useEffect(() => {
     if (isLoading || !accountId) return;
@@ -250,7 +252,7 @@ export function MessagesPanel({
     if (missing.length === 0) return;
     let cancelled = false;
     void (async () => {
-      const { client } = await getClient();
+      const { client } = await getDmClient(false);
       for (const item of missing) {
         if (cancelled) return;
         try {
@@ -276,17 +278,20 @@ export function MessagesPanel({
             item.id,
             URL.createObjectURL(new Blob([bytes], { type: item.contentType }))
           );
-        } catch {
-          if (!cancelled) {
-            setMediaFailed((current) => ({ ...current, [item.id]: true }));
+        } catch (error) {
+          if (cancelled) return;
+          if (dmMailboxFailure(error) === 'auth') {
+            setPhase('auth');
+            return;
           }
+          setMediaFailed((current) => ({ ...current, [item.id]: true }));
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [accountId, device, getClient, mediaFailed, mediaUrls, messages, opened]);
+  }, [accountId, device, getDmClient, mediaFailed, mediaUrls, messages, opened]);
 
   const openThread = (id: string) => {
     setThreadId(id);
@@ -342,7 +347,7 @@ export function MessagesPanel({
     const id = loadId.current;
     setLoadingMore(true);
     try {
-      const { client } = await getClient();
+      const { client } = await getDmClient(false);
       if (loadId.current !== id) return;
       const page = await client.dm.list({
         accountId,
@@ -356,6 +361,12 @@ export function MessagesPanel({
       setOpened((current) => ({ ...current, ...decrypted }));
       setCursor(page.nextCursor);
       void fillProfiles(client, page.messages, accountId, setProfiles);
+    } catch (error) {
+      if (loadId.current === id && dmMailboxFailure(error) === 'auth') {
+        setPhase('auth');
+        return;
+      }
+      throw error;
     } finally {
       if (loadId.current === id) setLoadingMore(false);
     }
@@ -368,7 +379,7 @@ export function MessagesPanel({
     setSending(true);
     setSendError(null);
     try {
-      const { client } = await getClient();
+      const { client } = await getDmClient(true);
       const recipients = (await client.dm.listDevices(peer))
         .map((record) => toPublic(peer, record))
         .filter((record): record is DmPublicDevice => record !== null);
@@ -437,6 +448,10 @@ export function MessagesPanel({
         rememberUrl(attached.id, URL.createObjectURL(input.file));
       }
     } catch (error) {
+      if (dmMailboxFailure(error) === 'auth') {
+        setPhase('auth');
+        throw error;
+      }
       const message = error instanceof Error ? error.message : '';
       if (
         message === 'Attach a photo or video.' ||
@@ -518,7 +533,7 @@ export function MessagesPanel({
               </div>
             ))}
           </div>
-        ) : !accountId ? (
+        ) : !accountId || phase === 'auth' ? (
           <EmptyCopy
             primary="Sign in to read your messages."
             action={
