@@ -1,4 +1,8 @@
-import { OnSocial, executionFailureMessage } from '@onsocial/sdk';
+import {
+  OnSocial,
+  executionFailureMessage,
+  type WalletBroadcastSigner,
+} from '@onsocial/sdk';
 import type { NearWalletBase } from '@hot-labs/near-connect';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { BROWSER_GATEWAY_PROXY } from '@/lib/app-gateway-url';
@@ -32,6 +36,35 @@ function extractTxHash(value: unknown, depth = 0): string | undefined {
   return undefined;
 }
 
+/** User-pays signer for core writes, including the DM wallet fallback. */
+export function appWalletBroadcastSigner(
+  accountId: string,
+  wallet: NearWalletBase
+): WalletBroadcastSigner {
+  return async ({ receiverId, actions }) => {
+    const result = await wallet.signAndSendTransaction({
+      network: ACTIVE_NEAR_NETWORK,
+      signerId: accountId,
+      receiverId,
+      actions: actions.map((action) => ({
+        type: 'FunctionCall',
+        params: {
+          methodName: action.methodName,
+          args: action.args,
+          gas: String(action.gas ?? '300000000000000'),
+          deposit: String(action.deposit ?? '0'),
+        },
+      })),
+    });
+
+    const failure = executionFailureMessage(result);
+    if (failure) throw new Error(failure);
+    const txHash = extractTxHash(result);
+    if (!txHash) throw new Error('Transaction did not send.');
+    return { txHash, raw: result };
+  };
+}
+
 /**
  * Browser OnSocial client for page writes.
  *
@@ -53,28 +86,7 @@ export function createAppOnSocialClient(
       ? {
           defaultBroadcast: {
             kind: 'wallet' as const,
-            signer: async ({ receiverId, actions }) => {
-              const result = await wallet.signAndSendTransaction({
-                network: ACTIVE_NEAR_NETWORK,
-                signerId: accountId,
-                receiverId,
-                actions: actions.map((action) => ({
-                  type: 'FunctionCall',
-                  params: {
-                    methodName: action.methodName,
-                    args: action.args,
-                    gas: String(action.gas ?? '300000000000000'),
-                    deposit: String(action.deposit ?? '0'),
-                  },
-                })),
-              });
-
-              const failure = executionFailureMessage(result);
-              if (failure) throw new Error(failure);
-              const txHash = extractTxHash(result);
-              if (!txHash) throw new Error('Transaction did not send.');
-              return { txHash, raw: result };
-            },
+            signer: appWalletBroadcastSigner(accountId, wallet),
           },
         }
       : {}),

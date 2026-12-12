@@ -623,6 +623,7 @@ export {
   NEAR_STORAGE_BYTE_COST_YOCTO,
   DM_V1_MAX_CIPHERTEXT_BYTES,
   DM_V1_MAX_MEDIA_BYTES,
+  DM_V1_MAX_PLAINTEXT_BYTES,
   DM_V1_MAX_WRAPS,
   DM_V1_MEDIA_CONTENT_TYPES,
   DM_V1_MEDIA_DOMAIN,
@@ -703,6 +704,8 @@ export type {
   DmSendResult,
   DmWrapWire,
   RegisterDmDeviceInput,
+  RevokeDmDeviceInput,
+  RevokeDmDeviceResult,
 } from './modules/dm/index.js';
 export {
   StorageAccountModule,

@@ -306,13 +306,17 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'messages',
     route: '/messages',
     family: 'private',
-    cold: 'Paused empty state on first paint (no skeleton)',
-    refreshing: 'Static page',
-    appending: 'None',
-    empty: 'standing-panel-empty-state — Messages are coming back soon.',
-    error: 'None (no fetch)',
+    cold: 'Inbox row skeleton while a mailbox loads; signed-out empty on first paint',
+    refreshing: 'Keep visible conversations',
+    appending: 'Footer PulsingDots (OsLoadMore)',
+    empty:
+      'standing-panel-empty-state — No messages yet. Signed out or missing JWT: Sign in. Unregistered device: OsNoticeCard setup.',
+    error: 'ListLoadError when nothing is painted',
     routeFallback: 'preserve-shell',
-    implementationFiles: ['app/(app)/messages/page.tsx'],
+    implementationFiles: [
+      'app/(app)/messages/page.tsx',
+      'features/messages/messages-panel.tsx',
+    ],
   },
   {
     id: 'leaderboard',

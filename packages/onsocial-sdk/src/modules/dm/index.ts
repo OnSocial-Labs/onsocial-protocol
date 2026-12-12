@@ -132,4 +132,6 @@ export {
   type DmMediaUploadResult,
   type DmSendResult,
   type RegisterDmDeviceInput,
+  type RevokeDmDeviceInput,
+  type RevokeDmDeviceResult,
 } from './module.js';

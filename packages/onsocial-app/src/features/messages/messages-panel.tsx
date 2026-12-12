@@ -1,0 +1,718 @@
+'use client';
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  base64ToBytes,
+  bytesToBase64,
+  isDmMediaContentType,
+  type DmDeviceKeys,
+  type DmDeviceRecord,
+  type DmMailboxMessage,
+  type DmPublicDevice,
+  type OnSocial,
+} from '@onsocial/sdk';
+import {
+  OsAppChromePage,
+  OsNoticeCard,
+  OsSheetAction,
+  OsSheetActions,
+} from '@onsocial/ui';
+import { OsAppScreen } from '@/components/app/os-app-screen';
+import { OsHeaderBack } from '@/components/app/os-header-back';
+import { ListLoadError } from '@/components/panels/list-load-error';
+import { useAppWallet } from '@/contexts/app-wallet-context';
+import {
+  decodeDmPlaintext,
+  dmPreviewLabel,
+  encodeDmPlaintext,
+  type DmPlaintext,
+  type DmPlaintextMedia,
+} from '@/features/messages/dm-plaintext';
+import {
+  dmPeerAccountId,
+  groupDmInbox,
+  messagesInThread,
+  selectDmWrapTargets,
+} from '@/features/messages/dm-conversations';
+import { readDmDevice } from '@/features/messages/dm-device-store';
+import {
+  DM_REGISTER_DEVICE_COPY,
+  dmMailboxFailure,
+  mailboxNeedsDeviceSetup,
+} from '@/features/messages/dm-device-gate';
+import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
+import { useDmDevice } from '@/features/messages/use-dm-device';
+import {
+  DmComposer,
+  DmInbox,
+  DmThreadTimeline,
+  type DmInboxRow,
+  type DmThreadRow,
+} from '@/features/messages/messages-views';
+import { APP_HOME_PATH, APP_MESSAGES_PATH } from '@/lib/app-routes';
+import { OsEmptyAction } from '@/lib/os-empty-action';
+import { OsLoadMore } from '@/lib/os-load-more';
+import './messages.css';
+
+type OpenedMessage = DmPlaintext | 'sealed';
+
+function toPublic(
+  accountId: string,
+  record: DmDeviceRecord
+): DmPublicDevice | null {
+  const ed25519PublicKey = base64ToBytes(record.ed25519);
+  const mlKemPublicKey = base64ToBytes(record.ml_kem1024);
+  if (!ed25519PublicKey || !mlKemPublicKey) return null;
+  return {
+    accountId,
+    deviceId: record.device_id,
+    ed25519PublicKey,
+    mlKemPublicKey,
+  };
+}
+
+function localPublic(accountId: string, device: DmDeviceKeys): DmPublicDevice {
+  return {
+    accountId,
+    deviceId: device.id,
+    ed25519PublicKey: device.ed25519PublicKey,
+    mlKemPublicKey: device.mlKemPublicKey,
+  };
+}
+
+export function MessagesPanel({
+  initialThreadId = null,
+}: {
+  initialThreadId?: string | null;
+}) {
+  const { accountId, isLoading, connect } = useAppWallet();
+  const getDmClient = useDmGatewayClient();
+  const { registerThisDevice } = useDmDevice();
+  const [threadId, setThreadId] = useState<string | null>(initialThreadId);
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'auth' | 'error'>(
+    'loading'
+  );
+  const [device, setDevice] = useState<DmDeviceKeys | null>(null);
+  const [messages, setMessages] = useState<DmMailboxMessage[]>([]);
+  const [opened, setOpened] = useState<Record<string, OpenedMessage>>({});
+  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
+  const [mediaFailed, setMediaFailed] = useState<Record<string, boolean>>({});
+  const [profiles, setProfiles] = useState<
+    Record<string, { name: string | null; avatar: string | null }>
+  >({});
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [registerError, setRegisterError] = useState<string | null>(null);
+  const loadId = useRef(0);
+  const urlsRef = useRef<string[]>([]);
+  const openedThread = useRef(false);
+  const [trackedAccount, setTrackedAccount] = useState(accountId);
+  // Account switch has to drop in-flight loads and blob URLs before paint.
+  /* eslint-disable react-hooks/refs -- generation moves with the account */
+  if (trackedAccount !== accountId) {
+    setTrackedAccount(accountId);
+    loadId.current += 1;
+    setMessages([]);
+    setOpened({});
+    setMediaUrls({});
+    setMediaFailed({});
+    setProfiles({});
+    setThreadId(null);
+    setDevice(null);
+    setCursor(null);
+    setSendError(null);
+    setRegisterError(null);
+    setPhase(accountId ? 'loading' : 'ready');
+    openedThread.current = false;
+    for (const url of urlsRef.current) URL.revokeObjectURL(url);
+    urlsRef.current = [];
+  }
+  // eslint-enable react-hooks/refs
+
+  useEffect(() => {
+    const urls = urlsRef;
+    return () => {
+      for (const url of urls.current) URL.revokeObjectURL(url);
+    };
+  }, []);
+
+  const rememberUrl = (id: string, url: string) => {
+    urlsRef.current.push(url);
+    setMediaUrls((current) => ({ ...current, [id]: url }));
+  };
+
+  const openMessages = useCallback(
+    async (
+      client: OnSocial,
+      keys: DmDeviceKeys,
+      page: readonly DmMailboxMessage[]
+    ) => {
+      const next: Record<string, OpenedMessage> = {};
+      for (const message of page) {
+        try {
+          next[message.id] = decodeDmPlaintext(
+            await client.dm.openText(message, keys)
+          );
+        } catch {
+          next[message.id] = 'sealed';
+        }
+      }
+      return next;
+    },
+    []
+  );
+
+  const load = useCallback(async () => {
+    if (!accountId) return;
+    const id = ++loadId.current;
+    setPhase((current) => (current === 'ready' ? current : 'loading'));
+    try {
+      const { client } = await getDmClient(false);
+      if (loadId.current !== id) return;
+      const keys = await readDmDevice(accountId);
+      if (loadId.current !== id) return;
+      if (!keys) {
+        setDevice(null);
+        setMessages([]);
+        setOpened({});
+        setCursor(null);
+        setPhase('ready');
+        return;
+      }
+      const registered = await client.dm.listDevices(accountId);
+      if (loadId.current !== id) return;
+      if (
+        mailboxNeedsDeviceSetup({
+          localDeviceId: keys.id,
+          registeredDeviceIds: registered.map((record) => record.device_id),
+        })
+      ) {
+        setDevice(null);
+        setMessages([]);
+        setOpened({});
+        setCursor(null);
+        setPhase('ready');
+        return;
+      }
+      setDevice(keys);
+      const page = await client.dm.list({ accountId, device: keys });
+      if (loadId.current !== id) return;
+      const decrypted = await openMessages(client, keys, page.messages);
+      if (loadId.current !== id) return;
+      setMessages(page.messages);
+      setOpened(decrypted);
+      setCursor(page.nextCursor);
+      setPhase('ready');
+      void fillProfiles(client, page.messages, accountId, setProfiles);
+    } catch (error) {
+      if (loadId.current !== id) return;
+      const failure = dmMailboxFailure(error);
+      if (failure === 'auth') {
+        setPhase('auth');
+        return;
+      }
+      if (failure === 'setup') {
+        setDevice(null);
+        setMessages([]);
+        setOpened({});
+        setCursor(null);
+        setPhase('ready');
+        return;
+      }
+      setPhase('error');
+    }
+  }, [accountId, getDmClient, openMessages]);
+
+  useEffect(() => {
+    if (isLoading || !accountId) return;
+    const id = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [accountId, isLoading, load]);
+
+  useEffect(() => {
+    if (!device || !accountId) return;
+    const missing = messages.flatMap((message) => {
+      const body = opened[message.id];
+      if (!body || body === 'sealed') return [];
+      return body.media.filter(
+        (item) => !mediaUrls[item.id] && !mediaFailed[item.id]
+      );
+    });
+    if (missing.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      const { client } = await getDmClient(false);
+      for (const item of missing) {
+        if (cancelled) return;
+        try {
+          const downloaded = await client.dm.downloadMedia({
+            accountId,
+            device,
+            id: item.id,
+          });
+          const key = base64ToBytes(item.key);
+          const nonce = base64ToBytes(item.nonce);
+          if (!key || !nonce) throw new Error('Media key is missing.');
+          const plain = client.dm.openMedia({
+            key,
+            nonce,
+            ciphertext: downloaded.ciphertext,
+          });
+          if (cancelled) return;
+          const bytes = plain.buffer.slice(
+            plain.byteOffset,
+            plain.byteOffset + plain.byteLength
+          ) as ArrayBuffer;
+          rememberUrl(
+            item.id,
+            URL.createObjectURL(new Blob([bytes], { type: item.contentType }))
+          );
+        } catch (error) {
+          if (cancelled) return;
+          if (dmMailboxFailure(error) === 'auth') {
+            setPhase('auth');
+            return;
+          }
+          setMediaFailed((current) => ({ ...current, [item.id]: true }));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, device, getDmClient, mediaFailed, mediaUrls, messages, opened]);
+
+  const openThread = (id: string) => {
+    setThreadId(id);
+    setSendError(null);
+    const url = new URL(window.location.href);
+    url.searchParams.set('thread', id);
+    window.history.pushState(
+      { dmThread: id },
+      '',
+      `${url.pathname}${url.search}`
+    );
+    openedThread.current = true;
+  };
+
+  const leaveThread = () => {
+    if (openedThread.current) {
+      openedThread.current = false;
+      window.history.back();
+      return;
+    }
+    setThreadId(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('thread');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+  };
+
+  useEffect(() => {
+    const onPop = () => {
+      const thread = new URLSearchParams(window.location.search).get('thread');
+      setThreadId(thread);
+      openedThread.current = Boolean(thread);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const register = async () => {
+    setRegistering(true);
+    setRegisterError(null);
+    try {
+      await registerThisDevice();
+    } catch {
+      setRegisterError("This device didn't register.");
+      return;
+    } finally {
+      setRegistering(false);
+    }
+    await load();
+  };
+
+  const loadMore = async () => {
+    if (!accountId || !device || !cursor || loadingMore) return;
+    const id = loadId.current;
+    setLoadingMore(true);
+    try {
+      const { client } = await getDmClient(false);
+      if (loadId.current !== id) return;
+      const page = await client.dm.list({
+        accountId,
+        device,
+        cursor,
+      });
+      if (loadId.current !== id) return;
+      const decrypted = await openMessages(client, device, page.messages);
+      if (loadId.current !== id) return;
+      setMessages((current) => [...current, ...page.messages]);
+      setOpened((current) => ({ ...current, ...decrypted }));
+      setCursor(page.nextCursor);
+      void fillProfiles(client, page.messages, accountId, setProfiles);
+    } catch (error) {
+      if (loadId.current === id && dmMailboxFailure(error) === 'auth') {
+        setPhase('auth');
+        return;
+      }
+      throw error;
+    } finally {
+      if (loadId.current === id) setLoadingMore(false);
+    }
+  };
+
+  const send = async (input: { text: string; file: File | null }) => {
+    if (!accountId || !device || !threadId) return;
+    const peer = dmPeerAccountId(threadId, accountId);
+    if (!peer) return;
+    setSending(true);
+    setSendError(null);
+    try {
+      const { client } = await getDmClient(true);
+      const recipients = (await client.dm.listDevices(peer))
+        .map((record) => toPublic(peer, record))
+        .filter((record): record is DmPublicDevice => record !== null);
+      if (recipients.length === 0) {
+        setSendError(
+          'They need to register a device before they can read this.'
+        );
+        throw new Error('Recipient has no device.');
+      }
+      const ownCopies = (await client.dm.listDevices(accountId)).flatMap(
+        (record) => {
+          const pub = toPublic(accountId, record);
+          return pub ? [pub] : [];
+        }
+      );
+      const targets = selectDmWrapTargets({
+        self: localPublic(accountId, device),
+        recipients,
+        ownCopies,
+      });
+      if ('error' in targets) {
+        setSendError(targets.error);
+        throw new Error(targets.error);
+      }
+      const media = input.file
+        ? [await uploadAttachment(client, accountId, device, input.file)]
+        : [];
+      const sent = await client.dm.send({
+        senderAccountId: accountId,
+        device,
+        recipientAccountId: peer,
+        recipientDevices: targets.recipients,
+        copyDevices: targets.copies,
+        plaintext: encodeDmPlaintext({ text: input.text, media }),
+      });
+      const wrap =
+        sent.envelope.wraps.find(
+          (item) => item.recipientDeviceId === device.id
+        ) ?? sent.envelope.wraps[0];
+      if (!wrap) {
+        setSendError("That message didn't send.");
+        throw new Error('Message has no wrap.');
+      }
+      const optimistic: DmMailboxMessage = {
+        id: sent.message.id,
+        conversationId: sent.message.conversationId,
+        senderAccountId: accountId,
+        recipientAccountId: peer,
+        senderDeviceId: device.id,
+        createdAt: sent.message.createdAt,
+        ciphertext: sent.envelope.ciphertext,
+        nonce: sent.envelope.nonce,
+        signature: sent.envelope.signature,
+        signatureDomain: sent.envelope.signatureDomain,
+        wrapHashes: sent.envelope.wrapHashes,
+        wrap,
+        acks: [],
+      };
+      setMessages((current) => [...current, optimistic]);
+      setOpened((current) => ({
+        ...current,
+        [optimistic.id]: { text: input.text, media },
+      }));
+      const attached = media[0];
+      if (input.file && attached) {
+        rememberUrl(attached.id, URL.createObjectURL(input.file));
+      }
+    } catch (error) {
+      if (dmMailboxFailure(error) === 'auth') {
+        setPhase('auth');
+        throw error;
+      }
+      const message = error instanceof Error ? error.message : '';
+      if (
+        message === 'Attach a photo or video.' ||
+        message.startsWith('Photos and videos')
+      ) {
+        setSendError(message);
+      } else {
+        setSendError((current) => current ?? "That message didn't send.");
+      }
+      throw error;
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const peerId =
+    threadId && accountId ? dmPeerAccountId(threadId, accountId) : null;
+  const profile = peerId ? profiles[peerId] : undefined;
+  const peerTitle = profile?.name?.trim() || peerId || 'Message';
+  const rows = inboxRows(messages, opened, accountId ?? '', profiles);
+  const threadRows = threadId
+    ? threadItems(
+        messagesInThread(messages, threadId),
+        opened,
+        accountId ?? '',
+        mediaUrls,
+        mediaFailed
+      )
+    : [];
+
+  if (threadId && peerId) {
+    return (
+      <OsAppScreen
+        title={peerTitle}
+        compactChrome
+        glassChrome
+        dockBack={false}
+        backFallbackHref={APP_MESSAGES_PATH}
+        leading={
+          <OsHeaderBack fallbackHref={APP_MESSAGES_PATH} onBack={leaveThread} />
+        }
+        heading={<p className="os-app-screen-title">{peerTitle}</p>}
+        footer={
+          device ? (
+            <DmComposer pending={sending} error={sendError} onSend={send} />
+          ) : null
+        }
+      >
+        <OsAppChromePage className="messages-panel">
+          {threadRows.length === 0 ? (
+            <EmptyCopy primary="No messages yet." />
+          ) : (
+            <DmThreadTimeline rows={threadRows} peerLabel={peerTitle} />
+          )}
+        </OsAppChromePage>
+      </OsAppScreen>
+    );
+  }
+
+  return (
+    <OsAppScreen
+      title="Messages"
+      compactChrome
+      glassChrome
+      dockBack
+      backFallbackHref={APP_HOME_PATH}
+      leading={null}
+      heading={<p className="os-app-screen-title">Messages</p>}
+    >
+      <OsAppChromePage className="messages-panel">
+        {isLoading || (accountId && phase === 'loading') ? (
+          <div role="status" aria-label="Loading messages">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="os-surface-row" aria-hidden>
+                <span className="os-surface-row-copy">
+                  <span className="os-surface-row-label">&nbsp;</span>
+                  <span className="os-surface-row-description">&nbsp;</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : !accountId || phase === 'auth' ? (
+          <EmptyCopy
+            primary="Sign in to read your messages."
+            action={
+              <OsEmptyAction onClick={() => void connect()}>
+                Sign in
+              </OsEmptyAction>
+            }
+          />
+        ) : phase === 'error' ? (
+          <ListLoadError
+            message="Messages didn't load."
+            onRetry={() => void load()}
+          />
+        ) : !device ? (
+          <OsNoticeCard
+            align="start"
+            title="Set up this device"
+            body={`Messages stay encrypted. ${DM_REGISTER_DEVICE_COPY}`}
+            {...(registerError
+              ? {
+                  children: <p role="alert">{registerError}</p>,
+                }
+              : {})}
+            footer={
+              <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+                <OsSheetAction
+                  type="button"
+                  variant="primary"
+                  ready
+                  pending={registering}
+                  pendingLabel="Registering"
+                  onClick={() => void register()}
+                >
+                  Register this device
+                </OsSheetAction>
+              </OsSheetActions>
+            }
+          />
+        ) : rows.length === 0 ? (
+          <EmptyCopy primary="No messages yet." />
+        ) : (
+          <>
+            <DmInbox rows={rows} onOpen={openThread} />
+            {cursor ? (
+              <OsLoadMore pending={loadingMore} onClick={() => void loadMore()}>
+                Load more
+              </OsLoadMore>
+            ) : null}
+          </>
+        )}
+      </OsAppChromePage>
+    </OsAppScreen>
+  );
+}
+
+function EmptyCopy({
+  primary,
+  action,
+}: {
+  primary: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="standing-panel-empty-block is-centered">
+      <div className="standing-panel-empty-state">
+        <p className="standing-panel-empty-primary">{primary}</p>
+        {action ? (
+          <div className="standing-panel-empty-actions">{action}</div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function inboxRows(
+  messages: readonly DmMailboxMessage[],
+  opened: Record<string, OpenedMessage>,
+  accountId: string,
+  profiles: Record<string, { name: string | null; avatar: string | null }>
+): DmInboxRow[] {
+  return groupDmInbox(messages).flatMap((message) => {
+    const peer = dmPeerAccountId(message.conversationId, accountId);
+    if (!peer) return [];
+    const body = opened[message.id];
+    const profile = profiles[peer];
+    return [
+      {
+        id: message.conversationId,
+        peerAccountId: peer,
+        title: profile?.name?.trim() || peer,
+        preview:
+          !body || body === 'sealed'
+            ? 'Encrypted message'
+            : dmPreviewLabel(body),
+        at: message.createdAt,
+        avatarUrl: profile?.avatar ?? null,
+      },
+    ];
+  });
+}
+
+function threadItems(
+  messages: readonly DmMailboxMessage[],
+  opened: Record<string, OpenedMessage>,
+  accountId: string,
+  mediaUrls: Record<string, string>,
+  mediaFailed: Record<string, boolean>
+): DmThreadRow[] {
+  return messages.map((message) => {
+    const body = opened[message.id];
+    const plain = body && body !== 'sealed' ? body : null;
+    return {
+      id: message.id,
+      mine: message.senderAccountId === accountId,
+      text: plain?.text ?? '',
+      sealed: body === 'sealed',
+      at: message.createdAt,
+      media: (plain?.media ?? []).map((item) => ({
+        id: item.id,
+        contentType: item.contentType,
+        url: mediaUrls[item.id] ?? null,
+        failed: mediaFailed[item.id] ?? false,
+      })),
+    };
+  });
+}
+
+async function fillProfiles(
+  client: OnSocial,
+  page: readonly DmMailboxMessage[],
+  accountId: string,
+  setProfiles: (
+    update: (
+      current: Record<string, { name: string | null; avatar: string | null }>
+    ) => Record<string, { name: string | null; avatar: string | null }>
+  ) => void
+) {
+  const peers = new Set<string>();
+  for (const message of page) {
+    const peer = dmPeerAccountId(message.conversationId, accountId);
+    if (peer) peers.add(peer);
+  }
+  await Promise.all(
+    [...peers].map(async (peer) => {
+      try {
+        const row = await client.query.profiles.lookup(peer);
+        setProfiles((current) => ({
+          ...current,
+          [peer]: {
+            name: row?.name ?? null,
+            avatar: row?.avatar ?? null,
+          },
+        }));
+      } catch {
+        setProfiles((current) => current);
+      }
+    })
+  );
+}
+
+async function uploadAttachment(
+  client: OnSocial,
+  accountId: string,
+  device: DmDeviceKeys,
+  file: File
+): Promise<DmPlaintextMedia> {
+  if (!isDmMediaContentType(file.type)) {
+    throw new Error('Attach a photo or video.');
+  }
+  const uploaded = await client.dm.uploadMedia({
+    accountId,
+    device,
+    contentType: file.type,
+    plaintext: new Uint8Array(await file.arrayBuffer()),
+  });
+  return {
+    id: uploaded.media.id,
+    contentType: file.type,
+    key: bytesToBase64(uploaded.key),
+    nonce: bytesToBase64(uploaded.nonce),
+  };
+}

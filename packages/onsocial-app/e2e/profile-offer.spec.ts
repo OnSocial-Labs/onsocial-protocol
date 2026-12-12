@@ -77,7 +77,7 @@ test('one offer sits on the meta line and opens Message', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/messages\/?$/);
   await expect(
-    page.getByText('Messages are coming back soon.', { exact: true })
+    page.getByText('Sign in to read your messages.', { exact: true })
   ).toBeVisible();
 });
 

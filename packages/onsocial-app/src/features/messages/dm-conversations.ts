@@ -1,0 +1,89 @@
+import {
+  DM_V1_MAX_WRAPS,
+  dmConversationId,
+  type DmMailboxMessage,
+  type DmPublicDevice,
+} from '@onsocial/sdk';
+
+export function dmPeerAccountId(
+  conversationId: string,
+  viewerAccountId: string
+): string | null {
+  const [left, right] = conversationId.split('::');
+  if (!left || !right) return null;
+  const viewer = viewerAccountId.trim().toLowerCase();
+  if (left === viewer) return right;
+  if (right === viewer) return left;
+  return null;
+}
+
+export function dmThreadIdFor(
+  viewerAccountId: string,
+  peerAccountId: string
+): string {
+  return dmConversationId(
+    viewerAccountId.trim().toLowerCase(),
+    peerAccountId.trim().toLowerCase()
+  );
+}
+
+/** Newest message in each conversation, in inbox order. */
+export function groupDmInbox(
+  messages: readonly DmMailboxMessage[]
+): DmMailboxMessage[] {
+  const latest = new Map<string, DmMailboxMessage>();
+  for (const message of messages) {
+    const current = latest.get(message.conversationId);
+    if (!current || message.createdAt > current.createdAt) {
+      latest.set(message.conversationId, message);
+    }
+  }
+  return [...latest.values()].sort((a, b) =>
+    a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0
+  );
+}
+
+export function selectDmWrapTargets(input: {
+  self: DmPublicDevice;
+  recipients: readonly DmPublicDevice[];
+  ownCopies: readonly DmPublicDevice[];
+  max?: number;
+}):
+  | { recipients: DmPublicDevice[]; copies: DmPublicDevice[] }
+  | { error: string } {
+  const max = input.max ?? DM_V1_MAX_WRAPS;
+  const recipients = uniqueDevices(input.recipients);
+  if (recipients.length + 1 > max) {
+    return { error: 'They have too many devices to message at once.' };
+  }
+  const room = max - recipients.length - 1;
+  const others = uniqueDevices(input.ownCopies).filter(
+    (device) => device.deviceId !== input.self.deviceId
+  );
+  return {
+    recipients,
+    copies: [input.self, ...others.slice(0, Math.max(0, room))],
+  };
+}
+
+function uniqueDevices(devices: readonly DmPublicDevice[]): DmPublicDevice[] {
+  const seen = new Set<string>();
+  const out: DmPublicDevice[] = [];
+  for (const device of devices) {
+    if (seen.has(device.deviceId)) continue;
+    seen.add(device.deviceId);
+    out.push(device);
+  }
+  return out;
+}
+
+export function messagesInThread(
+  messages: readonly DmMailboxMessage[],
+  conversationId: string
+): DmMailboxMessage[] {
+  return messages
+    .filter((message) => message.conversationId === conversationId)
+    .sort((a, b) =>
+      a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0
+    );
+}

@@ -4,7 +4,11 @@
 import { resolveContractId } from '../../internal/contracts.js';
 import type { Network } from '../../types.js';
 import { bytesToBase64 } from './bytes.js';
-import { NEAR_STORAGE_BYTE_COST_YOCTO, dmDevicePath } from './domain.js';
+import {
+  DM_DEVICE_PATH_PREFIX,
+  NEAR_STORAGE_BYTE_COST_YOCTO,
+  dmDevicePath,
+} from './domain.js';
 import {
   parseAccountPublicKey,
   verifyDmDeviceRecord,
@@ -13,6 +17,67 @@ import {
 import { DmRegistrationError } from './errors.js';
 
 export type AccessKeyPermission = 'FullAccess' | 'FunctionCall' | 'missing';
+
+const DM_LIST_PAGE_SIZE = 50;
+const DM_LIST_MAX_PAGES = 20;
+const DM_LOOKUP_MAX_DISTINCT = 32;
+const DM_LOOKUP_CONCURRENCY = 4;
+const DM_LOOKUP_TIMEOUT_MS = 8_000;
+const DM_ACCESS_CACHE_TTL_MS = 30_000;
+const DM_ACCESS_CACHE_MAX = 256;
+
+type CachedAccess = { permission: AccessKeyPermission; expiresAt: number };
+const accessPermissionCache = new Map<string, CachedAccess>();
+
+function readAccessCache(key: string): AccessKeyPermission | undefined {
+  const hit = accessPermissionCache.get(key);
+  if (!hit) return undefined;
+  if (hit.expiresAt <= Date.now()) {
+    accessPermissionCache.delete(key);
+    return undefined;
+  }
+  accessPermissionCache.delete(key);
+  accessPermissionCache.set(key, hit);
+  return hit.permission;
+}
+
+export function resetDmAccessPermissionCache(): void {
+  accessPermissionCache.clear();
+}
+
+function writeAccessCache(key: string, permission: AccessKeyPermission): void {
+  accessPermissionCache.delete(key);
+  if (accessPermissionCache.size >= DM_ACCESS_CACHE_MAX) {
+    const oldest = accessPermissionCache.keys().next().value;
+    if (oldest) accessPermissionCache.delete(oldest);
+  }
+  accessPermissionCache.set(key, {
+    permission,
+    expiresAt: Date.now() + DM_ACCESS_CACHE_TTL_MS,
+  });
+}
+
+async function mapLimit<T>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let cursor = 0;
+  const workers = Array.from(
+    { length: Math.min(limit, items.length) },
+    async () => {
+      while (cursor < items.length) {
+        const index = cursor;
+        cursor += 1;
+        const item = items[index];
+        if (item === undefined) return;
+        await run(item);
+      }
+    }
+  );
+  await Promise.all(workers);
+}
 
 export interface FullAccessQuery {
   rpcUrl: string;
@@ -166,6 +231,157 @@ export async function readStorageQuote(input: {
     byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
     balanceYocto: parseStorageBalance(value),
   };
+}
+
+/**
+ * Read `dm_device/*` from core.
+ * Tombstones and records that fail `verifyDmDeviceRecord` are omitted.
+ */
+export async function listDmDeviceRecords(input: {
+  accountId: string;
+  network: Network;
+  contractId?: string;
+  rpcUrl?: string;
+  rpcUrls?: readonly string[];
+  fetchImpl?: typeof fetch;
+  /** Replaces `view_access_key`. Results are cached across calls for 30s. */
+  verifier?: FullAccessVerifier;
+  /** Test hook. Production uses `DM_LOOKUP_TIMEOUT_MS`. */
+  lookupTimeoutMs?: number;
+}): Promise<DmDeviceRecord[]> {
+  const accountId = input.accountId.trim().toLowerCase();
+  const contractId = input.contractId ?? dmCoreContractId(input.network);
+  const prefix = `${accountId}/${DM_DEVICE_PATH_PREFIX}`;
+  const urls = rpcUrlsFrom(input);
+  const pending: DmDeviceRecord[] = [];
+  const seen = new Set<string>();
+  let fromKey: string | undefined;
+
+  const permissionFor = async (
+    publicKey: string
+  ): Promise<AccessKeyPermission> => {
+    const cacheKey = `${accountId}\n${publicKey}`;
+    const cached = readAccessCache(cacheKey);
+    if (cached) return cached;
+    const timeoutMs = input.lookupTimeoutMs ?? DM_LOOKUP_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let permission: AccessKeyPermission;
+    try {
+      const work = input.verifier
+        ? input.verifier({
+            rpcUrl: urls[0] ?? independentNearRpcUrl(input.network),
+            rpcUrls: urls,
+            accountId,
+            publicKey,
+          })
+        : queryAccessKeyPermission({
+            rpcUrl: urls[0] ?? independentNearRpcUrl(input.network),
+            rpcUrls: urls,
+            accountId,
+            publicKey,
+            fetchImpl: input.fetchImpl,
+            network: input.network,
+          });
+      permission = await Promise.race([
+        work,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              new DmRegistrationError(
+                'NEAR access-key verification failed.',
+                'RPC_FAILED'
+              )
+            );
+          }, timeoutMs);
+        }),
+      ]);
+    } catch (error) {
+      if (error instanceof DmRegistrationError) throw error;
+      throw new DmRegistrationError(
+        'NEAR access-key verification failed.',
+        'RPC_FAILED'
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    writeAccessCache(cacheKey, permission);
+    return permission;
+  };
+
+  for (let page = 0; page < DM_LIST_MAX_PAGES; page += 1) {
+    const listed = await callFunction({
+      rpcUrls: urls,
+      contractId,
+      methodName: 'list_keys',
+      args: {
+        prefix,
+        from_key: fromKey ?? null,
+        limit: DM_LIST_PAGE_SIZE,
+        with_values: true,
+      },
+      fetchImpl: input.fetchImpl,
+    });
+    if (!Array.isArray(listed) || listed.length === 0) break;
+
+    let lastKey = '';
+    for (const entry of listed) {
+      if (!entry || typeof entry !== 'object') continue;
+      const row = entry as { key?: unknown; value?: unknown };
+      if (typeof row.key !== 'string' || !row.key.startsWith(prefix)) continue;
+      lastKey = row.key;
+      if (seen.has(row.key)) continue;
+      seen.add(row.key);
+      if (row.value == null) continue;
+      const parsed = parseListedValue(row.value);
+      const check = verifyDmDeviceRecord(parsed, accountId, {
+        network: input.network,
+        contractId,
+      });
+      if (!check.ok) continue;
+      const deviceId = row.key.slice(prefix.length);
+      if (check.record.device_id !== deviceId) continue;
+      pending.push(check.record);
+    }
+
+    const more =
+      listed.length >= DM_LIST_PAGE_SIZE &&
+      lastKey.length > 0 &&
+      lastKey !== fromKey;
+    if (!more) break;
+    if (page === DM_LIST_MAX_PAGES - 1) {
+      throw new DmRegistrationError(
+        'The device list is larger than 1000 keys.',
+        'DEVICE_LIST_TRUNCATED'
+      );
+    }
+    fromKey = lastKey;
+  }
+
+  const publicKeys = [
+    ...new Set(pending.map((record) => record.acct_sig.public_key)),
+  ];
+  if (publicKeys.length > DM_LOOKUP_MAX_DISTINCT) {
+    throw new DmRegistrationError(
+      'Too many device keys to verify.',
+      'DEVICE_KEY_FANOUT'
+    );
+  }
+  const permissions = new Map<string, AccessKeyPermission>();
+  await mapLimit(publicKeys, DM_LOOKUP_CONCURRENCY, async (publicKey) => {
+    permissions.set(publicKey, await permissionFor(publicKey));
+  });
+  return pending.filter(
+    (record) => permissions.get(record.acct_sig.public_key) === 'FullAccess'
+  );
+}
+
+function parseListedValue(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
 }
 
 /** Read `dm_device/<id>` from core and require a FullAccess account signature. */

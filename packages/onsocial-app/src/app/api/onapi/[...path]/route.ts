@@ -33,11 +33,32 @@ import {
   type AllowedProxyRoute,
   type ProxyBodyKind,
 } from '../allowed-proxy-routes';
+import { DM_APP_MEDIA_PROXY_MAX_BYTES } from '@/features/messages/dm-plaintext';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const FORWARDED_RESPONSE_HEADERS = ['content-type', 'cache-control'] as const;
+const FORWARDED_RESPONSE_HEADERS = [
+  'content-type',
+  'cache-control',
+  'x-onsocial-dm-media-content-type',
+  'x-onsocial-dm-media-nonce',
+  'x-onsocial-dm-media-sha256',
+] as const;
+
+const DM_REQUEST_HEADERS = [
+  'x-onsocial-dm-device',
+  'x-onsocial-dm-sig',
+  'x-onsocial-dm-ts',
+] as const;
+
+function isDmV1Path(pathSegments: string[]): boolean {
+  return (
+    pathSegments[0] === 'developer' &&
+    pathSegments[1] === 'dm' &&
+    pathSegments[2] === 'v1'
+  );
+}
 
 function pathMatchesAllowed(routePath: string, path: string): boolean {
   if (routePath.endsWith('/*')) {
@@ -53,6 +74,13 @@ function findAllowedRoute(
   method: string,
   pathSegments: string[]
 ): AllowedProxyRoute | null {
+  if (
+    pathSegments.some(
+      (segment) => segment.length === 0 || segment === '.' || segment === '..'
+    )
+  ) {
+    return null;
+  }
   const path = pathSegments.join('/');
   return (
     ALLOWED_PROXY_ROUTES.find(
@@ -89,14 +117,16 @@ function getErrorMessage(error: unknown): string {
 
 function upstreamResponse(
   status: number,
-  body: string,
-  upstreamHeaders: { get(name: string): string | null }
+  body: BodyInit | null,
+  upstreamHeaders: { get(name: string): string | null },
+  pinNoStore = false
 ): NextResponse {
   const responseHeaders = new Headers({ 'Cache-Control': 'no-store' });
   for (const headerName of FORWARDED_RESPONSE_HEADERS) {
     const value = upstreamHeaders.get(headerName);
     if (value) responseHeaders.set(headerName, value);
   }
+  if (pinNoStore) responseHeaders.set('Cache-Control', 'no-store');
   return new NextResponse(body, {
     status,
     headers: responseHeaders,
@@ -135,6 +165,10 @@ async function getForwardedBody(
 ): Promise<BodyInit | undefined> {
   if (bodyKind === 'none') return undefined;
   if (bodyKind === 'form') return request.formData();
+  if (bodyKind === 'binary') {
+    const bytes = await request.arrayBuffer();
+    return bytes.byteLength > 0 ? bytes : undefined;
+  }
 
   const body = await request.text();
   return body.length > 0 ? body : undefined;
@@ -215,6 +249,16 @@ async function proxyOnApiRequest(
       'Content-Type',
       request.headers.get('content-type') ?? 'application/json'
     );
+  } else if (route.body === 'binary') {
+    const contentType = request.headers.get('content-type');
+    if (contentType) headers.set('Content-Type', contentType);
+  }
+
+  if (isDmV1Path(pathSegments)) {
+    for (const name of DM_REQUEST_HEADERS) {
+      const value = request.headers.get(name);
+      if (value) headers.set(name, value);
+    }
   }
 
   const targetUrl = buildTargetUrl(pathSegments, request.nextUrl.search);
@@ -242,10 +286,40 @@ async function proxyOnApiRequest(
   }
 
   const body = await getForwardedBody(request, route.body);
+  if (
+    isDmV1Path(pathSegments) &&
+    route.body === 'binary' &&
+    request.method === 'POST' &&
+    body instanceof ArrayBuffer &&
+    body.byteLength > DM_APP_MEDIA_PROXY_MAX_BYTES
+  ) {
+    return NextResponse.json(
+      { error: 'Photos and videos need to be 4 MB or smaller.' },
+      { status: 413, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
   if (body) init.body = body;
 
+  const dmRoute = isDmV1Path(pathSegments);
   try {
     const response = await fetch(targetUrl, init);
+    if (route.body === 'binary' && request.method === 'GET') {
+      return upstreamResponse(
+        response.status,
+        response.body,
+        response.headers,
+        dmRoute
+      );
+    }
+    if (route.body === 'binary') {
+      const bytes = await response.arrayBuffer();
+      return upstreamResponse(
+        response.status,
+        bytes,
+        response.headers,
+        dmRoute
+      );
+    }
     const responseBody = await response.text();
     if (
       scarcesTokenFallback &&
@@ -266,7 +340,12 @@ async function proxyOnApiRequest(
     if (scarcesTokenRead && response.ok) {
       noteScarcesTokenGatewaySuccess();
     }
-    return upstreamResponse(response.status, responseBody, response.headers);
+    return upstreamResponse(
+      response.status,
+      responseBody,
+      response.headers,
+      dmRoute
+    );
   } catch (error) {
     if (scarcesTokenFallback) {
       noteScarcesTokenGatewayFailure();

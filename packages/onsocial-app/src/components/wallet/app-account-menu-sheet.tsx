@@ -7,6 +7,7 @@ import {
   AccountShortcutDock,
 } from '@/components/wallet/account-card-parts';
 import { AppSocialHelpCard } from '@/components/wallet/app-social-help-card';
+import { DmDevicesSheet } from '@/features/messages/dm-devices-sheet';
 import { APP_SOCIAL_HELP_TITLE } from '@/lib/app-reward-constants';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -51,6 +52,7 @@ export function AppAccountMenuSheet({
   onDisconnect,
 }: AppAccountMenuSheetProps) {
   const [helpOpen, setHelpOpen] = useState(false);
+  const [devicesOpen, setDevicesOpen] = useState(false);
 
   return (
     <>
@@ -96,6 +98,7 @@ export function AppAccountMenuSheet({
             accountId={accountId}
             onClose={onWalletClose}
             onOpenAccess={onOpenAccess}
+            onOpenDevices={() => setDevicesOpen(true)}
             accessNeeded={accessNeeded}
             onSwitchWallet={onSwitchWallet}
             onDisconnect={onDisconnect}
@@ -106,6 +109,10 @@ export function AppAccountMenuSheet({
       <AppSocialHelpCard
         open={helpOpen && open}
         onClose={() => setHelpOpen(false)}
+      />
+      <DmDevicesSheet
+        open={devicesOpen && open}
+        onClose={() => setDevicesOpen(false)}
       />
     </>
   );
