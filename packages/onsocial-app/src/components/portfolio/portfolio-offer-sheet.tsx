@@ -14,7 +14,13 @@ import { OfferAddedTime } from '@/components/portfolio/offer-added-time';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
+import { useViewerMute } from '@/hooks/use-viewer-mute';
+import { accountIdsEqual } from '@/lib/account-match';
 import { messagesPath } from '@/lib/app-routes';
+import {
+  isBlockEitherWay,
+  isViewerMuting,
+} from '@/lib/viewer-mute-block-filter';
 import { profileBioPlainPreview } from '@/lib/profile-bio-rich';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -30,6 +36,7 @@ function OfferDetailSheet({
   open,
   onClose,
   onMessage,
+  messageDisabled = false,
   profileName,
   offer,
   zIndex,
@@ -37,6 +44,7 @@ function OfferDetailSheet({
   open: boolean;
   onClose: () => void;
   onMessage: () => void;
+  messageDisabled?: boolean;
   profileName: string;
   offer: OfferRecord | null;
   zIndex: number;
@@ -60,7 +68,8 @@ function OfferDetailSheet({
             <OsSheetAction
               type="button"
               variant="primary"
-              ready
+              ready={!messageDisabled}
+              disabled={messageDisabled}
               onClick={onMessage}
             >
               Message
@@ -125,7 +134,13 @@ export function PortfolioOffersSheet({
   zIndex?: number;
 }) {
   const router = useRouter();
-  const { isConnected } = useAppWallet();
+  const { accountId, isConnected } = useAppWallet();
+  const { isMuting } = useViewerMute();
+  const isSelf = accountId != null && accountIdsEqual(accountId, pageAccountId);
+  const messagingBlocked =
+    isBlockEitherWay(pageAccountId) ||
+    isMuting(pageAccountId) ||
+    isViewerMuting(pageAccountId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messageOpen, setMessageOpen] = useState(false);
 
@@ -193,9 +208,13 @@ export function PortfolioOffersSheet({
           if (single) onClose();
           else setSelectedId(null);
         }}
+        messageDisabled={messagingBlocked}
         onMessage={() => {
-          if (!isConnected) {
-            router.push(messagesPath({ peer: pageAccountId }));
+          if (messagingBlocked) return;
+          if (!isConnected || isSelf) {
+            router.push(
+              isSelf ? messagesPath() : messagesPath({ peer: pageAccountId })
+            );
             return;
           }
           setMessageOpen(true);
@@ -205,7 +224,7 @@ export function PortfolioOffersSheet({
         zIndex={detailZ}
       />
       <DmComposeSheet
-        open={messageOpen}
+        open={messageOpen && !isSelf && !messagingBlocked}
         pageAccountId={pageAccountId}
         profileName={profileName}
         avatarUrl={avatarUrl}

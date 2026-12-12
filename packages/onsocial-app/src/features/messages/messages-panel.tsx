@@ -50,6 +50,7 @@ import {
   type DmInboxRow,
   type DmThreadRow,
 } from '@/features/messages/messages-views';
+import { accountIdsEqual } from '@/lib/account-match';
 import { APP_HOME_PATH, APP_MESSAGES_PATH } from '@/lib/app-routes';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
@@ -390,9 +391,15 @@ export function MessagesPanel({
     }
   };
 
+  const selfPeer =
+    accountId != null &&
+    peerQuery != null &&
+    accountIdsEqual(accountId, peerQuery);
   const activeThreadId =
     threadId ??
-    (accountId && peerQuery ? dmThreadIdFor(accountId, peerQuery) : null);
+    (accountId && peerQuery && !selfPeer
+      ? dmThreadIdFor(accountId, peerQuery)
+      : null);
 
   const send = async (input: { text: string; file: File | null }) => {
     if (!accountId || !device || !activeThreadId) return;

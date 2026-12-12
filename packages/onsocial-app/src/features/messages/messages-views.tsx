@@ -321,9 +321,9 @@ export function DmComposer({
     (text.trim().length > 0 || file !== null) &&
     !pending &&
     !tooLong;
-  const alert = tooLong
+  const fieldAlert = tooLong
     ? 'Messages need to be 64 KB or smaller.'
-    : (localError ?? sendBlockedReason ?? error);
+    : (localError ?? (sendBlockedReason ? null : error));
   const dirty = text.trim().length > 0 || file !== null;
 
   useEffect(() => {
@@ -362,68 +362,75 @@ export function DmComposer({
   };
 
   return (
-    <form
-      className="messages-composer"
-      aria-label="Message"
-      onSubmit={(event) => void submit(event)}
-    >
-      <input
-        ref={fileRef}
-        className="messages-file-input"
-        type="file"
-        accept={dmMediaAccept()}
-        hidden
-        tabIndex={-1}
-        aria-hidden
-        disabled={pending}
-        onChange={(event) => attach(event.target.files)}
-      />
-      <OsField
-        className="messages-composer-field"
-        hint={alert ? <span role="alert">{alert}</span> : undefined}
+    <div className="messages-composer-block">
+      <form
+        className="messages-composer"
+        aria-label="Message"
+        onSubmit={(event) => void submit(event)}
       >
-        <textarea
-          id={fieldId}
-          className={`${osFieldSoftClassName} messages-composer-input`}
-          aria-label="Message"
-          placeholder="Message"
-          rows={1}
-          value={text}
+        <input
+          ref={fileRef}
+          className="messages-file-input"
+          type="file"
+          accept={dmMediaAccept()}
+          hidden
+          tabIndex={-1}
+          aria-hidden
           disabled={pending}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (
-              event.key === 'Enter' &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
+          onChange={(event) => attach(event.target.files)}
         />
-        {file ? <p className="messages-attach-name">{file.name}</p> : null}
-      </OsField>
-      <OsIconAction
-        ariaLabel="Attach photo or video"
-        disabled={pending}
-        onClick={() => fileRef.current?.click()}
-      >
-        <ImageIcon className="glass-sheet-icon-action-glyph" aria-hidden />
-      </OsIconAction>
-      <OsSheetActions layout="row-compact" size="sm" borderless>
-        <OsSheetAction
-          type="submit"
-          variant="primary"
-          ready={canSend}
-          pending={pending}
-          pendingLabel="Sending"
-          disabled={!canSend}
-          aria-label={pending ? 'Sending' : 'Send'}
+        <OsField
+          className="messages-composer-field"
+          hint={fieldAlert ? <span role="alert">{fieldAlert}</span> : undefined}
         >
-          Send
-        </OsSheetAction>
-      </OsSheetActions>
-    </form>
+          <textarea
+            id={fieldId}
+            className={`${osFieldSoftClassName} messages-composer-input`}
+            aria-label="Message"
+            placeholder="Message"
+            rows={1}
+            value={text}
+            disabled={pending}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Enter' &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+          />
+          {file ? <p className="messages-attach-name">{file.name}</p> : null}
+        </OsField>
+        <OsIconAction
+          ariaLabel="Attach photo or video"
+          disabled={pending}
+          onClick={() => fileRef.current?.click()}
+        >
+          <ImageIcon className="glass-sheet-icon-action-glyph" aria-hidden />
+        </OsIconAction>
+        <OsSheetActions layout="row-compact" size="sm" borderless>
+          <OsSheetAction
+            type="submit"
+            variant="primary"
+            ready={canSend}
+            pending={pending}
+            pendingLabel="Sending"
+            disabled={!canSend}
+            aria-label={pending ? 'Sending' : 'Send'}
+          >
+            Send
+          </OsSheetAction>
+        </OsSheetActions>
+      </form>
+      {sendBlockedReason ? (
+        <p className="messages-composer-blocked" role="alert">
+          {sendBlockedReason}
+        </p>
+      ) : null}
+    </div>
   );
 }

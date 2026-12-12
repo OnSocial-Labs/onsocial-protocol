@@ -132,6 +132,15 @@ describe('MessagesPanel deep links', () => {
     expect(screen.queryByRole('heading', { name: 'Messages' })).toBeNull();
   });
 
+  it('ignores ?peer= when it is this account', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    render(<MessagesPanel initialPeerId="Alice.Testnet" />);
+    expect(await screen.findByText('No messages yet.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Messages' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+  });
+
   it('disables Send before typing when the peer has no live device', async () => {
     dm.local = { id: DEVICE_ID } as DmDeviceKeys;
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];

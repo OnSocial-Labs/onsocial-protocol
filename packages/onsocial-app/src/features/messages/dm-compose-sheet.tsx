@@ -44,6 +44,7 @@ import {
   DmRegisterCard,
 } from '@/features/messages/messages-views';
 import { usePageOwnerMood } from '@/hooks/use-page-owner-mood';
+import { accountIdsEqual } from '@/lib/account-match';
 import { messagesPath } from '@/lib/app-routes';
 import { supportSheetPanelStyle } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
@@ -89,6 +90,7 @@ export function DmComposeSheet({
   const titleId = useId();
   const router = useRouter();
   const { accountId, connect } = useAppWallet();
+  const isSelf = accountId != null && accountIdsEqual(accountId, pageAccountId);
   const getDmClient = useDmGatewayClient();
   const { registerThisDevice } = useDmDevice();
   const [closing, setClosing] = useState(false);
@@ -103,7 +105,9 @@ export function DmComposeSheet({
   const [sendError, setSendError] = useState<string | null>(null);
   const [peerReach, setPeerReach] = useState<PeerReach>('pending');
   const reachKey =
-    open && phase === 'ready' && device ? `${device.id}\n${pageAccountId}` : '';
+    open && phase === 'ready' && device && !isSelf
+      ? `${device.id}\n${pageAccountId}`
+      : '';
   const [trackedReach, setTrackedReach] = useState(reachKey);
   if (trackedReach !== reachKey) {
     setTrackedReach(reachKey);
@@ -264,7 +268,7 @@ export function DmComposeSheet({
   };
 
   const send = async (input: { text: string; file: File | null }) => {
-    if (!accountId || !device || peerReach === 'unreachable') return;
+    if (!accountId || !device || isSelf || peerReach === 'unreachable') return;
     setSending(true);
     setSendError(null);
     try {
@@ -341,19 +345,22 @@ export function DmComposeSheet({
         bodyClassName="profile-support-sheet-body"
         titleId={titleId}
         zIndex={zIndex}
+        panelClassName="messages-compose-sheet"
         footer={
-          phase === 'ready' && device ? (
-            <DmComposer
-              key={formKey}
-              pending={sending}
-              error={sendError}
-              sendBlockedReason={
-                peerReach === 'unreachable' ? DM_PEER_NEEDS_DEVICE : null
-              }
-              sendLocked={peerReach === 'pending'}
-              onDraftChange={onDraftChange}
-              onSend={send}
-            />
+          phase === 'ready' && device && !isSelf ? (
+            <div className="messages-compose-footer">
+              <DmComposer
+                key={formKey}
+                pending={sending}
+                error={sendError}
+                sendBlockedReason={
+                  peerReach === 'unreachable' ? DM_PEER_NEEDS_DEVICE : null
+                }
+                sendLocked={peerReach === 'pending'}
+                onDraftChange={onDraftChange}
+                onSend={send}
+              />
+            </div>
           ) : undefined
         }
       >
@@ -362,7 +369,11 @@ export function DmComposeSheet({
           displayNameValue={profileName}
           avatarUrl={avatarUrl}
         />
-        {phase === 'loading' ? (
+        {isSelf ? (
+          <p className="messages-composer-blocked" role="status">
+            You can&apos;t message yourself.
+          </p>
+        ) : phase === 'loading' ? (
           <PulsingDots label="Loading messages" />
         ) : phase === 'auth' ? (
           <DmEmptyCopy

@@ -17,6 +17,11 @@ const wallet = vi.hoisted(() => ({
   isLoading: false,
 }));
 
+const blocks = vi.hoisted(() => ({
+  eitherWay: false,
+  viewerMuting: false,
+}));
+
 const push = vi.hoisted(() => vi.fn());
 
 vi.mock('next/navigation', () => ({
@@ -69,6 +74,11 @@ vi.mock('@/hooks/use-viewer-endorsement', () => ({
 
 vi.mock('@/hooks/use-viewer-mute', () => ({
   useViewerMute: () => ({ isMuting: () => false }),
+}));
+
+vi.mock('@/lib/viewer-mute-block-filter', () => ({
+  isBlockEitherWay: () => blocks.eitherWay,
+  isViewerMuting: () => blocks.viewerMuting,
 }));
 
 vi.mock('@/components/panels/endorse-compose-sheet', () => ({
@@ -135,6 +145,8 @@ afterEach(() => {
   wallet.accountId = null;
   wallet.isConnected = false;
   wallet.isLoading = false;
+  blocks.eitherWay = false;
+  blocks.viewerMuting = false;
 });
 
 describe('Message entry points keep the peer', () => {
@@ -196,6 +208,64 @@ describe('Message entry points keep the peer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Message' }));
     expect(screen.getByText(`Message ${BOB}`)).toBeTruthy();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it('sends an owner offer preview to the inbox instead of a self composer', () => {
+    wallet.accountId = 'Bob.Testnet';
+    wallet.isConnected = true;
+    render(
+      <PortfolioOffersSheet
+        open
+        onClose={vi.fn()}
+        offers={[offer]}
+        profileName="Bob"
+        pageAccountId={BOB}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Message' }));
+    expect(push).toHaveBeenCalledWith(messagesPath());
+    expect(screen.queryByText(`Message ${BOB}`)).toBeNull();
+  });
+
+  it('does not message a blocked or muted person from an offer', () => {
+    wallet.accountId = 'alice.testnet';
+    wallet.isConnected = true;
+    blocks.eitherWay = true;
+    const { rerender } = render(
+      <PortfolioOffersSheet
+        open
+        onClose={vi.fn()}
+        offers={[offer]}
+        profileName="Bob"
+        pageAccountId={BOB}
+      />
+    );
+    const blocked = screen.getByRole('button', {
+      name: 'Message',
+    }) as HTMLButtonElement;
+    expect(blocked.disabled).toBe(true);
+    fireEvent.click(blocked);
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByText(`Message ${BOB}`)).toBeNull();
+
+    blocks.eitherWay = false;
+    blocks.viewerMuting = true;
+    rerender(
+      <PortfolioOffersSheet
+        open
+        onClose={vi.fn()}
+        offers={[offer]}
+        profileName="Bob"
+        pageAccountId={BOB}
+      />
+    );
+    const muted = screen.getByRole('button', {
+      name: 'Message',
+    }) as HTMLButtonElement;
+    expect(muted.disabled).toBe(true);
+    fireEvent.click(muted);
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByText(`Message ${BOB}`)).toBeNull();
   });
 
   it('sends a logged-out offer Message to that peer', () => {

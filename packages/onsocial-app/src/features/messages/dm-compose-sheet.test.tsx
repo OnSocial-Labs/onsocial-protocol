@@ -196,6 +196,22 @@ describe('DmComposeSheet', () => {
     expect(dm.register).toHaveBeenCalledTimes(2);
   });
 
+  it('does not open a composer for your own account', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    render(
+      <DmComposeSheet
+        open
+        pageAccountId="Alice.Testnet"
+        profileName="Alice"
+        onOpenChange={vi.fn()}
+      />
+    );
+    expect(await screen.findByText("You can't message yourself.")).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  });
+
   it('shows the peer-unreachable reason before Send', async () => {
     dm.local = { id: DEVICE_ID } as DmDeviceKeys;
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];

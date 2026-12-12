@@ -72,12 +72,35 @@
   justify-content: center;
 }
 
+.messages-composer-block {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: var(--os-gutter);
+}
+
 .messages-composer {
   display: flex;
   align-items: center;
   gap: var(--os-gutter);
   width: 100%;
   padding-inline: var(--os-gutter);
+}
+
+.messages-composer-blocked {
+  margin: 0;
+  padding-inline: var(--os-gutter);
+  font-size: var(--os-stamp-size);
+  line-height: 1.45;
+  color: var(--os-surface-muted-strong);
+}
+
+.messages-compose-footer {
+  padding-bottom: var(--os-gutter);
+}
+
+.os-gesture-sheet-panel .gesture-sheet-verb--message {
+  color: var(--os-surface-emphasis);
 }
 
 .messages-composer-field {
