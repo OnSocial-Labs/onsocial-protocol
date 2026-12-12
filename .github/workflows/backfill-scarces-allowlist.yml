@@ -80,8 +80,10 @@ jobs:
           DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
           # gateway service is read_only; mount the script into a one-shot run.
           echo "Running backfill DRY_RUN=${DRY_RUN:-0}"
+          # Mount into the gateway package so `import 'pg'` resolves (ESM uses
+          # the script path, not cwd; /tmp would miss workspace node_modules).
           dc run --rm --no-deps \
-            -v /tmp/backfill_scarces_allowlist.mjs:/tmp/backfill_scarces_allowlist.mjs:ro \
+            -v /tmp/backfill_scarces_allowlist.mjs:/app/packages/onsocial-gateway/backfill_scarces_allowlist.mjs:ro \
             -e DATABASE_URL="$DATABASE_URL" \
             -e DRY_RUN="${DRY_RUN:-0}" \
             -e NEAR_RPC_URL="${NEAR_RPC_URL:-https://test.rpc.fastnear.com}" \
@@ -89,5 +91,5 @@ jobs:
             -w /app/packages/onsocial-gateway \
             --entrypoint node \
             gateway \
-            /tmp/backfill_scarces_allowlist.mjs
+            backfill_scarces_allowlist.mjs
           EOF
