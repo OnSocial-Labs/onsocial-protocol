@@ -6,11 +6,13 @@ import {
   signNep413,
   type DmDeviceKeys,
 } from '@onsocial/sdk';
+import { E2E_AUTH_SESSION_KEY } from '@/lib/e2e-auth-session-key';
 import { e2eWalletPaintAllowed } from '@/lib/e2e-wallet-account';
+
+export { E2E_AUTH_SESSION_KEY };
 
 /** Keep in sync with Playwright `seedE2eMockSigner`. */
 export const E2E_MOCK_SIGNER_KEY = 'onsocial.e2e.mockSigner';
-export const E2E_AUTH_SESSION_KEY = 'onsocial.e2e.authSession';
 /** Record the write and resolve, so a sheet can close without a chain broadcast. */
 export const E2E_MOCK_SIGNER_SUCCESS_KEY = 'onsocial.e2e.mockSignerSuccess';
 

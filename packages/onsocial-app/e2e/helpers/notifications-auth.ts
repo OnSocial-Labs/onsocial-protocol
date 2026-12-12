@@ -5,7 +5,7 @@ import {
 import type { Page } from '@playwright/test';
 import { e2ePaintAccountId } from './e2e-signers';
 import { E2E_WALLET_ACCOUNT_KEY } from '../../src/lib/e2e-wallet-account';
-import { E2E_AUTH_SESSION_KEY } from '../../src/lib/e2e-mock-signer';
+import { E2E_AUTH_SESSION_KEY } from '../../src/lib/e2e-auth-session-key';
 
 export const NOTIFICATIONS_E2E_ACCOUNT = e2ePaintAccountId(
   'alice.testnet'
