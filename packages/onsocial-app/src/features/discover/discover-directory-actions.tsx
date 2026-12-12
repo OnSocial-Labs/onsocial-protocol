@@ -202,6 +202,7 @@ export function DiscoverDirectoryActions({
           hiringOpen={hiringOpen}
           offers={offers}
           jobs={jobs}
+          avatarUrl={account.avatarUrl}
           onOffersOpenChange={setOffersOpen}
           onHiringOpenChange={setHiringOpen}
           isOwner={isOwner}

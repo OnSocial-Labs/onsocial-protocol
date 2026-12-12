@@ -75,7 +75,7 @@ test('one offer sits on the meta line and opens Message', async ({ page }) => {
   ).toBeVisible();
   await sheet.getByRole('button', { name: 'Message', exact: true }).click();
 
-  await expect(page).toHaveURL(/\/messages\/?$/);
+  await expect(page).toHaveURL(/\/messages\?peer=alice\.testnet$/);
   await expect(
     page.getByText('Sign in to read your messages.', { exact: true })
   ).toBeVisible();

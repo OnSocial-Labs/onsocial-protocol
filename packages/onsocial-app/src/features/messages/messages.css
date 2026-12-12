@@ -72,12 +72,35 @@
   justify-content: center;
 }
 
+.messages-composer-block {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: var(--os-gutter);
+}
+
 .messages-composer {
   display: flex;
   align-items: center;
   gap: var(--os-gutter);
   width: 100%;
   padding-inline: var(--os-gutter);
+}
+
+.messages-composer-blocked {
+  margin: 0;
+  padding-inline: var(--os-gutter);
+  font-size: var(--os-stamp-size);
+  line-height: 1.45;
+  color: var(--os-surface-muted-strong);
+}
+
+.messages-compose-footer {
+  padding-bottom: var(--os-gutter);
+}
+
+.os-gesture-sheet-panel .gesture-sheet-verb--message {
+  color: var(--os-surface-emphasis);
 }
 
 .messages-composer-field {
@@ -190,10 +213,26 @@
   border-radius: var(--os-write-dock-radius, 1.625rem);
 }
 
+.messages-inbox-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 1;
+  min-width: 0;
+  text-align: end;
+}
+
 .messages-inbox-time {
   flex-shrink: 0;
   font-size: var(--os-stamp-size);
   color: var(--os-surface-muted-strong);
+}
+
+.messages-inbox-unavailable {
+  font-size: var(--os-stamp-size);
+  line-height: 1.45;
+  color: var(--os-surface-muted-strong);
+  white-space: normal;
 }
 
 .messages-devices .messages-revoke-badge {

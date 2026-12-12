@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { generateDmDevice, OnSocialError } from '@onsocial/sdk';
 import {
+  activeDmMessagingDevices,
   groupDmInbox,
+  isDmBackupDevice,
   messagesInThread,
   selectDmWrapTargets,
 } from './dm-conversations';
@@ -13,10 +15,7 @@ import {
   dmPreviewLabel,
   encodeDmPlaintext,
 } from './dm-plaintext';
-import {
-  dmMailboxFailure,
-  mailboxNeedsDeviceSetup,
-} from './dm-device-gate';
+import { dmMailboxFailure, mailboxNeedsDeviceSetup } from './dm-device-gate';
 import type { DmMailboxMessage } from '@onsocial/sdk';
 
 function message(
@@ -154,6 +153,16 @@ describe('DM plaintext and inbox grouping', () => {
       recipients: recipients.slice(0, 30),
       copies: [self, device('own-a')],
     });
+  });
+
+  it('treats a backup record as not a live messaging device', () => {
+    const live = { device_id: 'ab'.repeat(32) };
+    const backup = { device_id: 'backup', role: 'backup' as const };
+    expect(isDmBackupDevice(backup)).toBe(true);
+    expect(isDmBackupDevice({ device_id: 'backup' })).toBe(true);
+    expect(isDmBackupDevice(live)).toBe(false);
+    expect(activeDmMessagingDevices([backup, live])).toEqual([live]);
+    expect(activeDmMessagingDevices([backup])).toEqual([]);
   });
 
   it('accepts a 4 MiB attachment and rejects one byte over', () => {

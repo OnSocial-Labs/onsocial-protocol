@@ -21,7 +21,7 @@ Quiet text, `·` separators, colored arrows, no border, no pills (not Portal’s
 - **Stand** / Standing / Step back — `--signal-standing` — inline toggle (ledger + dots; Step back on hover).
 - **Endorse** — `--signal-endorse` — `EndorseComposeSheet` (topic · note · media).
 - **Support** — `--signal-reputation` — `ProfileSupportSheet`.
-- **Message** — no arrow — `DmComposeSheet`. Person pages only, including logged-out (footer owns Connect).
+- **Message** — no arrow — connected visitors open `DmComposeSheet`; logged-out visitors open `messagesPath({ peer })`. Person pages only (footer owns Connect).
 
 Disconnected person: full face + **Message**; dock owns Connect. Connected visitor: Stand · Endorse · Support · Message under the bio. Owner: no visitor gestures; unclaimed target balance > 0 shows **gift · amount · Collect** in that slot. DAO states: `app-dao-face.mdc`.
 

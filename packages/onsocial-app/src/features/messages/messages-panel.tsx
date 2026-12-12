@@ -1,28 +1,14 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   base64ToBytes,
-  bytesToBase64,
-  isDmMediaContentType,
   type DmDeviceKeys,
   type DmDeviceRecord,
   type DmMailboxMessage,
-  type DmPublicDevice,
   type OnSocial,
 } from '@onsocial/sdk';
-import {
-  OsAppChromePage,
-  OsNoticeCard,
-  OsSheetAction,
-  OsSheetActions,
-} from '@onsocial/ui';
+import { OsAppChromePage } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsHeaderBack } from '@/components/app/os-header-back';
 import { ListLoadError } from '@/components/panels/list-load-error';
@@ -32,13 +18,13 @@ import {
   dmPreviewLabel,
   encodeDmPlaintext,
   type DmPlaintext,
-  type DmPlaintextMedia,
 } from '@/features/messages/dm-plaintext';
 import {
+  activeDmMessagingDevices,
   dmPeerAccountId,
+  dmThreadIdFor,
   groupDmInbox,
   messagesInThread,
-  selectDmWrapTargets,
 } from '@/features/messages/dm-conversations';
 import { DmRestorePanel } from '@/features/messages/dm-backup-panel';
 import { readDmDevice } from '@/features/messages/dm-device-store';
@@ -48,19 +34,23 @@ import {
   type RestoredHistoryItem,
 } from '@/features/messages/dm-history-store';
 import {
-  DM_REGISTER_DEVICE_COPY,
+  DM_PEER_NEEDS_DEVICE,
   dmMailboxFailure,
   mailboxNeedsDeviceSetup,
 } from '@/features/messages/dm-device-gate';
+import { dmWrapPlan, uploadDmAttachment } from '@/features/messages/dm-send';
 import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
 import { useDmDevice } from '@/features/messages/use-dm-device';
 import {
   DmComposer,
+  DmEmptyCopy,
   DmInbox,
+  DmRegisterCard,
   DmThreadTimeline,
   type DmInboxRow,
   type DmThreadRow,
 } from '@/features/messages/messages-views';
+import { accountIdsEqual } from '@/lib/account-match';
 import { APP_HOME_PATH, APP_MESSAGES_PATH } from '@/lib/app-routes';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
@@ -68,39 +58,20 @@ import './messages.css';
 
 type OpenedMessage = DmPlaintext | 'sealed';
 
-function toPublic(
-  accountId: string,
-  record: DmDeviceRecord
-): DmPublicDevice | null {
-  const ed25519PublicKey = base64ToBytes(record.ed25519);
-  const mlKemPublicKey = base64ToBytes(record.ml_kem1024);
-  if (!ed25519PublicKey || !mlKemPublicKey) return null;
-  return {
-    accountId,
-    deviceId: record.device_id,
-    ed25519PublicKey,
-    mlKemPublicKey,
-  };
-}
-
-function localPublic(accountId: string, device: DmDeviceKeys): DmPublicDevice {
-  return {
-    accountId,
-    deviceId: device.id,
-    ed25519PublicKey: device.ed25519PublicKey,
-    mlKemPublicKey: device.mlKemPublicKey,
-  };
-}
+type PeerReach = 'pending' | 'ready' | 'unreachable';
 
 export function MessagesPanel({
   initialThreadId = null,
+  initialPeerId = null,
 }: {
   initialThreadId?: string | null;
+  initialPeerId?: string | null;
 }) {
   const { accountId, isLoading, connect } = useAppWallet();
   const getDmClient = useDmGatewayClient();
   const { registerThisDevice } = useDmDevice();
   const [threadId, setThreadId] = useState<string | null>(initialThreadId);
+  const [peerQuery, setPeerQuery] = useState<string | null>(initialPeerId);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'auth' | 'error'>(
     'loading'
   );
@@ -121,6 +92,10 @@ export function MessagesPanel({
   const [chainDevices, setChainDevices] = useState<DmDeviceRecord[]>([]);
   const [restored, setRestored] = useState<RestoredHistoryItem[]>([]);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [peerReach, setPeerReach] = useState<PeerReach>('pending');
+  const [unreachablePeers, setUnreachablePeers] = useState<
+    Record<string, boolean>
+  >({});
   const loadId = useRef(0);
   const urlsRef = useRef<string[]>([]);
   const openedThread = useRef(false);
@@ -128,6 +103,7 @@ export function MessagesPanel({
   // Account switch has to drop in-flight loads and blob URLs before paint.
   /* eslint-disable react-hooks/refs -- generation moves with the account */
   if (trackedAccount !== accountId) {
+    const previous = trackedAccount;
     setTrackedAccount(accountId);
     loadId.current += 1;
     setMessages([]);
@@ -135,15 +111,21 @@ export function MessagesPanel({
     setMediaUrls({});
     setMediaFailed({});
     setProfiles({});
-    setThreadId(null);
     setDevice(null);
     setCursor(null);
     setSendError(null);
     setRegisterError(null);
     setChainDevices([]);
     setRestored([]);
+    setPeerReach('pending');
+    setUnreachablePeers({});
+    // First sign-in keeps ?thread= / ?peer=. A real account switch drops them.
+    if (previous) {
+      setThreadId(null);
+      setPeerQuery(null);
+      openedThread.current = false;
+    }
     setPhase(accountId ? 'loading' : 'ready');
-    openedThread.current = false;
     for (const url of urlsRef.current) URL.revokeObjectURL(url);
     urlsRef.current = [];
   }
@@ -322,8 +304,11 @@ export function MessagesPanel({
 
   const openThread = (id: string) => {
     setThreadId(id);
+    setPeerQuery(null);
     setSendError(null);
+    setPeerReach('pending');
     const url = new URL(window.location.href);
+    url.searchParams.delete('peer');
     url.searchParams.set('thread', id);
     window.history.pushState(
       { dmThread: id },
@@ -340,15 +325,22 @@ export function MessagesPanel({
       return;
     }
     setThreadId(null);
+    setPeerQuery(null);
+    setPeerReach('pending');
     const url = new URL(window.location.href);
     url.searchParams.delete('thread');
+    url.searchParams.delete('peer');
     window.history.replaceState(null, '', `${url.pathname}${url.search}`);
   };
 
   useEffect(() => {
     const onPop = () => {
-      const thread = new URLSearchParams(window.location.search).get('thread');
+      const params = new URLSearchParams(window.location.search);
+      const thread = params.get('thread');
+      const peer = params.get('peer')?.trim().toLowerCase() || null;
       setThreadId(thread);
+      setPeerQuery(thread ? null : peer);
+      setPeerReach('pending');
       openedThread.current = Boolean(thread);
     };
     window.addEventListener('popstate', onPop);
@@ -399,40 +391,36 @@ export function MessagesPanel({
     }
   };
 
+  const selfPeer =
+    accountId != null &&
+    peerQuery != null &&
+    accountIdsEqual(accountId, peerQuery);
+  const activeThreadId =
+    threadId ??
+    (accountId && peerQuery && !selfPeer
+      ? dmThreadIdFor(accountId, peerQuery)
+      : null);
+
   const send = async (input: { text: string; file: File | null }) => {
-    if (!accountId || !device || !threadId) return;
-    const peer = dmPeerAccountId(threadId, accountId);
+    if (!accountId || !device || !activeThreadId) return;
+    const peer = dmPeerAccountId(activeThreadId, accountId);
     if (!peer) return;
     setSending(true);
     setSendError(null);
     try {
       const { client } = await getDmClient(true);
-      const recipients = (await client.dm.listDevices(peer))
-        .map((record) => toPublic(peer, record))
-        .filter((record): record is DmPublicDevice => record !== null);
-      if (recipients.length === 0) {
-        setSendError(
-          'They need to register a device before they can read this.'
-        );
-        throw new Error('Recipient has no device.');
-      }
-      const ownCopies = (await client.dm.listDevices(accountId)).flatMap(
-        (record) => {
-          const pub = toPublic(accountId, record);
-          return pub ? [pub] : [];
-        }
-      );
-      const targets = selectDmWrapTargets({
-        self: localPublic(accountId, device),
-        recipients,
-        ownCopies,
+      const targets = await dmWrapPlan({
+        client,
+        accountId,
+        device,
+        peer,
       });
       if ('error' in targets) {
         setSendError(targets.error);
         throw new Error(targets.error);
       }
       const media = input.file
-        ? [await uploadAttachment(client, accountId, device, input.file)]
+        ? [await uploadDmAttachment(client, accountId, device, input.file)]
         : [];
       const sent = await client.dm.send({
         senderAccountId: accountId,
@@ -495,24 +483,123 @@ export function MessagesPanel({
   };
 
   const peerId =
-    threadId && accountId ? dmPeerAccountId(threadId, accountId) : null;
-  const profile = peerId ? profiles[peerId] : undefined;
-  const peerTitle = profile?.name?.trim() || peerId || 'Message';
+    activeThreadId && accountId
+      ? dmPeerAccountId(activeThreadId, accountId)
+      : null;
+
+  useEffect(() => {
+    if (!device || !accountId || !activeThreadId || !peerId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { client } = await getDmClient(false);
+        if (cancelled) return;
+        const listed = await client.dm.listDevices(peerId);
+        if (cancelled) return;
+        setPeerReach(
+          activeDmMessagingDevices(listed).length === 0
+            ? 'unreachable'
+            : 'ready'
+        );
+      } catch (error) {
+        if (cancelled) return;
+        if (dmMailboxFailure(error) === 'auth') {
+          setPhase('auth');
+          return;
+        }
+        setPeerReach('ready');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, activeThreadId, device, getDmClient, peerId]);
+
+  const knownProfile = peerId ? profiles[peerId] : undefined;
+  useEffect(() => {
+    if (!device || !accountId || !peerId || knownProfile) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { client } = await getDmClient(false);
+        if (cancelled) return;
+        const row = await client.query.profiles.lookup(peerId);
+        if (cancelled) return;
+        setProfiles((current) => ({
+          ...current,
+          [peerId]: {
+            name: row?.name ?? null,
+            avatar: row?.avatar ?? null,
+          },
+        }));
+      } catch {
+        if (!cancelled) {
+          setProfiles((current) =>
+            current[peerId]
+              ? current
+              : { ...current, [peerId]: { name: null, avatar: null } }
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, device, getDmClient, knownProfile, peerId]);
+
+  const peerTitle = knownProfile?.name?.trim() || peerId || 'Message';
   const rows = mergeInbox(
     inboxRows(messages, opened, accountId ?? '', profiles),
     restoredRows(restored, accountId ?? '', profiles)
   );
-  const threadRows = threadId
+  const inboxPeerKey = rows.map((row) => row.peerAccountId).join('\n');
+
+  useEffect(() => {
+    if (!device || !accountId || activeThreadId || !inboxPeerKey) {
+      return;
+    }
+    const peers = inboxPeerKey.split('\n');
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { client } = await getDmClient(false);
+        const flags: Record<string, boolean> = {};
+        await Promise.all(
+          peers.map(async (peer) => {
+            try {
+              const listed = await client.dm.listDevices(peer);
+              flags[peer] = activeDmMessagingDevices(listed).length === 0;
+            } catch {
+              flags[peer] = false;
+            }
+          })
+        );
+        if (!cancelled) setUnreachablePeers(flags);
+      } catch (error) {
+        if (cancelled) return;
+        if (dmMailboxFailure(error) === 'auth') setPhase('auth');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, activeThreadId, device, getDmClient, inboxPeerKey]);
+
+  const inboxRowsWithReach = rows.map((row) => ({
+    ...row,
+    notOnMessages: unreachablePeers[row.peerAccountId] === true,
+  }));
+  const threadRows = activeThreadId
     ? [
         ...threadItems(
-          messagesInThread(messages, threadId),
+          messagesInThread(messages, activeThreadId),
           opened,
           accountId ?? '',
           mediaUrls,
           mediaFailed
         ),
         ...restored
-          .filter((item) => item.conversationId === threadId)
+          .filter((item) => item.conversationId === activeThreadId)
           .filter((item) => !messages.some((message) => message.id === item.id))
           .map((item) => ({
             id: item.id,
@@ -526,7 +613,21 @@ export function MessagesPanel({
       ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
     : [];
 
-  if (threadId && peerId) {
+  const blocked =
+    isLoading || (accountId && phase === 'loading')
+      ? 'loading'
+      : !accountId || phase === 'auth'
+        ? 'auth'
+        : phase === 'error'
+          ? 'error'
+          : !device && chainDevices.length > 0
+            ? 'restore'
+            : !device
+              ? 'register'
+              : null;
+  const showThread = !blocked && Boolean(activeThreadId && peerId);
+
+  if (showThread) {
     return (
       <OsAppScreen
         title={peerTitle}
@@ -539,14 +640,20 @@ export function MessagesPanel({
         }
         heading={<p className="os-app-screen-title">{peerTitle}</p>}
         footer={
-          device ? (
-            <DmComposer pending={sending} error={sendError} onSend={send} />
-          ) : null
+          <DmComposer
+            pending={sending}
+            error={sendError}
+            sendBlockedReason={
+              peerReach === 'unreachable' ? DM_PEER_NEEDS_DEVICE : null
+            }
+            sendLocked={peerReach === 'pending'}
+            onSend={send}
+          />
         }
       >
         <OsAppChromePage className="messages-panel">
           {threadRows.length === 0 ? (
-            <EmptyCopy primary="No messages yet." />
+            <DmEmptyCopy primary="No messages yet." />
           ) : (
             <DmThreadTimeline rows={threadRows} peerLabel={peerTitle} />
           )}
@@ -566,7 +673,7 @@ export function MessagesPanel({
       heading={<p className="os-app-screen-title">Messages</p>}
     >
       <OsAppChromePage className="messages-panel">
-        {isLoading || (accountId && phase === 'loading') ? (
+        {blocked === 'loading' ? (
           <div role="status" aria-label="Loading messages">
             {Array.from({ length: 4 }, (_, index) => (
               <div key={index} className="os-surface-row" aria-hidden>
@@ -577,8 +684,8 @@ export function MessagesPanel({
               </div>
             ))}
           </div>
-        ) : !accountId || phase === 'auth' ? (
-          <EmptyCopy
+        ) : blocked === 'auth' ? (
+          <DmEmptyCopy
             primary="Sign in to read your messages."
             action={
               <OsEmptyAction onClick={() => void connect()}>
@@ -586,12 +693,12 @@ export function MessagesPanel({
               </OsEmptyAction>
             }
           />
-        ) : phase === 'error' ? (
+        ) : blocked === 'error' ? (
           <ListLoadError
             message="Messages didn't load."
             onRetry={() => void load()}
           />
-        ) : !device && chainDevices.length > 0 ? (
+        ) : blocked === 'restore' ? (
           <DmRestorePanel
             backup={
               chainDevices.find(
@@ -603,30 +710,11 @@ export function MessagesPanel({
             onStartFresh={() => void register()}
             onRestored={() => void load()}
           />
-        ) : !device ? (
-          <OsNoticeCard
-            align="start"
-            title="Set up this device"
-            body={`Messages stay encrypted. ${DM_REGISTER_DEVICE_COPY}`}
-            {...(registerError
-              ? {
-                  children: <p role="alert">{registerError}</p>,
-                }
-              : {})}
-            footer={
-              <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-                <OsSheetAction
-                  type="button"
-                  variant="primary"
-                  ready
-                  pending={registering}
-                  pendingLabel="Registering"
-                  onClick={() => void register()}
-                >
-                  Register this device
-                </OsSheetAction>
-              </OsSheetActions>
-            }
+        ) : blocked === 'register' ? (
+          <DmRegisterCard
+            registering={registering}
+            error={registerError}
+            onRegister={() => void register()}
           />
         ) : rows.length === 0 ? (
           <>
@@ -635,18 +723,18 @@ export function MessagesPanel({
                 {restoreNotice}
               </p>
             ) : null}
-            <EmptyCopy primary="No messages yet." />
+            <DmEmptyCopy primary="No messages yet." />
           </>
         ) : restoreNotice ? (
           <>
             <p className="messages-backup-error" role="alert">
               {restoreNotice}
             </p>
-            <DmInbox rows={rows} onOpen={openThread} />
+            <DmInbox rows={inboxRowsWithReach} onOpen={openThread} />
           </>
         ) : (
           <>
-            <DmInbox rows={rows} onOpen={openThread} />
+            <DmInbox rows={inboxRowsWithReach} onOpen={openThread} />
             {cursor ? (
               <OsLoadMore pending={loadingMore} onClick={() => void loadMore()}>
                 Load more
@@ -656,25 +744,6 @@ export function MessagesPanel({
         )}
       </OsAppChromePage>
     </OsAppScreen>
-  );
-}
-
-function EmptyCopy({
-  primary,
-  action,
-}: {
-  primary: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="standing-panel-empty-block is-centered">
-      <div className="standing-panel-empty-state">
-        <p className="standing-panel-empty-primary">{primary}</p>
-        {action ? (
-          <div className="standing-panel-empty-actions">{action}</div>
-        ) : null}
-      </div>
-    </div>
   );
 }
 
@@ -798,27 +867,4 @@ async function fillProfiles(
       }
     })
   );
-}
-
-async function uploadAttachment(
-  client: OnSocial,
-  accountId: string,
-  device: DmDeviceKeys,
-  file: File
-): Promise<DmPlaintextMedia> {
-  if (!isDmMediaContentType(file.type)) {
-    throw new Error('Attach a photo or video.');
-  }
-  const uploaded = await client.dm.uploadMedia({
-    accountId,
-    device,
-    contentType: file.type,
-    plaintext: new Uint8Array(await file.arrayBuffer()),
-  });
-  return {
-    id: uploaded.media.id,
-    contentType: file.type,
-    key: bytesToBase64(uploaded.key),
-    nonce: bytesToBase64(uploaded.nonce),
-  };
 }

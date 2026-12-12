@@ -20,6 +20,7 @@ export function DiscoverDirectoryDrawers({
   hiringOpen,
   offers,
   jobs,
+  avatarUrl = null,
   onOffersOpenChange,
   onHiringOpenChange,
   isOwner,
@@ -31,6 +32,7 @@ export function DiscoverDirectoryDrawers({
   hiringOpen: boolean;
   offers: OfferRecord[];
   jobs: JobSearchRow[];
+  avatarUrl?: string | null;
   onOffersOpenChange: (open: boolean) => void;
   onHiringOpenChange: (open: boolean) => void;
   isOwner: boolean;
@@ -60,6 +62,8 @@ export function DiscoverDirectoryDrawers({
             onClose={() => setOffersPreview(false)}
             offers={offers}
             profileName={profileName}
+            pageAccountId={accountId}
+            avatarUrl={avatarUrl}
             zIndex={SHEET_Z.overlayNested}
           />
           <ProfileJobsEditor
@@ -86,6 +90,8 @@ export function DiscoverDirectoryDrawers({
             onClose={() => onOffersOpenChange(false)}
             offers={offers}
             profileName={profileName}
+            pageAccountId={accountId}
+            avatarUrl={avatarUrl}
           />
           <PortfolioHiringSheet
             open={hiringOpen}

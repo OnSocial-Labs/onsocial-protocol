@@ -27,6 +27,7 @@ export function PortfolioOffersLine({
   variant = 'person',
   leadingSep = false,
   initialOffers = [],
+  avatarUrl = null,
 }: {
   accountId: string;
   profileName: string;
@@ -38,6 +39,7 @@ export function PortfolioOffersLine({
   leadingSep?: boolean;
   /** Standing offers already known with the shell. */
   initialOffers?: OfferRecord[];
+  avatarUrl?: string | null;
 }) {
   const { accountId: viewerId, isConnected } = useAppWallet();
   const isOwner =
@@ -93,6 +95,8 @@ export function PortfolioOffersLine({
             onClose={() => setPreviewOpen(false)}
             offers={offers}
             profileName={profileName}
+            pageAccountId={accountId}
+            avatarUrl={avatarUrl}
             zIndex={SHEET_Z.overlayNested}
           />
         </>
@@ -102,6 +106,8 @@ export function PortfolioOffersLine({
           onClose={() => setOpen(false)}
           offers={offers}
           profileName={profileName}
+          pageAccountId={accountId}
+          avatarUrl={avatarUrl}
         />
       )}
     </>
