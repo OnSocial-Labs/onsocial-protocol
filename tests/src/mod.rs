@@ -35,7 +35,7 @@ pub mod relayer_delegate_e2e_tests;
 #[cfg(test)]
 pub mod key_permissions_tests;
 #[cfg(test)]
-pub mod mldsa65_key_permission_sandbox;
+pub mod mldsa65_key_permissions_sandbox;
 #[cfg(test)]
 pub mod lib_wrapper_regression_tests;
 #[cfg(test)]
