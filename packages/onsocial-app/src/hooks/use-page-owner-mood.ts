@@ -7,6 +7,11 @@ import type { ResolvedMood } from '@/lib/moods/types';
 
 const moodCache = new Map<string, ResolvedMood>();
 
+type PageOwnerMoodEntry = {
+  id: string;
+  mood: ResolvedMood;
+};
+
 /** Drop a cached page mood after the owner changes their page config. */
 export function invalidatePageOwnerMoodCache(accountId?: string) {
   if (accountId) {
@@ -25,9 +30,11 @@ export function usePageOwnerMood(
   enabled: boolean
 ): ResolvedMood | null {
   const id = accountId?.trim() || '';
-  const [mood, setMood] = useState<ResolvedMood | null>(() =>
-    id ? (moodCache.get(id) ?? null) : null
-  );
+  const [entry, setEntry] = useState<PageOwnerMoodEntry | null>(() => {
+    if (!id) return null;
+    const cached = moodCache.get(id);
+    return cached ? { id, mood: cached } : null;
+  });
 
   useEffect(() => {
     if (!enabled || !id) {
@@ -36,7 +43,7 @@ export function usePageOwnerMood(
 
     const cached = moodCache.get(id);
     if (cached) {
-      queueMicrotask(() => setMood(cached));
+      queueMicrotask(() => setEntry({ id, mood: cached }));
       return;
     }
 
@@ -45,12 +52,12 @@ export function usePageOwnerMood(
       .then((config) => {
         const resolved = resolvePortfolioMood(config);
         moodCache.set(id, resolved);
-        if (!cancelled) setMood(resolved);
+        if (!cancelled) setEntry({ id, mood: resolved });
       })
       .catch(() => {
         const fallback = resolvePortfolioMood({});
         moodCache.set(id, fallback);
-        if (!cancelled) setMood(fallback);
+        if (!cancelled) setEntry({ id, mood: fallback });
       });
 
     return () => {
@@ -59,5 +66,7 @@ export function usePageOwnerMood(
   }, [enabled, id]);
 
   if (!enabled || !id) return null;
-  return mood ?? moodCache.get(id) ?? null;
+  // An entry for a previous account must not paint while this id is loading.
+  if (entry?.id === id) return entry.mood;
+  return moodCache.get(id) ?? null;
 }
