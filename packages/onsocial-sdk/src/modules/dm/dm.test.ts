@@ -25,6 +25,7 @@ import {
   fullAccessExecuteDelegateAvailable,
   generateDmDevice,
   loadVerifiedDmDevice,
+  signNep413,
   DM_STORAGE_DEPOSIT_MARGIN_BYTES,
   NEAR_STORAGE_BYTE_COST_YOCTO,
   openDmText,
@@ -1502,5 +1503,48 @@ describe('DM v1 mailbox client', () => {
     expect(
       new OnSocial({ fetch: fetch as unknown as typeof fetch }).dm
     ).toBeInstanceOf(DmModule);
+  });
+});
+
+describe('DM v1 backup device record', () => {
+  it('keeps a normal device record free of the backup role', () => {
+    const device = generateDmDevice();
+    const accountId = 'alice.testnet';
+    const nonce = new Uint8Array(32);
+    const network = 'testnet' as const;
+    const contractId = 'core.onsocial.testnet';
+    const message = canonicalAcctMessage({
+      accountId,
+      deviceId: device.id,
+      ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
+      mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
+      network,
+      contractId,
+    });
+    const wallet = generateDmDevice();
+    const record = buildDmDeviceRecord({
+      accountId,
+      network,
+      contractId,
+      device,
+      acct: {
+        nonce,
+        publicKey: accountPublicKey(wallet.ed25519PublicKey),
+        signature: bytesToBase64(
+          signNep413({
+            secretKey: wallet.ed25519SecretKey,
+            message,
+            nonce,
+            recipient: dmAcctRecipient(network, contractId),
+          })
+        ),
+      },
+    });
+    expect(record.role).toBeUndefined();
+    expect(record.kdf).toBeUndefined();
+    expect(verifyDmDeviceRecord(record, accountId).ok).toBe(true);
+    expect(
+      verifyDmDeviceRecord({ ...record, device_id: 'backup' }, accountId).ok
+    ).toBe(false);
   });
 });

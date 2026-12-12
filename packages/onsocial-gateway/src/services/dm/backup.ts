@@ -1,0 +1,308 @@
+// Passkey blob and history_grant mailbox. Backup device fetches only.
+
+import {
+  DM_BACKUP_DEVICE_ID,
+  DM_QR_TTL_MS,
+  DM_V1_HISTORY_GRANT_DOMAIN,
+  ED25519_SIGNATURE_BYTES,
+  ML_KEM_1024_CIPHERTEXT_BYTES,
+  SECRETBOX_NONCE_BYTES,
+  base64ToBytes,
+  canonicalHistoryGrantBytes,
+  verifyEd25519,
+} from '@onsocial/sdk';
+import { DmMailboxError } from './errors.js';
+import type { DmDeviceContext } from './service.js';
+import {
+  dmStore,
+  type StoredBackupBlob,
+  type StoredHistoryGrant,
+} from './store.js';
+
+const ID_RE = /^[A-Za-z0-9_-]{8,80}$/;
+const TOKEN_RE = /^[0-9a-f]{64}$/;
+const DEVICE_RE = /^[0-9a-f]{64}$/;
+const WRAPPED_KEY_BYTES = 48;
+const GRANT_WITHOUT_TOKEN_MS = 24 * 60 * 60 * 1000;
+const QR_SKEW_MS = 30_000;
+
+export async function readBackupBlob(
+  accountId: string
+): Promise<StoredBackupBlob | null> {
+  return dmStore().getBackupBlob(accountId);
+}
+
+export async function writeBackupBlob(
+  device: DmDeviceContext,
+  body: unknown
+): Promise<StoredBackupBlob> {
+  const record = objectBody(body);
+  const credentialId =
+    typeof record.credentialId === 'string' ? record.credentialId.trim() : '';
+  const seq = record.seq;
+  const nonce = requireText(record.nonce, 'nonce');
+  const ciphertext = requireText(record.ciphertext, 'ciphertext');
+  if (
+    !base64ToBytes(nonce) ||
+    base64ToBytes(nonce)?.length !== SECRETBOX_NONCE_BYTES
+  ) {
+    throw new DmMailboxError(400, 'MALFORMED', 'Backup nonce must be 24 bytes');
+  }
+  if (!base64ToBytes(ciphertext)) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'Backup ciphertext must be base64'
+    );
+  }
+  if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 1) {
+    throw new DmMailboxError(400, 'MALFORMED', 'Backup sequence is invalid');
+  }
+  if (credentialId.length > 512) {
+    throw new DmMailboxError(400, 'MALFORMED', 'Credential id is too long');
+  }
+  return dmStore().putBackupBlob({
+    accountId: device.accountId,
+    credentialId,
+    seq,
+    nonce,
+    ciphertext,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function removeBackupBlob(
+  device: DmDeviceContext
+): Promise<boolean> {
+  return dmStore().deleteBackupBlob(device.accountId);
+}
+
+export async function postHistoryGrants(
+  device: DmDeviceContext,
+  body: unknown,
+  nowMs = Date.now()
+): Promise<StoredHistoryGrant[]> {
+  if (device.deviceId === DM_BACKUP_DEVICE_ID) {
+    throw new DmMailboxError(
+      403,
+      'BACKUP_FETCH_ONLY',
+      'Backup device is fetch-only'
+    );
+  }
+  const record = objectBody(body);
+  if (!Array.isArray(record.grants) || record.grants.length === 0) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'At least one history grant is required'
+    );
+  }
+  if (record.grants.length > 100) {
+    throw new DmMailboxError(400, 'MALFORMED', 'Too many history grants');
+  }
+  const grants = record.grants.map((item) => parseGrant(device, item, nowMs));
+  return dmStore().insertHistoryGrants(grants);
+}
+
+export async function listHistoryGrants(
+  device: DmDeviceContext,
+  token: unknown,
+  nowMs = Date.now()
+): Promise<StoredHistoryGrant[]> {
+  const filter = token === undefined ? undefined : requireToken(token);
+  return dmStore().listHistoryGrants({
+    accountId: device.accountId,
+    targetDeviceId: device.deviceId,
+    token: filter,
+    nowMs,
+  });
+}
+
+export async function ackHistoryGrants(
+  device: DmDeviceContext,
+  body: unknown
+): Promise<string[]> {
+  const record = objectBody(body);
+  if (!Array.isArray(record.ids) || record.ids.length === 0) {
+    throw new DmMailboxError(400, 'MALFORMED', 'Grant ids are required');
+  }
+  const ids = record.ids.map((id) => {
+    if (typeof id !== 'string' || !ID_RE.test(id)) {
+      throw new DmMailboxError(400, 'MALFORMED', 'Grant id is invalid');
+    }
+    return id;
+  });
+  return dmStore().ackHistoryGrants({
+    accountId: device.accountId,
+    targetDeviceId: device.deviceId,
+    ids,
+    ackedAt: new Date().toISOString(),
+  });
+}
+
+function parseGrant(
+  device: DmDeviceContext,
+  value: unknown,
+  nowMs: number
+): StoredHistoryGrant {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new DmMailboxError(400, 'MALFORMED', 'History grant is malformed');
+  }
+  const grant = value as Record<string, unknown>;
+  if (grant.v !== 1) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant version is invalid'
+    );
+  }
+  if (grant.signatureDomain !== DM_V1_HISTORY_GRANT_DOMAIN) {
+    throw new DmMailboxError(
+      400,
+      'DOMAIN_MISMATCH',
+      'signatureDomain must be onsocial-dm-v1:history-grant'
+    );
+  }
+  if (typeof grant.id !== 'string' || !ID_RE.test(grant.id)) {
+    throw new DmMailboxError(400, 'MALFORMED', 'History grant id is invalid');
+  }
+  if (
+    grant.accountId !== device.accountId ||
+    grant.senderDeviceId !== device.deviceId
+  ) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant sender does not match'
+    );
+  }
+  const target =
+    typeof grant.targetDeviceId === 'string'
+      ? grant.targetDeviceId.trim().toLowerCase()
+      : '';
+  if (target !== DM_BACKUP_DEVICE_ID && !DEVICE_RE.test(target)) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant target is invalid'
+    );
+  }
+  if (typeof grant.messageId !== 'string' || !ID_RE.test(grant.messageId)) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant message id is invalid'
+    );
+  }
+  const token =
+    grant.token === null || grant.token === undefined
+      ? null
+      : requireToken(grant.token);
+  if (
+    typeof grant.exp !== 'number' ||
+    !Number.isSafeInteger(grant.exp) ||
+    grant.exp <= nowMs
+  ) {
+    throw new DmMailboxError(400, 'GRANT_EXPIRED', 'History grant is expired');
+  }
+  const ttl = token ? DM_QR_TTL_MS + QR_SKEW_MS : GRANT_WITHOUT_TOKEN_MS;
+  if (grant.exp - nowMs > ttl) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant expires too far ahead'
+    );
+  }
+  const kemCiphertext = requireText(grant.kemCiphertext, 'kemCiphertext');
+  const wrappedKey = requireText(grant.wrappedKey, 'wrappedKey');
+  const wrapNonce = requireText(grant.wrapNonce, 'wrapNonce');
+  const signature = requireText(grant.signature, 'signature');
+  if (base64ToBytes(kemCiphertext)?.length !== ML_KEM_1024_CIPHERTEXT_BYTES) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant KEM ciphertext is invalid'
+    );
+  }
+  if (base64ToBytes(wrapNonce)?.length !== SECRETBOX_NONCE_BYTES) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant nonce is invalid'
+    );
+  }
+  if (base64ToBytes(wrappedKey)?.length !== WRAPPED_KEY_BYTES) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant wrapped key is invalid'
+    );
+  }
+  const signatureBytes = base64ToBytes(signature);
+  if (!signatureBytes || signatureBytes.length !== ED25519_SIGNATURE_BYTES) {
+    throw new DmMailboxError(
+      400,
+      'BAD_SIGNATURE',
+      'History grant signature is invalid'
+    );
+  }
+  const message = canonicalHistoryGrantBytes({
+    accountId: device.accountId,
+    senderDeviceId: device.deviceId,
+    targetDeviceId: target,
+    messageId: grant.messageId,
+    token,
+    exp: grant.exp,
+    kemCiphertext,
+    wrappedKey,
+    wrapNonce,
+  });
+  if (!verifyEd25519(signatureBytes, message, device.publicKey)) {
+    throw new DmMailboxError(
+      400,
+      'BAD_SIGNATURE',
+      'History grant signature does not verify'
+    );
+  }
+  return {
+    id: grant.id,
+    accountId: device.accountId,
+    senderDeviceId: device.deviceId,
+    targetDeviceId: target,
+    token,
+    expiresAt: new Date(grant.exp).toISOString(),
+    messageId: grant.messageId,
+    kemCiphertext,
+    wrappedKey,
+    wrapNonce,
+    signature,
+    signatureDomain: DM_V1_HISTORY_GRANT_DOMAIN,
+    createdAt: new Date(nowMs).toISOString(),
+    ackedAt: null,
+  };
+}
+
+function requireToken(value: unknown): string {
+  if (typeof value !== 'string' || !TOKEN_RE.test(value)) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant token is invalid'
+    );
+  }
+  return value;
+}
+
+function requireText(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !base64ToBytes(value)) {
+    throw new DmMailboxError(400, 'MALFORMED', `${label} must be base64`);
+  }
+  return value;
+}
+
+function objectBody(body: unknown): Record<string, unknown> {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new DmMailboxError(400, 'MALFORMED', 'JSON body is required');
+  }
+  return body as Record<string, unknown>;
+}

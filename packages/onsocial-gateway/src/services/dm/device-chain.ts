@@ -2,7 +2,9 @@
 // The record and its FullAccess key are read from a public NEAR RPC.
 
 import {
+  DM_BACKUP_DEVICE_ID,
   DmRegistrationError,
+  base64ToBytes,
   defaultDmRpcUrls,
   dmCoreContractId,
   loadVerifiedDmDevice,
@@ -10,7 +12,9 @@ import {
 import { config } from '../../config/index.js';
 import { DmMailboxError } from './errors.js';
 
-export type DmDeviceVerdict = { ok: true } | { ok: false; reason: string };
+export type DmDeviceVerdict =
+  | { ok: true; ed25519?: string; role?: 'backup' }
+  | { ok: false; reason: string };
 
 export type DmDeviceChainVerifier = (input: {
   accountId: string;
@@ -45,6 +49,32 @@ export function __setDmDeviceCacheLimitForTests(limit: number): void {
 export function __setDmDeviceLookupLimitForTests(limit: number): void {
   lookupLimit = limit;
   lookupBuckets.clear();
+}
+
+/** Fetch-only auth material for `dm_device/backup`. The key is sig_B. */
+export async function requireBackupSigningKey(
+  accountId: string,
+  clientIp?: string
+): Promise<Uint8Array> {
+  await requireOnChainDmDevice(accountId, DM_BACKUP_DEVICE_ID, clientIp);
+  const hit = readCache(`${accountId}\n${DM_BACKUP_DEVICE_ID}`);
+  const verdict = hit?.verdict;
+  if (!verdict?.ok || verdict.role !== 'backup' || !verdict.ed25519) {
+    throw new DmMailboxError(
+      401,
+      'DEVICE_NOT_REGISTERED',
+      'Backup device is not registered'
+    );
+  }
+  const key = base64ToBytes(verdict.ed25519);
+  if (!key || key.length !== 32) {
+    throw new DmMailboxError(
+      401,
+      'DEVICE_NOT_REGISTERED',
+      'Backup device key is invalid'
+    );
+  }
+  return key;
 }
 
 export async function requireOnChainDmDevice(
@@ -136,7 +166,7 @@ async function lookup(
     if (injected) return await injected({ accountId, deviceId });
     const network = config.nearNetwork === 'mainnet' ? 'mainnet' : 'testnet';
     const configured = config.dmNearRpcUrls;
-    await loadVerifiedDmDevice({
+    const record = await loadVerifiedDmDevice({
       accountId,
       deviceId,
       network,
@@ -144,7 +174,11 @@ async function lookup(
       rpcUrls:
         configured.length > 0 ? configured : [...defaultDmRpcUrls(network)],
     });
-    return { ok: true };
+    return {
+      ok: true,
+      ed25519: record.ed25519,
+      ...(record.role === 'backup' ? { role: 'backup' as const } : {}),
+    };
   } catch (error) {
     if (error instanceof DmRegistrationError && error.code === 'RPC_FAILED') {
       throw new DmMailboxError(

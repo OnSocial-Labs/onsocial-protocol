@@ -40,7 +40,12 @@ import {
   messagesInThread,
   selectDmWrapTargets,
 } from '@/features/messages/dm-conversations';
+import { DmRestorePanel } from '@/features/messages/dm-backup-panel';
 import { readDmDevice } from '@/features/messages/dm-device-store';
+import {
+  readRestoredHistory,
+  type RestoredHistoryItem,
+} from '@/features/messages/dm-history-store';
 import {
   DM_REGISTER_DEVICE_COPY,
   dmMailboxFailure,
@@ -112,6 +117,8 @@ export function MessagesPanel({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [registerError, setRegisterError] = useState<string | null>(null);
+  const [chainDevices, setChainDevices] = useState<DmDeviceRecord[]>([]);
+  const [restored, setRestored] = useState<RestoredHistoryItem[]>([]);
   const loadId = useRef(0);
   const urlsRef = useRef<string[]>([]);
   const openedThread = useRef(false);
@@ -131,6 +138,8 @@ export function MessagesPanel({
     setCursor(null);
     setSendError(null);
     setRegisterError(null);
+    setChainDevices([]);
+    setRestored([]);
     setPhase(accountId ? 'loading' : 'ready');
     openedThread.current = false;
     for (const url of urlsRef.current) URL.revokeObjectURL(url);
@@ -181,13 +190,18 @@ export function MessagesPanel({
       const keys = await readDmDevice(accountId);
       if (loadId.current !== id) return;
       if (!keys) {
+        const registered = await client.dm.listDevices(accountId);
+        if (loadId.current !== id) return;
+        setChainDevices(registered);
         setDevice(null);
         setMessages([]);
         setOpened({});
+        setRestored([]);
         setCursor(null);
         setPhase('ready');
         return;
       }
+      setChainDevices([]);
       const registered = await client.dm.listDevices(accountId);
       if (loadId.current !== id) return;
       if (
@@ -196,6 +210,7 @@ export function MessagesPanel({
           registeredDeviceIds: registered.map((record) => record.device_id),
         })
       ) {
+        setChainDevices(registered);
         setDevice(null);
         setMessages([]);
         setOpened({});
@@ -211,6 +226,7 @@ export function MessagesPanel({
       setMessages(page.messages);
       setOpened(decrypted);
       setCursor(page.nextCursor);
+      setRestored(await readRestoredHistory(accountId, keys));
       setPhase('ready');
       void fillProfiles(client, page.messages, accountId, setProfiles);
     } catch (error) {
@@ -291,7 +307,15 @@ export function MessagesPanel({
     return () => {
       cancelled = true;
     };
-  }, [accountId, device, getDmClient, mediaFailed, mediaUrls, messages, opened]);
+  }, [
+    accountId,
+    device,
+    getDmClient,
+    mediaFailed,
+    mediaUrls,
+    messages,
+    opened,
+  ]);
 
   const openThread = (id: string) => {
     setThreadId(id);
@@ -471,15 +495,31 @@ export function MessagesPanel({
     threadId && accountId ? dmPeerAccountId(threadId, accountId) : null;
   const profile = peerId ? profiles[peerId] : undefined;
   const peerTitle = profile?.name?.trim() || peerId || 'Message';
-  const rows = inboxRows(messages, opened, accountId ?? '', profiles);
+  const rows = mergeInbox(
+    inboxRows(messages, opened, accountId ?? '', profiles),
+    restoredRows(restored, accountId ?? '', profiles)
+  );
   const threadRows = threadId
-    ? threadItems(
-        messagesInThread(messages, threadId),
-        opened,
-        accountId ?? '',
-        mediaUrls,
-        mediaFailed
-      )
+    ? [
+        ...threadItems(
+          messagesInThread(messages, threadId),
+          opened,
+          accountId ?? '',
+          mediaUrls,
+          mediaFailed
+        ),
+        ...restored
+          .filter((item) => item.conversationId === threadId)
+          .filter((item) => !messages.some((message) => message.id === item.id))
+          .map((item) => ({
+            id: item.id,
+            mine: item.senderAccountId === accountId,
+            text: item.text,
+            sealed: false,
+            at: item.createdAt,
+            media: [],
+          })),
+      ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
     : [];
 
   if (threadId && peerId) {
@@ -547,6 +587,18 @@ export function MessagesPanel({
             message="Messages didn't load."
             onRetry={() => void load()}
           />
+        ) : !device && chainDevices.length > 0 ? (
+          <DmRestorePanel
+            backup={
+              chainDevices.find(
+                (record) =>
+                  record.device_id === 'backup' || record.role === 'backup'
+              ) ?? null
+            }
+            freshPending={registering}
+            onStartFresh={() => void register()}
+            onRestored={() => void load()}
+          />
         ) : !device ? (
           <OsNoticeCard
             align="start"
@@ -606,6 +658,42 @@ function EmptyCopy({
       </div>
     </div>
   );
+}
+
+function mergeInbox(primary: DmInboxRow[], extra: DmInboxRow[]): DmInboxRow[] {
+  const seen = new Set(primary.map((row) => row.id));
+  return [...primary, ...extra.filter((row) => !seen.has(row.id))].sort(
+    (a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)
+  );
+}
+
+function restoredRows(
+  items: readonly RestoredHistoryItem[],
+  accountId: string,
+  profiles: Record<string, { name: string | null; avatar: string | null }>
+): DmInboxRow[] {
+  const latest = new Map<string, RestoredHistoryItem>();
+  for (const item of items) {
+    const current = latest.get(item.conversationId);
+    if (!current || item.createdAt > current.createdAt) {
+      latest.set(item.conversationId, item);
+    }
+  }
+  return [...latest.values()].flatMap((item) => {
+    const peer = dmPeerAccountId(item.conversationId, accountId);
+    if (!peer) return [];
+    const profile = profiles[peer];
+    return [
+      {
+        id: item.conversationId,
+        peerAccountId: peer,
+        title: profile?.name?.trim() || peer,
+        preview: item.text || 'Encrypted message',
+        at: item.createdAt,
+        avatarUrl: profile?.avatar ?? null,
+      },
+    ];
+  });
 }
 
 function inboxRows(

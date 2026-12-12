@@ -1,6 +1,10 @@
 import { Pool, type PoolClient } from 'pg';
+import { DM_BACKUP_DEVICE_ID } from '@onsocial/sdk';
 import { logger } from '../../logger.js';
 import { DmMailboxError } from './errors.js';
+
+/** Active-device envelopes purge 24h after every non-backup ack. */
+export const DM_ACK_PURGE_MS = 24 * 60 * 60 * 1000;
 
 export interface StoredMessage {
   id: string;
@@ -38,6 +42,32 @@ export interface MailboxEntry extends StoredMessage {
   wrap: StoredWrap;
 }
 
+export interface StoredBackupBlob {
+  accountId: string;
+  credentialId: string;
+  seq: number;
+  nonce: string;
+  ciphertext: string;
+  updatedAt: string;
+}
+
+export interface StoredHistoryGrant {
+  id: string;
+  accountId: string;
+  senderDeviceId: string;
+  targetDeviceId: string;
+  token: string | null;
+  expiresAt: string;
+  messageId: string;
+  kemCiphertext: string;
+  wrappedKey: string;
+  wrapNonce: string;
+  signature: string;
+  signatureDomain: string;
+  createdAt: string;
+  ackedAt: string | null;
+}
+
 export interface DmStore {
   insertMessage(
     message: StoredMessage,
@@ -57,6 +87,25 @@ export interface DmStore {
   insertAck(ack: StoredAck): Promise<'created' | 'replayed'>;
   insertMedia(media: StoredMedia): Promise<void>;
   getMedia(id: string): Promise<StoredMedia | null>;
+  purgeAckedEnvelopes(nowMs: number): Promise<number>;
+  getBackupBlob(accountId: string): Promise<StoredBackupBlob | null>;
+  putBackupBlob(blob: StoredBackupBlob): Promise<StoredBackupBlob>;
+  deleteBackupBlob(accountId: string): Promise<boolean>;
+  insertHistoryGrants(
+    grants: StoredHistoryGrant[]
+  ): Promise<StoredHistoryGrant[]>;
+  listHistoryGrants(input: {
+    accountId: string;
+    targetDeviceId: string;
+    token?: string;
+    nowMs: number;
+  }): Promise<StoredHistoryGrant[]>;
+  ackHistoryGrants(input: {
+    accountId: string;
+    targetDeviceId: string;
+    ids: string[];
+    ackedAt: string;
+  }): Promise<string[]>;
 }
 
 export interface StoredMedia {
@@ -69,6 +118,20 @@ export interface StoredMedia {
   nonce: string;
   objectKey: string;
   createdAt: string;
+}
+
+function sameGrant(a: StoredHistoryGrant, b: StoredHistoryGrant): boolean {
+  return (
+    a.accountId === b.accountId &&
+    a.senderDeviceId === b.senderDeviceId &&
+    a.targetDeviceId === b.targetDeviceId &&
+    a.token === b.token &&
+    a.messageId === b.messageId &&
+    a.kemCiphertext === b.kemCiphertext &&
+    a.wrappedKey === b.wrappedKey &&
+    a.wrapNonce === b.wrapNonce &&
+    a.signature === b.signature
+  );
 }
 
 function sameMessage(a: StoredMessage, b: StoredMessage): boolean {
@@ -98,6 +161,8 @@ class MemoryDmStore implements DmStore {
   private wraps = new Map<string, StoredWrap[]>();
   private acks = new Map<string, StoredAck>();
   private media = new Map<string, StoredMedia>();
+  private blobs = new Map<string, StoredBackupBlob>();
+  private grants = new Map<string, StoredHistoryGrant>();
 
   async insertMessage(
     message: StoredMessage,
@@ -178,6 +243,130 @@ class MemoryDmStore implements DmStore {
 
   async getMedia(id: string): Promise<StoredMedia | null> {
     return this.media.get(id) ?? null;
+  }
+
+  async purgeAckedEnvelopes(nowMs: number): Promise<number> {
+    const cutoff = nowMs - DM_ACK_PURGE_MS;
+    let removed = 0;
+    for (const message of [...this.messages.values()]) {
+      const wraps = this.wraps.get(message.id) ?? [];
+      if (
+        wraps.some((wrap) => wrap.recipientDeviceId === DM_BACKUP_DEVICE_ID)
+      ) {
+        continue;
+      }
+      const active = wraps.filter(
+        (wrap) => wrap.recipientDeviceId !== DM_BACKUP_DEVICE_ID
+      );
+      if (active.length === 0) continue;
+      const acks = [...this.acks.values()].filter(
+        (ack) =>
+          ack.messageId === message.id && ack.deviceId !== DM_BACKUP_DEVICE_ID
+      );
+      const allAcked = active.every((wrap) =>
+        acks.some(
+          (ack) =>
+            ack.accountId === wrap.recipientAccountId &&
+            ack.deviceId === wrap.recipientDeviceId
+        )
+      );
+      if (!allAcked) continue;
+      const latest = Math.max(...acks.map((ack) => Date.parse(ack.ackedAt)));
+      if (!Number.isFinite(latest) || latest > cutoff) continue;
+      this.messages.delete(message.id);
+      this.wraps.delete(message.id);
+      for (const key of [...this.acks.keys()]) {
+        if (key.startsWith(`${message.id}:`)) this.acks.delete(key);
+      }
+      removed += 1;
+    }
+    return removed;
+  }
+
+  async getBackupBlob(accountId: string): Promise<StoredBackupBlob | null> {
+    return this.blobs.get(accountId) ?? null;
+  }
+
+  async putBackupBlob(blob: StoredBackupBlob): Promise<StoredBackupBlob> {
+    const existing = this.blobs.get(blob.accountId);
+    const expected = existing ? existing.seq + 1 : 1;
+    if (blob.seq !== expected) {
+      throw new DmMailboxError(
+        409,
+        'BACKUP_SEQ',
+        'Backup blob sequence must increase by one'
+      );
+    }
+    this.blobs.set(blob.accountId, blob);
+    return blob;
+  }
+
+  async deleteBackupBlob(accountId: string): Promise<boolean> {
+    return this.blobs.delete(accountId);
+  }
+
+  async insertHistoryGrants(
+    grants: StoredHistoryGrant[]
+  ): Promise<StoredHistoryGrant[]> {
+    const saved: StoredHistoryGrant[] = [];
+    for (const grant of grants) {
+      const existing = this.grants.get(grant.id);
+      if (existing) {
+        if (!sameGrant(existing, grant)) {
+          throw new DmMailboxError(
+            409,
+            'DUPLICATE',
+            'History grant id already exists'
+          );
+        }
+        saved.push(existing);
+        continue;
+      }
+      this.grants.set(grant.id, grant);
+      saved.push(grant);
+    }
+    return saved;
+  }
+
+  async listHistoryGrants(input: {
+    accountId: string;
+    targetDeviceId: string;
+    token?: string;
+    nowMs: number;
+  }): Promise<StoredHistoryGrant[]> {
+    return [...this.grants.values()].filter((grant) => {
+      if (grant.accountId !== input.accountId) return false;
+      if (grant.targetDeviceId !== input.targetDeviceId) return false;
+      if (grant.ackedAt) return false;
+      if (Date.parse(grant.expiresAt) <= input.nowMs) return false;
+      if (input.token !== undefined && grant.token !== input.token)
+        return false;
+      return true;
+    });
+  }
+
+  async ackHistoryGrants(input: {
+    accountId: string;
+    targetDeviceId: string;
+    ids: string[];
+    ackedAt: string;
+  }): Promise<string[]> {
+    const acked: string[] = [];
+    for (const id of input.ids) {
+      const grant = this.grants.get(id);
+      if (!grant) continue;
+      if (
+        grant.accountId !== input.accountId ||
+        grant.targetDeviceId !== input.targetDeviceId
+      ) {
+        continue;
+      }
+      if (!grant.ackedAt) {
+        this.grants.set(id, { ...grant, ackedAt: input.ackedAt });
+      }
+      acked.push(id);
+    }
+    return acked;
   }
 }
 
@@ -382,6 +571,203 @@ class PostgresDmStore implements DmStore {
     const row = result.rows[0] as Record<string, unknown> | undefined;
     return row ? mediaFromRow(row) : null;
   }
+
+  async purgeAckedEnvelopes(nowMs: number): Promise<number> {
+    const cutoff = new Date(nowMs - DM_ACK_PURGE_MS).toISOString();
+    const result = await this.pool.query(
+      `DELETE FROM dm_v1.dm_messages AS m
+       WHERE NOT EXISTS (
+         SELECT 1 FROM dm_v1.dm_wraps b
+         WHERE b.message_id = m.id
+           AND b.recipient_device_id = $2
+       )
+       AND EXISTS (
+         SELECT 1 FROM dm_v1.dm_wraps w
+         WHERE w.message_id = m.id
+           AND w.recipient_device_id <> $2
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM dm_v1.dm_wraps w
+         WHERE w.message_id = m.id
+           AND w.recipient_device_id <> $2
+           AND NOT EXISTS (
+             SELECT 1 FROM dm_v1.dm_device_acks a
+             WHERE a.message_id = w.message_id
+               AND a.account_id = w.recipient_account_id
+               AND a.device_id = w.recipient_device_id
+           )
+       )
+       AND (
+         SELECT MAX(a.acked_at) FROM dm_v1.dm_device_acks a
+         WHERE a.message_id = m.id
+           AND a.device_id <> $2
+       ) <= $1::timestamptz`,
+      [cutoff, DM_BACKUP_DEVICE_ID]
+    );
+    return result.rowCount ?? 0;
+  }
+
+  async getBackupBlob(accountId: string): Promise<StoredBackupBlob | null> {
+    const result = await this.pool.query(
+      `SELECT * FROM dm_v1.dm_backup_blobs WHERE account_id = $1`,
+      [accountId]
+    );
+    const row = result.rows[0] as Record<string, unknown> | undefined;
+    return row ? blobFromRow(row) : null;
+  }
+
+  async putBackupBlob(blob: StoredBackupBlob): Promise<StoredBackupBlob> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const existing = await client.query(
+        `SELECT seq FROM dm_v1.dm_backup_blobs WHERE account_id = $1 FOR UPDATE`,
+        [blob.accountId]
+      );
+      const current = existing.rows[0] as { seq?: number } | undefined;
+      const expected = current ? Number(current.seq) + 1 : 1;
+      if (blob.seq !== expected) {
+        throw new DmMailboxError(
+          409,
+          'BACKUP_SEQ',
+          'Backup blob sequence must increase by one'
+        );
+      }
+      await client.query(
+        `INSERT INTO dm_v1.dm_backup_blobs (
+           account_id, credential_id, seq, nonce, ciphertext, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (account_id) DO UPDATE SET
+           credential_id = EXCLUDED.credential_id,
+           seq = EXCLUDED.seq,
+           nonce = EXCLUDED.nonce,
+           ciphertext = EXCLUDED.ciphertext,
+           updated_at = EXCLUDED.updated_at`,
+        [
+          blob.accountId,
+          blob.credentialId,
+          blob.seq,
+          blob.nonce,
+          blob.ciphertext,
+          blob.updatedAt,
+        ]
+      );
+      await client.query('COMMIT');
+      return blob;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async deleteBackupBlob(accountId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `DELETE FROM dm_v1.dm_backup_blobs WHERE account_id = $1`,
+      [accountId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async insertHistoryGrants(
+    grants: StoredHistoryGrant[]
+  ): Promise<StoredHistoryGrant[]> {
+    const saved: StoredHistoryGrant[] = [];
+    for (const grant of grants) {
+      const existing = await this.pool.query(
+        `SELECT * FROM dm_v1.dm_history_grants WHERE id = $1`,
+        [grant.id]
+      );
+      const row = existing.rows[0] as Record<string, unknown> | undefined;
+      if (row) {
+        const stored = grantFromRow(row);
+        if (!sameGrant(stored, grant)) {
+          throw new DmMailboxError(
+            409,
+            'DUPLICATE',
+            'History grant id already exists'
+          );
+        }
+        saved.push(stored);
+        continue;
+      }
+      await this.pool.query(
+        `INSERT INTO dm_v1.dm_history_grants (
+           id, account_id, sender_device_id, target_device_id, token,
+           expires_at, message_id, kem_ciphertext, wrapped_key, wrap_nonce,
+           signature, signature_domain, created_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [
+          grant.id,
+          grant.accountId,
+          grant.senderDeviceId,
+          grant.targetDeviceId,
+          grant.token,
+          grant.expiresAt,
+          grant.messageId,
+          grant.kemCiphertext,
+          grant.wrappedKey,
+          grant.wrapNonce,
+          grant.signature,
+          grant.signatureDomain,
+          grant.createdAt,
+        ]
+      );
+      saved.push(grant);
+    }
+    return saved;
+  }
+
+  async listHistoryGrants(input: {
+    accountId: string;
+    targetDeviceId: string;
+    token?: string;
+    nowMs: number;
+  }): Promise<StoredHistoryGrant[]> {
+    const params: unknown[] = [
+      input.accountId,
+      input.targetDeviceId,
+      new Date(input.nowMs).toISOString(),
+    ];
+    let tokenSql = '';
+    if (input.token !== undefined) {
+      params.push(input.token);
+      tokenSql = `AND token IS NOT DISTINCT FROM $${params.length}`;
+    }
+    const result = await this.pool.query(
+      `SELECT * FROM dm_v1.dm_history_grants
+       WHERE account_id = $1
+         AND target_device_id = $2
+         AND acked_at IS NULL
+         AND expires_at > $3::timestamptz
+         ${tokenSql}
+       ORDER BY created_at ASC, id ASC`,
+      params
+    );
+    return result.rows.map((row) =>
+      grantFromRow(row as Record<string, unknown>)
+    );
+  }
+
+  async ackHistoryGrants(input: {
+    accountId: string;
+    targetDeviceId: string;
+    ids: string[];
+    ackedAt: string;
+  }): Promise<string[]> {
+    if (input.ids.length === 0) return [];
+    const result = await this.pool.query(
+      `UPDATE dm_v1.dm_history_grants
+       SET acked_at = COALESCE(acked_at, $4::timestamptz)
+       WHERE account_id = $1
+         AND target_device_id = $2
+         AND id = ANY($3::text[])
+       RETURNING id`,
+      [input.accountId, input.targetDeviceId, input.ids, input.ackedAt]
+    );
+    return result.rows.map((row) => String((row as { id: string }).id));
+  }
 }
 
 async function insertWrap(client: PoolClient, wrap: StoredWrap): Promise<void> {
@@ -427,6 +813,36 @@ function mediaFromRow(row: Record<string, unknown>): StoredMedia {
     nonce: String(row.nonce),
     objectKey: String(row.object_key),
     createdAt: iso(row.created_at),
+  };
+}
+
+function blobFromRow(row: Record<string, unknown>): StoredBackupBlob {
+  return {
+    accountId: String(row.account_id),
+    credentialId: String(row.credential_id),
+    seq: Number(row.seq),
+    nonce: String(row.nonce),
+    ciphertext: String(row.ciphertext),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+function grantFromRow(row: Record<string, unknown>): StoredHistoryGrant {
+  return {
+    id: String(row.id),
+    accountId: String(row.account_id),
+    senderDeviceId: String(row.sender_device_id),
+    targetDeviceId: String(row.target_device_id),
+    token: row.token == null ? null : String(row.token),
+    expiresAt: iso(row.expires_at),
+    messageId: String(row.message_id),
+    kemCiphertext: String(row.kem_ciphertext),
+    wrappedKey: String(row.wrapped_key),
+    wrapNonce: String(row.wrap_nonce),
+    signature: String(row.signature),
+    signatureDomain: String(row.signature_domain),
+    createdAt: iso(row.created_at),
+    ackedAt: row.acked_at == null ? null : iso(row.acked_at),
   };
 }
 

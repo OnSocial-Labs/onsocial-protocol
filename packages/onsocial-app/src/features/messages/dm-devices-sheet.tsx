@@ -22,6 +22,8 @@ import {
   dmRevokeConfirmBody,
   isDmGatewayAuthError,
 } from '@/features/messages/dm-device-gate';
+import { DmBackupSection } from '@/features/messages/dm-backup-views';
+import { DmDeviceBackupSteps } from '@/features/messages/dm-backup-panel';
 import { SHEET_Z } from '@/lib/sheet-z';
 import './messages.css';
 
@@ -43,6 +45,11 @@ export function DmDevicesBody({
   onAskRevoke,
   onCancelRevoke,
   onConfirmRevoke,
+  backupConfigured,
+  onSetupBackup,
+  onShowWords,
+  onTransfer,
+  onReceive,
 }: {
   devices: DmDeviceRecord[];
   currentDeviceId: string | null;
@@ -56,6 +63,11 @@ export function DmDevicesBody({
   onAskRevoke: (device: DmDeviceRecord) => void;
   onCancelRevoke: () => void;
   onConfirmRevoke: () => void;
+  backupConfigured?: boolean;
+  onSetupBackup?: () => void;
+  onShowWords?: () => void;
+  onTransfer?: () => void;
+  onReceive?: () => void;
 }) {
   const registeredHere = devices.some(
     (device) => device.device_id === currentDeviceId
@@ -114,6 +126,19 @@ export function DmDevicesBody({
           })}
         </OsSurfaceRowList>
       )}
+      {registeredHere &&
+      onSetupBackup &&
+      onShowWords &&
+      onTransfer &&
+      onReceive ? (
+        <DmBackupSection
+          configured={backupConfigured === true}
+          onSetup={onSetupBackup}
+          onShowWords={onShowWords}
+          onTransfer={onTransfer}
+          onReceive={onReceive}
+        />
+      ) : null}
       {registeredHere ? null : (
         <>
           <p className="messages-register-note">{DM_REGISTER_DEVICE_COPY}</p>
@@ -145,12 +170,16 @@ export function DmDevicesSheet({
   const getDmClient = useDmGatewayClient();
   const { registerThisDevice, revokeDevice } = useDmDevice();
   const [devices, setDevices] = useState<DmDeviceRecord[]>([]);
+  const [backupConfigured, setBackupConfigured] = useState(false);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [registering, setRegistering] = useState(false);
   const [revoking, setRevoking] = useState<DmDeviceRecord | null>(null);
   const [revokePending, setRevokePending] = useState(false);
+  const [backupStep, setBackupStep] = useState<
+    'setup' | 'words' | 'transfer' | 'receive' | null
+  >(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -162,7 +191,16 @@ export function DmDevicesSheet({
         readDmDevice(accountId),
       ]);
       setCurrentDeviceId(local?.id ?? null);
-      setDevices(listed);
+      setBackupConfigured(
+        listed.some(
+          (device) => device.device_id === 'backup' || device.role === 'backup'
+        )
+      );
+      setDevices(
+        listed.filter(
+          (device) => device.device_id !== 'backup' && device.role !== 'backup'
+        )
+      );
     } catch (error) {
       setError(
         isDmGatewayAuthError(error)
@@ -232,20 +270,41 @@ export function DmDevicesSheet({
       panelClassName="messages-devices-sheet"
       chrome="plain"
     >
-      <DmDevicesBody
-        devices={devices}
-        currentDeviceId={currentDeviceId}
-        loading={loading && devices.length === 0}
-        error={error}
-        registering={registering}
-        revokePending={revokePending}
-        revoking={revoking}
-        onRetry={() => void load()}
-        onRegister={() => void register()}
-        onAskRevoke={setRevoking}
-        onCancelRevoke={() => setRevoking(null)}
-        onConfirmRevoke={() => void confirmRevoke()}
-      />
+      {backupStep ? (
+        <DmDeviceBackupSteps
+          mode={backupStep}
+          onBack={() => setBackupStep(null)}
+          onChanged={() => void load()}
+        />
+      ) : (
+        <DmDevicesBody
+          devices={devices}
+          currentDeviceId={currentDeviceId}
+          loading={loading && devices.length === 0}
+          error={error}
+          registering={registering}
+          revokePending={revokePending}
+          revoking={revoking}
+          backupConfigured={backupConfigured}
+          onRetry={() => void load()}
+          onRegister={() => void register()}
+          onAskRevoke={setRevoking}
+          onCancelRevoke={() => setRevoking(null)}
+          onConfirmRevoke={() => void confirmRevoke()}
+          onSetupBackup={
+            currentDeviceId ? () => setBackupStep('setup') : undefined
+          }
+          onShowWords={
+            currentDeviceId ? () => setBackupStep('words') : undefined
+          }
+          onTransfer={
+            currentDeviceId ? () => setBackupStep('transfer') : undefined
+          }
+          onReceive={
+            currentDeviceId ? () => setBackupStep('receive') : undefined
+          }
+        />
+      )}
     </OsHugSheet>
   );
 }

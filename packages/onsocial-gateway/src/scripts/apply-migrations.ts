@@ -40,6 +40,7 @@ const TABLES_BY_MIGRATION: Record<string, string[]> = {
     'dm_v1.dm_device_acks',
     'dm_v1.dm_media',
   ],
+  '024_dm_v1_backup.sql': ['dm_v1.dm_backup_blobs', 'dm_v1.dm_history_grants'],
 };
 
 function requireDatabaseUrl(): string {

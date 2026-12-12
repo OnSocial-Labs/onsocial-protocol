@@ -18,7 +18,18 @@ import {
   publicMedia,
   uploadDmMedia,
 } from '../services/dm/media.js';
-import { requireOnChainDmDevice } from '../services/dm/device-chain.js';
+import {
+  requireBackupSigningKey,
+  requireOnChainDmDevice,
+} from '../services/dm/device-chain.js';
+import {
+  ackHistoryGrants,
+  listHistoryGrants,
+  postHistoryGrants,
+  readBackupBlob,
+  removeBackupBlob,
+  writeBackupBlob,
+} from '../services/dm/backup.js';
 import {
   ackDmMessage,
   authenticateDmDevice,
@@ -42,6 +53,11 @@ function header(req: Request, name: string): string | undefined {
 
 async function deviceFrom(req: Request) {
   const method = req.method.toUpperCase();
+  const deviceId = header(req, DM_DEVICE_ID_HEADER)?.toLowerCase();
+  const backupPublicKey =
+    deviceId === 'backup'
+      ? await requireBackupSigningKey(req.auth?.accountId ?? '', req.ip)
+      : undefined;
   const device = authenticateDmDevice({
     accountId: req.auth?.accountId ?? '',
     deviceId: header(req, DM_DEVICE_ID_HEADER),
@@ -49,9 +65,15 @@ async function deviceFrom(req: Request) {
     timestamp: header(req, DM_DEVICE_TS_HEADER),
     method,
     path: req.originalUrl,
-    body: method === 'GET' || method === 'HEAD' ? undefined : req.body,
+    body:
+      method === 'GET' || method === 'HEAD' || method === 'DELETE'
+        ? undefined
+        : req.body,
+    backupPublicKey,
   });
-  await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
+  if (device.deviceId !== 'backup') {
+    await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
+  }
   return device;
 }
 
@@ -194,6 +216,72 @@ dmV1Router.get('/dm/v1/media/:mediaId', async (req: Request, res: Response) => {
     fail(req, res, error, 'Failed to download media');
   }
 });
+
+dmV1Router.get('/dm/v1/backup', async (req: Request, res: Response) => {
+  try {
+    const accountId = req.auth?.accountId ?? '';
+    const blob = accountId ? await readBackupBlob(accountId) : null;
+    res.json({ blob });
+  } catch (error) {
+    fail(req, res, error, 'Failed to read backup');
+  }
+});
+
+dmV1Router.post('/dm/v1/backup', async (req: Request, res: Response) => {
+  try {
+    const device = await deviceFrom(req);
+    const blob = await writeBackupBlob(device, req.body);
+    res.status(200).json({ blob });
+  } catch (error) {
+    fail(req, res, error, 'Failed to save backup');
+  }
+});
+
+dmV1Router.delete('/dm/v1/backup', async (req: Request, res: Response) => {
+  try {
+    const device = await deviceFrom(req);
+    await removeBackupBlob(device);
+    res.status(204).end();
+  } catch (error) {
+    fail(req, res, error, 'Failed to delete backup');
+  }
+});
+
+dmV1Router.post(
+  '/dm/v1/history-grants',
+  async (req: Request, res: Response) => {
+    try {
+      const device = await deviceFrom(req);
+      const grants = await postHistoryGrants(device, req.body);
+      res.status(201).json({ grants });
+    } catch (error) {
+      fail(req, res, error, 'Failed to store history grant');
+    }
+  }
+);
+
+dmV1Router.get('/dm/v1/history-grants', async (req: Request, res: Response) => {
+  try {
+    const device = await deviceFrom(req);
+    const grants = await listHistoryGrants(device, req.query.t);
+    res.json({ grants });
+  } catch (error) {
+    fail(req, res, error, 'Failed to list history grants');
+  }
+});
+
+dmV1Router.post(
+  '/dm/v1/history-grants/ack',
+  async (req: Request, res: Response) => {
+    try {
+      const device = await deviceFrom(req);
+      const acked = await ackHistoryGrants(device, req.body);
+      res.json({ acked });
+    } catch (error) {
+      fail(req, res, error, 'Failed to ack history grant');
+    }
+  }
+);
 
 dmV1Router.post('/dm/v1/acks', async (req: Request, res: Response) => {
   try {

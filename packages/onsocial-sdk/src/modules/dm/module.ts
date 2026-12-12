@@ -30,6 +30,7 @@ import {
 import { signEd25519 } from './crypto.js';
 import type { DmDeviceKeys } from './crypto.js';
 import {
+  DM_BACKUP_DEVICE_ID,
   DM_DEVICE_ID_HEADER,
   DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
   DM_DEVICE_SIG_HEADER,
@@ -38,6 +39,7 @@ import {
   DM_MEDIA_SHA_HEADER,
   DM_MEDIA_TYPE_HEADER,
   DM_V1_ACK_DOMAIN,
+  DM_V1_HISTORY_GRANT_DOMAIN,
   DM_V1_PAGE_DEFAULT,
   NEP413_NONCE_BYTES,
   bytesToHex,
@@ -52,13 +54,16 @@ import {
 import { DmRegistrationError } from './errors.js';
 import {
   allowanceBytesForDeviceRecord,
+  buildDmBackupDeviceRecord,
   buildDmDeviceRecord,
   chooseDeviceRegistrationPath,
   dmDeviceStorageBytes,
   fullAccessExecuteDelegateAvailable,
   type DmDeviceRecord,
+  type DmKdfParams,
   type DmRegistrationPath,
 } from './record.js';
+import type { DmHistoryGrant } from './backup.js';
 import {
   assertDmMediaContentType,
   dmMediaAuthBody,
@@ -102,6 +107,25 @@ export interface DmAcctSignature {
   signature: string;
   /** `ed25519:<base58>` wallet public key. */
   publicKey: string;
+}
+
+export interface RegisterBackupDeviceInput {
+  accountId: string;
+  device: DmDeviceKeys;
+  kdf?: DmKdfParams;
+  signAcct: (input: DmAcctSignerInput) => Promise<DmAcctSignature>;
+  allowanceBytes?: number;
+  storageQuote?: StorageQuote;
+  callbackUrl?: string;
+  walletSigner?: WalletBroadcastSigner;
+}
+
+export interface DmBackupBlobRecord {
+  credentialId: string;
+  seq: number;
+  nonce: string;
+  ciphertext: string;
+  updatedAt: string;
 }
 
 export interface RegisterDmDeviceInput {
@@ -319,6 +343,73 @@ export class DmModule {
       storageQuote: input.storageQuote,
       walletSigner: input.walletSigner,
       label: 'dm.registerDevice',
+    });
+    return { ...written, record };
+  }
+
+  /**
+   * Publish `dm_device/backup` through the same 1-yocto or wallet-paid
+   * `core.set` path as a normal device. The contract is unchanged.
+   */
+  async registerBackupDevice(
+    input: RegisterBackupDeviceInput
+  ): Promise<DmDeviceRegistrationResult> {
+    const accountId = input.accountId.trim().toLowerCase();
+    if (input.device.id !== DM_BACKUP_DEVICE_ID) {
+      throw new DmRegistrationError(
+        'Backup device id must be the literal backup id.',
+        'DEVICE_RECORD_INVALID'
+      );
+    }
+    const session = this.getSession();
+    if (session && session.accountId !== accountId) {
+      throw new DmRegistrationError(
+        'Device registration account must match the attached session.'
+      );
+    }
+    const nonce = randomNonce();
+    const contractId = resolveContractId(this.http.network, 'core');
+    const recipient = dmAcctRecipient(this.http.network, contractId);
+    const preview = canonicalAcctMessage({
+      accountId,
+      deviceId: DM_BACKUP_DEVICE_ID,
+      ed25519PublicKeyB64: bytesToBase64(input.device.ed25519PublicKey),
+      mlKemPublicKeyB64: bytesToBase64(input.device.mlKemPublicKey),
+      network: this.http.network,
+      contractId,
+    });
+    const acct = await input.signAcct({
+      message: preview,
+      recipient,
+      nonce,
+      ...(input.callbackUrl ? { callbackUrl: input.callbackUrl } : {}),
+    });
+    const record = buildDmBackupDeviceRecord({
+      accountId,
+      network: this.http.network,
+      contractId,
+      device: input.device,
+      kdf: input.kdf,
+      callbackUrl: input.callbackUrl,
+      acct: {
+        nonce,
+        publicKey: acct.publicKey,
+        signature: acct.signature,
+      },
+    });
+    const storageBytes = dmDeviceStorageBytes(accountId, record);
+    const action = buildCoreSetAction({
+      [dmDevicePath(DM_BACKUP_DEVICE_ID)]: record,
+    });
+    const written = await this.commitDeviceWrite({
+      accountId,
+      session,
+      action,
+      storageBytes,
+      allowanceBytes: input.allowanceBytes,
+      storageQuote: input.storageQuote,
+      walletSigner: input.walletSigner,
+      label: 'dm.registerBackupDevice',
     });
     return { ...written, record };
   }
@@ -661,6 +752,128 @@ export class DmModule {
       reader,
       senderEd25519PublicKey: await this.senderKey(message),
     });
+  }
+
+  async getBackupBlob(): Promise<DmBackupBlobRecord | null> {
+    const page = await this.http.get<{ blob: DmBackupBlobRecord | null }>(
+      '/developer/dm/v1/backup'
+    );
+    return page.blob;
+  }
+
+  async putBackupBlob(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    blob: {
+      credentialId: string;
+      seq: number;
+      nonce: string;
+      ciphertext: string;
+    };
+  }): Promise<DmBackupBlobRecord> {
+    const path = '/developer/dm/v1/backup';
+    const body = input.blob;
+    const saved = await this.http.post<{ blob: DmBackupBlobRecord }>(
+      path,
+      body,
+      dmDeviceAuthHeaders({
+        accountId: input.accountId,
+        device: input.device,
+        method: 'POST',
+        path,
+        body,
+      })
+    );
+    return saved.blob;
+  }
+
+  async deleteBackupBlob(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+  }): Promise<void> {
+    const path = '/developer/dm/v1/backup';
+    await this.http.request(
+      'DELETE',
+      path,
+      undefined,
+      false,
+      dmDeviceAuthHeaders({
+        accountId: input.accountId,
+        device: input.device,
+        method: 'DELETE',
+        path,
+      })
+    );
+  }
+
+  async postHistoryGrants(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    grants: DmHistoryGrant[];
+  }): Promise<{ grants: DmHistoryGrant[] }> {
+    for (const grant of input.grants) {
+      if (grant.signatureDomain !== DM_V1_HISTORY_GRANT_DOMAIN) {
+        throw new DmRegistrationError(
+          'History grant domain is not DM v1.',
+          'DOMAIN_MISMATCH'
+        );
+      }
+    }
+    const path = '/developer/dm/v1/history-grants';
+    const body = { grants: input.grants };
+    return this.http.post(
+      path,
+      body,
+      dmDeviceAuthHeaders({
+        accountId: input.accountId,
+        device: input.device,
+        method: 'POST',
+        path,
+        body,
+      })
+    );
+  }
+
+  async listHistoryGrants(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    token?: string;
+  }): Promise<{ grants: DmHistoryGrant[] }> {
+    const params = new URLSearchParams();
+    if (input.token) params.set('t', input.token);
+    const query = params.toString();
+    const path = query
+      ? `/developer/dm/v1/history-grants?${query}`
+      : '/developer/dm/v1/history-grants';
+    return this.http.get(
+      path,
+      dmDeviceAuthHeaders({
+        accountId: input.accountId,
+        device: input.device,
+        method: 'GET',
+        path,
+      })
+    );
+  }
+
+  async ackHistoryGrants(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    ids: string[];
+  }): Promise<{ acked: string[] }> {
+    const path = '/developer/dm/v1/history-grants/ack';
+    const body = { ids: input.ids };
+    return this.http.post(
+      path,
+      body,
+      dmDeviceAuthHeaders({
+        accountId: input.accountId,
+        device: input.device,
+        method: 'POST',
+        path,
+        body,
+      })
+    );
   }
 
   private async readAllowanceBytes(accountId: string): Promise<number> {
