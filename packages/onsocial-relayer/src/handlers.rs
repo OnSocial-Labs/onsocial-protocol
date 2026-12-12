@@ -356,9 +356,12 @@ pub async fn execute_delegate(
         }
     }
 
+    // `ml-dsa-65:` public keys stringify to ~2.7 KB. The cache key, the rate
+    // limit, and the warn lines keep a fixed SHA-256 fingerprint of that text.
     let sender_key = signed_delegate.delegate_action.public_key.to_string();
+    let sender_key_fp = crate::rate_limit::public_key_fingerprint(&sender_key);
     // The limit below is per relayer instance. Replicas do not share buckets.
-    let cache_key = format!("{inner_sender}:{sender_key}");
+    let cache_key = crate::rate_limit::access_key_cache_key(inner_sender.as_str(), &sender_key);
     let key_on_sender = if let Some(cached) = state.delegate_access_keys.get(&cache_key) {
         cached
     } else {
@@ -393,7 +396,7 @@ pub async fn execute_delegate(
         warn!(
             req_id = %req_id,
             sender = %inner_sender,
-            key = %sender_key,
+            key = %sender_key_fp,
             "delegate public key is not on the sender"
         );
         return (
@@ -412,7 +415,7 @@ pub async fn execute_delegate(
         warn!(
             req_id = %req_id,
             sender = %inner_sender,
-            key = %sender_key,
+            key = %sender_key_fp,
             ?reason,
             "delegate rate limit"
         );
@@ -1870,5 +1873,178 @@ mod tests {
         assert_eq!(body.status.as_deref(), Some("pending"));
         assert_eq!(body.error, None);
         assert_eq!(tx_status_body(&outcome).status, "pending");
+    }
+
+    #[tokio::test]
+    async fn execute_delegate_accepts_ml_dsa_65_body_and_fingerprints_the_key() {
+        use crate::config::Config;
+        use crate::key_pool::{KeyPool, PoolConfig};
+        use crate::key_store::KeyStore;
+        use crate::rate_limit::{
+            access_key_cache_key, public_key_fingerprint, AccessKeyCache, DelegateRateLimit,
+            RateLimitReason, PUBLIC_KEY_FINGERPRINT_LEN,
+        };
+        use crate::rpc::RpcClient;
+        use crate::signer::RelayerSigner;
+        use near_crypto::InMemorySigner;
+        use near_primitives::action::delegate::SignedDelegateAction;
+        use near_primitives::borsh::{to_vec, BorshDeserialize};
+        use std::sync::atomic::{AtomicBool, AtomicU64};
+        use std::time::Instant;
+
+        let secret = SecretKey::from_seed(KeyType::MLDSA65, "handler-mldsa-delegate");
+        let public_key = secret.public_key();
+        let raw_key = public_key.to_string();
+        assert!(raw_key.starts_with("ml-dsa-65:"));
+        assert!(
+            raw_key.len() > 2_500,
+            "ml-dsa-65 public key string len {}",
+            raw_key.len()
+        );
+        let fingerprint = public_key_fingerprint(&raw_key);
+        assert_eq!(fingerprint.len(), PUBLIC_KEY_FINGERPRINT_LEN);
+        assert!(!fingerprint.contains("ml-dsa"));
+
+        let sender: AccountId = "alice.testnet".parse().unwrap();
+        let receiver: AccountId = "scarces.onsocial.testnet".parse().unwrap();
+        let inner = Action::FunctionCall(Box::new(FunctionCallAction {
+            method_name: "execute".to_string(),
+            args: b"{}".to_vec(),
+            gas: Gas::from_gas(30_000_000_000_000),
+            deposit: NearToken::from_yoctonear(1),
+        }));
+        let delegate = DelegateAction {
+            sender_id: sender.clone(),
+            receiver_id: receiver.clone(),
+            actions: vec![NonDelegateAction::try_from(inner).expect("function call")],
+            nonce: 1,
+            max_block_height: 100,
+            public_key,
+        };
+        let signer = InMemorySigner::from_secret_key(sender.clone(), secret);
+        let signature = signer.sign(delegate.get_nep461_hash().as_ref());
+        let signed = SignedDelegateAction {
+            delegate_action: delegate,
+            signature,
+        };
+        assert!(
+            signed.verify(),
+            "ML-DSA-65 SignedDelegateAction must verify"
+        );
+
+        let bytes = to_vec(&signed).expect("borsh");
+        assert!(
+            (5_200..8_192).contains(&bytes.len()),
+            "borsh SignedDelegateAction len {} (expected ~5.3 KB)",
+            bytes.len()
+        );
+        let encoded = B64.encode(&bytes);
+        assert!(
+            (7_000..12_000).contains(&encoded.len()),
+            "base64 len {} (expected ~7.1 KB)",
+            encoded.len()
+        );
+        let json_body =
+            serde_json::to_vec(&serde_json::json!({ "signed_delegate": encoded })).expect("json");
+        assert!(
+            json_body.len() > 7_000 && json_body.len() < crate::router::MAX_BODY_SIZE,
+            "json body {} must sit under the {} byte router cap",
+            json_body.len(),
+            crate::router::MAX_BODY_SIZE
+        );
+        let decoded = SignedDelegateAction::try_from_slice(&bytes).expect("round trip");
+        assert!(decoded.verify());
+
+        let cache_key = access_key_cache_key(sender.as_str(), &raw_key);
+        assert!(cache_key.ends_with(&fingerprint));
+        assert!(cache_key.len() < 200);
+        assert!(!cache_key.contains(&raw_key));
+
+        let cache = Arc::new(AccessKeyCache::new(std::time::Duration::from_secs(30), 8));
+        cache.insert(cache_key, false);
+        let limit = Arc::new(DelegateRateLimit::new(
+            1,
+            std::time::Duration::from_secs(60),
+        ));
+
+        let relayer_id: AccountId = "relayer.onsocial.testnet".parse().unwrap();
+        let relayer_signer = InMemorySigner::from_secret_key(
+            relayer_id.clone(),
+            SecretKey::from_seed(KeyType::ED25519, "handler-relayer-lane"),
+        );
+        let store_dir = std::env::temp_dir().join(format!(
+            "onsocial-relayer-mldsa-{}-{}",
+            std::process::id(),
+            Instant::now().elapsed().as_nanos()
+        ));
+        std::fs::create_dir_all(&store_dir).expect("temp dir");
+        let key_pool = Arc::new(KeyPool::new(
+            PoolConfig {
+                account_id: relayer_id.clone(),
+                admin_signer: RelayerSigner::Local {
+                    signer: relayer_signer.clone(),
+                },
+                store: KeyStore::new_plaintext(store_dir.join("keys.json")),
+            },
+            vec![(
+                RelayerSigner::Local {
+                    signer: relayer_signer,
+                },
+                1,
+            )],
+        ));
+
+        let config = Config {
+            core_contract_id: "core.onsocial.testnet".into(),
+            ..Config::default()
+        };
+        let state = Arc::new(AppState {
+            config,
+            rpc: RpcClient::new("http://127.0.0.1:9", "http://127.0.0.1:9"),
+            key_pool,
+            allowed_contracts: vec![receiver],
+            allowed_methods: vec!["execute".into()],
+            delegate_rate_limit: Arc::clone(&limit),
+            delegate_access_keys: Arc::clone(&cache),
+            start_time: Instant::now(),
+            request_count: AtomicU64::new(0),
+            ready: AtomicBool::new(true),
+        });
+
+        let request = axum::extract::Request::builder()
+            .method("POST")
+            .uri("/execute_delegate")
+            .header(axum::http::header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(json_body))
+            .expect("request");
+        let (status, Json(response)) = execute_delegate(
+            State(Arc::clone(&state)),
+            Query(ExecuteParams { wait: false }),
+            request,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "{}",
+            response.error.as_deref().unwrap_or("")
+        );
+        assert_eq!(
+            response.error.as_deref(),
+            Some("Delegate public key is not an access key on the sender"),
+            "the handler must hit the fingerprinted cache entry instead of rejecting the body"
+        );
+        assert_eq!(cache.max_stored_key_len(), PUBLIC_KEY_FINGERPRINT_LEN);
+        assert_eq!(limit.bucket_count(), 0);
+
+        assert!(limit.try_acquire(sender.as_str(), &raw_key).is_ok());
+        assert_eq!(
+            limit.try_acquire("bob.testnet", &raw_key),
+            Err(RateLimitReason::Key)
+        );
+        assert_eq!(
+            limit.max_stored_key_len(),
+            "key:".len() + PUBLIC_KEY_FINGERPRINT_LEN
+        );
     }
 }
