@@ -78,14 +78,16 @@ jobs:
           set +a
           dc() { docker compose --env-file .env.production "$@"; }
           DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
-          dc cp /tmp/backfill_scarces_allowlist.mjs gateway:/tmp/backfill_scarces_allowlist.mjs
+          # gateway service is read_only; mount the script into a one-shot run.
           echo "Running backfill DRY_RUN=${DRY_RUN:-0}"
-          dc exec -T \
+          dc run --rm --no-deps \
+            -v /tmp/backfill_scarces_allowlist.mjs:/tmp/backfill_scarces_allowlist.mjs:ro \
             -e DATABASE_URL="$DATABASE_URL" \
             -e DRY_RUN="${DRY_RUN:-0}" \
             -e NEAR_RPC_URL="${NEAR_RPC_URL:-https://test.rpc.fastnear.com}" \
             -e SCARCES_CONTRACT="${SCARCES_CONTRACT:-scarces.onsocial.testnet}" \
             -w /app/packages/onsocial-gateway \
+            --entrypoint node \
             gateway \
-            node /tmp/backfill_scarces_allowlist.mjs
+            /tmp/backfill_scarces_allowlist.mjs
           EOF
