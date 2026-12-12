@@ -475,6 +475,12 @@ describe('DM message contrast', () => {
       '.messages-backup input:focus-visible',
       'a.os-chrome-subject.messages-thread-subject:focus-visible',
       '.messages-media-download:focus-visible',
+      '.messages-bubble .messages-bubble-text a.os-hashtag:focus-visible',
+      '.messages-bubble .messages-bubble-text a.os-mention:focus-visible',
+      '.messages-bubble .messages-bubble-text a.os-ticker:focus-visible',
+      '.messages-bubble .messages-bubble-text a.os-link:focus-visible',
+      '.messages-send-retry:focus-visible',
+      '.messages-private-info:focus-visible',
     ]) {
       expect(selectors).toContain(name);
     }
@@ -535,5 +541,91 @@ describe('DM message contrast', () => {
       'var(--os-app-screen-nav-row-height'
     );
     expect(subject['min-width'] ?? '').toContain('var(--os-avatar-nav');
+  });
+
+  it('underlines rich chips in protocol green ink', () => {
+    for (const selector of [
+      '.messages-bubble .messages-bubble-text a.os-hashtag',
+      '.messages-bubble .messages-bubble-text a.os-mention',
+      '.messages-bubble .messages-bubble-text a.os-ticker',
+      '.messages-bubble .messages-bubble-text a.os-link',
+    ]) {
+      const paint = ruleDecls(selector);
+      expect(paint.color).toContain('var(--protocol-green-ink');
+      expect(paint.color).not.toContain('--signal-reputation');
+      expect(paint['text-decoration-line']).toBe('underline');
+      expect(paint['background-color']).toContain('var(--glass-surface-solid');
+    }
+  });
+
+  function surfaceOn(mode: Mode, under: Rgba): Rgba {
+    return opaque(THEME[mode].surface, under);
+  }
+
+  it('keeps chip ink at 4.5:1 on every mood bubble', () => {
+    const protocol = readFileSync(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        '../../../../onsocial-ui/protocol.css'
+      ),
+      'utf8'
+    );
+    const green = protocol.match(/--protocol-green:\s*(#[0-9a-f]{6})/i)?.[1];
+    const lightInk = protocol.match(
+      /--protocol-green-ink:\s*(#[0-9a-f]{6})/i
+    )?.[1];
+    if (!green || !lightInk) throw new Error('missing protocol green ink');
+    const ink = {
+      light: parseColor(lightInk),
+      dark: parseColor(green),
+    };
+    for (const preset of presets) {
+      for (const mode of ['light', 'dark'] as const) {
+        for (const kind of ['theirs', 'mine'] as const) {
+          const bubble = resolveBackground(
+            bubbleDecls(mode, kind).background,
+            mode,
+            preset.id
+          );
+          const background = surfaceOn(mode, bubble);
+          expect(
+            contrast(ink[mode], background),
+            `${preset.id} ${mode} ${kind} chip`
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it('gives the failed-send retry a 24px target and 4.5:1 ink', () => {
+    const retry = ruleDecls('.messages-send-retry');
+    expect(retry['min-width']).toBe('24px');
+    expect(retry['min-height']).toBe('24px');
+    expect(retry.color).toContain('var(--protocol-red-ink)');
+    expect(retry.background).toContain('var(--glass-surface-solid');
+    for (const preset of presets) {
+      for (const mode of ['light', 'dark'] as const) {
+        for (const kind of ['theirs', 'mine'] as const) {
+          const bubble = resolveBackground(
+            bubbleDecls(mode, kind).background,
+            mode,
+            preset.id
+          );
+          const background = surfaceOn(mode, bubble);
+          const color = textInk(retry.color, mode, background);
+          expect(color, `${preset.id} ${mode} ${kind} retry`).not.toBeNull();
+          expect(
+            contrast(color ?? background, background),
+            `${preset.id} ${mode} ${kind} retry`
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it('paints the unread pip with protocol green ink and no name', () => {
+    const pip = ruleDecls('.messages-unread-pip');
+    expect(pip.background).toContain('var(--protocol-green-ink');
+    expect(pip).not.toHaveProperty('aria-label');
   });
 });

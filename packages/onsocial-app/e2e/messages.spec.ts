@@ -211,6 +211,34 @@ function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
   );
 }
 
+async function stillThemes(page: Page, name: string) {
+  if (process.env.DM_STILLS !== '1') return;
+  const dir = process.env.DM_STILLS_DIR;
+  if (!dir) return;
+  const current = page.viewportSize();
+  for (const theme of ['dark', 'light'] as const) {
+    await page.evaluate((next) => {
+      document.documentElement.setAttribute('data-theme', next);
+      document.documentElement.style.colorScheme = next;
+    }, theme);
+    for (const width of [390, 1280] as const) {
+      await page.setViewportSize({
+        width,
+        height: width === 390 ? 844 : 900,
+      });
+      await page.screenshot({
+        path: `${dir}/${name}-${theme}-${width}.png`,
+        animations: 'disabled',
+      });
+    }
+  }
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    document.documentElement.style.colorScheme = 'dark';
+  });
+  if (current) await page.setViewportSize(current);
+}
+
 async function settle(page: Page) {
   await page.evaluate(async () => {
     await Promise.all(
@@ -789,5 +817,279 @@ test.describe('DM v1 messages and devices', () => {
     ).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Send' })).toBeDisabled();
     await still(page, 'compose-sheet-no-device');
+  });
+
+  test('searches people, shows unread, retries a failed send, and explains DM v1', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const conversationId = dmConversationId(ALICE, BOB);
+    const dave = 'dave.testnet';
+    const rich = 'see #gm @bob.testnet $SOCIAL https://onsocial.id/hello';
+    const sealed = sealDmMessage({
+      id: '55'.repeat(16),
+      sender: bob,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      recipientDevices: [
+        {
+          accountId: ALICE,
+          deviceId: alice.id,
+          ed25519PublicKey: alice.ed25519PublicKey,
+          mlKemPublicKey: alice.mlKemPublicKey,
+        },
+      ],
+      plaintext: rich,
+    });
+    const wrap = sealed.wraps.find(
+      (item) => item.recipientDeviceId === alice.id
+    );
+    if (!wrap) throw new Error('missing wrap');
+    let sendPosts = 0;
+
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, bob)],
+    });
+    await page.route('**/api/profile/support-balance**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ balanceYocto: '0' }),
+      });
+    });
+    await page.route('**/api/seasons/registry', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ seasons: [] }),
+      });
+    });
+    await page.route('**/api/onapi/data/boost-**', async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: '{}',
+      });
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      const body = route.request().postData() ?? '';
+      if (body.includes('profileDiscover')) {
+        const hit = body.toLowerCase().includes('dave');
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              profileDiscover: hit
+                ? [
+                    {
+                      accountId: dave,
+                      name: 'Dave',
+                      bio: null,
+                      avatar: null,
+                      banner: null,
+                      standingCount: 0,
+                      standingWithCount: 0,
+                      mutualStandingCount: 0,
+                      endorsementsReceivedCount: 0,
+                      endorsementsGivenCount: 0,
+                      firstProfileTimestamp: null,
+                      lastProfileBlock: 0,
+                      lastProfileTimestamp: 0,
+                      lastActivityBlock: 0,
+                    },
+                  ]
+                : [],
+            },
+          }),
+        });
+        return;
+      }
+      const named = body.includes(BOB);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            profileSearch: named
+              ? [
+                  {
+                    accountId: BOB,
+                    name: 'Ada Lovelace',
+                    avatar: null,
+                    bio: null,
+                  },
+                ]
+              : [],
+            profileKinds: [],
+          },
+        }),
+      });
+    });
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      const request = route.request();
+      if (
+        request.method() === 'POST' &&
+        request.url().includes('/developer/dm/v1/messages')
+      ) {
+        sendPosts += 1;
+        if (sendPosts === 1) {
+          await route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'send failed' }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            message: {
+              id: '66'.repeat(16),
+              createdAt: '2026-06-02T12:00:00.000Z',
+              conversationId,
+            },
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          messages: [
+            {
+              id: sealed.id,
+              conversationId,
+              senderAccountId: BOB,
+              recipientAccountId: ALICE,
+              senderDeviceId: bob.id,
+              createdAt: '2026-06-01T12:00:00.000Z',
+              ciphertext: sealed.ciphertext,
+              nonce: sealed.nonce,
+              signature: sealed.signature,
+              signatureDomain: sealed.signatureDomain,
+              wrapHashes: sealed.wrapHashes,
+              wrap,
+              acks: [],
+            },
+          ],
+          nextCursor: null,
+        }),
+      });
+    });
+
+    await gotoApp(page, '/messages');
+    await dismissNextDevOverlay(page);
+    const search = page.getByRole('textbox', {
+      name: 'Search messages and people',
+    });
+    await expect(search).toBeVisible();
+    const row = page.getByRole('button', { name: /Ada Lovelace/ });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('unread');
+    const pip = row.locator('.messages-unread-pip');
+    await expect(pip).toHaveAttribute('aria-hidden', 'true');
+    await expect(pip).not.toHaveAttribute('aria-label');
+    await search.fill('zzz');
+    await expect(page.getByText('No matches.')).toBeVisible();
+    await search.fill('dave');
+    const daveRow = page.getByRole('button', { name: /Dave/ });
+    await expect(daveRow).toBeVisible();
+    await expect(daveRow).toBeDisabled();
+    await expect(daveRow).toContainText('Not on messages yet');
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    await expect(row).toBeVisible();
+    await stillThemes(page, 'inbox-search-unread');
+
+    await row.click();
+    await expect(page).toHaveURL(/thread=/);
+    const hashtag = page.getByRole('link', { name: '#gm' });
+    await expect(hashtag).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: '@bob.testnet', exact: true })
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: '$SOCIAL' })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: /onsocial\.id/ })
+    ).toBeVisible();
+    const decoration = await hashtag.evaluate(
+      (element) => getComputedStyle(element).textDecorationLine
+    );
+    expect(decoration).toContain('underline');
+
+    await page
+      .getByRole('textbox', { name: 'Message', exact: true })
+      .fill('On my way.');
+    const send = page.getByRole('button', { name: 'Send', exact: true });
+    await expect(send).toBeEnabled();
+    await send.evaluate((button: HTMLButtonElement) => button.click());
+    const retry = page.getByRole('button', { name: "Couldn't send · Retry" });
+    await expect(retry).toBeVisible();
+    await expect(page.locator('.messages-bubble [role="alert"]')).toHaveCount(
+      1
+    );
+    const box = await retry.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(24);
+    expect(box!.height).toBeGreaterThanOrEqual(24);
+    expect(await retry.getAttribute('tabindex')).not.toBe('-1');
+    await stillThemes(page, 'thread-rich-retry');
+
+    const about = page.getByRole('button', { name: 'About private messages' });
+    await expect(about).toHaveAttribute('aria-haspopup', 'dialog');
+    await about.click();
+    const dialog = page.getByRole('dialog', { name: 'Private messages' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/passkey/i)).toBeVisible();
+    await expect(dialog.getByText(/12-word/)).toBeVisible();
+    await expect(dialog.getByText(/Register this device/)).toBeVisible();
+    await expect(dialog.getByText(/recovery code/i)).toHaveCount(0);
+    await expect(dialog.getByText(/\bunlock\b/i)).toHaveCount(0);
+    await stillThemes(page, 'private-info-drawer');
+    await dialog.getByRole('button', { name: 'Got it' }).click();
+    await expect(dialog).toBeHidden();
+
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    await expect(page.getByText('On my way.')).toBeVisible();
+    expect(sendPosts).toBe(2);
+
+    const unreadTimes = Array.from(
+      { length: 12 },
+      (_, index) => `2026-07-01T12:${String(index).padStart(2, '0')}:00.000Z`
+    );
+    await page.addInitScript(
+      ([account, times]) => {
+        localStorage.setItem(
+          `onsocial.dm.read-cursor.v1:${account}`,
+          JSON.stringify({
+            readAt: {},
+            peerAt: { 'alice.testnet::zoe.testnet': times },
+          })
+        );
+      },
+      [ALICE, unreadTimes] as const
+    );
+    await gotoApp(page, '/@alice.testnet');
+    await dismissNextDevOverlay(page);
+    const stored = await page.evaluate(() =>
+      localStorage.getItem('onsocial.dm.read-cursor.v1:alice.testnet')
+    );
+    expect(stored ?? 'missing cursor').toContain('zoe.testnet');
+    const messages = page.getByRole('button', {
+      name: 'Messages, 12 unread',
+    });
+    await expect(messages).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(messages).toContainText('9+');
+    await expect(messages).not.toContainText('12');
+    await stillThemes(page, 'portfolio-messages-badge');
   });
 });

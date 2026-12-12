@@ -9473,6 +9473,10 @@ a.os-surface-row,
     color: inherit;
   }
 
+  .portfolio-identity-gesture--payout .portfolio-payout-mark-amount--unread {
+    color: var(--protocol-green-ink, var(--protocol-green));
+  }
+
   .portfolio-support-collect-info-body {
     display: flex;
     flex-direction: column;

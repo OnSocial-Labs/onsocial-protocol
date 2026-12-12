@@ -37,6 +37,14 @@ import {
   type RestoredHistoryItem,
 } from '@/features/messages/dm-history-store';
 import {
+  markDmThreadRead,
+  peerMessageTimes,
+  publishDmPeerTimes,
+  threadIsUnread,
+  useDmReadCursor,
+  type DmPeerMessage,
+} from '@/features/messages/dm-read-cursor';
+import {
   DM_PEER_NEEDS_DEVICE,
   dmMailboxFailure,
   mailboxNeedsDeviceSetup,
@@ -62,9 +70,31 @@ import {
 } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
 import { portfolioPath } from '@/lib/overlay-routes';
+import {
+  DM_PEOPLE_SEARCH_DEBOUNCE_MS,
+  filterDmInboxRows,
+  MessagesInboxSearch,
+} from '@/features/messages/messages-inbox-search';
+import { MessagesPrivateInfoTrigger } from '@/features/messages/messages-private-info-drawer';
+import { emptyCopy } from '@/lib/empty-copy';
+import {
+  isProfileSearchQuery,
+  normalizeProfileSearchQuery,
+} from '@/lib/profile-account-search';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
 import './messages.css';
+
+interface OutgoingDm {
+  id: string;
+  threadId: string;
+  text: string;
+  file: File | null;
+  previewUrl: string | null;
+  contentType: string | null;
+  at: string;
+  status: 'pending' | 'failed';
+}
 
 type OpenedMessage = DmPlaintext | 'sealed';
 
@@ -118,9 +148,13 @@ export function MessagesPanel({
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [registering, setRegistering] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
   const [registerError, setRegisterError] = useState<string | null>(null);
+  const [outgoing, setOutgoing] = useState<OutgoingDm[]>([]);
+  const [inboxQuery, setInboxQuery] = useState('');
+  const [peopleResult, setPeopleResult] = useState<{
+    query: string;
+    rows: DmInboxRow[];
+  }>({ query: '', rows: [] });
   const [chainDevices, setChainDevices] = useState<DmDeviceRecord[]>([]);
   const [restored, setRestored] = useState<RestoredHistoryItem[]>([]);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
@@ -145,7 +179,9 @@ export function MessagesPanel({
     setProfiles({});
     setDevice(null);
     setCursor(null);
-    setSendError(null);
+    setOutgoing([]);
+    setInboxQuery('');
+    setPeopleResult({ query: '', rows: [] });
     setRegisterError(null);
     setChainDevices([]);
     setRestored([]);
@@ -337,7 +373,6 @@ export function MessagesPanel({
   const openThread = (id: string) => {
     setThreadId(id);
     setPeerQuery(null);
-    setSendError(null);
     setPeerReach('pending');
     const url = new URL(window.location.href);
     url.searchParams.delete('peer');
@@ -433,49 +468,66 @@ export function MessagesPanel({
       ? dmThreadIdFor(accountId, peerQuery)
       : null);
 
-  const send = async (input: { text: string; file: File | null }) => {
-    if (!accountId || !device || !activeThreadId) return;
-    const peer = dmPeerAccountId(activeThreadId, accountId);
-    if (!peer) return;
-    setSending(true);
-    setSendError(null);
+  const failOutgoing = (localId: string, generation: number) => {
+    if (loadId.current !== generation) return;
+    setOutgoing((current) =>
+      current.map((item) =>
+        item.id === localId ? { ...item, status: 'failed' as const } : item
+      )
+    );
+  };
+
+  const deliverOutgoing = async (item: OutgoingDm) => {
+    if (!accountId || !device) return;
+    const peer = dmPeerAccountId(item.threadId, accountId);
+    const generation = loadId.current;
+    const owner = accountId;
+    const keys = device;
+    if (!peer) {
+      failOutgoing(item.id, generation);
+      return;
+    }
     try {
       const { client } = await getDmClient(true);
+      if (loadId.current !== generation) return;
       const targets = await dmWrapPlan({
         client,
-        accountId,
-        device,
+        accountId: owner,
+        device: keys,
         peer,
       });
+      if (loadId.current !== generation) return;
       if ('error' in targets) {
-        setSendError(targets.error);
-        throw new Error(targets.error);
+        failOutgoing(item.id, generation);
+        return;
       }
-      const media = input.file
-        ? [await uploadDmAttachment(client, accountId, device, input.file)]
+      const media = item.file
+        ? [await uploadDmAttachment(client, owner, keys, item.file)]
         : [];
+      if (loadId.current !== generation) return;
       const sent = await client.dm.send({
-        senderAccountId: accountId,
-        device,
+        senderAccountId: owner,
+        device: keys,
         recipientAccountId: peer,
         recipientDevices: targets.recipients,
         copyDevices: targets.copies,
-        plaintext: encodeDmPlaintext({ text: input.text, media }),
+        plaintext: encodeDmPlaintext({ text: item.text, media }),
       });
+      if (loadId.current !== generation) return;
       const wrap =
         sent.envelope.wraps.find(
-          (item) => item.recipientDeviceId === device.id
+          (wrapItem) => wrapItem.recipientDeviceId === keys.id
         ) ?? sent.envelope.wraps[0];
       if (!wrap) {
-        setSendError("That message didn't send.");
-        throw new Error('Message has no wrap.');
+        failOutgoing(item.id, generation);
+        return;
       }
       const optimistic: DmMailboxMessage = {
         id: sent.message.id,
         conversationId: sent.message.conversationId,
-        senderAccountId: accountId,
+        senderAccountId: owner,
         recipientAccountId: peer,
-        senderDeviceId: device.id,
+        senderDeviceId: keys.id,
         createdAt: sent.message.createdAt,
         ciphertext: sent.envelope.ciphertext,
         nonce: sent.envelope.nonce,
@@ -488,30 +540,53 @@ export function MessagesPanel({
       setMessages((current) => [...current, optimistic]);
       setOpened((current) => ({
         ...current,
-        [optimistic.id]: { text: input.text, media },
+        [optimistic.id]: { text: item.text, media },
       }));
       const attached = media[0];
-      if (input.file && attached) {
-        rememberUrl(attached.id, URL.createObjectURL(input.file));
+      if (attached && item.previewUrl) {
+        setMediaUrls((current) =>
+          current[attached.id]
+            ? current
+            : { ...current, [attached.id]: item.previewUrl as string }
+        );
       }
+      setOutgoing((current) => current.filter((row) => row.id !== item.id));
     } catch (error) {
-      if (dmMailboxFailure(error) === 'auth') {
-        setPhase('auth');
-        throw error;
-      }
-      const message = error instanceof Error ? error.message : '';
-      if (
-        message === 'Attach a photo or video.' ||
-        message.startsWith('Photos and videos')
-      ) {
-        setSendError(message);
-      } else {
-        setSendError((current) => current ?? "That message didn't send.");
-      }
-      throw error;
-    } finally {
-      setSending(false);
+      if (loadId.current !== generation) return;
+      if (dmMailboxFailure(error) === 'auth') setPhase('auth');
+      failOutgoing(item.id, generation);
     }
+  };
+
+  const send = (input: { text: string; file: File | null }) => {
+    if (!accountId || !device || !activeThreadId) return;
+    const peer = dmPeerAccountId(activeThreadId, accountId);
+    if (!peer) return;
+    const previewUrl = input.file ? URL.createObjectURL(input.file) : null;
+    if (previewUrl) urlsRef.current.push(previewUrl);
+    const item: OutgoingDm = {
+      id: `local-${crypto.randomUUID()}`,
+      threadId: activeThreadId,
+      text: input.text,
+      file: input.file,
+      previewUrl,
+      contentType: input.file?.type ?? null,
+      at: new Date().toISOString(),
+      status: 'pending',
+    };
+    setOutgoing((current) => [...current, item]);
+    void deliverOutgoing(item);
+  };
+
+  const retryOutgoing = (id: string) => {
+    const item = outgoing.find((row) => row.id === id);
+    if (!item || item.status !== 'failed') return;
+    setOutgoing((current) =>
+      current.map((row) =>
+        row.id === id ? { ...row, status: 'pending' as const } : row
+      )
+    );
+    void deliverOutgoing({ ...item, status: 'pending' });
   };
 
   const peerId =
@@ -617,10 +692,46 @@ export function MessagesPanel({
     };
   }, [accountId, activeThreadId, device, getDmClient, inboxPeerKey]);
 
+  const readCursor = useDmReadCursor(accountId);
+  const historyPeers = useMemo(() => {
+    const fromMailbox: DmPeerMessage[] = messages.map((message) => ({
+      id: message.id,
+      conversationId: message.conversationId,
+      senderAccountId: message.senderAccountId,
+      createdAt: message.createdAt,
+    }));
+    const seen = new Set(fromMailbox.map((message) => message.id));
+    const fromRestored: DmPeerMessage[] = restored.flatMap((item) =>
+      seen.has(item.id)
+        ? []
+        : [
+            {
+              id: item.id,
+              conversationId: item.conversationId,
+              senderAccountId: item.senderAccountId,
+              createdAt: item.createdAt,
+            },
+          ]
+    );
+    return peerMessageTimes([...fromMailbox, ...fromRestored], accountId ?? '');
+  }, [accountId, messages, restored]);
+  const historyKey = historyPeers
+    ? Object.entries(historyPeers)
+        .map(([id, times]) => `${id}:${times.join(',')}`)
+        .join('|')
+    : '';
+
+  useEffect(() => {
+    if (!accountId || !device || phase !== 'ready') return;
+    publishDmPeerTimes(accountId, historyPeers);
+  }, [accountId, device, historyKey, historyPeers, phase]);
+
   const inboxRowsWithReach = rows.map((row) => ({
     ...row,
     notOnMessages: unreachablePeers[row.peerAccountId] === true,
+    unread: threadIsUnread(readCursor, row.id, historyPeers[row.id] ?? []),
   }));
+  const visibleInbox = filterDmInboxRows(inboxRowsWithReach, inboxQuery);
   const threadRows = activeThreadId
     ? [
         ...threadItems(
@@ -642,6 +753,27 @@ export function MessagesPanel({
             media: [],
             ...(item.senderUnverified ? { senderUnverified: true } : {}),
           })),
+        ...outgoing
+          .filter((item) => item.threadId === activeThreadId)
+          .map((item) => ({
+            id: item.id,
+            mine: true,
+            text: item.text,
+            sealed: false as const,
+            at: item.at,
+            media:
+              item.previewUrl && item.contentType
+                ? [
+                    {
+                      id: item.id,
+                      contentType: item.contentType,
+                      url: item.previewUrl,
+                      failed: false,
+                    },
+                  ]
+                : [],
+            sendState: item.status,
+          })),
       ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
     : [];
 
@@ -660,6 +792,118 @@ export function MessagesPanel({
   const showThread = !blocked && Boolean(activeThreadId && peerId);
   const peerMood = usePageOwnerMood(peerId, showThread);
   const threadMood = useMemo(() => peerThreadMoodProps(peerMood), [peerMood]);
+  const threadReadAt = activeThreadId
+    ? (readCursor.readAt[activeThreadId] ?? null)
+    : null;
+  const threadLatestAt = useMemo(() => {
+    if (!activeThreadId) return null;
+    const times = [
+      ...messages
+        .filter((message) => message.conversationId === activeThreadId)
+        .map((message) => message.createdAt),
+      ...restored
+        .filter((item) => item.conversationId === activeThreadId)
+        .map((item) => item.createdAt),
+    ];
+    return times.reduce<string | null>(
+      (max, at) => (max == null || at > max ? at : max),
+      null
+    );
+  }, [activeThreadId, messages, restored]);
+
+  useEffect(() => {
+    if (!showThread || !accountId || !activeThreadId || phase !== 'ready') {
+      return;
+    }
+    if (!threadLatestAt) {
+      if (!threadReadAt) {
+        markDmThreadRead(accountId, activeThreadId, new Date().toISOString());
+      }
+      return;
+    }
+    markDmThreadRead(accountId, activeThreadId, threadLatestAt);
+  }, [
+    accountId,
+    activeThreadId,
+    phase,
+    showThread,
+    threadLatestAt,
+    threadReadAt,
+  ]);
+
+  const peopleQuery = normalizeProfileSearchQuery(inboxQuery);
+  const peopleActive =
+    Boolean(accountId && device) &&
+    !activeThreadId &&
+    phase === 'ready' &&
+    isProfileSearchQuery(peopleQuery);
+  const peopleSettled = peopleResult.query === peopleQuery;
+  const peopleRows = peopleActive && peopleSettled ? peopleResult.rows : [];
+  const peopleLoading = peopleActive && !peopleSettled;
+
+  useEffect(() => {
+    if (!peopleActive || !accountId) return;
+    const query = peopleQuery;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const { client } = await getDmClient(false);
+          if (cancelled) return;
+          const found = await client.query.profiles.search({
+            query,
+            limit: 8,
+          });
+          if (cancelled) return;
+          const known = new Set(
+            inboxPeerKey
+              .split('\n')
+              .filter(Boolean)
+              .map((id) => id.toLowerCase())
+          );
+          const fresh = found.filter((row) => {
+            const id = row.accountId.trim().toLowerCase();
+            return (
+              Boolean(id) && !accountIdsEqual(id, accountId) && !known.has(id)
+            );
+          });
+          const next: DmInboxRow[] = [];
+          for (const row of fresh) {
+            let notOnMessages = false;
+            try {
+              const listed = await client.dm.listDevices(row.accountId);
+              notOnMessages = activeDmMessagingDevices(listed).length === 0;
+            } catch {
+              notOnMessages = false;
+            }
+            if (cancelled) return;
+            const name = row.name?.trim() ?? '';
+            next.push({
+              id: dmThreadIdFor(accountId, row.accountId),
+              peerAccountId: row.accountId.trim().toLowerCase(),
+              title: name || row.accountId,
+              preview: name ? row.accountId : '',
+              at: '',
+              avatarUrl: row.avatar ?? null,
+              notOnMessages,
+              nonStartable: notOnMessages,
+              hideTime: true,
+            });
+          }
+          if (cancelled) return;
+          setPeopleResult({ query, rows: next });
+        } catch (error) {
+          if (cancelled) return;
+          if (dmMailboxFailure(error) === 'auth') setPhase('auth');
+          setPeopleResult({ query, rows: [] });
+        }
+      })();
+    }, DM_PEOPLE_SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [accountId, device, getDmClient, inboxPeerKey, peopleActive, peopleQuery]);
 
   if (showThread && peerId) {
     return (
@@ -694,10 +938,11 @@ export function MessagesPanel({
             />
           </Link>
         }
+        actions={<MessagesPrivateInfoTrigger />}
         footer={
           <DmComposer
-            pending={sending}
-            error={sendError}
+            pending={false}
+            error={null}
             sendBlockedReason={
               peerReach === 'unreachable' ? DM_PEER_NEEDS_DEVICE : null
             }
@@ -710,7 +955,11 @@ export function MessagesPanel({
           {threadRows.length === 0 ? (
             <DmEmptyCopy primary="No messages yet." />
           ) : (
-            <DmThreadTimeline rows={threadRows} peerLabel={peerTitle} />
+            <DmThreadTimeline
+              rows={threadRows}
+              peerLabel={peerTitle}
+              onRetry={retryOutgoing}
+            />
           )}
         </OsAppChromePage>
       </OsAppScreen>
@@ -725,7 +974,17 @@ export function MessagesPanel({
       dockBack
       backFallbackHref={APP_HOME_PATH}
       leading={null}
-      heading={<p className="os-app-screen-title">Messages</p>}
+      heading={
+        blocked == null ? (
+          <MessagesInboxSearch
+            value={inboxQuery}
+            onValueChange={setInboxQuery}
+          />
+        ) : (
+          <p className="os-app-screen-title">Messages</p>
+        )
+      }
+      actions={blocked == null ? <MessagesPrivateInfoTrigger /> : undefined}
     >
       <OsAppChromePage className="messages-panel">
         {blocked === 'loading' ? (
@@ -771,34 +1030,73 @@ export function MessagesPanel({
             error={registerError}
             onRegister={() => void register()}
           />
-        ) : rows.length === 0 ? (
-          <>
-            {restoreNotice ? (
-              <p className="messages-backup-error" role="alert">
-                {restoreNotice}
-              </p>
-            ) : null}
-            <DmEmptyCopy primary="No messages yet." />
-          </>
-        ) : restoreNotice ? (
-          <>
-            <p className="messages-backup-error" role="alert">
-              {restoreNotice}
-            </p>
-            <DmInbox rows={inboxRowsWithReach} onOpen={openThread} />
-          </>
         ) : (
-          <>
-            <DmInbox rows={inboxRowsWithReach} onOpen={openThread} />
-            {cursor ? (
-              <OsLoadMore pending={loadingMore} onClick={() => void loadMore()}>
-                Load more
-              </OsLoadMore>
-            ) : null}
-          </>
+          <MessagesInboxResults
+            query={inboxQuery}
+            rows={visibleInbox}
+            people={peopleRows}
+            peopleLoading={peopleLoading}
+            restoreNotice={restoreNotice}
+            cursor={cursor}
+            loadingMore={loadingMore}
+            onOpen={openThread}
+            onLoadMore={() => void loadMore()}
+          />
         )}
       </OsAppChromePage>
     </OsAppScreen>
+  );
+}
+
+function MessagesInboxResults({
+  query,
+  rows,
+  people,
+  peopleLoading,
+  restoreNotice,
+  cursor,
+  loadingMore,
+  onOpen,
+  onLoadMore,
+}: {
+  query: string;
+  rows: DmInboxRow[];
+  people: DmInboxRow[];
+  peopleLoading: boolean;
+  restoreNotice: string | null;
+  cursor: string | null;
+  loadingMore: boolean;
+  onOpen: (id: string) => void;
+  onLoadMore: () => void;
+}) {
+  const filtering = query.trim().length > 0;
+  const showPeople = people.length > 0;
+  const empty = rows.length === 0 && !showPeople && !peopleLoading;
+  return (
+    <>
+      {restoreNotice ? (
+        <p className="messages-backup-error" role="alert">
+          {restoreNotice}
+        </p>
+      ) : null}
+      {peopleLoading ? (
+        <p role="status">{emptyCopy.lookingForMatches}</p>
+      ) : null}
+      {rows.length > 0 ? <DmInbox rows={rows} onOpen={onOpen} /> : null}
+      {showPeople ? (
+        <DmInbox rows={people} label="People" onOpen={onOpen} />
+      ) : null}
+      {empty ? (
+        <DmEmptyCopy
+          primary={filtering ? emptyCopy.noMatches : 'No messages yet.'}
+        />
+      ) : null}
+      {!filtering && cursor ? (
+        <OsLoadMore pending={loadingMore} onClick={onLoadMore}>
+          Load more
+        </OsLoadMore>
+      ) : null}
+    </>
   );
 }
 
