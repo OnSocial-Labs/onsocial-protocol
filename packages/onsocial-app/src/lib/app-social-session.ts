@@ -2,28 +2,43 @@ import type { NearConnector_ConnectOptions } from '@hot-labs/near-connect';
 import {
   FIRST_PARTY_METHOD_NAMES,
   generateEd25519Key,
+  generateMlDsa65Key,
   localStorageKeyStore,
   nearConnectAdapter,
   persistSessionFromKey,
   resolveContractId,
-  restoreEd25519Key,
   restoreSession,
+  restoreSessionKey,
   revokeSession,
   sessionId,
+  sessionKeyTypeFromPublicKey,
   type FunctionCallKeyLimits,
   type GeneratedSessionKey,
   type Session,
+  type SessionKeyType,
   type StoredSession,
 } from '@onsocial/sdk/advanced';
 import type { NearWalletBase } from '@hot-labs/near-connect';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
+import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { extractNearTransactionHashes } from '@/lib/app-near-rpc';
 import { FULL_SESSION_KEY_ALLOWANCE_YOCTO } from '@/lib/app-session-sponsor';
-import { viewFunctionCallAccessKey } from '@/lib/near-access-key';
 import {
+  listAccessKeyPublicKeys,
+  viewFunctionCallAccessKey,
+} from '@/lib/near-access-key';
+import {
+  readExplicitMlDsaWalletSupport,
+  readSignedAccountCurve,
+  walletCanAddAndDeleteMlDsaKey,
+} from '@/lib/account-key-posture';
+import {
+  accountMlDsaKeyRejected,
   accountPrefersWalletDirectSigning,
   clearWalletDirectSigning,
   isEd25519FunctionCallKeyRejected,
+  isMlDsaKeyRejected,
+  rememberMlDsaKeyRejected,
   rememberWalletDirectSigning,
 } from '@/lib/wallet-direct-signing';
 import {
@@ -123,7 +138,7 @@ export function appSessionConnectOptions(
 async function hydrateGeneratedSessionKey(
   stored: StoredPendingSessionKey
 ): Promise<GeneratedSessionKey> {
-  const restored = await restoreEd25519Key(
+  const restored = await restoreSessionKey(
     stored.secretSeedB64u,
     stored.publicKey
   );
@@ -184,20 +199,53 @@ export function clearStoredPendingSessionKey(accountId: string): void {
   }
 }
 
+async function preferredNewSessionKeyType(
+  accountId: string
+): Promise<SessionKeyType> {
+  if (accountMlDsaKeyRejected(accountId)) return 'ed25519';
+  let accessKeys: Awaited<ReturnType<typeof listAccessKeyPublicKeys>> = null;
+  try {
+    accessKeys = await listAccessKeyPublicKeys(accountId);
+  } catch {
+    accessKeys = null;
+  }
+  if (
+    walletCanAddAndDeleteMlDsaKey({
+      accessKeys: accessKeys ?? [],
+      signedCurve: readSignedAccountCurve(accountId),
+      explicitWalletSupport: readExplicitMlDsaWalletSupport(accountId),
+    })
+  ) {
+    return 'ml-dsa-65';
+  }
+  return 'ed25519';
+}
+
 /** Same pending key across resume attempts so AddKey can complete. */
 export async function loadOrCreatePendingSessionKey(
-  accountId: string
+  accountId: string,
+  keyType: SessionKeyType = 'ed25519'
 ): Promise<GeneratedSessionKey> {
   const stored = readStoredPendingSessionKey(accountId);
-  if (stored) {
+  const storedType = stored
+    ? sessionKeyTypeFromPublicKey(stored.publicKey)
+    : null;
+  const rejectedMlDsa =
+    storedType === 'ml-dsa-65' && accountMlDsaKeyRejected(accountId);
+  if (stored && !rejectedMlDsa) {
     try {
       return await hydrateGeneratedSessionKey(stored);
     } catch {
       clearStoredPendingSessionKey(accountId);
     }
+  } else if (rejectedMlDsa) {
+    clearStoredPendingSessionKey(accountId);
   }
 
-  const generated = await generateEd25519Key();
+  const generated =
+    keyType === 'ml-dsa-65'
+      ? await generateMlDsa65Key()
+      : await generateEd25519Key();
   writeStoredPendingSessionKey(accountId, generated);
   return generated;
 }
@@ -368,6 +416,11 @@ export async function revokeAppSocialSession(input: {
   if (!publicKey) {
     throw new Error('No OnSocial session key to remove.');
   }
+  if (publicKey.toLowerCase().startsWith('ml-dsa-65-hash:')) {
+    throw new Error(
+      'Cannot remove this session key: DeleteKey needs the full ml-dsa-65 public key.'
+    );
+  }
 
   const adapter = nearConnectAdapter(input.wallet, input.accountId, {
     network: ACTIVE_NEAR_NETWORK,
@@ -383,7 +436,22 @@ export async function revokeAppSocialSession(input: {
     clearKeyPermission: false,
     clearStore: false,
   });
+  const failure = sessionRevokeFailure(result);
+  if (failure) {
+    throw new Error(failure);
+  }
   return extractNearTransactionHashes(result);
+}
+
+function sessionRevokeFailure(result: unknown): string | null {
+  let text = '';
+  try {
+    text = JSON.stringify(result ?? null);
+  } catch {
+    return null;
+  }
+  if (!text.includes('"Failure"')) return null;
+  return 'Removing the session key failed.';
 }
 
 export type AppSessionConnectFn = (
@@ -422,21 +490,11 @@ export async function renewAppSocialSession(input: {
   if (accountPrefersWalletDirectSigning(input.accountId)) return false;
 
   await fundAppSessionIfNeeded(input.accountId);
-  const allowanceYocto = await resolveAppSessionKeyAllowanceYocto(
-    input.accountId
+  return approveAppSessionKey(
+    input.accountId,
+    sessionKey,
+    input.connectWithOptions
   );
-  const addKeyOptions = appSessionConnectOptions(sessionKey, allowanceYocto);
-  if (!addKeyOptions) return false;
-
-  try {
-    await input.connectWithOptions(addKeyOptions);
-  } catch (error) {
-    if (!isEd25519FunctionCallKeyRejected(error)) throw error;
-    rememberWalletDirectSigning(input.accountId);
-    return false;
-  }
-  await completeAppSessionAfterConnect(input.accountId, sessionKey);
-  return Boolean(await restoreAppSocialSession(input.accountId));
 }
 
 /** Allow access — same `addFunctionCallKey` path as connect. */
@@ -471,7 +529,10 @@ export async function resolveAppSessionPlan(
 
   return {
     sessionReady: false,
-    pendingSessionKey: await loadOrCreatePendingSessionKey(accountId),
+    pendingSessionKey: await loadOrCreatePendingSessionKey(
+      accountId,
+      await preferredNewSessionKeyType(accountId)
+    ),
   };
 }
 
@@ -540,7 +601,10 @@ export async function bootstrapAppSocialSession(
     return false;
   }
 
-  const pendingSessionKey = await loadOrCreatePendingSessionKey(accountId);
+  const pendingSessionKey = await loadOrCreatePendingSessionKey(
+    accountId,
+    await preferredNewSessionKeyType(accountId)
+  );
 
   // User may have approved AddKey earlier while local session metadata was lost.
   if (await sessionKeyValidOnChain(accountId, pendingSessionKey.publicKey)) {
@@ -555,24 +619,66 @@ export async function bootstrapAppSocialSession(
     await fundAppSessionIfNeeded(accountId);
   }
 
-  const allowanceYocto = await resolveAppSessionKeyAllowanceYocto(accountId);
-  const addKeyOptions = appSessionConnectOptions(
+  return approveAppSessionKey(
+    accountId,
     pendingSessionKey,
-    allowanceYocto
+    connectWithOptions,
+    hooks
   );
-  if (!addKeyOptions) {
-    return false;
-  }
+}
+
+async function approveAppSessionKey(
+  accountId: string,
+  sessionKey: GeneratedSessionKey,
+  connectWithOptions: AppSessionConnectFn,
+  hooks?: AppSessionBootstrapHooks
+): Promise<boolean> {
+  const allowanceYocto = await resolveAppSessionKeyAllowanceYocto(accountId);
+  const addKeyOptions = appSessionConnectOptions(sessionKey, allowanceYocto);
+  if (!addKeyOptions) return false;
 
   hooks?.onWalletPrompt?.();
   try {
     await connectWithOptions(addKeyOptions);
   } catch (error) {
+    if (isWalletUserCancellation(error)) throw error;
+    if (
+      sessionKeyTypeFromPublicKey(sessionKey.publicKey) === 'ml-dsa-65' &&
+      isMlDsaKeyRejected(error)
+    ) {
+      rememberMlDsaKeyRejected(accountId);
+      return retryEd25519SessionKey(accountId, connectWithOptions, hooks);
+    }
     if (!isEd25519FunctionCallKeyRejected(error)) throw error;
     rememberWalletDirectSigning(accountId);
     return false;
   }
   hooks?.onConfirming?.();
-  await completeAppSessionAfterConnect(accountId, pendingSessionKey);
+  await completeAppSessionAfterConnect(accountId, sessionKey);
+  return Boolean(await restoreAppSocialSession(accountId));
+}
+
+async function retryEd25519SessionKey(
+  accountId: string,
+  connectWithOptions: AppSessionConnectFn,
+  hooks?: AppSessionBootstrapHooks
+): Promise<boolean> {
+  clearStoredPendingSessionKey(accountId);
+  const sessionKey = await generateEd25519Key();
+  writeStoredPendingSessionKey(accountId, sessionKey);
+  const allowanceYocto = await resolveAppSessionKeyAllowanceYocto(accountId);
+  const addKeyOptions = appSessionConnectOptions(sessionKey, allowanceYocto);
+  if (!addKeyOptions) return false;
+  try {
+    await connectWithOptions(addKeyOptions);
+  } catch (error) {
+    if (isWalletUserCancellation(error)) throw error;
+    if (isMlDsaKeyRejected(error)) throw error;
+    if (!isEd25519FunctionCallKeyRejected(error)) throw error;
+    rememberWalletDirectSigning(accountId);
+    return false;
+  }
+  hooks?.onConfirming?.();
+  await completeAppSessionAfterConnect(accountId, sessionKey);
   return Boolean(await restoreAppSocialSession(accountId));
 }

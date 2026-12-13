@@ -10,6 +10,12 @@ export interface StoredSession {
   contractId: string;
   network: Network;
   publicKey: string;
+  /**
+   * 32-byte seed as unpadded base64url. Ed25519 stores the JWK `d` seed.
+   * ML-DSA-65 stores only the 32-byte keygen seed (43 characters), never the
+   * 4,032-byte expanded secret. The full `ml-dsa-65:` public key stays here
+   * so DeleteKey can name it.
+   */
   secretSeedB64u: string;
   path?: string;
   lastNonce: number;

@@ -5,6 +5,7 @@ import {
   mergeAccountKeyPosture,
   noteSignedAccountPublicKey,
   readSignedAccountCurve,
+  walletCanAddAndDeleteMlDsaKey,
 } from '@/lib/account-key-posture';
 
 const ED = 'ed25519:11111111111111111111111111111111';
@@ -38,5 +39,33 @@ describe('account key posture', () => {
     expect(mergeAccountKeyPosture('ed25519', null)).toBe('ed25519');
     expect(mergeAccountKeyPosture(null, 'ed25519')).toBe('ed25519');
     expect(mergeAccountKeyPosture(null, null)).toBeNull();
+  });
+
+  it('ignores a FunctionCall ml-dsa key for posture and the session gate', () => {
+    const functionCall = { publicKey: PQ, permission: 'FunctionCall' as const };
+    const fullAccess = { publicKey: FULL, permission: 'FullAccess' as const };
+    expect(classifyAccessKeyPosture([functionCall])).toBe('ed25519');
+    expect(classifyAccessKeyPosture([ED, functionCall])).toBe('ed25519');
+    expect(classifyAccessKeyPosture([ED, fullAccess])).toBe('mixed');
+    expect(classifyAccessKeyPosture([fullAccess])).toBe('pq');
+    expect(walletCanAddAndDeleteMlDsaKey({ accessKeys: [functionCall] })).toBe(
+      false
+    );
+    expect(walletCanAddAndDeleteMlDsaKey({ accessKeys: [PQ] })).toBe(false);
+    expect(walletCanAddAndDeleteMlDsaKey({ accessKeys: [fullAccess] })).toBe(
+      true
+    );
+    expect(
+      walletCanAddAndDeleteMlDsaKey({
+        accessKeys: [functionCall],
+        signedCurve: 'ml-dsa-65',
+      })
+    ).toBe(true);
+    expect(
+      walletCanAddAndDeleteMlDsaKey({
+        accessKeys: [functionCall],
+        explicitWalletSupport: true,
+      })
+    ).toBe(true);
   });
 });

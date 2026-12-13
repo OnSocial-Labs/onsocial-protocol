@@ -3,9 +3,20 @@ export type AccountKeyPosture = 'ed25519' | 'mixed' | 'pq';
 
 export type AccountKeyCurve = 'ed25519' | 'ml-dsa-65';
 
+export type AccountAccessKeyPermission = 'FullAccess' | 'FunctionCall';
+
+/** Chain list entry. A bare string has no permission and still counts as PQ. */
+export type AccountAccessKeyRecord =
+  | string
+  | {
+      publicKey: string;
+      permission?: AccountAccessKeyPermission;
+    };
+
 const CURVE_EVENT = 'onsocial:account-key-curve';
 
 const signedCurveByAccount = new Map<string, AccountKeyCurve>();
+const explicitMlDsaWallet = new Set<string>();
 
 function keyCurve(publicKey: string): AccountKeyCurve | 'other' | null {
   const colon = publicKey.indexOf(':');
@@ -25,23 +36,81 @@ export function curveFromSignedPublicKey(
   return curve === 'ed25519' || curve === 'ml-dsa-65' ? curve : null;
 }
 
+function recordPublicKey(entry: AccountAccessKeyRecord): string {
+  return typeof entry === 'string' ? entry : entry.publicKey;
+}
+
+function recordPermission(
+  entry: AccountAccessKeyRecord
+): AccountAccessKeyPermission | undefined {
+  return typeof entry === 'string' ? undefined : entry.permission;
+}
+
 /**
- * `ed25519` means no ML-DSA key (including secp256k1-only accounts).
- * Mixed is at least one classical key and one `ml-dsa-65` / `ml-dsa-65-hash`.
+ * A FunctionCall ML-DSA key is this app's own session key. It must not
+ * flip posture. String entries have no permission and still count.
+ */
+function countsAsPostQuantum(entry: AccountAccessKeyRecord): boolean {
+  const curve = keyCurve(recordPublicKey(entry).trim());
+  if (curve !== 'ml-dsa-65') return false;
+  return recordPermission(entry) !== 'FunctionCall';
+}
+
+/**
+ * `ed25519` means no qualifying ML-DSA key (including secp256k1-only accounts).
+ * Mixed is at least one classical key and one FullAccess `ml-dsa-65` /
+ * `ml-dsa-65-hash`. A FunctionCall ML-DSA key does not count.
  */
 export function classifyAccessKeyPosture(
-  publicKeys: readonly string[]
+  publicKeys: readonly AccountAccessKeyRecord[]
 ): AccountKeyPosture {
   let classical = false;
   let postQuantum = false;
-  for (const publicKey of publicKeys) {
-    const curve = keyCurve(publicKey.trim());
-    if (curve === 'ml-dsa-65') postQuantum = true;
-    else if (curve === 'ed25519' || curve === 'other') classical = true;
+  for (const entry of publicKeys) {
+    if (countsAsPostQuantum(entry)) {
+      postQuantum = true;
+      continue;
+    }
+    const curve = keyCurve(recordPublicKey(entry).trim());
+    if (curve === 'ed25519' || curve === 'other') classical = true;
   }
   if (postQuantum && classical) return 'mixed';
   if (postQuantum) return 'pq';
   return 'ed25519';
+}
+
+/**
+ * The wallet can AddKey an ml-dsa-65 session key and later DeleteKey it.
+ * Only a FullAccess PQ key, an ml-dsa NEP-413 signed curve, or explicit
+ * wallet support qualifies. A FunctionCall key cannot satisfy its own gate.
+ */
+export function walletCanAddAndDeleteMlDsaKey(input: {
+  accessKeys?: readonly AccountAccessKeyRecord[];
+  signedCurve?: AccountKeyCurve | null;
+  explicitWalletSupport?: boolean;
+}): boolean {
+  if (input.explicitWalletSupport) return true;
+  if (input.signedCurve === 'ml-dsa-65') return true;
+  return (input.accessKeys ?? []).some((entry) => {
+    if (recordPermission(entry) !== 'FullAccess') return false;
+    return keyCurve(recordPublicKey(entry).trim()) === 'ml-dsa-65';
+  });
+}
+
+export function noteExplicitMlDsaWalletSupport(accountId: string): void {
+  explicitMlDsaWallet.add(accountId.trim().toLowerCase());
+}
+
+export function readExplicitMlDsaWalletSupport(accountId: string): boolean {
+  return explicitMlDsaWallet.has(accountId.trim().toLowerCase());
+}
+
+export function clearExplicitMlDsaWalletSupport(accountId?: string): void {
+  if (!accountId) {
+    explicitMlDsaWallet.clear();
+    return;
+  }
+  explicitMlDsaWallet.delete(accountId.trim().toLowerCase());
 }
 
 export function mergeAccountKeyPosture(

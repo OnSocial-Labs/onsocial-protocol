@@ -8,7 +8,7 @@ import {
   type ContractName,
 } from './actions.js';
 import type { Network } from '../types.js';
-import type { SessionKey } from './session-key.js';
+import { isMlDsaSessionPublicKey, type SessionKey } from './session-key.js';
 import { buildSignedDelegate, type DelegateInnerAction } from './nep366.js';
 import type { KeyStore, StoredSession } from './session-store.js';
 import {
@@ -432,6 +432,9 @@ export class Session {
     }
 
     const methodName = methodForSessionKey(this.methodNames, opts.methodName);
+    if (methodName === 'execute_app') {
+      assertExecuteAppAcceptsKey(this.key.publicKey);
+    }
     const requestJson = JSON.stringify(request);
     const args =
       methodName === 'execute_app'
@@ -487,6 +490,7 @@ export class Session {
     requestJson: string,
     expiresAt?: string
   ): Promise<{ request: string; app_auth: AppAuth }> {
+    assertExecuteAppAcceptsKey(this.key.publicKey);
     if (!this.appId) {
       throw new SessionScopeError(
         'execute_app requires an app id (grant path apps/<id>/)'
@@ -528,6 +532,14 @@ export class Session {
       ...stored,
       appAuthNonce: Math.max(stored.appAuthNonce ?? 0, usedNonce),
     });
+  }
+}
+
+function assertExecuteAppAcceptsKey(publicKey: string): void {
+  if (isMlDsaSessionPublicKey(publicKey)) {
+    throw new SessionScopeError(
+      'execute_app does not accept an ml-dsa session key'
+    );
   }
 }
 

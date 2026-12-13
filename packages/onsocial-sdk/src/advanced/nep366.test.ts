@@ -1,6 +1,7 @@
 // Parity tests for the NEP-366 borsh encoder.
 
 import { describe, it, expect } from 'vitest';
+import { generateMlDsa65KeyFromSeed } from './bootstrap.js';
 import {
   buildSignedDelegate,
   parseEd25519PublicKey,
@@ -121,6 +122,73 @@ describe('nep366 borsh encoder — parity with near-primitives 0.30', () => {
     expect(() =>
       parseEd25519PublicKey('11111111111111111111111111111111')
     ).toThrow(/curve prefix/);
+  });
+
+  it('rejects ml-dsa-65-hash keys before encoding', async () => {
+    const seed = new Uint8Array(32).fill(7);
+    const key = await generateMlDsa65KeyFromSeed(seed);
+    await expect(
+      buildSignedDelegate({
+        senderId: 'alice.near',
+        receiverId: 'core-onsocial.near',
+        actions: [],
+        nonce: 1n,
+        maxBlockHeight: 1n,
+        sessionPublicKey: 'ml-dsa-65-hash:11111111111111111111111111111111',
+        sign: key.sign,
+      })
+    ).rejects.toThrow(/ml-dsa-65-hash/);
+  });
+
+  it('encodes an ml-dsa-65 delegate with tag 2 and a 3309-byte signature', async () => {
+    const seed = new Uint8Array(32).fill(7);
+    const key = await generateMlDsa65KeyFromSeed(seed);
+    const { bytes } = await buildSignedDelegate({
+      senderId: 'alice.near',
+      receiverId: 'core-onsocial.near',
+      actions: [
+        {
+          type: 'FunctionCall',
+          methodName: 'execute_session',
+          args: '{"hello":"world"}',
+          gas: 100_000_000_000_000n,
+          deposit: 0n,
+        },
+        {
+          type: 'AddKey',
+          publicKey: key.publicKey,
+          accessKey: {
+            permission: {
+              type: 'FunctionCall',
+              allowance: null,
+              receiverId: 'core-onsocial.near',
+              methodNames: ['execute_session'],
+            },
+          },
+        },
+        {
+          type: 'DeleteKey',
+          publicKey: key.publicKey,
+        },
+      ],
+      nonce: 7n,
+      maxBlockHeight: 12345678n,
+      sessionPublicKey: key.publicKey,
+      sign: key.sign,
+    });
+    expect(bytes[bytes.length - 3310]).toBe(2);
+    expect(bytes.length).toBeGreaterThan(3310 + 1952);
+    await expect(
+      buildSignedDelegate({
+        senderId: 'alice.near',
+        receiverId: 'core-onsocial.near',
+        actions: [],
+        nonce: 1n,
+        maxBlockHeight: 1n,
+        sessionPublicKey: key.publicKey,
+        sign: async () => new Uint8Array(64),
+      })
+    ).rejects.toThrow(/3309 bytes/);
   });
 
   it('rejects signatures that are not 64 bytes', async () => {

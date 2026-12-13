@@ -5,6 +5,41 @@ const NEAR_RPC_URLS: Record<Network, string> = {
   testnet: 'https://test.rpc.fastnear.com',
 };
 
+/** HTTP 200 `result.error` (or a JSON-RPC error) naming a missing access key. */
+export class MissingAccessKeyError extends Error {
+  constructor(detail: string) {
+    super(`NEAR access key does not exist: ${detail}`);
+    this.name = 'MissingAccessKeyError';
+  }
+}
+
+function accessKeyErrorDetail(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object' && 'message' in value) {
+    const message = (value as { message?: unknown }).message;
+    if (typeof message === 'string' && message.length > 0) return message;
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return 'NEAR RPC access-key query failed';
+  }
+}
+
+function isMissingAccessKeyDetail(detail: string): boolean {
+  return /does not exist|AccessKeyDoesNotExist|unknown access key|UNKNOWN_ACCESS_KEY/i.test(
+    detail
+  );
+}
+
+function throwAccessKeyQueryError(detail: string): never {
+  if (isMissingAccessKeyDetail(detail)) {
+    throw new MissingAccessKeyError(detail);
+  }
+  throw new Error(detail);
+}
+
 /** Next delegate nonce required for `publicKey` on `accountId` (NEAR view_access_key). */
 export async function fetchAccessKeyNextNonce(
   accountId: string,
@@ -37,12 +72,13 @@ export async function fetchAccessKeyNextNonce(
 
   const body = (await response.json()) as {
     error?: { message?: string };
-    result?: { nonce?: number | string };
+    result?: { nonce?: number | string; error?: unknown };
   };
 
-  if (body.error) {
-    throw new Error(body.error.message ?? 'NEAR RPC access-key query failed');
-  }
+  const topLevel = accessKeyErrorDetail(body.error);
+  if (topLevel) throwAccessKeyQueryError(topLevel);
+  const nested = accessKeyErrorDetail(body.result?.error);
+  if (nested) throwAccessKeyQueryError(nested);
 
   const nonce = body.result?.nonce;
   const numeric =

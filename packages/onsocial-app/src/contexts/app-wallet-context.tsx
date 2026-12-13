@@ -24,6 +24,7 @@ import {
   clearStoredPendingSessionKey,
   completeAppSessionAfterConnect,
   getAppSocialSessionLifecycle,
+  loadOrCreatePendingSessionKey,
   renewAppSocialSession,
   resolveAppSessionPlan,
   restoreAppSocialSession,
@@ -66,9 +67,12 @@ import { readE2eWalletAccountId } from '@/lib/e2e-wallet-account';
 import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 import { clearDropHoldHintCookie } from '@/lib/drop-hold-hint';
 import { writeWalletAccountHintCookie } from '@/lib/wallet-account-hint';
+import { sessionKeyTypeFromPublicKey } from '@onsocial/sdk/advanced';
 import {
   accountPrefersWalletDirectSigning,
   isEd25519FunctionCallKeyRejected,
+  isMlDsaKeyRejected,
+  rememberMlDsaKeyRejected,
   rememberWalletDirectSigning,
 } from '@/lib/wallet-direct-signing';
 
@@ -869,6 +873,45 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
         await ensureSocialSession(nextAccountId);
       } catch (error) {
         let caught = error;
+        if (
+          bundled &&
+          storedHint &&
+          sessionKeyTypeFromPublicKey(bundled.pendingSessionKey.publicKey) ===
+            'ml-dsa-65' &&
+          isMlDsaKeyRejected(caught)
+        ) {
+          rememberMlDsaKeyRejected(storedHint);
+          try {
+            const ed25519Key = await loadOrCreatePendingSessionKey(
+              storedHint,
+              'ed25519'
+            );
+            const allowanceYocto =
+              await resolveAppSessionKeyAllowanceYocto(storedHint);
+            const options = appSessionConnectOptions(
+              ed25519Key,
+              allowanceYocto
+            );
+            const { wallet: connectedWallet, accountId: nextAccountId } =
+              await openPicker(storedHint, options ?? {});
+            acceptedWalletRef.current = connectedWallet;
+            setWallet(connectedWallet);
+            setAccountId(nextAccountId);
+            writeStoredWalletAccountId(nextAccountId);
+            if (nextAccountId === storedHint) {
+              showSessionPending('confirming');
+              await completeAppSessionAfterConnect(nextAccountId, ed25519Key);
+              const session = await restoreAppSocialSession(nextAccountId);
+              finishSessionFeedback(Boolean(session));
+            } else {
+              clearStoredPendingSessionKey(storedHint);
+              await ensureSocialSession(nextAccountId);
+            }
+            return;
+          } catch (retryError) {
+            caught = retryError;
+          }
+        }
         if (bundled && storedHint && isEd25519FunctionCallKeyRejected(caught)) {
           rememberWalletDirectSigning(storedHint);
           try {

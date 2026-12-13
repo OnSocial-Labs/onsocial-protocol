@@ -4,7 +4,7 @@ import {
   resolveNearRpcBffEndpoint,
   type NearRpc,
 } from '@onsocial/rpc';
-import { parseEd25519PublicKey } from '@onsocial/sdk/advanced';
+import { nearAccessKeysMatch } from '@onsocial/sdk/advanced';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 
 /**
@@ -57,8 +57,9 @@ function isUnknownAccessKeyError(error: unknown): boolean {
 }
 
 /**
- * True when `publicKey` (`ed25519:…`) is on the account's access-key list.
- * Compares decoded key bytes so base58/base64 forms of the same key match.
+ * True when `publicKey` is on the account's access-key list.
+ * Ed25519 compares decoded key bytes. ML-DSA-65 matches the full key or the
+ * listed `ml-dsa-65-hash:` handle.
  */
 export async function accountOwnsPublicKey(
   accountId: string,
@@ -89,28 +90,10 @@ export async function accountOwnsPublicKey(
     const keys = res.result?.keys;
     if (!Array.isArray(keys) || keys.length === 0) return false;
 
-    let incoming: Uint8Array;
-    try {
-      incoming = parseEd25519PublicKey(key);
-    } catch {
-      return false;
-    }
-
     for (const entry of keys) {
       const onChain = entry.public_key?.trim();
       if (!onChain) continue;
-      if (onChain === key) return true;
-      try {
-        const rpcBytes = parseEd25519PublicKey(onChain);
-        if (
-          rpcBytes.length === incoming.length &&
-          rpcBytes.every((b, i) => b === incoming[i])
-        ) {
-          return true;
-        }
-      } catch {
-        // skip malformed RPC keys
-      }
+      if (nearAccessKeysMatch(onChain, key)) return true;
     }
     return false;
   } catch (error) {
@@ -119,18 +102,37 @@ export async function accountOwnsPublicKey(
   }
 }
 
+export interface ListedAccessKey {
+  publicKey: string;
+  permission: 'FullAccess' | 'FunctionCall';
+}
+
+function listedPermission(entry: {
+  permission?: unknown;
+  access_key?: { permission?: unknown };
+}): ListedAccessKey['permission'] {
+  const permission = entry.access_key?.permission ?? entry.permission;
+  if (permission === 'FullAccess') return 'FullAccess';
+  return 'FunctionCall';
+}
+
 /**
- * Public keys from `view_access_key_list`.
+ * Public keys from `view_access_key_list`, with permission kept.
  * ML-DSA entries arrive as `ml-dsa-65-hash:`. Null when the query fails.
+ * Unknown permission is FunctionCall so it cannot flip PQ posture.
  */
 export async function listAccessKeyPublicKeys(
   accountId: string
-): Promise<string[] | null> {
+): Promise<ListedAccessKey[] | null> {
   const owner = accountId.trim();
   if (!owner) return null;
   try {
     const res = await getRpc().call<{
-      keys?: Array<{ public_key?: string }>;
+      keys?: Array<{
+        public_key?: string;
+        permission?: unknown;
+        access_key?: { permission?: unknown };
+      }>;
       error?: unknown;
     }>('query', {
       request_type: 'view_access_key_list',
@@ -141,9 +143,11 @@ export async function listAccessKeyPublicKeys(
     const result = res.result;
     if (!result || result.error) return null;
     if (!Array.isArray(result.keys)) return null;
-    return result.keys
-      .map((entry) => entry.public_key?.trim() ?? '')
-      .filter((key) => key.length > 0);
+    return result.keys.flatMap((entry) => {
+      const publicKey = entry.public_key?.trim() ?? '';
+      if (!publicKey) return [];
+      return [{ publicKey, permission: listedPermission(entry) }];
+    });
   } catch (error) {
     if (isUnknownAccessKeyError(error)) return [];
     return null;
