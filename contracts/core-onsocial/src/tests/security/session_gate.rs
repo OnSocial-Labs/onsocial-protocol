@@ -302,12 +302,25 @@ mod session_gate_tests {
                 .execute_session(set_data("DM_DEVICE/", "x"))
                 .unwrap_err(),
         );
+        assert_denied(
+            contract
+                .execute_session(set_data("dm_device_pq/phone", "x"))
+                .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_session(set_data("DM_DEVICE_PQ/", "x"))
+                .unwrap_err(),
+        );
         contract
             .execute_session(set_data("profile/messaging", "plain"))
             .expect("profile/messaging without the underscore suffix is allowed");
         contract
             .execute_session(set_data("dm_device_keys/phone", "plain"))
             .expect("dm_device_keys is not dm_device");
+        contract
+            .execute_session(set_data("dm_device_pq_keys/phone", "plain"))
+            .expect("dm_device_pq_keys is not dm_device_pq");
     }
 
     #[test]
@@ -501,6 +514,10 @@ mod session_gate_tests {
             "Profile/Messaging_Keys/",
             "dm_device/x",
             "DM_DEVICE/",
+            "dm_device_pq",
+            "dm_device_pq/",
+            "dm_device_pq/id",
+            "DM_DEVICE_PQ/Phone",
             "permissions/foo",
             "key_permissions/",
             "dm_device//secret",
@@ -514,6 +531,8 @@ mod session_gate_tests {
             "profile/messaging",
             "profile/messaging/",
             "dm_device_keys/x",
+            "dm_devicepq/x",
+            "dm_device_pq_keys/x",
             "permissions_extra/note",
             "apps/widget/item",
         ] {
@@ -678,6 +697,7 @@ mod session_gate_tests {
         );
         let prefixed_message = format!("{alice}/profile/messaging_keys");
         let prefixed_device = format!("{alice}/dm_device/phone");
+        let prefixed_pq = format!("{alice}/dm_device_pq/phone");
         assert_denied(
             contract
                 .execute_session(set_data(&prefixed_message, "x"))
@@ -687,6 +707,51 @@ mod session_gate_tests {
             contract
                 .execute_session(set_data(&prefixed_device, "x"))
                 .unwrap_err(),
+        );
+        assert_denied(
+            contract
+                .execute_session(set_data(&prefixed_pq, "x"))
+                .unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn execute_session_refuses_dm_device_pq_write_and_delete() {
+        let mut contract = init_live_contract();
+        let alice = owner();
+        let key = format!("{alice}/dm_device_pq/phone");
+        with_deposit(&alice, DEPOSIT);
+        contract
+            .execute(set_data("dm_device_pq/phone", "pq-key"))
+            .expect("wallet stores the companion key");
+        assert_eq!(contract.platform.storage_get(&key), Some(json!("pq-key")));
+
+        zero_deposit(&alice);
+        let overwritten = contract
+            .execute_session(set_data("dm_device_pq/phone", "replaced"))
+            .unwrap_err();
+        assert_denied(overwritten.clone());
+        assert!(
+            overwritten
+                .to_string()
+                .contains(&format!("Permission denied: write on {key}")),
+            "{overwritten}"
+        );
+
+        let deleted = contract
+            .execute_session(set_request(json!({ "dm_device_pq/phone": null })))
+            .unwrap_err();
+        assert_denied(deleted.clone());
+        assert!(
+            deleted
+                .to_string()
+                .contains(&format!("Permission denied: write on {key}")),
+            "{deleted}"
+        );
+        assert_eq!(
+            contract.platform.storage_get(&key),
+            Some(json!("pq-key")),
+            "session key must not replace or delete the companion key"
         );
     }
 

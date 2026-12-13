@@ -78,7 +78,9 @@ pub(crate) fn session_relative_path_denied(relative: &str) -> bool {
         return true;
     }
 
-    is_exact_directory(&lower, "dm_device") || is_account_grant_storage_root(&lower)
+    is_exact_directory(&lower, "dm_device")
+        || is_exact_directory(&lower, "dm_device_pq")
+        || is_account_grant_storage_root(&lower)
 }
 
 /// `apps/<id>` or `apps/<id>/…`. `apps` and `apps/` are not an app scope.
