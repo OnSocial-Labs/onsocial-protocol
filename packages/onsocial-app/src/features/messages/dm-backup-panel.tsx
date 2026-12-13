@@ -125,7 +125,16 @@ function useQrIntake(setStatus: (status: string) => void) {
             const record = await client.dm.getDevice(senderAccountId, deviceId);
             if (record) {
               const key = base64ToBytes(record.ed25519);
-              return key ? { key, unverified: false } : null;
+              if (!key) return null;
+              if (record.mldsa_sha256) {
+                return {
+                  key,
+                  mldsa: record.mldsaKey ?? null,
+                  pq: true,
+                  unverified: !record.mldsaKey,
+                };
+              }
+              return { key, unverified: false };
             }
             if (!/^[0-9a-f]{64}$/.test(deviceId)) return null;
             const key = decodeHex(deviceId);

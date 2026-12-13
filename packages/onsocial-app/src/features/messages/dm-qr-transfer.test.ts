@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ML_DSA_65_SIGNATURE_BYTES,
   bytesToBase64,
+  canonicalMessageBytes,
   generateDmDevice,
+  generateMlDsa65Keypair,
   historyGrantForMessage,
   sealDmMessage,
+  signMlDsa65,
 } from '@onsocial/sdk';
 import { publishPasskeyBackup } from './dm-backup-actions';
 import { mergeRestoredItems } from './dm-history-store';
@@ -282,6 +286,121 @@ describe('QR history transfer', () => {
     expect(taken.items).toEqual([]);
     expect(taken.ackIds).toEqual([]);
     expect(taken.skipped).toBe(1);
+  });
+
+  it('verifies a PQ sender from the device record and rejects an Ed25519 downgrade', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const next = generateDmDevice();
+    const pq = generateMlDsa65Keypair();
+    const sealed = sealDmMessage({
+      id: 'eeeeeeeeeeeeeeee',
+      sender: alice,
+      senderAccountId: 'alice.testnet',
+      recipientAccountId: 'bob.testnet',
+      recipientDevices: [
+        {
+          accountId: 'bob.testnet',
+          deviceId: bob.id,
+          ed25519PublicKey: bob.ed25519PublicKey,
+          mlKemPublicKey: bob.mlKemPublicKey,
+        },
+      ],
+      plaintext: 'from pq',
+    });
+    const pqSignature = bytesToBase64(
+      signMlDsa65(
+        canonicalMessageBytes({
+          id: sealed.id,
+          senderAccountId: sealed.senderAccountId,
+          senderDeviceId: sealed.senderDeviceId,
+          recipientAccountId: sealed.recipientAccountId,
+          nonce: sealed.nonce,
+          ciphertext: sealed.ciphertext,
+          wrapCommitments: sealed.wrapHashes,
+          alg: 'ml-dsa-65',
+        }),
+        pq.secretKey
+      )
+    );
+    expect(Buffer.from(pqSignature, 'base64').length).toBe(
+      ML_DSA_65_SIGNATURE_BYTES
+    );
+    const now = Date.now();
+    const token = 'aa'.repeat(32);
+    const grantFor = (messageSignature: string) =>
+      historyGrantForMessage({
+        sender: bob,
+        accountId: 'bob.testnet',
+        target: {
+          accountId: 'bob.testnet',
+          deviceId: next.id,
+          ed25519PublicKey: next.ed25519PublicKey,
+          mlKemPublicKey: next.mlKemPublicKey,
+        },
+        messageId: sealed.id,
+        wrap: sealed.wraps.find((item) => item.recipientDeviceId === bob.id)!,
+        token,
+        exp: now + 60_000,
+        ciphertext: sealed.ciphertext,
+        messageNonce: sealed.nonce,
+        recipientAccountId: 'bob.testnet',
+        conversationId: 'alice.testnet::bob.testnet',
+        messageCreatedAt: '2026-01-01T00:00:00.000Z',
+        messageSenderAccountId: 'alice.testnet',
+        messageSenderDeviceId: alice.id,
+        messageSignature,
+        messageWrapHashes: sealed.wrapHashes,
+        totalGrants: 1,
+      });
+    const senderKey = async (accountId: string, deviceId: string) => {
+      if (accountId === 'bob.testnet' && deviceId === bob.id) {
+        return { key: bob.ed25519PublicKey, unverified: false };
+      }
+      return {
+        key: alice.ed25519PublicKey,
+        mldsa: pq.publicKey,
+        pq: true,
+        unverified: false,
+      };
+    };
+    const taken = await ingestQrGrants({
+      grants: [grantFor(pqSignature)],
+      reader: next,
+      token,
+      nowMs: now,
+      senderKey,
+    });
+    expect(taken.items.map((item) => item.text)).toEqual(['from pq']);
+    expect(taken.skipped).toBe(0);
+    const downgrade = await ingestQrGrants({
+      grants: [grantFor(sealed.signature)],
+      reader: next,
+      token,
+      nowMs: now,
+      senderKey,
+    });
+    expect(downgrade.items).toEqual([]);
+    expect(downgrade.skipped).toBe(1);
+    const missingKey = await ingestQrGrants({
+      grants: [grantFor(sealed.signature)],
+      reader: next,
+      token,
+      nowMs: now,
+      senderKey: async (accountId, deviceId) => {
+        if (accountId === 'bob.testnet' && deviceId === bob.id) {
+          return { key: bob.ed25519PublicKey, unverified: false };
+        }
+        return {
+          key: alice.ed25519PublicKey,
+          mldsa: null,
+          pq: true,
+          unverified: true,
+        };
+      },
+    });
+    expect(missingKey.items).toEqual([]);
+    expect(missingKey.skipped).toBe(1);
   });
 
   it('keeps accepting grants until the signed total arrives', () => {

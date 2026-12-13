@@ -1,11 +1,12 @@
 import {
+  ML_DSA_65_PUBLIC_KEY_BYTES,
   base64ToBytes,
-  canonicalMessageBytes,
   openHistoryGrantText,
-  verifyEd25519,
+  verifyDmEnvelopeSignature,
   type DmDeviceKeys,
   type DmHistoryGrant,
   type DmMailboxMessage,
+  type DmMessageAlg,
 } from '@onsocial/sdk';
 import type { RestoredHistoryItem } from '@/features/messages/dm-history-store';
 
@@ -26,8 +27,16 @@ export async function eachMailboxPage(
 }
 
 export interface QrSenderKey {
+  /** Ed25519 public key from the device record, or the 64-hex id when revoked. */
   key: Uint8Array;
-  /** True when the original sender device was revoked and the 64-hex id is the key. */
+  /**
+   * Companion key from the verified device record. The algorithm is `pq`,
+   * not the length of this key or of the signature.
+   */
+  mldsa?: Uint8Array | null;
+  /** True when the verified record carries `mldsa_sha256`. */
+  pq?: boolean;
+  /** True when the original sender device was revoked and is not a live key. */
   unverified: boolean;
 }
 
@@ -94,7 +103,7 @@ export async function ingestQrGrants(input: {
       !grantSigner ||
       grantSigner.unverified ||
       !author ||
-      !envelopeSignatureOk(grant, author.key)
+      !envelopeSignatureOk(grant, author)
     ) {
       skipped += 1;
       continue;
@@ -106,6 +115,11 @@ export async function ingestQrGrants(input: {
         senderPublicKey: grantSigner.key,
         nowMs: input.nowMs,
         token: input.token,
+        messageAuthor: {
+          ed25519PublicKey: author.key,
+          mldsaPublicKey: author.pq ? (author.mldsa ?? null) : null,
+        },
+        messageAlg: author.pq ? 'ml-dsa-65' : 'ed25519',
       });
       items.push({
         id: grant.messageId,
@@ -127,7 +141,7 @@ export async function ingestQrGrants(input: {
 
 function envelopeSignatureOk(
   grant: DmHistoryGrant,
-  publicKey: Uint8Array
+  author: QrSenderKey
 ): boolean {
   if (
     !grant.messageSignature ||
@@ -139,19 +153,26 @@ function envelopeSignatureOk(
   ) {
     return false;
   }
+  const alg: DmMessageAlg = author.pq ? 'ml-dsa-65' : 'ed25519';
+  if (
+    alg === 'ml-dsa-65' &&
+    (!author.mldsa || author.mldsa.length !== ML_DSA_65_PUBLIC_KEY_BYTES)
+  ) {
+    return false;
+  }
   const signature = base64ToBytes(grant.messageSignature);
   if (!signature) return false;
-  return verifyEd25519(
+  return verifyDmEnvelopeSignature({
+    id: grant.messageId,
+    senderAccountId: grant.messageSenderAccountId,
+    senderDeviceId: grant.messageSenderDeviceId,
+    recipientAccountId: grant.recipientAccountId,
+    nonce: grant.messageNonce,
+    ciphertext: grant.ciphertext,
+    wrapCommitments: grant.messageWrapHashes ?? [],
     signature,
-    canonicalMessageBytes({
-      id: grant.messageId,
-      senderAccountId: grant.messageSenderAccountId,
-      senderDeviceId: grant.messageSenderDeviceId,
-      recipientAccountId: grant.recipientAccountId,
-      nonce: grant.messageNonce,
-      ciphertext: grant.ciphertext,
-      wrapCommitments: grant.messageWrapHashes ?? [],
-    }),
-    publicKey
-  );
+    alg,
+    ed25519PublicKey: author.key,
+    mldsaPublicKey: alg === 'ml-dsa-65' ? (author.mldsa ?? null) : null,
+  });
 }

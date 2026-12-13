@@ -1,9 +1,12 @@
 // DM v1 cryptography.
 // Message bodies use XSalsa20-Poly1305 secretbox.
 // Wrap keys are HKDF-SHA-256 over a standalone ML-KEM-1024 shared secret.
-// Device identity and per-message signatures are Ed25519.
+// Device HTTP authentication and acks stay Ed25519.
+// Message signatures are Ed25519, or ML-DSA-65 when the verified device
+// record bound a companion key. Default writers still sign with Ed25519.
 // Account binding is a wallet NEP-413 signature (ed25519 or ml-dsa-65).
-// The device record's mldsa field stays null.
+// The device record's mldsa field stays null. The public key lives at
+// dm_device_pq/<id> and is bound by mldsa_sha256.
 
 import { xsalsa20poly1305 } from '@noble/ciphers/salsa';
 import { ed25519 } from '@noble/curves/ed25519';
@@ -91,6 +94,46 @@ export function verifyEd25519(
   }
   try {
     return ed25519.verify(signature, message, publicKey);
+  } catch {
+    return false;
+  }
+}
+
+export function generateMlDsa65Keypair(): {
+  publicKey: Uint8Array;
+  secretKey: Uint8Array;
+} {
+  const key = ml_dsa65.keygen();
+  if (key.publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
+    throw new Error('ML-DSA-65 public key must be 1952 bytes');
+  }
+  return { publicKey: key.publicKey, secretKey: key.secretKey };
+}
+
+export function signMlDsa65(
+  message: Uint8Array,
+  secretKey: Uint8Array
+): Uint8Array {
+  const signature = ml_dsa65.sign(message, secretKey);
+  if (signature.length !== ML_DSA_65_SIGNATURE_BYTES) {
+    throw new Error('ML-DSA-65 signature must be 3309 bytes');
+  }
+  return signature;
+}
+
+export function verifyMlDsa65(
+  signature: Uint8Array,
+  message: Uint8Array,
+  publicKey: Uint8Array
+): boolean {
+  if (
+    signature.length !== ML_DSA_65_SIGNATURE_BYTES ||
+    publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES
+  ) {
+    return false;
+  }
+  try {
+    return ml_dsa65.verify(signature, message, publicKey);
   } catch {
     return false;
   }

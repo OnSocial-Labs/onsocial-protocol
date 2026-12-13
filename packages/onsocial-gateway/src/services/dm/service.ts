@@ -7,18 +7,20 @@ import {
   DM_V1_MESSAGE_DOMAIN,
   DM_V1_PAGE_DEFAULT,
   DM_V1_PAGE_MAX,
+  DM_ML_DSA_65_SIGNATURE_TEXT_MAX,
   ED25519_PUBLIC_KEY_BYTES,
   ED25519_SIGNATURE_BYTES,
+  ML_DSA_65_SIGNATURE_BYTES,
   ML_KEM_1024_CIPHERTEXT_BYTES,
   SECRETBOX_NONCE_BYTES,
   base64ToBytes,
   canonicalAckBytes,
   canonicalDeviceAuthBytes,
-  canonicalMessageBytes,
   commitWraps,
   decodeHex,
   dmBodySha256,
   dmConversationId,
+  verifyDmEnvelopeSignature,
   verifyEd25519,
 } from '@onsocial/sdk';
 import { DmMailboxError } from './errors.js';
@@ -37,7 +39,13 @@ const WRAPPED_KEY_BYTES = 48;
 export interface DmDeviceContext {
   accountId: string;
   deviceId: string;
+  /** Ed25519 key. HTTP authentication and acks always use this. */
   publicKey: Uint8Array;
+  /**
+   * Companion ML-DSA-65 key from the verified device record.
+   * Null selects the legacy Ed25519 message signature.
+   */
+  mldsaPublicKey: Uint8Array | null;
 }
 
 export interface DmWireMessage {
@@ -189,7 +197,7 @@ export function authenticateDmDevice(input: {
       'Device signature does not verify'
     );
   }
-  return { accountId, deviceId, publicKey };
+  return { accountId, deviceId, publicKey, mldsaPublicKey: null };
 }
 
 function rejectPlaintext(body: Record<string, unknown>): void {
@@ -361,6 +369,16 @@ export async function sendDmMessage(
   }
   const ciphertext = requireBase64(record.ciphertext, 'ciphertext');
   const nonce = requireBase64(record.nonce, 'nonce');
+  if (
+    typeof record.signature !== 'string' ||
+    record.signature.length > DM_ML_DSA_65_SIGNATURE_TEXT_MAX
+  ) {
+    throw new DmMailboxError(
+      400,
+      'BAD_SIGNATURE',
+      'Message signature is invalid'
+    );
+  }
   const signature = requireBase64(record.signature, 'signature');
   if (decodedLength(ciphertext) > DM_V1_MAX_CIPHERTEXT_BYTES) {
     throw new DmMailboxError(
@@ -372,32 +390,36 @@ export async function sendDmMessage(
   if (decodedLength(nonce) !== SECRETBOX_NONCE_BYTES) {
     throw new DmMailboxError(400, 'MALFORMED', 'Nonce must be 24 bytes');
   }
-  if (decodedLength(signature) !== ED25519_SIGNATURE_BYTES) {
-    throw new DmMailboxError(
-      400,
-      'BAD_SIGNATURE',
-      'Message signature is invalid'
-    );
-  }
   const wraps = parseWraps(
     record.wraps,
     device.accountId,
     recipientAccountId
   ).map((wrap) => ({ ...wrap, messageId: record.id as string }));
   const wrapHashes = commitWraps(wraps);
-  const messageBytes = canonicalMessageBytes({
-    id: record.id as string,
-    senderAccountId: device.accountId,
-    senderDeviceId: device.deviceId,
-    recipientAccountId,
-    nonce,
-    ciphertext,
-    wrapCommitments: wrapHashes,
-  });
   const signatureBytes = base64ToBytes(signature);
+  const pq = device.mldsaPublicKey != null;
+  const expected = pq ? ML_DSA_65_SIGNATURE_BYTES : ED25519_SIGNATURE_BYTES;
+  if (!signatureBytes || signatureBytes.length !== expected) {
+    throw new DmMailboxError(
+      400,
+      'BAD_SIGNATURE',
+      'Message signature is invalid'
+    );
+  }
   if (
-    !signatureBytes ||
-    !verifyEd25519(signatureBytes, messageBytes, device.publicKey)
+    !verifyDmEnvelopeSignature({
+      id: record.id as string,
+      senderAccountId: device.accountId,
+      senderDeviceId: device.deviceId,
+      recipientAccountId,
+      nonce,
+      ciphertext,
+      wrapCommitments: wrapHashes,
+      signature: signatureBytes,
+      alg: pq ? 'ml-dsa-65' : 'ed25519',
+      ed25519PublicKey: device.publicKey,
+      mldsaPublicKey: device.mldsaPublicKey,
+    })
   ) {
     throw new DmMailboxError(
       400,

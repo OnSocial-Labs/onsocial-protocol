@@ -8,10 +8,12 @@ import {
   DM_DEVICE_PATH_PREFIX,
   NEAR_STORAGE_BYTE_COST_YOCTO,
   dmDevicePath,
+  dmDevicePqPath,
 } from './domain.js';
 import {
   canonicalAccountPublicKey,
   verifyDmDeviceRecord,
+  verifyDmPqCompanion,
   type DmDeviceRecord,
 } from './record.js';
 import { DmRegistrationError } from './errors.js';
@@ -357,8 +359,14 @@ export async function listDmDeviceRecords(input: {
     fromKey = lastKey;
   }
 
+  const resolved = await attachPqCompanions(pending, {
+    accountId,
+    contractId,
+    rpcUrls: urls,
+    fetchImpl: input.fetchImpl,
+  });
   const publicKeys = [
-    ...new Set(pending.map((record) => record.acct_sig.public_key)),
+    ...new Set(resolved.map((record) => record.acct_sig.public_key)),
   ];
   if (publicKeys.length > DM_LOOKUP_MAX_DISTINCT) {
     throw new DmRegistrationError(
@@ -370,7 +378,7 @@ export async function listDmDeviceRecords(input: {
   await mapLimit(publicKeys, DM_LOOKUP_CONCURRENCY, async (publicKey) => {
     permissions.set(publicKey, await permissionFor(publicKey));
   });
-  return pending.filter(
+  return resolved.filter(
     (record) => permissions.get(record.acct_sig.public_key) === 'FullAccess'
   );
 }
@@ -414,6 +422,12 @@ export async function loadVerifiedDmDevice(input: {
     input.network,
     contractId
   );
+  const verified = await bindPqCompanion(record, {
+    accountId: input.accountId,
+    contractId,
+    rpcUrls: urls,
+    fetchImpl: input.fetchImpl,
+  });
   await assertFullAccessKey({
     accountId: input.accountId,
     publicKey: record.acct_sig.public_key,
@@ -422,7 +436,91 @@ export async function loadVerifiedDmDevice(input: {
     verifier: input.verifier,
     fetchImpl: input.fetchImpl,
   });
-  return record;
+  return verified;
+}
+
+async function bindPqCompanion(
+  record: DmDeviceRecord,
+  input: {
+    accountId: string;
+    contractId: string;
+    rpcUrls: readonly string[];
+    fetchImpl?: typeof fetch;
+  }
+): Promise<DmDeviceRecord> {
+  if (!record.mldsa_sha256) return { ...record, mldsaKey: null };
+  const companion = await readCompanion(record.device_id, input);
+  const bound = verifyDmPqCompanion(record, companion);
+  if (!bound.ok) {
+    throw new DmRegistrationError(
+      'Device PQ key is not registered.',
+      'PQ_KEY_UNBOUND'
+    );
+  }
+  return { ...record, mldsaKey: bound.mldsa };
+}
+
+/** Skip a device whose companion is missing, malformed, or hash-mismatched. */
+async function attachPqCompanions(
+  records: readonly DmDeviceRecord[],
+  input: {
+    accountId: string;
+    contractId: string;
+    rpcUrls: readonly string[];
+    fetchImpl?: typeof fetch;
+  }
+): Promise<DmDeviceRecord[]> {
+  const keys: Array<Uint8Array | null | undefined> = new Array(records.length);
+  await mapLimit(
+    records.map((record, index) => ({ record, index })),
+    DM_LOOKUP_CONCURRENCY,
+    async ({ record, index }) => {
+      if (!record.mldsa_sha256) {
+        keys[index] = null;
+        return;
+      }
+      const companion = await readCompanion(record.device_id, input);
+      const bound = verifyDmPqCompanion(record, companion);
+      keys[index] = bound.ok ? bound.mldsa : undefined;
+    }
+  );
+  const resolved: DmDeviceRecord[] = [];
+  records.forEach((record, index) => {
+    const key = keys[index];
+    if (key === undefined) return;
+    resolved.push({ ...record, mldsaKey: key });
+  });
+  return resolved;
+}
+
+async function readCompanion(
+  deviceId: string,
+  input: {
+    accountId: string;
+    contractId: string;
+    rpcUrls: readonly string[];
+    fetchImpl?: typeof fetch;
+  }
+): Promise<unknown> {
+  const entry = await callFunction({
+    rpcUrls: input.rpcUrls,
+    contractId: input.contractId,
+    methodName: 'get_one',
+    args: {
+      key: dmDevicePqPath(deviceId),
+      account_id: input.accountId,
+    },
+    fetchImpl: input.fetchImpl,
+  });
+  if (!entry || typeof entry !== 'object') return null;
+  const view = entry as { value?: unknown; deleted?: boolean };
+  if (view.deleted || view.value == null) return null;
+  if (typeof view.value !== 'string') return view.value;
+  try {
+    return JSON.parse(view.value);
+  } catch {
+    return null;
+  }
 }
 
 function recordFromEntry(

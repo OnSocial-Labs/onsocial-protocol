@@ -16,12 +16,17 @@ import {
   secretboxSeal,
   signEd25519,
   verifyEd25519,
+  verifyMlDsa65,
   type DmDeviceKeys,
 } from './crypto.js';
 import {
   DM_V1_MAX_PLAINTEXT_BYTES,
   DM_V1_MAX_WRAPS,
   DM_V1_MESSAGE_DOMAIN,
+  ED25519_PUBLIC_KEY_BYTES,
+  ED25519_SIGNATURE_BYTES,
+  ML_DSA_65_PUBLIC_KEY_BYTES,
+  ML_DSA_65_SIGNATURE_BYTES,
   bytesToHex,
   canonicalMessageBytes,
   commitWrap,
@@ -174,22 +179,87 @@ export function sealDmMessage(input: {
   };
 }
 
-export function openDmMessage(input: {
-  envelope: {
-    id: string;
-    senderAccountId: string;
-    senderDeviceId: string;
-    recipientAccountId: string;
-    ciphertext: string;
-    nonce: string;
-    signature: string;
-    signatureDomain: string;
-    wraps: readonly DmWrapWire[];
-    wrapHashes: readonly string[];
+export type DmMessageAlg = 'ed25519' | 'ml-dsa-65';
+
+export interface DmEnvelopeFields {
+  id: string;
+  senderAccountId: string;
+  senderDeviceId: string;
+  recipientAccountId: string;
+  nonce: string;
+  ciphertext: string;
+  wrapCommitments: readonly string[];
+}
+
+/**
+ * Verify a message signature with the algorithm from the verified device
+ * record. A set ML-DSA key rejects a 64-byte Ed25519 signature. A legacy
+ * record (`mldsa` unset) verifies Ed25519 over the original canonical bytes.
+ * Signature length never selects the algorithm.
+ */
+export function verifyDmEnvelopeSignature(
+  input: DmEnvelopeFields & {
+    signature: Uint8Array;
+    alg: DmMessageAlg;
+    ed25519PublicKey: Uint8Array;
+    mldsaPublicKey: Uint8Array | null;
+  }
+): boolean {
+  const fields = {
+    id: input.id,
+    senderAccountId: input.senderAccountId,
+    senderDeviceId: input.senderDeviceId,
+    recipientAccountId: input.recipientAccountId,
+    nonce: input.nonce,
+    ciphertext: input.ciphertext,
+    wrapCommitments: input.wrapCommitments,
   };
-  reader: DmDeviceKeys;
-  senderEd25519PublicKey: Uint8Array;
-}): Uint8Array {
+  if (input.alg === 'ml-dsa-65') {
+    if (
+      !input.mldsaPublicKey ||
+      input.mldsaPublicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+      input.signature.length !== ML_DSA_65_SIGNATURE_BYTES
+    ) {
+      return false;
+    }
+    return verifyMlDsa65(
+      input.signature,
+      canonicalMessageBytes({ ...fields, alg: 'ml-dsa-65' }),
+      input.mldsaPublicKey
+    );
+  }
+  if (
+    input.signature.length !== ED25519_SIGNATURE_BYTES ||
+    input.ed25519PublicKey.length !== ED25519_PUBLIC_KEY_BYTES
+  ) {
+    return false;
+  }
+  return verifyEd25519(
+    input.signature,
+    canonicalMessageBytes(fields),
+    input.ed25519PublicKey
+  );
+}
+
+type OpenEnvelope = {
+  id: string;
+  senderAccountId: string;
+  senderDeviceId: string;
+  recipientAccountId: string;
+  ciphertext: string;
+  nonce: string;
+  signature: string;
+  signatureDomain: string;
+  wraps: readonly DmWrapWire[];
+  wrapHashes: readonly string[];
+};
+
+function prepareOpen(input: { envelope: OpenEnvelope; reader: DmDeviceKeys }): {
+  nonce: Uint8Array;
+  ciphertext: Uint8Array;
+  wrap: DmWrapWire;
+  signature: Uint8Array;
+} {
   const envelope = input.envelope;
   if (envelope.signatureDomain !== DM_V1_MESSAGE_DOMAIN) {
     throw new DmCryptoError(
@@ -215,30 +285,18 @@ export function openDmMessage(input: {
   if (!envelope.wrapHashes.includes(commitWrap(wrap))) {
     throw new DmCryptoError('WRAP_NOT_FOUND', 'Wrap is not in the signed set');
   }
-  if (bytesToHex(input.senderEd25519PublicKey) !== envelope.senderDeviceId) {
-    throw new DmCryptoError(
-      'SENDER_KEY_MISMATCH',
-      'Sender key does not match the device id'
-    );
-  }
-  const message = canonicalMessageBytes({
-    id: envelope.id,
-    senderAccountId: envelope.senderAccountId,
-    senderDeviceId: envelope.senderDeviceId,
-    recipientAccountId: envelope.recipientAccountId,
-    nonce: envelope.nonce,
-    ciphertext: envelope.ciphertext,
-    wrapCommitments: envelope.wrapHashes,
-  });
-  if (!verifyEd25519(signature, message, input.senderEd25519PublicKey)) {
-    throw new DmCryptoError(
-      'BAD_SIGNATURE',
-      'Message signature does not verify'
-    );
-  }
-  const kemCiphertext = base64ToBytes(wrap.kemCiphertext);
-  const wrappedKey = base64ToBytes(wrap.wrappedKey);
-  const wrapNonce = base64ToBytes(wrap.wrapNonce);
+  return { nonce, ciphertext, wrap, signature };
+}
+
+function decryptWrap(input: {
+  reader: DmDeviceKeys;
+  wrap: DmWrapWire;
+  nonce: Uint8Array;
+  ciphertext: Uint8Array;
+}): Uint8Array {
+  const kemCiphertext = base64ToBytes(input.wrap.kemCiphertext);
+  const wrappedKey = base64ToBytes(input.wrap.wrappedKey);
+  const wrapNonce = base64ToBytes(input.wrap.wrapNonce);
   if (!kemCiphertext || !wrappedKey || !wrapNonce) {
     throw new DmCryptoError('MALFORMED', 'Wrap is not valid base64');
   }
@@ -249,11 +307,77 @@ export function openDmMessage(input: {
     );
     const wrapKey = deriveWrapKey(sharedSecret, kemCiphertext);
     const messageKey = secretboxOpen(wrapKey, wrapNonce, wrappedKey);
-    return secretboxOpen(messageKey, nonce, ciphertext);
+    return secretboxOpen(messageKey, input.nonce, input.ciphertext);
   } catch (error) {
     if (error instanceof DmCryptoError) throw error;
     throw new DmCryptoError('DECRYPT_FAILED', 'Message could not be opened');
   }
+}
+
+export function openDmMessage(input: {
+  envelope: OpenEnvelope;
+  reader: DmDeviceKeys;
+  senderEd25519PublicKey: Uint8Array;
+  /**
+   * Companion key from the verified device record. Set only when that
+   * record bound `mldsa_sha256`. Omitted for a legacy Ed25519 device.
+   */
+  senderMldsaPublicKey?: Uint8Array | null;
+}): Uint8Array {
+  const envelope = input.envelope;
+  const prepared = prepareOpen(input);
+  if (bytesToHex(input.senderEd25519PublicKey) !== envelope.senderDeviceId) {
+    throw new DmCryptoError(
+      'SENDER_KEY_MISMATCH',
+      'Sender key does not match the device id'
+    );
+  }
+  const alg: DmMessageAlg = input.senderMldsaPublicKey
+    ? 'ml-dsa-65'
+    : 'ed25519';
+  if (
+    !verifyDmEnvelopeSignature({
+      id: envelope.id,
+      senderAccountId: envelope.senderAccountId,
+      senderDeviceId: envelope.senderDeviceId,
+      recipientAccountId: envelope.recipientAccountId,
+      nonce: envelope.nonce,
+      ciphertext: envelope.ciphertext,
+      wrapCommitments: envelope.wrapHashes,
+      signature: prepared.signature,
+      alg,
+      ed25519PublicKey: input.senderEd25519PublicKey,
+      mldsaPublicKey: input.senderMldsaPublicKey ?? null,
+    })
+  ) {
+    throw new DmCryptoError(
+      'BAD_SIGNATURE',
+      'Message signature does not verify'
+    );
+  }
+  return decryptWrap({
+    reader: input.reader,
+    wrap: prepared.wrap,
+    nonce: prepared.nonce,
+    ciphertext: prepared.ciphertext,
+  });
+}
+
+/**
+ * Open a wrap whose PQ sender key is gone. The Ed25519 device id is not a
+ * substitute. Callers must mark the result `senderUnverified`.
+ */
+export function openUnverifiedDmMessage(input: {
+  envelope: OpenEnvelope;
+  reader: DmDeviceKeys;
+}): Uint8Array {
+  const prepared = prepareOpen(input);
+  return decryptWrap({
+    reader: input.reader,
+    wrap: prepared.wrap,
+    nonce: prepared.nonce,
+    ciphertext: prepared.ciphertext,
+  });
 }
 
 export function openDmText(input: Parameters<typeof openDmMessage>[0]): string {

@@ -26,6 +26,7 @@ import {
   verifyEd25519,
   type DmDeviceKeys,
 } from './crypto.js';
+import { verifyDmEnvelopeSignature, type DmMessageAlg } from './seal.js';
 import {
   DM_BACKUP_DEVICE_ID,
   DM_QR_TTL_MS,
@@ -691,6 +692,59 @@ export function historyGrantForMessage(input: {
   });
 }
 
+export interface DmRestoredAuthor {
+  ed25519PublicKey: Uint8Array;
+  /**
+   * Companion key from the verified device record. Null keeps the legacy
+   * Ed25519 message bytes. Never inferred from the signature length.
+   */
+  mldsaPublicKey: Uint8Array | null;
+}
+
+/** Check the original envelope signature carried on a history grant. */
+export function verifyRestoredMessageSignature(input: {
+  grant: Pick<
+    DmHistoryGrant,
+    | 'messageId'
+    | 'messageSenderAccountId'
+    | 'messageSenderDeviceId'
+    | 'recipientAccountId'
+    | 'messageNonce'
+    | 'ciphertext'
+    | 'messageSignature'
+    | 'messageWrapHashes'
+  >;
+  author: DmRestoredAuthor;
+  alg: DmMessageAlg;
+}): boolean {
+  const grant = input.grant;
+  if (
+    !grant.messageSignature ||
+    !grant.messageNonce ||
+    !grant.ciphertext ||
+    !grant.recipientAccountId ||
+    !grant.messageSenderAccountId ||
+    !grant.messageSenderDeviceId
+  ) {
+    return false;
+  }
+  const signature = base64ToBytes(grant.messageSignature);
+  if (!signature) return false;
+  return verifyDmEnvelopeSignature({
+    id: grant.messageId,
+    senderAccountId: grant.messageSenderAccountId,
+    senderDeviceId: grant.messageSenderDeviceId,
+    recipientAccountId: grant.recipientAccountId,
+    nonce: grant.messageNonce,
+    ciphertext: grant.ciphertext,
+    wrapCommitments: grant.messageWrapHashes ?? [],
+    signature,
+    alg: input.alg,
+    ed25519PublicKey: input.author.ed25519PublicKey,
+    mldsaPublicKey: input.author.mldsaPublicKey,
+  });
+}
+
 /** Open the granted message key and the signed ciphertext, when the grant carries one. */
 export function openHistoryGrantText(input: {
   grant: DmHistoryGrant;
@@ -698,6 +752,9 @@ export function openHistoryGrantText(input: {
   senderPublicKey: Uint8Array;
   nowMs?: number;
   token?: string | null;
+  /** Original envelope author. When set, the message signature is checked. */
+  messageAuthor?: DmRestoredAuthor | null;
+  messageAlg?: DmMessageAlg;
 }): string {
   const key = openHistoryGrant(input);
   const nonce = input.grant.messageNonce
@@ -721,6 +778,8 @@ export function openHistoryGrant(input: {
   senderPublicKey: Uint8Array;
   nowMs?: number;
   token?: string | null;
+  messageAuthor?: DmRestoredAuthor | null;
+  messageAlg?: DmMessageAlg;
 }): Uint8Array {
   const grant = input.grant;
   if (grant.v !== 1 || grant.signatureDomain !== DM_V1_HISTORY_GRANT_DOMAIN) {
@@ -756,6 +815,20 @@ export function openHistoryGrant(input: {
       'MISMATCH',
       'History grant signature does not verify'
     );
+  }
+  if (input.messageAuthor) {
+    const alg =
+      input.messageAlg ??
+      (input.messageAuthor.mldsaPublicKey ? 'ml-dsa-65' : 'ed25519');
+    if (
+      !verifyRestoredMessageSignature({
+        grant,
+        author: input.messageAuthor,
+        alg,
+      })
+    ) {
+      throw new DmBackupError('MISMATCH', 'Message signature does not verify');
+    }
   }
   return messageKeyFromWrap(input.reader, {
     recipientAccountId: grant.accountId,

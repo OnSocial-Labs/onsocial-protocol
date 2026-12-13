@@ -20,6 +20,7 @@ import {
   uploadDmMedia,
 } from '../services/dm/media.js';
 import {
+  cachedMldsaPublicKey,
   requireBackupSigningKey,
   requireOnChainDmDevice,
 } from '../services/dm/device-chain.js';
@@ -86,7 +87,12 @@ async function deviceFrom(req: Request) {
     backupPublicKey,
   });
   if (device.deviceId !== 'backup') {
-    await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
+    const verdict = await requireOnChainDmDevice(
+      device.accountId,
+      device.deviceId,
+      req.ip
+    );
+    device.mldsaPublicKey = cachedMldsaPublicKey(verdict);
   }
   return device;
 }
@@ -295,7 +301,9 @@ dmV1Router.post(
   async (req: Request, res: Response) => {
     try {
       const device = await deviceFrom(req);
-      const grants = await postHistoryGrants(device, req.body);
+      const grants = await postHistoryGrants(device, req.body, Date.now(), {
+        clientIp: req.ip,
+      });
       res.status(201).json({ grants: grants.map(wireGrant) });
     } catch (error) {
       fail(req, res, error, 'Failed to store history grant');
