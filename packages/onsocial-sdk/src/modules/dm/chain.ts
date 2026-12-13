@@ -375,10 +375,10 @@ export async function listDmDeviceRecords(input: {
   const allowed = pending.filter(
     (record) => permissions.get(record.acct_sig.public_key) === 'FullAccess'
   );
-  const allowedKeys = new Set(
-    allowed.map((record) => record.acct_sig.public_key)
-  );
-  if (allowedKeys.size > DM_LOOKUP_MAX_DISTINCT) {
+  const pqCount = allowed.filter((record) =>
+    Boolean(record.mldsa_sha256)
+  ).length;
+  if (pqCount > DM_LOOKUP_MAX_DISTINCT) {
     throw new DmRegistrationError(
       'Too many device keys to verify.',
       'DEVICE_KEY_FANOUT'

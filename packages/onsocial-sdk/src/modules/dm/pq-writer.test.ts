@@ -586,6 +586,82 @@ describe('DM v1 ML-DSA-65 writers', () => {
       })
     ).rejects.toMatchObject({ code: 'DEVICE_KEY_FANOUT' });
     expect(fanoutReads).toBe(0);
+
+    const shared = ed25519.keygen();
+    const oneKey = Array.from({ length: 33 }, () => {
+      const device = generateDmDevice();
+      const nonce = new Uint8Array(32);
+      const message = canonicalAcctMessage({
+        accountId,
+        deviceId: device.id,
+        ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
+        mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
+        network,
+        contractId,
+        mldsaSha256: hash,
+      });
+      return buildDmDeviceRecord({
+        accountId,
+        network,
+        contractId,
+        device,
+        mldsaSha256: hash,
+        acct: {
+          nonce,
+          publicKey: accountPublicKey(shared.publicKey),
+          signature: bytesToBase64(
+            ed25519.sign(
+              nep413Hash(message, nonce, dmAcctRecipient(network, contractId)),
+              shared.secretKey
+            )
+          ),
+        },
+      });
+    });
+    let sharedReads = 0;
+    const sharedFetch = (async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        params?: { method_name?: string; args_base64?: string };
+      };
+      const args = JSON.parse(
+        Buffer.from(body.params?.args_base64 ?? '', 'base64').toString('utf8')
+      ) as { key?: string };
+      if (
+        body.params?.method_name === 'get_one' &&
+        String(args.key).startsWith('dm_device_pq/')
+      ) {
+        sharedReads += 1;
+      }
+      const bytes = Array.from(
+        new TextEncoder().encode(
+          JSON.stringify(
+            oneKey.map((record) => ({
+              key: `${prefix}${record.device_id}`,
+              value: record,
+            }))
+          )
+        )
+      );
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ result: { result: bytes } }),
+      };
+    }) as typeof fetch;
+    await expect(
+      listDmDeviceRecords({
+        accountId,
+        network,
+        contractId,
+        rpcUrls: ['https://rpc.test'],
+        fetchImpl: sharedFetch,
+        verifier: async () => 'FullAccess',
+      })
+    ).rejects.toMatchObject({ code: 'DEVICE_KEY_FANOUT' });
+    expect(sharedReads).toBe(0);
+    expect(
+      new Set(oneKey.map((record) => record.acct_sig.public_key)).size
+    ).toBe(1);
   });
 
   it('round-trips PQ and legacy devices in one fleet and keeps device auth on Ed25519', () => {
