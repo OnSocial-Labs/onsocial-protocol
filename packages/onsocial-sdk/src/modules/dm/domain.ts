@@ -113,12 +113,15 @@ export const DM_DEVICE_PATH_PREFIX = 'dm_device/';
 /** Companion ML-DSA-65 public key. Not the device record. */
 export const DM_DEVICE_PQ_PATH_PREFIX = 'dm_device_pq/';
 /**
- * NEP-413 callback URLs longer than this are dropped before the account
- * signature is hashed. An ML-DSA-65 wallet key already fills most of the
- * 10,240-byte value cap, so this stays short enough for a 64-character
- * account plus the companion hash.
+ * Readers reject a stored NEP-413 callback URL longer than this.
+ * The URL stays in the account-signature hash. It is not removed first.
  */
-export const DM_ACCT_CALLBACK_URL_MAX = 32;
+export const DM_ACCT_CALLBACK_URL_MAX = 2048;
+/**
+ * Registration refuses a callback longer than this. An ML-DSA-65 wallet
+ * key already fills most of the 10,240-byte value cap.
+ */
+export const DM_ACCT_CALLBACK_URL_WRITE_MAX = 32;
 /** Base64 length of a 3,309-byte ML-DSA-65 signature (no padding). */
 export const DM_ML_DSA_65_SIGNATURE_TEXT_MAX = 4412;
 

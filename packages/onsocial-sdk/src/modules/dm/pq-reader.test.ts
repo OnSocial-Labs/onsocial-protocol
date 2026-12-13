@@ -5,6 +5,7 @@ import { loadVerifiedDmDevice, listDmDeviceRecords } from './chain.js';
 import { signNep413 } from './crypto.js';
 import {
   DM_ACCT_CALLBACK_URL_MAX,
+  DM_ACCT_CALLBACK_URL_WRITE_MAX,
   DM_V1_DOMAIN,
   DM_V1_MESSAGE_DOMAIN,
   ED25519_SIGNATURE_BYTES,
@@ -181,7 +182,7 @@ describe('DM v1 ML-DSA-65 readers', () => {
     ).toBe(false);
   });
 
-  it('keeps a legacy account message byte-for-byte and drops an unbounded callback', () => {
+  it('keeps a legacy account message byte-for-byte and rejects an oversized callback', () => {
     const device = generateDmDevice();
     const legacy = canonicalAcctMessage({
       accountId: 'alice.testnet',
@@ -217,17 +218,33 @@ describe('DM v1 ML-DSA-65 readers', () => {
 
     const signed = signRecord({ accountId: 'alice.testnet', device });
     expect(verifyDmDeviceRecord(signed, 'alice.testnet').ok).toBe(true);
-    const huge = `https://callback.test/${'a'.repeat(DM_ACCT_CALLBACK_URL_MAX)}`;
-    const dropped = verifyDmDeviceRecord(
-      {
-        ...signed,
-        acct_sig: { ...signed.acct_sig, callback_url: huge },
-      },
-      'alice.testnet'
+    const stored = signRecord({
+      accountId: 'alice.testnet',
+      device,
+      callbackUrl: 'h'.repeat(DM_ACCT_CALLBACK_URL_WRITE_MAX + 1),
+    });
+    expect(stored.acct_sig.callback_url).toHaveLength(
+      DM_ACCT_CALLBACK_URL_WRITE_MAX + 1
     );
-    expect(dropped.ok).toBe(true);
-    if (dropped.ok)
-      expect(dropped.record.acct_sig.callback_url).toBeUndefined();
+    expect(verifyDmDeviceRecord(stored, 'alice.testnet').ok).toBe(true);
+    const atReadCap = signRecord({
+      accountId: 'alice.testnet',
+      device,
+      callbackUrl: 'h'.repeat(DM_ACCT_CALLBACK_URL_MAX),
+    });
+    expect(verifyDmDeviceRecord(atReadCap, 'alice.testnet').ok).toBe(true);
+    const huge = {
+      ...signed,
+      acct_sig: {
+        ...signed.acct_sig,
+        callback_url: 'h'.repeat(DM_ACCT_CALLBACK_URL_MAX + 1),
+      },
+    };
+    const rejected = verifyDmDeviceRecord(huge, 'alice.testnet');
+    expect(rejected.ok).toBe(false);
+    expect(huge.acct_sig.callback_url).toHaveLength(
+      DM_ACCT_CALLBACK_URL_MAX + 1
+    );
 
     const callbackUrl = 'https://wallet.test/callback';
     const withCallback = signRecord({

@@ -410,10 +410,9 @@ export function verifyDmDeviceRecord(
       return { ok: false, reason: 'acct callback' };
     }
     if (acct.callback_url.length > DM_ACCT_CALLBACK_URL_MAX) {
-      delete acct.callback_url;
-    } else {
-      callbackUrl = acct.callback_url;
+      return { ok: false, reason: 'acct callback' };
     }
+    callbackUrl = acct.callback_url;
   }
   const expectedMessage = canonicalAcctMessage({
     accountId: acct.account_id,

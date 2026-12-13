@@ -31,7 +31,7 @@ import {
 import { signEd25519 } from './crypto.js';
 import type { DmDeviceKeys } from './crypto.js';
 import {
-  DM_ACCT_CALLBACK_URL_MAX,
+  DM_ACCT_CALLBACK_URL_WRITE_MAX,
   DM_BACKUP_DEVICE_ID,
   DM_DEVICE_ID_HEADER,
   DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
@@ -1193,7 +1193,7 @@ export class DmModule {
 }
 
 function assertCallbackUrl(callbackUrl: string | undefined): void {
-  if (callbackUrl && callbackUrl.length > DM_ACCT_CALLBACK_URL_MAX) {
+  if (callbackUrl && callbackUrl.length > DM_ACCT_CALLBACK_URL_WRITE_MAX) {
     throw new DmRegistrationError(
       'Account callback URL is too long.',
       'CALLBACK_URL_TOO_LONG'

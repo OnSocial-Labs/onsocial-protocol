@@ -33,7 +33,8 @@ if (secret.length !== 32) {
 
 const pq = input.pq === true;
 const device = pq ? generateDmPqDevice() : generateDmDevice();
-const walletPq = pq ? generateMlDsa65Keypair() : null;
+const walletPq =
+  pq && input.ed25519Wallet !== true ? generateMlDsa65Keypair() : null;
 const mldsaSha256 =
   pq && device.mldsaPublicKey ? mldsaSha256Hex(device.mldsaPublicKey) : undefined;
 const nonce = new Uint8Array(32);

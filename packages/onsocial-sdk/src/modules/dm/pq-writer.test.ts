@@ -2,8 +2,10 @@ import { ed25519 } from '@noble/curves/ed25519';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { describe, expect, it, vi } from 'vitest';
 import { bytesToBase64, base64ToBytes } from './bytes.js';
+import { listDmDeviceRecords } from './chain.js';
 import {
   DM_ACCT_CALLBACK_URL_MAX,
+  DM_ACCT_CALLBACK_URL_WRITE_MAX,
   DM_DEVICE_VALUE_MAX_BYTES,
   ED25519_SIGNATURE_BYTES,
   ML_DSA_65_PUBLIC_KEY_BYTES,
@@ -383,7 +385,7 @@ describe('DM v1 ML-DSA-65 writers', () => {
       contractId: 'c'.repeat(64),
       device,
       hash,
-      callbackUrl: 'h'.repeat(DM_ACCT_CALLBACK_URL_MAX),
+      callbackUrl: 'h'.repeat(DM_ACCT_CALLBACK_URL_WRITE_MAX),
       secretKey: wallet.secretKey,
       publicKey: wallet.publicKey,
     });
@@ -402,23 +404,40 @@ describe('DM v1 ML-DSA-65 writers', () => {
       DM_DEVICE_VALUE_MAX_BYTES
     );
 
-    const dropped = verifyDmDeviceRecord(
-      {
-        ...fitted,
-        acct_sig: {
-          ...fitted.acct_sig,
-          callback_url: 'h'.repeat(DM_ACCT_CALLBACK_URL_MAX + 1),
-        },
-      },
+    const readable = signMlRecord({
       accountId,
-      { network: 'mainnet', contractId: 'core.onsocial.testnet' }
+      contractId: 'core.onsocial.testnet',
+      device,
+      hash,
+      callbackUrl: 'h'.repeat(100),
+      secretKey: wallet.secretKey,
+      publicKey: wallet.publicKey,
+    });
+    expect(readable.acct_sig.callback_url).toHaveLength(100);
+    expect(
+      verifyDmDeviceRecord(readable, accountId, {
+        network: 'mainnet',
+        contractId: 'core.onsocial.testnet',
+      }).ok
+    ).toBe(true);
+    const oversized = {
+      ...fitted,
+      acct_sig: {
+        ...fitted.acct_sig,
+        callback_url: 'h'.repeat(DM_ACCT_CALLBACK_URL_MAX + 1),
+      },
+    };
+    const rejected = verifyDmDeviceRecord(oversized, accountId, {
+      network: 'mainnet',
+      contractId: 'core.onsocial.testnet',
+    });
+    expect(rejected.ok).toBe(false);
+    expect(oversized.acct_sig.callback_url).toHaveLength(
+      DM_ACCT_CALLBACK_URL_MAX + 1
     );
-    expect(dropped.ok).toBe(true);
-    if (dropped.ok)
-      expect(dropped.record.acct_sig.callback_url).toBeUndefined();
   });
 
-  it('rejects a callback over the cap before the wallet signs', async () => {
+  it('rejects a callback over the write cap before the wallet signs', async () => {
     const signAcct = vi.fn();
     const mod = new DmModule(await http());
     await expect(
@@ -426,10 +445,147 @@ describe('DM v1 ML-DSA-65 writers', () => {
         accountId: 'alice.testnet',
         device: generateDmDevice(),
         signAcct,
-        callbackUrl: 'h'.repeat(DM_ACCT_CALLBACK_URL_MAX + 1),
+        callbackUrl: 'h'.repeat(DM_ACCT_CALLBACK_URL_WRITE_MAX + 1),
       })
     ).rejects.toMatchObject({ code: 'CALLBACK_URL_TOO_LONG' });
     expect(signAcct).not.toHaveBeenCalled();
+  });
+
+  it('reads companions only after the FullAccess filter and the 32-key cap', async () => {
+    const accountId = 'alice.testnet';
+    const pq = generateMlDsa65Keypair();
+    const hash = mldsaSha256Hex(pq.publicKey);
+    const make = () => {
+      const device = generateDmDevice();
+      const signer = ed25519.keygen();
+      const nonce = new Uint8Array(32);
+      const message = canonicalAcctMessage({
+        accountId,
+        deviceId: device.id,
+        ed25519PublicKeyB64: bytesToBase64(device.ed25519PublicKey),
+        mlKemPublicKeyB64: bytesToBase64(device.mlKemPublicKey),
+        network,
+        contractId,
+        mldsaSha256: hash,
+      });
+      return buildDmDeviceRecord({
+        accountId,
+        network,
+        contractId,
+        device,
+        mldsaSha256: hash,
+        acct: {
+          nonce,
+          publicKey: accountPublicKey(signer.publicKey),
+          signature: bytesToBase64(
+            ed25519.sign(
+              nep413Hash(message, nonce, dmAcctRecipient(network, contractId)),
+              signer.secretKey
+            )
+          ),
+        },
+      });
+    };
+    const full = Array.from({ length: 8 }, () => make());
+    const other = Array.from({ length: 8 }, () => make());
+    const prefix = `${accountId}/dm_device/`;
+    const rows = [...full, ...other].map((record) => ({
+      key: `${prefix}${record.device_id}`,
+      value: record,
+    }));
+    const allowed = new Set(full.map((record) => record.acct_sig.public_key));
+    let companionReads = 0;
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        params?: { method_name?: string; args_base64?: string };
+      };
+      const args = JSON.parse(
+        Buffer.from(body.params?.args_base64 ?? '', 'base64').toString('utf8')
+      ) as { key?: string };
+      const method = body.params?.method_name;
+      const payload =
+        method === 'get_one' && String(args.key).startsWith('dm_device_pq/')
+          ? {
+              value: {
+                v: 1,
+                device_id: String(args.key).slice('dm_device_pq/'.length),
+                mldsa: bytesToBase64(pq.publicKey),
+              },
+              deleted: false,
+            }
+          : rows;
+      if (
+        method === 'get_one' &&
+        String(args.key).startsWith('dm_device_pq/')
+      ) {
+        companionReads += 1;
+      }
+      const bytes = Array.from(
+        new TextEncoder().encode(JSON.stringify(payload))
+      );
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ result: { result: bytes } }),
+      };
+    }) as typeof fetch;
+    const listed = await listDmDeviceRecords({
+      accountId,
+      network,
+      contractId,
+      rpcUrls: ['https://rpc.test'],
+      fetchImpl,
+      verifier: async ({ publicKey }) =>
+        allowed.has(publicKey) ? 'FullAccess' : 'FunctionCall',
+    });
+    expect(listed.map((record) => record.device_id).sort()).toEqual(
+      full.map((record) => record.device_id).sort()
+    );
+    expect(companionReads).toBe(full.length);
+    expect(companionReads).toBeLessThanOrEqual(32);
+
+    const tooMany = Array.from({ length: 33 }, () => make());
+    let fanoutReads = 0;
+    const fanoutFetch = (async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        params?: { method_name?: string; args_base64?: string };
+      };
+      const args = JSON.parse(
+        Buffer.from(body.params?.args_base64 ?? '', 'base64').toString('utf8')
+      ) as { key?: string };
+      if (
+        body.params?.method_name === 'get_one' &&
+        String(args.key).startsWith('dm_device_pq/')
+      ) {
+        fanoutReads += 1;
+      }
+      const bytes = Array.from(
+        new TextEncoder().encode(
+          JSON.stringify(
+            tooMany.map((record) => ({
+              key: `${prefix}${record.device_id}`,
+              value: record,
+            }))
+          )
+        )
+      );
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ result: { result: bytes } }),
+      };
+    }) as typeof fetch;
+    await expect(
+      listDmDeviceRecords({
+        accountId,
+        network,
+        contractId,
+        rpcUrls: ['https://rpc.test'],
+        fetchImpl: fanoutFetch,
+        verifier: async () => 'FullAccess',
+      })
+    ).rejects.toMatchObject({ code: 'DEVICE_KEY_FANOUT' });
+    expect(fanoutReads).toBe(0);
   });
 
   it('round-trips PQ and legacy devices in one fleet and keeps device auth on Ed25519', () => {
