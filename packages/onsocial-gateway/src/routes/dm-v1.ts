@@ -20,6 +20,7 @@ import {
   uploadDmMedia,
 } from '../services/dm/media.js';
 import {
+  cachedMldsaPublicKey,
   requireBackupSigningKey,
   requireOnChainDmDevice,
 } from '../services/dm/device-chain.js';
@@ -86,7 +87,12 @@ async function deviceFrom(req: Request) {
     backupPublicKey,
   });
   if (device.deviceId !== 'backup') {
-    await requireOnChainDmDevice(device.accountId, device.deviceId, req.ip);
+    const verdict = await requireOnChainDmDevice(
+      device.accountId,
+      device.deviceId,
+      req.ip
+    );
+    device.mldsaPublicKey = cachedMldsaPublicKey(verdict);
   }
   return device;
 }

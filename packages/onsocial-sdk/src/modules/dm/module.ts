@@ -18,7 +18,7 @@ import type {
   RelayResponse,
   WalletBroadcastSigner,
 } from '../../types.js';
-import { base64ToBytes, bytesToBase64 } from './bytes.js';
+import { base64ToBytes, bytesToBase64, bytesToUtf8 } from './bytes.js';
 import {
   listDmDeviceRecords,
   loadVerifiedDmDevice,
@@ -79,6 +79,7 @@ import {
 import {
   openDmMessage,
   openDmText,
+  openUnverifiedDmMessage,
   sealDmMessage,
   type DmCipherEnvelope,
   type DmPublicDevice,
@@ -183,13 +184,21 @@ export interface DmMailboxAck {
 
 export interface DmOpenResult {
   plaintext: Uint8Array;
-  /** True only when the sender device was gone and the 64-hex id was the key. */
+  /**
+   * True when the sender is not a live verified device. A legacy device uses
+   * the 64-hex id as the Ed25519 key. A PQ device whose companion is missing
+   * stays unverified and does not fall back to that key.
+   */
   senderUnverified: boolean;
 }
 
 export interface DmOpenTextResult {
   text: string;
-  /** True only when the sender device was gone and the 64-hex id was the key. */
+  /**
+   * True when the sender is not a live verified device. A legacy device uses
+   * the 64-hex id as the Ed25519 key. A PQ device whose companion is missing
+   * stays unverified and does not fall back to that key.
+   */
   senderUnverified: boolean;
 }
 
@@ -662,22 +671,19 @@ export class DmModule {
       message,
       options?.allowRevokedSender === true
     );
+    const envelope = mailboxEnvelope(message);
+    if (sender.unboundPq) {
+      return {
+        plaintext: openUnverifiedDmMessage({ envelope, reader }),
+        senderUnverified: true,
+      };
+    }
     return {
       plaintext: openDmMessage({
-        envelope: {
-          id: message.id,
-          senderAccountId: message.senderAccountId,
-          senderDeviceId: message.senderDeviceId,
-          recipientAccountId: message.recipientAccountId,
-          ciphertext: message.ciphertext,
-          nonce: message.nonce,
-          signature: message.signature,
-          signatureDomain: message.signatureDomain,
-          wraps: [message.wrap],
-          wrapHashes: message.wrapHashes,
-        },
+        envelope,
         reader,
-        senderEd25519PublicKey: sender.key,
+        senderEd25519PublicKey: sender.ed25519,
+        senderMldsaPublicKey: sender.mldsa,
       }),
       senderUnverified: sender.unverified,
     };
@@ -780,22 +786,19 @@ export class DmModule {
       message,
       options?.allowRevokedSender === true
     );
+    const envelope = mailboxEnvelope(message);
+    if (sender.unboundPq) {
+      return {
+        text: bytesToUtf8(openUnverifiedDmMessage({ envelope, reader })),
+        senderUnverified: true,
+      };
+    }
     return {
       text: openDmText({
-        envelope: {
-          id: message.id,
-          senderAccountId: message.senderAccountId,
-          senderDeviceId: message.senderDeviceId,
-          recipientAccountId: message.recipientAccountId,
-          ciphertext: message.ciphertext,
-          nonce: message.nonce,
-          signature: message.signature,
-          signatureDomain: message.signatureDomain,
-          wraps: [message.wrap],
-          wrapHashes: message.wrapHashes,
-        },
+        envelope,
         reader,
-        senderEd25519PublicKey: sender.key,
+        senderEd25519PublicKey: sender.ed25519,
+        senderMldsaPublicKey: sender.mldsa,
       }),
       senderUnverified: sender.unverified,
     };
@@ -954,31 +957,73 @@ export class DmModule {
   private async senderKey(
     message: DmMailboxMessage,
     allowRevoked = false
-  ): Promise<{ key: Uint8Array; unverified: boolean }> {
-    const record = await this.getDevice(
-      message.senderAccountId,
-      message.senderDeviceId
-    );
-    if (!record) {
-      if (allowRevoked) {
-        const historical = decodeHex(message.senderDeviceId);
-        if (historical?.length === ED25519_PUBLIC_KEY_BYTES) {
-          return { key: historical, unverified: true };
-        }
+  ): Promise<
+    | { unboundPq: true }
+    | {
+        unboundPq: false;
+        ed25519: Uint8Array;
+        mldsa: Uint8Array | null;
+        unverified: boolean;
       }
-      throw new DmRegistrationError(
-        'Sender device is not registered.',
-        'SENDER_UNREGISTERED'
+  > {
+    try {
+      const record = await this.getDevice(
+        message.senderAccountId,
+        message.senderDeviceId
       );
+      if (!record) {
+        if (allowRevoked) {
+          const historical = decodeHex(message.senderDeviceId);
+          if (historical?.length === ED25519_PUBLIC_KEY_BYTES) {
+            return {
+              unboundPq: false,
+              ed25519: historical,
+              mldsa: null,
+              unverified: true,
+            };
+          }
+        }
+        throw new DmRegistrationError(
+          'Sender device is not registered.',
+          'SENDER_UNREGISTERED'
+        );
+      }
+      const key = base64ToBytes(record.ed25519);
+      if (!key || bytesToHex(key) !== message.senderDeviceId) {
+        throw new DmRegistrationError(
+          'Sender key does not match the registered device.',
+          'SENDER_KEY_MISMATCH'
+        );
+      }
+      if (record.mldsa_sha256) {
+        if (!record.mldsaKey) {
+          if (allowRevoked) return { unboundPq: true };
+          throw new DmRegistrationError(
+            'Sender device is not registered.',
+            'SENDER_UNREGISTERED'
+          );
+        }
+        return {
+          unboundPq: false,
+          ed25519: key,
+          mldsa: record.mldsaKey,
+          unverified: false,
+        };
+      }
+      return { unboundPq: false, ed25519: key, mldsa: null, unverified: false };
+    } catch (error) {
+      if (
+        error instanceof DmRegistrationError &&
+        error.code === 'PQ_KEY_UNBOUND'
+      ) {
+        if (allowRevoked) return { unboundPq: true };
+        throw new DmRegistrationError(
+          'Sender device is not registered.',
+          'SENDER_UNREGISTERED'
+        );
+      }
+      throw error;
     }
-    const key = base64ToBytes(record.ed25519);
-    if (!key || bytesToHex(key) !== message.senderDeviceId) {
-      throw new DmRegistrationError(
-        'Sender key does not match the registered device.',
-        'SENDER_KEY_MISMATCH'
-      );
-    }
-    return { key, unverified: false };
   }
 
   private async walletDeposit(
@@ -1105,4 +1150,19 @@ export class DmModule {
       }
     );
   }
+}
+
+function mailboxEnvelope(message: DmMailboxMessage) {
+  return {
+    id: message.id,
+    senderAccountId: message.senderAccountId,
+    senderDeviceId: message.senderDeviceId,
+    recipientAccountId: message.recipientAccountId,
+    ciphertext: message.ciphertext,
+    nonce: message.nonce,
+    signature: message.signature,
+    signatureDomain: message.signatureDomain,
+    wraps: [message.wrap],
+    wrapHashes: message.wrapHashes,
+  };
 }

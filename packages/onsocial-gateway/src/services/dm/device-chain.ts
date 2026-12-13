@@ -4,7 +4,9 @@
 import {
   DM_BACKUP_DEVICE_ID,
   DmRegistrationError,
+  ML_DSA_65_PUBLIC_KEY_BYTES,
   base64ToBytes,
+  bytesToBase64,
   defaultDmRpcUrls,
   dmCoreContractId,
   loadVerifiedDmDevice,
@@ -13,7 +15,7 @@ import { config } from '../../config/index.js';
 import { DmMailboxError } from './errors.js';
 
 export type DmDeviceVerdict =
-  | { ok: true; ed25519?: string; role?: 'backup' }
+  | { ok: true; ed25519?: string; role?: 'backup'; mldsa?: string }
   | { ok: false; reason: string };
 
 export type DmDeviceChainVerifier = (input: {
@@ -77,23 +79,14 @@ export async function requireBackupSigningKey(
   return key;
 }
 
-export async function requireOnChainDmDevice(
+export async function readDmDeviceVerdict(
   accountId: string,
   deviceId: string,
   clientIp?: string
-): Promise<void> {
+): Promise<DmDeviceVerdict> {
   const key = `${accountId}\n${deviceId}`;
   const hit = readCache(key);
-  if (hit) {
-    if (!hit.verdict.ok) {
-      throw new DmMailboxError(
-        401,
-        'DEVICE_NOT_REGISTERED',
-        hit.verdict.reason
-      );
-    }
-    return;
-  }
+  if (hit) return hit.verdict;
   if (!allowLookup(accountId, clientIp)) {
     throw new DmMailboxError(
       429,
@@ -103,9 +96,35 @@ export async function requireOnChainDmDevice(
   }
   const verdict = await lookup(accountId, deviceId);
   writeCache(key, verdict);
+  return verdict;
+}
+
+export async function requireOnChainDmDevice(
+  accountId: string,
+  deviceId: string,
+  clientIp?: string
+): Promise<Extract<DmDeviceVerdict, { ok: true }>> {
+  const verdict = await readDmDeviceVerdict(accountId, deviceId, clientIp);
   if (!verdict.ok) {
     throw new DmMailboxError(401, 'DEVICE_NOT_REGISTERED', verdict.reason);
   }
+  return verdict;
+}
+
+/** Companion public key cached with the device, or null for a legacy record. */
+export function cachedMldsaPublicKey(
+  verdict: Extract<DmDeviceVerdict, { ok: true }> | undefined
+): Uint8Array | null {
+  if (!verdict?.mldsa) return null;
+  const key = base64ToBytes(verdict.mldsa);
+  if (!key || key.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
+    throw new DmMailboxError(
+      401,
+      'DEVICE_NOT_REGISTERED',
+      'Device PQ key is invalid'
+    );
+  }
+  return key;
 }
 
 function readCache(
@@ -174,10 +193,15 @@ async function lookup(
       rpcUrls:
         configured.length > 0 ? configured : [...defaultDmRpcUrls(network)],
     });
+    const mldsa =
+      record.mldsaKey && record.mldsaKey.length === ML_DSA_65_PUBLIC_KEY_BYTES
+        ? bytesToBase64(record.mldsaKey)
+        : undefined;
     return {
       ok: true,
       ed25519: record.ed25519,
       ...(record.role === 'backup' ? { role: 'backup' as const } : {}),
+      ...(mldsa ? { mldsa } : {}),
     };
   } catch (error) {
     if (error instanceof DmRegistrationError && error.code === 'RPC_FAILED') {

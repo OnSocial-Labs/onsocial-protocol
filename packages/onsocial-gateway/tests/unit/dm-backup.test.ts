@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import express from 'express';
 import request from 'supertest';
 import {
   DM_BACKUP_DEVICE_ID,
   DM_V1_HISTORY_GRANT_DOMAIN,
   DM_V1_MAX_CIPHERTEXT_BYTES,
+  ML_DSA_65_SIGNATURE_BYTES,
   bytesToBase64,
+  canonicalMessageBytes,
   dmDeviceAuthHeaders,
   generateDmDevice,
   sealDmMessage,
@@ -456,6 +459,110 @@ describe('DM v1 backup blob and history grants', () => {
       .send({ grants: [shortNonce] });
     expect(nonce.status).toBe(400);
     expect(nonce.body.code).toBe('MALFORMED');
+  });
+
+  it('accepts a 3309-byte message signature and verifies the sender algorithm', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const pq = ml_dsa65.keygen();
+    const sealed = sealDmMessage({
+      id: '0123456789abcdef',
+      sender: alice,
+      senderAccountId: 'alice.near',
+      recipientAccountId: 'bob.near',
+      recipientDevices: [
+        {
+          accountId: 'bob.near',
+          deviceId: bob.id,
+          ed25519PublicKey: bob.ed25519PublicKey,
+          mlKemPublicKey: bob.mlKemPublicKey,
+        },
+      ],
+      plaintext: 'granted',
+    });
+    const pqSignature = bytesToBase64(
+      ml_dsa65.sign(
+        canonicalMessageBytes({
+          id: sealed.id,
+          senderAccountId: sealed.senderAccountId,
+          senderDeviceId: sealed.senderDeviceId,
+          recipientAccountId: sealed.recipientAccountId,
+          nonce: sealed.nonce,
+          ciphertext: sealed.ciphertext,
+          wrapCommitments: sealed.wrapHashes,
+          alg: 'ml-dsa-65',
+        }),
+        pq.secretKey
+      )
+    );
+    expect(Buffer.from(pqSignature, 'base64').length).toBe(
+      ML_DSA_65_SIGNATURE_BYTES
+    );
+    const now = Date.now();
+    const token = 'ab'.repeat(32);
+    const target = generateDmDevice();
+    const live = sealHistoryGrant({
+      sender: alice,
+      accountId: 'alice.near',
+      target: {
+        accountId: 'alice.near',
+        deviceId: target.id,
+        ed25519PublicKey: target.ed25519PublicKey,
+        mlKemPublicKey: target.mlKemPublicKey,
+      },
+      messageId: sealed.id,
+      messageKey: new Uint8Array(32).fill(4),
+      token,
+      exp: now + 60_000,
+      ciphertext: sealed.ciphertext,
+      messageNonce: sealed.nonce,
+      recipientAccountId: sealed.recipientAccountId,
+      messageSenderAccountId: sealed.senderAccountId,
+      messageSenderDeviceId: sealed.senderDeviceId,
+      messageSignature: pqSignature,
+      messageWrapHashes: sealed.wrapHashes,
+    });
+    __setDmDeviceChainVerifierForTests(async () => ({
+      ok: true,
+      ed25519: bytesToBase64(alice.ed25519PublicKey),
+      mldsa: bytesToBase64(pq.publicKey),
+    }));
+    const path = '/developer/dm/v1/history-grants';
+    const posted = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, { grants: [live] }))
+      .send({ grants: [live] });
+    expect(posted.status).toBe(201);
+    expect(posted.body.grants[0].messageSignature).toBe(pqSignature);
+
+    const downgraded = sealHistoryGrant({
+      sender: alice,
+      accountId: 'alice.near',
+      target: {
+        accountId: 'alice.near',
+        deviceId: target.id,
+        ed25519PublicKey: target.ed25519PublicKey,
+        mlKemPublicKey: target.mlKemPublicKey,
+      },
+      messageId: 'fedcba9876543210',
+      messageKey: new Uint8Array(32).fill(5),
+      token,
+      exp: now + 60_000,
+      id: 'fedcba9876543210',
+      ciphertext: sealed.ciphertext,
+      messageNonce: sealed.nonce,
+      recipientAccountId: sealed.recipientAccountId,
+      messageSenderAccountId: sealed.senderAccountId,
+      messageSenderDeviceId: sealed.senderDeviceId,
+      messageSignature: sealed.signature,
+      messageWrapHashes: sealed.wrapHashes,
+    });
+    const rejected = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, { grants: [downgraded] }))
+      .send({ grants: [downgraded] });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.code).toBe('BAD_SIGNATURE');
   });
 });
 

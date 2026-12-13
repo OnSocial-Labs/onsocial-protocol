@@ -2,17 +2,24 @@
 
 import {
   DM_BACKUP_DEVICE_ID,
+  DM_ML_DSA_65_SIGNATURE_TEXT_MAX,
   DM_QR_TTL_MS,
   DM_V1_HISTORY_GRANT_DOMAIN,
   DM_V1_MAX_CIPHERTEXT_BYTES,
   DM_V1_MAX_WRAPS,
+  ED25519_PUBLIC_KEY_BYTES,
   ED25519_SIGNATURE_BYTES,
+  ML_DSA_65_SIGNATURE_BYTES,
   ML_KEM_1024_CIPHERTEXT_BYTES,
   SECRETBOX_NONCE_BYTES,
   base64ToBytes,
   canonicalHistoryGrantBytes,
+  decodeHex,
+  verifyDmEnvelopeSignature,
   verifyEd25519,
+  type DmMessageAlg,
 } from '@onsocial/sdk';
+import { cachedMldsaPublicKey, readDmDeviceVerdict } from './device-chain.js';
 import { DmMailboxError } from './errors.js';
 import type { DmDeviceContext } from './service.js';
 import {
@@ -102,7 +109,10 @@ export async function postHistoryGrants(
   if (record.grants.length > 100) {
     throw new DmMailboxError(400, 'MALFORMED', 'Too many history grants');
   }
-  const grants = record.grants.map((item) => parseGrant(device, item, nowMs));
+  const grants = [];
+  for (const item of record.grants) {
+    grants.push(await parseGrant(device, item, nowMs));
+  }
   return dmStore().insertHistoryGrants(grants);
 }
 
@@ -142,11 +152,11 @@ export async function ackHistoryGrants(
   });
 }
 
-function parseGrant(
+async function parseGrant(
   device: DmDeviceContext,
   value: unknown,
   nowMs: number
-): StoredHistoryGrant {
+): Promise<StoredHistoryGrant> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new DmMailboxError(400, 'MALFORMED', 'History grant is malformed');
   }
@@ -309,6 +319,31 @@ function parseGrant(
       'History grant signature does not verify'
     );
   }
+  if (messageSignature) {
+    if (
+      !ciphertext ||
+      !messageNonce ||
+      !recipientAccountId ||
+      !messageSenderAccountId ||
+      !messageSenderDeviceId
+    ) {
+      throw new DmMailboxError(
+        400,
+        'MALFORMED',
+        'History grant message signature is invalid'
+      );
+    }
+    await verifyGrantMessageSignature({
+      messageId: grant.messageId,
+      senderAccountId: messageSenderAccountId,
+      senderDeviceId: messageSenderDeviceId,
+      recipientAccountId,
+      nonce: messageNonce,
+      ciphertext,
+      wrapCommitments: messageWrapHashes ?? [],
+      messageSignature,
+    });
+  }
   return {
     id: grant.id,
     accountId: device.accountId,
@@ -375,8 +410,22 @@ function optionalDevice(value: unknown): string | null {
 
 function optionalMessageSignature(value: unknown): string | null {
   if (value == null || value === '') return null;
+  if (
+    typeof value !== 'string' ||
+    value.length > DM_ML_DSA_65_SIGNATURE_TEXT_MAX
+  ) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant message signature is invalid'
+    );
+  }
   const text = requireText(value, 'messageSignature');
-  if (base64ToBytes(text)?.length !== ED25519_SIGNATURE_BYTES) {
+  const length = base64ToBytes(text)?.length;
+  if (
+    length !== ED25519_SIGNATURE_BYTES &&
+    length !== ML_DSA_65_SIGNATURE_BYTES
+  ) {
     throw new DmMailboxError(
       400,
       'MALFORMED',
@@ -384,6 +433,68 @@ function optionalMessageSignature(value: unknown): string | null {
     );
   }
   return text;
+}
+
+/**
+ * Check the original sender signature when that device is still on chain.
+ * The algorithm comes from the cached device record. A missing PQ sender is
+ * not checked with the Ed25519 device id; the client flags it unverified.
+ */
+async function verifyGrantMessageSignature(input: {
+  messageId: string;
+  senderAccountId: string;
+  senderDeviceId: string;
+  recipientAccountId: string;
+  nonce: string;
+  ciphertext: string;
+  wrapCommitments: readonly string[];
+  messageSignature: string;
+}): Promise<void> {
+  const verdict = await readDmDeviceVerdict(
+    input.senderAccountId,
+    input.senderDeviceId
+  );
+  // A revoked or missing sender is not authenticated with the Ed25519 device id.
+  // The restoring client flags that message unverified.
+  if (!verdict.ok) return;
+  const mldsaPublicKey = cachedMldsaPublicKey(verdict);
+  const alg: DmMessageAlg = mldsaPublicKey ? 'ml-dsa-65' : 'ed25519';
+  const ed25519PublicKey = verdict.ed25519
+    ? base64ToBytes(verdict.ed25519)
+    : decodeHex(input.senderDeviceId);
+  if (
+    !ed25519PublicKey ||
+    ed25519PublicKey.length !== ED25519_PUBLIC_KEY_BYTES
+  ) {
+    throw new DmMailboxError(
+      400,
+      'BAD_SIGNATURE',
+      'History grant message signature does not verify'
+    );
+  }
+  const signature = base64ToBytes(input.messageSignature);
+  if (
+    !signature ||
+    !verifyDmEnvelopeSignature({
+      id: input.messageId,
+      senderAccountId: input.senderAccountId,
+      senderDeviceId: input.senderDeviceId,
+      recipientAccountId: input.recipientAccountId,
+      nonce: input.nonce,
+      ciphertext: input.ciphertext,
+      wrapCommitments: input.wrapCommitments,
+      signature,
+      alg,
+      ed25519PublicKey,
+      mldsaPublicKey,
+    })
+  ) {
+    throw new DmMailboxError(
+      400,
+      'BAD_SIGNATURE',
+      'History grant message signature does not verify'
+    );
+  }
 }
 
 function optionalWrapHashes(value: unknown): string[] | null {

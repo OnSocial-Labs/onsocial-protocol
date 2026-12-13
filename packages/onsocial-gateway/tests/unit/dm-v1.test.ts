@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import express from 'express';
 import request from 'supertest';
 import {
   DM_V1_ACK_DOMAIN,
+  ML_DSA_65_SIGNATURE_BYTES,
+  bytesToBase64,
+  canonicalMessageBytes,
   dmDeviceAuthHeaders,
   generateDmDevice,
   openDmText,
@@ -411,6 +415,85 @@ describe('DM v1 on-chain device registration', () => {
       .set(authed('alice.near', alice, 'GET', path));
     expect(functionCall.status).toBe(401);
     expect(functionCall.body.code).toBe('DEVICE_NOT_REGISTERED');
+  });
+});
+
+describe('DM v1 ML-DSA-65 message verify', () => {
+  beforeEach(() => {
+    __resetDmMailboxForTests();
+  });
+
+  it('verifies ML-DSA-65 from the device record and rejects an Ed25519 downgrade', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const pq = ml_dsa65.keygen();
+    const envelope = sealDmMessage({
+      id: '0123456789abcdef',
+      sender: alice,
+      senderAccountId: 'alice.near',
+      recipientAccountId: 'bob.near',
+      recipientDevices: [peer('bob.near', bob)],
+      plaintext: 'pq hello',
+    });
+    const signature = bytesToBase64(
+      ml_dsa65.sign(
+        canonicalMessageBytes({
+          id: envelope.id,
+          senderAccountId: envelope.senderAccountId,
+          senderDeviceId: envelope.senderDeviceId,
+          recipientAccountId: envelope.recipientAccountId,
+          nonce: envelope.nonce,
+          ciphertext: envelope.ciphertext,
+          wrapCommitments: envelope.wrapHashes,
+          alg: 'ml-dsa-65',
+        }),
+        pq.secretKey
+      )
+    );
+    expect(Buffer.from(signature, 'base64').length).toBe(
+      ML_DSA_65_SIGNATURE_BYTES
+    );
+    const pqBody = { ...bodyOf(envelope), signature };
+    const legacyBody = bodyOf(envelope);
+    const path = '/developer/dm/v1/messages';
+    __setDmDeviceChainVerifierForTests(async () => ({
+      ok: true,
+      ed25519: bytesToBase64(alice.ed25519PublicKey),
+      mldsa: bytesToBase64(pq.publicKey),
+    }));
+    const sent = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, pqBody))
+      .send(pqBody);
+    expect(sent.status).toBe(201);
+    const downgrade = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, legacyBody))
+      .send(legacyBody);
+    expect(downgrade.status).toBe(400);
+    expect(downgrade.body.code).toBe('BAD_SIGNATURE');
+
+    const legacyEnvelope = sealDmMessage({
+      id: 'abcdef0123456789',
+      sender: alice,
+      senderAccountId: 'alice.near',
+      recipientAccountId: 'bob.near',
+      recipientDevices: [peer('bob.near', bob)],
+      plaintext: 'legacy hello',
+    });
+    const freshLegacy = bodyOf(legacyEnvelope);
+    __setDmDeviceChainVerifierForTests(async () => ({ ok: true }));
+    const legacy = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, freshLegacy))
+      .send(freshLegacy);
+    expect(legacy.status).toBe(201);
+    const wrongAlg = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, pqBody))
+      .send(pqBody);
+    expect(wrongAlg.status).toBe(400);
+    expect(wrongAlg.body.code).toBe('BAD_SIGNATURE');
   });
 });
 

@@ -107,9 +107,22 @@ export const DM_MEDIA_EXPOSED_HEADERS = [
 ] as const;
 
 export const DM_DEVICE_PATH_PREFIX = 'dm_device/';
+/** Companion ML-DSA-65 public key. Not the device record. */
+export const DM_DEVICE_PQ_PATH_PREFIX = 'dm_device_pq/';
+/**
+ * NEP-413 callback URLs longer than this are dropped before the account
+ * signature is hashed. The field is not part of the signed device identity.
+ */
+export const DM_ACCT_CALLBACK_URL_MAX = 2048;
+/** Base64 length of a 3,309-byte ML-DSA-65 signature (no padding). */
+export const DM_ML_DSA_65_SIGNATURE_TEXT_MAX = 4412;
 
 export function dmDevicePath(deviceId: string): string {
   return `${DM_DEVICE_PATH_PREFIX}${deviceId}`;
+}
+
+export function dmDevicePqPath(deviceId: string): string {
+  return `${DM_DEVICE_PQ_PATH_PREFIX}${deviceId}`;
 }
 
 export function dmConversationId(a: string, b: string): string {
@@ -199,9 +212,14 @@ export function canonicalMessageBytes(input: {
   nonce: string;
   ciphertext: string;
   wrapCommitments: readonly string[];
+  /**
+   * Set only for an ML-DSA-65 envelope. Legacy Ed25519 omits the row so the
+   * signed bytes stay identical to the original DM v1 message.
+   */
+  alg?: 'ml-dsa-65';
 }): Uint8Array {
   const wraps = [...input.wrapCommitments].sort().join(',');
-  return lines(DM_V1_MESSAGE_DOMAIN, [
+  const rows = [
     `id:${input.id}`,
     `sender:${input.senderAccountId}`,
     `sender_device:${input.senderDeviceId}`,
@@ -209,7 +227,9 @@ export function canonicalMessageBytes(input: {
     `nonce:${input.nonce}`,
     `ciphertext:${input.ciphertext}`,
     `wraps:${wraps}`,
-  ]);
+  ];
+  if (input.alg === 'ml-dsa-65') rows.push('alg:ml-dsa-65');
+  return lines(DM_V1_MESSAGE_DOMAIN, rows);
 }
 
 export function canonicalAckBytes(input: {
@@ -236,6 +256,11 @@ export function canonicalAcctMessage(input: {
   role?: 'backup';
   /** Present when the record stores Argon2id parameters. */
   kdf?: { alg: 'argon2id'; m: number; t: number; p: number };
+  /**
+   * 64-hex SHA-256 of the companion ML-DSA-65 key. Omitted for legacy
+   * devices so an existing account signature still matches byte for byte.
+   */
+  mldsaSha256?: string;
 }): string {
   const rows = [
     DM_V1_ACCT_DOMAIN,
@@ -247,6 +272,7 @@ export function canonicalAcctMessage(input: {
     `ed25519:${input.ed25519PublicKeyB64}`,
     `ml_kem1024:${input.mlKemPublicKeyB64}`,
   ];
+  if (input.mldsaSha256) rows.push(`mldsa_sha256:${input.mldsaSha256}`);
   if (input.role) rows.push(`role:${input.role}`);
   if (input.kdf) {
     rows.push(

@@ -1,5 +1,8 @@
-// On-chain dm_device/* record. Wallet NEP-413 acct_sig, mldsa always null.
+// On-chain dm_device/* record. Wallet NEP-413 acct_sig.
+// The mldsa field stays null. A PQ identity stores mldsa_sha256 here and
+// the 1,952-byte key at dm_device_pq/<id>.
 
+import { sha256 } from '@noble/hashes/sha2';
 import { base58Encode } from '../../advanced/bootstrap.js';
 import { parseEd25519PublicKey } from '../../advanced/nep366.js';
 import { methodForSessionKey } from '../../advanced/session.js';
@@ -7,6 +10,7 @@ import { socialStorageUsage } from '../../internal/post-storage-budget.js';
 import { base58Decode, base64ToBytes, bytesToBase64 } from './bytes.js';
 import { verifyNep413, type DmDeviceKeys } from './crypto.js';
 import {
+  DM_ACCT_CALLBACK_URL_MAX,
   DM_BACKUP_ARGON2_M_KIB,
   DM_BACKUP_ARGON2_P,
   DM_BACKUP_ARGON2_T,
@@ -53,13 +57,30 @@ export const DM_BACKUP_KDF: DmKdfParams = {
   p: DM_BACKUP_ARGON2_P,
 };
 
+export interface DmPqCompanion {
+  v: 1;
+  device_id: string;
+  /** Base64 ML-DSA-65 public key, 1,952 bytes. */
+  mldsa: string;
+}
+
+const MLDSA_SHA256_RE = /^[0-9a-f]{64}$/;
+
 export interface DmDeviceRecord {
   v: 1;
   domain: typeof DM_V1_DOMAIN;
   device_id: string;
   ed25519: string;
   ml_kem1024: string;
+  /** Always null. The ML-DSA-65 key is the companion record, not this field. */
   mldsa: null;
+  /** 64-hex SHA-256 of the companion key. Absent on a legacy Ed25519 device. */
+  mldsa_sha256?: string;
+  /**
+   * Companion public key after `verifyDmPqCompanion`. Not stored on chain.
+   * Null when the device is legacy Ed25519.
+   */
+  mldsaKey?: Uint8Array | null;
   acct_sig: DmAcctSig;
   /** Set only for the account history key at `dm_device/backup`. */
   role?: 'backup';
@@ -125,6 +146,40 @@ export function canonicalAccountPublicKey(publicKey: string): string | null {
   return accountPublicKey(raw);
 }
 
+export function mldsaSha256Hex(publicKey: Uint8Array): string {
+  if (publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
+    throw new Error('ML-DSA-65 public key must be 1952 bytes');
+  }
+  return bytesToHex(sha256(publicKey));
+}
+
+export function verifyDmPqCompanion(
+  device: { device_id: string; mldsa_sha256?: string },
+  companion: unknown
+): { ok: true; mldsa: Uint8Array } | { ok: false; reason: string } {
+  if (!device.mldsa_sha256 || !MLDSA_SHA256_RE.test(device.mldsa_sha256)) {
+    return { ok: false, reason: 'mldsa_sha256' };
+  }
+  if (!companion || typeof companion !== 'object' || Array.isArray(companion)) {
+    return { ok: false, reason: 'companion' };
+  }
+  const row = companion as Partial<DmPqCompanion>;
+  if (row.v !== 1) return { ok: false, reason: 'companion version' };
+  if (row.device_id !== device.device_id) {
+    return { ok: false, reason: 'companion device_id' };
+  }
+  if (typeof row.mldsa !== 'string')
+    return { ok: false, reason: 'companion mldsa' };
+  const raw = base64ToBytes(row.mldsa);
+  if (!raw || raw.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
+    return { ok: false, reason: 'companion mldsa' };
+  }
+  if (bytesToHex(sha256(raw)) !== device.mldsa_sha256) {
+    return { ok: false, reason: 'companion hash' };
+  }
+  return { ok: true, mldsa: raw };
+}
+
 export function buildDmDeviceRecord(input: {
   accountId: string;
   network: 'mainnet' | 'testnet';
@@ -132,6 +187,11 @@ export function buildDmDeviceRecord(input: {
   device: Pick<DmDeviceKeys, 'id' | 'ed25519PublicKey' | 'mlKemPublicKey'>;
   acct: { nonce: Uint8Array; publicKey: string; signature: string };
   callbackUrl?: string | null;
+  /**
+   * Set only when the account signature already covers `mldsa_sha256`.
+   * The default registration path leaves this unset.
+   */
+  mldsaSha256?: string;
 }): DmDeviceRecord {
   const deviceId = bytesToHex(input.device.ed25519PublicKey);
   if (deviceId !== input.device.id) {
@@ -147,6 +207,12 @@ export function buildDmDeviceRecord(input: {
   if (!accountKey) {
     throw new Error('Account public key is not ed25519 or ml-dsa-65');
   }
+  if (
+    input.mldsaSha256 !== undefined &&
+    !MLDSA_SHA256_RE.test(input.mldsaSha256)
+  ) {
+    throw new Error('mldsa_sha256 must be 64 hex characters');
+  }
   const ed25519B64 = bytesToBase64(input.device.ed25519PublicKey);
   const mlKemB64 = bytesToBase64(input.device.mlKemPublicKey);
   const recipient = dmAcctRecipient(input.network, input.contractId);
@@ -157,6 +223,7 @@ export function buildDmDeviceRecord(input: {
     ed25519: ed25519B64,
     ml_kem1024: mlKemB64,
     mldsa: null,
+    ...(input.mldsaSha256 ? { mldsa_sha256: input.mldsaSha256 } : {}),
     acct_sig: {
       domain: DM_V1_ACCT_DOMAIN,
       recipient,
@@ -265,6 +332,7 @@ export function verifyDmDeviceRecord(
   if (record.v !== 1) return { ok: false, reason: 'version' };
   if (record.domain !== DM_V1_DOMAIN) return { ok: false, reason: 'domain' };
   if (record.mldsa !== null) return { ok: false, reason: 'mldsa' };
+  if ('mldsaKey' in record) delete record.mldsaKey;
   if (record.role !== undefined && record.role !== 'backup') {
     return { ok: false, reason: 'role' };
   }
@@ -277,6 +345,15 @@ export function verifyDmDeviceRecord(
   const backup = record.device_id === DM_BACKUP_DEVICE_ID;
   if (backup !== (record.role === 'backup')) {
     return { ok: false, reason: backup ? 'role' : 'device_id' };
+  }
+  if (record.mldsa_sha256 !== undefined) {
+    if (
+      backup ||
+      typeof record.mldsa_sha256 !== 'string' ||
+      !MLDSA_SHA256_RE.test(record.mldsa_sha256)
+    ) {
+      return { ok: false, reason: 'mldsa_sha256' };
+    }
   }
   if (!backup) {
     const deviceKey = decodeHex(record.device_id);
@@ -325,11 +402,16 @@ export function verifyDmDeviceRecord(
   if (expectedAccountId && acct.account_id !== expectedAccountId) {
     return { ok: false, reason: 'account' };
   }
-  if (
-    acct.callback_url !== undefined &&
-    typeof acct.callback_url !== 'string'
-  ) {
-    return { ok: false, reason: 'acct callback' };
+  let callbackUrl: string | null = null;
+  if (acct.callback_url !== undefined) {
+    if (typeof acct.callback_url !== 'string') {
+      return { ok: false, reason: 'acct callback' };
+    }
+    if (acct.callback_url.length > DM_ACCT_CALLBACK_URL_MAX) {
+      delete acct.callback_url;
+    } else {
+      callbackUrl = acct.callback_url;
+    }
   }
   const expectedMessage = canonicalAcctMessage({
     accountId: acct.account_id,
@@ -340,6 +422,7 @@ export function verifyDmDeviceRecord(
     contractId: bound.contractId,
     ...(record.role === 'backup' ? { role: 'backup' as const } : {}),
     ...(record.kdf ? { kdf: record.kdf } : {}),
+    ...(record.mldsa_sha256 ? { mldsaSha256: record.mldsa_sha256 } : {}),
   });
   const nonce =
     typeof acct.nonce === 'string' ? base64ToBytes(acct.nonce) : null;
@@ -363,7 +446,7 @@ export function verifyDmDeviceRecord(
     nonce,
     recipient: acct.recipient,
     signature,
-    callbackUrl: acct.callback_url,
+    callbackUrl,
   });
   if (!valid) return { ok: false, reason: 'acct signature' };
   return { ok: true, record: record as DmDeviceRecord };
