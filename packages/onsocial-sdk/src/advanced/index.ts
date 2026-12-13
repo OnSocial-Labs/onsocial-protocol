@@ -5,7 +5,11 @@
 // ---------------------------------------------------------------------------
 
 // Session key types
-export type { SignerFn, SessionKey } from './session-key.js';
+export type { SignerFn, SessionKey, SessionKeyType } from './session-key.js';
+export {
+  isMlDsaSessionPublicKey,
+  sessionKeyTypeFromPublicKey,
+} from './session-key.js';
 
 // Typed actions
 export type {
@@ -135,7 +139,13 @@ export type {
 
 // NEP-366 SignedDelegateAction encoder. Used by
 // Session.signDelegate() to produce the base64 blob for /relay/delegate.
-export { buildSignedDelegate, parseEd25519PublicKey } from './nep366.js';
+export {
+  buildSignedDelegate,
+  decodePrefixedKey,
+  mlDsa65PublicKeyHandle,
+  nearAccessKeysMatch,
+  parseEd25519PublicKey,
+} from './nep366.js';
 export type {
   DelegateInnerAction,
   AccessKey as DelegateAccessKey,
@@ -150,7 +160,11 @@ export {
   restoreSession,
   revokeSession,
   generateEd25519Key,
+  generateMlDsa65Key,
+  generateMlDsa65KeyFromSeed,
   restoreEd25519Key,
+  restoreMlDsa65Key,
+  restoreSessionKey,
   base58Encode,
   planToWalletTransactions,
   sessionId,

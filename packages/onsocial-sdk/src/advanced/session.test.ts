@@ -256,6 +256,24 @@ describe('walletProofDepositYocto', () => {
 });
 
 describe('Session runtime', () => {
+  it('refuses execute_app for an ml-dsa session key', async () => {
+    const session = new Session({
+      network: 'testnet',
+      accountId: 'alice.testnet',
+      contract: 'core',
+      key: fakeKey('ml-dsa-65:2'),
+      methodNames: ['execute_app'],
+      appId: 'widget',
+    });
+    await expect(session.signExecuteAppArgs('{}')).rejects.toThrow(/ml-dsa/);
+    await expect(
+      session.signComposeDelegate({
+        action: { type: 'set', data: { 'apps/widget/item': 'ok' } },
+        maxBlockHeight: 1n,
+      })
+    ).rejects.toThrow(/execute_app does not accept an ml-dsa/);
+  });
+
   it('passes execute_app expires_at through as a nanosecond string', async () => {
     const session = new Session({
       network: 'testnet',

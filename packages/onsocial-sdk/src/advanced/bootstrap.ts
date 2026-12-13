@@ -1,5 +1,7 @@
 // Session bootstrap helpers.
 
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
+import { randomBytes } from '@noble/hashes/utils';
 import {
   Session,
   buildSessionGrant,
@@ -10,9 +12,20 @@ import {
 } from './session.js';
 import { resolveContractId, type CoreAction } from './actions.js';
 import type { Network } from '../types.js';
-import type { SessionKey, SignerFn } from './session-key.js';
+import {
+  sessionKeyTypeFromPublicKey,
+  type SessionKey,
+  type SessionKeyType,
+  type SignerFn,
+} from './session-key.js';
 import type { KeyStore, StoredSession } from './session-store.js';
 import { appIdFromGrantPath } from './app-auth.js';
+import { decodePrefixedKey } from './nep366.js';
+
+const ML_DSA_65_SEED_BYTES = 32;
+const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+const ML_DSA_65_SECRET_KEY_BYTES = 4032;
+const ML_DSA_65_SIGNATURE_BYTES = 3309;
 
 export type { KeyStore, StoredSession } from './session-store.js';
 
@@ -130,25 +143,45 @@ export class MemoryKeyStore implements KeyStore {
   }
 }
 
+function readBrowserLocalStorage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Browser `localStorage`-backed store. */
 export function localStorageKeyStore(prefix = 'onsocial.session.'): KeyStore {
-  const ls = (globalThis as { localStorage?: Storage }).localStorage;
+  const ls = readBrowserLocalStorage();
   if (!ls) throw new Error('localStorage is not available in this environment');
   return {
     async get(id) {
-      const raw = ls.getItem(prefix + id);
-      if (!raw) return null;
       try {
+        const raw = ls.getItem(prefix + id);
+        if (!raw) return null;
         return JSON.parse(raw) as StoredSession;
       } catch {
         return null;
       }
     },
     async set(id, value) {
-      ls.setItem(prefix + id, JSON.stringify(value));
+      try {
+        ls.setItem(prefix + id, JSON.stringify(value));
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'localStorage setItem failed';
+        throw new Error(message);
+      }
     },
     async delete(id) {
-      ls.removeItem(prefix + id);
+      try {
+        ls.removeItem(prefix + id);
+      } catch {
+        // Private mode can deny storage after the store was created.
+      }
     },
   };
 }
@@ -296,6 +329,109 @@ export async function restoreEd25519Key(
     'sign',
   ]);
   return { publicKey, sign: makeSigner(s, priv) };
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+/** Generates an ML-DSA-65 session key. Only the 32-byte seed is returned. */
+export async function generateMlDsa65Key(): Promise<GeneratedSessionKey> {
+  return generateMlDsa65KeyFromSeed(randomBytes(ML_DSA_65_SEED_BYTES));
+}
+
+/** Deterministic ML-DSA-65 keygen from a 32-byte seed. */
+export async function generateMlDsa65KeyFromSeed(
+  seed: Uint8Array
+): Promise<GeneratedSessionKey> {
+  if (seed.length !== ML_DSA_65_SEED_BYTES) {
+    throw new Error(`ml-dsa-65 seed must be 32 bytes, got ${seed.length}`);
+  }
+  const key = ml_dsa65.keygen(seed);
+  if (
+    key.publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+    key.secretKey.length !== ML_DSA_65_SECRET_KEY_BYTES
+  ) {
+    throw new Error('ML-DSA-65 keygen returned unexpected lengths');
+  }
+  const secretKey = key.secretKey;
+  const publicKey = `ml-dsa-65:${base58Encode(key.publicKey)}`;
+  return {
+    publicKey,
+    secretSeedB64u: base64UrlEncode(seed),
+    sign: async (message: Uint8Array) => {
+      const signature = ml_dsa65.sign(message, secretKey, {
+        extraEntropy: false,
+      });
+      if (signature.length !== ML_DSA_65_SIGNATURE_BYTES) {
+        throw new Error(
+          `ML-DSA-65 signature must be 3309 bytes, got ${signature.length}`
+        );
+      }
+      return signature;
+    },
+  };
+}
+
+/**
+ * Restores an ML-DSA-65 session key from its 32-byte seed and checks the
+ * re-derived public key against `publicKey`.
+ */
+export async function restoreMlDsa65Key(
+  secretSeedB64u: string,
+  publicKey: string
+): Promise<SessionKey> {
+  if (sessionKeyTypeFromPublicKey(publicKey) !== 'ml-dsa-65') {
+    throw new Error(`expected an ml-dsa-65 public key: ${publicKey}`);
+  }
+  const generated = await generateMlDsa65KeyFromSeed(
+    base64UrlDecode(secretSeedB64u)
+  );
+  const expected = decodePrefixedKey(publicKey);
+  const actual = decodePrefixedKey(generated.publicKey);
+  if (!sameBytes(expected.bytes, actual.bytes)) {
+    throw new Error('ml-dsa-65 public key does not match the stored seed');
+  }
+  return { publicKey, sign: generated.sign };
+}
+
+/** Restores an Ed25519 or ML-DSA-65 session key from its stored seed. */
+export async function restoreSessionKey(
+  secretSeedB64u: string,
+  publicKey: string
+): Promise<SessionKey> {
+  const curve = sessionKeyTypeFromPublicKey(publicKey);
+  if (curve === 'ed25519') {
+    return restoreEd25519Key(secretSeedB64u, publicKey);
+  }
+  if (curve === 'ml-dsa-65') {
+    return restoreMlDsa65Key(secretSeedB64u, publicKey);
+  }
+  throw new Error(`unsupported session key: ${publicKey}`);
+}
+
+function assertStoredSessionSeed(
+  publicKey: string,
+  secretSeedB64u: string
+): void {
+  if (sessionKeyTypeFromPublicKey(publicKey) !== 'ml-dsa-65') return;
+  const seed = base64UrlDecode(secretSeedB64u);
+  if (seed.length !== ML_DSA_65_SEED_BYTES || secretSeedB64u.length !== 43) {
+    throw new Error(
+      'ml-dsa-65 sessions store only the 32-byte seed (43-char base64url), not the expanded secret key'
+    );
+  }
+}
+
+async function generateBootstrapKey(
+  keyType: SessionKeyType | undefined
+): Promise<GeneratedSessionKey> {
+  if (keyType === 'ml-dsa-65') return generateMlDsa65Key();
+  return generateEd25519Key();
 }
 
 function makeSigner(s: SubtleLike, priv: SubtleEd25519Key): SignerFn {
@@ -457,6 +593,8 @@ export interface BootstrapSessionInput
   startingNonce?: number;
   /** Reuse a key generated before wallet sign-in (e.g. addFunctionCallKey). */
   sessionKey?: GeneratedSessionKey;
+  /** Curve used when `sessionKey` is omitted. Defaults to ed25519. */
+  keyType?: SessionKeyType;
   /** Skip the on-chain AddKey tx when the key was already added at sign-in. */
   skipAddKey?: boolean;
   /**
@@ -507,6 +645,10 @@ export async function persistSessionFromKey(
     1,
     Math.floor(input.startingNonce ?? Date.now())
   );
+  assertStoredSessionSeed(
+    input.sessionKey.publicKey,
+    input.sessionKey.secretSeedB64u
+  );
 
   const stored: StoredSession = {
     v: 2,
@@ -553,7 +695,8 @@ export async function bootstrapSession(
   input: BootstrapSessionInput
 ): Promise<Session> {
   const accountId = input.accountId ?? (await input.wallet.accountId());
-  const generated = input.sessionKey ?? (await generateEd25519Key());
+  const generated =
+    input.sessionKey ?? (await generateBootstrapKey(input.keyType));
 
   const plan = buildSessionGrant({
     network: input.network,
@@ -595,6 +738,7 @@ export async function bootstrapSession(
     1,
     Math.floor(input.startingNonce ?? Date.now())
   );
+  assertStoredSessionSeed(generated.publicKey, generated.secretSeedB64u);
 
   const stored: StoredSession = {
     v: 2,
@@ -658,7 +802,7 @@ export async function restoreSession(
     await input.store.delete(id);
     return null;
   }
-  const key = await restoreEd25519Key(stored.secretSeedB64u, stored.publicKey);
+  const key = await restoreSessionKey(stored.secretSeedB64u, stored.publicKey);
   return new Session({
     network: stored.network,
     accountId: stored.accountId,

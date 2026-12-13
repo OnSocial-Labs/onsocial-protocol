@@ -25,6 +25,42 @@ export function isEd25519FunctionCallKeyRejected(error: unknown): boolean {
   );
 }
 
+/**
+ * The wallet refused an ml-dsa-65 key (`Unknown key type ml-dsa-65` and
+ * the same refusal in other wallets). A user dismiss stays a cancellation.
+ */
+export function isMlDsaKeyRejected(error: unknown): boolean {
+  if (isWalletUserCancellation(error)) return false;
+  const message = errorText(error);
+  if (!message) return false;
+  return /unknown key type ml-dsa-65|unsupported key type:? ml-dsa-65|ml-dsa-65 is not supported|does not support ml-dsa-65|cannot (?:add|sign).{0,48}ml-dsa-65|rejected(?: the)? ml-dsa-65/i.test(
+    message
+  );
+}
+
+const ML_DSA_REJECTED_PREFIX = 'onsocial.app.wallet-mldsa-rejected.';
+
+function mlDsaRejectedKey(accountId: string): string {
+  return `${ML_DSA_REJECTED_PREFIX}${accountId.trim().toLowerCase()}`;
+}
+
+/** Remember that ML-DSA session keys were refused. Does not select direct signing. */
+export function rememberMlDsaKeyRejected(accountId: string): void {
+  try {
+    storage()?.setItem(mlDsaRejectedKey(accountId), '1');
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
+export function accountMlDsaKeyRejected(accountId: string): boolean {
+  try {
+    return storage()?.getItem(mlDsaRejectedKey(accountId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function storageKey(accountId: string): string {
   return `${STORAGE_PREFIX}${accountId.trim().toLowerCase()}`;
 }

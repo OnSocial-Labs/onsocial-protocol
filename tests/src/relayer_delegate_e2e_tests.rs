@@ -1,6 +1,6 @@
 //! End-to-end NEP-366 delegate coverage against a live sandbox.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use base64::engine::general_purpose::STANDARD as B64;
@@ -23,6 +23,9 @@ use std::sync::Arc;
 use std::time::Instant;
 use tower::ServiceExt;
 
+use crate::sdk_mldsa_nep366::{
+    hex_encode, run_sdk_mldsa_fixture, sdk_signed_delegate, SdkDelegateInput,
+};
 use crate::utils::setup_sandbox;
 
 const ONE_NEAR: NearToken = NearToken::from_near(1);
@@ -50,12 +53,6 @@ fn ws_to_crypto_sk(ws: &near_workspaces::types::SecretKey) -> SecretKey {
     ws.to_string()
         .parse::<SecretKey>()
         .expect("secret key parse")
-}
-
-fn ws_to_crypto_pk(ws: &near_workspaces::types::PublicKey) -> near_crypto::PublicKey {
-    ws.to_string()
-        .parse::<near_crypto::PublicKey>()
-        .expect("public key parse")
 }
 
 fn crypto_to_ws_pk(pk: &near_crypto::PublicKey) -> near_workspaces::types::PublicKey {
@@ -582,6 +579,305 @@ async fn delegate_e2e_ml_dsa_65_session_writes_profile() -> Result<()> {
     );
 
     Ok(())
+}
+
+#[tokio::test]
+async fn delegate_e2e_sdk_mldsa_add_execute_delete() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let wasm = load_core_wasm()?;
+    let contract = worker.dev_deploy(&wasm).await?;
+    let init = contract.call("new").args_json(json!({})).transact().await?;
+    assert!(init.is_success(), "new: {:?}", init.failures());
+    let activate = contract
+        .call("activate_contract")
+        .deposit(NearToken::from_yoctonear(1))
+        .transact()
+        .await?;
+    assert!(activate.is_success(), "activate: {:?}", activate.failures());
+
+    let alice = root
+        .create_subaccount("alice")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    let relayer = root
+        .create_subaccount("relayer")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    let deposit = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": { "storage/deposit": { "amount": ONE_NEAR.as_yoctonear().to_string() } }
+                },
+                "options": null
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?;
+    assert!(deposit.is_success(), "storage: {:?}", deposit.failures());
+
+    let seed = [0x5au8; 32];
+    let seed_hex = hex_encode(&seed);
+    let key_only = run_sdk_mldsa_fixture(&json!({
+        "seedHex": seed_hex,
+        "sign": false,
+    }))?;
+    let session_pk_text = key_only["publicKey"]
+        .as_str()
+        .context("session public key")?;
+    assert!(
+        session_pk_text.starts_with("ml-dsa-65:") && session_pk_text.len() > 2_500,
+        "full ml-dsa-65 public key required for AddKey and DeleteKey"
+    );
+    let session_pk: near_crypto::PublicKey = session_pk_text.parse()?;
+    let add_key_res = alice
+        .batch(alice.id())
+        .add_key(
+            crypto_to_ws_pk(&session_pk),
+            AccessKey::function_call_access(
+                contract.id(),
+                &["execute_session"],
+                Some(NearToken::from_millinear(250)),
+            ),
+        )
+        .transact()
+        .await?;
+    assert!(
+        add_key_res.is_success(),
+        "AddKey of the SDK ml-dsa-65 key failed: {:?}",
+        add_key_res.failures()
+    );
+
+    let rpc_url = worker.rpc_addr();
+    let rpc = RpcClient::new(&rpc_url, &rpc_url);
+    let relayer_id: near_primitives::types::AccountId = relayer.id().as_str().parse().unwrap();
+    let contract_id: near_primitives::types::AccountId = contract.id().as_str().parse().unwrap();
+    let alice_id: near_primitives::types::AccountId = alice.id().as_str().parse().unwrap();
+    let relayer_sk = ws_to_crypto_sk(relayer.secret_key());
+    let relayer_pk = relayer_sk.public_key();
+    let relayer_nonce = rpc.query_access_key(&relayer_id, &relayer_pk).await?.nonce;
+    let key_pool = Arc::new(build_relayer_key_pool(
+        &relayer_id,
+        &relayer_sk,
+        relayer_nonce,
+        tempdir_path("relayer_e2e_sdk_mldsa"),
+    ));
+    let mut config = Config::default();
+    config.rpc_url = rpc_url.clone();
+    config.fallback_rpc_url = rpc_url.clone();
+    config.relayer_account_id = relayer_id.to_string();
+    config.allowed_contracts = vec![contract_id.to_string()];
+    let state = Arc::new(AppState {
+        config,
+        rpc,
+        key_pool,
+        allowed_contracts: vec![contract_id.clone()],
+        allowed_methods: vec!["execute_session".into(), "execute_app".into()],
+        delegate_rate_limit: Arc::new(onsocial_relayer::rate_limit::DelegateRateLimit::new(
+            60,
+            std::time::Duration::from_secs(60),
+        )),
+        delegate_access_keys: Arc::new(onsocial_relayer::rate_limit::AccessKeyCache::new(
+            std::time::Duration::from_secs(30),
+            100,
+        )),
+        start_time: Instant::now(),
+        ready: AtomicBool::new(true),
+        request_count: AtomicU64::new(0),
+    });
+
+    let mut session_view = None;
+    let mut last_lookup = None;
+    for _ in 0..20 {
+        match state.rpc.query_access_key(&alice_id, &session_pk).await {
+            Ok(view) => {
+                session_view = Some(view);
+                break;
+            }
+            Err(error) => {
+                last_lookup = Some(error);
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
+    }
+    let session_nonce = session_view
+        .ok_or_else(|| anyhow::anyhow!("SDK ml-dsa key not visible yet: {last_lookup:?}"))?
+        .nonce
+        + 1;
+    let (_block_hash, block_height) = state.rpc.latest_block().await?;
+
+    let router = create_router(state.clone());
+    let first_args = execute_session_args("Alice via sdk ml-dsa-65");
+    let first = sdk_signed_delegate(SdkDelegateInput {
+        seed_hex: &seed_hex,
+        sender_id: alice.id().as_str(),
+        receiver_id: contract.id().as_str(),
+        nonce: session_nonce,
+        max_block_height: block_height + 100,
+        args_json: &first_args,
+        tamper: false,
+    })?;
+    let ok = post_sdk_delegate(router, &first.signed_delegate_base64).await?;
+    assert_eq!(ok.0, StatusCode::OK, "delegate failed: {}", ok.1);
+    assert_eq!(ok.1["success"].as_bool(), Some(true), "relayer: {}", ok.1);
+    let written = profile_name(&contract, alice.id().as_str()).await?;
+    assert_eq!(written, "Alice via sdk ml-dsa-65");
+
+    let tampered = sdk_signed_delegate(SdkDelegateInput {
+        seed_hex: &seed_hex,
+        sender_id: alice.id().as_str(),
+        receiver_id: contract.id().as_str(),
+        nonce: session_nonce + 1,
+        max_block_height: block_height + 100,
+        args_json: &execute_session_args("tampered"),
+        tamper: true,
+    })?;
+    let router = create_router(state.clone());
+    let refused = post_sdk_delegate(router, &tampered.signed_delegate_base64).await?;
+    assert_eq!(
+        refused.0,
+        StatusCode::UNAUTHORIZED,
+        "bad signature: {}",
+        refused.1
+    );
+    assert_eq!(refused.1["success"].as_bool(), Some(false));
+    let refusal = refused.1["error"].as_str().unwrap_or("");
+    assert!(
+        refusal.contains("Invalid signature"),
+        "signature refusal text: {refusal}"
+    );
+
+    let stale = sdk_signed_delegate(SdkDelegateInput {
+        seed_hex: &seed_hex,
+        sender_id: alice.id().as_str(),
+        receiver_id: contract.id().as_str(),
+        nonce: 1,
+        max_block_height: block_height + 100,
+        args_json: &execute_session_args("stale nonce"),
+        tamper: false,
+    })?;
+    let router = create_router(state.clone());
+    let stale_body = post_sdk_delegate(router, &stale.signed_delegate_base64).await?;
+    assert_ne!(
+        stale_body.1["success"].as_bool(),
+        Some(true),
+        "stale nonce must fail: {}",
+        stale_body.1
+    );
+    let stale_text = stale_body.1.to_string().to_ascii_lowercase();
+    assert!(
+        stale_text.contains("nonce"),
+        "nonce failure must name the nonce: {}",
+        stale_body.1
+    );
+
+    let resynced = state
+        .rpc
+        .query_access_key(&alice_id, &session_pk)
+        .await?
+        .nonce
+        + 1;
+    assert_ne!(resynced, 1, "resync must move off the rejected nonce");
+    let (_block_hash, block_height) = state.rpc.latest_block().await?;
+    let second = sdk_signed_delegate(SdkDelegateInput {
+        seed_hex: &seed_hex,
+        sender_id: alice.id().as_str(),
+        receiver_id: contract.id().as_str(),
+        nonce: resynced,
+        max_block_height: block_height + 100,
+        args_json: &execute_session_args("Alice after nonce resync"),
+        tamper: false,
+    })?;
+    let router = create_router(state.clone());
+    let retried = post_sdk_delegate(router, &second.signed_delegate_base64).await?;
+    assert_eq!(retried.0, StatusCode::OK, "resync delegate: {}", retried.1);
+    assert_eq!(
+        retried.1["success"].as_bool(),
+        Some(true),
+        "resync: {}",
+        retried.1
+    );
+    let rewritten = profile_name(&contract, alice.id().as_str()).await?;
+    assert_eq!(rewritten, "Alice after nonce resync");
+
+    let deleted = alice
+        .batch(alice.id())
+        .delete_key(crypto_to_ws_pk(&session_pk))
+        .transact()
+        .await?;
+    assert!(
+        deleted.is_success(),
+        "DeleteKey of the full ml-dsa-65 public key failed: {:?}",
+        deleted.failures()
+    );
+    let mut gone = state.rpc.query_access_key(&alice_id, &session_pk).await;
+    for _ in 0..20 {
+        if gone.is_err() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        gone = state.rpc.query_access_key(&alice_id, &session_pk).await;
+    }
+    assert!(
+        gone.is_err(),
+        "full public key must be removed, still present: {gone:?}"
+    );
+    Ok(())
+}
+
+fn execute_session_args(name: &str) -> String {
+    serde_json::json!({
+        "request": {
+            "action": { "type": "set", "data": { "profile/name": name } },
+            "options": null
+        }
+    })
+    .to_string()
+}
+
+async fn profile_name(contract: &near_workspaces::Contract, account_id: &str) -> Result<String> {
+    let value: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": "profile/name", "account_id": account_id }))
+        .await?
+        .json()?;
+    Ok(value
+        .get("value")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .to_string())
+}
+
+async fn post_sdk_delegate(
+    router: axum::Router,
+    signed_delegate: &str,
+) -> Result<(StatusCode, serde_json::Value)> {
+    let body = serde_json::to_vec(&json!({ "signed_delegate": signed_delegate }))?;
+    let request = Request::builder()
+        .method("POST")
+        .uri("/execute_delegate?wait=true")
+        .header("content-type", "application/json")
+        .body(Body::from(body))?;
+    let response = router.oneshot(request).await?;
+    let status = response.status();
+    let body_bytes = response.into_body().collect().await?.to_bytes();
+    let body_value: serde_json::Value =
+        serde_json::from_slice(&body_bytes).unwrap_or_else(|error| {
+            json!({
+                "_decode_error": error.to_string(),
+                "_raw": String::from_utf8_lossy(&body_bytes).to_string(),
+            })
+        });
+    Ok((status, body_value))
 }
 
 #[tokio::test]

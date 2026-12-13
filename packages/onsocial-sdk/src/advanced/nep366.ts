@@ -1,6 +1,21 @@
 // Minimal NEP-366 SignedDelegateAction encoder.
 
+import { sha3_256 } from '@noble/hashes/sha3';
+import { utf8ToBytes } from '@noble/hashes/utils';
 import type { SignerFn } from './session-key.js';
+
+const ML_DSA_65_PUBKEY_HASH_DOMAIN = 'near:ml-dsa-65-pubkey-hash:v1';
+
+const ENCODABLE_CURVES = {
+  ed25519: { tag: 0, publicKeyLength: 32, signatureLength: 64 },
+  'ml-dsa-65': { tag: 2, publicKeyLength: 1952, signatureLength: 3309 },
+} as const;
+
+const DECODE_LENGTHS: Record<string, number> = {
+  ed25519: 32,
+  'ml-dsa-65': 1952,
+  'ml-dsa-65-hash': 32,
+};
 
 export type DelegateInnerAction =
   | {
@@ -16,12 +31,12 @@ export type DelegateInnerAction =
     }
   | {
       type: 'AddKey';
-      publicKey: string; // ed25519:<base58>
+      publicKey: string; // ed25519:<base58> or ml-dsa-65:<base58>
       accessKey: AccessKey;
     }
   | {
       type: 'DeleteKey';
-      publicKey: string; // ed25519:<base58>
+      publicKey: string; // ed25519:<base58> or ml-dsa-65:<base58>
     };
 
 export interface AccessKey {
@@ -55,7 +70,7 @@ export interface BuildSignedDelegateResult {
 export async function buildSignedDelegate(
   input: BuildSignedDelegateInput
 ): Promise<BuildSignedDelegateResult> {
-  const pubKeyBytes = parseEd25519PublicKey(input.sessionPublicKey);
+  const sessionKey = parseEncodablePublicKey(input.sessionPublicKey);
 
   const delegateBytes = encodeDelegateAction({
     senderId: input.senderId,
@@ -63,7 +78,8 @@ export async function buildSignedDelegate(
     actions: input.actions,
     nonce: BigInt(input.nonce),
     maxBlockHeight: BigInt(input.maxBlockHeight),
-    publicKeyBytes: pubKeyBytes,
+    publicKeyTag: sessionKey.tag,
+    publicKeyBytes: sessionKey.bytes,
   });
 
   const ON_CHAIN_NEP_366 = (1 << 30) + 366; // 0x40000000 + 366
@@ -71,17 +87,16 @@ export async function buildSignedDelegate(
 
   const hash = await sha256(signable);
   const signature = await input.sign(hash);
-  if (!(signature instanceof Uint8Array) || signature.length !== 64) {
+  if (
+    !(signature instanceof Uint8Array) ||
+    signature.length !== sessionKey.signatureLength
+  ) {
     throw new Error(
-      `delegate signer must return 64 bytes (got ${signature?.length ?? 'unknown'})`
+      `delegate signer must return ${sessionKey.signatureLength} bytes (got ${signature?.length ?? 'unknown'})`
     );
   }
 
-  const signedBytes = concat(
-    delegateBytes,
-    new Uint8Array([0x00]), // Signature enum variant: 0 = ED25519
-    signature
-  );
+  const signedBytes = concat(delegateBytes, u8(sessionKey.tag), signature);
 
   return { base64: bytesToBase64(signedBytes), bytes: signedBytes };
 }
@@ -147,11 +162,15 @@ function concat(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-function encodeEd25519PublicKey(raw32: Uint8Array): Uint8Array {
-  if (raw32.length !== 32) {
-    throw new Error(`ED25519 public key must be 32 bytes, got ${raw32.length}`);
+function encodeTaggedPublicKey(
+  tag: number,
+  raw: Uint8Array,
+  length: number
+): Uint8Array {
+  if (raw.length !== length) {
+    throw new Error(`public key must be ${length} bytes, got ${raw.length}`);
   }
-  return concat(u8(0x00), raw32);
+  return concat(u8(tag), raw);
 }
 
 interface InternalDelegate {
@@ -160,17 +179,22 @@ interface InternalDelegate {
   actions: DelegateInnerAction[];
   nonce: bigint;
   maxBlockHeight: bigint;
+  publicKeyTag: number;
   publicKeyBytes: Uint8Array;
 }
 
 function encodeDelegateAction(d: InternalDelegate): Uint8Array {
+  const length =
+    d.publicKeyTag === ENCODABLE_CURVES['ml-dsa-65'].tag
+      ? ENCODABLE_CURVES['ml-dsa-65'].publicKeyLength
+      : ENCODABLE_CURVES.ed25519.publicKeyLength;
   return concat(
     borshString(d.senderId),
     borshString(d.receiverId),
     borshVec(d.actions, encodeAction),
     u64le(d.nonce),
     u64le(d.maxBlockHeight),
-    encodeEd25519PublicKey(d.publicKeyBytes)
+    encodeTaggedPublicKey(d.publicKeyTag, d.publicKeyBytes, length)
   );
 }
 
@@ -191,16 +215,19 @@ function encodeAction(a: DelegateInnerAction): Uint8Array {
       return concat(u8(3), u128le(BigInt(a.deposit)));
     }
     case 'AddKey': {
-      const pk = parseEd25519PublicKey(a.publicKey);
+      const pk = parseEncodablePublicKey(a.publicKey);
       return concat(
         u8(5),
-        encodeEd25519PublicKey(pk),
+        encodeTaggedPublicKey(pk.tag, pk.bytes, pk.bytes.length),
         encodeAccessKey(a.accessKey)
       );
     }
     case 'DeleteKey': {
-      const pk = parseEd25519PublicKey(a.publicKey);
-      return concat(u8(6), encodeEd25519PublicKey(pk));
+      const pk = parseEncodablePublicKey(a.publicKey);
+      return concat(
+        u8(6),
+        encodeTaggedPublicKey(pk.tag, pk.bytes, pk.bytes.length)
+      );
     }
   }
 }
@@ -223,6 +250,133 @@ function encodeAccessKey(k: AccessKey): Uint8Array {
     borshString(p.receiverId),
     borshVec(p.methodNames, borshString)
   );
+}
+
+function curvePrefix(key: string): string {
+  const idx = key.indexOf(':');
+  return idx > 0 ? key.slice(0, idx).toLowerCase() : '';
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+interface EncodablePublicKey {
+  curve: 'ed25519' | 'ml-dsa-65';
+  tag: number;
+  bytes: Uint8Array;
+  signatureLength: number;
+}
+
+function parseEncodablePublicKey(key: string): EncodablePublicKey {
+  const curve = curvePrefix(key);
+  if (curve === 'ml-dsa-65-hash') {
+    throw new Error(
+      'ml-dsa-65-hash keys cannot be used in NEP-366 delegates; pass the full ml-dsa-65 public key'
+    );
+  }
+  const decoded = decodePrefixedKey(key);
+  if (decoded.curve === 'ed25519') {
+    return {
+      curve: 'ed25519',
+      tag: ENCODABLE_CURVES.ed25519.tag,
+      bytes: decoded.bytes,
+      signatureLength: ENCODABLE_CURVES.ed25519.signatureLength,
+    };
+  }
+  if (decoded.curve === 'ml-dsa-65') {
+    return {
+      curve: 'ml-dsa-65',
+      tag: ENCODABLE_CURVES['ml-dsa-65'].tag,
+      bytes: decoded.bytes,
+      signatureLength: ENCODABLE_CURVES['ml-dsa-65'].signatureLength,
+    };
+  }
+  throw new Error(
+    `Only ed25519 and ml-dsa-65 keys are supported in delegates (got "${decoded.curve}")`
+  );
+}
+
+/** Raw bytes of an `ed25519:`, `ml-dsa-65:`, or `ml-dsa-65-hash:` key. */
+export function decodePrefixedKey(key: string): {
+  curve: string;
+  bytes: Uint8Array;
+} {
+  const idx = key.indexOf(':');
+  if (idx <= 0) {
+    throw new Error(`Public key missing curve prefix: ${key}`);
+  }
+  const curve = key.slice(0, idx).toLowerCase();
+  const length = DECODE_LENGTHS[curve];
+  if (length === undefined) {
+    throw new Error(`Unsupported public key curve "${curve}"`);
+  }
+  const decoded = base58Decode(key.slice(idx + 1));
+  if (decoded.length !== length) {
+    throw new Error(
+      `${curve} key must decode to ${length} bytes, got ${decoded.length}`
+    );
+  }
+  return { curve, bytes: decoded };
+}
+
+/**
+ * On-trie ML-DSA-65 handle: SHA3-256 of
+ * `near:ml-dsa-65-pubkey-hash:v1` || raw 1952-byte public key.
+ */
+export function mlDsa65PublicKeyHandle(rawPublicKey: Uint8Array): Uint8Array {
+  if (rawPublicKey.length !== ENCODABLE_CURVES['ml-dsa-65'].publicKeyLength) {
+    throw new Error(
+      `ML-DSA-65 public key must be 1952 bytes, got ${rawPublicKey.length}`
+    );
+  }
+  const domain = utf8ToBytes(ML_DSA_65_PUBKEY_HASH_DOMAIN);
+  const input = new Uint8Array(domain.length + rawPublicKey.length);
+  input.set(domain, 0);
+  input.set(rawPublicKey, domain.length);
+  return sha3_256(input);
+}
+
+/**
+ * True when `listed` and `candidate` are the same access key.
+ * Ed25519 compares raw key bytes. ML-DSA-65 also matches a listed
+ * `ml-dsa-65-hash:` handle to the full `ml-dsa-65:` key.
+ */
+export function nearAccessKeysMatch(
+  listed: string,
+  candidate: string
+): boolean {
+  if (listed === candidate) return true;
+  let listedKey: { curve: string; bytes: Uint8Array };
+  let candidateKey: { curve: string; bytes: Uint8Array };
+  try {
+    listedKey = decodePrefixedKey(listed);
+    candidateKey = decodePrefixedKey(candidate);
+  } catch {
+    return false;
+  }
+  if (listedKey.curve === 'ed25519' && candidateKey.curve === 'ed25519') {
+    return sameBytes(listedKey.bytes, candidateKey.bytes);
+  }
+  if (candidateKey.curve !== 'ml-dsa-65') return false;
+  if (listedKey.curve === 'ml-dsa-65') {
+    return sameBytes(listedKey.bytes, candidateKey.bytes);
+  }
+  if (listedKey.curve === 'ml-dsa-65-hash') {
+    try {
+      return sameBytes(
+        listedKey.bytes,
+        mlDsa65PublicKeyHandle(candidateKey.bytes)
+      );
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 /** Parses `ed25519:<base58>` into raw 32-byte key bytes. */
