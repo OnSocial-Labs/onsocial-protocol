@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback } from 'react';
-import { generateDmDevice } from '@onsocial/sdk';
+import { generateDmPqDevice } from '@onsocial/sdk';
 import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
 import {
   readDmDevice,
@@ -18,7 +18,7 @@ export function useDmDevice() {
     let device = await readDmDevice(accountId);
     if (!device) {
       await new Promise((resolve) => setTimeout(resolve, 0));
-      device = generateDmDevice();
+      device = generateDmPqDevice();
     }
     const result = await client.dm.registerDevice({
       accountId,

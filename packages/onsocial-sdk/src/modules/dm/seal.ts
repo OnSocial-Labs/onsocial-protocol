@@ -15,6 +15,7 @@ import {
   secretboxOpen,
   secretboxSeal,
   signEd25519,
+  signMlDsa65,
   verifyEd25519,
   verifyMlDsa65,
   type DmDeviceKeys,
@@ -26,6 +27,7 @@ import {
   ED25519_PUBLIC_KEY_BYTES,
   ED25519_SIGNATURE_BYTES,
   ML_DSA_65_PUBLIC_KEY_BYTES,
+  ML_DSA_65_SECRET_KEY_BYTES,
   ML_DSA_65_SIGNATURE_BYTES,
   bytesToHex,
   canonicalMessageBytes,
@@ -67,6 +69,29 @@ export class DmCryptoError extends Error {
     this.name = 'DmCryptoError';
     this.code = code;
   }
+}
+
+function companionSigner(
+  sender: DmDeviceKeys
+): { publicKey: Uint8Array; secretKey: Uint8Array } | null {
+  if (sender.mldsaPublicKey == null && sender.mldsaSecretKey == null) {
+    return null;
+  }
+  if (
+    !sender.mldsaPublicKey ||
+    !sender.mldsaSecretKey ||
+    sender.mldsaPublicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+    sender.mldsaSecretKey.length !== ML_DSA_65_SECRET_KEY_BYTES
+  ) {
+    throw new DmCryptoError(
+      'PQ_KEY_INVALID',
+      'ML-DSA-65 device key is invalid'
+    );
+  }
+  return {
+    publicKey: sender.mldsaPublicKey,
+    secretKey: sender.mldsaSecretKey,
+  };
 }
 
 function asPlaintext(plaintext: string | Uint8Array): Uint8Array {
@@ -155,6 +180,7 @@ export function sealDmMessage(input: {
   }
 
   const wrapHashes = commitWraps(wraps);
+  const pq = companionSigner(input.sender);
   const message = canonicalMessageBytes({
     id: input.id,
     senderAccountId: input.senderAccountId,
@@ -163,8 +189,11 @@ export function sealDmMessage(input: {
     nonce: nonceB64,
     ciphertext: ciphertextB64,
     wrapCommitments: wrapHashes,
+    ...(pq ? { alg: 'ml-dsa-65' as const } : {}),
   });
-  const signature = signEd25519(message, input.sender.ed25519SecretKey);
+  const signature = pq
+    ? signMlDsa65(message, pq.secretKey)
+    : signEd25519(message, input.sender.ed25519SecretKey);
   return {
     id: input.id,
     senderAccountId: input.senderAccountId,

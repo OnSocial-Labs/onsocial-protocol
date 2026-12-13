@@ -12,8 +12,10 @@ import {
   canonicalMessageBytes,
   dmDeviceAuthHeaders,
   generateDmDevice,
+  generateDmPqDevice,
   sealDmMessage,
   sealHistoryGrant,
+  signMlDsa65,
   type DmDeviceKeys,
 } from '@onsocial/sdk';
 import {
@@ -575,6 +577,81 @@ describe('DM v1 backup blob and history grants', () => {
       .send({ grants: [downgraded] });
     expect(rejected.status).toBe(400);
     expect(rejected.body.code).toBe('BAD_SIGNATURE');
+  });
+
+  it('accepts a 100-grant batch of ML-DSA-65 message signatures', async () => {
+    const poster = generateDmDevice();
+    const author = generateDmPqDevice();
+    const target = generateDmDevice();
+    __setDmDeviceChainVerifierForTests(async ({ deviceId }) => {
+      if (deviceId === author.id) {
+        return {
+          ok: true,
+          ed25519: bytesToBase64(author.ed25519PublicKey),
+          mldsa: bytesToBase64(author.mldsaPublicKey!),
+        };
+      }
+      if (deviceId === poster.id) {
+        return {
+          ok: true,
+          ed25519: bytesToBase64(poster.ed25519PublicKey),
+        };
+      }
+      return { ok: true };
+    });
+    const now = Date.now();
+    const grants = Array.from({ length: 100 }, (_, index) => {
+      const messageId = `pqbatch${index.toString(16).padStart(4, '0')}`;
+      const ciphertext = bytesToBase64(new Uint8Array(32).fill(index + 1));
+      const messageNonce = bytesToBase64(new Uint8Array(24).fill(2));
+      const wrap = 'ab'.repeat(32);
+      const signature = bytesToBase64(
+        signMlDsa65(
+          canonicalMessageBytes({
+            id: messageId,
+            senderAccountId: 'alice.near',
+            senderDeviceId: author.id,
+            recipientAccountId: 'bob.near',
+            nonce: messageNonce,
+            ciphertext,
+            wrapCommitments: [wrap],
+            alg: 'ml-dsa-65',
+          }),
+          author.mldsaSecretKey!
+        )
+      );
+      return sealHistoryGrant({
+        sender: poster,
+        accountId: 'alice.near',
+        target: {
+          accountId: 'alice.near',
+          deviceId: target.id,
+          ed25519PublicKey: target.ed25519PublicKey,
+          mlKemPublicKey: target.mlKemPublicKey,
+        },
+        messageId,
+        messageKey: new Uint8Array(32).fill(4),
+        exp: now + 60_000,
+        ciphertext,
+        messageNonce,
+        recipientAccountId: 'bob.near',
+        messageSenderAccountId: 'alice.near',
+        messageSenderDeviceId: author.id,
+        messageSignature: signature,
+        messageWrapHashes: [wrap],
+        totalGrants: 100,
+      });
+    });
+    const path = '/developer/dm/v1/history-grants';
+    const posted = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', poster, 'POST', path, { grants }))
+      .send({ grants });
+    expect(posted.status).toBe(201);
+    expect(posted.body.grants).toHaveLength(100);
+    expect(
+      Buffer.from(posted.body.grants[0].messageSignature, 'base64').length
+    ).toBe(ML_DSA_65_SIGNATURE_BYTES);
   });
 
   it('bills grant sender lookups to the poster, not the named account', async () => {

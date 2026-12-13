@@ -359,14 +359,8 @@ export async function listDmDeviceRecords(input: {
     fromKey = lastKey;
   }
 
-  const resolved = await attachPqCompanions(pending, {
-    accountId,
-    contractId,
-    rpcUrls: urls,
-    fetchImpl: input.fetchImpl,
-  });
   const publicKeys = [
-    ...new Set(resolved.map((record) => record.acct_sig.public_key)),
+    ...new Set(pending.map((record) => record.acct_sig.public_key)),
   ];
   if (publicKeys.length > DM_LOOKUP_MAX_DISTINCT) {
     throw new DmRegistrationError(
@@ -378,9 +372,24 @@ export async function listDmDeviceRecords(input: {
   await mapLimit(publicKeys, DM_LOOKUP_CONCURRENCY, async (publicKey) => {
     permissions.set(publicKey, await permissionFor(publicKey));
   });
-  return resolved.filter(
+  const allowed = pending.filter(
     (record) => permissions.get(record.acct_sig.public_key) === 'FullAccess'
   );
+  const pqCount = allowed.filter((record) =>
+    Boolean(record.mldsa_sha256)
+  ).length;
+  if (pqCount > DM_LOOKUP_MAX_DISTINCT) {
+    throw new DmRegistrationError(
+      'Too many device keys to verify.',
+      'DEVICE_KEY_FANOUT'
+    );
+  }
+  return attachPqCompanions(allowed, {
+    accountId,
+    contractId,
+    rpcUrls: urls,
+    fetchImpl: input.fetchImpl,
+  });
 }
 
 function parseListedValue(value: unknown): unknown {
@@ -389,6 +398,49 @@ function parseListedValue(value: unknown): unknown {
     return JSON.parse(value);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Read `dm_device/<id>` without binding the companion or the account key.
+ * Missing and tombstoned rows are null. An invalid row throws.
+ */
+export async function loadDmDeviceRecord(input: {
+  accountId: string;
+  deviceId: string;
+  network: Network;
+  contractId?: string;
+  rpcUrl?: string;
+  rpcUrls?: readonly string[];
+  fetchImpl?: typeof fetch;
+}): Promise<DmDeviceRecord | null> {
+  const contractId = input.contractId ?? dmCoreContractId(input.network);
+  try {
+    const entry = await callFunction({
+      rpcUrls: rpcUrlsFrom(input),
+      contractId,
+      methodName: 'get_one',
+      args: {
+        key: dmDevicePath(input.deviceId),
+        account_id: input.accountId,
+      },
+      fetchImpl: input.fetchImpl,
+    });
+    return recordFromEntry(
+      entry,
+      input.accountId,
+      input.deviceId,
+      input.network,
+      contractId
+    );
+  } catch (error) {
+    if (
+      error instanceof DmRegistrationError &&
+      error.code === 'DEVICE_NOT_REGISTERED'
+    ) {
+      return null;
+    }
+    throw error;
   }
 }
 

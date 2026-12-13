@@ -21,6 +21,7 @@ import type {
 import { base64ToBytes, bytesToBase64, bytesToUtf8 } from './bytes.js';
 import {
   listDmDeviceRecords,
+  loadDmDeviceRecord,
   loadVerifiedDmDevice,
   readStorageQuote,
   walletStorageDepositYocto,
@@ -30,6 +31,7 @@ import {
 import { signEd25519 } from './crypto.js';
 import type { DmDeviceKeys } from './crypto.js';
 import {
+  DM_ACCT_CALLBACK_URL_WRITE_MAX,
   DM_BACKUP_DEVICE_ID,
   DM_DEVICE_ID_HEADER,
   DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO,
@@ -42,6 +44,9 @@ import {
   DM_V1_HISTORY_GRANT_DOMAIN,
   DM_V1_PAGE_DEFAULT,
   ED25519_PUBLIC_KEY_BYTES,
+  ML_DSA_65_PUBLIC_KEY_BYTES,
+  ML_DSA_65_SECRET_KEY_BYTES,
+  ML_DSA_65_SIGNATURE_BYTES,
   NEP413_NONCE_BYTES,
   bytesToHex,
   canonicalAckBytes,
@@ -51,19 +56,25 @@ import {
   dmAcctRecipient,
   dmBodySha256,
   dmDevicePath,
+  dmDevicePqPath,
   randomMessageId,
 } from './domain.js';
 import { DmRegistrationError } from './errors.js';
 import {
   DM_BACKUP_KDF,
   allowanceBytesForDeviceRecord,
+  assertDmDeviceCompanionWrite,
   buildDmBackupDeviceRecord,
   buildDmDeviceRecord,
+  buildDmPqCompanion,
   chooseDeviceRegistrationPath,
   dmDeviceStorageBytes,
+  dmPqCompanionStorageBytes,
   fullAccessExecuteDelegateAvailable,
+  mldsaSha256Hex,
   type DmDeviceRecord,
   type DmKdfParams,
+  type DmPqCompanion,
   type DmRegistrationPath,
 } from './record.js';
 import type { DmHistoryGrant } from './backup.js';
@@ -325,6 +336,11 @@ export class DmModule {
         'Device registration account must match the attached session.'
       );
     }
+    assertCallbackUrl(input.callbackUrl);
+    const companion = companionKeys(input.device);
+    const mldsaSha256 = companion
+      ? mldsaSha256Hex(companion.publicKey)
+      : undefined;
     const nonce = randomNonce();
     const contractId = resolveContractId(this.http.network, 'core');
     const recipient = dmAcctRecipient(this.http.network, contractId);
@@ -335,6 +351,7 @@ export class DmModule {
       mlKemPublicKeyB64: bytesToBase64(input.device.mlKemPublicKey),
       network: this.http.network,
       contractId,
+      ...(mldsaSha256 ? { mldsaSha256 } : {}),
     });
     const acct = await input.signAcct({
       message: preview,
@@ -348,16 +365,32 @@ export class DmModule {
       contractId,
       device: input.device,
       callbackUrl: input.callbackUrl,
+      ...(mldsaSha256 ? { mldsaSha256 } : {}),
       acct: {
         nonce,
         publicKey: acct.publicKey,
         signature: acct.signature,
       },
     });
-    const storageBytes = dmDeviceStorageBytes(accountId, record);
-    const action = buildCoreSetAction({
-      [dmDevicePath(record.device_id)]: record,
+    const existing = await loadDmDeviceRecord({
+      accountId,
+      deviceId: record.device_id,
+      network: this.http.network,
+      contractId,
+      rpcUrls: this.options.rpcUrls,
+      fetchImpl: this.options.rpcFetch,
     });
+    assertDmDeviceCompanionWrite({
+      existing,
+      nextHash: mldsaSha256 ?? null,
+    });
+    const pqRecord = companion
+      ? buildDmPqCompanion(record.device_id, companion.publicKey)
+      : null;
+    const storageBytes =
+      dmDeviceStorageBytes(accountId, record) +
+      (pqRecord ? dmPqCompanionStorageBytes(accountId, pqRecord) : 0);
+    const action = buildCoreSetAction(deviceWriteData(record, pqRecord));
     const written = await this.commitDeviceWrite({
       accountId,
       session,
@@ -391,6 +424,7 @@ export class DmModule {
         'Device registration account must match the attached session.'
       );
     }
+    assertCallbackUrl(input.callbackUrl);
     const nonce = randomNonce();
     const contractId = resolveContractId(this.http.network, 'core');
     const recipient = dmAcctRecipient(this.http.network, contractId);
@@ -457,7 +491,7 @@ export class DmModule {
   }
 
   /**
-   * Delete `dm_device/<deviceId>` by writing null through core.
+   * Delete `dm_device/<deviceId>` and `dm_device_pq/<deviceId>` together.
    * Uses the same delegate-or-wallet fallback as registration.
    */
   async revokeDevice(
@@ -477,8 +511,10 @@ export class DmModule {
         'Revocation account must match the attached session.'
       );
     }
-    const path = dmDevicePath(deviceId);
-    const action = buildCoreSetAction({ [path]: null });
+    const action = buildCoreSetAction({
+      [dmDevicePath(deviceId)]: null,
+      [dmDevicePqPath(deviceId)]: null,
+    });
     const walletSigner = this.resolveWalletSigner(input.walletSigner);
     // A delete frees storage, so the write is 1 yoctoNEAR either way.
     if (fullAccessExecuteDelegateAvailable(session) && session) {
@@ -973,6 +1009,10 @@ export class DmModule {
       );
       if (!record) {
         if (allowRevoked) {
+          const signature = base64ToBytes(message.signature);
+          if (signature?.length === ML_DSA_65_SIGNATURE_BYTES) {
+            return { unboundPq: true };
+          }
           const historical = decodeHex(message.senderDeviceId);
           if (historical?.length === ED25519_PUBLIC_KEY_BYTES) {
             return {
@@ -1150,6 +1190,46 @@ export class DmModule {
       }
     );
   }
+}
+
+function assertCallbackUrl(callbackUrl: string | undefined): void {
+  if (callbackUrl && callbackUrl.length > DM_ACCT_CALLBACK_URL_WRITE_MAX) {
+    throw new DmRegistrationError(
+      'Account callback URL is too long.',
+      'CALLBACK_URL_TOO_LONG'
+    );
+  }
+}
+
+function companionKeys(
+  device: DmDeviceKeys
+): { publicKey: Uint8Array; secretKey: Uint8Array } | null {
+  const publicKey = device.mldsaPublicKey;
+  const secretKey = device.mldsaSecretKey;
+  if (publicKey == null && secretKey == null) return null;
+  if (
+    !publicKey ||
+    !secretKey ||
+    publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+    secretKey.length !== ML_DSA_65_SECRET_KEY_BYTES
+  ) {
+    throw new DmRegistrationError(
+      'ML-DSA-65 device key is invalid.',
+      'PQ_KEY_INVALID'
+    );
+  }
+  return { publicKey, secretKey };
+}
+
+function deviceWriteData(
+  record: DmDeviceRecord,
+  companion: DmPqCompanion | null
+): Record<string, unknown> {
+  const data: Record<string, unknown> = {
+    [dmDevicePath(record.device_id)]: record,
+  };
+  if (companion) data[dmDevicePqPath(record.device_id)] = companion;
+  return data;
 }
 
 function mailboxEnvelope(message: DmMailboxMessage) {

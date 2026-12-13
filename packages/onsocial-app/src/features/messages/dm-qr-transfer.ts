@@ -1,5 +1,6 @@
 import {
   ML_DSA_65_PUBLIC_KEY_BYTES,
+  ML_DSA_65_SIGNATURE_BYTES,
   base64ToBytes,
   openHistoryGrantText,
   verifyDmEnvelopeSignature,
@@ -99,12 +100,16 @@ export async function ingestQrGrants(input: {
       grantSigner = null;
       author = null;
     }
-    if (
-      !grantSigner ||
-      grantSigner.unverified ||
-      !author ||
-      !envelopeSignatureOk(grant, author)
-    ) {
+    if (!grantSigner || grantSigner.unverified || !author) {
+      skipped += 1;
+      continue;
+    }
+    const messageSignature = base64ToBytes(grant.messageSignature);
+    const deletedPq =
+      author.unverified &&
+      author.pq !== true &&
+      messageSignature?.length === ML_DSA_65_SIGNATURE_BYTES;
+    if (!deletedPq && !envelopeSignatureOk(grant, author)) {
       skipped += 1;
       continue;
     }
@@ -115,11 +120,17 @@ export async function ingestQrGrants(input: {
         senderPublicKey: grantSigner.key,
         nowMs: input.nowMs,
         token: input.token,
-        messageAuthor: {
-          ed25519PublicKey: author.key,
-          mldsaPublicKey: author.pq ? (author.mldsa ?? null) : null,
-        },
-        messageAlg: author.pq ? 'ml-dsa-65' : 'ed25519',
+        ...(deletedPq
+          ? {}
+          : {
+              messageAuthor: {
+                ed25519PublicKey: author.key,
+                mldsaPublicKey: author.pq ? (author.mldsa ?? null) : null,
+              },
+              messageAlg: author.pq
+                ? ('ml-dsa-65' as const)
+                : ('ed25519' as const),
+            }),
       });
       items.push({
         id: grant.messageId,

@@ -2,6 +2,8 @@ import {
   base64ToBytes,
   bytesToBase64,
   bytesToHex,
+  ML_DSA_65_PUBLIC_KEY_BYTES,
+  ML_DSA_65_SECRET_KEY_BYTES,
   type DmDeviceKeys,
 } from '@onsocial/sdk';
 
@@ -15,6 +17,8 @@ interface StoredDmDevice {
   ed25519SecretKey: string;
   mlKemPublicKey: string;
   mlKemSecretKey: string;
+  mldsaPublicKey?: string;
+  mldsaSecretKey?: string;
 }
 
 function storageKey(accountId: string): string {
@@ -25,6 +29,7 @@ export function serializeDmDevice(
   accountId: string,
   device: DmDeviceKeys
 ): StoredDmDevice {
+  const pq = storedPq(device);
   return {
     accountId: accountId.trim().toLowerCase(),
     id: device.id,
@@ -32,6 +37,27 @@ export function serializeDmDevice(
     ed25519SecretKey: bytesToBase64(device.ed25519SecretKey),
     mlKemPublicKey: bytesToBase64(device.mlKemPublicKey),
     mlKemSecretKey: bytesToBase64(device.mlKemSecretKey),
+    ...(pq ?? {}),
+  };
+}
+
+function storedPq(
+  device: DmDeviceKeys
+): { mldsaPublicKey: string; mldsaSecretKey: string } | null {
+  if (device.mldsaPublicKey == null && device.mldsaSecretKey == null) {
+    return null;
+  }
+  if (
+    !device.mldsaPublicKey ||
+    !device.mldsaSecretKey ||
+    device.mldsaPublicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+    device.mldsaSecretKey.length !== ML_DSA_65_SECRET_KEY_BYTES
+  ) {
+    throw new Error('ML-DSA-65 device key is invalid.');
+  }
+  return {
+    mldsaPublicKey: bytesToBase64(device.mldsaPublicKey),
+    mldsaSecretKey: bytesToBase64(device.mldsaSecretKey),
   };
 }
 
@@ -51,13 +77,39 @@ export function deserializeDmDevice(
     return null;
   }
   if (stored.id !== bytesToHex(ed25519PublicKey)) return null;
+  const pq = readPq(stored);
+  if (pq === 'invalid') return null;
   return {
     id: stored.id,
     ed25519PublicKey,
     ed25519SecretKey,
     mlKemPublicKey,
     mlKemSecretKey,
+    ...(pq ?? {}),
   };
+}
+
+function readPq(
+  stored: StoredDmDevice
+):
+  | { mldsaPublicKey: Uint8Array; mldsaSecretKey: Uint8Array }
+  | null
+  | 'invalid' {
+  const pub = stored.mldsaPublicKey;
+  const sec = stored.mldsaSecretKey;
+  if (pub == null && sec == null) return null;
+  if (typeof pub !== 'string' || typeof sec !== 'string') return 'invalid';
+  const mldsaPublicKey = base64ToBytes(pub);
+  const mldsaSecretKey = base64ToBytes(sec);
+  if (
+    !mldsaPublicKey ||
+    !mldsaSecretKey ||
+    mldsaPublicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+    mldsaSecretKey.length !== ML_DSA_65_SECRET_KEY_BYTES
+  ) {
+    return 'invalid';
+  }
+  return { mldsaPublicKey, mldsaSecretKey };
 }
 
 function readLocal(accountId: string): DmDeviceKeys | null {

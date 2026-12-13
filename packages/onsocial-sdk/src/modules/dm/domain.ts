@@ -64,7 +64,10 @@ export const ED25519_SECRET_KEY_BYTES = 32;
 export const ED25519_SIGNATURE_BYTES = 64;
 /** FIPS 204 ML-DSA-65. NEAR writes the full key as `ml-dsa-65:`. */
 export const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+export const ML_DSA_65_SECRET_KEY_BYTES = 4032;
 export const ML_DSA_65_SIGNATURE_BYTES = 3309;
+/** `core` `max_value_bytes`. Each `set` value is checked on its own. */
+export const DM_DEVICE_VALUE_MAX_BYTES = 10_240;
 export const NEP413_NONCE_BYTES = 32;
 
 export const DM_V1_MAX_CIPHERTEXT_BYTES = 64 * 1024;
@@ -110,10 +113,15 @@ export const DM_DEVICE_PATH_PREFIX = 'dm_device/';
 /** Companion ML-DSA-65 public key. Not the device record. */
 export const DM_DEVICE_PQ_PATH_PREFIX = 'dm_device_pq/';
 /**
- * NEP-413 callback URLs longer than this are dropped before the account
- * signature is hashed. The field is not part of the signed device identity.
+ * Readers reject a stored NEP-413 callback URL longer than this.
+ * The URL stays in the account-signature hash. It is not removed first.
  */
 export const DM_ACCT_CALLBACK_URL_MAX = 2048;
+/**
+ * Registration refuses a callback longer than this. An ML-DSA-65 wallet
+ * key already fills most of the 10,240-byte value cap.
+ */
+export const DM_ACCT_CALLBACK_URL_WRITE_MAX = 32;
 /** Base64 length of a 3,309-byte ML-DSA-65 signature (no padding). */
 export const DM_ML_DSA_65_SIGNATURE_TEXT_MAX = 4412;
 

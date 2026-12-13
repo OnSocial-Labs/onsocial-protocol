@@ -138,6 +138,8 @@ function useQrIntake(setStatus: (status: string) => void) {
             }
             if (!/^[0-9a-f]{64}$/.test(deviceId)) return null;
             const key = decodeHex(deviceId);
+            // The id is the Ed25519 key. A deleted PQ sender's 3,309-byte
+            // signature is opened unverified, not checked as Ed25519.
             return key ? { key, unverified: true } : null;
           },
         });

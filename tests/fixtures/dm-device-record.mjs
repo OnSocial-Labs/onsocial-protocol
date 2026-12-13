@@ -7,11 +7,18 @@ import {
   accountPublicKey,
   buildDmBackupDeviceRecord,
   buildDmDeviceRecord,
+  buildDmPqCompanion,
   bytesToBase64,
   canonicalAcctMessage,
   dmAcctRecipient,
   dmDeviceStorageBytes,
+  dmPqCompanionStorageBytes,
   generateDmDevice,
+  generateDmPqDevice,
+  generateMlDsa65Keypair,
+  mldsaSha256Hex,
+  nep413Hash,
+  signMlDsa65,
   signNep413,
 } from '../../packages/onsocial-sdk/dist/index.js';
 
@@ -24,7 +31,12 @@ if (secret.length !== 32) {
   throw new Error('account seed must be 32 bytes');
 }
 
-const device = generateDmDevice();
+const pq = input.pq === true;
+const device = pq ? generateDmPqDevice() : generateDmDevice();
+const walletPq =
+  pq && input.ed25519Wallet !== true ? generateMlDsa65Keypair() : null;
+const mldsaSha256 =
+  pq && device.mldsaPublicKey ? mldsaSha256Hex(device.mldsaPublicKey) : undefined;
 const nonce = new Uint8Array(32);
 crypto.getRandomValues(nonce);
 const network = input.network;
@@ -39,17 +51,22 @@ const message = canonicalAcctMessage({
   network,
   contractId,
   ...(backup ? { role: 'backup', kdf: DM_BACKUP_KDF } : {}),
+  ...(mldsaSha256 ? { mldsaSha256 } : {}),
 });
 const recipient = dmAcctRecipient(network, contractId);
-const signature = signNep413({
-  secretKey: secret,
-  message,
-  nonce,
-  recipient,
-});
+const signature = walletPq
+  ? signMlDsa65(nep413Hash(message, nonce, recipient), walletPq.secretKey)
+  : signNep413({
+      secretKey: secret,
+      message,
+      nonce,
+      recipient,
+    });
 const acct = {
   nonce,
-  publicKey: accountPublicKey(ed25519.getPublicKey(secret)),
+  publicKey: walletPq
+    ? accountPublicKey(walletPq.publicKey)
+    : accountPublicKey(ed25519.getPublicKey(secret)),
   signature: bytesToBase64(signature),
 };
 const record = backup
@@ -66,13 +83,23 @@ const record = backup
       network,
       contractId,
       device,
+      ...(mldsaSha256 ? { mldsaSha256 } : {}),
       acct,
     });
+const companion =
+  pq && device.mldsaPublicKey
+    ? buildDmPqCompanion(record.device_id, device.mldsaPublicKey)
+    : null;
+const storageBytes =
+  dmDeviceStorageBytes(input.accountId, record) +
+  (companion ? dmPqCompanionStorageBytes(input.accountId, companion) : 0);
 
 process.stdout.write(
   JSON.stringify({
     record,
-    storageBytes: dmDeviceStorageBytes(input.accountId, record),
+    ...(companion ? { companion } : {}),
+    storageBytes,
     deviceId: record.device_id,
+    valueBytes: Buffer.byteLength(JSON.stringify(record)),
   })
 );
