@@ -392,6 +392,49 @@ function parseListedValue(value: unknown): unknown {
   }
 }
 
+/**
+ * Read `dm_device/<id>` without binding the companion or the account key.
+ * Missing and tombstoned rows are null. An invalid row throws.
+ */
+export async function loadDmDeviceRecord(input: {
+  accountId: string;
+  deviceId: string;
+  network: Network;
+  contractId?: string;
+  rpcUrl?: string;
+  rpcUrls?: readonly string[];
+  fetchImpl?: typeof fetch;
+}): Promise<DmDeviceRecord | null> {
+  const contractId = input.contractId ?? dmCoreContractId(input.network);
+  try {
+    const entry = await callFunction({
+      rpcUrls: rpcUrlsFrom(input),
+      contractId,
+      methodName: 'get_one',
+      args: {
+        key: dmDevicePath(input.deviceId),
+        account_id: input.accountId,
+      },
+      fetchImpl: input.fetchImpl,
+    });
+    return recordFromEntry(
+      entry,
+      input.accountId,
+      input.deviceId,
+      input.network,
+      contractId
+    );
+  } catch (error) {
+    if (
+      error instanceof DmRegistrationError &&
+      error.code === 'DEVICE_NOT_REGISTERED'
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 /** Read `dm_device/<id>` from core and require a FullAccess account signature. */
 export async function loadVerifiedDmDevice(input: {
   accountId: string;

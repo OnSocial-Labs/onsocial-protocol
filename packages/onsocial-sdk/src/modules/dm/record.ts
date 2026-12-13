@@ -27,8 +27,10 @@ import {
   decodeHex,
   dmAcctRecipient,
   dmDevicePath,
+  dmDevicePqPath,
   parseDmAcctRecipient,
 } from './domain.js';
+import { DmRegistrationError } from './errors.js';
 
 export interface DmAcctSig {
   domain: typeof DM_V1_ACCT_DOMAIN;
@@ -460,6 +462,62 @@ export function dmDeviceStorageBytes(
     `${accountId}/${dmDevicePath(record.device_id)}`,
     record
   );
+}
+
+export function buildDmPqCompanion(
+  deviceId: string,
+  publicKey: Uint8Array
+): DmPqCompanion {
+  if (!/^[0-9a-f]{64}$/.test(deviceId)) {
+    throw new Error('Companion device id must be 64 hex characters');
+  }
+  if (publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
+    throw new Error('ML-DSA-65 public key must be 1952 bytes');
+  }
+  return {
+    v: 1,
+    device_id: deviceId,
+    mldsa: bytesToBase64(publicKey),
+  };
+}
+
+export function dmPqCompanionStorageBytes(
+  accountId: string,
+  companion: DmPqCompanion
+): number {
+  return socialStorageUsage(
+    `${accountId}/${dmDevicePqPath(companion.device_id)}`,
+    companion
+  );
+}
+
+/** JSON byte length `core` checks against `max_value_bytes`. */
+export function dmDeviceValueBytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+/**
+ * A new companion key needs a fresh device id. An existing PQ device cannot
+ * be overwritten with a legacy record or a different hash.
+ */
+export function assertDmDeviceCompanionWrite(input: {
+  existing: { mldsa_sha256?: string } | null;
+  nextHash: string | null;
+}): void {
+  if (!input.existing) return;
+  const previous = input.existing.mldsa_sha256 ?? null;
+  if (previous && previous !== input.nextHash) {
+    throw new DmRegistrationError(
+      'An existing ML-DSA device cannot be replaced.',
+      'PQ_KEY_OVERWRITE'
+    );
+  }
+  if (!previous && input.nextHash) {
+    throw new DmRegistrationError(
+      'A legacy device cannot gain an ML-DSA key in place.',
+      'PQ_KEY_UPGRADE'
+    );
+  }
 }
 
 /**

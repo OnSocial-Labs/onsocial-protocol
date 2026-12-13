@@ -60,11 +60,15 @@ fn account_seed_hex(account: &Account) -> Result<String> {
 }
 
 fn sdk_record(account_id: &str, seed_hex: &str, contract_id: &str) -> Result<Value> {
-    sdk_record_kind(account_id, seed_hex, contract_id, false)
+    sdk_record_kind(account_id, seed_hex, contract_id, false, false)
 }
 
 fn sdk_backup_record(account_id: &str, seed_hex: &str, contract_id: &str) -> Result<Value> {
-    sdk_record_kind(account_id, seed_hex, contract_id, true)
+    sdk_record_kind(account_id, seed_hex, contract_id, true, false)
+}
+
+fn sdk_pq_record(account_id: &str, seed_hex: &str, contract_id: &str) -> Result<Value> {
+    sdk_record_kind(account_id, seed_hex, contract_id, false, true)
 }
 
 fn sdk_record_kind(
@@ -72,6 +76,7 @@ fn sdk_record_kind(
     seed_hex: &str,
     contract_id: &str,
     backup: bool,
+    pq: bool,
 ) -> Result<Value> {
     let script = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")
@@ -82,6 +87,7 @@ fn sdk_record_kind(
         "network": "testnet",
         "contractId": contract_id,
         "backup": backup,
+        "pq": pq,
     });
     let mut child = Command::new("node")
         .arg(&script)
@@ -176,9 +182,13 @@ async fn storage_balance_of(
 }
 
 fn set_request(path: &str, value: &Value, refund: bool) -> Value {
+    set_data(&json!({ path: value }), refund)
+}
+
+fn set_data(data: &Value, refund: bool) -> Value {
     json!({
         "request": {
-            "action": { "type": "set", "data": { path: value } },
+            "action": { "type": "set", "data": data },
             "options": if refund { json!({ "refund_unused_deposit": true }) } else { Value::Null }
         }
     })
@@ -691,7 +701,11 @@ async fn dm_backup_device_registers_on_plain_wasm() -> Result<()> {
     let wasm = load_wasm()?;
     let contract = worker.dev_deploy(&wasm).await?;
     let initialized = contract.call("new").args_json(json!({})).transact().await?;
-    assert!(initialized.is_success(), "new: {:?}", initialized.failures());
+    assert!(
+        initialized.is_success(),
+        "new: {:?}",
+        initialized.failures()
+    );
     let activated = contract
         .call("activate_contract")
         .deposit(NearToken::from_yoctonear(1))
@@ -738,5 +752,130 @@ async fn dm_backup_device_registers_on_plain_wasm() -> Result<()> {
     assert_eq!(stored["value"]["device_id"], "backup");
     assert_eq!(stored["value"]["role"], "backup");
     assert_eq!(stored["value"]["kdf"]["m"], 65536);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dm_device_pq_registers_and_revokes_both_keys() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let wasm = load_wasm()?;
+    let contract = worker.dev_deploy(&wasm).await?;
+    let initialized = contract.call("new").args_json(json!({})).transact().await?;
+    assert!(
+        initialized.is_success(),
+        "new: {:?}",
+        initialized.failures()
+    );
+    let activated = contract
+        .call("activate_contract")
+        .deposit(NearToken::from_yoctonear(1))
+        .transact()
+        .await?;
+    assert!(
+        activated.is_success(),
+        "activate: {:?}",
+        activated.failures()
+    );
+    let alice = root
+        .create_subaccount("pq")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    let built = sdk_pq_record(
+        alice.id().as_str(),
+        &account_seed_hex(&alice)?,
+        contract.id().as_str(),
+    )?;
+    let record = built["record"].clone();
+    let companion = built["companion"].clone();
+    let device_id = built["deviceId"].as_str().context("device id")?.to_string();
+    let value_bytes = built["valueBytes"].as_u64().context("value bytes")?;
+    let storage_bytes = built["storageBytes"].as_u64().context("storage bytes")?;
+    assert!(
+        value_bytes <= 10_240,
+        "device record is {value_bytes} bytes"
+    );
+    let headroom = 10_240 - value_bytes;
+    eprintln!("DM_PQ_RECORD_BYTES={value_bytes} HEADROOM={headroom}");
+    assert!(
+        (490..=575).contains(&headroom),
+        "ML-DSA registration headroom is {headroom}"
+    );
+    assert!(record["acct_sig"]["public_key"]
+        .as_str()
+        .unwrap_or("")
+        .starts_with("ml-dsa-65:"));
+    assert!(record["mldsa"].is_null());
+    assert_eq!(
+        record["mldsa_sha256"].as_str().map(|value| value.len()),
+        Some(64)
+    );
+    assert_eq!(companion["device_id"], record["device_id"]);
+    let device_path = format!("dm_device/{device_id}");
+    let pq_path = format!("dm_device_pq/{device_id}");
+    let wrote = alice
+        .call(contract.id(), "execute")
+        .args_json(set_data(
+            &json!({
+                (device_path.clone()): record,
+                (pq_path.clone()): companion,
+            }),
+            true,
+        ))
+        .deposit(NearToken::from_yoctonear(deposit_for(storage_bytes, 0)))
+        .gas(Gas::from_tgas(300))
+        .transact()
+        .await?;
+    assert!(
+        wrote.is_success(),
+        "atomic PQ registration failed: {:?}",
+        wrote.failures()
+    );
+    let stored: Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": device_path, "account_id": alice.id() }))
+        .await?
+        .json()?;
+    let stored_pq: Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": pq_path, "account_id": alice.id() }))
+        .await?
+        .json()?;
+    assert_eq!(stored["value"]["device_id"], record["device_id"]);
+    assert_eq!(stored["value"]["mldsa_sha256"], record["mldsa_sha256"]);
+    assert_eq!(stored_pq["value"]["mldsa"], companion["mldsa"]);
+
+    let revoked = alice
+        .call(contract.id(), "execute")
+        .args_json(set_data(
+            &json!({
+                (device_path.clone()): Value::Null,
+                (pq_path.clone()): Value::Null,
+            }),
+            true,
+        ))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(Gas::from_tgas(200))
+        .transact()
+        .await?;
+    assert!(
+        revoked.is_success(),
+        "atomic PQ revoke failed: {:?}",
+        revoked.failures()
+    );
+    let gone: Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": device_path, "account_id": alice.id() }))
+        .await?
+        .json()?;
+    let gone_pq: Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": pq_path, "account_id": alice.id() }))
+        .await?
+        .json()?;
+    assert!(gone["value"].is_null(), "device record must be deleted");
+    assert!(gone_pq["value"].is_null(), "companion key must be deleted");
     Ok(())
 }

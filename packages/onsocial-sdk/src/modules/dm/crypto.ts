@@ -2,8 +2,8 @@
 // Message bodies use XSalsa20-Poly1305 secretbox.
 // Wrap keys are HKDF-SHA-256 over a standalone ML-KEM-1024 shared secret.
 // Device HTTP authentication and acks stay Ed25519.
-// Message signatures are Ed25519, or ML-DSA-65 when the verified device
-// record bound a companion key. Default writers still sign with Ed25519.
+// Message signatures are Ed25519, or ML-DSA-65 when the local device holds
+// a companion key. A legacy device (no companion key) still signs Ed25519.
 // Account binding is a wallet NEP-413 signature (ed25519 or ml-dsa-65).
 // The device record's mldsa field stays null. The public key lives at
 // dm_device_pq/<id> and is bound by mldsa_sha256.
@@ -22,6 +22,7 @@ import {
   ED25519_SECRET_KEY_BYTES,
   ED25519_SIGNATURE_BYTES,
   ML_DSA_65_PUBLIC_KEY_BYTES,
+  ML_DSA_65_SECRET_KEY_BYTES,
   ML_DSA_65_SIGNATURE_BYTES,
   ML_KEM_1024_CIPHERTEXT_BYTES,
   ML_KEM_1024_PUBLIC_KEY_BYTES,
@@ -39,6 +40,9 @@ export interface DmDeviceKeys {
   ed25519SecretKey: Uint8Array;
   mlKemPublicKey: Uint8Array;
   mlKemSecretKey: Uint8Array;
+  /** Set on a new companion-key device. Absent on a legacy local device. */
+  mldsaPublicKey?: Uint8Array;
+  mldsaSecretKey?: Uint8Array;
 }
 
 export function generateDmDevice(): DmDeviceKeys {
@@ -104,10 +108,24 @@ export function generateMlDsa65Keypair(): {
   secretKey: Uint8Array;
 } {
   const key = ml_dsa65.keygen();
-  if (key.publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES) {
-    throw new Error('ML-DSA-65 public key must be 1952 bytes');
+  if (
+    key.publicKey.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+    key.secretKey.length !== ML_DSA_65_SECRET_KEY_BYTES
+  ) {
+    throw new Error('ML-DSA-65 keygen returned unexpected lengths');
   }
   return { publicKey: key.publicKey, secretKey: key.secretKey };
+}
+
+/** New device id plus an ML-DSA-65 companion key. Does not modify `device`. */
+export function generateDmPqDevice(): DmDeviceKeys {
+  const device = generateDmDevice();
+  const pq = generateMlDsa65Keypair();
+  return {
+    ...device,
+    mldsaPublicKey: pq.publicKey,
+    mldsaSecretKey: pq.secretKey,
+  };
 }
 
 export function signMlDsa65(

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { generateDmDevice, OnSocialError } from '@onsocial/sdk';
+import {
+  generateDmDevice,
+  generateDmPqDevice,
+  OnSocialError,
+} from '@onsocial/sdk';
 import {
   activeDmMessagingDevices,
   groupDmInbox,
@@ -123,6 +127,21 @@ describe('DM plaintext and inbox grouping', () => {
     expect(stored.ed25519SecretKey).not.toBe(stored.id);
     expect(deserializeDmDevice(stored)?.id).toBe(device.id);
     expect(deserializeDmDevice({ ...stored, id: '00'.repeat(32) })).toBeNull();
+    expect(stored).not.toHaveProperty('mldsaPublicKey');
+    expect(deserializeDmDevice(stored)?.mldsaPublicKey).toBeUndefined();
+
+    const pq = generateDmPqDevice();
+    const pqStored = serializeDmDevice('alice.testnet', pq);
+    const pqLoaded = deserializeDmDevice(pqStored);
+    expect(pqLoaded?.id).toBe(pq.id);
+    expect(pqLoaded?.mldsaPublicKey).toEqual(pq.mldsaPublicKey);
+    expect(pqLoaded?.mldsaSecretKey).toEqual(pq.mldsaSecretKey);
+    const partial = { ...pqStored };
+    delete partial.mldsaSecretKey;
+    expect(deserializeDmDevice(partial)).toBeNull();
+    expect(
+      deserializeDmDevice({ ...stored, mldsaPublicKey: 'aaaa' })
+    ).toBeNull();
   });
 
   it('keeps the sender copy and drops extra devices past the wrap cap', () => {

@@ -140,6 +140,11 @@ function rpcRecordFetch(record: unknown): typeof fetch {
   return rpcBytesFetch({ value: record, deleted: false });
 }
 
+const ABSENT_DEVICE = {
+  rpcFetch: rpcBytesFetch({ value: null, deleted: true }),
+  rpcUrls: ['https://rpc.test'],
+};
+
 function jsonResponse(body: unknown, status = 200) {
   return {
     ok: status >= 200 && status < 300,
@@ -501,7 +506,10 @@ describe('DM v1 device registration', () => {
         gatewayUrl: 'https://gateway.test',
         fetch: fetch as unknown as typeof fetch,
       }),
-      () => fullAccessSession(accountId)
+      () => fullAccessSession(accountId),
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
     );
     const result = await mod.registerDevice({
       accountId,
@@ -539,7 +547,10 @@ describe('DM v1 device registration', () => {
         gatewayUrl: 'https://gateway.test',
         fetch: fetch as unknown as typeof fetch,
       }),
-      () => fullAccessSession(accountId)
+      () => fullAccessSession(accountId),
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
     );
     const result = await mod.registerDevice({
       accountId,
@@ -609,7 +620,10 @@ describe('DM v1 device registration', () => {
         gatewayUrl: 'https://gateway.test',
         fetch: vi.fn() as unknown as typeof fetch,
       }),
-      () => functionCall
+      () => functionCall,
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
     );
     const unavailable = await mod.registerDevice({
       accountId,
@@ -660,8 +674,12 @@ describe('DM v1 device registration', () => {
       relayHttp.post('/relay/delegate?wait=true', { signed_delegate: 'x' })
     ).rejects.toBeInstanceOf(RelayExecutionError);
     delegateAttempts = 0;
-    const exhausted = new DmModule(relayHttp, () =>
-      fullAccessSession(accountId)
+    const exhausted = new DmModule(
+      relayHttp,
+      () => fullAccessSession(accountId),
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
     );
     const paid = await exhausted.registerDevice({
       accountId,
@@ -876,7 +894,10 @@ describe('DM v1 device registration', () => {
           return jsonResponse({ error: 'storage allowance exhausted' }, 400);
         }) as unknown as typeof fetch,
       }),
-      () => fullAccessSession(accountId)
+      () => fullAccessSession(accountId),
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
     );
     await expect(
       mod.registerDevice({
@@ -924,7 +945,11 @@ describe('DM v1 device registration', () => {
         network: 'testnet',
         gatewayUrl: 'https://gateway.test',
         fetch: vi.fn() as unknown as typeof fetch,
-      })
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
     );
     await expect(
       mod.registerDevice({
@@ -1032,6 +1057,7 @@ describe('DM v1 device list and revoke', () => {
     expect(decoded.methodName).toBe('execute');
     expect(decoded.deposit).toBe(1n);
     expect(decoded.args).toContain(`"dm_device/${deviceId}":null`);
+    expect(decoded.args).toContain(`"dm_device_pq/${deviceId}":null`);
 
     const signer = vi.fn(async () => ({ txHash: 'revoked-wallet' }));
     const paid = new DmModule(
@@ -1057,6 +1083,7 @@ describe('DM v1 device list and revoke', () => {
     };
     expect(call.actions[0]?.args.request.action.data).toEqual({
       [`dm_device/${deviceId}`]: null,
+      [`dm_device_pq/${deviceId}`]: null,
     });
     expect(
       (signer.mock.calls[0]?.[0] as { actions: Array<{ deposit: string }> })
