@@ -15,11 +15,18 @@ import {
   base64ToBytes,
   canonicalHistoryGrantBytes,
   decodeHex,
+  dmConversationId,
   verifyDmEnvelopeSignature,
   verifyEd25519,
   type DmMessageAlg,
 } from '@onsocial/sdk';
-import { cachedMldsaPublicKey, readDmDeviceVerdict } from './device-chain.js';
+import {
+  cachedMldsaPublicKey,
+  hasCachedDmDeviceVerdict,
+  readDmDeviceVerdict,
+  type DmDeviceLookupBilling,
+  type DmDeviceVerdict,
+} from './device-chain.js';
 import { DmMailboxError } from './errors.js';
 import type { DmDeviceContext } from './service.js';
 import {
@@ -33,6 +40,8 @@ const TOKEN_RE = /^[0-9a-f]{64}$/;
 const DEVICE_RE = /^[0-9a-f]{64}$/;
 const WRAPPED_KEY_BYTES = 48;
 const GRANT_WITHOUT_TOKEN_MS = 24 * 60 * 60 * 1000;
+/** Uncached chain reads one history-grant post may start. */
+export const DM_HISTORY_GRANT_LOOKUP_CAP = 32;
 const QR_SKEW_MS = 30_000;
 
 export async function readBackupBlob(
@@ -89,7 +98,8 @@ export async function removeBackupBlob(
 export async function postHistoryGrants(
   device: DmDeviceContext,
   body: unknown,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  options?: { clientIp?: string }
 ): Promise<StoredHistoryGrant[]> {
   if (device.deviceId === DM_BACKUP_DEVICE_ID) {
     throw new DmMailboxError(
@@ -109,9 +119,19 @@ export async function postHistoryGrants(
   if (record.grants.length > 100) {
     throw new DmMailboxError(400, 'MALFORMED', 'Too many history grants');
   }
-  const grants = [];
-  for (const item of record.grants) {
-    grants.push(await parseGrant(device, item, nowMs));
+  const grants = record.grants.map((item) => parseGrant(device, item, nowMs));
+  const billing: DmDeviceLookupBilling = {
+    accountId: device.accountId,
+    clientIp: options?.clientIp,
+  };
+  const verdicts = await loadGrantSenderVerdicts(grants, billing);
+  for (const grant of grants) {
+    if (!grant.messageSignature || !grant.messageSenderAccountId) continue;
+    const verdict = verdicts.get(
+      senderKey(grant.messageSenderAccountId, grant.messageSenderDeviceId)
+    );
+    if (!verdict) continue;
+    verifyGrantMessageSignature(grant, verdict);
   }
   return dmStore().insertHistoryGrants(grants);
 }
@@ -152,11 +172,11 @@ export async function ackHistoryGrants(
   });
 }
 
-async function parseGrant(
+function parseGrant(
   device: DmDeviceContext,
   value: unknown,
   nowMs: number
-): Promise<StoredHistoryGrant> {
+): StoredHistoryGrant {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new DmMailboxError(400, 'MALFORMED', 'History grant is malformed');
   }
@@ -333,17 +353,13 @@ async function parseGrant(
         'History grant message signature is invalid'
       );
     }
-    await verifyGrantMessageSignature({
-      messageId: grant.messageId,
-      senderAccountId: messageSenderAccountId,
-      senderDeviceId: messageSenderDeviceId,
-      recipientAccountId,
-      nonce: messageNonce,
-      ciphertext,
-      wrapCommitments: messageWrapHashes ?? [],
-      messageSignature,
-    });
   }
+  assertMessageSender({
+    posterAccountId: device.accountId,
+    messageSenderAccountId,
+    recipientAccountId,
+    conversationId,
+  });
   return {
     id: grant.id,
     accountId: device.accountId,
@@ -435,25 +451,124 @@ function optionalMessageSignature(value: unknown): string | null {
   return text;
 }
 
+function senderKey(accountId: string, deviceId: string | null): string {
+  return `${accountId}\n${deviceId ?? ''}`;
+}
+
+/**
+ * The original sender is the poster, or the other account on that message.
+ * A third account is not a conversation peer and cannot be looked up here.
+ */
+function assertMessageSender(input: {
+  posterAccountId: string;
+  messageSenderAccountId: string | null;
+  recipientAccountId: string | null;
+  conversationId: string | null;
+}): void {
+  const sender = input.messageSenderAccountId;
+  if (!sender) return;
+  const poster = input.posterAccountId;
+  const recipient = input.recipientAccountId;
+  if (sender === poster) {
+    if (
+      input.conversationId &&
+      recipient &&
+      recipient !== poster &&
+      input.conversationId !== dmConversationId(poster, recipient)
+    ) {
+      throw new DmMailboxError(
+        400,
+        'MALFORMED',
+        'History grant message sender is invalid'
+      );
+    }
+    return;
+  }
+  if (recipient !== poster) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant message sender is invalid'
+    );
+  }
+  if (
+    input.conversationId &&
+    input.conversationId !== dmConversationId(poster, sender)
+  ) {
+    throw new DmMailboxError(
+      400,
+      'MALFORMED',
+      'History grant message sender is invalid'
+    );
+  }
+}
+
+async function loadGrantSenderVerdicts(
+  grants: readonly StoredHistoryGrant[],
+  billing: DmDeviceLookupBilling
+): Promise<Map<string, DmDeviceVerdict>> {
+  const pending = new Map<string, { accountId: string; deviceId: string }>();
+  for (const grant of grants) {
+    if (
+      !grant.messageSignature ||
+      !grant.messageSenderAccountId ||
+      !grant.messageSenderDeviceId
+    ) {
+      continue;
+    }
+    pending.set(
+      senderKey(grant.messageSenderAccountId, grant.messageSenderDeviceId),
+      {
+        accountId: grant.messageSenderAccountId,
+        deviceId: grant.messageSenderDeviceId,
+      }
+    );
+  }
+  let uncached = 0;
+  for (const pair of pending.values()) {
+    if (!hasCachedDmDeviceVerdict(pair.accountId, pair.deviceId)) uncached += 1;
+  }
+  if (uncached > DM_HISTORY_GRANT_LOOKUP_CAP) {
+    throw new DmMailboxError(
+      429,
+      'DEVICE_LOOKUP_LIMIT',
+      'Too many device registration lookups'
+    );
+  }
+  const verdicts = new Map<string, DmDeviceVerdict>();
+  for (const [key, pair] of pending) {
+    verdicts.set(
+      key,
+      await readDmDeviceVerdict(
+        pair.accountId,
+        pair.deviceId,
+        billing.clientIp,
+        billing
+      )
+    );
+  }
+  return verdicts;
+}
+
 /**
  * Check the original sender signature when that device is still on chain.
  * The algorithm comes from the cached device record. A missing PQ sender is
  * not checked with the Ed25519 device id; the client flags it unverified.
  */
-async function verifyGrantMessageSignature(input: {
-  messageId: string;
-  senderAccountId: string;
-  senderDeviceId: string;
-  recipientAccountId: string;
-  nonce: string;
-  ciphertext: string;
-  wrapCommitments: readonly string[];
-  messageSignature: string;
-}): Promise<void> {
-  const verdict = await readDmDeviceVerdict(
-    input.senderAccountId,
-    input.senderDeviceId
-  );
+function verifyGrantMessageSignature(
+  grant: StoredHistoryGrant,
+  verdict: DmDeviceVerdict
+): void {
+  if (
+    !grant.messageSignature ||
+    !grant.messageNonce ||
+    !grant.ciphertext ||
+    !grant.recipientAccountId ||
+    !grant.messageSenderAccountId ||
+    !grant.messageSenderDeviceId
+  ) {
+    return;
+  }
   // A revoked or missing sender is not authenticated with the Ed25519 device id.
   // The restoring client flags that message unverified.
   if (!verdict.ok) return;
@@ -461,7 +576,7 @@ async function verifyGrantMessageSignature(input: {
   const alg: DmMessageAlg = mldsaPublicKey ? 'ml-dsa-65' : 'ed25519';
   const ed25519PublicKey = verdict.ed25519
     ? base64ToBytes(verdict.ed25519)
-    : decodeHex(input.senderDeviceId);
+    : decodeHex(grant.messageSenderDeviceId);
   if (
     !ed25519PublicKey ||
     ed25519PublicKey.length !== ED25519_PUBLIC_KEY_BYTES
@@ -472,17 +587,17 @@ async function verifyGrantMessageSignature(input: {
       'History grant message signature does not verify'
     );
   }
-  const signature = base64ToBytes(input.messageSignature);
+  const signature = base64ToBytes(grant.messageSignature);
   if (
     !signature ||
     !verifyDmEnvelopeSignature({
-      id: input.messageId,
-      senderAccountId: input.senderAccountId,
-      senderDeviceId: input.senderDeviceId,
-      recipientAccountId: input.recipientAccountId,
-      nonce: input.nonce,
-      ciphertext: input.ciphertext,
-      wrapCommitments: input.wrapCommitments,
+      id: grant.messageId,
+      senderAccountId: grant.messageSenderAccountId,
+      senderDeviceId: grant.messageSenderDeviceId,
+      recipientAccountId: grant.recipientAccountId,
+      nonce: grant.messageNonce,
+      ciphertext: grant.ciphertext,
+      wrapCommitments: grant.messageWrapHashes ?? [],
       signature,
       alg,
       ed25519PublicKey,

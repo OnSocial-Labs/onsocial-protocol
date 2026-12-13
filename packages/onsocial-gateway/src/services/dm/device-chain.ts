@@ -79,15 +79,31 @@ export async function requireBackupSigningKey(
   return key;
 }
 
+/** Who pays the lookup rate limit. Defaults to the account being read. */
+export type DmDeviceLookupBilling = {
+  accountId: string;
+  clientIp?: string;
+};
+
+export function hasCachedDmDeviceVerdict(
+  accountId: string,
+  deviceId: string
+): boolean {
+  return readCache(`${accountId}\n${deviceId}`) != null;
+}
+
 export async function readDmDeviceVerdict(
   accountId: string,
   deviceId: string,
-  clientIp?: string
+  clientIp?: string,
+  billing?: DmDeviceLookupBilling
 ): Promise<DmDeviceVerdict> {
   const key = `${accountId}\n${deviceId}`;
   const hit = readCache(key);
   if (hit) return hit.verdict;
-  if (!allowLookup(accountId, clientIp)) {
+  const billAccount = billing?.accountId ?? accountId;
+  const billIp = billing ? billing.clientIp : clientIp;
+  if (!allowLookup(billAccount, billIp)) {
     throw new DmMailboxError(
       429,
       'DEVICE_LOOKUP_LIMIT',

@@ -301,7 +301,9 @@ dmV1Router.post(
   async (req: Request, res: Response) => {
     try {
       const device = await deviceFrom(req);
-      const grants = await postHistoryGrants(device, req.body);
+      const grants = await postHistoryGrants(device, req.body, Date.now(), {
+        clientIp: req.ip,
+      });
       res.status(201).json({ grants: grants.map(wireGrant) });
     } catch (error) {
       fail(req, res, error, 'Failed to store history grant');

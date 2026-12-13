@@ -16,10 +16,21 @@ import {
   sealHistoryGrant,
   type DmDeviceKeys,
 } from '@onsocial/sdk';
+import {
+  DM_HISTORY_GRANT_LOOKUP_CAP,
+  postHistoryGrants,
+} from '../../src/services/dm/backup.js';
+import {
+  __setDmDeviceChainVerifierForTests,
+  __setDmDeviceLookupLimitForTests,
+  requireOnChainDmDevice,
+} from '../../src/services/dm/device-chain.js';
 import { dmV1Router } from '../../src/routes/dm-v1.js';
-import { __setDmDeviceChainVerifierForTests } from '../../src/services/dm/device-chain.js';
 import { __resetDmMailboxForTests } from '../../src/services/dm/store.js';
-import { purgeAckedDmMailbox } from '../../src/services/dm/service.js';
+import {
+  purgeAckedDmMailbox,
+  type DmDeviceContext,
+} from '../../src/services/dm/service.js';
 
 function createApp(accountId?: string) {
   const app = express();
@@ -63,6 +74,7 @@ describe('DM v1 backup blob and history grants', () => {
 
   beforeEach(() => {
     __resetDmMailboxForTests();
+    __setDmDeviceLookupLimitForTests(30);
     __setDmDeviceChainVerifierForTests(async ({ deviceId }) => {
       if (deviceId === DM_BACKUP_DEVICE_ID) {
         return {
@@ -564,7 +576,193 @@ describe('DM v1 backup blob and history grants', () => {
     expect(rejected.status).toBe(400);
     expect(rejected.body.code).toBe('BAD_SIGNATURE');
   });
+
+  it('bills grant sender lookups to the poster, not the named account', async () => {
+    __setDmDeviceLookupLimitForTests(1);
+    const seen: string[] = [];
+    __setDmDeviceChainVerifierForTests(async ({ accountId, deviceId }) => {
+      seen.push(`${accountId}\n${deviceId}`);
+      return { ok: false, reason: 'missing' };
+    });
+    const alice = generateDmDevice();
+    const target = generateDmDevice();
+    const victimDevice = hexDevice(1);
+    await postHistoryGrants(
+      deviceContext(alice, 'alice.near'),
+      {
+        grants: [
+          signedGrant({
+            sender: alice,
+            target,
+            messageId: 'senderlookup0001',
+            messageSenderAccountId: 'victim.testnet',
+            messageSenderDeviceId: victimDevice,
+            recipientAccountId: 'alice.near',
+          }),
+        ],
+      },
+      Date.now(),
+      { clientIp: '203.0.113.9' }
+    );
+    expect(seen).toEqual([`victim.testnet\n${victimDevice}`]);
+    await expect(
+      requireOnChainDmDevice('victim.testnet', hexDevice(2), '198.51.100.7')
+    ).rejects.toMatchObject({
+      status: 401,
+      code: 'DEVICE_NOT_REGISTERED',
+    });
+    await expect(
+      postHistoryGrants(
+        deviceContext(alice, 'alice.near'),
+        {
+          grants: [
+            signedGrant({
+              sender: alice,
+              target,
+              messageId: 'senderlookup0002',
+              messageSenderAccountId: 'victim.testnet',
+              messageSenderDeviceId: hexDevice(3),
+              recipientAccountId: 'alice.near',
+            }),
+          ],
+        },
+        Date.now(),
+        { clientIp: '203.0.113.9' }
+      )
+    ).rejects.toMatchObject({ status: 429, code: 'DEVICE_LOOKUP_LIMIT' });
+  });
+
+  it('rejects a message sender that is neither the poster nor the peer', async () => {
+    const calls: string[] = [];
+    __setDmDeviceChainVerifierForTests(async ({ accountId }) => {
+      calls.push(accountId);
+      return { ok: false, reason: 'missing' };
+    });
+    const alice = generateDmDevice();
+    const target = generateDmDevice();
+    await expect(
+      postHistoryGrants(deviceContext(alice, 'alice.near'), {
+        grants: [
+          signedGrant({
+            sender: alice,
+            target,
+            messageId: 'thirdpartysender',
+            messageSenderAccountId: 'victim.testnet',
+            messageSenderDeviceId: hexDevice(4),
+            recipientAccountId: 'carol.testnet',
+          }),
+        ],
+      })
+    ).rejects.toMatchObject({ status: 400, code: 'MALFORMED' });
+    expect(calls).toEqual([]);
+  });
+
+  it('looks up one repeated sender device once per grant batch', async () => {
+    const seen: string[] = [];
+    __setDmDeviceChainVerifierForTests(async ({ deviceId }) => {
+      seen.push(deviceId);
+      return { ok: false, reason: 'missing' };
+    });
+    const alice = generateDmDevice();
+    const target = generateDmDevice();
+    const senderDevice = hexDevice(5);
+    const grants = Array.from({ length: 5 }, (_, index) =>
+      signedGrant({
+        sender: alice,
+        target,
+        messageId: `repeatgrant${index}aaaa`,
+        messageSenderAccountId: 'bob.near',
+        messageSenderDeviceId: senderDevice,
+        recipientAccountId: 'alice.near',
+      })
+    );
+    const stored = await postHistoryGrants(
+      deviceContext(alice, 'alice.near'),
+      { grants },
+      Date.now(),
+      { clientIp: '203.0.113.10' }
+    );
+    expect(stored).toHaveLength(5);
+    expect(seen).toEqual([senderDevice]);
+  });
+
+  it('rejects a grant batch that would start too many uncached lookups', async () => {
+    const seen: string[] = [];
+    __setDmDeviceChainVerifierForTests(async ({ deviceId }) => {
+      seen.push(deviceId);
+      return { ok: false, reason: 'missing' };
+    });
+    const alice = generateDmDevice();
+    const target = generateDmDevice();
+    const grants = Array.from(
+      { length: DM_HISTORY_GRANT_LOOKUP_CAP + 1 },
+      (_, index) =>
+        signedGrant({
+          sender: alice,
+          target,
+          messageId: `capgrant${index.toString(16).padStart(4, '0')}`,
+          messageSenderAccountId: 'alice.near',
+          messageSenderDeviceId: hexDevice(index + 10),
+          recipientAccountId: 'bob.near',
+        })
+    );
+    await expect(
+      postHistoryGrants(
+        deviceContext(alice, 'alice.near'),
+        { grants },
+        Date.now(),
+        { clientIp: '203.0.113.11' }
+      )
+    ).rejects.toMatchObject({ status: 429, code: 'DEVICE_LOOKUP_LIMIT' });
+    expect(seen).toEqual([]);
+  });
 });
+
+function deviceContext(
+  device: DmDeviceKeys,
+  accountId: string
+): DmDeviceContext {
+  return {
+    accountId,
+    deviceId: device.id,
+    publicKey: device.ed25519PublicKey,
+    mldsaPublicKey: null,
+  };
+}
+
+function hexDevice(n: number): string {
+  return `${n.toString(16).padStart(4, '0')}${'ab'.repeat(30)}`.slice(0, 64);
+}
+
+function signedGrant(input: {
+  sender: DmDeviceKeys;
+  target: DmDeviceKeys;
+  messageId: string;
+  messageSenderAccountId: string;
+  messageSenderDeviceId: string;
+  recipientAccountId: string;
+}) {
+  return sealHistoryGrant({
+    sender: input.sender,
+    accountId: 'alice.near',
+    target: {
+      accountId: 'alice.near',
+      deviceId: input.target.id,
+      ed25519PublicKey: input.target.ed25519PublicKey,
+      mlKemPublicKey: input.target.mlKemPublicKey,
+    },
+    messageId: input.messageId,
+    messageKey: new Uint8Array(32).fill(7),
+    exp: Date.now() + 60_000,
+    ciphertext: bytesToBase64(new Uint8Array(32).fill(1)),
+    messageNonce: bytesToBase64(new Uint8Array(24).fill(2)),
+    recipientAccountId: input.recipientAccountId,
+    messageSenderAccountId: input.messageSenderAccountId,
+    messageSenderDeviceId: input.messageSenderDeviceId,
+    messageSignature: bytesToBase64(new Uint8Array(64).fill(3)),
+    messageWrapHashes: ['cd'.repeat(32)],
+  });
+}
 
 describe('DM v1 backup migration', () => {
   const sql = readFileSync(
