@@ -10,7 +10,7 @@ use near_crypto::InMemorySigner;
 use near_primitives::action::delegate::{DelegateAction, NonDelegateAction, SignedDelegateAction};
 use near_primitives::action::{Action, FunctionCallAction};
 use near_primitives::transaction::SignedTransaction;
-use near_workspaces::types::{Gas, KeyType, NearToken, SecretKey};
+use near_workspaces::types::{AccessKey, Gas, KeyType, NearToken, SecretKey};
 use near_workspaces::Account;
 use serde_json::{json, Value};
 use std::io::Write;
@@ -738,5 +738,131 @@ async fn dm_backup_device_registers_on_plain_wasm() -> Result<()> {
     assert_eq!(stored["value"]["device_id"], "backup");
     assert_eq!(stored["value"]["role"], "backup");
     assert_eq!(stored["value"]["kdf"]["m"], 65536);
+    Ok(())
+}
+
+fn assert_pq_session_refused(
+    outcome: &near_workspaces::result::ExecutionFinalResult,
+    full_path: &str,
+) {
+    assert!(
+        !outcome.is_success(),
+        "session key changed {full_path}: {outcome:?}"
+    );
+    let text = format!("{:?}", outcome.failures());
+    let message = format!("Permission denied: write on {full_path}");
+    assert!(
+        crate::execute_app_auth::refusal_matches(&text, &message),
+        "expected {message:?} or the unreachable trap, got {text}"
+    );
+    eprintln!("DM_DEVICE_PQ_SESSION_REFUSAL path={full_path} {text}");
+}
+
+/// A function-call session key must not overwrite or delete `dm_device_pq/{id}`.
+#[tokio::test]
+async fn dm_device_pq_execute_session_refuses_write_and_delete() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let wasm = load_wasm()?;
+    let contract = worker.dev_deploy(&wasm).await?;
+    let initialized = contract.call("new").args_json(json!({})).transact().await?;
+    assert!(
+        initialized.is_success(),
+        "new: {:?}",
+        initialized.failures()
+    );
+    let activated = contract
+        .call("activate_contract")
+        .deposit(NearToken::from_yoctonear(1))
+        .transact()
+        .await?;
+    assert!(
+        activated.is_success(),
+        "activate: {:?}",
+        activated.failures()
+    );
+
+    let alice = root
+        .create_subaccount("alice")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    let deposit = NearToken::from_near(1);
+    let funded = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": { "storage/deposit": { "amount": deposit.as_yoctonear().to_string() } }
+                }
+            }
+        }))
+        .deposit(deposit)
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?;
+    assert!(
+        funded.is_success(),
+        "storage deposit: {:?}",
+        funded.failures()
+    );
+
+    let path = "dm_device_pq/phone";
+    let full_path = format!("{}/{}", alice.id(), path);
+    let stored_value = json!("pq-key");
+    let wrote = alice
+        .call(contract.id(), "execute")
+        .args_json(set_request(path, &stored_value, false))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?;
+    assert!(
+        wrote.is_success(),
+        "wallet must store the companion key: {:?}",
+        wrote.failures()
+    );
+
+    let secret = SecretKey::from_random(KeyType::ED25519);
+    let added = alice
+        .batch(alice.id())
+        .add_key(
+            secret.public_key(),
+            AccessKey::function_call_access(
+                contract.id(),
+                &["execute_session"],
+                Some(NearToken::from_near(2)),
+            ),
+        )
+        .transact()
+        .await?;
+    assert!(added.is_success(), "AddKey failed: {:?}", added.failures());
+    let session = Account::from_secret_key(alice.id().clone(), secret, &worker);
+
+    let replaced = session
+        .call(contract.id(), "execute_session")
+        .args_json(set_request(path, &json!("replaced"), false))
+        .gas(Gas::from_tgas(150))
+        .transact()
+        .await?;
+    assert_pq_session_refused(&replaced, &full_path);
+
+    let deleted = session
+        .call(contract.id(), "execute_session")
+        .args_json(set_request(path, &Value::Null, false))
+        .gas(Gas::from_tgas(150))
+        .transact()
+        .await?;
+    assert_pq_session_refused(&deleted, &full_path);
+
+    let stored: Value = contract
+        .view("get_one")
+        .args_json(json!({ "key": path, "account_id": alice.id() }))
+        .await?
+        .json()?;
+    assert_eq!(stored["value"], stored_value, "{stored}");
+    assert_eq!(stored["deleted"], false, "{stored}");
     Ok(())
 }
