@@ -233,7 +233,7 @@ describe('ml-dsa session key rejection', () => {
     expect(stored?.secretSeedB64u).toHaveLength(43);
 
     const wallet = {
-      signAndSendTransactions: vi.fn(async () => {
+      signAndSendTransactions: vi.fn(async (): Promise<unknown> => {
         throw new Error('DeleteKey rejected');
       }),
     };
