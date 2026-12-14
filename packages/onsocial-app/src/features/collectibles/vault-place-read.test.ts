@@ -30,7 +30,8 @@ describe('vault place read', () => {
     expect(panel).toContain('usePlaceDepth');
     expect(panel).toContain('feedColumnSession(placeDepth)');
     expect(panel).toContain('feedSession={columnSession}');
-    expect(series).toContain('feedSession={columnSession}');
+    // Series is a place page (hub/guild family), not a feed underlay.
+    expect(series).not.toContain('feedSession');
     expect(layer).toContain('historyHref?: string | null');
   });
 });
