@@ -306,6 +306,9 @@ function DropRow({
       creatorId: item.creatorId,
       kind: item.mediumKind,
       description: item.description,
+      startTimeMs: item.startTimeMs,
+      endTimeMs: item.endTimeMs,
+      status: item.status,
     });
   const dropCreator = collectionCreatorFaceSeed({
     displayName: item.creatorDisplayName,

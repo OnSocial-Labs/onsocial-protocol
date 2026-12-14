@@ -85,6 +85,7 @@ import {
   collectionMintStickyPending,
   collectionPageSkeletonShape,
   collectionSoftFillPeek,
+  collectionSaleStatusPaintReady,
   editionTokenForCollection,
   nextEditionQueryToken,
   mergeCatalogSoftFillIntoSeed,
@@ -1480,7 +1481,12 @@ export function CollectionPagePanel({
   const showActivityPending = !activityLoaded;
   const showActivitySeeAll =
     activityLoaded && sheetActivity.length > mintPreview.length;
-  const productStatus = schedule ?? collectionStatusLabel(status);
+  const saleStatusReady = collectionSaleStatusPaintReady(view);
+  const productStatus = schedule
+    ? schedule
+    : saleStatusReady
+      ? collectionStatusLabel(status)
+      : '\u00a0';
   const isTicketKind = mediumKind === 'ticket';
   const capApplicable = needsAllowlist && !isOwner && isConnected;
   const dropFace = (
@@ -1859,7 +1865,14 @@ export function CollectionPagePanel({
             >
               <div className="collection-product-line">
                 <span
-                  className={`collection-product-status ${collectionStatusTone(status)}`}
+                  className={`collection-product-status${
+                    saleStatusReady || schedule
+                      ? ` ${collectionStatusTone(status)}`
+                      : ''
+                  }`}
+                  aria-hidden={
+                    saleStatusReady || schedule ? undefined : true
+                  }
                 >
                   {productStatus}
                 </span>
@@ -2182,9 +2195,12 @@ export function CollectionPagePanel({
       actions={
         <>
           <span
-            className={`collection-header-status ${collectionStatusTone(status)}`}
+            className={`collection-header-status${
+              saleStatusReady ? ` ${collectionStatusTone(status)}` : ''
+            }`}
+            aria-hidden={saleStatusReady ? undefined : true}
           >
-            {collectionStatusLabel(status)}
+            {saleStatusReady ? collectionStatusLabel(status) : '\u00a0'}
           </span>
           <OsIconAction asChild ariaLabel="Shop this creator">
             <Link href={marketCreatorPath(view.creatorId)} scroll={false}>

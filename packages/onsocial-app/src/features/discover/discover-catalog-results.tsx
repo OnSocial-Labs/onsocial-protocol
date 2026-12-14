@@ -21,6 +21,7 @@ import {
 import {
   loadDiscoverCatalog,
   type DiscoverCatalogArticle,
+  type DiscoverCatalogDrop,
   type DiscoverCatalogResults,
 } from '@/features/discover/discover-catalog-search';
 import { DISCOVER_SEARCH_DEBOUNCE_MS } from '@/features/discover/discover-omni-search';
@@ -103,6 +104,7 @@ function CatalogRow({
   meta,
   face,
   coverUrl,
+  saleSeed,
   onOpen,
 }: {
   href: string;
@@ -114,6 +116,14 @@ function CatalogRow({
     avatarUrl?: string | null;
   };
   coverUrl?: string | null;
+  saleSeed?: {
+    startTimeMs: number | null;
+    endTimeMs: number | null;
+    status: DiscoverCatalogDrop['status'];
+    soldOut: boolean;
+    paused: boolean;
+    cancelled: boolean;
+  } | null;
   onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const className = `market-listing-row discover-catalog-row${
@@ -139,6 +149,12 @@ function CatalogRow({
         title,
         coverUrl,
         creatorId: face?.accountId,
+        startTimeMs: saleSeed?.startTimeMs,
+        endTimeMs: saleSeed?.endTimeMs,
+        status: saleSeed?.status,
+        soldOut: saleSeed?.soldOut,
+        paused: saleSeed?.paused,
+        cancelled: saleSeed?.cancelled,
       })
     : null;
   const dropCreator = face
@@ -430,6 +446,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
                         title={drop.title}
                         meta={drop.meta}
                         coverUrl={drop.imageUrl}
+                        saleSeed={drop}
                       />
                     ))
                   : null}
@@ -441,6 +458,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
                         title={drop.title}
                         meta={drop.meta}
                         coverUrl={drop.imageUrl}
+                        saleSeed={drop}
                       />
                     ))
                   : null}
@@ -452,6 +470,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
                         title={drop.title}
                         meta={drop.meta}
                         coverUrl={drop.imageUrl}
+                        saleSeed={drop}
                       />
                     ))
                   : null}

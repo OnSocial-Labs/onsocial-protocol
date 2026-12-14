@@ -442,6 +442,7 @@ describe('Drop place openers', () => {
     expect(panel).toContain('<RollingNumber value={view.totalSupply} />');
     expect(panel).not.toContain('{view.minted}/{view.totalSupply}');
     expect(panel).toContain('collection-header-status');
+    expect(panel).toContain('collectionSaleStatusPaintReady');
     expect(panel).toContain('ariaLabel="Shop this creator"');
     expect(css).toMatch(
       /\.os-app-screen-actions \.collection-header-status \{[^}]*font-weight:\s*600/

@@ -4,6 +4,7 @@ import {
   catalogCreatorIlike,
   catalogDropMatches,
   catalogDropMeta,
+  catalogDropSaleSeed,
   catalogFacetContainsPattern,
   catalogFacetIdForQuery,
   isArticlesSearchUnavailable,
@@ -66,6 +67,28 @@ describe('discover catalog search', () => {
       )
     ).toBe(false);
     expect(catalogDropMeta(book)).toBe('Book · ada.testnet');
+    expect(
+      catalogDropSaleSeed({
+        ...book,
+        startTime: Date.now() + 86_400_000,
+        endTime: null,
+        paused: false,
+        cancelled: false,
+        remaining: 5,
+        totalSupply: 10,
+      }).status
+    ).toBe('upcoming');
+    expect(
+      catalogDropSaleSeed({
+        ...book,
+        startTime: null,
+        endTime: Date.now() - 1_000,
+        paused: false,
+        cancelled: false,
+        remaining: 2,
+        totalSupply: 10,
+      }).status
+    ).toBe('ended');
     expect(catalogFacetContainsPattern('fiction')).toBe('%"fiction"%');
     expect(catalogCreatorIlike('Test')).toEqual({
       prefix: 'test%',

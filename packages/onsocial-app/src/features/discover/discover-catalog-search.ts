@@ -11,6 +11,7 @@ import {
   catalogCreatorIlike,
   catalogDropMatches,
   catalogDropMeta,
+  catalogDropSaleSeed,
   catalogFacetContainsPattern,
   catalogFacetIdForQuery,
   isArticlesSearchUnavailable,
@@ -18,6 +19,7 @@ import {
   type CatalogDropMatchRow,
   DISCOVER_CATALOG_PREVIEW,
 } from '@/features/discover/discover-catalog';
+import type { CollectionStatus } from '@/features/scarces/collections-data';
 
 /** Slack so a facet match still fills the preview after title hits. */
 const DROP_FETCH_LIMIT = 16;
@@ -44,6 +46,13 @@ export type DiscoverCatalogDrop = {
   title: string;
   meta: string;
   imageUrl: string | null;
+  /** Sale window for drop-open seed — keeps header status stable. */
+  startTimeMs: number | null;
+  endTimeMs: number | null;
+  status: CollectionStatus;
+  soldOut: boolean;
+  paused: boolean;
+  cancelled: boolean;
 };
 
 export type DiscoverCatalogResults = {
@@ -334,6 +343,12 @@ async function searchDrops(
           kind
           extraJson
           media
+          startTime
+          endTime
+          paused
+          cancelled
+          remaining
+          totalSupply
         }
       }
     `,
@@ -348,12 +363,16 @@ async function searchDrops(
   });
   const drops = (res.data?.scarcesCollectionsCurrent ?? [])
     .filter((row) => catalogDropMatches(row, query, facetId))
-    .map((row) => ({
-      collectionId: row.collectionId,
-      title: row.title?.trim() || row.collectionId,
-      meta: catalogDropMeta(row),
-      imageUrl: resolveScarceMediaUrl(row.media),
-    }));
+    .map((row) => {
+      const sale = catalogDropSaleSeed(row);
+      return {
+        collectionId: row.collectionId,
+        title: row.title?.trim() || row.collectionId,
+        meta: catalogDropMeta(row),
+        imageUrl: resolveScarceMediaUrl(row.media),
+        ...sale,
+      };
+    });
   return takePreview(drops);
 }
 
