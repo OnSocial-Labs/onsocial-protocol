@@ -54,7 +54,7 @@ describe('GlassSheet', () => {
     const source = readFileSync(join(here, 'glass-sheet.tsx'), 'utf8');
     expect(source).toContain('useScrollLock(open && lockScroll && !band)');
     expect(source).toContain('useKeyboardDrawerFrame(');
-    expect(source).toContain('open && lockScroll && sizing !== \'band\'');
+    expect(source).toContain("open && lockScroll && sizing !== 'band'");
   });
 });
 
