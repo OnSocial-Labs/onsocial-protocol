@@ -7,12 +7,14 @@ describe('emptyCopy', () => {
     expect(emptyCopy.lookingForMatches).toBe('Looking for matches…');
     expect(emptyCopy.nothingHereYet).toBe('Nothing here yet.');
     expect(emptyCopy.nothingMovingYet).toBe('Nothing moving yet.');
+    expect(emptyCopy.youreOffline).toBe("You're offline.");
     expect(emptyCopy.noActiveListingsSalesBelow).toMatch(/recent sales/);
     for (const line of [
       emptyCopy.noMatches,
       emptyCopy.lookingForMatches,
       emptyCopy.nothingHereYet,
       emptyCopy.nothingMovingYet,
+      emptyCopy.youreOffline,
       emptyCopy.noActiveListingsSalesBelow,
     ]) {
       expect(line.includes('\n')).toBe(false);

@@ -101,11 +101,24 @@ describe('mergeMovingBoardSoft', () => {
       postedCount: 4,
       postedCapped: true,
     });
-    const merged = mergeMovingBoardSoft(prev, next);
+    const { board: merged } = mergeMovingBoardSoft(prev, next);
     expect(merged.posts.map((row) => row.postId)).toEqual(['1', '3']);
     expect(merged.posts[0]?.value).toBe('fresh');
     expect(merged.postedCount).toBe(4);
     expect(merged.postedCapped).toBe(true);
+  });
+
+  it('holds a painted strip through one empty soft poll, then clears', () => {
+    const prev = movingBoardFromSeed({
+      posts: [{ accountId: 'a.near', postId: '1' } as never],
+    });
+    const empty = movingBoardFromSeed({ posts: [] });
+    const first = mergeMovingBoardSoft(prev, empty);
+    expect(first.board.posts.map((row) => row.postId)).toEqual(['1']);
+    expect(first.emptyStreaks.posts).toBe(1);
+    const second = mergeMovingBoardSoft(first.board, empty, first.emptyStreaks);
+    expect(second.board.posts).toEqual([]);
+    expect(second.emptyStreaks.posts).toBe(2);
   });
 });
 

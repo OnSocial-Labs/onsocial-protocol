@@ -27,6 +27,7 @@ import {
   selectHotPosts,
   type MovingActivePeek,
 } from '@/lib/discover-moving';
+import { MOVING_STRIP_EMPTY_HOLD_POLLS } from '@/lib/discover-moving-live';
 
 const SCAN_POOL = 12;
 const HOT_SCAN_POOL = 18;
@@ -109,65 +110,136 @@ export function movingBoardFromSeed(
   };
 }
 
+/** Per-strip empty soft-poll streak — held across merges in the panel. */
+export type MovingStripEmptyStreaks = {
+  posts: number;
+  talkedAbout: number;
+  justSold: number;
+  tickers: number;
+  topics: number;
+  places: number;
+  profiles: number;
+  hubs: number;
+};
+
+export function emptyMovingStripStreaks(): MovingStripEmptyStreaks {
+  return {
+    posts: 0,
+    talkedAbout: 0,
+    justSold: 0,
+    tickers: 0,
+    topics: 0,
+    places: 0,
+    profiles: 0,
+    hubs: 0,
+  };
+}
+
+function mergeMovingStripSoftHold<T>(
+  prev: T[],
+  next: T[],
+  keyOf: (row: T) => string,
+  emptyStreak: number,
+  holdPolls = MOVING_STRIP_EMPTY_HOLD_POLLS
+): { rows: T[]; emptyStreak: number } {
+  if (next.length > 0) {
+    return {
+      rows: mergeMovingRowsById(prev, next, keyOf, MOVING_SECTION_LIMIT),
+      emptyStreak: 0,
+    };
+  }
+  const streak = emptyStreak + 1;
+  if (prev.length > 0 && streak < holdPolls) {
+    return { rows: prev, emptyStreak: streak };
+  }
+  return {
+    rows: mergeMovingRowsById(prev, next, keyOf, MOVING_SECTION_LIMIT),
+    emptyStreak: streak,
+  };
+}
+
 /**
  * Soft poll merge — keep prior strip order for surviving ids so the room
- * does not reshuffle under the thumb. Counts always take the fresh board.
+ * does not reshuffle under the thumb. Empty next strips keep the prior rows
+ * through `MOVING_STRIP_EMPTY_HOLD_POLLS` empty boards. Counts always take
+ * the fresh board.
  */
 export function mergeMovingBoardSoft(
   prev: MovingBoard,
-  next: MovingBoard
-): MovingBoard {
+  next: MovingBoard,
+  emptyStreaks: MovingStripEmptyStreaks = emptyMovingStripStreaks()
+): { board: MovingBoard; emptyStreaks: MovingStripEmptyStreaks } {
+  const posts = mergeMovingStripSoftHold(
+    prev.posts,
+    next.posts,
+    (row) => `${row.accountId}\0${row.postId}`,
+    emptyStreaks.posts
+  );
+  const talkedAbout = mergeMovingStripSoftHold(
+    prev.talkedAbout,
+    next.talkedAbout,
+    (row) => `${row.accountId}\0${row.postId}`,
+    emptyStreaks.talkedAbout
+  );
+  const justSold = mergeMovingStripSoftHold(
+    prev.justSold,
+    next.justSold,
+    (row) => row.collectionId,
+    emptyStreaks.justSold
+  );
+  const tickers = mergeMovingStripSoftHold(
+    prev.tickers,
+    next.tickers,
+    (row) => row.ticker,
+    emptyStreaks.tickers
+  );
+  const topics = mergeMovingStripSoftHold(
+    prev.topics,
+    next.topics,
+    (row) => row.hashtag,
+    emptyStreaks.topics
+  );
+  const places = mergeMovingStripSoftHold(
+    prev.places,
+    next.places,
+    (row) => row.place,
+    emptyStreaks.places
+  );
+  const profiles = mergeMovingStripSoftHold(
+    prev.profiles,
+    next.profiles,
+    (row) => row.accountId,
+    emptyStreaks.profiles
+  );
+  const hubs = mergeMovingStripSoftHold(
+    prev.hubs,
+    next.hubs,
+    (row) => row.appId,
+    emptyStreaks.hubs
+  );
   return {
-    posts: mergeMovingRowsById(
-      prev.posts,
-      next.posts,
-      (row) => `${row.accountId}\0${row.postId}`,
-      MOVING_SECTION_LIMIT
-    ),
-    talkedAbout: mergeMovingRowsById(
-      prev.talkedAbout,
-      next.talkedAbout,
-      (row) => `${row.accountId}\0${row.postId}`,
-      MOVING_SECTION_LIMIT
-    ),
-    justSold: mergeMovingRowsById(
-      prev.justSold,
-      next.justSold,
-      (row) => row.collectionId,
-      MOVING_SECTION_LIMIT
-    ),
-    tickers: mergeMovingRowsById(
-      prev.tickers,
-      next.tickers,
-      (row) => row.ticker,
-      MOVING_SECTION_LIMIT
-    ),
-    topics: mergeMovingRowsById(
-      prev.topics,
-      next.topics,
-      (row) => row.hashtag,
-      MOVING_SECTION_LIMIT
-    ),
-    places: mergeMovingRowsById(
-      prev.places,
-      next.places,
-      (row) => row.place,
-      MOVING_SECTION_LIMIT
-    ),
-    profiles: mergeMovingRowsById(
-      prev.profiles,
-      next.profiles,
-      (row) => row.accountId,
-      MOVING_SECTION_LIMIT
-    ),
-    hubs: mergeMovingRowsById(
-      prev.hubs,
-      next.hubs,
-      (row) => row.appId,
-      MOVING_SECTION_LIMIT
-    ),
-    postedCount: next.postedCount,
-    postedCapped: next.postedCapped,
+    board: {
+      posts: posts.rows,
+      talkedAbout: talkedAbout.rows,
+      justSold: justSold.rows,
+      tickers: tickers.rows,
+      topics: topics.rows,
+      places: places.rows,
+      profiles: profiles.rows,
+      hubs: hubs.rows,
+      postedCount: next.postedCount,
+      postedCapped: next.postedCapped,
+    },
+    emptyStreaks: {
+      posts: posts.emptyStreak,
+      talkedAbout: talkedAbout.emptyStreak,
+      justSold: justSold.emptyStreak,
+      tickers: tickers.emptyStreak,
+      topics: topics.emptyStreak,
+      places: places.emptyStreak,
+      profiles: profiles.emptyStreak,
+      hubs: hubs.emptyStreak,
+    },
   };
 }
 

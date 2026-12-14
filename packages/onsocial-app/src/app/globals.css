@@ -15399,17 +15399,34 @@ a.os-surface-row,
     outline: none;
   }
 
+  /*
+   * Discover Moving peek geometry — one token set for live strips + skeletons.
+   * Stack gap tracks the shared gutter; section / skeleton mins stay local.
+   */
   .discover-trending-panel {
+    --os-discover-strip-stack-gap: var(--os-gutter, 0.75rem);
+    --os-discover-section-gap: 0.45rem;
+    --os-discover-panel-min-height: 8rem;
+    --os-discover-chip-skeleton-min-height: 4.55rem;
+    --os-discover-cover-skeleton-min-height: 10.5rem;
+    --os-discover-face-skeleton-min-height: 16.5rem;
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    min-height: 8rem;
+    gap: var(--os-discover-strip-stack-gap);
+    min-height: var(--os-discover-panel-min-height);
+  }
+
+  .discover-trending-panel.is-refreshing {
+    opacity: 0.72;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1));
+    pointer-events: none;
   }
 
   .discover-trending-section {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: var(--os-discover-section-gap);
   }
 
   .discover-recommended-peek {
@@ -15417,16 +15434,16 @@ a.os-surface-row,
   }
 
   .discover-trending-section--chip-skeleton {
-    min-height: 4.55rem;
+    min-height: var(--os-discover-chip-skeleton-min-height);
   }
 
   .discover-trending-section--cover-skeleton {
-    min-height: 10.5rem;
+    min-height: var(--os-discover-cover-skeleton-min-height);
   }
 
   .discover-trending-section--profile-skeleton,
   .discover-community-list-skeleton {
-    min-height: 16.5rem;
+    min-height: var(--os-discover-face-skeleton-min-height, 16.5rem);
   }
 
   .community-summary-card--skeleton {
@@ -15445,13 +15462,13 @@ a.os-surface-row,
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: var(--os-discover-strip-stack-gap, var(--os-gutter, 0.75rem));
   }
 
   .discover-trending-heading-row {
     display: flex;
     align-items: baseline;
-    gap: 0.45rem;
+    gap: var(--os-discover-section-gap, 0.45rem);
     min-width: 0;
   }
 

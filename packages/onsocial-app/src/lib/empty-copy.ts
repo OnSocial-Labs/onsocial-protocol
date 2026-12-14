@@ -12,6 +12,7 @@ export const emptyCopy = {
   lookingForMatches: 'Looking for matches…',
   nothingHereYet: 'Nothing here yet.',
   nothingMovingYet: 'Nothing moving yet.',
+  youreOffline: "You're offline.",
   /** In-flow Market hint when the live board is empty but sales remain. */
   noActiveListingsSalesBelow: 'No active listings — recent sales below.',
   nothingListedYet:
