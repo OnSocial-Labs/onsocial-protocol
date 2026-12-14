@@ -58,6 +58,15 @@ describe('Show pass ahead', () => {
     expect(aheadSrc).toContain('export function peekShowPassStatus');
     expect(aheadSrc).toContain('export function prefetchShowPass');
     expect(aheadSrc).toContain('revalidateStatus');
+    expect(aheadSrc).toContain('loadSchedule(');
+    expect(aheadSrc).toMatch(/loadSchedule\([\s\S]*?revalidate/);
+    expect(aheadSrc).toContain('export function rememberShowPassStatus');
+    expect(aheadSrc).toContain('export function invalidateShowPassStatus');
+    const doorAdmit = readFileSync(
+      join(here, 'use-ticket-door-admit.ts'),
+      'utf8'
+    );
+    expect(doorAdmit).toContain('rememberShowPassStatus');
     expect(aheadSrc).toContain('fetchTicketTokenStatus');
     expect(aheadSrc).toContain('fetchCollectionPreferIndexer');
     expect(aheadSrc).toContain('const MAX = 48');

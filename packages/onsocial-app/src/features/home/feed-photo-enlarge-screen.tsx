@@ -1493,7 +1493,7 @@ export function FeedPhotoEnlargeScreen({
     toggleCinema,
   ]);
 
-  /* Film tucks the pill; Reply or soft Drop keeps it (Drop owns Mint/Back). */
+  /* Film tucks the pill; Reply keeps it. Soft Drop does not keep dock. */
   useRegisterImmersiveChromeQuiet(open && !threadOpen && !dropSheetOpen);
 
   const showCaptionPeek =

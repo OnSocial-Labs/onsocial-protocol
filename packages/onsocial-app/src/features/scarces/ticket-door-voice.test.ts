@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   TICKET_PASS_CONNECT_LIVE,
+  dropDoorFaceAction,
+  dropDoorFaceLabel,
   ticketStaffConnectError,
   ticketStaffConnectHint,
 } from '@/features/scarces/ticket-door-voice';
@@ -29,5 +31,28 @@ describe('ticket door dock back', () => {
     expect(doorPage).toContain('useCatalogDockBack');
     expect(doorPage).toContain('onDockBack={onDockBack}');
     expect(doorPage).toContain('stopCamera()');
+  });
+});
+
+describe('ticket door scans chrome', () => {
+  it('opens the door log from Scans — not an Event facts hop', () => {
+    expect(doorPage).toContain('Scans');
+    expect(doorPage).toContain('CollectionDoorLogSheet');
+    expect(doorPage).toContain('ticket-door-scans-action');
+    expect(doorPage).not.toContain('TicketDoorEventSheet');
+    expect(doorPage).not.toContain('ticket-door-event-action');
+    expect(doorPage).not.toMatch(/>\s*Event\s*</);
+  });
+});
+
+describe('drop door face action', () => {
+  it('keeps Admit live and swaps to Scans after the show', () => {
+    expect(dropDoorFaceAction('upcoming')).toBe('admit');
+    expect(dropDoorFaceAction('now')).toBe('admit');
+    expect(dropDoorFaceAction('past')).toBe('scans');
+    expect(dropDoorFaceLabel('admit', 'admit')).toBe('Admit');
+    expect(dropDoorFaceLabel('admit', 'redeem')).toBe('Redeem');
+    expect(dropDoorFaceLabel('scans', 'admit')).toBe('Door log');
+    expect(dropDoorFaceLabel('scans', 'redeem')).toBe('Redeem log');
   });
 });

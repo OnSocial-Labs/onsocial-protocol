@@ -70,16 +70,15 @@ test.describe('article reader commerce', () => {
     await expect(page).toHaveURL(/\/collection\/night-essay\/?$/);
     await expect
       .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
-      .toBe('1');
-    await expect.poll(() => dockBackHit(dock)).toBe('back');
+      .toBe('0');
     await expect(
-      dock.getByRole('button', { name: 'Back', exact: true })
+      drop.getByRole('button', { name: 'Back', exact: true })
     ).toBeVisible();
     await expect(
-      dock.getByRole('button', { name: 'Mint', exact: true })
+      drop.getByRole('button', { name: 'Mint', exact: true })
     ).toBeVisible();
 
-    await page.goBack();
+    await drop.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(drop).toHaveCount(0);
     await expect(page).toHaveURL(
       new RegExp(`/@${accountPattern(ACCOUNT)}/writing/night/?$`)
@@ -114,7 +113,7 @@ test.describe('article reader commerce', () => {
   });
 });
 
-/** Drop is open, its dock is on screen, then Read covers that drop. */
+/** Drop is open (header ‹ + sticky Mint — no summon dock), then Read covers it. */
 async function openNightRead(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await setE2eGraphWriting(page, 'reader');
@@ -125,10 +124,12 @@ async function openNightRead(page: Page) {
   const drop = page.locator('[data-drop-layer-sheet]');
   await expect(drop).toBeVisible({ timeout: 15_000 });
   await expect(drop.locator('.collection-title')).toHaveText('Night drive');
-  const dock = settledNode(page, '.portfolio-summon-dock');
-  await expect
-    .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
-    .toBe('1');
+  await expect(
+    drop.getByRole('button', { name: 'Back', exact: true })
+  ).toBeVisible();
+  await expect(
+    drop.getByRole('button', { name: 'Mint', exact: true })
+  ).toBeVisible();
 
   await drop.getByRole('button', { name: 'Read', exact: true }).click();
   const reader = page.locator('[data-os-slide-over="true"].feed-article-slide');

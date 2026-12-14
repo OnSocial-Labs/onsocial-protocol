@@ -94,13 +94,13 @@ test.describe('drops discovery', () => {
   }) => {
     await gotoApp(page, '/drops');
     await expectDropsChrome(page);
-    await expectTabVisible(page, 'Drop sort', 'Live');
+    await expectTabVisible(page, 'Drop sort', 'On sale');
 
     await clickDropsSortAndWaitUrl(page, 'New', 'new');
-    await clickDropsSortAndWaitUrl(page, 'Live', null);
+    await clickDropsSortAndWaitUrl(page, 'On sale', null);
 
     await expectDropsChrome(page);
-    await expectTabSelected(page, 'Drop sort', 'Live');
+    await expectTabSelected(page, 'Drop sort', 'On sale');
   });
 
   test('row opens the drop place — thumb is not a listen/read hit', async ({

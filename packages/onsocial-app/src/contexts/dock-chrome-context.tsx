@@ -430,7 +430,6 @@ export function useRegisterDockBack(entry: DockBackRegistration | null) {
   }, [id, popDockBack]);
 }
 
-const DROP_SHEET_DOCK_ID = 'drop-sheet-dock';
 const PLACE_LAYER_DOCK_ID = 'place-layer-dock';
 
 /**
@@ -464,21 +463,20 @@ function useClaimNamedDockBack(
     }
     const becomingActive = !wasActiveRef.current;
     // A place screen claims once, when it opens. Re-claiming every render
-    // outranks an overlay that registered afterwards. A drop keeps claiming
-    // so a page that remounts under the sheet (desktop Market) cannot steal Back.
+    // outranks an overlay that registered afterwards.
     if (!claimWhileActive && !becomingActive) return;
     claimDockBack({
       id,
       entry: {
         fallbackHref: current.fallbackHref,
         ariaLabel: current.ariaLabel ?? 'Back',
+        ...(current.hidden ? { hidden: true } : {}),
         onBack: () => {
           entryRef.current?.onBack?.();
         },
       },
     });
     // Reply drawer already had Back — false→true on dockBack never fires.
-    // Soft drop from nested replies still needs one reveal of a tucked pill.
     if (becomingActive) {
       wasActiveRef.current = true;
       requestDockReveal?.();
@@ -490,14 +488,6 @@ function useClaimNamedDockBack(
     if (!popDockBack) return;
     return () => popDockBack(id);
   }, [id, popDockBack]);
-}
-
-/** While a drop sheet is open, its Back stays above the page's. */
-export function useClaimDropSheetDockBack(
-  active: boolean,
-  entry: DockBackRegistration | null
-) {
-  useClaimNamedDockBack(DROP_SHEET_DOCK_ID, active, entry);
 }
 
 /** While a post or quotes sheet is open, dock Back closes that screen. */

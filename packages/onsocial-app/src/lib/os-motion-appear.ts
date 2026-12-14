@@ -1,6 +1,7 @@
-const MOTION_APPEAR_FALLBACK_MS = 280;
+/** `--os-motion-appear` fallback when the CSS var is unread (SSR / tests). */
+export const MOTION_APPEAR_FALLBACK_MS = 280;
 
-/** `--os-motion-appear` (280ms fallback). Route settle and the drop rise share this. */
+/** `--os-motion-appear` (280ms fallback). Route settle and slide-over exit share this. */
 export function readMotionAppearMs(): number {
   if (typeof window === 'undefined') return MOTION_APPEAR_FALLBACK_MS;
   const raw = getComputedStyle(document.documentElement)

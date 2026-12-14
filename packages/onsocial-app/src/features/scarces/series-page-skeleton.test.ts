@@ -8,7 +8,13 @@ describe('SeriesPageSkeleton', () => {
     const html = renderToStaticMarkup(createElement(SeriesPageSkeleton));
     expect(html).toContain('data-series-page-skeleton');
     expect(html).toContain('series-skeleton-logo');
+    expect(html).toContain('series-hero-creator');
+    expect(html).toContain('os-media-face-identity');
+    expect(html).not.toContain('standing-row series-hero-creator');
+    expect(html).toContain('series-skeleton-role');
+    expect(html).toContain('series-skeleton-handle');
     expect(html).toContain('market-listing-row--skeleton');
+    expect(html).not.toContain('app-hub-cover');
     expect(html).not.toContain('Opening series');
     expect(html).not.toContain('isn’t available');
   });

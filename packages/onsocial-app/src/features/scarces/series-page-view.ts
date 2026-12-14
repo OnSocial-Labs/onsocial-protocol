@@ -53,13 +53,6 @@ export function seriesCatalogShell(opts: {
   return 'empty';
 }
 
-/** Route `loading.tsx` owns the SSR skeleton; the panel paints after hydrate. */
-export function seriesRouteYieldsLoadingSkeleton(
-  clientMounted: boolean
-): boolean {
-  return !clientMounted;
-}
-
 export function seriesShopActionLabel(status: string): string {
   return status === 'live' ? 'Collect' : 'Open';
 }
@@ -183,13 +176,6 @@ export function peekHeldSeriesItems(
   const page = peekOwnedVaultPage(owner);
   if (!page) return [];
   return ownedItemsInSeries(page.items, match);
-}
-
-export function peekHoldsSeries(
-  accountId: string | null | undefined,
-  match: SeriesHoldMatch
-): boolean {
-  return peekHeldSeriesItems(accountId, match).length > 0;
 }
 
 export function heldCollectionIdSet(

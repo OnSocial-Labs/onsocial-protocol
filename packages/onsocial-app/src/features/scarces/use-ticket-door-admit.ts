@@ -19,6 +19,7 @@ import {
   qrTextFromVideoFrame,
 } from '@/features/scarces/ticket-door-camera';
 import { ticketStaffConnectError } from '@/features/scarces/ticket-door-voice';
+import { rememberShowPassStatus } from '@/features/scarces/show-pass-ahead';
 import {
   fetchTicketTokenStatus,
   type TicketTokenStatus,
@@ -346,12 +347,14 @@ export function useTicketDoorAdmit({
           redeemCount: status.redeemCount + 1,
           maxRedeems: status.maxRedeems,
         });
-        setStatus({
+        const nextStatus = {
           ...status,
           redeemCount: status.redeemCount + 1,
           isFullyRedeemed: remaining === 0,
           isValid: remaining == null ? status.isValid : remaining > 0,
-        });
+        };
+        setStatus(nextStatus);
+        rememberShowPassStatus(status.tokenId, nextStatus);
         setAdmitConfirmed(false);
         if (afterAdmit === 'close') {
           onRequestClose?.();

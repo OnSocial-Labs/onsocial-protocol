@@ -275,7 +275,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'collection',
     route: '/collection/[collectionId]',
     family: 'immersive-detail',
-    cold: 'No route loading.tsx — tap paints the seeded CollectionPagePanel immediately; hard refresh is the final page. Cold miss skeleton stays in the panel via OsRouteSettle',
+    cold: 'No route loading.tsx — tap paints the seeded CollectionPagePanel immediately; hard refresh is the final page. Cold miss skeleton stays in the panel via OsRouteSettle; SSR may pass a thin shell hint for medium/mint geometry when the full view is missing',
     refreshing: 'Keep resolved collection shell',
     appending:
       'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
@@ -287,6 +287,26 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
       'features/scarces/collection-page-panel.tsx',
       'features/scarces/collection-route-loading.tsx',
       'features/scarces/drop-place-open.tsx',
+    ],
+  },
+  {
+    id: 'series',
+    route: '/series/[creatorId]/[seriesId]',
+    family: 'immersive-detail',
+    cold: 'Route loading.tsx paints SeriesPageSkeleton (logo-led mark + title, elevated chrome pad, no banner); SSR catalog hit paints opaque (settle off); SSR miss uses panel OsRouteSettle until client catalog settles',
+    refreshing: 'Keep series shell, branding, and catalog',
+    appending:
+      'Footer PulsingDots / MarketListSkeleton while walking creator pages; cold skeletons only',
+    empty: 'No drops in this series yet',
+    error: 'OsChromeListAlert retry on load-more failure',
+    routeFallback: 'shell-skeleton',
+    implementationFiles: [
+      'features/scarces/series-page-skeleton.tsx',
+      'features/scarces/series-page-panel.tsx',
+      'features/scarces/series-route-loading.tsx',
+      'lib/load-series-page.ts',
+      'app/(app)/series/[creatorId]/[seriesId]/loading.tsx',
+      'components/app/os-route-settle.tsx',
     ],
   },
   {

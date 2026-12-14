@@ -19,6 +19,7 @@ import {
 import { CollectionFactsSheet } from '@/features/scarces/collection-facts-sheet';
 import { ticketEventScheduleFacts } from '@/features/scarces/ticket-event-facts';
 import {
+  collectionStatusLabel,
   deriveCollectionStatus,
   editionCoverUrl,
   fetchCollectionPreferIndexer,
@@ -431,7 +432,7 @@ export function CollectiblesPlayPanel({
   const immersive =
     status === 'loading' || (status === 'ready' && view != null);
 
-  // Keep Live chip honest while the mint window can flip.
+  // Keep On sale chip honest while the mint window can flip.
   useEffect(() => {
     if (status !== 'ready') return;
     const id = window.setInterval(() => setNowMs(Date.now()), 5000);
@@ -484,7 +485,9 @@ export function CollectiblesPlayPanel({
             ) : null}
             <span>View drop</span>
             {dropIsLive ? (
-              <span className="collectibles-play-drop-live-label">Live</span>
+              <span className="collectibles-play-drop-live-label">
+                {collectionStatusLabel('live')}
+              </span>
             ) : null}
           </OsRowAction>
         ) : undefined

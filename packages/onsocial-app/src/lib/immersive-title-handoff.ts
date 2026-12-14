@@ -1,5 +1,5 @@
-/** Lead before the name meets the bar. Matches the 2.5rem timeline box. */
-const IMMERSIVE_TITLE_LEAD_PX = 40;
+/** Lead before the name meets the bar. Matches `--os-immersive-title-lead` (1.5rem). */
+const IMMERSIVE_TITLE_LEAD_PX = 24;
 
 /** 0 while the page title is clear of the bar, 1 once it has passed under. */
 export function immersiveTitleHandoff(

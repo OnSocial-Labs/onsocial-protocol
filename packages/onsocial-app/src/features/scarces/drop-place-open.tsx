@@ -158,8 +158,8 @@ export function navigateDropPlace(
 }
 
 /**
- * Open the shared drop sheet (dock Back + dock Mint) over the current page.
- * Seeds the catalog cache first so the sheet paints from the card.
+ * Open the shared drop sheet (header ‹ + sticky Mint, no dock) over the
+ * current page. Seeds the catalog cache first so the sheet paints from the card.
  */
 export function useDropPlaceOpen(): (input: DropPlaceOpenInput) => boolean {
   const { openDrop } = usePostThreadLayer();

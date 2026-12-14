@@ -8,13 +8,35 @@ const NEAR_DECIMALS = 24;
 
 function yoctoToNearDisplay(raw: string | null | undefined): string | null {
   if (!raw || !/^\d+$/.test(raw)) return null;
+  // Free / zero asks stay off the aside — same as the drop face.
+  if (/^0+$/.test(raw)) return null;
   const padded = raw.padStart(NEAR_DECIMALS + 1, '0');
   const whole = padded.slice(0, padded.length - NEAR_DECIMALS) || '0';
   const frac = padded.slice(padded.length - NEAR_DECIMALS).replace(/0+$/, '');
   const near = frac ? `${whole}.${frac}` : whole;
   const n = Number.parseFloat(near);
-  if (!Number.isFinite(n)) return near;
+  if (!Number.isFinite(n) || n === 0) return null;
   return n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+}
+
+/** True when every copy in the batch carried the same unit price. */
+export function activityBatchUniform(
+  extraData: string | null | undefined,
+  quantity: number | null,
+  totalYocto: string | null | undefined
+): boolean {
+  if (quantity == null || quantity <= 1) return false;
+  const extra = activityExtra(extraData);
+  const unit = extra?.unit_price;
+  if (typeof unit === 'string' && /^\d+$/.test(unit)) return true;
+  const prices = extra?.prices;
+  if (Array.isArray(prices) && prices.length > 1) {
+    const list = prices.filter(
+      (price): price is string => typeof price === 'string' && /^\d+$/.test(price)
+    );
+    if (list.length > 1) return list.every((price) => price === list[0]);
+  }
+  return Boolean(totalYocto && /^\d+$/.test(totalYocto));
 }
 
 const OPERATION_LABEL: Record<string, string> = {
@@ -58,6 +80,7 @@ export function mapCollectionActivityRows(
     const isCreate = operation === 'create';
     const quantity = isCreate ? null : activityBatchQuantity(row);
     const unitYocto = isCreate ? null : activityUnitYocto(row, quantity);
+    const totalYocto = isCreate ? null : (row.price ?? row.amount ?? null);
     const label = activityLabel(row, operation, quantity);
     return {
       key: `${operation}:${row.blockTimestamp}:${index}`,
@@ -76,7 +99,7 @@ export function mapCollectionActivityRows(
           : undefined,
       priceNear: yoctoToNearDisplay(unitYocto),
       quantity,
-      uniformBatch: quantity != null && quantity > 1,
+      uniformBatch: activityBatchUniform(row.extraData, quantity, totalYocto),
     };
   });
 }

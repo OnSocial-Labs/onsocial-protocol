@@ -22,6 +22,7 @@ import {
   trackCidFromLovePostPath,
   type TrackLoveLedger,
 } from '@/lib/scarce-track-love';
+import { rememberDropFanIds } from '@/lib/scarce-drop-fans';
 import { txToastError } from '@/lib/transaction-toast-copy';
 
 interface LoveState {
@@ -285,6 +286,7 @@ export function useScarceTrackLoves(opts: {
         fanCount: derived.fanCount,
         fanIds,
       });
+      rememberDropFanIds(creatorId, collectionId, fanIds);
       if (!derived.hasLedgerOverride) clearRetryTimers();
       fansSettledRef.current = true;
       // Facepile can resolve after loves; clear shimmer once ids exist or none needed.
@@ -334,6 +336,7 @@ export function useScarceTrackLoves(opts: {
             fanCount,
             fanIds: nextFanIds,
           });
+          rememberDropFanIds(creatorId, collectionId, nextFanIds);
           return {
             ...previous,
             fanCount,
@@ -415,6 +418,7 @@ export function useScarceTrackLoves(opts: {
         fanCount: nextFanCount,
         fanIds: nextFanIds,
       });
+      rememberDropFanIds(creatorId, collectionId, nextFanIds);
 
       try {
         const { client } = await getClient();
@@ -446,6 +450,11 @@ export function useScarceTrackLoves(opts: {
         if (previousLedger === undefined) ledgerRef.current.delete(cid);
         else recordTrackLove(ledgerRef.current, cid, previousLedger);
         setState(previous);
+        rememberAlbumFanFace(creatorId, collectionId, {
+          fanCount: previous.fanCount,
+          fanIds: previous.fanIds,
+        });
+        rememberDropFanIds(creatorId, collectionId, previous.fanIds);
         if (!isWalletUserCancellation(cause)) {
           setTxResult({
             type: 'error',

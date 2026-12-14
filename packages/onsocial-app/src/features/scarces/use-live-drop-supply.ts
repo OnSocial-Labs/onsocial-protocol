@@ -10,6 +10,8 @@ import {
   type DropCommercePatch,
 } from '@/features/scarces/collections-data';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { mapCollectionActivityRows } from '@/features/scarces/collection-activity-map';
+import type { CollectionActivityRow } from '@/features/scarces/collection-activity-rows';
 
 /** Quiet re-read of the open drop. Catalog pages stay on their own memory. */
 export const LIVE_DROP_SUPPLY_MS = 8_000;
@@ -29,14 +31,29 @@ async function readDropCommerce(
   }
 }
 
+async function readDropActivity(
+  collectionId: string
+): Promise<CollectionActivityRow[] | null> {
+  try {
+    const rows = await createReadOnlyOnSocialClient().query.scarces.collection(
+      collectionId,
+      { limit: 48 }
+    );
+    return mapCollectionActivityRows(rows);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * While this drop can still be minted, re-read its commerce fields and patch
- * them onto the open view. A failed read keeps the number on screen.
+ * While this drop can still be minted, re-read commerce + activity on one
+ * timer. A failed read keeps the numbers / rows already on screen.
  */
 export function useLiveDropSupply(
   collectionId: string,
   enabled: boolean,
-  setView: Dispatch<SetStateAction<CollectionView | null>>
+  setView: Dispatch<SetStateAction<CollectionView | null>>,
+  onActivity?: (rows: CollectionActivityRow[]) => void
 ) {
   useEffect(() => {
     if (!enabled) return;
@@ -49,17 +66,21 @@ export function useLiveDropSupply(
 
     const tick = () => {
       const gen = ++generation;
-      void Promise.all([readDropCommerce(id), readCollectionSupply(id)]).then(
-        ([indexed, chain]) => {
-          if (stopped || gen !== generation) return;
-          if (!indexed && !chain) return;
+      void Promise.all([
+        readDropCommerce(id),
+        readCollectionSupply(id),
+        onActivity ? readDropActivity(id) : Promise.resolve(null),
+      ]).then(([indexed, chain, activity]) => {
+        if (stopped || gen !== generation) return;
+        if (indexed || chain) {
           setView((prev) => {
             if (!prev || prev.collectionId !== id) return prev;
             const priced = indexed ? applyDropCommerce(prev, indexed) : prev;
             return chain ? applyDropSupply(priced, chain) : priced;
           });
         }
-      );
+        if (activity && onActivity) onActivity(activity);
+      });
     };
 
     const arm = () => {
@@ -87,5 +108,5 @@ export function useLiveDropSupply(
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [collectionId, enabled, setView]);
+  }, [collectionId, enabled, setView, onActivity]);
 }

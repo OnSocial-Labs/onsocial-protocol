@@ -42,7 +42,10 @@ function bindAppSmoothScroll(wrapper: HTMLElement): () => void {
   const syncLock = () => {
     if (
       isAppSmoothScrollLocked(wrapper.dataset) ||
-      wrapper.closest('[data-feed-session="covered"]')
+      wrapper.closest('[data-feed-session="covered"]') ||
+      wrapper.closest(
+        '.post-thread-sheet-parked, .post-thread-sheet-yielded'
+      )
     ) {
       lenis.stop();
     } else {
@@ -61,6 +64,14 @@ function bindAppSmoothScroll(wrapper: HTMLElement): () => void {
     lockObserver.observe(coverHost, {
       attributes: true,
       attributeFilter: ['data-feed-session'],
+    });
+  }
+  // Parked / yielded place sheets — stop coast so the page under owns wheel.
+  const placeSheet = wrapper.closest('.glass-sheet-root');
+  if (placeSheet) {
+    lockObserver.observe(placeSheet, {
+      attributes: true,
+      attributeFilter: ['class'],
     });
   }
 

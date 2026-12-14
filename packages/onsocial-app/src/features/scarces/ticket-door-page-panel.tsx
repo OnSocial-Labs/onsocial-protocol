@@ -21,7 +21,7 @@ import {
   staffAttendanceHeaderSuffix,
   type CollectionRedeemAttendance,
 } from '@/features/scarces/ticket-attendance';
-import { TicketDoorEventSheet } from '@/features/scarces/ticket-door-event-sheet';
+import { CollectionDoorLogSheet } from '@/features/scarces/collection-door-log-sheet';
 import { TicketDoorWorkbench } from '@/features/scarces/ticket-door-workbench';
 import {
   isPassMediumKind,
@@ -31,6 +31,7 @@ import {
 import { fetchIsCollectionRedeemer } from '@/features/scarces/ticket-redeemers';
 import { ticketStaffConnectHint } from '@/features/scarces/ticket-door-voice';
 import { useTicketDoorAdmit } from '@/features/scarces/use-ticket-door-admit';
+import { eventGuestTallyLine } from '@/features/events/event-guests';
 import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
 import { accountIdsEqual } from '@/lib/account-match';
 import {
@@ -105,7 +106,7 @@ export function TicketDoorPagePanel({
   const [attendance, setAttendance] =
     useState<CollectionRedeemAttendance | null>(null);
   const [attendanceRefresh, setAttendanceRefresh] = useState(0);
-  const [eventOpen, setEventOpen] = useState(false);
+  const [scansOpen, setScansOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -243,6 +244,18 @@ export function TicketDoorPagePanel({
     : redeemVoice
       ? 'Redeem'
       : 'Admit';
+  const scansAttendanceLine =
+    attendance && attendance.collectionId === collectionId
+      ? eventGuestTallyLine({
+          kind: 'in',
+          present: Math.min(
+            attendance.minted,
+            attendance.fullyRedeemedCount
+          ),
+          sold: attendance.minted,
+          redeemed: redeemVoice,
+        })
+      : null;
   let body: ReactNode;
   let footer: ReactNode = null;
 
@@ -384,28 +397,26 @@ export function TicketDoorPagePanel({
       actions={
         view && canStaff && accessReady && isConnected ? (
           <OsRowAction
-            className="ticket-door-event-action"
-            onClick={() => setEventOpen(true)}
+            className="ticket-door-scans-action"
+            onClick={() => setScansOpen(true)}
             aria-label={
-              redeemVoice
-                ? 'Open event redeem details'
-                : 'Open event door details'
+              redeemVoice ? 'Open redeem scans' : 'Open door scans'
             }
           >
-            Event
+            Scans
           </OsRowAction>
         ) : null
       }
     >
       <div className={DOOR_PAGE_CLASS}>{body}</div>
       {view && canStaff && accessReady && isConnected ? (
-        <TicketDoorEventSheet
-          open={eventOpen}
-          onClose={() => setEventOpen(false)}
-          view={view}
-          attendance={attendance}
+        <CollectionDoorLogSheet
+          open={scansOpen}
+          onClose={() => setScansOpen(false)}
+          collectionId={collectionId}
           voice={voiceProp}
-          logRevision={attendanceRefresh}
+          attendanceLine={scansAttendanceLine}
+          revision={attendanceRefresh}
         />
       ) : null}
     </OsAppScreen>

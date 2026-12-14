@@ -30,10 +30,10 @@ test.describe('series page', () => {
     await stubSeriesCreatorCatalog(page, { rows: 'empty' });
     await gotoApp(page, SERIES_PATH);
 
-    await expect(page.locator('h1.sr-only')).toHaveText(SERIES_TITLE, {
+    // Immersive handoff: chrome title node exists (opacity 0 at rest); hero owns the name.
+    await expect(page.locator('.os-app-screen-title')).toHaveText(SERIES_TITLE, {
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
-    await expect(page.locator('.os-app-screen-title')).toHaveCount(0);
     await expect(page.locator('.os-app-screen-subtitle')).toHaveCount(0);
     await expect(
       page
@@ -51,17 +51,23 @@ test.describe('series page', () => {
       'data-series-back',
       `/market?creator=${encodeURIComponent(CREATOR)}`
     );
+    // Immersive place leave is dock Back (same as guild / hub) — pill must show.
+    const dock = page.locator('.portfolio-summon-dock');
+    await expect(dock).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect
+      .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
+      .toBe('1');
+    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Open Collectibles' })
     ).toHaveCount(0);
 
+    const creator = page.locator('.series-hero-creator');
     await expect(
-      page.getByRole('link', { name: "View E2e's profile" })
+      creator.getByRole('link', { name: "View E2e's profile" })
     ).toBeVisible();
-    await expect(page.locator('.standing-row-name')).toHaveText('E2e');
-    await expect(page.locator('.standing-row-handle')).toHaveText(
-      '@e2e.series.testnet'
-    );
+    await expect(creator).toContainText('E2e');
+    await expect(creator).toContainText('@e2e.series.testnet');
     await expect(
       page.getByRole('link', { name: 'Shop this creator' })
     ).toHaveAttribute('href', `/market?creator=${encodeURIComponent(CREATOR)}`);

@@ -38,6 +38,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
   );
   return (
     <SeriesPagePanel
+      key={`${data.creatorId}:${data.seriesId}`}
       creatorId={data.creatorId}
       seriesId={data.seriesId}
       initialBranding={data.branding}

@@ -30,6 +30,14 @@ async function pressDockBack(page: Page): Promise<void> {
   await back.click();
 }
 
+/** Drop sheets use header ‹ — no summon-dock Back while the drop is open. */
+async function pressDropHeaderBack(page: Page): Promise<void> {
+  const drop = page.locator('[data-drop-layer-sheet]');
+  await drop
+    .getByRole('button', { name: 'Back', exact: true })
+    .click();
+}
+
 async function openUncachedDrop(
   page: Page,
   collectionId: string
@@ -146,7 +154,7 @@ for (const viewport of VIEWPORTS) {
       await openUncachedDrop(page, 'night-drive');
       const drop = page.locator('[data-drop-layer-sheet]');
       await expect(drop).toBeVisible({ timeout: 15_000 });
-      await pressDockBack(page);
+      await pressDropHeaderBack(page);
       await expect(page).toHaveURL(/\/market\?/);
       const params = new URL(page.url()).searchParams;
       expect(params.get('kind')).toBe('audio');
@@ -224,7 +232,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page).toHaveURL(/\/collection\/night-drive/);
       await expect(drop).toBeVisible();
 
-      await pressDockBack(page);
+      await pressDropHeaderBack(page);
       await expect(page).toHaveURL(/\/home\/?$/);
       await expect(homeDiscover).toBeVisible();
       await expect(homeTitle).toBeVisible();
@@ -259,7 +267,7 @@ for (const viewport of VIEWPORTS) {
       await expect(drop).toBeVisible();
       await expect(reader).not.toBeVisible();
 
-      await pressDockBack(page);
+      await pressDropHeaderBack(page);
       await expect(reader).toBeVisible();
       await expect(drop).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`${SHELF}/?`));
@@ -425,7 +433,7 @@ for (const viewport of VIEWPORTS) {
       await expect(drop).toBeVisible();
       expect(page.url()).not.toContain('tab=collection');
 
-      await pressDockBack(page);
+      await pressDropHeaderBack(page);
       await expect(page).toHaveURL(/\/market\/?$/);
       await expect(drop).toHaveCount(0);
       expect(page.url()).not.toContain('tab=collection');

@@ -303,60 +303,6 @@ export function useRegisterComposeAction(
   }, [enabled, id, kind, popCompose, upsertCompose]);
 }
 
-const DROP_SHEET_COMPOSE_ID = 'drop-sheet-compose';
-
-/**
- * Soft drop sheet owns the trailing dock slot. Mint/announce when provided;
- * otherwise a blank cover so the underlay pen / reply write cannot show.
- */
-export function useClaimDropSheetCompose(
-  active: boolean,
-  entry: ComposeLauncherEntry | null
-) {
-  const context = useContext(ComposeLauncherContext);
-  const claimCompose = context?.claimCompose;
-  const popCompose = context?.popCompose;
-  const entryRef = useRef(entry);
-  /** Kind only — action stays on the ref so the claim effect does not re-fire every render. */
-  const kind = entry?.kind ?? null;
-
-  useLayoutEffect(() => {
-    entryRef.current = entry;
-  }, [entry]);
-
-  // Depend on active + kind only. A bare layout effect re-popped / re-claimed
-  // every commit and fought hard-route (pop) vs soft-drop (claim) on the same id.
-  useLayoutEffect(() => {
-    if (!claimCompose || !popCompose) return;
-    if (!active) {
-      popCompose(DROP_SHEET_COMPOSE_ID);
-      return;
-    }
-    const current = entryRef.current;
-    if (!current) {
-      claimCompose({ id: DROP_SHEET_COMPOSE_ID, type: 'blank' });
-      return;
-    }
-    claimCompose({
-      id: DROP_SHEET_COMPOSE_ID,
-      type: 'action',
-      entry: {
-        kind: current.kind,
-        action: () => {
-          entryRef.current?.action();
-        },
-      },
-    });
-  }, [active, kind, claimCompose, popCompose]);
-
-  // Unmount only — never pop in the claim effect cleanup while still active
-  // (that setState looped: pop → claim → pop).
-  useLayoutEffect(() => {
-    if (!popCompose) return;
-    return () => popCompose(DROP_SHEET_COMPOSE_ID);
-  }, [popCompose]);
-}
-
 /** Morph the dock action into the compact write bar. */
 export function useRegisterWriteDock(entry: WriteDockRegistration | null) {
   const context = useContext(ComposeLauncherContext);

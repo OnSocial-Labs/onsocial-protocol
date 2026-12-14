@@ -67,7 +67,8 @@ export function peekShowPassStatus(tokenId: string): ShowPassStatusAhead | null 
 /**
  * One schedule + status load per pass. A holding on screen and a tap share it.
  * Pass `revalidateStatus` on sheet open so a prior peek paints first, then
- * the live redeem/expiry view can update without blanking the line.
+ * the live redeem/expiry view and schedule (when/place) can update without
+ * blanking the seats.
  */
 export function prefetchShowPass(opts: {
   collectionId: string;
@@ -86,14 +87,41 @@ export function prefetchShowPass(opts: {
     });
   }
 
+  const revalidate = Boolean(opts.revalidateStatus);
   return Promise.all([
-    loadSchedule(collectionId, opts.seedTitle ?? null, opts.seedCover ?? null),
-    loadStatus(tokenId, Boolean(opts.revalidateStatus)),
+    loadSchedule(
+      collectionId,
+      opts.seedTitle ?? null,
+      opts.seedCover ?? null,
+      revalidate
+    ),
+    loadStatus(tokenId, revalidate),
   ]).then(([schedule, statusAhead]) => ({
     schedule,
     status: statusAhead.status,
     statusError: statusAhead.statusError,
   }));
+}
+
+/**
+ * Door admit / redeem just confirmed — patch the ahead status so the
+ * holder’s next Show pass open (or open sheet revalidate) is not stale.
+ */
+export function rememberShowPassStatus(
+  tokenId: string,
+  status: TicketTokenStatus | null,
+  statusError: string | null = null
+): void {
+  const id = tokenId.trim();
+  if (!id) return;
+  rememberLru(statusSettled, id, { status, statusError });
+}
+
+/** Drop a cached status so the next prefetch hits the chain. */
+export function invalidateShowPassStatus(tokenId: string): void {
+  const id = tokenId.trim();
+  if (!id) return;
+  statusSettled.delete(id);
 }
 
 /** Test helper — empty the ahead maps between cases. */
@@ -107,10 +135,13 @@ export function clearShowPassAhead(): void {
 async function loadSchedule(
   collectionId: string,
   seedTitle: string | null,
-  seedCover: string | null
+  seedCover: string | null,
+  revalidate: boolean
 ): Promise<ShowPassScheduleAhead | null> {
-  const done = scheduleSettled.get(collectionId);
-  if (done) return done;
+  if (!revalidate) {
+    const done = scheduleSettled.get(collectionId);
+    if (done) return done;
+  }
   const pending = scheduleInflight.get(collectionId);
   if (pending) return pending;
 

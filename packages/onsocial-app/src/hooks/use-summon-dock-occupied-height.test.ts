@@ -42,6 +42,8 @@ describe('feed scroll clearance', () => {
     expect(peNoneBlock).toBeTruthy();
     expect(peNoneBlock).toContain("data-os-slide-over='true'");
     expect(peNoneBlock).toContain('glass-sheet-root:not([data-keep-dock');
+    // Parked drop/read sheets stay mounted under a hop; they must not tuck dock.
+    expect(peNoneBlock).toContain('.post-thread-sheet-parked');
     expect(peNoneBlock).toContain('os-launcher-root');
     expect(peNoneBlock).toContain('.portfolio-summon');
   });

@@ -19,6 +19,7 @@ import {
   SCARCE_DROP_LOVE_KIND,
   type DropLoveLedger,
 } from '@/lib/scarce-drop-love';
+import { rememberDropFanIds } from '@/lib/scarce-drop-fans';
 import { txToastError } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
@@ -142,6 +143,9 @@ export function seedDropLoveFaceFromList(opts: {
     fanCount: Math.max(fanCount, existing?.fanCount ?? 0),
     fanIds,
   });
+  if (fanIds.length > 0) {
+    rememberDropFanIds(creatorId, collectionId, fanIds);
+  }
 }
 
 /** True when reaction path is drop-level love (not a track under the same id). */
@@ -386,6 +390,7 @@ export function useScarceDropLoves(opts: {
         collectionId,
         nextState
       );
+      rememberDropFanIds(creatorId, collectionId, nextState.fanIds);
       if (ledgerRef.current == null) clearRetryTimers();
       fansSettledRef.current = true;
       if (!needFanRoster || stateRef.current.fanIds.length > 0) {
@@ -445,6 +450,7 @@ export function useScarceDropLoves(opts: {
             collectionId,
             next
           );
+          rememberDropFanIds(creatorId, collectionId, fanIds);
           return next;
         });
       } catch {
@@ -511,6 +517,7 @@ export function useScarceDropLoves(opts: {
         }),
       };
       rememberDropLoveState(accountId, creatorId, collectionId, next);
+      rememberDropFanIds(creatorId, collectionId, next.fanIds);
       return next;
     });
 
@@ -541,24 +548,29 @@ export function useScarceDropLoves(opts: {
       void loadLoves();
     } catch (error) {
       ledgerRef.current = { loved: currentlyLoved };
-      setState((previous) => ({
-        loveCount: Math.max(0, previous.loveCount + (nextLoved ? -1 : 1)),
-        viewerLoved: currentlyLoved,
-        fanCount: nextDropFanCountAfterToggle({
-          fanCount: previous.fanCount,
-          creatorId,
-          viewerId: accountId,
-          apiLoved: nextLoved,
-          nextLoved: currentlyLoved,
-        }),
-        fanIds: nextDropFanIdsAfterToggle({
-          fanIds: previous.fanIds,
-          creatorId,
-          viewerId: accountId,
-          apiLoved: nextLoved,
-          nextLoved: currentlyLoved,
-        }),
-      }));
+      setState((previous) => {
+        const next: DropLoveState = {
+          loveCount: Math.max(0, previous.loveCount + (nextLoved ? -1 : 1)),
+          viewerLoved: currentlyLoved,
+          fanCount: nextDropFanCountAfterToggle({
+            fanCount: previous.fanCount,
+            creatorId,
+            viewerId: accountId,
+            apiLoved: nextLoved,
+            nextLoved: currentlyLoved,
+          }),
+          fanIds: nextDropFanIdsAfterToggle({
+            fanIds: previous.fanIds,
+            creatorId,
+            viewerId: accountId,
+            apiLoved: nextLoved,
+            nextLoved: currentlyLoved,
+          }),
+        };
+        rememberDropLoveState(accountId, creatorId, collectionId, next);
+        rememberDropFanIds(creatorId, collectionId, next.fanIds);
+        return next;
+      });
       if (!isWalletUserCancellation(error)) {
         setTxResult({
           type: 'error',

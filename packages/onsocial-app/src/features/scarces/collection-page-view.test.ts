@@ -26,6 +26,9 @@ import {
   collectionViewNeedsCatalogSoftFill,
   collectionFaceTitle,
   collectionMediumBodyPending,
+  collectionMintStickyFromSeed,
+  collectionMintStickyPending,
+  collectionPageSkeletonShape,
   collectionSoftFillPeek,
   mergeCatalogSoftFillIntoSeed,
   peekDropFaceHoldSeed,
@@ -553,6 +556,69 @@ describe('collection page view', () => {
     expect(
       collectionSoftFillPeek({ ...peek!, createdAtMs: 1_700_000_000_000 })
     ).toBe(false);
+  });
+
+  it('shapes cold skeleton from seed or shell hint; true cold stays immersive', () => {
+    expect(collectionPageSkeletonShape(null)).toEqual({
+      isAudio: false,
+      isImmersive: true,
+    });
+    expect(
+      collectionPageSkeletonShape({
+        kind: 'audio',
+        playables: [],
+        mediaUrl: 'ipfs://cover',
+        cardBg: null,
+      })
+    ).toEqual({ isAudio: true, isImmersive: true });
+    expect(
+      collectionPageSkeletonShape({
+        kind: 'art',
+        mediaUrl: 'ipfs://cover',
+      })
+    ).toEqual({ isAudio: false, isImmersive: false });
+    expect(
+      collectionPageSkeletonShape({
+        kind: 'audio',
+        mediaUrl: 'ipfs://cover',
+      })
+    ).toEqual({ isAudio: true, isImmersive: true });
+  });
+
+  it('reserves sticky Mint while allowlist remaining loads', () => {
+    expect(
+      collectionMintStickyPending({
+        needsAllowlist: true,
+        isConnected: true,
+        allowlistRemaining: null,
+      })
+    ).toBe(true);
+    expect(
+      collectionMintStickyPending({
+        needsAllowlist: true,
+        isConnected: true,
+        allowlistRemaining: 1,
+      })
+    ).toBe(false);
+    expect(
+      collectionMintStickyFromSeed({
+        startTimeMs: Date.now() - 1_000,
+        endTimeMs: Date.now() + 60_000,
+      })
+    ).toBe(true);
+    expect(
+      collectionMintStickyFromSeed({
+        startTimeMs: Date.now() + 60_000,
+        hasAllowlist: true,
+      })
+    ).toBe(true);
+    expect(
+      collectionMintStickyFromSeed({
+        startTimeMs: Date.now() + 60_000,
+        hasAllowlist: false,
+      })
+    ).toBe(false);
+    expect(collectionMintStickyFromSeed(null)).toBe(false);
   });
 
   it('holds the audio medium seat until soft-fill lands tracks', () => {

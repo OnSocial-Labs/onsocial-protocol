@@ -5,6 +5,7 @@ import {
   applyDropSupply,
   collectionMintedCountAccessibleLabel,
   collectionMintedCountLabel,
+  collectionShellHintFromCurrentRow,
   collectionStatusLabel,
   collectionStatusTone,
   collectionSupplyFromRecord,
@@ -512,10 +513,48 @@ describe('drop commerce patch', () => {
   });
 });
 
+describe('collectionShellHintFromCurrentRow', () => {
+  it('shapes cold skeleton from a thin indexer row and skips banned', () => {
+    expect(
+      collectionShellHintFromCurrentRow({
+        kind: 'audio',
+        media: 'ipfs://cover',
+        startTime: null,
+        endTime: null,
+        paused: false,
+        cancelled: false,
+        banned: true,
+        totalSupply: 10,
+        mintedCount: 0,
+        remaining: 10,
+      })
+    ).toBeNull();
+    expect(
+      collectionShellHintFromCurrentRow({
+        kind: 'audio',
+        media: 'ipfs://cover',
+        startTime: null,
+        endTime: null,
+        paused: false,
+        cancelled: false,
+        banned: false,
+        totalSupply: 10,
+        mintedCount: 0,
+        remaining: 10,
+      })
+    ).toMatchObject({
+      kind: 'audio',
+      mediaUrl: 'ipfs://cover',
+      hasAllowlist: false,
+      soldOut: false,
+    });
+  });
+});
+
 describe('collection product line copy', () => {
   it('names every status and keeps live distinct from closed and idle', () => {
-    expect(collectionStatusLabel('live')).toBe('Live');
-    expect(collectionStatusLabel('upcoming')).toBe('Starts soon');
+    expect(collectionStatusLabel('live')).toBe('On sale');
+    expect(collectionStatusLabel('upcoming')).toBe('Opens soon');
     expect(collectionStatusLabel('sold_out')).toBe('Sold out');
     expect(collectionStatusLabel('ended')).toBe('Ended');
     expect(collectionStatusLabel('paused')).toBe('Paused');

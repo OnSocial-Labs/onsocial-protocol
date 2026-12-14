@@ -10,7 +10,7 @@ function src(rel: string): string {
   return readFileSync(join(appSrc, rel), 'utf8');
 }
 
-/** Drop = place (dock); use surfaces = header chevron. */
+/** Drop = product place (header ‹ + sticky Mint, no dock). */
 describe('Drop place openers', () => {
   it('opens the shared drop sheet with warm seed (PR 859 DropLayerSheet)', () => {
     const open = src('features/scarces/drop-place-open.tsx');
@@ -41,7 +41,7 @@ describe('Drop place openers', () => {
     expect(open).toContain('resolveDropOpenSeed');
   });
 
-  it('opens Discover Just sold as the full drop place (dock Mint)', () => {
+  it('opens Discover Just sold as the full drop place (labeled Mint)', () => {
     expect(src('features/scarces/drop-place-open.tsx')).not.toContain(
       'DropAppearLink'
     );
@@ -200,12 +200,6 @@ describe('Drop place openers', () => {
     expect(src('features/scarces/scarce-listing-facts-sheet.tsx')).toContain(
       'DropPlaceLink'
     );
-    expect(src('features/scarces/ticket-door-event-sheet.tsx')).toContain(
-      'DropPlaceLink'
-    );
-    expect(src('features/scarces/ticket-door-event-sheet.tsx')).not.toMatch(
-      /from 'next\/link'/
-    );
   });
 
   it('warms the drop chunk on Market, Drops, Events, and Collectibles', () => {
@@ -236,21 +230,23 @@ describe('Drop place openers', () => {
     const layer = src('features/home/post-thread-layer.tsx');
     expect(layer).toContain('DropLayerSheet');
     expect(layer).toContain('presentation="appear"');
-    expect(layer).toContain('keepDock');
-    expect(layer).toContain('useClaimDropSheetDockBack');
+    expect(layer).toContain('keepDock={false}');
+    expect(layer).not.toContain('useClaimDropSheetDockBack');
     expect(layer).toContain('data-drop-layer-sheet');
-    // Open Collectibles while already on the vault must clear the place stack
-    // when clearPlaceLayer lands on the same path (no pathname≠underlay unmount).
-    const vaultLeave = layer.slice(
+    // Leave to the page already under the sheet (vault, same series) clears
+    // the stack — no park-hop onto the underlay.
+    const underlayLeave = layer.slice(
       layer.indexOf('const openProfileFromLayer = useCallback'),
       layer.indexOf('const leaveFeedRead = useCallback')
     );
-    expect(vaultLeave).toContain('vaultLeave');
-    expect(vaultLeave).toContain('finishVaultOrPush');
-    expect(vaultLeave).toContain('setStack([])');
-    expect(vaultLeave).toContain('setUnderlayPath(null)');
+    expect(underlayLeave).toContain('placeLeaveIsUnderlay');
+    expect(underlayLeave).toContain('leaveIsUnderlay');
+    expect(underlayLeave).toContain('finishLeaveOrPush');
+    expect(underlayLeave).toContain('setStack([])');
+    expect(underlayLeave).toContain('setUnderlayPath(null)');
+    expect(underlayLeave).not.toContain('vaultIsUnderlay');
     // Drop above a keep-dock media face (reply drawer) must publish dock z —
-    // posts already did; excluding `kind === 'drop'` left Mint under the sheet.
+    // posts already did; excluding `kind === 'drop'` left the pill under the sheet.
     expect(layer).not.toContain("top.kind !== 'drop'");
     expect(layer).toContain('--os-thread-dock-z');
     expect(layer).toContain('alignPlaceHistory');
@@ -307,27 +303,22 @@ describe('Drop place openers', () => {
     expect(src('../../onsocial-ui/src/overlay-stack.ts')).toContain(
       'index === last && !entry.keepDock'
     );
-    // Soft drop claims compose (Mint or blank) so underlay pen / reply write
-    // cannot sit on the pill. Nested reply → drop also re-reveals the pill.
+    // Sticky labeled Mint only; no dock pill / compose claim on drop.
     const panel = src('features/scarces/collection-page-panel.tsx');
-    expect(panel).toContain('useClaimDropSheetCompose');
-    expect(panel).toContain('embedded && !suspendDock');
-    // Close/unmount must pop Mint or stars stay on the feed dock.
-    // Pop only in a dedicated unmount effect — not claim-effect cleanup
-    // (that looped setState: pop → claim → pop). Claim effect must depend
-    // on active + kind — a bare layout effect fought hard-route pop vs soft claim.
-    expect(src('contexts/compose-launcher-context.tsx')).toContain(
-      'return () => popCompose(DROP_SHEET_COMPOSE_ID)'
+    expect(panel).not.toContain('useClaimDropSheetCompose');
+    expect(panel).toContain('showMintCta');
+    expect(panel).toContain('dropStickyFooter');
+    expect(panel).toContain('footer={dropStickyFooter}');
+    expect(panel).toContain('launcher={false}');
+    expect(panel).toContain('dockBack={false}');
+    expect(panel).not.toContain(
+      '<OsRowAction onClick={openMintSheet}>Mint</OsRowAction>'
     );
-    expect(src('contexts/compose-launcher-context.tsx')).toContain(
-      '[active, kind, claimCompose, popCompose]'
+    expect(panel).toContain('showMintSticky');
+    expect(panel).toMatch(
+      /<OsSheetAction[\s\S]*?onClick=\{showMintCta \? openMintSheet : undefined\}[\s\S]*?>\s*Mint\s*<\/OsSheetAction>/
     );
-    expect(src('contexts/compose-launcher-context.tsx')).toContain(
-      'if (!current.some((row) => row.id === id)) return current'
-    );
-    expect(src('contexts/compose-launcher-context.tsx')).toContain(
-      "type: 'blank'"
-    );
+    expect(panel).not.toContain('useRegisterComposeAction');
     // Cold chunk: await warm before open; pending jacket only while module loads.
     expect(open).toContain('warmDropPanel().then');
     expect(layer).toContain('ensurePostPanelChunk');
@@ -336,22 +327,14 @@ describe('Drop place openers', () => {
     expect(layer).toContain('DropLayerPanelPending');
     expect(layer).toContain('suspendDock={parked || !open}');
     expect(src('features/scarces/drop-layer-panel-pending.tsx')).toContain(
-      'useClaimDropSheetCompose(true, null)'
+      'dockBack={false}'
     );
-    expect(src('contexts/dock-chrome-context.tsx')).toContain(
-      'requestDockReveal'
+    expect(src('features/scarces/drop-layer-panel-pending.tsx')).toContain(
+      'launcher={false}'
     );
-    // Open reveals a scroll-hidden pill once via epoch (register / claim).
-    expect(src('contexts/dock-chrome-context.tsx')).toContain(
-      'requestDockReveal?.()'
+    expect(src('features/scarces/drop-layer-panel-pending.tsx')).not.toContain(
+      'useClaimDropSheetCompose'
     );
-    expect(src('components/os/summon-launcher.tsx')).toContain(
-      'dockRevealEpoch'
-    );
-    expect(src('components/portfolio/portfolio-summon-dock.tsx')).toContain(
-      'dockRevealEpoch'
-    );
-    expect(src('hooks/use-dock-auto-hide.ts')).toContain('revealRequest');
     const page = src('app/(app)/collection/[collectionId]/page.tsx');
     expect(page).toContain('CollectionRouteSlot');
     expect(page).toContain("headerList.get('next-url')");
@@ -365,16 +348,27 @@ describe('Drop place openers', () => {
     expect(layer).toContain('__osOpenUncachedDrop');
   });
 
-  it('docked drop sheet owns dock Back; player uses header chevron', () => {
+  it('drop uses header chevron and no dock; sticky Mint; player header', () => {
     const panel = src('features/scarces/collection-page-panel.tsx');
-    expect(panel).toContain('dockBack={dockBackOn}');
-    expect(panel).toContain('useRegisterComposeAction');
-    expect(panel).toContain('useClaimDropSheetCompose');
-    expect(panel).toContain("isOwner ? 'announce' : 'mint'");
+    expect(panel).toContain('dockBack={false}');
+    expect(panel).toContain('launcher={false}');
+    expect(panel).toContain('OsHeaderBack');
+    expect(panel).toContain('headerLeaveOn');
+    expect(panel).toContain('showMintCta');
+    expect(panel).toContain('dropStickyFooter');
     expect(panel).toContain('seededHotOpen');
     expect(panel).toContain('readCollectionView');
     expect(panel).toContain('suspendDock');
     expect(panel).toContain('softFillArmed');
+
+    const pending = src('features/scarces/drop-layer-panel-pending.tsx');
+    expect(pending).toContain('OsHeaderBack');
+    expect(pending).toContain('dockBack={false}');
+    expect(pending).toContain('launcher={false}');
+
+    const layer = src('features/home/post-thread-layer.tsx');
+    expect(layer).toContain('keepDock={false}');
+    expect(layer).toContain('DropLayerPanelPending');
 
     const play = src('features/collectibles/collectibles-play-panel.tsx');
     expect(play).toContain('OsHeaderBack');

@@ -38,6 +38,8 @@ export function HubLookPreview({
   accept = DEFAULT_ACCEPT,
   bannerFileAttr = 'banner',
   logoFileAttr = 'logo',
+  /** Series and other logo-only brands: no banner band, logo under chrome. */
+  logoOnly = false,
   bannerPan = MEDIA_FRAME_PAN_CENTER,
   logoPan = MEDIA_FRAME_PAN_CENTER,
   onBannerPanChange,
@@ -54,11 +56,12 @@ export function HubLookPreview({
   accept?: string;
   bannerFileAttr?: string;
   logoFileAttr?: string;
+  logoOnly?: boolean;
   bannerPan?: MediaFramePan;
   logoPan?: MediaFramePan;
   onBannerPanChange?: (pan: MediaFramePan) => void;
   onLogoPanChange?: (pan: MediaFramePan) => void;
-  onBannerChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  onBannerChange?: (event: ChangeEvent<HTMLInputElement>) => void;
   onLogoChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onRemoveBanner?: () => void;
   onRemoveLogo?: () => void;
@@ -74,73 +77,78 @@ export function HubLookPreview({
   const openLogoPicker = () => logoInputRef.current?.click();
 
   return (
-    <section className="hub-look-preview" aria-label="Hub look">
-      <div
-        className={`hub-look-preview-banner profile-editor-media-host${
-          bannerUrl ? ' has-media' : ''
-        }`}
-      >
-        {bannerUrl && onBannerPanChange ? (
-          <MediaFramePanSurface
-            src={bannerUrl}
-            srcSet={bannerSrcSet}
-            sizes={bannerSrcSet ? APP_COLUMN_HERO_SIZES : undefined}
-            pan={bannerPan}
-            onPanChange={onBannerPanChange}
-            onTap={openBannerPicker}
-            disabled={disabled}
-            className="account-editor-banner-backdrop hub-look-preview-banner-hit"
-            imgClassName="account-editor-banner-image hub-look-preview-banner-image"
-          >
-            <span
-              className="account-editor-banner-overlay has-media"
-              aria-hidden
-            />
-          </MediaFramePanSurface>
-        ) : (
-          <button
-            type="button"
-            className="profile-editor-media-backdrop account-editor-banner-backdrop hub-look-preview-banner-hit"
-            aria-label={
-              bannerUrl ? HUB_CREATE_CHANGE_BANNER : HUB_CREATE_ADD_BANNER
-            }
-            disabled={disabled}
-            onClick={openBannerPicker}
-          >
-            {bannerUrl ? (
-              <IpfsImg
-                src={bannerUrl}
-                srcSet={bannerSrcSet}
-                sizes={bannerSrcSet ? APP_COLUMN_HERO_SIZES : undefined}
-                alt=""
-                className="account-editor-banner-image hub-look-preview-banner-image"
+    <section
+      className={`hub-look-preview${logoOnly ? ' is-logo-only' : ''}`}
+      aria-label={logoOnly ? 'Series look' : 'Hub look'}
+    >
+      {logoOnly ? null : (
+        <div
+          className={`hub-look-preview-banner profile-editor-media-host${
+            bannerUrl ? ' has-media' : ''
+          }`}
+        >
+          {bannerUrl && onBannerPanChange ? (
+            <MediaFramePanSurface
+              src={bannerUrl}
+              srcSet={bannerSrcSet}
+              sizes={bannerSrcSet ? APP_COLUMN_HERO_SIZES : undefined}
+              pan={bannerPan}
+              onPanChange={onBannerPanChange}
+              onTap={openBannerPicker}
+              disabled={disabled}
+              className="account-editor-banner-backdrop hub-look-preview-banner-hit"
+              imgClassName="account-editor-banner-image hub-look-preview-banner-image"
+            >
+              <span
+                className="account-editor-banner-overlay has-media"
+                aria-hidden
               />
-            ) : (
-              <span className="account-editor-banner-empty" aria-hidden />
-            )}
-            <span
-              className={`account-editor-banner-overlay${
-                bannerUrl ? ' has-media' : ''
-              }`}
+            </MediaFramePanSurface>
+          ) : (
+            <button
+              type="button"
+              className="profile-editor-media-backdrop account-editor-banner-backdrop hub-look-preview-banner-hit"
+              aria-label={
+                bannerUrl ? HUB_CREATE_CHANGE_BANNER : HUB_CREATE_ADD_BANNER
+              }
+              disabled={disabled}
+              onClick={openBannerPicker}
+            >
+              {bannerUrl ? (
+                <IpfsImg
+                  src={bannerUrl}
+                  srcSet={bannerSrcSet}
+                  sizes={bannerSrcSet ? APP_COLUMN_HERO_SIZES : undefined}
+                  alt=""
+                  className="account-editor-banner-image hub-look-preview-banner-image"
+                />
+              ) : (
+                <span className="account-editor-banner-empty" aria-hidden />
+              )}
+              <span
+                className={`account-editor-banner-overlay${
+                  bannerUrl ? ' has-media' : ''
+                }`}
+                aria-hidden
+              />
+            </button>
+          )}
+          <ProfileEditorMediaToolbar
+            layout="banner"
+            corner="bottom"
+            removeLabel={bannerUrl ? HUB_CREATE_REMOVE_BANNER : undefined}
+            onRemove={bannerUrl ? onRemoveBanner : undefined}
+          />
+          {bannerUrl ? null : (
+            <p
+              className="profile-editor-media-size-hint hub-look-preview-banner-hint"
               aria-hidden
-            />
-          </button>
-        )}
-        <ProfileEditorMediaToolbar
-          layout="banner"
-          corner="bottom"
-          removeLabel={bannerUrl ? HUB_CREATE_REMOVE_BANNER : undefined}
-          onRemove={bannerUrl ? onRemoveBanner : undefined}
-        />
-        {bannerUrl ? null : (
-          <p
-            className="profile-editor-media-size-hint hub-look-preview-banner-hint"
-            aria-hidden
-          >
-            Photo or video
-          </p>
-        )}
-      </div>
+            >
+              Photo or video
+            </p>
+          )}
+        </div>
+      )}
       <div className="hub-look-preview-head">
         <div
           className={`hub-look-preview-logo profile-editor-media-host profile-editor-media-host--avatar profile-editor-media-host--squircle${
@@ -189,17 +197,19 @@ export function HubLookPreview({
           />
         </div>
       </div>
-      <input
-        ref={bannerInputRef}
-        type="file"
-        accept={accept}
-        data-hub-look-file={bannerFileAttr}
-        className="account-editor-file-input"
-        tabIndex={-1}
-        aria-hidden
-        disabled={disabled}
-        onChange={onBannerChange}
-      />
+      {logoOnly || !onBannerChange ? null : (
+        <input
+          ref={bannerInputRef}
+          type="file"
+          accept={accept}
+          data-hub-look-file={bannerFileAttr}
+          className="account-editor-file-input"
+          tabIndex={-1}
+          aria-hidden
+          disabled={disabled}
+          onChange={onBannerChange}
+        />
+      )}
       <input
         ref={logoInputRef}
         type="file"

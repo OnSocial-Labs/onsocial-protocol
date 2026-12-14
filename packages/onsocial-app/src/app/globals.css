@@ -805,9 +805,11 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
 
 /* Covered by the next place — stay painted, drop input.
  * Read opens at opacity 0 for a frame; trail cover must stay visible
- * or Market (and other underlays) flash through. Do not hide parked. */
-.glass-sheet-root.post-thread-sheet-parked {
-  pointer-events: none;
+ * or Market (and other underlays) flash through. Do not hide parked.
+ * Descendants force none — pe:auto islands must not steal the page scroll. */
+.glass-sheet-root.post-thread-sheet-parked,
+.glass-sheet-root.post-thread-sheet-parked * {
+  pointer-events: none !important;
 }
 
 /* App Router page is the screen — leave paint so that page shows through.
@@ -816,7 +818,7 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
 .glass-sheet-root.post-thread-sheet-yielded *,
 .protocol-face-page:not(.is-active) .portfolio-os-layer {
   visibility: hidden;
-  pointer-events: none;
+  pointer-events: none !important;
 }
 
 .glass-sheet-panel.guild-composer-sheet-panel .os-app-screen--embedded,
@@ -1794,33 +1796,81 @@ button.market-listing-title-link {
 }
 
 /*
- * Immersive guild chrome — unlayered so white icons beat glass-sheet.css
- * (imported outside @layer). Light-mode --fg is dark; without this, back /
- * manage / settings vanish on dark banners.
+ * Immersive screen chrome — one disc-in-slot family (drop, guild, hub, play,
+ * article). Hit stays --os-nav-band; frost lives on ::before. Unlayered so
+ * white ink beats glass-sheet.css (light-mode --fg is dark on banners).
  *
  * Scope to `> .os-app-screen-column > .os-app-screen-header` — slide-overs
- * portal into the host screen; a descendant selector would paint these
- * cover discs onto Listen/pass × (white ink + scrim bg).
+ * portal into the host; a descendant selector would paint cover discs onto
+ * Listen/pass ×. Media-face hero closes + ticket-pass nav (no immersive
+ * data attr) keep the same recipe in the block below.
  */
 .os-app-screen[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header
   .glass-sheet-icon-action {
+  position: relative;
   box-sizing: border-box;
-  width: 1.85rem;
-  height: 1.85rem;
-  min-width: 1.85rem;
-  min-height: 1.85rem;
-  max-width: 1.85rem;
-  max-height: 1.85rem;
+  width: var(--os-app-screen-nav-row-height, 2.35rem);
+  height: var(--os-app-screen-nav-row-height, 2.35rem);
+  min-width: var(--os-app-screen-nav-row-height, 2.35rem);
+  min-height: var(--os-app-screen-nav-row-height, 2.35rem);
+  max-width: var(--os-app-screen-nav-row-height, 2.35rem);
+  max-height: var(--os-app-screen-nav-row-height, 2.35rem);
   padding: 0;
   border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--app-on-media-ink);
+  filter: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/*
+ * Series logo-led face — no bleed cover. Unlayered so padding-top beats
+ * `.os-app-chrome-page { padding: var(--os-screen-body-inset) }` (immersive
+ * zeros body pad-top). Clear chrome, then one gutter under the glass.
+ */
+.os-app-screen[data-immersive-header='true']
+  .os-app-chrome-page.series-page {
+  padding-top: calc(
+    var(--os-app-screen-elevated-chrome-height) + var(--os-gutter, 0.75rem)
+  );
+}
+
+/*
+ * Disc lives on ::before inside a square 2.35rem hit. The default chrome
+ * focus ring follows that square — kill it; press/focus paint the circle.
+ */
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.85rem;
+  height: 1.85rem;
   border-radius: 9999px;
   background: var(--app-scrim-media);
-  color: var(--app-on-media-ink);
+  transform: translate(-50%, -50%);
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.22));
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header
+  .glass-sheet-icon-action
+  > * {
+  position: relative;
+  z-index: 1;
+  color: var(--app-on-media-ink);
+  opacity: 1;
 }
 
 .os-app-screen[data-immersive-header='true']
@@ -1862,19 +1912,14 @@ button.market-listing-title-link {
 }
 
 /*
- * Post header Back is the full 2.35rem nav slot with no disc. Photo, video,
- * audio, and the reader keep the frost circle centered in that same slot.
- * The listen player does not — its header is the Post header.
+ * Media-face hero closes + ticket-pass screen nav — same disc-in-slot, not
+ * under data-immersive-header (Post listen keeps plain Post chrome).
  */
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action,
 .scarce-thought-slide .os-media-face-close.glass-sheet-icon-action,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action,
-.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action,
-.feed-article-slide[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action {
+.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action {
   position: relative;
   box-sizing: border-box;
   width: var(--os-app-screen-nav-row-height, 2.35rem);
@@ -1897,11 +1942,7 @@ button.market-listing-title-link {
 .scarce-thought-slide .os-media-face-close.glass-sheet-icon-action::before,
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action::before,
-.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action::before,
-.feed-article-slide[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action::before {
+.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action::before {
   content: '';
   position: absolute;
   left: 50%;
@@ -1922,17 +1963,7 @@ button.market-listing-title-link {
 .scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action
   > *,
-.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action > *,
-.feed-article-slide[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action
-  > *,
-.portfolio-writing-article-screen[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action
-  > * {
+.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action > * {
   position: relative;
   z-index: 1;
   color: var(--app-on-media-ink);
@@ -1953,10 +1984,6 @@ button.market-listing-title-link {
   color: var(--app-on-media-ink);
 }
 
-/*
- * Disc lives on ::before inside a square 2.35rem hit. The default chrome
- * focus ring follows that square — kill it; press/focus paint the circle.
- */
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action:hover,
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action:focus-visible,
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action:active,
@@ -1974,19 +2001,7 @@ button.market-listing-title-link {
 .ticket-pass-slide
   .os-app-screen-nav-row
   > .glass-sheet-icon-action:focus-visible,
-.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action:active,
-.feed-article-slide[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action:hover,
-.feed-article-slide[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible,
-.feed-article-slide[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action:active {
+.ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action:active {
   background: transparent;
   box-shadow: none;
   outline: none;
@@ -2017,19 +2032,7 @@ button.market-listing-title-link {
   > .glass-sheet-icon-action:focus-visible::before,
 .ticket-pass-slide
   .os-app-screen-nav-row
-  > .glass-sheet-icon-action:active::before,
-.feed-article-slide[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action:hover::before,
-.feed-article-slide[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action:focus-visible::before,
-.feed-article-slide[data-immersive-header='true']
-  > .os-app-screen-column
-  > .os-app-screen-header
-  .glass-sheet-icon-action:active::before {
+  > .glass-sheet-icon-action:active::before {
   background: var(--app-scrim-media-hover);
 }
 
@@ -2207,25 +2210,7 @@ button.market-listing-title-link {
   pointer-events: auto;
 }
 
-.os-slide-over[data-immersive-header='true']
-  .os-app-screen-header:not(.is-elevated)
-  .os-app-screen-title {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  height: 1.85rem;
-  padding: 0 0.72rem;
-  border-radius: 9999px;
-  background: var(--app-scrim-media);
-  color: var(--app-on-media-ink);
-  font-size: var(--os-identity-meta-size, 0.875rem);
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.22));
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-}
+/* Immersive Reads keep chevron-only chrome (empty heading). No title pill. */
 
 .os-slide-over[data-immersive-header='true']
   .os-app-screen-header
@@ -2401,16 +2386,28 @@ button.market-listing-title-link {
   background: var(--app-scrim-media-hover);
 }
 
+/*
+ * On-media edit titles (profile / guild / hub / series). Disc is 1.85rem in a
+ * 2.35rem hit; nav gap is 0.35rem → ~0.6rem disc→heading. Pill pad must stay
+ * ≤ that so plates don’t touch; negative margin = pad keeps the word on the
+ * shared ink grid with flat headers.
+ */
+.profile-edit-slide,
+.guild-edit-slide,
+.hub-manage-slide {
+  --os-chrome-on-media-title-pill-pad-x: 0.35rem;
+}
+
+.profile-edit-slide .os-app-screen-heading,
 .guild-edit-slide .os-app-screen-heading,
 .hub-manage-slide .os-app-screen-heading {
-  --os-profile-edit-title-pill-pad-x: 0.72rem;
   flex: 0 1 auto;
   align-self: center;
   width: fit-content;
   min-width: 0;
   max-width: calc(100% - 3.6rem);
-  margin-left: calc(-1 * var(--os-profile-edit-title-pill-pad-x));
-  padding: 0.28rem var(--os-profile-edit-title-pill-pad-x);
+  margin-left: calc(-1 * var(--os-chrome-on-media-title-pill-pad-x));
+  padding: 0.28rem var(--os-chrome-on-media-title-pill-pad-x);
   border-radius: 9999px;
   background: var(--app-scrim-media);
   color: var(--app-on-media-ink);
@@ -2428,6 +2425,10 @@ button.market-listing-title-link {
 .portfolio-frame > .os-slide-over.profile-about-edit-slide,
 .app-surface > .os-slide-over.profile-about-edit-slide,
 .glass-sheet-panel.profile-edit-sheet-panel
+  .os-app-screen.app-surface.os-app-screen--embedded,
+.glass-sheet-panel.hub-manage-sheet-panel
+  .os-app-screen.app-surface.os-app-screen--embedded,
+.glass-sheet-panel.guild-edit-sheet-panel
   .os-app-screen.app-surface.os-app-screen--embedded {
   box-sizing: border-box;
   max-width: none;
@@ -2488,25 +2489,14 @@ button.market-listing-title-link {
 }
 
 .profile-edit-slide .os-app-screen-heading {
-  --os-profile-edit-title-pill-pad-x: 0.72rem;
   position: static;
   transform: none;
-  flex: 0 1 auto;
-  align-self: center;
-  width: fit-content;
-  min-width: 0;
-  max-width: calc(100% - 3.6rem);
-  /* Pill stays; pull the word onto the Post / Writings title start. */
-  margin: 0 0 0 calc(-1 * var(--os-profile-edit-title-pill-pad-x));
-  padding: 0.28rem var(--os-profile-edit-title-pill-pad-x);
-  border-radius: 9999px;
-  background: var(--app-scrim-media);
-  color: var(--app-on-media-ink);
+  /* Pill + pull live on the shared on-media heading rule above. */
+  margin-top: 0;
+  margin-right: 0;
+  margin-bottom: 0;
   text-align: start;
   overflow: visible;
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.22));
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
 }
 
 .profile-edit-slide .os-app-screen-title,
@@ -2599,9 +2589,7 @@ button.market-listing-title-link {
  * Immersive cover discs are scoped to the host screen’s own header (see
  * above) so portaled slides don’t inherit white/scrim from album/play pages.
  *
- * Never paint the square hit box — :not(.is-elevated) was beating the
- * reader/media disc rules and flashing a rounded-square wash on Back.
- * Hover wash stays on the circular ::before only.
+ * Never paint the square hit box — press wash stays on the circular ::before.
  */
 .os-app-screen[data-immersive-header='true']
   > .os-app-screen-column
@@ -2610,7 +2598,11 @@ button.market-listing-title-link {
 .os-app-screen[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header:not(.is-elevated)
-  .glass-sheet-icon-action:focus-visible {
+  .glass-sheet-icon-action:focus-visible,
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header:not(.is-elevated)
+  .glass-sheet-icon-action:active {
   background: transparent;
   box-shadow: none;
   outline: none;
@@ -2624,7 +2616,11 @@ button.market-listing-title-link {
 .os-app-screen[data-immersive-header='true']
   > .os-app-screen-column
   > .os-app-screen-header:not(.is-elevated)
-  .glass-sheet-icon-action:focus-visible::before {
+  .glass-sheet-icon-action:focus-visible::before,
+.os-app-screen[data-immersive-header='true']
+  > .os-app-screen-column
+  > .os-app-screen-header:not(.is-elevated)
+  .glass-sheet-icon-action:active::before {
   background: var(--app-scrim-media-hover);
 }
 
@@ -11455,16 +11451,16 @@ a.os-surface-row,
     .portfolio-summon,
   body:has(
       .glass-sheet-root:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
+          .post-thread-sheet-parked
+        ):not([data-feed-session='covered'] *)
     )
     .portfolio-os-layer
     > .portfolio-summon-dock
     .portfolio-summon,
   body:has(
       .glass-sheet-root:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
+          .post-thread-sheet-parked
+        ):not([data-feed-session='covered'] *)
     )
     .os-app-screen
     > .portfolio-summon-dock
@@ -14481,6 +14477,8 @@ a.os-surface-row,
       env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y) +
         var(--os-app-screen-nav-row-height) + var(--os-app-chrome-pad-y)
     );
+    /* Immersive title handoff lead — keep JS IMMERSIVE_TITLE_LEAD_PX in sync. */
+    --os-immersive-title-lead: 1.5rem;
     /*
      * Shared chrome scale — any screen with in-body chrome consumes these:
      * header z (column context), glass band z / docked rail z (body context)
@@ -15073,7 +15071,9 @@ a.os-surface-row,
     .collection-hero
     .collection-title,
   .os-app-screen[data-immersive-header='true']:not(.os-slide-over)
-    .collectibles-play-title-row {
+    .collectibles-play-title-row,
+  .os-app-screen[data-immersive-header='true']:not(.os-slide-over)
+    .series-hero-title {
     opacity: calc(1 - var(--title-handoff, 0));
     overflow-anchor: none;
     position: relative;
@@ -15084,7 +15084,7 @@ a.os-surface-row,
   }
 
   /*
-   * The timeline box starts 2.5rem above the name and ends at the name.
+   * The timeline box starts one lead above the name and ends at the name.
    * The crossfade runs that whole way: the page name fades out as it
    * approaches the bar, and the bar name fades in over the same distance.
    * A range only as tall as the glyphs feels like the name is held, then let go.
@@ -15099,13 +15099,15 @@ a.os-surface-row,
     .collection-hero
     .collection-title::before,
   .os-app-screen[data-immersive-header='true']:not(.os-slide-over)
-    .collectibles-play-title-row::before {
+    .collectibles-play-title-row::before,
+  .os-app-screen[data-immersive-header='true']:not(.os-slide-over)
+    .series-hero-title::before {
     content: '';
     position: absolute;
-    top: -2.5rem;
+    top: calc(-1 * var(--os-immersive-title-lead, 1.5rem));
     left: 0;
     width: 1px;
-    height: calc(2.5rem + 100%);
+    height: calc(var(--os-immersive-title-lead, 1.5rem) + 100%);
     pointer-events: none;
     view-timeline-name: --os-immersive-title;
     view-timeline-axis: block;
@@ -16184,15 +16186,15 @@ a.os-surface-row,
     .portfolio-summon-dock,
   body:has(
       .glass-sheet-root:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
+          .post-thread-sheet-parked
+        ):not([data-feed-session='covered'] *)
     )
     .portfolio-os-layer
     > .portfolio-summon-dock,
   body:has(
       .glass-sheet-root:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
+          .post-thread-sheet-parked
+        ):not([data-feed-session='covered'] *)
     )
     .os-app-screen
     > .portfolio-summon-dock,
@@ -29712,7 +29714,7 @@ a.os-surface-row,
     bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
   }
 
-  /* Header status — next to shop. Live = green fill + dark text (cover recipe). */
+  /* Header status — next to shop. On sale = green fill + dark text (cover recipe). */
   .os-app-screen-actions .collection-header-status {
     display: inline-flex;
     align-items: center;
@@ -30026,7 +30028,7 @@ a.os-surface-row,
   }
 
   /*
-   * Mint dock frost — same elevate recipe as Discover/Home header.
+   * Sticky Mint frost — same elevate recipe as Discover/Home header.
    * Extends through launcher clearance; retracts with the dock when the
    * pill scroll-hides (footer moves — body padding does not).
    */
@@ -31798,11 +31800,11 @@ a.os-surface-row,
   }
 
   /* Header chip — denser soft pill on glass chrome (same family as play “View drop”). */
-  .os-app-screen-actions .ticket-door-event-action {
+  .os-app-screen-actions .ticket-door-scans-action {
     gap: 0.32rem;
   }
 
-  .os-app-screen-actions .ticket-door-event-action .os-sheet-action {
+  .os-app-screen-actions .ticket-door-scans-action .os-sheet-action {
     box-sizing: border-box;
     height: 1.5rem;
     min-height: 1.5rem;
@@ -31813,9 +31815,9 @@ a.os-surface-row,
     font-size: var(--os-stamp-size, 0.75rem);
   }
 
-  .os-app-screen-actions .ticket-door-event-action .os-sheet-action:hover,
+  .os-app-screen-actions .ticket-door-scans-action .os-sheet-action:hover,
   .os-app-screen-actions
-    .ticket-door-event-action
+    .ticket-door-scans-action
     .os-sheet-action:focus-visible {
     border: 0;
   }
@@ -36832,19 +36834,31 @@ a.os-surface-row,
     gap: 1.15rem;
   }
 
+  /*
+   * Series immersive top clearance is unlayered below — @layer loses to
+   * `.os-app-chrome-page { padding: … }` and the mark would sit under glass.
+   */
+
   .series-hero {
     display: flex;
     flex-direction: column;
     gap: 0.85rem;
     min-width: 0;
-    padding: 0.15rem 0 0.2rem;
+    padding: 0 0 0.2rem;
   }
 
+  /*
+   * Logo-led face — same seat as .app-page-head: mark beside title + meta.
+   * Immersive handoff still keys off .series-hero-title alone (opacity +
+   * view-timeline ::before); row vs column does not change that contract.
+   */
   .series-hero-identity {
     display: flex;
+    flex-direction: row;
     align-items: center;
-    gap: 0.85rem;
+    gap: 0.9rem;
     min-width: 0;
+    width: 100%;
   }
 
   .series-hero-logo {
@@ -36852,14 +36866,15 @@ a.os-surface-row,
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    width: 4.5rem;
-    height: 4.5rem;
-    border-radius: 1.15rem;
+    /* Same seat as .app-page-logo (hub mark without overlap shrink). */
+    width: 5rem;
+    height: 5rem;
+    border-radius: 1.2rem;
     overflow: hidden;
     background: rgb(var(--fg-rgb) / 0.06);
     color: var(--os-surface-muted-strong);
     font-weight: 700;
-    font-size: 1.45rem;
+    font-size: 1.5rem;
   }
 
   .series-hero-logo img {
@@ -36873,6 +36888,7 @@ a.os-surface-row,
     flex-direction: column;
     gap: 0.2rem;
     min-width: 0;
+    flex: 1;
   }
 
   .series-hero-title {
@@ -36889,11 +36905,13 @@ a.os-surface-row,
     color: var(--os-surface-muted);
   }
 
+  /*
+   * Series by — face byline (reader author / drop party): MediaFaceIdentity
+   * ink hover only, no list-row `--os-surface-row-hover` wash.
+   */
   .series-hero-creator {
     display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    margin: 0;
+    min-width: 0;
     width: 100%;
   }
 
@@ -36950,16 +36968,17 @@ a.os-surface-row,
   }
 
   .series-skeleton-logo {
-    width: 4.5rem;
-    height: 4.5rem;
-    border-radius: 1.15rem;
+    width: 5rem;
+    height: 5rem;
+    border-radius: 1.2rem;
     flex-shrink: 0;
   }
 
   .series-skeleton-title {
     display: block;
     width: 10rem;
-    height: 1.15rem;
+    /* Match .series-hero-title (1.35rem × 1.2). */
+    height: calc(1.35rem * 1.2);
     border-radius: 999px;
   }
 
@@ -36977,10 +36996,25 @@ a.os-surface-row,
     flex-shrink: 0;
   }
 
+  /* Match Series by + StandingIdentity name/handle line boxes. */
+  .series-skeleton-role {
+    display: block;
+    width: 4.25rem;
+    height: calc(var(--os-stamp-size, 0.75rem) * 1.3);
+    border-radius: 999px;
+  }
+
   .series-skeleton-creator-name {
     display: block;
     width: 8rem;
-    height: 0.85rem;
+    height: calc(var(--os-identity-name-size, 0.9375rem) * 1.5);
+    border-radius: 999px;
+  }
+
+  .series-skeleton-handle {
+    display: block;
+    width: 7rem;
+    height: calc(var(--os-identity-meta-size, 0.875rem) * 1.45);
     border-radius: 999px;
   }
 
@@ -36999,39 +37033,6 @@ a.os-surface-row,
 
   .series-empty-create {
     margin-top: 0.55rem;
-  }
-
-  .series-logo-slot {
-    position: relative;
-    flex-shrink: 0;
-    width: 4.5rem;
-    height: 4.5rem;
-  }
-
-  /* Square logo picker in the series edit sheet. */
-  .series-logo-picker {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    border-radius: 1rem;
-    border: 1px dashed rgb(var(--fg-rgb) / 0.2);
-    background: rgb(var(--fg-rgb) / 0.03);
-    color: var(--os-surface-muted-strong);
-    font-size: 1.3rem;
-    overflow: hidden;
-    cursor: pointer;
-  }
-
-  .series-logo-picker.has-media {
-    border-style: solid;
-  }
-
-  .series-logo-picker img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
   }
 
   /* ── Hub manage sheets ─── */
@@ -44033,6 +44034,10 @@ body:has(.portfolio-summon-dock[data-mood='glass'])
   .glass-sheet-panel.drop-sheet-panel
     .os-app-screen.app-surface.os-app-screen--embedded,
   .glass-sheet-panel.profile-edit-sheet-panel
+    .os-app-screen.app-surface.os-app-screen--embedded,
+  .glass-sheet-panel.hub-manage-sheet-panel
+    .os-app-screen.app-surface.os-app-screen--embedded,
+  .glass-sheet-panel.guild-edit-sheet-panel
     .os-app-screen.app-surface.os-app-screen--embedded {
     border: 0;
     border-radius: 0;
@@ -46428,6 +46433,15 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 .hub-look-preview {
   position: relative;
   --look-preview-face-bleed: var(--os-screen-body-pad-x, 0.75rem);
+}
+
+/*
+ * Series edit is logo-only under the same absolute on-media chrome as Edit
+ * hub. No banner fills the chrome band, so the mark clears
+ * `--os-screen-chrome-height` instead of the hub overlap pull.
+ */
+.hub-look-preview.is-logo-only .hub-look-preview-head {
+  margin-top: var(--os-screen-chrome-height);
 }
 
 .hub-look-preview-banner {

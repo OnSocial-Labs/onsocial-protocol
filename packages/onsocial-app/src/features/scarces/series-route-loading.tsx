@@ -3,11 +3,13 @@
 import { useParams } from 'next/navigation';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { SeriesPageSkeleton } from '@/features/scarces/series-page-skeleton';
-import { seriesRouteLoadingBackHref } from '@/features/scarces/series-page-view';
-import { MARKET_PAGE_CLASS } from '@/lib/os-chrome-page';
+import {
+  humanizeSeriesId,
+  seriesRouteLoadingBackHref,
+} from '@/features/scarces/series-page-view';
+import { osChromePageClassName } from '@/lib/os-chrome-page';
 
-function creatorIdFromParams(params: { creatorId?: string | string[] }) {
-  const raw = params.creatorId;
+function paramSegment(raw: string | string[] | undefined): string {
   const id = Array.isArray(raw) ? raw[0] : raw;
   if (typeof id !== 'string' || !id.trim()) return '';
   try {
@@ -19,17 +21,21 @@ function creatorIdFromParams(params: { creatorId?: string | string[] }) {
 
 /** Route `loading.tsx` — visitor shop when the creator segment is known. */
 export function SeriesRouteLoadingScreen() {
-  const params = useParams<{ creatorId?: string }>();
-  const backHref = seriesRouteLoadingBackHref(creatorIdFromParams(params));
+  const params = useParams<{ creatorId?: string; seriesId?: string }>();
+  const creatorId = paramSegment(params.creatorId);
+  const seriesId = paramSegment(params.seriesId);
+  const backHref = seriesRouteLoadingBackHref(creatorId);
+  const title = seriesId ? humanizeSeriesId(seriesId) : 'Series';
 
   return (
     <OsAppScreen
-      title="Series"
+      title={title}
       dockBack
       backFallbackHref={backHref}
-      glassChrome
+      immersiveHeader
     >
-      <div className={MARKET_PAGE_CLASS}>
+      <div aria-hidden className="os-chrome-glass" />
+      <div className={osChromePageClassName('market-page', 'series-page')}>
         <SeriesPageSkeleton />
       </div>
     </OsAppScreen>

@@ -17,11 +17,20 @@ describe('TicketShowPassSheet layout', () => {
   });
 
   it('keeps the white QR plate for a code or owner prepare only', () => {
-    expect(sheet).toContain('showQrPlate');
+    expect(sheet).toContain('showPassQrPlate');
+    expect(sheet).toContain('showPassQrHint');
     expect(sheet).toContain('preparingOwnerCode');
     expect(sheet).toContain('ticket-show-pass-qr-note');
+    expect(sheet).toContain('visibilitychange');
+    expect(sheet).not.toContain('Only the pass owner can save this pass.');
     expect(css).toContain('.ticket-show-pass-qr-note');
     expect(css).toContain('.ticket-show-pass-when.is-reserved');
+  });
+
+  it('latches holder face across reopen and only resets on token change', () => {
+    expect(sheet).toContain('Keep latched holder face across reopen');
+    expect(sheet).toMatch(/useEffect\(\(\) => \{[\s\S]*?setHolderFace\(null\)/);
+    expect(sheet).toContain('}, [tokenId]);');
   });
 
   it('enlarges the live QR in DropArtOverlay like cover', () => {
