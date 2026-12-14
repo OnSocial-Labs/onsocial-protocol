@@ -41,20 +41,6 @@ async function readerScroll(reader: Locator): Promise<number> {
     .evaluate((node) => node.scrollTop);
 }
 
-async function dockBackHit(dock: Locator): Promise<'back' | 'other'> {
-  return dock.evaluate((el) => {
-    const back = el.querySelector('.portfolio-summon-back');
-    if (!(back instanceof HTMLElement)) return 'other';
-    const rect = back.getBoundingClientRect();
-    const top = document.elementFromPoint(
-      rect.left + rect.width / 2,
-      rect.top + rect.height / 2
-    );
-    if (!top) return 'other';
-    return top === back || back.contains(top) ? 'back' : 'other';
-  });
-}
-
 /** Finite entrance motion on the vault column has finished. */
 function vaultEntranceSettled(): boolean {
   const root = document.querySelector('main.os-app-screen-body');
