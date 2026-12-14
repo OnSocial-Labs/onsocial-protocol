@@ -216,3 +216,64 @@ describe('endorse compose intent contract', () => {
     expect(rowShell).toContain('standing-row');
   });
 });
+
+describe('endorsements list seats contract', () => {
+  const panel = readFileSync(
+    join(here, '../components/panels/endorsements-panel.tsx'),
+    'utf8'
+  );
+  const host = readFileSync(
+    join(
+      here,
+      '../components/portfolio/portfolio-endorsement-focus-host.tsx'
+    ),
+    'utf8'
+  );
+  const focus = readFileSync(
+    join(here, '../components/panels/endorsement-focus-sheet.tsx'),
+    'utf8'
+  );
+  const supporters = readFileSync(
+    join(here, '../components/panels/endorsement-supporters-sheet.tsx'),
+    'utf8'
+  );
+  const opening = readFileSync(
+    join(here, '../components/panels/endorsements-sheet-opening.tsx'),
+    'utf8'
+  );
+
+  it('uses Standing load/error seats and Clear search', () => {
+    expect(panel).toContain('ListLoadError');
+    expect(panel).toContain('OsChromeListAlert');
+    expect(panel).toContain('emptyCopy.youreOffline');
+    expect(panel).toContain('Clear search');
+    expect(panel).toContain('is-refreshing');
+    expect(panel).toContain('OsPageBodyAppear');
+    expect(panel).toContain('loadIdRef');
+    expect(panel).toContain(
+      'initial && initial.accountId === accountId'
+    );
+  });
+
+  it('opens deep-link focus shell before the vouch fills', () => {
+    expect(host).toContain('setOpen(true)');
+    expect(host).toContain('setLoading(true)');
+    expect(host).toContain('loading={loading}');
+    expect(host).toContain('loadError={loadError}');
+    expect(focus).toContain('Loading endorsement');
+    expect(focus).toContain('That endorsement is gone.');
+  });
+
+  it('keeps supporters open after first support and retries errors', () => {
+    expect(focus).toContain('supportersKnown');
+    expect(focus).toContain('setSupportersKnown(true)');
+    expect(supporters).toContain('OsEmptyAction');
+    expect(supporters).toContain('useFeedWindow');
+    expect(supporters).toContain('withAside');
+  });
+
+  it('soft-open cover passes Received/Given from the address bar', () => {
+    expect(opening).toContain('parseEndorsementsMode');
+    expect(opening).toContain('initialMode={initialMode}');
+  });
+});

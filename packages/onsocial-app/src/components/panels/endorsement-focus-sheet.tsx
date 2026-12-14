@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useEffect,
   useId,
   useMemo,
   useState,
@@ -23,6 +24,7 @@ import { AccountAvatar } from '@/components/profile/account-avatar';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { FeedPhotoEnlargeScreen } from '@/features/home/feed-photo-enlarge-screen';
 import { EndorsementMediaStrip } from '@/components/panels/endorsement-media-strip';
+import { EndorsementListSkeleton } from '@/components/panels/endorsement-list-row';
 import { GuildFacepile } from '@/features/guilds/guild-facepile';
 import {
   EndorseComposeSheet,
@@ -39,6 +41,7 @@ import { useEndorsementSupporters } from '@/hooks/use-endorsement-supporters';
 import { usePageOwnerMood } from '@/hooks/use-page-owner-mood';
 import type { PostAuthorProfile } from '@/hooks/use-post-author-profiles';
 import { accountIdsEqual } from '@/lib/account-match';
+import { CatalogStatusLine } from '@/lib/catalog-status-line';
 import {
   endorsementVouchLine,
   endorsementVouchTitle,
@@ -57,6 +60,7 @@ import type {
 } from '@/lib/endorsements-panel-data';
 import { supportSheetPanelStyle } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
+import { OsEmptyAction } from '@/lib/os-empty-action';
 import { portfolioPath } from '@/lib/overlay-routes';
 import { displayName } from '@/lib/profile-display';
 import { shareUrl } from '@/lib/share-url';
@@ -67,6 +71,9 @@ import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
 interface EndorsementFocusSheetProps {
   open: boolean;
   item: EndorsementPanelItem | null;
+  /** Deep-link host: shell is open while the vouch fills in. */
+  loading?: boolean;
+  loadError?: string | null;
   pageAccountId: string;
   mood?: ResolvedMood | null;
   zIndex?: number;
@@ -81,6 +88,8 @@ interface EndorsementFocusSheetProps {
 export function EndorsementFocusSheet({
   open,
   item,
+  loading = false,
+  loadError = null,
   pageAccountId,
   mood = null,
   zIndex = SHEET_Z.gesture,
@@ -101,10 +110,17 @@ export function EndorsementFocusSheet({
     useState<EndorsementSupportTarget | null>(null);
   const [supportersOpen, setSupportersOpen] = useState(false);
   const [supportersRefreshKey, setSupportersRefreshKey] = useState(0);
+  /** After a first support, keep facepile/supporters open before list count lands. */
+  const [supportersKnown, setSupportersKnown] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
 
-  const sheetOpen = open && !closing && Boolean(item);
+  // Open the shell even while the deep-link vouch is still filling.
+  const sheetOpen = open && !closing;
   useScrollLock(open || closing);
+
+  useEffect(() => {
+    setSupportersKnown(false);
+  }, [item?.id, item?.issuer, item?.topic]);
   const issuerAccountId = item?.issuer ?? '';
   const targetAccountId = item?.target ?? pageAccountId;
   const issuerName = displayName(
@@ -137,10 +153,14 @@ export function EndorsementFocusSheet({
       })
     : null;
   const supporterCount = item?.supporterCount ?? 0;
+  const hasSupporters =
+    supporterCount > 0 ||
+    supportersKnown ||
+    supportersOpen;
   // Warm the supporters list while the vouch is open — the meta-line facepile
   // peeks at it, and the supporters sheet reads the same cached promise.
   const supporterPeekEnabled =
-    sheetOpen && supporterCount > 0 && Boolean(spendTargetId);
+    sheetOpen && hasSupporters && Boolean(spendTargetId);
   const { supporters: supporterPeek } = useEndorsementSupporters(
     supporterPeekEnabled ? spendTargetId : null,
     { enabled: supporterPeekEnabled, refreshKey: supportersRefreshKey }
@@ -166,9 +186,17 @@ export function EndorsementFocusSheet({
   const underName = topic
     ? `Vouch for ${targetName} · ${topic}`
     : `Vouch for ${targetName}`;
-  const hasSupporters = supporterCount > 0;
+  const displaySupporterCount = Math.max(
+    supporterCount,
+    supportersKnown ? 1 : 0,
+    supporterPeek?.length ?? 0
+  );
   const shareInMeta = hasSupporters;
-  const showFooterActions = viewerOwns || canSupport || !shareInMeta;
+  const showFooterActions =
+    Boolean(item) && (viewerOwns || canSupport || !shareInMeta);
+  const focusTitle = item
+    ? endorsementVouchTitle(issuerName, targetName)
+    : 'Endorsement';
 
   const fetchedMood = usePageOwnerMood(
     targetAccountId,
@@ -228,10 +256,7 @@ export function EndorsementFocusSheet({
 
   function handleSupport() {
     if (!item || !spendTargetId) return;
-    if (!isConnected) {
-      void connect();
-      return;
-    }
+    // Same as face Support — open the sheet; connect lives inside the form.
     setSupportTarget({
       endorsementId: spendTargetId,
       recipientAccountId: item.target,
@@ -279,7 +304,7 @@ export function EndorsementFocusSheet({
         onClose={requestClose}
         onClosed={handleSheetClosed}
         verb="Endorsement"
-        titleLabel={endorsementVouchTitle(issuerName, targetName)}
+        titleLabel={focusTitle}
         signal="endorse"
         closeAriaLabel="Close endorsement"
         backdropLabel="Close endorsement"
@@ -289,7 +314,7 @@ export function EndorsementFocusSheet({
         titleId={titleId}
         zIndex={zIndex}
         footer={
-          item && showFooterActions ? (
+          showFooterActions ? (
             <div className="os-sheet-footer endorsement-focus-toolbar">
               {!shareInMeta ? shareControl : null}
               {viewerOwns ? (
@@ -368,7 +393,7 @@ export function EndorsementFocusSheet({
                       (row) => row.accountId
                     )}
                     profiles={supporterPeekProfiles}
-                    memberCount={supporterCount}
+                    memberCount={displaySupporterCount}
                     countUnit={{ one: 'supporter', other: 'supporters' }}
                     slots={Math.min(
                       3,
@@ -376,7 +401,7 @@ export function EndorsementFocusSheet({
                         1,
                         supporterPeek && supporterPeek.length > 0
                           ? supporterPeek.length
-                          : supporterCount
+                          : displaySupporterCount
                       )
                     )}
                     showCount
@@ -386,15 +411,29 @@ export function EndorsementFocusSheet({
                   />
                 ) : (
                   <span className="endorsement-focus-meta-supporters">
-                    {supporterCount} supporter
-                    {supporterCount === 1 ? '' : 's'}
+                    {displaySupporterCount} supporter
+                    {displaySupporterCount === 1 ? '' : 's'}
                   </span>
                 )}
                 {shareControl}
               </div>
             ) : null}
           </div>
-        ) : null}
+        ) : loading ? (
+          <div className="endorsement-focus-sheet" aria-busy="true">
+            <p className="sr-only">Loading endorsement…</p>
+            <EndorsementListSkeleton rows={2} />
+          </div>
+        ) : (
+          <div className="endorsement-focus-sheet">
+            <CatalogStatusLine>
+              {loadError ?? 'That endorsement is gone.'}
+            </CatalogStatusLine>
+            <div className="standing-panel-empty-actions">
+              <OsEmptyAction onClick={requestClose}>Close</OsEmptyAction>
+            </div>
+          </div>
+        )}
       </OsGestureSheet>
 
       <EndorseComposeSheet
@@ -427,6 +466,7 @@ export function EndorsementFocusSheet({
           if (!next) setSupportTarget(null);
         }}
         onSuccess={() => {
+          setSupportersKnown(true);
           if (spendTargetId) invalidateEndorsementSupporters(spendTargetId);
           setSupportersRefreshKey((key) => key + 1);
           onSuccess?.();

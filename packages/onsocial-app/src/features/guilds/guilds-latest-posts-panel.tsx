@@ -1,15 +1,15 @@
 'use client';
 
 import { indexerTimestampMs } from '@onsocial/sdk';
-import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LauncherHomeEmpty,
   LauncherHomeError,
+  LauncherPeekSeeAll,
   LauncherSocialPeekList,
   LauncherSocialPeekRow,
   LauncherSocialPeekSkeleton,
-  launcherPeekOverflowLabel,
+  launcherPeekHasOverflow,
   LAUNCHER_PEEK_DISPLAY_LIMIT,
 } from '@/components/launcher-home';
 import type { GuildSummaryCardModel } from '@/features/guilds/guild-summary-card';
@@ -30,12 +30,13 @@ import {
 import { isRepostRefType } from '@/lib/post-relation';
 import { postThreadPath } from '@/lib/post-routes';
 import {
+  GUILD_LAUNCHER_MINE_LIMIT,
+  GUILD_LAUNCHER_PEEK_FETCH_LIMIT,
+} from '@/lib/launcher-guilds-mine';
+import {
   readLauncherLatestSession,
   writeLauncherLatestSession,
 } from '@/lib/launcher-latest-session';
-
-const GUILD_FEED_LIMIT = 24;
-const PEEK_FETCH_LIMIT = 24;
 
 export type GuildPostPeek = {
   key: string;
@@ -95,7 +96,7 @@ export function GuildsLatestPostsPanel({
     return myGuilds
       .map((row) => row.groupId.trim())
       .filter(Boolean)
-      .slice(0, GUILD_FEED_LIMIT);
+      .slice(0, GUILD_LAUNCHER_MINE_LIMIT);
   }, [myGuilds]);
 
   const guildNameById = useMemo(() => {
@@ -158,7 +159,7 @@ export function GuildsLatestPostsPanel({
         const client = createReadOnlyOnSocialClient();
         const feed = await client.query.groups.feedFromGroups({
           groupIds: guildIds,
-          limit: PEEK_FETCH_LIMIT,
+          limit: GUILD_LAUNCHER_PEEK_FETCH_LIMIT,
         });
         if (cancelled) return;
         const mapped: GuildPostPeek[] = [];
@@ -240,11 +241,7 @@ export function GuildsLatestPostsPanel({
   }, [resolvedPosts, visiblePeeks]);
 
   const authorProfiles = usePostAuthorProfiles(authorIds);
-  const overflowLabel = launcherPeekOverflowLabel(
-    peeks?.length ?? 0,
-    'home',
-    LAUNCHER_PEEK_DISPLAY_LIMIT
-  );
+  const showSeeAll = launcherPeekHasOverflow(peeks?.length ?? 0);
 
   if (!accountId) {
     return null;
@@ -275,16 +272,8 @@ export function GuildsLatestPostsPanel({
     <LauncherSocialPeekList
       aria-label="Latest posts from your guilds"
       footer={
-        overflowLabel ? (
-          <p className="launcher-home-more">
-            <Link
-              href={APP_HOME_PATH}
-              className="launcher-home-inline-link"
-              scroll={false}
-            >
-              {overflowLabel}
-            </Link>
-          </p>
+        showSeeAll ? (
+          <LauncherPeekSeeAll href={APP_HOME_PATH} destination="home" />
         ) : null
       }
     >

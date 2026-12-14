@@ -4,6 +4,7 @@ import {
   DEFAULT_GUILD_STRUCTURE,
 } from '@/features/guilds/guild-structure';
 import { guildMediaUrlFromCid } from '@/features/guilds/guild-visual';
+import { upsertLauncherGuildMine } from '@/lib/launcher-guilds-mine';
 import { writeGuildMembershipCache } from '@/lib/guild-membership-cache';
 import { writeGuildPageCache } from '@/lib/guild-page-cache';
 import {
@@ -54,5 +55,20 @@ export function seedCreatedGuildCaches(input: {
   writeGuildMembershipCache(input.accountId, input.groupId, {
     isMember: true,
     joinPending: false,
+  });
+  upsertLauncherGuildMine({
+    accountId: input.accountId,
+    card: {
+      groupId: input.groupId,
+      name: input.name,
+      description: input.description || null,
+      bannerUrl: shell.bannerUrl,
+      badgeUrl: shell.badgeUrl,
+      accessGated: input.accessGated,
+      memberDriven: input.memberDriven,
+      memberCount: 1,
+      topics: input.topics,
+      role: 'Owner',
+    },
   });
 }

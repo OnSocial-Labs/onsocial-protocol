@@ -1,14 +1,14 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LauncherHomeEmpty,
   LauncherHomeError,
+  LauncherPeekSeeAll,
   LauncherSocialPeekList,
   LauncherSocialPeekRow,
   LauncherSocialPeekSkeleton,
-  launcherPeekOverflowLabel,
+  launcherPeekHasOverflow,
   LAUNCHER_PEEK_DISPLAY_LIMIT,
 } from '@/components/launcher-home';
 import { appDiscoverTabHref } from '@/features/discover/discover-tabs';
@@ -210,11 +210,7 @@ export function DaosExplorePanel({
   );
   const proposerProfiles = usePostAuthorProfiles(proposerIds);
   const discoverDaosHref = appDiscoverTabHref('daos');
-  const overflowLabel = launcherPeekOverflowLabel(
-    peeks?.length ?? 0,
-    'discover',
-    LAUNCHER_PEEK_DISPLAY_LIMIT
-  );
+  const showSeeAll = launcherPeekHasOverflow(peeks?.length ?? 0);
 
   if (!accountId) {
     return null;
@@ -245,16 +241,8 @@ export function DaosExplorePanel({
     <LauncherSocialPeekList
       aria-label="Latest proposals from your DAOs"
       footer={
-        overflowLabel ? (
-          <p className="launcher-home-more">
-            <Link
-              href={discoverDaosHref}
-              className="launcher-home-inline-link"
-              scroll={false}
-            >
-              {overflowLabel}
-            </Link>
-          </p>
+        showSeeAll ? (
+          <LauncherPeekSeeAll href={discoverDaosHref} destination="discover" />
         ) : null
       }
     >

@@ -6,6 +6,23 @@ import type { AppEndorsementSupporter } from '@/lib/app-endorsement-supporters';
  * (support tx) must invalidate so the next read refetches.
  */
 const supportersCache = new Map<string, Promise<AppEndorsementSupporter[]>>();
+/** Bound memory across browsed vouches — oldest keys drop first. */
+const SUPPORTERS_CACHE_MAX = 24;
+
+function rememberSupporters(
+  endorsementId: string,
+  request: Promise<AppEndorsementSupporter[]>
+): void {
+  if (supportersCache.has(endorsementId)) {
+    supportersCache.delete(endorsementId);
+  }
+  supportersCache.set(endorsementId, request);
+  while (supportersCache.size > SUPPORTERS_CACHE_MAX) {
+    const oldest = supportersCache.keys().next().value;
+    if (oldest == null) break;
+    supportersCache.delete(oldest);
+  }
+}
 
 export function fetchEndorsementSupporters(
   endorsementId: string
@@ -36,7 +53,7 @@ export function fetchEndorsementSupporters(
       throw error;
     });
 
-  supportersCache.set(endorsementId, request);
+  rememberSupporters(endorsementId, request);
   return request;
 }
 

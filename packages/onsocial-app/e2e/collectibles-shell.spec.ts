@@ -302,7 +302,10 @@ test.describe('collectibles shell', () => {
     await page.waitForURL(/[?&]q=zzznone/);
     await expect(page.locator('.market-listing-list--skeleton')).toHaveCount(0);
     await expect(page.getByText('No matches.')).toBeVisible();
-    const clearSearch = page.getByRole('button', { name: 'Clear search' });
+    const clearSearch = page
+      .locator('.standing-panel-empty-actions')
+      .getByRole('button', { name: 'Clear search' });
+    await expectOsEmptyAction(clearSearch);
     await page.screenshot({
       path: `${testInfo.outputDir}/collectibles-empty-search.png`,
       fullPage: true,

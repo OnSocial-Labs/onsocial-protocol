@@ -11,12 +11,16 @@ import {
   parseEndorsementMediaRef,
   resolveEndorsementDisplayMediaUrl,
 } from '@/lib/endorsement-media';
+import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 import { createAppOnSocialClient } from '@/lib/profile-social-server';
 import {
   endorsementFocusMatchesPage,
   expandEndorsementFocus,
   matchEndorsementFocusItem,
 } from '@/lib/endorsement-focus';
+import { resolvePortfolioMood } from '@/lib/moods/resolve';
+import type { ResolvedMood } from '@/lib/moods/types';
+import type { PublicPageConfig } from '@/lib/page-data';
 import type { PortfolioEndorsementFocus } from '@/lib/overlay-routes';
 import { resolveEndorsementSpendTargetId } from '@/lib/social-spend-endorsement';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
@@ -208,6 +212,19 @@ export function parseEndorsementsMode(
   if (trimmed === 'received' || trimmed === 'given') return trimmed;
   return null;
 }
+
+/** Page-owner mood for nested Endorse / Support sheets on the glass list. */
+export const loadEndorsementsPageMood = cache(
+  async (accountId: string): Promise<ResolvedMood> => {
+    try {
+      const os = createServerOnSocialClient();
+      const config = await os.query.pages.getConfig(accountId);
+      return resolvePortfolioMood((config ?? {}) as PublicPageConfig);
+    } catch {
+      return resolvePortfolioMood({});
+    }
+  }
+);
 
 /** One vouch for the face focus sheet (`?endorsement=` / issuer + topic). */
 export async function loadEndorsementFocus(

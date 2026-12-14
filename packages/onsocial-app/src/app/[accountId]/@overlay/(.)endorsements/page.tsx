@@ -8,6 +8,7 @@ import { EndorsementsOverlayFrame } from '@/components/overlay/endorsements-over
 import { EndorsementsPanelSeat } from '@/components/panels/endorsements-sheet-opening';
 import {
   loadEndorsementsPageData,
+  loadEndorsementsPageMood,
   parseEndorsementsMode,
 } from '@/lib/load-endorsements-page';
 import { loadProfileShell } from '@/lib/profile-shell';
@@ -36,9 +37,10 @@ async function EndorsementsOverlayBody({
     ? resolvedSearch.mode[0]
     : resolvedSearch?.mode;
   const initialMode = parseEndorsementsMode(rawMode) ?? 'received';
-  const [shell, initial] = await Promise.all([
+  const [shell, initial, mood] = await Promise.all([
     loadProfileShell(accountId),
     loadEndorsementsPageData(accountId),
+    loadEndorsementsPageMood(accountId),
   ]);
   return (
     <>
@@ -47,6 +49,7 @@ async function EndorsementsOverlayBody({
         accountId={accountId}
         profileName={shell?.name ?? null}
         avatarUrl={shell?.avatarUrl ?? null}
+        mood={mood}
         initial={initial}
         initialMode={initialMode}
       />

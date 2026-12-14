@@ -53,4 +53,31 @@ describe('collectibles loading contract', () => {
     expect(loadingSource).toContain('data-collectibles-loading-screen');
     expect(loadingSource).toContain('VAULT_PAGE_CLASS');
   });
+
+  it('keeps search on the URL and shows looking / no-match seats', () => {
+    const source = readFileSync(
+      join(collectiblesSrc, 'collectibles-page-panel.tsx'),
+      'utf8'
+    );
+
+    expect(source).toContain('SEARCH_DRAFT_DEBOUNCE_MS');
+    expect(source).toContain('collectiblesQueryPath');
+    expect(source).toContain('emptyCopy.lookingForMatches');
+    expect(source).toContain('emptyCopy.noMatches');
+    expect(source).toContain('Clear search');
+    expect(source).toContain('emptyCopy.youreOffline');
+    expect(source).toContain('emptyCopy.couldntSearch');
+  });
+
+  it('gates full-vault fetch on settled search and soft-holds empty misses', () => {
+    const source = readFileSync(
+      join(collectiblesSrc, 'collectibles-page-panel.tsx'),
+      'utf8'
+    );
+
+    expect(source).toContain('discoveryFetchActive');
+    expect(source).toContain('settledSearch.trim().length > 0');
+    expect(source).toContain('settledSearch === trimmedSearch || settledSearch.length > 0');
+    expect(source).toContain('creatorDisplayName');
+  });
 });

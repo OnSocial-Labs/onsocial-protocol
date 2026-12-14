@@ -49,6 +49,9 @@ describe('Drop place openers', () => {
       'useDropAppearOpen'
     );
     expect(src('features/discover/discover-moving-peeks.tsx')).toContain(
+      'CoverPeekDropRow'
+    );
+    expect(src('components/cover-peek/cover-peek.tsx')).toContain(
       'DropPlaceLink'
     );
     expect(src('features/discover/discover-moving-peeks.tsx')).not.toContain(

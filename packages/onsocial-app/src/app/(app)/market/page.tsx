@@ -29,6 +29,7 @@ type MarketPageProps = {
     [MARKET_FACETS_PARAM]?: string | string[];
     [MARKET_AUDIO_FORMAT_PARAM]?: string | string[];
     [MARKET_SORT_PARAM]?: string | string[];
+    q?: string | string[];
   }>;
 };
 
@@ -71,6 +72,7 @@ export default async function MarketPage({ searchParams }: MarketPageProps) {
     facets: firstParam(resolved[MARKET_FACETS_PARAM]),
     audioFormat: firstParam(resolved[MARKET_AUDIO_FORMAT_PARAM]),
     sort: firstParam(resolved[MARKET_SORT_PARAM]),
+    q: firstParam(resolved.q),
   });
   // Do not await the catalog here — that remounts the shell via loading.tsx
   // on every filter replace. The panel consumes the promise in the list slot.

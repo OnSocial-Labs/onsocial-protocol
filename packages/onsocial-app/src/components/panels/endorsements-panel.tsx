@@ -23,6 +23,9 @@ import {
   EndorsementListSkeleton,
 } from '@/components/panels/endorsement-list-row';
 import { EndorsementFocusSheet } from '@/components/panels/endorsement-focus-sheet';
+import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
+import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
+import { ListLoadError } from '@/components/panels/list-load-error';
 import { DiscoverProfilesLink } from '@/components/panels/standing-discover-link';
 import { emptyCopy } from '@/lib/empty-copy';
 import { OsEmptyAction } from '@/lib/os-empty-action';
@@ -191,9 +194,11 @@ export function EndorsementsPanel({
     () => initial
   );
   const [loading, setLoading] = useState(() => !initial);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [liveListError, setLiveListError] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeSession, setComposeSession] = useState<ComposeSession | null>(
     null
@@ -201,6 +206,7 @@ export function EndorsementsPanel({
   const [focusOpen, setFocusOpen] = useState(false);
   const [focusItem, setFocusItem] = useState<EndorsementPanelItem | null>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const loadIdRef = useRef(0);
 
   const isSelf =
     Boolean(viewerAccountId) && accountIdsEqual(viewerAccountId!, accountId);
@@ -212,37 +218,71 @@ export function EndorsementsPanel({
     viewerEndorsed,
   });
 
+  const endorsementsErrorMessage = useCallback((fallback: string) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return emptyCopy.youreOffline;
+    }
+    return fallback;
+  }, []);
+
   const load = useCallback(
     async (opts?: { soft?: boolean }) => {
       const soft = Boolean(opts?.soft);
-      if (!soft) {
+      const loadId = ++loadIdRef.current;
+      if (soft) {
+        setRefreshing(true);
+        setLiveListError(null);
+      } else {
         setLoading(true);
+        setError(null);
       }
-      setError(null);
       try {
         const next = await fetchEndorsementsBundle(accountId);
+        if (loadIdRef.current !== loadId) return;
         reconcileEndorsementListFromFetch(
           [...next.received, ...next.given],
           viewerAccountId ?? null
         );
         setData(next);
+        setLiveListError(null);
+        setError(null);
       } catch (cause) {
-        if (!soft) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : 'Could not load endorsements.'
-          );
+        if (loadIdRef.current !== loadId) return;
+        const message = endorsementsErrorMessage(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not load endorsements.'
+        );
+        if (soft) {
+          setLiveListError(message);
+        } else {
+          setError(message);
         }
       } finally {
-        setLoading(false);
+        if (loadIdRef.current === loadId) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [accountId, reconcileEndorsementListFromFetch, viewerAccountId]
+    [
+      accountId,
+      endorsementsErrorMessage,
+      reconcileEndorsementListFromFetch,
+      viewerAccountId,
+    ]
   );
 
   useEffect(() => {
-    void load({ soft: Boolean(initial) });
+    // SSR / soft-open seed for this account — paint it; skip the immediate
+    // soft refetch. Mutate + ledger timers still call load({ soft: true }).
+    if (initial && initial.accountId === accountId) {
+      setData(initial);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    void load({ soft: false });
   }, [accountId, initial, load]);
 
   useEffect(() => {
@@ -323,6 +363,9 @@ export function EndorsementsPanel({
     );
   }, [items, mode, query]);
   const searching = query.trim().length > 0;
+  const clearSearch = useCallback(() => {
+    setQuery('');
+  }, []);
 
   const listRef = useRef<HTMLDivElement>(null);
   const itemKeys = useMemo(() => visibleItems.map(rowKey), [visibleItems]);
@@ -349,6 +392,7 @@ export function EndorsementsPanel({
 
   const loadMore = useCallback(async () => {
     if (!data || loading || loadingMore || !hasMore) return;
+    const loadId = ++loadIdRef.current;
     setLoadingMore(true);
     setLoadMoreError(null);
     try {
@@ -357,6 +401,7 @@ export function EndorsementsPanel({
         mode,
         apiItems.length
       );
+      if (loadIdRef.current !== loadId) return;
       reconcileEndorsementListFromFetch(page.items, viewerAccountId ?? null);
       setData((prev) => {
         if (!prev) return prev;
@@ -375,18 +420,24 @@ export function EndorsementsPanel({
             };
       });
     } catch (cause) {
+      if (loadIdRef.current !== loadId) return;
       setLoadMoreError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not load more endorsements.'
+        endorsementsErrorMessage(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not load more endorsements.'
+        )
       );
     } finally {
-      setLoadingMore(false);
+      if (loadIdRef.current === loadId) {
+        setLoadingMore(false);
+      }
     }
   }, [
     accountId,
     apiItems.length,
     data,
+    endorsementsErrorMessage,
     hasMore,
     loading,
     loadingMore,
@@ -503,96 +554,122 @@ export function EndorsementsPanel({
     </div>
   );
 
+  const listHasRows = items.length > 0;
+
   return (
     <div className="endorsements-panel">
       {toolbarSlot ? createPortal(toolbar, toolbarSlot) : toolbar}
 
-      {loading ? (
+      {liveListError && listHasRows ? (
+        <OsChromeListAlert
+          message={liveListError}
+          onRetry={() => void load({ soft: true })}
+        />
+      ) : null}
+
+      {loading && !listHasRows ? (
         <EndorsementListSkeleton />
-      ) : error ? (
-        <div className="endorsements-empty">
-          <p className="endorsements-empty-copy">{error}</p>
-          <OsEmptyAction onClick={() => void load()}>Retry</OsEmptyAction>
-        </div>
-      ) : visibleItems.length === 0 && searching && hasMore ? (
-        <div className="endorsements-load-more-error">
-          <div className="list-append-pending">
-            <PulsingDots size="sm" label="Loading more" />
-          </div>
-          <div ref={loadMoreRef} className="endorsements-load-more" />
-        </div>
-      ) : visibleItems.length === 0 ? (
+      ) : error && !listHasRows ? (
+        <ListLoadError
+          message={error}
+          onRetry={() => void load()}
+        />
+      ) : (
         <div
-          className={`standing-panel-empty-block${
-            searching ? ' is-search' : ''
+          className={`standing-panel-body${
+            refreshing && listHasRows ? ' is-refreshing' : ''
           }`}
         >
-          <div className="standing-panel-empty-state">
-            <p className="standing-panel-empty-primary">
-              {searching ? emptyCopy.noMatches : emptyState.primary}
-            </p>
-            {!searching && emptyState.secondary ? (
-              <p className="standing-panel-empty-secondary">
-                {emptyState.secondary}
-              </p>
-            ) : null}
-            {!searching && emptyState.showDiscover ? (
-              <div className="standing-panel-empty-actions">
-                <DiscoverProfilesLink
-                  tab="profiles"
-                  ariaLabel="Discover profiles to endorse"
-                />
-              </div>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <div ref={listRef} className="standing-list endorsement-list">
-          {windowed && topSpacer > 0 ? (
-            <div
-              style={{ height: topSpacer }}
-              aria-hidden="true"
-              data-feed-window-spacer="top"
-            />
-          ) : null}
-          {visibleItems.slice(start, end).map((item, index) => (
-            <div
-              key={rowKey(item)}
-              ref={registerRow(rowKey(item))}
-              data-secondary-key={rowKey(item)}
-            >
-              {start + index > 0 ? <Divider variant="item" /> : null}
-              <EndorsementListRow
-                item={item}
-                pageAccountId={accountId}
-                mode={mode}
-                onOpen={() => {
-                  setFocusItem(item);
-                  setFocusOpen(true);
-                }}
-              />
-            </div>
-          ))}
-          {windowed && bottomSpacer > 0 ? (
-            <div
-              style={{ height: bottomSpacer }}
-              aria-hidden="true"
-              data-feed-window-spacer="bottom"
-            />
-          ) : null}
-          <div ref={loadMoreRef} className="endorsements-load-more" />
-          {loadingMore ? (
-            <div className="list-append-pending">
-              <PulsingDots size="sm" label="Loading more" />
-            </div>
-          ) : loadMoreError ? (
+          {visibleItems.length === 0 && searching && hasMore ? (
             <div className="endorsements-load-more-error">
-              <p className="endorsements-loading-more">{loadMoreError}</p>
-              <OsEmptyAction onClick={() => void loadMore()}>
-                Retry
-              </OsEmptyAction>
+              <div className="list-append-pending">
+                <PulsingDots size="sm" label="Loading more" />
+              </div>
+              <div ref={loadMoreRef} className="endorsements-load-more" />
             </div>
-          ) : null}
+          ) : visibleItems.length === 0 ? (
+            <OsPageBodyAppear>
+              <div
+                className={`standing-panel-empty-block${
+                  searching ? ' is-search' : ''
+                }`}
+              >
+                <div className="standing-panel-empty-state">
+                  <p className="standing-panel-empty-primary">
+                    {searching ? emptyCopy.noMatches : emptyState.primary}
+                  </p>
+                  {!searching && emptyState.secondary ? (
+                    <p className="standing-panel-empty-secondary">
+                      {emptyState.secondary}
+                    </p>
+                  ) : null}
+                  {searching ? (
+                    <div className="standing-panel-empty-actions">
+                      <OsEmptyAction onClick={clearSearch}>
+                        Clear search
+                      </OsEmptyAction>
+                    </div>
+                  ) : null}
+                  {!searching && emptyState.showDiscover ? (
+                    <div className="standing-panel-empty-actions">
+                      <DiscoverProfilesLink
+                        tab="profiles"
+                        ariaLabel="Discover profiles to endorse"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </OsPageBodyAppear>
+          ) : (
+            <div ref={listRef} className="standing-list endorsement-list">
+              {windowed && topSpacer > 0 ? (
+                <div
+                  style={{ height: topSpacer }}
+                  aria-hidden="true"
+                  data-feed-window-spacer="top"
+                />
+              ) : null}
+              {visibleItems.slice(start, end).map((item, index) => (
+                <div
+                  key={rowKey(item)}
+                  ref={registerRow(rowKey(item))}
+                  data-secondary-key={rowKey(item)}
+                >
+                  {start + index > 0 ? <Divider variant="item" /> : null}
+                  <EndorsementListRow
+                    item={item}
+                    pageAccountId={accountId}
+                    mode={mode}
+                    onOpen={() => {
+                      setFocusItem(item);
+                      setFocusOpen(true);
+                    }}
+                  />
+                </div>
+              ))}
+              {windowed && bottomSpacer > 0 ? (
+                <div
+                  style={{ height: bottomSpacer }}
+                  aria-hidden="true"
+                  data-feed-window-spacer="bottom"
+                />
+              ) : null}
+              <div ref={loadMoreRef} className="endorsements-load-more" />
+              {loadingMore ? (
+                <div className="list-append-pending">
+                  <PulsingDots size="sm" label="Loading more" />
+                </div>
+              ) : loadMoreError ? (
+                <div className="endorsements-load-more-error">
+                  <p className="endorsements-loading-more">{loadMoreError}</p>
+                  <OsEmptyAction onClick={() => void loadMore()}>
+                    Retry
+                  </OsEmptyAction>
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
       )}
 

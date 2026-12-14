@@ -46,7 +46,3 @@ export function DropsHeadingActions() {
     </OsRowAction>
   );
 }
-
-export function DropsLoadingActions() {
-  return <DropsHeadingActions />;
-}

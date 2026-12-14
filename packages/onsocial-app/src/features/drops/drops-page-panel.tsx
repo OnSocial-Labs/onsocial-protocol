@@ -25,7 +25,10 @@ import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useScarceCollectionSaves } from '@/hooks/use-scarce-collection-saves';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
-import { useSearchDraft } from '@/hooks/use-search-draft';
+import {
+  SEARCH_DRAFT_DEBOUNCE_MS,
+  useSearchDraft,
+} from '@/hooks/use-search-draft';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { CATALOG_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import {
@@ -40,7 +43,6 @@ import { DropsDiscoveryRowMenu } from '@/features/drops/drops-discovery-row-menu
 import { DropsListingToolbar } from '@/features/drops/drops-listing-toolbar';
 import {
   DROPS_PAGE_SIZE,
-  dropsItemMatchesQuery,
   fetchDropsPage,
   isDropClosing,
   softFillDropFanRosters,
@@ -89,9 +91,6 @@ import {
 } from '@/lib/load-drops-page';
 import { scarceRowPartyLead } from '@/lib/scarce-row-kind';
 import { warmDropPanel } from '@/lib/thread-first-page';
-
-/** Debounce before search keystrokes hit the indexer (snappy, still typed). */
-const SEARCH_DEBOUNCE_MS = 200;
 
 /** Same lifetime as the scroll line for this tab. */
 const CATALOG_CACHE_TTL_MS = CATALOG_PLACE_MEMORY_TTL_MS;
@@ -447,14 +446,25 @@ function EmptyDropsStatus({
   sort,
   query,
   medium,
+  onClearSearch,
 }: {
   sort: DropsSort;
   query: string;
   medium: MarketMediumFilter;
+  onClearSearch?: () => void;
 }) {
   const mediumLabel = dropMediumLabel(medium);
   if (query.trim()) {
-    return <CatalogStatusLine>{emptyCopy.noMatches}</CatalogStatusLine>;
+    return (
+      <>
+        <CatalogStatusLine>{emptyCopy.noMatches}</CatalogStatusLine>
+        {onClearSearch ? (
+          <div className="standing-panel-empty-actions">
+            <OsEmptyAction onClick={onClearSearch}>Clear search</OsEmptyAction>
+          </div>
+        ) : null}
+      </>
+    );
   }
   if (mediumLabel) {
     return (
@@ -593,14 +603,11 @@ export function DropsPagePanel({
   seedQuery = EMPTY_DROPS_PAGE_QUERY,
   seedPromise = null,
   initialNowMs,
-  initialSearch = '',
 }: {
   seedQuery?: DropsPageQuery;
   seedPromise?: Promise<DropsPageData | null> | null;
   /** SSR clock — keeps relative times / Featured stable across hydrate. */
   initialNowMs?: number;
-  /** URL `q` — grouped search hands the same words here. */
-  initialSearch?: string;
 } = {}) {
   const { accountId, isConnected, connect } = useAppWallet();
   const router = useRouter();
@@ -613,6 +620,8 @@ export function DropsPagePanel({
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => initialNowMs ?? Date.now());
+  const pageQueryRef = useRef(pageQuery);
+  const pushedSearchRef = useRef(seedQuery.q.trim());
 
   useEffect(() => {
     warmDropPanel();
@@ -625,22 +634,49 @@ export function DropsPagePanel({
   }, []);
 
   useEffect(() => {
-    setPageQuery(seedQuery);
+    pageQueryRef.current = pageQuery;
+  });
+
+  const {
+    draft: query,
+    setDraft: setSearchDraft,
+    committed: debouncedQuery,
+    onFocus: onSearchFocus,
+    onBlur: onSearchBlur,
+    replace: replaceSearch,
+  } = useSearchDraft(seedQuery.q, {
+    debounceMs: SEARCH_DRAFT_DEBOUNCE_MS,
+    adoptExternal: false,
+  });
+
+  useEffect(() => {
+    const locationQ =
+      new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+    // Soft link / forward landed a new `q` we did not publish — adopt it.
+    if (
+      locationQ === seedQuery.q.trim() &&
+      locationQ !== pushedSearchRef.current
+    ) {
+      pushedSearchRef.current = locationQ;
+      replaceSearch(locationQ);
+    }
+    setPageQuery(() => {
+      // A replace we started can land behind the latest published text.
+      // Keep that text. Back applies through popstate.
+      if (seedQuery.q.trim() !== pushedSearchRef.current) {
+        return { ...seedQuery, q: pushedSearchRef.current };
+      }
+      return seedQuery;
+    });
     // Key-only: a new seedQuery object with the same URL must not wipe an
     // optimistic sort / medium hop before router.replace lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seedKey gates URL sync
-  }, [seedKey]);
-
-  const search = useSearchDraft(initialSearch, {
-    debounceMs: SEARCH_DEBOUNCE_MS,
-  });
-  const query = search.draft;
-  const debouncedQuery = search.committed;
+  }, [seedKey, replaceSearch]);
   const seedCatalogKey = dropsCatalogCacheKey({
     sort: seedQuery.sort,
     medium: seedQuery.kind,
     audioFormat: seedQuery.audioFormat,
-    search: initialSearch,
+    search: seedQuery.q,
     viewer: '',
   });
   const seededCatalog = peekFreshDropsCatalog(seedCatalogKey);
@@ -659,10 +695,12 @@ export function DropsPagePanel({
   );
   usePlaceScroll(`drops:${activeCatalogKey}`, scrollRootRef, items.length);
   const reloadGenRef = useRef(0);
+  const seedAdoptRef = useRef(seedQuery);
   const fanFillAttemptedRef = useRef<Set<string>>(new Set());
   const [allowlistById, setAllowlistById] = useState<
     Record<string, number | null>
   >({});
+  seedAdoptRef.current = seedQuery;
 
   const collectionIds = useMemo(
     () => items.map((item) => item.collectionId),
@@ -672,13 +710,43 @@ export function DropsPagePanel({
     collectionIds,
   });
 
+  useEffect(() => {
+    const onPop = () => {
+      const q =
+        new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+      pushedSearchRef.current = q;
+      replaceSearch(q);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [replaceSearch]);
+
+  useEffect(() => {
+    const q = debouncedQuery;
+    if (pageQueryRef.current.q === q) {
+      pushedSearchRef.current = q;
+      return;
+    }
+    const next = { ...pageQueryRef.current, q };
+    pushedSearchRef.current = q;
+    pageQueryRef.current = next;
+    setPageQuery(next);
+    router.replace(dropsQueryPath(next), { scroll: false });
+  }, [debouncedQuery, router]);
+
   const replacePageQuery = useCallback(
     (next: DropsPageQuery) => {
+      pushedSearchRef.current = next.q.trim();
+      pageQueryRef.current = next;
       setPageQuery(next);
       router.replace(dropsQueryPath(next), { scroll: false });
     },
     [router]
   );
+
+  const clearSearch = useCallback(() => {
+    setSearchDraft('');
+  }, [setSearchDraft]);
 
   const selectSort = useCallback(
     (next: DropsSort) => {
@@ -837,13 +905,31 @@ export function DropsPagePanel({
         setLoading(false);
         setRefreshing(true);
       } else {
-        // Cache miss: skeleton — do not show the previous tab's rows.
-        setItems([]);
-        setRefreshing(false);
-        setLoading(true);
-        setOffset(0);
-        setHasMore(false);
-        setAllowlistById({});
+        // Cache miss. Search typing shares the sort/medium lens — keep painted
+        // rows (Market keep-until-replace). Sort/medium hop clears so the
+        // previous lens never flashes under the new one.
+        const leave = dropsLeaveRef.current;
+        const leaveLens = leave.key
+          ? leave.key.split('|').slice(0, 3).join('|')
+          : '';
+        const nextLens = [nextSort, nextMedium, nextFormat ?? ''].join('|');
+        const keepPainted =
+          leave.items.length > 0 && leaveLens === nextLens;
+        // Empty miss while refining `q` — soft pending, not cold skeleton
+        // (backspace over "No matches." must not dance).
+        const softSearchMiss =
+          Boolean(nextSearch.trim()) && leaveLens === nextLens;
+        if (keepPainted || softSearchMiss) {
+          setLoading(false);
+          setRefreshing(true);
+        } else {
+          setItems([]);
+          setRefreshing(false);
+          setLoading(true);
+          setOffset(0);
+          setHasMore(false);
+          setAllowlistById({});
+        }
       }
 
       try {
@@ -853,13 +939,13 @@ export function DropsPagePanel({
           setHasMore(false);
           return;
         }
-        const nextKey = dropsSeedParamsKey({
-          sort: nextSort,
-          kind: parseDropsMediumParam(nextMedium),
-          audioFormat: nextFormat,
-        });
+        const seed = seedAdoptRef.current;
         const useSeed =
-          Boolean(seedPromise) && !nextSearch && nextKey === seedKey;
+          Boolean(seedPromise) &&
+          nextSearch.trim().toLowerCase() === seed.q.trim().toLowerCase() &&
+          nextSort === seed.sort &&
+          parseDropsMediumParam(nextMedium) === seed.kind &&
+          nextFormat === seed.audioFormat;
         const adoptPage = (
           pageItems: DropDiscoveryItem[],
           pageHasMore: boolean
@@ -915,7 +1001,7 @@ export function DropsPagePanel({
         }
       }
     },
-    [accountId, seedKey, seedPromise, writeCatalogCache]
+    [accountId, seedPromise, writeCatalogCache]
   );
 
   useEffect(() => {
@@ -1106,13 +1192,12 @@ export function DropsPagePanel({
     sort,
   ]);
 
-  const needle = query.trim().toLowerCase();
-  const searching = needle.length > 0;
-  // Live keystrokes filter the current page; debounced query drives the indexer.
-  const visibleItems =
-    !searching || needle === debouncedQuery.toLowerCase()
-      ? items
-      : items.filter((item) => dropsItemMatchesQuery(item, needle));
+  const searching = query.trim().length > 0;
+  const searchSettled =
+    !searching || query.trim().toLowerCase() === debouncedQuery.toLowerCase();
+  // Keep last settled rows until the debounced indexer query lands — no
+  // page-local filter (incomplete corpus → wrong flash).
+  const visibleItems = items;
 
   const upcomingGroups = useMemo(() => {
     if (sort !== 'upcoming') return null;
@@ -1138,7 +1223,36 @@ export function DropsPagePanel({
   const showCatalogSkeleton = !failed && loadingPresentation === 'skeleton';
   const catalogRefreshing = loadingPresentation === 'preserve';
   const showAppendPending = loadingPresentation === 'append-pending';
-  const searchSettled = !searching || needle === debouncedQuery.toLowerCase();
+  // Looking only after debounce while a fetch is in flight on an empty seat.
+  // Mid-keystroke / backspace keeps the last "No matches." — never flash
+  // looking on every draft change.
+  const showLooking =
+    searching &&
+    searchSettled &&
+    !showCatalogSkeleton &&
+    !failed &&
+    visibleItems.length === 0 &&
+    (loading || refreshing);
+  const showCatalogEmpty =
+    visibleItems.length === 0 &&
+    !showCatalogSkeleton &&
+    !failed &&
+    !showLooking &&
+    (searching
+      ? !searchSettled || (!loading && !refreshing)
+      : !loading && !refreshing);
+  const catalogErrorMessage =
+    typeof navigator !== 'undefined' && navigator.onLine === false
+      ? emptyCopy.youreOffline
+      : searching
+        ? emptyCopy.couldntSearch
+        : "Couldn't load drops.";
+  const catalogRefreshErrorMessage =
+    typeof navigator !== 'undefined' && navigator.onLine === false
+      ? emptyCopy.youreOffline
+      : searching
+        ? emptyCopy.couldntSearch
+        : "Couldn't refresh drops.";
 
   useInfiniteScrollSentinel({
     scrollRootRef,
@@ -1238,9 +1352,9 @@ export function DropsPagePanel({
       heading={
         <DropsSearchHeading
           query={query}
-          onQueryChange={search.setDraft}
-          onFocus={search.onFocus}
-          onBlur={search.onBlur}
+          onQueryChange={setSearchDraft}
+          onFocus={onSearchFocus}
+          onBlur={onSearchBlur}
         />
       }
       actions={<DropsHeadingActions />}
@@ -1274,7 +1388,7 @@ export function DropsPagePanel({
             </h2>
             {failed && errorPresentation === 'state' ? (
               <ListLoadError
-                message="Couldn’t load drops."
+                message={catalogErrorMessage}
                 retryLabel="Retry"
                 onRetry={() => setReloadKey((value) => value + 1)}
               />
@@ -1283,43 +1397,61 @@ export function DropsPagePanel({
                 rows={DROPS_CATALOG_SKELETON_ROWS}
                 variant="drops"
               />
-            ) : visibleItems.length === 0 &&
-              !loading &&
-              (!searching || needle === debouncedQuery.toLowerCase()) ? (
-              <OsPageBodyAppear>
-                <EmptyDropsStatus sort={sort} query={query} medium={medium} />
-              </OsPageBodyAppear>
             ) : (
               <>
-                {upcomingGroups ? (
-                  UPCOMING_SECTIONS.map((section) => {
-                    const rows = upcomingGroups[section.id];
-                    if (rows.length === 0) return null;
-                    return (
-                      <div key={section.id} className="drops-upcoming-group">
-                        <h3 className="market-section-title drops-upcoming-label">
-                          {section.label}
-                        </h3>
-                        <DropsWindowedList rows={rows} renderRow={renderRow} />
+                {showLooking ? (
+                  <CatalogStatusLine>
+                    {emptyCopy.lookingForMatches}
+                  </CatalogStatusLine>
+                ) : null}
+                {showCatalogEmpty ? (
+                  <OsPageBodyAppear>
+                    <EmptyDropsStatus
+                      sort={sort}
+                      query={query}
+                      medium={medium}
+                      onClearSearch={searching ? clearSearch : undefined}
+                    />
+                  </OsPageBodyAppear>
+                ) : visibleItems.length > 0 ? (
+                  <>
+                    {upcomingGroups ? (
+                      UPCOMING_SECTIONS.map((section) => {
+                        const rows = upcomingGroups[section.id];
+                        if (rows.length === 0) return null;
+                        return (
+                          <div
+                            key={section.id}
+                            className="drops-upcoming-group"
+                          >
+                            <h3 className="market-section-title drops-upcoming-label">
+                              {section.label}
+                            </h3>
+                            <DropsWindowedList
+                              rows={rows}
+                              renderRow={renderRow}
+                            />
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <DropsWindowedList
+                        rows={visibleItems}
+                        renderRow={renderRow}
+                      />
+                    )}
+                    {showAppendPending ? (
+                      <div className="list-append-pending">
+                        <PulsingDots size="sm" label="Loading more" />
                       </div>
-                    );
-                  })
-                ) : (
-                  <DropsWindowedList
-                    rows={visibleItems}
-                    renderRow={renderRow}
-                  />
-                )}
-                {showAppendPending ? (
-                  <div className="list-append-pending">
-                    <PulsingDots size="sm" label="Loading more" />
-                  </div>
+                    ) : null}
+                  </>
                 ) : null}
               </>
             )}
             {failed && errorPresentation === 'overlay' ? (
               <OsChromeListAlert
-                message="Couldn’t refresh drops."
+                message={catalogRefreshErrorMessage}
                 retryLabel="Retry"
                 onRetry={() => setReloadKey((value) => value + 1)}
               />
@@ -1340,10 +1472,12 @@ export function DropsPagePanel({
             ) : null}
           </section>
 
-          <DropsEmptyRecovery
-            copy="Looking for secondary listings?"
-            actions={[{ href: APP_MARKET_PATH, label: 'Open Market' }]}
-          />
+          {!searching ? (
+            <DropsEmptyRecovery
+              copy="Looking for secondary listings?"
+              actions={[{ href: APP_MARKET_PATH, label: 'Open Market' }]}
+            />
+          ) : null}
         </div>
       </div>
     </OsAppScreen>

@@ -297,9 +297,10 @@ export function EndorseComposeSheet({
       return;
     }
 
-    applyDraft(null, false);
-
+    // `auto`: wait for the existing vouch before painting create vs edit —
+    // avoids empty→filled flicker on the same gesture open.
     if (!isConnected || isSelf || !accountId) {
+      applyDraft(null, false);
       setLoadingExisting(false);
       return;
     }
@@ -327,9 +328,12 @@ export function EndorseComposeSheet({
             },
             true
           );
+        } else {
+          applyDraft(null, false);
         }
       } catch {
         /* Prefill is best-effort — compose still works for a fresh vouch. */
+        if (!cancelled) applyDraft(null, false);
       } finally {
         if (!cancelled) setLoadingExisting(false);
       }
@@ -668,25 +672,27 @@ export function EndorseComposeSheet({
                 </span>
               ) : null}
             </span>
-            {noteFieldVisible || note.trim() || !hasMediaAttachment ? (
-              <textarea
-                value={note}
-                maxLength={NOTE_MAX}
-                rows={3}
-                placeholder="Optional — what you’re vouching for"
-                className={`${osFieldBorderedClassName} endorse-compose-textarea`}
-                disabled={busy || isSelf || discardConfirmOpen}
-                onFocus={scrollFieldIntoView}
-                onChange={(event) => setNote(event.target.value)}
-              />
-            ) : (
-              <OsChipAction
-                disabled={busy || isSelf || discardConfirmOpen}
-                onClick={() => setNoteFieldVisible(true)}
-              >
-                Add a note
-              </OsChipAction>
-            )}
+            <div className="endorse-compose-note-seat">
+              {noteFieldVisible || note.trim() || !hasMediaAttachment ? (
+                <textarea
+                  value={note}
+                  maxLength={NOTE_MAX}
+                  rows={3}
+                  placeholder="Optional — what you’re vouching for"
+                  className={`${osFieldBorderedClassName} endorse-compose-textarea`}
+                  disabled={busy || isSelf || discardConfirmOpen}
+                  onFocus={scrollFieldIntoView}
+                  onChange={(event) => setNote(event.target.value)}
+                />
+              ) : (
+                <OsChipAction
+                  disabled={busy || isSelf || discardConfirmOpen}
+                  onClick={() => setNoteFieldVisible(true)}
+                >
+                  Add a note
+                </OsChipAction>
+              )}
+            </div>
           </div>
 
           <div className="endorse-compose-media">

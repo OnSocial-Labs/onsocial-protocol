@@ -1,16 +1,23 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Divider, OsHugSheet, useScrollLock } from '@onsocial/ui';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { EndorsementListSkeleton } from '@/components/panels/endorsement-list-row';
 import { useEndorsementSupporters } from '@/hooks/use-endorsement-supporters';
+import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
+import { useFeedWindow } from '@/features/home/use-feed-window';
 import { formatEndorsementTime } from '@/lib/endorsement-display';
+import { emptyCopy } from '@/lib/empty-copy';
+import { invalidateEndorsementSupporters } from '@/lib/endorsement-supporters-client';
 import { formatSocialCompact } from '@/lib/format-social-balance';
+import { OsEmptyAction } from '@/lib/os-empty-action';
 import { portfolioPath } from '@/lib/overlay-routes';
 import { SHEET_Z } from '@/lib/sheet-z';
+
+const SUPPORTER_ROW_ESTIMATE_PX = 72;
 
 interface EndorsementSupportersSheetProps {
   open: boolean;
@@ -34,11 +41,12 @@ export function EndorsementSupportersSheet({
   refreshKey = 0,
 }: EndorsementSupportersSheetProps) {
   const [closing, setClosing] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
   const sheetOpen = open && !closing && Boolean(endorsementId);
   useScrollLock(open || closing);
   const { supporters, error } = useEndorsementSupporters(endorsementId, {
     enabled: open && Boolean(endorsementId),
-    refreshKey,
+    refreshKey: refreshKey + retryKey,
   });
 
   const requestClose = useCallback(() => {
@@ -49,6 +57,29 @@ export function EndorsementSupportersSheet({
     setClosing(false);
     onOpenChange(false);
   }, [onOpenChange]);
+
+  const retry = useCallback(() => {
+    if (endorsementId) invalidateEndorsementSupporters(endorsementId);
+    setRetryKey((key) => key + 1);
+  }, [endorsementId]);
+
+  const errorMessage =
+    error &&
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false
+      ? emptyCopy.youreOffline
+      : error;
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const rows = supporters ?? [];
+  const keys = useMemo(() => rows.map((row) => row.accountId), [rows]);
+  const { windowed, start, end, topSpacer, bottomSpacer, registerRow } =
+    useFeedWindow({
+      keys,
+      hostRef: listRef,
+      anchorQuery: SECONDARY_ANCHOR_QUERY,
+      estimate: SUPPORTER_ROW_ESTIMATE_PX,
+    });
 
   return (
     <OsHugSheet
@@ -66,24 +97,43 @@ export function EndorsementSupportersSheet({
       bodyClassName="endorsement-supporters-sheet-body"
     >
       {supporters == null ? (
-        <EndorsementListSkeleton rows={3} />
+        <EndorsementListSkeleton rows={3} withAside />
       ) : (
         <OsPageBodyAppear>
-          {error ? (
-            <p className="endorsement-supporters-empty">{error}</p>
+          {errorMessage ? (
+            <div className="endorsement-supporters-empty-block">
+              <p className="endorsement-supporters-empty">{errorMessage}</p>
+              <div className="standing-panel-empty-actions">
+                <OsEmptyAction onClick={retry}>Retry</OsEmptyAction>
+              </div>
+            </div>
           ) : supporters.length === 0 ? (
             <p className="endorsement-supporters-empty">No supporters yet.</p>
           ) : (
-            <div className="standing-list endorsement-supporters-list">
-              {supporters.map((row, index) => {
+            <div
+              ref={listRef}
+              className="standing-list endorsement-supporters-list"
+            >
+              {windowed && topSpacer > 0 ? (
+                <div
+                  style={{ height: topSpacer }}
+                  aria-hidden="true"
+                  data-feed-window-spacer="top"
+                />
+              ) : null}
+              {rows.slice(start, end).map((row, index) => {
                 const time = formatEndorsementTime({
                   blockTimestamp: row.latestSupportAt ?? 0,
                   since: 0,
                 });
                 const amount = formatSocialCompact(row.totalAmountYocto);
                 return (
-                  <div key={row.accountId}>
-                    {index > 0 ? <Divider variant="item" /> : null}
+                  <div
+                    key={row.accountId}
+                    ref={registerRow(row.accountId)}
+                    data-secondary-key={row.accountId}
+                  >
+                    {start + index > 0 ? <Divider variant="item" /> : null}
                     <div className="standing-row endorsement-supporter-row">
                       <Link
                         href={portfolioPath(row.accountId)}
@@ -108,6 +158,13 @@ export function EndorsementSupportersSheet({
                   </div>
                 );
               })}
+              {windowed && bottomSpacer > 0 ? (
+                <div
+                  style={{ height: bottomSpacer }}
+                  aria-hidden="true"
+                  data-feed-window-spacer="bottom"
+                />
+              ) : null}
             </div>
           )}
         </OsPageBodyAppear>

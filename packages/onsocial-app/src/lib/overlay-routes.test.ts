@@ -729,7 +729,7 @@ describe('shouldOpenPortfolioGlassOverlay', () => {
 });
 
 describe('resolveOverlayPanelChrome', () => {
-  it('expects toolbar chrome for standing, network, and discover', () => {
+  it('expects toolbar chrome for standing, network, discover, and endorsements', () => {
     expect(resolveOverlayPanelChrome('standing:incoming')).toEqual({
       ariaTitle: 'Standing',
       expectsToolbar: true,
@@ -740,6 +740,10 @@ describe('resolveOverlayPanelChrome', () => {
     });
     expect(resolveOverlayPanelChrome('discover')).toEqual({
       ariaTitle: 'Discover',
+      expectsToolbar: true,
+    });
+    expect(resolveOverlayPanelChrome('endorsements')).toEqual({
+      ariaTitle: 'Endorsements',
       expectsToolbar: true,
     });
   });
@@ -756,11 +760,6 @@ describe('resolveOverlayPanelChrome', () => {
       expectsToolbar: false,
     });
     expect(resolveOverlayPanelChrome('writing:42')).toBeNull();
-    expect(resolveOverlayPanelChrome('endorsements')).toEqual({
-      ariaTitle: 'Endorsements',
-      title: 'Endorsements',
-      expectsToolbar: false,
-    });
     expect(resolveOverlayPanelChrome('reputation')).toBeNull();
     expect(resolveOverlayPanelChrome('collectibles')).toEqual({
       ariaTitle: 'Collectibles',

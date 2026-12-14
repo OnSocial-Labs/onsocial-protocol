@@ -11,6 +11,7 @@ import {
   gotoApp,
   openMarketFilter,
   pickMediumAndWaitUrl,
+  searchField,
   tab,
 } from './helpers';
 
@@ -101,6 +102,35 @@ test.describe('drops discovery', () => {
 
     await expectDropsChrome(page);
     await expectTabSelected(page, 'Drop sort', 'On sale');
+  });
+
+  test('search writes q and sort keeps it', async ({ page }) => {
+    await gotoApp(page, '/drops');
+    await expectDropsChrome(page);
+
+    const field = searchField(page, 'Search drops');
+    await field.click();
+    await field.fill('forest');
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('q'))
+      .toBe('forest');
+
+    await clickDropsSortAndWaitUrl(page, 'Upcoming', 'upcoming');
+    expect(new URL(page.url()).searchParams.get('q')).toBe('forest');
+    await expect(field).toHaveValue('forest');
+
+    await field.fill('');
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('q'))
+      .toBeNull();
+  });
+
+  test('deep-link q paints the search field', async ({ page }) => {
+    await gotoApp(page, '/drops?kind=writing&q=harbor');
+    await expectDropsChrome(page);
+    await expect(searchField(page, 'Search drops')).toHaveValue('harbor');
+    expect(new URL(page.url()).searchParams.get('q')).toBe('harbor');
+    expect(new URL(page.url()).searchParams.get('kind')).toBe('writing');
   });
 
   test('row opens the drop place — thumb is not a listen/read hit', async ({

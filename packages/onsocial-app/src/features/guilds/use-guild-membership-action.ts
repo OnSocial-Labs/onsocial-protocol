@@ -18,7 +18,12 @@ import {
   setGuildMembershipActionPending,
   useGuildMembershipActionPending,
 } from '@/lib/guild-membership-action-pending';
+import {
+  removeLauncherGuildMine,
+  upsertLauncherGuildMine,
+} from '@/lib/launcher-guilds-mine';
 import { writeGuildMembershipCache } from '@/lib/guild-membership-cache';
+import { readGuildShellCache } from '@/lib/guild-shell-cache';
 import {
   txToastConfirming,
   txToastError,
@@ -181,6 +186,26 @@ export function useGuildMembershipAction({
               memberDriven: current.memberDriven,
             })
           );
+          if (outcome === 'joined') {
+            const shell = readGuildShellCache(groupId);
+            upsertLauncherGuildMine({
+              accountId,
+              card: {
+                groupId,
+                name: shell?.name ?? groupId,
+                description: shell?.description ?? null,
+                bannerUrl: shell?.bannerUrl ?? null,
+                badgeUrl: shell?.badgeUrl ?? null,
+                accessGated: shell?.accessGated ?? current.accessGated,
+                memberDriven: shell?.memberDriven ?? current.memberDriven,
+                memberCount: null,
+                topics: shell?.topics ?? [],
+                role: 'Member',
+              },
+            });
+          } else if (outcome === 'left') {
+            removeLauncherGuildMine({ accountId, groupId });
+          }
         }
         await onConfirmed(outcome);
       }

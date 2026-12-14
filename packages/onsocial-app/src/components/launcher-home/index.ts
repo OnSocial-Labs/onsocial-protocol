@@ -5,8 +5,16 @@ export {
 } from '@/components/launcher-home/launcher-mine-card';
 export {
   LAUNCHER_PEEK_DISPLAY_LIMIT,
-  launcherPeekOverflowLabel,
+  launcherMineEmptyLoggedOut,
+  launcherMineEmptyNone,
+  launcherPeekHasOverflow,
+  launcherPeekSeeAllLabel,
 } from '@/components/launcher-home/launcher-home-copy';
+export type {
+  LauncherMinePlace,
+  LauncherPeekSeeAllDestination,
+} from '@/components/launcher-home/launcher-home-copy';
+export { LauncherPeekSeeAll } from '@/components/launcher-home/launcher-peek-see-all';
 export {
   LauncherPeekList,
   LauncherPeekRow,

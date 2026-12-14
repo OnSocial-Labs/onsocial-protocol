@@ -96,16 +96,27 @@ describe('launcher mine session wiring', () => {
       join(libDir, '../features/protocol/daos-index-panel.tsx'),
       'utf8'
     );
-    expect(guildsSrc).toContain("readLauncherMineSession('guilds'");
+    expect(guildsSrc).toContain('readMergedLauncherGuildMine');
+    expect(guildsSrc).toContain('mergeLauncherGuildMine');
     expect(guildsSrc).toContain('writeLauncherMineSession');
     expect(guildsSrc).not.toContain('sessionStorage.setItem');
-    expect(hubsSrc).toContain("readLauncherMineSession('hubs'");
+    expect(hubsSrc).toContain('readMergedLauncherHubMine');
+    expect(hubsSrc).toContain('mergeLauncherHubMine');
     expect(hubsSrc).toContain('writeLauncherMineSession');
+    expect(hubsSrc).toContain('useListScrollRestore');
+    expect(hubsSrc).toContain('initialAccountId');
     expect(hubsSrc).not.toContain('sessionStorage.setItem');
-    expect(daosSrc).toContain(
-      "readLauncherMineSession<MyDaoMembership>('daos'"
-    );
+    expect(daosSrc).toContain('seedMyDaos');
     expect(daosSrc).toContain('writeLauncherMineSession');
+    expect(daosSrc).toContain('useListScrollRestore');
+    expect(daosSrc).toContain('initialAccountId');
+    expect(daosSrc).toContain('showLatest');
+    expect(daosSrc).toContain('Couldn’t refresh your DAOs.');
     expect(daosSrc).not.toContain('sessionStorage.setItem');
+    const daosPageSrc = readFileSync(
+      join(libDir, '../app/(app)/daos/page.tsx'),
+      'utf8'
+    );
+    expect(daosPageSrc).toContain('walletAccountHintFromCookie');
   });
 });

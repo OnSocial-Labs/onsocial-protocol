@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   CalendarFillIcon,
   ChevronDownIcon,
@@ -25,7 +26,10 @@ import {
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsAppChromeNavSearch } from '@/components/app/os-app-chrome-nav-search';
-import { useSearchDraft } from '@/hooks/use-search-draft';
+import {
+  SEARCH_DRAFT_DEBOUNCE_MS,
+  useSearchDraft,
+} from '@/hooks/use-search-draft';
 import { OsChipRail } from '@/components/os/os-chip-rail';
 import { ActionDrawer } from '@/components/ui/action-drawer';
 import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
@@ -89,7 +93,11 @@ import {
   APP_EVENTS_NEW_PATH,
   APP_HOME_PATH,
   collectionPath,
+  eventsPath,
 } from '@/lib/app-routes';
+import { CatalogStatusLine } from '@/lib/catalog-status-line';
+import { emptyCopy } from '@/lib/empty-copy';
+import { OsEmptyAction } from '@/lib/os-empty-action';
 import { DROPS_INDEX_PAGE_CLASS } from '@/lib/os-chrome-page';
 import { OsRowAction } from '@/lib/os-row-action';
 
@@ -330,6 +338,7 @@ export function EventsPagePanel({
   useEffect(() => {
     warmDropPanel();
   }, []);
+  const router = useRouter();
   const { accountId, isConnected } = useAppWallet();
   const { viewerSaved, isSavePending, toggleSave } = useScarceCollectionSaves(
     {}
@@ -339,13 +348,23 @@ export function EventsPagePanel({
   const [items, setItems] = useState<DropDiscoveryItem[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [nowMs, setNowMs] = useState(initialNowMs);
-  const search = useSearchDraft(initialQuery);
-  const query = search.draft;
-  const debouncedQuery = search.committed;
+  const pushedSearchRef = useRef(initialQuery.trim());
+  const {
+    draft: query,
+    setDraft: setSearchDraft,
+    committed: debouncedQuery,
+    onFocus: onSearchFocus,
+    onBlur: onSearchBlur,
+    replace: replaceSearch,
+  } = useSearchDraft(initialQuery, {
+    debounceMs: SEARCH_DRAFT_DEBOUNCE_MS,
+    adoptExternal: false,
+  });
   const [scope, setScope] = useState<'all' | 'mine'>('all');
   const [styleId, setStyleId] = useState<string | null>(null);
   const [placeId, setPlaceId] = useState<string | null>(null);
@@ -368,6 +387,13 @@ export function EventsPagePanel({
   const reloadGenRef = useRef(0);
   const loadingMoreRef = useRef(false);
   const holdingsGenRef = useRef(0);
+  const hasCatalogPaintedRef = useRef(false);
+  const leaveRef = useRef({
+    lens: 'all||',
+    items: [] as DropDiscoveryItem[],
+    seen: [] as DropDiscoveryItem[],
+    hasMore: false,
+  });
 
   const mineAccount = scope === 'mine' && accountId ? accountId : null;
   if (heldFor !== mineAccount) {
@@ -399,12 +425,52 @@ export function EventsPagePanel({
   );
   const narrowed = eventScanActive(scan);
   const listFiltered = Boolean(debouncedQuery || styleId || placeId);
+  // Items only — lens stays the last committed All/Mine+filter seat so
+  // load() can tell search refine (soft) from scope/filter hop (cold).
+  leaveRef.current = {
+    ...leaveRef.current,
+    items,
+    seen,
+    hasMore,
+  };
+
+  useEffect(() => {
+    const q = debouncedQuery;
+    if (pushedSearchRef.current === q) return;
+    pushedSearchRef.current = q;
+    router.replace(eventsPath({ q: q || null }), { scroll: false });
+  }, [debouncedQuery, router]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const q =
+        new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+      pushedSearchRef.current = q;
+      replaceSearch(q);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [replaceSearch]);
+
+  useEffect(() => {
+    const locationQ =
+      new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+    if (
+      locationQ === initialQuery.trim() &&
+      locationQ !== pushedSearchRef.current
+    ) {
+      pushedSearchRef.current = locationQ;
+      replaceSearch(locationQ);
+    }
+  }, [initialQuery, replaceSearch]);
 
   const fetchTicketPage = useCallback(
     (offset: number) =>
       fetchDropsPage({
         sort: 'new',
         mediumKind: 'ticket',
+        // Keep client scan for place/style-in-query; indexer search would
+        // drop those rows. Text still narrows via eventMatchesScan.
         limit: PAGE_SIZE,
         offset,
       }),
@@ -414,24 +480,48 @@ export function EventsPagePanel({
   const load = useCallback(
     async (offset: number, replace: boolean) => {
       const gen = replace ? ++reloadGenRef.current : reloadGenRef.current;
+      const nextLens = `${scope}|${styleId ?? ''}|${placeId ?? ''}`;
+      const leave = leaveRef.current;
+      // Same All/Mine + style/place lens: soft refresh (search refine included).
+      // First paint / lens hop: cold skeleton.
+      const softReplace =
+        replace && leave.lens === nextLens && hasCatalogPaintedRef.current;
+      if (replace) {
+        leaveRef.current = { ...leaveRef.current, lens: nextLens };
+      }
       if (!holdingsReady) {
         if (replace && gen === reloadGenRef.current) {
-          setItems([]);
-          setSeen([]);
-          setNextOffset(0);
-          setHasMore(false);
           setFailed(false);
           setLoadMoreFailed(false);
-          setLoading(true);
+          if (softReplace) {
+            setRefreshing(true);
+            setLoading(false);
+          } else {
+            hasCatalogPaintedRef.current = false;
+            setItems([]);
+            setSeen([]);
+            setNextOffset(0);
+            setHasMore(false);
+            setRefreshing(false);
+            setLoading(true);
+          }
         }
         return;
       }
       if (replace) {
         setFailed(false);
         setLoadMoreFailed(false);
-        setItems([]);
-        setHasMore(false);
-        setLoading(true);
+        if (softReplace) {
+          setRefreshing(true);
+          setLoading(false);
+        } else {
+          hasCatalogPaintedRef.current = false;
+          setItems([]);
+          setSeen([]);
+          setHasMore(false);
+          setRefreshing(false);
+          setLoading(true);
+        }
       } else {
         setLoadMoreFailed(false);
         setLoading(true);
@@ -443,6 +533,7 @@ export function EventsPagePanel({
         setNextOffset(0);
         setHasMore(false);
         setLoading(false);
+        setRefreshing(false);
         return;
       }
       try {
@@ -472,15 +563,28 @@ export function EventsPagePanel({
           setHasMore(result.hasMore);
         }
         setNowMs(Date.now());
+        hasCatalogPaintedRef.current = true;
       } catch {
         if (gen !== reloadGenRef.current) return;
         if (replace) setFailed(true);
         else setLoadMoreFailed(true);
       } finally {
-        if (gen === reloadGenRef.current) setLoading(false);
+        if (gen === reloadGenRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [accountId, fetchTicketPage, holdingsReady, narrowed, scan, scope]
+    [
+      accountId,
+      fetchTicketPage,
+      holdingsReady,
+      narrowed,
+      placeId,
+      scan,
+      scope,
+      styleId,
+    ]
   );
 
   useEffect(() => {
@@ -586,11 +690,41 @@ export function EventsPagePanel({
   ]
     .filter(Boolean)
     .join(' · ');
-  const empty = !loading && !failed && items.length === 0;
+  const searching = query.trim().length > 0;
+  const searchDraftSettled =
+    !searching || query.trim() === debouncedQuery;
   const needsConnect = scope === 'mine' && !isConnected;
   const catalogPending =
-    hasMore && items.length === 0 && !failed && !needsConnect;
+    hasMore && items.length === 0 && !failed && !needsConnect && !refreshing;
   const showAppendPending = loading && items.length > 0 && !failed;
+  // Looking only after debounce while fetch is in flight on an empty seat.
+  const showLooking =
+    searching &&
+    searchDraftSettled &&
+    !failed &&
+    items.length === 0 &&
+    (loading || refreshing);
+  const showCatalogEmpty =
+    !failed &&
+    !needsConnect &&
+    items.length === 0 &&
+    !showLooking &&
+    (searching
+      ? !searchDraftSettled || (!loading && !refreshing)
+      : !loading && !refreshing);
+  const clearSearch = useCallback(() => {
+    setSearchDraft('');
+  }, [setSearchDraft]);
+  const clearFilters = useCallback(() => {
+    setStyleId(null);
+    setPlaceId(null);
+  }, []);
+  const catalogErrorMessage =
+    typeof navigator !== 'undefined' && navigator.onLine === false
+      ? emptyCopy.youreOffline
+      : searching
+        ? emptyCopy.couldntSearch
+        : "Couldn't load events.";
 
   useEffect(() => {
     if (!catalogPending || loading || loadMoreFailed || failed) return;
@@ -626,9 +760,9 @@ export function EventsPagePanel({
       heading={
         <OsAppChromeNavSearch
           value={query}
-          onValueChange={search.setDraft}
-          onFocus={search.onFocus}
-          onBlur={search.onBlur}
+          onValueChange={setSearchDraft}
+          onFocus={onSearchFocus}
+          onBlur={onSearchBlur}
           placeholder="Search events"
           clearAriaLabel="Clear search"
           ariaLabel="Search events"
@@ -706,75 +840,106 @@ export function EventsPagePanel({
           ) : null}
           {failed ? (
             <ListLoadError
-              message="Couldn’t load events."
+              message={catalogErrorMessage}
               retryLabel="Retry"
               onRetry={() => setReloadKey((value) => value + 1)}
             />
-          ) : (loading && items.length === 0) || catalogPending ? (
+          ) : (loading && items.length === 0 && !refreshing) ||
+            catalogPending ? (
             <MarketListSkeleton rows={6} variant="drops" />
-          ) : needsConnect || empty ? (
+          ) : needsConnect || showLooking || showCatalogEmpty ? (
             <OsPageBodyAppear>
               {needsConnect ? (
                 <p className="market-section-title">
                   Connect to see your events.
                 </p>
-              ) : empty && listFiltered ? (
-                <p className="market-section-title">No events match.</p>
-              ) : (
+              ) : showLooking ? (
+                <CatalogStatusLine>
+                  {emptyCopy.lookingForMatches}
+                </CatalogStatusLine>
+              ) : showCatalogEmpty && listFiltered ? (
+                <>
+                  <CatalogStatusLine>
+                    {searching
+                      ? emptyCopy.noMatches
+                      : emptyCopy.noMatchesForFilters}
+                  </CatalogStatusLine>
+                  <div className="standing-panel-empty-actions">
+                    {searching ? (
+                      <OsEmptyAction onClick={clearSearch}>
+                        Clear search
+                      </OsEmptyAction>
+                    ) : null}
+                    {styleId || placeId ? (
+                      <OsEmptyAction onClick={clearFilters}>
+                        Clear filter
+                      </OsEmptyAction>
+                    ) : null}
+                  </div>
+                </>
+              ) : showCatalogEmpty ? (
                 <p className="market-section-title">
                   No events yet.{' '}
                   <Link href={APP_EVENTS_NEW_PATH} scroll={false}>
                     New event
                   </Link>
                 </p>
-              )}
+              ) : null}
             </OsPageBodyAppear>
           ) : (
-            EVENT_WINDOW_ORDER.map((window) => {
-              const rows = grouped[window];
-              if (rows.length === 0) return null;
-              return (
-                <section
-                  key={window}
-                  className="market-section"
-                  aria-labelledby={`events-${window}`}
-                >
-                  <h2 id={`events-${window}`} className="market-section-title">
-                    {eventWindowLabel(window)}
-                  </h2>
-                  <EventsWindowedList
-                    rows={rows}
-                    renderRow={(item) => {
-                      const kind = eventRowGuestKind(item, window, nowMs);
-                      return (
-                        <EventRow
-                          item={item}
-                          nowMs={nowMs}
-                          window={window}
-                          guestCount={resolveEventGuestCount(kind, {
-                            mintedCount: item.mintedCount,
-                            roster: eventGuestRoster(
-                              kind,
-                              item.collectionId,
-                              guestRosters
-                            ),
-                          })}
-                          onGuests={openGuests}
-                          saved={viewerSaved(item.collectionId)}
-                          savePending={isSavePending(item.collectionId)}
-                          onToggleSave={() => {
-                            void toggleSave(item.collectionId);
-                          }}
-                          onOwnerManaged={(change) =>
-                            onOwnerManaged(item.collectionId, change)
-                          }
-                        />
-                      );
-                    }}
-                  />
-                </section>
-              );
-            })
+            <>
+              {EVENT_WINDOW_ORDER.map((window) => {
+                const rows = grouped[window];
+                if (rows.length === 0) return null;
+                return (
+                  <section
+                    key={window}
+                    className={`market-section${
+                      refreshing ? ' drops-catalog--refreshing' : ''
+                    }`}
+                    aria-labelledby={`events-${window}`}
+                    aria-busy={refreshing || undefined}
+                  >
+                    <h2
+                      id={`events-${window}`}
+                      className="market-section-title"
+                    >
+                      {eventWindowLabel(window)}
+                    </h2>
+                    <EventsWindowedList
+                      rows={rows}
+                      renderRow={(item) => {
+                        const kind = eventRowGuestKind(item, window, nowMs);
+                        return (
+                          <EventRow
+                            item={item}
+                            nowMs={nowMs}
+                            window={window}
+                            guestCount={resolveEventGuestCount(kind, {
+                              mintedCount: item.mintedCount,
+                              roster: eventGuestRoster(
+                                kind,
+                                item.collectionId,
+                                guestRosters
+                              ),
+                            })}
+                            onGuests={openGuests}
+                            saved={viewerSaved(item.collectionId)}
+                            savePending={isSavePending(item.collectionId)}
+                            onToggleSave={() => {
+                              void toggleSave(item.collectionId);
+                            }}
+                            onOwnerManaged={(change) =>
+                              onOwnerManaged(item.collectionId, change)
+                            }
+                          />
+                        );
+                      }}
+                    />
+                  </section>
+                );
+              })}
+            </>
           )}
           {showAppendPending ? (
             <div className="list-append-pending">

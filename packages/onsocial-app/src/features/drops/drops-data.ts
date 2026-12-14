@@ -109,18 +109,6 @@ function itemMatchesAudioFormat(
   return item.view?.audioFormat === audioFormat;
 }
 
-export function dropsItemMatchesQuery(
-  item: Pick<DropDiscoveryItem, 'title' | 'creatorId'>,
-  needle: string
-): boolean {
-  const q = needle.trim().toLowerCase();
-  if (!q) return true;
-  return (
-    item.title.toLowerCase().includes(q) ||
-    item.creatorId.toLowerCase().includes(q)
-  );
-}
-
 function rowMatchesSearch(
   row: ScarcesCollectionCurrentRow,
   search: string | null

@@ -121,6 +121,25 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     ],
   },
   {
+    id: 'endorsements',
+    route: '/[accountId]/endorsements',
+    family: 'glass-list',
+    cold: 'EndorsementListSkeleton / EndorsementsPanelSeat',
+    refreshing: 'Keep visible rows and apply is-refreshing',
+    appending:
+      'Footer PulsingDots (silent edge); cold skeletons only',
+    empty: 'standing-panel-empty-state + OsPageBodyAppear',
+    error: 'ListLoadError; OsChromeListAlert with painted rows',
+    routeFallback: 'shell-skeleton',
+    implementationFiles: [
+      'components/panels/endorsements-panel.tsx',
+      'components/panels/endorsements-sheet-opening.tsx',
+      'components/panels/endorsement-list-row.tsx',
+      'components/overlay/endorsements-overlay-frame.tsx',
+      'app/[accountId]/@overlay/(.)endorsements/page.tsx',
+    ],
+  },
+  {
     id: 'collectibles',
     route: '/collectibles',
     family: 'glass-list',

@@ -106,7 +106,14 @@ export function EndorsementListRow({
   );
 }
 
-export function EndorsementListSkeleton({ rows = 4 }: { rows?: number }) {
+export function EndorsementListSkeleton({
+  rows = 4,
+  withAside = false,
+}: {
+  rows?: number;
+  /** Match supporter rows that paint amount + time on the right. */
+  withAside?: boolean;
+}) {
   return (
     <div className="standing-list endorsement-list" aria-hidden>
       {Array.from({ length: rows }, (_, index) => (
@@ -119,8 +126,14 @@ export function EndorsementListSkeleton({ rows = 4 }: { rows?: number }) {
             <span className="standing-row-copy">
               <span className="standing-row-shimmer standing-row-shimmer-line endorsement-row-shimmer-name" />
               <span className="standing-row-shimmer standing-row-shimmer-line endorsement-row-shimmer-note" />
+              <span className="standing-row-shimmer standing-row-shimmer-line endorsement-row-shimmer-meta" />
             </span>
           </div>
+          {withAside ? (
+            <div className="standing-row-aside">
+              <span className="standing-row-shimmer standing-row-shimmer-line endorsement-row-shimmer-aside" />
+            </div>
+          ) : null}
         </div>
       ))}
     </div>
