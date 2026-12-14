@@ -57,6 +57,31 @@ describe('discover loading contract', () => {
     expect(page).not.toContain('fallback={null}');
   });
 
+  it('Moving: painted seed is not replaced on mount; cold fail is retryable', () => {
+    const source = readFileSync(
+      join(discoverSrc, 'discover-trending-panel.tsx'),
+      'utf8'
+    );
+    const peeks = readFileSync(
+      join(discoverSrc, 'discover-moving-peeks.tsx'),
+      'utf8'
+    );
+    const panel = readFileSync(
+      join(discoverSrc, 'discover-panel-content.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('Painted SSR seed is the first board');
+    expect(source).toContain('ListLoadError');
+    expect(source).toContain("Couldn't load what's moving.");
+    expect(source).toContain('standingReady');
+    expect(source).toContain('active?: boolean');
+    expect(source).toContain('MOVING_SECTION_LIMIT');
+    expect(source).not.toContain('emptyMovingBoard()');
+    expect(panel).toContain("active={tab === 'trending'}");
+    expect(peeks).toContain('variant="face"');
+    expect(peeks).toContain('MOVING_SECTION_LIMIT');
+  });
+
   it('appends hubs/guilds/DAOs with footer dots, not mid-list skeletons', () => {
     for (const file of [
       'discover-hubs-panel.tsx',

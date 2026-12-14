@@ -11,6 +11,7 @@ import {
 } from '@/features/discover/discover-moving-peeks';
 import { useDiscoverPanel } from '@/features/discover/discover-panel-context';
 import type { DiscoverTab } from '@/features/discover/discover-tabs';
+import { ListLoadError } from '@/components/panels/list-load-error';
 import { homeHashtagPath } from '@/features/home/home-hashtag-search';
 import { homePlacePath, placeLabel } from '@/lib/post-place';
 import {
@@ -20,7 +21,6 @@ import {
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { emptyCopy } from '@/lib/empty-copy';
 import {
-  emptyMovingBoard,
   loadMovingBoard,
   movingBoardFromSeed,
   type MovingBoard,
@@ -42,6 +42,7 @@ import {
   excludeMovingHubsAlreadySold,
   isMovingLandingPainted,
   mergeMovingMentions,
+  MOVING_SECTION_LIMIT,
   movingPostedCountLabel,
   preferStandingPosters,
 } from '@/lib/discover-moving';
@@ -57,36 +58,42 @@ import {
   subscribeGlobalViewerStandingLedger,
 } from '@/lib/viewer-standing-global';
 
-const SECTION_LIMIT = 6;
-
 /**
  * Default Discover landing: what's moving — heat, talk, last sale, mention, people.
  * Lifetime Topics and Tickers live on those tabs. Drop ranks live on Drops.
  * This page is a peek.
- * See all stays in Discover (Profiles, Hubs). No door to Home, Market, or Protocol.
- * First paint is one board — skeletons until every strip is ready.
- * While the tab stays open the board replaces as one room, clocks tick,
- * and Active shows last-window scale. People you stand with who just
- * posted rise first. No lifetime counts.
+ * See all stays in Discover (Profiles, Hubs). Row hrefs may leave for a thread,
+ * portfolio, hub app, Home mention, or DAO proposal.
+ * Painted SSR seed is the first board — no mount refetch replace. Soft poll
+ * refreshes while Moving is the visible tab. Active locks after standing settles.
  */
 export function DiscoverTrendingPanel({
   onOpenTab,
   initial = null,
+  active = true,
 }: {
   onOpenTab: (tab: DiscoverTab) => void;
   initial?: DiscoverTrendingSeed | null;
+  /** False while Discover shows another tab (panel stays mounted `hidden`). */
+  active?: boolean;
 }) {
   const { query, viewerAccountId } = useDiscoverPanel();
   const paintedSeed = isMovingLandingPainted(initial);
   const [board, setBoard] = useState<MovingBoard | null>(() =>
     paintedSeed ? movingBoardFromSeed(initial) : null
   );
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [standingIds, setStandingIds] = useState<string[]>([]);
+  const [standingReady, setStandingReady] = useState(() => !viewerAccountId);
   const [standingLedgerVersion, setStandingLedgerVersion] = useState(
     getGlobalViewerStandingLedgerVersion
   );
   const [clockTick, setClockTick] = useState(0);
   const inFlightRef = useRef(false);
+  const boardRef = useRef(board);
+  boardRef.current = board;
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   useEffect(() => {
     return subscribeGlobalViewerStandingLedger(() => {
@@ -95,60 +102,99 @@ export function DiscoverTrendingPanel({
   }, []);
 
   useEffect(() => {
+    if (!viewerAccountId) setStandingReady(true);
+    else setStandingReady(false);
+  }, [viewerAccountId]);
+
+  useEffect(() => {
+    if (!active) return;
     const tick = () => setClockTick((value) => value + 1);
     const id = window.setInterval(tick, MOVING_CLOCK_TICK_MS);
     return () => window.clearInterval(id);
-  }, []);
+  }, [active]);
 
+  // Cold open / standing warm. Painted SSR seed is not replaced here.
   useEffect(() => {
     let cancelled = false;
     const os = createReadOnlyOnSocialClient();
     const viewer = viewerAccountId?.trim() || '';
 
-    const loadStanding = async () => {
-      if (!viewer) return [] as string[];
+    const run = async () => {
+      if (cancelled || inFlightRef.current) return;
+      inFlightRef.current = true;
       try {
-        return await os.query.standings.outgoing(viewer, { limit: 48 });
+        const standingPromise = viewer
+          ? os.query.standings.outgoing(viewer, { limit: 48 }).catch(() => [])
+          : Promise.resolve([] as string[]);
+        if (!paintedSeed) {
+          const [next, standing] = await Promise.all([
+            loadMovingBoard(os),
+            standingPromise,
+          ]);
+          if (cancelled) return;
+          setBoard(next);
+          setLoadError(null);
+          setStandingIds(standing);
+          setStandingReady(true);
+          return;
+        }
+        const standing = await standingPromise;
+        if (cancelled) return;
+        setStandingIds(standing);
+        setStandingReady(true);
       } catch {
-        return [] as string[];
+        if (cancelled) return;
+        if (!paintedSeed && boardRef.current == null) {
+          setLoadError("Couldn't load what's moving.");
+          setBoard(null);
+        }
+        setStandingReady(true);
+      } finally {
+        inFlightRef.current = false;
       }
     };
 
-    const refresh = async (soft: boolean, withStanding: boolean) => {
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [paintedSeed, viewerAccountId]);
+
+  // Soft poll + visibility while Moving is the visible Discover tab.
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    const os = createReadOnlyOnSocialClient();
+
+    const softReplace = async () => {
       if (
         cancelled ||
         !canRefreshMovingBoard({
-          hidden:
-            typeof document !== 'undefined' &&
-            document.visibilityState === 'hidden',
+          hidden: document.visibilityState === 'hidden',
           inFlight: inFlightRef.current,
+          active: activeRef.current,
         })
       ) {
         return;
       }
       inFlightRef.current = true;
       try {
-        const [next, standing] = await Promise.all([
-          loadMovingBoard(os),
-          withStanding ? loadStanding() : Promise.resolve(null),
-        ]);
+        const next = await loadMovingBoard(os);
         if (cancelled) return;
         setBoard(next);
-        if (standing) setStandingIds(standing);
+        setLoadError(null);
       } catch {
-        if (cancelled || soft) return;
-        setBoard(emptyMovingBoard());
+        /* Soft poll keeps the painted board. */
       } finally {
         inFlightRef.current = false;
       }
     };
 
-    void refresh(paintedSeed, true);
     const intervalId = window.setInterval(() => {
-      void refresh(true, false);
+      void softReplace();
     }, MOVING_BOARD_POLL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') void refresh(true, false);
+      if (document.visibilityState === 'visible') void softReplace();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -156,7 +202,7 @@ export function DiscoverTrendingPanel({
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [paintedSeed, viewerAccountId]);
+  }, [active]);
 
   const filterNeedle = discoverTrendingFilterQuery(query);
   const visibleTickers = useMemo(
@@ -189,10 +235,11 @@ export function DiscoverTrendingPanel({
     for (const [id, entry] of getGlobalViewerStandingLedger()) {
       if (entry.standing && id.trim()) ids.push(id.trim());
     }
-    return standingLedgerVersion >= 0 ? ids : ids;
+    void standingLedgerVersion;
+    return ids;
   }, [standingLedgerVersion]);
-  // Lock Active order after first paint for this filter — standing soft-fill
-  // must not reshuffle the row. A new query needle starts a fresh lock.
+  // Lock Active order after standing settles — standing soft-fill must not
+  // reshuffle the row. A new query needle starts a fresh lock.
   const lockedActiveIdsRef = useRef<string[] | null>(null);
   const lockedActiveQueryRef = useRef<string | null>(null);
   const visibleProfiles = useMemo(() => {
@@ -200,11 +247,14 @@ export function DiscoverTrendingPanel({
     const ranked = preferStandingPosters(
       filterMovingActive(board.profiles, query),
       [...standingIds, ...standingFromLedger],
-      SECTION_LIMIT
+      MOVING_SECTION_LIMIT
     );
     if (lockedActiveQueryRef.current !== query) {
       lockedActiveQueryRef.current = query;
       lockedActiveIdsRef.current = null;
+    }
+    if (!standingReady) {
+      return ranked;
     }
     if (lockedActiveIdsRef.current == null) {
       lockedActiveIdsRef.current = ranked.map((row) => row.accountId);
@@ -222,12 +272,12 @@ export function DiscoverTrendingPanel({
     for (const row of ranked) {
       if (byId.has(row.accountId)) locked.push(row);
     }
-    return locked.slice(0, SECTION_LIMIT);
-  }, [board, query, standingFromLedger, standingIds]);
-  const mentionNow = useMemo(
-    () => new Date(clockTick >= 0 ? Date.now() : Date.now()),
-    [clockTick]
-  );
+    return locked.slice(0, MOVING_SECTION_LIMIT);
+  }, [board, query, standingFromLedger, standingIds, standingReady]);
+  const mentionNow = useMemo(() => {
+    void clockTick;
+    return new Date();
+  }, [clockTick]);
   const postedMeta =
     board == null
       ? null
@@ -237,7 +287,7 @@ export function DiscoverTrendingPanel({
     return excludeMovingHubsAlreadySold(
       filterTrendingHubs(board.hubs, query),
       visibleJustSold ?? []
-    ).slice(0, SECTION_LIMIT);
+    ).slice(0, MOVING_SECTION_LIMIT);
   }, [board, query, visibleJustSold]);
   const visibleMentions = useMemo(() => {
     if (
@@ -290,6 +340,7 @@ export function DiscoverTrendingPanel({
   const allSettled = board != null;
   const empty =
     allSettled &&
+    !loadError &&
     (visibleMentions?.length ?? 0) === 0 &&
     (visibleProfiles?.length ?? 0) === 0 &&
     (visibleHubs?.length ?? 0) === 0 &&
@@ -297,7 +348,26 @@ export function DiscoverTrendingPanel({
     (visibleTalkedAbout?.length ?? 0) === 0 &&
     (visibleJustSold?.length ?? 0) === 0 &&
     (visibleProposals?.length ?? 0) === 0;
-  const anyLoading = board == null;
+  const anyLoading = board == null && !loadError;
+
+  const retryLoad = () => {
+    setLoadError(null);
+    setBoard(null);
+    void (async () => {
+      const os = createReadOnlyOnSocialClient();
+      inFlightRef.current = true;
+      try {
+        const next = await loadMovingBoard(os);
+        setBoard(next);
+        setLoadError(null);
+      } catch {
+        setLoadError("Couldn't load what's moving.");
+        setBoard(null);
+      } finally {
+        inFlightRef.current = false;
+      }
+    })();
+  };
 
   return (
     <div
@@ -311,6 +381,10 @@ export function DiscoverTrendingPanel({
         <p className="sr-only">Loading what&apos;s moving…</p>
       ) : null}
 
+      {loadError && board == null ? (
+        <ListLoadError message={loadError} onRetry={retryLoad} />
+      ) : null}
+
       {empty ? (
         <div className="standing-panel-empty-state">
           <p className="standing-panel-empty-primary">
@@ -321,55 +395,61 @@ export function DiscoverTrendingPanel({
         </div>
       ) : null}
 
-      <MovingPostPeekSection
-        heading="Hot posts"
-        why="hot"
-        rows={visiblePosts}
-      />
-      <MovingPostPeekSection
-        heading="Talked about"
-        why="talk"
-        rows={visibleTalkedAbout}
-      />
-      <MovingCoverPeekSection heading="Just sold" rows={visibleJustSold} />
+      {loadError && board == null ? null : (
+        <>
+          <MovingPostPeekSection
+            heading="Hot posts"
+            why="hot"
+            rows={visiblePosts}
+          />
+          <MovingPostPeekSection
+            heading="Talked about"
+            why="talk"
+            rows={visibleTalkedAbout}
+          />
+          <MovingCoverPeekSection heading="Just sold" rows={visibleJustSold} />
 
-      <MovingChipPeekSection heading="Mentioned" rows={visibleMentions} />
+          <MovingChipPeekSection heading="Mentioned" rows={visibleMentions} />
 
-      <MovingFacePeekSection
-        heading="Active"
-        rows={visibleProfiles}
-        meta={postedMeta}
-        onSeeAll={() => onOpenTab('profiles')}
-      />
+          <MovingFacePeekSection
+            heading="Active"
+            rows={visibleProfiles}
+            meta={postedMeta}
+            onSeeAll={() => onOpenTab('profiles')}
+          />
 
-      <MovingHubPeekSection
-        heading="Hot hubs"
-        rows={visibleHubs}
-        onSeeAll={() => onOpenTab('hubs')}
-      />
+          <MovingHubPeekSection
+            heading="Hot hubs"
+            rows={visibleHubs}
+            onSeeAll={() => onOpenTab('hubs')}
+          />
 
-      <MovingProposalPeekSection
-        heading="New proposals"
-        rows={
-          visibleProposals == null
-            ? null
-            : visibleProposals.flatMap((row) => {
-                const href = discoverProposalHref(row);
-                if (!href) return [];
-                return [
-                  {
-                    key: `${row.groupId ?? 'g'}-${row.proposalId ?? row.blockHeight}`,
-                    href,
-                    title: row.title?.trim() || 'Proposal',
-                    status: row.status,
-                    proposalType: row.proposalType,
-                    groupId: row.groupId,
-                    timeLabel: formatRelativePostTimestamp(row.blockTimestamp),
-                  },
-                ];
-              })
-        }
-      />
+          <MovingProposalPeekSection
+            heading="New proposals"
+            rows={
+              visibleProposals == null
+                ? null
+                : visibleProposals.flatMap((row) => {
+                    const href = discoverProposalHref(row);
+                    if (!href) return [];
+                    return [
+                      {
+                        key: `${row.groupId ?? 'g'}-${row.proposalId ?? row.blockHeight}`,
+                        href,
+                        title: row.title?.trim() || 'Proposal',
+                        status: row.status,
+                        proposalType: row.proposalType,
+                        groupId: row.groupId,
+                        timeLabel: formatRelativePostTimestamp(
+                          row.blockTimestamp
+                        ),
+                      },
+                    ];
+                  })
+            }
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -382,8 +462,16 @@ export function DiscoverMovingLandingSkeleton() {
       <MovingPostPeekSection heading="Talked about" why="talk" rows={null} />
       <MovingCoverPeekSection heading="Just sold" rows={null} />
       <MovingChipPeekSection heading="Mentioned" rows={null} />
-      <MovingFacePeekSection heading="Active" rows={null} onSeeAll={() => undefined} />
-      <MovingHubPeekSection heading="Hot hubs" rows={null} onSeeAll={() => undefined} />
+      <MovingFacePeekSection
+        heading="Active"
+        rows={null}
+        onSeeAll={() => undefined}
+      />
+      <MovingHubPeekSection
+        heading="Hot hubs"
+        rows={null}
+        onSeeAll={() => undefined}
+      />
       <MovingProposalPeekSection heading="New proposals" rows={null} />
     </div>
   );

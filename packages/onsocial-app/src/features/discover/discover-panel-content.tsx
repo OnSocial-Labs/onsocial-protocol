@@ -135,7 +135,11 @@ export function DiscoverPanelContent() {
     <OsAppChromePage className="discover-panel">
       {visitedTabs.has('trending') ? (
         <div hidden={tab !== 'trending'}>
-          <DiscoverTrendingPanel onOpenTab={setTab} initial={initialTrending} />
+          <DiscoverTrendingPanel
+            onOpenTab={setTab}
+            initial={initialTrending}
+            active={tab === 'trending'}
+          />
         </div>
       ) : null}
 

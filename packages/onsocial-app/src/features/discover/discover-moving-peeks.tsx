@@ -22,6 +22,7 @@ import { appPath, collectionPath } from '@/lib/app-routes';
 import { portfolioPath } from '@/lib/overlay-routes';
 import type { DiscoverTrendingHub } from '@/lib/discover-trending-server';
 import {
+  MOVING_SECTION_LIMIT,
   movingChipCountLabel,
   movingProposalMeta,
   talkedAboutThreadHref,
@@ -35,8 +36,6 @@ import {
 } from '@/lib/post-display';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
 import { postThreadPath } from '@/lib/post-routes';
-
-const SECTION_LIMIT = 6;
 
 export function MovingSectionHead({
   heading,
@@ -133,7 +132,7 @@ export function MovingPostPeekSection({
     return (
       <section className="discover-trending-section" aria-hidden>
         <MovingPeekHeadSkeleton />
-        <LauncherSocialPeekSkeleton count={4} />
+        <LauncherSocialPeekSkeleton count={MOVING_SECTION_LIMIT} />
       </section>
     );
   }
@@ -146,7 +145,7 @@ export function MovingPostPeekSection({
     >
       <MovingSectionHead heading={heading} />
       <LauncherSocialPeekList aria-label={heading}>
-        {rows.slice(0, SECTION_LIMIT).map((post, index) => (
+        {rows.slice(0, MOVING_SECTION_LIMIT).map((post, index) => (
           <LauncherSocialPeekRow
             key={`${heading}-${post.accountId}-${post.postId}`}
             href={
@@ -188,7 +187,10 @@ export function MovingFacePeekSection({
     return (
       <section className="discover-trending-section" aria-hidden>
         <MovingPeekHeadSkeleton seeAll />
-        <LauncherSocialPeekSkeleton count={4} />
+        <LauncherSocialPeekSkeleton
+          count={MOVING_SECTION_LIMIT}
+          variant="face"
+        />
       </section>
     );
   }
@@ -201,7 +203,7 @@ export function MovingFacePeekSection({
         seeAll={{ onClick: onSeeAll }}
       />
       <LauncherSocialPeekList aria-label={heading}>
-        {rows.slice(0, SECTION_LIMIT).map((person, index) => (
+        {rows.slice(0, MOVING_SECTION_LIMIT).map((person, index) => (
           <LauncherSocialPeekRow
             key={`${heading}-${person.accountId}`}
             href={portfolioPath(person.accountId)}
@@ -243,14 +245,19 @@ export function MovingChipPeekSection({
   seeAll?: { href?: string; onClick?: () => void } | null;
 }) {
   if (rows === null) {
-    return <DiscoverTrendingChipSectionSkeleton showSeeAll={Boolean(seeAll)} />;
+    return (
+      <DiscoverTrendingChipSectionSkeleton
+        showSeeAll={Boolean(seeAll)}
+        count={MOVING_SECTION_LIMIT}
+      />
+    );
   }
   if (rows.length === 0) return null;
   return (
     <section className="discover-trending-section" aria-label={heading}>
       <MovingSectionHead heading={heading} seeAll={seeAll} />
       <div className="discover-trending-chips">
-        {rows.slice(0, SECTION_LIMIT).map((item) => (
+        {rows.slice(0, MOVING_SECTION_LIMIT).map((item) => (
           <Link
             key={item.key}
             href={item.href}
@@ -289,7 +296,10 @@ export function MovingCoverPeekSection({
   const resolvedSeeAll = seeAll ?? (seeAllHref ? { href: seeAllHref } : null);
   if (rows === null) {
     return (
-      <DiscoverCoverPeekSectionSkeleton showSeeAll={Boolean(resolvedSeeAll)} />
+      <DiscoverCoverPeekSectionSkeleton
+        showSeeAll={Boolean(resolvedSeeAll)}
+        count={MOVING_SECTION_LIMIT}
+      />
     );
   }
   if (rows.length === 0) return null;
@@ -355,7 +365,7 @@ export function MovingHubPeekSection({
     return (
       <section className="discover-trending-section" aria-hidden>
         <MovingPeekHeadSkeleton seeAll />
-        <DiscoverCoverPeekListSkeleton count={4} />
+        <DiscoverCoverPeekListSkeleton count={MOVING_SECTION_LIMIT} />
       </section>
     );
   }
@@ -411,14 +421,19 @@ export function MovingProposalPeekSection({
 }) {
   const seeAll = seeAllHref ? { href: seeAllHref } : null;
   if (rows === null) {
-    return <DiscoverCoverPeekSectionSkeleton showSeeAll={Boolean(seeAll)} />;
+    return (
+      <DiscoverCoverPeekSectionSkeleton
+        showSeeAll={Boolean(seeAll)}
+        count={MOVING_SECTION_LIMIT}
+      />
+    );
   }
   if (rows.length === 0) return null;
   return (
     <section className="discover-trending-section" aria-label={heading}>
       <MovingSectionHead heading={heading} seeAll={seeAll} />
       <ul className="discover-cover-peeks">
-        {rows.slice(0, SECTION_LIMIT).map((row) => {
+        {rows.slice(0, MOVING_SECTION_LIMIT).map((row) => {
           const status = movingProposalMeta(row);
           const meta = [status, row.timeLabel].filter(Boolean).join(' · ');
           return (

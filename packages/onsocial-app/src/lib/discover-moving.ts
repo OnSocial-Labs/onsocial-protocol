@@ -10,6 +10,9 @@ import { accountIdsEqual } from '@/lib/account-match';
 import { formatDiscoverTabCount } from '@/lib/discover-tab-lead';
 import { appendThreadFocusReply, postThreadPath } from '@/lib/post-routes';
 
+/** Max rows / chips per Moving peek strip (shared by panel + skeleton). */
+export const MOVING_SECTION_LIMIT = 6;
+
 /** Any non-empty Moving peek — first paint can skip skeletons. */
 export function isMovingLandingPainted(
   seed:
@@ -59,7 +62,10 @@ export function postHasAmplifyHeat(
 }
 
 /** Keep only posts with real amplify heat. Cold / chrono fallback stays off Moving. */
-export function selectHotPosts(items: PostRow[], limit = 6): PostRow[] {
+export function selectHotPosts(
+  items: PostRow[],
+  limit = MOVING_SECTION_LIMIT
+): PostRow[] {
   return items.filter(postHasAmplifyHeat).slice(0, limit);
 }
 
@@ -84,7 +90,7 @@ export function movingPostedCountLabel(count: number, capped: boolean): string {
 export function preferStandingPosters<T extends { accountId: string }>(
   rows: readonly T[],
   standingIds: Iterable<string>,
-  limit = 6
+  limit = MOVING_SECTION_LIMIT
 ): T[] {
   const stand = [...standingIds].map((id) => id.trim()).filter(Boolean);
   if (stand.length === 0) return rows.slice(0, limit);
@@ -100,7 +106,7 @@ export function preferStandingPosters<T extends { accountId: string }>(
 /** Distinct authors in recency order — Moving Active is who just posted. */
 export function recentPosterIds(
   items: Array<Pick<PostRow, 'accountId'>>,
-  limit = 6,
+  limit = MOVING_SECTION_LIMIT,
   exclude?: Iterable<string>
 ): string[] {
   const skip = new Set(
@@ -147,7 +153,7 @@ export function movingActivePeeks(
     avatarUrl?: string | null;
   }>,
   posts: Array<Pick<PostRow, 'accountId' | 'blockTimestamp'>>,
-  limit = 6,
+  limit = MOVING_SECTION_LIMIT,
   exclude?: Iterable<string>
 ): MovingActivePeek[] {
   const times = firstPosterTimestamps(posts);
@@ -274,7 +280,7 @@ export function threadRootRefFromReply(
  */
 export function talkedAboutParentRefs(
   replies: Array<Pick<PostRow, 'parentAuthor' | 'parentPath'>>,
-  limit = 6
+  limit = MOVING_SECTION_LIMIT
 ): MovingPostRef[] {
   const seen = new Set<string>();
   const out: MovingPostRef[] = [];
@@ -294,7 +300,7 @@ export function talkedAboutParentRefs(
  * First reply per parent, newest first — Moving Talked about is the reply
  * that just landed, shown under the post it answered.
  */
-export function talkedAboutReplies(replies: PostRow[], limit = 6): PostRow[] {
+export function talkedAboutReplies(replies: PostRow[], limit = MOVING_SECTION_LIMIT): PostRow[] {
   const seen = new Set<string>();
   const out: PostRow[] = [];
   for (const reply of replies) {
@@ -417,7 +423,7 @@ export function mergeMovingMentions(
   topics: Array<Pick<HashtagCount, 'hashtag' | 'lastBlock' | 'lastTimestamp'>>,
   tickers: Array<Pick<TickerCount, 'ticker' | 'lastBlock' | 'lastTimestamp'>>,
   places: Array<Pick<PlaceCount, 'place' | 'lastBlock' | 'lastTimestamp'>>,
-  limit = 6
+  limit = MOVING_SECTION_LIMIT
 ): MovingMention[] {
   const rows: MovingMention[] = [
     ...topics.map((row) => ({
@@ -480,7 +486,7 @@ export async function fetchMovingMentionRows(
     tickers: MentionQuery<TickerCount>;
     places: MentionQuery<PlaceCount>;
   },
-  limit = 6
+  limit = MOVING_SECTION_LIMIT
 ): Promise<{
   topics: HashtagCount[];
   tickers: TickerCount[];
@@ -535,7 +541,7 @@ export function justSoldCollectionRefs(
     appId?: string | null;
     blockTimestamp?: string | number | null;
   }>,
-  limit = 6
+  limit = MOVING_SECTION_LIMIT
 ): JustSoldRef[] {
   const seen = new Set<string>();
   const out: JustSoldRef[] = [];
