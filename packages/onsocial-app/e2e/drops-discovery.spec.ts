@@ -95,13 +95,13 @@ test.describe('drops discovery', () => {
   }) => {
     await gotoApp(page, '/drops');
     await expectDropsChrome(page);
-    await expectTabVisible(page, 'Drop sort', 'On sale');
+    await expectTabVisible(page, 'Drop sort', 'Live');
 
     await clickDropsSortAndWaitUrl(page, 'New', 'new');
-    await clickDropsSortAndWaitUrl(page, 'On sale', null);
+    await clickDropsSortAndWaitUrl(page, 'Live', null);
 
     await expectDropsChrome(page);
-    await expectTabSelected(page, 'Drop sort', 'On sale');
+    await expectTabSelected(page, 'Drop sort', 'Live');
   });
 
   test('search writes q and sort keeps it', async ({ page }) => {
