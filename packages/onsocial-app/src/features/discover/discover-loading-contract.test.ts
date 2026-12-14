@@ -96,7 +96,10 @@ describe('discover loading contract', () => {
     expect(peeks).toContain('variant="face"');
     expect(peeks).toContain('talkedAboutOverlayRoot');
     expect(peeks).toContain('MOVING_SECTION_LIMIT');
+    expect(peeks).toContain('emptyCopy.stripQuiet');
+    expect(peeks).toContain('reserveMeta');
     expect(peeks).not.toContain('MovingProposalPeekSection');
+    expect(peeks).not.toMatch(/if \(rows\.length === 0\) return null;/);
   });
 
   it('appends hubs/guilds/DAOs with footer dots, not mid-list skeletons', () => {

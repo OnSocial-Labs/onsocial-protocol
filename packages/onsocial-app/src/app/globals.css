@@ -15406,10 +15406,21 @@ a.os-surface-row,
   .discover-trending-panel {
     --os-discover-strip-stack-gap: var(--os-gutter, 0.75rem);
     --os-discover-section-gap: 0.45rem;
+    --os-discover-chip-gap: 0.4rem;
+    --os-discover-cover-list-gap: 0.1rem;
+    --os-discover-cover: 3.5rem;
     --os-discover-panel-min-height: 8rem;
+    --os-discover-strip-empty-min-height: 2.5rem;
+    --os-discover-meta-min-width: 7.5rem;
+    --os-discover-time-min-width: 3.25ch;
     --os-discover-chip-skeleton-min-height: 4.55rem;
     --os-discover-cover-skeleton-min-height: 10.5rem;
     --os-discover-face-skeleton-min-height: 16.5rem;
+    --os-discover-shimmer-heading-width: 7.5rem;
+    --os-discover-shimmer-meta-width: 7.5rem;
+    --os-discover-shimmer-see-all-width: 3.2rem;
+    --os-discover-chip-shimmer-width: 4.6rem;
+    --os-discover-chip-shimmer-height: 1.85rem;
     display: flex;
     flex-direction: column;
     gap: var(--os-discover-strip-stack-gap);
@@ -15427,6 +15438,23 @@ a.os-surface-row,
     display: flex;
     flex-direction: column;
     gap: var(--os-discover-section-gap);
+  }
+
+  .discover-trending-strip-empty {
+    margin: 0;
+    min-height: var(--os-discover-strip-empty-min-height);
+    display: flex;
+    align-items: center;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 500;
+    line-height: 1.35;
+    color: rgb(var(--fg-rgb) / 0.42);
+  }
+
+  .discover-trending-panel .standing-row-time,
+  .discover-trending-chip-time {
+    min-width: var(--os-discover-time-min-width);
+    font-variant-numeric: tabular-nums;
   }
 
   .discover-recommended-peek {
@@ -15483,6 +15511,7 @@ a.os-surface-row,
 
   .discover-trending-meta {
     margin: 0;
+    min-width: var(--os-discover-meta-min-width, 7.5rem);
     font-size: var(--os-stamp-size, 0.75rem);
     font-weight: 500;
     letter-spacing: 0.01em;
@@ -15513,14 +15542,14 @@ a.os-surface-row,
   .discover-trending-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: var(--os-discover-chip-gap, 0.4rem);
   }
 
   .discover-trending-chip {
     display: inline-flex;
     max-width: 100%;
     align-items: center;
-    gap: 0.35rem;
+    gap: var(--os-discover-section-gap, 0.45rem);
     padding: 0.28rem 0.6rem;
     border-radius: 999px;
     background: rgb(var(--fg-rgb) / 0.05);
@@ -15533,8 +15562,8 @@ a.os-surface-row,
     line-height: 1;
     text-decoration: none;
     transition:
-      background 120ms ease,
-      color 120ms ease;
+      background var(--os-motion-micro, 120ms) ease,
+      color var(--os-motion-micro, 120ms) ease;
   }
 
   .discover-trending-chip:hover,
@@ -15955,7 +15984,7 @@ a.os-surface-row,
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: var(--os-discover-cover-list-gap, 0.1rem);
   }
 
   .discover-cover-peek {
@@ -15968,13 +15997,13 @@ a.os-surface-row,
     border-radius: 0.85rem;
     color: inherit;
     text-decoration: none;
-    transition: background 120ms ease;
+    transition: background var(--os-motion-micro, 120ms) ease;
   }
 
   .discover-cover-peek-thumb.market-listing-thumb,
   .discover-trending-panel .discover-cover-peek-thumb.market-listing-thumb {
-    width: 3.5rem;
-    height: 3.5rem;
+    width: var(--os-discover-cover, 3.5rem);
+    height: var(--os-discover-cover, 3.5rem);
     flex-shrink: 0;
     overflow: hidden;
   }
@@ -16017,11 +16046,13 @@ a.os-surface-row,
   }
 
   .discover-cover-peek-title {
+    display: -webkit-box;
     overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     font-size: var(--os-identity-name-size, 0.9375rem);
     font-weight: var(--os-identity-name-weight, 600);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
   }
 
   .discover-cover-peek-meta {
@@ -16058,20 +16089,26 @@ a.os-surface-row,
 
   .discover-trending-shimmer-heading {
     display: block;
-    width: 7.5rem;
+    width: var(--os-discover-shimmer-heading-width, 7.5rem);
+    height: 0.72rem;
+  }
+
+  .discover-trending-shimmer-meta {
+    display: block;
+    width: var(--os-discover-shimmer-meta-width, 7.5rem);
     height: 0.72rem;
   }
 
   .discover-trending-shimmer-see-all {
     display: block;
-    width: 3.2rem;
+    width: var(--os-discover-shimmer-see-all-width, 3.2rem);
     height: 0.65rem;
   }
 
   .discover-trending-chip-shimmer {
     display: inline-block;
-    width: 4.6rem;
-    height: 1.85rem;
+    width: var(--os-discover-chip-shimmer-width, 4.6rem);
+    height: var(--os-discover-chip-shimmer-height, 1.85rem);
     border-radius: 9999px;
   }
 

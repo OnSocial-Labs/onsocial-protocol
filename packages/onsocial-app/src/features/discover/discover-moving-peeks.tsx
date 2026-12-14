@@ -19,6 +19,7 @@ import { placeFallbackCoverStyle } from '@/components/community-cards/community-
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
 import { DropPlaceLink } from '@/features/scarces/drop-place-open';
 import { appPath, collectionPath } from '@/lib/app-routes';
+import { emptyCopy } from '@/lib/empty-copy';
 import { portfolioPath } from '@/lib/overlay-routes';
 import type { DiscoverTrendingHub } from '@/lib/discover-trending-server';
 import {
@@ -40,17 +41,23 @@ import { postThreadPath } from '@/lib/post-routes';
 export function MovingSectionHead({
   heading,
   meta,
+  reserveMeta = false,
   seeAll,
 }: {
   heading: string;
   meta?: string | null;
+  /** Keep the meta seat even when empty (Active density). */
+  reserveMeta?: boolean;
   seeAll?: { href?: string; onClick?: () => void } | null;
 }) {
+  const showMeta = reserveMeta || Boolean(meta?.trim());
   return (
     <div className="discover-trending-section-head">
       <div className="discover-trending-heading-row">
         <h2 className="discover-trending-heading">{heading}</h2>
-        {meta ? <p className="discover-trending-meta">{meta}</p> : null}
+        {showMeta ? (
+          <p className="discover-trending-meta">{meta?.trim() || '\u00a0'}</p>
+        ) : null}
       </div>
       {seeAll?.href ? (
         <Link href={seeAll.href} className="discover-trending-see-all">
@@ -66,6 +73,12 @@ export function MovingSectionHead({
         </button>
       ) : null}
     </div>
+  );
+}
+
+function MovingStripQuiet() {
+  return (
+    <p className="discover-trending-strip-empty">{emptyCopy.stripQuiet}</p>
   );
 }
 
@@ -107,10 +120,21 @@ function MovingCoverThumb({
   );
 }
 
-function MovingPeekHeadSkeleton({ seeAll }: { seeAll?: boolean }) {
+function MovingPeekHeadSkeleton({
+  seeAll,
+  meta,
+}: {
+  seeAll?: boolean;
+  meta?: boolean;
+}) {
   return (
     <div className="discover-trending-section-head">
-      <span className="standing-row-shimmer standing-row-shimmer-line discover-trending-shimmer-heading" />
+      <div className="discover-trending-heading-row">
+        <span className="standing-row-shimmer standing-row-shimmer-line discover-trending-shimmer-heading" />
+        {meta ? (
+          <span className="standing-row-shimmer standing-row-shimmer-line discover-trending-shimmer-meta" />
+        ) : null}
+      </div>
       {seeAll ? (
         <span className="standing-row-shimmer standing-row-shimmer-line discover-trending-shimmer-see-all" />
       ) : null}
@@ -136,7 +160,14 @@ export function MovingPostPeekSection({
       </section>
     );
   }
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    return (
+      <section className="discover-trending-section" aria-label={heading}>
+        <MovingSectionHead heading={heading} />
+        <MovingStripQuiet />
+      </section>
+    );
+  }
   return (
     <section
       className="discover-trending-section"
@@ -192,7 +223,7 @@ export function MovingFacePeekSection({
   if (rows === null) {
     return (
       <section className="discover-trending-section" aria-hidden>
-        <MovingPeekHeadSkeleton seeAll />
+        <MovingPeekHeadSkeleton seeAll meta />
         <LauncherSocialPeekSkeleton
           count={MOVING_SECTION_LIMIT}
           variant="face"
@@ -200,12 +231,25 @@ export function MovingFacePeekSection({
       </section>
     );
   }
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    return (
+      <section className="discover-trending-section" aria-label={heading}>
+        <MovingSectionHead
+          heading={heading}
+          meta={meta}
+          reserveMeta
+          seeAll={{ onClick: onSeeAll }}
+        />
+        <MovingStripQuiet />
+      </section>
+    );
+  }
   return (
     <section className="discover-trending-section" aria-label={heading}>
       <MovingSectionHead
         heading={heading}
         meta={meta}
+        reserveMeta
         seeAll={{ onClick: onSeeAll }}
       />
       <LauncherSocialPeekList aria-label={heading}>
@@ -258,7 +302,14 @@ export function MovingChipPeekSection({
       />
     );
   }
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    return (
+      <section className="discover-trending-section" aria-label={heading}>
+        <MovingSectionHead heading={heading} seeAll={seeAll} />
+        <MovingStripQuiet />
+      </section>
+    );
+  }
   return (
     <section className="discover-trending-section" aria-label={heading}>
       <MovingSectionHead heading={heading} seeAll={seeAll} />
@@ -308,7 +359,14 @@ export function MovingCoverPeekSection({
       />
     );
   }
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    return (
+      <section className="discover-trending-section" aria-label={heading}>
+        <MovingSectionHead heading={heading} seeAll={resolvedSeeAll} />
+        <MovingStripQuiet />
+      </section>
+    );
+  }
   return (
     <section className="discover-trending-section" aria-label={heading}>
       <MovingSectionHead heading={heading} seeAll={resolvedSeeAll} />
@@ -375,7 +433,14 @@ export function MovingHubPeekSection({
       </section>
     );
   }
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    return (
+      <section className="discover-trending-section" aria-label={heading}>
+        <MovingSectionHead heading={heading} seeAll={{ onClick: onSeeAll }} />
+        <MovingStripQuiet />
+      </section>
+    );
+  }
   return (
     <section className="discover-trending-section" aria-label={heading}>
       <MovingSectionHead heading={heading} seeAll={{ onClick: onSeeAll }} />

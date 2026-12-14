@@ -437,11 +437,16 @@ export function DiscoverTrendingPanel({
         </div>
       ) : null}
 
-      {loadError && board == null ? null : anyLoading || paintedSeed ? (
-        strips
-      ) : (
-        <OsPageBodyAppear>{strips}</OsPageBodyAppear>
-      )}
+      {/* Fully empty: one status only — no six quiet strip seats. */}
+      {loadError && board == null
+        ? null
+        : empty
+          ? null
+          : anyLoading || paintedSeed
+            ? strips
+            : (
+                <OsPageBodyAppear>{strips}</OsPageBodyAppear>
+              )}
     </div>
   );
 }
