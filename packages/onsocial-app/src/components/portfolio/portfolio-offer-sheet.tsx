@@ -22,6 +22,7 @@ import {
   isViewerMuting,
 } from '@/lib/viewer-mute-block-filter';
 import { profileBioPlainPreview } from '@/lib/profile-bio-rich';
+import { PortfolioHiringListSkeleton } from '@/components/portfolio/portfolio-hiring-list-skeleton';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 function offerHost(url: string): string {
@@ -120,6 +121,7 @@ export function PortfolioOffersSheet({
   open,
   onClose,
   offers,
+  bodyLoading = false,
   profileName,
   pageAccountId,
   avatarUrl = null,
@@ -128,6 +130,8 @@ export function PortfolioOffersSheet({
   open: boolean;
   onClose: () => void;
   offers: OfferRecord[];
+  /** Rows still loading — in-sheet skeleton, not empty copy. */
+  bodyLoading?: boolean;
   profileName: string;
   pageAccountId: string;
   avatarUrl?: string | null;
@@ -150,8 +154,8 @@ export function PortfolioOffersSheet({
   const selected =
     single ?? offers.find((offer) => offer.offerId === selectedId) ?? null;
   const show = open;
-  const listOpen = show && offers.length > 1;
-  const detailOpen = show && selected != null;
+  const listOpen = show && (bodyLoading || offers.length > 1);
+  const detailOpen = show && !bodyLoading && selected != null;
   const detailZ = Math.max(zIndex + 2, SHEET_Z.nested);
 
   return (
@@ -168,7 +172,9 @@ export function PortfolioOffersSheet({
         backdropLabel="Close offers"
         zIndex={zIndex}
       >
-        {offers.length === 0 ? (
+        {bodyLoading ? (
+          <PortfolioHiringListSkeleton rows={2} />
+        ) : offers.length === 0 ? (
           <p className="app-storage-meta">No offers yet.</p>
         ) : (
           <ul className="portfolio-hiring-list">

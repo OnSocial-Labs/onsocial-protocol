@@ -241,6 +241,11 @@ export function useDiscoverProfiles(
   const [profiles, setProfiles] = useState<DiscoverProfileSummary[]>(
     () => restoredSession?.profiles ?? initialPage?.profiles ?? []
   );
+  /** Lens the painted `profiles` belong to — blocks face/filter flash of the prior list. */
+  const [profilesLensKey, setProfilesLensKey] = useState(
+    () =>
+      `${discoverPeopleSearchQuery(query) || '__all__'}:${face}:${industry || '__any__'}:${craft || '__any__'}`
+  );
   const [pendingStandingIds, setPendingStandingIds] = useState<Set<string>>(
     () => new Set()
   );
@@ -534,6 +539,7 @@ export function useDiscoverProfiles(
         );
         if (loadIdRef.current !== loadId) return;
 
+        const nextLens = `${normalizedQuery || '__all__'}:${face}:${industry || '__any__'}:${craft || '__any__'}`;
         setProfiles((current) => {
           const merged = append
             ? mergeDiscoverProfiles(current, response.profiles)
@@ -554,6 +560,7 @@ export function useDiscoverProfiles(
           );
           return merged;
         });
+        setProfilesLensKey(nextLens);
         setHasMore(response.hasMore);
       } catch (cause) {
         if (loadIdRef.current !== loadId || isAbortError(cause)) return;
@@ -637,9 +644,12 @@ export function useDiscoverProfiles(
       cachedEntry != null &&
       isDiscoverListCacheDisplayReady(cachedEntry, viewerKey);
 
+    const nextLens = `${normalizedQuery || '__all__'}:${face}:${industry || '__any__'}:${craft || '__any__'}`;
+
     if (canUseRestoredSession) {
       if (restored.profiles.length > 0) {
         setProfiles(restored.profiles);
+        setProfilesLensKey(nextLens);
         setHasMore(restored.hasMore);
         writeDiscoverListCache(cacheKey, {
           viewerAccountId: viewerKey,
@@ -656,6 +666,7 @@ export function useDiscoverProfiles(
 
     if (cachedEntry && cacheReady) {
       setProfiles(cachedEntry.profiles);
+      setProfilesLensKey(nextLens);
       setHasMore(cachedEntry.hasMore);
       setIsLoading(false);
       setIsListRefreshing(true);
@@ -664,6 +675,7 @@ export function useDiscoverProfiles(
       writeDiscoverListCache(cacheKey, cachedEntry);
     } else if (canUseInitialPage) {
       setProfiles(initialPage.profiles);
+      setProfilesLensKey(nextLens);
       setHasMore(initialPage.hasMore);
       setIsLoading(false);
       setIsListRefreshing(true);
@@ -671,6 +683,7 @@ export function useDiscoverProfiles(
       setRelationshipSynced(false);
     } else {
       setProfiles([]);
+      setProfilesLensKey(nextLens);
       setHasMore(false);
       setIsLoading(true);
       setIsListRefreshing(false);
@@ -692,6 +705,7 @@ export function useDiscoverProfiles(
         .then((response) => {
           if (loadIdRef.current !== loadId) return;
           setProfiles(response.profiles);
+          setProfilesLensKey(nextLens);
           setHasMore(response.hasMore);
           writeDiscoverListCache(cacheKey, {
             viewerAccountId: viewerKey,
@@ -706,6 +720,7 @@ export function useDiscoverProfiles(
           setLoadError(message);
           if (!cacheReady && !canUseInitialPage) {
             setProfiles([]);
+            setProfilesLensKey(nextLens);
             setHasMore(false);
           }
         })
@@ -734,7 +749,9 @@ export function useDiscoverProfiles(
     walletLoading,
   ]);
 
-  const showLoadMoreSentinel = hasMore && profiles.length > 0;
+  const listKey = `${normalizedQuery || '__all__'}:${face}:${industry || '__any__'}:${craft || '__any__'}`;
+  const profilesForLens = profilesLensKey === listKey ? profiles : [];
+  const showLoadMoreSentinel = hasMore && profilesForLens.length > 0;
 
   const handleLoadMore = useCallback(() => {
     if (appendInFlightRef.current) return;
@@ -758,18 +775,20 @@ export function useDiscoverProfiles(
   const listAccounts = useMemo(
     () =>
       overlayViewerEndorsedOnAccounts(
-        filterHiddenAuthors(profiles).map(discoverProfileToProfileListAccount),
+        filterHiddenAuthors(profilesForLens).map(
+          discoverProfileToProfileListAccount
+        ),
         getGlobalViewerEndorsementLedger()
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [profiles, muteBlockSyncVersion, endorsementSyncVersion]
+    [profilesForLens, muteBlockSyncVersion, endorsementSyncVersion]
   );
 
   const footerSummary = useMemo(() => {
-    if (isLoading && profiles.length === 0) return null;
+    if (isLoading && profilesForLens.length === 0) return null;
 
     return buildDiscoverListSummary({
-      shownCount: profiles.length,
+      shownCount: profilesForLens.length,
       hasMore,
       query,
       face,
@@ -782,7 +801,7 @@ export function useDiscoverProfiles(
     hasMore,
     indexedProfileTotal,
     isLoading,
-    profiles.length,
+    profilesForLens.length,
     query,
   ]);
 
@@ -805,7 +824,8 @@ export function useDiscoverProfiles(
       (initialPage.craft ?? '') === craft,
     [craft, face, industry, initialPage, normalizedQuery]
   );
-  const hasListRows = profiles.length > 0;
+  const hasListRows = profilesForLens.length > 0;
+  const lensPending = profilesLensKey !== listKey;
 
   const searching = isDiscoverPeopleSearchActive(query);
   const searchSettled = !searching || !isLoading;
@@ -813,10 +833,10 @@ export function useDiscoverProfiles(
     !searching &&
     !hasListRows &&
     (walletLoading ||
+      lensPending ||
       (!listBootstrapReady && isLoading) ||
       (!listBootstrapReady && !relationshipSynced));
   const isSearchEmpty = searching;
-  const listKey = `${normalizedQuery || '__all__'}:${face}:${industry || '__any__'}:${craft || '__any__'}`;
 
   const clearSearch = useCallback(() => {
     setQuery('');

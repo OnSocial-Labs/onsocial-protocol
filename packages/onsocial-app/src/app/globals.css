@@ -10593,6 +10593,25 @@ a.os-surface-row,
     white-space: nowrap;
   }
 
+  .portfolio-hiring-row--skeleton {
+    pointer-events: none;
+    cursor: default;
+  }
+
+  .portfolio-hiring-skeleton-title {
+    display: block;
+    height: calc(var(--os-identity-name-size, 0.9375rem) * 1.2);
+    width: min(72%, 14rem);
+    border-radius: 0.35rem;
+  }
+
+  .portfolio-hiring-skeleton-teaser {
+    display: block;
+    height: calc(var(--os-identity-meta-size, 0.875rem) * 1.2);
+    width: min(55%, 10rem);
+    border-radius: 0.35rem;
+  }
+
   .portfolio-hiring-detail-copy {
     margin: 0;
     display: flex;
@@ -12481,8 +12500,7 @@ a.os-surface-row,
     }
   }
 
-  .os-app-screen--mood .portfolio-about-name,
-  .glass-sheet-panel .portfolio-about-name {
+  .os-app-screen--mood .portfolio-about-name {
     font-family: var(
       --mood-font-display,
       var(--font-space-grotesk),
@@ -12492,21 +12510,34 @@ a.os-surface-row,
   }
 
   .os-app-screen--mood .portfolio-about-film-lead,
-  .glass-sheet-panel .portfolio-about-film-lead,
   .os-app-screen--mood .portfolio-about-bio,
   .os-app-screen--mood .portfolio-about-heading,
   .os-app-screen--mood .portfolio-about-list,
-  .os-app-screen--mood .portfolio-about-masthead .portfolio-topics,
-  .glass-sheet-panel .portfolio-about-bio,
-  .glass-sheet-panel .portfolio-about-heading,
-  .glass-sheet-panel .portfolio-about-list,
-  .glass-sheet-panel .portfolio-about-masthead .portfolio-topics {
+  .os-app-screen--mood .portfolio-about-masthead .portfolio-topics {
     font-family: var(
       --mood-font-body,
       var(--font-space-grotesk),
       system-ui,
       sans-serif
     );
+  }
+
+  /*
+   * Glass drawers stay OS chrome (Public Sans) — including offer/hiring detail
+   * that reuses portfolio-about blocks. Mood wash may tint the panel; body type
+   * does not follow Space Grotesk / --mood-font-* (see mood-thread OS lock).
+   */
+  .glass-sheet-panel .portfolio-about-name,
+  .glass-sheet-panel .portfolio-about-film-lead,
+  .glass-sheet-panel .portfolio-about-bio,
+  .glass-sheet-panel .portfolio-about-heading,
+  .glass-sheet-panel .portfolio-about-list,
+  .glass-sheet-panel .portfolio-about-masthead .portfolio-topics,
+  .glass-sheet-panel .portfolio-hiring-title,
+  .glass-sheet-panel .portfolio-hiring-teaser,
+  .glass-sheet-panel .portfolio-hiring-meta,
+  .glass-sheet-panel .portfolio-hiring-detail-copy {
+    font-family: var(--app-font-sans);
   }
 
   .portfolio-frame[data-mood] .portfolio-bio,

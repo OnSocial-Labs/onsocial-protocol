@@ -172,6 +172,15 @@ describe('mood chrome map', () => {
     );
   });
 
+  it('keeps glass-sheet about / hiring copy on OS sans (not Space Grotesk)', () => {
+    expect(globalsCss).toMatch(
+      /\.glass-sheet-panel \.portfolio-about-bio,[\s\S]*?\.glass-sheet-panel \.portfolio-hiring-detail-copy \{\s*font-family: var\(--app-font-sans\);/
+    );
+    expect(globalsCss).not.toContain(
+      `.glass-sheet-panel .portfolio-about-bio,\n  .glass-sheet-panel .portfolio-about-heading,\n  .glass-sheet-panel .portfolio-about-list,\n  .glass-sheet-panel .portfolio-about-masthead .portfolio-topics {\n    font-family: var(\n      --mood-font-body,\n      var(--font-space-grotesk),`
+    );
+  });
+
   it('keeps boost network pulse figures on OS sans (no tabular fallback face)', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-boost-network-value \{[\s\S]*?font-variant-numeric: normal;/
