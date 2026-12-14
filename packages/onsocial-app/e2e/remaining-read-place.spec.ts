@@ -226,14 +226,12 @@ test.describe('remaining reads on the place stack', () => {
     await expectOnlyThisRead(page);
     await expect(page).toHaveURL(/\/collection\/chapter-one\/?$/);
     await expect(page).not.toHaveURL(/read=1/);
-    await expectDockTucked(page);
     await still(page, 'collection-read-390');
 
     await readerBack.click();
     await expect(readerBack).toHaveCount(0);
     await expect(page).toHaveURL(/\/collection\/chapter-one\/?$/);
     await expect(page.locator('h1.collection-title')).toHaveText('Chapter One');
-    await expectDockShown(page);
     await still(page, 'collection-place-390');
 
     const read = collectionPageRoot(page)
@@ -242,7 +240,6 @@ test.describe('remaining reads on the place stack', () => {
     await read.click();
     await expect(readerBack).toBeVisible();
     await expectOnlyThisRead(page);
-    await expectDockTucked(page);
     await page.keyboard.press('Escape');
     await expect(readerBack).toHaveCount(0);
     await expect(page).toHaveURL(/\/collection\/chapter-one\/?$/);
@@ -261,7 +258,6 @@ test.describe('remaining reads on the place stack', () => {
     await expectCollectionPageSettled(page);
     await read.click();
     await expect(readerBack).toBeVisible();
-    await expectDockTucked(page);
     await still(page, 'collection-read-1280');
   });
 

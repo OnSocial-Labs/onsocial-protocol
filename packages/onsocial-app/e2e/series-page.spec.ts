@@ -62,13 +62,12 @@ test.describe('series page', () => {
       page.getByRole('link', { name: 'Open Collectibles' })
     ).toHaveCount(0);
 
+    const creator = page.locator('.series-hero-creator');
     await expect(
-      page.getByRole('link', { name: "View E2e's profile" })
+      creator.getByRole('link', { name: "View E2e's profile" })
     ).toBeVisible();
-    await expect(page.locator('.standing-row-name')).toHaveText('E2e');
-    await expect(page.locator('.standing-row-handle')).toHaveText(
-      '@e2e.series.testnet'
-    );
+    await expect(creator).toContainText('E2e');
+    await expect(creator).toContainText('@e2e.series.testnet');
     await expect(
       page.getByRole('link', { name: 'Shop this creator' })
     ).toHaveAttribute('href', `/market?creator=${encodeURIComponent(CREATOR)}`);

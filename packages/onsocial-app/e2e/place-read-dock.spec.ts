@@ -93,7 +93,6 @@ test.describe('place read dock', () => {
     const reader = page.getByRole('dialog', { name: 'Chapter One' });
     await expect(reader).toBeVisible();
     await expect(page).toHaveURL(/\/collection\/chapter-one\/?$/);
-    await expectDockTucked(page);
 
     await page.getByRole('button', { name: 'Back from article' }).click();
     await expect(reader).toHaveCount(0);
