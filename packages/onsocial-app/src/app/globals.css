@@ -15412,7 +15412,8 @@ a.os-surface-row,
     --os-discover-panel-min-height: 8rem;
     --os-discover-strip-empty-min-height: 2.5rem;
     --os-discover-meta-min-width: 7.5rem;
-    --os-discover-time-min-width: 3.25ch;
+    /* Fits longest short stamp: Mar 12 '24 */
+    --os-discover-time-min-width: 9ch;
     --os-discover-chip-skeleton-min-height: 4.55rem;
     --os-discover-cover-skeleton-min-height: 10.5rem;
     --os-discover-face-skeleton-min-height: 16.5rem;
@@ -15451,10 +15452,11 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.42);
   }
 
+  /* Width seat only — do not set tabular-nums (Public Sans has no tnum;
+   * the browser would borrow another figure face). */
   .discover-trending-panel .standing-row-time,
   .discover-trending-chip-time {
     min-width: var(--os-discover-time-min-width);
-    font-variant-numeric: tabular-nums;
   }
 
   .discover-recommended-peek {
@@ -37833,6 +37835,13 @@ a.os-surface-row,
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--os-surface-muted);
+  }
+
+  .discover-catalog.is-refreshing {
+    opacity: 0.72;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1));
+    pointer-events: none;
   }
 
   .discover-catalog {

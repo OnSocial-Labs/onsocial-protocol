@@ -15,6 +15,8 @@ export const emptyCopy = {
   /** Quiet seat under a Moving section head when that strip has no rows. */
   stripQuiet: 'Quiet for now.',
   youreOffline: "You're offline.",
+  couldntSearch: "Couldn't search.",
+  someResultsDidntLoad: "Some results didn't load.",
   /** In-flow Market hint when the live board is empty but sales remain. */
   noActiveListingsSalesBelow: 'No active listings — recent sales below.',
   nothingListedYet:

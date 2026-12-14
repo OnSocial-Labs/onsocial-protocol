@@ -32,8 +32,7 @@ import {
 import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import {
   formatPostPeekExcerpt,
-  formatPostTimestamp,
-  formatRelativePostTimestamp,
+  formatSocialPeekStamp,
 } from '@/lib/post-display';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
 import { postThreadPath } from '@/lib/post-routes';
@@ -146,10 +145,13 @@ export function MovingPostPeekSection({
   heading,
   why,
   rows,
+  now,
 }: {
   heading: string;
   why: 'hot' | 'talk';
   rows: PostRow[] | null;
+  /** Shared Moving clock — keeps strip stamps in sync. */
+  now: Date;
 }) {
   const { safeMode } = useViewerSafeMode();
   if (rows === null) {
@@ -176,34 +178,39 @@ export function MovingPostPeekSection({
     >
       <MovingSectionHead heading={heading} />
       <LauncherSocialPeekList aria-label={heading}>
-        {rows.slice(0, MOVING_SECTION_LIMIT).map((post, index) => (
-          <LauncherSocialPeekRow
-            key={`${heading}-${post.accountId}-${post.postId}`}
-            href={
-              why === 'talk'
-                ? talkedAboutThreadHref(post)
-                : postThreadPath(post)
-            }
-            accountId={post.accountId}
-            profileName={post.authorName}
-            avatarUrl={resolveProfileMediaUrl(post.authorAvatar)}
-            timeLabel={formatRelativePostTimestamp(post.blockTimestamp)}
-            timeTitle={formatPostTimestamp(post.blockTimestamp)}
-            excerpt={formatPostPeekExcerpt(post.value, {
-              kind: post.kind,
-              postId: post.postId,
-              safeMode,
-            })}
-            overlayRoot={
-              why === 'hot'
-                ? post
-                : why === 'talk'
-                  ? talkedAboutOverlayRoot(post)
-                  : null
-            }
-            showDivider={index > 0}
-          />
-        ))}
+        {rows.slice(0, MOVING_SECTION_LIMIT).map((post, index) => {
+          const stamp = formatSocialPeekStamp(post.blockTimestamp, now);
+          return (
+            <LauncherSocialPeekRow
+              key={`${heading}-${post.accountId}-${post.postId}`}
+              href={
+                why === 'talk'
+                  ? talkedAboutThreadHref(post)
+                  : postThreadPath(post)
+              }
+              accountId={post.accountId}
+              profileName={post.authorName}
+              avatarUrl={resolveProfileMediaUrl(post.authorAvatar)}
+              timeLabel={stamp?.label ?? null}
+              timeTitle={stamp?.title ?? null}
+              timeDateTime={stamp?.dateTime ?? null}
+              reserveTime
+              excerpt={formatPostPeekExcerpt(post.value, {
+                kind: post.kind,
+                postId: post.postId,
+                safeMode,
+              })}
+              overlayRoot={
+                why === 'hot'
+                  ? post
+                  : why === 'talk'
+                    ? talkedAboutOverlayRoot(post)
+                    : null
+              }
+              showDivider={index > 0}
+            />
+          );
+        })}
       </LauncherSocialPeekList>
     </section>
   );
@@ -213,11 +220,13 @@ export function MovingFacePeekSection({
   heading,
   rows,
   meta,
+  now,
   onSeeAll,
 }: {
   heading: string;
   rows: MovingActivePeek[] | null;
   meta?: string | null;
+  now: Date;
   onSeeAll: () => void;
 }) {
   if (rows === null) {
@@ -253,26 +262,23 @@ export function MovingFacePeekSection({
         seeAll={{ onClick: onSeeAll }}
       />
       <LauncherSocialPeekList aria-label={heading}>
-        {rows.slice(0, MOVING_SECTION_LIMIT).map((person, index) => (
-          <LauncherSocialPeekRow
-            key={`${heading}-${person.accountId}`}
-            href={portfolioPath(person.accountId)}
-            accountId={person.accountId}
-            profileName={person.name}
-            avatarUrl={person.avatarUrl}
-            timeLabel={
-              person.lastPostTimestamp
-                ? formatRelativePostTimestamp(person.lastPostTimestamp)
-                : null
-            }
-            timeTitle={
-              person.lastPostTimestamp
-                ? formatPostTimestamp(person.lastPostTimestamp)
-                : null
-            }
-            showDivider={index > 0}
-          />
-        ))}
+        {rows.slice(0, MOVING_SECTION_LIMIT).map((person, index) => {
+          const stamp = formatSocialPeekStamp(person.lastPostTimestamp, now);
+          return (
+            <LauncherSocialPeekRow
+              key={`${heading}-${person.accountId}`}
+              href={portfolioPath(person.accountId)}
+              accountId={person.accountId}
+              profileName={person.name}
+              avatarUrl={person.avatarUrl}
+              timeLabel={stamp?.label ?? null}
+              timeTitle={stamp?.title ?? null}
+              timeDateTime={stamp?.dateTime ?? null}
+              reserveTime
+              showDivider={index > 0}
+            />
+          );
+        })}
       </LauncherSocialPeekList>
     </section>
   );
@@ -290,6 +296,8 @@ export function MovingChipPeekSection({
     label: string;
     count?: number;
     time?: string;
+    timeTitle?: string;
+    timeDateTime?: string;
     ticker?: boolean;
   }> | null;
   seeAll?: { href?: string; onClick?: () => void } | null;
@@ -325,8 +333,21 @@ export function MovingChipPeekSection({
             }
           >
             <span className="discover-trending-chip-label">{item.label}</span>
-            {item.time ? (
-              <span className="discover-trending-chip-time">{item.time}</span>
+            {item.time && item.timeDateTime ? (
+              <time
+                className="discover-trending-chip-time"
+                dateTime={item.timeDateTime}
+                title={item.timeTitle}
+              >
+                {item.time}
+              </time>
+            ) : item.time ? (
+              <span
+                className="discover-trending-chip-time"
+                title={item.timeTitle}
+              >
+                {item.time}
+              </span>
             ) : item.count != null && item.count > 0 ? (
               <span className="discover-trending-chip-count">
                 {movingChipCountLabel(item.count)}
@@ -344,11 +365,13 @@ export function MovingCoverPeekSection({
   seeAllHref,
   seeAll,
   rows,
+  now,
 }: {
   heading: string;
   seeAllHref?: string;
   seeAll?: { href?: string; onClick?: () => void } | null;
   rows: DiscoverScarcePeek[] | null;
+  now: Date;
 }) {
   const resolvedSeeAll = seeAll ?? (seeAllHref ? { href: seeAllHref } : null);
   if (rows === null) {
@@ -373,10 +396,7 @@ export function MovingCoverPeekSection({
       <ul className="discover-cover-peeks">
         {rows.map((scarce) => {
           const title = scarce.title?.trim() || scarce.collectionId;
-          const signal = scarce.lastSaleTimestamp
-            ? formatRelativePostTimestamp(scarce.lastSaleTimestamp)
-            : null;
-          const meta = signal || scarce.appId?.trim() || null;
+          const stamp = formatSocialPeekStamp(scarce.lastSaleTimestamp, now);
           const href = collectionPath(scarce.collectionId);
           // Same open seed as Drops: solid catalog view when hydrated.
           const initial =
@@ -403,8 +423,14 @@ export function MovingCoverPeekSection({
                 />
                 <span className="discover-cover-peek-copy">
                   <span className="discover-cover-peek-title">{title}</span>
-                  {meta ? (
-                    <span className="discover-cover-peek-meta">{meta}</span>
+                  {stamp ? (
+                    <time
+                      className="discover-cover-peek-meta"
+                      dateTime={stamp.dateTime}
+                      title={stamp.title}
+                    >
+                      {stamp.label}
+                    </time>
                   ) : null}
                 </span>
               </DropPlaceLink>
@@ -419,10 +445,12 @@ export function MovingCoverPeekSection({
 export function MovingHubPeekSection({
   heading,
   rows,
+  now,
   onSeeAll,
 }: {
   heading: string;
   rows: DiscoverTrendingHub[] | null;
+  now: Date;
   onSeeAll: () => void;
 }) {
   if (rows === null) {
@@ -447,9 +475,7 @@ export function MovingHubPeekSection({
       <ul className="discover-cover-peeks">
         {rows.map((hub) => {
           const title = hub.title?.trim() || hub.appId;
-          const time = hub.lastActivityTimestamp
-            ? formatRelativePostTimestamp(hub.lastActivityTimestamp)
-            : null;
+          const stamp = formatSocialPeekStamp(hub.lastActivityTimestamp, now);
           return (
             <li key={hub.appId}>
               <Link href={appPath(hub.appId)} className="discover-cover-peek">
@@ -460,8 +486,14 @@ export function MovingHubPeekSection({
                 />
                 <span className="discover-cover-peek-copy">
                   <span className="discover-cover-peek-title">{title}</span>
-                  {time ? (
-                    <span className="discover-cover-peek-meta">{time}</span>
+                  {stamp ? (
+                    <time
+                      className="discover-cover-peek-meta"
+                      dateTime={stamp.dateTime}
+                      title={stamp.title}
+                    >
+                      {stamp.label}
+                    </time>
                   ) : null}
                 </span>
               </Link>

@@ -84,6 +84,9 @@ describe('discover loading contract', () => {
     expect(source).toContain('locks on first paint');
     expect(source).toContain('emptyCopy.youreOffline');
     expect(source).toContain('online: onlineRef.current');
+    expect(source).toContain('boardNow');
+    expect(source).toContain('formatSocialPeekStamp');
+    expect(source).toContain('now={boardNow}');
     expect(source).not.toContain('filterMovingActive');
     expect(source).not.toContain('discoverTrendingFilterQuery');
     expect(source).not.toContain('emptyMovingBoard()');
@@ -98,8 +101,12 @@ describe('discover loading contract', () => {
     expect(peeks).toContain('MOVING_SECTION_LIMIT');
     expect(peeks).toContain('emptyCopy.stripQuiet');
     expect(peeks).toContain('reserveMeta');
+    expect(peeks).toContain('formatSocialPeekStamp');
+    expect(peeks).toContain('reserveTime');
+    expect(peeks).toContain('timeDateTime');
     expect(peeks).not.toContain('MovingProposalPeekSection');
     expect(peeks).not.toMatch(/if \(rows\.length === 0\) return null;/);
+    expect(peeks).not.toContain('scarce.appId?.trim() || null');
   });
 
   it('appends hubs/guilds/DAOs with footer dots, not mid-list skeletons', () => {

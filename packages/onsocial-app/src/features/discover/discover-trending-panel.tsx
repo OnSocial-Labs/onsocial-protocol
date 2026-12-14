@@ -42,7 +42,7 @@ import {
   MOVING_BOARD_POLL_MS,
   MOVING_CLOCK_TICK_MS,
 } from '@/lib/discover-moving-live';
-import { formatRelativePostTimestamp } from '@/lib/post-display';
+import { formatSocialPeekStamp } from '@/lib/post-display';
 import {
   getGlobalViewerStandingLedger,
   getGlobalViewerStandingLedgerVersion,
@@ -282,7 +282,8 @@ export function DiscoverTrendingPanel({
     lockedActiveIdsRef.current = next.map((row) => row.accountId);
     return next;
   }, [board, standingFromLedger, standingIds, standingReady]);
-  const mentionNow = useMemo(() => {
+  /** One Moving clock — every strip stamp formats against this instant. */
+  const boardNow = useMemo(() => {
     void clockTick;
     return new Date();
   }, [clockTick]);
@@ -310,16 +311,18 @@ export function DiscoverTrendingPanel({
       visibleTickers,
       visiblePlaces
     ).map((item) => {
-      const time =
+      const stamp =
         item.lastTimestamp > 0
-          ? formatRelativePostTimestamp(item.lastTimestamp, mentionNow)
-          : undefined;
+          ? formatSocialPeekStamp(item.lastTimestamp, boardNow)
+          : null;
       if (item.kind === 'topic') {
         return {
           key: `h-${item.id}`,
           href: homeHashtagPath(item.id),
           label: `#${item.id}`,
-          time,
+          time: stamp?.label,
+          timeTitle: stamp?.title,
+          timeDateTime: stamp?.dateTime,
         };
       }
       if (item.kind === 'ticker') {
@@ -328,17 +331,21 @@ export function DiscoverTrendingPanel({
           href: homeTickerPath(item.id),
           label: formatTickerDisplay(item.id),
           ticker: true,
-          time,
+          time: stamp?.label,
+          timeTitle: stamp?.title,
+          timeDateTime: stamp?.dateTime,
         };
       }
       return {
         key: `p-${item.id}`,
         href: homePlacePath(item.id),
         label: placeLabel(item.id) ?? item.id,
-        time,
+        time: stamp?.label,
+        timeTitle: stamp?.title,
+        timeDateTime: stamp?.dateTime,
       };
     });
-  }, [mentionNow, visiblePlaces, visibleTickers, visibleTopics]);
+  }, [boardNow, visiblePlaces, visibleTickers, visibleTopics]);
 
   const allSettled = board != null;
   const empty =
@@ -387,23 +394,31 @@ export function DiscoverTrendingPanel({
         heading="Hot posts"
         why="hot"
         rows={visiblePosts}
+        now={boardNow}
       />
       <MovingPostPeekSection
         heading="Talked about"
         why="talk"
         rows={visibleTalkedAbout}
+        now={boardNow}
       />
-      <MovingCoverPeekSection heading="Just sold" rows={visibleJustSold} />
+      <MovingCoverPeekSection
+        heading="Just sold"
+        rows={visibleJustSold}
+        now={boardNow}
+      />
       <MovingChipPeekSection heading="Mentioned" rows={visibleMentions} />
       <MovingFacePeekSection
         heading="Active"
         rows={visibleProfiles}
         meta={postedMeta}
+        now={boardNow}
         onSeeAll={() => onOpenTab('profiles')}
       />
       <MovingHubPeekSection
         heading="Hot hubs"
         rows={visibleHubs}
+        now={boardNow}
         onSeeAll={() => onOpenTab('hubs')}
       />
     </>
@@ -453,20 +468,33 @@ export function DiscoverTrendingPanel({
 
 /** Cold route cover — same panel + section order as the landing. */
 export function DiscoverMovingLandingSkeleton() {
+  const now = new Date(0);
   return (
     <div className="discover-trending-panel" aria-hidden>
-      <MovingPostPeekSection heading="Hot posts" why="hot" rows={null} />
-      <MovingPostPeekSection heading="Talked about" why="talk" rows={null} />
-      <MovingCoverPeekSection heading="Just sold" rows={null} />
+      <MovingPostPeekSection
+        heading="Hot posts"
+        why="hot"
+        rows={null}
+        now={now}
+      />
+      <MovingPostPeekSection
+        heading="Talked about"
+        why="talk"
+        rows={null}
+        now={now}
+      />
+      <MovingCoverPeekSection heading="Just sold" rows={null} now={now} />
       <MovingChipPeekSection heading="Mentioned" rows={null} />
       <MovingFacePeekSection
         heading="Active"
         rows={null}
+        now={now}
         onSeeAll={() => undefined}
       />
       <MovingHubPeekSection
         heading="Hot hubs"
         rows={null}
+        now={now}
         onSeeAll={() => undefined}
       />
     </div>
