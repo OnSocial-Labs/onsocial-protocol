@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   emptyMovingBoard,
   loadMovingBoard,
+  mergeMovingBoardSoft,
   movingBoardFromSeed,
 } from './discover-moving-board';
 
@@ -68,12 +69,43 @@ describe('movingBoardFromSeed', () => {
 
   it('keeps last-window poster scale from the seed', () => {
     const board = movingBoardFromSeed({
-      profiles: [{ accountId: 'a.near', name: 'Ada', avatarUrl: null, lastPostTimestamp: 1 }],
+      profiles: [
+        {
+          accountId: 'a.near',
+          name: 'Ada',
+          avatarUrl: null,
+          lastPostTimestamp: 1,
+        },
+      ],
       postedCount: 18,
       postedCapped: true,
     });
     expect(board.postedCount).toBe(18);
     expect(board.postedCapped).toBe(true);
+  });
+});
+
+describe('mergeMovingBoardSoft', () => {
+  it('keeps prior row order for surviving ids', () => {
+    const prev = movingBoardFromSeed({
+      posts: [
+        { accountId: 'a.near', postId: '1' } as never,
+        { accountId: 'b.near', postId: '2' } as never,
+      ],
+    });
+    const next = movingBoardFromSeed({
+      posts: [
+        { accountId: 'c.near', postId: '3' } as never,
+        { accountId: 'a.near', postId: '1', value: 'fresh' } as never,
+      ],
+      postedCount: 4,
+      postedCapped: true,
+    });
+    const merged = mergeMovingBoardSoft(prev, next);
+    expect(merged.posts.map((row) => row.postId)).toEqual(['1', '3']);
+    expect(merged.posts[0]?.value).toBe('fresh');
+    expect(merged.postedCount).toBe(4);
+    expect(merged.postedCapped).toBe(true);
   });
 });
 
@@ -100,7 +132,6 @@ describe('loadMovingBoard', () => {
         lastActivityTimestamp: number;
       }>
     >();
-    const proposals = deferred<unknown[]>();
 
     fetchTalkedAboutPosts.mockReturnValue(talked.promise);
     fetchJustSoldScarcePeeks.mockReturnValue(sold.promise);
@@ -113,7 +144,6 @@ describe('loadMovingBoard', () => {
             opts.sort === 'hot' ? hot.promise : Promise.resolve({ items: [] }),
         },
         profiles: { statsForAccounts: async () => [] },
-        governance: { recentProposals: () => proposals.promise },
         hashtags: mentionSource([]),
         tickers: mentionSource([]),
         places: mentionSource([]),
@@ -143,6 +173,9 @@ describe('loadMovingBoard', () => {
     });
     talked.resolve([]);
     sold.resolve([]);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
     hubs.resolve([
       {
         appId: 'fresh.near',
@@ -152,17 +185,12 @@ describe('loadMovingBoard', () => {
         lastActivityTimestamp: 90,
       },
     ]);
-    await Promise.resolve();
-    expect(settled).toBe(false);
-
-    proposals.resolve([]);
     const board = await pending;
     expect(settled).toBe(true);
     expect(board.posts.map((row) => row.accountId)).toEqual(['hot.near']);
     expect(board.hubs.map((row) => row.appId)).toEqual(['fresh.near']);
     expect(board.talkedAbout).toEqual([]);
     expect(board.justSold).toEqual([]);
-    expect(board.proposals).toEqual([]);
     expect(board.postedCount).toBe(0);
     expect(board.postedCapped).toBe(false);
   });
@@ -210,7 +238,6 @@ describe('loadMovingBoard', () => {
           statsForAccounts: async (ids: string[]) =>
             ids.map((accountId) => ({ accountId })),
         },
-        governance: { recentProposals: async () => [] },
         hashtags: mentionSource([]),
         tickers: mentionSource([]),
         places: mentionSource([]),

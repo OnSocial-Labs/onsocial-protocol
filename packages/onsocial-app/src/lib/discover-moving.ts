@@ -25,7 +25,6 @@ export function isMovingLandingPainted(
         posts?: readonly unknown[] | null;
         talkedAbout?: readonly unknown[] | null;
         justSold?: readonly unknown[] | null;
-        proposals?: readonly unknown[] | null;
       }
     | null
     | undefined
@@ -39,8 +38,7 @@ export function isMovingLandingPainted(
     (seed.hubs?.length ?? 0) > 0 ||
     (seed.posts?.length ?? 0) > 0 ||
     (seed.talkedAbout?.length ?? 0) > 0 ||
-    (seed.justSold?.length ?? 0) > 0 ||
-    (seed.proposals?.length ?? 0) > 0
+    (seed.justSold?.length ?? 0) > 0
   );
 }
 
@@ -178,30 +176,19 @@ export function movingActivePeeks(
   return out;
 }
 
-/** Hubs already represented by a Just sold drop — one object per scan. */
+/** Hubs already represented by a Just sold drop — match on app id only. */
 export function excludeMovingHubsAlreadySold<
   T extends { appId: string; title?: string | null },
->(
-  hubs: T[],
-  sold: Array<{ appId?: string | null; title?: string | null }>
-): T[] {
+>(hubs: T[], sold: Array<{ appId?: string | null; title?: string | null }>): T[] {
   const soldApps = new Set(
     sold
       .map((row) => row.appId?.trim())
       .filter((id): id is string => Boolean(id))
   );
-  const soldTitles = new Set(
-    sold
-      .map((row) => row.title?.trim().toLowerCase())
-      .filter((title): title is string => Boolean(title))
-  );
-  if (soldApps.size === 0 && soldTitles.size === 0) return hubs;
+  if (soldApps.size === 0) return hubs;
   return hubs.filter((hub) => {
     const appId = hub.appId.trim();
-    const title = hub.title?.trim().toLowerCase() || '';
-    if (appId && soldApps.has(appId)) return false;
-    if (title && soldTitles.has(title)) return false;
-    return true;
+    return !(appId && soldApps.has(appId));
   });
 }
 
@@ -321,6 +308,52 @@ export function talkedAboutReplies(replies: PostRow[], limit = MOVING_SECTION_LI
  */
 export function talkedAboutThreadHref(reply: PostRow): string {
   return repliedToThreadFocusHref(reply);
+}
+
+/**
+ * Seed the parent post for Talked about opens — sheet paints a root shell
+ * while the network fills, instead of a cold parent thread.
+ */
+export function talkedAboutOverlayRoot(reply: PostRow): PostRow | null {
+  const parent = parentPostRefFromReply(reply);
+  if (!parent) return null;
+  return {
+    accountId: parent.author,
+    postId: parent.postId,
+    value: '',
+    blockHeight: 0,
+    blockTimestamp: reply.blockTimestamp,
+    groupId: reply.groupId,
+    isGroupContent: reply.isGroupContent,
+  };
+}
+
+/** Soft poll — keep prior row order for ids that survive; append newcomers. */
+export function mergeMovingRowsById<T>(
+  prev: T[],
+  next: T[],
+  keyOf: (row: T) => string,
+  limit = MOVING_SECTION_LIMIT
+): T[] {
+  const nextById = new Map(next.map((row) => [keyOf(row), row]));
+  const out: T[] = [];
+  const seen = new Set<string>();
+  for (const row of prev) {
+    const key = keyOf(row);
+    const hit = nextById.get(key);
+    if (!hit || seen.has(key)) continue;
+    out.push(hit);
+    seen.add(key);
+    if (out.length >= limit) return out;
+  }
+  for (const row of next) {
+    const key = keyOf(row);
+    if (seen.has(key)) continue;
+    out.push(row);
+    seen.add(key);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 /**
@@ -581,36 +614,4 @@ function rowToRef(row: PostRow): MovingPostRef {
 /** Compact count on Moving chips and drop signals. */
 export function movingChipCountLabel(count: number): string {
   return formatDiscoverTabCount(count);
-}
-
-/** Quiet proposal status — no chain jargon. */
-export function movingProposalStatusLabel(
-  status: string | null | undefined
-): string | null {
-  const raw = status?.trim();
-  if (!raw) return null;
-  const key = raw.toLowerCase().replace(/[\s_-]+/g, '');
-  if (key === 'inprogress' || key === 'active' || key === 'open') {
-    return 'In review';
-  }
-  if (key === 'approved' || key === 'accepted' || key === 'executed') {
-    return 'Approved';
-  }
-  if (key === 'rejected' || key === 'failed') return 'Rejected';
-  if (key === 'expired') return 'Expired';
-  return raw;
-}
-
-/** Proposal peek meta — status first, type only when status is empty. */
-export function movingProposalMeta(row: {
-  status?: string | null;
-  proposalType?: string | null;
-  groupId?: string | null;
-}): string {
-  return (
-    movingProposalStatusLabel(row.status) ||
-    row.proposalType?.trim() ||
-    row.groupId?.trim() ||
-    ''
-  );
 }

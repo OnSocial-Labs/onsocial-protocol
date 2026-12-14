@@ -7,10 +7,10 @@ import {
   MovingFacePeekSection,
   MovingHubPeekSection,
   MovingPostPeekSection,
-  MovingProposalPeekSection,
 } from '@/features/discover/discover-moving-peeks';
 import { useDiscoverPanel } from '@/features/discover/discover-panel-context';
 import type { DiscoverTab } from '@/features/discover/discover-tabs';
+import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { homeHashtagPath } from '@/features/home/home-hashtag-search';
 import { homePlacePath, placeLabel } from '@/lib/post-place';
@@ -22,19 +22,18 @@ import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-cli
 import { emptyCopy } from '@/lib/empty-copy';
 import {
   loadMovingBoard,
+  mergeMovingBoardSoft,
   movingBoardFromSeed,
   type MovingBoard,
 } from '@/lib/discover-moving-board';
 import type { DiscoverTrendingSeed } from '@/lib/discover-trending-server';
 import {
-  discoverProposalHref,
   discoverTrendingFilterQuery,
   filterMovingActive,
   filterTrendingDrops,
   filterTrendingHubs,
   filterTrendingPlaces,
   filterTrendingPosts,
-  filterTrendingProposals,
   filterTrendingTickers,
   filterTrendingTopics,
 } from '@/lib/discover-trending-filter';
@@ -59,13 +58,13 @@ import {
 } from '@/lib/viewer-standing-global';
 
 /**
- * Default Discover landing: what's moving — heat, talk, last sale, mention, people.
+ * Default Discover landing: what's moving — heat, talk, last sale, mention, people, hubs.
  * Lifetime Topics and Tickers live on those tabs. Drop ranks live on Drops.
- * This page is a peek.
+ * Governance proposals live on Protocol / DAO — not this peek.
  * See all stays in Discover (Profiles, Hubs). Row hrefs may leave for a thread,
- * portfolio, hub app, Home mention, or DAO proposal.
+ * portfolio, hub app, or Home mention.
  * Painted SSR seed is the first board — no mount refetch replace. Soft poll
- * refreshes while Moving is the visible tab. Active locks after standing settles.
+ * merges by row id while Moving is the visible tab. Active locks after standing.
  */
 export function DiscoverTrendingPanel({
   onOpenTab,
@@ -83,6 +82,7 @@ export function DiscoverTrendingPanel({
     paintedSeed ? movingBoardFromSeed(initial) : null
   );
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [softRefreshing, setSoftRefreshing] = useState(false);
   const [standingIds, setStandingIds] = useState<string[]>([]);
   const [standingReady, setStandingReady] = useState(() => !viewerAccountId);
   const [standingLedgerVersion, setStandingLedgerVersion] = useState(
@@ -178,15 +178,17 @@ export function DiscoverTrendingPanel({
         return;
       }
       inFlightRef.current = true;
+      setSoftRefreshing(true);
       try {
         const next = await loadMovingBoard(os);
         if (cancelled) return;
-        setBoard(next);
+        setBoard((prev) => (prev ? mergeMovingBoardSoft(prev, next) : next));
         setLoadError(null);
       } catch {
         /* Soft poll keeps the painted board. */
       } finally {
         inFlightRef.current = false;
+        if (!cancelled) setSoftRefreshing(false);
       }
     };
 
@@ -238,8 +240,6 @@ export function DiscoverTrendingPanel({
     void standingLedgerVersion;
     return ids;
   }, [standingLedgerVersion]);
-  // Lock Active order after standing settles — standing soft-fill must not
-  // reshuffle the row. A new query needle starts a fresh lock.
   const lockedActiveIdsRef = useRef<string[] | null>(null);
   const lockedActiveQueryRef = useRef<string | null>(null);
   const visibleProfiles = useMemo(() => {
@@ -331,11 +331,6 @@ export function DiscoverTrendingPanel({
       };
     });
   }, [mentionNow, visiblePlaces, visibleTickers, visibleTopics]);
-  const visibleProposals = useMemo(
-    () =>
-      board == null ? null : filterTrendingProposals(board.proposals, query),
-    [board, query]
-  );
 
   const allSettled = board != null;
   const empty =
@@ -346,8 +341,7 @@ export function DiscoverTrendingPanel({
     (visibleHubs?.length ?? 0) === 0 &&
     (visiblePosts?.length ?? 0) === 0 &&
     (visibleTalkedAbout?.length ?? 0) === 0 &&
-    (visibleJustSold?.length ?? 0) === 0 &&
-    (visibleProposals?.length ?? 0) === 0;
+    (visibleJustSold?.length ?? 0) === 0;
   const anyLoading = board == null && !loadError;
 
   const retryLoad = () => {
@@ -369,13 +363,41 @@ export function DiscoverTrendingPanel({
     })();
   };
 
+  const strips = (
+    <>
+      <MovingPostPeekSection
+        heading="Hot posts"
+        why="hot"
+        rows={visiblePosts}
+      />
+      <MovingPostPeekSection
+        heading="Talked about"
+        why="talk"
+        rows={visibleTalkedAbout}
+      />
+      <MovingCoverPeekSection heading="Just sold" rows={visibleJustSold} />
+      <MovingChipPeekSection heading="Mentioned" rows={visibleMentions} />
+      <MovingFacePeekSection
+        heading="Active"
+        rows={visibleProfiles}
+        meta={postedMeta}
+        onSeeAll={() => onOpenTab('profiles')}
+      />
+      <MovingHubPeekSection
+        heading="Hot hubs"
+        rows={visibleHubs}
+        onSeeAll={() => onOpenTab('hubs')}
+      />
+    </>
+  );
+
   return (
     <div
       id="discover-panel-trending"
-      className="discover-trending-panel"
+      className={`discover-trending-panel${softRefreshing ? ' is-refreshing' : ''}`}
       role="tabpanel"
       aria-labelledby="discover-tab-trending"
-      aria-busy={anyLoading || undefined}
+      aria-busy={anyLoading || softRefreshing || undefined}
     >
       {anyLoading ? (
         <p className="sr-only">Loading what&apos;s moving…</p>
@@ -395,60 +417,10 @@ export function DiscoverTrendingPanel({
         </div>
       ) : null}
 
-      {loadError && board == null ? null : (
-        <>
-          <MovingPostPeekSection
-            heading="Hot posts"
-            why="hot"
-            rows={visiblePosts}
-          />
-          <MovingPostPeekSection
-            heading="Talked about"
-            why="talk"
-            rows={visibleTalkedAbout}
-          />
-          <MovingCoverPeekSection heading="Just sold" rows={visibleJustSold} />
-
-          <MovingChipPeekSection heading="Mentioned" rows={visibleMentions} />
-
-          <MovingFacePeekSection
-            heading="Active"
-            rows={visibleProfiles}
-            meta={postedMeta}
-            onSeeAll={() => onOpenTab('profiles')}
-          />
-
-          <MovingHubPeekSection
-            heading="Hot hubs"
-            rows={visibleHubs}
-            onSeeAll={() => onOpenTab('hubs')}
-          />
-
-          <MovingProposalPeekSection
-            heading="New proposals"
-            rows={
-              visibleProposals == null
-                ? null
-                : visibleProposals.flatMap((row) => {
-                    const href = discoverProposalHref(row);
-                    if (!href) return [];
-                    return [
-                      {
-                        key: `${row.groupId ?? 'g'}-${row.proposalId ?? row.blockHeight}`,
-                        href,
-                        title: row.title?.trim() || 'Proposal',
-                        status: row.status,
-                        proposalType: row.proposalType,
-                        groupId: row.groupId,
-                        timeLabel: formatRelativePostTimestamp(
-                          row.blockTimestamp
-                        ),
-                      },
-                    ];
-                  })
-            }
-          />
-        </>
+      {loadError && board == null ? null : anyLoading ? (
+        strips
+      ) : (
+        <OsPageBodyAppear>{strips}</OsPageBodyAppear>
       )}
     </div>
   );
@@ -472,7 +444,6 @@ export function DiscoverMovingLandingSkeleton() {
         rows={null}
         onSeeAll={() => undefined}
       />
-      <MovingProposalPeekSection heading="New proposals" rows={null} />
     </div>
   );
 }

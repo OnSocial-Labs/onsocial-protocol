@@ -24,7 +24,7 @@ import type { DiscoverTrendingHub } from '@/lib/discover-trending-server';
 import {
   MOVING_SECTION_LIMIT,
   movingChipCountLabel,
-  movingProposalMeta,
+  talkedAboutOverlayRoot,
   talkedAboutThreadHref,
   type MovingActivePeek,
 } from '@/lib/discover-moving';
@@ -163,7 +163,13 @@ export function MovingPostPeekSection({
               postId: post.postId,
               safeMode,
             })}
-            overlayRoot={why === 'hot' ? post : null}
+            overlayRoot={
+              why === 'hot'
+                ? post
+                : why === 'talk'
+                  ? talkedAboutOverlayRoot(post)
+                  : null
+            }
             showDivider={index > 0}
           />
         ))}
@@ -391,62 +397,6 @@ export function MovingHubPeekSection({
                   <span className="discover-cover-peek-title">{title}</span>
                   {time ? (
                     <span className="discover-cover-peek-meta">{time}</span>
-                  ) : null}
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-export function MovingProposalPeekSection({
-  heading,
-  seeAllHref,
-  rows,
-}: {
-  heading: string;
-  seeAllHref?: string;
-  rows: Array<{
-    key: string;
-    href: string;
-    title: string;
-    status?: string | null;
-    proposalType?: string | null;
-    groupId?: string | null;
-    timeLabel?: string | null;
-  }> | null;
-}) {
-  const seeAll = seeAllHref ? { href: seeAllHref } : null;
-  if (rows === null) {
-    return (
-      <DiscoverCoverPeekSectionSkeleton
-        showSeeAll={Boolean(seeAll)}
-        count={MOVING_SECTION_LIMIT}
-      />
-    );
-  }
-  if (rows.length === 0) return null;
-  return (
-    <section className="discover-trending-section" aria-label={heading}>
-      <MovingSectionHead heading={heading} seeAll={seeAll} />
-      <ul className="discover-cover-peeks">
-        {rows.slice(0, MOVING_SECTION_LIMIT).map((row) => {
-          const status = movingProposalMeta(row);
-          const meta = [status, row.timeLabel].filter(Boolean).join(' · ');
-          return (
-            <li key={row.key}>
-              <Link href={row.href} className="discover-cover-peek">
-                <MovingCoverThumb
-                  label={row.title}
-                  seedId={row.groupId ?? row.key}
-                />
-                <span className="discover-cover-peek-copy">
-                  <span className="discover-cover-peek-title">{row.title}</span>
-                  {meta ? (
-                    <span className="discover-cover-peek-meta">{meta}</span>
                   ) : null}
                 </span>
               </Link>

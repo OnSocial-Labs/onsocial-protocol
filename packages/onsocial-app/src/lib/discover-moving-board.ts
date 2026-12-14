@@ -1,5 +1,4 @@
 import type {
-  GovernanceEventRow,
   HashtagCount,
   OnSocial,
   PlaceCount,
@@ -20,14 +19,15 @@ import {
   countRecentPosters,
   excludeMovingHubsAlreadySold,
   fetchMovingMentionRows,
+  mergeMovingRowsById,
   movingActivePeeks,
+  MOVING_SECTION_LIMIT,
   orderProfileSearchByPosterIds,
   recentPosterIds,
   selectHotPosts,
   type MovingActivePeek,
 } from '@/lib/discover-moving';
 
-const SECTION_LIMIT = 6;
 const SCAN_POOL = 12;
 const HOT_SCAN_POOL = 18;
 const ACTIVE_POST_POOL = 48;
@@ -43,7 +43,6 @@ export type MovingBoard = {
   places: PlaceCount[];
   profiles: MovingActivePeek[];
   hubs: RankedHubPeek[];
-  proposals: GovernanceEventRow[];
   /** Unique posters in the last-window scan. */
   postedCount: number;
   /** True when the scan is full — more people may be moving. */
@@ -60,7 +59,6 @@ export function emptyMovingBoard(): MovingBoard {
     places: [],
     profiles: [],
     hubs: [],
-    proposals: [],
     postedCount: 0,
     postedCapped: false,
   };
@@ -83,7 +81,6 @@ export function movingBoardFromSeed(
           markUrl?: string | null;
           lastActivityTimestamp?: number | null;
         }> | null;
-        proposals?: GovernanceEventRow[] | null;
         postedCount?: number | null;
         postedCapped?: boolean | null;
       }
@@ -107,9 +104,70 @@ export function movingBoardFromSeed(
       markUrl: hub.markUrl ?? null,
       lastActivityTimestamp: hub.lastActivityTimestamp ?? null,
     })),
-    proposals: seed.proposals ?? [],
     postedCount: seed.postedCount ?? profiles.length,
     postedCapped: Boolean(seed.postedCapped),
+  };
+}
+
+/**
+ * Soft poll merge — keep prior strip order for surviving ids so the room
+ * does not reshuffle under the thumb. Counts always take the fresh board.
+ */
+export function mergeMovingBoardSoft(
+  prev: MovingBoard,
+  next: MovingBoard
+): MovingBoard {
+  return {
+    posts: mergeMovingRowsById(
+      prev.posts,
+      next.posts,
+      (row) => `${row.accountId}\0${row.postId}`,
+      MOVING_SECTION_LIMIT
+    ),
+    talkedAbout: mergeMovingRowsById(
+      prev.talkedAbout,
+      next.talkedAbout,
+      (row) => `${row.accountId}\0${row.postId}`,
+      MOVING_SECTION_LIMIT
+    ),
+    justSold: mergeMovingRowsById(
+      prev.justSold,
+      next.justSold,
+      (row) => row.collectionId,
+      MOVING_SECTION_LIMIT
+    ),
+    tickers: mergeMovingRowsById(
+      prev.tickers,
+      next.tickers,
+      (row) => row.ticker,
+      MOVING_SECTION_LIMIT
+    ),
+    topics: mergeMovingRowsById(
+      prev.topics,
+      next.topics,
+      (row) => row.hashtag,
+      MOVING_SECTION_LIMIT
+    ),
+    places: mergeMovingRowsById(
+      prev.places,
+      next.places,
+      (row) => row.place,
+      MOVING_SECTION_LIMIT
+    ),
+    profiles: mergeMovingRowsById(
+      prev.profiles,
+      next.profiles,
+      (row) => row.accountId,
+      MOVING_SECTION_LIMIT
+    ),
+    hubs: mergeMovingRowsById(
+      prev.hubs,
+      next.hubs,
+      (row) => row.appId,
+      MOVING_SECTION_LIMIT
+    ),
+    postedCount: next.postedCount,
+    postedCapped: next.postedCapped,
   };
 }
 
@@ -151,7 +209,7 @@ async function loadHotPosts(os: OnSocial): Promise<PostRow[]> {
       sort: 'hot',
       section: 'posts',
     });
-    return selectHotPosts(page.items, SECTION_LIMIT);
+    return selectHotPosts(page.items, MOVING_SECTION_LIMIT);
   } catch {
     return [];
   }
@@ -159,18 +217,15 @@ async function loadHotPosts(os: OnSocial): Promise<PostRow[]> {
 
 /** Fetch every Moving strip, then slice — caller paints once. */
 export async function loadMovingBoard(os: OnSocial): Promise<MovingBoard> {
-  const [posts, talkedAbout, justSold, mentions, hubs, proposals, active] =
+  const [posts, talkedAbout, justSold, mentions, hubs, active] =
     await Promise.all([
       loadHotPosts(os),
-      fetchTalkedAboutPosts(os, SECTION_LIMIT),
-      fetchJustSoldScarcePeeks(os, SECTION_LIMIT),
-      fetchMovingMentionRows(os.query, SECTION_LIMIT),
+      fetchTalkedAboutPosts(os, MOVING_SECTION_LIMIT),
+      fetchJustSoldScarcePeeks(os, MOVING_SECTION_LIMIT),
+      fetchMovingMentionRows(os.query, MOVING_SECTION_LIMIT),
       rankHubPeeks(os, { peekLimit: SCAN_POOL }).catch(
         () => [] as RankedHubPeek[]
       ),
-      os.query.governance
-        .recentProposals({ limit: SECTION_LIMIT })
-        .catch(() => [] as GovernanceEventRow[]),
       loadActiveRoom(os),
     ]);
 
@@ -182,8 +237,10 @@ export async function loadMovingBoard(os: OnSocial): Promise<MovingBoard> {
     topics: mentions.topics,
     places: mentions.places,
     profiles: active.profiles,
-    hubs: excludeMovingHubsAlreadySold(hubs, justSold).slice(0, SECTION_LIMIT),
-    proposals,
+    hubs: excludeMovingHubsAlreadySold(hubs, justSold).slice(
+      0,
+      MOVING_SECTION_LIMIT
+    ),
     postedCount: active.postedCount,
     postedCapped: active.postedCapped,
   };

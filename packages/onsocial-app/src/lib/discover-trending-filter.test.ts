@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  discoverProposalHref,
   discoverTrendingFilterQuery,
   filterMovingActive,
   filterTrendingDaos,
@@ -188,21 +187,4 @@ describe('discover trending filter', () => {
     ).toEqual(['c1']);
   });
 
-  it('links proposals to the DAO portfolio when numbered', () => {
-    expect(
-      discoverProposalHref({
-        groupId: 'arts.sputnik-dao.near',
-        sequenceNumber: 12,
-      })
-    ).toContain('proposal=12');
-    expect(
-      discoverProposalHref({
-        groupId: 'arts.sputnik-dao.near',
-        sequenceNumber: null,
-      })
-    ).toBe('/@arts.sputnik-dao.near');
-    expect(
-      discoverProposalHref({ groupId: null, sequenceNumber: 1 })
-    ).toBeNull();
-  });
 });

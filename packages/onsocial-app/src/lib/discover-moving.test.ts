@@ -12,9 +12,8 @@ import {
   movingChipCountLabel,
   movingPostedCountLabel,
   preferStandingPosters,
-  movingProposalMeta,
-  movingProposalStatusLabel,
   movingSectionFromSeed,
+  talkedAboutOverlayRoot,
   orderRowsByAccountIds,
   parentPostRefFromReply,
   postHasAmplifyHeat,
@@ -151,7 +150,7 @@ describe('discover-moving', () => {
         ],
         [{ appId: null, title: 'Night Radio' }]
       ).map((row) => row.appId)
-    ).toEqual(['other.near']);
+    ).toEqual(['radio.near', 'other.near']);
   });
 
   it('keeps the first post time per author', () => {
@@ -488,16 +487,18 @@ describe('moving peek labels', () => {
     expect(movingChipCountLabel(12500)).toBe('12.5K');
   });
 
-  it('keeps proposal status human', () => {
-    expect(movingProposalStatusLabel('InProgress')).toBe('In review');
-    expect(movingProposalStatusLabel('approved')).toBe('Approved');
-    expect(movingProposalStatusLabel('expired')).toBe('Expired');
-    expect(movingProposalMeta({ status: 'active', groupId: 'dao.near' })).toBe(
-      'In review'
-    );
-    expect(
-      movingProposalMeta({ status: null, proposalType: 'AddMember' })
-    ).toBe('AddMember');
+  it('seeds Talked about with the parent post shell', () => {
+    const reply = {
+      ...post('bob.near', '9'),
+      parentAuthor: 'ada.near',
+      parentPath: '/ada.near/post/1',
+    };
+    expect(talkedAboutOverlayRoot(reply)).toMatchObject({
+      accountId: 'ada.near',
+      postId: '1',
+      value: '',
+    });
+    expect(talkedAboutOverlayRoot(post('solo.near', '2'))).toBeNull();
   });
 });
 
@@ -513,7 +514,6 @@ describe('moving landing paint', () => {
         posts: [],
         talkedAbout: [],
         justSold: [],
-        proposals: [],
       })
     ).toBe(false);
     expect(movingSectionFromSeed([], false)).toBeNull();

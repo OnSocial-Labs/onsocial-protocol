@@ -1,5 +1,4 @@
 import type {
-  GovernanceEventRow,
   HashtagCount,
   PlaceCount,
   PostRow,
@@ -44,7 +43,6 @@ export type DiscoverTrendingSeed = {
   posts: PostRow[];
   talkedAbout: PostRow[];
   justSold: DiscoverScarcePeek[];
-  proposals: GovernanceEventRow[];
   postedCount: number;
   postedCapped: boolean;
 };
@@ -74,7 +72,6 @@ export async function loadDiscoverTrendingSeed(): Promise<DiscoverTrendingSeed |
       posts: board.posts,
       talkedAbout: board.talkedAbout,
       justSold: board.justSold,
-      proposals: board.proposals,
       postedCount: board.postedCount,
       postedCapped: board.postedCapped,
     };

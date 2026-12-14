@@ -76,10 +76,17 @@ describe('discover loading contract', () => {
     expect(source).toContain('standingReady');
     expect(source).toContain('active?: boolean');
     expect(source).toContain('MOVING_SECTION_LIMIT');
+    expect(source).toContain('mergeMovingBoardSoft');
+    expect(source).toContain('OsPageBodyAppear');
+    expect(source).toContain('is-refreshing');
     expect(source).not.toContain('emptyMovingBoard()');
+    expect(source).not.toContain('MovingProposalPeekSection');
+    expect(source).not.toContain('New proposals');
     expect(panel).toContain("active={tab === 'trending'}");
     expect(peeks).toContain('variant="face"');
+    expect(peeks).toContain('talkedAboutOverlayRoot');
     expect(peeks).toContain('MOVING_SECTION_LIMIT');
+    expect(peeks).not.toContain('MovingProposalPeekSection');
   });
 
   it('appends hubs/guilds/DAOs with footer dots, not mid-list skeletons', () => {
