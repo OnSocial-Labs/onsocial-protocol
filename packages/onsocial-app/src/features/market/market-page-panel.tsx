@@ -984,10 +984,12 @@ function MarketPagePanelInner({
       }).then(applyPage, applyFail);
     };
 
+    // Committed search always re-queries the browser indexer path — never SSR
+    // seed (e2e stubs miss custom Playwright rows once `q` is on the URL).
     const useSeed =
       Boolean(seedPromise) &&
       listingsParamsKey === seedKey &&
-      seedQuery.q.trim() === debouncedQuery.trim();
+      !debouncedQuery.trim();
     if (useSeed && seedPromise) {
       void seedPromise.then(
         (data) => {

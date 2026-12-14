@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dismissNextDevOverlay, gotoApp } from './helpers';
-import { setE2eGraphMarket } from './helpers/e2e-graph';
 import { expectMarketChrome } from './helpers/market';
 import { E2E_MARKET_CREATOR } from '../src/lib/e2e-graph-stubs';
 
@@ -150,7 +149,6 @@ test.describe('catalog thumb variants (market rows)', () => {
   test('listing thumbs pick the 128 rung and never the original', async ({
     page,
   }) => {
-    await setE2eGraphMarket(page, 'live-first');
     await stubCatalogThumbBrowse(page);
     const hits = await stubCdn(page);
     await gotoApp(page, '/market');
