@@ -18,7 +18,7 @@ export async function expectDropsChrome(page: Page): Promise<void> {
   });
   await expect(dropsReadyRail(page)).toHaveCount(1);
   await expect(page.locator('[data-drops-loading]')).toHaveCount(0);
-  await expectTabVisible(page, 'Drop sort', 'Live');
+  await expectTabVisible(page, 'Drop sort', 'Sale open');
   await expectTabVisible(page, 'Drop sort', 'Upcoming');
   await expect(
     dropsReadyRail(page).getByRole('tab', { name: 'Upcoming' })
@@ -40,7 +40,7 @@ export async function clickDropsSortAndWaitUrl(
     expect(new URL(page.url()).searchParams.get('sort')).toBe(sort);
   }).toPass({ timeout: E2E_CHROME_TIMEOUT_MS });
   if (sort == null) {
-    await expectTabSelected(page, 'Drop sort', 'Live');
+    await expectTabSelected(page, 'Drop sort', 'Sale open');
     return;
   }
   await expectTabSelected(page, 'Drop sort', name);

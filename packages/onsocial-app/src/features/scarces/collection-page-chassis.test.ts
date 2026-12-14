@@ -29,7 +29,7 @@ describe('collection page chassis (CLS contract)', () => {
     expect(panel).toContain('collection-use-actions-trail-chassis');
     expect(panel).toContain('collection-use-actions-trail-ghost');
     expect(panel).toContain('collection-edition-trail');
-    // Title trail is edition + Manage/⋮ only — Created / ID live in Drop facts.
+    // Title trail is edition + gear/info only — Created / ID live in Drop facts.
     expect(panel).not.toContain('collection-meta-time');
     expect(panel).not.toContain('dateOnFace');
     expect(panel).not.toContain('formatMarketRelativeTime');

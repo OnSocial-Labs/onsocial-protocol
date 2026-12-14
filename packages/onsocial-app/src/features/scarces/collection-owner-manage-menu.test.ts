@@ -5,9 +5,9 @@ import {
 } from './collection-owner-manage-gates';
 
 describe('collectionOwnerManageTrigger', () => {
-  it('labels Manage for owners and overflow for visitors', () => {
-    expect(collectionOwnerManageTrigger(true)).toBe('manage');
-    expect(collectionOwnerManageTrigger(false)).toBe('more');
+  it('uses gear for owners and info→facts for visitors', () => {
+    expect(collectionOwnerManageTrigger(true)).toBe('settings');
+    expect(collectionOwnerManageTrigger(false)).toBe('facts');
   });
 });
 

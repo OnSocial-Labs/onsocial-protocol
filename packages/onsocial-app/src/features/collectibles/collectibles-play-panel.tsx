@@ -432,7 +432,7 @@ export function CollectiblesPlayPanel({
   const immersive =
     status === 'loading' || (status === 'ready' && view != null);
 
-  // Keep On sale chip honest while the mint window can flip.
+  // Keep Sale open chip honest while the mint window can flip.
   useEffect(() => {
     if (status !== 'ready') return;
     const id = window.setInterval(() => setNowMs(Date.now()), 5000);

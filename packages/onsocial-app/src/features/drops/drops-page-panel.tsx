@@ -473,7 +473,7 @@ function EmptyDropsStatus({
         actions={[
           { href: dropsPath({ sort }), label: 'Clear filter' },
           ...(sort !== 'live'
-            ? [{ href: dropsPath({ kind: medium }), label: 'See Live' }]
+            ? [{ href: dropsPath({ kind: medium }), label: 'See Sale open' }]
             : []),
         ]}
       />
@@ -489,7 +489,7 @@ function EmptyDropsStatus({
       <DropsEmptyRecovery
         copy="No upcoming drops."
         actions={[
-          { href: dropsPath({ sort: 'live' }), label: 'See Live' },
+          { href: dropsPath({ sort: 'live' }), label: 'See Sale open' },
           { href: APP_DROP_CREATE_PATH, label: 'New drop' },
         ]}
       />
@@ -499,7 +499,7 @@ function EmptyDropsStatus({
     return (
       <DropsEmptyRecovery
         copy="No finished drops yet."
-        actions={[{ href: dropsPath({ sort: 'live' }), label: 'See Live' }]}
+        actions={[{ href: dropsPath({ sort: 'live' }), label: 'See Sale open' }]}
       />
     );
   }
@@ -507,14 +507,14 @@ function EmptyDropsStatus({
     return (
       <DropsEmptyRecovery
         copy="Nothing closing right now."
-        actions={[{ href: dropsPath(), label: 'Browse Live' }]}
+        actions={[{ href: dropsPath(), label: 'Browse Sale open' }]}
       />
     );
   }
   if (sort === 'live') {
     return (
       <DropsEmptyRecovery
-        copy="Nothing live right now."
+        copy="No sale open right now."
         actions={[
           { href: dropsPath({ sort: 'upcoming' }), label: 'See Upcoming' },
           { href: APP_DROP_CREATE_PATH, label: 'New drop' },
@@ -527,7 +527,7 @@ function EmptyDropsStatus({
       <DropsEmptyRecovery
         copy="No new drops yet."
         actions={[
-          { href: dropsPath(), label: 'See Live' },
+          { href: dropsPath(), label: 'See Sale open' },
           { href: dropsPath({ sort: 'upcoming' }), label: 'See Upcoming' },
         ]}
       />
@@ -537,7 +537,7 @@ function EmptyDropsStatus({
     return (
       <DropsEmptyRecovery
         copy="No loved drops yet."
-        actions={[{ href: dropsPath(), label: 'Browse Live' }]}
+        actions={[{ href: dropsPath(), label: 'Browse Sale open' }]}
       />
     );
   }
@@ -545,7 +545,7 @@ function EmptyDropsStatus({
     return (
       <DropsEmptyRecovery
         copy="No traded drops yet."
-        actions={[{ href: dropsPath(), label: 'Browse Live' }]}
+        actions={[{ href: dropsPath(), label: 'Browse Sale open' }]}
       />
     );
   }

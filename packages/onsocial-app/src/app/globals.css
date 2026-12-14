@@ -29806,7 +29806,7 @@ a.os-surface-row,
     bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
   }
 
-  /* Header status — next to shop. On sale = green fill + dark text (cover recipe). */
+  /* Header status — next to shop. Sale open = green fill + dark text (cover recipe). */
   .os-app-screen-actions .collection-header-status {
     display: inline-flex;
     align-items: center;
@@ -30361,7 +30361,7 @@ a.os-surface-row,
     font-weight: 500;
   }
 
-  /* Title-trail manage: ⋮ stays menu-hit; owner Manage is OsRowAction (hug height). */
+  /* Title-trail manage: menu-hit gear (owner) / info (visitor) — not nav OsIconAction. */
   .collection-product-manage {
     display: inline-flex;
     flex-shrink: 0;
