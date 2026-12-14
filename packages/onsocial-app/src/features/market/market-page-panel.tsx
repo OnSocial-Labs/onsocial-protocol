@@ -984,7 +984,10 @@ function MarketPagePanelInner({
       }).then(applyPage, applyFail);
     };
 
-    const useSeed = Boolean(seedPromise) && listingsParamsKey === seedKey;
+    const useSeed =
+      Boolean(seedPromise) &&
+      listingsParamsKey === seedKey &&
+      seedQuery.q.trim() === debouncedQuery.trim();
     if (useSeed && seedPromise) {
       void seedPromise.then(
         (data) => {

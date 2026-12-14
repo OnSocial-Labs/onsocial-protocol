@@ -875,6 +875,30 @@ export function e2eMarketShopCatalogRows(market: E2eGraphMarket) {
   ];
 }
 
+/** Mirror indexer `activeListings` ilike search on title / seller / creator. */
+export function filterE2eActiveListingRows<
+  T extends {
+    title?: string | null;
+    sellerId?: string | null;
+    creatorId?: string | null;
+  },
+>(rows: readonly T[], variables: Record<string, unknown>): T[] {
+  const raw = variables.search;
+  if (typeof raw !== 'string' || !raw.trim()) return [...rows];
+  const needle = raw.replace(/^%+|%+$/g, '').trim().toLowerCase();
+  if (!needle) return [...rows];
+  return rows.filter((row) => {
+    const title = (row.title ?? '').toLowerCase();
+    const seller = (row.sellerId ?? '').toLowerCase();
+    const creator = (row.creatorId ?? '').toLowerCase();
+    return (
+      title.includes(needle) ||
+      seller.includes(needle) ||
+      creator.includes(needle)
+    );
+  });
+}
+
 export function e2eMarketListingRows(market: E2eGraphMarket) {
   if (market === 'window') return e2eMarketWindowRows();
   if (market !== 'live-first') return [];
@@ -1732,7 +1756,12 @@ export function resolveE2eGraphStub(opts: {
   }
   if (parsed.market && isActiveListingsQuery(opts.query)) {
     return {
-      data: { scarcesActiveListings: e2eMarketListingRows(parsed.market) },
+      data: {
+        scarcesActiveListings: filterE2eActiveListingRows(
+          e2eMarketListingRows(parsed.market),
+          variables
+        ),
+      },
     };
   }
   if (parsed.market && isScarcesEventsQuery(opts.query)) {

@@ -161,6 +161,9 @@ test.describe('catalog thumb variants (market rows)', () => {
       name: 'Search Market listings',
     });
     await search.fill('e2e-catalog-thumb');
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('q'))
+      .toBe('e2e-catalog-thumb');
 
     const results = page.locator('#market-listing-results');
     const liveRows = results.locator(
