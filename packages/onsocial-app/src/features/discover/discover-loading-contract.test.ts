@@ -57,6 +57,58 @@ describe('discover loading contract', () => {
     expect(page).not.toContain('fallback={null}');
   });
 
+  it('Moving: painted seed is not replaced on mount; cold fail is retryable', () => {
+    const source = readFileSync(
+      join(discoverSrc, 'discover-trending-panel.tsx'),
+      'utf8'
+    );
+    const peeks = readFileSync(
+      join(discoverSrc, 'discover-moving-peeks.tsx'),
+      'utf8'
+    );
+    const panel = readFileSync(
+      join(discoverSrc, 'discover-panel-content.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('Painted SSR seed is the first board');
+    expect(source).toContain('ListLoadError');
+    expect(source).toContain("Couldn't load what's moving.");
+    expect(source).toContain('standingReady');
+    expect(source).toContain('active?: boolean');
+    expect(source).toContain('MOVING_SECTION_LIMIT');
+    expect(source).toContain('mergeMovingBoardSoft');
+    expect(source).toContain('emptyMovingStripStreaks');
+    expect(source).toContain('OsPageBodyAppear');
+    expect(source).toContain('anyLoading || paintedSeed');
+    expect(source).toContain('is-refreshing');
+    expect(source).toContain('locks on first paint');
+    expect(source).toContain('emptyCopy.youreOffline');
+    expect(source).toContain('online: onlineRef.current');
+    expect(source).toContain('boardNow');
+    expect(source).toContain('formatSocialPeekStamp');
+    expect(source).toContain('now={boardNow}');
+    expect(source).not.toContain('filterMovingActive');
+    expect(source).not.toContain('discoverTrendingFilterQuery');
+    expect(source).not.toContain('emptyMovingBoard()');
+    expect(source).not.toContain('MovingProposalPeekSection');
+    expect(source).not.toContain('New proposals');
+    expect(panel).toContain('showMovingCatalog');
+    expect(panel).toContain('movingVisible');
+    expect(panel).toContain('active={movingVisible}');
+    expect(panel).toContain('hidden={!movingVisible}');
+    expect(peeks).toContain('variant="face"');
+    expect(peeks).toContain('talkedAboutOverlayRoot');
+    expect(peeks).toContain('MOVING_SECTION_LIMIT');
+    expect(peeks).toContain('emptyCopy.stripQuiet');
+    expect(peeks).toContain('reserveMeta');
+    expect(peeks).toContain('formatSocialPeekStamp');
+    expect(peeks).toContain('reserveTime');
+    expect(peeks).toContain('timeDateTime');
+    expect(peeks).not.toContain('MovingProposalPeekSection');
+    expect(peeks).not.toMatch(/if \(rows\.length === 0\) return null;/);
+    expect(peeks).not.toContain('scarce.appId?.trim() || null');
+  });
+
   it('appends hubs/guilds/DAOs with footer dots, not mid-list skeletons', () => {
     for (const file of [
       'discover-hubs-panel.tsx',

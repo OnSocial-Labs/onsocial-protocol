@@ -15399,17 +15399,64 @@ a.os-surface-row,
     outline: none;
   }
 
+  /*
+   * Discover Moving peek geometry — one token set for live strips + skeletons.
+   * Stack gap tracks the shared gutter; section / skeleton mins stay local.
+   */
   .discover-trending-panel {
+    --os-discover-strip-stack-gap: var(--os-gutter, 0.75rem);
+    --os-discover-section-gap: 0.45rem;
+    --os-discover-chip-gap: 0.4rem;
+    --os-discover-cover-list-gap: 0.1rem;
+    --os-discover-cover: 3.5rem;
+    --os-discover-panel-min-height: 8rem;
+    --os-discover-strip-empty-min-height: 2.5rem;
+    --os-discover-meta-min-width: 7.5rem;
+    /* Fits longest short stamp: Mar 12 '24 */
+    --os-discover-time-min-width: 9ch;
+    --os-discover-chip-skeleton-min-height: 4.55rem;
+    --os-discover-cover-skeleton-min-height: 10.5rem;
+    --os-discover-face-skeleton-min-height: 16.5rem;
+    --os-discover-shimmer-heading-width: 7.5rem;
+    --os-discover-shimmer-meta-width: 7.5rem;
+    --os-discover-shimmer-see-all-width: 3.2rem;
+    --os-discover-chip-shimmer-width: 4.6rem;
+    --os-discover-chip-shimmer-height: 1.85rem;
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    min-height: 8rem;
+    gap: var(--os-discover-strip-stack-gap);
+    min-height: var(--os-discover-panel-min-height);
+  }
+
+  .discover-trending-panel.is-refreshing {
+    opacity: 0.72;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1));
+    pointer-events: none;
   }
 
   .discover-trending-section {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: var(--os-discover-section-gap);
+  }
+
+  .discover-trending-strip-empty {
+    margin: 0;
+    min-height: var(--os-discover-strip-empty-min-height);
+    display: flex;
+    align-items: center;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 500;
+    line-height: 1.35;
+    color: rgb(var(--fg-rgb) / 0.42);
+  }
+
+  /* Width seat only — do not set tabular-nums (Public Sans has no tnum;
+   * the browser would borrow another figure face). */
+  .discover-trending-panel .standing-row-time,
+  .discover-trending-chip-time {
+    min-width: var(--os-discover-time-min-width);
   }
 
   .discover-recommended-peek {
@@ -15417,16 +15464,16 @@ a.os-surface-row,
   }
 
   .discover-trending-section--chip-skeleton {
-    min-height: 4.55rem;
+    min-height: var(--os-discover-chip-skeleton-min-height);
   }
 
   .discover-trending-section--cover-skeleton {
-    min-height: 10.5rem;
+    min-height: var(--os-discover-cover-skeleton-min-height);
   }
 
   .discover-trending-section--profile-skeleton,
   .discover-community-list-skeleton {
-    min-height: 16.5rem;
+    min-height: var(--os-discover-face-skeleton-min-height, 16.5rem);
   }
 
   .community-summary-card--skeleton {
@@ -15445,13 +15492,13 @@ a.os-surface-row,
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: var(--os-discover-strip-stack-gap, var(--os-gutter, 0.75rem));
   }
 
   .discover-trending-heading-row {
     display: flex;
     align-items: baseline;
-    gap: 0.45rem;
+    gap: var(--os-discover-section-gap, 0.45rem);
     min-width: 0;
   }
 
@@ -15466,6 +15513,7 @@ a.os-surface-row,
 
   .discover-trending-meta {
     margin: 0;
+    min-width: var(--os-discover-meta-min-width, 7.5rem);
     font-size: var(--os-stamp-size, 0.75rem);
     font-weight: 500;
     letter-spacing: 0.01em;
@@ -15496,14 +15544,14 @@ a.os-surface-row,
   .discover-trending-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: var(--os-discover-chip-gap, 0.4rem);
   }
 
   .discover-trending-chip {
     display: inline-flex;
     max-width: 100%;
     align-items: center;
-    gap: 0.35rem;
+    gap: var(--os-discover-section-gap, 0.45rem);
     padding: 0.28rem 0.6rem;
     border-radius: 999px;
     background: rgb(var(--fg-rgb) / 0.05);
@@ -15516,8 +15564,8 @@ a.os-surface-row,
     line-height: 1;
     text-decoration: none;
     transition:
-      background 120ms ease,
-      color 120ms ease;
+      background var(--os-motion-micro, 120ms) ease,
+      color var(--os-motion-micro, 120ms) ease;
   }
 
   .discover-trending-chip:hover,
@@ -15938,7 +15986,7 @@ a.os-surface-row,
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: var(--os-discover-cover-list-gap, 0.1rem);
   }
 
   .discover-cover-peek {
@@ -15951,13 +15999,13 @@ a.os-surface-row,
     border-radius: 0.85rem;
     color: inherit;
     text-decoration: none;
-    transition: background 120ms ease;
+    transition: background var(--os-motion-micro, 120ms) ease;
   }
 
   .discover-cover-peek-thumb.market-listing-thumb,
   .discover-trending-panel .discover-cover-peek-thumb.market-listing-thumb {
-    width: 3.5rem;
-    height: 3.5rem;
+    width: var(--os-discover-cover, 3.5rem);
+    height: var(--os-discover-cover, 3.5rem);
     flex-shrink: 0;
     overflow: hidden;
   }
@@ -16000,11 +16048,13 @@ a.os-surface-row,
   }
 
   .discover-cover-peek-title {
+    display: -webkit-box;
     overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     font-size: var(--os-identity-name-size, 0.9375rem);
     font-weight: var(--os-identity-name-weight, 600);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
   }
 
   .discover-cover-peek-meta {
@@ -16041,20 +16091,26 @@ a.os-surface-row,
 
   .discover-trending-shimmer-heading {
     display: block;
-    width: 7.5rem;
+    width: var(--os-discover-shimmer-heading-width, 7.5rem);
+    height: 0.72rem;
+  }
+
+  .discover-trending-shimmer-meta {
+    display: block;
+    width: var(--os-discover-shimmer-meta-width, 7.5rem);
     height: 0.72rem;
   }
 
   .discover-trending-shimmer-see-all {
     display: block;
-    width: 3.2rem;
+    width: var(--os-discover-shimmer-see-all-width, 3.2rem);
     height: 0.65rem;
   }
 
   .discover-trending-chip-shimmer {
     display: inline-block;
-    width: 4.6rem;
-    height: 1.85rem;
+    width: var(--os-discover-chip-shimmer-width, 4.6rem);
+    height: var(--os-discover-chip-shimmer-height, 1.85rem);
     border-radius: 9999px;
   }
 
@@ -37779,6 +37835,13 @@ a.os-surface-row,
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--os-surface-muted);
+  }
+
+  .discover-catalog.is-refreshing {
+    opacity: 0.72;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1));
+    pointer-events: none;
   }
 
   .discover-catalog {

@@ -99,7 +99,11 @@ function LauncherPeekRelation({
   );
 }
 
-function LauncherSocialPeekSkeletonRow() {
+function LauncherSocialPeekSkeletonRow({
+  variant = 'post',
+}: {
+  variant?: 'post' | 'face';
+}) {
   return (
     <div
       className="standing-row standing-row--skeleton launcher-home-peek-row"
@@ -109,8 +113,12 @@ function LauncherSocialPeekSkeletonRow() {
         <div className="standing-row-avatar standing-row-shimmer" />
         <div className="standing-row-copy">
           <div className="standing-row-shimmer standing-row-shimmer-line" />
-          <div className="standing-row-shimmer standing-row-shimmer-line-sm" />
-          <div className="standing-row-shimmer standing-row-shimmer-line-bio" />
+          {variant === 'post' ? (
+            <>
+              <div className="standing-row-shimmer standing-row-shimmer-line-sm" />
+              <div className="standing-row-shimmer standing-row-shimmer-line-bio" />
+            </>
+          ) : null}
         </div>
       </div>
       <div className="standing-row-aside">
@@ -121,7 +129,14 @@ function LauncherSocialPeekSkeletonRow() {
 }
 
 /** Layout-accurate shimmer while launcher social peeks load. */
-export function LauncherSocialPeekSkeleton({ count = 5 }: { count?: number }) {
+export function LauncherSocialPeekSkeleton({
+  count = 5,
+  variant = 'post',
+}: {
+  count?: number;
+  /** `face` = identity + time only (Moving Active). */
+  variant?: 'post' | 'face';
+}) {
   return (
     <div
       className="standing-list launcher-home-peeks standing-list-skeleton"
@@ -131,7 +146,7 @@ export function LauncherSocialPeekSkeleton({ count = 5 }: { count?: number }) {
       {Array.from({ length: count }, (_, index) => (
         <div key={index}>
           {index > 0 ? <Divider variant="item" /> : null}
-          <LauncherSocialPeekSkeletonRow />
+          <LauncherSocialPeekSkeletonRow variant={variant} />
         </div>
       ))}
     </div>
@@ -163,6 +178,8 @@ export function LauncherSocialPeekRow({
   contextLabel,
   timeLabel,
   timeTitle,
+  timeDateTime,
+  reserveTime = false,
   excerpt,
   relation,
   repostAttribution,
@@ -178,6 +195,10 @@ export function LauncherSocialPeekRow({
   contextLabel?: string | null;
   timeLabel: string | null;
   timeTitle?: string | null;
+  /** ISO instant for `<time dateTime>` when the stamp is a real moment. */
+  timeDateTime?: string | null;
+  /** Keep the aside seat when the stamp is missing (Moving peeks). */
+  reserveTime?: boolean;
   excerpt?: string | null;
   relation?: PostRelationContext | null;
   repostAttribution?: string | null;
@@ -297,11 +318,28 @@ export function LauncherSocialPeekRow({
             ) : null}
           </StandingIdentity>
         </div>
-        {timeLabel ? (
+        {timeLabel || reserveTime ? (
           <div className="standing-row-aside">
-            <span className="standing-row-time" title={timeTitle ?? undefined}>
-              {timeLabel}
-            </span>
+            {timeLabel && timeDateTime ? (
+              <time
+                className="standing-row-time"
+                dateTime={timeDateTime}
+                title={timeTitle ?? undefined}
+              >
+                {timeLabel}
+              </time>
+            ) : timeLabel ? (
+              <span
+                className="standing-row-time"
+                title={timeTitle ?? undefined}
+              >
+                {timeLabel}
+              </span>
+            ) : (
+              <span className="standing-row-time" aria-hidden>
+                {'\u00a0'}
+              </span>
+            )}
           </div>
         ) : null}
       </div>

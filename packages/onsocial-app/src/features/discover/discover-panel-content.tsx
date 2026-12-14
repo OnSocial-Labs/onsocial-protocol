@@ -124,20 +124,24 @@ export function DiscoverPanelContent() {
   const showListRefreshing = loadingPresentation === 'preserve';
   const showAppendPending = loadingPresentation === 'append-pending';
   const hasRecommended = recommendedShownIds.length > 0;
-  if (tab === 'trending' && isDiscoverCatalogQuery(query)) {
-    return (
-      <OsAppChromePage className="discover-panel">
-        <DiscoverCatalogResults query={query} />
-      </OsAppChromePage>
-    );
-  }
+  // Typed search on Moving is catalog-owned. Keep Moving mounted + hidden so
+  // clear search restores the warm board without remount / re-fade.
+  const showMovingCatalog =
+    tab === 'trending' && isDiscoverCatalogQuery(query);
+  const movingVisible = tab === 'trending' && !showMovingCatalog;
   return (
     <OsAppChromePage className="discover-panel">
       {visitedTabs.has('trending') ? (
-        <div hidden={tab !== 'trending'}>
-          <DiscoverTrendingPanel onOpenTab={setTab} initial={initialTrending} />
+        <div hidden={!movingVisible}>
+          <DiscoverTrendingPanel
+            onOpenTab={setTab}
+            initial={initialTrending}
+            active={movingVisible}
+          />
         </div>
       ) : null}
+
+      {showMovingCatalog ? <DiscoverCatalogResults query={query} /> : null}
 
       {visitedTabs.has('profiles') ? (
         <div hidden={tab !== 'profiles'}>

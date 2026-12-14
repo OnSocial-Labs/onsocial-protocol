@@ -8,7 +8,10 @@ import { ListLoadError } from '@/components/panels/list-load-error';
 import { OsChipRail } from '@/components/os/os-chip-rail';
 import { DiscoverCommunityListSkeleton } from '@/features/discover/discover-loading-skeleton';
 import { DiscoverTabLead } from '@/features/discover/discover-tab-lead';
-import { discoverPeopleSearchQuery } from '@/features/discover/discover-omni-search';
+import {
+  discoverPeopleSearchQuery,
+  DISCOVER_SEARCH_DEBOUNCE_MS,
+} from '@/features/discover/discover-omni-search';
 import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { useDiscoverPanel } from '@/features/discover/discover-panel-context';
@@ -163,7 +166,7 @@ export function DiscoverHubsPanel() {
             );
           });
       },
-      searchQuery ? 220 : 0
+      searchQuery ? DISCOVER_SEARCH_DEBOUNCE_MS : 0
     );
 
     return () => {

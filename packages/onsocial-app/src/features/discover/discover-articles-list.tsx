@@ -24,6 +24,7 @@ import {
   isDiscoverCatalogQuery,
   type ArticleSearchCursor,
 } from '@/features/discover/discover-catalog';
+import { DISCOVER_SEARCH_DEBOUNCE_MS } from '@/features/discover/discover-omni-search';
 import {
   discoverArticleCoverKey,
   useDiscoverArticleCovers,
@@ -117,7 +118,7 @@ export function DiscoverArticlesList({
         .finally(() => {
           if (!cancelled) setLoading(false);
         });
-    }, 200);
+    }, DISCOVER_SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       window.clearTimeout(handle);

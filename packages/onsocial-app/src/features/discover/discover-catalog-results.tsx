@@ -4,8 +4,10 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
 import { IpfsImg, ipfsImgSrcSet } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
+import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
+import { ListLoadError } from '@/components/panels/list-load-error';
+import { ProfileSocialListSkeleton } from '@/components/panels/profile-social-list-row';
 import { usePersonPeekPress } from '@/components/profile/person-peek-host';
-import { MarketListSkeleton } from '@/features/market/market-list-skeleton';
 import {
   isDiscoverCatalogQuery,
   visibleCatalogSectionIds,
@@ -21,6 +23,7 @@ import {
   type DiscoverCatalogArticle,
   type DiscoverCatalogResults,
 } from '@/features/discover/discover-catalog-search';
+import { DISCOVER_SEARCH_DEBOUNCE_MS } from '@/features/discover/discover-omni-search';
 import { useDiscoverPanel } from '@/features/discover/discover-panel-context';
 import {
   APP_EVENTS_PATH,
@@ -35,6 +38,7 @@ import { useOpenDiscoverArticle } from '@/features/discover/use-open-discover-ar
 import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { usePostEngagement } from '@/hooks/use-post-engagement';
+import { emptyCopy } from '@/lib/empty-copy';
 import { portfolioPath } from '@/lib/overlay-routes';
 
 const SECTION_LABEL: Record<DiscoverCatalogSectionId, string> = {
@@ -252,15 +256,36 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
     const handle = window.setTimeout(() => {
       closeDiscoverArticles(trimmed);
       setLoading(true);
-      setResults(null);
+      // Soft-keep prior results — never blank to skeleton mid-type.
       void loadDiscoverCatalog(trimmed)
         .then((next) => {
           if (!cancelled) setResults(next);
         })
+        .catch(() => {
+          if (cancelled) return;
+          setResults((prev) =>
+            prev
+              ? { ...prev, failed: true, partial: true }
+              : {
+                  people: [],
+                  articles: [],
+                  books: [],
+                  music: [],
+                  events: [],
+                  peopleHasMore: false,
+                  articlesHasMore: false,
+                  booksHasMore: false,
+                  musicHasMore: false,
+                  eventsHasMore: false,
+                  failed: true,
+                  partial: false,
+                }
+          );
+        })
         .finally(() => {
           if (!cancelled) setLoading(false);
         });
-    }, 200);
+    }, DISCOVER_SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       window.clearTimeout(handle);
@@ -276,20 +301,66 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
   };
   const sections = visibleCatalogSectionIds(counts);
   const empty = !loading && results != null && sections.length === 0;
+  const coldFail = Boolean(results?.failed && sections.length === 0);
+  const softRefreshing = loading && results != null;
+
+  const retryCatalog = () => {
+    const trimmed = query.trim();
+    if (!isDiscoverCatalogQuery(trimmed)) return;
+    setLoading(true);
+    void loadDiscoverCatalog(trimmed)
+      .then((next) => setResults(next))
+      .catch(() => {
+        setResults((prev) =>
+          prev
+            ? { ...prev, failed: true }
+            : {
+                people: [],
+                articles: [],
+                books: [],
+                music: [],
+                events: [],
+                peopleHasMore: false,
+                articlesHasMore: false,
+                booksHasMore: false,
+                musicHasMore: false,
+                eventsHasMore: false,
+                failed: true,
+                partial: false,
+              }
+        );
+      })
+      .finally(() => setLoading(false));
+  };
 
   return (
-    <div role="region" aria-label="Search results" className="discover-catalog">
-      {loading && results == null ? <MarketListSkeleton rows={4} /> : null}
-      {results?.failed && sections.length === 0 ? (
-        <p className="market-section-title">Couldn’t search.</p>
+    <div
+      role="region"
+      aria-label="Search results"
+      className={`discover-catalog${softRefreshing ? ' is-refreshing' : ''}`}
+      aria-busy={loading || undefined}
+    >
+      {loading && results == null ? (
+        <ProfileSocialListSkeleton rowVariant="discover" />
       ) : null}
-      {results?.partial ? (
-        <p className="market-section-title">Some results didn’t load.</p>
+      {coldFail ? (
+        <ListLoadError
+          message={emptyCopy.couldntSearch}
+          onRetry={retryCatalog}
+        />
+      ) : null}
+      {results?.partial && sections.length > 0 ? (
+        <OsChromeListAlert
+          message={emptyCopy.someResultsDidntLoad}
+          onRetry={retryCatalog}
+        />
       ) : null}
       {empty && !results?.failed ? (
-        <p className="market-section-title">Nothing matches.</p>
+        <div className="standing-panel-empty-state">
+          <p className="standing-panel-empty-primary">{emptyCopy.noMatches}</p>
+        </div>
       ) : null}
-      {results
+      {results && !coldFail
         ? sections.map((id) => (
             <section
               key={id}

@@ -18,7 +18,11 @@ export type DiscoverCatalogSectionId =
   | 'music'
   | 'events';
 
-/** Plain words on Moving search across kinds. `#` and `$` stay on their tabs. */
+/**
+ * Plain words on Moving open catalog (people / articles / books / music /
+ * events). Moving peeks stay mounted `hidden` under that result. `#` / `$`
+ * drafts stay on Topics / Tickers — not catalog.
+ */
 export function isDiscoverCatalogQuery(query: string): boolean {
   const trimmed = query.trim();
   if (!trimmed || isDiscoverTopicDraft(trimmed)) return false;

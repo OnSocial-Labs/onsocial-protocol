@@ -11,6 +11,12 @@ import {
 import { normalizeProfileSearchQuery } from '@/lib/profile-account-search';
 
 /**
+ * Shared typing debounce for Discover search surfaces (catalog, Topics /
+ * Tickers prefix, Hubs search, articles). One value — do not invent per-panel ms.
+ */
+export const DISCOVER_SEARCH_DEBOUNCE_MS = 220;
+
+/**
  * Discover omni-search intent.
  *
  * Bare text filters the active Discover tab. Explicit `#` / `$` drafts switch

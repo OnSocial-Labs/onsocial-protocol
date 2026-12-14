@@ -5,6 +5,7 @@ import {
   formatPostTimestamp,
   socialTimeProps,
   formatRelativePostTimestamp,
+  formatSocialPeekStamp,
   formatWritingShelfTimestamp,
   parseDropPaintSnapshot,
   parsePostCollectionEmbed,
@@ -394,6 +395,24 @@ describe('formatRelativePostTimestamp', () => {
       )
     ).toBe('2h');
     expect(formatRelativePostTimestamp(0, now)).toBe('Unknown time');
+  });
+});
+
+describe('formatSocialPeekStamp', () => {
+  const now = new Date('2026-07-07T12:00:00Z');
+
+  it('returns short label, relative title, and ISO dateTime', () => {
+    const stamp = formatSocialPeekStamp(now.getTime() - 5 * 60_000, now);
+    expect(stamp).toEqual({
+      label: '5m',
+      title: '5m ago',
+      dateTime: new Date(now.getTime() - 5 * 60_000).toISOString(),
+    });
+  });
+
+  it('returns null for missing instants', () => {
+    expect(formatSocialPeekStamp(0, now)).toBeNull();
+    expect(formatSocialPeekStamp(null, now)).toBeNull();
   });
 });
 

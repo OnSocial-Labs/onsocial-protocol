@@ -4,8 +4,10 @@ import { ProfileSocialListSkeleton } from '@/components/panels/profile-social-li
 
 export function DiscoverTrendingChipSectionSkeleton({
   showSeeAll = false,
+  count = 6,
 }: {
   showSeeAll?: boolean;
+  count?: number;
 } = {}) {
   return (
     <section
@@ -19,7 +21,7 @@ export function DiscoverTrendingChipSectionSkeleton({
         ) : null}
       </div>
       <div className="discover-trending-chips">
-        {Array.from({ length: 5 }, (_, index) => (
+        {Array.from({ length: count }, (_, index) => (
           <span
             key={index}
             className="standing-row-shimmer discover-trending-chip-shimmer"

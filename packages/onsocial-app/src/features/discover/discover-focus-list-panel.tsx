@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import type { HashtagCount, TickerCount } from '@onsocial/sdk';
 import { DiscoverFocusListSkeleton } from '@/features/discover/discover-loading-skeleton';
+import { DISCOVER_SEARCH_DEBOUNCE_MS } from '@/features/discover/discover-omni-search';
 import { DiscoverTabLead } from '@/features/discover/discover-tab-lead';
 import {
   discoverTopicsLead,
@@ -15,6 +16,7 @@ import {
   formatTickerDisplay,
   homeTickerPath,
 } from '@/features/home/home-ticker-search';
+import { ListLoadError } from '@/components/panels/list-load-error';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { emptyCopy } from '@/lib/empty-copy';
 
@@ -42,6 +44,7 @@ export function DiscoverFocusListPanel({
     !filterPrefix && initialRows ? initialRows : []
   );
   const [error, setError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const requestKey = `${kind}\0${filterPrefix}`;
   const [settledKey, setSettledKey] = useState<string | null>(() =>
     !filterPrefix && initialRows != null ? `${kind}\0${filterPrefix}` : null
@@ -93,14 +96,14 @@ export function DiscoverFocusListPanel({
           }
         })();
       },
-      filterPrefix ? 220 : 0
+      filterPrefix ? DISCOVER_SEARCH_DEBOUNCE_MS : 0
     );
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [filterPrefix, kind]);
+  }, [filterPrefix, kind, reloadNonce]);
 
   const showColdSkeleton = loading && rows.length === 0 && !filterPrefix;
   const isRefreshing = loading && rows.length > 0;
@@ -135,7 +138,14 @@ export function DiscoverFocusListPanel({
       ) : (
         <OsPageBodyAppear>
           {!loading && error ? (
-            <div className="home-feed-state is-error">{error}</div>
+            <ListLoadError
+              message={error}
+              onRetry={() => {
+                setError(null);
+                setSettledKey(null);
+                setReloadNonce((value) => value + 1);
+              }}
+            />
           ) : null}
 
           {!loading && !error && rows.length === 0 ? (

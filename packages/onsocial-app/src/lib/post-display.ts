@@ -1,5 +1,8 @@
 import type { PostRow } from '@onsocial/sdk';
-import { formatSocialRelativeTime } from '@onsocial/ui';
+import {
+  formatSocialCalendarTime,
+  formatSocialRelativeTime,
+} from '@onsocial/ui';
 import {
   parsePostContentLabels,
   postHasContentLabels,
@@ -356,6 +359,35 @@ export function formatRelativePostTimestamp(
   return (
     formatSocialRelativeTime(date.getTime(), now.getTime()) || 'Unknown time'
   );
+}
+
+export type SocialPeekStamp = {
+  label: string;
+  /** Relative phrase (`5m ago`) or calendar title for hover / SR. */
+  title: string;
+  dateTime: string;
+};
+
+/**
+ * Peek / chip stamp — same short label as the feed, social title + ISO for
+ * `<time dateTime>`. Pass a shared `now` so a screen clock can tick together.
+ */
+export function formatSocialPeekStamp(
+  blockTimestamp: number | string | null | undefined,
+  now: Date = new Date()
+): SocialPeekStamp | null {
+  if (blockTimestamp == null || blockTimestamp === '' || blockTimestamp === 0) {
+    return null;
+  }
+  const date = resolvePostDate(blockTimestamp);
+  if (!date) return null;
+  const calendar = formatSocialCalendarTime(date.getTime(), now.getTime());
+  if (!calendar?.label) return null;
+  return {
+    label: calendar.label,
+    title: calendar.title,
+    dateTime: date.toISOString(),
+  };
 }
 
 /** Writing shelf meta — full calendar date (always includes year). */

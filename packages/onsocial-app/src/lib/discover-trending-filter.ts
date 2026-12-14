@@ -7,11 +7,9 @@ import type {
   DiscoverTrendingGuild,
   DiscoverTrendingHub,
 } from '@/lib/discover-trending-server';
-import { daoPath, daoPortfolioPath } from '@/lib/app-routes';
 import type { ProfileListAccount } from '@/lib/profile-list-account';
 import type {
   DiscoverFaceFilter,
-  GovernanceEventRow,
   HashtagCount,
   PlaceCount,
   PostRow,
@@ -197,32 +195,3 @@ export function filterTrendingDrops(
   });
 }
 
-export function filterTrendingProposals(
-  rows: GovernanceEventRow[],
-  query: string
-): GovernanceEventRow[] {
-  const needle = discoverTrendingFilterQuery(query);
-  if (!needle) return rows;
-  return rows.filter((row) => {
-    const title = row.title?.trim() || '';
-    const groupId = row.groupId?.trim() || '';
-    return (
-      (title.length > 0 && matchesDiscoverTrendingQuery(title, needle)) ||
-      (groupId.length > 0 && matchesDiscoverTrendingQuery(groupId, needle))
-    );
-  });
-}
-
-/** Portfolio deep-link when we have a proposal number; else the DAO home. */
-export function discoverProposalHref(row: {
-  groupId: string | null;
-  sequenceNumber: number | null;
-}): string | null {
-  const groupId = row.groupId?.trim();
-  if (!groupId) return null;
-  const n = row.sequenceNumber;
-  if (typeof n === 'number' && Number.isInteger(n) && n >= 0) {
-    return daoPortfolioPath(groupId, { proposal: n });
-  }
-  return daoPath(groupId);
-}

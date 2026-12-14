@@ -12,7 +12,7 @@ import { loadGuildsIndexPage } from '@/lib/load-guilds-index-page';
 
 export const metadata: Metadata = {
   title: 'Discover • OnSocial',
-  description: 'Discover profiles on OnSocial.',
+  description: "See what's moving on OnSocial — posts, drops, people, and hubs.",
 };
 
 type DiscoverPageProps = {
