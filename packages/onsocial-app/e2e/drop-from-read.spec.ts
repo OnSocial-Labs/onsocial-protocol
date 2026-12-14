@@ -19,7 +19,7 @@ import {
  * A drop opened while a Read is the top stays on that Read.
  * History: shelf, then the Read, then the drop. One Back returns to the
  * Read. The header chevron closes the Read. The next Back leaves the shelf.
- * Dock Back, Esc, and browser Back take the same one-step walk.
+ * Drop header ‹, Esc, and browser Back take the same one-step walk.
  */
 
 test.describe.configure({ retries: 0 });
@@ -125,18 +125,13 @@ async function openDropOnRead(page: Page) {
   await expect(
     page.getByRole('button', { name: 'Back from article' })
   ).toHaveCount(0);
-  const dock = settledNode(page, '.portfolio-summon-dock');
-  await expect
-    .poll(async () => dock.evaluate((el) => getComputedStyle(el).opacity))
-    .toBe('1');
-  await expect.poll(() => dockBackHit(dock)).toBe('back');
   await expect(
-    dock.getByRole('button', { name: 'Back', exact: true })
+    drop.getByRole('button', { name: 'Back', exact: true })
   ).toBeVisible();
   await expect(
-    dock.getByRole('button', { name: 'Mint', exact: true })
+    drop.getByRole('button', { name: 'Mint', exact: true })
   ).toBeVisible();
-  return { reader, drop, dock, scrolled };
+  return { reader, drop, scrolled };
 }
 
 async function expectReadAgain(page: Page, reader: Locator, scrolled: number) {
@@ -167,7 +162,7 @@ test.describe('drop opened over a Read', () => {
 
     const dockClose = await openDropOnRead(page);
     await still(page, 'drop-on-read-390');
-    await dockClose.dock
+    await dockClose.drop
       .getByRole('button', { name: 'Back', exact: true })
       .click();
     await expectReadAgain(page, dockClose.reader, dockClose.scrolled);
@@ -196,7 +191,7 @@ test.describe('drop opened over a Read', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const wide = await openDropOnRead(page);
     await still(page, 'drop-on-read-1280');
-    await wide.dock.getByRole('button', { name: 'Back', exact: true }).click();
+    await wide.drop.getByRole('button', { name: 'Back', exact: true }).click();
     await expectReadAgain(page, wide.reader, wide.scrolled);
     await still(page, 'read-after-back-1280');
   });
@@ -237,7 +232,9 @@ test.describe('drop opened over a Read', () => {
     await expect(page).toHaveURL(/\/collection\/night-essay/);
     expect(page.url()).not.toContain('tab=collection');
 
-    await page.locator('button.portfolio-summon-back:visible').first().click();
+    await parkedDrop
+      .getByRole('button', { name: 'Back', exact: true })
+      .click();
     await expect(page.locator('.feed-article-read')).toBeVisible();
     await expect(parkedDrop).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`${writingPath}/?$`));

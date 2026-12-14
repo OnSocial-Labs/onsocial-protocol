@@ -1119,7 +1119,7 @@ test.describe('create drop', () => {
     await expect(
       page.getByRole('button', { name: 'Renewable: No · 2 scans' })
     ).toBeVisible();
-    await page.getByRole('tab', { name: 'Custom', exact: true }).click();
+    await clickKindTab(page, 'Custom');
     await expect(
       page.getByRole('button', { name: 'Renewable: No · 2 scans' })
     ).toBeVisible();

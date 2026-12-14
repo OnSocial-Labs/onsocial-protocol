@@ -162,7 +162,7 @@ test.describe('market discovery', () => {
     await expect(page).toHaveURL(/\/collection\/gate-pass/);
   });
 
-  test('dock Back from a listing drop returns to Market', async ({ page }) => {
+  test('header Back from a listing drop returns to Market', async ({ page }) => {
     await setE2eGraphMarket(page, 'live-first');
     await stubMarketLiveFirstBrowse(page);
     await gotoApp(page, '/market');
@@ -179,10 +179,13 @@ test.describe('market discovery', () => {
     await liveRow
       .getByRole('link', { name: 'Open drop for e2e-live-first Live Ask' })
       .click();
-    // Full drop place. Dock Back returns to Market.
+    // Full drop place. Header ‹ returns to Market (no dock on drop).
     await expect(page).toHaveURL(/\/collection\/e2e-live/);
     await expect(page.locator('.collection-page')).toBeVisible();
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page
+      .locator('[data-drop-layer-sheet]')
+      .getByRole('button', { name: 'Back', exact: true })
+      .click();
     await expect(page).toHaveURL(/\/market/);
     await expect(page).not.toHaveURL(/\/collection\//);
     await expect(page).not.toHaveURL(/\/drops/);
