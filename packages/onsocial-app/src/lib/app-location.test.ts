@@ -8,6 +8,7 @@ import {
   hrefAppLocation,
   isProfileHopLocation,
   isSameAppLocation,
+  placeLeaveIsUnderlay,
   profileHopClear,
   profileHopPhase,
   underlayClearTarget,
@@ -79,6 +80,42 @@ describe('app location', () => {
     expect(isSameAppLocation('/home', '', '/@alice.near/collectibles')).toBe(
       false
     );
+  });
+
+  it('dismisses a leave that targets the place underlay (same series)', () => {
+    const series = '/series/alice.near/ink';
+    expect(
+      placeLeaveIsUnderlay({
+        underlay: series,
+        pathname: series,
+        search: '',
+        href: series,
+      })
+    ).toBe(true);
+    expect(
+      placeLeaveIsUnderlay({
+        underlay: series,
+        pathname: series,
+        search: '',
+        href: '/series/alice.near/other',
+      })
+    ).toBe(false);
+    expect(
+      placeLeaveIsUnderlay({
+        underlay: '/@alice.near/collectibles',
+        pathname: '/@alice.near/collectibles',
+        search: '',
+        href: '/@alice.near/collectibles',
+      })
+    ).toBe(true);
+    expect(
+      placeLeaveIsUnderlay({
+        underlay: null,
+        pathname: series,
+        search: '',
+        href: series,
+      })
+    ).toBe(false);
   });
 
   it('parks a creator hop only after the search matches', () => {

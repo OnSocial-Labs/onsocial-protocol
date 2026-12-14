@@ -16,7 +16,7 @@ export type MarketCreatorDropGroup = {
 
 const BUCKET_ORDER: MarketCreatorDropBucket[] = ['live', 'upcoming', 'past'];
 const BUCKET_LABEL: Record<MarketCreatorDropBucket, string> = {
-  live: 'Live',
+  live: collectionStatusLabel('live'),
   upcoming: 'Upcoming',
   past: 'Past',
 };
@@ -101,7 +101,7 @@ export function marketCreatorDropPriceLabel(drop: ProfileStoreDrop): string {
     : 'Free';
 }
 
-/** Deal line. Skip status when a Live / Upcoming / Past group already says it. */
+/** Deal line. Skip status when an On sale / Upcoming / Past group already says it. */
 export function marketCreatorDropMetaBits(
   drop: ProfileStoreDrop,
   opts?: { includeStatus?: boolean }

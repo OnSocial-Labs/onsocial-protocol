@@ -16,4 +16,11 @@ describe('DropRowFans roster settle', () => {
     // Settled with no ids falls back to text — not loading={true} forever.
     expect(source).toContain('fanCountLabel(fanCount)');
   });
+
+  it('opens the fans drawer from the face roster, not a stale empty warm cache', () => {
+    const source = readFileSync(join(here, 'drop-row-fans.tsx'), 'utf8');
+    expect(source).toContain('coalesceDropFanIds');
+    expect(source).toContain('fanCount={fanCount}');
+    expect(source).not.toContain('fanCount={loading ? fanCount : roster.length}');
+  });
 });

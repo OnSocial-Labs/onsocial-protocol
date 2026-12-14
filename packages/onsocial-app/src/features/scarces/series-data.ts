@@ -158,52 +158,6 @@ export function fetchSeriesBrandingCached(
   return pending;
 }
 
-/**
- * Prefetch brands for catalog groups — one get() per creator, fills the
- * session cache so section headings resolve without N× getOne.
- */
-export function prefetchSeriesBrandingForGroups(
-  groups: ReadonlyArray<{ creatorId: string; seriesId: string | null }>
-): Promise<void> {
-  const byCreator = new Map<string, string[]>();
-  for (const group of groups) {
-    const creator = group.creatorId.trim();
-    const seriesId = group.seriesId?.trim();
-    if (!creator || !seriesId) continue;
-    const key = `${creator}:${seriesId}`;
-    if (brandingCache.has(key)) continue;
-    const list = byCreator.get(creator) ?? [];
-    list.push(seriesId);
-    byCreator.set(creator, list);
-  }
-
-  return Promise.all(
-    [...byCreator.entries()].map(async ([creator, seriesIds]) => {
-      const unique = [...new Set(seriesIds)];
-      // Reserve cache slots so headings don't race a second getOne.
-      const resolvers = new Map<
-        string,
-        (value: SeriesBranding | null) => void
-      >();
-      for (const id of unique) {
-        const key = `${creator}:${id}`;
-        if (brandingCache.has(key)) continue;
-        brandingCache.set(
-          key,
-          new Promise<SeriesBranding | null>((resolve) => {
-            resolvers.set(id, resolve);
-          })
-        );
-      }
-      if (resolvers.size === 0) return;
-      const map = await fetchSeriesBrandingBatch(creator, [...resolvers.keys()]);
-      for (const [id, resolve] of resolvers) {
-        resolve(map.get(id) ?? null);
-      }
-    })
-  ).then(() => undefined);
-}
-
 /** Drop the cached entry after the creator saves new branding. */
 export function invalidateSeriesBrandingCache(
   creatorId: string,

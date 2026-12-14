@@ -430,6 +430,15 @@ describe('seeded thread open chunks', () => {
     expect(source).toContain(
       'rootClassName={placeSheetRootClass(parked, yielded)}'
     );
+    // Drop hop must inert the sheet like posts — else series/profile cannot scroll.
+    expect(source).toContain('useParkedPlaceSheet(parked, dropFillRef)');
+    expect(source).toContain('useParkedPlaceSheet(parked, bodyRef)');
+    // Overlay `top` / focus trap while parked is owned by @onsocial/ui GlassSheet.
+    expect(source).toContain("classes.push('post-thread-sheet-parked')");
+    // Same-as-underlay leave dismisses (series→drop→same series); no park-hop.
+    expect(source).toContain('placeLeaveIsUnderlay');
+    expect(source).toContain('leaveIsUnderlay');
+    expect(source).not.toContain('vaultIsUnderlay');
     expect(source).toContain('clearLegacyPlaceCoverInject');
     expect(source).toContain(
       "document.getElementById('post-thread-sheet-parked-style')?.remove()"

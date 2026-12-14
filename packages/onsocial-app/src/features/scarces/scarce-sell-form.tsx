@@ -32,6 +32,7 @@ import { useMobileFieldFocusScroll } from '@/hooks/use-mobile-field-focus-scroll
 import { finalizeAmountInput, normalizeAmountInput } from '@/lib/amount-input';
 import { nearToYocto } from '@/lib/app-near-rpc';
 import { postHrefFromSourcePath } from '@/lib/scarce-creator-earnings';
+import { scarcePriceChangeSeed } from '@/features/scarces/scarce-price';
 import {
   txToastConfirming,
   txToastError,
@@ -94,9 +95,13 @@ export function ScarceSellForm({
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const onAmountFocus = useMobileFieldFocusScroll<HTMLInputElement>();
   const [mode, setMode] = useState<SellMode>('fixed');
-  const [quoteUnit, setQuoteUnit] = useState<'near' | 'usd'>('near');
+  const listSeed = scarcePriceChangeSeed({
+    listedPriceNear: item.listedPriceNear,
+    listedUsdE6: item.listedUsdE6,
+  });
+  const [quoteUnit, setQuoteUnit] = useState<'near' | 'usd'>(listSeed.unit);
   const [amountInput, setAmountInput] = useState(
-    item.listedPriceNear?.trim() || '1'
+    listSeed.amount.trim() || '1'
   );
   const [incrementInput, setIncrementInput] = useState('0.1');
   const [buyNowInput, setBuyNowInput] = useState('');

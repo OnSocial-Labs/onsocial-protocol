@@ -28,10 +28,7 @@ import {
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
-import {
-  DockScrollHoldProvider,
-  useClaimDropSheetDockBack,
-} from '@/contexts/dock-chrome-context';
+import { DockScrollHoldProvider } from '@/contexts/dock-chrome-context';
 import { isWritingShelfHref } from '@/components/portfolio/account-place-link';
 import { setOpenFeedReadKey } from '@/features/home/feed-read-bridge';
 import {
@@ -42,6 +39,7 @@ import { DiscoverArticlesList } from '@/features/discover/discover-articles-list
 import { FeedReadLayerScreen } from '@/features/home/feed-read-layer';
 import { PlaceLayerDockClaim } from '@/features/home/place-layer-dock-claim';
 import { topReadThreadOpen } from '@/features/home/reader-dock-back';
+import { useParkedPlaceSheet } from '@/features/home/use-parked-place-sheet';
 import { PostQuotesTrackHostProvider } from '@/features/home/post-quotes-track-host';
 import { PostQuotesPageSkeleton } from '@/features/home/post-quotes-skeleton';
 import { PostThreadPageSkeleton } from '@/features/home/post-skeleton';
@@ -60,6 +58,7 @@ import {
   captureUnderlayHref,
   hrefAppLocation,
   isSameAppLocation,
+  placeLeaveIsUnderlay,
   profileHopClear,
   profileHopPhase,
   underlayClearTarget,
@@ -183,8 +182,9 @@ import {
  * in `dynamic` `loading` for post/quotes. Cold opens keep the OsRouteSettle
  * cover; chunk suspend uses null so a warm open does not flash empty thread
  * chrome. Soft Drop is different: the sheet starts empty until the panel
- * chunk lands — DropLayerPanelPending is the same cold jacket, module-pending
- * only (navigateDropPlace awaits warm first for the common tap path).
+ * chunk lands — DropLayerSheet Suspense uses DropLayerPanelPending (same cold
+ * jacket) so header ‹ can close during the gap (navigateDropPlace awaits warm
+ * first for the common tap path).
  */
 const LivePersonalPostPanel = dynamic(
   () =>
@@ -199,10 +199,7 @@ const CollectionPagePanel = dynamic(
     import('@/features/scarces/collection-page-panel').then(
       (mod) => mod.CollectionPagePanel
     ),
-  {
-    ssr: false,
-    loading: () => <DropLayerPanelPending />,
-  }
+  { ssr: false }
 );
 
 const LiveGuildPostPanel = dynamic(
@@ -707,62 +704,7 @@ function PostThreadSheet({
     setPaintedForKey(layerKey);
   }, [layerKey]);
 
-  useLayoutEffect(() => {
-    if (!parked) return;
-    // Class drops input. Inert + hush media.
-    let hushed = false;
-    let sheetRoot: HTMLElement | null = null;
-    const hush = (node: HTMLMediaElement) => {
-      if (node.paused || node.ended) return;
-      node.pause();
-    };
-    const quiet = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof HTMLMediaElement)) return;
-      hush(target);
-      window.setTimeout(() => hush(target), 0);
-    };
-    const allowScroll = (event: Event) => {
-      const target = event.target;
-      if (!(sheetRoot instanceof HTMLElement) || !(target instanceof Node)) {
-        return;
-      }
-      if (!sheetRoot.contains(target)) return;
-      event.stopPropagation();
-    };
-    const apply = () => {
-      const root = bodyRef.current?.closest('.glass-sheet-root');
-      if (!(root instanceof HTMLElement)) return;
-      sheetRoot = root;
-      root.setAttribute('aria-hidden', 'true');
-      root.inert = true;
-      if (hushed) return;
-      hushed = true;
-      root.querySelectorAll('video, audio').forEach((node) => {
-        if (!(node instanceof HTMLMediaElement)) return;
-        hush(node);
-        window.setTimeout(() => hush(node), 0);
-      });
-      root.addEventListener('play', quiet, true);
-    };
-    apply();
-    // Portal remount only — not every feed mutation.
-    const observer = new MutationObserver(apply);
-    observer.observe(document.body, { childList: true });
-    window.addEventListener('wheel', allowScroll, true);
-    window.addEventListener('touchmove', allowScroll, true);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('wheel', allowScroll, true);
-      window.removeEventListener('touchmove', allowScroll, true);
-      const root = sheetRoot;
-      if (root instanceof HTMLElement) {
-        root.removeEventListener('play', quiet, true);
-        root.removeAttribute('aria-hidden');
-        root.inert = false;
-      }
-    };
-  }, [parked]);
+  useParkedPlaceSheet(parked, bodyRef);
 
   // Same as main: a new layer opens at scroll 0 (land re-pins posts after).
   useLayoutEffect(() => {
@@ -967,10 +909,14 @@ function DropLayerSheet({
   moodStyle?: CSSProperties;
 }) {
   const titleId = useId();
+  const dropFillRef = useRef<HTMLDivElement | null>(null);
   const renderedZ = resolveGlassSheetZIndex(zIndex, layer.openedAboveMediaFace);
   const leaveFromDrop = (event: ReactMouseEvent) => {
     leavePlaceLayer(event, onLeave);
   };
+  // Same parked inert + scroll pass-through as post sheets — without it the
+  // fixed drop keeps the gesture and the series/profile page under cannot scroll.
+  useParkedPlaceSheet(parked, dropFillRef);
   return (
     <PostLayerOwnerZProvider value={renderedZ}>
       <OsPageSheet
@@ -982,7 +928,7 @@ function DropLayerSheet({
         zIndex={zIndex}
         ariaLabelledBy={titleId}
         backdropLabel="Back"
-        keepDock
+        keepDock={false}
         lockScroll={!parked}
         moodId={moodId}
         moodStyle={moodStyle}
@@ -993,6 +939,7 @@ function DropLayerSheet({
       >
         <DockScrollHoldProvider held={parked}>
           <div
+            ref={dropFillRef}
             className="drop-sheet-fill"
             data-drop-layer-sheet=""
             onClickCapture={leaveFromDrop}
@@ -1000,16 +947,20 @@ function DropLayerSheet({
             <span id={titleId} className="sr-only">
               Drop
             </span>
-            <CollectionPagePanel
-              key={layer.collectionId}
-              collectionId={layer.collectionId}
-              initial={layer.initial}
-              initialCreator={layer.initialCreator}
-              initialEditionToken={layer.initialEditionToken}
-              embedded
-              suspendDock={parked || !open}
-              onClose={onClose}
-            />
+            <Suspense
+              fallback={<DropLayerPanelPending onClose={onClose} />}
+            >
+              <CollectionPagePanel
+                key={layer.collectionId}
+                collectionId={layer.collectionId}
+                initial={layer.initial}
+                initialCreator={layer.initialCreator}
+                initialEditionToken={layer.initialEditionToken}
+                embedded
+                suspendDock={parked || !open}
+                onClose={onClose}
+              />
+            </Suspense>
           </div>
         </DockScrollHoldProvider>
       </OsPageSheet>
@@ -1294,10 +1245,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /*
-   * Reply / Mint dock for the live sheet. A normal post stays under the
-   * constant dock band (51). Soft drop always publishes above its rendered
-   * sheet — nested reply opens and face-lifted paints (~170) used to leave
-   * Mint under the panel when dock stayed null / CSS fallback was late.
+   * Reply dock for the live sheet. A normal post stays under the constant
+   * dock band (51). Soft drop publishes above its rendered sheet and does
+   * not keep the pill — nested reply / face-lifted paints (~170) used to
+   * leave the pill under the panel when dock stayed null / CSS was late.
    * Re-sample the live face for drops — the open-time flag can miss a face
    * that is still mounted under the sheet.
    */
@@ -2414,14 +2365,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const path = href.split(/[?#]/)[0] ?? href;
       const hop = hrefAppLocation(href);
       const underlay = underlayPathRef.current;
-      // Full-page `/@id/collectibles` is the next screen. Park the place
-      // under it so one Back restores that screen. When the vault is already
-      // the underlay, clearPlaceLayer lands on that same path — clear the
-      // stack so the pathname≠underlay unmount is not required.
-      const vaultLeave = /^\/@[^/]+\/collectibles\/?$/.test(path);
-      const vaultIsUnderlay =
-        vaultLeave && (underlay ?? '').split(/[?#]/)[0] === path;
-      if (!vaultIsUnderlay) {
+      // Destination is already the page under this sheet (series→drop→same
+      // series, vault→vault). Dismiss the stack — do not park-hop onto it.
+      const leaveIsUnderlay = placeLeaveIsUnderlay({
+        underlay,
+        pathname,
+        search: routerSearch,
+        href,
+      });
+      if (!leaveIsUnderlay) {
         hopPopRef.current = false;
         setHopStartSearch(routerSearch);
         profileHopRef.current = hop;
@@ -2429,8 +2381,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         setSawProfileHop(false);
         pendingHopRestoreRef.current = true;
       }
-      const finishVaultOrPush = () => {
-        if (vaultIsUnderlay) {
+      const finishLeaveOrPush = () => {
+        if (leaveIsUnderlay) {
           profileHopRef.current = null;
           setStack([]);
           setClosingId(null);
@@ -2445,7 +2397,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           }
         }
         // `/market` → `/market?creator=` is a real leave. An exact
-        // pathname + search match (collectibles already open) is not.
+        // pathname + search match (underlay already open) is not.
         if (!isSameAppLocation(pathname, routerSearch, href)) router.push(href);
       };
       const guard = getPlaceHistoryGuard();
@@ -2457,7 +2409,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       if (popPlaceSeats) {
         schedulePlaceHistoryGo(-depth, () => {
           setPlaceHistoryTop(null, 0);
-          finishVaultOrPush();
+          finishLeaveOrPush();
         });
         return;
       }
@@ -2466,7 +2418,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       } else {
         setPlaceHistoryTop(null, 0);
       }
-      finishVaultOrPush();
+      finishLeaveOrPush();
     },
     [pathname, router, routerSearch]
   );
@@ -2588,16 +2540,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     setOsDropSheetOpen(dropDockLive);
     return () => setOsDropSheetOpen(false);
   }, [dropDockLive]);
-  useClaimDropSheetDockBack(
-    dropDockLive,
-    dropDockLive
-      ? {
-          fallbackHref: underlayPath ?? '/home',
-          ariaLabel: 'Back',
-          onBack: closePostThread,
-        }
-      : null
-  );
   const feedReadKey =
     topPlace?.kind === 'read' && topPlace.feed && topOpen
       ? postKey(topPlace.feed.post)

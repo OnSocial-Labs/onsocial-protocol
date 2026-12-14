@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   clearDropFanIdsCache,
+  coalesceDropFanIds,
   dropFanIdsFromReactions,
   isDropListFanPath,
   peekDropFanIds,
+  rememberDropFanIds,
 } from '@/lib/scarce-drop-fans';
 
 afterEach(() => {
@@ -46,5 +48,14 @@ describe('drop list fans', () => {
 
   it('starts with an empty peek before any warm load', () => {
     expect(peekDropFanIds('bob.near', 'night')).toBeNull();
+  });
+
+  it('write-through love seats win over a stale empty warm peek', () => {
+    rememberDropFanIds('bob.near', 'night', []);
+    expect(peekDropFanIds('bob.near', 'night')).toEqual([]);
+    rememberDropFanIds('bob.near', 'night', ['ada.near']);
+    expect(peekDropFanIds('bob.near', 'night')).toEqual(['ada.near']);
+    expect(coalesceDropFanIds([], ['ada.near'])).toEqual(['ada.near']);
+    expect(coalesceDropFanIds(['ada.near'], [])).toEqual([]);
   });
 });

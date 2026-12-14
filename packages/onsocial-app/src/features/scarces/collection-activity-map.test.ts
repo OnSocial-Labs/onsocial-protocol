@@ -89,4 +89,33 @@ describe('mapCollectionActivityRows', () => {
     expect(row?.label).toBe('Minted');
     expect(row?.quantity).toBe(2);
   });
+
+  it('omits free / zero asks from the price aside', () => {
+    const [row] = mapCollectionActivityRows([
+      {
+        operation: 'purchase',
+        buyerId: 'fan.near',
+        price: '0',
+        quantity: 1,
+      },
+    ]);
+    expect(row?.priceNear).toBeNull();
+  });
+
+  it('does not mark uneven batch prices as each', () => {
+    const [row] = mapCollectionActivityRows([
+      {
+        operation: 'purchase',
+        buyerId: 'fan.near',
+        price: TWO,
+        quantity: 2,
+        extraData: JSON.stringify({
+          prices: [ONE, TWO],
+          token_ids: ['drop:1', 'drop:2'],
+        }),
+      },
+    ]);
+    expect(row?.quantity).toBe(2);
+    expect(row?.uniformBatch).toBe(false);
+  });
 });

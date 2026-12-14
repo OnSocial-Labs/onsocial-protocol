@@ -9,6 +9,21 @@ import { useScrollLock } from './use-scroll-lock.js';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+function phoneMatchMedia(query: string) {
+  return {
+    matches: query.includes('767'),
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent() {
+      return false;
+    },
+    onchange: null,
+  };
+}
+
 function desktopMatchMedia(query: string) {
   return {
     matches: !query.includes('767'),
@@ -162,5 +177,16 @@ describe('GlassSheet desktop scroll lock', () => {
     expect(scroller.dataset.scrollLocked).toBeUndefined();
     render(<Sheet open label="parked" lockScroll={false} />);
     expect(scroller.dataset.scrollLocked).toBeUndefined();
+  });
+
+  it('does not freeze phone html overflow when lockScroll is false', () => {
+    vi.stubGlobal('matchMedia', vi.fn(phoneMatchMedia));
+    render(<Sheet open label="parked-hop" lockScroll={false} />);
+    expect(scroller.dataset.scrollLocked).toBeUndefined();
+    expect(document.documentElement.style.overflow).toBe('');
+    expect(scroller.style.overflow).toBe('auto');
+    render(null);
+    expect(document.documentElement.style.overflow).toBe('');
+    expect(scroller.style.overflow).toBe('auto');
   });
 });

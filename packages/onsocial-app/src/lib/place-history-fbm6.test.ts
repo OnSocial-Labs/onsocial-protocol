@@ -103,7 +103,6 @@ vi.mock('@/contexts/compose-launcher-context', () => ({
 
 vi.mock('@/contexts/dock-chrome-context', () => ({
   DockScrollHoldProvider: ({ children }: { children: ReactNode }) => children,
-  useClaimDropSheetDockBack: () => undefined,
   useRegisterDockBack: () => undefined,
   useRegisterHeaderOwnsConnect: () => undefined,
   useRegisterDockScrollRoot: () => undefined,

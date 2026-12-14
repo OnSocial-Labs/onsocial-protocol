@@ -140,7 +140,8 @@ function useHubManageWallet() {
   }, [getSigningWallet]);
 }
 
-function HubManageSheetChrome({
+/** Full-page manage editor shell — hub look/settings; series edit (logo-led). */
+export function HubManageSheetChrome({
   open,
   title,
   subtitle,
@@ -150,6 +151,8 @@ function HubManageSheetChrome({
   footer,
   pending = false,
   dirty = false,
+  /** Default `hub-manage-slide` — same on-media edit chrome as Edit hub. */
+  slideClassName = 'hub-manage-slide',
 }: {
   open: boolean;
   title: string;
@@ -160,6 +163,7 @@ function HubManageSheetChrome({
   footer?: ReactNode;
   pending?: boolean;
   dirty?: boolean;
+  slideClassName?: string;
 }) {
   const titleId = useId();
   const { keyboardOpen, panelStyle } = usePageKeyboardLift(open);
@@ -217,7 +221,7 @@ function HubManageSheetChrome({
               <ChevronLeftIcon className="glass-sheet-close-icon" aria-hidden />
             </OsIconAction>
           }
-          className="hub-manage-slide"
+          className={slideClassName}
         >
           <span id={titleId} className="sr-only">
             {title}

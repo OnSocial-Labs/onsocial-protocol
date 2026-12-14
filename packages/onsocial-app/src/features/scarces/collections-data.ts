@@ -774,7 +774,7 @@ export function toCollectionView(
   };
 }
 
-/** Live status for badges / CTA gating. */
+/** Sale window status for badges / CTA gating. */
 export function deriveCollectionStatus(
   view: CollectionView,
   nowMs = Date.now()
@@ -790,9 +790,9 @@ export function deriveCollectionStatus(
 export function collectionStatusLabel(status: CollectionStatus): string {
   switch (status) {
     case 'upcoming':
-      return 'Starts soon';
+      return 'Opens soon';
     case 'live':
-      return 'Live';
+      return 'On sale';
     case 'sold_out':
       return 'Sold out';
     case 'ended':
@@ -1105,6 +1105,51 @@ export function collectionCurrentRowToView(row: {
   if (!view) return null;
   const usdE6 = row.usdE6?.trim();
   return usdE6 ? { ...view, usdE6 } : view;
+}
+
+/**
+ * True-cold skeleton when the catalog row is too thin for a full view (or
+ * banned → null). Kind + schedule only — never invent title/media content.
+ */
+export type CollectionShellHint = {
+  kind: string | null;
+  mediaUrl: string | null;
+  startTimeMs: number | null;
+  endTimeMs: number | null;
+  hasAllowlist: boolean;
+  cancelled: boolean;
+  paused: boolean;
+  soldOut: boolean;
+};
+
+export function collectionShellHintFromCurrentRow(row: {
+  kind: string | null;
+  media: string | null;
+  startTime: number | string | null;
+  endTime: number | string | null;
+  paused: boolean;
+  cancelled: boolean;
+  banned: boolean;
+  totalSupply: number;
+  mintedCount: number;
+  remaining: number;
+}): CollectionShellHint | null {
+  if (row.banned) return null;
+  const startTimeMs = nsToMs(row.startTime);
+  const endTimeMs = nsToMs(row.endTime);
+  const soldOut =
+    row.remaining <= 0 ||
+    (row.totalSupply > 0 && row.mintedCount >= row.totalSupply);
+  return {
+    kind: row.kind?.trim() || null,
+    mediaUrl: row.media?.trim() || null,
+    startTimeMs,
+    endTimeMs,
+    hasAllowlist: startTimeMs != null,
+    cancelled: row.cancelled,
+    paused: row.paused,
+    soldOut,
+  };
 }
 
 /** One collection record from the contract, or null when missing. */

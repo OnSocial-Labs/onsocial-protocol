@@ -166,6 +166,40 @@ export function ticketPassRemaining(opts: {
   );
 }
 
+/**
+ * White QR plate only for a live code or while the owner’s code is preparing.
+ * Guests never see an empty plate or “Preparing…” flash.
+ */
+export function showPassQrPlate(opts: {
+  livePayload: string | null | undefined;
+  liveReady: boolean;
+  liveError: string | null | undefined;
+  viewerIsOwner: boolean;
+}): boolean {
+  if (opts.livePayload?.trim()) return true;
+  return opts.viewerIsOwner && !opts.liveReady && !opts.liveError;
+}
+
+/**
+ * Owner prepare / connect / error. Guests get no QR note — status + holder
+ * are enough. Logged-out connect copy still shows as a quiet line (no plate).
+ */
+export function showPassQrHint(opts: {
+  livePayload: string | null | undefined;
+  liveReady: boolean;
+  liveError: string | null | undefined;
+  viewerIsOwner: boolean;
+  /** Quiet connect line when signed out (`TICKET_PASS_CONNECT_LIVE`). */
+  connectLiveHint?: string | null;
+}): string | null {
+  if (opts.livePayload?.trim()) return null;
+  const err = opts.liveError?.trim() || '';
+  if (opts.connectLiveHint && err === opts.connectLiveHint) return err;
+  if (!opts.viewerIsOwner) return null;
+  if (!opts.liveReady) return 'Preparing…';
+  return err || 'Pass code unavailable.';
+}
+
 /** One-line status for Show pass / Door / Redeem preview. */
 export function ticketPassStatusLabel(opts: {
   isValid: boolean;

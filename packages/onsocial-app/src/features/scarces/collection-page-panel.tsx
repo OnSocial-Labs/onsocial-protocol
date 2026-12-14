@@ -21,12 +21,15 @@ import {
   BookmarkIcon,
   ShareIcon,
   OsIconAction,
+  OsSheetAction,
+  OsSheetActions,
   ShopFillIcon,
   IpfsImg,
   ipfsImgSrcSet,
 } from '@onsocial/ui';
 import './collection-drop-enter.css';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { OsHeaderBack } from '@/components/app/os-header-back';
 import { OsLateFill } from '@/components/app/os-late-fill';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
 import {
@@ -43,10 +46,6 @@ import {
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
 import { postLayerOverlayZ } from '@/lib/sheet-z';
 import { AccountAvatar } from '@/components/profile/account-avatar';
-import {
-  useClaimDropSheetCompose,
-  useRegisterComposeAction,
-} from '@/contexts/compose-launcher-context';
 import { useCollectiblesNowPlayingOptional } from '@/contexts/collectibles-now-playing-context';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -82,6 +81,9 @@ import {
   collectionViewNeedsCatalogSoftFill,
   collectionFaceTitle,
   collectionMediumBodyPending,
+  collectionMintStickyFromSeed,
+  collectionMintStickyPending,
+  collectionPageSkeletonShape,
   collectionSoftFillPeek,
   editionTokenForCollection,
   nextEditionQueryToken,
@@ -132,13 +134,11 @@ import {
   fetchWalletMintRemaining,
   hydrateWritingManifest,
   isCollectionMintable,
+  type CollectionShellHint,
   type CollectionStatus,
   type CollectionView,
 } from '@/features/scarces/collections-data';
-import {
-  LIVE_DROP_SUPPLY_MS,
-  useLiveDropSupply,
-} from '@/features/scarces/use-live-drop-supply';
+import { useLiveDropSupply } from '@/features/scarces/use-live-drop-supply';
 import { requestDropCompose } from '@/features/scarces/drop-compose-draft';
 import { prefetchDropRead } from '@/features/scarces/drop-read-ahead';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
@@ -150,7 +150,12 @@ import {
   isPassMediumKind,
   passStaffVoice,
 } from '@/features/scarces/ticket-pass-payload';
+import { CollectionDoorLogSheet } from '@/features/scarces/collection-door-log-sheet';
 import { fetchIsCollectionRedeemer } from '@/features/scarces/ticket-redeemers';
+import {
+  dropDoorFaceAction,
+  dropDoorFaceLabel,
+} from '@/features/scarces/ticket-door-voice';
 import { CollectionEventGuests } from '@/features/events/event-guests-sheet';
 import { collectionGuestRoster } from '@/features/events/event-guests';
 import { eventWindowFor } from '@/features/events/events-catalog';
@@ -173,7 +178,6 @@ import {
   marketCreatorPath,
   seriesPagePath,
 } from '@/lib/app-routes';
-import { socialTimeProps } from '@/lib/post-display';
 import { replaceBrowserQueryUrl } from '@/lib/sync-browser-url-query';
 import { MARKET_PAGE_CLASS, osChromePageClassName } from '@/lib/os-chrome-page';
 import { OsEmptyAction } from '@/lib/os-empty-action';
@@ -182,7 +186,6 @@ import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-cli
 import {
   formatFutureRelativeTime,
   formatMarketRelativePhrase,
-  formatMarketRelativeTime,
 } from '@/features/market/market-listings';
 import { portfolioCollectiblesPath, portfolioPath } from '@/lib/overlay-routes';
 import { isAppPostSheetHref } from '@/lib/post-routes';
@@ -320,12 +323,15 @@ function CollectionShowPassTrail({
 
 /** ?read=1 already opened the reader this visit — Back must not open it again. */
 const consumedCollectionReadLinks = new Set<string>();
+/** `?pass=1` opens once per drop visit — same consume as `?read=1`. */
+const consumedCollectionPassLinks = new Set<string>();
 
 export function CollectionPagePanel({
   collectionId,
   initial,
   initialCreator = null,
   initialActivity,
+  initialShellHint = null,
   initialViewerAccountId = null,
   initialHoldSeed = null,
   initialEditionToken = null,
@@ -342,6 +348,11 @@ export function CollectionPagePanel({
    */
   initialActivity?: CollectionActivityRow[];
   /**
+   * Thin indexer row when SSR could not build a full view — cold skeleton
+   * medium + mint band only.
+   */
+  initialShellHint?: CollectionShellHint | null;
+  /**
    * SSR wallet hint cookie — Collectibles / hold frame 1 on hard refresh.
    * Hint only; live `useAppWallet().accountId` wins when present.
    */
@@ -353,10 +364,10 @@ export function CollectionPagePanel({
   initialHoldSeed?: { holds: boolean; tokenId: string | null } | null;
   /** `?t=` from the drop page request, so the first paint is that edition. */
   initialEditionToken?: string | null;
-  /** Nested in an appear page sheet — dock Back closes the sheet. */
+  /** Nested in an appear page sheet — header ‹ closes the sheet. */
   embedded?: boolean;
   onClose?: () => void;
-  /** Parked under another route — hide dock Back / Mint until restored. */
+  /** Parked under another route — hide sticky Mint until restored. */
   suspendDock?: boolean;
 }) {
   const {
@@ -556,15 +567,15 @@ export function CollectionPagePanel({
   const [coverListenOpen, setCoverListenOpen] = useState(false);
   const [showPassOpen, setShowPassOpen] = useState(false);
   const [showPassTokenId, setShowPassTokenId] = useState<string | null>(null);
+  const [doorScansOpen, setDoorScansOpen] = useState(false);
   const [mediaOverlayOpen, setMediaOverlayOpen] = useState(false);
   /** Viewer is creator or door staff for redeem. */
   const [isRedeemer, setIsRedeemer] = useState(false);
   const scrollRootRef = useRef<HTMLElement | null>(null);
-  /** Series and date stay as first painted. The story line keeps its own seat. */
+  /** Series seat stays as first painted. The story line keeps its own seat. */
   const [faceChrome, setFaceChrome] = useState<{
     id: string;
     series: boolean;
-    date: boolean;
   } | null>(null);
   const heroTitleRef = useRef<HTMLHeadingElement | null>(null);
   const activitySheetOpen = activityOpen && !activityClosing;
@@ -854,15 +865,23 @@ export function CollectionPagePanel({
     viewerAccountId,
   ]);
 
-  // Share deep-link ?pass=1&t=… → open pass in this turn (no event-face flash).
+  // Share deep-link ?pass=1&t=… → open once, then drop the flag so close sticks.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (!isPassMediumKind(view?.kind)) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get(COLLECTION_PASS_QUERY) !== '1') return;
+    if (consumedCollectionPassLinks.has(collectionId)) {
+      params.delete(COLLECTION_PASS_QUERY);
+      replaceBrowserQueryUrl(window.location.pathname, params);
+      return;
+    }
     const fromQuery = params.get(COLLECTION_PASS_TOKEN_PARAM)?.trim() || null;
     const tokenId = fromQuery || ownedPassTokenId;
     if (!tokenId) return;
+    consumedCollectionPassLinks.add(collectionId);
+    params.delete(COLLECTION_PASS_QUERY);
+    replaceBrowserQueryUrl(window.location.pathname, params);
     /* eslint-disable react-hooks/set-state-in-effect -- one-shot ?pass=1 deep link into Show pass */
     setShowPassTokenId(tokenId);
     setShowPassOpen(true);
@@ -945,58 +964,16 @@ export function CollectionPagePanel({
 
   const supplyLive =
     softFillArmed && view != null && dropSupplyShouldPoll(view, nowMs);
-  useLiveDropSupply(collectionId, supplyLive, setView);
-
-  useEffect(() => {
-    if (!softFillArmed) return;
-    if (!supplyLive) return;
-    const id = collectionId.trim();
-    if (!id) return;
-    let stopped = false;
-    let timer = 0;
-
-    const load = () => {
-      const client = createReadOnlyOnSocialClient();
-      void client.query.scarces
-        .collection(id, { limit: 48 })
-        .then((rows) => {
-          if (stopped) return;
-          setActivityFetched((prev) => ({
-            key: prev?.key ?? `${id}:0`,
-            rows: mapCollectionActivityRows(rows),
-          }));
-        })
-        .catch(() => {
-          // Keep the rows already on screen.
-        });
-    };
-
-    const arm = () => {
-      window.clearInterval(timer);
-      timer = 0;
-      if (document.hidden) return;
-      timer = window.setInterval(load, LIVE_DROP_SUPPLY_MS);
-    };
-
-    const onVisibility = () => {
-      if (document.hidden) {
-        window.clearInterval(timer);
-        timer = 0;
-        return;
-      }
-      load();
-      arm();
-    };
-
-    if (!document.hidden) load();
-    arm();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [softFillArmed, collectionId, supplyLive]);
+  const onLiveActivity = useCallback(
+    (rows: CollectionActivityRow[]) => {
+      setActivityFetched({
+        key: activityRequestKey,
+        rows,
+      });
+    },
+    [activityRequestKey]
+  );
+  useLiveDropSupply(collectionId, supplyLive, setView, onLiveActivity);
 
   const handoffKey = collectionCoverImmersive({
     hasMedia: hasImmersiveCover,
@@ -1011,16 +988,28 @@ export function CollectionPagePanel({
     handoffKey
   );
 
-  const allowlistPending =
-    needsAllowlist && isConnected && allowlistRemaining == null;
-  // Dock Mint: allowlist window only when remaining + not pending; live public
-  // when mintable and under wallet cap (show while disconnected — sheet connects).
-  const showMintCompose =
+  const allowlistPending = collectionMintStickyPending({
+    needsAllowlist,
+    isConnected,
+    allowlistRemaining,
+  });
+  // Sticky labeled Mint only: allowlist window when remaining + not pending;
+  // live public when mintable and under wallet cap (disconnected OK — sheet
+  // connects). No face Mint duplicate; no dock pill.
+  const showMintCta =
     !isOwner &&
     view != null &&
     walletRemaining !== 0 &&
     ((needsAllowlist && allowlistOk && !allowlistPending) ||
       (status === 'live' && mintable));
+  // Keep the sticky band seated while allowlist remaining loads — same Mint
+  // chassis, not ready yet — so footer pad does not appear after connect.
+  const showMintSticky =
+    showMintCta ||
+    (!isOwner &&
+      view != null &&
+      walletRemaining !== 0 &&
+      allowlistPending);
 
   const maxQuantity = useMemo(() => {
     if (!view) return 1;
@@ -1082,28 +1071,6 @@ export function CollectionPagePanel({
       ...(view.kind ? { mediumKind: view.kind } : {}),
     });
   }, [view]);
-  const dropComposeAction = suspendDock
-    ? null
-    : isOwner
-      ? view
-        ? openOwnerPost
-        : null
-      : showMintCompose
-        ? openMintSheet
-        : null;
-  const dropComposeKind = isOwner ? 'announce' : 'mint';
-  // Hard route registers. Soft sheet claims so underlay pen / reply write
-  // cannot sit on Mint/Back — blank when this drop has no trailing action.
-  useRegisterComposeAction(
-    embedded ? null : dropComposeAction,
-    dropComposeKind
-  );
-  useClaimDropSheetCompose(
-    embedded && !suspendDock,
-    dropComposeAction
-      ? { action: dropComposeAction, kind: dropComposeKind }
-      : null
-  );
 
   const handleShare = useCallback(async () => {
     if (!view) return;
@@ -1170,13 +1137,15 @@ export function CollectionPagePanel({
     () => activity.filter((row) => row.operation !== 'create'),
     [activity]
   );
-  const mintPreview = useMemo(
-    () =>
-      sheetActivity
-        .filter((row) => MINT_ACTIVITY_OPS.has(row.operation))
-        .slice(0, ACTIVITY_PREVIEW_LIMIT),
-    [sheetActivity]
-  );
+  const mintPreview = useMemo(() => {
+    const mints = sheetActivity.filter((row) =>
+      MINT_ACTIVITY_OPS.has(row.operation)
+    );
+    // Prefer mints on the face; if none yet, show latest sheet rows so
+    // “No activity yet” cannot disagree with See all.
+    const rows = mints.length > 0 ? mints : sheetActivity;
+    return rows.slice(0, ACTIVITY_PREVIEW_LIMIT);
+  }, [sheetActivity]);
   const activityAccountIds = useMemo(() => {
     const rows = activitySheetOpen ? sheetActivity : mintPreview;
     return rows.map((row) => row.actor?.trim() || '').filter(Boolean);
@@ -1241,30 +1210,53 @@ export function CollectionPagePanel({
       })
     : catalogLeaveHref;
   const leaveDrop = useCatalogDockBack(dockFallbackHref);
-  const dockBackOn = !suspendDock;
-  const dockBackHandler = dockBackOn
-    ? embedded
-      ? onClose
-      : leaveDrop
-    : undefined;
+  // Product place: header ‹ only — no dock Back / launcher pill (same as play).
+  const headerLeaveOn = !suspendDock;
+  const dropHeaderBack = (fallbackHref: string) =>
+    headerLeaveOn ? (
+      <OsHeaderBack
+        fallbackHref={fallbackHref}
+        onBack={embedded ? onClose : leaveDrop}
+      />
+    ) : undefined;
+  const skeletonShape = collectionPageSkeletonShape(
+    initial ?? view ?? initialShellHint
+  );
+  const coldSkeleton = (
+    <CollectionPageSkeleton
+      hasEdition={Boolean(editionToken)}
+      isAudio={skeletonShape.isAudio}
+      isImmersive={skeletonShape.isImmersive}
+    />
+  );
+  const coldMintFooter =
+    !suspendDock &&
+    collectionMintStickyFromSeed(initial ?? initialShellHint) ? (
+      <div className="collection-action-band">
+        <div className="commerce-sheet-footer-row">
+          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+            <OsSheetAction type="button" variant="primary" ready={false} disabled>
+              Mint
+            </OsSheetAction>
+          </OsSheetActions>
+        </div>
+      </div>
+    ) : undefined;
   if (catalogShell === 'skeleton' && !seededHotOpen) {
     return (
       <OsAppScreen
         title="Drop"
         embedded={embedded}
-        dockBack={dockBackOn}
-        onDockBack={dockBackHandler}
+        dockBack={false}
+        launcher={false}
         backFallbackHref={catalogLeaveHref}
-        immersiveHeader
+        leading={dropHeaderBack(catalogLeaveHref)}
+        immersiveHeader={skeletonShape.isImmersive}
         scrollRootRef={scrollRootRef}
+        footer={coldMintFooter}
       >
         <div className="collection-drop-settle">
-          <OsRouteSettle
-            ready={false}
-            skeleton={
-              <CollectionPageSkeleton hasEdition={Boolean(editionToken)} />
-            }
-          >
+          <OsRouteSettle ready={false} skeleton={coldSkeleton}>
             {null}
           </OsRouteSettle>
         </div>
@@ -1276,9 +1268,10 @@ export function CollectionPagePanel({
       <OsAppScreen
         title="Drop"
         embedded={embedded}
-        dockBack={dockBackOn}
-        onDockBack={dockBackHandler}
+        dockBack={false}
+        launcher={false}
         backFallbackHref={catalogLeaveHref}
+        leading={dropHeaderBack(catalogLeaveHref)}
       >
         <div className={MARKET_PAGE_CLASS}>
           <div className="market-page-empty">
@@ -1347,6 +1340,8 @@ export function CollectionPagePanel({
     (isOwner || isRedeemer) &&
     view.maxRedeems != null &&
     view.maxRedeems > 0;
+  const doorWindow = eventWindowFor({ view }, nowMs);
+  const doorFaceAction = dropDoorFaceAction(doorWindow);
   const isTextCardCover = collectionCoverIsTextCard({
     kind: view.kind,
     cardBg: view.cardBg,
@@ -1470,10 +1465,6 @@ export function CollectionPagePanel({
     hasMedia: Boolean(coverSrc || view.cardBg),
     kind: view.kind,
   });
-  const createdRel =
-    softFillPeek || view.createdAtMs <= 0
-      ? ''
-      : formatMarketRelativeTime(view.createdAtMs);
   const faceTitle = collectionFaceTitle(view.title, view.collectionId);
   const seriesOnFace = Boolean(faceSeriesId && faceSeriesTitle);
   let chrome = faceChrome;
@@ -1481,11 +1472,9 @@ export function CollectionPagePanel({
     chrome = {
       id: view.collectionId,
       series: seriesOnFace,
-      date: Boolean(createdRel),
     };
     setFaceChrome(chrome);
   }
-  const dateOnFace = chrome.date && Boolean(createdRel);
   // Activity section always seated — pending skeleton, rows, or empty copy.
   // Never mount then unmount (CLS on soft-nav empty fetch).
   const showActivityPending = !activityLoaded;
@@ -1560,14 +1549,6 @@ export function CollectionPagePanel({
                   <span className="collection-edition-trail">
                     {editionLine}
                   </span>
-                ) : null}
-                {dateOnFace ? (
-                  <time
-                    className="market-listing-meta-right collection-meta-time"
-                    {...socialTimeProps(view.createdAtMs)}
-                  >
-                    {createdRel}
-                  </time>
                 ) : null}
                 <CollectionOwnerManageMenu
                   collectionId={view.collectionId}
@@ -2050,7 +2031,7 @@ export function CollectionPagePanel({
           live={supplyLive}
           {...collectionGuestRoster({
             kind: view.kind,
-            window: eventWindowFor({ view }, nowMs),
+            window: doorWindow,
             accessEndsAtMs: view.accessEndsAtMs,
             eventStartsAtMs: view.eventStartsAtMs,
             eventEndsAtMs: view.eventEndsAtMs,
@@ -2068,15 +2049,28 @@ export function CollectionPagePanel({
               <p className="collection-section-label">
                 {staffVoice === 'redeem' ? 'Counter' : 'Door'}
               </p>
-              <OsRowAction
-                href={
-                  staffVoice === 'redeem'
-                    ? collectionRedeemPath(view.collectionId)
-                    : collectionDoorPath(view.collectionId)
-                }
-              >
-                {staffVoice === 'redeem' ? 'Redeem' : 'Admit'}
-              </OsRowAction>
+              {doorFaceAction === 'scans' ? (
+                <OsRowAction
+                  onClick={() => setDoorScansOpen(true)}
+                  aria-label={
+                    staffVoice === 'redeem'
+                      ? 'Open redeem log'
+                      : 'Open door log'
+                  }
+                >
+                  {dropDoorFaceLabel('scans', staffVoice)}
+                </OsRowAction>
+              ) : (
+                <OsRowAction
+                  href={
+                    staffVoice === 'redeem'
+                      ? collectionRedeemPath(view.collectionId)
+                      : collectionDoorPath(view.collectionId)
+                  }
+                >
+                  {dropDoorFaceLabel('admit', staffVoice)}
+                </OsRowAction>
+              )}
             </div>
           </section>
         ) : null}
@@ -2137,15 +2131,54 @@ export function CollectionPagePanel({
     </div>
   );
 
+  // Sticky labeled Mint / Post only — thumb reach; no face duplicate, no dock.
+  const dropStickyFooter =
+    !suspendDock && showMintSticky ? (
+      <div className="collection-action-band">
+        <div className="commerce-sheet-footer-row">
+          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+            <OsSheetAction
+              type="button"
+              variant="primary"
+              ready={showMintCta}
+              pending={showMintSticky && !showMintCta}
+              pendingLabel="Mint"
+              disabled={!showMintCta}
+              onClick={showMintCta ? openMintSheet : undefined}
+            >
+              Mint
+            </OsSheetAction>
+          </OsSheetActions>
+        </div>
+      </div>
+    ) : !suspendDock && isOwner ? (
+      <div className="collection-action-band">
+        <div className="commerce-sheet-footer-row">
+          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+            <OsSheetAction
+              type="button"
+              variant="primary"
+              ready
+              onClick={openOwnerPost}
+            >
+              Post this drop
+            </OsSheetAction>
+          </OsSheetActions>
+        </div>
+      </div>
+    ) : null;
+
   return (
     <OsAppScreen
       title={faceTitle || 'Drop'}
       embedded={embedded}
-      dockBack={dockBackOn}
-      onDockBack={dockBackHandler}
+      dockBack={false}
+      launcher={false}
       backFallbackHref={dropBackHref}
+      leading={dropHeaderBack(dropBackHref)}
       immersiveHeader={immersive}
       scrollRootRef={scrollRootRef}
+      footer={dropStickyFooter}
       actions={
         <>
           <span
@@ -2167,12 +2200,7 @@ export function CollectionPagePanel({
         dropFace
       ) : (
         <div className="collection-drop-settle">
-          <OsRouteSettle
-            ready
-            skeleton={
-              <CollectionPageSkeleton hasEdition={Boolean(editionToken)} />
-            }
-          >
+          <OsRouteSettle ready skeleton={coldSkeleton}>
             {dropFace}
           </OsRouteSettle>
         </div>
@@ -2206,7 +2234,7 @@ export function CollectionPagePanel({
                 profiles={activityProfiles}
               />
             ) : (
-              <p className="collection-activity-empty">No mint activity yet.</p>
+              <p className="collection-activity-empty">No activity yet</p>
             )}
           </OsHugSheet>
 
@@ -2267,6 +2295,15 @@ export function CollectionPagePanel({
               eventEndsAtMs={view.eventEndsAtMs}
               whenLabel={aboutEvent.when}
               placeLabel={aboutEvent.place}
+              voice={staffVoice}
+            />
+          ) : null}
+
+          {canDoor ? (
+            <CollectionDoorLogSheet
+              open={doorScansOpen}
+              onClose={() => setDoorScansOpen(false)}
+              collectionId={view.collectionId}
               voice={staffVoice}
             />
           ) : null}

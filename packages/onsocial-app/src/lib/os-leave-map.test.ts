@@ -5,6 +5,7 @@ import {
   APP_DROPS_PATH,
   APP_GROUPS_PATH,
   APP_HOME_PATH,
+  APP_MARKET_PATH,
 } from '@/lib/app-routes';
 import {
   OS_LEAVE_HOME_INDEX_IDS,
@@ -59,6 +60,19 @@ describe('os leave map', () => {
     });
     expect(row('drop-loading')).toMatchObject({
       parent: APP_DROPS_PATH,
+      verdict: 'matches',
+    });
+  });
+
+  it('keeps series leave on Market for visitors, same as the loading shell', () => {
+    expect(row('series')).toMatchObject({
+      dockBack: true,
+      parent: APP_MARKET_PATH,
+      verdict: 'matches',
+    });
+    expect(row('series-loading')).toMatchObject({
+      dockBack: true,
+      parent: APP_MARKET_PATH,
       verdict: 'matches',
     });
   });

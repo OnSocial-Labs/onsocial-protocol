@@ -38,13 +38,13 @@ import { useRegisterDockScrollRoot } from '@/contexts/dock-chrome-context';
 import { useOsPortalHost } from '@/contexts/os-portal-host-context';
 import { probeOsCardHost, resolveOsOverlayPortal } from '@/lib/os-card-host';
 import { onCloseThisMediaFace } from '@/lib/media-face-session';
+import { readMotionAppearMs } from '@/lib/os-motion-appear';
 import { useOsScreenChromeHeightSync } from '@/hooks/use-os-screen-chrome-height-sync';
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
 
 const clientMountedSubscribe = () => () => {};
 const getClientMountedSnapshot = () => true;
 const getServerMountedSnapshot = () => false;
-const SLIDE_MS = 280;
 
 const OsSlideOverCloseContext = createContext<(() => void) | null>(null);
 
@@ -298,7 +298,7 @@ export function OsSlideOverScreen({
 
   useEffect(() => {
     if (!closing) return;
-    const timer = window.setTimeout(finishExit, SLIDE_MS);
+    const timer = window.setTimeout(finishExit, readMotionAppearMs());
     return () => window.clearTimeout(timer);
   }, [closing, finishExit]);
 

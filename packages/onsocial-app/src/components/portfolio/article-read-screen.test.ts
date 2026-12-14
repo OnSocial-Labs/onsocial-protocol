@@ -49,8 +49,12 @@ describe('article reader core', () => {
     expect(css).toContain(
       'Disc lives on ::before inside a square 2.35rem hit'
     );
+    // Immersive screens (drop / guild / hub / play / article) share one family.
     expect(css).toMatch(
-      /\.feed-article-slide\[data-immersive-header='true'\][\s\S]*?\.glass-sheet-icon-action:active \{[\s\S]*?box-shadow: none;/
+      /\.os-app-screen\[data-immersive-header='true'\][\s\S]*?\.glass-sheet-icon-action::before \{[\s\S]*?background: var\(--app-scrim-media\);/
+    );
+    expect(css).toMatch(
+      /\.os-app-screen\[data-immersive-header='true'\][\s\S]*?\.glass-sheet-icon-action:active \{[\s\S]*?box-shadow: none;/
     );
     expect(css).toMatch(
       /\.profile-edit-slide[\s\S]*?\.glass-sheet-icon-action:active \{[\s\S]*?box-shadow: none;/

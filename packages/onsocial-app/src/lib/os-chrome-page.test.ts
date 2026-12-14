@@ -109,8 +109,8 @@ describe('os chrome page', () => {
       ],
       ['features/scarces/ticket-door-page-panel.tsx', 'DOOR_PAGE_CLASS'],
       ['features/scarces/collection-route-loading.tsx', 'DOOR_PAGE_CLASS'],
-      ['features/scarces/series-page-panel.tsx', 'MARKET_PAGE_CLASS'],
-      ['features/scarces/series-route-loading.tsx', 'MARKET_PAGE_CLASS'],
+      ['features/scarces/series-page-panel.tsx', 'osChromePageClassName'],
+      ['features/scarces/series-route-loading.tsx', 'osChromePageClassName'],
       ['features/scarces/app-page-panel.tsx', 'MARKET_PAGE_CLASS'],
       ['features/scarces/collection-page-panel.tsx', 'MARKET_PAGE_CLASS'],
     ] as const;

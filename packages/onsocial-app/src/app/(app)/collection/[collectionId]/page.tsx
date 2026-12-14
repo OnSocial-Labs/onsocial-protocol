@@ -65,13 +65,15 @@ export default async function CollectionPage({
     hint,
     id
   );
-  const { view, creator, activity } = await loadCollectionPageData(id);
+  const { view, creator, activity, shellHint } =
+    await loadCollectionPageData(id);
   return (
     <CollectionRouteSlot
       collectionId={id}
       initial={view}
       initialCreator={creator}
       initialActivity={activity}
+      initialShellHint={shellHint}
       initialViewerAccountId={hint}
       initialHoldSeed={holdSeed}
       initialEditionToken={

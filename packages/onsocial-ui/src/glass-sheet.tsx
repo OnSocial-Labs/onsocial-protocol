@@ -1342,7 +1342,7 @@ export function GlassSheet({
   useScrollLock(open && lockScroll && !band);
   const rootRef = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboardDrawerFrame(
-    open && sizing !== 'band',
+    open && lockScroll && sizing !== 'band',
     rootRef,
     sheetSurface === 'page' ? 'page' : 'drawer'
   );
@@ -1714,11 +1714,17 @@ export function GlassSheet({
   }, [finishEnterAnimation, showEnterAnimation]);
 
   const overlayFloor = resolveGlassSheetZIndex(zIndex, openedAboveMediaFace);
+  // Parked place sheets stay mounted under Shop / profile, still in the
+  // overlay stack for z-order, but must not trap focus — a hidden inert
+  // panel as `top` freezes the page under it.
+  const parkedPlace = Boolean(
+    rootClassName?.includes('post-thread-sheet-parked')
+  );
   // Stack as soon as the sheet is mounted. Waiting for the panel to arm
   // left the drawer at its floor, under the page or the sheet it covers.
   const overlayActive = mounted && !band && portalTarget != null;
   const overlay = useOverlayStackZ(overlayActive, overlayFloor, keepDock);
-  const overlayTop = overlayActive && overlay.top;
+  const overlayTop = overlayActive && overlay.top && !parkedPlace;
 
   useSheetFocusTrap(
     overlayTop && panelIsOpen && portalTarget != null && !band,

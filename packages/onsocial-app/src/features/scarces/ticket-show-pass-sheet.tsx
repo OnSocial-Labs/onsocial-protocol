@@ -31,6 +31,8 @@ import {
   writeSavedTicketPass,
 } from '@/features/scarces/ticket-pass-saved';
 import {
+  showPassQrHint,
+  showPassQrPlate,
   ticketPassLiveCodePreview,
   ticketPassSeatLabel,
   ticketPassStatusLabel,
@@ -39,6 +41,7 @@ import {
 import { TicketPassQr } from '@/features/scarces/ticket-pass-qr';
 import { TicketClaimRefundAction } from '@/features/scarces/ticket-claim-refund-action';
 import { TICKET_PASS_CONNECT_LIVE } from '@/features/scarces/ticket-door-voice';
+import { OS_COPY_FEEDBACK_MS } from '@/lib/os-copy-feedback';
 import {
   peekShowPassStatus,
   prefetchShowPass,
@@ -141,11 +144,15 @@ export function TicketShowPassSheet({
       setLivePayload(cached);
       setLiveError(null);
       setLiveReady(Boolean(cached));
-      setHolderFace(null);
-      setHolderFetchOwnerId(null);
-      setHolderFetchDone(false);
+      // Keep latched holder face across reopen — wipe only when the token changes.
     }
   }
+
+  useEffect(() => {
+    setHolderFace(null);
+    setHolderFetchOwnerId(null);
+    setHolderFetchDone(false);
+  }, [tokenId]);
 
   const statusLoading = open && !statusReady;
 
@@ -156,7 +163,7 @@ export function TicketShowPassSheet({
     try {
       await navigator.clipboard.writeText(passCode);
       setCodeCopied(true);
-      window.setTimeout(() => setCodeCopied(false), 1600);
+      window.setTimeout(() => setCodeCopied(false), OS_COPY_FEEDBACK_MS);
     } catch {
       /* clipboard refused — the preview stays so the guest can retry */
     }
@@ -176,20 +183,30 @@ export function TicketShowPassSheet({
     const id = tokenId.trim();
     if (!id) return;
     let cancelled = false;
-    void prefetchShowPass({
-      collectionId,
-      tokenId: id,
-      seedTitle: title,
-      seedCover: cover,
-      revalidateStatus: true,
-    }).then((ahead) => {
-      if (cancelled) return;
-      setStatus(ahead.status);
-      setStatusError(ahead.statusError);
-      setStatusReady(true);
-    });
+    const refresh = () => {
+      void prefetchShowPass({
+        collectionId,
+        tokenId: id,
+        seedTitle: title,
+        seedCover: cover,
+        revalidateStatus: true,
+      }).then((ahead) => {
+        if (cancelled) return;
+        setStatus(ahead.status);
+        setStatusError(ahead.statusError);
+        setStatusReady(true);
+      });
+    };
+    refresh();
+    // Guest may keep the sheet open while Door admits — refresh on return.
+    const onVisibility = () => {
+      if (document.hidden) return;
+      refresh();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [collectionId, cover, open, title, tokenId]);
 
@@ -295,10 +312,11 @@ export function TicketShowPassSheet({
         }
         return;
       }
+      // Guest / other holder: no QR — status + identity only (no scold note).
       if (!owner || !accountIdsEqual(viewer, owner)) {
         if (!cancelled) {
           setLivePayload(null);
-          setLiveError('Only the pass owner can save this pass.');
+          setLiveError(null);
           setLiveReady(true);
         }
         return;
@@ -402,24 +420,25 @@ export function TicketShowPassSheet({
   const viewerId = accountId?.trim() || '';
   const viewerIsOwner =
     Boolean(viewerId) && Boolean(ownerId) && accountIdsEqual(viewerId, ownerId);
-  /**
-   * White QR plate only with a code, or while the owner’s code is still
-   * preparing. Non-owners get a one-line note — no empty barcode square.
-   */
+  const showQrPlate = showPassQrPlate({
+    livePayload,
+    liveReady,
+    liveError,
+    viewerIsOwner,
+  });
   const preparingOwnerCode =
-    !liveReady && !liveError && (statusLoading || viewerIsOwner);
-  const showQrPlate = Boolean(livePayload) || preparingOwnerCode;
-  const qrHint = !liveReady
-    ? 'Preparing…'
-    : liveError
-      ? liveError
-      : livePayload
-        ? null
-        : 'Pass code unavailable.';
+    showQrPlate && !livePayload?.trim() && viewerIsOwner;
+  const qrHint = showPassQrHint({
+    livePayload,
+    liveReady,
+    liveError,
+    viewerIsOwner,
+    connectLiveHint: TICKET_PASS_CONNECT_LIVE,
+  });
 
   const noteExport = useCallback((note: string) => {
     setExportNote(note);
-    window.setTimeout(() => setExportNote(null), 1600);
+    window.setTimeout(() => setExportNote(null), OS_COPY_FEEDBACK_MS);
   }, []);
 
   const buildPassPicture = useCallback(async () => {

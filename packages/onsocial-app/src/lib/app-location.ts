@@ -83,6 +83,23 @@ export function isSameAppLocation(
 }
 
 /**
+ * Leave target is the page already under this place sheet.
+ * Dismiss the stack (series→drop→same series, vault→vault). Do not park-hop
+ * onto the underlay — that leaves a fixed sheet stealing scroll.
+ */
+export function placeLeaveIsUnderlay(opts: {
+  underlay: string | null | undefined;
+  pathname: string;
+  search: string;
+  href: string;
+}): boolean {
+  const underlay = opts.underlay?.trim();
+  if (!underlay) return false;
+  if (isSameAppLocation(opts.pathname, opts.search, opts.href)) return true;
+  return hrefAppLocation(underlay) === hrefAppLocation(opts.href);
+}
+
+/**
  * True once a place-layer leave has landed.
  * A path-only hop (`/@id/collectibles`) arrives on that pathname.
  * A query hop (`/market?creator=`) arrives only when the search matches.

@@ -8,6 +8,8 @@ import {
   ticketPassOriginLabel,
   ticketPassRemaining,
   ticketPassSeatLabel,
+  showPassQrHint,
+  showPassQrPlate,
   ticketPassStatusLabel,
 } from '@/features/scarces/ticket-pass-payload';
 
@@ -187,5 +189,57 @@ describe('ticket-pass-payload', () => {
         maxRedeems: 1,
       })
     ).toBe('Refunded');
+  });
+
+  it('keeps the QR plate for owner prepare only — guests stay clean', () => {
+    expect(
+      showPassQrPlate({
+        livePayload: 'os2|a|a:1|x',
+        liveReady: true,
+        liveError: null,
+        viewerIsOwner: false,
+      })
+    ).toBe(true);
+    expect(
+      showPassQrPlate({
+        livePayload: null,
+        liveReady: false,
+        liveError: null,
+        viewerIsOwner: true,
+      })
+    ).toBe(true);
+    expect(
+      showPassQrPlate({
+        livePayload: null,
+        liveReady: false,
+        liveError: null,
+        viewerIsOwner: false,
+      })
+    ).toBe(false);
+    expect(
+      showPassQrHint({
+        livePayload: null,
+        liveReady: true,
+        liveError: 'Only the pass owner can save this pass.',
+        viewerIsOwner: false,
+      })
+    ).toBeNull();
+    expect(
+      showPassQrHint({
+        livePayload: null,
+        liveReady: false,
+        liveError: null,
+        viewerIsOwner: true,
+      })
+    ).toBe('Preparing…');
+    expect(
+      showPassQrHint({
+        livePayload: null,
+        liveReady: true,
+        liveError: 'Connect once to save this pass.',
+        viewerIsOwner: false,
+        connectLiveHint: 'Connect once to save this pass.',
+      })
+    ).toBe('Connect once to save this pass.');
   });
 });

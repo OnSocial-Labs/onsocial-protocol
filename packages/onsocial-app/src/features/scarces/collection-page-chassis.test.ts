@@ -22,9 +22,17 @@ describe('collection page chassis (CLS contract)', () => {
     expect(panel).not.toContain('creatorNameUnknown');
     expect(panel).toContain('DropFaceFans');
     expect(panel).toContain('has-fans-seat');
+    // Past shows: Door row opens Scans on the drop; live keeps Admit.
+    expect(panel).toContain('dropDoorFaceAction');
+    expect(panel).toContain('CollectionDoorLogSheet');
+    expect(panel).toContain('doorScansOpen');
     expect(panel).toContain('collection-use-actions-trail-chassis');
     expect(panel).toContain('collection-use-actions-trail-ghost');
     expect(panel).toContain('collection-edition-trail');
+    // Title trail is edition + Manage/⋮ only — Created / ID live in Drop facts.
+    expect(panel).not.toContain('collection-meta-time');
+    expect(panel).not.toContain('dateOnFace');
+    expect(panel).not.toContain('formatMarketRelativeTime');
     // Hold settle keeps a token id — never the boolean `__owned__` wipe of #N.
     expect(panel).toContain('fetchOwnedCollectionTokenId');
     expect(panel).not.toContain("'__owned__'");
@@ -39,8 +47,18 @@ describe('collection page chassis (CLS contract)', () => {
     expect(panel).toContain('CollectionSeatSettle');
     expect(panel).not.toContain('OsPageBodyAppear');
     expect(panel).toContain('CollectionShowPassTrail');
+    expect(panel).toContain('consumedCollectionPassLinks');
+    expect(panel).toContain('params.delete(COLLECTION_PASS_QUERY)');
     expect(panel).toContain('OsLateFill');
     expect(panel).toContain('collection-mint-hint-seat');
+    expect(panel).toContain('collectionPageSkeletonShape');
+    expect(panel).toContain('collectionMintStickyFromSeed');
+    expect(panel).toContain('showMintSticky');
+    expect(panel).toContain('initialShellHint');
+    expect(panel).toContain('onLiveActivity');
+    expect(panel).toContain('key: activityRequestKey');
+    expect(panel).toContain('No activity yet');
+    expect(panel).not.toContain('No mint activity yet');
     expect(panel).toContain('collection-about-seat');
 
     expect(skeleton).toContain('collection-product-row');

@@ -1,10 +1,11 @@
 import {
+  collectionStatusLabel,
   deriveCollectionStatus,
   type CollectionStatus,
   type CollectionView,
 } from '@/features/scarces/collections-data';
 
-/** Catalog sections on the series page — live first, then upcoming, then past. */
+/** Catalog sections on the series page — on sale first, then upcoming, then past. */
 export type SeriesDropBucket = 'live' | 'upcoming' | 'past';
 
 export interface SeriesDropGroup {
@@ -16,7 +17,7 @@ export interface SeriesDropGroup {
 const BUCKET_ORDER: SeriesDropBucket[] = ['live', 'upcoming', 'past'];
 
 const BUCKET_LABEL: Record<SeriesDropBucket, string> = {
-  live: 'Live',
+  live: collectionStatusLabel('live'),
   upcoming: 'Upcoming',
   past: 'Past',
 };

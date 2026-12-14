@@ -1,6 +1,6 @@
 'use client';
 
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import type { ProfileKind } from '@onsocial/sdk';
 import type { ProfileAvatarSize } from '@onsocial/ui';
 import { AccountPlaceLink } from '@/components/portfolio/account-place-link';
@@ -12,6 +12,8 @@ import { displayName } from '@/lib/profile-display';
 /**
  * Shared face link: avatar, name, and full `@id`.
  * Same cluster as the article author line — the whole face opens the profile.
+ * Ink hover only (no list-row wash). Optional `copyLeading` for face roles
+ * like “Series by”.
  */
 export function MediaFaceIdentity({
   accountId,
@@ -21,6 +23,7 @@ export function MediaFaceIdentity({
   size = 'lg',
   kind,
   className,
+  copyLeading,
   onClick,
 }: {
   accountId: string;
@@ -31,6 +34,8 @@ export function MediaFaceIdentity({
   size?: ProfileAvatarSize;
   kind?: ProfileKind | null;
   className?: string;
+  /** Before the name row (e.g. Series by). */
+  copyLeading?: ReactNode;
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const name = displayName(accountId, profileName);
@@ -52,6 +57,7 @@ export function MediaFaceIdentity({
         className="post-card-avatar"
       />
       <span className="os-media-face-identity-copy">
+        {copyLeading}
         <span className="os-media-face-identity-name-row">
           <span className="os-media-face-identity-name">{name}</span>
           <ProtocolNameTrailing accountId={accountId} />

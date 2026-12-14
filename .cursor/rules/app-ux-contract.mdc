@@ -35,7 +35,7 @@ Portfolio and wallet mood live in `app-portfolio-face.mdc`. These shells only:
 
 ## Leave map (glyph)
 
-- **Leading ‹** (`SheetBackButton` / `OsHeaderBack`) — overlay and place leave (Standing, Endorsements, Network, Discover overlay, Proposals detail, Edit/Create/Read, Messages thread). Beside the title or name. Trailing icons stay tools only.
+- **Leading ‹** (`SheetBackButton` / `OsHeaderBack`) — overlay and place leave (Standing, Endorsements, Network, Discover overlay, Proposals detail, Edit/Create/Read, Messages thread, Drop). Beside the title or name. Trailing icons stay tools only.
 - **Trailing ×** (`SheetCloseButton`) — drawer / hug / choice / gesture dismiss only (page drawer, Manage, Support/Endorse forms). Never both glyphs on one header.
 - **Dock Back only** — search index places (`leading={null}`): Writing, Discover index, Messages inbox, Proposals list. Never pair with a painted leading ‹ on the same screen.
 - **keepDock / face underlay** — when header ‹ owns leave, keep a **hidden** dock Back claim (`dockBack` + `dockBackHidden`, or `useHiddenDockLeave`) so face/underlay Back cannot leak (Proposals detail, Standing overlay, Leaderboard sheet). Full-route places with no underlay (Messages thread) can set `dockBack={false}` instead.
@@ -51,11 +51,11 @@ Summon dock auto-hide follows the top screen's scroller. A covered screen's scro
 ## Motion
 
 - Content appear / route settle: `var(--os-motion-appear)` (280ms) + `var(--os-motion-ease-standard)`.
-- **Warm drop open is opaque, one mount.** Soft tap opens `DropLayerSheet` (`presentation="appear"`, dock Back + Mint) over the underlay — native history only, same stack as posts. Seed / view cache / now-playing paint solid with no skeleton and no surface fade — Collectibles / Show pass must not remount. Soft-fill updates that same embedded panel after first paint. Cold miss: panel `OsRouteSettle` + four-block rise once under the cover, then drop the rise class when the animation ends (timer fallback). Under cold settle, suppress a second page-wide body fade (rise owns entrance). Hard refresh / share keep the real `/collection/[id]` route (SSR). No InstantHost dual paint. Other pages do not add a per-block rise.
+- **Warm drop open is opaque, one mount.** Soft tap opens `DropLayerSheet` (`presentation="appear"`, header ‹ + sticky labeled Mint, no dock pill) over the underlay — native history only, same stack as posts. Seed / view cache / now-playing paint solid with no skeleton and no surface fade — Collectibles / Show pass must not remount. Soft-fill updates that same embedded panel after first paint. Cold miss: panel `OsRouteSettle` cover + `--os-motion-appear` leave (sheet appear owns the open; do not stagger-rise face blocks under that fade). Hard refresh / share keep the real `/collection/[id]` route (SSR); thin indexer rows may pass a shell hint for skeleton geometry when the full view is missing. No InstantHost dual paint. Other pages do not add a per-block rise.
 - Late seats: prefer reserved geometry + instant swap; never fade soft-fill into a reserved seat. `OsPageBodyAppear` for a true late seat only when there was no prior skeleton. A wallet line that can wrap reserves its final in-flow box up front.
 - Scale: micro 120, chip 160, chrome 220, dock 260, overlay 320, `ease-out` (glass-sheet), `ease-soft` (expand / collapse), `ease-slide`.
 - No raw durations or cubic-beziers. Opacity only on nodes containing the fixed dock.
-- `prefers-reduced-motion`: no appear animation (`OsRouteSettle` drops the cover immediately; the drop rise does not run; appear keyframes live under `no-preference`).
+- `prefers-reduced-motion`: no appear animation (`OsRouteSettle` drops the cover immediately; appear keyframes live under `no-preference`).
 
 ## Loading
 

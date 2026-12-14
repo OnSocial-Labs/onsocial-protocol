@@ -8,9 +8,17 @@ const SETTLED_MAX = 48;
 
 const inflight = new Map<string, Promise<string[]>>();
 const settled = new Map<string, string[]>();
+/** Bumps when love writes through so a late warm fetch cannot restore a stale roster. */
+const generations = new Map<string, number>();
 
 function dropFanIdsCacheKey(creatorId: string, collectionId: string): string {
   return `${creatorId.trim()}\0${collectionId.trim()}`;
+}
+
+function bumpGeneration(key: string): number {
+  const next = (generations.get(key) ?? 0) + 1;
+  generations.set(key, next);
+  return next;
 }
 
 function rememberSettled(key: string, ids: string[]): void {
@@ -20,7 +28,42 @@ function rememberSettled(key: string, ids: string[]): void {
     const oldest = settled.keys().next().value;
     if (oldest == null) break;
     settled.delete(oldest);
+    generations.delete(oldest);
   }
+}
+
+/**
+ * Love / unlove owns this seat — write the face roster into the warm cache so
+ * the fans drawer opens on the same people the count just painted.
+ */
+export function rememberDropFanIds(
+  creatorId: string,
+  collectionId: string,
+  ids: readonly string[]
+): void {
+  const owner = creatorId.trim();
+  const id = collectionId.trim();
+  if (!owner || !id) return;
+  const key = dropFanIdsCacheKey(owner, id);
+  bumpGeneration(key);
+  inflight.delete(key);
+  rememberSettled(key, [...ids]);
+}
+
+/**
+ * Face love state vs a warm peek. Prefer the face when lengths disagree so a
+ * just-loved (or unloved) seat is not stuck on a stale empty warm read.
+ */
+export function coalesceDropFanIds(
+  peeked: readonly string[] | null | undefined,
+  live: readonly string[] | null | undefined
+): string[] {
+  const warm = peeked == null ? null : [...peeked];
+  const face = live == null ? null : [...live];
+  if (face == null) return warm ?? [];
+  if (warm == null) return face;
+  if (face.length !== warm.length) return face;
+  return face.length > 0 ? face : warm;
 }
 
 /** Track love or a love on the drop itself. The creator is not a fan. */
@@ -60,8 +103,9 @@ export function peekDropFanIds(
   creatorId: string,
   collectionId: string
 ): string[] | null {
-  const hit = settled.get(dropFanIdsCacheKey(creatorId, collectionId));
-  return hit ? [...hit] : null;
+  const key = dropFanIdsCacheKey(creatorId, collectionId);
+  if (!settled.has(key)) return null;
+  return [...(settled.get(key) ?? [])];
 }
 
 /** pointerdown warm — drop fans sheet opens with ids already in flight. */
@@ -128,13 +172,16 @@ export async function loadDropFanIds(
 ): Promise<string[]> {
   const key = dropFanIdsCacheKey(creatorId, collectionId);
   if (!creatorId.trim() || !collectionId.trim()) return [];
-  const cached = settled.get(key);
-  if (cached) return [...cached];
+  if (settled.has(key)) return [...(settled.get(key) ?? [])];
   const existing = inflight.get(key);
   if (existing) return existing.then((ids) => [...ids]);
 
+  const gen = generations.get(key) ?? 0;
   const promise = fetchDropFanIds(creatorId, collectionId)
     .then((ids) => {
+      if ((generations.get(key) ?? 0) !== gen) {
+        return settled.has(key) ? [...(settled.get(key) ?? [])] : ids;
+      }
       rememberSettled(key, ids);
       return ids;
     })
@@ -149,4 +196,5 @@ export async function loadDropFanIds(
 export function clearDropFanIdsCache(): void {
   inflight.clear();
   settled.clear();
+  generations.clear();
 }

@@ -5,7 +5,7 @@
 export function SeriesPageSkeleton() {
   return (
     <div
-      className="series-page series-page--skeleton"
+      className="series-page--skeleton"
       aria-busy="true"
       aria-label="Loading series"
       data-series-page-skeleton
@@ -19,9 +19,16 @@ export function SeriesPageSkeleton() {
             <span className="standing-row-shimmer series-skeleton-line-sm" />
           </div>
         </div>
+        {/* Same MediaFaceIdentity seat as live Series by (ink hover, no row wash). */}
         <div className="series-hero-creator">
-          <span className="standing-row-shimmer series-skeleton-avatar" />
-          <span className="standing-row-shimmer series-skeleton-creator-name" />
+          <div className="os-media-face-identity" aria-hidden>
+            <span className="standing-row-shimmer series-skeleton-avatar" />
+            <div className="os-media-face-identity-copy">
+              <span className="standing-row-shimmer series-skeleton-role" />
+              <span className="standing-row-shimmer series-skeleton-creator-name" />
+              <span className="standing-row-shimmer series-skeleton-handle" />
+            </div>
+          </div>
         </div>
       </header>
       <div className="market-listing-list" aria-hidden>

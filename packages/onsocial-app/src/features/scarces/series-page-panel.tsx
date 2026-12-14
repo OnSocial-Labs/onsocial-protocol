@@ -6,27 +6,25 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { CATALOG_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import Link from 'next/link';
 import {
   Divider,
+  EditPenIcon,
   OsIconAction,
   PulsingDots,
-  SettingsIcon,
   ShopFillIcon,
-  standingIdentityLabel,
 } from '@onsocial/ui';
-import { StandingIdentity } from '@/components/profile/standing-identity';
+import { MediaFaceIdentity } from '@/components/profile/media-face-identity';
 import { collectionCreatorNameLine } from '@/features/scarces/collection-creator-face';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsAppScreen } from '@/components/app/os-app-screen';
-import { feedColumnSession } from '@/components/providers/feed-column-session';
+import { OsRouteSettle } from '@/components/app/os-route-settle';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import { usePlaceDepth } from '@/features/home/post-thread-layer';
+import { useImmersiveTitleHandoff } from '@/hooks/use-immersive-title-handoff';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
 import { CollectiblesHoldingRow } from '@/features/collectibles/collectibles-holding-row';
 import { HeldEditionFollow } from '@/features/collectibles/held-edition-follow';
@@ -57,13 +55,12 @@ import {
   seriesCatalogShell,
   seriesDisplayTitle,
   seriesPageBackHref,
-  seriesRouteYieldsLoadingSkeleton,
   seriesUseFirst,
 } from '@/features/scarces/series-page-view';
 import { SeriesShopRow } from '@/features/scarces/series-shop-row';
 import { accountIdsEqual } from '@/lib/account-match';
 import { dropCreatePath, marketCreatorPath } from '@/lib/app-routes';
-import { MARKET_PAGE_CLASS, osChromePageClassName } from '@/lib/os-chrome-page';
+import { osChromePageClassName } from '@/lib/os-chrome-page';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsRowAction } from '@/lib/os-row-action';
 import { portfolioCollectiblesPath, portfolioPath } from '@/lib/overlay-routes';
@@ -72,10 +69,6 @@ import {
   ownedScarceFromPeek,
   toPortfolioHoldingPeek,
 } from '@/lib/portfolio-holdings';
-
-const clientMountedSubscribe = () => () => {};
-const getClientMountedSnapshot = () => true;
-const getServerMountedSnapshot = () => false;
 
 interface SeriesPagePanelProps {
   creatorId: string;
@@ -153,13 +146,6 @@ export function SeriesPagePanel({
   creatorHasMore = false,
 }: SeriesPagePanelProps) {
   const { accountId } = useAppWallet();
-  const placeDepth = usePlaceDepth();
-  const columnSession = feedColumnSession(placeDepth);
-  const clientMounted = useSyncExternalStore(
-    clientMountedSubscribe,
-    getClientMountedSnapshot,
-    getServerMountedSnapshot
-  );
   const [branding, setBranding] = useState(initialBranding);
   const [editing, setEditing] = useState(false);
   const [nowMs] = useState(() => Date.now());
@@ -177,7 +163,9 @@ export function SeriesPagePanel({
     editions: OwnedScarceItem[];
   } | null>(null);
   const scrollRootRef = useRef<HTMLElement | null>(null);
+  const heroTitleRef = useRef<HTMLHeadingElement | null>(null);
   const seriesSentinelRef = useRef<HTMLDivElement | null>(null);
+  const handoffKey = `${creatorId}:${seriesId}`;
   const collectionIds = useMemo(
     () => catalog.map((drop) => drop.collectionId).filter(Boolean),
     [catalog]
@@ -186,7 +174,8 @@ export function SeriesPagePanel({
     () => ({ creatorId, seriesId, collectionIds }),
     [collectionIds, creatorId, seriesId]
   );
-  const holdKey = `${accountId ?? ''}:${creatorId}:${seriesId}:${collectionIds.join(',')}`;
+  /** Owned fetch is per wallet + series — not per catalog append. */
+  const holdKey = `${accountId ?? ''}:${creatorId}:${seriesId}`;
   const [fetchedOwned, setFetchedOwned] = useState<{
     key: string;
     items: OwnedScarceItem[];
@@ -214,9 +203,11 @@ export function SeriesPagePanel({
     void fetchOwnedScarcesPage(accountId)
       .then((page) => {
         if (cancelled) return;
+        // Keep the full first page; filter with the live catalog so appends
+        // re-match without another owned round-trip.
         setFetchedOwned({
           key: holdKey,
-          items: ownedItemsInSeries(page.items, holdMatch),
+          items: page.items,
         });
       })
       .catch(() => {
@@ -225,7 +216,7 @@ export function SeriesPagePanel({
     return () => {
       cancelled = true;
     };
-  }, [accountId, holdKey, holdMatch]);
+  }, [accountId, holdKey]);
 
   useEffect(() => {
     if (!ssrMiss) return;
@@ -247,10 +238,15 @@ export function SeriesPagePanel({
     };
   }, [creatorId, seriesId, ssrMiss]);
 
-  const ownedInSeries =
+  const ownedSource =
     fetchedOwned?.key === holdKey
       ? fetchedOwned.items
       : peekHeldSeriesItems(accountId, holdMatch);
+  // Fetched pages are unfiltered; vault peek is already series-matched.
+  const ownedInSeries =
+    fetchedOwned?.key === holdKey
+      ? ownedItemsInSeries(ownedSource, holdMatch)
+      : ownedSource;
   const isOwner = accountId != null && accountIdsEqual(accountId, creatorId);
   const holdsEditionInSeries =
     ownedInSeries.length > 0 ? true : accountId ? null : false;
@@ -304,7 +300,6 @@ export function SeriesPagePanel({
     creatorId,
     creatorDisplayName
   );
-  const creatorLabel = standingIdentityLabel(creatorId, creatorNameLine).label;
   const needsBrand =
     isOwner && !branding?.description?.trim() && !branding?.logo;
   const catalogShell = seriesCatalogShell({
@@ -313,6 +308,13 @@ export function SeriesPagePanel({
     ssrMiss,
     clientSettled: catalogSettled,
   });
+  const catalogReady = catalogShell !== 'skeleton';
+  useImmersiveTitleHandoff(
+    scrollRootRef,
+    heroTitleRef,
+    catalogReady,
+    handoffKey
+  );
 
   const loadMoreSeries = useCallback(() => {
     if (!seriesHasMore || seriesLoadingMore) return;
@@ -377,240 +379,228 @@ export function SeriesPagePanel({
     onIntersect: loadMoreSeries,
   });
 
-  if (catalogShell === 'skeleton') {
-    if (seriesRouteYieldsLoadingSkeleton(clientMounted)) {
-      return null;
-    }
-    return (
-      <OsAppScreen
-        title={title}
-        heading={<></>}
-        dockBack
-        backFallbackHref={seriesBackHref}
-        glassChrome
-        feedSession={columnSession}
-      >
-        <div className={MARKET_PAGE_CLASS}>
-          <SeriesPageSkeleton />
-        </div>
-      </OsAppScreen>
-    );
-  }
-
   return (
     <OsAppScreen
       title={title}
-      heading={<></>}
       dockBack
+      dockBackHidden={editing}
       backFallbackHref={seriesBackHref}
-      glassChrome
-      feedSession={columnSession}
+      immersiveHeader
       scrollRootRef={scrollRootRef}
       actions={
-        <>
-          <OsIconAction asChild ariaLabel="Shop this creator">
-            <Link href={shopHref} scroll={false}>
-              <ShopFillIcon aria-hidden className="glass-sheet-close-icon" />
-            </Link>
-          </OsIconAction>
-          {isOwner ? (
-            <OsIconAction
-              ariaLabel="Edit series"
-              onClick={() => setEditing(true)}
-            >
-              <SettingsIcon aria-hidden className="glass-sheet-close-icon" />
+        catalogReady ? (
+          <>
+            <OsIconAction asChild ariaLabel="Shop this creator">
+              <Link href={shopHref} scroll={false}>
+                <ShopFillIcon aria-hidden className="glass-sheet-close-icon" />
+              </Link>
             </OsIconAction>
-          ) : null}
-        </>
+            {isOwner ? (
+              <OsIconAction
+                ariaLabel="Edit series"
+                onClick={() => setEditing(true)}
+              >
+                <EditPenIcon aria-hidden className="glass-sheet-close-icon" />
+              </OsIconAction>
+            ) : null}
+          </>
+        ) : undefined
       }
     >
+      <div aria-hidden className="os-chrome-glass" />
       <div
         className={osChromePageClassName(
           'market-page',
           'series-page',
-          useFirst && 'is-use-first'
+          catalogReady && useFirst && 'is-use-first'
         )}
-        data-series-use-first={useFirst ? '' : undefined}
+        data-series-use-first={catalogReady && useFirst ? '' : undefined}
         data-series-back={seriesBackHref}
       >
-        <header className="series-hero">
-          <div className="series-hero-identity">
-            <span className={`series-hero-logo${logoUrl ? ' has-media' : ''}`}>
-              {logoUrl ? (
-                <img src={logoUrl} alt="" />
-              ) : (
-                <span aria-hidden>{title.slice(0, 1).toUpperCase()}</span>
-              )}
-            </span>
-            <div className="series-hero-copy">
-              <h2 className="series-hero-title">{title}</h2>
-              <p className="series-hero-meta">{dropCountLabel}</p>
-            </div>
-          </div>
+        <OsRouteSettle
+          // SSR catalog hit paints opaque (collection seededHotOpen). Cold miss
+          // keeps managed settle + skeleton until the client catalog lands.
+          settle={ssrMiss}
+          ready={ssrMiss ? catalogReady : undefined}
+          skeleton={<SeriesPageSkeleton />}
+        >
+          <>
+            <header className="series-hero">
+              <div className="series-hero-identity">
+                <span className={`series-hero-logo${logoUrl ? ' has-media' : ''}`}>
+                  {logoUrl ? (
+                    <img src={logoUrl} alt="" />
+                  ) : (
+                    <span aria-hidden>{title.slice(0, 1).toUpperCase()}</span>
+                  )}
+                </span>
+                <div className="series-hero-copy">
+                  <h2 ref={heroTitleRef} className="series-hero-title">
+                    {title}
+                  </h2>
+                  <p className="series-hero-meta">{dropCountLabel}</p>
+                </div>
+              </div>
 
-          <div className="standing-row series-hero-creator">
-            <div className="standing-row-main">
-              <Link
-                href={portfolioPath(creatorId)}
-                className="standing-row-hit"
-                scroll={false}
-                aria-label={`View ${creatorLabel}'s profile`}
-              />
-              <StandingIdentity
-                accountId={creatorId}
-                profileName={creatorNameLine}
-                avatarUrl={creatorAvatarUrl}
-                size="md"
-                copyLeading={
-                  <span className="series-hero-creator-role">Series by</span>
-                }
-              />
-            </div>
-          </div>
-
-          {branding?.description ? (
-            <p className="series-hero-description">{branding.description}</p>
-          ) : needsBrand ? (
-            <button
-              type="button"
-              className="series-hero-brand-hint"
-              onClick={() => setEditing(true)}
-            >
-              Add a logo and story for this series
-            </button>
-          ) : null}
-          {useFirst && vaultHref ? (
-            <div className="series-use-actions">
-              <OsRowAction href={vaultHref}>Open Collectibles</OsRowAction>
-            </div>
-          ) : null}
-        </header>
-
-        {heldRows.length > 0 ? (
-          <div
-            ref={heldListRef}
-            className="series-held-list market-listing-list"
-            role="list"
-          >
-            {heldWindow.windowed && heldWindow.topSpacer > 0 ? (
-              <div
-                style={{ height: heldWindow.topSpacer }}
-                aria-hidden="true"
-                data-feed-window-spacer="top"
-              />
-            ) : null}
-            {heldRows.slice(heldWindow.start, heldWindow.end).map((item) => (
-              <div
-                key={item.tokenId}
-                ref={heldWindow.registerRow(item.tokenId)}
-                data-catalog-key={item.tokenId}
-              >
-                <CollectiblesHoldingRow
-                  item={item}
-                  editionCount={item.editionCount}
-                  hideCreator
-                  onOpenEditions={
-                    item.editionCount > 1
-                      ? () =>
-                          setEditionPick({
-                            title: item.title,
-                            editions: item.editions.map(ownedScarceFromPeek),
-                          })
-                      : undefined
+              <div className="series-hero-creator">
+                <MediaFaceIdentity
+                  accountId={creatorId}
+                  profileName={creatorNameLine}
+                  avatarUrl={creatorAvatarUrl}
+                  size="md"
+                  copyLeading={
+                    <span className="series-hero-creator-role">Series by</span>
                   }
                 />
               </div>
-            ))}
-            {heldWindow.windowed && heldWindow.bottomSpacer > 0 ? (
-              <div
-                style={{ height: heldWindow.bottomSpacer }}
-                aria-hidden="true"
-                data-feed-window-spacer="bottom"
-              />
-            ) : null}
-          </div>
-        ) : null}
 
-        {storeDrops.length > 0 ? (
-          <>
-            <Divider variant="item" className="series-hero-divider" />
-            <div className="series-catalog">
-              {groups.map((group) => (
-                <section
-                  key={group.bucket}
-                  className="series-catalog-section"
-                  aria-label={group.label}
+              {branding?.description ? (
+                <p className="series-hero-description">{branding.description}</p>
+              ) : needsBrand ? (
+                <button
+                  type="button"
+                  className="series-hero-brand-hint"
+                  onClick={() => setEditing(true)}
                 >
-                  {showSectionLabels ? (
-                    <p className="collection-section-label">{group.label}</p>
-                  ) : null}
-                  <SeriesShopGroupList drops={group.drops} nowMs={nowMs} />
-                </section>
-              ))}
-            </div>
-            {seriesLoadingMore ? (
-              <div className="list-append-pending">
-                <PulsingDots size="sm" label="Loading more" />
+                  Add a logo and story for this series
+                </button>
+              ) : null}
+              {useFirst && vaultHref ? (
+                <div className="series-use-actions">
+                  <OsRowAction href={vaultHref}>Open Collectibles</OsRowAction>
+                </div>
+              ) : null}
+            </header>
+
+            {heldRows.length > 0 ? (
+              <div
+                ref={heldListRef}
+                className="series-held-list market-listing-list"
+                role="list"
+              >
+                {heldWindow.windowed && heldWindow.topSpacer > 0 ? (
+                  <div
+                    style={{ height: heldWindow.topSpacer }}
+                    aria-hidden="true"
+                    data-feed-window-spacer="top"
+                  />
+                ) : null}
+                {heldRows.slice(heldWindow.start, heldWindow.end).map((item) => (
+                  <div
+                    key={item.tokenId}
+                    ref={heldWindow.registerRow(item.tokenId)}
+                    data-catalog-key={item.tokenId}
+                  >
+                    <CollectiblesHoldingRow
+                      item={item}
+                      editionCount={item.editionCount}
+                      hideCreator
+                      onOpenEditions={
+                        item.editionCount > 1
+                          ? () =>
+                              setEditionPick({
+                                title: item.title,
+                                editions: item.editions.map(ownedScarceFromPeek),
+                              })
+                          : undefined
+                      }
+                    />
+                  </div>
+                ))}
+                {heldWindow.windowed && heldWindow.bottomSpacer > 0 ? (
+                  <div
+                    style={{ height: heldWindow.bottomSpacer }}
+                    aria-hidden="true"
+                    data-feed-window-spacer="bottom"
+                  />
+                ) : null}
               </div>
             ) : null}
-            {seriesLoadMoreFailed ? (
+
+            {storeDrops.length > 0 ? (
+              <>
+                <Divider variant="item" className="series-hero-divider" />
+                <div className="series-catalog">
+                  {groups.map((group) => (
+                    <section
+                      key={group.bucket}
+                      className="series-catalog-section"
+                      aria-label={group.label}
+                    >
+                      {showSectionLabels ? (
+                        <p className="collection-section-label">{group.label}</p>
+                      ) : null}
+                      <SeriesShopGroupList drops={group.drops} nowMs={nowMs} />
+                    </section>
+                  ))}
+                </div>
+                {seriesLoadingMore ? (
+                  <div className="list-append-pending">
+                    <PulsingDots size="sm" label="Loading more" />
+                  </div>
+                ) : null}
+                {seriesLoadMoreFailed ? (
+                  <OsChromeListAlert
+                    message="Couldn’t load more."
+                    retryLabel="Retry"
+                    onRetry={loadMoreSeries}
+                  />
+                ) : null}
+                {seriesHasMore && !seriesLoadMoreFailed ? (
+                  <div
+                    ref={seriesSentinelRef}
+                    className="standing-panel-sentinel"
+                    aria-hidden
+                  />
+                ) : null}
+              </>
+            ) : null}
+
+            {storeDrops.length === 0 &&
+            heldRows.length === 0 &&
+            seriesLoadMoreFailed ? (
               <OsChromeListAlert
                 message="Couldn’t load more."
                 retryLabel="Retry"
                 onRetry={loadMoreSeries}
               />
             ) : null}
-            {seriesHasMore && !seriesLoadMoreFailed ? (
-              <div
-                ref={seriesSentinelRef}
-                className="standing-panel-sentinel"
-                aria-hidden
-              />
+
+            {storeDrops.length === 0 &&
+            heldRows.length === 0 &&
+            seriesHasMore &&
+            !seriesLoadMoreFailed ? (
+              <MarketListSkeleton rows={2} variant="drops" />
+            ) : null}
+
+            {storeDrops.length === 0 &&
+            heldRows.length === 0 &&
+            !seriesHasMore ? (
+              <OsPageBodyAppear>
+                <div className="standing-panel-empty-block is-centered">
+                  <div className="standing-panel-empty-state">
+                    <p className="standing-panel-empty-primary">
+                      No drops in this series yet.
+                    </p>
+                    {isOwner ? (
+                      <>
+                        <p className="standing-panel-empty-secondary">
+                          Start the next drop in this line from Create.
+                        </p>
+                        <OsEmptyAction
+                          href={dropCreatePath({ series: title })}
+                          className="series-empty-create"
+                        >
+                          Create a drop
+                        </OsEmptyAction>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              </OsPageBodyAppear>
             ) : null}
           </>
-        ) : null}
-
-        {storeDrops.length === 0 &&
-        heldRows.length === 0 &&
-        seriesLoadMoreFailed ? (
-          <OsChromeListAlert
-            message="Couldn’t load more."
-            retryLabel="Retry"
-            onRetry={loadMoreSeries}
-          />
-        ) : null}
-
-        {storeDrops.length === 0 &&
-        heldRows.length === 0 &&
-        seriesHasMore &&
-        !seriesLoadMoreFailed ? (
-          <MarketListSkeleton rows={2} variant="drops" />
-        ) : null}
-
-        {storeDrops.length === 0 && heldRows.length === 0 && !seriesHasMore ? (
-          <OsPageBodyAppear>
-            <div className="standing-panel-empty-block is-centered">
-              <div className="standing-panel-empty-state">
-                <p className="standing-panel-empty-primary">
-                  No drops in this series yet.
-                </p>
-                {isOwner ? (
-                  <>
-                    <p className="standing-panel-empty-secondary">
-                      Start the next drop in this line from Create.
-                    </p>
-                    <OsEmptyAction
-                      href={dropCreatePath({ series: title })}
-                      className="series-empty-create"
-                    >
-                      Create a drop
-                    </OsEmptyAction>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          </OsPageBodyAppear>
-        ) : null}
+        </OsRouteSettle>
       </div>
 
       {isOwner ? (

@@ -40,6 +40,7 @@ import { ScarceBuyFactsMeta } from '@/features/scarces/scarce-buy-facts-meta';
 
 import {
   formatScarceBuyPrice,
+  scarceBuyCommitActionLabel,
   scarceBuyDealParts,
   scarceBuyPriceLine,
 } from '@/features/scarces/scarce-buy-deal';
@@ -814,12 +815,19 @@ export function ScarceBuyForm({
       cancelled = true;
     };
   }, [nearDepositYocto, payWithToken, selectedPayToken, viewerAccountId]);
-  const connectedPrimaryLabel = (
-    unitDollarLabel
-      ? isLazyBuy || isDropBuy || isMarketBuy
-      : (isDropBuy && isPaidMint) || (isMarketBuy && isPaidAsk)
-  )
-    ? `${primaryActionLabel} · ${formatScarceBuyPrice(totalPriceNear) || '—'}`
+  // CTA uses the same currency as the price line — dollars win; never
+  // `Mint · 0 NEAR` when the ask is a small dollar sticker.
+  const showCommitPrice = unitDollarLabel
+    ? isLazyBuy || isDropBuy || isMarketBuy
+    : (isDropBuy && isPaidMint) || (isMarketBuy && isPaidAsk);
+  const connectedPrimaryLabel = showCommitPrice
+    ? scarceBuyCommitActionLabel({
+        verb: primaryActionLabel,
+        priceLabel: dollarSticker
+          ? formatUsdE6(dollarSticker.usdE6, mintQty)
+          : null,
+        priceNear: isDropBuy ? totalPriceNear : priceNear,
+      })
     : primaryActionLabel;
   const primaryLabelWithPrice = isConnected ? connectedPrimaryLabel : 'Connect';
 

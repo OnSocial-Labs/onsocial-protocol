@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatScarceBuyPrice,
+  scarceBuyCommitActionLabel,
   scarceBuyDealParts,
   scarceBuyPriceLine,
   scarceBuySupplyPart,
@@ -49,6 +50,34 @@ describe('scarceBuyPriceLine', () => {
     expect(scarceBuyPriceLine({ priceNear: '3' })).toBe('3 NEAR');
     expect(scarceBuyPriceLine({ priceNear: '0' })).toBe('');
     expect(scarceBuyPriceLine({})).toBe('');
+  });
+});
+
+describe('scarceBuyCommitActionLabel', () => {
+  it('keeps a dollar ask on the commit CTA when NEAR would round to zero', () => {
+    expect(
+      scarceBuyCommitActionLabel({
+        verb: 'Mint',
+        priceLabel: '$0.05',
+        priceNear: '0',
+      })
+    ).toBe('Mint · $0.05');
+    expect(
+      scarceBuyCommitActionLabel({
+        verb: 'Buy',
+        priceLabel: '$1.25',
+        priceNear: '0.0001',
+      })
+    ).toBe('Buy · $1.25');
+  });
+
+  it('speaks a paid NEAR ask and stays verb-only when free', () => {
+    expect(
+      scarceBuyCommitActionLabel({ verb: 'Mint', priceNear: '2.5' })
+    ).toBe('Mint · 2.5 NEAR');
+    expect(
+      scarceBuyCommitActionLabel({ verb: 'Mint', priceNear: '0' })
+    ).toBe('Mint');
   });
 });
 

@@ -29,7 +29,7 @@ describe('Market / vault event thumb opens the drop, not ?pass=1', () => {
 
   it('opens a share pass deep-link in the effect turn', () => {
     expect(panel).toContain(
-      'Share deep-link ?pass=1&t=… → open pass in this turn'
+      'Share deep-link ?pass=1&t=… → open once'
     );
     expect(panel).toContain('setShowPassTokenId(tokenId);\n    setShowPassOpen(true);');
   });

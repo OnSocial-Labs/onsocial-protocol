@@ -7,11 +7,25 @@ import {
 } from '@/features/scarces/collection-creator-face';
 import {
   collectionCurrentRowToView,
+  collectionShellHintFromCurrentRow,
   fetchCollection,
   hydrateWritingManifest,
+  type CollectionShellHint,
   type CollectionView,
 } from '@/features/scarces/collections-data';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
+
+/** Indexer catalog row for this request (shared by view + shell hint). */
+const loadCollectionCurrentRowCached = cache(async (collectionId: string) => {
+  const id = collectionId.trim();
+  if (!id) return null;
+  try {
+    const os = createServerOnSocialClient();
+    return await os.query.scarces.collectionCurrent(id);
+  } catch {
+    return null;
+  }
+});
 
 /**
  * Indexer-first collection shell (deduped per request). Falls back to RPC when
@@ -21,15 +35,10 @@ export const fetchCollectionCached = cache(
   async (collectionId: string): Promise<CollectionView | null> => {
     const id = collectionId.trim();
     if (!id) return null;
-    try {
-      const os = createServerOnSocialClient();
-      const row = await os.query.scarces.collectionCurrent(id);
-      if (row) {
-        const view = collectionCurrentRowToView(row);
-        if (view) return hydrateWritingManifest(view);
-      }
-    } catch {
-      // Fall through to RPC.
+    const row = await loadCollectionCurrentRowCached(id);
+    if (row) {
+      const view = collectionCurrentRowToView(row);
+      if (view) return hydrateWritingManifest(view);
     }
     return fetchCollection(id);
   }
@@ -68,6 +77,8 @@ export type CollectionPageData = {
   view: CollectionView | null;
   creator: CollectionCreatorFace | null;
   activity: CollectionActivityRow[];
+  /** When view is null but the indexer still has a thin row — skeleton geometry. */
+  shellHint: CollectionShellHint | null;
 };
 
 /**
@@ -78,17 +89,23 @@ export const loadCollectionPageData = cache(
   async (collectionId: string): Promise<CollectionPageData> => {
     const id = collectionId.trim();
     if (!id) {
-      return { view: null, creator: null, activity: [] };
+      return { view: null, creator: null, activity: [], shellHint: null };
     }
     const view = await fetchCollectionCached(id);
     if (!view) {
-      return { view: null, creator: null, activity: [] };
+      const row = await loadCollectionCurrentRowCached(id);
+      return {
+        view: null,
+        creator: null,
+        activity: [],
+        shellHint: row ? collectionShellHintFromCurrentRow(row) : null,
+      };
     }
     const [creator, activity] = await Promise.all([
       loadCollectionCreatorFace(view.creatorId),
       loadCollectionActivityPreview(id),
     ]);
-    return { view, creator, activity };
+    return { view, creator, activity, shellHint: null };
   }
 );
 

@@ -85,6 +85,73 @@ export function collectionCoverImmersive(opts: {
   return (opts.kind ?? '').trim().toLowerCase() !== 'art';
 }
 
+/**
+ * Cold skeleton shape from a seed / soft-fill peek / SSR shell hint when
+ * medium is known. True cold (nothing) keeps immersive banner + activity —
+ * never guess audio.
+ */
+export function collectionPageSkeletonShape(
+  seed: {
+    kind?: string | null;
+    playables?: { length: number } | null;
+    mediaUrl?: string | null;
+    cardBg?: string | null;
+  } | null
+): { isAudio: boolean; isImmersive: boolean } {
+  if (!seed) return { isAudio: false, isImmersive: true };
+  const isAudio = collectionCoverIsAudio({
+    kind: seed.kind,
+    playablesLength: seed.playables?.length ?? 0,
+  });
+  return {
+    isAudio,
+    isImmersive: collectionCoverImmersive({
+      hasMedia: Boolean(seed.mediaUrl || seed.cardBg),
+      kind: seed.kind,
+    }),
+  };
+}
+
+/**
+ * Sticky Mint band before allowlist remaining lands — same chassis as the CTA
+ * so the footer pad does not appear after connect.
+ */
+export function collectionMintStickyPending(opts: {
+  needsAllowlist: boolean;
+  isConnected: boolean;
+  allowlistRemaining: number | null;
+}): boolean {
+  return (
+    opts.needsAllowlist &&
+    opts.isConnected &&
+    opts.allowlistRemaining == null
+  );
+}
+
+/**
+ * Reserve sticky Mint chrome on a cold skeleton when the seed already says
+ * mint is plausible (live public, or upcoming allowlist).
+ */
+export function collectionMintStickyFromSeed(
+  seed: {
+    startTimeMs?: number | null;
+    endTimeMs?: number | null;
+    hasAllowlist?: boolean;
+    cancelled?: boolean;
+    paused?: boolean;
+    soldOut?: boolean;
+  } | null,
+  nowMs = Date.now()
+): boolean {
+  if (!seed) return false;
+  if (seed.cancelled || seed.soldOut || seed.paused) return false;
+  if (seed.startTimeMs != null && seed.startTimeMs > nowMs) {
+    return Boolean(seed.hasAllowlist);
+  }
+  if (seed.endTimeMs != null && seed.endTimeMs <= nowMs) return false;
+  return true;
+}
+
 export type CollectionCoverExpandAction = 'artwork' | null;
 
 /** Writing kind always opens Read — even before chapters hydrate. */

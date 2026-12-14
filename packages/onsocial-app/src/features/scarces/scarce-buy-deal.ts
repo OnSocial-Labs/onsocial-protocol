@@ -44,6 +44,22 @@ export function scarceBuyPriceLine(opts: {
   return near;
 }
 
+/**
+ * Footer commit label — same currency rule as the price line. A dollar ask
+ * never appends a rounded-to-zero NEAR proxy (`Mint · 0 NEAR`).
+ */
+export function scarceBuyCommitActionLabel(opts: {
+  verb: string;
+  priceLabel?: string | null;
+  priceNear?: string | null;
+}): string {
+  const price = scarceBuyPriceLine({
+    priceLabel: opts.priceLabel,
+    priceNear: opts.priceNear,
+  });
+  return price ? `${opts.verb} · ${price}` : opts.verb;
+}
+
 export function scarceBuyDealParts(opts: {
   isPrimaryMint: boolean;
   copies?: number | null;

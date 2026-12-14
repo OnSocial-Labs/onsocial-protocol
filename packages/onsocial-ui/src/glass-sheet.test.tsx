@@ -1,4 +1,7 @@
 /** @vitest-environment jsdom */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   GLASS_SHEET_PEEK_RATIO,
@@ -28,6 +31,8 @@ import {
   sheetBackdropCoverProgress,
 } from './glass-sheet.js';
 
+const here = dirname(fileURLToPath(import.meta.url));
+
 describe('GlassSheet', () => {
   it('exports sheet primitives', () => {
     expect(typeof GlassSheet).toBe('function');
@@ -35,6 +40,21 @@ describe('GlassSheet', () => {
     expect(typeof SheetBackButton).toBe('function');
     expect(typeof SheetCloseButton).toBe('function');
     expect(GLASS_SHEET_PEEK_RATIO).toBe(0.62);
+  });
+
+  it('does not treat a parked place sheet as overlay top (no focus trap)', () => {
+    const source = readFileSync(join(here, 'glass-sheet.tsx'), 'utf8');
+    expect(source).toContain('const parkedPlace = Boolean(');
+    expect(source).toContain(
+      'const overlayTop = overlayActive && overlay.top && !parkedPlace'
+    );
+  });
+
+  it('skips phone overflow freeze when lockScroll is false (parked place hop)', () => {
+    const source = readFileSync(join(here, 'glass-sheet.tsx'), 'utf8');
+    expect(source).toContain('useScrollLock(open && lockScroll && !band)');
+    expect(source).toContain('useKeyboardDrawerFrame(');
+    expect(source).toContain('open && lockScroll && sizing !== \'band\'');
   });
 });
 

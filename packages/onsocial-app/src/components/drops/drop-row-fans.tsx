@@ -8,6 +8,7 @@ import { useAppWallet } from '@/contexts/app-wallet-context';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { warmProfileListAccounts } from '@/lib/load-profile-list-accounts';
 import {
+  coalesceDropFanIds,
   loadDropFanIds,
   peekDropFanIds,
   warmDropFanIds,
@@ -52,7 +53,8 @@ export function DropRowFans({
 }) {
   const rosterKey = `${creatorId}\0${collectionId}`;
   const peeked = peekDropFanIds(creatorId, collectionId);
-  const propRoster = fanIds && fanIds.length > 0 ? fanIds : null;
+  const liveRoster = coalesceDropFanIds(peeked, fanIds);
+  const propRoster = liveRoster.length > 0 ? liveRoster : null;
   const [loaded, setLoaded] = useState<{
     key: string;
     ids: string[];
@@ -84,18 +86,18 @@ export function DropRowFans({
     void loadDropFanIds(creatorId, collectionId)
       .then((ids) => {
         if (cancelled) return;
-        setLoaded({ key: rosterKey, ids });
+        setLoaded({ key: rosterKey, ids: coalesceDropFanIds(ids, fanIds) });
         setFetchDoneKey(rosterKey);
       })
       .catch(() => {
         if (cancelled) return;
-        setLoaded({ key: rosterKey, ids: [] });
+        setLoaded({ key: rosterKey, ids: coalesceDropFanIds([], fanIds) });
         setFetchDoneKey(rosterKey);
       });
     return () => {
       cancelled = true;
     };
-  }, [creatorId, collectionId, fanCount, peeked, propRoster, rosterKey]);
+  }, [creatorId, collectionId, fanCount, fanIds, peeked, propRoster, rosterKey]);
 
   const ids = roster.slice(0, 3);
   const profiles = usePostAuthorProfiles(ids);
@@ -157,9 +159,8 @@ export function DropFansButton({
   const requestRef = useRef(0);
   const [open, setOpen] = useState(false);
   const fansSheet = useSheetMounted(open);
-  const peeked = peekDropFanIds(creatorId, collectionId);
-  const [roster, setRoster] = useState<string[]>(
-    () => peeked ?? fanIds ?? []
+  const [roster, setRoster] = useState<string[]>(() =>
+    coalesceDropFanIds(peekDropFanIds(creatorId, collectionId), fanIds)
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -167,7 +168,10 @@ export function DropFansButton({
 
   const warmFans = () => {
     warmDropFanIds(creatorId, collectionId);
-    const seed = peekDropFanIds(creatorId, collectionId) ?? fanIds ?? [];
+    const seed = coalesceDropFanIds(
+      peekDropFanIds(creatorId, collectionId),
+      fanIds
+    );
     if (seed.length > 0) {
       setRoster(seed);
       warmProfileListAccounts(seed, viewerAccountId ?? null);
@@ -177,27 +181,32 @@ export function DropFansButton({
   const openFans = () => {
     const request = requestRef.current + 1;
     requestRef.current = request;
-    const cached =
-      peekDropFanIds(creatorId, collectionId) ?? fanIds ?? [];
+    const seed = coalesceDropFanIds(
+      peekDropFanIds(creatorId, collectionId),
+      fanIds
+    );
     setOpen(true);
-    setRoster(cached);
+    setRoster(seed);
     setError(false);
-    setLoading(cached.length < fanCount);
-    if (cached.length > 0) {
-      warmProfileListAccounts(cached, viewerAccountId ?? null);
+    setLoading(seed.length < fanCount);
+    if (seed.length > 0) {
+      warmProfileListAccounts(seed, viewerAccountId ?? null);
     }
     void loadDropFanIds(creatorId, collectionId)
       .then((ids) => {
         if (requestRef.current !== request) return;
-        setRoster(ids);
+        const next = coalesceDropFanIds(ids, fanIds);
+        setRoster(next);
         setLoading(false);
         setError(false);
-        warmProfileListAccounts(ids, viewerAccountId ?? null);
+        if (next.length > 0) {
+          warmProfileListAccounts(next, viewerAccountId ?? null);
+        }
       })
       .catch(() => {
         if (requestRef.current !== request) return;
         setLoading(false);
-        if (cached.length === 0) setError(true);
+        if (seed.length === 0) setError(true);
       });
   };
 
@@ -230,7 +239,7 @@ export function DropFansButton({
           onClose={() => setOpen(false)}
           onClosed={fansSheet.onClosed}
           fanIds={roster}
-          fanCount={loading ? fanCount : roster.length}
+          fanCount={fanCount}
           dropTitle={title}
           idsLoading={loading && roster.length === 0}
           idsError={error}

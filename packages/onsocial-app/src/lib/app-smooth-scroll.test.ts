@@ -142,6 +142,12 @@ describe('app smooth scroll', () => {
     expect(isAppSmoothScrollLocked({ scrollLocked: '' })).toBe(false);
   });
 
+  it('stops Lenis inside a parked or yielded place sheet', () => {
+    expect(provider).toContain(
+      '.post-thread-sheet-parked, .post-thread-sheet-yielded'
+    );
+  });
+
   it('honors reduced motion', () => {
     expect(prefersReducedMotion(() => ({ matches: true }))).toBe(true);
     expect(prefersReducedMotion(() => ({ matches: false }))).toBe(false);

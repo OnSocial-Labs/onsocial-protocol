@@ -8,12 +8,10 @@ import {
   humanizeSeriesId,
   ownedItemsInSeries,
   peekHeldSeriesItems,
-  peekHoldsSeries,
   seriesCatalogShell,
   seriesDisplayTitle,
   seriesPageBackHref,
   seriesRouteLoadingBackHref,
-  seriesRouteYieldsLoadingSkeleton,
   seriesShopActionLabel,
   seriesShopClock,
   seriesUseFirst,
@@ -99,11 +97,6 @@ describe('series page view', () => {
         clientSettled: true,
       })
     ).toBe('empty');
-  });
-
-  it('lets route loading.tsx own the SSR skeleton', () => {
-    expect(seriesRouteYieldsLoadingSkeleton(false)).toBe(true);
-    expect(seriesRouteYieldsLoadingSkeleton(true)).toBe(false);
   });
 
   it('uses Collect on live shop rows and Open otherwise', () => {
@@ -218,12 +211,12 @@ describe('series page view', () => {
       hasMore: false,
     });
     expect(
-      peekHoldsSeries('Greenghost.onsocial.testnet', {
+      peekHeldSeriesItems('Greenghost.onsocial.testnet', {
         creatorId: 'alice.near',
         seriesId: 'night-roads',
         collectionIds: [],
       })
-    ).toBe(true);
+    ).toHaveLength(1);
     expect(
       peekHeldSeriesItems('greenghost.onsocial.testnet', {
         creatorId: 'alice.near',
@@ -232,20 +225,20 @@ describe('series page view', () => {
       })[0]?.tokenId
     ).toBe('night-drive:3');
     expect(
-      peekHoldsSeries('greenghost.onsocial.testnet', {
+      peekHeldSeriesItems('greenghost.onsocial.testnet', {
         creatorId: 'alice.near',
         seriesId: 'other-line',
         collectionIds: [],
       })
-    ).toBe(false);
+    ).toHaveLength(0);
     invalidateOwnedVaultCache('greenghost.onsocial.testnet');
     expect(
-      peekHoldsSeries('greenghost.onsocial.testnet', {
+      peekHeldSeriesItems('greenghost.onsocial.testnet', {
         creatorId: 'alice.near',
         seriesId: 'night-roads',
         collectionIds: ['night-drive'],
       })
-    ).toBe(false);
+    ).toHaveLength(0);
   });
 });
 
