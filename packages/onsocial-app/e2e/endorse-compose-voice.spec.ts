@@ -226,20 +226,32 @@ test.describe('endorse compose voice', () => {
     await expect(share).toBeInViewport();
     await expect(share).toHaveText('');
     await expect(share).toHaveClass(/endorsement-focus-share/);
+    const meta = vouch.locator('.endorsement-focus-meta');
+    await expect(meta).toBeVisible();
+    await expect(
+      meta.getByRole('button', { name: 'Share endorsement', exact: true })
+    ).toBeVisible();
     await expect(
       vouch.locator('.endorsement-focus-toolbar [aria-label="Share endorsement"]')
-    ).toBeVisible();
+    ).toHaveCount(0);
     const shareBox = await share.boundingBox();
-    const connect = vouch.getByRole('button', { name: 'Connect', exact: true });
+    const connect = vouch.getByRole('button', {
+      name: 'Connect',
+      exact: true,
+    });
     await expect(connect).toBeVisible();
+    await expect(
+      vouch.getByRole('button', { name: 'Support endorsement', exact: true })
+    ).toHaveCount(0);
     expect(shareBox).not.toBeNull();
     expect(shareBox!.height).toBeLessThanOrEqual(40);
-    // Sticky footer Share can sit above an off-screen media top — seat is
-    // the toolbar, not a document-order y vs media.
+    // Share seats on the meta tools row above the full-width Connect CTA.
     const connectBox = await connect.boundingBox();
+    const metaBox = await meta.boundingBox();
     expect(connectBox).not.toBeNull();
-    expect(Math.abs(shareBox!.y - connectBox!.y)).toBeLessThan(24);
-    expect(shareBox!.x).toBeLessThan(connectBox!.x);
+    expect(metaBox).not.toBeNull();
+    expect(metaBox!.y).toBeLessThan(connectBox!.y);
+    expect(shareBox!.y).toBeLessThan(connectBox!.y);
     await expect(
       vouch.getByRole('button', { name: 'Edit endorsement' })
     ).toHaveCount(0);
@@ -350,10 +362,17 @@ test.describe('endorse compose voice', () => {
     await expect(
       meta.getByRole('button', { name: 'Share endorsement', exact: true })
     ).toBeVisible();
+    await expect(meta.locator('.endorsement-focus-meta-tools')).toBeVisible();
     await expect(
       vouch.locator(
         '.endorsement-focus-toolbar [aria-label="Share endorsement"]'
       )
+    ).toHaveCount(0);
+    await expect(
+      vouch.getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
+    await expect(
+      vouch.getByRole('button', { name: 'Support', exact: true })
     ).toHaveCount(0);
 
     await entry.click();

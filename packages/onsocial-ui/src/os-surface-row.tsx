@@ -96,8 +96,9 @@ export interface OsSurfaceRowProps {
   description?: ReactNode;
   leading?: ReactNode;
   /**
-   * Trailing affordance. Default: navigate chevron, unless `badge` is set
-   * (then badge only). Pass a node for counts / custom meta.
+   * Trailing affordance. Default: quiet protocol motion arrow (navigate),
+   * unless `badge` is set (then badge only). Pass `"external"` for leave-app,
+   * `"none"` for select/toggle rows, or a node for counts / custom meta.
    */
   trailing?: OsSurfaceRowTrailing;
   /** Quiet status pill (e.g. Soon) — used when `trailing` is omitted. */
@@ -180,9 +181,11 @@ export function OsSurfaceRow({
   linkComponent: LinkComponent = DefaultOsSurfaceRowLink,
 }: OsSurfaceRowProps) {
   const { navigate, node: trailingNode } = resolveTrailing(trailing, badge);
+  // `group` unlocks ProtocolMotionArrow hover / focus-visible motion.
   const rowClass = cn(
     osSurfaceRowClassName,
     navigate && osSurfaceRowNavigateClassName,
+    navigate && 'group',
     active && 'is-active',
     className
   );

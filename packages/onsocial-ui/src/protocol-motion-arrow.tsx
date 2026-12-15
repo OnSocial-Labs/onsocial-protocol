@@ -29,7 +29,10 @@ export interface ProtocolMotionArrowProps {
   resetOnNestedInteractiveHover?: boolean;
 }
 
-const CARD_HOVER_OPACITY = 'group-hover/card:opacity-100';
+const CARD_HOVER_OPACITY = [
+  'group-hover/card:opacity-100',
+  'group-focus-visible/card:opacity-100',
+] as const;
 // Exclude the full-card nav overlay — it is always hovered on card hover.
 const CARD_NESTED_RESET_OPACITY = [
   'group-has-[a:hover:not(.governance-card-nav-link)]/card:opacity-40',
@@ -83,9 +86,11 @@ function motionClasses({
     if (direction === 'down') {
       return [
         'opacity-40',
-        CARD_HOVER_OPACITY,
+        ...CARD_HOVER_OPACITY,
         'group-hover/card:translate-x-0.5',
+        'group-focus-visible/card:translate-x-0.5',
         'group-hover/card:translate-y-0.5',
+        'group-focus-visible/card:translate-y-0.5',
         ...nestedOpacity,
         ...nestedTranslate,
       ];
@@ -93,9 +98,11 @@ function motionClasses({
     if (direction === 'in') {
       return [
         'opacity-40',
-        CARD_HOVER_OPACITY,
+        ...CARD_HOVER_OPACITY,
         'group-hover/card:-translate-x-0.5',
+        'group-focus-visible/card:-translate-x-0.5',
         'group-hover/card:translate-y-0.5',
+        'group-focus-visible/card:translate-y-0.5',
         ...nestedOpacity,
         ...nestedTranslate,
       ];
@@ -103,17 +110,20 @@ function motionClasses({
     if (direction === 'left') {
       return [
         'opacity-40',
-        CARD_HOVER_OPACITY,
+        ...CARD_HOVER_OPACITY,
         'group-hover/card:-translate-x-0.5',
+        'group-focus-visible/card:-translate-x-0.5',
         ...nestedOpacity,
         ...nestedTranslate,
       ];
     }
     return [
       'opacity-40',
-      CARD_HOVER_OPACITY,
+      ...CARD_HOVER_OPACITY,
       'group-hover/card:translate-x-0.5',
+      'group-focus-visible/card:translate-x-0.5',
       'group-hover/card:-translate-y-0.5',
+      'group-focus-visible/card:-translate-y-0.5',
       ...nestedOpacity,
       ...nestedTranslate,
     ];
@@ -136,30 +146,41 @@ function motionClasses({
     return [
       'opacity-40',
       'group-hover:opacity-100',
+      'group-focus-visible:opacity-100',
       'group-hover:translate-x-0.5',
+      'group-focus-visible:translate-x-0.5',
       'group-hover:translate-y-0.5',
+      'group-focus-visible:translate-y-0.5',
     ];
   }
   if (direction === 'in') {
     return [
       'opacity-40',
       'group-hover:opacity-100',
+      'group-focus-visible:opacity-100',
       'group-hover:-translate-x-0.5',
+      'group-focus-visible:-translate-x-0.5',
       'group-hover:translate-y-0.5',
+      'group-focus-visible:translate-y-0.5',
     ];
   }
   if (direction === 'left') {
     return [
       'opacity-40',
       'group-hover:opacity-100',
+      'group-focus-visible:opacity-100',
       'group-hover:-translate-x-0.5',
+      'group-focus-visible:-translate-x-0.5',
     ];
   }
   return [
     'opacity-40',
     'group-hover:opacity-100',
+    'group-focus-visible:opacity-100',
     'group-hover:translate-x-0.5',
+    'group-focus-visible:translate-x-0.5',
     'group-hover:-translate-y-0.5',
+    'group-focus-visible:-translate-y-0.5',
   ];
 }
 

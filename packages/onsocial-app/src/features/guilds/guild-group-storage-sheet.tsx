@@ -6,10 +6,10 @@ import {
   AmountField,
   AmountFieldMetaRow,
   ChevronLeftIcon,
-  ChevronRightIcon,
   OsHugSheet,
   OsSheetAction,
   OsSheetActions,
+  OsSurfaceRow,
   PlusIcon,
   useScrollLock,
 } from '@onsocial/ui';
@@ -745,28 +745,16 @@ export function GuildGroupStorageSheet({
                 )}
               </div>
 
-              <button
-                type="button"
-                className="os-surface-row os-surface-row--navigate app-storage-choice"
+              <OsSurfaceRow
+                label="Add storage for members"
+                description={GUILD_STORAGE_GRANT_HINT}
                 onClick={() => {
                   setShowAddCapacity(false);
                   setShowDefaultEditor(false);
                   setComposerOpen(true);
                 }}
-              >
-                <span className="os-surface-row-copy">
-                  <span className="os-surface-row-label">
-                    Add storage for members
-                  </span>
-                  <span className="os-surface-row-description">
-                    {GUILD_STORAGE_GRANT_HINT}
-                  </span>
-                </span>
-                <ChevronRightIcon
-                  aria-hidden
-                  className="os-surface-row-arrow"
-                />
-              </button>
+                className="app-storage-choice"
+              />
 
               <StorageShareGrantsReadout
                 label="Granted to"

@@ -338,17 +338,15 @@
     color 160ms ease;
 }
 
+/*
+ * Size + ink only. Opacity / nudge live on ProtocolMotionArrow
+ * (group-hover / group-focus-visible) — do not cap them here.
+ */
 .os-surface-row-arrow {
   flex-shrink: 0;
   width: 0.75rem;
   height: 0.75rem;
   color: rgb(var(--fg-rgb));
-  opacity: 0.42;
-}
-
-.os-surface-row--navigate:not(:disabled):hover .os-surface-row-arrow,
-.os-surface-row--navigate:not(:disabled):focus-visible .os-surface-row-arrow {
-  opacity: 0.72;
 }
 
 .os-surface-row-external {

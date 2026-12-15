@@ -9,16 +9,16 @@ import {
   type FormEvent,
 } from 'react';
 import {
+  AmountField,
   AmountFieldMetaRow,
   ChevronLeftIcon,
-  ChevronRightIcon,
   OsHugSheet,
   OsSheetAction,
   OsSheetActions,
+  OsSurfaceRow,
   standingIdentityAccountCopy,
   useScrollLock,
 } from '@onsocial/ui';
-import { AmountField } from '@onsocial/ui';
 import { AppStorageSharePanel } from '@/components/wallet/app-storage-share-panel';
 import { usePlatformStorageSummary } from '@/hooks/use-platform-storage-summary';
 import { useSharedStoragePool } from '@/hooks/use-shared-storage-pool';
@@ -472,44 +472,26 @@ export function AppStorageSheet({
                   </OsSheetAction>
                 </OsSheetActions>
                 <div className="app-storage-choice-list">
-                  <button
-                    type="button"
-                    className="os-surface-row os-surface-row--navigate app-storage-choice"
+                  <OsSurfaceRow
+                    label="Withdraw"
+                    description={
+                      canWithdraw
+                        ? `${formatNearCompact(withdrawableYocto.toString())} NEAR available`
+                        : 'Nothing to withdraw'
+                    }
                     disabled={!canWithdraw}
                     onClick={() => {
                       setAmountInput('');
                       setView('withdraw');
                     }}
-                  >
-                    <span className="os-surface-row-copy">
-                      <span className="os-surface-row-label">Withdraw</span>
-                      <span className="os-surface-row-description">
-                        {canWithdraw
-                          ? `${formatNearCompact(withdrawableYocto.toString())} NEAR available`
-                          : 'Nothing to withdraw'}
-                      </span>
-                    </span>
-                    <ChevronRightIcon
-                      aria-hidden
-                      className="os-surface-row-arrow"
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    className="os-surface-row os-surface-row--navigate app-storage-choice"
+                    className="app-storage-choice"
+                  />
+                  <OsSurfaceRow
+                    label="Share"
+                    description={USER_STORAGE_SHARE_HINT}
                     onClick={() => setView('share')}
-                  >
-                    <span className="os-surface-row-copy">
-                      <span className="os-surface-row-label">Share</span>
-                      <span className="os-surface-row-description">
-                        {USER_STORAGE_SHARE_HINT}
-                      </span>
-                    </span>
-                    <ChevronRightIcon
-                      aria-hidden
-                      className="os-surface-row-arrow"
-                    />
-                  </button>
+                    className="app-storage-choice"
+                  />
                 </div>
               </>
             ) : null}

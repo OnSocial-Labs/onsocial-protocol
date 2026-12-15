@@ -5,9 +5,9 @@ import {
   AmountField,
   AmountFieldMetaRow,
   ChevronLeftIcon,
-  ChevronRightIcon,
   OsSheetAction,
   OsSheetActions,
+  OsSurfaceRow,
   PlusIcon,
 } from '@onsocial/ui';
 import {
@@ -390,22 +390,15 @@ export function AppStorageSharePanel({
       !poolUnavailable &&
       !sharedPoolLoading &&
       !composerOpen ? (
-        <button
-          type="button"
-          className="os-surface-row os-surface-row--navigate app-storage-choice"
+        <OsSurfaceRow
+          label="Share with accounts"
+          description={USER_STORAGE_SHARE_HINT}
           onClick={() => {
             setShowAddCapacity(false);
             setComposerOpen(true);
           }}
-        >
-          <span className="os-surface-row-copy">
-            <span className="os-surface-row-label">Share with accounts</span>
-            <span className="os-surface-row-description">
-              {USER_STORAGE_SHARE_HINT}
-            </span>
-          </span>
-          <ChevronRightIcon aria-hidden className="os-surface-row-arrow" />
-        </button>
+          className="app-storage-choice"
+        />
       ) : null}
 
       {showShareFlow ? (
