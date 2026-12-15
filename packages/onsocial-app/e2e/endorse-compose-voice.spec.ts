@@ -201,7 +201,6 @@ test.describe('endorse compose voice', () => {
       'Vouch for Alice · design'
     );
     await expect(whoswho.locator('.standing-row-aside .standing-row-time')).toBeVisible();
-    await expect(vouch.locator('.endorsement-focus-meta')).toHaveCount(0);
     const noteBox = await vouch.locator('.endorsement-focus-note').boundingBox();
     const mediaBox = await vouch
       .locator('.endorsement-focus-media')
@@ -228,6 +227,10 @@ test.describe('endorse compose voice', () => {
     await expect(share).toHaveClass(/endorsement-focus-share/);
     const meta = vouch.locator('.endorsement-focus-meta');
     await expect(meta).toBeVisible();
+    await expect(meta.locator('.endorsement-focus-meta-slot')).toBeVisible();
+    await expect(meta.locator('.endorsement-focus-supporters-facepile')).toHaveCount(
+      0
+    );
     await expect(
       meta.getByRole('button', { name: 'Share endorsement', exact: true })
     ).toBeVisible();
