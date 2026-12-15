@@ -33,7 +33,11 @@ type FeedReadBridgeState = {
   bridge: FeedReadBridge | null;
 };
 
+/** Who last owned the live footer. Feed underlay beats thread-root detail. */
+export type FeedReadBridgeSource = 'feed' | 'detail';
+
 let state: FeedReadBridgeState = { openKey: null, bridge: null };
+let bridgeSource: FeedReadBridgeSource | null = null;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -53,11 +57,18 @@ export function readFeedReadBridge(): FeedReadBridge | null {
   return state.bridge;
 }
 
+export function readFeedReadBridgeSource(): FeedReadBridgeSource | null {
+  return bridgeSource;
+}
+
 export function setOpenFeedReadKey(key: string | null) {
   if (state.openKey === key) return;
   // Drop a stale footer when the Read closes or another post takes the seat.
   const bridge =
     key != null && state.bridge?.key === key ? state.bridge : null;
+  if (key == null || bridge == null) {
+    bridgeSource = null;
+  }
   state = { openKey: key, bridge };
   emit();
 }
@@ -83,8 +94,25 @@ function sameBridge(a: FeedReadBridge, b: FeedReadBridge): boolean {
   );
 }
 
-export function publishFeedReadBridge(bridge: FeedReadBridge) {
-  if (state.bridge && sameBridge(state.bridge, bridge)) return;
+export function publishFeedReadBridge(
+  bridge: FeedReadBridge,
+  source: FeedReadBridgeSource = 'feed'
+) {
+  // Reply-drawer / post-sheet detail must not fight a live feed underlay
+  // (same post key → max update depth). Feed keeps ownership for that key.
+  if (
+    source === 'detail' &&
+    bridgeSource === 'feed' &&
+    state.bridge?.key === bridge.key
+  ) {
+    return;
+  }
+  if (state.bridge && sameBridge(state.bridge, bridge)) {
+    if (source === 'feed') bridgeSource = 'feed';
+    else if (bridgeSource !== 'feed') bridgeSource = 'detail';
+    return;
+  }
+  bridgeSource = source;
   state = { ...state, bridge };
   emit();
 }
@@ -94,6 +122,7 @@ export function clearFeedReadBridge(key: string) {
   // Feed windowing may unmount the underlay card while this Read is open.
   if (state.openKey === key) return;
   state = { ...state, bridge: null };
+  bridgeSource = null;
   emit();
 }
 

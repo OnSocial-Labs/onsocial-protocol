@@ -1463,30 +1463,33 @@ function PostCardImpl({
       ) : null,
     [scarceCtaActions, scarceCtaLive, scarceCtaSeat]
   );
-  // Covered feed card owns the reader footer + commerce sheets. Thread roots
-  // (detailLayout) must not publish — the reply drawer mounts the same post
-  // key and would fight the underlay bridge (max update depth). Post-detail
-  // Read more without a bridge uses the writing footer instead.
+  // Feed underlay owns the reader footer when present. Thread-root detail
+  // (Open post / permalink) also publishes so cover + Read more get the same
+  // engagement footer — bridge source 'detail' yields while 'feed' owns the
+  // key, so the reply drawer cannot fight the underlay (max update depth).
   useLayoutEffect(() => {
-    if (detailLayout || !feedReadLive) return;
-    publishFeedReadBridge({
-      key: feedReadKey,
-      authorProfile,
-      engagement,
-      countsReady,
-      reactionPending,
-      savePending,
-      sharePending,
-      shareHref,
-      shareTitle: name,
-      onQuote,
-      onRepost,
-      onUndoRepost,
-      onToggleReaction,
-      onToggleSave,
-      onAmplify: openAmplify,
-      commerce: feedReadCommerce,
-    });
+    if (!feedReadLive) return;
+    publishFeedReadBridge(
+      {
+        key: feedReadKey,
+        authorProfile,
+        engagement,
+        countsReady,
+        reactionPending,
+        savePending,
+        sharePending,
+        shareHref,
+        shareTitle: name,
+        onQuote,
+        onRepost,
+        onUndoRepost,
+        onToggleReaction,
+        onToggleSave,
+        onAmplify: openAmplify,
+        commerce: feedReadCommerce,
+      },
+      detailLayout ? 'detail' : 'feed'
+    );
   }, [
     authorProfile,
     countsReady,
@@ -1509,6 +1512,8 @@ function PostCardImpl({
   ]);
   useLayoutEffect(
     () => () => {
+      // Detail seats do not clear — a feed underlay or sibling detail may own
+      // the open Read. Feed cards clear when windowing unmounts them.
       if (detailLayout) return;
       clearFeedReadBridge(feedReadKey);
     },
