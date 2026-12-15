@@ -38,6 +38,7 @@ import {
 import { PostCardMenu } from '@/features/home/post-card-menu';
 import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
 import { useFeedReadReveal } from '@/features/home/feed-read-reveal';
+import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { useArticleReaderCatchUp } from '@/features/home/thread-catch-up-panel';
 import { parseInAppDropLayerHref } from '@/lib/app-routes';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
@@ -73,16 +74,35 @@ function ArticleReaderMenu({
   avatarUrl,
   zIndex,
   onOpenPost,
-  onPlaceLeave,
+  placeStackOpenPost = false,
 }: {
   post: PostRow;
   authorName: string;
   avatarUrl?: string | null;
   zIndex: number;
   onOpenPost?: () => void;
-  onPlaceLeave?: (href: string) => void;
+  /**
+   * Place-stack readers (feed / Writing shelf overlay): stack the post
+   * sheet above the parked Read. Author / Writing still use onPlaceLeave.
+   */
+  placeStackOpenPost?: boolean;
 }) {
+  const { openPostThread } = usePostThreadLayer();
   const postHref = postThreadPath(post);
+  const handleOpenPost =
+    placeStackOpenPost || onOpenPost
+      ? () => {
+          if (placeStackOpenPost) {
+            openPostThread({
+              href: postHref,
+              root: post,
+              returnToPost: true,
+            });
+            return;
+          }
+          onOpenPost?.();
+        }
+      : undefined;
   return (
     <PostCardMenu
       href={postHref}
@@ -94,8 +114,8 @@ function ArticleReaderMenu({
         avatarUrl: avatarUrl ?? null,
       }}
       besideStand
-      onOpenPost={onPlaceLeave ? undefined : onOpenPost}
-      onOpenPostHref={onPlaceLeave ? () => onPlaceLeave(postHref) : undefined}
+      // onOpenPostHref omits the menu href so we do not full-navigate away.
+      onOpenPostHref={handleOpenPost ? () => handleOpenPost() : undefined}
       zIndex={zIndex}
     />
   );
@@ -324,7 +344,7 @@ export function ArticleReadOverlay({
     parked?: boolean;
     /** Profile hop — leave paint so the App Router page shows through. */
     yielded?: boolean;
-    /** Author, Writing, and Open post. Writing full-loads; the rest park. */
+    /** Author and Writing leave through the place stack. Open post stacks. */
     onPlaceLeave?: (href: string) => void;
     onOpenChange: (open: boolean) => void;
     /** After the exit slide — parents drop the tree (overlay-idle). */
@@ -460,7 +480,7 @@ export function ArticleReadOverlay({
             }
             zIndex={overlayZ.sheet}
             onOpenPost={() => onOpenChange(false)}
-            onPlaceLeave={onPlaceLeave}
+            placeStackOpenPost={Boolean(onPlaceLeave)}
           />
         </>
       }

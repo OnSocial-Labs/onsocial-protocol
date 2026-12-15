@@ -45,7 +45,7 @@ export function FeedArticleReadScreen({
   parked?: boolean;
   /** Profile hop — leave paint so the App Router page shows through. */
   yielded?: boolean;
-  /** Author, Writing, and Open post leave through the place stack. */
+  /** Author and Writing leave through the place stack. Open post stacks. */
   onPlaceLeave?: (href: string) => void;
   onOpenChange: (open: boolean) => void;
   /** After the exit slide — parents drop the tree (overlay-idle). */

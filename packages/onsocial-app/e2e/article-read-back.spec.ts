@@ -253,9 +253,9 @@ test.describe('article reader back', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await setE2eGraphWriting(page, 'shelf');
     await gotoApp(page, `/@${ACCOUNT}/posts/night`);
-    await waitForPortfolioClientReady(page);
     await dismissNextDevOverlay(page);
 
+    // Post permalink — not a portfolio face; wait for the detail card.
     const post = page.locator('.post-card--detail').first();
     await expect(post).toBeVisible({ timeout: 20_000 });
     await post.getByRole('button', { name: 'Read more' }).click();

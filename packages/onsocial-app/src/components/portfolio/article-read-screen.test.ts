@@ -104,6 +104,14 @@ describe('article reader core', () => {
     expect(postCard).toContain('seedDetailFeedReadBridgeRef.current()');
   });
 
+  it('stacks Open post above a parked place reader instead of leaveFeedRead', () => {
+    expect(screen).toContain('placeStackOpenPost');
+    expect(screen).toContain('returnToPost: true');
+    expect(screen).toContain('openPostThread({');
+    expect(screen).not.toContain('onPlaceLeave ? () => onPlaceLeave(postHref)');
+    expect(feed).toContain('Open post stacks');
+  });
+
   it('exports ArticleReadFooter for the drop writing overlay', () => {
     expect(screen).toContain('export function ArticleReadFooter');
   });
