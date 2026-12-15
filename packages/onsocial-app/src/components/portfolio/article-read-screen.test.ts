@@ -101,7 +101,7 @@ describe('article reader core', () => {
     expect(screen).toContain('onDismissThread?.()');
     expect(screen).toContain('!parked && !yielded');
     expect(postCard).toContain('requestRevealFeedRead');
-    expect(postCard).toContain('if (requestRevealFeedRead(feedReadKey)) return');
+    expect(postCard).toContain('seedDetailFeedReadBridgeRef.current()');
   });
 
   it('exports ArticleReadFooter for the drop writing overlay', () => {
