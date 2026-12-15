@@ -24,24 +24,29 @@ export type DropsPageQuery = {
   sort: DropsSort;
   kind: DropsMediumParam;
   audioFormat: DropAudioFormatFilter | null;
+  /** Catalog search — same `q` Discover More hands off. */
+  q: string;
 };
 
 export const EMPTY_DROPS_PAGE_QUERY: DropsPageQuery = {
   sort: 'live',
   kind: 'all',
   audioFormat: null,
+  q: '',
 };
 
 export function parseDropsPageQuery(params: {
   sort?: string | null;
   kind?: string | null;
   audioFormat?: string | null;
+  q?: string | null;
 }): DropsPageQuery {
   const kind = parseDropsMediumParam(params.kind);
   return {
     sort: parseDropsSortParam(params.sort),
     kind,
     audioFormat: kind === 'audio' ? parseAudioFormat(params.audioFormat) : null,
+    q: params.q?.trim() ?? '',
   };
 }
 
@@ -73,6 +78,7 @@ export function dropsQueryPath(query: DropsPageQuery): string {
     sort: query.sort,
     kind: query.kind,
     audioFormat: query.audioFormat,
+    q: query.q || null,
   });
 }
 
@@ -93,11 +99,12 @@ export function dropsSeedParamsKey(query: DropsPageQuery): string {
     sort: query.sort,
     kind: query.kind,
     audioFormat: query.audioFormat,
+    search: query.q,
   });
 }
 
 /**
- * First-paint catalog for the current URL (sort / kind / format).
+ * First-paint catalog for the current URL (sort / kind / format / q).
  * Saved needs a viewer wallet — return null so the client reloads.
  * Soft-fail → null so the client can retry.
  */
@@ -112,6 +119,7 @@ export async function loadDropsPageData(
       limit: DROPS_PAGE_SIZE,
       mediumKind: query.kind === 'all' ? null : query.kind,
       audioFormat: query.audioFormat,
+      search: query.q || null,
       client,
     });
     return {

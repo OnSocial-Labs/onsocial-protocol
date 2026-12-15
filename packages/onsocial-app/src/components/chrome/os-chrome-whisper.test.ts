@@ -39,6 +39,7 @@ describe('os chrome whisper', () => {
       'features/discover/discover-hubs-panel.tsx',
       'features/guilds/live-guild-panel.tsx',
       'features/guilds/guild-members-roster.tsx',
+      'components/launcher-home/launcher-home-section.tsx',
     ] as const;
 
     for (const file of surfaces) {

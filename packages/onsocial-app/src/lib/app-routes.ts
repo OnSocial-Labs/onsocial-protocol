@@ -447,10 +447,11 @@ export function daoPortfolioPath(
   return query ? `${base}?${query}` : base;
 }
 
-/** Market path with optional medium + sort deep-links. */
+/** Market path with optional medium + sort + search deep-links. */
 export function marketPath(opts?: {
   kind?: string | null;
   sort?: MarketSortParam | null;
+  q?: string | null;
 }): string {
   const params = new URLSearchParams();
   const kind = opts?.kind?.trim().toLowerCase() ?? '';
@@ -461,6 +462,8 @@ export function marketPath(opts?: {
   if (sort && sort !== 'newest' && MARKET_SORT_VALUES.has(sort)) {
     params.set(MARKET_SORT_PARAM, sort);
   }
+  const q = opts?.q?.trim() ?? '';
+  if (q) params.set('q', q);
   const qs = params.toString();
   return qs ? `${APP_MARKET_PATH}?${qs}` : APP_MARKET_PATH;
 }

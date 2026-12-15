@@ -4,7 +4,10 @@ import { collectionIdFromTokenId } from '@/features/market/market-listings';
 import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 import { portfolioCollectiblesPath } from '@/lib/overlay-routes';
 import type { CollectiblesNowPlayingSession } from '@/contexts/collectibles-now-playing-context';
-import type { CollectionView } from '@/features/scarces/collections-data';
+import type {
+  CollectionStatus,
+  CollectionView,
+} from '@/features/scarces/collections-data';
 import { peekOwnedCollectionHold } from '@/features/scarces/owned-collection-hold-cache';
 
 /** `?t=` only when it names this drop. */
@@ -450,6 +453,20 @@ export function collectionViewNeedsCatalogSoftFill(
 }
 
 /**
+ * Soft-fill peeks without a sale stamp must not claim “Sale open” — missing
+ * start/end derives live, then catalog flips the header. Store / list seeds
+ * stamp deal flags or window times so frame 1 can paint the real status.
+ */
+export function collectionSaleStatusPaintReady(
+  view: CollectionView | null | undefined
+): boolean {
+  if (!view) return false;
+  if (!collectionViewNeedsCatalogSoftFill(view)) return true;
+  if (view.soldOut || view.paused || view.cancelled) return true;
+  return view.startTimeMs != null || view.endTimeMs != null;
+}
+
+/**
  * Visible drop title for the face. Empty when missing or equal to the
  * collection id — never paint the id as a title (omit / shimmer instead).
  */
@@ -512,9 +529,55 @@ export function mergeCatalogSoftFillIntoSeed(
 }
 
 /**
+ * Stamp sale window / deal flags on a soft-fill seed so header status matches
+ * the list on frame 1. Real times win; status alone mirrors store-drop stamps.
+ */
+export function applyCollectionSaleStatusSeed(
+  base: CollectionView,
+  input: {
+    startTimeMs?: number | null;
+    endTimeMs?: number | null;
+    status?: CollectionStatus | null;
+    soldOut?: boolean;
+    paused?: boolean;
+    cancelled?: boolean;
+  }
+): CollectionView {
+  const now = Date.now();
+  const status = input.status ?? null;
+  const startFromList =
+    input.startTimeMs != null && Number.isFinite(input.startTimeMs)
+      ? input.startTimeMs
+      : null;
+  const endFromList =
+    input.endTimeMs != null && Number.isFinite(input.endTimeMs)
+      ? input.endTimeMs
+      : null;
+  const soldOut = Boolean(input.soldOut) || status === 'sold_out';
+  const paused = Boolean(input.paused) || status === 'paused';
+  const cancelled = Boolean(input.cancelled) || status === 'cancelled';
+  let startTimeMs = startFromList;
+  let endTimeMs = endFromList;
+  if (startTimeMs == null && endTimeMs == null && status) {
+    if (status === 'upcoming') startTimeMs = now + 60_000;
+    else if (status === 'ended') endTimeMs = now - 60_000;
+    else if (status === 'live') startTimeMs = now - 1;
+  }
+  return {
+    ...base,
+    soldOut,
+    paused,
+    cancelled,
+    startTimeMs,
+    endTimeMs,
+  };
+}
+
+/**
  * List / cover-peek seed — title + cover on frame 1; kind and commerce
  * soft-fill from the indexer after open. Prefer a full `CollectionView`
- * when the list already has one.
+ * when the list already has one. Pass sale window / status when the row
+ * already knows them so the header does not flash a wrong label.
  */
 export function seedCollectionViewFromPeek(input: {
   collectionId: string;
@@ -526,13 +589,19 @@ export function seedCollectionViewFromPeek(input: {
   audioFormat?: CollectionView['audioFormat'];
   /** List blurb when the row already has it — about teaser paints frame 1. */
   description?: string | null;
+  startTimeMs?: number | null;
+  endTimeMs?: number | null;
+  status?: CollectionStatus | null;
+  soldOut?: boolean;
+  paused?: boolean;
+  cancelled?: boolean;
 }): CollectionView | null {
   const collectionId = input.collectionId.trim();
   if (!collectionId) return null;
   // Never paint the collection id as the title — that flashes then jumps when
   // catalog soft-fill lands. Empty title soft-fills; callers pass a real name.
   const title = input.title?.trim() || '';
-  return collectionViewPlaceholder({
+  const base = collectionViewPlaceholder({
     collectionId,
     title,
     mediaUrl: input.coverUrl?.trim() || null,
@@ -542,6 +611,17 @@ export function seedCollectionViewFromPeek(input: {
     audioFormat: input.audioFormat ?? null,
     description: input.description,
   });
+  if (
+    input.startTimeMs == null &&
+    input.endTimeMs == null &&
+    input.status == null &&
+    !input.soldOut &&
+    !input.paused &&
+    !input.cancelled
+  ) {
+    return base;
+  }
+  return applyCollectionSaleStatusSeed(base, input);
 }
 
 type StoreDropSeed = {
@@ -630,23 +710,23 @@ export function seedCollectionViewFromStoreDrop(
   const totalSupply = drop.totalSupply > 0 ? drop.totalSupply : 0;
   const remaining = Math.max(0, drop.remaining);
   const minted = totalSupply > 0 ? Math.max(0, totalSupply - remaining) : 0;
-  const now = Date.now();
   const priceNear = drop.priceNear?.trim() || null;
   const priced = Boolean(priceNear && priceNear !== '0');
 
   return {
-    ...base,
+    ...applyCollectionSaleStatusSeed(base, {
+      status: drop.status,
+      soldOut:
+        drop.status === 'sold_out' || (totalSupply > 0 && remaining === 0),
+      paused: drop.status === 'paused',
+      cancelled: drop.status === 'cancelled',
+    }),
     priceNear,
     priceYocto: priced ? '1' : '0',
     ...(drop.usdE6?.trim() ? { usdE6: drop.usdE6.trim() } : {}),
     totalSupply,
     remaining,
     minted,
-    soldOut: drop.status === 'sold_out' || (totalSupply > 0 && remaining === 0),
-    paused: drop.status === 'paused',
-    cancelled: drop.status === 'cancelled',
-    startTimeMs: drop.status === 'upcoming' ? now + 60_000 : null,
-    endTimeMs: drop.status === 'ended' ? now - 60_000 : null,
     writingFormat: drop.writingFormat ?? null,
     // Keep soft-fill on for event/about; list already owned the deal line.
     createdAtMs: 0,

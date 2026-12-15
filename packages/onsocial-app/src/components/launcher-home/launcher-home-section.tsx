@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
+import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import {
   LauncherHomeEmpty,
   LauncherHomeError,
@@ -29,8 +30,8 @@ export function LauncherHomeSection({
 }
 
 /**
- * Membership rail status: logged out → loading → soft-appear (error / empty / children).
- * Keeps the three Homes on one state order without a shared data layer.
+ * Membership rail status: logged out → loading → soft-appear (empty / children).
+ * Painted rows keep the rail on soft-fail (whisper overlay); cold fail is in-flow.
  */
 export function LauncherHomeMineStatus({
   connected,
@@ -63,6 +64,20 @@ export function LauncherHomeMineStatus({
     if (loadingSkeleton) return <>{loadingSkeleton}</>;
     return <LauncherHomeEmpty>{loadingLabel}</LauncherHomeEmpty>;
   }
+
+  if (error && hasItems) {
+    return (
+      <OsPageBodyAppear>
+        <OsChromeListAlert
+          message={error}
+          retryLabel="Retry"
+          onRetry={onRetry}
+        />
+        {children}
+      </OsPageBodyAppear>
+    );
+  }
+
   return (
     <OsPageBodyAppear>
       {error ? (

@@ -1,10 +1,15 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { DaosIndexPanel } from '@/features/protocol/daos-index-panel';
 import {
   APP_DAOS_CREATE_PATH,
   DAOS_CREATE_QUERY,
 } from '@/lib/app-routes';
+import {
+  APP_WALLET_ACCOUNT_HINT_COOKIE,
+  walletAccountHintFromCookie,
+} from '@/lib/wallet-account-hint';
 
 export const metadata: Metadata = {
   title: 'DAOs • OnSocial',
@@ -30,5 +35,9 @@ export default async function DaosIndexPage({
     redirect(APP_DAOS_CREATE_PATH);
   }
 
-  return <DaosIndexPanel />;
+  const jar = await cookies();
+  const initialAccountId = walletAccountHintFromCookie(
+    jar.get(APP_WALLET_ACCOUNT_HINT_COOKIE)?.value
+  );
+  return <DaosIndexPanel initialAccountId={initialAccountId} />;
 }

@@ -553,7 +553,7 @@ describe('collectionShellHintFromCurrentRow', () => {
 
 describe('collection product line copy', () => {
   it('names every status and keeps live distinct from closed and idle', () => {
-    expect(collectionStatusLabel('live')).toBe('On sale');
+    expect(collectionStatusLabel('live')).toBe('Sale open');
     expect(collectionStatusLabel('upcoming')).toBe('Opens soon');
     expect(collectionStatusLabel('sold_out')).toBe('Sold out');
     expect(collectionStatusLabel('ended')).toBe('Ended');

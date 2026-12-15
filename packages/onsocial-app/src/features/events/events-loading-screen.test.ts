@@ -19,4 +19,23 @@ describe('events Structure→Paint', () => {
     expect(panel).toContain('OsPageBodyAppear');
     expect(panel).toContain('catalogPending');
   });
+
+  it('keeps search on the URL and shows looking / no-match seats', () => {
+    expect(panel).toContain('SEARCH_DRAFT_DEBOUNCE_MS');
+    expect(panel).toContain('eventsPath');
+    expect(panel).toContain('emptyCopy.lookingForMatches');
+    expect(panel).toContain('emptyCopy.noMatches');
+    expect(panel).toContain('Clear search');
+    expect(panel).toContain('emptyCopy.youreOffline');
+    expect(panel).toContain('emptyCopy.couldntSearch');
+  });
+
+  it('keeps painted rows while search refines — no skeleton dance', () => {
+    expect(panel).toContain('softReplace');
+    expect(panel).toContain('hasCatalogPaintedRef');
+    expect(panel).toContain('leave.lens === nextLens');
+    expect(panel).toContain('showCatalogEmpty');
+    expect(panel).toContain('searchDraftSettled');
+    expect(panel).toContain('(loading || refreshing)');
+  });
 });

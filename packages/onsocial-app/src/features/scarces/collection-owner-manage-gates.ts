@@ -1,10 +1,10 @@
 import type { CollectionStatus } from '@/features/scarces/collections-data';
 
-/** Owner setup uses labeled Manage; visitors keep overflow for Drop facts. */
+/** Owner: gear → manage drawer. Visitor: info → Drop facts (no overflow hop). */
 export function collectionOwnerManageTrigger(
   owner: boolean
-): 'manage' | 'more' {
-  return owner ? 'manage' : 'more';
+): 'settings' | 'facts' {
+  return owner ? 'settings' : 'facts';
 }
 
 /** Pre-sale allowlist edits open from owner Manage only. */

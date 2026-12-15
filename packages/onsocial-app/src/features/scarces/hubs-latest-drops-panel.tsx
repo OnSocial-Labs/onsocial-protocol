@@ -1,32 +1,33 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CoverPeekDropRow,
+  CoverPeekList,
+} from '@/components/cover-peek/cover-peek';
+import { CoverPeekListSkeleton } from '@/components/cover-peek/cover-peek-skeleton';
 import {
   LauncherHomeEmpty,
   LauncherHomeError,
-  LauncherSocialPeekList,
-  LauncherSocialPeekRow,
-  LauncherSocialPeekSkeleton,
-  launcherPeekOverflowLabel,
+  LauncherPeekSeeAll,
+  launcherPeekHasOverflow,
   LAUNCHER_PEEK_DISPLAY_LIMIT,
 } from '@/components/launcher-home';
 import type { AppView } from '@/features/scarces/apps-data';
 import { collectionCurrentRowToView } from '@/features/scarces/collections-data';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
-import { formatMarketRelativeTime } from '@/features/market/market-listings';
-import { formatPostTimestamp } from '@/lib/post-display';
 import { appDiscoverTabHref } from '@/features/discover/discover-tabs';
-import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { collectionPath } from '@/lib/app-routes';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import {
+  HUB_LAUNCHER_MINE_LIMIT,
+  HUB_LAUNCHER_PEEK_FETCH_LIMIT,
+} from '@/lib/launcher-hubs-mine';
 import {
   readLauncherLatestSession,
   writeLauncherLatestSession,
 } from '@/lib/launcher-latest-session';
-
-const HUB_DROP_LIMIT = 24;
-const PEEK_FETCH_LIMIT = 24;
+import { formatSocialPeekStamp } from '@/lib/post-display';
 
 export type HubDropPeek = {
   key: string;
@@ -42,6 +43,7 @@ export type HubDropPeek = {
 
 /**
  * Membership-scoped drop peeks under Hubs Home (one batched catalog query).
+ * Cover lead — same row language as Discover Moving scarce peeks.
  */
 export function HubsLatestDropsPanel({
   accountId,
@@ -79,7 +81,7 @@ export function HubsLatestDropsPanel({
     return myHubs
       .map((row) => row.appId.trim())
       .filter(Boolean)
-      .slice(0, HUB_DROP_LIMIT);
+      .slice(0, HUB_LAUNCHER_MINE_LIMIT);
   }, [myHubs]);
 
   const hubNameById = useMemo(() => {
@@ -139,7 +141,7 @@ export function HubsLatestDropsPanel({
         const client = createReadOnlyOnSocialClient();
         const rows = await client.query.scarces.collectionsCurrent({
           appIds: hubIds,
-          limit: PEEK_FETCH_LIMIT,
+          limit: HUB_LAUNCHER_PEEK_FETCH_LIMIT,
         });
         if (cancelled) return;
         const mapped = rows
@@ -191,17 +193,9 @@ export function HubsLatestDropsPanel({
     [peeks]
   );
 
-  const creatorIds = useMemo(
-    () => visiblePeeks.map((peek) => peek.creatorId),
-    [visiblePeeks]
-  );
-  const creatorProfiles = usePostAuthorProfiles(creatorIds);
   const discoverHubsHref = appDiscoverTabHref('hubs');
-  const overflowLabel = launcherPeekOverflowLabel(
-    peeks?.length ?? 0,
-    'discover',
-    LAUNCHER_PEEK_DISPLAY_LIMIT
-  );
+  const showSeeAll = launcherPeekHasOverflow(peeks?.length ?? 0);
+  const now = useMemo(() => new Date(), [peeks]);
 
   if (!accountId) {
     return null;
@@ -217,7 +211,7 @@ export function HubsLatestDropsPanel({
   }
 
   if (peeks == null && (myHubs == null || pending)) {
-    return <LauncherSocialPeekSkeleton count={5} />;
+    return <CoverPeekListSkeleton count={LAUNCHER_PEEK_DISPLAY_LIMIT} />;
   }
 
   if (hubIds.length === 0) {
@@ -229,54 +223,42 @@ export function HubsLatestDropsPanel({
   }
 
   return (
-    <LauncherSocialPeekList
+    <CoverPeekList
       aria-label="Latest drops from your hubs"
       footer={
-        overflowLabel ? (
-          <p className="launcher-home-more">
-            <Link
-              href={discoverHubsHref}
-              className="launcher-home-inline-link"
-              scroll={false}
-            >
-              {overflowLabel}
-            </Link>
-          </p>
+        showSeeAll ? (
+          <LauncherPeekSeeAll href={discoverHubsHref} destination="discover" />
         ) : null
       }
     >
-      {visiblePeeks.map((peek, index) => {
-        const profile = creatorProfiles[peek.creatorId];
-        const timeLabel =
+      {visiblePeeks.map((peek) => {
+        const stamp =
           peek.createdAtMs > 0
-            ? formatMarketRelativeTime(peek.createdAtMs)
+            ? formatSocialPeekStamp(peek.createdAtMs, now)
             : null;
+        const meta = [peek.hubName, stamp?.label].filter(Boolean).join(' · ');
+        const title = peek.title.trim() || peek.collectionId;
 
         return (
-          <LauncherSocialPeekRow
+          <CoverPeekDropRow
             key={peek.key}
             href={peek.href}
-            accountId={peek.creatorId}
-            profileName={profile?.displayName}
-            avatarUrl={profile?.avatarUrl}
-            contextLabel={peek.hubName}
-            timeLabel={timeLabel}
-            timeTitle={
-              peek.createdAtMs > 0
-                ? formatPostTimestamp(peek.createdAtMs)
-                : undefined
-            }
-            excerpt={peek.title}
-            dropInitial={seedCollectionViewFromPeek({
+            initial={seedCollectionViewFromPeek({
               collectionId: peek.collectionId,
               title: peek.title,
               coverUrl: peek.mediaUrl,
+              appId: peek.appId,
               creatorId: peek.creatorId,
             })}
-            showDivider={index > 0}
+            title={title}
+            coverUrl={peek.mediaUrl}
+            seedId={peek.collectionId}
+            meta={meta || null}
+            metaDateTime={stamp?.dateTime}
+            metaTitle={stamp?.title}
           />
         );
       })}
-    </LauncherSocialPeekList>
+    </CoverPeekList>
   );
 }

@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { seedCreatedGuildCaches } from '@/features/guilds/guild-create-seed';
 import { DEFAULT_GUILD_STRUCTURE } from '@/features/guilds/guild-structure';
+import type { GuildSummaryCardModel } from '@/features/guilds/guild-summary-card';
+import {
+  clearOptimisticLauncherGuildMineForTests,
+  readOptimisticLauncherGuildMineForTests,
+} from '@/lib/launcher-guilds-mine';
+import {
+  clearLauncherMineSession,
+  readLauncherMineSession,
+} from '@/lib/launcher-mine-session';
 import {
   clearGuildMembershipCacheForTests,
   readGuildMembershipCache,
@@ -19,9 +28,11 @@ describe('seedCreatedGuildCaches', () => {
     clearGuildShellCacheForTests();
     clearGuildPageCacheForTests();
     clearGuildMembershipCacheForTests();
+    clearOptimisticLauncherGuildMineForTests();
+    clearLauncherMineSession();
   });
 
-  it('seeds shell, page, and membership caches for instant paint', () => {
+  it('seeds shell, page, membership, and Guilds Home mine for instant paint', () => {
     seedCreatedGuildCaches({
       groupId: 'builder-room',
       accountId: 'alice.near',
@@ -53,6 +64,17 @@ describe('seedCreatedGuildCaches', () => {
       isMember: true,
       joinPending: false,
     });
+
+    const mine = readLauncherMineSession<GuildSummaryCardModel>(
+      'guilds',
+      'alice.near'
+    );
+    expect(mine?.[0]?.groupId).toBe('builder-room');
+    expect(mine?.[0]?.name).toBe('Builder Room');
+    expect(mine?.[0]?.role).toBe('Owner');
+    expect(readOptimisticLauncherGuildMineForTests('alice.near')).toHaveLength(
+      1
+    );
   });
 
   it('keeps media null and structure isolated when no uploads', () => {

@@ -37,8 +37,23 @@ describe('market loading contract', () => {
       'utf8'
     );
 
-    expect(source).toContain("setListingsError('Couldn’t load listings.')");
+    expect(source).toContain('setListingsError(');
+    expect(source).toContain('emptyCopy.couldntSearch');
     expect(source).toContain('failed: current.items.length === 0');
+  });
+
+  it('keeps search seats quiet while typing — looking only after settle', () => {
+    const source = readFileSync(
+      join(marketSrc, 'market-page-panel.tsx'),
+      'utf8'
+    );
+
+    expect(source).toContain('SEARCH_DRAFT_DEBOUNCE_MS');
+    expect(source).toContain('showLookingSearch');
+    expect(source).toContain('showEmptySearch');
+    expect(source).toContain('Clear search');
+    expect(source).not.toContain('listingMatchesQuery');
+    expect(source).toContain('Server already filters by committed');
   });
 
   it('does not paint empty browse while wallet or catalog state is settling', () => {
@@ -83,6 +98,6 @@ describe('market loading contract', () => {
     expect(source).toContain('parseMarketPageQueryFromSearch');
     expect(source).toContain('useSearchParams');
     expect(source).toContain('useLayoutEffect');
-    expect(source).toContain('[urlKey, urlQuery]');
+    expect(source).toContain('[urlKey, urlQuery, replaceListingSearch]');
   });
 });

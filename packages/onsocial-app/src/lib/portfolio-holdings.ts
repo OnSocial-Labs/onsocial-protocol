@@ -726,7 +726,8 @@ export function holdingsMatchQuery(
         'creatorId' | 'collectionId' | 'seriesId' | 'seriesTitle' | 'facets'
       >
     >,
-  query: string
+  query: string,
+  extras?: { creatorDisplayName?: string | null }
 ): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
@@ -736,6 +737,7 @@ export function holdingsMatchQuery(
     item.actionLabel,
     item.tokenId,
     item.creatorId,
+    extras?.creatorDisplayName,
     item.collectionId,
     item.seriesId,
     item.seriesTitle,

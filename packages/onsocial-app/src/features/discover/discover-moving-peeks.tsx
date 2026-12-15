@@ -2,22 +2,22 @@
 
 import Link from 'next/link';
 import type { PostRow } from '@onsocial/sdk';
-import { IpfsImg, ipfsImgSrcSet } from '@onsocial/ui';
+import {
+  CoverPeekDropRow,
+  CoverPeekNavRow,
+} from '@/components/cover-peek/cover-peek';
+import { CoverPeekListSkeleton } from '@/components/cover-peek/cover-peek-skeleton';
 import {
   LauncherSocialPeekList,
   LauncherSocialPeekRow,
   LauncherSocialPeekSkeleton,
 } from '@/components/launcher-home/launcher-peek-row';
 import {
-  DiscoverCoverPeekListSkeleton,
   DiscoverCoverPeekSectionSkeleton,
   DiscoverTrendingChipSectionSkeleton,
 } from '@/features/discover/discover-loading-skeleton';
 import type { DiscoverScarcePeek } from '@/features/discover/discover-scarce-peeks';
-import { communityMonogram } from '@/components/community-cards/community-monogram';
-import { placeFallbackCoverStyle } from '@/components/community-cards/community-cover';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
-import { DropPlaceLink } from '@/features/scarces/drop-place-open';
 import { appPath, collectionPath } from '@/lib/app-routes';
 import { emptyCopy } from '@/lib/empty-copy';
 import { portfolioPath } from '@/lib/overlay-routes';
@@ -78,44 +78,6 @@ export function MovingSectionHead({
 function MovingStripQuiet() {
   return (
     <p className="discover-trending-strip-empty">{emptyCopy.stripQuiet}</p>
-  );
-}
-
-/** Always the full cover box — art when present, seeded mark when not. */
-function MovingCoverThumb({
-  src,
-  label,
-  seedId,
-}: {
-  src?: string | null;
-  label: string;
-  seedId: string;
-}) {
-  const art = src?.trim() || '';
-  if (art) {
-    const srcSet = ipfsImgSrcSet(art, [128, 384]);
-    return (
-      <span className="discover-cover-peek-thumb market-listing-thumb has-media">
-        <IpfsImg
-          src={art}
-          srcSet={srcSet}
-          sizes={srcSet ? '56px' : undefined}
-          alt=""
-          loading="lazy"
-          decoding="async"
-        />
-      </span>
-    );
-  }
-  return (
-    <span
-      className="discover-cover-peek-thumb market-listing-thumb discover-cover-peek-thumb--mark"
-      style={placeFallbackCoverStyle(seedId)}
-    >
-      <span className="discover-cover-peek-mark">
-        {communityMonogram(label)}
-      </span>
-    </span>
   );
 }
 
@@ -410,31 +372,17 @@ export function MovingCoverPeekSection({
               kind: scarce.kind,
             });
           return (
-            <li key={`${heading}-${scarce.collectionId}`}>
-              <DropPlaceLink
-                href={href}
-                initial={initial}
-                className="discover-cover-peek"
-              >
-                <MovingCoverThumb
-                  src={scarce.coverUrl}
-                  label={title}
-                  seedId={scarce.collectionId}
-                />
-                <span className="discover-cover-peek-copy">
-                  <span className="discover-cover-peek-title">{title}</span>
-                  {stamp ? (
-                    <time
-                      className="discover-cover-peek-meta"
-                      dateTime={stamp.dateTime}
-                      title={stamp.title}
-                    >
-                      {stamp.label}
-                    </time>
-                  ) : null}
-                </span>
-              </DropPlaceLink>
-            </li>
+            <CoverPeekDropRow
+              key={`${heading}-${scarce.collectionId}`}
+              href={href}
+              initial={initial}
+              title={title}
+              coverUrl={scarce.coverUrl}
+              seedId={scarce.collectionId}
+              meta={stamp?.label}
+              metaDateTime={stamp?.dateTime}
+              metaTitle={stamp?.title}
+            />
           );
         })}
       </ul>
@@ -457,7 +405,7 @@ export function MovingHubPeekSection({
     return (
       <section className="discover-trending-section" aria-hidden>
         <MovingPeekHeadSkeleton seeAll />
-        <DiscoverCoverPeekListSkeleton count={MOVING_SECTION_LIMIT} />
+        <CoverPeekListSkeleton count={MOVING_SECTION_LIMIT} />
       </section>
     );
   }
@@ -477,27 +425,16 @@ export function MovingHubPeekSection({
           const title = hub.title?.trim() || hub.appId;
           const stamp = formatSocialPeekStamp(hub.lastActivityTimestamp, now);
           return (
-            <li key={hub.appId}>
-              <Link href={appPath(hub.appId)} className="discover-cover-peek">
-                <MovingCoverThumb
-                  src={hub.markUrl}
-                  label={title}
-                  seedId={hub.appId}
-                />
-                <span className="discover-cover-peek-copy">
-                  <span className="discover-cover-peek-title">{title}</span>
-                  {stamp ? (
-                    <time
-                      className="discover-cover-peek-meta"
-                      dateTime={stamp.dateTime}
-                      title={stamp.title}
-                    >
-                      {stamp.label}
-                    </time>
-                  ) : null}
-                </span>
-              </Link>
-            </li>
+            <CoverPeekNavRow
+              key={hub.appId}
+              href={appPath(hub.appId)}
+              title={title}
+              coverUrl={hub.markUrl}
+              seedId={hub.appId}
+              meta={stamp?.label}
+              metaDateTime={stamp?.dateTime}
+              metaTitle={stamp?.title}
+            />
           );
         })}
       </ul>

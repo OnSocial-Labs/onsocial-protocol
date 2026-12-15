@@ -9,6 +9,8 @@ import {
   LauncherMineCard,
   LauncherMineRail,
   LauncherMineRailSkeleton,
+  launcherMineEmptyLoggedOut,
+  launcherMineEmptyNone,
 } from '@/components/launcher-home';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { LAUNCHER_HOME_PAGE_CLASS } from '@/lib/os-chrome-page';
@@ -20,26 +22,49 @@ import {
 } from '@/features/scarces/apps-data';
 import { HubsLatestDropsPanel } from '@/features/scarces/hubs-latest-drops-panel';
 import { appDiscoverTabHref } from '@/features/discover/discover-tabs';
+import { useListScrollRestore } from '@/hooks/use-list-scroll-restore';
 import { APP_APP_CREATE_PATH, appPath } from '@/lib/app-routes';
 import {
-  readLauncherMineSession,
-  writeLauncherMineSession,
-} from '@/lib/launcher-mine-session';
+  HUB_LAUNCHER_MINE_LIMIT,
+  mergeLauncherHubMine,
+  readMergedLauncherHubMine,
+} from '@/lib/launcher-hubs-mine';
+import {
+  readLauncherHomeScroll,
+  writeLauncherHomeScroll,
+} from '@/lib/launcher-home-scroll';
+import { writeLauncherMineSession } from '@/lib/launcher-mine-session';
+import {
+  createListScrollMemory,
+  scrollTopToPersist,
+} from '@/lib/list-scroll-restore';
 import { OsRowAction } from '@/lib/os-row-action';
+
+const MY_HUBS_SOFT_RETRY_MS = 2500;
 
 /**
  * Hubs launcher — one Home: mine (horizontal) + latest drops under a divider.
  * Network catalog find: header search → Discover → Hubs.
  */
-export function HubsIndexPanel() {
-  const { accountId } = useAppWallet();
+export function HubsIndexPanel({
+  initialAccountId = null,
+}: {
+  /** SSR wallet cookie hint — avoids logged-out empty on hard refresh. */
+  initialAccountId?: string | null;
+} = {}) {
+  const { accountId: walletAccountId } = useAppWallet();
+  const accountId = walletAccountId ?? initialAccountId ?? null;
   const [myHubs, setMyHubs] = useState<AppView[] | null>(() =>
-    readLauncherMineSession('hubs', accountId)
+    readMergedLauncherHubMine(accountId)
   );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const accountIdRef = useRef(accountId);
   const myHubsRef = useRef(myHubs);
+  const scrollRootRef = useRef<HTMLElement | null>(null);
+  const scrollMemoryRef = useRef(
+    createListScrollMemory(readLauncherHomeScroll('hubs'))
+  );
 
   useEffect(() => {
     accountIdRef.current = accountId;
@@ -53,51 +78,94 @@ export function HubsIndexPanel() {
         accountId: accountIdRef.current,
         items: myHubsRef.current,
       });
+      writeLauncherHomeScroll(
+        'hubs',
+        scrollTopToPersist(
+          scrollMemoryRef.current,
+          scrollRootRef.current?.scrollTop ?? 0
+        )
+      );
     };
   }, []);
 
   const discoverHubsHref = appDiscoverTabHref('hubs');
 
   useEffect(() => {
+    let cancelled = false;
+    let softRetry: number | undefined;
+
     if (!accountId) {
       queueMicrotask(() => {
-        setMyHubs(null);
-        setLoadError(null);
+        if (!cancelled) {
+          setMyHubs(null);
+          setLoadError(null);
+        }
       });
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
-    let cancelled = false;
-    const restored = readLauncherMineSession<AppView>('hubs', accountId);
+
+    const restored = readMergedLauncherHubMine(accountId);
     queueMicrotask(() => {
       if (cancelled) return;
       setMyHubs(restored);
       setLoadError(null);
     });
-    void fetchPublishableApps(accountId, { limit: 24 })
-      .then((rows) => {
-        if (cancelled) return;
-        setMyHubs(rows);
-        writeLauncherMineSession({
-          kind: 'hubs',
-          accountId,
-          items: rows,
-        });
-        setLoadError(null);
+
+    const loadMyHubs = () => {
+      void fetchPublishableApps(accountId, {
+        limit: HUB_LAUNCHER_MINE_LIMIT,
       })
-      .catch((cause) => {
-        if (cancelled) return;
-        setLoadError(
-          cause instanceof Error ? cause.message : 'Could not load hubs.'
-        );
-      });
+        .then((rows) => {
+          if (cancelled) return;
+          const next = mergeLauncherHubMine(rows, accountId);
+          setMyHubs(next);
+          setLoadError(null);
+
+          const stillMissing = next.some(
+            (hub) =>
+              !rows.some(
+                (row) =>
+                  row.appId.trim().toLowerCase() ===
+                  hub.appId.trim().toLowerCase()
+              )
+          );
+          if (stillMissing && softRetry == null) {
+            softRetry = window.setTimeout(() => {
+              softRetry = undefined;
+              loadMyHubs();
+            }, MY_HUBS_SOFT_RETRY_MS);
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          if (myHubsRef.current != null) {
+            setLoadError('Couldn’t refresh your hubs.');
+            return;
+          }
+          setMyHubs(null);
+          setLoadError('Couldn’t load your hubs.');
+        });
+    };
+
+    loadMyHubs();
     return () => {
       cancelled = true;
+      if (softRetry != null) window.clearTimeout(softRetry);
     };
   }, [accountId, retryKey]);
 
   const myHubsReady = myHubs !== null;
-  const showMineRail = Boolean(accountId && myHubsReady && myHubs.length > 0);
-  const showDrops = showMineRail;
+  const hasMineItems = (myHubs?.length ?? 0) > 0;
+  /** Reserve Latest while mine is unknown or non-empty — avoid late mount jump. */
+  const showLatest = Boolean(accountId && (!myHubsReady || hasMineItems));
+
+  useListScrollRestore(
+    scrollRootRef,
+    scrollMemoryRef,
+    `${accountId ?? 'out'}:${myHubsReady ? myHubs.length : 'cold'}:${showLatest ? 'latest' : 'mine'}`
+  );
 
   const headerActions = (
     <>
@@ -119,6 +187,7 @@ export function HubsIndexPanel() {
       backFallbackHref={OS_INDEX_LEAVE_HREF}
       glassChrome
       actions={headerActions}
+      scrollRootRef={scrollRootRef}
     >
       <div className={LAUNCHER_HOME_PAGE_CLASS}>
         <LauncherHomeSection aria-label="My hubs">
@@ -127,11 +196,11 @@ export function HubsIndexPanel() {
             loading={!myHubsReady}
             error={loadError}
             onRetry={() => setRetryKey((value) => value + 1)}
-            emptyLoggedOut="Connect to see hubs you’ve joined — or tap search to explore."
-            emptyNone="You haven’t joined a hub yet. Tap Search to explore, or New hub to start one."
+            emptyLoggedOut={launcherMineEmptyLoggedOut('hub')}
+            emptyNone={launcherMineEmptyNone('hub')}
             loadingLabel="Loading your hubs…"
             loadingSkeleton={<LauncherMineRailSkeleton count={4} />}
-            hasItems={(myHubs?.length ?? 0) > 0}
+            hasItems={hasMineItems}
           >
             <LauncherMineRail>
               {(myHubs ?? []).map((app) => (
@@ -149,7 +218,7 @@ export function HubsIndexPanel() {
           </LauncherHomeMineStatus>
         </LauncherHomeSection>
 
-        {showDrops ? (
+        {showLatest ? (
           <>
             <Divider className="launcher-home-divider" />
             <LauncherHomeSection title="Latest">

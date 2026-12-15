@@ -3883,6 +3883,11 @@ a.os-surface-row,
     /* One horizontal text gutter for screens and drawers. html stays font-size: 100%. */
     --os-gutter: 0.75rem;
     --os-screen-body-pad-x: var(--os-gutter);
+    /* Guilds / Hubs / DAOs mine filmstrip — equal cards, peek, capped (not 42% of column). */
+    --os-launcher-mine-col-min: 9.25rem;
+    --os-launcher-mine-col-peek: 42cqw;
+    --os-launcher-mine-col-cap: 10.5rem;
+    --os-launcher-mine-gap: 0.6rem;
     /* Large face — same as .profile-avatar--lg, phone and desktop.
        Shared type / glyph ladder lives in @onsocial/ui os-surface-interactive. */
     --os-avatar-feed: 2.5rem;
@@ -10588,6 +10593,25 @@ a.os-surface-row,
     white-space: nowrap;
   }
 
+  .portfolio-hiring-row--skeleton {
+    pointer-events: none;
+    cursor: default;
+  }
+
+  .portfolio-hiring-skeleton-title {
+    display: block;
+    height: calc(var(--os-identity-name-size, 0.9375rem) * 1.2);
+    width: min(72%, 14rem);
+    border-radius: 0.35rem;
+  }
+
+  .portfolio-hiring-skeleton-teaser {
+    display: block;
+    height: calc(var(--os-identity-meta-size, 0.875rem) * 1.2);
+    width: min(55%, 10rem);
+    border-radius: 0.35rem;
+  }
+
   .portfolio-hiring-detail-copy {
     margin: 0;
     display: flex;
@@ -12476,8 +12500,7 @@ a.os-surface-row,
     }
   }
 
-  .os-app-screen--mood .portfolio-about-name,
-  .glass-sheet-panel .portfolio-about-name {
+  .os-app-screen--mood .portfolio-about-name {
     font-family: var(
       --mood-font-display,
       var(--font-space-grotesk),
@@ -12487,21 +12510,34 @@ a.os-surface-row,
   }
 
   .os-app-screen--mood .portfolio-about-film-lead,
-  .glass-sheet-panel .portfolio-about-film-lead,
   .os-app-screen--mood .portfolio-about-bio,
   .os-app-screen--mood .portfolio-about-heading,
   .os-app-screen--mood .portfolio-about-list,
-  .os-app-screen--mood .portfolio-about-masthead .portfolio-topics,
-  .glass-sheet-panel .portfolio-about-bio,
-  .glass-sheet-panel .portfolio-about-heading,
-  .glass-sheet-panel .portfolio-about-list,
-  .glass-sheet-panel .portfolio-about-masthead .portfolio-topics {
+  .os-app-screen--mood .portfolio-about-masthead .portfolio-topics {
     font-family: var(
       --mood-font-body,
       var(--font-space-grotesk),
       system-ui,
       sans-serif
     );
+  }
+
+  /*
+   * Glass drawers stay OS chrome (Public Sans) — including offer/hiring detail
+   * that reuses portfolio-about blocks. Mood wash may tint the panel; body type
+   * does not follow Space Grotesk / --mood-font-* (see mood-thread OS lock).
+   */
+  .glass-sheet-panel .portfolio-about-name,
+  .glass-sheet-panel .portfolio-about-film-lead,
+  .glass-sheet-panel .portfolio-about-bio,
+  .glass-sheet-panel .portfolio-about-heading,
+  .glass-sheet-panel .portfolio-about-list,
+  .glass-sheet-panel .portfolio-about-masthead .portfolio-topics,
+  .glass-sheet-panel .portfolio-hiring-title,
+  .glass-sheet-panel .portfolio-hiring-teaser,
+  .glass-sheet-panel .portfolio-hiring-meta,
+  .glass-sheet-panel .portfolio-hiring-detail-copy {
+    font-family: var(--app-font-sans);
   }
 
   .portfolio-frame[data-mood] .portfolio-bio,
@@ -29770,7 +29806,7 @@ a.os-surface-row,
     bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
   }
 
-  /* Header status — next to shop. On sale = green fill + dark text (cover recipe). */
+  /* Header status — next to shop. Sale open = green fill + dark text (cover recipe). */
   .os-app-screen-actions .collection-header-status {
     display: inline-flex;
     align-items: center;
@@ -30325,18 +30361,18 @@ a.os-surface-row,
     font-weight: 500;
   }
 
-  /* Title-trail manage: ⋮ stays menu-hit; owner Manage is OsRowAction (hug height). */
+  /* Title-trail manage: menu-hit gear (owner) / info (visitor) — not nav OsIconAction. */
   .collection-product-manage {
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    min-height: var(--os-menu-hit-size, 1.35rem);
+    min-height: 1.65rem;
   }
 
-  /* Play title — hold ⋮ hit while ownership resolves. */
+  /* Play title — hold hit while ownership resolves. */
   .collectibles-play-title-row .collection-product-manage.is-ownership-pending {
-    min-width: var(--os-menu-hit-size, 1.35rem);
-    min-height: var(--os-menu-hit-size, 1.35rem);
+    min-width: 1.65rem;
+    min-height: 1.65rem;
   }
 
   .drop-cancel-field {
@@ -42956,8 +42992,21 @@ a.os-surface-row,
     height: 0.72rem;
   }
 
+  /* Match live `.endorsement-row-note` / `.endorsement-row-meta` stack gaps. */
   .endorsement-row-shimmer-note {
     width: 68%;
+    height: 0.58rem;
+    margin-top: 0.15rem;
+  }
+
+  .endorsement-row-shimmer-meta {
+    width: 48%;
+    height: 0.52rem;
+    margin-top: 0.2rem;
+  }
+
+  .endorsement-row-shimmer-aside {
+    width: 3.5rem;
     height: 0.58rem;
   }
 
@@ -43045,6 +43094,18 @@ a.os-surface-row,
     height: auto;
     border-radius: 0.75rem;
     background: rgb(var(--fg-rgb) / 0.04);
+  }
+
+  /* Reserve preview geometry so attach/decode does not jump the form. */
+  .endorse-compose-media-frame {
+    min-height: 8rem;
+    min-width: 8rem;
+    border-radius: 0.75rem;
+    background: rgb(var(--fg-rgb) / 0.04);
+  }
+
+  .endorse-compose-note-seat {
+    min-height: 5.5rem;
   }
 
   .endorse-compose-hint,
@@ -46165,9 +46226,18 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   list-style: none;
   margin: 0;
   display: grid;
-  grid-auto-columns: minmax(9.25rem, 42%);
+  /*
+   * Equal filmstrip track: rail fraction with a hard cap so the OS column
+   * never grows “massive” desktop cards. Title length does not set width.
+   */
+  container-type: inline-size;
+  grid-auto-columns: clamp(
+    var(--os-launcher-mine-col-min),
+    var(--os-launcher-mine-col-peek),
+    var(--os-launcher-mine-col-cap)
+  );
   grid-auto-flow: column;
-  gap: 0.6rem;
+  gap: var(--os-launcher-mine-gap);
   margin-inline: -0.1rem;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -46198,13 +46268,24 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 
 .launcher-mine-title-shimmer {
   width: 72%;
-  min-height: 0.72rem;
+  min-height: calc(var(--os-identity-meta-size, 0.875rem) * 1.2);
+}
+
+.launcher-mine-rail > li {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-self: stretch;
 }
 
 .launcher-mine-card {
   display: flex;
+  width: 100%;
   min-width: 0;
+  flex: 1;
   flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
   scroll-snap-align: start;
   color: inherit;
   text-decoration: none;
@@ -46258,6 +46339,11 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   align-items: center;
   gap: 0.4rem;
   min-width: 0;
+  /* Shared seat: title-only cards match DAO title+@id height without a blank line. */
+  --os-launcher-mine-foot-copy-min: calc(
+    (var(--os-identity-meta-size, 0.875rem) * 1.2) + 0.06rem +
+      (var(--os-stamp-size, 0.75rem) * 1.25)
+  );
   padding: 0.42rem 0.48rem 0.48rem;
 }
 
@@ -46293,6 +46379,13 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   flex: 1;
   flex-direction: column;
   gap: 0.06rem;
+  justify-content: flex-start;
+  min-height: var(--os-launcher-mine-foot-copy-min);
+}
+
+/* No fake @id — title sits in the shared foot seat. */
+.launcher-mine-foot-copy--title-only {
+  justify-content: center;
 }
 
 .launcher-mine-card-title {
@@ -46381,6 +46474,27 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 
 .launcher-home-more {
   margin: 0.55rem 0 0;
+}
+
+/* Twin of Discover Moving see-all — stamp, no underline. */
+.launcher-home-see-all {
+  display: inline-block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgb(var(--fg-rgb) / 0.55);
+  font-size: var(--os-stamp-size, 0.75rem);
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.launcher-home-see-all:hover,
+.launcher-home-see-all:focus-visible {
+  color: rgb(var(--fg-rgb) / 0.88);
+  outline: none;
 }
 
 .launcher-peek-row {
@@ -46784,19 +46898,6 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   color: rgb(var(--fg-rgb) / 0.55);
 }
 
-.launcher-home-inline-link {
-  color: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 0.14em;
-}
-
-.launcher-home-inline-link:hover,
-.launcher-home-inline-link:focus-visible {
-  color: rgb(var(--fg-rgb) / 0.82);
-  outline: none;
-}
-
 .launcher-home-section {
   display: flex;
   flex-direction: column;
@@ -46916,7 +47017,11 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   position: relative;
   display: inline-block;
   max-width: 100%;
+  min-height: 8rem;
+  min-width: 8rem;
   line-height: 0;
+  border-radius: 0.75rem;
+  background: rgb(var(--fg-rgb) / 0.04);
 }
 
 .endorse-compose-media-hit {

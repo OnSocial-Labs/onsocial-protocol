@@ -353,6 +353,20 @@ describe('resolveE2eGraphStub', () => {
         cookieValue: 'market=live-first',
       })?.data.scarcesActiveListings
     ).toHaveLength(2);
+    expect(
+      resolveE2eGraphStub({
+        query: 'query ScarcesActiveListings($limit: Int!, $search: String!) { x }',
+        variables: { search: '%e2e-catalog-thumb%' },
+        cookieValue: 'market=live-first',
+      })?.data.scarcesActiveListings
+    ).toHaveLength(0);
+    expect(
+      resolveE2eGraphStub({
+        query: 'query ScarcesActiveListings($limit: Int!, $search: String!) { x }',
+        variables: { search: '%e2e-live-first%' },
+        cookieValue: 'market=live-first',
+      })?.data.scarcesActiveListings
+    ).toHaveLength(2);
   });
 
   it('returns Night Drive for ScarcesCollectionCurrent when opted in', () => {

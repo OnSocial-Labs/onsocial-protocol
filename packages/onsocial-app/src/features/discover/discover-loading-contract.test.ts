@@ -31,6 +31,58 @@ describe('discover loading contract', () => {
     expect(source).toContain('setLoadError(message)');
   });
 
+  it('hides the prior face list until the new lens paints (Offers / Hiring)', () => {
+    const source = readFileSync(
+      join(discoverSrc, '../../hooks/use-discover-profiles.ts'),
+      'utf8'
+    );
+    expect(source).toContain('profilesLensKey');
+    expect(source).toContain('profilesForLens');
+    expect(source).toContain('lensPending');
+    expect(source).toContain('profilesLensKey === listKey');
+  });
+
+  it('opens See offers / See hiring without row dots (sheet owns cold body)', () => {
+    const actions = readFileSync(
+      join(discoverSrc, 'discover-directory-actions.tsx'),
+      'utf8'
+    );
+    const drawers = readFileSync(
+      join(discoverSrc, 'discover-directory-drawers.tsx'),
+      'utf8'
+    );
+    expect(actions).not.toMatch(/pendingLabel\s*=\s*['"]Opening/);
+    expect(actions).not.toContain('offersPending');
+    expect(actions).not.toContain('hiringPending');
+    expect(actions).toContain('offersBodyLoading');
+    expect(drawers).toContain('offersBodyLoading');
+    expect(drawers).toContain('jobsBodyLoading');
+  });
+
+  it('offer/hiring sheets use OsHugSheet (OS tone → Public Sans chrome)', () => {
+    const offerSheet = readFileSync(
+      join(discoverSrc, '../../components/portfolio/portfolio-offer-sheet.tsx'),
+      'utf8'
+    );
+    const hiringSheet = readFileSync(
+      join(discoverSrc, '../../components/portfolio/portfolio-hiring-sheet.tsx'),
+      'utf8'
+    );
+    expect(offerSheet).toContain('OsHugSheet');
+    expect(hiringSheet).toContain('OsHugSheet');
+    expect(offerSheet).toContain('PortfolioHiringListSkeleton');
+    expect(hiringSheet).toContain('PortfolioHiringListSkeleton');
+  });
+
+  it('holds Recommended on directory faces until face titles settle', () => {
+    const source = readFileSync(
+      join(discoverSrc, 'discover-recommended-peek.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('directoryTitlesReady');
+    expect(source).not.toContain('fetchOfferCounts');
+  });
+
   it('does not stack a route settle cover on Discover page (loading.tsx owns it)', () => {
     const source = readFileSync(
       join(discoverSrc, 'discover-page-panel.tsx'),

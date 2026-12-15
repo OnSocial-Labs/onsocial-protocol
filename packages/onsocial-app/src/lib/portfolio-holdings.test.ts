@@ -506,6 +506,13 @@ describe('holdingsMatchQuery', () => {
     expect(holdingsMatchQuery(item, 'jazz')).toBe(true);
     expect(holdingsMatchQuery(item, 'metal')).toBe(false);
   });
+
+  it('matches the visible creator display name when provided', () => {
+    expect(holdingsMatchQuery(item, 'ada')).toBe(false);
+    expect(
+      holdingsMatchQuery(item, 'ada', { creatorDisplayName: 'Ada Lovelace' })
+    ).toBe(true);
+  });
 });
 
 describe('groupHoldingsLibrary', () => {

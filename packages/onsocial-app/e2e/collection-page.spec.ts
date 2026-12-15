@@ -693,12 +693,12 @@ test.describe('collection drop page', () => {
     ).toHaveText('minted');
     await expect(
       page.locator('.os-app-screen-actions .collection-header-status')
-    ).toHaveText('On sale');
+    ).toHaveText('Sale open');
     await expect(
       collectionPageRoot(page).locator(
         '.collection-product-row .collection-product-status'
       )
-    ).toHaveText('On sale');
+    ).toHaveText('Sale open');
     mintedCount = 5;
     await expect(supply).toHaveText('5 of 10 minted', {
       timeout: LIVE_DROP_SUPPLY_MS + 4_000,

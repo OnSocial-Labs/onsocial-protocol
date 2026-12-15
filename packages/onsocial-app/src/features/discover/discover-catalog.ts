@@ -100,6 +100,13 @@ export type CatalogDropMatchRow = {
   mediumKind: string | null;
   kind: string | null;
   extraJson: string | null;
+  /** Sale window when the search row fetched schedule fields. */
+  startTime?: number | string | null;
+  endTime?: number | string | null;
+  paused?: boolean | null;
+  cancelled?: boolean | null;
+  remaining?: number | null;
+  totalSupply?: number | null;
 };
 
 function readDropExtra(
@@ -171,6 +178,56 @@ export function catalogDropMeta(row: CatalogDropMatchRow): string {
     writingFormat: parseWritingFormat(extra?.writingFormat),
   });
   return [format, row.creatorId].filter(Boolean).join(' · ');
+}
+
+/** Indexer ns (or ms) → ms; mirrors collections-data for search seeds. */
+function catalogDropTimeMs(
+  raw: number | string | null | undefined
+): number | null {
+  if (raw == null || raw === '') return null;
+  const n = typeof raw === 'number' ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n > 1e14 ? Math.floor(n / 1e6) : Math.floor(n);
+}
+
+/**
+ * Sale stamp for Discover search → drop open. Without this, a title/cover
+ * peek derives “Sale open” until soft-fill lands the real window.
+ */
+export function catalogDropSaleSeed(row: CatalogDropMatchRow): {
+  startTimeMs: number | null;
+  endTimeMs: number | null;
+  status: 'upcoming' | 'live' | 'sold_out' | 'ended' | 'paused' | 'cancelled';
+  soldOut: boolean;
+  paused: boolean;
+  cancelled: boolean;
+} {
+  const startTimeMs = catalogDropTimeMs(row.startTime);
+  const endTimeMs = catalogDropTimeMs(row.endTime);
+  const paused = Boolean(row.paused);
+  const cancelled = Boolean(row.cancelled);
+  const totalSupply =
+    row.totalSupply != null && row.totalSupply > 0 ? row.totalSupply : 0;
+  const remaining =
+    row.remaining != null && row.remaining >= 0 ? row.remaining : null;
+  const soldOut = totalSupply > 0 && remaining === 0;
+  const now = Date.now();
+  let status: 'upcoming' | 'live' | 'sold_out' | 'ended' | 'paused' | 'cancelled' =
+    'live';
+  if (cancelled) status = 'cancelled';
+  else if (soldOut) status = 'sold_out';
+  else if (paused) status = 'paused';
+  else if (startTimeMs != null && startTimeMs > now) status = 'upcoming';
+  else if (endTimeMs != null && endTimeMs <= now) status = 'ended';
+  else status = 'live';
+  return {
+    startTimeMs,
+    endTimeMs,
+    status,
+    soldOut,
+    paused,
+    cancelled,
+  };
 }
 
 /** The essay index is not tracked yet — keep the post-body scan until it is. */

@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dismissNextDevOverlay, gotoApp } from './helpers';
-import { setE2eGraphMarket } from './helpers/e2e-graph';
 import { expectMarketChrome } from './helpers/market';
 import { E2E_MARKET_CREATOR } from '../src/lib/e2e-graph-stubs';
 
@@ -150,7 +149,6 @@ test.describe('catalog thumb variants (market rows)', () => {
   test('listing thumbs pick the 128 rung and never the original', async ({
     page,
   }) => {
-    await setE2eGraphMarket(page, 'live-first');
     await stubCatalogThumbBrowse(page);
     const hits = await stubCdn(page);
     await gotoApp(page, '/market');
@@ -161,6 +159,9 @@ test.describe('catalog thumb variants (market rows)', () => {
       name: 'Search Market listings',
     });
     await search.fill('e2e-catalog-thumb');
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('q'))
+      .toBe('e2e-catalog-thumb');
 
     const results = page.locator('#market-listing-results');
     const liveRows = results.locator(

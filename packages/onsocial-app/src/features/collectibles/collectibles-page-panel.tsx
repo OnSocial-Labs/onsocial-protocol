@@ -66,7 +66,10 @@ import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
 import { usePlaceScroll } from '@/hooks/use-place-scroll';
-import { useSearchDraft } from '@/hooks/use-search-draft';
+import {
+  SEARCH_DRAFT_DEBOUNCE_MS,
+  useSearchDraft,
+} from '@/hooks/use-search-draft';
 import {
   CATALOG_PLACE_MEMORY_TTL_MS,
   mergeCatalogHead,
@@ -222,7 +225,10 @@ export function CollectiblesPagePanel({
     onFocus: onSearchFocus,
     onBlur: onSearchBlur,
     replace: replaceSearch,
-  } = useSearchDraft(seedQuery.q, { adoptExternal: false });
+  } = useSearchDraft(seedQuery.q, {
+    debounceMs: SEARCH_DRAFT_DEBOUNCE_MS,
+    adoptExternal: false,
+  });
   const mediumFilter = pageQuery.kind;
   const facetMedium = normalizeDropFacetMedium(mediumFilter);
   const selectedFacets = pageQuery.facets;
@@ -230,8 +236,16 @@ export function CollectiblesPagePanel({
   const creatorFilter = pageQuery.creator;
   const seriesFilter = pageQuery.series;
   const librarySort = pageQuery.sort;
+  // Chrome can follow draft; full-vault fetch waits for settled `q`.
   const urlDiscoveryActive =
     searchQuery.trim().length > 0 ||
+    mediumFilter !== 'all' ||
+    selectedFacets.length > 0 ||
+    Boolean(audioFormatFilter) ||
+    Boolean(creatorFilter) ||
+    Boolean(seriesFilter);
+  const discoveryFetchActive =
+    settledSearch.trim().length > 0 ||
     mediumFilter !== 'all' ||
     selectedFacets.length > 0 ||
     Boolean(audioFormatFilter) ||
@@ -438,7 +452,7 @@ export function CollectiblesPagePanel({
       !current.failed &&
       current.items.length > 0;
     // Client-side filter is enough once this owner's vault is fully in memory.
-    if (sameKeyReady && (!urlDiscoveryActive || !current.hasMore)) {
+    if (sameKeyReady && (!discoveryFetchActive || !current.hasMore)) {
       return;
     }
     if (current.items.length === 0 && !current.failed) {
@@ -447,7 +461,7 @@ export function CollectiblesPagePanel({
         const restored = { ...place, loadKey, failed: false as const };
         holdingsRef.current = restored;
         setHoldings(restored);
-        if (!urlDiscoveryActive || !restored.hasMore) return;
+        if (!discoveryFetchActive || !restored.hasMore) return;
       }
     }
 
@@ -480,7 +494,7 @@ export function CollectiblesPagePanel({
       );
       setHoldings((prev) => {
         const keepTail =
-          !urlDiscoveryActive &&
+          !discoveryFetchActive &&
           prev.loadKey?.startsWith(`${ownerAccountId}:`) &&
           prev.items.length > items.length;
         const next = keepTail
@@ -546,12 +560,12 @@ export function CollectiblesPagePanel({
             data.holdings.hasMore,
             faces
           );
-          if (!urlDiscoveryActive || !data.holdings.hasMore) return;
+          if (!discoveryFetchActive || !data.holdings.hasMore) return;
         }
       }
 
       try {
-        const page = urlDiscoveryActive
+        const page = discoveryFetchActive
           ? await fetchOwnedScarcesAll(ownerAccountId, {
               maxTokens: VAULT_OWNED_MAX_TOKENS,
               bypassCache: true,
@@ -568,7 +582,13 @@ export function CollectiblesPagePanel({
           prev.items.length > 0 &&
           prev.loadKey?.startsWith(`${ownerAccountId}:`)
         ) {
-          setLiveListError('Couldn’t refresh collectibles.');
+          setLiveListError(
+            typeof navigator !== 'undefined' && navigator.onLine === false
+              ? emptyCopy.youreOffline
+              : discoveryFetchActive && settledSearch.trim()
+                ? emptyCopy.couldntSearch
+                : 'Couldn’t refresh collectibles.'
+          );
           return;
         }
         setLiveListError(null);
@@ -583,7 +603,14 @@ export function CollectiblesPagePanel({
     return () => {
       cancelled = true;
     };
-  }, [ownerAccountId, loadKey, urlDiscoveryActive, seedPromise, retryKey]);
+  }, [
+    discoveryFetchActive,
+    ownerAccountId,
+    loadKey,
+    seedPromise,
+    retryKey,
+    settledSearch,
+  ]);
 
   useEffect(() => {
     if (!isSelf) {
@@ -719,7 +746,17 @@ export function CollectiblesPagePanel({
       byKind = byKind.filter((item) => holdingsMatchSeries(item, seriesFilter));
     }
     if (!trimmedSearch) return byKind;
-    return byKind.filter((item) => holdingsMatchQuery(item, trimmedSearch));
+    return byKind.filter((item) => {
+      const creatorId = item.creatorId?.trim();
+      return holdingsMatchQuery(item, trimmedSearch, {
+        creatorDisplayName: creatorId
+          ? collectionCreatorNameLine(
+              creatorId,
+              creatorFaces.get(creatorId)?.displayName
+            )
+          : null,
+      });
+    });
   }, [
     vaultItems,
     mediumFilter,
@@ -729,6 +766,7 @@ export function CollectiblesPagePanel({
     creatorFilter,
     seriesFilter,
     trimmedSearch,
+    creatorFaces,
   ]);
 
   const creatorIdsKey = useMemo(() => {
@@ -878,13 +916,15 @@ export function CollectiblesPagePanel({
     !showConnectPrompt &&
     !emptyVault &&
     (hasVaultItems || Boolean(pageAccountId) || urlDiscoveryActive);
+  const searching = trimmedSearch.length > 0;
+  // Settled miss, or soft-hold while draft still misses after a published `q`.
   const emptySearch =
     vaultItems.length > 0 &&
-    trimmedSearch.length > 0 &&
-    settledSearch === trimmedSearch &&
+    searching &&
     filtered.length === 0 &&
     !holdings.hasMore &&
-    !loadingMore;
+    !loadingMore &&
+    (settledSearch === trimmedSearch || settledSearch.length > 0);
   const emptyFilter =
     vaultItems.length > 0 &&
     !trimmedSearch &&
@@ -892,6 +932,26 @@ export function CollectiblesPagePanel({
     filtered.length === 0 &&
     !holdings.hasMore &&
     !loadingMore;
+  const clearSearch = useCallback(() => {
+    setSearchDraft('');
+  }, [setSearchDraft]);
+  const vaultErrorMessage =
+    typeof navigator !== 'undefined' && navigator.onLine === false
+      ? emptyCopy.youreOffline
+      : searching || settledSearch.trim()
+        ? emptyCopy.couldntSearch
+        : isSelf
+          ? 'Couldn’t load your collectibles.'
+          : 'Couldn’t load collectibles.';
+  const vaultRefreshErrorMessage =
+    liveListError ??
+    (typeof navigator !== 'undefined' && navigator.onLine === false
+      ? emptyCopy.youreOffline
+      : searching || settledSearch.trim()
+        ? emptyCopy.couldntSearch
+        : isSelf
+          ? 'Couldn’t refresh your collectibles.'
+          : 'Couldn’t refresh collectibles.');
   const showOfflineOnly =
     usingOfflineLibrary &&
     (!viewerAccountId || status === 'error' || status === 'idle');
@@ -962,12 +1022,7 @@ export function CollectiblesPagePanel({
         <>
           {ownerAccountId && !usingOfflineLibrary && showRefreshOverlay ? (
             <OsChromeListAlert
-              message={
-                liveListError ??
-                (isSelf
-                  ? 'Couldn’t refresh your collectibles.'
-                  : 'Couldn’t refresh collectibles.')
-              }
+              message={vaultRefreshErrorMessage}
               onRetry={() => {
                 if (liveListError === 'Couldn’t load more.') {
                   loadMore();
@@ -1051,11 +1106,7 @@ export function CollectiblesPagePanel({
 
           {ownerAccountId && !usingOfflineLibrary && showStateError ? (
             <ListLoadError
-              message={
-                isSelf
-                  ? 'Couldn’t load your collectibles.'
-                  : 'Couldn’t load collectibles.'
-              }
+              message={vaultErrorMessage}
               onRetry={() => setRetryKey((n) => n + 1)}
             />
           ) : null}
@@ -1093,7 +1144,14 @@ export function CollectiblesPagePanel({
           ) : null}
 
           {emptySearch ? (
-            <CatalogStatusLine>{emptyCopy.noMatches}</CatalogStatusLine>
+            <>
+              <CatalogStatusLine>{emptyCopy.noMatches}</CatalogStatusLine>
+              <div className="standing-panel-empty-actions">
+                <OsEmptyAction onClick={clearSearch}>
+                  Clear search
+                </OsEmptyAction>
+              </div>
+            </>
           ) : null}
 
           {emptyFilter ? (

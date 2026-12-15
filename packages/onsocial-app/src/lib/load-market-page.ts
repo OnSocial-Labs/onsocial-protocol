@@ -51,6 +51,8 @@ export type MarketPageQuery = {
   facets: string[];
   audioFormat: MarketAudioFormatFilter;
   sort: MarketSortParam;
+  /** Catalog search — durable `q` (same seat as Drops / Collectibles). */
+  q: string;
 };
 
 export const EMPTY_MARKET_PAGE_QUERY: MarketPageQuery = {
@@ -60,6 +62,7 @@ export const EMPTY_MARKET_PAGE_QUERY: MarketPageQuery = {
   facets: [],
   audioFormat: null,
   sort: 'newest',
+  q: '',
 };
 
 export function parseMarketPageQuery(params: {
@@ -69,6 +72,7 @@ export function parseMarketPageQuery(params: {
   facets?: string | null;
   audioFormat?: string | null;
   sort?: string | null;
+  q?: string | null;
 }): MarketPageQuery {
   const kind = parseMarketMediumFilter(params.kind);
   const facetMedium = normalizeDropFacetMedium(kind);
@@ -83,6 +87,7 @@ export function parseMarketPageQuery(params: {
     audioFormat:
       facetMedium === 'audio' ? parseAudioFormat(params.audioFormat) : null,
     sort: parseMarketSortParam(params.sort),
+    q: params.q?.trim() ?? '',
   };
 }
 
@@ -99,6 +104,7 @@ export function parseMarketPageQueryFromSearch(
     facets: sp.get(MARKET_FACETS_PARAM),
     audioFormat: sp.get(MARKET_AUDIO_FORMAT_PARAM),
     sort: sp.get(MARKET_SORT_PARAM),
+    q: sp.get('q'),
   });
 }
 
@@ -142,6 +148,8 @@ export function marketQueryPath(query: MarketPageQuery): string {
     params.set(MARKET_AUDIO_FORMAT_PARAM, query.audioFormat);
   }
   if (query.sort !== 'newest') params.set(MARKET_SORT_PARAM, query.sort);
+  const q = query.q.trim();
+  if (q) params.set('q', q);
   const qs = params.toString();
   return qs ? `${APP_MARKET_PATH}?${qs}` : APP_MARKET_PATH;
 }
@@ -166,6 +174,7 @@ export function marketSeedParamsKey(query: MarketPageQuery): string {
   return marketBrowseParamsKey({
     listingFilter: listingFilterFromSort(query.sort),
     sort: query.sort,
+    search: query.q,
     creator: query.creator,
     app: query.app,
     kind: query.kind,
@@ -195,6 +204,7 @@ export async function loadMarketPageData(
         ...(query.kind !== 'all' ? { mediumKind: query.kind } : {}),
         ...(query.facets.length ? { facets: query.facets } : {}),
         ...(query.audioFormat ? { audioFormat: query.audioFormat } : {}),
+        ...(query.q ? { search: query.q } : {}),
         excludePrimaryThoughts: query.kind === 'all',
         client,
       }),

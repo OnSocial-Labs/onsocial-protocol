@@ -792,7 +792,7 @@ export function collectionStatusLabel(status: CollectionStatus): string {
     case 'upcoming':
       return 'Opens soon';
     case 'live':
-      return 'On sale';
+      return 'Sale open';
     case 'sold_out':
       return 'Sold out';
     case 'ended':

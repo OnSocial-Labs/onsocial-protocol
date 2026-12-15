@@ -39,4 +39,34 @@ describe('drops loading contract', () => {
     expect(panelSource).toContain('MarketListSkeleton');
     expect(panelSource).toContain('variant="drops"');
   });
+
+  it('keeps search on the URL and shows looking / no-match seats', () => {
+    const panelSource = readFileSync(
+      join(dropsSrc, 'drops-page-panel.tsx'),
+      'utf8'
+    );
+
+    expect(panelSource).toContain('SEARCH_DRAFT_DEBOUNCE_MS');
+    expect(panelSource).toContain('dropsQueryPath');
+    expect(panelSource).toContain('emptyCopy.lookingForMatches');
+    expect(panelSource).toContain('emptyCopy.noMatches');
+    expect(panelSource).toContain('Clear search');
+    expect(panelSource).not.toContain('dropsItemMatchesQuery');
+    expect(panelSource).toContain('emptyCopy.youreOffline');
+    expect(panelSource).toContain('emptyCopy.couldntSearch');
+  });
+
+  it('keeps painted rows while search refines — no skeleton dance', () => {
+    const panelSource = readFileSync(
+      join(dropsSrc, 'drops-page-panel.tsx'),
+      'utf8'
+    );
+
+    expect(panelSource).toContain('keepPainted');
+    expect(panelSource).toContain('softSearchMiss');
+    expect(panelSource).toContain('leaveLens === nextLens');
+    expect(panelSource).toContain('showCatalogEmpty');
+    expect(panelSource).toContain('searchSettled &&');
+    expect(panelSource).toContain('(loading || refreshing)');
+  });
 });

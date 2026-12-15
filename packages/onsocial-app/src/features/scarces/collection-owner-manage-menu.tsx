@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box3dIcon,
   CancelIcon,
-  DotsVerticalIcon,
   InformationCircleIcon,
   OsHugSheet,
   PauseFillIcon,
   PlayFillIcon,
+  SettingsIcon,
   TimeIcon,
   TrashIcon,
   UsersIcon,
@@ -50,7 +50,6 @@ import {
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import { DROP_CANCEL_SHEET_COPY } from '@/lib/drop-cancel-confirm-copy';
 import { dropDeleteConfirmCopy } from '@/lib/drop-delete-confirm-copy';
-import { OsRowAction } from '@/lib/os-row-action';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
   txToastConfirming,
@@ -69,7 +68,7 @@ const SCARCES_CONTRACT =
 type ManagePanel = 'menu' | 'delete' | 'withdraw';
 
 /**
- * Drop page manage — owner OsRowAction Manage; visitors keep ⋮ for Drop facts.
+ * Drop page manage — owner gear → drawer; visitor info → Drop facts directly.
  * Owner setup (allowlist, door staff, lifecycle) shares the same drawer.
  */
 export function CollectionOwnerManageMenu({
@@ -112,7 +111,7 @@ export function CollectionOwnerManageMenu({
     maxPerWallet?: number | null;
     hasList?: boolean;
   } | null;
-  /** Owner tools + Manage label. Visitors still get the ⋮ when facts is set. */
+  /** Owner tools + gear. Visitors get info → Drop facts when facts is set. */
   owner?: boolean;
   onOpenFacts?: () => void;
   zIndex?: number;
@@ -610,31 +609,40 @@ export function CollectionOwnerManageMenu({
         ? `Withdraw unclaimed from ${dropTitle}?`
         : dropTitle;
 
-  return (
-    <div
-      className={`drops-discovery-row-menu collection-product-manage${
-        manageTrigger === 'more' ? ' post-card-menu' : ''
-      }${open ? ' is-open' : ''}`}
-    >
-      {manageTrigger === 'manage' ? (
-        <OsRowAction
-          aria-label={`Manage ${dropTitle}`}
-          onClick={() => setOpen(true)}
-        >
-          Manage
-        </OsRowAction>
-      ) : (
+  // Title-trail seat is post-card-menu (--os-menu-hit-size), not OsIconAction
+  // (nav 2.35rem) — header chrome here shifts the title row.
+  if (manageTrigger === 'facts') {
+    if (!onOpenFacts) return null;
+    return (
+      <div className="drops-discovery-row-menu collection-product-manage post-card-menu">
         <button
           type="button"
-          className={`post-card-menu-trigger${open ? ' is-open' : ''}`}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-label={`More for ${dropTitle}`}
-          onClick={() => setOpen(true)}
+          className="post-card-menu-trigger"
+          aria-label={`Drop facts for ${dropTitle}`}
+          onClick={() => onOpenFacts()}
         >
-          <DotsVerticalIcon className="post-card-menu-icon" aria-hidden />
+          <InformationCircleIcon className="post-card-menu-icon" aria-hidden />
         </button>
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`drops-discovery-row-menu collection-product-manage post-card-menu${
+        open ? ' is-open' : ''
+      }`}
+    >
+      <button
+        type="button"
+        className={`post-card-menu-trigger${open ? ' is-open' : ''}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Manage ${dropTitle}`}
+        onClick={() => setOpen(true)}
+      >
+        <SettingsIcon className="post-card-menu-icon" aria-hidden />
+      </button>
       <ActionDrawer
         open={open}
         onClose={

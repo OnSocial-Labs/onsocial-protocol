@@ -25,7 +25,6 @@ import {
   loadDiscoverFaceTitles,
   withDiscoverFaceLines,
 } from '@/lib/discover-face-line';
-import { fetchOfferCounts } from '@/lib/profile-offers';
 import type { ProfileListAccount } from '@/lib/profile-list-account';
 
 export function DiscoverRecommendedPeek({
@@ -116,42 +115,26 @@ export function DiscoverRecommendedPeek({
     rowsForViewer,
   ]);
   const directoryLine = face === 'offers' || face === 'hiring' ? face : null;
-  const offerAccountKey =
-    directoryLine == null
-      ? ''
-      : visible
-          .filter((account) => account.offerCount == null)
-          .map((account) => account.accountId)
-          .slice(0, 40)
-          .join(',');
-  const [offerCounts, setOfferCounts] = useState<Record<string, number>>({});
-  useEffect(() => {
-    const ids = offerAccountKey ? offerAccountKey.split(',') : [];
-    if (ids.length === 0) return;
-    const controller = new AbortController();
-    void fetchOfferCounts(ids, controller.signal)
-      .then((counts) => {
-        if (!controller.signal.aborted) setOfferCounts(counts);
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [offerAccountKey]);
-  const counted = useMemo(() => {
-    if (!directoryLine) return visible;
-    return visible.map((account) => {
-      if (account.offerCount != null) return account;
-      const offerCount = offerCounts[account.accountId];
-      return offerCount ? { ...account, offerCount } : account;
-    });
-  }, [directoryLine, offerCounts, visible]);
+  /*
+   * Offers/Hiring filter already requires offerCount / openJobsCount from
+   * hydrate — a post-filter count soft-fetch never sees null rows.
+   */
   const listed = useMemo(() => {
-    if (!directoryLine) return counted;
+    if (!directoryLine) return visible;
     const titles = faceTitles?.face === directoryLine ? faceTitles.titles : {};
-    return withDiscoverFaceLines(counted, titles, directoryLine);
-  }, [counted, directoryLine, faceTitles]);
+    return withDiscoverFaceLines(visible, titles, directoryLine);
+  }, [directoryLine, faceTitles, visible]);
+  const directoryTitlesReady =
+    !directoryLine ||
+    visible.length === 0 ||
+    (faceTitles != null && faceTitles.face === directoryLine);
 
   useEffect(() => {
-    if (!directoryLine || visible.length === 0) return;
+    if (!directoryLine || visible.length === 0) {
+      setFaceTitles(null);
+      return;
+    }
+    setFaceTitles(null);
     let cancelled = false;
     const client = createReadOnlyOnSocialClient();
     void loadDiscoverFaceTitles(
@@ -162,21 +145,36 @@ export function DiscoverRecommendedPeek({
       .then((titles) => {
         if (!cancelled) setFaceTitles({ face: directoryLine, titles });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setFaceTitles({ face: directoryLine, titles: {} });
+      });
     return () => {
       cancelled = true;
     };
   }, [directoryLine, visible]);
 
   useEffect(() => {
+    if (!directoryTitlesReady) {
+      onShownIdsChange?.([]);
+      return () => {
+        onShownIdsChange?.([]);
+      };
+    }
     onShownIdsChange?.(listed.map((row) => row.accountId));
     return () => {
       onShownIdsChange?.([]);
     };
-  }, [listed, onShownIdsChange]);
+  }, [directoryTitlesReady, listed, onShownIdsChange]);
 
   // Pending / empty — never reserve flow (chrome spacing contract).
-  if (!enabled || rowsForViewer == null || listed.length === 0) return null;
+  if (
+    !enabled ||
+    rowsForViewer == null ||
+    listed.length === 0 ||
+    !directoryTitlesReady
+  ) {
+    return null;
+  }
   return (
     <section
       className="discover-trending-section discover-recommended-peek"

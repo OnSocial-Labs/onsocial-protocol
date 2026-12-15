@@ -34,6 +34,7 @@ export default async function DropsPage({ searchParams }: DropsPageProps) {
     sort: firstParam(resolved[DROPS_SORT_PARAM]),
     kind: firstParam(resolved[MARKET_KIND_PARAM]),
     audioFormat: firstParam(resolved[MARKET_AUDIO_FORMAT_PARAM]),
+    q: firstParam(resolved.q),
   });
   // Do not await the catalog here — that remounts the shell via loading.tsx
   // on every sort / medium replace. The panel consumes the promise in the list slot.
@@ -46,7 +47,6 @@ export default async function DropsPage({ searchParams }: DropsPageProps) {
       seedQuery={query}
       seedPromise={seedPromise}
       initialNowMs={initialNowMs}
-      initialSearch={firstParam(resolved.q)}
     />
   );
 }

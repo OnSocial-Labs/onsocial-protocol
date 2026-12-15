@@ -12,6 +12,7 @@ import {
 } from '@onsocial/ui';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
 import { profileBioPlainPreview } from '@/lib/profile-bio-rich';
+import { PortfolioHiringListSkeleton } from '@/components/portfolio/portfolio-hiring-list-skeleton';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 function JobDetailSheet({
@@ -88,12 +89,14 @@ export function PortfolioHiringSheet({
   onClose,
   orgName,
   jobs,
+  bodyLoading = false,
   zIndex = SHEET_Z.list,
 }: {
   open: boolean;
   onClose: () => void;
   orgName: string;
   jobs: JobSearchRow[];
+  bodyLoading?: boolean;
   zIndex?: number;
 }) {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -121,7 +124,9 @@ export function PortfolioHiringSheet({
         backdropLabel="Close hiring"
         zIndex={zIndex}
       >
-        {jobs.length === 0 ? (
+        {bodyLoading ? (
+          <PortfolioHiringListSkeleton rows={2} />
+        ) : jobs.length === 0 ? (
           <p className="app-storage-meta">No open roles right now.</p>
         ) : (
           <ul className="portfolio-hiring-list">

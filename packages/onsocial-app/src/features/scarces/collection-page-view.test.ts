@@ -24,6 +24,7 @@ import {
   collectionShowInlineTracks,
   collectionUseFirst,
   collectionViewNeedsCatalogSoftFill,
+  collectionSaleStatusPaintReady,
   collectionFaceTitle,
   collectionMediumBodyPending,
   collectionMintStickyFromSeed,
@@ -424,7 +425,39 @@ describe('collection page view', () => {
     expect(view?.description).toBe('A line from the list.');
     expect(view?.playables).toEqual([]);
     expect(collectionViewNeedsCatalogSoftFill(view)).toBe(true);
+    expect(collectionSaleStatusPaintReady(view)).toBe(false);
     expect(seedCollectionViewFromPeek({ collectionId: '  ' })).toBeNull();
+  });
+
+  it('stamps list sale status on peeks so header does not flash Sale open', () => {
+    const upcoming = seedCollectionViewFromPeek({
+      collectionId: 'soon',
+      title: 'Soon',
+      status: 'upcoming',
+      startTimeMs: Date.now() + 60_000,
+    });
+    expect(collectionSaleStatusPaintReady(upcoming)).toBe(true);
+    expect(upcoming?.startTimeMs).toBeGreaterThan(Date.now());
+
+    const live = seedCollectionViewFromPeek({
+      collectionId: 'live-now',
+      title: 'Live',
+      status: 'live',
+    });
+    expect(collectionSaleStatusPaintReady(live)).toBe(true);
+    expect(live?.startTimeMs).toBeLessThanOrEqual(Date.now());
+
+    const storeLive = seedCollectionViewFromStoreDrop(
+      {
+        collectionId: 'shop-live',
+        title: 'Shop live',
+        remaining: 3,
+        totalSupply: 10,
+        status: 'live',
+      },
+      'alice.near'
+    );
+    expect(collectionSaleStatusPaintReady(storeLive)).toBe(true);
   });
 
   it('soft-fills peek placeholders and skips solid SSR shells', () => {

@@ -91,4 +91,15 @@ describe('marketBrowseParamsKey', () => {
       marketQueryPath(parseMarketPageQuery({ kind: 'ticket' }))
     ).toBe('/market?kind=ticket');
   });
+
+  it('keeps q on the path when kind changes', () => {
+    const query = parseMarketPageQuery({ kind: 'audio', q: ' night ' });
+    expect(query.q).toBe('night');
+    expect(marketSeedParamsKey(query)).toBe(
+      '0|all|newest|night|||audio||'
+    );
+    expect(marketQueryPath({ ...query, kind: 'ticket' })).toBe(
+      '/market?kind=ticket&q=night'
+    );
+  });
 });

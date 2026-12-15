@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { JobSearchRow, OfferRecord, ProfileKind } from '@onsocial/sdk';
 import { ProfileJobsEditor } from '@/components/profile/profile-jobs-editor';
 import { ProfileOffersEditor } from '@/components/profile/profile-offers-editor';
@@ -20,6 +20,8 @@ export function DiscoverDirectoryDrawers({
   hiringOpen,
   offers,
   jobs,
+  offersBodyLoading = false,
+  jobsBodyLoading = false,
   avatarUrl = null,
   onOffersOpenChange,
   onHiringOpenChange,
@@ -32,6 +34,8 @@ export function DiscoverDirectoryDrawers({
   hiringOpen: boolean;
   offers: OfferRecord[];
   jobs: JobSearchRow[];
+  offersBodyLoading?: boolean;
+  jobsBodyLoading?: boolean;
   avatarUrl?: string | null;
   onOffersOpenChange: (open: boolean) => void;
   onHiringOpenChange: (open: boolean) => void;
@@ -40,8 +44,12 @@ export function DiscoverDirectoryDrawers({
   const [offersPreview, setOffersPreview] = useState(false);
   const [hiringPreview, setHiringPreview] = useState(false);
 
-  if (!offersOpen && offersPreview) setOffersPreview(false);
-  if (!hiringOpen && hiringPreview) setHiringPreview(false);
+  useEffect(() => {
+    if (!offersOpen) setOffersPreview(false);
+  }, [offersOpen]);
+  useEffect(() => {
+    if (!hiringOpen) setHiringPreview(false);
+  }, [hiringOpen]);
 
   return (
     <>
@@ -54,13 +62,16 @@ export function DiscoverDirectoryDrawers({
             open={offersOpen}
             onOpenChange={onOffersOpenChange}
             onPreviewVisitors={
-              offers.length > 0 ? () => setOffersPreview(true) : undefined
+              offersBodyLoading || offers.length > 0
+                ? () => setOffersPreview(true)
+                : undefined
             }
           />
           <PortfolioOffersSheet
             open={offersPreview}
             onClose={() => setOffersPreview(false)}
             offers={offers}
+            bodyLoading={offersBodyLoading}
             profileName={profileName}
             pageAccountId={accountId}
             avatarUrl={avatarUrl}
@@ -72,7 +83,9 @@ export function DiscoverDirectoryDrawers({
             open={hiringOpen}
             onOpenChange={onHiringOpenChange}
             onPreviewVisitors={
-              jobs.length > 0 ? () => setHiringPreview(true) : undefined
+              jobsBodyLoading || jobs.length > 0
+                ? () => setHiringPreview(true)
+                : undefined
             }
           />
           <PortfolioHiringSheet
@@ -80,6 +93,7 @@ export function DiscoverDirectoryDrawers({
             onClose={() => setHiringPreview(false)}
             orgName={profileName}
             jobs={jobs}
+            bodyLoading={jobsBodyLoading}
             zIndex={SHEET_Z.overlayNested}
           />
         </>
@@ -89,6 +103,7 @@ export function DiscoverDirectoryDrawers({
             open={offersOpen}
             onClose={() => onOffersOpenChange(false)}
             offers={offers}
+            bodyLoading={offersBodyLoading}
             profileName={profileName}
             pageAccountId={accountId}
             avatarUrl={avatarUrl}
@@ -98,6 +113,7 @@ export function DiscoverDirectoryDrawers({
             onClose={() => onHiringOpenChange(false)}
             orgName={profileName}
             jobs={jobs}
+            bodyLoading={jobsBodyLoading}
           />
         </>
       )}

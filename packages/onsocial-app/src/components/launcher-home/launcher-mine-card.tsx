@@ -10,8 +10,10 @@ import {
 import type { CommunityMarkVariant } from '@/components/community-cards/community-discover-row';
 import { communityMonogram } from '@/components/community-cards/community-monogram';
 
-/** Rail cards span 9.25rem–42% of the ~553px launcher column. */
-const MINE_BANNER_SIZES = '(max-width: 640px) 42vw, 232px';
+/**
+ * Matches capped mine track (`--os-launcher-mine-col-cap` ≈ 10.5rem).
+ */
+const MINE_BANNER_SIZES = '(max-width: 640px) 42vw, 168px';
 
 export function LauncherMineRail({ children }: { children: ReactNode }) {
   return <ul className="launcher-mine-rail os-scrollbar-none">{children}</ul>;
@@ -32,7 +34,9 @@ export function LauncherMineRailSkeleton({ count = 4 }: { count?: number }) {
             <span className="launcher-mine-rule" aria-hidden />
             <span className="launcher-mine-foot">
               <span className="launcher-mine-mark standing-row-shimmer" />
-              <span className="standing-row-shimmer standing-row-shimmer-line launcher-mine-title-shimmer" />
+              <span className="launcher-mine-foot-copy launcher-mine-foot-copy--title-only">
+                <span className="standing-row-shimmer standing-row-shimmer-line launcher-mine-title-shimmer" />
+              </span>
             </span>
           </div>
         </li>
@@ -43,6 +47,7 @@ export function LauncherMineRailSkeleton({ count = 4 }: { count?: number }) {
 
 /**
  * Mine home place card — banner plane, hairline, footer mark + title.
+ * Foot height is shared; subtitle only paints when real (no blank @id seat).
  * No members / description (those live on Discover).
  * Unset mark uses a letter monogram; unset banner keeps a seeded wash only.
  */
@@ -55,6 +60,7 @@ export function LauncherMineCard({
   markUrl,
   markVariant = 'crest',
   ariaLabel,
+  onIntent,
 }: {
   href: string;
   /** Stable id for seeded banner wash when no image. */
@@ -66,11 +72,14 @@ export function LauncherMineCard({
   markUrl?: string | null;
   markVariant?: CommunityMarkVariant;
   ariaLabel?: string;
+  /** Hover / keyboard focus — seed destination chrome before navigation. */
+  onIntent?: () => void;
 }) {
   const cover = bannerUrl ?? null;
   const mono = communityMonogram(title);
   const bannerSrcSet = ipfsImgSrcSet(cover, [384, 1080]);
   const markSrc = markUrl ? (ipfsImgVariantUrl(markUrl, 128) ?? markUrl) : null;
+  const meta = subtitle?.trim() || '';
 
   return (
     <li>
@@ -79,6 +88,8 @@ export function LauncherMineCard({
         className="launcher-mine-card"
         scroll={false}
         aria-label={ariaLabel ?? title}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
       >
         <span className="launcher-mine-banner" aria-hidden>
           <span
@@ -111,10 +122,16 @@ export function LauncherMineCard({
               <span className="community-mark-mono">{mono}</span>
             )}
           </span>
-          <span className="launcher-mine-foot-copy">
+          <span
+            className={
+              meta
+                ? 'launcher-mine-foot-copy'
+                : 'launcher-mine-foot-copy launcher-mine-foot-copy--title-only'
+            }
+          >
             <span className="launcher-mine-card-title">{title}</span>
-            {subtitle ? (
-              <span className="launcher-mine-card-meta">{subtitle}</span>
+            {meta ? (
+              <span className="launcher-mine-card-meta">{meta}</span>
             ) : null}
           </span>
         </span>

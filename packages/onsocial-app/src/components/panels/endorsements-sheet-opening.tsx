@@ -10,6 +10,8 @@ import {
   getBrowserPathServerSnapshot,
   subscribeBrowserPath,
 } from '@/lib/browser-path';
+import { parseEndorsementsMode } from '@/lib/load-endorsements-page';
+import type { EndorsementsMode } from '@/lib/endorsements-panel-data';
 import { accountIdFromPath, panelLabel } from '@/lib/overlay-routes';
 
 /** Settled seat class while the list is still a skeleton (loading + Suspense). */
@@ -18,6 +20,15 @@ export function EndorsementsPanelSeat() {
     <div className="endorsements-panel">
       <EndorsementListSkeleton />
     </div>
+  );
+}
+
+function endorsementsModeFromBrowser(): EndorsementsMode {
+  if (typeof window === 'undefined') return 'received';
+  return (
+    parseEndorsementsMode(
+      new URLSearchParams(window.location.search).get('mode')
+    ) ?? 'received'
   );
 }
 
@@ -42,7 +53,9 @@ export function EndorsementsSheetOpening({
   const pathname = browserPath || routerPath;
   const accountId = accountIdFromPath(pathname) || accountIdProp;
   const [live, setLive] = useState(false);
+  const [initialMode, setInitialMode] = useState<EndorsementsMode>('received');
   useEffect(() => {
+    setInitialMode(endorsementsModeFromBrowser());
     const frame = requestAnimationFrame(() => setLive(true));
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -56,7 +69,7 @@ export function EndorsementsSheetOpening({
   return (
     <EndorsementsOverlayFrame ariaTitle={title} title={title}>
       {live ? (
-        <EndorsementsPanel accountId={accountId} />
+        <EndorsementsPanel accountId={accountId} initialMode={initialMode} />
       ) : (
         <EndorsementsPanelSeat />
       )}

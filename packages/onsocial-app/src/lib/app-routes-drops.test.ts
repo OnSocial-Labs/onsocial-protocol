@@ -108,14 +108,16 @@ describe('parseDropsPageQuery', () => {
       sort: 'upcoming',
       kind: 'audio',
       audioFormat: 'podcast',
+      q: ' forest ',
     });
     expect(query).toEqual({
       sort: 'upcoming',
       kind: 'audio',
       audioFormat: 'podcast',
+      q: 'forest',
     });
     expect(dropsQueryPath(query)).toBe(
-      '/drops?sort=upcoming&kind=audio&audioFormat=podcast'
+      '/drops?sort=upcoming&kind=audio&audioFormat=podcast&q=forest'
     );
   });
 
@@ -125,6 +127,17 @@ describe('parseDropsPageQuery', () => {
     expect(dropsQueryPath(EMPTY_DROPS_PAGE_QUERY)).toBe('/drops');
     expect(dropsQueryPath(parseDropsPageQuery({ sort: 'closing' }))).toBe(
       '/drops?sort=closing'
+    );
+  });
+
+  it('keeps q on the path when sort changes', () => {
+    const query = parseDropsPageQuery({
+      sort: 'upcoming',
+      q: 'night',
+    });
+    expect(dropsSeedParamsKey(query)).toBe('0|upcoming|all||night|');
+    expect(dropsQueryPath({ ...query, sort: 'new' })).toBe(
+      '/drops?sort=new&q=night'
     );
   });
 

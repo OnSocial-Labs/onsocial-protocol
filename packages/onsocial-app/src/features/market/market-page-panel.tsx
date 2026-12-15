@@ -11,7 +11,10 @@ import {
   useState,
 } from 'react';
 import { usePlaceScroll } from '@/hooks/use-place-scroll';
-import { useSearchDraft } from '@/hooks/use-search-draft';
+import {
+  SEARCH_DRAFT_DEBOUNCE_MS,
+  useSearchDraft,
+} from '@/hooks/use-search-draft';
 import {
   CATALOG_PLACE_MEMORY_TTL_MS,
   mergeCatalogHead,
@@ -178,15 +181,6 @@ import {
 } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
-function listingMatchesQuery(item: MarketListingItem, query: string): boolean {
-  if (!query) return true;
-  const haystack = [item.title, item.creatorId, item.tokenId, item.listingId]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-  return haystack.includes(query);
-}
-
 type LoadStatus = 'loading' | 'ready' | 'error';
 
 /** Initial Recent sales rows; expand shows the rest of the fetched window. */
@@ -196,8 +190,6 @@ const RECENT_SALES_PREVIEW = 8;
 const LISTINGS_PAGE_SIZE = 40;
 /** Creator shop drops. A full page means older drops still exist. */
 const CREATOR_DROPS_PAGE = 48;
-/** Debounce before a search keystroke becomes an indexer query. */
-const SEARCH_DEBOUNCE_MS = 300;
 /** Mute last rows only if the live check is still in flight — skip flicker on fast hits. */
 const CATALOG_REFRESH_MUTE_MS = 160;
 /** Same lifetime as the scroll line for this tab. */
@@ -486,13 +478,18 @@ function MarketPagePanelInner({
   const [listingSort, setListingSort] = useState<MarketListingSort>(
     () => urlSort
   );
+  const pushedSearchRef = useRef(seedQuery.q.trim());
   const {
     draft: listingQuery,
     setDraft: setListingDraft,
     committed: debouncedQuery,
     onFocus: onListingSearchFocus,
     onBlur: onListingSearchBlur,
-  } = useSearchDraft('', { debounceMs: SEARCH_DEBOUNCE_MS });
+    replace: replaceListingSearch,
+  } = useSearchDraft(seedQuery.q, {
+    debounceMs: SEARCH_DRAFT_DEBOUNCE_MS,
+    adoptExternal: false,
+  });
   const [salesExpanded, setSalesExpanded] = useState(false);
   // Prefetch drop place chunk so listing taps are not blank.
   useEffect(() => {
@@ -501,7 +498,18 @@ function MarketPagePanelInner({
   // Soft nav (shell leave → ?creator=) — flip shop mode with the URL before
   // RSC seed arrives so the cover sheet does not reveal browse Market.
   useLayoutEffect(() => {
-    setQuery(urlQuery);
+    const locationQ =
+      new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+    if (locationQ === urlQuery.q.trim() && locationQ !== pushedSearchRef.current) {
+      pushedSearchRef.current = locationQ;
+      replaceListingSearch(locationQ);
+    }
+    setQuery(() => {
+      if (urlQuery.q.trim() !== pushedSearchRef.current) {
+        return { ...urlQuery, q: pushedSearchRef.current };
+      }
+      return urlQuery;
+    });
     setListingSort((current) =>
       current === urlQuery.sort ? current : urlQuery.sort
     );
@@ -510,9 +518,23 @@ function MarketPagePanelInner({
     } else if (urlQuery.sort === 'ending') {
       setListingFilter('auctions');
     }
-  }, [urlKey, urlQuery]);
+  }, [urlKey, urlQuery, replaceListingSearch]);
   useEffect(() => {
-    setQuery(seedQuery);
+    const locationQ =
+      new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+    if (
+      locationQ === seedQuery.q.trim() &&
+      locationQ !== pushedSearchRef.current
+    ) {
+      pushedSearchRef.current = locationQ;
+      replaceListingSearch(locationQ);
+    }
+    setQuery(() => {
+      if (seedQuery.q.trim() !== pushedSearchRef.current) {
+        return { ...seedQuery, q: pushedSearchRef.current };
+      }
+      return seedQuery;
+    });
     setListingSort((current) =>
       current === seedQuery.sort ? current : seedQuery.sort
     );
@@ -521,7 +543,7 @@ function MarketPagePanelInner({
     } else if (seedQuery.sort === 'ending') {
       setListingFilter('auctions');
     }
-  }, [seedKey, seedQuery]);
+  }, [seedKey, seedQuery, replaceListingSearch]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [offerByToken, setOfferByToken] = useState<
@@ -564,13 +586,29 @@ function MarketPagePanelInner({
     []
   );
 
+  const queryRef = useRef(query);
+  useEffect(() => {
+    queryRef.current = query;
+  });
+
   const replaceQuery = useCallback(
     (next: MarketPageQuery) => {
+      pushedSearchRef.current = next.q.trim();
+      queryRef.current = next;
       setQuery(next);
       router.replace(marketQueryPath(next), { scroll: false });
     },
     [router]
   );
+
+  useEffect(() => {
+    const q = debouncedQuery;
+    if (queryRef.current.q === q) {
+      pushedSearchRef.current = q;
+      return;
+    }
+    replaceQuery({ ...queryRef.current, q });
+  }, [debouncedQuery, replaceQuery]);
 
   const replaceSortInUrl = useCallback(
     (nextSort: MarketListingSort) => {
@@ -912,7 +950,13 @@ function MarketPagePanelInner({
     const applyFail = () => {
       if (cancelled || gen !== listingsFetchGenRef.current) return;
       finishRefresh();
-      setListingsError('Couldn’t load listings.');
+      setListingsError(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? emptyCopy.youreOffline
+          : debouncedQuery.trim()
+            ? emptyCopy.couldntSearch
+            : "Couldn't load listings."
+      );
       if (cacheFresh && cached) return;
       setListingsState((current) => ({
         ...current,
@@ -940,7 +984,12 @@ function MarketPagePanelInner({
       }).then(applyPage, applyFail);
     };
 
-    const useSeed = Boolean(seedPromise) && listingsParamsKey === seedKey;
+    // Committed search always re-queries the browser indexer path — never SSR
+    // seed (e2e stubs miss custom Playwright rows once `q` is on the URL).
+    const useSeed =
+      Boolean(seedPromise) &&
+      listingsParamsKey === seedKey &&
+      !debouncedQuery.trim();
     if (useSeed && seedPromise) {
       void seedPromise.then(
         (data) => {
@@ -1505,11 +1554,8 @@ function MarketPagePanelInner({
       : shopListingFilter === 'fixed'
         ? browseListings.filter((item) => item.kind !== 'auction')
         : browseListings;
-  const filteredListings = searching
-    ? typedListings.filter((item) =>
-        listingMatchesQuery(item, normalizedListingQuery)
-      )
-    : typedListings;
+  // Server already filters by committed `q` — no draft-local filter (wrong flash).
+  const filteredListings = typedListings;
   // Medium / facets / audioFormat are server-filtered via activeListings.
   // Thought primaries are stripped client-side when medium is All (above).
   const discoveryFilteredListings = filteredListings;
@@ -1546,6 +1592,8 @@ function MarketPagePanelInner({
     anchorQuery: CATALOG_ANCHOR_QUERY,
     estimate: 112,
   });
+  // Hold last committed needle while typing — no draft-local drop flash.
+  const dropSearchNeedle = debouncedQuery.trim().toLowerCase();
   const shopDrops = !creatorFilter
     ? []
     : filterDropsNotListed(
@@ -1553,7 +1601,7 @@ function MarketPagePanelInner({
         listedCollectionIdSet(browseListings)
       ).filter(
         (drop) =>
-          marketCreatorDropMatchesQuery(drop, normalizedListingQuery) &&
+          marketCreatorDropMatchesQuery(drop, dropSearchNeedle) &&
           marketCreatorDropMatchesMedium(drop, mediumFilter)
       );
   const creatorShopShell = marketCreatorCatalogShell({
@@ -1957,19 +2005,42 @@ function MarketPagePanelInner({
     browseListings.length === 0 &&
     owned.length === 0 &&
     ownedState.loaded;
-  const searchSettled =
+  const searchDraftSettled =
+    !searching || listingQuery.trim() === debouncedQuery;
+  const searchFetchPending =
     searching &&
-    listingQuery.trim() === debouncedQuery &&
-    listingsReady &&
-    !catalogRefreshing &&
-    !loadingMore;
+    searchDraftSettled &&
+    (!listingsReady || catalogRefreshing || loadingMore);
+  const searchListEmpty =
+    discoveryFilteredListings.length === 0 && shopDrops.length === 0;
+  // Looking only after debounce while fetch is in flight on an empty seat.
+  const showLookingSearch =
+    searching &&
+    searchDraftSettled &&
+    searchFetchPending &&
+    searchListEmpty &&
+    !listingsFailed;
   const showEmptySearch =
     status === 'ready' &&
-    searchSettled &&
+    searching &&
+    searchListEmpty &&
     !listingsFailed &&
-    discoveryFilteredListings.length === 0 &&
-    shopDrops.length === 0 &&
-    !listingsState.hasMore;
+    !showLookingSearch &&
+    (searchDraftSettled
+      ? listingsReady &&
+        !catalogRefreshing &&
+        !loadingMore &&
+        !listingsState.hasMore
+      : true);
+  const clearSearch = useCallback(() => {
+    handleListingQueryChange('');
+  }, [handleListingQueryChange]);
+  const listingsLoadErrorMessage =
+    typeof navigator !== 'undefined' && navigator.onLine === false
+      ? emptyCopy.youreOffline
+      : searching
+        ? emptyCopy.couldntSearch
+        : "Couldn't load listings.";
   const showEmptyFilter =
     status === 'ready' &&
     listingsReady &&
@@ -2336,7 +2407,7 @@ function MarketPagePanelInner({
         ) : null}
         {listingsFailed ? (
           <ListLoadError
-            message="Couldn’t load listings."
+            message={listingsLoadErrorMessage}
             retryLabel="Retry"
             onRetry={() => setRetryKey((value) => value + 1)}
           />
@@ -2353,13 +2424,19 @@ function MarketPagePanelInner({
                 </CatalogStatusLine>
               ) : null}
 
-              {searching &&
-              !searchSettled &&
-              discoveryFilteredListings.length === 0 &&
-              shopDrops.length === 0 ? (
+              {showLookingSearch ? (
                 <CatalogStatusLine>
                   {emptyCopy.lookingForMatches}
                 </CatalogStatusLine>
+              ) : showEmptySearch ? (
+                <>
+                  <CatalogStatusLine>{emptyCopy.noMatches}</CatalogStatusLine>
+                  <div className="standing-panel-empty-actions">
+                    <OsEmptyAction onClick={clearSearch}>
+                      Clear search
+                    </OsEmptyAction>
+                  </div>
+                </>
               ) : null}
 
               {clientDiscoveryFilterActive &&
@@ -2723,15 +2800,19 @@ function MarketPagePanelInner({
                 </div>
               ) : null}
 
-              {searching &&
-              !searchSettled &&
-              discoveryFilteredListings.length === 0 &&
-              shopDrops.length === 0 ? (
+              {showLookingSearch ? (
                 <CatalogStatusLine>
                   {emptyCopy.lookingForMatches}
                 </CatalogStatusLine>
               ) : showEmptySearch ? (
-                <CatalogStatusLine>{emptyCopy.noMatches}</CatalogStatusLine>
+                <>
+                  <CatalogStatusLine>{emptyCopy.noMatches}</CatalogStatusLine>
+                  <div className="standing-panel-empty-actions">
+                    <OsEmptyAction onClick={clearSearch}>
+                      Clear search
+                    </OsEmptyAction>
+                  </div>
+                </>
               ) : null}
 
               {showEmptyFilter ? (

@@ -18,14 +18,12 @@ import {
 import { fetchAccountOffers, OFFERS_CHANGED_EVENT } from '@/lib/profile-offers';
 import { osRowActionClassName } from '@/lib/os-row-action';
 import { discoverDirectoryActionVisibility } from '@/features/discover/discover-directory-action-visibility';
-import type { DiscoverDirectoryDrawers } from '@/features/discover/discover-directory-drawers';
-
-type DrawersComponent = typeof DiscoverDirectoryDrawers;
+import { DiscoverDirectoryDrawers } from '@/features/discover/discover-directory-drawers';
 
 /**
  * See offers on the Offers face, See hiring on the Hiring face.
- * The other drawer stays on the profile. Omitted when that count is zero.
- * The row link still opens the profile.
+ * Open the drawer on press (no row dots). Prefetch warms cache; the sheet
+ * shows a list skeleton until rows arrive.
  */
 export function DiscoverDirectoryActions({
   account,
@@ -45,13 +43,14 @@ export function DiscoverDirectoryActions({
     Boolean(viewerId) &&
     accountIdsEqual(viewerId!, account.accountId);
   const alive = useRef(true);
-  const [Drawers, setDrawers] = useState<DrawersComponent | null>(null);
+  const offersFetchedRef = useRef(false);
+  const jobsFetchedRef = useRef(false);
   const [offers, setOffers] = useState<OfferRecord[]>([]);
   const [jobs, setJobs] = useState<JobSearchRow[]>([]);
   const [offersOpen, setOffersOpen] = useState(false);
   const [hiringOpen, setHiringOpen] = useState(false);
-  const [offersPending, setOffersPending] = useState(false);
-  const [hiringPending, setHiringPending] = useState(false);
+  const [offersBodyLoading, setOffersBodyLoading] = useState(false);
+  const [jobsBodyLoading, setJobsBodyLoading] = useState(false);
 
   useEffect(() => {
     alive.current = true;
@@ -59,6 +58,44 @@ export function DiscoverDirectoryActions({
       alive.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    offersFetchedRef.current = false;
+    jobsFetchedRef.current = false;
+    setOffers([]);
+    setJobs([]);
+  }, [account.accountId]);
+
+  useEffect(() => {
+    if (!visibility.offers) return;
+    const controller = new AbortController();
+    void fetchAccountOffers(account.accountId, controller.signal)
+      .then((next) => {
+        if (!controller.signal.aborted) {
+          setOffers(next);
+          offersFetchedRef.current = true;
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [account.accountId, visibility.offers]);
+
+  useEffect(() => {
+    if (!visibility.hiring) return;
+    const controller = new AbortController();
+    void fetchAccountJobs(account.accountId, {
+      includeClosed: isOwner,
+      signal: controller.signal,
+    })
+      .then((rows) => {
+        if (!controller.signal.aborted) {
+          setJobs(openJobsFrom(rows));
+          jobsFetchedRef.current = true;
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [account.accountId, isOwner, visibility.hiring]);
 
   useEffect(() => {
     const onOffers = (event: Event) => {
@@ -70,7 +107,10 @@ export function DiscoverDirectoryActions({
         return;
       }
       void fetchAccountOffers(account.accountId).then((next) => {
-        if (alive.current) setOffers(next);
+        if (alive.current) {
+          setOffers(next);
+          offersFetchedRef.current = true;
+        }
       });
     };
     const onJobs = (event: Event) => {
@@ -82,8 +122,11 @@ export function DiscoverDirectoryActions({
         return;
       }
       void fetchAccountJobs(account.accountId, { includeClosed: isOwner }).then(
-        (next) => {
-          if (alive.current) setJobs(openJobsFrom(next));
+        (rows) => {
+          if (alive.current) {
+            setJobs(openJobsFrom(rows));
+            jobsFetchedRef.current = true;
+          }
         }
       );
     };
@@ -95,49 +138,56 @@ export function DiscoverDirectoryActions({
     };
   }, [account.accountId, isOwner]);
 
+  const openOffers = () => {
+    if (offersOpen) return;
+    setOffersOpen(true);
+    if (offersFetchedRef.current) {
+      if (!isOwner && offers.length === 0) setOffersOpen(false);
+      return;
+    }
+    setOffersBodyLoading(true);
+    void fetchAccountOffers(account.accountId)
+      .then((next) => {
+        if (!alive.current) return;
+        setOffers(next);
+        offersFetchedRef.current = true;
+        if (!isOwner && next.length === 0) setOffersOpen(false);
+      })
+      .catch(() => {
+        if (!alive.current) return;
+        if (!isOwner) setOffersOpen(false);
+      })
+      .finally(() => {
+        if (alive.current) setOffersBodyLoading(false);
+      });
+  };
+
+  const openHiring = () => {
+    if (hiringOpen) return;
+    setHiringOpen(true);
+    if (jobsFetchedRef.current) {
+      if (!isOwner && jobs.length === 0) setHiringOpen(false);
+      return;
+    }
+    setJobsBodyLoading(true);
+    void fetchAccountJobs(account.accountId, { includeClosed: isOwner })
+      .then((rows) => {
+        const next = openJobsFrom(rows);
+        if (!alive.current) return;
+        setJobs(next);
+        jobsFetchedRef.current = true;
+        if (!isOwner && next.length === 0) setHiringOpen(false);
+      })
+      .catch(() => {
+        if (!alive.current) return;
+        if (!isOwner) setHiringOpen(false);
+      })
+      .finally(() => {
+        if (alive.current) setJobsBodyLoading(false);
+      });
+  };
+
   if (!visibility.offers && !visibility.hiring) return null;
-
-  const ensureDrawers = async () => {
-    if (Drawers) return Drawers;
-    const mod = await import('@/features/discover/discover-directory-drawers');
-    if (!alive.current) return null;
-    setDrawers(() => mod.DiscoverDirectoryDrawers);
-    return mod.DiscoverDirectoryDrawers;
-  };
-
-  const openOffers = async () => {
-    if (offersPending) return;
-    setOffersPending(true);
-    try {
-      const [, next] = await Promise.all([
-        ensureDrawers(),
-        fetchAccountOffers(account.accountId).catch(() => [] as OfferRecord[]),
-      ]);
-      if (!alive.current) return;
-      setOffers(next);
-      if (isOwner || next.length > 0) setOffersOpen(true);
-    } finally {
-      if (alive.current) setOffersPending(false);
-    }
-  };
-
-  const openHiring = async () => {
-    if (hiringPending) return;
-    setHiringPending(true);
-    try {
-      const [, next] = await Promise.all([
-        ensureDrawers(),
-        fetchAccountJobs(account.accountId, { includeClosed: isOwner })
-          .then((rows) => openJobsFrom(rows))
-          .catch(() => [] as JobSearchRow[]),
-      ]);
-      if (!alive.current) return;
-      setJobs(next);
-      if (isOwner || next.length > 0) setHiringOpen(true);
-    } finally {
-      if (alive.current) setHiringPending(false);
-    }
-  };
 
   return (
     <>
@@ -154,14 +204,10 @@ export function DiscoverDirectoryActions({
               type="button"
               variant="primary"
               ready
-              pending={offersPending}
-              pendingLabel="Opening offers"
               aria-haspopup="dialog"
               aria-expanded={offersOpen}
               aria-label={`See offers from ${profileName}`}
-              onClick={() => {
-                void openOffers();
-              }}
+              onClick={openOffers}
             >
               See offers
             </OsSheetAction>
@@ -179,35 +225,31 @@ export function DiscoverDirectoryActions({
               type="button"
               variant="primary"
               ready
-              pending={hiringPending}
-              pendingLabel="Opening hiring"
               aria-haspopup="dialog"
               aria-expanded={hiringOpen}
               aria-label={`See hiring at ${profileName}`}
-              onClick={() => {
-                void openHiring();
-              }}
+              onClick={openHiring}
             >
               See hiring
             </OsSheetAction>
           </OsSheetActions>
         ) : null}
       </div>
-      {Drawers ? (
-        <Drawers
-          accountId={account.accountId}
-          profileName={profileName}
-          kind={account.kind ?? null}
-          offersOpen={offersOpen}
-          hiringOpen={hiringOpen}
-          offers={offers}
-          jobs={jobs}
-          avatarUrl={account.avatarUrl}
-          onOffersOpenChange={setOffersOpen}
-          onHiringOpenChange={setHiringOpen}
-          isOwner={isOwner}
-        />
-      ) : null}
+      <DiscoverDirectoryDrawers
+        accountId={account.accountId}
+        profileName={profileName}
+        kind={account.kind ?? null}
+        offersOpen={offersOpen}
+        hiringOpen={hiringOpen}
+        offers={offers}
+        jobs={jobs}
+        offersBodyLoading={offersBodyLoading}
+        jobsBodyLoading={jobsBodyLoading}
+        avatarUrl={account.avatarUrl}
+        onOffersOpenChange={setOffersOpen}
+        onHiringOpenChange={setHiringOpen}
+        isOwner={isOwner}
+      />
     </>
   );
 }

@@ -56,6 +56,7 @@ import {
   creatorAccessLabel,
   creatorAccessShort,
 } from '@/features/scarces/apps-data';
+import { upsertLauncherHubMine } from '@/lib/launcher-hubs-mine';
 import { hubCategoriesMetadataFields } from '@/features/scarces/hub-categories';
 import { HubCategoriesEditor } from '@/features/scarces/hub-categories-editor';
 import {
@@ -565,6 +566,25 @@ export function CreateAppPanel() {
           failureMessage: txToastError.createAppFailed,
         });
         if (!confirmed) return;
+        upsertLauncherHubMine({
+          accountId: signerId,
+          hub: {
+            appId: derivedSlug,
+            ownerId: signerId,
+            title: name.trim() || derivedSlug,
+            description: description.trim() || undefined,
+            mediaUrl: null,
+            bannerUrl: null,
+            categories: normalizedCategories,
+            category: normalizedCategories[0] ?? null,
+            primarySaleBps: pctToBps(commission),
+            commissionPct: String(commission),
+            creatorAccess,
+            moderators: [],
+            approvedCreators: [],
+            metadataRaw: null,
+          },
+        });
         router.push(appPath(derivedSlug));
       } catch (cause) {
         if (isWalletUserCancellation(cause)) return;
@@ -591,8 +611,10 @@ export function CreateAppPanel() {
       connect,
       creatorAccess,
       derivedSlug,
+      description,
       getSigningWallet,
       isConnected,
+      name,
       postingAsDao,
       router,
       selectedDaoId,

@@ -5,7 +5,7 @@ import {
   type CollectionView,
 } from '@/features/scarces/collections-data';
 
-/** Catalog sections on the series page — on sale first, then upcoming, then past. */
+/** Catalog sections on the series page — sale open first, then upcoming, then past. */
 export type SeriesDropBucket = 'live' | 'upcoming' | 'past';
 
 export interface SeriesDropGroup {

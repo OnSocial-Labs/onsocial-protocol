@@ -12,6 +12,8 @@ import {
   LauncherMineCard,
   LauncherMineRail,
   LauncherMineRailSkeleton,
+  launcherMineEmptyLoggedOut,
+  launcherMineEmptyNone,
 } from '@/components/launcher-home';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { DaosExplorePanel } from '@/features/protocol/daos-explore-panel';
@@ -25,14 +27,23 @@ import {
   readOptimisticMyDaos,
   type OptimisticMyDao,
 } from '@/features/protocol/my-daos-optimistic';
+import { useListScrollRestore } from '@/hooks/use-list-scroll-restore';
 import { displayName } from '@/lib/profile-display';
 import { GOVERNANCE_DAO_ACCOUNT, TREASURY_DAO_ACCOUNT } from '@/lib/app-config';
 import { daosCreateHref, daoPath } from '@/lib/app-routes';
 import { appDiscoverTabHref } from '@/features/discover/discover-tabs';
 import {
+  readLauncherHomeScroll,
+  writeLauncherHomeScroll,
+} from '@/lib/launcher-home-scroll';
+import {
   readLauncherMineSession,
   writeLauncherMineSession,
 } from '@/lib/launcher-mine-session';
+import {
+  createListScrollMemory,
+  scrollTopToPersist,
+} from '@/lib/list-scroll-restore';
 import { OsRowAction } from '@/lib/os-row-action';
 
 const MY_DAOS_SOFT_RETRY_MS = 2500;
@@ -72,8 +83,14 @@ function seedMyDaos(accountId: string | null): MyDaoMembership[] | null {
  * DAOs launcher — one Home: mine (horizontal) + proposals under a divider.
  * Network catalog find: header search → Discover → DAOs.
  */
-export function DaosIndexPanel() {
-  const { accountId } = useAppWallet();
+export function DaosIndexPanel({
+  initialAccountId = null,
+}: {
+  /** SSR wallet cookie hint — avoids logged-out empty on hard refresh. */
+  initialAccountId?: string | null;
+} = {}) {
+  const { accountId: walletAccountId } = useAppWallet();
+  const accountId = walletAccountId ?? initialAccountId ?? null;
   const [myDaos, setMyDaos] = useState<MyDaoMembership[] | null>(() =>
     seedMyDaos(accountId)
   );
@@ -81,6 +98,10 @@ export function DaosIndexPanel() {
   const [retryKey, setRetryKey] = useState(0);
   const accountIdRef = useRef(accountId);
   const myDaosRef = useRef(myDaos);
+  const scrollRootRef = useRef<HTMLElement | null>(null);
+  const scrollMemoryRef = useRef(
+    createListScrollMemory(readLauncherHomeScroll('daos'))
+  );
 
   useEffect(() => {
     accountIdRef.current = accountId;
@@ -94,6 +115,13 @@ export function DaosIndexPanel() {
         accountId: accountIdRef.current,
         items: myDaosRef.current,
       });
+      writeLauncherHomeScroll(
+        'daos',
+        scrollTopToPersist(
+          scrollMemoryRef.current,
+          scrollRootRef.current?.scrollTop ?? 0
+        )
+      );
     };
   }, []);
 
@@ -118,13 +146,9 @@ export function DaosIndexPanel() {
     queueMicrotask(() => {
       if (cancelled) return;
       setLoadError(null);
-      const restored = readLauncherMineSession<MyDaoMembership>(
-        'daos',
-        accountId
-      );
-      const optimistic = readOptimisticMyDaos();
-      if (restored != null || optimistic.length > 0) {
-        setMyDaos(mergeMyDaosWithOptimistic(restored ?? [], optimistic));
+      const restored = seedMyDaos(accountId);
+      if (restored != null) {
+        setMyDaos(restored);
       } else if (retryKey > 0) {
         setMyDaos(null);
       }
@@ -160,7 +184,7 @@ export function DaosIndexPanel() {
             }, MY_DAOS_SOFT_RETRY_MS);
           }
         })
-        .catch((cause) => {
+        .catch(() => {
           if (cancelled) return;
           const optimistic = mergeMyDaosWithOptimistic(
             myDaosRef.current ?? [],
@@ -173,21 +197,20 @@ export function DaosIndexPanel() {
               accountId,
               items: optimistic,
             });
-            setLoadError(null);
+            // Keep a quiet whisper when a soft refresh failed over painted rows.
+            if (myDaosRef.current != null) {
+              setLoadError('Couldn’t refresh your DAOs.');
+            } else {
+              setLoadError(null);
+            }
             return;
           }
           if (myDaosRef.current != null) {
-            setLoadError(
-              cause instanceof Error
-                ? cause.message
-                : 'Couldn’t load your DAOs.'
-            );
+            setLoadError('Couldn’t refresh your DAOs.');
             return;
           }
           setMyDaos(null);
-          setLoadError(
-            cause instanceof Error ? cause.message : 'Couldn’t load your DAOs.'
-          );
+          setLoadError('Couldn’t load your DAOs.');
         });
     };
 
@@ -213,11 +236,15 @@ export function DaosIndexPanel() {
   );
 
   const myDaosReady = myDaos !== null;
-  const showMineRail = Boolean(
-    accountId && myDaosReady && myEntries.length > 0
+  const hasMineItems = myEntries.length > 0;
+  /** Reserve Latest while mine is unknown or non-empty — avoid late mount jump. */
+  const showLatest = Boolean(accountId && (!myDaosReady || hasMineItems));
+
+  useListScrollRestore(
+    scrollRootRef,
+    scrollMemoryRef,
+    `${accountId ?? 'out'}:${myDaosReady ? myEntries.length : 'cold'}:${showLatest ? 'latest' : 'mine'}`
   );
-  /** Proposals only once you're in — no tutorial empty under the divider. */
-  const showProposals = showMineRail;
 
   const headerActions = (
     <>
@@ -239,6 +266,7 @@ export function DaosIndexPanel() {
       backFallbackHref={OS_INDEX_LEAVE_HREF}
       glassChrome
       actions={headerActions}
+      scrollRootRef={scrollRootRef}
     >
       <div className={LAUNCHER_HOME_PAGE_CLASS}>
         <div className="launcher-home-shortcuts">
@@ -262,11 +290,11 @@ export function DaosIndexPanel() {
             loading={!myDaosReady}
             error={loadError}
             onRetry={() => setRetryKey((value) => value + 1)}
-            emptyLoggedOut="Connect to see DAOs you’ve joined — or tap search to explore."
-            emptyNone="You haven’t joined a DAO yet. Tap Search to explore, or New DAO to start one."
+            emptyLoggedOut={launcherMineEmptyLoggedOut('dao')}
+            emptyNone={launcherMineEmptyNone('dao')}
             loadingLabel="Loading your DAOs…"
             loadingSkeleton={<LauncherMineRailSkeleton count={4} />}
-            hasItems={myEntries.length > 0}
+            hasItems={hasMineItems}
           >
             <LauncherMineRail>
               {myEntries.map((entry) => {
@@ -289,7 +317,7 @@ export function DaosIndexPanel() {
           </LauncherHomeMineStatus>
         </LauncherHomeSection>
 
-        {showProposals ? (
+        {showLatest ? (
           <>
             <Divider className="launcher-home-divider" />
             <LauncherHomeSection title="Latest">

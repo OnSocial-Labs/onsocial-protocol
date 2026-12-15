@@ -129,7 +129,7 @@ describe('market creator view', () => {
       audioFormat: 'album',
     });
     expect(marketCreatorDropMetaBits(night)).toEqual([
-      'On sale',
+      'Sale open',
       'Album',
       '2 NEAR',
     ]);
@@ -155,7 +155,7 @@ describe('market creator view', () => {
       drop({ collectionId: 'quiet', title: 'Quiet Print', status: 'ended' }),
       drop({ collectionId: 'night', title: 'Night Drive', status: 'live' }),
     ]);
-    expect(groups.map((group) => group.label)).toEqual(['On sale', 'Past']);
+    expect(groups.map((group) => group.label)).toEqual(['Sale open', 'Past']);
     expect(groups[0]?.drops[0]?.title).toBe('Night Drive');
     expect(
       marketCreatorDropMatchesQuery(

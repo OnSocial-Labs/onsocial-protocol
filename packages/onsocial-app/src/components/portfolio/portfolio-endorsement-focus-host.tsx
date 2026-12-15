@@ -3,15 +3,14 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { EndorsementFocusSheet } from '@/components/panels/endorsement-focus-sheet';
-import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import {
   clearPortfolioEndorsementFocus,
 } from '@/lib/endorsement-focus';
 import type { EndorsementPanelItem } from '@/lib/endorsements-panel-data';
+import { emptyCopy } from '@/lib/empty-copy';
 import type { ResolvedMood } from '@/lib/moods/types';
 import { parsePortfolioEndorsementFocus } from '@/lib/overlay-routes';
 import { SHEET_Z } from '@/lib/sheet-z';
-import { txToastError } from '@/lib/transaction-toast-copy';
 
 interface PortfolioEndorsementFocusHostProps {
   accountId: string;
@@ -39,16 +38,29 @@ async function fetchEndorsementFocus(
   return body?.item ?? null;
 }
 
+function focusLoadErrorMessage(): string {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return emptyCopy.youreOffline;
+  }
+  return 'That endorsement is gone.';
+}
+
 function PortfolioEndorsementFocusHostInner({
   accountId,
   mood = null,
 }: PortfolioEndorsementFocusHostProps) {
   const searchParams = useSearchParams();
-  const { setTxResult } = useAppTransactionFeedback();
   const [open, setOpen] = useState(false);
   const [item, setItem] = useState<EndorsementPanelItem | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const requestId = useRef(0);
+  const openRef = useRef(false);
   const focusKey = searchParams.toString();
+
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   useEffect(() => {
     const focus = parsePortfolioEndorsementFocus(searchParams);
@@ -56,50 +68,58 @@ function PortfolioEndorsementFocusHostInner({
       queueMicrotask(() => {
         setOpen(false);
         setItem(null);
+        setLoading(false);
+        setLoadError(null);
       });
       return;
     }
 
+    // Open the shell on the same turn as the deep link — fill when ready.
     const id = ++requestId.current;
     let cancelled = false;
+    setOpen(true);
+    setLoading(true);
+    setLoadError(null);
+    setItem(null);
+
     void (async () => {
       try {
         const next = await fetchEndorsementFocus(accountId, focus);
         if (cancelled || id !== requestId.current) return;
+        if (!openRef.current && id === requestId.current) {
+          // Closed while fetching — do not reopen.
+          return;
+        }
         if (!next) {
-          setTxResult({
-            type: 'error',
-            msg: txToastError.endorsementMissing,
-          });
-          clearPortfolioEndorsementFocus(accountId);
-          setOpen(false);
           setItem(null);
+          setLoadError(focusLoadErrorMessage());
+          setLoading(false);
           return;
         }
         setItem(next);
-        setOpen(true);
+        setLoadError(null);
+        setLoading(false);
       } catch {
         if (cancelled || id !== requestId.current) return;
-        setTxResult({
-          type: 'error',
-          msg: txToastError.endorsementMissing,
-        });
-        clearPortfolioEndorsementFocus(accountId);
-        setOpen(false);
+        if (!openRef.current) return;
         setItem(null);
+        setLoadError(focusLoadErrorMessage());
+        setLoading(false);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [accountId, focusKey, searchParams, setTxResult]);
+  }, [accountId, focusKey, searchParams]);
 
   const handleOpenChange = useCallback(
     (next: boolean) => {
       setOpen(next);
       if (next) return;
       setItem(null);
+      setLoading(false);
+      setLoadError(null);
       clearPortfolioEndorsementFocus(accountId);
     },
     [accountId]
@@ -108,8 +128,21 @@ function PortfolioEndorsementFocusHostInner({
   const handleSuccess = useCallback(() => {
     const focus = parsePortfolioEndorsementFocus(searchParams);
     if (!focus) return;
+    const id = ++requestId.current;
     void fetchEndorsementFocus(accountId, focus).then((next) => {
-      if (next) setItem(next);
+      if (id !== requestId.current) return;
+      if (next) {
+        setItem(next);
+        setLoadError(null);
+        setLoading(false);
+        return;
+      }
+      // Remove settled — clear stale focus, do not keep the deleted vouch.
+      setItem(null);
+      setOpen(false);
+      setLoading(false);
+      setLoadError(null);
+      clearPortfolioEndorsementFocus(accountId);
     });
   }, [accountId, searchParams]);
 
@@ -117,6 +150,8 @@ function PortfolioEndorsementFocusHostInner({
     <EndorsementFocusSheet
       open={open}
       item={item}
+      loading={loading}
+      loadError={loadError}
       pageAccountId={accountId}
       mood={mood}
       zIndex={SHEET_Z.gesture}

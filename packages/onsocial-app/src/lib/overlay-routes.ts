@@ -817,6 +817,10 @@ export function resolveOverlayPanelChrome(
     return { ariaTitle: 'Discover', expectsToolbar: true };
   }
 
+  if (panelKey === 'endorsements') {
+    return { ariaTitle: 'Endorsements', expectsToolbar: true };
+  }
+
   if (panelKey === 'about') {
     return { ariaTitle: 'About', hideTitle: true, expectsToolbar: false };
   }
