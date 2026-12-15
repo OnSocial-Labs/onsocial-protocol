@@ -58,6 +58,7 @@ import {
   readOpenFeedReadKey,
   useFeedReadOpen,
 } from '@/features/home/feed-read-bridge';
+import { requestRevealFeedRead } from '@/features/home/feed-read-reveal';
 import {
   feedReadLateResultApplies,
   feedReadResumeDue,
@@ -1462,7 +1463,10 @@ function PostCardImpl({
       ) : null,
     [scarceCtaActions, scarceCtaLive, scarceCtaSeat]
   );
-  // Covered feed card owns commerce sheets; thread roots (detailLayout) do not.
+  // Covered feed card owns the reader footer + commerce sheets. Thread roots
+  // (detailLayout) must not publish — the reply drawer mounts the same post
+  // key and would fight the underlay bridge (max update depth). Post-detail
+  // Read more without a bridge uses the writing footer instead.
   useLayoutEffect(() => {
     if (detailLayout || !feedReadLive) return;
     publishFeedReadBridge({
@@ -1698,7 +1702,13 @@ function PostCardImpl({
             }
             onReadArticle={
               article && articleUsesDocumentReader && !preferActionHref
-                ? () => openFeedPostReader()
+                ? () => {
+                    // Live place Read or drop Read: dismiss reply onto it.
+                    // Parked seats are unsubscribed so this falls through to
+                    // openFeedPostReader (promote buried essay Read).
+                    if (requestRevealFeedRead(feedReadKey)) return;
+                    openFeedPostReader();
+                  }
                 : null
             }
           />

@@ -51,10 +51,10 @@ describe('article place stack', () => {
 });
 
 describe('article wake reply', () => {
-  it('is Reply to the thread on the permalink footing', () => {
+  it('opens the thread when onReply is set; else links to the post', () => {
     expect(panel).toContain('aria-label="Reply"');
-    expect(panel).toContain('personalPostPath');
     expect(panel).toContain('onReply');
+    expect(panel).toContain('personalPostPath');
     expect(panel).toContain('shareExtras');
   });
 });

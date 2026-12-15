@@ -32,9 +32,11 @@ import { DockScrollHoldProvider } from '@/contexts/dock-chrome-context';
 import { isWritingShelfHref } from '@/components/portfolio/account-place-link';
 import { setOpenFeedReadKey } from '@/features/home/feed-read-bridge';
 import {
+  feedReadPromoteHistorySteps,
   readPlaceHref,
   type FeedReadFace,
 } from '@/features/home/feed-read-face';
+import { requestRevealFeedRead } from '@/features/home/feed-read-reveal';
 import { DiscoverArticlesList } from '@/features/discover/discover-articles-list';
 import { FeedReadLayerScreen } from '@/features/home/feed-read-layer';
 import { PlaceLayerDockClaim } from '@/features/home/place-layer-dock-claim';
@@ -1736,11 +1738,36 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         closingIdRef.current
       );
       const droppedClosing = liveStack !== stackRef.current;
-      const top = liveStack[liveStack.length - 1];
-      if (
-        top?.kind === 'read' &&
-        collectionIdsEqual(top.collectionId, collectionId)
-      ) {
+      const matchIndex = liveStack.findIndex(
+        (entry) =>
+          entry.kind === 'read' &&
+          collectionIdsEqual(entry.collectionId, collectionId)
+      );
+      if (matchIndex >= 0) {
+        // Same drop/vault Read already on the stack — bring it to the top
+        // when a post (or other place) covers it. Do not push a duplicate.
+        const promoted = liveStack.slice(0, matchIndex + 1);
+        const steps = feedReadPromoteHistorySteps(liveStack.length, matchIndex);
+        const applyMatch = () => {
+          closingIdRef.current = null;
+          setClosingId(null);
+          stackRef.current = promoted;
+          setStack(promoted);
+          const top = promoted[promoted.length - 1];
+          if (top) {
+            setPlaceHistoryTop(placeLayerHref(top), promoted.length);
+          }
+        };
+        if (steps === 0 || typeof window === 'undefined') {
+          applyMatch();
+          return true;
+        }
+        closingIdRef.current = null;
+        setClosingId(null);
+        if (scheduleBuriedPlaceClose(steps, liveStack.length, applyMatch)) {
+          return true;
+        }
+        applyMatch();
         return true;
       }
 
@@ -1972,21 +1999,39 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         sameFeedRead(entry, face)
       );
       if (matchIndex >= 0) {
+        // Same essay Read already on the stack — bring it to the top when a
+        // post (or other place) covers it. Silent in-place update left Read
+        // more looking dead after Open post.
         const updated = liveStack.map((entry, index) =>
           index === matchIndex && entry.kind === 'read'
             ? { ...entry, feed: face }
             : entry
         );
+        const promoted = updated.slice(0, matchIndex + 1);
+        const steps = feedReadPromoteHistorySteps(updated.length, matchIndex);
+        const applyMatch = () => {
+          closingIdRef.current = null;
+          setClosingId(null);
+          stackRef.current = promoted;
+          setStack(promoted);
+          const key = postKey(face.post);
+          setOpenFeedReadKey(key);
+          const top = promoted[promoted.length - 1];
+          if (top) {
+            setPlaceHistoryTop(placeLayerHref(top), promoted.length);
+          }
+          requestRevealFeedRead(key);
+        };
+        if (steps === 0 || typeof window === 'undefined') {
+          applyMatch();
+          return true;
+        }
         closingIdRef.current = null;
         setClosingId(null);
-        stackRef.current = updated;
-        setStack(updated);
-        const top = updated[updated.length - 1];
-        setOpenFeedReadKey(
-          top?.kind === 'read' && top.feed
-            ? postKey(top.feed.post)
-            : postKey(face.post)
-        );
+        if (scheduleBuriedPlaceClose(steps, liveStack.length, applyMatch)) {
+          return true;
+        }
+        applyMatch();
         return true;
       }
 

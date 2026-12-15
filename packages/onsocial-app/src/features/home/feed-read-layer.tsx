@@ -101,6 +101,7 @@ export function FeedReadLayerScreen({
         holding={face.holding}
         threadOpen={threadOpen}
         onDismissThread={() => setThreadOpen(false)}
+        onReply={() => setThreadOpen(true)}
         threadAuthor={face.post.accountId}
         threadPostId={face.post.postId}
         threadRoot={face.post}

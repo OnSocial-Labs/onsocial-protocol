@@ -11,7 +11,8 @@ import { displayName } from '@/lib/profile-display';
 /**
  * Feed article — same overlay reader as Writing list.
  * Footer is the feed post row (reply / quote / amplify / like / save / share).
- * Writing shelf opens omit engagement so the default article footer paints.
+ * Writing shelf / Discover / no-bridge opens omit engagement so the default
+ * article footer paints. Reply always opens the mounted thread pane.
  */
 export function FeedArticleReadScreen({
   open,
@@ -33,6 +34,7 @@ export function FeedArticleReadScreen({
   holding = false,
   threadOpen = false,
   onDismissThread,
+  onReply,
   threadAuthor = null,
   threadPostId = null,
   threadRoot = null,
@@ -64,16 +66,17 @@ export function FeedArticleReadScreen({
   /** Reply opens the same thread drawer as a photo. */
   threadOpen?: boolean;
   onDismissThread?: () => void;
+  /** Writing footer + More-by trail — open the pane (engagement row owns its own). */
+  onReply?: () => void;
   threadAuthor?: string | null;
   threadPostId?: string | null;
   threadRoot?: PostRow | null;
 }) {
   const authorName = displayName(post.accountId, authorProfile?.displayName);
   const hasSocial = Boolean(commerce || engagement);
-  // Feed without a bridge must keep footer={null}. Shelf / Discover catalog
-  // pass articles so ArticleReadOverlay paints the default writing footer.
-  // Catalog holding stubs hide that writing footer; drop-backed shells keep
-  // engagement / commerce while the essay loads.
+  // Holding shell: no footer until the essay lands. Readable essay without a
+  // feed bridge (Writing shelf, Discover, post-detail Read more) uses the
+  // default writing footer. Drop-backed shells keep engagement / commerce.
   const footer =
     !hasSocial && holding
       ? null
@@ -82,7 +85,7 @@ export function FeedArticleReadScreen({
             {commerce}
             {engagement}
           </div>
-        ) : articles !== undefined ? undefined : null;
+        ) : undefined;
 
   return (
     <ArticleReadOverlay
@@ -102,6 +105,7 @@ export function FeedArticleReadScreen({
       articles={articles}
       coverHints={coverHints}
       renderBody={renderBody}
+      onReply={onReply}
       threadOpen={threadOpen}
       onDismissThread={onDismissThread}
       pane={

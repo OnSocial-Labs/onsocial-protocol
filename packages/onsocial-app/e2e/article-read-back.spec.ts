@@ -170,6 +170,104 @@ test.describe('article reader back', () => {
     await expect(dock).not.toHaveClass(/is-scroll-hidden/);
   });
 
+  test('Writing shelf Reply opens the thread drawer', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphWriting(page, 'shelf');
+    await gotoApp(page, writingPath);
+    await waitForPortfolioClientReady(page);
+    await dismissNextDevOverlay(page);
+
+    await page.getByRole('link', { name: 'Night drive' }).click();
+    const night = page.getByRole('dialog', { name: 'Night drive' });
+    await expect(night).toBeVisible();
+    await expect(night).toHaveClass(/is-wake-footer/);
+    await night.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Post' })).toBeVisible();
+    await expect(night.locator('.feed-face-thread-pane')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${writingPath}/?$`));
+    await expect(page.getByRole('dialog', { name: 'Night drive' })).toBeVisible();
+  });
+
+  test('Open post then Read more returns to the parked reader', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphWriting(page, 'shelf');
+    await gotoApp(page, writingPath);
+    await waitForPortfolioClientReady(page);
+    await dismissNextDevOverlay(page);
+
+    await page.getByRole('link', { name: 'Night drive' }).click();
+    const night = page.getByRole('dialog', { name: 'Night drive' });
+    await expect(night).toBeVisible();
+    await night.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Open post' }).click();
+    const post = page.getByRole('dialog', { name: 'Post' });
+    await expect(post).toBeVisible();
+    await post.getByRole('button', { name: 'Read more' }).click();
+    await expect(post).toHaveCount(0);
+    await expect(night).toBeVisible();
+    await expect(night).toHaveClass(/is-wake-footer/);
+    await expect(page).toHaveURL(new RegExp(`${writingPath}/?$`));
+  });
+
+  test('Read more in the reply drawer reveals the open reader', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphWriting(page, 'shelf');
+    await gotoApp(page, writingPath);
+    await waitForPortfolioClientReady(page);
+    await dismissNextDevOverlay(page);
+
+    await page.getByRole('link', { name: 'Night drive' }).click();
+    const night = page.getByRole('dialog', { name: 'Night drive' });
+    await expect(night).toBeVisible();
+    await night.getByRole('button', { name: 'Reply', exact: true }).click();
+    const thread = page.getByRole('dialog', { name: 'Post' });
+    await expect(thread).toBeVisible();
+    await thread.getByRole('button', { name: 'Read more' }).click();
+    await expect(thread).toHaveCount(0);
+    await expect(night.locator('.feed-face-thread-pane')).toHaveCount(0);
+    await expect(night).toBeVisible();
+    await expect(night).toHaveClass(/is-wake-footer/);
+    await expect(page).toHaveURL(new RegExp(`${writingPath}/?$`));
+  });
+
+  test('permalink Reply opens the thread drawer', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphWriting(page, 'reader');
+    await gotoApp(page, `${writingPath}/night`);
+    await dismissNextDevOverlay(page);
+
+    const screen = page.locator('.portfolio-writing-article-screen');
+    await expect(screen).toBeVisible();
+    await expect(screen).toHaveClass(/is-wake-footer/);
+    await screen.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Post' })).toBeVisible();
+    await expect(screen.locator('.feed-face-thread-pane')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${writingPath}/night/?$`));
+  });
+
+  test('post Read more keeps the reader footer', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setE2eGraphWriting(page, 'shelf');
+    await gotoApp(page, `/@${ACCOUNT}/posts/night`);
+    await waitForPortfolioClientReady(page);
+    await dismissNextDevOverlay(page);
+
+    const post = page.locator('.post-card--detail').first();
+    await expect(post).toBeVisible({ timeout: 20_000 });
+    await post.getByRole('button', { name: 'Read more' }).click();
+    const reader = page.getByRole('dialog', { name: 'Night drive' });
+    await expect(reader).toBeVisible();
+    await expect(reader).toHaveClass(/is-wake-footer/);
+    await expect(
+      reader.getByRole('button', { name: /Reply/ }).first()
+    ).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/@${ACCOUNT}/posts/night/?$`));
+  });
+
   test('keeps the essay place and reveals more in the reader', async ({
     page,
   }) => {

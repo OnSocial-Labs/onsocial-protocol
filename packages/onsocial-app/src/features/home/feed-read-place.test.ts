@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   feedReadLateResultApplies,
+  feedReadPromoteHistorySteps,
   feedReadResumeDue,
   readPlaceHref,
 } from './feed-read-face';
@@ -89,6 +90,7 @@ describe('feed read place', () => {
       'onReturnToShelf={shelf ? onClose : undefined}'
     );
     expect(feedLayer).toContain('holding={face.holding}');
+    expect(feedLayer).toContain('onReply={() => setThreadOpen(true)}');
     expect(layer).toContain('feedReadOpen');
     expect(layer).toContain('closeFeedRead');
     expect(layer).toContain(
@@ -97,6 +99,23 @@ describe('feed read place', () => {
     expect(layer).toContain(
       'const matchIndex = liveStack.findIndex((entry) =>\n        sameFeedRead(entry, face)\n      );'
     );
+    expect(layer).toContain('feedReadPromoteHistorySteps');
+    expect(layer).toContain('requestRevealFeedRead');
+    expect(layer).toContain('updated.slice(0, matchIndex + 1)');
+    expect(layer).toContain(
+      'collectionIdsEqual(entry.collectionId, collectionId)'
+    );
+    expect(layer).toContain('liveStack.slice(0, matchIndex + 1)');
+  });
+
+  it('pops seats above a matched Read so that essay is top again', () => {
+    expect(feedReadPromoteHistorySteps(1, 0)).toBe(0);
+    expect(feedReadPromoteHistorySteps(2, 0)).toBe(1);
+    expect(feedReadPromoteHistorySteps(3, 0)).toBe(2);
+    expect(feedReadPromoteHistorySteps(3, 1)).toBe(1);
+    expect(feedReadPromoteHistorySteps(3, 2)).toBe(0);
+    expect(feedReadPromoteHistorySteps(2, -1)).toBe(0);
+    expect(feedReadPromoteHistorySteps(2, 2)).toBe(0);
   });
 
   it('resumes a drop-backed shell only while that reader is open', () => {

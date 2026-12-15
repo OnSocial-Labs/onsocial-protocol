@@ -255,6 +255,22 @@ test.describe('feed read on the place stack', () => {
     await expect(page).toHaveURL(/\/discover\/?$/);
   });
 
+  test('Open post then Read more returns to the parked reader', async ({
+    page,
+  }) => {
+    const reader = await openFeedRead(page);
+    await reader.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Open post' }).click();
+    const post = page.getByRole('dialog', { name: 'Post' });
+    await expect(post).toBeVisible();
+    await expect(page).toHaveURL(/\/posts\/night-piece/);
+    await post.getByRole('button', { name: 'Read more' }).click();
+    await expect(post).toHaveCount(0);
+    await expect(reader).toBeVisible();
+    await expect(reader).toHaveClass(/is-wake-footer/);
+    await expect(page).toHaveURL(/\/home\/?$/);
+  });
+
   test('a read over a post steps off every screen', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await stubGraph(page);

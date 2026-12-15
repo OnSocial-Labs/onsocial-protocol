@@ -36,6 +36,8 @@ import {
   isWritingShelfIndexHref,
 } from '@/components/portfolio/account-place-link';
 import { PostCardMenu } from '@/features/home/post-card-menu';
+import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
+import { useFeedReadReveal } from '@/features/home/feed-read-reveal';
 import { useArticleReaderCatchUp } from '@/features/home/thread-catch-up-panel';
 import { parseInAppDropLayerHref } from '@/lib/app-routes';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
@@ -392,7 +394,7 @@ export function ArticleReadOverlay({
     event.stopPropagation();
     leaveFromReader(href);
   };
-  const { chromeQuiet, progress, wakeFooter, onChromeTap } =
+  const { chromeQuiet, progress, wakeFooter, onChromeTap, revealChrome } =
     useArticleReadChrome(scrollRootRef, open, writePinned);
   const quiet = chromeQuiet && !writePinned;
   const leaveArticle = useCallback(() => {
@@ -403,6 +405,15 @@ export function ArticleReadOverlay({
     if (!open) return;
     return onCloseMediaFaces(leaveArticle);
   }, [leaveArticle, open]);
+  const revealUnderReply = useCallback(() => {
+    revealChrome();
+    onDismissThread?.();
+  }, [onDismissThread, revealChrome]);
+  useFeedReadReveal(
+    postKey(panel.post),
+    open && !parked && !yielded && Boolean(onDismissThread),
+    revealUnderReply
+  );
   const readingRoot = postKey(current) === postKey(panel.post);
   const resolvedFooter = readingRoot ? (
     footer !== undefined ? (
@@ -416,7 +427,7 @@ export function ArticleReadOverlay({
       />
     )
   ) : (
-    <ArticleReadFooter post={current} />
+    <ArticleReadFooter post={current} onReply={onReply} />
   );
   const showWakeFooter = Boolean(resolvedFooter) && wakeFooter && !writePinned;
   const readerCatchUp = useArticleReaderCatchUp({
@@ -516,6 +527,7 @@ export function ArticleReadOverlay({
 export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
   const router = useRouter();
   const scrollRootRef = useRef<HTMLElement | null>(null);
+  const [threadOpen, setThreadOpen] = useState(false);
   const { current, openArticle, backArticle } = useArticleReader(
     panel.post,
     true,
@@ -524,9 +536,12 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
   const articleTitle =
     parseArticleSnapshot(current.value)?.title?.trim() || 'Writing';
   const overlayZ = postLayerOverlayZ(usePostLayerOwnerZ());
+  const writePinned = useWriteDockPinned();
+  const holdLoud = writePinned || threadOpen;
   const { chromeQuiet, progress, wakeFooter } = useArticleReadChrome(
     scrollRootRef,
-    true
+    true,
+    holdLoud
   );
   const returnSearch = useEssayReturnSearch();
   const shelfHref = withEssayReturnSearch(
@@ -553,7 +568,9 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
       scrollRootRef={scrollRootRef}
       className={`${ARTICLE_READ_CLASS} portfolio-writing-article-screen${
         chromeQuiet ? ' is-chrome-quiet' : ''
-      }${wakeFooter ? ' is-wake-footer' : ''}`}
+      }${wakeFooter ? ' is-wake-footer' : ''}${
+        threadOpen ? ' feed-face-thread' : ''
+      }`}
       leading={
         <OsIconAction asChild ariaLabel="Back">
           <Link
@@ -561,6 +578,11 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
             scroll={false}
             prefetch={false}
             onClick={(event) => {
+              if (threadOpen) {
+                event.preventDefault();
+                setThreadOpen(false);
+                return;
+              }
               const action = articlePermalinkBack({
                 poppedTrail: backArticle(),
                 historyLength: window.history.length,
@@ -597,7 +619,21 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
           />
         </>
       }
-      footer={<ArticleReadFooter post={current} />}
+      footer={
+        <ArticleReadFooter
+          post={current}
+          onReply={() => setThreadOpen(true)}
+        />
+      }
+      pane={
+        <FeedFaceThreadPane
+          open={threadOpen}
+          onDismiss={() => setThreadOpen(false)}
+          author={current.accountId}
+          postId={current.postId}
+          initialRoot={current}
+        />
+      }
     >
       {readerCatchUp.panel}
       <ArticleReadBody

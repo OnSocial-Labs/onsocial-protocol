@@ -135,6 +135,7 @@ describe('remaining place reads', () => {
     expect(sheet).toContain('onReply=');
     expect(sheet).toContain('ownsLocalThread');
     expect(sheet).toContain('usePublishReadThread');
+    expect(sheet).toContain('useFeedReadReveal');
     expect(sheet).toContain('onBeforeClose={beforeClose}');
     expect(layer).toContain('layerId={entry.id}');
     expect(layer).toContain('onReadThread={reportReadThread}');
