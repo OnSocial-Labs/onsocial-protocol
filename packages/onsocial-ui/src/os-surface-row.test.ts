@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   OsSurfaceRow,
@@ -9,6 +12,8 @@ import {
   osSurfaceRowListClassName,
   osSurfaceRowNavigateClassName,
 } from './os-surface-row.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 describe('OsSurfaceRow', () => {
   it('exports stable class tokens', () => {
@@ -23,5 +28,18 @@ describe('OsSurfaceRow', () => {
     expect(typeof OsSurfaceRowList).toBe('function');
     expect(typeof OsSurfaceRowItem).toBe('function');
     expect(typeof OsSurfaceRow).toBe('function');
+  });
+
+  it('wires navigate rows for ProtocolMotionArrow group hover', () => {
+    const source = readFileSync(join(here, 'os-surface-row.tsx'), 'utf8');
+    const css = readFileSync(
+      join(here, '../os-surface-interactive.css'),
+      'utf8'
+    );
+    expect(source).toContain("navigate && 'group'");
+    expect(source).toContain('ProtocolMotionArrow');
+    expect(css).not.toMatch(
+      /\.os-surface-row--navigate[^{]*hover[^{]*\.os-surface-row-arrow[^{]*\{[^}]*opacity/
+    );
   });
 });

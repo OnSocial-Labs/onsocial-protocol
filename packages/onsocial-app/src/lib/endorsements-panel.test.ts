@@ -110,12 +110,15 @@ describe('endorsement focus sheet composition', () => {
     expect(source).toContain('endorsement-focus-supporters-facepile');
     expect(source).toContain("one: 'supporter'");
     expect(source).toContain('showCount');
-    expect(source).toContain('shareInMeta');
     expect(source).toContain('endorsement-focus-share');
+    expect(source).toContain('endorsement-focus-meta-tools');
+    expect(source).toContain('endorsement-focus-meta-slot');
     expect(source).toContain('standing-row-aside');
     expect(source).toContain('standing-row-time');
-    expect(source).toContain('{shareInMeta ? (');
-    expect(source).toContain('{!shareInMeta ? shareControl : null}');
+    expect(source).toContain("'Support endorsement'");
+    expect(source).not.toContain('shareInMeta');
+    expect(source).not.toContain('row-compact');
+    expect(source).not.toContain('size="sm"');
     expect(source).not.toContain('endorsement-focus-meta-time');
     expect(source).not.toContain('endorsement-focus-supporter-faces');
     expect(source.indexOf('endorsement-focus-whoswho')).toBeLessThan(
@@ -123,17 +126,16 @@ describe('endorsement focus sheet composition', () => {
     );
     expect(css).toContain('.endorsement-focus-supporters-facepile.guild-facepile');
     expect(css).toContain('--guild-facepile-avatar-size: 1.25rem');
+    expect(css).toContain('.endorsement-focus-meta-tools');
+    expect(css).toContain('.endorsement-focus-meta-slot');
     expect(source).toMatch(
       /<OsSheetAction[\s\S]*?ready[\s\S]*?onClick=\{handleSupport\}/
-    );
-    expect(css).toContain(
-      '.endorsement-focus-toolbar > .endorsement-focus-share'
     );
     expect(css).toContain(
       '.endorsement-focus-toolbar .endorsement-focus-support'
     );
     expect(css).not.toContain(
-      '.endorsement-focus-toolbar > .endorsement-focus-share:only-child'
+      '.endorsement-focus-toolbar > .endorsement-focus-share'
     );
     expect(css).not.toContain('.endorsement-focus-meta-time');
     expect(css).not.toContain('.endorsement-focus-supporter-faces');

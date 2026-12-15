@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRightIcon } from '@onsocial/ui';
+import { OsSurfaceRow } from '@onsocial/ui';
 import {
   formatPlatformStorageStatusLine,
   PLATFORM_STORAGE_MENU_LABEL,
@@ -23,10 +23,8 @@ export function AccountStorageStrip({
   manageHighlighted = false,
   onOpenManage,
 }: AccountStorageStripProps) {
-  const tone =
-    manageHighlighted || (summary != null && summary.availableBytes === 0)
-      ? ' is-attention'
-      : '';
+  const attention =
+    manageHighlighted || (summary != null && summary.availableBytes === 0);
 
   const description = formatPlatformStorageStatusLine({
     loading,
@@ -35,20 +33,12 @@ export function AccountStorageStrip({
   });
 
   return (
-    <button
-      type="button"
-      className={`os-surface-row os-surface-row--navigate account-storage-row${tone}`}
+    <OsSurfaceRow
+      label={PLATFORM_STORAGE_MENU_LABEL}
+      description={description}
       onClick={onOpenManage}
       disabled={loading}
-      aria-busy={loading || undefined}
-    >
-      <span className="os-surface-row-copy">
-        <span className="os-surface-row-label">
-          {PLATFORM_STORAGE_MENU_LABEL}
-        </span>
-        <span className="os-surface-row-description">{description}</span>
-      </span>
-      <ChevronRightIcon aria-hidden className="os-surface-row-arrow" />
-    </button>
+      className={`account-storage-row${attention ? ' is-attention' : ''}`}
+    />
   );
 }

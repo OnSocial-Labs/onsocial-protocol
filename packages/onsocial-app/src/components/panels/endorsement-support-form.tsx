@@ -237,7 +237,8 @@ export function EndorsementSupportForm({
     if (isSelf) return null;
     return {
       visible: true,
-      primaryLabel: isConnected ? 'Support endorsement' : SUPPORT_GUILD_CONNECT_CTA,
+      // Verb is already "Support endorsement" — CTA stays the short verb.
+      primaryLabel: isConnected ? 'Support' : SUPPORT_GUILD_CONNECT_CTA,
       primaryPendingLabel: 'Sending…',
       canSubmit: isConnected ? canSubmit : true,
       pending,

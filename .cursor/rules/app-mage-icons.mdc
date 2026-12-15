@@ -18,6 +18,24 @@ Product UI icons come from `@onsocial/ui` Mage wrappers only.
 - Avoid CSS `stroke-width` overrides unless matching the 2px default.
 - **Mute stroke glyphs** with opaque `color` + SVG `opacity` (class `mage-stroke-icon` / `mage-stroke-icons.css`). Never `color: rgb(fg / α)` on multi-path strokes — joins stack brighter. Destructive / brand inks stay opaque at `opacity: 1`. Text may still use color alpha.
 
+## Drawer / sheet row affordances
+
+One job → one glyph. Do not mix.
+
+| Job | Glyph | API |
+|-----|--------|-----|
+| Opens another sheet / step | Quiet protocol motion › | `OsSurfaceRow` default / `trailing="navigate"` — never hand-roll `ChevronRightIcon` |
+| Leaves the app | `ExternalLinkIcon` | `OsSurfaceRow` `trailing="external"` |
+| Verb menu (Mute, Delete, manage) | Leading Mage | `ActionDrawer` `leading` — **no** trailing › |
+| Face Stand / Endorse / Support | Colored `ProtocolMotionArrow` + `signal-metric-arrow` | Face / peek only — never settings rows |
+| Facts / Joined / See all links | Muted protocol motion › | Existing facts-link classes |
+| Form fields | Avatar / Globe / unit token only when functional | No decorative arrows on inputs |
+| Toggle / select rows | Switch, badge, or `trailing="none"` | No › |
+
+### Protocol motion arrow hover
+
+Interactive go-affordances animate as designed: rest muted → parent `group` hover / focus-visible full opacity + directional nudge (`ProtocolMotionArrow`). Navigate `OsSurfaceRow` adds `group` for that. Non-clickable metrics use `static`. Facts links may use the CSS twin (`translateX(1px)`). Do not reintroduce CSS opacity caps on `.os-surface-row-arrow` that fight the component.
+
 ## Exceptions
 
 None for app chrome. Brand/social marks use Mage brand fills (`GithubFillIcon`, `XFillIcon`, …), not third-party icon packs.

@@ -9,8 +9,8 @@ import {
 } from 'react';
 import type { ProfileKind } from '@onsocial/sdk';
 import {
-  ChevronRightIcon,
   GlassSheet,
+  OsSurfaceRow,
   osHugSheetBodyClassName,
   useScrollLock,
 } from '@onsocial/ui';
@@ -357,19 +357,12 @@ export function AppAccountSheet({
             platformStorageSummary={platformStorage.summary}
           />
 
-          <button
-            type="button"
-            className="os-surface-row os-surface-row--navigate account-menu-row"
+          <OsSurfaceRow
+            label="Account"
+            description="Profile, alerts, log out"
             onClick={() => setAccountMenuOpen(true)}
-          >
-            <span className="os-surface-row-copy">
-              <span className="os-surface-row-label">Account</span>
-              <span className="os-surface-row-description">
-                Profile, alerts, log out
-              </span>
-            </span>
-            <ChevronRightIcon aria-hidden className="os-surface-row-arrow" />
-          </button>
+            className="account-menu-row"
+          />
         </div>
       </GlassSheet>
 

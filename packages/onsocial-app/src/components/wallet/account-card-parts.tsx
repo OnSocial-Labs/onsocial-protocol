@@ -2,21 +2,18 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
-  ChevronRightIcon,
-  ExternalLinkIcon,
   OsNoticeCard,
   OsSheetAction,
   OsSheetActions,
+  OsSurfaceRow,
   PulsingDots,
 } from '@onsocial/ui';
-import Link from 'next/link';
-import { APP_DISCOVER_PATH } from '@/lib/app-routes';
-import { portfolioPath } from '@/lib/overlay-routes';
 import { ACTIVE_NEAR_EXPLORER_URL } from '@/lib/app-config';
 import {
   APP_ACTIVITY_METRIC_LABEL,
   APP_COLLECT_ACTION_LABEL,
   APP_SOCIAL_EMPTY_HINT,
+  APP_SOCIAL_HELP_TITLE,
   APP_SOCIAL_WALLET_ARIA_LABEL,
   APP_REWARD_MIN_CLAIM_YOCTO,
 } from '@/lib/app-reward-constants';
@@ -26,6 +23,7 @@ import {
   formatClaimRatioLabel,
 } from '@/lib/rewards-claim-progress';
 import { AccountStorageStrip } from '@/components/wallet/account-storage-strip';
+import { AppSocialHelpCard } from '@/components/wallet/app-social-help-card';
 import { usePwa } from '@/components/providers/pwa-provider';
 import { useWebPush } from '@/components/providers/web-push-provider';
 import { useAppRewardsOptional } from '@/contexts/app-rewards-context';
@@ -167,6 +165,8 @@ export function AccountWalletZone({
   const claiming = rewards?.claiming ?? false;
   const rewardsLoading = rewards?.loading ?? false;
 
+  const [helpOpen, setHelpOpen] = useState(false);
+
   const showEmptyHint =
     !rewardsLoading &&
     !balanceLoading &&
@@ -198,31 +198,29 @@ export function AccountWalletZone({
           </span>
           <span className="account-card-balance-unit">SOCIAL</span>
         </p>
-        {hintLine ? <p className="account-wallet-caption">{hintLine}</p> : null}
+        {/* Always one caption seat — empty/error copy must not grow the hero. */}
+        <p
+          className={`account-wallet-caption account-wallet-hero-caption${
+            hintLine ? '' : ' is-empty'
+          }`}
+          aria-hidden={hintLine ? undefined : true}
+        >
+          {hintLine ?? '\u00a0'}
+        </p>
       </div>
 
       <div className="account-wallet-actions">
         {onOpenSwap ? (
-          canClaim || claiming ? (
-            <button
-              type="button"
-              className="account-wallet-action os-surface-chip"
-              onClick={onOpenSwap}
-            >
-              Get SOCIAL
-            </button>
-          ) : (
-            <OsSheetAction
-              type="button"
-              variant="primary"
-              ready={!rewardsLoading}
-              className="account-wallet-action"
-              disabled={rewardsLoading}
-              onClick={onOpenSwap}
-            >
-              Get SOCIAL
-            </OsSheetAction>
-          )
+          <button
+            type="button"
+            className={`account-wallet-action os-surface-chip${
+              !canClaim && !claiming && !rewardsLoading ? ' is-selected' : ''
+            }`}
+            disabled={rewardsLoading}
+            onClick={onOpenSwap}
+          >
+            Get SOCIAL
+          </button>
         ) : null}
         {claiming ? (
           <button
@@ -253,6 +251,12 @@ export function AccountWalletZone({
 
       <AccountClaimMetricRow />
 
+      <OsSurfaceRow
+        label={APP_SOCIAL_HELP_TITLE}
+        onClick={() => setHelpOpen(true)}
+        className="account-menu-row account-wallet-help-row"
+      />
+
       {onOpenStorage ? (
         <AccountStorageStrip
           loading={platformStorageLoading}
@@ -262,6 +266,8 @@ export function AccountWalletZone({
           onOpenManage={onOpenStorage}
         />
       ) : null}
+
+      <AppSocialHelpCard open={helpOpen && enabled} onClose={() => setHelpOpen(false)} />
     </section>
   );
 }
@@ -283,49 +289,16 @@ function AccountMenuRow({
   onClick,
   tone,
 }: AccountMenuRowProps) {
-  const className = `os-surface-row os-surface-row--navigate account-menu-row${
-    tone ? ` is-${tone}` : ''
-  }`;
-  const body = (
-    <>
-      <span className="os-surface-row-copy">
-        <span className="os-surface-row-label">{label}</span>
-        {hint ? (
-          <span className="os-surface-row-description">{hint}</span>
-        ) : null}
-      </span>
-      {external ? (
-        <ExternalLinkIcon aria-hidden className="os-surface-row-external" />
-      ) : (
-        <ChevronRightIcon aria-hidden className="os-surface-row-arrow" />
-      )}
-    </>
-  );
-
-  if (href) {
-    const link = (
-      <Link
-        href={href}
-        className={className}
-        aria-label={hint ? `${label}. ${hint}` : label}
-        onClick={onClick}
-        {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}
-      >
-        {body}
-      </Link>
-    );
-    return link;
-  }
-
   return (
-    <button
-      type="button"
-      className={className}
-      aria-label={hint ? `${label}. ${hint}` : label}
+    <OsSurfaceRow
+      label={label}
+      description={hint}
+      href={href}
+      external={external}
+      trailing={external ? 'external' : 'navigate'}
       onClick={onClick}
-    >
-      {body}
-    </button>
+      className={`account-menu-row${tone ? ` is-${tone}` : ''}`}
+    />
   );
 }
 
@@ -375,12 +348,6 @@ export function AccountShortcutDock({
   return (
     <nav className="account-shortcut-dock" aria-label="Account shortcuts">
       <AccountMenuRow
-        label="Discover"
-        hint="Find people and pages"
-        href={APP_DISCOVER_PATH}
-        onClick={onClose}
-      />
-      <AccountMenuRow
         label="Explorer"
         hint="View this account on Nearblocks"
         href={explorerHref}
@@ -389,13 +356,17 @@ export function AccountShortcutDock({
       />
       <AccountMenuRow
         label="App access"
-        hint={accessNeeded ? 'Allow this device' : 'Keys on this device'}
+        hint={
+          accessNeeded
+            ? 'Allow this device to act without signing every time'
+            : 'Session key so this app can act for you'
+        }
         tone={accessNeeded ? 'attention' : undefined}
         onClick={onOpenAccess}
       />
       <AccountMenuRow
         label="Devices"
-        hint="Phones and browsers that can open messages"
+        hint="Which phones and browsers can open your messages"
         onClick={onOpenDevices}
       />
       <AccountMenuRow
@@ -447,7 +418,6 @@ export function AccountShortcutDock({
 }
 
 interface AccountActionListProps {
-  accountId: string;
   isOwnerOnPage: boolean;
   onClose: () => void;
   onEditProfile: () => void;
@@ -460,7 +430,6 @@ interface AccountActionListProps {
 
 /** Account list — one labeled row per action, then device toggles. */
 export function AccountActionList({
-  accountId,
   isOwnerOnPage,
   onClose,
   onEditProfile,
@@ -515,16 +484,6 @@ export function AccountActionList({
             label: 'Muted and blocked',
             hint: 'Hide accounts from your feeds',
             onClick: onMutedBlocked,
-          },
-        ]
-      : []),
-    ...(!isOwnerOnPage
-      ? [
-          {
-            label: 'Go to my page',
-            hint: 'Open your portfolio',
-            href: portfolioPath(accountId),
-            onClick: onClose,
           },
         ]
       : []),

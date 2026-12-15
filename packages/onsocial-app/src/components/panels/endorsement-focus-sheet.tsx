@@ -191,9 +191,9 @@ export function EndorsementFocusSheet({
     supportersKnown ? 1 : 0,
     supporterPeek?.length ?? 0
   );
-  const shareInMeta = hasSupporters;
-  const showFooterActions =
-    Boolean(item) && (viewerOwns || canSupport || !shareInMeta);
+  // Footer is only the money CTA. Share/Edit live on the meta tools row so
+  // the chassis does not flip when supporters appear.
+  const showFooterActions = Boolean(item) && canSupport;
   const focusTitle = item
     ? endorsementVouchTitle(issuerName, targetName)
     : 'Endorsement';
@@ -284,8 +284,8 @@ export function EndorsementFocusSheet({
     setComposeOpen(true);
   }
 
-  // Verb-only header. Avatar who answers who → whom → what. Share sits with
-  // fans on the meta band; with no fans it joins the footer action cluster.
+  // Verb-only header. Avatar who answers who → whom → what. Share + Edit sit
+  // on the meta tools band; the footer is only the full-width money CTA.
   const shareControl = (
     <button
       type="button"
@@ -316,28 +316,16 @@ export function EndorsementFocusSheet({
         footer={
           showFooterActions ? (
             <div className="os-sheet-footer endorsement-focus-toolbar">
-              {!shareInMeta ? shareControl : null}
-              {viewerOwns ? (
-                <OsIconAction ariaLabel="Edit endorsement" onClick={handleEdit}>
-                  <EditIcon
-                    className={`${osIconActionGlyphClassName} glass-sheet-close-icon`}
-                    aria-hidden
-                  />
-                </OsIconAction>
-              ) : null}
-              {canSupport ? (
-                <OsSheetActions
-                  layout="row-compact"
-                  size="sm"
-                  tone="frosted-primary"
-                  borderless
-                  className="endorsements-endorse-action endorsement-focus-support"
-                >
-                  <OsSheetAction type="button" ready onClick={handleSupport}>
-                    {!isConnected ? 'Connect' : 'Support'}
-                  </OsSheetAction>
-                </OsSheetActions>
-              ) : null}
+              <OsSheetActions
+                layout="stack"
+                tone="frosted-primary"
+                borderless
+                className="endorsements-endorse-action endorsement-focus-support"
+              >
+                <OsSheetAction type="button" ready onClick={handleSupport}>
+                  {!isConnected ? 'Connect' : 'Support endorsement'}
+                </OsSheetAction>
+              </OsSheetActions>
             </div>
           ) : undefined
         }
@@ -385,9 +373,9 @@ export function EndorsementFocusSheet({
               </div>
             ) : null}
 
-            {shareInMeta ? (
-              <div className="endorsement-focus-meta">
-                {spendTargetId ? (
+            <div className="endorsement-focus-meta">
+              {hasSupporters ? (
+                spendTargetId ? (
                   <GuildFacepile
                     memberIds={(supporterPeek ?? []).map(
                       (row) => row.accountId
@@ -414,10 +402,28 @@ export function EndorsementFocusSheet({
                     {displaySupporterCount} supporter
                     {displaySupporterCount === 1 ? '' : 's'}
                   </span>
-                )}
+                )
+              ) : (
+                <span
+                  className="endorsement-focus-meta-slot"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="endorsement-focus-meta-tools">
                 {shareControl}
+                {viewerOwns ? (
+                  <OsIconAction
+                    ariaLabel="Edit endorsement"
+                    onClick={handleEdit}
+                  >
+                    <EditIcon
+                      className={`${osIconActionGlyphClassName} glass-sheet-close-icon`}
+                      aria-hidden
+                    />
+                  </OsIconAction>
+                ) : null}
               </div>
-            ) : null}
+            </div>
           </div>
         ) : loading ? (
           <div className="endorsement-focus-sheet" aria-busy="true">

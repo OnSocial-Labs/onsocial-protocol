@@ -49,7 +49,9 @@ test('endorsement support header is the verb and the person is the body face', a
 
   const vouch = page.getByRole('dialog', { name: 'Bob’s vouch for Alice' });
   await expect(vouch).toBeVisible();
-  await vouch.getByRole('button', { name: 'Support', exact: true }).click();
+  await vouch
+    .getByRole('button', { name: 'Support endorsement', exact: true })
+    .click();
 
   const sheet = page.getByRole('dialog', { name: /^Support endorsement / });
   await expect(sheet).toBeVisible();

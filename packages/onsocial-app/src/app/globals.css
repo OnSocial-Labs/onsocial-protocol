@@ -2744,46 +2744,15 @@ button.market-listing-title-link {
   pointer-events: none;
 }
 
+/* Full-width money CTA only — Share/Edit live on the meta tools row. */
 .endorsement-focus-toolbar {
   display: flex;
-  align-items: center;
-  gap: 0.15rem;
-}
-
-/*
- * Edit sits beside the sm Support pill. Stock OsIconAction is the
- * sheet-header hit (3.25rem / 1.5rem glyph) — too large for this footer row.
- * Share lives on the meta band, not here.
- */
-.endorsement-focus-toolbar > .glass-sheet-icon-action {
-  box-sizing: border-box;
-  width: 2.15rem;
-  height: 2.15rem;
-  min-width: 2.15rem;
-  min-height: 2.15rem;
-  max-width: 2.15rem;
-  max-height: 2.15rem;
-}
-
-.endorsement-focus-toolbar > .glass-sheet-icon-action .glass-sheet-close-icon,
-.endorsement-focus-toolbar
-  > .glass-sheet-icon-action
-  .glass-sheet-icon-action-glyph {
-  width: 1.05rem;
-  height: 1.05rem;
-}
-
-/*
- * Meta Share trails the facepile (`margin-left: auto` on the control).
- * Footer: icon tools stay leading; only Support trails. Never auto-trail
- * lone Share — that flips the icon seat when Support appears or drops.
- */
-.endorsement-focus-toolbar > .endorsement-focus-share {
-  margin-left: 0;
+  flex-direction: column;
+  width: 100%;
 }
 
 .endorsement-focus-toolbar .endorsement-focus-support {
-  margin-left: auto;
+  width: 100%;
 }
 
 .glass-sheet-panel:has(.endorsement-focus-toolbar)
@@ -19926,8 +19895,13 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.72);
   }
 
+  /* Hero caption seat stays in flow — hide ink, keep height (Activity pattern). */
+  .account-wallet-hero-caption {
+    min-height: calc(0.75rem * 1.35);
+  }
+
   .account-wallet-caption.is-empty {
-    display: none;
+    visibility: hidden;
   }
 
   .account-wallet-caption.is-loading {
@@ -42816,7 +42790,7 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.48);
   }
 
-  /* Date · fans-style supporters · Share — same grammar as drop fans. */
+  /* Facepile left (or reserved empty) · Share + Edit right — one chassis. */
   .endorsement-focus-meta {
     display: flex;
     align-items: center;
@@ -42826,6 +42800,42 @@ a.os-surface-row,
     font-size: var(--os-stamp-size, 0.75rem);
     font-variant-numeric: normal;
     color: rgb(var(--fg-rgb) / 0.45);
+  }
+
+  .endorsement-focus-meta-slot {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 1.25rem;
+  }
+
+  .endorsement-focus-meta-tools {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.15rem;
+    margin-left: auto;
+  }
+
+  /*
+   * Edit matches Share hit (2.15rem). Stock OsIconAction is the
+   * sheet-header size (3.25rem / 1.5rem glyph) — too large for this band.
+   */
+  .endorsement-focus-meta-tools > .glass-sheet-icon-action {
+    box-sizing: border-box;
+    width: 2.15rem;
+    height: 2.15rem;
+    min-width: 2.15rem;
+    min-height: 2.15rem;
+    max-width: 2.15rem;
+    max-height: 2.15rem;
+  }
+
+  .endorsement-focus-meta-tools > .glass-sheet-icon-action .glass-sheet-close-icon,
+  .endorsement-focus-meta-tools
+    > .glass-sheet-icon-action
+    .glass-sheet-icon-action-glyph {
+    width: 1.05rem;
+    height: 1.05rem;
   }
 
   .endorsement-focus-meta-supporters {
@@ -42916,7 +42926,6 @@ a.os-surface-row,
     width: 2.15rem;
     height: 2.15rem;
     margin: 0;
-    margin-left: auto;
     padding: 0;
     border: 0;
     border-radius: 0.5rem;
