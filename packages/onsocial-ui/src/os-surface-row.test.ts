@@ -32,7 +32,10 @@ describe('OsSurfaceRow', () => {
 
   it('wires navigate rows for ProtocolMotionArrow group hover', () => {
     const source = readFileSync(join(here, 'os-surface-row.tsx'), 'utf8');
-    const css = readFileSync(join(here, '../os-surface-interactive.css'), 'utf8');
+    const css = readFileSync(
+      join(here, '../os-surface-interactive.css'),
+      'utf8'
+    );
     expect(source).toContain("navigate && 'group'");
     expect(source).toContain('ProtocolMotionArrow');
     expect(css).not.toMatch(
