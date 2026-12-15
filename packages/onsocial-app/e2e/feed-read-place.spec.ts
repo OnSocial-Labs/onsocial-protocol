@@ -242,7 +242,9 @@ test.describe('feed read on the place stack', () => {
     await reader.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Open post' }).click();
     await expect(page).toHaveURL(/\/posts\/night-piece/);
-    await expect(reader).toBeHidden();
+    const post = page.getByRole('dialog', { name: 'Post' });
+    await expect(post).toBeVisible();
+    await expect(reader).toHaveClass(/is-covered/);
     await page.goBack();
     await expect(page).toHaveURL(/\/home\/?$/);
     await expect(reader).toBeVisible();

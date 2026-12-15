@@ -1437,8 +1437,77 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         : canonicalizeGuildPostLayerHref(href);
       if (!canonical) return false;
 
+      const panelKind = parsed.groupId ? 'guild' : 'personal';
+      const warmPanelChunk = () => {
+        void ensurePostPanelChunk(panelKind);
+      };
+
+      // Parked Read → Open post must commit the stack before history moves.
+      // Doing this only after the panel chunk let the underlay reset with an
+      // empty stack while the URL already looked like the post permalink.
+      if (returnToPost && stackRef.current.length > 0) {
+        const revealed = revealTrailReader(stackRef.current, {
+          kind: 'post',
+          ...parsed,
+        });
+        if (revealed?.at === 'top') {
+          warmPanelChunk();
+          if (topOpenMediaFaceZ() != null) {
+            setMediaFacesYielded(true);
+          } else {
+            requestCloseMediaFaces();
+          }
+          return true;
+        }
+        if (revealed?.at === 'back') {
+          closingIdRef.current = null;
+          setClosingId(null);
+          stackRef.current = revealed.stack;
+          setStack(revealed.stack);
+          absorbMediaFaceHistoryClaims();
+          requestCloseMediaFaces();
+          if (typeof window !== 'undefined') {
+            alignPlaceHistory(revealed.stack.length, canonical);
+          }
+          warmPanelChunk();
+          return true;
+        }
+
+        const readHost = stackRef.current.find((entry) => entry.kind === 'read');
+        const only: PostThreadLayerTarget = {
+          id: `post-layer-${++seqRef.current}`,
+          kind: 'post',
+          accountId: parsed.accountId,
+          postId: parsed.postId,
+          groupId: parsed.groupId,
+          context,
+          root,
+          rootEngagement,
+          seedReplies,
+          zIndex: readHost
+            ? nextStackedLayerZ([readHost])
+            : nextPostLayerZIndex(null, false),
+          openedAboveMediaFace: false,
+        };
+        const nextStack = replaceTrailKeepingReadHost(
+          stackRef.current,
+          only
+        );
+        closingIdRef.current = null;
+        setClosingId(null);
+        stackRef.current = nextStack;
+        setStack(nextStack);
+        absorbMediaFaceHistoryClaims();
+        requestCloseMediaFaces();
+        if (typeof window !== 'undefined') {
+          alignPlaceHistory(nextStack.length, canonical);
+        }
+        warmPanelChunk();
+        return true;
+      }
+
       // Await the panel chunk so a cold hard-refresh tap never mounts a blank sheet.
-      void ensurePostPanelChunk(parsed.groupId ? 'guild' : 'personal').then(
+      void ensurePostPanelChunk(panelKind).then(
         () => {
           const personalPage = parseInAppPostLayerHref(pathname);
           const guildPage = personalPage
@@ -1485,42 +1554,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             requestCloseMediaFaces();
             if (typeof window === 'undefined') return true;
             alignPlaceHistory(revealed.stack.length, canonical);
-            return true;
-          }
-
-          // An ancestor is not a new step. One sheet, the same as the feed.
-          // A Read underlay stays — Back returns to the reply drawer (media parity).
-          if (returnToPost && stackRef.current.length > 0) {
-            const readHost = stackRef.current.find(
-              (entry) => entry.kind === 'read'
-            );
-            const only: PostThreadLayerTarget = {
-              id: `post-layer-${++seqRef.current}`,
-              kind: 'post',
-              accountId: parsed.accountId,
-              postId: parsed.postId,
-              groupId: parsed.groupId,
-              context,
-              root,
-              rootEngagement,
-              seedReplies,
-              zIndex: readHost
-                ? nextStackedLayerZ([readHost])
-                : nextPostLayerZIndex(null, false),
-              openedAboveMediaFace: false,
-            };
-            const nextStack = replaceTrailKeepingReadHost(
-              stackRef.current,
-              only
-            );
-            closingIdRef.current = null;
-            setClosingId(null);
-            stackRef.current = nextStack;
-            setStack(nextStack);
-            absorbMediaFaceHistoryClaims();
-            requestCloseMediaFaces();
-            if (typeof window === 'undefined') return true;
-            alignPlaceHistory(nextStack.length, canonical);
             return true;
           }
 
