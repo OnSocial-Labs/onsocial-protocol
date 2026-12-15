@@ -73,6 +73,7 @@ describe('remaining place reads', () => {
     expect(returnToPost).toContain('setStack(nextStack)');
     expect(returnToPost).toContain('stackRef.current = nextStack');
     expect(returnToPost).toContain('replaceTrailKeepingReadHost');
+    expect(returnToPost).toContain('commitTrailPlaceLayer(prev, nextStack, canonical)');
     // closeTop peels a media face above a place before the place stack.
     const closeTop = layer.slice(
       layer.indexOf('guard.closeTop = () => {'),

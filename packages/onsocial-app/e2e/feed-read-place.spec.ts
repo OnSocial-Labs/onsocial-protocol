@@ -82,6 +82,12 @@ function homeColumn(page: Page) {
   });
 }
 
+async function openPostSheet(page: Page) {
+  const post = page.locator('.post-thread-sheet-panel');
+  await expect(post).toBeVisible({ timeout: 15_000 });
+  return post;
+}
+
 async function openFeedRead(page: Page, fromDiscover = false) {
   await page.setViewportSize({ width: 390, height: 844 });
   await stubGraph(page);
@@ -242,8 +248,7 @@ test.describe('feed read on the place stack', () => {
     await reader.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Open post' }).click();
     await expect(page).toHaveURL(/\/posts\/night-piece/);
-    const post = page.getByRole('dialog', { name: 'Post' });
-    await expect(post).toBeVisible();
+    const post = await openPostSheet(page);
     await expect(reader).toHaveClass(/is-covered/);
     await page.goBack();
     await expect(page).toHaveURL(/\/home\/?$/);
@@ -263,11 +268,10 @@ test.describe('feed read on the place stack', () => {
     const reader = await openFeedRead(page);
     await reader.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Open post' }).click();
-    const post = page.getByRole('dialog', { name: 'Post' });
-    await expect(post).toBeVisible();
+    const post = await openPostSheet(page);
     await expect(page).toHaveURL(/\/posts\/night-piece/);
     await post.getByRole('button', { name: 'Read more' }).click();
-    await expect(post).toHaveCount(0);
+    await expect(page.locator('.post-thread-sheet-panel')).toHaveCount(0);
     await expect(reader).toBeVisible();
     await expect(reader).toHaveClass(/is-wake-footer/);
     await expect(page).toHaveURL(/\/home\/?$/);

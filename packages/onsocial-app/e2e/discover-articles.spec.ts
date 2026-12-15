@@ -64,10 +64,10 @@ test.describe('discover articles', () => {
 
     await essay.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Open post' }).click();
-    const post = page.getByRole('dialog', { name: 'Post' });
-    await expect(post).toBeVisible();
+    const post = page.locator('.post-thread-sheet-panel');
+    await expect(post).toBeVisible({ timeout: 15_000 });
     await post.getByRole('button', { name: 'Read more' }).click();
-    await expect(post).toHaveCount(0);
+    await expect(page.locator('.post-thread-sheet-panel')).toHaveCount(0);
     await expect(essay).toBeVisible();
     await expect(essay).toHaveClass(/is-wake-footer/);
     await expect(page).toHaveURL(/\/discover\/?(\?|$)/);

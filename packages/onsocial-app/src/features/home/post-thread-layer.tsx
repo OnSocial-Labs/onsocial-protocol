@@ -1473,7 +1473,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           return true;
         }
 
-        const readHost = stackRef.current.find((entry) => entry.kind === 'read');
+        const prev = stackRef.current;
+        const readHost = prev.find((entry) => entry.kind === 'read');
         const only: PostThreadLayerTarget = {
           id: `post-layer-${++seqRef.current}`,
           kind: 'post',
@@ -1489,10 +1490,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             : nextPostLayerZIndex(null, false),
           openedAboveMediaFace: false,
         };
-        const nextStack = replaceTrailKeepingReadHost(
-          stackRef.current,
-          only
-        );
+        const nextStack = replaceTrailKeepingReadHost(prev, only);
         closingIdRef.current = null;
         setClosingId(null);
         stackRef.current = nextStack;
@@ -1500,7 +1498,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         absorbMediaFaceHistoryClaims();
         requestCloseMediaFaces();
         if (typeof window !== 'undefined') {
-          alignPlaceHistory(nextStack.length, canonical);
+          commitTrailPlaceLayer(prev, nextStack, canonical);
         }
         warmPanelChunk();
         return true;
