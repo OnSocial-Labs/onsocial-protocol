@@ -77,9 +77,9 @@ describe('feed read place', () => {
     expect(card).toContain('openFeedRead');
     expect(card).toContain('publishFeedReadBridge');
     expect(card).toContain('useFeedReadOpen');
-    expect(card).toContain("detailLayout ? 'detail' : 'feed'");
-    expect(card).toContain('if (!feedReadLive) return');
-    expect(card).not.toContain('detailLayout || !feedReadLive');
+    expect(card).toContain('detailLayout || !feedReadLive');
+    expect(card).toContain('seedDetailFeedReadBridgeRef');
+    expect(card).toContain("'detail'");
     expect(card).toContain('feedReadResumeDue');
     expect(card).toContain('articleOpen: false');
     expect(card).toContain('feedReadOnStack');

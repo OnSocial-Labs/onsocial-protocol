@@ -961,6 +961,7 @@ function PostCardImpl({
     });
     if (opened) stackReadOwnedRef.current = true;
   };
+  const seedDetailFeedReadBridgeRef = useRef<() => void>(() => {});
   const openFeedPostReader = (next?: {
     essay?: PostRow | null;
     book?: boolean;
@@ -969,6 +970,7 @@ function PostCardImpl({
     dropReadAwaitingMeta.current = false;
     setFeedReadPending(false);
     setFeedBookCoverSvg(next?.coverSvg ?? null);
+    seedDetailFeedReadBridgeRef.current();
     const opened = openFeedRead({
       post,
       body: next?.essay ?? post,
@@ -1463,12 +1465,12 @@ function PostCardImpl({
       ) : null,
     [scarceCtaActions, scarceCtaLive, scarceCtaSeat]
   );
-  // Feed underlay owns the reader footer when present. Thread-root detail
-  // (Open post / permalink) also publishes so cover + Read more get the same
-  // engagement footer — bridge source 'detail' yields while 'feed' owns the
-  // key, so the reply drawer cannot fight the underlay (max update depth).
-  useLayoutEffect(() => {
-    if (!feedReadLive) return;
+  // Covered feed card owns the live reader footer. Thread-root detail must
+  // not publish continuously — the feed Read reply pane mounts the same post
+  // key and unstable commerce nodes would loop (max update depth). Cover /
+  // Read more from detail seeds once via seedDetailFeedReadBridgeRef.
+  seedDetailFeedReadBridgeRef.current = () => {
+    if (!detailLayout) return;
     publishFeedReadBridge(
       {
         key: feedReadKey,
@@ -1488,7 +1490,31 @@ function PostCardImpl({
         onAmplify: openAmplify,
         commerce: feedReadCommerce,
       },
-      detailLayout ? 'detail' : 'feed'
+      'detail'
+    );
+  };
+  useLayoutEffect(() => {
+    if (detailLayout || !feedReadLive) return;
+    publishFeedReadBridge(
+      {
+        key: feedReadKey,
+        authorProfile,
+        engagement,
+        countsReady,
+        reactionPending,
+        savePending,
+        sharePending,
+        shareHref,
+        shareTitle: name,
+        onQuote,
+        onRepost,
+        onUndoRepost,
+        onToggleReaction,
+        onToggleSave,
+        onAmplify: openAmplify,
+        commerce: feedReadCommerce,
+      },
+      'feed'
     );
   }, [
     authorProfile,
@@ -1512,8 +1538,6 @@ function PostCardImpl({
   ]);
   useLayoutEffect(
     () => () => {
-      // Detail seats do not clear — a feed underlay or sibling detail may own
-      // the open Read. Feed cards clear when windowing unmounts them.
       if (detailLayout) return;
       clearFeedReadBridge(feedReadKey);
     },
@@ -1711,7 +1735,10 @@ function PostCardImpl({
                     // Live place Read or drop Read: dismiss reply onto it.
                     // Parked seats are unsubscribed so this falls through to
                     // openFeedPostReader (promote buried essay Read).
-                    if (requestRevealFeedRead(feedReadKey)) return;
+                    if (requestRevealFeedRead(feedReadKey)) {
+                      seedDetailFeedReadBridgeRef.current();
+                      return;
+                    }
                     openFeedPostReader();
                   }
                 : null

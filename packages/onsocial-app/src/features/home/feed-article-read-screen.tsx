@@ -12,7 +12,7 @@ import { displayName } from '@/lib/profile-display';
  * Feed article — same overlay reader as Writing list.
  * Footer is the feed post row (reply / quote / amplify / like / save / share).
  * Writing shelf / Discover omit engagement so the default article footer
- * paints. Post-detail cover / Read more publish a detail bridge (feed underlay
+ * paints. Post-detail cover / Read more one-shot a detail bridge (feed underlay
  * still wins when present). Reply always opens the mounted thread pane.
  */
 export function FeedArticleReadScreen({
