@@ -10,7 +10,7 @@ import { useEndorsementSupporters } from '@/hooks/use-endorsement-supporters';
 import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { formatEndorsementTime } from '@/lib/endorsement-display';
-import { emptyCopy } from '@/lib/empty-copy';
+import { emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { invalidateEndorsementSupporters } from '@/lib/endorsement-supporters-client';
 import { formatSocialCompact } from '@/lib/format-social-balance';
 import { OsEmptyAction } from '@/lib/os-empty-action';
@@ -63,12 +63,7 @@ export function EndorsementSupportersSheet({
     setRetryKey((key) => key + 1);
   }, [endorsementId]);
 
-  const errorMessage =
-    error &&
-    typeof navigator !== 'undefined' &&
-    navigator.onLine === false
-      ? emptyCopy.youreOffline
-      : error;
+  const errorMessage = error ? emptyCopyWhenOffline(error) : error;
 
   const listRef = useRef<HTMLDivElement>(null);
   const rows = supporters ?? [];

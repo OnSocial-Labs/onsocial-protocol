@@ -28,6 +28,7 @@ import {
 import { resolveViewerAllowlistSpaceIds } from '@/features/guilds/guild-space-write';
 import { resolveGuildViewerAccess } from '@/features/guilds/guild-viewer-access';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import type { PostEngagementMap } from '@/lib/feed-paint-hydrate';
 import { postKey } from '@/lib/post-display';
 import {
@@ -70,7 +71,9 @@ export type { GuildThreadLoadState } from '@/features/guilds/guild-thread-data';
 export {
   GUILD_THREAD_LOAD_ERROR,
   GUILD_THREAD_LOAD_MORE_REPLIES_ERROR,
+  GUILD_THREAD_MISSING,
   groupPostContentPath,
+  guildThreadMissingCopy,
 } from '@/features/guilds/guild-thread-data';
 
 const REPLY_PAGE_SIZE = THREAD_REPLY_PAGE_SIZE;
@@ -101,6 +104,8 @@ export function useGuildThreadData({
 }): {
   loadState: GuildThreadLoadState;
   error: string | null;
+  softListAlert: string | null;
+  setSoftListAlert: Dispatch<SetStateAction<string | null>>;
   /** Feed-row open: Edited / Deleted from the background refetch. */
   rootRevision: ThreadRootRevision | null;
   /** False until the first tree fetch resolves — gates the discover peek. */
@@ -236,6 +241,8 @@ export function useGuildThreadData({
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Soft-refresh whisper — never blanks a painted thread. */
+  const [softListAlert, setSoftListAlert] = useState<string | null>(null);
   const paginatedRef = useRef(false);
   const reconcileTimersRef = useRef<number[]>([]);
   const paintedKeyRef = useRef<string | null>(seeded ? threadKey : null);
@@ -375,6 +382,7 @@ export function useGuildThreadData({
         if (!options.background) {
           setLoadState(root ? 'ready' : 'missing');
         }
+        setSoftListAlert(null);
         setShareTailReady(true);
 
         if (threadKeyRef.current !== threadKey) return;
@@ -530,9 +538,14 @@ export function useGuildThreadData({
           setViewerAccessResolved(true);
         }
       } catch (cause) {
-        if (options.background) return;
         if (threadKeyRef.current !== threadKey) return;
         if (refreshRequestIdRef.current !== requestId) return;
+        if (options.background) {
+          setSoftListAlert(
+            emptyCopyWhenOffline(emptyCopy.someResultsDidntLoad)
+          );
+          return;
+        }
         setRepliesResolved(true);
         setShareTailReady(true);
         setLoadState('error');
@@ -694,6 +707,8 @@ export function useGuildThreadData({
   return {
     loadState,
     error,
+    softListAlert,
+    setSoftListAlert,
     rootRevision,
     repliesResolved,
     shareTailReady,

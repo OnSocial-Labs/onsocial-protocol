@@ -27,7 +27,7 @@ import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { DiscoverProfilesLink } from '@/components/panels/standing-discover-link';
-import { emptyCopy } from '@/lib/empty-copy';
+import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import {
   ChoiceDrawerMenu,
@@ -219,10 +219,7 @@ export function EndorsementsPanel({
   });
 
   const endorsementsErrorMessage = useCallback((fallback: string) => {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return emptyCopy.youreOffline;
-    }
-    return fallback;
+    return emptyCopyWhenOffline(fallback);
   }, []);
 
   const load = useCallback(

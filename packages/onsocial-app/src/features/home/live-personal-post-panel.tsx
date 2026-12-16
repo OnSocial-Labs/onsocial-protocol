@@ -31,6 +31,8 @@ import {
   writeDockReplySpokenName,
 } from '@/lib/os-write-dock';
 import { GUILDS_PAGE_CLASS } from '@/lib/os-chrome-page';
+import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
+import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
 import {
@@ -382,6 +384,9 @@ export function LivePersonalPostPanel({
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Soft-refresh / offline whisper — never blanks a painted thread. */
+  const [softListAlert, setSoftListAlert] = useState<string | null>(null);
+  const [online, setOnline] = useState(true);
   const paginatedRef = useRef(false);
   const loadMoreInFlightRef = useRef(false);
   const refreshRequestIdRef = useRef(0);
@@ -920,6 +925,7 @@ export function LivePersonalPostPanel({
         if (!options.background) {
           setLoadState(root ? 'ready' : 'missing');
         }
+        setSoftListAlert(null);
         // Share / More from can settle from engagement alone — do not wait
         // on the idle tree walk or a quotes page fetch.
         setShareTailReady(true);
@@ -1010,13 +1016,23 @@ export function LivePersonalPostPanel({
         };
         scheduleThreadIdle(enrichTree);
       } catch (cause) {
-        if (options.background) return;
         if (refreshRequestIdRef.current !== requestId) return;
+        if (options.background) {
+          // Keep the painted thread; whisper offline / soft fail.
+          setSoftListAlert(
+            emptyCopyWhenOffline(emptyCopy.someResultsDidntLoad)
+          );
+          return;
+        }
         setRepliesResolved(true);
         setShareTailReady(true);
         setLoadState('error');
         setError(
-          cause instanceof Error ? cause.message : 'Could not load post thread.'
+          emptyCopyWhenOffline(
+            cause instanceof Error && cause.message.trim()
+              ? cause.message
+              : emptyCopy.couldntLoadPost
+          )
         );
       }
     },
@@ -1034,7 +1050,28 @@ export function LivePersonalPostPanel({
 
   useEffect(() => {
     setRootRevision(null);
+    setSoftListAlert(null);
   }, [rootPath]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sync = () => {
+      const next = navigator.onLine !== false;
+      setOnline(next);
+      if (next) {
+        setSoftListAlert((current) =>
+          current === emptyCopy.youreOffline ? null : current
+        );
+      }
+    };
+    sync();
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    return () => {
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1581,11 +1618,25 @@ export function LivePersonalPostPanel({
     />
   ) : null;
 
+  const paintedSoftAlert =
+    !online && loadState === 'ready' && conversation.root
+      ? emptyCopy.youreOffline
+      : softListAlert;
+
   const thread = (
     <div
       ref={threadHostRef}
       className={hideRootMedia ? 'feed-media-thread-embed' : GUILDS_PAGE_CLASS}
     >
+      {paintedSoftAlert && loadState === 'ready' && conversation.root ? (
+        <OsChromeListAlert
+          message={paintedSoftAlert}
+          onRetry={() => {
+            setSoftListAlert(null);
+            void refresh({ background: true });
+          }}
+        />
+      ) : null}
       {catchUp.open ? (
         <ThreadCatchUpPanel
           phase={catchUp.phase}
@@ -1608,14 +1659,14 @@ export function LivePersonalPostPanel({
       ) : null}
       {loadState === 'missing' ? (
         <section className="guild-state-card">
-          <p>We could not find this post in the indexed feed yet.</p>
+          <p>{emptyCopyWhenOffline(emptyCopy.postNotFound)}</p>
           <OsEmptyAction onClick={() => void refresh()}>Retry</OsEmptyAction>
         </section>
       ) : null}
 
       {loadState === 'error' ? (
         <section className="guild-state-card is-error">
-          <p>{error ?? 'Could not load post thread.'}</p>
+          <p>{emptyCopyWhenOffline(error ?? emptyCopy.couldntLoadPost)}</p>
           <OsEmptyAction onClick={() => void refresh()}>Retry</OsEmptyAction>
         </section>
       ) : null}

@@ -7,6 +7,13 @@ import {
 export type ThreadLoadState = 'loading' | 'ready' | 'missing' | 'error';
 
 /**
+ * After the first under-header land, ancestor hops + quote/media soft-fill
+ * can still grow above the opened post. Timed re-seats absorb that without
+ * a lasting observer. Shared with `useThreadLandAppear`.
+ */
+export const THREAD_LAND_SEAT_GUARD_MS = [48, 160, 360, 720, 1200] as const;
+
+/**
  * Cover lifts when the root is ready (or the load ended without a root).
  *
  * Permalink / SSR opens still wait for the first reply page so OP + directs

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { emptyCopy } from './empty-copy';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emptyCopy, emptyCopyWhenOffline } from './empty-copy';
 
 describe('emptyCopy', () => {
   it('keeps status lines short and icon-free', () => {
@@ -11,6 +11,9 @@ describe('emptyCopy', () => {
     expect(emptyCopy.youreOffline).toBe("You're offline.");
     expect(emptyCopy.couldntSearch).toBe("Couldn't search.");
     expect(emptyCopy.someResultsDidntLoad).toBe("Some results didn't load.");
+    expect(emptyCopy.postNotFound).toBe('Post not found yet.');
+    expect(emptyCopy.couldntLoadPost).toBe("Couldn't load this post.");
+    expect(emptyCopy.couldntLoadQuotes).toBe("Couldn't load quotes.");
     expect(emptyCopy.noActiveListingsSalesBelow).toMatch(/recent sales/);
     for (const line of [
       emptyCopy.noMatches,
@@ -21,9 +24,32 @@ describe('emptyCopy', () => {
       emptyCopy.youreOffline,
       emptyCopy.couldntSearch,
       emptyCopy.someResultsDidntLoad,
+      emptyCopy.postNotFound,
+      emptyCopy.couldntLoadPost,
+      emptyCopy.couldntLoadQuotes,
       emptyCopy.noActiveListingsSalesBelow,
     ]) {
       expect(line.includes('\n')).toBe(false);
     }
+  });
+});
+
+describe('emptyCopyWhenOffline', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('returns the fallback while online', () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    expect(emptyCopyWhenOffline(emptyCopy.couldntLoadPost)).toBe(
+      emptyCopy.couldntLoadPost
+    );
+  });
+
+  it('prefers the offline line when the browser is offline', () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    expect(emptyCopyWhenOffline(emptyCopy.postNotFound)).toBe(
+      emptyCopy.youreOffline
+    );
   });
 });

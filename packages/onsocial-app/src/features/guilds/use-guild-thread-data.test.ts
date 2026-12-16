@@ -71,6 +71,24 @@ describe('guildThreadLoadError', () => {
       GUILD_THREAD_LOAD_ERROR
     );
   });
+
+  it('prefers the offline line when the browser is offline', () => {
+    const previous = globalThis.navigator;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: false },
+    });
+    try {
+      expect(guildThreadLoadError(new Error('Indexer timed out.'))).toBe(
+        "You're offline."
+      );
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: previous,
+      });
+    }
+  });
 });
 
 describe('guildThreadLoadMoreError', () => {

@@ -16,11 +16,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { PostRow } from '@onsocial/sdk';
-import { OsChromeWhisper } from '@/components/chrome/os-chrome-whisper';
+import {
+  OsChromeListAlert,
+  OsChromeWhisper,
+} from '@/components/chrome/os-chrome-whisper';
 import { usePersonPeek } from '@/components/profile/person-peek-host';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import { OsEmptyAction } from '@/lib/os-empty-action';
 import { displayName } from '@/lib/profile-display';
 import { splitPostRichText } from '@/features/home/post-rich-segments';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
@@ -490,10 +492,10 @@ export function ThreadCatchUpPanel({
         <OsChromeWhisper role="status">{REPLY_UNREACHABLE}</OsChromeWhisper>
       ) : null}
       {citeNote === 'error' ? (
-        <div className="thread-catch-up-status">
-          <p>{REPLY_PAGE_ERROR}</p>
-          <OsEmptyAction onClick={onCiteRetry}>Try again</OsEmptyAction>
-        </div>
+        <OsChromeListAlert
+          message={REPLY_PAGE_ERROR}
+          onRetry={onCiteRetry}
+        />
       ) : null}
       <div className="thread-catch-up-main">
         <div
@@ -518,7 +520,9 @@ export function ThreadCatchUpPanel({
 
               {phase === 'ready' ? (
                 <ul
-                  className={`thread-catch-up-list${piece ? ' is-piece' : ''}`}
+                  className={`thread-catch-up-list${
+                    piece ? ' is-piece' : ''
+                  }${pendingReplyId ? ' is-citing' : ''}`}
                 >
                   {bullets.slice(0, 3).map((bullet) => {
                     if (piece) {
@@ -537,7 +541,8 @@ export function ThreadCatchUpPanel({
                       );
                     }
                     const pending = pendingReplyId === bullet.replyId;
-                    const canCite = Boolean(onCite) && !pending;
+                    const canCite =
+                      Boolean(onCite) && !pending && !pendingReplyId;
                     const profile = profiles?.[bullet.author];
                     const name = displayName(
                       bullet.author,
@@ -566,16 +571,15 @@ export function ThreadCatchUpPanel({
                                 </span>
                               </span>
                             </span>
+                            <span
+                              className="post-identity-handle"
+                              title={handleLabel}
+                            >
+                              {handleLabel}
+                            </span>
                             {pending ? (
                               <PulsingDots size="sm" label="Opening reply" />
-                            ) : (
-                              <span
-                                className="post-identity-handle"
-                                title={handleLabel}
-                              >
-                                {handleLabel}
-                              </span>
-                            )}
+                            ) : null}
                           </span>
                         </span>
                         <span className="thread-catch-up-text">

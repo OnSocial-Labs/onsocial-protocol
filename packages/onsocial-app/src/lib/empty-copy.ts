@@ -17,8 +17,22 @@ export const emptyCopy = {
   youreOffline: "You're offline.",
   couldntSearch: "Couldn't search.",
   someResultsDidntLoad: "Some results didn't load.",
+  /** Cold / missing post thread or quotes root. */
+  postNotFound: 'Post not found yet.',
+  /** Cold thread load failure (personal or guild). */
+  couldntLoadPost: "Couldn't load this post.",
+  /** Quotes / reposts reach page failure. */
+  couldntLoadQuotes: "Couldn't load quotes.",
   /** In-flow Market hint when the live board is empty but sales remain. */
   noActiveListingsSalesBelow: 'No active listings — recent sales below.',
   nothingListedYet:
     'Nothing listed yet. List a scarce from a post, or sell one you own under Yours.',
 } as const;
+
+/** Prefer the shared offline line when the browser reports no network. */
+export function emptyCopyWhenOffline(fallback: string): string {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return emptyCopy.youreOffline;
+  }
+  return fallback;
+}

@@ -247,7 +247,7 @@ describe('endorsements list seats contract', () => {
   it('uses Standing load/error seats and Clear search', () => {
     expect(panel).toContain('ListLoadError');
     expect(panel).toContain('OsChromeListAlert');
-    expect(panel).toContain('emptyCopy.youreOffline');
+    expect(panel).toContain('emptyCopyWhenOffline');
     expect(panel).toContain('Clear search');
     expect(panel).toContain('is-refreshing');
     expect(panel).toContain('OsPageBodyAppear');

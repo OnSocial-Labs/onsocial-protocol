@@ -221,8 +221,10 @@ const PostQuotesPanel = dynamic(
 );
 
 /**
- * Drop sticky injects from older builds that hid parked trail cover.
- * Cover paint lives in globals.css — no runtime style rewrite.
+ * One-shot cleanup for sticky style tags older clients may still have in
+ * the document. Cover paint lives in globals.css now — keep this mount
+ * call so a long-lived tab after deploy does not stay covered forever.
+ * Do not remove until those ids are confirmed absent in the wild.
  */
 function clearLegacyPlaceCoverInject(): void {
   if (typeof document === 'undefined') return;

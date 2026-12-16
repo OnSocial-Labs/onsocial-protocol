@@ -12,14 +12,10 @@ import {
   openedPostDocumentTop,
   openedPostPinDeficit,
   scrollOpenedPostUnderHeader,
+  THREAD_LAND_SEAT_GUARD_MS,
 } from '@/lib/thread-open';
 
-/**
- * After the first land, ancestor hops + quote/media soft-fill still grow
- * above the opened post. Keep correcting for this window so reply threads
- * do not settle “one seat lower” than roots.
- */
-export const THREAD_LAND_SEAT_GUARD_MS = [48, 160, 360, 720, 1200] as const;
+export { THREAD_LAND_SEAT_GUARD_MS } from '@/lib/thread-open';
 
 function landSpacer(scroller: HTMLElement): HTMLElement | null {
   return scroller.querySelector('[data-thread-land-spacer]');

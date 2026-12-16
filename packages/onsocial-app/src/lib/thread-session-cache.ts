@@ -14,11 +14,11 @@ export interface GuildThreadSessionSnapshot extends GuildPostPageData {
  * the sheet with the tapped row (root paints instantly) but replies always
  * waited on the network — every open, even one seconds after the last.
  * Keeping the last fetched tree per thread lets a re-open paint replies
- * immediately while the background refresh replaces them, the same
- * session-cached detail view X / Reddit ship. Module scope = SPA lifetime;
- * a real page reload falls back to the normal fetch path.
+ * immediately while the background refresh replaces them. Module scope =
+ * SPA lifetime; a real page reload falls back to the normal fetch path.
+ * Cap is part of `THREAD_SCREEN_MEMORY` in thread-memory-budget.ts.
  */
-const MAX_ENTRIES = 15;
+export const THREAD_SESSION_CACHE_MAX = 15;
 
 function createThreadSessionCache<TData>() {
   const cache = new Map<string, TData & { fetchedAt: number }>();
@@ -37,7 +37,7 @@ function createThreadSessionCache<TData>() {
     write(rootPath: string, data: TData): void {
       cache.delete(rootPath);
       cache.set(rootPath, { ...data, fetchedAt: Date.now() });
-      while (cache.size > MAX_ENTRIES) {
+      while (cache.size > THREAD_SESSION_CACHE_MAX) {
         const oldest = cache.keys().next().value;
         if (oldest == null) break;
         cache.delete(oldest);

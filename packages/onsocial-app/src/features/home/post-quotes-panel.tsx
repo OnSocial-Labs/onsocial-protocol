@@ -31,6 +31,7 @@ import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel'
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { GUILDS_PAGE_CLASS } from '@/lib/os-chrome-page';
+import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
 import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
@@ -194,7 +195,11 @@ export function PostQuotesPanel({
         if (background) return;
         setLoadState('error');
         setError(
-          cause instanceof Error ? cause.message : 'Could not load quotes.'
+          emptyCopyWhenOffline(
+            cause instanceof Error && cause.message.trim()
+              ? cause.message
+              : emptyCopy.couldntLoadQuotes
+          )
         );
       }
     },
@@ -431,8 +436,9 @@ export function PostQuotesPanel({
     thumb.style.transform = `translate3d(${left}px, ${first.offsetTop}px, 0)`;
   }, [activeTab]);
 
-  // Full page: OsRouteSettle holds the list skeleton until ready.
-  // Sheets keep opacity-0 appear only (no second skeleton language).
+  // Full page: OsRouteSettle fades cover with `--os-motion-appear` (same as
+  // personal/guild permalink). Sheets reuse the place-layer settle +
+  // `presentation="appear"` — no second skeleton language here.
   const pageReady =
     loadState === 'missing' ||
     loadState === 'error' ||
@@ -560,14 +566,14 @@ export function PostQuotesPanel({
     >
       {loadState === 'missing' ? (
         <section className="guild-state-card">
-          <p>We could not find this post in the indexed feed yet.</p>
+          <p>{emptyCopyWhenOffline(emptyCopy.postNotFound)}</p>
           <OsEmptyAction onClick={() => void refresh()}>Retry</OsEmptyAction>
         </section>
       ) : null}
 
       {loadState === 'error' ? (
         <section className="guild-state-card is-error">
-          <p>{error ?? 'Could not load quotes.'}</p>
+          <p>{emptyCopyWhenOffline(error ?? emptyCopy.couldntLoadQuotes)}</p>
           <OsEmptyAction onClick={() => void refresh()}>Retry</OsEmptyAction>
         </section>
       ) : null}
