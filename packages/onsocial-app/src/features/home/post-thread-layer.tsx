@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import dynamic from 'next/dynamic';
+import { flushSync } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import type { PostRow } from '@onsocial/sdk';
@@ -1460,10 +1461,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           return true;
         }
         if (revealed?.at === 'back') {
-          closingIdRef.current = null;
-          setClosingId(null);
-          stackRef.current = revealed.stack;
-          setStack(revealed.stack);
+          flushSync(() => {
+            closingIdRef.current = null;
+            setClosingId(null);
+            stackRef.current = revealed.stack;
+            setStack(revealed.stack);
+          });
           absorbMediaFaceHistoryClaims();
           requestCloseMediaFaces();
           if (typeof window !== 'undefined') {
@@ -1491,10 +1494,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           openedAboveMediaFace: false,
         };
         const nextStack = replaceTrailKeepingReadHost(prev, only);
-        closingIdRef.current = null;
-        setClosingId(null);
-        stackRef.current = nextStack;
-        setStack(nextStack);
+        flushSync(() => {
+          closingIdRef.current = null;
+          setClosingId(null);
+          stackRef.current = nextStack;
+          setStack(nextStack);
+        });
         absorbMediaFaceHistoryClaims();
         requestCloseMediaFaces();
         if (typeof window !== 'undefined') {
