@@ -1004,10 +1004,6 @@ export function LiveGuildPostPanel({
     setDockBlockedMessage(null);
     setDockTarget(post);
     focusWriteDock();
-    // First reply tap teaches connect — same moment as intent, before Send.
-    if (!isConnected) {
-      void connect();
-    }
   };
   const quoteHandler = canPostInThread
     ? (post: PostRow) => {

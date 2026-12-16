@@ -1292,10 +1292,6 @@ export function LivePersonalPostPanel({
     setDockTarget(post);
     focusWriteDock();
     scheduleReplyTargetReveal(post);
-    // First reply tap teaches connect — same moment as intent, before Send.
-    if (!isConnected) {
-      void connect();
-    }
   };
   const quoteHandler = canPostInThread
     ? (post: PostRow) => {

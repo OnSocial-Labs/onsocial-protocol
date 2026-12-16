@@ -159,14 +159,17 @@ describe('post thread harden contracts', () => {
     }
   });
 
-  it('first reply tap teaches connect while logged out', () => {
+  it('a logged-out reply tap opens the dock; Send is what asks to connect', () => {
     for (const file of [
       'live-personal-post-panel.tsx',
       '../guilds/live-guild-post-panel.tsx',
     ]) {
       const source = readFileSync(join(here, file), 'utf8');
-      expect(source).toContain('if (!isConnected)');
-      expect(source).toContain('void connect()');
+      // Eager connect on tap put the wallet popup over the thread and
+      // blocked the next tap (thread-reply-dock e2e).
+      expect(source).not.toContain('void connect()');
+      expect(source).toContain('if (!isConnected || !accountId) {');
+      expect(source).toContain('await connect();');
     }
   });
 
