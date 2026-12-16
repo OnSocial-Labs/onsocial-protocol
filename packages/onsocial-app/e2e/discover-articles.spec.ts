@@ -61,6 +61,17 @@ test.describe('discover articles', () => {
       essay.getByRole('button', { name: 'View who liked — 12 likes' })
     ).toBeVisible();
     await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
+
+    await essay.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Open post' }).click();
+    const post = page.locator('.post-thread-sheet-panel');
+    await expect(post).toBeVisible({ timeout: 15_000 });
+    await post.getByRole('button', { name: 'Read more' }).click();
+    await expect(page.locator('.post-thread-sheet-panel')).toHaveCount(0);
+    await expect(essay).toBeVisible();
+    await expect(essay).toHaveClass(/is-wake-footer/);
+    await expect(page).toHaveURL(/\/discover\/?(\?|$)/);
+
     await page.getByRole('button', { name: 'Back from article' }).click();
     await expect(page.getByRole('dialog', { name: 'Night drive' })).toHaveCount(
       0

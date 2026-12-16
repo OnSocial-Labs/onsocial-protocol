@@ -67,11 +67,17 @@ describe('remaining place reads', () => {
     expect(layer).toContain('noteMediaFaceHistoryPop');
     // return-to-post with a Read host must paint via setStack, not only the ref.
     const returnToPost = layer.slice(
-      layer.indexOf('// A Read underlay stays'),
-      layer.indexOf('// One sheet. Replies you open are a trail')
+      layer.indexOf('// Parked Read → Open post must commit the stack'),
+      layer.indexOf('// Await the panel chunk so a cold hard-refresh')
     );
     expect(returnToPost).toContain('setStack(nextStack)');
     expect(returnToPost).toContain('stackRef.current = nextStack');
+    expect(returnToPost).toContain('replaceTrailKeepingReadHost');
+    expect(returnToPost).toContain('commitTrailPlaceLayer(prev, nextStack, canonical)');
+    // A parked Read listens to close-faces and would close the post stacked
+    // over it, so return-to-post never broadcasts that event past a Read.
+    expect(returnToPost).toContain('closeFacesBesideRead');
+    expect(returnToPost).not.toContain('        requestCloseMediaFaces();');
     // closeTop peels a media face above a place before the place stack.
     const closeTop = layer.slice(
       layer.indexOf('guard.closeTop = () => {'),
@@ -135,6 +141,7 @@ describe('remaining place reads', () => {
     expect(sheet).toContain('onReply=');
     expect(sheet).toContain('ownsLocalThread');
     expect(sheet).toContain('usePublishReadThread');
+    expect(sheet).toContain('useFeedReadReveal');
     expect(sheet).toContain('onBeforeClose={beforeClose}');
     expect(layer).toContain('layerId={entry.id}');
     expect(layer).toContain('onReadThread={reportReadThread}');

@@ -58,6 +58,7 @@ import {
   readOpenFeedReadKey,
   useFeedReadOpen,
 } from '@/features/home/feed-read-bridge';
+import { requestRevealFeedRead } from '@/features/home/feed-read-reveal';
 import {
   feedReadLateResultApplies,
   feedReadResumeDue,
@@ -960,6 +961,7 @@ function PostCardImpl({
     });
     if (opened) stackReadOwnedRef.current = true;
   };
+  const seedDetailFeedReadBridgeRef = useRef<() => void>(() => {});
   const openFeedPostReader = (next?: {
     essay?: PostRow | null;
     book?: boolean;
@@ -968,6 +970,7 @@ function PostCardImpl({
     dropReadAwaitingMeta.current = false;
     setFeedReadPending(false);
     setFeedBookCoverSvg(next?.coverSvg ?? null);
+    seedDetailFeedReadBridgeRef.current();
     const opened = openFeedRead({
       post,
       body: next?.essay ?? post,
@@ -1462,27 +1465,57 @@ function PostCardImpl({
       ) : null,
     [scarceCtaActions, scarceCtaLive, scarceCtaSeat]
   );
-  // Covered feed card owns commerce sheets; thread roots (detailLayout) do not.
+  // Covered feed card owns the live reader footer. Thread-root detail must
+  // not publish continuously — the feed Read reply pane mounts the same post
+  // key and unstable commerce nodes would loop (max update depth). Cover /
+  // Read more from detail seeds once via seedDetailFeedReadBridgeRef.
+  seedDetailFeedReadBridgeRef.current = () => {
+    if (!detailLayout) return;
+    publishFeedReadBridge(
+      {
+        key: feedReadKey,
+        authorProfile,
+        engagement,
+        countsReady,
+        reactionPending,
+        savePending,
+        sharePending,
+        shareHref,
+        shareTitle: name,
+        onQuote,
+        onRepost,
+        onUndoRepost,
+        onToggleReaction,
+        onToggleSave,
+        onAmplify: openAmplify,
+        commerce: feedReadCommerce,
+      },
+      'detail'
+    );
+  };
   useLayoutEffect(() => {
     if (detailLayout || !feedReadLive) return;
-    publishFeedReadBridge({
-      key: feedReadKey,
-      authorProfile,
-      engagement,
-      countsReady,
-      reactionPending,
-      savePending,
-      sharePending,
-      shareHref,
-      shareTitle: name,
-      onQuote,
-      onRepost,
-      onUndoRepost,
-      onToggleReaction,
-      onToggleSave,
-      onAmplify: openAmplify,
-      commerce: feedReadCommerce,
-    });
+    publishFeedReadBridge(
+      {
+        key: feedReadKey,
+        authorProfile,
+        engagement,
+        countsReady,
+        reactionPending,
+        savePending,
+        sharePending,
+        shareHref,
+        shareTitle: name,
+        onQuote,
+        onRepost,
+        onUndoRepost,
+        onToggleReaction,
+        onToggleSave,
+        onAmplify: openAmplify,
+        commerce: feedReadCommerce,
+      },
+      'feed'
+    );
   }, [
     authorProfile,
     countsReady,
@@ -1698,7 +1731,16 @@ function PostCardImpl({
             }
             onReadArticle={
               article && articleUsesDocumentReader && !preferActionHref
-                ? () => openFeedPostReader()
+                ? () => {
+                    // Live place Read or drop Read: dismiss reply onto it.
+                    // Parked seats are unsubscribed so this falls through to
+                    // openFeedPostReader (promote buried essay Read).
+                    if (requestRevealFeedRead(feedReadKey)) {
+                      seedDetailFeedReadBridgeRef.current();
+                      return;
+                    }
+                    openFeedPostReader();
+                  }
                 : null
             }
           />

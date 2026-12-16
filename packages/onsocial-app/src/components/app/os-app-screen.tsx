@@ -101,6 +101,11 @@ export interface OsAppScreenProps {
    */
   footer?: ReactNode;
   /**
+   * Absolute host over the column (reply drawer). Same seat as slide-over
+   * `pane` — column is `position: relative`.
+   */
+  pane?: ReactNode;
+  /**
    * Summon launcher. Index leave is `dockBack`; composer-first leave is
    * `OsHeaderBack` in `leading`. Footer / header CTAs own Connect via
    * `headerOwnsConnect` — do not turn the dock off to hide it.
@@ -169,6 +174,7 @@ export function OsAppScreen({
   scrollTuckPinned = false,
   toolbar,
   footer,
+  pane = null,
   launcher = true,
   dock = null,
   scrollRootRef,
@@ -352,6 +358,7 @@ export function OsAppScreen({
         {hasFooter ? (
           <div className="os-app-screen-footer">{footer}</div>
         ) : null}
+        {pane}
       </div>
       {embedded ? null : dock != null ? (
         dock

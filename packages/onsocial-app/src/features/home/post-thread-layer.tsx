@@ -32,9 +32,11 @@ import { DockScrollHoldProvider } from '@/contexts/dock-chrome-context';
 import { isWritingShelfHref } from '@/components/portfolio/account-place-link';
 import { setOpenFeedReadKey } from '@/features/home/feed-read-bridge';
 import {
+  feedReadPromoteHistorySteps,
   readPlaceHref,
   type FeedReadFace,
 } from '@/features/home/feed-read-face';
+import { requestRevealFeedRead } from '@/features/home/feed-read-reveal';
 import { DiscoverArticlesList } from '@/features/discover/discover-articles-list';
 import { FeedReadLayerScreen } from '@/features/home/feed-read-layer';
 import { PlaceLayerDockClaim } from '@/features/home/place-layer-dock-claim';
@@ -1435,8 +1437,84 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         : canonicalizeGuildPostLayerHref(href);
       if (!canonical) return false;
 
+      const panelKind = parsed.groupId ? 'guild' : 'personal';
+      const warmPanelChunk = () => {
+        void ensurePostPanelChunk(panelKind);
+      };
+
+      // Parked Read → Open post must commit the stack before history moves.
+      // Doing this only after the panel chunk let the underlay reset with an
+      // empty stack while the URL already looked like the post permalink.
+      if (returnToPost && stackRef.current.length > 0) {
+        // A parked Read subscribes to the close-faces event (cover tap → film)
+        // and would walk the stack back, closing the post we are stacking.
+        // The Read is a place, not a media face: leave it parked.
+        const hasParkedRead = stackRef.current.some(
+          (entry) => entry.kind === 'read'
+        );
+        const closeFacesBesideRead = () => {
+          if (!hasParkedRead) requestCloseMediaFaces();
+        };
+        const revealed = revealTrailReader(stackRef.current, {
+          kind: 'post',
+          ...parsed,
+        });
+        if (revealed?.at === 'top') {
+          warmPanelChunk();
+          if (topOpenMediaFaceZ() != null) {
+            setMediaFacesYielded(true);
+          } else {
+            closeFacesBesideRead();
+          }
+          return true;
+        }
+        if (revealed?.at === 'back') {
+          closingIdRef.current = null;
+          setClosingId(null);
+          stackRef.current = revealed.stack;
+          setStack(revealed.stack);
+          absorbMediaFaceHistoryClaims();
+          closeFacesBesideRead();
+          if (typeof window !== 'undefined') {
+            alignPlaceHistory(revealed.stack.length, canonical);
+          }
+          warmPanelChunk();
+          return true;
+        }
+
+        const prev = stackRef.current;
+        const readHost = prev.find((entry) => entry.kind === 'read');
+        const only: PostThreadLayerTarget = {
+          id: `post-layer-${++seqRef.current}`,
+          kind: 'post',
+          accountId: parsed.accountId,
+          postId: parsed.postId,
+          groupId: parsed.groupId,
+          context,
+          root,
+          rootEngagement,
+          seedReplies,
+          zIndex: readHost
+            ? nextStackedLayerZ([readHost])
+            : nextPostLayerZIndex(null, false),
+          openedAboveMediaFace: false,
+        };
+        const nextStack = replaceTrailKeepingReadHost(prev, only);
+        closingIdRef.current = null;
+        setClosingId(null);
+        stackRef.current = nextStack;
+        setStack(nextStack);
+        absorbMediaFaceHistoryClaims();
+        closeFacesBesideRead();
+        if (typeof window !== 'undefined') {
+          commitTrailPlaceLayer(prev, nextStack, canonical);
+        }
+        warmPanelChunk();
+        return true;
+      }
+
       // Await the panel chunk so a cold hard-refresh tap never mounts a blank sheet.
-      void ensurePostPanelChunk(parsed.groupId ? 'guild' : 'personal').then(
+      void ensurePostPanelChunk(panelKind).then(
         () => {
           const personalPage = parseInAppPostLayerHref(pathname);
           const guildPage = personalPage
@@ -1483,42 +1561,6 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             requestCloseMediaFaces();
             if (typeof window === 'undefined') return true;
             alignPlaceHistory(revealed.stack.length, canonical);
-            return true;
-          }
-
-          // An ancestor is not a new step. One sheet, the same as the feed.
-          // A Read underlay stays — Back returns to the reply drawer (media parity).
-          if (returnToPost && stackRef.current.length > 0) {
-            const readHost = stackRef.current.find(
-              (entry) => entry.kind === 'read'
-            );
-            const only: PostThreadLayerTarget = {
-              id: `post-layer-${++seqRef.current}`,
-              kind: 'post',
-              accountId: parsed.accountId,
-              postId: parsed.postId,
-              groupId: parsed.groupId,
-              context,
-              root,
-              rootEngagement,
-              seedReplies,
-              zIndex: readHost
-                ? nextStackedLayerZ([readHost])
-                : nextPostLayerZIndex(null, false),
-              openedAboveMediaFace: false,
-            };
-            const nextStack = replaceTrailKeepingReadHost(
-              stackRef.current,
-              only
-            );
-            closingIdRef.current = null;
-            setClosingId(null);
-            stackRef.current = nextStack;
-            setStack(nextStack);
-            absorbMediaFaceHistoryClaims();
-            requestCloseMediaFaces();
-            if (typeof window === 'undefined') return true;
-            alignPlaceHistory(nextStack.length, canonical);
             return true;
           }
 
@@ -1736,11 +1778,36 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         closingIdRef.current
       );
       const droppedClosing = liveStack !== stackRef.current;
-      const top = liveStack[liveStack.length - 1];
-      if (
-        top?.kind === 'read' &&
-        collectionIdsEqual(top.collectionId, collectionId)
-      ) {
+      const matchIndex = liveStack.findIndex(
+        (entry) =>
+          entry.kind === 'read' &&
+          collectionIdsEqual(entry.collectionId, collectionId)
+      );
+      if (matchIndex >= 0) {
+        // Same drop/vault Read already on the stack — bring it to the top
+        // when a post (or other place) covers it. Do not push a duplicate.
+        const promoted = liveStack.slice(0, matchIndex + 1);
+        const steps = feedReadPromoteHistorySteps(liveStack.length, matchIndex);
+        const applyMatch = () => {
+          closingIdRef.current = null;
+          setClosingId(null);
+          stackRef.current = promoted;
+          setStack(promoted);
+          const top = promoted[promoted.length - 1];
+          if (top) {
+            setPlaceHistoryTop(placeLayerHref(top), promoted.length);
+          }
+        };
+        if (steps === 0 || typeof window === 'undefined') {
+          applyMatch();
+          return true;
+        }
+        closingIdRef.current = null;
+        setClosingId(null);
+        if (scheduleBuriedPlaceClose(steps, liveStack.length, applyMatch)) {
+          return true;
+        }
+        applyMatch();
         return true;
       }
 
@@ -1972,21 +2039,39 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         sameFeedRead(entry, face)
       );
       if (matchIndex >= 0) {
+        // Same essay Read already on the stack — bring it to the top when a
+        // post (or other place) covers it. Silent in-place update left Read
+        // more looking dead after Open post.
         const updated = liveStack.map((entry, index) =>
           index === matchIndex && entry.kind === 'read'
             ? { ...entry, feed: face }
             : entry
         );
+        const promoted = updated.slice(0, matchIndex + 1);
+        const steps = feedReadPromoteHistorySteps(updated.length, matchIndex);
+        const applyMatch = () => {
+          closingIdRef.current = null;
+          setClosingId(null);
+          stackRef.current = promoted;
+          setStack(promoted);
+          const key = postKey(face.post);
+          setOpenFeedReadKey(key);
+          const top = promoted[promoted.length - 1];
+          if (top) {
+            setPlaceHistoryTop(placeLayerHref(top), promoted.length);
+          }
+          requestRevealFeedRead(key);
+        };
+        if (steps === 0 || typeof window === 'undefined') {
+          applyMatch();
+          return true;
+        }
         closingIdRef.current = null;
         setClosingId(null);
-        stackRef.current = updated;
-        setStack(updated);
-        const top = updated[updated.length - 1];
-        setOpenFeedReadKey(
-          top?.kind === 'read' && top.feed
-            ? postKey(top.feed.post)
-            : postKey(face.post)
-        );
+        if (scheduleBuriedPlaceClose(steps, liveStack.length, applyMatch)) {
+          return true;
+        }
+        applyMatch();
         return true;
       }
 

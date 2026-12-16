@@ -77,3 +77,15 @@ export function readPlaceHref(input: {
   if (stay) return stay;
   return collectionPath(input.collectionId);
 }
+
+/**
+ * History seats above a matched Read that must pop so that Read is top again
+ * (Open post → Read more, or any place covering the same essay Read).
+ */
+export function feedReadPromoteHistorySteps(
+  stackLength: number,
+  matchIndex: number
+): number {
+  if (matchIndex < 0 || matchIndex >= stackLength) return 0;
+  return stackLength - 1 - matchIndex;
+}

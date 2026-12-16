@@ -33,6 +33,7 @@ import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import { useArticleReadChrome } from '@/hooks/use-article-read-chrome';
 import { usePublishReadThread } from '@/features/home/place-layer-dock-claim';
 import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
+import { useFeedReadReveal } from '@/features/home/feed-read-reveal';
 import { useArticleReaderCatchUp } from '@/features/home/thread-catch-up-panel';
 import { CollectionWritingReader } from '@/features/scarces/collection-writing-reader';
 import {
@@ -68,6 +69,7 @@ import { bookReaderSharePath } from '@/lib/portfolio-holdings';
 import { displayName } from '@/lib/profile-display';
 import {
   formatWritingShelfTimestamp,
+  postKey,
   postTimestampIso,
 } from '@/lib/post-display';
 
@@ -589,9 +591,24 @@ export function WritingReadSheet({
 
   const writePinned = useWriteDockPinned();
   const dropSheetOpen = useOsDropSheetOpen();
-  const { chromeQuiet, progress, wakeFooter, onChromeTap } =
+  const { chromeQuiet, progress, wakeFooter, onChromeTap, revealChrome } =
     useArticleReadChrome(scrollRootRef, open, writePinned);
   const quiet = chromeQuiet && !writePinned;
+  const essayRevealKey = essay ? postKey(essay) : null;
+  const revealUnderReply = useCallback(() => {
+    revealChrome();
+    if (ownsLocalThread) setLocalThreadOpen(false);
+    else onDismissThread?.();
+  }, [onDismissThread, ownsLocalThread, revealChrome]);
+  useFeedReadReveal(
+    essayRevealKey,
+    open &&
+      !parked &&
+      !yielded &&
+      Boolean(essayRevealKey) &&
+      (ownsLocalThread || Boolean(onDismissThread)),
+    revealUnderReply
+  );
 
   // Soft drop owns Mint/Back — do not tuck the pill under a quiet Read face.
   useRegisterImmersiveChromeQuiet(open && quiet && !dropSheetOpen);

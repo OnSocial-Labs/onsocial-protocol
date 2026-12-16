@@ -4,6 +4,7 @@ import {
   clearFeedReadBridge,
   publishFeedReadBridge,
   readFeedReadBridge,
+  readFeedReadBridgeSource,
   readOpenFeedReadKey,
   setOpenFeedReadKey,
   type FeedReadBridge,
@@ -53,5 +54,36 @@ describe('feed read bridge', () => {
     publishFeedReadBridge(bridge());
     setOpenFeedReadKey(null);
     expect(readFeedReadBridge()).toBeNull();
+    expect(readFeedReadBridgeSource()).toBeNull();
+  });
+
+  it('lets detail seed when feed has not claimed the key', () => {
+    const detail = bridge({ shareTitle: 'Detail' });
+    publishFeedReadBridge(detail, 'detail');
+    expect(readFeedReadBridge()).toBe(detail);
+    expect(readFeedReadBridgeSource()).toBe('detail');
+
+    const next = bridge({ shareTitle: 'Detail 2' });
+    publishFeedReadBridge(next, 'detail');
+    expect(readFeedReadBridge()).toBe(next);
+    expect(readFeedReadBridgeSource()).toBe('detail');
+  });
+
+  it('keeps feed ownership when detail tries to publish the same key', () => {
+    const feed = bridge({ shareTitle: 'Feed' });
+    publishFeedReadBridge(feed, 'feed');
+    expect(readFeedReadBridgeSource()).toBe('feed');
+
+    publishFeedReadBridge(bridge({ shareTitle: 'Detail' }), 'detail');
+    expect(readFeedReadBridge()).toBe(feed);
+    expect(readFeedReadBridgeSource()).toBe('feed');
+  });
+
+  it('lets feed take over after detail seeded', () => {
+    publishFeedReadBridge(bridge({ shareTitle: 'Detail' }), 'detail');
+    const feed = bridge({ shareTitle: 'Feed' });
+    publishFeedReadBridge(feed, 'feed');
+    expect(readFeedReadBridge()).toBe(feed);
+    expect(readFeedReadBridgeSource()).toBe('feed');
   });
 });

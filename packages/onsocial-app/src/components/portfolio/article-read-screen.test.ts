@@ -82,7 +82,34 @@ describe('article reader core', () => {
     expect(feed).toContain('engagement');
     expect(feed).toContain('commerce');
     expect(feed).toContain('!hasSocial && holding');
-    expect(feed).toContain('articles !== undefined ? undefined : null');
+    expect(feed).toContain('onReply={onReply}');
+    expect(feed).toContain(': hasSocial ? (');
+    expect(feed).toContain(') : undefined;');
+    expect(feed).not.toContain('articles !== undefined ? undefined : null');
+  });
+
+  it('keeps Reply on the More-by trail writing footer', () => {
+    expect(screen).toContain(
+      '<ArticleReadFooter post={current} onReply={onReply} />'
+    );
+  });
+
+  it('reveals the open Read when reply-drawer Read more asks', () => {
+    expect(screen).toContain('useFeedReadReveal');
+    expect(screen).toContain('revealUnderReply');
+    expect(screen).toContain('revealChrome()');
+    expect(screen).toContain('onDismissThread?.()');
+    expect(screen).toContain('!parked && !yielded');
+    expect(postCard).toContain('requestRevealFeedRead');
+    expect(postCard).toContain('seedDetailFeedReadBridgeRef.current()');
+  });
+
+  it('stacks Open post above a parked place reader instead of leaveFeedRead', () => {
+    expect(screen).toContain('placeStackOpenPost');
+    expect(screen).toContain('returnToPost: true');
+    expect(screen).toContain('openPostThread({');
+    expect(screen).not.toContain('onPlaceLeave ? () => onPlaceLeave(postHref)');
+    expect(feed).toContain('Open post stacks');
   });
 
   it('exports ArticleReadFooter for the drop writing overlay', () => {
@@ -149,6 +176,16 @@ describe('writing list to article', () => {
     );
     expect(pageFn).toContain('onReturnToShelf={undefined}');
     expect(pageFn).not.toContain('router.push(shelfHref)');
+  });
+
+  it('opens Reply in the permalink reader drawer', () => {
+    const pageFn = screen.slice(
+      screen.indexOf('export function ArticleReadPage')
+    );
+    expect(pageFn).toContain('FeedFaceThreadPane');
+    expect(pageFn).toContain('onReply={() => setThreadOpen(true)}');
+    expect(pageFn).toContain('if (threadOpen)');
+    expect(pageFn).toContain('setThreadOpen(false)');
   });
 });
 
