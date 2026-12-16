@@ -357,12 +357,19 @@ async function clickOwnCardBody(article: Locator) {
     const top = Math.max(card.top, view.top, headerBottom) + 2;
     const bottom = Math.min(card.bottom, view.bottom) - 2;
     const x = (left + right) / 2;
+    const hasStretchedHit = Boolean(node.querySelector('a.post-card-hit'));
     for (let y = top; y <= bottom; y += 4) {
       const el = document.elementFromPoint(x, y);
-      const hit = el?.closest('a.post-card-hit');
-      if (hit instanceof HTMLAnchorElement && hit.closest('article') === node) {
-        return { x, y, onHit: true as const };
+      if (!el || el.closest('article') !== node) continue;
+      if (hasStretchedHit) {
+        const hit = el.closest('a.post-card-hit');
+        if (hit instanceof HTMLAnchorElement) {
+          return { x, y, onHit: true as const };
+        }
+        continue;
       }
+      if (el.closest('a.post-card-hit')) continue;
+      return { x, y, onHit: true as const };
     }
     return { x: 0, y: 0, onHit: false as const };
   });

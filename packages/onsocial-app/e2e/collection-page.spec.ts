@@ -526,13 +526,15 @@ test.describe('collection drop page', () => {
         body: JSON.stringify({ error: 'Pass not found', code: 'not_found' }),
       });
     });
-    await seedE2eWallet(page, COLLECTION_E2E_VIEWER);
     await setE2eGraphDrop(page, 'default');
     await stubCollectionPageGraph(page);
+    await seedE2eWallet(page, 'bob.near');
     await gotoApp(page, '/collection/gate-pass/door');
+    await expect(page.getByRole('textbox', { name: 'Saved pass' })).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
 
     const paste = page.getByRole('textbox', { name: 'Saved pass' });
-    await expect(paste).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await paste.fill('os4|e2e-missing-presentation');
     await page.getByRole('button', { name: 'Look up' }).click();
     await expect(
