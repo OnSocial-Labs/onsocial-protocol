@@ -6,6 +6,7 @@ import {
   feedOriginSeedLocalReplies,
   graftConfirmedReply,
   paintedReplyPosts,
+  threadHasConfirmedReply,
   withConfirmedLocalReplyRows,
   withConfirmedLocalsInThreadPage,
 } from '@/lib/thread-confirmed-reply';
@@ -28,14 +29,19 @@ function post(
 describe('graftConfirmedReply', () => {
   const rootPath = 'alice.near/post/root';
 
-  it('inserts a root-targeted reply as a top-level node', () => {
+  it('appends a root-targeted reply at the tail (dock seat)', () => {
+    const bob = post('bob.near', 'reply-one');
+    const tree: ThreadNode[] = [
+      leafThreadNode(bob, 'bob.near/post/reply-one'),
+    ];
     const reply = post('dave.near', 'r1', {
       parentPath: rootPath,
       parentAuthor: 'alice.near',
     });
-    const next = graftConfirmedReply([], reply, rootPath);
-    expect(next).toHaveLength(1);
-    expect(postKey(next[0]!.post)).toBe(postKey(reply));
+    const next = graftConfirmedReply(tree, reply, rootPath);
+    expect(next).toHaveLength(2);
+    expect(postKey(next[0]!.post)).toBe(postKey(bob));
+    expect(postKey(next[1]!.post)).toBe(postKey(reply));
   });
 
   it('grafts a nested reply under its painted parent', () => {
@@ -50,6 +56,17 @@ describe('graftConfirmedReply', () => {
     const next = graftConfirmedReply(tree, nested, rootPath);
     expect(next[0]!.replies).toHaveLength(1);
     expect(postKey(next[0]!.replies[0]!.post)).toBe(postKey(nested));
+  });
+
+  it('does not remount identity when the same reply is grafted again', () => {
+    const reply = post('dave.near', 'r1', {
+      parentPath: rootPath,
+      parentAuthor: 'alice.near',
+    });
+    const first = graftConfirmedReply([], reply, rootPath);
+    expect(threadHasConfirmedReply(first, reply)).toBe(true);
+    const again = graftConfirmedReply(first, reply, rootPath);
+    expect(again).toBe(first);
   });
 });
 
@@ -154,10 +171,10 @@ describe('withConfirmedLocalsInThreadPage', () => {
       [seed],
       rootPath
     );
-    expect(page.replies.map((row) => row.postId)).toEqual(['mine', 'older']);
+    expect(page.replies.map((row) => row.postId)).toEqual(['older', 'mine']);
     expect(page.replyTree.map((node) => node.post.postId)).toEqual([
-      'mine',
       'older',
+      'mine',
     ]);
   });
 });

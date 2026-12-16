@@ -3,6 +3,7 @@ import {
   beginHistoryBack,
   inFlightPopRepair,
   placeHistoryOpForTrail,
+  placeHrefSameSeat,
   reloadedPlaceEntryRepair,
   repairClosingLayerHistory,
   topPlaceEntryNeedsReclaim,
@@ -696,6 +697,18 @@ describe('native place push bypasses patched history', () => {
 });
 
 describe('top place entry ownership', () => {
+  it('treats focus-reply query drift as the same place seat', () => {
+    expect(
+      placeHrefSameSeat('/@a.near/posts/1?reply=r1', '/@a.near/posts/1')
+    ).toBe(true);
+    expect(
+      placeHrefSameSeat('/@a.near/posts/1?reply=r1', '/@a.near/posts/2')
+    ).toBe(false);
+    expect(
+      placeHrefSameSeat('/discover?q=night', '/discover?q=harbor')
+    ).toBe(false);
+  });
+
   it('reclaims only while still on the owned URL (never a foreign soft-nav)', () => {
     // Keys wiped, still on our place URL — restamp.
     expect(
@@ -840,6 +853,73 @@ describe('top place entry ownership', () => {
       (historyBag.state as { onsocialPostLayerDepth?: number })
         .onsocialPostLayerDepth
     ).toBe(1);
+
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('keeps place ownership when focus strip uses replacePlaceLayer', async () => {
+    vi.resetModules();
+    const locationBag = { pathname: '/discover', search: '' };
+    const historyBag: { state: object | null } = { state: { __NA: true } };
+    const applyUrl = (url?: string | URL | null) => {
+      if (typeof url !== 'string') return;
+      const [path, search = ''] = url.split('?');
+      locationBag.pathname = path || '/';
+      locationBag.search = search ? `?${search}` : '';
+    };
+    const protoReplace = vi.fn(
+      (state: object, _title: string, url?: string | URL | null) => {
+        historyBag.state = state;
+        applyUrl(url);
+      }
+    );
+    const protoPush = vi.fn(
+      (state: object, _title: string, url?: string | URL | null) => {
+        historyBag.state = state;
+        applyUrl(url);
+      }
+    );
+    vi.stubGlobal('History', {
+      prototype: { pushState: protoPush, replaceState: protoReplace },
+    });
+    vi.stubGlobal('window', {
+      location: locationBag,
+      history: {
+        get state() {
+          return historyBag.state;
+        },
+        set state(value: object | null) {
+          historyBag.state = value;
+        },
+        pushState: protoPush,
+        replaceState: protoReplace,
+        back: vi.fn(),
+        go: vi.fn(),
+      },
+      addEventListener: vi.fn(),
+    });
+
+    const {
+      getPlaceHistoryGuard,
+      historyHasPlaceLayer,
+      pushPlaceLayer,
+      replacePlaceLayer,
+    } = await import('@/lib/place-history');
+
+    const withReply = '/@alice.near/posts/1?reply=r1';
+    const stripped = '/@alice.near/posts/1';
+    pushPlaceLayer(withReply);
+    expect(getPlaceHistoryGuard().topHref).toBe(withReply);
+    expect(historyHasPlaceLayer()).toBe(true);
+
+    // Talked about focus strip — place-owned replace updates topHref.
+    replacePlaceLayer(stripped);
+    expect(locationBag.pathname).toBe('/@alice.near/posts/1');
+    expect(locationBag.search).toBe('');
+    expect(getPlaceHistoryGuard().topHref).toBe(stripped);
+    expect(getPlaceHistoryGuard().depth).toBe(1);
+    expect(historyHasPlaceLayer()).toBe(true);
 
     vi.unstubAllGlobals();
     vi.resetModules();

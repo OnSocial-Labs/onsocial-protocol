@@ -17,9 +17,11 @@ import {
   getGlobalPostEngagementVersion,
   isGlobalReactionPending,
   isGlobalSavePending,
+  isGlobalSharePending,
   publishGlobalPostEngagement,
   setGlobalReactionPending,
   setGlobalSavePending,
+  setGlobalSharePending,
   subscribeGlobalPostEngagement,
 } from '@/lib/post-engagement-global';
 import {
@@ -1648,10 +1650,10 @@ export function usePostEngagement(
     return pendingSaveKeysRef.current.has(key) || isGlobalSavePending(key);
   }, []);
 
-  const isSharePending = useCallback(
-    (post: PostRow) => pendingShareKeysRef.current.has(postKey(post)),
-    []
-  );
+  const isSharePending = useCallback((post: PostRow) => {
+    const key = postKey(post);
+    return pendingShareKeysRef.current.has(key) || isGlobalSharePending(key);
+  }, []);
 
   const withSharePending = useCallback(
     async <T>(
@@ -1659,11 +1661,15 @@ export function usePostEngagement(
       task: () => Promise<T>
     ): Promise<T | undefined> => {
       const key = postKey(post);
-      if (pendingShareKeysRef.current.has(key)) return undefined;
+      if (pendingShareKeysRef.current.has(key) || isGlobalSharePending(key)) {
+        return undefined;
+      }
       setPendingShareKeys((current) => new Set(current).add(key));
+      setGlobalSharePending(key, true);
       try {
         return await task();
       } finally {
+        setGlobalSharePending(key, false);
         setPendingShareKeys((current) => {
           const next = new Set(current);
           next.delete(key);

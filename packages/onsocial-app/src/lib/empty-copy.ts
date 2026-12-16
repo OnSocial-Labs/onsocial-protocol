@@ -23,6 +23,11 @@ export const emptyCopy = {
   couldntLoadPost: "Couldn't load this post.",
   /** Quotes / reposts reach page failure. */
   couldntLoadQuotes: "Couldn't load quotes.",
+  /**
+   * Focus-reply under-header land can pad below the reply so it can sit on
+   * the shared seat — label that pad so it does not read as a blank bug.
+   */
+  threadLandEnd: 'End of thread.',
   /** In-flow Market hint when the live board is empty but sales remain. */
   noActiveListingsSalesBelow: 'No active listings — recent sales below.',
   nothingListedYet:

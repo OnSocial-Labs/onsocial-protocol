@@ -14,6 +14,8 @@ pnpm --filter onsocial-gateway dev
 
 Configure via environment variables (see `src/config/index.ts`). Default port **4000**.
 
+**Production:** set `REDIS_URL` on every gateway replica. Rate limits, burst credits, and Show pass door presentations (`/ticket-pass/*`) share that store. Without Redis, presentations are in-memory only — a deploy or another instance invalidates active `os4` door codes until guests reopen Show pass online. Full deploy checklist (app + gateway + Redis): [show-pass-gate-golive.md](../../Resources/show-pass-gate-golive.md).
+
 ## Access tiers
 
 Tiers come from **Revolut subscriptions** (or admin wallets → `service`), not from staked SOCIAL:

@@ -138,6 +138,7 @@ examples/
 !Resources/MAKE_TARGETS.md
 !Resources/deployment-guide.md
 !Resources/mainnet-golive.md
+!Resources/show-pass-gate-golive.md
 
 # Keep DAO self-upgrade runbook / status (ops; wasm stays ignored)
 !deployment/governance-dao/SELF_UPGRADE_RUNBOOK.md

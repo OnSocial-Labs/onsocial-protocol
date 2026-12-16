@@ -6,9 +6,15 @@ import { useAppWallet } from '@/contexts/app-wallet-context';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
 import {
+  isTicketPassLiveCode,
   verifyTicketPassLiveCrypto,
   verifyTicketPassLiveOwnerKey,
 } from '@/features/scarces/ticket-pass-live';
+import {
+  isTicketPassDoorScan,
+  parseTicketPassPresentScan,
+} from '@/features/scarces/ticket-pass-present';
+import { resolveTicketPassDoorScan } from '@/features/scarces/ticket-pass-gateway';
 import {
   parseTicketPassPayload,
   ticketPassRemaining,
@@ -97,11 +103,13 @@ export function useTicketDoorAdmit({
   );
   /** Staff must confirm the holder before the wallet Admit / Redeem step. */
   const [admitConfirmed, setAdmitConfirmed] = useState(false);
+  const lookupGenRef = useRef(0);
 
   const { isConnected, getSigningWallet } = useAppWallet();
   const { setTxResult, trackTransaction } = useAppTransactionFeedback();
 
   const resetSession = useCallback(() => {
+    lookupGenRef.current += 1;
     setManualInput('');
     setScanHint(null);
     setCameraError(null);
@@ -134,18 +142,44 @@ export function useTicketDoorAdmit({
 
   const applyLookup = useCallback(
     async (raw: string) => {
+      const loadId = ++lookupGenRef.current;
+      const isCurrent = () => loadId === lookupGenRef.current;
+
       const trimmed = raw.trim();
-      if (!trimmed.startsWith('os2|')) {
+      if (!isTicketPassDoorScan(trimmed)) {
+        if (!isCurrent()) return;
         setStatus(null);
         setAdmitConfirmed(false);
         setLookupError('Ask the guest to show their saved pass.');
         return;
       }
 
+      const presentationId = parseTicketPassPresentScan(trimmed);
+
+      if (!isCurrent()) return;
       setLookupPending(true);
       setLookupError(null);
       try {
-        const live = await verifyTicketPassLiveCrypto(trimmed, collectionId);
+        const livePayload = await resolveTicketPassDoorScan(trimmed);
+        if (!isCurrent()) return;
+        if (!livePayload?.trim()) {
+          setStatus(null);
+          setAdmitConfirmed(false);
+          setLookupError(
+            presentationId
+              ? 'Door code expired or offline. Ask the guest to open Show pass while online.'
+              : 'Pass code is missing or expired. Ask the guest to open Show pass again.'
+          );
+          return;
+        }
+        if (!isTicketPassLiveCode(livePayload)) {
+          setStatus(null);
+          setAdmitConfirmed(false);
+          setLookupError('That code is not a Show pass.');
+          return;
+        }
+        const live = await verifyTicketPassLiveCrypto(livePayload, collectionId);
+        if (!isCurrent()) return;
         if (!live.ok) {
           setStatus(null);
           setAdmitConfirmed(false);
@@ -153,7 +187,7 @@ export function useTicketDoorAdmit({
           return;
         }
 
-        const parsed = parseTicketPassPayload(trimmed, collectionId);
+        const parsed = parseTicketPassPayload(livePayload, collectionId);
         if (!parsed) {
           setStatus(null);
           setAdmitConfirmed(false);
@@ -162,6 +196,7 @@ export function useTicketDoorAdmit({
         }
 
         const next = await fetchTicketTokenStatus(parsed.tokenId);
+        if (!isCurrent()) return;
         if (!next) {
           setStatus(null);
           setAdmitConfirmed(false);
@@ -180,8 +215,9 @@ export function useTicketDoorAdmit({
 
         const keyOk = await verifyTicketPassLiveOwnerKey(
           next.ownerId,
-          live.payload.publicKeyB64u
+          live.payload
         );
+        if (!isCurrent()) return;
         if (!keyOk) {
           setStatus(null);
           setAdmitConfirmed(false);
@@ -193,16 +229,17 @@ export function useTicketDoorAdmit({
 
         setStatus(next);
         setAdmitConfirmed(false);
-        setManualInput(trimmed);
+        setManualInput(livePayload);
         setScanHint(null);
         setLastAdmittedTokenId(null);
         stopCamera();
       } catch {
+        if (!isCurrent()) return;
         setStatus(null);
         setAdmitConfirmed(false);
         setLookupError('Could not load this pass.');
       } finally {
-        setLookupPending(false);
+        if (isCurrent()) setLookupPending(false);
       }
     },
     [collectionId, stopCamera]

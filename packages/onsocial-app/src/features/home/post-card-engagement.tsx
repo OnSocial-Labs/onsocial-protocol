@@ -30,7 +30,8 @@ import {
 } from '@/lib/dao-standing-account';
 import { warmPostLikeAccountIds } from '@/lib/load-post-like-account-ids';
 import { isBlockEitherWay } from '@/lib/viewer-mute-block-filter';
-import { shareUrl } from '@/lib/share-url';
+import { OS_COPY_FEEDBACK_MS } from '@/lib/os-copy-feedback';
+import { POST_SHARE_TEXT, shareUrl } from '@/lib/share-url';
 import {
   formatStandingActionError,
   isWalletUserCancellation,
@@ -170,11 +171,11 @@ function PostShareControl({
           const result = await shareUrl({
             url,
             title: label,
-            text: `Check out this post on OnSocial`,
+            text: POST_SHARE_TEXT,
           });
           if (result === 'copied') {
             setCopied(true);
-            window.setTimeout(() => setCopied(false), 1600);
+            window.setTimeout(() => setCopied(false), OS_COPY_FEEDBACK_MS);
             return;
           }
           if (result === 'failed') {

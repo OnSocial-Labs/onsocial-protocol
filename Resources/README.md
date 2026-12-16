@@ -5,6 +5,7 @@ Supplementary guides for developing and deploying OnSocial Protocol.
 ## Guides
 
 - **[Mainnet go-live](mainnet-golive.md)** — Locked plan. Mainnet is token + rewards + treasury until this says otherwise
+- **[Show pass door golive](show-pass-gate-golive.md)** — App + gateway + Redis checklist for `os4` gate admission
 - **[Deployment Guide](deployment-guide.md)** — Deploy contracts with Docker
 - **[Make Targets](MAKE_TARGETS.md)** — Build, test, and utility targets
 

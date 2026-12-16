@@ -9,6 +9,10 @@ import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
 
 const fetchPersonalPostMock = vi.hoisted(() => vi.fn());
 const groupsPost = vi.hoisted(() => vi.fn());
+const threadReads = vi.hoisted(() => ({
+  failReplies: false,
+  hangReplies: false,
+}));
 const nav = vi.hoisted(() => ({
   router: {
     push: () => undefined,
@@ -58,6 +62,14 @@ function clientStub(): unknown {
     get(_target, prop) {
       if (prop === 'then') return undefined;
       if (prop === 'post') return groupsPost;
+      if (prop === 'repliesByPath') {
+        return () => {
+          if (threadReads.hangReplies) return new Promise(() => undefined);
+          return threadReads.failReplies
+            ? Promise.reject(new Error('replies down'))
+            : resolvedPage();
+        };
+      }
       return clientStub();
     },
     apply() {
@@ -131,6 +143,8 @@ describe('personal post row seed', () => {
     clearThreadFirstPageCache();
     fetchPersonalPostMock.mockReset();
     groupsPost.mockReset();
+    threadReads.failReplies = false;
+    threadReads.hangReplies = false;
     groupsPost.mockResolvedValue(null);
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: false,
@@ -213,6 +227,7 @@ describe('personal post row seed', () => {
     expect(host.innerHTML).toContain('from the row');
     expect(host.innerHTML).toContain('Deleted');
     expect(host.innerHTML).not.toContain('Edited');
+    expect(host.innerHTML).not.toContain("Some results didn't load.");
 
     fetchPersonalPostMock.mockRejectedValue(new Error('network down'));
     await paint(page(indexedRow()));
@@ -292,5 +307,101 @@ describe('personal post row seed', () => {
     expect(host.innerHTML).toContain('from the row');
     expect(host.innerHTML).not.toContain('Deleted');
     expect(host.innerHTML).not.toContain('post-card-detail-revision');
+  });
+
+  it('clears reply placeholders when the feed refresh misses the reply page', async () => {
+    threadReads.failReplies = true;
+    fetchPersonalPostMock.mockResolvedValue(null);
+    await paint(page(indexedRow()));
+    expect(host.innerHTML).toContain('from the row');
+    expect(host.innerHTML).toContain('Deleted');
+    expect(
+      host.querySelector('.guild-connected-stack .post-row-skeleton-divider')
+    ).toBeNull();
+    expect(host.innerHTML).toContain("Some results didn't load.");
+  });
+
+  it('clears reply placeholders when the feed refresh throws', async () => {
+    threadReads.failReplies = true;
+    fetchPersonalPostMock.mockRejectedValue(new Error('network down'));
+    await paint(page(indexedRow()));
+    expect(host.innerHTML).toContain('from the row');
+    expect(host.innerHTML).not.toContain('Deleted');
+    expect(
+      host.querySelector('.guild-connected-stack .post-row-skeleton-divider')
+    ).toBeNull();
+    expect(host.innerHTML).toContain("Some results didn't load.");
+  });
+
+  it('keeps one More from seat while an empty thread waits on replies', async () => {
+    threadReads.hangReplies = true;
+    fetchPersonalPostMock.mockResolvedValue(
+      fetched({ replyCount: 0, quoteCount: 0, repostCount: 0 })
+    );
+    await paint(
+      page(
+        indexedRow({
+          replyCount: 0,
+          quoteCount: 0,
+          repostCount: 0,
+        })
+      )
+    );
+    expect(host.querySelectorAll('.thread-discover-peek')).toHaveLength(1);
+    expect(
+      host.querySelector('.guild-connected-stack .post-row-skeleton-divider')
+    ).toBeNull();
+    expect(
+      host.querySelectorAll('.guild-connected-stack .post-card--skeleton')
+    ).toHaveLength(1);
+  });
+
+  it('keeps one More from seat when the reply count has not arrived', async () => {
+    threadReads.hangReplies = true;
+    fetchPersonalPostMock.mockResolvedValue(
+      fetched({ quoteCount: 0, repostCount: 0 })
+    );
+    await paint(
+      page(
+        indexedRow({
+          replyCount: undefined,
+          quoteCount: 0,
+          repostCount: 0,
+        })
+      )
+    );
+    expect(host.querySelectorAll('.thread-discover-peek')).toHaveLength(1);
+    expect(
+      host.querySelector('.guild-connected-stack .post-row-skeleton-divider')
+    ).toBeNull();
+  });
+
+  it('reserves one reply skeleton when the post has one reply', async () => {
+    threadReads.hangReplies = true;
+    fetchPersonalPostMock.mockResolvedValue(
+      fetched({ replyCount: 1, quoteCount: 0, repostCount: 0 })
+    );
+    await paint(
+      page(indexedRow({ replyCount: 1, quoteCount: 0, repostCount: 0 }))
+    );
+    expect(host.querySelector('.thread-discover-peek')).toBeNull();
+    expect(
+      host.querySelectorAll('.guild-connected-stack .post-card--skeleton')
+    ).toHaveLength(1);
+    expect(
+      host.querySelector('.guild-connected-stack .post-row-skeleton-divider')
+    ).toBeNull();
+  });
+
+  it('keeps reply skeletons while a thread that has replies is still loading', async () => {
+    threadReads.hangReplies = true;
+    fetchPersonalPostMock.mockResolvedValue(fetched({ replyCount: 4 }));
+    await paint(
+      page(indexedRow({ replyCount: 4, quoteCount: 0, repostCount: 0 }))
+    );
+    expect(host.querySelector('.thread-discover-peek')).toBeNull();
+    expect(
+      host.querySelector('.guild-connected-stack .post-row-skeleton-divider')
+    ).not.toBeNull();
   });
 });

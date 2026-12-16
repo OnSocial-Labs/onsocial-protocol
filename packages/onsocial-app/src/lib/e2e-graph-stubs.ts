@@ -256,6 +256,7 @@ export function e2eGuildFeedStubRows() {
       receiptId: 'guild-loading-e2e',
       isGroupContent: true,
       groupId: E2E_GUILD_ID,
+      replyCount: 1,
     },
   ];
 }

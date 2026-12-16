@@ -11,8 +11,9 @@ import {
 /*
  * Perceived-performance contract for guild feed → thread:
  * 1. The tapped post paints at once with the counts the feed card showed.
- * 2. Replies skeleton underneath until the first page. The discover peek
- *    never flashes in that window.
+ * 2. A post that already has replies keeps reply skeletons until the
+ *    first page. An empty post (reply count 0) keeps one More from seat
+ *    through that wait. The card lands in that seat.
  * 3. Re-opening a thread this session paints replies from the session cache
  *    (stale-while-revalidate) even when the network is slow.
  */
@@ -94,7 +95,7 @@ function json(data: unknown) {
 }
 
 /** `query GroupPost` selection — POST_ROW_FIELDS for the thread root. */
-function guildRootRow() {
+function guildRootRow(replyCount: number) {
   return {
     accountId: ROOT_AUTHOR,
     postId: ROOT_POST_ID,
@@ -113,6 +114,7 @@ function guildRootRow() {
     audiences: '',
     groupId: GUILD_E2E_ID,
     isGroupContent: true,
+    replyCount,
   };
 }
 
@@ -187,7 +189,13 @@ async function stubGuildThreadGraph(
     // Background refresh keeps the painted thread only when the root
     // re-resolves — without this the reply tree never applies.
     if (query.includes('query GroupPost(')) {
-      await route.fulfill(json({ data: { postsCurrent: [guildRootRow()] } }));
+      await route.fulfill(
+        json({
+          data: {
+            postsCurrent: [guildRootRow(withReplies ? 1 : 0)],
+          },
+        })
+      );
       return;
     }
 
@@ -418,7 +426,9 @@ test('re-opening a thread paints replies instantly from the session cache', asyn
 test('an empty guild thread shows the root while replies load, then the discover peek', async ({
   page,
 }) => {
-  await stubGuildPage(page, { feedRows: GUILD_E2E_FEED_ROWS });
+  await stubGuildPage(page, {
+    feedRows: GUILD_E2E_FEED_ROWS.map((row) => ({ ...row, replyCount: 0 })),
+  });
   await stubGuildThreadGraph(page, {
     replies: false,
     treeDelayMs: () => 2_500,
@@ -430,10 +440,13 @@ test('an empty guild thread shows the root while replies load, then the discover
     timeout: 3_000,
   });
   await expect(layer.locator('.os-page-body-appear.is-ready')).toBeVisible();
-  await expect(layer.locator('.thread-discover-peek')).toHaveCount(0);
+  await expect(layer.locator('.thread-discover-peek.is-pending')).toHaveCount(1);
   await expect(
-    layer.locator('.guild-connected-stack .post-row-skeleton-list')
-  ).toBeVisible();
+    layer.locator('.guild-connected-stack .post-card--skeleton')
+  ).toHaveCount(1);
+  await expect(
+    layer.locator('.guild-connected-stack .post-row-skeleton-divider')
+  ).toHaveCount(0);
   const labelWhileLoading = await layer
     .getByRole('button', { name: 'Sort replies' })
     .count();

@@ -14,6 +14,18 @@ export type ThreadLoadState = 'loading' | 'ready' | 'missing' | 'error';
 export const THREAD_LAND_SEAT_GUARD_MS = [48, 160, 360, 720, 1200] as const;
 
 /**
+ * Show “End of thread.” on the land spacer once it is tall enough to read
+ * as empty black, not a hairline pad.
+ */
+export const THREAD_LAND_SPACER_LABEL_MIN_PX = 160;
+
+/**
+ * Gap between a focused reply bottom and the write dock when revealing /
+ * compose-landing above the dock. Shared with keyboard reply reveal.
+ */
+export const REPLY_REVEAL_MARGIN_PX = 12;
+
+/**
  * Cover lifts when the root is ready (or the load ended without a root).
  *
  * Permalink / SSR opens still wait for the first reply page so OP + directs
@@ -130,6 +142,69 @@ export function scrollOpenedPostUnderHeader(post: HTMLElement): boolean {
   return true;
 }
 
+/** True when the post top already sits on the under-header seat (no re-pin). */
+export function openedPostInUnderHeaderBand(
+  post: HTMLElement,
+  tolerancePx = 8
+): boolean {
+  const scroller = threadScroller(post);
+  if (!scroller) return false;
+  return Math.abs(openedPostPinDeficit(post, scroller)) <= tolerancePx;
+}
+
+/**
+ * Compose confirm — keep the new reply in view above the write dock.
+ * Deep-link / cite land still uses under-header pin.
+ */
+export function scrollOpenedPostAboveWriteDock(
+  post: HTMLElement,
+  marginPx = REPLY_REVEAL_MARGIN_PX
+): boolean {
+  const dock =
+    typeof document !== 'undefined'
+      ? document.querySelector<HTMLElement>(
+          '.portfolio-summon-dock:has(.os-write-dock)'
+        )
+      : null;
+  if (!dock) return false;
+  const overlap =
+    post.getBoundingClientRect().bottom +
+    marginPx -
+    dock.getBoundingClientRect().top;
+  if (overlap <= 0) return true;
+  const scroller = threadScroller(post);
+  if (!scroller) return false;
+  pinThreadScroll(scroller, readAppScrollTop(scroller) + overlap);
+  return true;
+}
+
+/** Focus reply or opened OP node for dock / keyboard reveal. */
+export function queryThreadFocusOrOpenedPost(
+  postId: string
+): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  const id = postId.trim();
+  if (!id) return null;
+  const escaped = CSS.escape(id);
+  return document.querySelector<HTMLElement>(
+    `[data-thread-focus-reply="${escaped}"], [data-thread-opened-post="${escaped}"]`
+  );
+}
+
+/**
+ * Next frame: one dock land for the answered post (keyboard reply tap).
+ * Same helper as compose confirm — no parallel margin math.
+ */
+export function scheduleOpenedPostAboveWriteDock(postId: string): void {
+  if (typeof window === 'undefined') return;
+  const id = postId.trim();
+  if (!id) return;
+  window.requestAnimationFrame(() => {
+    const node = queryThreadFocusOrOpenedPost(id);
+    if (node) scrollOpenedPostAboveWriteDock(node);
+  });
+}
+
 /** Document Y of the focused post top inside the thread scroller. */
 export function openedPostDocumentTop(
   post: HTMLElement,
@@ -140,6 +215,56 @@ export function openedPostDocumentTop(
     scroller.getBoundingClientRect().top +
     readAppScrollTop(scroller)
   );
+}
+
+/**
+ * A background refresh that will not paint the reply page (empty root read,
+ * or a thrown root read). Drop the reply skeleton. Whisper when the reply
+ * page or the root read failed. An empty indexed read is Deleted, so a
+ * reply page that succeeded settles quietly.
+ */
+export function backgroundRefreshReplySeat(input: {
+  replyPageFailed: boolean;
+  rootThrew: boolean;
+}): {
+  repliesResolved: true;
+  shareTailReady: true;
+  whisper: boolean;
+} {
+  return {
+    repliesResolved: true,
+    shareTailReady: true,
+    whisper: input.replyPageFailed || input.rootThrew,
+  };
+}
+
+/**
+ * Reply-skeleton rows while the first page loads.
+ * One reply reserves one row. Two or more reserve two.
+ * Zero, or a count that has not arrived, returns 0 so the More from seat stays.
+ */
+export function threadTailReplySkeletonRows(
+  repliesResolved: boolean,
+  replyCount: number | string | null | undefined
+): number {
+  if (repliesResolved) return 0;
+  const count =
+    typeof replyCount === 'number' ? replyCount : Number(replyCount);
+  if (!Number.isFinite(count) || count <= 0) return 0;
+  return count === 1 ? 1 : 2;
+}
+
+/** One catch-up pair. A newer reply replaces timers that have not fired. */
+export function armThreadReconcile(
+  timers: number[],
+  delaysMs: readonly number[],
+  run: () => void
+): void {
+  for (const timer of timers) window.clearTimeout(timer);
+  timers.length = 0;
+  for (const delay of delaysMs) {
+    timers.push(window.setTimeout(run, delay));
+  }
 }
 
 /** Keep the focused post still when content above grows — delta scroll, not re-pin. */

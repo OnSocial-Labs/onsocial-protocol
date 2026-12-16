@@ -35,17 +35,26 @@ import {
   directRepliesToTree,
   enrichPaintedReplyTree,
   graftVisibleReplies,
+  mergePaintedDirectReplies,
+  mergePaintedReplyTreeWithFirstPage,
   replyLoadMoreCursor,
   scheduleThreadIdle,
   shouldPaintDirectReplies,
+  shouldReplacePaintedFirstPage,
   startThreadFirstPage,
   visibleReplyPaths,
 } from '@/lib/thread-first-page';
 import { scarceEmbedsForOpenRoot } from '@/features/scarces/scarce-embed-ledger';
-import { planThreadLoad } from '@/lib/thread-open';
+import {
+  armThreadReconcile,
+  backgroundRefreshReplySeat,
+  planThreadLoad,
+} from '@/lib/thread-open';
 import {
   feedRowSeedMatches,
+  isSolidThreadRootSeed,
   rowSeedRevision,
+  shouldKeepFeedRowRoot,
   type ThreadRootRevision,
 } from '@/lib/row-seed-root';
 import {
@@ -245,10 +254,15 @@ export function useGuildThreadData({
   const [softListAlert, setSoftListAlert] = useState<string | null>(null);
   const paginatedRef = useRef(false);
   const reconcileTimersRef = useRef<number[]>([]);
-  const paintedKeyRef = useRef<string | null>(seeded ? threadKey : null);
+  // Solid feed seeds skip a blanking reload. Thin Talked about shells soft-fill.
+  const paintedKeyRef = useRef<string | null>(
+    seeded && isSolidThreadRootSeed(seeded.root) ? threadKey : null
+  );
   /** Latest open seed. A feed row omits `directRepliesResolved`; SSR sets it. */
   const rowSeedRef = useRef(initial);
   rowSeedRef.current = initial;
+  const paintedRootRef = useRef(conversation.root);
+  paintedRootRef.current = conversation.root;
   const loadMoreInFlightRef = useRef(false);
   const refreshRequestIdRef = useRef(0);
   /*
@@ -265,6 +279,21 @@ export function useGuildThreadData({
         setLoadState('loading');
         setError(null);
       }
+      let replyPageFailed = false;
+
+      const settleBackgroundReplySeat = (rootThrew: boolean) => {
+        const seat = backgroundRefreshReplySeat({
+          replyPageFailed,
+          rootThrew,
+        });
+        setRepliesResolved(seat.repliesResolved);
+        setShareTailReady(seat.shareTailReady);
+        if (seat.whisper) {
+          setSoftListAlert(
+            emptyCopyWhenOffline(emptyCopy.someResultsDidntLoad)
+          );
+        }
+      };
 
       try {
         const client = createReadOnlyOnSocialClient();
@@ -289,30 +318,63 @@ export function useGuildThreadData({
             if (refreshRequestIdRef.current !== requestId) return;
             if (!paginatedRef.current) {
               const pageTree = directRepliesToTree(first.replies);
-              setConversation((current) => ({
-                ...current,
-                replies: first.replies,
-              }));
-              setReplyTree(pageTree);
+              // Keep seed replies (Talked about focus) across first-page merge.
+              const merged = withConfirmedLocalsInThreadPage(
+                {
+                  replies: first.replies,
+                  replyTree: pageTree,
+                },
+                localRepliesRef.current,
+                rootPath
+              );
+              const replaceFirst = shouldReplacePaintedFirstPage({
+                background: Boolean(options.background),
+                firstPagePainted: firstPagePaintedRef.current,
+              });
+              if (replaceFirst) {
+                setConversation((current) => ({
+                  ...current,
+                  replies: merged.replies,
+                }));
+                setReplyTree(merged.replyTree);
+              } else {
+                // Soft reconcile after Send — fold new directs in; never wipe
+                // painted nested / load-more rows (appear/disappear flicker).
+                setConversation((current) => ({
+                  ...current,
+                  replies: mergePaintedDirectReplies(
+                    current.replies,
+                    merged.replies
+                  ),
+                }));
+                setReplyTree((current) =>
+                  mergePaintedReplyTreeWithFirstPage(
+                    current,
+                    merged.replyTree
+                  )
+                );
+              }
               setHasMoreReplies(first.hasMore);
               hasMoreRepliesRef.current = first.hasMore;
               firstPagePaintedRef.current = true;
               setRepliesResolved(true);
-              const visiblePaths = visibleReplyPaths(first.replies);
-              if (visiblePaths.length > 0) {
-                void client.query.threads
-                  .visibleReplies(visiblePaths)
-                  .then((children) => {
-                    if (threadKeyRef.current !== threadKey) return;
-                    if (refreshRequestIdRef.current !== requestId) return;
-                    if (paginatedRef.current) return;
-                    setReplyTree((current) =>
-                      graftVisibleReplies(current, children)
-                    );
-                  })
-                  .catch(() => {
-                    // Tree walk below still fills the line.
-                  });
+              if (replaceFirst) {
+                const visiblePaths = visibleReplyPaths(merged.replies);
+                if (visiblePaths.length > 0) {
+                  void client.query.threads
+                    .visibleReplies(visiblePaths)
+                    .then((children) => {
+                      if (threadKeyRef.current !== threadKey) return;
+                      if (refreshRequestIdRef.current !== requestId) return;
+                      if (paginatedRef.current) return;
+                      setReplyTree((current) =>
+                        graftVisibleReplies(current, children)
+                      );
+                    })
+                    .catch(() => {
+                      // Tree walk below still fills the line.
+                    });
+                }
               }
               const seedRoot = seeded?.root ?? null;
               if (seedRoot) {
@@ -338,7 +400,8 @@ export function useGuildThreadData({
               }
             }
           } catch {
-            // Root + tree walk below still resolve the thread.
+            // A loaded root still enriches below. A background miss settles.
+            replyPageFailed = true;
           }
         }
 
@@ -351,26 +414,44 @@ export function useGuildThreadData({
         if (threadKeyRef.current !== threadKey) return;
         if (refreshRequestIdRef.current !== requestId) return;
 
-        const keepRow =
-          Boolean(options.background) &&
-          feedRowSeedMatches(rowSeedRef.current, {
+        const seedRoot = rowSeedRef.current?.root ?? null;
+        const keepRow = shouldKeepFeedRowRoot({
+          background: Boolean(options.background),
+          seedMatches: feedRowSeedMatches(rowSeedRef.current, {
             author,
             postId,
             groupId,
-          });
+          }),
+          seedRoot,
+          paintedRoot: paintedRootRef.current,
+        });
 
         // Soft refresh must not blank a painted thread on a null miss.
-        // A feed-row open keeps that row and only notes a tombstone.
-        const seedRoot = rowSeedRef.current?.root ?? null;
+        // Solid feed-row opens keep the row; thin shells soft-fill the root.
         if (options.background && !root) {
           if (keepRow && seedRoot) {
-            setRootRevision(rowSeedRevision(seedRoot, null));
+            setRootRevision(
+              rowSeedRevision(
+                isSolidThreadRootSeed(paintedRootRef.current)
+                  ? paintedRootRef.current!
+                  : seedRoot,
+                null
+              )
+            );
           }
+          settleBackgroundReplySeat(false);
           return;
         }
 
         if (keepRow && seedRoot) {
-          setRootRevision(rowSeedRevision(seedRoot, root));
+          setRootRevision(
+            rowSeedRevision(
+              isSolidThreadRootSeed(paintedRootRef.current)
+                ? paintedRootRef.current!
+                : seedRoot,
+              root
+            )
+          );
         } else {
           setRootRevision(null);
           setConversation((current) => ({
@@ -541,9 +622,7 @@ export function useGuildThreadData({
         if (threadKeyRef.current !== threadKey) return;
         if (refreshRequestIdRef.current !== requestId) return;
         if (options.background) {
-          setSoftListAlert(
-            emptyCopyWhenOffline(emptyCopy.someResultsDidntLoad)
-          );
+          settleBackgroundReplySeat(true);
           return;
         }
         setRepliesResolved(true);
@@ -611,13 +690,13 @@ export function useGuildThreadData({
   }, []);
 
   const scheduleReconcile = useCallback(() => {
-    for (const delay of RECONCILE_DELAYS_MS) {
-      reconcileTimersRef.current.push(
-        window.setTimeout(() => {
-          void refresh({ background: true });
-        }, delay)
-      );
-    }
+    armThreadReconcile(
+      reconcileTimersRef.current,
+      RECONCILE_DELAYS_MS,
+      () => {
+        void refresh({ background: true });
+      }
+    );
   }, [refresh]);
 
   const loadMore = useCallback(() => {

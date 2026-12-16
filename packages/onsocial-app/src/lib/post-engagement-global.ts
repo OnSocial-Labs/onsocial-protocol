@@ -13,6 +13,7 @@ import {
 const globalRows = new Map<string, PostEngagement>();
 const globalReactionPending = new Set<string>();
 const globalSavePending = new Set<string>();
+const globalSharePending = new Set<string>();
 let globalVersion = 0;
 const listeners = new Set<() => void>();
 /** Coalesce notifies off the render path — never setState mid-render. */
@@ -61,12 +62,8 @@ export function isGlobalSavePending(key: string): boolean {
   return globalSavePending.has(key);
 }
 
-export function copyGlobalReactionPendingKeys(): Set<string> {
-  return new Set(globalReactionPending);
-}
-
-export function copyGlobalSavePendingKeys(): Set<string> {
-  return new Set(globalSavePending);
+export function isGlobalSharePending(key: string): boolean {
+  return globalSharePending.has(key);
 }
 
 export function setGlobalReactionPending(key: string, pending: boolean): void {
@@ -78,6 +75,12 @@ export function setGlobalReactionPending(key: string, pending: boolean): void {
 export function setGlobalSavePending(key: string, pending: boolean): void {
   if (pending) globalSavePending.add(key);
   else globalSavePending.delete(key);
+  bump();
+}
+
+export function setGlobalSharePending(key: string, pending: boolean): void {
+  if (pending) globalSharePending.add(key);
+  else globalSharePending.delete(key);
   bump();
 }
 
@@ -95,19 +98,23 @@ export function clearGlobalPostEngagement(): void {
   if (
     globalRows.size === 0 &&
     globalReactionPending.size === 0 &&
-    globalSavePending.size === 0
+    globalSavePending.size === 0 &&
+    globalSharePending.size === 0
   ) {
     return;
   }
   globalRows.clear();
   globalReactionPending.clear();
   globalSavePending.clear();
+  globalSharePending.clear();
   bump();
 }
 
 /**
  * Fold published rows into a local map. Higher rolls win viewer lanes;
- * in-flight global pending keeps the published heart/save flip.
+ * in-flight global reaction/save pending keeps the published viewer flip.
+ * Share pending gates cross-instance `isSharePending` only (repost confirms
+ * before viewer state moves).
  */
 export function foldGlobalPostEngagement(
   current: EngagementMap,
@@ -208,6 +215,7 @@ export function resetGlobalPostEngagementForTests(): void {
   globalRows.clear();
   globalReactionPending.clear();
   globalSavePending.clear();
+  globalSharePending.clear();
   globalVersion = 0;
   notifyScheduled = false;
   listeners.clear();

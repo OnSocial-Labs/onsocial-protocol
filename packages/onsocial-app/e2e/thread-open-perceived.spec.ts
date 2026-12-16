@@ -4,8 +4,9 @@ import { dismissNextDevOverlay, gotoApp } from './helpers';
 /*
  * Perceived-performance contract for feed → thread:
  * 1. The tapped post paints at once with the counts the feed card showed.
- * 2. Reply-shaped skeleton underneath until the first page. The discover
- *    peek never mounts in that window.
+ * 2. A post that already has replies keeps reply skeletons until the
+ *    first page. An empty post (reply count 0) keeps one More from seat
+ *    through that wait. The card lands in that seat.
  * 3. Re-opening a thread this session paints replies from the session cache
  *    (stale-while-revalidate) even when the network is slow.
  */
@@ -19,8 +20,9 @@ function feedRow(opts: {
   accountId: string;
   postId: string;
   text: string;
-  authorName?: string;
-}) {
+    authorName?: string;
+    replyCount?: number;
+  }) {
   return {
     accountId: opts.accountId,
     postId: opts.postId,
@@ -43,6 +45,7 @@ function feedRow(opts: {
     authorAvatar: null,
     groupName: null,
     amplifyHeat: 1,
+    replyCount: opts.replyCount ?? 1,
   };
 }
 
@@ -144,9 +147,11 @@ async function stubGraph(
     /** Nested reply queries. Defaults to the root delay. */
     childDelayMs?: () => number;
     countsDelayMs?: number;
+    rootReplyCount?: number;
   }
 ): Promise<void> {
   const withReplies = opts.replies ?? true;
+  const rootReplyCount = opts.rootReplyCount ?? (withReplies ? 1 : 0);
   const childDelayMs = opts.childDelayMs ?? opts.treeDelayMs;
   await page.route('**/api/onapi/graph/query', async (route: Route) => {
     const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
@@ -214,7 +219,9 @@ async function stubGraph(
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ data: { [field]: [feedRow(ROOT)] } }),
+          body: JSON.stringify({
+            data: { [field]: [feedRow({ ...ROOT, replyCount: rootReplyCount })] },
+          }),
         });
         return;
       }
@@ -239,7 +246,9 @@ async function stubGraph(
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: { [field]: [feedRow(ROOT)] } }),
+        body: JSON.stringify({
+            data: { [field]: [feedRow({ ...ROOT, replyCount: rootReplyCount })] },
+          }),
       });
       return;
     }
@@ -414,10 +423,13 @@ test('an empty thread shows the root while replies load, then the discover peek'
 
   await expect(layer.getByText(ROOT.text)).toBeVisible({ timeout: 3_000 });
   await expect(layer.locator('.os-page-body-appear.is-ready')).toBeVisible();
-  await expect(layer.locator('.thread-discover-peek')).toHaveCount(0);
+  await expect(layer.locator('.thread-discover-peek.is-pending')).toHaveCount(1);
   await expect(
-    layer.locator('.guild-connected-stack .post-row-skeleton-list')
-  ).toBeVisible();
+    layer.locator('.guild-connected-stack .post-card--skeleton')
+  ).toHaveCount(1);
+  await expect(
+    layer.locator('.guild-connected-stack .post-row-skeleton-divider')
+  ).toHaveCount(0);
   const labelWhileLoading = await layer
     .getByRole('button', { name: 'Sort replies' })
     .count();

@@ -5,6 +5,7 @@ import {
   type ThreadNode,
 } from '@onsocial/sdk';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { postKey } from '@/lib/post-display';
 import { invalidateQuotesSession } from '@/lib/quotes-session-cache';
 import { leafThreadNode } from '@/lib/thread-display';
 import {
@@ -54,6 +55,53 @@ export function shouldReplacePaginatedList(input: {
 }): boolean {
   if (input.paginated && input.background) return false;
   return true;
+}
+
+/**
+ * Soft refresh must not replace a painted reply tree with a thinner first
+ * page — that drops nested / load-more rows until soft-fill (Send flicker).
+ * Cold first paint and foreground Retry may still replace.
+ */
+export function shouldReplacePaintedFirstPage(input: {
+  background: boolean;
+  firstPagePainted: boolean;
+}): boolean {
+  if (input.firstPagePainted && input.background) return false;
+  return true;
+}
+
+/**
+ * Fold a first-page refetch into the painted list without dropping rows.
+ * New directs append at the tail (same seat as compose graft).
+ */
+export function mergePaintedDirectReplies(
+  painted: readonly PostRow[],
+  firstPage: readonly PostRow[]
+): PostRow[] {
+  if (firstPage.length === 0) return [...painted];
+  if (painted.length === 0) return [...firstPage];
+  const seen = new Set(painted.map((row) => postKey(row)));
+  const additions = firstPage.filter((row) => !seen.has(postKey(row)));
+  return additions.length === 0 ? [...painted] : [...painted, ...additions];
+}
+
+/**
+ * Fold a first-page tree into the painted tree without wiping extras.
+ * Keeps painted order; appends new directs; enriches children under matches.
+ */
+export function mergePaintedReplyTreeWithFirstPage(
+  painted: ThreadNode[],
+  firstPage: ThreadNode[]
+): ThreadNode[] {
+  if (painted.length === 0) return firstPage;
+  if (firstPage.length === 0) return painted;
+  const seen = new Set(painted.map((node) => postKey(node.post)));
+  const additions = firstPage.filter(
+    (node) => !seen.has(postKey(node.post))
+  );
+  const base =
+    additions.length === 0 ? painted : [...painted, ...additions];
+  return enrichPaintedReplyTree(base, firstPage);
 }
 
 export function directRepliesToTree(replies: PostRow[]): ThreadNode[] {

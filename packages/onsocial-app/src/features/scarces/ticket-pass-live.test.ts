@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateEd25519Key } from '@onsocial/sdk/advanced';
+import { generateEd25519Key, generateMlDsa65Key } from '@onsocial/sdk/advanced';
 import {
   encodeTicketPassLivePayload,
   isTicketPassLiveFresh,
@@ -13,6 +13,7 @@ import { parseTicketPassPayload } from '@/features/scarces/ticket-pass-payload';
 describe('ticket-pass-live', () => {
   it('round-trips encode/parse', () => {
     const encoded = encodeTicketPassLivePayload({
+      format: 'os2',
       collectionId: 'night-drive',
       tokenId: 'night-drive:3',
       expMs: 1_700_000_000_000,
@@ -23,6 +24,7 @@ describe('ticket-pass-live', () => {
     });
     expect(encoded?.startsWith('os2|')).toBe(true);
     expect(parseTicketPassLivePayload(encoded!)).toEqual({
+      format: 'os2',
       collectionId: 'night-drive',
       tokenId: 'night-drive:3',
       expMs: 1_700_000_000_000,
@@ -39,6 +41,7 @@ describe('ticket-pass-live', () => {
 
   it('rejects wrong collection and stale proofs', () => {
     const encoded = encodeTicketPassLivePayload({
+      format: 'os2',
       collectionId: 'night-drive',
       tokenId: 'night-drive:3',
       expMs: Date.now() + 30_000,
@@ -146,5 +149,41 @@ describe('ticket-pass-live', () => {
     const tampered = encoded!.replace('night-drive:7', 'night-drive:8');
     const verified = await verifyTicketPassLiveCrypto(tampered, 'night-drive');
     expect(verified.ok).toBe(false);
+  });
+
+  it('signs with an ml-dsa-65 session as os3 and verifies crypto', async () => {
+    const key = await generateMlDsa65Key();
+    const session = {
+      accountId: 'alice.testnet',
+      network: 'testnet' as const,
+      contract: 'core' as const,
+      path: 'alice.testnet/',
+      publicKey: key.publicKey,
+      expiresAt: Date.now() + 60_000,
+      key,
+    };
+    const nowMs = Date.now();
+    const encoded = await signTicketPassLive({
+      session: session as never,
+      collectionId: 'night-drive',
+      tokenId: 'night-drive:9',
+      nowMs,
+      ttlMs: 45_000,
+    });
+    expect(encoded?.startsWith('os3|')).toBe(true);
+    expect(ticketPassLiveMatchesSessionKey(encoded!, key.publicKey)).toBe(true);
+    expect(ticketPassLiveMatchesSessionKey(encoded!, 'ed25519:x')).toBe(
+      false
+    );
+    const verified = await verifyTicketPassLiveCrypto(
+      encoded!,
+      'night-drive',
+      nowMs + 1_000
+    );
+    expect(verified.ok).toBe(true);
+    if (verified.ok) {
+      expect(verified.payload.format).toBe('os3');
+      expect(verified.payload.tokenId).toBe('night-drive:9');
+    }
   });
 });

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   TICKET_PASS_EVENT_GRACE_MS,
+  TICKET_PASS_SAVED_MAX_ENTRIES,
   TICKET_PASS_SAVED_MAX_TTL_MS,
   clearSavedTicketPass,
+  compactSavedTicketPasses,
   readSavedTicketPass,
   ticketPassSavedTtlMs,
   writeSavedTicketPass,
@@ -57,6 +59,18 @@ describe('ticket-pass-saved', () => {
     writeSavedTicketPass(sample, storage);
     expect(readSavedTicketPass(sample.tokenId, storage)).toEqual(sample);
     writeSavedTicketPass(
+      {
+        ...sample,
+        payload: 'os2|night-drive|night-drive:3|2|pk|nonce|sig',
+        presentationId: 'door-1',
+        qrValue: 'os4|door-1',
+      },
+      storage
+    );
+    const withQr = readSavedTicketPass(sample.tokenId, storage);
+    expect(withQr?.qrValue).toBe('os4|door-1');
+    expect(withQr?.presentationId).toBe('door-1');
+    writeSavedTicketPass(
       { ...sample, payload: 'os2|night-drive|night-drive:3|2|pk|nonce|sig' },
       storage
     );
@@ -77,5 +91,56 @@ describe('ticket-pass-saved', () => {
       })
     );
     expect(readSavedTicketPass('night-drive:3', storage)).toBeNull();
+  });
+
+  it('drops expired passes and caps stored seats', () => {
+    const nowMs = 1_700_000_000_000;
+    const baseRow = (tokenId: string, expMs: number): SavedTicketPass => ({
+      tokenId,
+      ownerId: 'alice.testnet',
+      payload: `os2|night-drive|${tokenId}|1|pk|nonce|sig`,
+      expMs,
+    });
+    const raw: Record<string, SavedTicketPass> = {
+      'gone:1': baseRow('gone:1', nowMs - 1),
+      'soon:1': baseRow('soon:1', nowMs + 1_000),
+      'later:1': baseRow('later:1', nowMs + 9_000),
+    };
+    const pruned = compactSavedTicketPasses(raw, nowMs);
+    expect(Object.keys(pruned)).toEqual(['later:1', 'soon:1']);
+
+    const many: Record<string, SavedTicketPass> = {};
+    for (let i = 0; i < TICKET_PASS_SAVED_MAX_ENTRIES + 5; i += 1) {
+      const id = `show:${i}`;
+      many[id] = baseRow(id, nowMs + i * 1_000);
+    }
+    const pinnedId = 'show:0';
+    const capped = compactSavedTicketPasses(many, nowMs, pinnedId);
+    expect(Object.keys(capped)).toHaveLength(TICKET_PASS_SAVED_MAX_ENTRIES);
+    expect(capped[pinnedId]).toBeDefined();
+    expect(capped['show:1']).toBeUndefined();
+    expect(capped['show:52']).toBeDefined();
+  });
+
+  it('prunes on write so storage does not grow without bound', () => {
+    const storage = memoryStore();
+    const nowMs = 2_000_000_000_000;
+    for (let i = 0; i < TICKET_PASS_SAVED_MAX_ENTRIES + 2; i += 1) {
+      writeSavedTicketPass(
+        {
+          tokenId: `cap:${i}`,
+          ownerId: 'alice.testnet',
+          payload: `os2|night-drive|cap:${i}|1|pk|nonce|sig`,
+          expMs: nowMs + i * 60_000,
+        },
+        storage
+      );
+    }
+    const raw = storage.getItem('onsocial.ticket-pass.v1');
+    expect(raw).toBeTruthy();
+    const parsed = JSON.parse(raw!) as Record<string, unknown>;
+    expect(Object.keys(parsed).length).toBe(TICKET_PASS_SAVED_MAX_ENTRIES);
+    expect(readSavedTicketPass('cap:0', storage)).toBeNull();
+    expect(readSavedTicketPass('cap:49', storage)).not.toBeNull();
   });
 });

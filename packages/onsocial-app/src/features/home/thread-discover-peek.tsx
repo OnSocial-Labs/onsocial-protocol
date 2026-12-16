@@ -225,52 +225,60 @@ export function ThreadDiscoverPeek({
     { onError: onEngagementError }
   );
 
-  // Unarmed / still fetching / quote inset open — one continuous seat.
-  if (!armed || !settled || !refSettled || !peek) {
-    // Settled empty: collapse only when land can absorb the height drop.
-    if (armed && settled && !peek) {
-      return allowEmptyCollapse ? null : <ThreadDiscoverPeekSeat />;
-    }
-    return <ThreadDiscoverPeekSeat />;
+  // No suggested post: keep the seat until land can absorb the drop.
+  if (armed && settled && !peek) {
+    return allowEmptyCollapse ? null : <ThreadDiscoverPeekSeat />;
   }
 
-  const post = peek.post;
-  const profile = postAuthorProfiles[post.accountId];
-  const name = displayName(post.accountId, profile?.displayName);
+  const showCard = Boolean(peek && armed && settled && refSettled);
+  const post = peek?.post;
+  const profile = post ? postAuthorProfiles[post.accountId] : undefined;
+  const name = post ? displayName(post.accountId, profile?.displayName) : '';
+  const title = peek ? (peek.own ? `More from ${name}` : 'Discover') : null;
   const hrefForPost = (target: PostRow) => postThreadPath(target);
 
   return (
-    <section className="thread-discover-peek">
-      <h2 className="thread-discover-peek-title">
-        {peek.own ? `More from ${name}` : 'Discover'}
+    <section
+      className={`thread-discover-peek${showCard ? '' : ' is-pending'}`}
+      aria-busy={showCard ? undefined : true}
+    >
+      <h2
+        className="thread-discover-peek-title"
+        aria-hidden={title ? undefined : true}
+      >
+        {title ?? '\u00a0'}
       </h2>
-      <ResolvedFeedPostCard
-        post={post}
-        quotedPosts={quotedPosts}
-        postAuthorProfiles={postAuthorProfiles}
-        hrefForPost={hrefForPost}
-        preferActionHref
-        showRelationBadge={false}
-        authorProfiles={postAuthorProfiles}
-        {...(menuZIndex != null ? { menuZIndex } : {})}
-        engagement={engagement}
-        isReactionPending={isReactionPending}
-        isSavePending={isSavePending}
-        isSharePending={isSharePending}
-        onToggleReaction={toggleReaction}
-        onToggleSave={toggleSave}
-        onReply={onReply}
-        onExpandReply={onExpandReply}
-        onQuote={onQuote}
-        onRepost={onRepost}
-        onUndoRepost={onUndoRepost}
-        onAmplifyConfirmed={onAmplifyConfirmed}
-        pollTallyFor={pollTallyFor}
-        isPollVotePending={isPollVotePending}
-        onPollVote={(row, optionIndex) => {
-          void castVote(row, optionIndex);
-        }}
-      />
+      {showCard && post ? (
+        <ResolvedFeedPostCard
+          post={post}
+          quotedPosts={quotedPosts}
+          postAuthorProfiles={postAuthorProfiles}
+          hrefForPost={hrefForPost}
+          preferActionHref
+          showRelationBadge={false}
+          authorProfiles={postAuthorProfiles}
+          {...(menuZIndex != null ? { menuZIndex } : {})}
+          engagement={engagement}
+          isReactionPending={isReactionPending}
+          isSavePending={isSavePending}
+          isSharePending={isSharePending}
+          onToggleReaction={toggleReaction}
+          onToggleSave={toggleSave}
+          onReply={onReply}
+          onExpandReply={onExpandReply}
+          onQuote={onQuote}
+          onRepost={onRepost}
+          onUndoRepost={onUndoRepost}
+          onAmplifyConfirmed={onAmplifyConfirmed}
+          pollTallyFor={pollTallyFor}
+          isPollVotePending={isPollVotePending}
+          onPollVote={(row, optionIndex) => {
+            void castVote(row, optionIndex);
+          }}
+        />
+      ) : (
+        <PostRowSkeleton rows={1} />
+      )}
     </section>
   );
 }

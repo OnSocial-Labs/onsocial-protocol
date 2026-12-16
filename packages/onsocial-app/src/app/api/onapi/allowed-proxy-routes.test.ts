@@ -39,5 +39,27 @@ describe('OnAPI proxy allowlist', () => {
           route.forwardViewerToken === true
       )
     ).toBe(true);
+    expect(
+      ALLOWED_PROXY_ROUTES.some(
+        (route) =>
+          route.method === 'POST' &&
+          route.path === 'ticket-pass/register' &&
+          route.forwardViewerToken === true
+      )
+    ).toBe(true);
+    expect(
+      ALLOWED_PROXY_ROUTES.some(
+        (route) =>
+          route.method === 'GET' && route.path === 'ticket-pass/resolve/*'
+      )
+    ).toBe(true);
+    expect(
+      ALLOWED_PROXY_ROUTES.some(
+        (route) =>
+          route.method === 'POST' &&
+          route.path === 'ticket-pass/revoke' &&
+          route.forwardViewerToken === true
+      )
+    ).toBe(true);
   });
 });

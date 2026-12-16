@@ -3,8 +3,10 @@ import type { PostRow } from '@onsocial/sdk';
 import {
   feedRowSeedMatches,
   isFeedRowSeed,
+  isSolidThreadRootSeed,
   paintedRootQueryKind,
   rowSeedRevision,
+  shouldKeepFeedRowRoot,
   threadRootRevisionLabel,
 } from '@/lib/row-seed-root';
 
@@ -56,6 +58,70 @@ describe('feed row seed', () => {
         { root: row(), directRepliesResolved: true },
         { author: 'alice.near', postId: 'p1' }
       )
+    ).toBe(false);
+  });
+});
+
+describe('isSolidThreadRootSeed', () => {
+  it('rejects thin Talked about parent shells', () => {
+    expect(
+      isSolidThreadRootSeed({
+        value: '',
+        blockHeight: 0,
+      })
+    ).toBe(false);
+    expect(isSolidThreadRootSeed(row())).toBe(true);
+    expect(
+      isSolidThreadRootSeed({
+        value: 'hello',
+        blockHeight: 0,
+      })
+    ).toBe(true);
+  });
+});
+
+describe('shouldKeepFeedRowRoot', () => {
+  const thin = { value: '', blockHeight: 0 };
+  const solid = { value: 'hello', blockHeight: 10 };
+
+  it('keeps a solid feed seed on background refresh', () => {
+    expect(
+      shouldKeepFeedRowRoot({
+        background: true,
+        seedMatches: true,
+        seedRoot: solid,
+      })
+    ).toBe(true);
+  });
+
+  it('soft-fills a thin Talked about shell even on background', () => {
+    expect(
+      shouldKeepFeedRowRoot({
+        background: true,
+        seedMatches: true,
+        seedRoot: thin,
+      })
+    ).toBe(false);
+  });
+
+  it('keeps after thin soft-fill once the painted root is solid', () => {
+    expect(
+      shouldKeepFeedRowRoot({
+        background: true,
+        seedMatches: true,
+        seedRoot: thin,
+        paintedRoot: solid,
+      })
+    ).toBe(true);
+  });
+
+  it('never keeps on a cold (non-background) load', () => {
+    expect(
+      shouldKeepFeedRowRoot({
+        background: false,
+        seedMatches: true,
+        seedRoot: solid,
+      })
     ).toBe(false);
   });
 });

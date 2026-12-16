@@ -4,7 +4,24 @@ import {
   readPostQuotesTabValue,
   withPostQuotesTab,
 } from './post-routes';
-import { resolveThreadShareRow, threadShareRowHref } from './thread-share-row';
+import {
+  resolveThreadShareRow,
+  resolveThreadShareTotals,
+  threadShareRowHref,
+} from './thread-share-row';
+
+describe('resolveThreadShareTotals', () => {
+  it('takes the larger of indexer and local painted rows', () => {
+    expect(
+      resolveThreadShareTotals({
+        quoteCount: 2,
+        repostCount: 1,
+        localQuotes: 4,
+        localReposts: 0,
+      })
+    ).toEqual({ quoteTotal: 4, repostTotal: 1 });
+  });
+});
 
 describe('resolveThreadShareRow', () => {
   it('hides the row when the post has no quotes or reposts', () => {

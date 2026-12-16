@@ -12,6 +12,22 @@ function shareCount(value: number): number {
 }
 
 /**
+ * Indexer count vs already-painted local rows — take the larger so the
+ * controls row and quotes tabs never under-count after a soft confirm.
+ */
+export function resolveThreadShareTotals(input: {
+  quoteCount?: number;
+  repostCount?: number;
+  localQuotes?: number;
+  localReposts?: number;
+}): { quoteTotal: number; repostTotal: number } {
+  return {
+    quoteTotal: Math.max(input.quoteCount ?? 0, input.localQuotes ?? 0),
+    repostTotal: Math.max(input.repostCount ?? 0, input.localReposts ?? 0),
+  };
+}
+
+/**
  * One quiet row under the replies. The count matches the card share total
  * (quotes + reposts). Any quotes keep the label "View quotes" and open that
  * tab. Reposts alone say "View reposts" and open the Reposts tab.

@@ -71,6 +71,20 @@ export function underlayClearTarget(
 }
 
 /**
+ * When the last place sheet closes, write the underlay URL if the address bar
+ * still shows the overlay path. Skip while a close `history.back()` is in
+ * flight — that pop owns the restore; a racing replace can peel too far.
+ */
+export function shouldRepairUnderlayHrefOnSheetClosed(input: {
+  liveHref: string;
+  targetHref: string;
+  closePopPending: boolean;
+}): boolean {
+  if (input.closePopPending) return false;
+  return hrefAppLocation(input.liveHref) !== hrefAppLocation(input.targetHref);
+}
+
+/**
  * True when `href` is already the App Router location.
  * `/market` is not `/market?creator=`. An exact match must not push again.
  */

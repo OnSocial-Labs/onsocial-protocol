@@ -21,8 +21,8 @@ describe('os load more', () => {
       'features/collectibles/collectibles-page-panel.tsx',
       'components/portfolio/page-drawer-store.tsx',
       'features/protocol/dao-discover-sheet.tsx',
-      // Personal thread: OsLoadMore only on load-more error retry.
-      'features/home/live-personal-post-panel.tsx',
+      // Personal/guild thread retries via shared reply footer.
+      'features/home/thread-reply-load-more-footer.tsx',
       'features/home/post-quotes-panel.tsx',
     ] as const;
     for (const file of wiring) {
@@ -58,14 +58,19 @@ describe('os load more', () => {
   });
 
   it('pages thread replies by scroll with footer dots', () => {
+    const footer = readFileSync(
+      join(appSrc, 'features/home/thread-reply-load-more-footer.tsx'),
+      'utf8'
+    );
+    expect(footer).toContain('list-append-pending');
+    expect(footer).toContain('PulsingDots');
     for (const file of [
       'features/home/live-personal-post-panel.tsx',
       'features/guilds/live-guild-post-panel.tsx',
     ]) {
       const source = readFileSync(join(appSrc, file), 'utf8');
       expect(source).toContain('useInfiniteScrollSentinel');
-      expect(source).toContain('list-append-pending');
-      expect(source).toContain('PulsingDots');
+      expect(source).toContain('ThreadReplyLoadMoreFooter');
       expect(source).not.toContain('Show more replies');
     }
     // Guild thread retries via OsEmptyAction, not OsLoadMore.

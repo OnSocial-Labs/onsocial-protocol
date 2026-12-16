@@ -34,6 +34,7 @@ import {
   formatPostPeekExcerpt,
   formatSocialPeekStamp,
 } from '@/lib/post-display';
+import { postRelationContext } from '@/lib/post-relation';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
 import { postThreadPath } from '@/lib/post-routes';
 
@@ -162,6 +163,13 @@ export function MovingPostPeekSection({
                 postId: post.postId,
                 safeMode,
               })}
+              relation={
+                why === 'talk'
+                  ? postRelationContext(post, {
+                      authorName: post.authorName,
+                    })
+                  : null
+              }
               overlayRoot={
                 why === 'hot'
                   ? post
@@ -169,6 +177,7 @@ export function MovingPostPeekSection({
                     ? talkedAboutOverlayRoot(post)
                     : null
               }
+              seedReplies={why === 'talk' ? [post] : null}
               showDivider={index > 0}
             />
           );

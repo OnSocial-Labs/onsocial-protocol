@@ -5,9 +5,11 @@ import {
   foldGlobalPostEngagement,
   getGlobalPostEngagement,
   isGlobalReactionPending,
+  isGlobalSharePending,
   publishGlobalPostEngagement,
   resetGlobalPostEngagementForTests,
   setGlobalReactionPending,
+  setGlobalSharePending,
   subscribeGlobalPostEngagement,
 } from '@/lib/post-engagement-global';
 
@@ -72,6 +74,23 @@ describe('post engagement global bus', () => {
     clearGlobalPostEngagement();
     await Promise.resolve();
     expect(getGlobalPostEngagement(key)).toBeUndefined();
+    off();
+  });
+
+  it('tracks share pending across instances like reaction pending', async () => {
+    const key = 'carol.near:3';
+    let ticks = 0;
+    const off = subscribeGlobalPostEngagement(() => {
+      ticks += 1;
+    });
+    setGlobalSharePending(key, true);
+    expect(isGlobalSharePending(key)).toBe(true);
+    await Promise.resolve();
+    expect(ticks).toBe(1);
+    setGlobalSharePending(key, false);
+    expect(isGlobalSharePending(key)).toBe(false);
+    await Promise.resolve();
+    expect(ticks).toBe(2);
     off();
   });
 });

@@ -52,6 +52,7 @@ import { WritingReadSheet } from '@/features/scarces/scarce-writing-read-sheet';
 import { editionTokenForCollection } from '@/features/scarces/collection-page-view';
 import type { CollectionView } from '@/features/scarces/collections-data';
 import { scarceEmbedsForOpenRoot } from '@/features/scarces/scarce-embed-ledger';
+import { isSolidThreadRootSeed } from '@/lib/row-seed-root';
 import { directRepliesToTree } from '@/lib/thread-first-page';
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
 import { accountIdsEqual } from '@/lib/account-match';
@@ -63,6 +64,7 @@ import {
   placeLeaveIsUnderlay,
   profileHopClear,
   profileHopPhase,
+  shouldRepairUnderlayHrefOnSheetClosed,
   underlayClearTarget,
   underlayRoutePath,
 } from '@/lib/app-location';
@@ -674,8 +676,8 @@ function PostThreadSheet({
     layer.kind === 'quotes' ? `:${layer.tab}` : ''
   }`;
   const seededRoot =
-    (layer.kind === 'post' && layer.root != null) ||
-    (layer.kind === 'quotes' && layer.initial?.root != null);
+    (layer.kind === 'post' && isSolidThreadRootSeed(layer.root)) ||
+    (layer.kind === 'quotes' && isSolidThreadRootSeed(layer.initial?.root));
   const [paintedForKey, setPaintedForKey] = useState<string | null>(() =>
     seededRoot ? layerKey : null
   );
@@ -2421,8 +2423,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             window.location.search
           );
           if (
-            underlayRoutePath(bar) === underlayRoutePath(stored) &&
-            target !== bar
+            shouldRepairUnderlayHrefOnSheetClosed({
+              liveHref: bar,
+              targetHref: target,
+              closePopPending: closePopPendingRef.current,
+            })
           ) {
             router.replace(target, { scroll: false });
           }
