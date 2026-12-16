@@ -248,8 +248,11 @@ test.describe('feed read on the place stack', () => {
     await reader.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Open post' }).click();
     await expect(page).toHaveURL(/\/posts\/night-piece/);
-    const post = await openPostSheet(page);
-    await expect(reader).toHaveClass(/is-covered/);
+    await openPostSheet(page);
+    // A Read under a post sheet is yielded (aria-hidden), not an open dialog.
+    await expect(
+      page.getByRole('dialog', { name: 'Night piece', includeHidden: true })
+    ).toHaveClass(/is-yielded|is-covered/);
     await page.goBack();
     await expect(page).toHaveURL(/\/home\/?$/);
     await expect(reader).toBeVisible();
