@@ -305,6 +305,25 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     forwardViewerToken: true,
   },
 
+  // Show pass — register presentation (`os4` QR) for online door scan.
+  {
+    method: 'POST',
+    path: 'ticket-pass/register',
+    body: 'json',
+    forwardViewerToken: true,
+  },
+  {
+    method: 'GET',
+    path: 'ticket-pass/resolve/*',
+    body: 'none',
+  },
+  {
+    method: 'POST',
+    path: 'ticket-pass/revoke',
+    body: 'json',
+    forwardViewerToken: true,
+  },
+
   // Public community dapp board (listed https sites).
   {
     method: 'GET',

@@ -1,12 +1,80 @@
 import { describe, expect, it, vi } from 'vitest';
 import { registerAppLenis } from './app-lenis-registry';
 import {
+  armThreadReconcile,
+  backgroundRefreshReplySeat,
+  threadTailReplySkeletonRows,
   compensateOpenedPostAboveShift,
+  openedPostInUnderHeaderBand,
   planThreadLoad,
+  REPLY_REVEAL_MARGIN_PX,
+  scrollOpenedPostAboveWriteDock,
   scrollOpenedPostUnderHeader,
+  THREAD_LAND_SPACER_LABEL_MIN_PX,
   threadContentInset,
   threadCoverReady,
 } from './thread-open';
+
+describe('THREAD_LAND_SPACER_LABEL_MIN_PX', () => {
+  it('labels only tall focus-land pads', () => {
+    expect(THREAD_LAND_SPACER_LABEL_MIN_PX).toBe(160);
+  });
+});
+
+describe('REPLY_REVEAL_MARGIN_PX', () => {
+  it('is the shared dock gap for compose land and keyboard reveal', () => {
+    expect(REPLY_REVEAL_MARGIN_PX).toBe(12);
+  });
+});
+
+describe('openedPostInUnderHeaderBand', () => {
+  it('is true when the post top already sits on the under-header seat', () => {
+    const scroller = {
+      scrollTop: 120,
+      getBoundingClientRect: () => ({ top: 80 }),
+    };
+    const post = {
+      closest: () => scroller,
+      getBoundingClientRect: () => ({ top: 80 }),
+    };
+    expect(openedPostInUnderHeaderBand(post as unknown as HTMLElement)).toBe(
+      true
+    );
+  });
+
+  it('is false when the post is below the under-header seat', () => {
+    const scroller = {
+      scrollTop: 0,
+      getBoundingClientRect: () => ({ top: 80 }),
+    };
+    const post = {
+      closest: () => scroller,
+      getBoundingClientRect: () => ({ top: 640 }),
+    };
+    expect(openedPostInUnderHeaderBand(post as unknown as HTMLElement)).toBe(
+      false
+    );
+  });
+});
+
+describe('scrollOpenedPostAboveWriteDock', () => {
+  it('returns false when the write dock is not mounted', () => {
+    const post = {
+      getBoundingClientRect: () => ({ bottom: 800 }),
+      closest: () => null,
+    };
+    expect(
+      scrollOpenedPostAboveWriteDock(post as unknown as HTMLElement)
+    ).toBe(false);
+  });
+});
+
+describe('scheduleOpenedPostAboveWriteDock', () => {
+  it('is exported for keyboard reply + compose share', async () => {
+    const { scheduleOpenedPostAboveWriteDock } = await import('./thread-open');
+    expect(typeof scheduleOpenedPostAboveWriteDock).toBe('function');
+  });
+});
 
 describe('threadCoverReady', () => {
   it('holds the cover until the first reply page resolves with the root', () => {
@@ -52,6 +120,81 @@ describe('threadCoverReady', () => {
       true
     );
     expect(threadCoverReady({ loadState: 'error', hasRoot: false })).toBe(true);
+  });
+});
+
+describe('backgroundRefreshReplySeat', () => {
+  it('settles a missed reply page and whispers', () => {
+    expect(
+      backgroundRefreshReplySeat({
+        replyPageFailed: true,
+        rootThrew: false,
+      })
+    ).toEqual({
+      repliesResolved: true,
+      shareTailReady: true,
+      whisper: true,
+    });
+  });
+
+  it('settles a thrown root read and whispers', () => {
+    expect(
+      backgroundRefreshReplySeat({
+        replyPageFailed: false,
+        rootThrew: true,
+      }).whisper
+    ).toBe(true);
+  });
+
+  it('settles an empty indexed read without a false error', () => {
+    expect(
+      backgroundRefreshReplySeat({
+        replyPageFailed: false,
+        rootThrew: false,
+      })
+    ).toEqual({
+      repliesResolved: true,
+      shareTailReady: true,
+      whisper: false,
+    });
+  });
+});
+
+describe('threadTailReplySkeletonRows', () => {
+  it('keeps the More from seat when the post has no replies or the count is missing', () => {
+    expect(threadTailReplySkeletonRows(false, 0)).toBe(0);
+    expect(threadTailReplySkeletonRows(false, '0')).toBe(0);
+    expect(threadTailReplySkeletonRows(false, undefined)).toBe(0);
+    expect(threadTailReplySkeletonRows(false, null)).toBe(0);
+    expect(threadTailReplySkeletonRows(true, 0)).toBe(0);
+  });
+
+  it('reserves one row for one reply and two rows once the count is higher', () => {
+    expect(threadTailReplySkeletonRows(false, 1)).toBe(1);
+    expect(threadTailReplySkeletonRows(false, '1')).toBe(1);
+    expect(threadTailReplySkeletonRows(false, 2)).toBe(2);
+    expect(threadTailReplySkeletonRows(false, 3)).toBe(2);
+    expect(threadTailReplySkeletonRows(false, '3')).toBe(2);
+    expect(threadTailReplySkeletonRows(true, 3)).toBe(0);
+  });
+});
+
+describe('armThreadReconcile', () => {
+  it('replaces timers that have not fired', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    });
+    const timers: number[] = [];
+    const run = vi.fn();
+    armThreadReconcile(timers, [2_000, 5_000], run);
+    armThreadReconcile(timers, [2_000, 5_000], run);
+    expect(timers).toHaveLength(2);
+    vi.advanceTimersByTime(5_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 });
 

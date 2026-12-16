@@ -11,6 +11,7 @@ import {
   placeLeaveIsUnderlay,
   profileHopClear,
   profileHopPhase,
+  shouldRepairUnderlayHrefOnSheetClosed,
   underlayClearTarget,
   underlayRoutePath,
 } from '@/lib/app-location';
@@ -251,6 +252,28 @@ describe('app location', () => {
     expect(underlayClearTarget('/discover', '/discover', 'q=night')).toBe(
       '/discover?q=night'
     );
+    // Overlay path still showing after close without a pending history.back.
+    expect(
+      shouldRepairUnderlayHrefOnSheetClosed({
+        liveHref: '/@alice.near/posts/1',
+        targetHref: '/discover',
+        closePopPending: false,
+      })
+    ).toBe(true);
+    expect(
+      shouldRepairUnderlayHrefOnSheetClosed({
+        liveHref: '/@alice.near/posts/1',
+        targetHref: '/discover',
+        closePopPending: true,
+      })
+    ).toBe(false);
+    expect(
+      shouldRepairUnderlayHrefOnSheetClosed({
+        liveHref: '/discover',
+        targetHref: '/discover',
+        closePopPending: false,
+      })
+    ).toBe(false);
     const hop = '/market?creator=alice.near';
     const filtered = '/market?kind=audio&sort=price-asc';
     expect(

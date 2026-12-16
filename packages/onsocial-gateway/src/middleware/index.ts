@@ -14,6 +14,7 @@ import {
   initBurstAllowanceStore,
   resolveBoostedLimitForTier,
 } from '../services/burst-allowance/index.js';
+import { initTicketPassPresentationStore } from '../services/ticket-pass/store.js';
 import {
   BURST_ALLOWANCE_BY_TIER,
   computeOverflowPoints,
@@ -112,6 +113,7 @@ function createRateLimiters(): Record<Tier, TierRateLimiters> {
       );
     }
     initBurstAllowanceStore(null);
+    initTicketPassPresentationStore(null);
     return Object.fromEntries(
       tiers.map((tier) => [
         tier,
@@ -141,6 +143,7 @@ function createRateLimiters(): Record<Tier, TierRateLimiters> {
 
     logger.info('Rate limiter: using Redis');
     initBurstAllowanceStore(redisClient);
+    initTicketPassPresentationStore(redisClient);
 
     return Object.fromEntries(
       tiers.map((tier) => [
@@ -156,6 +159,7 @@ function createRateLimiters(): Record<Tier, TierRateLimiters> {
   } catch {
     logger.warn('ioredis not installed — using in-memory rate limiter');
     initBurstAllowanceStore(null);
+    initTicketPassPresentationStore(null);
     return Object.fromEntries(
       tiers.map((tier) => [
         tier,

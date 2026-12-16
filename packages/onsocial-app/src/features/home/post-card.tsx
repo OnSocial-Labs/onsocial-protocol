@@ -1294,7 +1294,8 @@ function PostCardImpl({
   const cardClassName = [
     'post-card',
     // No rise-in here: feed skeletons morph in-place; translating up reads as content jump.
-    openHref ? 'post-card--openable' : '',
+    // Detail root has no hit layer — keep openable only when a real open link mounts.
+    openHref && !detailLayout ? 'post-card--openable' : '',
     detailLayout ? 'post-card--detail' : '',
     repostedBy ? 'post-card--reposted' : '',
     article ? 'post-card--article' : '',
@@ -1607,7 +1608,8 @@ function PostCardImpl({
 
   return (
     <article className={cardClassName} ref={scarceEmbedMergedRef}>
-      {openHref ? (
+      {/* Detail root is already the open post — no self hit. Share still uses openHref. */}
+      {openHref && !detailLayout ? (
         <Link
           href={openHref}
           className="post-card-hit"

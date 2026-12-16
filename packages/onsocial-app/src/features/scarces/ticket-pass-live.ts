@@ -1,13 +1,24 @@
 /**
- * Show-pass QR (os2) — NEP-413 signature from the holder's App social
- * session key. Signed once and saved on the device. Door verifies before admit.
+ * Show-pass QR — NEP-413 signature from the holder's App social session key.
+ * Signed once and saved on the device. Door verifies before admit.
  *
- * Format (pipe-separated; token ids may contain `:`):
- *   os2|{collection}|{token}|{expMs}|{pkB64u}|{nonceB64u}|{sigB64u}
+ * Formats (pipe-separated; token ids may contain `:`):
+ *   os2|{collection}|{token}|{expMs}|{pkB64u}|{nonceB64u}|{sigB64u}  — ed25519 session (32 / 64 bytes)
+ *   os3|…same fields…| — ml-dsa-65 session (1952 / 3309 bytes)
  */
 
 import type { Session } from '@onsocial/sdk/advanced';
-import { base58Encode, parseEd25519PublicKey } from '@onsocial/sdk/advanced';
+import {
+  base58Encode,
+  decodePrefixedKey,
+  parseEd25519PublicKey,
+  sessionKeyTypeFromPublicKey,
+} from '@onsocial/sdk/advanced';
+import {
+  ML_DSA_65_PUBLIC_KEY_BYTES,
+  ML_DSA_65_SIGNATURE_BYTES,
+  verifyMlDsa65,
+} from '@onsocial/sdk';
 import {
   TICKET_PASS_SAVED_MAX_AHEAD_MS,
   ticketPassSavedTtlMs,
@@ -20,13 +31,18 @@ import {
 import { accountOwnsPublicKey } from '@/lib/near-access-key';
 
 export const TICKET_PASS_LIVE_PREFIX = 'os2';
+export const TICKET_PASS_LIVE_PQ_PREFIX = 'os3';
 export const TICKET_PASS_LIVE_RECIPIENT = 'onsocial.ticket.pass';
 
+export type TicketPassLiveFormat =
+  | typeof TICKET_PASS_LIVE_PREFIX
+  | typeof TICKET_PASS_LIVE_PQ_PREFIX;
+
 export interface TicketPassLivePayload {
+  format: TicketPassLiveFormat;
   collectionId: string;
   tokenId: string;
   expMs: number;
-  /** Raw 32-byte ed25519 public key, base64url. */
   publicKeyB64u: string;
   nonceB64u: string;
   signatureB64u: string;
@@ -49,8 +65,20 @@ function base64UrlToBytes(value: string): Uint8Array {
   return base64ToBytes(b64);
 }
 
-function nearPublicKeyFromRaw(raw: Uint8Array): string {
+function nearPublicKeyFromRawEd25519(raw: Uint8Array): string {
   return `ed25519:${base58Encode(raw)}`;
+}
+
+function nearPublicKeyFromRawMlDsa(raw: Uint8Array): string {
+  return `ml-dsa-65:${base58Encode(raw)}`;
+}
+
+export function isTicketPassLiveCode(raw: string): boolean {
+  const value = raw.trim();
+  return (
+    value.startsWith(`${TICKET_PASS_LIVE_PREFIX}|`) ||
+    value.startsWith(`${TICKET_PASS_LIVE_PQ_PREFIX}|`)
+  );
 }
 
 export function buildTicketPassLiveMessage(input: {
@@ -79,8 +107,12 @@ export function encodeTicketPassLivePayload(
   if (!payload.publicKeyB64u || !payload.nonceB64u || !payload.signatureB64u) {
     return null;
   }
+  const prefix =
+    payload.format === TICKET_PASS_LIVE_PQ_PREFIX
+      ? TICKET_PASS_LIVE_PQ_PREFIX
+      : TICKET_PASS_LIVE_PREFIX;
   return [
-    TICKET_PASS_LIVE_PREFIX,
+    prefix,
     collection,
     token,
     String(Math.floor(payload.expMs)),
@@ -95,7 +127,14 @@ export function parseTicketPassLivePayload(
   expectedCollectionId?: string | null
 ): TicketPassLivePayload | null {
   const value = raw.trim();
-  if (!value.startsWith(`${TICKET_PASS_LIVE_PREFIX}|`)) return null;
+  let format: TicketPassLiveFormat | null = null;
+  if (value.startsWith(`${TICKET_PASS_LIVE_PREFIX}|`)) {
+    format = TICKET_PASS_LIVE_PREFIX;
+  } else if (value.startsWith(`${TICKET_PASS_LIVE_PQ_PREFIX}|`)) {
+    format = TICKET_PASS_LIVE_PQ_PREFIX;
+  } else {
+    return null;
+  }
   const parts = value.split('|');
   if (parts.length !== 7) return null;
   const [
@@ -123,6 +162,7 @@ export function parseTicketPassLivePayload(
     return null;
   }
   return {
+    format,
     collectionId: collection,
     tokenId: token,
     expMs: Math.floor(expMs),
@@ -139,13 +179,27 @@ export function ticketPassLiveMatchesSessionKey(
 ): boolean {
   const payload = parseTicketPassLivePayload(raw);
   if (!payload || !nearPublicKey.trim()) return false;
-  let publicKeyRaw: Uint8Array;
-  try {
-    publicKeyRaw = parseEd25519PublicKey(nearPublicKey);
-  } catch {
-    return false;
+  const sessionType = sessionKeyTypeFromPublicKey(nearPublicKey);
+  if (sessionType === 'ed25519' && payload.format === TICKET_PASS_LIVE_PREFIX) {
+    try {
+      const publicKeyRaw = parseEd25519PublicKey(nearPublicKey);
+      return bytesToBase64Url(publicKeyRaw) === payload.publicKeyB64u;
+    } catch {
+      return false;
+    }
   }
-  return bytesToBase64Url(publicKeyRaw) === payload.publicKeyB64u;
+  if (
+    sessionType === 'ml-dsa-65' &&
+    payload.format === TICKET_PASS_LIVE_PQ_PREFIX
+  ) {
+    try {
+      const { bytes } = decodePrefixedKey(nearPublicKey);
+      return bytesToBase64Url(bytes) === payload.publicKeyB64u;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export function isTicketPassLiveFresh(
@@ -164,7 +218,6 @@ async function verifyEd25519(
   messageHash: Uint8Array
 ): Promise<boolean> {
   if (publicKeyRaw.length !== 32 || signature.length !== 64) return false;
-  // Fresh ArrayBuffer-backed views for BufferSource typing.
   const pub = new Uint8Array(publicKeyRaw.byteLength);
   pub.set(publicKeyRaw);
   const sig = new Uint8Array(signature.byteLength);
@@ -181,7 +234,7 @@ async function verifyEd25519(
   return crypto.subtle.verify({ name: 'Ed25519' }, key, sig, msg);
 }
 
-/** Silent sign with the holder's App social session key. */
+/** Silent sign with the holder's App social session key (ed25519 or ml-dsa-65). */
 export async function signTicketPassLive(input: {
   session: Session;
   collectionId: string;
@@ -193,6 +246,9 @@ export async function signTicketPassLive(input: {
   const tokenId = input.tokenId.trim();
   if (!collectionId || !tokenId) return null;
   if (collectionId.includes('|') || tokenId.includes('|')) return null;
+
+  const keyType = sessionKeyTypeFromPublicKey(input.session.key.publicKey);
+  if (keyType !== 'ed25519' && keyType !== 'ml-dsa-65') return null;
 
   const nowMs = input.nowMs ?? Date.now();
   const ttlMs = input.ttlMs ?? ticketPassSavedTtlMs({ nowMs });
@@ -210,13 +266,30 @@ export async function signTicketPassLive(input: {
     recipient: TICKET_PASS_LIVE_RECIPIENT,
   });
   const signature = await input.session.key.sign(digest);
+
+  let format: TicketPassLiveFormat;
   let publicKeyRaw: Uint8Array;
   try {
-    publicKeyRaw = parseEd25519PublicKey(input.session.key.publicKey);
+    if (keyType === 'ed25519') {
+      format = TICKET_PASS_LIVE_PREFIX;
+      publicKeyRaw = parseEd25519PublicKey(input.session.key.publicKey);
+      if (signature.length !== 64) return null;
+    } else {
+      format = TICKET_PASS_LIVE_PQ_PREFIX;
+      publicKeyRaw = decodePrefixedKey(input.session.key.publicKey).bytes;
+      if (
+        publicKeyRaw.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+        signature.length !== ML_DSA_65_SIGNATURE_BYTES
+      ) {
+        return null;
+      }
+    }
   } catch {
     return null;
   }
+
   return encodeTicketPassLivePayload({
+    format,
     collectionId,
     tokenId,
     expMs,
@@ -257,11 +330,7 @@ export async function verifyTicketPassLiveCrypto(
   } catch {
     return { ok: false, error: 'Pass code is damaged.' };
   }
-  if (
-    publicKeyRaw.length !== 32 ||
-    nonce.length !== 32 ||
-    signature.length !== 64
-  ) {
+  if (nonce.length !== 32) {
     return { ok: false, error: 'Pass code is damaged.' };
   }
 
@@ -271,7 +340,23 @@ export async function verifyTicketPassLiveCrypto(
     nonce,
     recipient: TICKET_PASS_LIVE_RECIPIENT,
   });
-  const valid = await verifyEd25519(publicKeyRaw, signature, digest);
+
+  let valid = false;
+  if (payload.format === TICKET_PASS_LIVE_PREFIX) {
+    if (publicKeyRaw.length !== 32 || signature.length !== 64) {
+      return { ok: false, error: 'Pass code is damaged.' };
+    }
+    valid = await verifyEd25519(publicKeyRaw, signature, digest);
+  } else {
+    if (
+      publicKeyRaw.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+      signature.length !== ML_DSA_65_SIGNATURE_BYTES
+    ) {
+      return { ok: false, error: 'Pass code is damaged.' };
+    }
+    valid = verifyMlDsa65(signature, digest, publicKeyRaw);
+  }
+
   if (!valid) {
     return { ok: false, error: 'Pass signature is invalid.' };
   }
@@ -282,15 +367,22 @@ export async function verifyTicketPassLiveCrypto(
 /** Confirm the signing key is on the token owner's account. */
 export async function verifyTicketPassLiveOwnerKey(
   ownerId: string,
-  publicKeyB64u: string
+  payload: Pick<TicketPassLivePayload, 'format' | 'publicKeyB64u'>
 ): Promise<boolean> {
   let publicKeyRaw: Uint8Array;
   try {
-    publicKeyRaw = base64UrlToBytes(publicKeyB64u);
+    publicKeyRaw = base64UrlToBytes(payload.publicKeyB64u);
   } catch {
     return false;
   }
-  if (publicKeyRaw.length !== 32) return false;
-  const nearKey = nearPublicKeyFromRaw(publicKeyRaw);
+
+  let nearKey: string;
+  if (payload.format === TICKET_PASS_LIVE_PREFIX) {
+    if (publicKeyRaw.length !== 32) return false;
+    nearKey = nearPublicKeyFromRawEd25519(publicKeyRaw);
+  } else {
+    if (publicKeyRaw.length !== ML_DSA_65_PUBLIC_KEY_BYTES) return false;
+    nearKey = nearPublicKeyFromRawMlDsa(publicKeyRaw);
+  }
   return accountOwnsPublicKey(ownerId, nearKey);
 }

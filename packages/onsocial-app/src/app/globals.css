@@ -887,6 +887,32 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
 }
 
 /*
+ * Focus-reply under-header land may pad below the reply so it can sit on the
+ * shared seat. Label tall pads — empty black without copy reads as a bug.
+ */
+.thread-land-spacer {
+  position: relative;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.thread-land-spacer__label {
+  display: none;
+  margin: 0;
+  padding: 0.75rem var(--os-screen-body-pad-x, 0.75rem) 0;
+  font-family: var(--app-font-sans);
+  font-size: var(--os-identity-meta-size, 0.875rem);
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--mood-muted);
+}
+
+.thread-land-spacer--labeled .thread-land-spacer__label {
+  display: block;
+}
+
+/*
  * Quotes screen only. Header stays in flow so the track sits under the
  * title and the pager fills what remains. The post thread keeps the
  * absolute glass header.
@@ -42039,7 +42065,7 @@ a.os-surface-row,
     font: inherit;
     font-size: var(--os-stamp-size, 0.75rem);
     font-weight: 600;
-    transition: color 160ms ease;
+    transition: color var(--os-motion-chip, 160ms) ease;
   }
 
   .thread-replies-sort:hover,
@@ -42068,7 +42094,7 @@ a.os-surface-row,
     font-size: var(--os-stamp-size, 0.75rem);
     font-weight: 600;
     text-decoration: none;
-    transition: color 160ms ease;
+    transition: color var(--os-motion-chip, 160ms) ease;
   }
 
   .thread-view-quotes.is-idle {
@@ -42101,8 +42127,8 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.35);
   }
 
-  /* Same fade as page sheets. Pending peek keeps a skeleton seat. */
-  .thread-discover-peek:not(.is-pending),
+  /* Same fade as page sheets. The More from shell stays put; the card
+     replaces the row inside it, so this block does not fade in from 0. */
   .thread-controls-reveal {
     opacity: 0;
     animation: glass-sheet-appear var(--os-motion-appear, 280ms)
@@ -42119,7 +42145,6 @@ a.os-surface-row,
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .thread-discover-peek:not(.is-pending),
     .thread-controls-reveal {
       opacity: 1;
       animation: none;

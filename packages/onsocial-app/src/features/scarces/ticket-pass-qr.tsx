@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { renderSVG } from 'uqr';
+import { ticketPassQrDisplayValue } from '@/features/scarces/ticket-pass-present';
 
 /** High-contrast QR for Show pass — black modules on white card. */
 export function TicketPassQr({
@@ -14,7 +15,7 @@ export function TicketPassQr({
   className?: string;
 }) {
   const markup = useMemo(() => {
-    const payload = value.trim();
+    const payload = ticketPassQrDisplayValue(value);
     if (!payload) return null;
     try {
       return renderSVG(payload, {

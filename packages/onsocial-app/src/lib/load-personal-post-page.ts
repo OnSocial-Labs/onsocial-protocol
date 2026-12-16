@@ -25,6 +25,7 @@ export const THREAD_REPLY_TREE_MAX_NODES = 300;
 export type PersonalPostPageData = {
   root: PostRow;
   replies: PostRow[];
+  /** Local and session quotes. The permalink does not prefetch that page. */
   quotes: PostRow[];
   replyTree: ThreadNode[];
   hasMoreReplies: boolean;
@@ -56,14 +57,8 @@ export const loadPersonalPostPageData = cache(
           (rows) => ({ ok: true as const, rows }),
           () => ({ ok: false as const, rows: [] as PostRow[] })
         );
-      const [root, quotesResult, replyResult] = await Promise.all([
+      const [root, replyResult] = await Promise.all([
         fetchPersonalPost({ author: accountId, postId: id }, os),
-        os.query.threads
-          .quotes(accountId, id, {
-            limit: THREAD_QUOTE_PAGE_SIZE,
-            order: 'desc',
-          })
-          .catch(() => [] as PostRow[]),
         replyFetch,
       ]);
 
@@ -78,8 +73,7 @@ export const loadPersonalPostPageData = cache(
         directRepliesToTree(replyPage),
         visibleChildren
       );
-      const quotes = quotesResult;
-      const paintPosts = [root, ...quotes, ...replyPage, ...visibleChildren];
+      const paintPosts = [root, ...replyPage, ...visibleChildren];
       const [engagement, scarceEmbeds] = await Promise.all([
         loadPostEngagementMap(os, paintPosts),
         hydrateScarceEmbedsForPosts(os, paintPosts),
@@ -87,7 +81,7 @@ export const loadPersonalPostPageData = cache(
       return {
         root,
         replies: replyPage,
-        quotes,
+        quotes: [],
         replyTree,
         hasMoreReplies: directReplyPageHasMore(replyPage.length),
         directRepliesResolved: replyResult.ok,

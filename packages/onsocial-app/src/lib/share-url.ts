@@ -3,6 +3,9 @@
  */
 export type ShareUrlResult = 'shared' | 'copied' | 'aborted' | 'failed';
 
+/** Default share-sheet / clipboard body for a post permalink. */
+export const POST_SHARE_TEXT = 'Check out this post on OnSocial';
+
 export async function shareUrl(input: {
   url: string;
   title?: string;

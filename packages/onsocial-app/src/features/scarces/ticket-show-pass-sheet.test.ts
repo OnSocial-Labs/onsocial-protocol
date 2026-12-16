@@ -49,6 +49,17 @@ describe('TicketShowPassSheet layout', () => {
     expect(sheet).not.toContain('(status?.title ?? title)');
   });
 
+  it('clears presentation pending ref even when register is cancelled', () => {
+    expect(sheet).toContain('presentationPendingRef');
+    expect(sheet).toMatch(
+      /} finally \{[\s\S]*?presentationPendingRef\.current = false;[\s\S]*?if \(!cancelled\) setPresentationPending\(false\);/
+    );
+    expect(sheet).toContain('if (!open || presentationPendingRef.current) return');
+    expect(sheet).toMatch(
+      /saved\.qrValue\?\.trim\(\) \|\| null/
+    );
+  });
+
   it('copies with a green tick and shares with ShareIcon', () => {
     expect(sheet).toContain('CheckIcon');
     expect(sheet).toContain('ShareIcon');

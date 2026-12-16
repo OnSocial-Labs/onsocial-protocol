@@ -439,6 +439,7 @@ test.describe('collection drop page', () => {
   }) => {
     const expMs = Date.now() + 86_400_000;
     const payload = `os2|gate-pass|gate-pass:1|${expMs}|pk|nonce|sig`;
+    const qrValue = 'os4|e2e-gate-pass-door';
     await page
       .context()
       .grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -454,6 +455,8 @@ test.describe('collection drop page', () => {
         ownerId: 'alice.near',
         payload,
         expMs,
+        presentationId: 'e2e-gate-pass-door',
+        qrValue,
       }
     );
     await setE2eGraphDrop(page, 'default');
@@ -485,7 +488,7 @@ test.describe('collection drop page', () => {
     await expect(pass.getByRole('button', { name: 'Download' })).toBeVisible();
     await expect(pass.getByRole('button', { name: 'Save' })).toHaveCount(0);
     const copy = pass.getByRole('button', {
-      name: 'Copy live pass code for door entry',
+      name: 'Copy door scan code',
     });
     await expect(copy).toBeVisible();
     const seatBox = await pass
@@ -496,11 +499,11 @@ test.describe('collection drop page', () => {
     await expect(pass.getByText(payload)).toHaveCount(0);
     await copy.click();
     await expect(
-      pass.getByRole('button', { name: 'Live pass code copied' })
+      pass.getByRole('button', { name: 'Door scan code copied' })
     ).toBeVisible();
     await expect(pass.getByText('Copied', { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-      payload
+      qrValue
     );
     const headerTitle = page.locator('.ticket-pass-slide .os-app-screen-title');
     await expect(headerTitle).toHaveText('Gate Pass');
@@ -511,6 +514,31 @@ test.describe('collection drop page', () => {
     await pass.getByRole('button', { name: 'Download' }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe('gate-pass-pass.png');
+  });
+
+  test('door looks up os4 presentation codes online', async ({ page }) => {
+    let resolveRequested = false;
+    await page.route('**/api/onapi/ticket-pass/resolve/**', async (route) => {
+      resolveRequested = true;
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Pass not found', code: 'not_found' }),
+      });
+    });
+    await seedE2eWallet(page, COLLECTION_E2E_VIEWER);
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await gotoApp(page, '/collection/gate-pass/door');
+
+    const paste = page.getByRole('textbox', { name: 'Saved pass' });
+    await expect(paste).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await paste.fill('os4|e2e-missing-presentation');
+    await page.getByRole('button', { name: 'Look up' }).click();
+    await expect(
+      page.getByText('Door code expired or offline', { exact: false })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    expect(resolveRequested).toBe(true);
   });
 
   test('See who searches the guest roster', async ({ page }) => {

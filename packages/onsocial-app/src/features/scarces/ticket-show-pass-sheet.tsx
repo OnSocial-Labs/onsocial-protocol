@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckIcon, CopyIcon, Divider, ShareIcon } from '@onsocial/ui';
 import { OsMediaFaceShell } from '@/components/os/os-media-face-shell';
 import { DropArtOverlay } from '@/features/scarces/drop-artwork-preview';
@@ -38,6 +38,8 @@ import {
   ticketPassStatusLabel,
   type PassStaffVoice,
 } from '@/features/scarces/ticket-pass-payload';
+import { registerTicketPassPresentation } from '@/features/scarces/ticket-pass-gateway';
+import { isTicketPassPresentQr } from '@/features/scarces/ticket-pass-present';
 import { TicketPassQr } from '@/features/scarces/ticket-pass-qr';
 import { TicketClaimRefundAction } from '@/features/scarces/ticket-claim-refund-action';
 import { TICKET_PASS_CONNECT_LIVE } from '@/features/scarces/ticket-door-voice';
@@ -68,7 +70,7 @@ import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
  * Show pass — small cover, event name, then a saved QR.
  * The code is signed once and kept on this device. Download writes the PNG.
  * On a phone, Save shares that picture so the guest can keep it in Photos.
- * Copy puts the signed code on the clipboard for the door paste field.
+ * Copy puts the door scan code (`os4`) or full signed pass for staff paste.
  * The seat row shows a short preview, never the full string.
  * Tap the live QR to enlarge it in the same overlay as cover art.
  */
@@ -106,6 +108,7 @@ export function TicketShowPassSheet({
   const [livePayload, setLivePayload] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [liveReady, setLiveReady] = useState(false);
+  const [presentationPending, setPresentationPending] = useState(false);
   const [exporting, setExporting] = useState<'download' | 'share' | null>(null);
   const [exportNote, setExportNote] = useState<string | null>(null);
   const [canSave, setCanSave] = useState(false);
@@ -118,6 +121,7 @@ export function TicketShowPassSheet({
   );
   const [holderFetchDone, setHolderFetchDone] = useState(false);
   const { accountId } = useAppWallet();
+  const presentationPendingRef = useRef(false);
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -138,9 +142,13 @@ export function TicketShowPassSheet({
       setExporting(null);
       setExportNote(null);
       setCodeCopied(false);
+      setPresentationPending(false);
+      presentationPendingRef.current = false;
       const saved = readSavedTicketPass(tokenId);
       const cached =
-        saved && isTicketPassLiveFresh(saved.expMs) ? saved.payload : null;
+        saved && isTicketPassLiveFresh(saved.expMs)
+          ? saved.qrValue?.trim() || null
+          : null;
       setLivePayload(cached);
       setLiveError(null);
       setLiveReady(Boolean(cached));
@@ -157,23 +165,36 @@ export function TicketShowPassSheet({
   const statusLoading = open && !statusReady;
 
   const passCode = livePayload?.trim() || '';
-  const passCodePreview = passCode ? ticketPassLiveCodePreview(passCode) : '';
+  const savedForCopy = readSavedTicketPass(tokenId);
+  const codeToCopy =
+    passCode || savedForCopy?.payload?.trim() || '';
+  const passCodePreview = codeToCopy
+    ? ticketPassLiveCodePreview(codeToCopy)
+    : '';
+  const copyCodeAriaLabel = isTicketPassPresentQr(codeToCopy)
+    ? 'Copy door scan code'
+    : 'Copy full pass for staff paste';
+  const copyCodeCopiedAriaLabel = isTicketPassPresentQr(codeToCopy)
+    ? 'Door scan code copied'
+    : 'Full pass copied for paste';
   const copyPassCode = useCallback(async () => {
-    if (!passCode) return;
+    if (!codeToCopy) return;
     try {
-      await navigator.clipboard.writeText(passCode);
+      await navigator.clipboard.writeText(codeToCopy);
       setCodeCopied(true);
       window.setTimeout(() => setCodeCopied(false), OS_COPY_FEEDBACK_MS);
     } catch {
       /* clipboard refused — the preview stays so the guest can retry */
     }
-  }, [passCode]);
+  }, [codeToCopy]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || presentationPendingRef.current) return;
     const saved = readSavedTicketPass(tokenId);
     if (!saved || !isTicketPassLiveFresh(saved.expMs)) return;
-    setLivePayload(saved.payload);
+    const qrValue = saved.qrValue?.trim();
+    if (!qrValue) return;
+    setLivePayload(qrValue);
     setLiveError(null);
     setLiveReady(true);
   }, [open, tokenId]);
@@ -251,6 +272,15 @@ export function TicketShowPassSheet({
     let cancelled = false;
 
     const ensureSavedPass = async () => {
+      const beginPresentation = () => {
+        if (cancelled) return;
+        presentationPendingRef.current = true;
+        setPresentationPending(true);
+        setLivePayload(null);
+        setLiveError(null);
+      };
+
+      try {
       const owner = status?.ownerId?.trim() || '';
       const saved = readSavedTicketPass(tokenId);
       const savedFresh = Boolean(
@@ -282,13 +312,43 @@ export function TicketShowPassSheet({
         const sameKey =
           !sessionKey ||
           ticketPassLiveMatchesSessionKey(saved.payload, sessionKey);
-        if (sameKey) {
+        if (sameKey && saved.qrValue?.trim()) {
           if (!cancelled) {
-            setLivePayload(saved.payload);
+            setLivePayload(saved.qrValue);
             setLiveError(null);
             setLiveReady(true);
+            setPresentationPending(false);
           }
           return;
+        }
+        if (sameKey && canResign && sessionKey) {
+          beginPresentation();
+          const session =
+            getCachedAppSocialSession(viewer) ??
+            (await restoreAppSocialSession(viewer));
+          if (session) setCachedAppSocialSession(viewer, session);
+          if (session?.key?.publicKey) {
+            const registered = await registerTicketPassPresentation({
+              accountId: viewer,
+              signedPayload: saved.payload,
+              sessionPublicKey: session.key.publicKey,
+            });
+            if (cancelled) return;
+            if (registered) {
+              writeSavedTicketPass({
+                tokenId: saved.tokenId,
+                ownerId: saved.ownerId,
+                payload: saved.payload,
+                expMs: saved.expMs,
+                presentationId: registered.passId,
+                qrValue: registered.qrValue,
+              });
+              setLivePayload(registered.qrValue);
+              setLiveError(null);
+              setLiveReady(true);
+              return;
+            }
+          }
         }
       }
 
@@ -336,6 +396,8 @@ export function TicketShowPassSheet({
         return;
       }
 
+      beginPresentation();
+
       const next = await signTicketPassLive({
         session,
         collectionId,
@@ -355,15 +417,43 @@ export function TicketShowPassSheet({
         setLiveReady(true);
         return;
       }
+
+      const registered = await registerTicketPassPresentation({
+        accountId: viewer,
+        signedPayload: next,
+        sessionPublicKey: session.key.publicKey,
+      });
+      if (cancelled) return;
+      if (!registered) {
+        writeSavedTicketPass({
+          tokenId: parsed.tokenId,
+          ownerId: owner,
+          payload: next,
+          expMs: parsed.expMs,
+        });
+        setLivePayload(null);
+        setLiveError(
+          'Could not save your door QR. Stay online and reopen Show pass, or copy the full pass below for staff to paste.'
+        );
+        setLiveReady(true);
+        return;
+      }
+
       writeSavedTicketPass({
         tokenId: parsed.tokenId,
         ownerId: owner,
         payload: next,
         expMs: parsed.expMs,
+        presentationId: registered.passId,
+        qrValue: registered.qrValue,
       });
-      setLivePayload(next);
+      setLivePayload(registered.qrValue);
       setLiveError(null);
       setLiveReady(true);
+      } finally {
+        presentationPendingRef.current = false;
+        if (!cancelled) setPresentationPending(false);
+      }
     };
 
     void ensureSavedPass();
@@ -425,6 +515,7 @@ export function TicketShowPassSheet({
     liveReady,
     liveError,
     viewerIsOwner,
+    presentationPending,
   });
   const preparingOwnerCode =
     showQrPlate && !livePayload?.trim() && viewerIsOwner;
@@ -433,6 +524,7 @@ export function TicketShowPassSheet({
     liveReady,
     liveError,
     viewerIsOwner,
+    presentationPending,
     connectLiveHint: TICKET_PASS_CONNECT_LIVE,
   });
 
@@ -653,7 +745,7 @@ export function TicketShowPassSheet({
                   </>
                 ) : null}
               </span>
-              {passCode ? (
+              {codeToCopy ? (
                 <button
                   type="button"
                   className={`ticket-show-pass-code${
@@ -661,9 +753,7 @@ export function TicketShowPassSheet({
                   }`}
                   onClick={() => void copyPassCode()}
                   aria-label={
-                    codeCopied
-                      ? 'Live pass code copied'
-                      : 'Copy live pass code for door entry'
+                    codeCopied ? copyCodeCopiedAriaLabel : copyCodeAriaLabel
                   }
                 >
                   <span className="ticket-show-pass-code-preview">

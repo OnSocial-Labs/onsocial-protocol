@@ -21,6 +21,7 @@ import { APP_HOME_PATH } from '@/lib/app-routes';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import {
   resolveLauncherPostPeekDisplay,
+  resolveLauncherPostPeekOpen,
   relationTargetAccountId,
 } from '@/lib/launcher-post-peek';
 import {
@@ -285,6 +286,15 @@ export function GuildsLatestPostsPanel({
           authorDisplayName: authorProfiles[peek.author]?.displayName,
           safeMode,
         });
+        const original =
+          peek.refPath && isRepostRefType(peek.refType)
+            ? resolvedPosts[peek.refPath]
+            : undefined;
+        const open = resolveLauncherPostPeekOpen({
+          peek,
+          displayHref: display.href,
+          resolvedOriginal: original ?? null,
+        });
         const profile = authorProfiles[display.accountId];
         const relationTargetId = display.relation
           ? relationTargetAccountId(peek)
@@ -297,7 +307,7 @@ export function GuildsLatestPostsPanel({
         return (
           <LauncherSocialPeekRow
             key={peek.key}
-            href={display.href}
+            href={open.href}
             accountId={display.accountId}
             profileName={profile?.displayName}
             avatarUrl={profile?.avatarUrl}
@@ -316,6 +326,8 @@ export function GuildsLatestPostsPanel({
                 ? authorProfiles[relationTargetId]?.displayName
                 : undefined
             }
+            overlayRoot={open.overlayRoot}
+            seedReplies={open.seedReplies}
             showDivider={index > 0}
           />
         );

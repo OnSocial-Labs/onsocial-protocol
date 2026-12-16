@@ -26,6 +26,39 @@ export function isFeedRowSeed(
 }
 
 /**
+ * Solid enough to skip the sheet settle cover on first paint.
+ * Thin Talked about parent shells (`blockHeight` 0 + empty body) are not —
+ * keep settle until soft-fill so the sheet does not flash blank.
+ */
+export function isSolidThreadRootSeed(
+  root: Pick<PostRow, 'value' | 'blockHeight'> | null | undefined
+): boolean {
+  if (!root) return false;
+  if (heightOf(root.blockHeight) <= 0 && !String(root.value ?? '').trim()) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Background feed-row refresh may keep the painted OP (revision only).
+ * Thin Talked about shells are not solid — soft-fill the fetched root.
+ * After soft-fill, `paintedRoot` is solid so later reconciles keep it.
+ */
+export function shouldKeepFeedRowRoot(input: {
+  background: boolean;
+  seedMatches: boolean;
+  seedRoot: Pick<PostRow, 'value' | 'blockHeight'> | null | undefined;
+  paintedRoot?: Pick<PostRow, 'value' | 'blockHeight'> | null | undefined;
+}): boolean {
+  if (!input.background || !input.seedMatches || !input.seedRoot) return false;
+  return (
+    isSolidThreadRootSeed(input.seedRoot) ||
+    isSolidThreadRootSeed(input.paintedRoot)
+  );
+}
+
+/**
  * Personal `postsCurrent` requires `isGroupContent: false`. A guild row
  * opened in that pane (photo, audio, article) misses that filter. An empty
  * personal read is not a tombstone for it — the group query is.

@@ -5,6 +5,7 @@
  */
 
 import { encode, type QrCodeGenerateResult } from 'uqr';
+import { ticketPassQrDisplayValue } from '@/features/scarces/ticket-pass-present';
 
 const PICTURE_WIDTH = 1080;
 const PICTURE_BG = '#101010';
@@ -72,7 +73,10 @@ export function ticketPassOffersSavePicture(): boolean {
 }
 
 export function ticketPassQrMatrix(value: string): QrCodeGenerateResult {
-  return encode(value, { ecc: 'H', border: 2 });
+  const qrValue = ticketPassQrDisplayValue(value);
+  const ecc =
+    'M';
+  return encode(qrValue, { ecc, border: 2 });
 }
 
 /** Status earns a line only when it says more than the word Pass. */

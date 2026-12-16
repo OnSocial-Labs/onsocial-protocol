@@ -17,7 +17,8 @@ import {
 } from '@/lib/thread-session-cache';
 /**
  * Graft a chain-confirmed reply under its parent in the painted tree.
- * Root-targeted replies become a new top-level node.
+ * Root-targeted replies append at the tail (same seat as local reply rows /
+ * the write dock) — do not prepend, or Send teleports to the list head.
  */
 export function graftConfirmedReply(
   nodes: ThreadNode[],
@@ -30,7 +31,7 @@ export function graftConfirmedReply(
 
   const parent = reply.parentPath?.trim() ?? '';
   if (!parent || parent === rootPath.trim()) {
-    return [leafThreadNode(reply, replyPath), ...nodes];
+    return [...nodes, leafThreadNode(reply, replyPath)];
   }
 
   let grafted = false;
@@ -43,8 +44,8 @@ export function graftConfirmedReply(
     };
   });
   // Parent not in the painted tree (folded / not loaded) — keep as top-level
-  // so the just-landed row still has a seat until reconcile.
-  return grafted ? next : [leafThreadNode(reply, replyPath), ...nodes];
+  // tail so the just-landed row still has a seat near the dock until reconcile.
+  return grafted ? next : [...nodes, leafThreadNode(reply, replyPath)];
 }
 
 function mapTree(
@@ -58,13 +59,21 @@ function mapTree(
   });
 }
 
-function treeHasPost(nodes: ThreadNode[], reply: PostRow): boolean {
+/** True when this reply is already grafted in the painted tree. */
+export function threadHasConfirmedReply(
+  nodes: ThreadNode[],
+  reply: PostRow
+): boolean {
   const key = postKey(reply);
   for (const node of nodes) {
     if (postKey(node.post) === key) return true;
-    if (treeHasPost(node.replies, reply)) return true;
+    if (threadHasConfirmedReply(node.replies, reply)) return true;
   }
   return false;
+}
+
+function treeHasPost(nodes: ThreadNode[], reply: PostRow): boolean {
+  return threadHasConfirmedReply(nodes, reply);
 }
 
 /**
@@ -242,5 +251,6 @@ function mergeDirectReply(
   const parent = reply.parentPath?.trim() ?? '';
   if (parent && parent !== rootPath.trim()) return replies;
   if (replies.some((row) => postKey(row) === postKey(reply))) return replies;
-  return [reply, ...replies];
+  // Tail — match graftConfirmedReply / local reply rows (dock seat).
+  return [...replies, reply];
 }

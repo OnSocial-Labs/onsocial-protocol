@@ -17,11 +17,14 @@ import {
   graftVisibleReplies,
   invalidateThreadFirstPage,
   invalidateThreadOpenCaches,
+  mergePaintedDirectReplies,
+  mergePaintedReplyTreeWithFirstPage,
   quoteLoadMoreCursor,
   replyLoadMoreCursor,
   reposterLoadMoreCursor,
   scheduleThreadIdle,
   shouldPaintDirectReplies,
+  shouldReplacePaintedFirstPage,
   shouldReplacePaginatedList,
   startThreadFirstPage,
   THREAD_REPLY_FIRST_PAGE,
@@ -130,6 +133,44 @@ describe('thread first page', () => {
     expect(next.map((node) => node.post.postId)).toEqual(['one', 'two']);
     expect(next[0]?.replies[0]?.post.postId).toBe('nested');
     expect(next[1]?.replies).toEqual([]);
+  });
+
+  it('does not replace a painted first page on soft reconcile', () => {
+    expect(
+      shouldReplacePaintedFirstPage({
+        background: true,
+        firstPagePainted: true,
+      })
+    ).toBe(false);
+    expect(
+      shouldReplacePaintedFirstPage({
+        background: false,
+        firstPagePainted: true,
+      })
+    ).toBe(true);
+    expect(
+      shouldReplacePaintedFirstPage({
+        background: true,
+        firstPagePainted: false,
+      })
+    ).toBe(true);
+  });
+
+  it('merges first-page refetch without dropping painted extras', () => {
+    const painted = directRepliesToTree([reply('one'), reply('extra')]);
+    const first = directRepliesToTree([reply('one'), reply('mine')]);
+    const next = mergePaintedReplyTreeWithFirstPage(painted, first);
+    expect(next.map((node) => node.post.postId)).toEqual([
+      'one',
+      'extra',
+      'mine',
+    ]);
+    expect(
+      mergePaintedDirectReplies(
+        [reply('one'), reply('extra')],
+        [reply('one'), reply('mine')]
+      ).map((row) => row.postId)
+    ).toEqual(['one', 'extra', 'mine']);
   });
 
   it('uses the group content path for a guild post', () => {

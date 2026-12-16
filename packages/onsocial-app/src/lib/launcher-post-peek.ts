@@ -1,6 +1,10 @@
 import type { PostRow } from '@onsocial/sdk';
 import { accountIdsEqual } from '@/lib/account-match';
 import {
+  repliedToThreadFocusHref,
+  talkedAboutOverlayRoot,
+} from '@/lib/discover-moving';
+import {
   formatPostPeekExcerpt,
   parsePostText,
 } from '@/lib/post-display';
@@ -25,6 +29,7 @@ export type LauncherPostPeekSource = {
   parentPath?: string;
   parentAuthor?: string;
   kind?: string | null;
+  groupId?: string | null;
 };
 
 export type LauncherPostPeekDisplay = {
@@ -184,5 +189,72 @@ export function resolveLauncherPostPeekDisplay(input: {
     href: peek.href,
     relation,
     repostAttribution: null,
+  };
+}
+
+/** Peek row → PostRow for place-layer seed / reply land. */
+export function launcherPeekAsPostRow(peek: LauncherPostPeekSource): PostRow {
+  return {
+    accountId: peek.author,
+    postId: peek.postId,
+    value: peek.value,
+    blockHeight: 0,
+    blockTimestamp: peek.blockTimestamp,
+    groupId: peek.groupId ?? undefined,
+    isGroupContent: Boolean(peek.groupId?.trim()),
+    kind: peek.kind ?? undefined,
+    refType: peek.refType,
+    refPath: peek.refPath,
+    refAuthor: peek.refAuthor,
+    parentPath: peek.parentPath,
+    parentAuthor: peek.parentAuthor,
+  };
+}
+
+export type LauncherPostPeekOpen = {
+  href: string;
+  overlayRoot: PostRow | null;
+  seedReplies: PostRow[] | null;
+};
+
+/**
+ * Open target for launcher peeks: replies land on the parent with `?reply=`
+ * (Talked about / feed confirm); roots seed themselves; bare reposts keep the
+ * display href (original) when resolved.
+ */
+export function resolveLauncherPostPeekOpen(input: {
+  peek: LauncherPostPeekSource;
+  displayHref: string;
+  resolvedOriginal?: PostRow | null;
+}): LauncherPostPeekOpen {
+  const { peek, displayHref, resolvedOriginal = null } = input;
+  const bareRepost =
+    isRepostRefType(peek.refType) &&
+    Boolean(peek.refPath) &&
+    !parsePostText(peek.value).trim();
+  if (bareRepost) {
+    return {
+      href: displayHref,
+      overlayRoot: resolvedOriginal,
+      seedReplies: null,
+    };
+  }
+
+  const row = launcherPeekAsPostRow(peek);
+  const replyLand = Boolean(
+    peek.parentPath?.trim() && peek.parentAuthor?.trim()
+  );
+  if (replyLand) {
+    return {
+      href: repliedToThreadFocusHref(row),
+      overlayRoot: talkedAboutOverlayRoot(row),
+      seedReplies: [row],
+    };
+  }
+
+  return {
+    href: displayHref || postThreadPath(row),
+    overlayRoot: row,
+    seedReplies: null,
   };
 }

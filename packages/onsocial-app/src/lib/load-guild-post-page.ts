@@ -7,7 +7,6 @@ import {
   type PostEngagementMap,
   type PostScarceEmbedMap,
 } from '@/lib/feed-paint-hydrate';
-import { THREAD_QUOTE_PAGE_SIZE } from '@/lib/load-personal-post-page';
 import {
   THREAD_REPLY_FIRST_PAGE,
   directRepliesToTree,
@@ -19,6 +18,7 @@ import {
 export type GuildPostPageData = {
   root: PostRow;
   replies: PostRow[];
+  /** Local and session quotes. The permalink does not prefetch that page. */
   quotes: PostRow[];
   replyTree: ThreadNode[];
   hasMoreReplies: boolean;
@@ -52,18 +52,11 @@ export const loadGuildPostPageData = cache(
           (rows) => ({ ok: true as const, rows }),
           () => ({ ok: false as const, rows: [] as PostRow[] })
         );
-      const [rootResult, quotesResult, replyResult, shellRows] =
-        await Promise.all([
-          os.query.groups.post(postRef),
-          os.query.groups
-            .quotes(postRef, {
-              limit: THREAD_QUOTE_PAGE_SIZE,
-              order: 'desc',
-            })
-            .catch(() => [] as PostRow[]),
-          replyFetch,
-          os.query.groups.byIds([gid]).catch(() => []),
-        ]);
+      const [rootResult, replyResult, shellRows] = await Promise.all([
+        os.query.groups.post(postRef),
+        replyFetch,
+        os.query.groups.byIds([gid]).catch(() => []),
+      ]);
 
       if (!rootResult) return null;
       const replyPage = replyResult.rows;
@@ -76,14 +69,8 @@ export const loadGuildPostPageData = cache(
         directRepliesToTree(replyPage),
         visibleChildren
       );
-      const quotes = quotesResult;
       const shell = shellRows[0] ?? null;
-      const paintPosts = [
-        rootResult,
-        ...quotes,
-        ...replyPage,
-        ...visibleChildren,
-      ];
+      const paintPosts = [rootResult, ...replyPage, ...visibleChildren];
       const [engagement, scarceEmbeds] = await Promise.all([
         loadPostEngagementMap(os, paintPosts),
         hydrateScarceEmbedsForPosts(os, paintPosts),
@@ -91,7 +78,7 @@ export const loadGuildPostPageData = cache(
       return {
         root: rootResult,
         replies: replyPage,
-        quotes,
+        quotes: [],
         replyTree,
         hasMoreReplies: directReplyPageHasMore(replyPage.length),
         directRepliesResolved: replyResult.ok,

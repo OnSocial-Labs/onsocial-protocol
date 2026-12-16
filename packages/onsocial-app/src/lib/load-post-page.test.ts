@@ -111,6 +111,8 @@ describe('permalink first page', () => {
     expect(mocks.visibleReplies).toHaveBeenCalledWith(['bob.near/post/one']);
     expect(page?.hasMoreReplies).toBe(false);
     expect(page?.directRepliesResolved).toBe(true);
+    expect(page?.quotes).toEqual([]);
+    expect(mocks.quotes).not.toHaveBeenCalled();
     expect(mocks.loadPostEngagementMap).toHaveBeenCalledWith(
       expect.anything(),
       expect.arrayContaining([expect.objectContaining({ postId: 'one' })])
@@ -161,6 +163,8 @@ describe('permalink first page', () => {
     );
     expect(page?.replyTree[0]?.replies).toEqual([]);
     expect(page?.directRepliesResolved).toBe(true);
+    expect(page?.quotes).toEqual([]);
+    expect(mocks.groupsQuotes).not.toHaveBeenCalled();
     expect(page?.guildName).toBe('Audit Guild');
     expect(page?.memberDriven).toBe(true);
     expect(page?.accessGated).toBe(true);

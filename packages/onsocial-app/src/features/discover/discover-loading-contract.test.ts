@@ -150,6 +150,8 @@ describe('discover loading contract', () => {
     expect(panel).toContain('hidden={!movingVisible}');
     expect(peeks).toContain('variant="face"');
     expect(peeks).toContain('talkedAboutOverlayRoot');
+    expect(peeks).toContain('seedReplies={why === \'talk\' ? [post] : null}');
+    expect(peeks).toContain('postRelationContext');
     expect(peeks).toContain('MOVING_SECTION_LIMIT');
     expect(peeks).toContain('emptyCopy.stripQuiet');
     expect(peeks).toContain('reserveMeta');

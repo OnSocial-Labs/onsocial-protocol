@@ -51,14 +51,132 @@ describe('post thread harden contracts', () => {
     expect(guildFeed).toContain('feedBlockEstimatePx');
   });
 
-  it('focus uses window reveal + instant scrollIntoView', () => {
+  it('focus uses window reveal + under-header pin (not center scrollIntoView)', () => {
     const focus = readFileSync(
       join(here, '../../hooks/use-thread-focus-reply.ts'),
       'utf8'
     );
     expect(focus).toContain('revealRowRef.current?.(rowKey)');
-    expect(focus).toContain("behavior: 'auto'");
+    expect(focus).toContain('pinOpenedPostUnderHeaderSeat');
+    expect(focus).toContain('useLayoutEffect');
+    expect(focus).toContain('scrollOpenedPostAboveWriteDock');
+    expect(focus).toContain('openedPostInUnderHeaderBand');
+    expect(focus).not.toContain("scrollIntoView({ block: 'center'");
     expect(focus).not.toContain("behavior: 'smooth'");
+    const land = readFileSync(
+      join(here, '../../hooks/use-land-opened-post.ts'),
+      'utf8'
+    );
+    expect(land).toContain('export function pinOpenedPostUnderHeaderSeat');
+    expect(land).toContain('syncLandSpacerLabel');
+    expect(land).toContain('emptyCopy.threadLandEnd');
+    expect(land).toContain('THREAD_LAND_SPACER_LABEL_MIN_PX');
+    const open = readFileSync(join(here, '../../lib/thread-open.ts'), 'utf8');
+    expect(open).toContain('export const REPLY_REVEAL_MARGIN_PX');
+  });
+
+  it('in-thread cites share the same under-header focus pin as ?reply= peeks', () => {
+    for (const file of [
+      'live-personal-post-panel.tsx',
+      '../guilds/live-guild-post-panel.tsx',
+    ]) {
+      const source = readFileSync(join(here, file), 'utf8');
+      expect(source).toContain('threadFocus.requestFocus');
+      expect(source).toContain('useThreadFocusReply');
+      expect(source).toContain("'underHeader'");
+      expect(source).toContain('{ force: true }');
+      expect(source).toContain("requestFocus(optimisticPost, 'compose')");
+      expect(source).toContain('threadHasConfirmedReply');
+    }
+    const focus = readFileSync(
+      join(here, '../../hooks/use-thread-focus-reply.ts'),
+      'utf8'
+    );
+    // requestFocus → beginFocus → compose docks above write; cite/underHeader pins.
+    expect(focus).toContain('beginFocus(post.postId, seat, options?.force === true)');
+    expect(focus).toContain('pinOpenedPostUnderHeaderSeat(node)');
+    expect(focus).toContain("seat === 'compose'");
+  });
+
+  it('dock + subscribe double confirm does not re-focus the same postKey', () => {
+    for (const file of [
+      'live-personal-post-panel.tsx',
+      '../guilds/live-guild-post-panel.tsx',
+    ]) {
+      const source = readFileSync(join(here, file), 'utf8');
+      expect(source).toContain('const alreadyLocal = localReplies.some');
+      expect(source).toContain('const alreadyTree = threadHasConfirmedReply');
+      expect(source).toContain('if (inserted)');
+      expect(source).toContain("requestFocus(optimisticPost, 'compose')");
+    }
+    const focus = readFileSync(
+      join(here, '../../hooks/use-thread-focus-reply.ts'),
+      'utf8'
+    );
+    expect(focus).toContain('focusedPostIdRef.current === id');
+    expect(focus).toContain('pendingSeatRef.current === seat');
+  });
+
+  it('soft reconcile after Send merges first page into painted tree', () => {
+    for (const file of [
+      'live-personal-post-panel.tsx',
+      '../guilds/use-guild-thread-data.ts',
+    ]) {
+      const source = readFileSync(join(here, file), 'utf8');
+      expect(source).toContain('shouldReplacePaintedFirstPage');
+      expect(source).toContain('mergePaintedReplyTreeWithFirstPage');
+      expect(source).toContain('mergePaintedDirectReplies');
+    }
+    const first = readFileSync(
+      join(here, '../../lib/thread-first-page.ts'),
+      'utf8'
+    );
+    expect(first).toContain('export function shouldReplacePaintedFirstPage');
+    expect(first).toContain(
+      'export function mergePaintedReplyTreeWithFirstPage'
+    );
+  });
+
+  it('compose land skips center reveal and uses one dock pass', () => {
+    const focus = readFileSync(
+      join(here, '../../hooks/use-thread-focus-reply.ts'),
+      'utf8'
+    );
+    expect(focus).toContain("if (seat !== 'compose')");
+    expect(focus).toContain('revealRowRef.current?.(rowKey)');
+    expect(focus).toContain("seat === 'compose'");
+    expect(focus).toContain('scrollOpenedPostAboveWriteDock(node)');
+    // Center reveal must not run on the compose branch before dock land.
+    const composeIdx = focus.indexOf("if (seat === 'compose')");
+    const revealIdx = focus.indexOf('revealRowRef.current?.(rowKey)');
+    expect(revealIdx).toBeGreaterThan(-1);
+    expect(composeIdx).toBeGreaterThan(revealIdx);
+    const graft = readFileSync(
+      join(here, '../../lib/thread-confirmed-reply.ts'),
+      'utf8'
+    );
+    expect(graft).toContain('[...nodes, leafThreadNode(reply, replyPath)]');
+    expect(graft).not.toContain(
+      '[leafThreadNode(reply, replyPath), ...nodes]'
+    );
+    const personal = readFileSync(
+      join(here, 'live-personal-post-panel.tsx'),
+      'utf8'
+    );
+    expect(personal).toContain('scheduleOpenedPostAboveWriteDock');
+    expect(personal).not.toContain('function scheduleReplyTargetReveal');
+  });
+
+  it('overlay focus strip uses place-owned replace (keeps Back peel)', () => {
+    const focus = readFileSync(
+      join(here, '../../hooks/use-thread-focus-reply.ts'),
+      'utf8'
+    );
+    expect(focus).toContain("from '@/lib/place-history'");
+    expect(focus).toContain('replacePlaceLayer(url)');
+    expect(focus).not.toContain('History.prototype.replaceState.call');
+    const layer = readFileSync(join(here, 'post-thread-layer.tsx'), 'utf8');
+    expect(layer).toContain('shouldRepairUnderlayHrefOnSheetClosed');
   });
 
   it('every cite re-pulses even when the reply is already on screen', () => {
@@ -108,14 +226,29 @@ describe('post thread harden contracts', () => {
     ]) {
       const source = readFileSync(join(here, file), 'utf8');
       expect(source).toContain('landSettled');
-      expect(source).toContain("loadState === 'ready' && landSettled");
+      expect(source).toContain('replyFocusLand');
+      expect(source).toContain('!replyFocusLand || rootReadyForPaint');
+      expect(source).toContain('landSeat: landSeat && !replyFocusLand');
       expect(source).toContain('releaseLandSeatGuard: releaseSeatGuard');
-      // Permalink waits on the first reply page; feed-row seeds land with OP.
-      expect(source).toContain('tailReady: rootFromFeed || repliesResolved');
+      // Permalink waits on the first reply page; solid feed seeds land with OP.
+      expect(source).toContain('tailReady: feedRootReady || repliesResolved');
       expect(source).toContain('isFeedRowSeed(initial)');
-      expect(source).toContain('rootFromFeed,');
+      expect(source).toContain('isSolidThreadRootSeed');
+      expect(source).toContain('rootFromFeed: feedRootReady');
       // Missing / error voice stays on shared empty-copy (+ offline).
       expect(source).toMatch(/emptyCopy|guildThreadMissingCopy|youreOffline/);
+    }
+  });
+
+  it('thin Talked about seeds soft-fill OP and keep seed replies on first page', () => {
+    for (const file of [
+      'live-personal-post-panel.tsx',
+      '../guilds/use-guild-thread-data.ts',
+    ]) {
+      const source = readFileSync(join(here, file), 'utf8');
+      expect(source).toContain('shouldKeepFeedRowRoot');
+      expect(source).toContain('isSolidThreadRootSeed(seeded.root)');
+      expect(source).toContain('withConfirmedLocalsInThreadPage');
     }
   });
 
@@ -145,6 +278,23 @@ describe('post thread harden contracts', () => {
     const layer = readFileSync(join(here, 'post-thread-layer.tsx'), 'utf8');
     expect(layer).toContain('presentation="appear"');
     expect(layer).toContain('PostQuotesPageSkeleton');
+  });
+
+  it('a background miss settles the reply seat and a new reply replaces catch-up timers', () => {
+    const personal = readFileSync(
+      join(here, 'live-personal-post-panel.tsx'),
+      'utf8'
+    );
+    const guild = readFileSync(
+      join(here, '../guilds/use-guild-thread-data.ts'),
+      'utf8'
+    );
+    for (const source of [personal, guild]) {
+      expect(source).toContain('replyPageFailed = true');
+      expect(source).toContain('settleBackgroundReplySeat(false)');
+      expect(source).toContain('settleBackgroundReplySeat(true)');
+      expect(source).toContain('armThreadReconcile(');
+    }
   });
 
   it('painted threads whisper offline without blanking', () => {
@@ -179,10 +329,11 @@ describe('post thread harden contracts', () => {
       '../guilds/live-guild-post-panel.tsx',
     ]) {
       const source = readFileSync(join(here, file), 'utf8');
-      // Reply skeleton until the first page; peek only when confirmed empty.
-      expect(source).toContain('!repliesResolved');
-      expect(source).toContain('PostRowSkeleton rows={2}');
-      expect(source).toContain('armed={emptyTailReady}');
+      // One reply reserves one skeleton row. Two or more reserve two.
+      // A missing count mounts the More from seat on the first paint.
+      expect(source).toContain('threadTailReplySkeletonRows(');
+      expect(source).toContain('PostRowSkeleton rows={replySkeletonRows}');
+      expect(source).toContain('armed={repliesResolved && emptyTailReady}');
       expect(source).toContain('ThreadDiscoverPeek');
       expect(source).toContain('allowEmptyCollapse={landSettled}');
     }
@@ -217,5 +368,32 @@ describe('post thread harden contracts', () => {
     expect(sheet).toContain('hideRootMedia');
     expect(sheet).toContain('landSeat={false}');
     expect(sheet).toContain('seedEmbeddedGuildThread');
+  });
+
+  it('detail root has no self Open-post hit or openable chrome', () => {
+    const card = readFileSync(join(here, 'post-card.tsx'), 'utf8');
+    expect(card).toContain('openHref && !detailLayout');
+    expect(card).toContain(
+      "openHref && !detailLayout ? 'post-card--openable' : ''"
+    );
+  });
+
+  it('personal and guild thread share load-more footer + guild focus seats', () => {
+    const personal = readFileSync(
+      join(here, 'live-personal-post-panel.tsx'),
+      'utf8'
+    );
+    const guild = readFileSync(
+      join(here, '../guilds/live-guild-post-panel.tsx'),
+      'utf8'
+    );
+    for (const source of [personal, guild]) {
+      expect(source).toContain('ThreadReplyLoadMoreFooter');
+      expect(source).toContain('loadMoreError');
+    }
+    expect(guild).toContain('data-thread-focus-reply={ancestor.postId}');
+    expect(guild).toContain('data-thread-focus-key={postKey(ancestor)}');
+    expect(guild).toContain('data-thread-focus-reply={conversation.root.postId}');
+    expect(guild).toContain('menuZIndex={nestMenuZ}');
   });
 });

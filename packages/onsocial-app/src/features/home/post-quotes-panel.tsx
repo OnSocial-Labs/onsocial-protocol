@@ -48,6 +48,7 @@ import { portfolioPath } from '@/lib/overlay-routes';
 import { displayName } from '@/lib/profile-display';
 import { POST_REACH_TITLE } from '@/lib/post-reach-title';
 import { postThreadPath, type PostQuotesTab } from '@/lib/post-routes';
+import { resolveThreadShareTotals } from '@/lib/thread-share-row';
 import { writeQuotesSession } from '@/lib/quotes-session-cache';
 import {
   quoteLoadMoreCursor,
@@ -405,11 +406,12 @@ export function PostQuotesPanel({
   );
   // Indexer totals for tab counts — loaded arrays are page-limited.
   const rootEngagement = root ? engagement[postKey(root)] : undefined;
-  const quoteTotal = Math.max(rootEngagement?.quoteCount ?? 0, quotes.length);
-  const repostTotal = Math.max(
-    rootEngagement?.repostCount ?? 0,
-    reposters.length
-  );
+  const { quoteTotal, repostTotal } = resolveThreadShareTotals({
+    quoteCount: rootEngagement?.quoteCount,
+    repostCount: rootEngagement?.repostCount,
+    localQuotes: quotes.length,
+    localReposts: reposters.length,
+  });
 
   const placeThumb = useCallback(() => {
     const pager = pagerRef.current;

@@ -7,12 +7,14 @@ import {
   useState,
   type RefObject,
 } from 'react';
+import { emptyCopy } from '@/lib/empty-copy';
 import {
   compensateOpenedPostAboveShift,
   openedPostDocumentTop,
   openedPostPinDeficit,
   scrollOpenedPostUnderHeader,
   THREAD_LAND_SEAT_GUARD_MS,
+  THREAD_LAND_SPACER_LABEL_MIN_PX,
 } from '@/lib/thread-open';
 
 export { THREAD_LAND_SEAT_GUARD_MS } from '@/lib/thread-open';
@@ -25,7 +27,35 @@ function clearLandSpacer(scroller: HTMLElement | null | undefined): void {
   scroller?.querySelector('[data-thread-land-spacer]')?.remove();
 }
 
-/** Pin focused post top to the under-header seat; spacer if the thread is short. */
+/** Label tall focus-land pads so they do not read as a blank bug. */
+function syncLandSpacerLabel(spacer: HTMLElement): void {
+  let label = spacer.querySelector('.thread-land-spacer__label');
+  if (!(label instanceof HTMLElement)) {
+    label = document.createElement('p');
+    label.className = 'thread-land-spacer__label';
+    label.textContent = emptyCopy.threadLandEnd;
+    spacer.appendChild(label);
+  }
+  const height =
+    Number.parseFloat(spacer.style.height) ||
+    spacer.getBoundingClientRect().height;
+  const labeled = height >= THREAD_LAND_SPACER_LABEL_MIN_PX;
+  spacer.classList.toggle('thread-land-spacer--labeled', labeled);
+  // Decorative when tiny; status when the pad is the visible “empty” region.
+  if (labeled) {
+    spacer.removeAttribute('aria-hidden');
+    spacer.setAttribute('role', 'status');
+  } else {
+    spacer.setAttribute('aria-hidden', 'true');
+    spacer.removeAttribute('role');
+  }
+}
+
+/**
+ * Pin focused post top to the under-header seat; spacer if the thread is short.
+ * Reply focus land may hide the OP above the fold and pad below — that is the
+ * shared seat contract (root / reply / repost), not a blank sheet.
+ */
 function alignOpenedPost(node: HTMLElement, scroller: HTMLElement): void {
   for (let pass = 0; pass < 4; pass += 1) {
     scrollOpenedPostUnderHeader(node);
@@ -48,6 +78,7 @@ function alignOpenedPost(node: HTMLElement, scroller: HTMLElement): void {
     if (needed > 0.5) {
       if (!spacer) {
         spacer = document.createElement('div');
+        spacer.className = 'thread-land-spacer';
         spacer.setAttribute('data-thread-land-spacer', '');
         spacer.setAttribute('aria-hidden', 'true');
         scroller.appendChild(spacer);
@@ -56,6 +87,7 @@ function alignOpenedPost(node: HTMLElement, scroller: HTMLElement): void {
       const next = Math.min(window.innerHeight, height + needed);
       if (next <= height + 0.5) break;
       spacer.style.height = `${Math.ceil(next)}px`;
+      syncLandSpacerLabel(spacer);
       continue;
     }
     if (deficit < -0.5 && spacer) {
@@ -63,6 +95,7 @@ function alignOpenedPost(node: HTMLElement, scroller: HTMLElement): void {
       const next = Math.max(0, height + deficit);
       spacer.style.height = `${Math.ceil(next)}px`;
       if (next <= 0.5) spacer.remove();
+      else syncLandSpacerLabel(spacer);
       continue;
     }
     break;
@@ -158,6 +191,22 @@ function holdAgainstAboveResize(
   scroller.addEventListener('wheel', release, { passive: true });
   scroller.addEventListener('touchmove', release, { passive: true });
   return release;
+}
+
+/**
+ * Lenis-safe under-header pin for a focus reply (same seat as OP land).
+ * Returns a seat-guard release so soft-fill above does not push the reply.
+ */
+export function pinOpenedPostUnderHeaderSeat(
+  node: HTMLElement
+): (() => void) | null {
+  const root = node.closest('.os-app-screen-body');
+  if (!(root instanceof HTMLElement)) {
+    scrollOpenedPostUnderHeader(node);
+    return null;
+  }
+  alignOpenedPost(node, root);
+  return holdAgainstAboveResize(node, root);
 }
 
 /** Land once → appear. Hold soft-fill; never re-pin on chevron back. */

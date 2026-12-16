@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { PostRow, ThreadNode } from '@onsocial/sdk';
-import { Divider, PulsingDots } from '@onsocial/ui';
+import { Divider } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsHeaderBack } from '@/components/app/os-header-back';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
@@ -34,7 +34,6 @@ import { GUILDS_PAGE_CLASS } from '@/lib/os-chrome-page';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { OsEmptyAction } from '@/lib/os-empty-action';
-import { OsLoadMore } from '@/lib/os-load-more';
 import {
   clearWriteDockDraft,
   writeDockDraftFromComposer,
@@ -55,6 +54,7 @@ import {
 import { ThreadRail } from '@/features/home/thread-rail';
 import { ThreadDiscoverPeek } from '@/features/home/thread-discover-peek';
 import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
+import { ThreadReplyLoadMoreFooter } from '@/features/home/thread-reply-load-more-footer';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import {
   catchUpAudienceSource,
@@ -106,23 +106,32 @@ import {
   directRepliesToTree,
   enrichPaintedReplyTree,
   graftVisibleReplies,
+  mergePaintedDirectReplies,
+  mergePaintedReplyTreeWithFirstPage,
   replyLoadMoreCursor,
   scheduleThreadIdle,
   shouldPaintDirectReplies,
+  shouldReplacePaintedFirstPage,
   invalidateThreadOpenCaches,
   startThreadFirstPage,
   visibleReplyPaths,
 } from '@/lib/thread-first-page';
 import {
+  armThreadReconcile,
+  backgroundRefreshReplySeat,
   planThreadLoad,
+  threadTailReplySkeletonRows,
+  scheduleOpenedPostAboveWriteDock,
   threadControlPresenceClass,
   threadCoverReady,
 } from '@/lib/thread-open';
 import {
   feedRowSeedMatches,
   isFeedRowSeed,
+  isSolidThreadRootSeed,
   paintedRootQueryKind,
   rowSeedRevision,
+  shouldKeepFeedRowRoot,
   threadRootRevisionLabel,
   type ThreadRootRevision,
 } from '@/lib/row-seed-root';
@@ -156,6 +165,7 @@ import {
 } from '@/lib/post-routes';
 import {
   resolveThreadShareRow,
+  resolveThreadShareTotals,
   threadShareRowHref,
 } from '@/lib/thread-share-row';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
@@ -178,6 +188,7 @@ import {
   indexedPostsVisibleInThread,
   paintedReplyPosts,
   patchThreadCachesAfterConfirmedReply,
+  threadHasConfirmedReply,
   withConfirmedLocalReplyRows,
   withConfirmedLocalsInThreadPage,
 } from '@/lib/thread-confirmed-reply';
@@ -187,7 +198,6 @@ import { THREAD_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { resolveThreadFoldLabel } from '@/lib/thread-fold-label';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { playPostFocusVideo } from '@/hooks/use-post-list-video';
-import { holdScrollerAt } from '@/lib/write-dock-keyboard-hold';
 import { readPostMediaUnmuteIndex } from '@/lib/post-media';
 
 type LoadState = 'loading' | 'ready' | 'missing' | 'error';
@@ -196,53 +206,6 @@ const REPLY_PAGE_SIZE = THREAD_REPLY_PAGE_SIZE;
 const REPLY_TREE_DEPTH = THREAD_REPLY_TREE_DEPTH;
 const REPLY_TREE_MAX_NODES = THREAD_REPLY_TREE_MAX_NODES;
 const RECONCILE_DELAYS_MS = [2_000, 5_000];
-
-/*
- * Reply reveal — one instant nudge when the answered post is under the
- * pill. The keyboard hold then keeps that gap. A smooth scroll during
- * the lift is the hop.
- */
-const REPLY_REVEAL_MARGIN_PX = 12;
-
-function replyRevealScrollable(node: HTMLElement): HTMLElement | null {
-  let current = node.parentElement;
-  while (current) {
-    const style = getComputedStyle(current);
-    if (
-      /(auto|scroll)/.test(style.overflowY) &&
-      current.scrollHeight > current.clientHeight
-    ) {
-      return current;
-    }
-    current = current.parentElement;
-  }
-  return null;
-}
-
-function scheduleReplyTargetReveal(post: Pick<PostRow, 'postId'>) {
-  if (typeof window === 'undefined') return;
-  const id = post.postId.trim();
-  if (!id) return;
-  const reveal = () => {
-    const escaped = CSS.escape(id);
-    const node = document.querySelector<HTMLElement>(
-      `[data-thread-focus-reply="${escaped}"], [data-thread-opened-post="${escaped}"]`
-    );
-    const dock = document.querySelector<HTMLElement>(
-      '.portfolio-summon-dock:has(.os-write-dock)'
-    );
-    if (!node || !dock) return;
-    const overlap =
-      node.getBoundingClientRect().bottom +
-      REPLY_REVEAL_MARGIN_PX -
-      dock.getBoundingClientRect().top;
-    if (overlap <= 0) return;
-    const scroller = replyRevealScrollable(node);
-    if (scroller) holdScrollerAt(scroller, scroller.scrollTop + overlap);
-    else window.scrollBy({ top: overlap, behavior: 'auto' });
-  };
-  window.requestAnimationFrame(reveal);
-}
 
 interface LivePersonalPostPanelProps {
   author: string;
@@ -405,10 +368,27 @@ export function LivePersonalPostPanel({
   const openFoldedFocusRef = useRef<(post: PostRow) => boolean>(() => false);
   const { openPostThread } = usePostThreadLayer();
 
-  const paintedKeyRef = useRef<string | null>(seeded ? rootPath : null);
+  // Solid feed seeds skip a blanking reload. Thin Talked about shells must
+  // soft-fill first — do not mark them painted until the root is solid.
+  const paintedKeyRef = useRef<string | null>(
+    seeded && isSolidThreadRootSeed(seeded.root) ? rootPath : null
+  );
   /** Latest open seed. A feed row omits `directRepliesResolved`; SSR sets it. */
   const rowSeedRef = useRef(initial);
   rowSeedRef.current = initial;
+  const paintedRootRef = useRef(conversation.root);
+  paintedRootRef.current = conversation.root;
+  /** Sticky: opened with `?reply=` — pin the reply under-header, not the OP. */
+  const [replyFocusLand] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return Boolean(
+        new URLSearchParams(window.location.search).get(
+          THREAD_FOCUS_REPLY_QUERY
+        )
+      );
+    }
+    return Boolean(searchParams.get(THREAD_FOCUS_REPLY_QUERY));
+  });
   const replyRows = useMemo(() => {
     const rows = buildReplyRows(replyTree, conversation.root?.accountId);
     // Index against painted rows only — nested locals stay until the fold
@@ -533,9 +513,16 @@ export function LivePersonalPostPanel({
   const rootEngagement = conversation.root
     ? engagement[postKey(conversation.root)]
     : undefined;
-  const quoteTotal = Math.max(rootEngagement?.quoteCount ?? 0, quotes.length);
-  const repostTotal = Math.max(0, rootEngagement?.repostCount ?? 0);
+  const { quoteTotal, repostTotal } = resolveThreadShareTotals({
+    quoteCount: rootEngagement?.quoteCount,
+    repostCount: rootEngagement?.repostCount,
+    localQuotes: quotes.length,
+  });
   const shareRow = resolveThreadShareRow(quoteTotal, repostTotal);
+  const replySkeletonRows = threadTailReplySkeletonRows(
+    repliesResolved,
+    conversation.root?.replyCount
+  );
   // Share row uses engagement counts (quotes list loads on View quotes).
   // Wait for root engagement so More from cannot unmount when counts arrive.
   const rootEngagementKey = conversation.root
@@ -549,26 +536,39 @@ export function LivePersonalPostPanel({
       ));
   /*
    * Feed-row open already showed the OP — land and lift the cover with that
-   * seed. Permalink / SSR still wait for the first reply page.
+   * seed. Thin Talked about shells wait for a solid root. Permalink / SSR
+   * still wait for the first reply page.
    */
   const rootFromFeed = isFeedRowSeed(initial);
+  const solidRoot = isSolidThreadRootSeed(conversation.root);
+  const rootReadyForPaint =
+    loadState === 'missing' ||
+    loadState === 'error' ||
+    solidRoot ||
+    (!rootFromFeed && Boolean(conversation.root));
+  const feedRootReady = rootFromFeed && solidRoot;
   const { landSettled, releaseSeatGuard } = useThreadLandAppear({
     openedPostRef,
     postId: conversation.root?.postId,
     hasParent,
     ancestorsReady,
-    loadReady: loadState === 'ready',
-    hasRoot: Boolean(conversation.root),
+    loadReady: loadState === 'ready' || loadState === 'missing' || loadState === 'error',
+    hasRoot: rootReadyForPaint,
     // Stable pin — ancestor soft-fill must not re-trigger land.
     pinKey: conversation.root?.postId ?? '',
     parked,
-    landSeat,
-    tailReady: rootFromFeed || repliesResolved,
+    // Focus opens pin the reply under-header; skip OP pin so it cannot fight.
+    landSeat: landSeat && !replyFocusLand,
+    seatGuard: landSeat && !replyFocusLand,
+    tailReady: feedRootReady || repliesResolved,
     onThreadPainted,
   });
   // After under-header land — release seat guard before focus scroll.
+  // Reply-focus opens wait for a solid OP so soft-fill does not shift the seat.
   const threadFocus = useThreadFocusReply(
-    loadState === 'ready' && landSettled,
+    (loadState === 'ready' || loadState === 'missing') &&
+      landSettled &&
+      (!replyFocusLand || rootReadyForPaint),
     replyFocusKey,
     {
       resolveFocusRowKey: (postId) => resolveFocusRowKeyRef.current(postId),
@@ -581,9 +581,9 @@ export function LivePersonalPostPanel({
   );
   const permalinkReady = threadCoverReady({
     loadState,
-    hasRoot: Boolean(conversation.root),
+    hasRoot: rootReadyForPaint,
     repliesResolved,
-    rootFromFeed,
+    rootFromFeed: feedRootReady,
   });
   const textBearingReplyCount = catchUpTextBearingReplyCount(replyPosts);
   const rootTextLength = catchUpRootTextLength(conversation.root?.value);
@@ -673,12 +673,6 @@ export function LivePersonalPostPanel({
     () => threadWindowSizeCache(rootPath),
     [rootPath]
   );
-  useEffect(() => {
-    if (replySort !== 'trending') return;
-    if (replyEngagementBandRef.current == null) return;
-    replyEngagementBandRef.current = null;
-    setReplyEngagementBandEpoch((value) => value + 1);
-  }, [replySort]);
   useEffect(() => {
     if (replySort !== 'trending') return;
     if (replyEngagementBandRef.current == null) return;
@@ -784,6 +778,21 @@ export function LivePersonalPostPanel({
         setLoadState('loading');
         setError(null);
       }
+      let replyPageFailed = false;
+
+      const settleBackgroundReplySeat = (rootThrew: boolean) => {
+        const seat = backgroundRefreshReplySeat({
+          replyPageFailed,
+          rootThrew,
+        });
+        setRepliesResolved(seat.repliesResolved);
+        setShareTailReady(seat.shareTailReady);
+        if (seat.whisper) {
+          setSoftListAlert(
+            emptyCopyWhenOffline(emptyCopy.someResultsDidntLoad)
+          );
+        }
+      };
 
       try {
         const client = createReadOnlyOnSocialClient();
@@ -805,30 +814,64 @@ export function LivePersonalPostPanel({
             if (refreshRequestIdRef.current !== requestId) return;
             if (!paginatedRef.current) {
               const pageTree = directRepliesToTree(first.replies);
-              setConversation((current) => ({
-                ...current,
-                replies: first.replies,
-              }));
-              setReplyTree(pageTree);
+              // Keep seed replies (Talked about focus) across first-page merge.
+              const merged = withConfirmedLocalsInThreadPage(
+                {
+                  replies: first.replies,
+                  replyTree: pageTree,
+                },
+                localRepliesRef.current,
+                rootPath
+              );
+              const replaceFirst = shouldReplacePaintedFirstPage({
+                background: Boolean(options.background),
+                firstPagePainted: firstPagePaintedRef.current,
+              });
+              if (replaceFirst) {
+                setConversation((current) => ({
+                  ...current,
+                  replies: merged.replies,
+                }));
+                setReplyTree(merged.replyTree);
+              } else {
+                // Soft reconcile after Send — fold new directs in; never wipe
+                // painted nested / load-more rows (appear/disappear flicker).
+                setConversation((current) => ({
+                  ...current,
+                  replies: mergePaintedDirectReplies(
+                    current.replies,
+                    merged.replies
+                  ),
+                }));
+                setReplyTree((current) =>
+                  mergePaintedReplyTreeWithFirstPage(
+                    current,
+                    merged.replyTree
+                  )
+                );
+              }
               setHasMoreReplies(first.hasMore);
               hasMoreRepliesRef.current = first.hasMore;
               firstPagePaintedRef.current = true;
               setRepliesResolved(true);
               // Nested lines soft-fill after first paint — don't block cover.
-              const visiblePaths = visibleReplyPaths(first.replies);
-              if (visiblePaths.length > 0) {
-                void client.query.threads
-                  .visibleReplies(visiblePaths)
-                  .then((children) => {
-                    if (refreshRequestIdRef.current !== requestId) return;
-                    if (paginatedRef.current) return;
-                    setReplyTree((current) =>
-                      graftVisibleReplies(current, children)
-                    );
-                  })
-                  .catch(() => {
-                    // Tree walk below still fills the line.
-                  });
+              // Skip on soft reconcile: tree walk enrich covers children.
+              if (replaceFirst) {
+                const visiblePaths = visibleReplyPaths(merged.replies);
+                if (visiblePaths.length > 0) {
+                  void client.query.threads
+                    .visibleReplies(visiblePaths)
+                    .then((children) => {
+                      if (refreshRequestIdRef.current !== requestId) return;
+                      if (paginatedRef.current) return;
+                      setReplyTree((current) =>
+                        graftVisibleReplies(current, children)
+                      );
+                    })
+                    .catch(() => {
+                      // Tree walk below still fills the line.
+                    });
+                }
               }
               const seedRoot = seeded?.root ?? null;
               if (seedRoot) {
@@ -851,7 +894,8 @@ export function LivePersonalPostPanel({
               }
             }
           } catch {
-            // Root + tree walk below still resolve the thread.
+            // A loaded root still enriches below. A background miss settles.
+            replyPageFailed = true;
           }
         }
 
@@ -863,9 +907,17 @@ export function LivePersonalPostPanel({
         }
         if (refreshRequestIdRef.current !== requestId) return;
 
-        const keepRow =
-          Boolean(options.background) &&
-          feedRowSeedMatches(rowSeedRef.current, { author, postId });
+        const seedMatches = feedRowSeedMatches(rowSeedRef.current, {
+          author,
+          postId,
+        });
+        const seedRoot = rowSeedRef.current?.root ?? null;
+        const keepRow = shouldKeepFeedRowRoot({
+          background: Boolean(options.background),
+          seedMatches,
+          seedRoot,
+          paintedRoot: paintedRootRef.current,
+        });
 
         if (!root && !options.background) {
           const indexed = await fetchIndexedPost({ author, postId });
@@ -877,10 +929,10 @@ export function LivePersonalPostPanel({
           }
         }
         // Soft refresh must not blank a painted thread on a null miss.
-        // A feed-row open keeps that row and only notes a tombstone.
+        // A solid feed-row open keeps that row and only notes a tombstone.
+        // Thin Talked about shells soft-fill the fetched root (keepRow false).
         // A guild row in this pane is not a personal miss — read it with
         // the group query, and leave the label alone if that read throws.
-        const seedRoot = rowSeedRef.current?.root ?? null;
         const revisionRead = async (): Promise<PostRow | null | undefined> => {
           if (!seedRoot || paintedRootQueryKind(seedRoot) === 'personal') {
             return root;
@@ -902,9 +954,17 @@ export function LivePersonalPostPanel({
             const read = await revisionRead();
             if (refreshRequestIdRef.current !== requestId) return;
             if (read !== undefined) {
-              setRootRevision(rowSeedRevision(seedRoot, read));
+              setRootRevision(
+                rowSeedRevision(
+                  isSolidThreadRootSeed(paintedRootRef.current)
+                    ? paintedRootRef.current!
+                    : seedRoot,
+                  read
+                )
+              );
             }
           }
+          settleBackgroundReplySeat(false);
           return;
         }
 
@@ -912,7 +972,14 @@ export function LivePersonalPostPanel({
           const read = await revisionRead();
           if (refreshRequestIdRef.current !== requestId) return;
           if (read !== undefined) {
-            setRootRevision(rowSeedRevision(seedRoot, read));
+            setRootRevision(
+              rowSeedRevision(
+                isSolidThreadRootSeed(paintedRootRef.current)
+                  ? paintedRootRef.current!
+                  : seedRoot,
+                read
+              )
+            );
           }
         } else {
           setRootRevision(null);
@@ -1019,9 +1086,7 @@ export function LivePersonalPostPanel({
         if (refreshRequestIdRef.current !== requestId) return;
         if (options.background) {
           // Keep the painted thread; whisper offline / soft fail.
-          setSoftListAlert(
-            emptyCopyWhenOffline(emptyCopy.someResultsDidntLoad)
-          );
+          settleBackgroundReplySeat(true);
           return;
         }
         setRepliesResolved(true);
@@ -1108,13 +1173,13 @@ export function LivePersonalPostPanel({
   ]);
 
   const scheduleReconcile = useCallback(() => {
-    for (const delay of RECONCILE_DELAYS_MS) {
-      reconcileTimersRef.current.push(
-        window.setTimeout(() => {
-          void refresh({ background: true });
-        }, delay)
-      );
-    }
+    armThreadReconcile(
+      reconcileTimersRef.current,
+      RECONCILE_DELAYS_MS,
+      () => {
+        void refresh({ background: true });
+      }
+    );
   }, [refresh]);
 
   const loadMoreReplies = useCallback(() => {
@@ -1191,15 +1256,28 @@ export function LivePersonalPostPanel({
   const canPostInThread = Boolean(isConnected && accountId);
 
   const insertConfirmedReply = (optimisticPost: PostRow) => {
-    setLocalReplies((current) =>
-      current.some((row) => postKey(row) === postKey(optimisticPost))
-        ? current
-        : [...current, optimisticPost]
-    );
-    setReplyTree((current) =>
-      graftConfirmedReply(current, optimisticPost, rootPath)
-    );
-    threadFocus.requestFocus(optimisticPost);
+    const key = postKey(optimisticPost);
+    // Sync presence — do not trust setState updater side effects for focus.
+    const alreadyLocal = localReplies.some((row) => postKey(row) === key);
+    const alreadyTree = threadHasConfirmedReply(replyTree, optimisticPost);
+    const inserted = !alreadyLocal || !alreadyTree;
+    if (!alreadyLocal) {
+      setLocalReplies((current) =>
+        current.some((row) => postKey(row) === key)
+          ? current
+          : [...current, optimisticPost]
+      );
+    }
+    if (!alreadyTree) {
+      setReplyTree((current) =>
+        graftConfirmedReply(current, optimisticPost, rootPath)
+      );
+    }
+    // Compose seat — keep above the dock. Deep-link / cite use underHeader.
+    // Skip focus when dock + subscribe confirm the same reply twice.
+    if (inserted) {
+      threadFocus.requestFocus(optimisticPost, 'compose');
+    }
     patchThreadCachesAfterConfirmedReply({
       rootPath,
       reply: optimisticPost,
@@ -1291,7 +1369,8 @@ export function LivePersonalPostPanel({
   const replyHandler = (post: PostRow) => {
     setDockTarget(post);
     focusWriteDock();
-    scheduleReplyTargetReveal(post);
+    // One shared dock land — same helper as compose confirm.
+    scheduleOpenedPostAboveWriteDock(post.postId);
   };
   const quoteHandler = canPostInThread
     ? (post: PostRow) => {
@@ -1527,10 +1606,14 @@ export function LivePersonalPostPanel({
         paintedReplyIds: focusableReplyIds,
       })
     ) {
-      threadFocus.requestFocus({
-        accountId: bullet.author,
-        postId: bullet.replyId,
-      });
+      threadFocus.requestFocus(
+        {
+          accountId: bullet.author,
+          postId: bullet.replyId,
+        },
+        'underHeader',
+        { force: true }
+      );
       return;
     }
     setPendingReplyId(bullet.replyId);
@@ -1595,10 +1678,14 @@ export function LivePersonalPostPanel({
             ];
           });
         }
-        threadFocus.requestFocus({
-          accountId: bullet.author,
-          postId: bullet.replyId,
-        });
+        threadFocus.requestFocus(
+          {
+            accountId: bullet.author,
+            postId: bullet.replyId,
+          },
+          'underHeader',
+          { force: true }
+        );
       } finally {
         setPendingReplyId((current) =>
           current === bullet.replyId ? null : current
@@ -1820,18 +1907,17 @@ export function LivePersonalPostPanel({
             ) : null}
             {sortedReplyRows.length > 0 ? (
               replyListRows
-            ) : !repliesResolved ? (
-              // Reply-shaped seat until the first page lands — not the
-              // discover peek (title + card would jump when replies replace it).
+            ) : replySkeletonRows > 0 ? (
               <div aria-busy="true">
-                <PostRowSkeleton rows={2} />
+                <PostRowSkeleton rows={replySkeletonRows} />
               </div>
             ) : shareRow ? null : (
-              // Confirmed empty — one peek host owns seat through fetch.
+              // One More from seat from the first empty paint. The card
+              // replaces the row inside it.
               <ThreadDiscoverPeek
                 author={author}
                 excludePostId={postId}
-                armed={emptyTailReady}
+                armed={repliesResolved && emptyTailReady}
                 allowEmptyCollapse={landSettled}
                 authorProfiles={postAuthorProfiles}
                 menuZIndex={nestMenuZ}
@@ -1851,31 +1937,16 @@ export function LivePersonalPostPanel({
               />
             ) : null}
 
-            {loadMoreError ? (
-              <OsLoadMore
-                onClick={() => {
-                  setLoadMoreError(null);
-                  void loadMoreReplies();
-                }}
-                pending={loadingMore}
-                disabled={loadingMore}
-              >
-                {loadingMore ? 'Loading…' : 'Try again'}
-              </OsLoadMore>
-            ) : hasMoreReplies || loadingMore ? (
-              <div className="dao-discover-load-more">
-                <div
-                  ref={replyLoadMoreRef}
-                  className="protocol-feed-sentinel"
-                  aria-hidden
-                />
-                {loadingMore ? (
-                  <div className="list-append-pending">
-                    <PulsingDots size="sm" label="Loading more" />
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+            <ThreadReplyLoadMoreFooter
+              hasMore={hasMoreReplies}
+              loadingMore={loadingMore}
+              loadMoreError={loadMoreError}
+              sentinelRef={replyLoadMoreRef}
+              onRetry={() => {
+                setLoadMoreError(null);
+                void loadMoreReplies();
+              }}
+            />
           </div>
         </section>
       ) : null}

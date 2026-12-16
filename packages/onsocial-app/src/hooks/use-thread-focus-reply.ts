@@ -1,9 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { PostRow } from '@onsocial/sdk';
 import { postKey } from '@/lib/post-display';
+import { replacePlaceLayer } from '@/lib/place-history';
+import { pinOpenedPostUnderHeaderSeat } from '@/hooks/use-land-opened-post';
+import {
+  openedPostInUnderHeaderBand,
+  scrollOpenedPostAboveWriteDock,
+} from '@/lib/thread-open';
 import {
   isOverlayPostLayerLocation,
   readThreadFocusReplyId,
@@ -14,6 +26,8 @@ const HIGHLIGHT_MS = 2600;
 const SCROLL_RETRY_MS = 120;
 /** Cover + land can eat the first few ticks before the focus row mounts. */
 const SCROLL_MAX_ATTEMPTS = 48;
+
+export type ThreadFocusSeat = 'underHeader' | 'compose';
 
 export function useThreadFocusReply(
   ready: boolean,
@@ -46,12 +60,15 @@ export function useThreadFocusReply(
   /** Bumps on every cite / deep-link so the same reply re-scrolls + re-pulses. */
   const [focusEpoch, setFocusEpoch] = useState(0);
   const clearedQueryRef = useRef(false);
+  const pendingSeatRef = useRef<ThreadFocusSeat>('underHeader');
+  const focusedPostIdRef = useRef<string | null>(null);
   const onFocusReplyRef = useRef(options?.onFocusReply);
   const resolveFocusRowKeyRef = useRef(options?.resolveFocusRowKey);
   const revealRowRef = useRef(options?.revealRow);
   const releaseLandSeatGuardRef = useRef(options?.releaseLandSeatGuard);
   const resolveFoldedFocusPostRef = useRef(options?.resolveFoldedFocusPost);
   const openFoldedFocusRef = useRef(options?.openFoldedFocus);
+  const releaseFocusSeatRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     onFocusReplyRef.current = options?.onFocusReply;
     resolveFocusRowKeyRef.current = options?.resolveFocusRowKey;
@@ -61,16 +78,41 @@ export function useThreadFocusReply(
     openFoldedFocusRef.current = options?.openFoldedFocus;
   });
 
-  const beginFocus = useCallback((replyId: string) => {
-    const id = replyId.trim();
-    if (!id) return;
-    pendingPostIdRef.current = id;
-    setPendingPostId(id);
-    // Drop any prior pulse so the green animation can restart.
-    setHighlightKey(null);
-    setFocusEpoch((epoch) => epoch + 1);
-    onFocusReplyRef.current?.();
+  useEffect(() => {
+    return () => {
+      releaseFocusSeatRef.current?.();
+      releaseFocusSeatRef.current = null;
+    };
   }, []);
+
+  const beginFocus = useCallback(
+    (
+      replyId: string,
+      seat: ThreadFocusSeat = 'underHeader',
+      force = false
+    ) => {
+      const id = replyId.trim();
+      if (!id) return;
+      // Dock + subscribe can confirm the same reply twice — do not clear the
+      // pulse / re-pin when we are already landing that id+seat.
+      if (
+        !force &&
+        focusedPostIdRef.current === id &&
+        pendingSeatRef.current === seat
+      ) {
+        return;
+      }
+      pendingPostIdRef.current = id;
+      pendingSeatRef.current = seat;
+      focusedPostIdRef.current = id;
+      setPendingPostId(id);
+      // Drop any prior pulse so the green animation can restart.
+      setHighlightKey(null);
+      setFocusEpoch((epoch) => epoch + 1);
+      onFocusReplyRef.current?.();
+    },
+    []
+  );
 
   const stripFocusQuery = useCallback(() => {
     if (clearedQueryRef.current) return;
@@ -85,7 +127,7 @@ export function useThreadFocusReply(
     const replyId = readThreadFocusReplyId(source);
     if (!replyId) return;
     clearedQueryRef.current = true;
-    beginFocus(replyId);
+    beginFocus(replyId, 'underHeader');
     const next = new URLSearchParams(source.toString());
     next.delete(THREAD_FOCUS_REPLY_QUERY);
     const qs = next.toString();
@@ -93,12 +135,10 @@ export function useThreadFocusReply(
       const url = qs
         ? `${window.location.pathname}?${qs}`
         : window.location.pathname;
-      History.prototype.replaceState.call(
-        window.history,
-        window.history.state,
-        '',
-        url
-      );
+      // Place-owned replace — raw History.replaceState looks like a foreign
+      // soft-nav (URL ≠ topHref with ?reply=) and reclaim drops ownership so
+      // Back never peels (Talked about left the post URL on Discover).
+      replacePlaceLayer(url);
       return;
     }
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
@@ -110,8 +150,12 @@ export function useThreadFocusReply(
   }, [stripFocusQuery]);
 
   const requestFocus = useCallback(
-    (post: Pick<PostRow, 'accountId' | 'postId'>) => {
-      beginFocus(post.postId);
+    (
+      post: Pick<PostRow, 'accountId' | 'postId'>,
+      seat: ThreadFocusSeat = 'underHeader',
+      options?: { force?: boolean }
+    ) => {
+      beginFocus(post.postId, seat, options?.force === true);
     },
     [beginFocus]
   );
@@ -121,10 +165,10 @@ export function useThreadFocusReply(
     [highlightKey]
   );
 
-  // Find + scroll. Retries when the reply list remounts (deep-link / confirm).
-  // Once highlighting, leave the pulse alone — reconcile must not tear it down.
-  // focusEpoch re-runs for the same reply so an on-screen cite still pulses.
-  useEffect(() => {
+  // Find + seat. Layout effect so the reply does not paint mid-list then jump.
+  // Retries when the reply list remounts. Once highlighting, leave the pulse
+  // alone — reconcile must not tear it down. focusEpoch re-runs for cites.
+  useLayoutEffect(() => {
     if (!pendingPostId || !ready || highlightKey) return;
 
     let attempts = 0;
@@ -140,6 +184,7 @@ export function useThreadFocusReply(
       if (cancelled) return;
       const targetId = pendingPostIdRef.current;
       if (!targetId) return;
+      const seat = pendingSeatRef.current;
       const rowKey = resolveFocusRowKeyRef.current?.(targetId) ?? null;
       // Stop OP land re-pin before we move — otherwise the seat guard
       // scrolls back to the root after this highlight sticks.
@@ -162,7 +207,12 @@ export function useThreadFocusReply(
         return;
       }
 
-      revealRowRef.current?.(rowKey);
+      // Cite / ?reply= may rematerialize off-window — center reveal then
+      // under-header pin. Compose must not center: that is the above-then-below
+      // jump (reveal centers, dock land adjusts). Pinned pending row mounts it.
+      if (seat !== 'compose') {
+        revealRowRef.current?.(rowKey);
+      }
       const node = document.querySelector<HTMLElement>(
         `[data-thread-focus-reply="${CSS.escape(targetId)}"]`
       );
@@ -176,11 +226,21 @@ export function useThreadFocusReply(
         return;
       }
 
-      // Instant — window revealRow already set scrollTop; smooth fights Lenis.
-      node.scrollIntoView({ block: 'center', behavior: 'auto' });
+      if (seat === 'compose') {
+        releaseFocusSeatRef.current?.();
+        releaseFocusSeatRef.current = null;
+        // One pass only — keep the new reply above the write dock.
+        scrollOpenedPostAboveWriteDock(node);
+      } else if (!openedPostInUnderHeaderBand(node)) {
+        // Shared under-header seat — skip when already on the line (idempotent).
+        releaseFocusSeatRef.current?.();
+        releaseFocusSeatRef.current = pinOpenedPostUnderHeaderSeat(node);
+      }
       const key = node.dataset.threadFocusKey?.trim() || rowKey || null;
-      if (key) setHighlightKey(key);
-      else clearPending();
+      if (key) {
+        focusedPostIdRef.current = targetId;
+        setHighlightKey(key);
+      } else clearPending();
     };
 
     tryFocus();
@@ -197,10 +257,13 @@ export function useThreadFocusReply(
     const timer = window.setTimeout(() => {
       setHighlightKey(null);
       pendingPostIdRef.current = null;
+      focusedPostIdRef.current = null;
       setPendingPostId(null);
     }, HIGHLIGHT_MS);
     return () => window.clearTimeout(timer);
   }, [highlightKey]);
 
+  // pendingPostId stays set through the highlight pulse so windowing keeps
+  // the focused row mounted across reconcile (same postKey identity).
   return { requestFocus, isHighlighted, pendingPostId };
 }

@@ -218,7 +218,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'personal-post',
     route: '/[accountId]/posts/[postId]',
     family: 'immersive-detail',
-    cold: 'PostThreadPageSkeleton until a root exists; a root in hand paints; PostRowSkeleton until first reply page, then ThreadDiscoverPeek when empty',
+    cold: 'PostThreadPageSkeleton until a root exists; a root in hand paints; reply skeletons match the count, capped at two, while that page loads; otherwise one More from seat, then the card lands in it',
     refreshing: 'Keep visible thread',
     appending:
       'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
@@ -237,7 +237,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'guild-post',
     route: '/groups/[groupId]/posts/[author]/[postId]',
     family: 'immersive-detail',
-    cold: 'PostThreadPageSkeleton until a root exists; a root in hand paints; PostRowSkeleton until first reply page, then ThreadDiscoverPeek when empty',
+    cold: 'PostThreadPageSkeleton until a root exists; a root in hand paints; reply skeletons match the count, capped at two, while that page loads; otherwise one More from seat, then the card lands in it',
     refreshing: 'Keep visible thread',
     appending:
       'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
@@ -454,7 +454,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'post-overlay',
     route: 'post-thread-layer',
     family: 'immersive-detail',
-    cold: 'PostThreadPageSkeleton until the seeded root paints; PostRowSkeleton until first reply page, then ThreadDiscoverPeek when empty',
+    cold: 'PostThreadPageSkeleton until the seeded root paints; reply skeletons match the count, capped at two, while that page loads; otherwise one More from seat, then the card lands in it',
     refreshing: 'Keep visible thread',
     appending:
       'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',

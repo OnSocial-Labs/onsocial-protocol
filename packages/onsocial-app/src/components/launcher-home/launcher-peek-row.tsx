@@ -185,6 +185,7 @@ export function LauncherSocialPeekRow({
   repostAttribution,
   relationTargetProfileName,
   overlayRoot = null,
+  seedReplies = null,
   dropInitial = null,
   showDivider = false,
 }: {
@@ -205,6 +206,8 @@ export function LauncherSocialPeekRow({
   relationTargetProfileName?: string | null;
   /** Seed the overlay thread when this row is the post being opened. */
   overlayRoot?: PostRow | null;
+  /** Seed replies for parent+focus opens (Talked about / Guilds Latest). */
+  seedReplies?: PostRow[] | null;
   /** Seed the drop place when this row opens a collection. */
   dropInitial?: CollectionView | null;
   showDivider?: boolean;
@@ -277,12 +280,20 @@ export function LauncherSocialPeekRow({
                 if (!isAppPostSheetHref(href)) return;
                 event.preventDefault();
                 event.stopPropagation();
-                openPostThread({ href, root: overlayRoot });
+                openPostThread({
+                  href,
+                  root: overlayRoot,
+                  seedReplies,
+                });
               }}
               onNavigate={(event) => {
                 if (!isAppPostSheetHref(href)) return;
                 event.preventDefault();
-                openPostThread({ href, root: overlayRoot });
+                openPostThread({
+                  href,
+                  root: overlayRoot,
+                  seedReplies,
+                });
               }}
             />
           )}

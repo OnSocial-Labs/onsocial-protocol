@@ -5,6 +5,7 @@ import {
   launcherRepostAttributionLabel,
   launcherRelationLead,
   resolveLauncherPostPeekDisplay,
+  resolveLauncherPostPeekOpen,
 } from '@/lib/launcher-post-peek';
 
 describe('launcher-post-peek', () => {
@@ -122,5 +123,51 @@ describe('launcher-post-peek', () => {
         relationTargetProfileName: 'Bob',
       })
     ).toBe('Replying to Bob @bob.near');
+  });
+
+  it('opens reply peeks on the parent with focus + seed reply', () => {
+    const open = resolveLauncherPostPeekOpen({
+      peek: {
+        author: 'bob.near',
+        postId: 'r1',
+        value: 'Yo',
+        blockTimestamp: 3,
+        href: '/groups/g1/posts/bob.near/r1',
+        groupId: 'g1',
+        parentPath: 'alice.near/groups/g1/content/post/p1',
+        parentAuthor: 'alice.near',
+      },
+      displayHref: '/groups/g1/posts/bob.near/r1',
+    });
+    expect(open.href).toContain('/groups/g1/posts/alice.near/p1');
+    expect(open.href).toContain('reply=r1');
+    expect(open.overlayRoot).toMatchObject({
+      accountId: 'alice.near',
+      postId: 'p1',
+      value: '',
+    });
+    expect(open.seedReplies).toHaveLength(1);
+    expect(open.seedReplies?.[0]?.postId).toBe('r1');
+  });
+
+  it('seeds root peeks as themselves', () => {
+    const open = resolveLauncherPostPeekOpen({
+      peek: {
+        author: 'alice.near',
+        postId: 'p1',
+        value: 'Hello',
+        blockTimestamp: 1,
+        href: '/groups/g1/posts/alice.near/p1',
+        groupId: 'g1',
+      },
+      displayHref: '/groups/g1/posts/alice.near/p1',
+    });
+    expect(open.href).toBe('/groups/g1/posts/alice.near/p1');
+    expect(open.overlayRoot).toMatchObject({
+      accountId: 'alice.near',
+      postId: 'p1',
+      value: 'Hello',
+    });
+    expect(open.seedReplies).toBeNull();
   });
 });

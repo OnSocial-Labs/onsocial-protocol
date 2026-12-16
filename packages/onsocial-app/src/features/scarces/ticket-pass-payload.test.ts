@@ -23,6 +23,18 @@ describe('ticket-pass-payload', () => {
     });
   });
 
+  it('parses live os3 payloads for collection + token', () => {
+    expect(
+      parseTicketPassPayload(
+        'os3|night-drive|night-drive:3|1700000000000|pk|nonce|sig',
+        'night-drive'
+      )
+    ).toEqual({
+      collectionId: 'night-drive',
+      tokenId: 'night-drive:3',
+    });
+  });
+
   it('parses live os2 payloads for collection + token', () => {
     expect(
       parseTicketPassPayload(
@@ -241,5 +253,23 @@ describe('ticket-pass-payload', () => {
         connectLiveHint: 'Connect once to save this pass.',
       })
     ).toBe('Connect once to save this pass.');
+    expect(
+      showPassQrPlate({
+        livePayload: null,
+        liveReady: true,
+        liveError: null,
+        viewerIsOwner: true,
+        presentationPending: true,
+      })
+    ).toBe(true);
+    expect(
+      showPassQrHint({
+        livePayload: null,
+        liveReady: true,
+        liveError: null,
+        viewerIsOwner: true,
+        presentationPending: true,
+      })
+    ).toBe('Saving door code…');
   });
 });

@@ -31,6 +31,7 @@ import { dataRouter } from './routes/data.js';
 import { intentsRouter } from './routes/intents.js';
 import { rpcRouter } from './routes/rpc.js';
 import { summariesRouter, summaryRateLimit } from './routes/summaries.js';
+import { ticketPassRouter } from './routes/ticket-pass.js';
 import { storageRouter } from './services/storage/index.js';
 import { loadLiveHealth } from './services/live-health-probe.js';
 
@@ -81,6 +82,7 @@ app.get('/health', (_req, res) => {
       'rpc',
       'subscriptions',
       'summaries',
+      'ticket-pass',
       'dm',
     ],
   });
@@ -152,6 +154,7 @@ app.use('/data', rateLimitMiddleware, dataRouter);
 app.use('/intents', rateLimitMiddleware, intentsRouter);
 app.use('/v1/rpc', rateLimitMiddleware, rpcRouter);
 app.use('/summaries', summaryRateLimit, summariesRouter);
+app.use('/ticket-pass', rateLimitMiddleware, ticketPassRouter);
 
 // 404 handler
 app.use((_req, res) => {

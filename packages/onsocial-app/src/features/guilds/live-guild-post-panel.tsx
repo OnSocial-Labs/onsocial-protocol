@@ -7,11 +7,10 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type RefObject,
 } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { postContentPath, type PostRow } from '@onsocial/sdk';
-import { Divider, PulsingDots } from '@onsocial/ui';
+import { Divider } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsHeaderBack } from '@/components/app/os-header-back';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
@@ -58,6 +57,7 @@ import {
 import { ThreadRail } from '@/features/home/thread-rail';
 import { ThreadDiscoverPeek } from '@/features/home/thread-discover-peek';
 import { ThreadRepliesSortButton } from '@/features/home/thread-replies-sort';
+import { ThreadReplyLoadMoreFooter } from '@/features/home/thread-reply-load-more-footer';
 import { ThreadViewQuotesRow } from '@/features/home/thread-view-quotes-row';
 import { ThreadFoldLink } from '@/features/home/thread-fold-button';
 import { usePostThreadLayer } from '@/features/home/post-thread-layer';
@@ -118,11 +118,13 @@ import {
   graftConfirmedReply,
   paintedReplyPosts,
   patchThreadCachesAfterConfirmedReply,
+  threadHasConfirmedReply,
   withConfirmedLocalReplyRows,
 } from '@/lib/thread-confirmed-reply';
 import {
   threadControlPresenceClass,
   threadCoverReady,
+  threadTailReplySkeletonRows,
 } from '@/lib/thread-open';
 import { useThreadFocusReply } from '@/hooks/use-thread-focus-reply';
 import {
@@ -141,9 +143,11 @@ import {
   appendThreadFocusReply,
   postQuotesPath,
   postThreadPath,
+  THREAD_FOCUS_REPLY_QUERY,
 } from '@/lib/post-routes';
 import {
   resolveThreadShareRow,
+  resolveThreadShareTotals,
   threadShareRowHref,
 } from '@/lib/thread-share-row';
 import {
@@ -153,7 +157,6 @@ import {
 import {
   GUILD_THREAD_LOAD_ERROR,
   guildThreadMissingCopy,
-  GUILD_THREAD_LOAD_MORE_REPLIES_ERROR,
   useGuildThreadData,
 } from '@/features/guilds/use-guild-thread-data';
 import {
@@ -187,11 +190,15 @@ import {
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { playPostFocusVideo } from '@/hooks/use-post-list-video';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
-import { postLayerOverlayZ } from '@/lib/sheet-z';
+import { SHEET_Z, postLayerOverlayZ } from '@/lib/sheet-z';
 import type { ThreadSheetContext } from '@/lib/guild-thread-card-context';
 import type { PostEngagementMap } from '@/lib/feed-paint-hydrate';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
-import { isFeedRowSeed, threadRootRevisionLabel } from '@/lib/row-seed-root';
+import {
+  isFeedRowSeed,
+  isSolidThreadRootSeed,
+  threadRootRevisionLabel,
+} from '@/lib/row-seed-root';
 
 interface LiveGuildPostPanelProps {
   groupId: string;
@@ -219,43 +226,6 @@ interface LiveGuildPostPanelProps {
   sheetContext?: ThreadSheetContext | null;
   /** Sheet appear waits until the opened post is on screen. */
   onThreadPainted?: () => void;
-}
-
-function GuildThreadLoadMoreFooter({
-  hasMore,
-  loadingMore,
-  loadMoreError,
-  onLoadMore,
-  sentinelRef,
-}: {
-  hasMore: boolean;
-  loadingMore: boolean;
-  loadMoreError: string | null;
-  onLoadMore: () => void;
-  sentinelRef: RefObject<HTMLDivElement | null>;
-}) {
-  if (loadMoreError) {
-    return (
-      <div className="guild-state-card is-error">
-        <p>{GUILD_THREAD_LOAD_MORE_REPLIES_ERROR}</p>
-        {loadMoreError !== GUILD_THREAD_LOAD_MORE_REPLIES_ERROR ? (
-          <small>{loadMoreError}</small>
-        ) : null}
-        <OsEmptyAction onClick={onLoadMore}>Retry</OsEmptyAction>
-      </div>
-    );
-  }
-  if (!hasMore && !loadingMore) return null;
-  return (
-    <div className="dao-discover-load-more">
-      <div ref={sentinelRef} className="protocol-feed-sentinel" aria-hidden />
-      {loadingMore ? (
-        <div className="list-append-pending">
-          <PulsingDots size="sm" label="Loading more" />
-        </div>
-      ) : null}
-    </div>
-  );
 }
 
 export function LiveGuildPostPanel({
@@ -289,6 +259,17 @@ export function LiveGuildPostPanel({
   const ownerZ = usePostLayerOwnerZ();
   const mediaUnmuted = searchParams.get('media') === 'unmute';
   const mediaResumeIndex = readPostMediaUnmuteIndex(searchParams);
+  /** Sticky: opened with `?reply=` — pin the reply under-header, not the OP. */
+  const [replyFocusLand] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return Boolean(
+        new URLSearchParams(window.location.search).get(
+          THREAD_FOCUS_REPLY_QUERY
+        )
+      );
+    }
+    return Boolean(searchParams.get(THREAD_FOCUS_REPLY_QUERY));
+  });
   /*
    * The hook writes session snapshots after fetches; it reads the live
    * engagement map through this ref so cached counts match what painted.
@@ -496,13 +477,20 @@ export function LiveGuildPostPanel({
     }
   );
 
-  // Indexer quote total — the loaded page is capped at THREAD_QUOTE_PAGE_SIZE.
+  // Quote count comes from engagement. Local quotes only raise it until then.
   const rootEngagement = conversation.root
     ? engagement[postKey(conversation.root)]
     : undefined;
-  const quoteTotal = Math.max(rootEngagement?.quoteCount ?? 0, quotes.length);
-  const repostTotal = Math.max(0, rootEngagement?.repostCount ?? 0);
+  const { quoteTotal, repostTotal } = resolveThreadShareTotals({
+    quoteCount: rootEngagement?.quoteCount,
+    repostCount: rootEngagement?.repostCount,
+    localQuotes: quotes.length,
+  });
   const shareRow = resolveThreadShareRow(quoteTotal, repostTotal);
+  const replySkeletonRows = threadTailReplySkeletonRows(
+    repliesResolved,
+    conversation.root?.replyCount
+  );
   const rootEngagementKey = conversation.root
     ? postKey(conversation.root)
     : null;
@@ -514,25 +502,41 @@ export function LiveGuildPostPanel({
       ));
   /*
    * Feed-row open already showed the OP — land and lift the cover with that
-   * seed. Permalink / SSR still wait for the first reply page.
+   * seed. Thin Talked about shells wait for a solid root. Permalink / SSR
+   * still wait for the first reply page.
    */
   const rootFromFeed = isFeedRowSeed(initial);
+  const solidRoot = isSolidThreadRootSeed(conversation.root);
+  const rootReadyForPaint =
+    loadState === 'missing' ||
+    loadState === 'error' ||
+    solidRoot ||
+    (!rootFromFeed && Boolean(conversation.root));
+  const feedRootReady = rootFromFeed && solidRoot;
   const { landSettled, releaseSeatGuard } = useThreadLandAppear({
     openedPostRef,
     postId: conversation.root?.postId,
     hasParent,
     ancestorsReady,
-    loadReady: loadState === 'ready',
-    hasRoot: Boolean(conversation.root),
+    loadReady:
+      loadState === 'ready' ||
+      loadState === 'missing' ||
+      loadState === 'error',
+    hasRoot: rootReadyForPaint,
     pinKey: conversation.root?.postId ?? '',
     parked,
-    landSeat,
-    tailReady: rootFromFeed || repliesResolved,
+    // Focus opens pin the reply under-header; skip OP pin so it cannot fight.
+    landSeat: landSeat && !replyFocusLand,
+    seatGuard: landSeat && !replyFocusLand,
+    tailReady: feedRootReady || repliesResolved,
     onThreadPainted,
   });
   // After under-header land — release seat guard before focus scroll.
+  // Reply-focus opens wait for a solid OP so soft-fill does not shift the seat.
   const threadFocus = useThreadFocusReply(
-    loadState === 'ready' && landSettled,
+    (loadState === 'ready' || loadState === 'missing') &&
+      landSettled &&
+      (!replyFocusLand || rootReadyForPaint),
     replyFocusKey,
     {
       resolveFocusRowKey: (postId) => resolveFocusRowKeyRef.current(postId),
@@ -545,9 +549,9 @@ export function LiveGuildPostPanel({
   );
   const permalinkReady = threadCoverReady({
     loadState,
-    hasRoot: Boolean(conversation.root),
+    hasRoot: rootReadyForPaint,
     repliesResolved,
-    rootFromFeed,
+    rootFromFeed: feedRootReady,
   });
   const textBearingReplyCount = catchUpTextBearingReplyCount(replyPosts);
   const rootTextLength = catchUpRootTextLength(conversation.root?.value);
@@ -865,15 +869,27 @@ export function LiveGuildPostPanel({
   };
 
   const insertConfirmedReply = (optimisticPost: PostRow) => {
-    setLocalReplies((current) =>
-      current.some((row) => postKey(row) === postKey(optimisticPost))
-        ? current
-        : [...current, optimisticPost]
-    );
-    setReplyTree((current) =>
-      graftConfirmedReply(current, optimisticPost, rootPath)
-    );
-    threadFocus.requestFocus(optimisticPost);
+    const key = postKey(optimisticPost);
+    // Sync presence — do not trust setState updater side effects for focus.
+    const alreadyLocal = localReplies.some((row) => postKey(row) === key);
+    const alreadyTree = threadHasConfirmedReply(replyTree, optimisticPost);
+    const inserted = !alreadyLocal || !alreadyTree;
+    if (!alreadyLocal) {
+      setLocalReplies((current) =>
+        current.some((row) => postKey(row) === key)
+          ? current
+          : [...current, optimisticPost]
+      );
+    }
+    if (!alreadyTree) {
+      setReplyTree((current) =>
+        graftConfirmedReply(current, optimisticPost, rootPath)
+      );
+    }
+    // Compose seat — keep above the dock. Deep-link / cite use underHeader.
+    if (inserted) {
+      threadFocus.requestFocus(optimisticPost, 'compose');
+    }
     patchThreadCachesAfterConfirmedReply({
       rootPath,
       reply: optimisticPost,
@@ -1090,6 +1106,7 @@ export function LiveGuildPostPanel({
   const hrefForPost = (target: PostRow) =>
     guildPostPath(target.groupId ?? groupId, target.accountId, target.postId);
 
+  const nestMenuZ = embedded ? SHEET_Z.confirm : undefined;
   const root = conversation.root;
   const writeTarget = dockTarget ?? root;
   const nestedDockReply = Boolean(
@@ -1238,6 +1255,7 @@ export function LiveGuildPostPanel({
             hrefForPost={hrefForPost}
             videoSoundControl
             sheetContext={sheetContext}
+            menuZIndex={nestMenuZ}
             // Position under the root already says "reply".
             showRelationBadge={false}
             authorProfiles={postAuthorProfiles}
@@ -1303,10 +1321,14 @@ export function LiveGuildPostPanel({
         paintedReplyIds: focusableReplyIds,
       })
     ) {
-      threadFocus.requestFocus({
-        accountId: bullet.author,
-        postId: bullet.replyId,
-      });
+      threadFocus.requestFocus(
+        {
+          accountId: bullet.author,
+          postId: bullet.replyId,
+        },
+        'underHeader',
+        { force: true }
+      );
       return;
     }
     setPendingReplyId(bullet.replyId);
@@ -1367,10 +1389,14 @@ export function LiveGuildPostPanel({
             ];
           });
         }
-        threadFocus.requestFocus({
-          accountId: bullet.author,
-          postId: bullet.replyId,
-        });
+        threadFocus.requestFocus(
+          {
+            accountId: bullet.author,
+            postId: bullet.replyId,
+          },
+          'underHeader',
+          { force: true }
+        );
       } finally {
         setPendingReplyId((current) =>
           current === bullet.replyId ? null : current
@@ -1469,8 +1495,14 @@ export function LiveGuildPostPanel({
               <div className="guild-thread-ancestors">
                 {ancestorChain.map((ancestor, index) => (
                   <div
-                    className={`guild-thread-ancestor post-thread-item post-thread-item--down${index > 0 ? ' post-thread-item--up' : ''}`}
+                    className={`guild-thread-ancestor post-thread-item post-thread-item--down${index > 0 ? ' post-thread-item--up' : ''}${
+                      threadFocus.isHighlighted(ancestor)
+                        ? ' post-thread-item--focus-reply'
+                        : ''
+                    }`}
                     key={postKey(ancestor)}
+                    data-thread-focus-reply={ancestor.postId}
+                    data-thread-focus-key={postKey(ancestor)}
                   >
                     <ThreadRail up={index > 0} down />
                     <ResolvedFeedPostCard
@@ -1481,6 +1513,7 @@ export function LiveGuildPostPanel({
                       videoSoundControl
                       sheetContext={sheetContext}
                       returnToPost
+                      menuZIndex={nestMenuZ}
                       // Top of chain keeps its context line if truncated.
                       showRelationBadge={index === 0}
                       authorProfiles={postAuthorProfiles}
@@ -1510,11 +1543,16 @@ export function LiveGuildPostPanel({
             <div
               ref={openedPostRef}
               data-thread-opened-post={conversation.root.postId}
+              data-thread-focus-reply={conversation.root.postId}
+              data-thread-focus-key={postKey(conversation.root)}
               className={[
                 'guild-thread-root',
                 hasParent || rootContinued ? 'post-thread-item' : '',
                 hasParent ? 'post-thread-item--up' : '',
                 rootContinued ? 'post-thread-item--down' : '',
+                threadFocus.isHighlighted(conversation.root)
+                  ? 'post-thread-item--focus-reply'
+                  : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -1528,6 +1566,7 @@ export function LiveGuildPostPanel({
                 mediaFocused
                 videoSoundControl
                 hideMedia={hideRootMedia}
+                menuZIndex={nestMenuZ}
                 mediaUnmuted={mediaUnmuted}
                 mediaResumeIndex={mediaResumeIndex}
                 detailLayout
@@ -1610,17 +1649,18 @@ export function LiveGuildPostPanel({
             ) : null}
             {sortedReplyRows.length > 0 ? (
               replyListRows
-            ) : !repliesResolved ? (
+            ) : replySkeletonRows > 0 ? (
               <div aria-busy="true">
-                <PostRowSkeleton rows={2} />
+                <PostRowSkeleton rows={replySkeletonRows} />
               </div>
             ) : shareRow ? null : (
               <ThreadDiscoverPeek
                 author={author}
                 excludePostId={postId}
-                armed={emptyTailReady}
+                armed={repliesResolved && emptyTailReady}
                 allowEmptyCollapse={landSettled}
                 authorProfiles={postAuthorProfiles}
+                menuZIndex={nestMenuZ}
                 onReply={replyHandler}
                 onExpandReply={expandReply}
                 onQuote={quoteHandler}
@@ -1637,12 +1677,12 @@ export function LiveGuildPostPanel({
               />
             ) : null}
 
-            <GuildThreadLoadMoreFooter
+            <ThreadReplyLoadMoreFooter
               hasMore={hasMoreReplies}
               loadingMore={loadingMore}
               loadMoreError={loadMoreError}
-              onLoadMore={loadMore}
               sentinelRef={replyLoadMoreRef}
+              onRetry={loadMore}
             />
           </div>
         </section>

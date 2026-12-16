@@ -1,10 +1,10 @@
 /**
  * Compact Show-pass QR payload.
- * Door scan prefers live `os2|…` (signed); legacy `os1:` and bare token
- * ids still parse for collection/token identity.
+ * Door scan uses live `os2|…` / `os3|…` (signed), presentation `os4|…`
+ * (gateway resolve), legacy `os1:`, or bare token ids for collection/token identity.
  *
  * Legacy: `os1:{collectionId}:{tokenId}`
- * Live:   `os2|{collection}|{token}|{exp}|{pk}|{nonce}|{sig}`
+ * Live:   `os2|…` (ed25519) or `os3|…` (ml-dsa-65) — same seven pipe fields.
  */
 export const TICKET_PASS_PAYLOAD_PREFIX = 'os1';
 
@@ -53,7 +53,7 @@ export function encodeTicketPassPayload(
 
 /**
  * Parse a scanned QR / pasted string into collection + token.
- * Accepts live `os2|…`, legacy `os1:…`, or a bare `{collection}:{edition}` token id.
+ * Accepts live `os2|…` / `os3|…`, legacy `os1:…`, or a bare token id.
  */
 export function parseTicketPassPayload(
   raw: string,
@@ -62,7 +62,7 @@ export function parseTicketPassPayload(
   const value = raw.trim();
   if (!value) return null;
 
-  if (value.startsWith('os2|')) {
+  if (value.startsWith('os2|') || value.startsWith('os3|')) {
     const parts = value.split('|');
     if (parts.length < 3) return null;
     const collectionId = (parts[1] ?? '').trim();
@@ -175,7 +175,9 @@ export function showPassQrPlate(opts: {
   liveReady: boolean;
   liveError: string | null | undefined;
   viewerIsOwner: boolean;
+  presentationPending?: boolean;
 }): boolean {
+  if (opts.presentationPending) return true;
   if (opts.livePayload?.trim()) return true;
   return opts.viewerIsOwner && !opts.liveReady && !opts.liveError;
 }
@@ -189,10 +191,12 @@ export function showPassQrHint(opts: {
   liveReady: boolean;
   liveError: string | null | undefined;
   viewerIsOwner: boolean;
+  presentationPending?: boolean;
   /** Quiet connect line when signed out (`TICKET_PASS_CONNECT_LIVE`). */
   connectLiveHint?: string | null;
 }): string | null {
   if (opts.livePayload?.trim()) return null;
+  if (opts.presentationPending) return 'Saving door code…';
   const err = opts.liveError?.trim() || '';
   if (opts.connectLiveHint && err === opts.connectLiveHint) return err;
   if (!opts.viewerIsOwner) return null;

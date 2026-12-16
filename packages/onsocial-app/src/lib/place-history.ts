@@ -49,6 +49,24 @@ export type PlaceHistoryGuard = {
 };
 
 /**
+ * Same place seat when only the thread-focus `reply` query differs.
+ * Talked about strips `?reply=` after open; that must not look foreign.
+ */
+export function placeHrefSameSeat(a: string, b: string): boolean {
+  const normalize = (href: string) => {
+    const hash = href.indexOf('#');
+    const base = hash === -1 ? href : href.slice(0, hash);
+    const q = base.indexOf('?');
+    const path = q === -1 ? base : base.slice(0, q);
+    const params = new URLSearchParams(q === -1 ? '' : base.slice(q + 1));
+    params.delete('reply');
+    const qs = params.toString();
+    return qs ? `${path}?${qs}` : path;
+  };
+  return normalize(a) === normalize(b);
+}
+
+/**
  * True when Next wiped our keys / depth on the entry we still own.
  * Never rewrite a foreign soft-nav (path or query) back onto this seat —
  * e.g. Discover `?q=harbor` must not be restamped to `?q=night`.
@@ -62,6 +80,7 @@ export function topPlaceEntryNeedsReclaim(input: {
 }): boolean {
   if (input.depth <= 0 || !input.topHref) return false;
   // Foreign URL (with or without leftover keys) — caller abandons ownership.
+  // Focus-query-only drift is the same seat (handled in reclaimTopPlaceEntry).
   if (input.currentUrl !== input.topHref) return false;
   // Same URL, keys gone — restamp place keys.
   if (!input.hasLayer) return true;
@@ -130,6 +149,27 @@ export function reclaimTopPlaceEntry(): boolean {
   if (!topHref || guard.depth <= 0) return false;
   const currentUrl = currentBrowserHref();
   const hasLayer = historyHasPlaceLayer();
+  // Talked about / feed confirm strip `?reply=` on this seat. Adopt the
+  // live URL and keep ownership — never abandon (that pushed a twin entry
+  // on the next replacePlaceLayer and left Back on the ?reply= URL).
+  if (
+    currentUrl !== topHref &&
+    placeHrefSameSeat(currentUrl, topHref)
+  ) {
+    beginPlaceHistoryWrite();
+    try {
+      nativeHistoryReplaceState(
+        withPlaceLayerHistoryState(guard.depth),
+        currentUrl
+      );
+    } finally {
+      endPlaceHistoryWrite();
+    }
+    noteTopPlaceHref(currentUrl, guard.depth);
+    topSeatKind = 'place';
+    return true;
+  }
+
   if (
     !topPlaceEntryNeedsReclaim({
       depth: guard.depth,
