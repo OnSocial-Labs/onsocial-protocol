@@ -19,7 +19,11 @@ import {
   stubCollectionPageGraph,
 } from './helpers/collection-page';
 import { setE2eGraphDrop, setE2eGraphDrops } from './helpers/e2e-graph';
+import { e2ePaintAccountId } from './helpers/e2e-signers';
 import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
+
+/** Gate Pass drop creator in `e2eDropCollectionRow` (default `alice.near`). */
+const GATE_PASS_STAFF = e2ePaintAccountId('alice.near');
 
 /** Keep in step with `LIVE_DROP_SUPPLY_MS` in use-live-drop-supply.ts. */
 const LIVE_DROP_SUPPLY_MS = 8_000;
@@ -528,7 +532,7 @@ test.describe('collection drop page', () => {
     });
     await setE2eGraphDrop(page, 'default');
     await stubCollectionPageGraph(page);
-    await seedE2eWallet(page, 'bob.near');
+    await seedE2eWallet(page, GATE_PASS_STAFF);
     await gotoApp(page, '/collection/gate-pass/door');
     await expect(page.getByRole('textbox', { name: 'Saved pass' })).toBeVisible({
       timeout: E2E_CHROME_TIMEOUT_MS,
