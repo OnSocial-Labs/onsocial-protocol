@@ -40375,6 +40375,12 @@ a.os-surface-row,
     cursor: progress;
   }
 
+  /* One cite in flight — quiet the rest so the pending row stays the subject. */
+  .thread-catch-up-list.is-citing .thread-catch-up-cite:not(.is-pending) {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+
   .thread-catch-up-item--piece {
     display: flex;
     flex-direction: row;

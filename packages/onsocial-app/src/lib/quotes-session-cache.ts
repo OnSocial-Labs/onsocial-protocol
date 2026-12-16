@@ -5,6 +5,7 @@ import { postKey } from '@/lib/post-display';
 import {
   readGuildThreadSession,
   readThreadSession,
+  THREAD_SESSION_CACHE_MAX,
 } from '@/lib/thread-session-cache';
 
 /** Match `POST_QUOTES_PAGE_SIZE` / `THREAD_QUOTE_PAGE_SIZE` — keep as a leaf so
@@ -19,9 +20,9 @@ export interface QuotesSessionSnapshot extends PostQuotesPageData {
  * Stale-while-revalidate quotes store — same SPA lifetime as thread session.
  * Opening View quotes from a thread that already fetched quotes paints the
  * list immediately; a dedicated write from the quotes panel keeps reposters
- * for reopen.
+ * for reopen. Cap matches `THREAD_SCREEN_MEMORY.sessionCacheMax`.
  */
-const MAX_ENTRIES = 15;
+const MAX_ENTRIES = THREAD_SESSION_CACHE_MAX;
 const cache = new Map<string, QuotesSessionSnapshot>();
 
 function contentPath(

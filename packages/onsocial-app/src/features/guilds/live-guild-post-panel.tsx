@@ -35,6 +35,8 @@ import {
   writeDockReplyPreview,
   writeDockReplySpokenName,
 } from '@/lib/os-write-dock';
+import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
+import { emptyCopy } from '@/lib/empty-copy';
 import { GUILDS_PAGE_CLASS } from '@/lib/os-chrome-page';
 import {
   guildChannelTitlesForGroup,
@@ -150,6 +152,7 @@ import {
 } from '@/lib/thread-reply-sort';
 import {
   GUILD_THREAD_LOAD_ERROR,
+  guildThreadMissingCopy,
   GUILD_THREAD_LOAD_MORE_REPLIES_ERROR,
   useGuildThreadData,
 } from '@/features/guilds/use-guild-thread-data';
@@ -294,6 +297,8 @@ export function LiveGuildPostPanel({
   const {
     loadState,
     error,
+    softListAlert,
+    setSoftListAlert,
     rootRevision,
     repliesResolved,
     shareTailReady,
@@ -338,6 +343,7 @@ export function LiveGuildPostPanel({
   const [modalPending, setModalPending] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [replySort, setReplySort] = useState<ThreadReplySort>('relevant');
+  const [online, setOnline] = useState(true);
   const channelTitleById = useMemo(() => {
     const titles: Record<string, string> = {
       ...guildChannelTitlesForGroup(groupId),
@@ -998,6 +1004,10 @@ export function LiveGuildPostPanel({
     setDockBlockedMessage(null);
     setDockTarget(post);
     focusWriteDock();
+    // First reply tap teaches connect — same moment as intent, before Send.
+    if (!isConnected) {
+      void connect();
+    }
   };
   const quoteHandler = canPostInThread
     ? (post: PostRow) => {
@@ -1373,6 +1383,26 @@ export function LiveGuildPostPanel({
     })();
   };
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sync = () => {
+      const next = navigator.onLine !== false;
+      setOnline(next);
+      if (next) {
+        setSoftListAlert((current) =>
+          current === emptyCopy.youreOffline ? null : current
+        );
+      }
+    };
+    sync();
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    return () => {
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+    };
+  }, [setSoftListAlert]);
+
   const catchUpChip = showCatchUp ? (
     <ThreadCatchUpChip
       expanded={catchUp.open}
@@ -1381,11 +1411,25 @@ export function LiveGuildPostPanel({
     />
   ) : null;
 
+  const paintedSoftAlert =
+    !online && loadState === 'ready' && conversation.root
+      ? emptyCopy.youreOffline
+      : softListAlert;
+
   const threadBody = (
     <div
       ref={threadHostRef}
       className={hideRootMedia ? 'feed-media-thread-embed' : GUILDS_PAGE_CLASS}
     >
+      {paintedSoftAlert && loadState === 'ready' && conversation.root ? (
+        <OsChromeListAlert
+          message={paintedSoftAlert}
+          onRetry={() => {
+            setSoftListAlert(null);
+            void refresh({ background: true });
+          }}
+        />
+      ) : null}
       {catchUp.open ? (
         <ThreadCatchUpPanel
           phase={catchUp.phase}
@@ -1408,7 +1452,7 @@ export function LiveGuildPostPanel({
       ) : null}
       {loadState === 'missing' ? (
         <section className="guild-state-card">
-          <p>We could not find this guild post in the indexed feed yet.</p>
+          <p>{guildThreadMissingCopy()}</p>
           <OsEmptyAction onClick={() => void refresh()}>Retry</OsEmptyAction>
         </section>
       ) : null}

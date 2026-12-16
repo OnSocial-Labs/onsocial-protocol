@@ -20,7 +20,7 @@ import {
   homeTickerPath,
 } from '@/features/home/home-ticker-search';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
-import { emptyCopy } from '@/lib/empty-copy';
+import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import {
   emptyMovingStripStreaks,
   loadMovingBoard,
@@ -158,9 +158,7 @@ export function DiscoverTrendingPanel({
         if (cancelled) return;
         if (!paintedSeed && boardRef.current == null) {
           setLoadError(
-            navigator.onLine === false
-              ? emptyCopy.youreOffline
-              : "Couldn't load what's moving."
+            emptyCopyWhenOffline("Couldn't load what's moving.")
           );
           setBoard(null);
         }
@@ -361,7 +359,7 @@ export function DiscoverTrendingPanel({
 
   const retryLoad = () => {
     if (navigator.onLine === false) {
-      setLoadError(emptyCopy.youreOffline);
+      setLoadError(emptyCopyWhenOffline("Couldn't load what's moving."));
       return;
     }
     setLoadError(null);
@@ -377,9 +375,7 @@ export function DiscoverTrendingPanel({
         setLoadError(null);
       } catch {
         setLoadError(
-          navigator.onLine === false
-            ? emptyCopy.youreOffline
-            : "Couldn't load what's moving."
+          emptyCopyWhenOffline("Couldn't load what's moving.")
         );
         setBoard(null);
       } finally {

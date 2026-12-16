@@ -114,21 +114,60 @@ describe('post thread harden contracts', () => {
       expect(source).toContain('tailReady: rootFromFeed || repliesResolved');
       expect(source).toContain('isFeedRowSeed(initial)');
       expect(source).toContain('rootFromFeed,');
+      // Missing / error voice stays on shared empty-copy (+ offline).
+      expect(source).toMatch(/emptyCopy|guildThreadMissingCopy|youreOffline/);
     }
   });
 
   it('under-header land keeps a seat guard for ancestor soft-fill', () => {
+    const timing = readFileSync(join(here, '../../lib/thread-open.ts'), 'utf8');
+    expect(timing).toContain(
+      'THREAD_LAND_SEAT_GUARD_MS = [48, 160, 360, 720, 1200]'
+    );
     const land = readFileSync(
       join(here, '../../hooks/use-land-opened-post.ts'),
       'utf8'
     );
     expect(land).toContain('THREAD_LAND_SEAT_GUARD_MS');
+    expect(land).toContain("from '@/lib/thread-open'");
     expect(land).toContain('MutationObserver');
     expect(land).toContain('holdAgainstAboveResize');
     expect(land).toContain('openedPostPinDeficit');
     // Observers must end with the guard — not linger on parked trail sheets.
     expect(land).toContain('window.setTimeout(release, lastGuard + 32)');
     expect(land).toContain('if (!parked) return');
+  });
+
+  it('quotes share thread appear settle (route + place sheet)', () => {
+    const quotes = readFileSync(join(here, 'post-quotes-panel.tsx'), 'utf8');
+    expect(quotes).toContain('OsRouteSettle');
+    expect(quotes).toContain('--os-motion-appear');
+    const layer = readFileSync(join(here, 'post-thread-layer.tsx'), 'utf8');
+    expect(layer).toContain('presentation="appear"');
+    expect(layer).toContain('PostQuotesPageSkeleton');
+  });
+
+  it('painted threads whisper offline without blanking', () => {
+    for (const file of [
+      'live-personal-post-panel.tsx',
+      '../guilds/live-guild-post-panel.tsx',
+    ]) {
+      const source = readFileSync(join(here, file), 'utf8');
+      expect(source).toContain('OsChromeListAlert');
+      expect(source).toContain('emptyCopy.youreOffline');
+      expect(source).toContain('paintedSoftAlert');
+    }
+  });
+
+  it('first reply tap teaches connect while logged out', () => {
+    for (const file of [
+      'live-personal-post-panel.tsx',
+      '../guilds/live-guild-post-panel.tsx',
+    ]) {
+      const source = readFileSync(join(here, file), 'utf8');
+      expect(source).toContain('if (!isConnected)');
+      expect(source).toContain('void connect()');
+    }
   });
 
   it('empty-thread More from keeps a tail seat through share settle', () => {

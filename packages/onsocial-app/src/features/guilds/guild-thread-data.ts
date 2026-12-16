@@ -2,13 +2,15 @@ import type { GroupConversation } from '@onsocial/sdk';
 import { guildDisplayName } from '@/features/guilds/guild-card-display';
 import type { GuildMembershipOutcome } from '@/features/guilds/guild-membership-action';
 import type { GuildViewerAccess } from '@/features/guilds/guild-structure';
+import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
 
 export type GuildThreadLoadState = 'loading' | 'ready' | 'missing' | 'error';
 
-export const GUILD_THREAD_LOAD_ERROR = 'Could not load guild thread.';
+export const GUILD_THREAD_LOAD_ERROR = emptyCopy.couldntLoadPost;
 export const GUILD_THREAD_LOAD_MORE_REPLIES_ERROR =
   'Could not load more replies.';
+export const GUILD_THREAD_MISSING = emptyCopy.postNotFound;
 
 export const EMPTY_GUILD_THREAD_ACCESS: GuildViewerAccess = {
   isMember: false,
@@ -58,15 +60,23 @@ export function conversationFromInitial(
 }
 
 export function guildThreadLoadError(cause: unknown): string {
-  return cause instanceof Error && cause.message.trim()
-    ? cause.message
-    : GUILD_THREAD_LOAD_ERROR;
+  return emptyCopyWhenOffline(
+    cause instanceof Error && cause.message.trim()
+      ? cause.message
+      : GUILD_THREAD_LOAD_ERROR
+  );
 }
 
 export function guildThreadLoadMoreError(cause: unknown): string {
-  return cause instanceof Error && cause.message.trim()
-    ? cause.message
-    : GUILD_THREAD_LOAD_MORE_REPLIES_ERROR;
+  return emptyCopyWhenOffline(
+    cause instanceof Error && cause.message.trim()
+      ? cause.message
+      : GUILD_THREAD_LOAD_MORE_REPLIES_ERROR
+  );
+}
+
+export function guildThreadMissingCopy(): string {
+  return emptyCopyWhenOffline(GUILD_THREAD_MISSING);
 }
 
 export function nextGuildThreadMembership(

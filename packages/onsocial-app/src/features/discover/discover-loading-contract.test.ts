@@ -134,7 +134,7 @@ describe('discover loading contract', () => {
     expect(source).toContain('anyLoading || paintedSeed');
     expect(source).toContain('is-refreshing');
     expect(source).toContain('locks on first paint');
-    expect(source).toContain('emptyCopy.youreOffline');
+    expect(source).toContain('emptyCopyWhenOffline');
     expect(source).toContain('online: onlineRef.current');
     expect(source).toContain('boardNow');
     expect(source).toContain('formatSocialPeekStamp');

@@ -7,7 +7,7 @@ import {
   clearPortfolioEndorsementFocus,
 } from '@/lib/endorsement-focus';
 import type { EndorsementPanelItem } from '@/lib/endorsements-panel-data';
-import { emptyCopy } from '@/lib/empty-copy';
+import { emptyCopyWhenOffline } from '@/lib/empty-copy';
 import type { ResolvedMood } from '@/lib/moods/types';
 import { parsePortfolioEndorsementFocus } from '@/lib/overlay-routes';
 import { SHEET_Z } from '@/lib/sheet-z';
@@ -39,10 +39,7 @@ async function fetchEndorsementFocus(
 }
 
 function focusLoadErrorMessage(): string {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return emptyCopy.youreOffline;
-  }
-  return 'That endorsement is gone.';
+  return emptyCopyWhenOffline('That endorsement is gone.');
 }
 
 function PortfolioEndorsementFocusHostInner({
