@@ -70,15 +70,14 @@ describe('remaining place reads', () => {
       layer.indexOf('// Parked Read → Open post must commit the stack'),
       layer.indexOf('// Await the panel chunk so a cold hard-refresh')
     );
-    expect(returnToPost).toContain('flushSync(() => {');
     expect(returnToPost).toContain('setStack(nextStack)');
     expect(returnToPost).toContain('stackRef.current = nextStack');
     expect(returnToPost).toContain('replaceTrailKeepingReadHost');
     expect(returnToPost).toContain('commitTrailPlaceLayer(prev, nextStack, canonical)');
-    expect(
-      returnToPost.indexOf('flushSync(() => {') <
-        returnToPost.indexOf('commitTrailPlaceLayer(prev, nextStack, canonical)')
-    ).toBe(true);
+    // A parked Read listens to close-faces and would close the post stacked
+    // over it, so return-to-post never broadcasts that event past a Read.
+    expect(returnToPost).toContain('closeFacesBesideRead');
+    expect(returnToPost).not.toContain('        requestCloseMediaFaces();');
     // closeTop peels a media face above a place before the place stack.
     const closeTop = layer.slice(
       layer.indexOf('guard.closeTop = () => {'),

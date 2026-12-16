@@ -16,7 +16,6 @@ import {
   type ReactNode,
 } from 'react';
 import dynamic from 'next/dynamic';
-import { flushSync } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useWriteDockPinned } from '@/contexts/compose-launcher-context';
 import type { PostRow } from '@onsocial/sdk';
@@ -1447,6 +1446,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Doing this only after the panel chunk let the underlay reset with an
       // empty stack while the URL already looked like the post permalink.
       if (returnToPost && stackRef.current.length > 0) {
+        // A parked Read subscribes to the close-faces event (cover tap → film)
+        // and would walk the stack back, closing the post we are stacking.
+        // The Read is a place, not a media face: leave it parked.
+        const hasParkedRead = stackRef.current.some(
+          (entry) => entry.kind === 'read'
+        );
+        const closeFacesBesideRead = () => {
+          if (!hasParkedRead) requestCloseMediaFaces();
+        };
         const revealed = revealTrailReader(stackRef.current, {
           kind: 'post',
           ...parsed,
@@ -1456,19 +1464,17 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           if (topOpenMediaFaceZ() != null) {
             setMediaFacesYielded(true);
           } else {
-            requestCloseMediaFaces();
+            closeFacesBesideRead();
           }
           return true;
         }
         if (revealed?.at === 'back') {
-          flushSync(() => {
-            closingIdRef.current = null;
-            setClosingId(null);
-            stackRef.current = revealed.stack;
-            setStack(revealed.stack);
-          });
+          closingIdRef.current = null;
+          setClosingId(null);
+          stackRef.current = revealed.stack;
+          setStack(revealed.stack);
           absorbMediaFaceHistoryClaims();
-          requestCloseMediaFaces();
+          closeFacesBesideRead();
           if (typeof window !== 'undefined') {
             alignPlaceHistory(revealed.stack.length, canonical);
           }
@@ -1494,14 +1500,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           openedAboveMediaFace: false,
         };
         const nextStack = replaceTrailKeepingReadHost(prev, only);
-        flushSync(() => {
-          closingIdRef.current = null;
-          setClosingId(null);
-          stackRef.current = nextStack;
-          setStack(nextStack);
-        });
+        closingIdRef.current = null;
+        setClosingId(null);
+        stackRef.current = nextStack;
+        setStack(nextStack);
         absorbMediaFaceHistoryClaims();
-        requestCloseMediaFaces();
+        closeFacesBesideRead();
         if (typeof window !== 'undefined') {
           commitTrailPlaceLayer(prev, nextStack, canonical);
         }
