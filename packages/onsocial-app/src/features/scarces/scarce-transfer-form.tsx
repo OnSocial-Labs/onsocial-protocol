@@ -30,6 +30,7 @@ import {
   SCARCE_SEND_NOTE_MAX,
   buildScarceSendPlan,
   scarceSendPlanHint,
+  scarceSendPlanRecipients,
   scarceSendSuccessMessage,
   scarceTransferClipSession,
   transferableSendCopies,
@@ -182,10 +183,7 @@ export function ScarceTransferForm({
       : rows;
   const planResult = buildScarceSendPlan({
     copies: pool,
-    recipients: shownRows.map((row) => ({
-      accountId: row.accountId,
-      note: row.note,
-    })),
+    recipients: scarceSendPlanRecipients(shownRows),
     sharedNote,
     ownerId,
   });
@@ -271,8 +269,10 @@ export function ScarceTransferForm({
     if (pending) return;
     const next = rows.filter((row) => row.key !== key);
     if (next.length === rows.length || next.length < 1) return;
-    setRows(next);
-    if (activeKey === key) setActiveKey(next[0]?.key ?? '');
+    const remaining =
+      next.length === 1 ? next.map((row) => ({ ...row, note: '' })) : next;
+    setRows(remaining);
+    if (activeKey === key) setActiveKey(remaining[0]?.key ?? '');
   }
 
   async function handleSubmit() {

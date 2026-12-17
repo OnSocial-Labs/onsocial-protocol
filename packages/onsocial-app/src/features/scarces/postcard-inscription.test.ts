@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   POSTCARD_BLANK_NOTE,
   POSTCARD_DIRECT_NOTE,
+  POSTCARD_UNAVAILABLE_NOTE,
   postcardBackFromHistory,
+  postcardFlipNote,
 } from '@/features/scarces/postcard-inscription';
 
 const sent = {
@@ -70,6 +72,14 @@ describe('postcardBackFromHistory', () => {
     ]);
     expect(back.kind).toBe('blank-transfer');
     expect(POSTCARD_BLANK_NOTE).toBe('Sent without a note.');
+  });
+
+  it('keeps a failed load distinct from a direct collect', () => {
+    expect(postcardFlipNote({ kind: 'unavailable' })).toBe(
+      POSTCARD_UNAVAILABLE_NOTE
+    );
+    expect(postcardFlipNote({ kind: 'direct' })).toBe(POSTCARD_DIRECT_NOTE);
+    expect(POSTCARD_UNAVAILABLE_NOTE).not.toBe(POSTCARD_DIRECT_NOTE);
   });
 
   it('says when the postcard was collected directly', () => {

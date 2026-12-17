@@ -3,9 +3,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
-  POSTCARD_BLANK_NOTE,
-  POSTCARD_DIRECT_NOTE,
   postcardBackFromHistory,
+  postcardFlipNote,
   type PostcardBack,
 } from '@/features/scarces/postcard-inscription';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
@@ -26,7 +25,9 @@ export function PostcardFlip({
   children: ReactNode;
 }) {
   const [flipped, setFlipped] = useState(false);
-  const [back, setBack] = useState<PostcardBack | null>(null);
+  const [back, setBack] = useState<
+    PostcardBack | { kind: 'unavailable' } | null
+  >(null);
 
   useEffect(() => {
     const id = tokenId.trim();
@@ -39,23 +40,18 @@ export function PostcardFlip({
         if (!cancelled) setBack(postcardBackFromHistory(rows));
       })
       .catch(() => {
-        if (!cancelled) setBack({ kind: 'direct' });
+        if (!cancelled) setBack({ kind: 'unavailable' });
       });
     return () => {
       cancelled = true;
     };
   }, [tokenId]);
 
-  const note =
-    back == null
-      ? ''
-      : back.kind === 'note'
-        ? back.memo
-        : back.kind === 'blank-transfer'
-          ? POSTCARD_BLANK_NOTE
-          : POSTCARD_DIRECT_NOTE;
-  const senderId = back && back.kind !== 'direct' ? back.senderId : null;
-  const sentAtMs = back && back.kind !== 'direct' ? back.sentAtMs : null;
+  const note = postcardFlipNote(back);
+  const inscribed =
+    back?.kind === 'note' || back?.kind === 'blank-transfer' ? back : null;
+  const senderId = inscribed?.senderId ?? null;
+  const sentAtMs = inscribed?.sentAtMs ?? null;
   const sentIso = sentAtMs ? postTimestampIso(sentAtMs) : undefined;
 
   return (
@@ -73,7 +69,7 @@ export function PostcardFlip({
             className="postcard-flip-face postcard-flip-front"
             inert={flipped}
           >
-            {children}
+            <div className="postcard-flip-face-clip">{children}</div>
           </div>
           <div
             className="postcard-flip-face postcard-flip-back"
@@ -81,27 +77,29 @@ export function PostcardFlip({
             aria-hidden={!flipped}
             data-postcard-kind={back?.kind ?? 'loading'}
           >
-            <p className="postcard-flip-note">{note || '\u00a0'}</p>
-            {senderId || sentAtMs ? (
-              <p className="postcard-flip-meta">
-                {senderId ? (
-                  <Link
-                    href={portfolioPath(senderId)}
-                    className="postcard-flip-sender"
-                  >
-                    {displayName(senderId)}
-                  </Link>
-                ) : null}
-                {sentAtMs ? (
-                  <time
-                    className="postcard-flip-when"
-                    {...(sentIso ? { dateTime: sentIso } : {})}
-                  >
-                    {formatPostTimestamp(sentAtMs)}
-                  </time>
-                ) : null}
-              </p>
-            ) : null}
+            <div className="postcard-flip-face-clip postcard-flip-back-sheet">
+              <p className="postcard-flip-note">{note || '\u00a0'}</p>
+              {senderId || sentAtMs ? (
+                <p className="postcard-flip-meta">
+                  {senderId ? (
+                    <Link
+                      href={portfolioPath(senderId)}
+                      className="postcard-flip-sender"
+                    >
+                      {displayName(senderId)}
+                    </Link>
+                  ) : null}
+                  {sentAtMs ? (
+                    <time
+                      className="postcard-flip-when"
+                      {...(sentIso ? { dateTime: sentIso } : {})}
+                    >
+                      {formatPostTimestamp(sentAtMs)}
+                    </time>
+                  ) : null}
+                </p>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>

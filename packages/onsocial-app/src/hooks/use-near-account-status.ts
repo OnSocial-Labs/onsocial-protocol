@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   isNearAccountInputReady,
   normalizeNearAccountId,
@@ -135,58 +135,87 @@ export function useNearAccountStatusMap(
 ): NearAccountStatus[] {
   const key = accountIds.map((id) => id.trim()).join('\n');
   const [phases, setPhases] = useState<Record<string, Phase>>({});
+  const probesRef = useRef(new Map<string, () => void>());
+  const settledRef = useRef(new Set<string>());
 
   useEffect(() => {
-    const ids = key.length > 0 ? key.split('\n') : [];
-    let cancelled = false;
-    const timers: number[] = [];
-    for (const trimmed of ids) {
-      if (!trimmed) continue;
+    const wanted = new Set(
+      key.length > 0 ? key.split('\n').filter(Boolean) : []
+    );
+    for (const [id, cancel] of probesRef.current) {
+      if (wanted.has(id)) continue;
+      cancel();
+      probesRef.current.delete(id);
+    }
+    for (const trimmed of wanted) {
+      if (probesRef.current.has(trimmed) || settledRef.current.has(trimmed)) {
+        continue;
+      }
       const normalized = normalizeNearAccountId(trimmed);
       const ready = isNearAccountInputReady(trimmed);
-      timers.push(
-        window.setTimeout(() => {
-          if (cancelled) return;
-          if (!ready) {
-            setPhases((prev) => ({
-              ...prev,
-              [trimmed]: { kind: 'settled', id: normalized, status: 'invalid' },
-            }));
-            return;
-          }
+      let cancelled = false;
+      const timer = window.setTimeout(() => {
+        if (cancelled) return;
+        if (!ready) {
+          settledRef.current.add(trimmed);
           setPhases((prev) => ({
             ...prev,
-            [trimmed]: { kind: 'checking', id: normalized },
+            [trimmed]: { kind: 'settled', id: normalized, status: 'invalid' },
           }));
-          void probeNearAccountExists(normalized)
-            .then((exists) => {
-              if (cancelled) return;
-              setPhases((prev) => ({
-                ...prev,
-                [trimmed]: {
-                  kind: 'settled',
-                  id: normalized,
-                  status: exists ? 'found' : 'missing',
-                },
-              }));
-            })
-            .catch(() => {
-              if (cancelled) return;
-              setPhases((prev) => {
-                if (!(trimmed in prev)) return prev;
-                const next = { ...prev };
-                delete next[trimmed];
-                return next;
-              });
+          return;
+        }
+        setPhases((prev) => {
+          const existing = prev[trimmed];
+          if (
+            existing?.kind === 'settled' &&
+            existing.id === normalized &&
+            (existing.status === 'found' || existing.status === 'missing')
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            [trimmed]: { kind: 'checking', id: normalized },
+          };
+        });
+        void probeNearAccountExists(normalized)
+          .then((exists) => {
+            if (cancelled) return;
+            settledRef.current.add(trimmed);
+            setPhases((prev) => ({
+              ...prev,
+              [trimmed]: {
+                kind: 'settled',
+                id: normalized,
+                status: exists ? 'found' : 'missing',
+              },
+            }));
+          })
+          .catch(() => {
+            if (cancelled) return;
+            probesRef.current.delete(trimmed);
+            setPhases((prev) => {
+              if (!(trimmed in prev)) return prev;
+              const next = { ...prev };
+              delete next[trimmed];
+              return next;
             });
-        }, SETTLE_MS)
-      );
+          });
+      }, SETTLE_MS);
+      probesRef.current.set(trimmed, () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+      });
     }
-    return () => {
-      cancelled = true;
-      for (const timer of timers) window.clearTimeout(timer);
-    };
   }, [key]);
+
+  useEffect(() => {
+    const probes = probesRef.current;
+    return () => {
+      for (const cancel of probes.values()) cancel();
+      probes.clear();
+    };
+  }, []);
 
   return accountIds.map((accountId) => {
     const trimmed = accountId.trim();

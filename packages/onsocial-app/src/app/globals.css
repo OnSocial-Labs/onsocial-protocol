@@ -44689,13 +44689,28 @@ button.collection-cover-play:focus-visible {
 }
 
 .postcard-flip-face {
-  overflow: hidden;
   border-radius: inherit;
+  -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
 
+/* A real layer so iOS honors backface-visibility and keeps preserve-3d. */
+.postcard-flip-front {
+  transform: rotateY(0deg) translateZ(1px);
+}
+
 .postcard-flip-back {
-  transform: rotateY(180deg);
+  transform: rotateY(180deg) translateZ(1px);
+}
+
+.postcard-flip-face-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.postcard-flip-back-sheet {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -44725,6 +44740,8 @@ button.collection-cover-play:focus-visible {
   gap: 0.35rem 0.75rem;
   margin: 0;
   padding-top: 0.55rem;
+  /* Clear the Front button on the square cover. */
+  padding-right: calc(2.75rem + 0.85rem);
   border-top: 1px dashed rgb(42 36 28 / 0.28);
   font-size: var(--os-stamp-size, 0.75rem);
   line-height: 1.35;

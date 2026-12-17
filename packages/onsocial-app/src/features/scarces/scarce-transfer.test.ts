@@ -5,6 +5,7 @@ import {
   SCARCE_BATCH_TRANSFER_MAX,
   SCARCE_SEND_NOTE_MAX,
   buildScarceSendPlan,
+  scarceSendPlanRecipients,
   ownedScarceCanBurn,
   ownedScarceCanTransfer,
   scarceSendPlanHint,
@@ -292,6 +293,50 @@ describe('buildScarceSendPlan', () => {
     expect(scarceSendPlanHint('Each recipient once.')).toBe(
       'Each recipient once.'
     );
+  });
+
+  it('uses the shared note after a personal row note is no longer on screen', () => {
+    const leftover = scarceSendPlanRecipients([
+      { accountId: 'bob.near', note: 'Just for Bob' },
+    ]);
+    expect(
+      buildScarceSendPlan({
+        copies,
+        recipients: leftover,
+        sharedNote: 'For everyone',
+        ownerId: 'alice.near',
+      })
+    ).toEqual({
+      ok: true,
+      plan: {
+        mode: 'single',
+        tokenId: 'card:1',
+        receiverId: 'bob.near',
+        memo: 'For everyone',
+      },
+    });
+
+    const both = scarceSendPlanRecipients([
+      { accountId: 'bob.near', note: 'Just for Bob' },
+      { accountId: 'cara.near' },
+    ]);
+    expect(
+      buildScarceSendPlan({
+        copies,
+        recipients: both,
+        sharedNote: 'For everyone',
+        ownerId: 'alice.near',
+      })
+    ).toMatchObject({
+      ok: true,
+      plan: {
+        mode: 'batch',
+        transfers: [
+          { receiver_id: 'bob.near', memo: 'Just for Bob' },
+          { receiver_id: 'cara.near', memo: 'For everyone' },
+        ],
+      },
+    });
   });
 
   it('clips a note to the send limit', () => {

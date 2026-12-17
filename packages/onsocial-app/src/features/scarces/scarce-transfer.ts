@@ -178,6 +178,22 @@ function memoFor(
 }
 
 /**
+ * A personal note only applies while more than one recipient is on the sheet.
+ * One recipient always uses the shared note, even if a row note is left over.
+ */
+export function scarceSendPlanRecipients(
+  rows: readonly ScarceSendRecipientInput[]
+): ScarceSendRecipientInput[] {
+  if (rows.length <= 1) {
+    return rows.map((row) => ({ accountId: row.accountId }));
+  }
+  return rows.map((row) => ({
+    accountId: row.accountId,
+    ...(row.note != null ? { note: row.note } : {}),
+  }));
+}
+
+/**
  * One recipient uses `transfer_scarce`. Two or more use `batch_transfer`,
  * one owned token id per recipient.
  */

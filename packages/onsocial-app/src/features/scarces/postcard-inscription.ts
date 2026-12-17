@@ -7,6 +7,9 @@ export const POSTCARD_DIRECT_NOTE = 'Collected directly. No note came with it.';
 /** Shown when the latest transfer carried no memo. */
 export const POSTCARD_BLANK_NOTE = 'Sent without a note.';
 
+/** Shown when the transfer history could not be loaded. */
+export const POSTCARD_UNAVAILABLE_NOTE = 'Couldn’t load the note.';
+
 /** One indexer row. Transfer sender and memo also live in `extraData`. */
 export interface PostcardHistoryRow {
   operation?: string | null;
@@ -30,7 +33,18 @@ export type PostcardBack =
       senderId: string | null;
       sentAtMs: number | null;
     }
-  | { kind: 'direct' };
+  | { kind: 'direct' }
+  | { kind: 'unavailable' };
+
+export function postcardFlipNote(
+  back: PostcardBack | { kind: 'unavailable' } | null
+): string {
+  if (back == null) return '';
+  if (back.kind === 'note') return back.memo;
+  if (back.kind === 'blank-transfer') return POSTCARD_BLANK_NOTE;
+  if (back.kind === 'unavailable') return POSTCARD_UNAVAILABLE_NOTE;
+  return POSTCARD_DIRECT_NOTE;
+}
 
 function extraRecord(
   extraData: string | null | undefined
