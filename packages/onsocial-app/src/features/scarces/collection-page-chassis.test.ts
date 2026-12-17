@@ -47,7 +47,7 @@ describe('collection page chassis (CLS contract)', () => {
     expect(panel).toContain('CollectionSeatSettle');
     expect(panel).not.toContain('OsPageBodyAppear');
     expect(panel).toContain('CollectionShowPassTrail');
-    expect(panel).toContain('consumedPassLinksRef');
+    expect(panel).toContain('passDeepLinkIntent');
     expect(panel).toContain('params.delete(COLLECTION_PASS_QUERY)');
     expect(panel).toContain('OsLateFill');
     expect(panel).toContain('collection-mint-hint-seat');

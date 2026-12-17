@@ -61,7 +61,10 @@ async function signedGatePassFixture() {
   };
 }
 
-async function stubGatePassOwnerNear(page: import('@playwright/test').Page, publicKey: string) {
+async function stubGatePassOwnerNear(
+  page: import('@playwright/test').Page,
+  publicKey: string
+) {
   await stubTicketDoorNearRpc(page, {
     tokenStatus: {
       tokenId: GATE_PASS_TOKEN,
@@ -605,7 +608,9 @@ test.describe('collection drop page', () => {
       page.getByRole('textbox', { name: 'Saved coupon' })
     ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
 
-    await page.getByRole('textbox', { name: 'Saved coupon' }).fill(livePayload!);
+    await page
+      .getByRole('textbox', { name: 'Saved coupon' })
+      .fill(livePayload!);
     await page.getByRole('button', { name: 'Look up' }).click();
     await expect(
       page.getByText('Confirm this guest to redeem', { exact: true })
@@ -636,7 +641,9 @@ test.describe('collection drop page', () => {
     await expect(sheet.getByText('Maya Chen')).toBeVisible();
     const staffParty = sheet.locator('.collection-door-log-staff-party');
     await expect(staffParty).toHaveCount(1);
-    await expect(staffParty.getByText('Door Staff', { exact: true })).toBeVisible();
+    await expect(
+      staffParty.getByText('Door Staff', { exact: true })
+    ).toBeVisible();
     await expect(staffParty.locator('.profile-avatar--sm')).toHaveCount(1);
     const avatar = staffParty.locator('.profile-avatar--sm');
     const name = staffParty.locator('.scarce-buy-party-name');
@@ -754,7 +761,10 @@ test.describe('collection drop page', () => {
     await expect(pass.locator('.ticket-show-pass-name')).toHaveText(
       'Gate Pass'
     );
-    await expect(pass.locator('.ticket-show-pass-status')).toHaveCount(0);
+    // Resolved token status (one unused check-in) paints beside the live QR.
+    await expect(pass.locator('.ticket-show-pass-status')).toHaveText(
+      '1 check-in left'
+    );
     await expect(pass.getByText('Pass #1', { exact: true })).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Back from pass' })
@@ -838,7 +848,9 @@ test.describe('collection drop page', () => {
     await expect(
       pass.getByRole('button', { name: 'Enlarge pass code for Gate Pass' })
     ).toHaveCount(0);
-    await expect(pass.locator('.ticket-show-pass-qr.is-recovery')).toBeVisible();
+    await expect(
+      pass.locator('.ticket-show-pass-qr.is-recovery')
+    ).toBeVisible();
     await expect(pass.locator('.ticket-show-pass-qr-pending')).toHaveCount(0);
   });
 
@@ -879,13 +891,18 @@ test.describe('collection drop page', () => {
     const recoveryCopy = 'Door code expired. Sign a new door code.';
     await expect(pass).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(pass.getByText(recoveryCopy, { exact: true })).toBeVisible();
-    const allow = pass.getByRole('button', { name: 'Allow access', exact: true });
+    const allow = pass.getByRole('button', {
+      name: 'Allow access',
+      exact: true,
+    });
     await expect(allow).toBeVisible();
     await allow.click();
     await expect(pass.getByText(recoveryCopy, { exact: true })).toBeVisible({
       timeout: 5_000,
     });
-    await expect(pass.locator('.ticket-show-pass-qr.is-recovery')).toBeVisible();
+    await expect(
+      pass.locator('.ticket-show-pass-qr.is-recovery')
+    ).toBeVisible();
     await expect(pass.locator('.ticket-show-pass-qr-pending')).toHaveCount(0);
     await expect(
       pass.getByText('Checking door code…', { exact: true })

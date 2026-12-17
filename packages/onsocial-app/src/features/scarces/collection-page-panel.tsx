@@ -303,6 +303,16 @@ function CollectionOpenCollectiblesLead({ href }: { href: string | null }) {
   );
 }
 
+/**
+ * `?pass=1` survives a hydration / Strict remount. The first effect strips
+ * the query; a later mount of the same document still opens unless the
+ * guest closed the sheet.
+ */
+const passDeepLinkIntent = new Map<
+  string,
+  { tokenId: string; dismissed: boolean }
+>();
+
 /** Show pass seat — same button tree; ghost only toggles visibility. */
 function CollectionShowPassTrail({
   ready,
@@ -372,9 +382,8 @@ export function CollectionPagePanel({
   /** Parked under another route — hide sticky Mint until restored. */
   suspendDock?: boolean;
 }) {
-  /** Per mount: ?read=1 / ?pass=1 deep links fire once, then clear the query. */
+  /** Per mount: ?read=1 fires once, then clears the query. */
   const consumedReadLinksRef = useRef(new Set<string>());
-  const consumedPassLinksRef = useRef(new Set<string>());
   const {
     accountId: viewerAccountId,
     isConnected,
@@ -870,25 +879,37 @@ export function CollectionPagePanel({
     viewerAccountId,
   ]);
 
+  const closeShowPass = useCallback(() => {
+    const intent = passDeepLinkIntent.get(collectionId);
+    if (intent) intent.dismissed = true;
+    setShowPassOpen(false);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get(COLLECTION_PASS_QUERY) !== '1') return;
+    params.delete(COLLECTION_PASS_QUERY);
+    replaceBrowserQueryUrl(window.location.pathname, params);
+  }, [collectionId]);
+
   // Share deep-link ?pass=1&t=… → open once, then drop the flag so close sticks.
+  // Remember the token on the document: Strict / hydration remounts reset
+  // state after the query is gone, and the sheet would never paint.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (!isPassMediumKind(view?.kind)) return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get(COLLECTION_PASS_QUERY) !== '1') return;
-    if (consumedPassLinksRef.current.has(collectionId)) {
+    const linked = params.get(COLLECTION_PASS_QUERY) === '1';
+    const fromQuery = params.get(COLLECTION_PASS_TOKEN_PARAM)?.trim() || null;
+    if (linked) {
+      const tokenId = fromQuery || ownedPassTokenId;
+      if (!tokenId) return;
+      passDeepLinkIntent.set(collectionId, { tokenId, dismissed: false });
       params.delete(COLLECTION_PASS_QUERY);
       replaceBrowserQueryUrl(window.location.pathname, params);
-      return;
     }
-    const fromQuery = params.get(COLLECTION_PASS_TOKEN_PARAM)?.trim() || null;
-    const tokenId = fromQuery || ownedPassTokenId;
-    if (!tokenId) return;
-    consumedPassLinksRef.current.add(collectionId);
-    params.delete(COLLECTION_PASS_QUERY);
-    replaceBrowserQueryUrl(window.location.pathname, params);
+    const intent = passDeepLinkIntent.get(collectionId);
+    if (!intent || intent.dismissed) return;
     /* eslint-disable react-hooks/set-state-in-effect -- one-shot ?pass=1 deep link into Show pass */
-    setShowPassTokenId(tokenId);
+    setShowPassTokenId(intent.tokenId);
     setShowPassOpen(true);
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [collectionId, ownedPassTokenId, view?.kind]);
@@ -2333,7 +2354,7 @@ export function CollectionPagePanel({
           {showPassTokenId ? (
             <TicketShowPassSheet
               open={showPassOpen}
-              onClose={() => setShowPassOpen(false)}
+              onClose={closeShowPass}
               title={view.title}
               cover={editionCoverUrl(view, showPassTokenId)}
               collectionId={view.collectionId}

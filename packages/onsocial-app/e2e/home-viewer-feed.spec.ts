@@ -1,6 +1,10 @@
 import { expect, test, type Route } from '@playwright/test';
 import { E2E_WALLET_ACCOUNT_KEY } from '../src/lib/e2e-wallet-account';
-import { dismissNextDevOverlay, E2E_CHROME_TIMEOUT_MS, gotoApp } from './helpers';
+import {
+  dismissNextDevOverlay,
+  E2E_CHROME_TIMEOUT_MS,
+  gotoApp,
+} from './helpers';
 import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
 
 const HOME_FEED_SESSION_STORAGE_KEY = 'onsocial.home-feed-session';
@@ -39,8 +43,14 @@ function feedRow(opts: { accountId: string; postId: string; text: string }) {
   };
 }
 
-function graphField(query: string): 'postsFeed' | 'postsCurrent' | 'standingsOutgoing' | null {
-  if (query.includes('standingsOutgoing')) return 'standingsOutgoing';
+function graphField(
+  query: string
+): 'feedPulse' | 'postsFeed' | 'postsCurrent' | 'standingsCurrent' | null {
+  // Pulse loads `feed.pulse` (`feedPulse`) after `standings.outgoing`
+  // (`standingsCurrent`). Matching the old `postsFeed` name let those
+  // requests hit the live indexer, so the list and empty line never painted.
+  if (query.includes('feedPulse')) return 'feedPulse';
+  if (query.includes('standingsCurrent')) return 'standingsCurrent';
   if (query.includes('postsFeed')) return 'postsFeed';
   if (query.includes('postsCurrent')) return 'postsCurrent';
   return null;
@@ -54,16 +64,36 @@ async function stubPulseFeed(
     const body = JSON.parse(route.request().postData() ?? '{}') as {
       query?: string;
     };
-    const field = graphField(body.query ?? '');
+    const query = body.query ?? '';
+    // Pulse rows are enriched with ProfileStatsBatch before paint. A live
+    // 401 there fails the whole load ("Authentication required").
+    if (
+      query.includes('ProfileStatsBatch') ||
+      query.includes('profileSearch')
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            profileSearch: [],
+            profileKinds: [],
+            reputationScores: [],
+          },
+        }),
+      });
+      return;
+    }
+    const field = graphField(query);
     if (!field) {
       await route.continue();
       return;
     }
-    if (field === 'standingsOutgoing') {
+    if (field === 'standingsCurrent') {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: { standingsOutgoing: [] } }),
+        body: JSON.stringify({ data: { standingsCurrent: [] } }),
       });
       return;
     }
@@ -129,7 +159,9 @@ test.describe('home feed viewer', () => {
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
     await expect(page.getByText('threads they join')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Discover' })).toBeVisible();
+    await expect(
+      page.getByRole('main').getByRole('link', { name: 'Discover' })
+    ).toBeVisible();
   });
 
   test('reloads Pulse for the new wallet without the previous account posts', async ({
@@ -168,6 +200,8 @@ test.describe('home feed viewer', () => {
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
     await expect(page.getByText('threads they join')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Discover' })).toBeVisible();
+    await expect(
+      page.getByRole('main').getByRole('link', { name: 'Discover' })
+    ).toBeVisible();
   });
 });
