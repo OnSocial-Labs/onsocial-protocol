@@ -1211,8 +1211,7 @@ function getProposalVotingRole(
     const withTallies = countedRoles.filter(
       (role) => roleVoteCountTotal(liveProposal?.vote_counts, role.name) > 0
     );
-    const preferred =
-      withTallies.length > 0 ? withTallies : countedRoles;
+    const preferred = withTallies.length > 0 ? withTallies : countedRoles;
     return (
       pickVotingRoleFromCandidates(
         preferred,
