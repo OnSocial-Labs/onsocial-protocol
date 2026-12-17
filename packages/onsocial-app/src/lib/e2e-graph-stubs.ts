@@ -1130,8 +1130,8 @@ export function e2eDropCollectionRow(
         : dropExtra(kind as 'audio' | 'writing' | 'art' | 'ticket' | 'postcard'),
     remaining: ended ? 0 : 8,
     endTime: ended ? FIXTURE_ENDED_AT : null,
-    maxRedeems: passDrop || kind === 'ticket' ? 1 : null,
-    ...(passDrop || kind === 'ticket' || kind === 'postcard'
+    maxRedeems: passDrop ? 1 : null,
+    ...(passDrop || kind === 'postcard'
       ? { coverMedia: DROPS_COVER_MEDIA }
       : {}),
   });
