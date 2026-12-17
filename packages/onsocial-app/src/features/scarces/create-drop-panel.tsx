@@ -3725,7 +3725,7 @@ export function CreateDropPanel({
                   ref={tracksInputRef}
                   type="file"
                   accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.webm"
-                  className="scarce-cover-file-input"
+                  className="drop-clip-file-input"
                   tabIndex={-1}
                   aria-hidden
                   disabled={pending}

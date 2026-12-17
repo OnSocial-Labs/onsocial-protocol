@@ -26753,7 +26753,8 @@ a.os-surface-row,
    * Off-screen file input — must stay in the DOM for programmatic .click(),
    * but must not paint native "No file chosen" / Browse chrome.
    */
-  .scarce-cover-file-input {
+  .scarce-cover-file-input,
+  .drop-clip-file-input {
     position: fixed;
     left: 0;
     top: 0;
