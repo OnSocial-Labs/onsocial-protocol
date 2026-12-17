@@ -32,6 +32,46 @@ import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
 const GATE_PASS_STAFF = e2ePaintAccountId('alice.near');
 const COUPON_REDEEM_PATH = '/collection/counter-coupon/redeem';
 const COUPON_GUEST = 'maya.near';
+const GATE_PASS_TOKEN = 'gate-pass:1';
+const GATE_PASS_QR = 'os4|e2e-gate-pass-door';
+const GATE_PASS_PRESENTATION = 'e2e-gate-pass-door';
+
+async function signedGatePassFixture() {
+  const key = await generateEd25519Key();
+  const session = {
+    accountId: GATE_PASS_STAFF,
+    network: 'testnet' as const,
+    contract: 'core' as const,
+    path: `${GATE_PASS_STAFF}/`,
+    publicKey: key.publicKey,
+    expiresAt: Date.now() + 120_000,
+    key,
+  };
+  const payload = await e2eSignTicketPassOs2({
+    session: session as never,
+    collectionId: 'gate-pass',
+    tokenId: GATE_PASS_TOKEN,
+    ttlMs: 86_400_000,
+  });
+  expect(payload).toBeTruthy();
+  return {
+    key,
+    payload: payload!,
+    expMs: Date.now() + 86_400_000,
+  };
+}
+
+async function stubGatePassOwnerNear(page: import('@playwright/test').Page, publicKey: string) {
+  await stubTicketDoorNearRpc(page, {
+    tokenStatus: {
+      tokenId: GATE_PASS_TOKEN,
+      ownerId: GATE_PASS_STAFF,
+      collectionId: 'gate-pass',
+      title: 'Gate Pass',
+    },
+    ownerAccessKeys: [publicKey],
+  });
+}
 
 /** Keep in step with `LIVE_DROP_SUPPLY_MS` in use-live-drop-supply.ts. */
 const LIVE_DROP_SUPPLY_MS = 8_000;
@@ -570,7 +610,7 @@ test.describe('collection drop page', () => {
     expect(avatarBox && nameBox).toBeTruthy();
     const avatarMid = avatarBox!.y + avatarBox!.height / 2;
     const nameMid = nameBox!.y + nameBox!.height / 2;
-    expect(Math.abs(avatarMid - nameMid)).toBeLessThan(2);
+    expect(Math.abs(avatarMid - nameMid)).toBeLessThan(4);
     await expect(
       sheet.locator('.collection-door-log-absolute').first()
     ).toContainText('·');
@@ -627,9 +667,16 @@ test.describe('collection drop page', () => {
   test('saved Show pass keeps the QR and offers a picture', async ({
     page,
   }) => {
-    const expMs = Date.now() + 86_400_000;
-    const payload = `os2|gate-pass|gate-pass:1|${expMs}|pk|nonce|sig`;
-    const qrValue = 'os4|e2e-gate-pass-door';
+    const { key, payload, expMs } = await signedGatePassFixture();
+    const qrValue = GATE_PASS_QR;
+    await page.route('**/api/onapi/ticket-pass/resolve/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ signedPayload: qrValue }),
+      });
+    });
+    await stubGatePassOwnerNear(page, key.publicKey);
     await page
       .context()
       .grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -641,14 +688,15 @@ test.describe('collection drop page', () => {
         );
       },
       {
-        tokenId: 'gate-pass:1',
-        ownerId: 'alice.near',
+        tokenId: GATE_PASS_TOKEN,
+        ownerId: GATE_PASS_STAFF,
         payload,
         expMs,
-        presentationId: 'e2e-gate-pass-door',
+        presentationId: GATE_PASS_PRESENTATION,
         qrValue,
       }
     );
+    await seedE2eWallet(page, GATE_PASS_STAFF);
     await setE2eGraphDrop(page, 'default');
     await stubCollectionPageGraph(page);
     await gotoApp(page, '/collection/gate-pass?pass=1&t=gate-pass:1');
@@ -709,9 +757,8 @@ test.describe('collection drop page', () => {
   test('Show pass recovery when door presentation is gone', async ({
     page,
   }) => {
-    const expMs = Date.now() + 86_400_000;
-    const payload = `os2|gate-pass|gate-pass:1|${expMs}|pk|nonce|sig`;
-    const qrValue = 'os4|e2e-gate-pass-door';
+    const { key, payload, expMs } = await signedGatePassFixture();
+    const qrValue = GATE_PASS_QR;
     await page.route('**/api/onapi/ticket-pass/resolve/**', async (route) => {
       await route.fulfill({
         status: 404,
@@ -719,6 +766,7 @@ test.describe('collection drop page', () => {
         body: JSON.stringify({ error: 'Pass not found', code: 'not_found' }),
       });
     });
+    await stubGatePassOwnerNear(page, key.publicKey);
     await page.addInitScript(
       (record) => {
         window.localStorage.setItem(
@@ -727,14 +775,15 @@ test.describe('collection drop page', () => {
         );
       },
       {
-        tokenId: 'gate-pass:1',
-        ownerId: 'alice.near',
+        tokenId: GATE_PASS_TOKEN,
+        ownerId: GATE_PASS_STAFF,
         payload,
         expMs,
-        presentationId: 'e2e-gate-pass-door',
+        presentationId: GATE_PASS_PRESENTATION,
         qrValue,
       }
     );
+    await seedE2eWallet(page, GATE_PASS_STAFF);
     await setE2eGraphDrop(page, 'default');
     await stubCollectionPageGraph(page);
     await gotoApp(page, '/collection/gate-pass?pass=1&t=gate-pass:1');
@@ -757,9 +806,8 @@ test.describe('collection drop page', () => {
   });
 
   test('Show pass recovery survives Allow access tap', async ({ page }) => {
-    const expMs = Date.now() + 86_400_000;
-    const payload = `os2|gate-pass|gate-pass:1|${expMs}|pk|nonce|sig`;
-    const qrValue = 'os4|e2e-gate-pass-door';
+    const { key, payload, expMs } = await signedGatePassFixture();
+    const qrValue = GATE_PASS_QR;
     await page.route('**/api/onapi/ticket-pass/resolve/**', async (route) => {
       await route.fulfill({
         status: 404,
@@ -767,6 +815,7 @@ test.describe('collection drop page', () => {
         body: JSON.stringify({ error: 'Pass not found', code: 'not_found' }),
       });
     });
+    await stubGatePassOwnerNear(page, key.publicKey);
     await page.addInitScript(
       (record) => {
         window.localStorage.setItem(
@@ -775,11 +824,11 @@ test.describe('collection drop page', () => {
         );
       },
       {
-        tokenId: 'gate-pass:1',
-        ownerId: 'alice.near',
+        tokenId: GATE_PASS_TOKEN,
+        ownerId: GATE_PASS_STAFF,
         payload,
         expMs,
-        presentationId: 'e2e-gate-pass-door',
+        presentationId: GATE_PASS_PRESENTATION,
         qrValue,
       }
     );

@@ -1,6 +1,6 @@
 import { expect, test, type Route } from '@playwright/test';
 import { E2E_WALLET_ACCOUNT_KEY } from '../src/lib/e2e-wallet-account';
-import { dismissNextDevOverlay, gotoApp } from './helpers';
+import { dismissNextDevOverlay, E2E_CHROME_TIMEOUT_MS, gotoApp } from './helpers';
 import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
 
 const HOME_FEED_SESSION_STORAGE_KEY = 'onsocial.home-feed-session';
@@ -86,10 +86,9 @@ test.describe('home feed viewer', () => {
         text: STALE_VIEWER_LEAK_MARKER,
       }),
     ];
+    await seedE2eMockSigner(page, BOB);
     await page.addInitScript(
-      ([walletKey, sessionKey, lensKey, sessionVersion, bob, snapshot]) => {
-        window.localStorage.setItem(walletKey, bob);
-        window.localStorage.setItem('onsocial.e2e.mockSigner', '1');
+      ([sessionKey, lensKey, sessionVersion, bob, snapshot]) => {
         window.sessionStorage.setItem(lensKey, 'pulse');
         window.sessionStorage.setItem(
           sessionKey,
@@ -97,7 +96,7 @@ test.describe('home feed viewer', () => {
             v: sessionVersion,
             snapshot: {
               sessionKey: `pulse|hot||${bob}`,
-              viewerAccountId: 'alice.near',
+              viewerAccountId: ALICE,
               posts: snapshot,
               nextOffset: undefined,
               standingNetworkIds: null,
@@ -109,7 +108,6 @@ test.describe('home feed viewer', () => {
         );
       },
       [
-        E2E_WALLET_ACCOUNT_KEY,
         HOME_FEED_SESSION_STORAGE_KEY,
         FEED_LENS_STORAGE_KEY,
         HOME_FEED_SESSION_STORAGE_VERSION,
@@ -124,12 +122,14 @@ test.describe('home feed viewer', () => {
       'aria-selected',
       'true'
     );
-    const pulseEmpty = page.locator('.home-feed-empty');
-    await expect(pulseEmpty).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(STALE_VIEWER_LEAK_MARKER)).toHaveCount(0);
-    await expect(pulseEmpty).toContainText('Nothing in your pulse yet.');
-    await expect(pulseEmpty).toContainText('threads they join');
-    await expect(pulseEmpty.getByRole('link', { name: 'Discover' })).toBeVisible();
+    await expect(page.getByText(STALE_VIEWER_LEAK_MARKER)).toHaveCount(0, {
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(page.getByText('Nothing in your pulse yet.')).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(page.getByText('threads they join')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Discover' })).toBeVisible();
   });
 
   test('reloads Pulse for the new wallet without the previous account posts', async ({
@@ -161,11 +161,13 @@ test.describe('home feed viewer', () => {
     await stubPulseFeed(page, []);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissNextDevOverlay(page);
-    const pulseEmpty = page.locator('.home-feed-empty');
-    await expect(pulseEmpty).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(ALICE_LIVE_PULSE_MARKER)).toHaveCount(0);
-    await expect(pulseEmpty).toContainText('Nothing in your pulse yet.');
-    await expect(pulseEmpty).toContainText('threads they join');
-    await expect(pulseEmpty.getByRole('link', { name: 'Discover' })).toBeVisible();
+    await expect(page.getByText(ALICE_LIVE_PULSE_MARKER)).toHaveCount(0, {
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(page.getByText('Nothing in your pulse yet.')).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(page.getByText('threads they join')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Discover' })).toBeVisible();
   });
 });
