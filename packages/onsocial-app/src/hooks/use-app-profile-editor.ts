@@ -489,9 +489,16 @@ export function useAppProfileEditor(
           }
         }
 
-        const refreshed = contentDirty
-          ? await client.profiles.get(accountId)
-          : null;
+        // The write already landed. A failed indexer read must not fail the
+        // save — the face paints from this result before the profile is indexed.
+        let refreshed: MaterialisedProfile | null = null;
+        if (contentDirty) {
+          try {
+            refreshed = await client.profiles.get(accountId);
+          } catch {
+            refreshed = null;
+          }
+        }
         const avatarUrl = refreshed
           ? client.profiles.avatarUrl(refreshed)
           : snapshotNow.avatarUrl;

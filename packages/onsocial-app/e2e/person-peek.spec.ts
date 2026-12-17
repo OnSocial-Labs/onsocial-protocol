@@ -11,17 +11,46 @@ const PEEK_BIO = 'Builder shaping quiet social tools on testnet.';
 const LONG_PRESS_MS = 520;
 
 async function longPress(locator: Locator): Promise<void> {
+  await locator.scrollIntoViewIfNeeded();
   const box = await locator.boundingBox();
   if (!box) {
     throw new Error('long-press target has no layout box');
   }
   const page = locator.page();
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
+  // Dispatch on the face itself. A mouse hold at the box center is lost when
+  // the row shifts under a busy main thread, and the following click never
+  // becomes a peek.
+  await locator.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    node.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+        pointerId: 1,
+        pointerType: 'mouse',
+        button: 0,
+        buttons: 1,
+      })
+    );
+  });
   await page.waitForTimeout(LONG_PRESS_MS);
-  await page.mouse.up();
+  await locator.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    node.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+        pointerId: 1,
+        pointerType: 'mouse',
+        button: 0,
+        buttons: 0,
+      })
+    );
+  });
 }
 
 test.describe('person peek drawer', () => {

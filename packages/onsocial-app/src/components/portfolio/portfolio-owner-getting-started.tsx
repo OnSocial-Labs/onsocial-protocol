@@ -20,6 +20,7 @@ import {
 import {
   nextPortfolioOwnerGettingStartedStep,
   paintedWalletOwnsPage,
+  portfolioOwnerGettingStartedStepPressable,
   portfolioOwnerGettingStartedFaceVisible,
   readPaintedWalletAccountHint,
   readPortfolioOwnerGettingStartedDismissed,
@@ -166,6 +167,11 @@ export function PortfolioOwnerGettingStarted({
           const label = PORTFOLIO_OWNER_GETTING_STARTED_STEP_SHORT[step];
           const done = progress[step];
           const isNext = !done && nextStep === step;
+          const pressable = portfolioOwnerGettingStartedStepPressable({
+            step,
+            progress,
+            pageActivated,
+          });
           return (
             <Fragment key={step}>
               {index > 0 ? (
@@ -178,10 +184,14 @@ export function PortfolioOwnerGettingStarted({
                 <span className="portfolio-owner-getting-started-step is-done">
                   {label}
                 </span>
-              ) : isNext ? (
+              ) : pressable ? (
                 <button
                   type="button"
-                  className="portfolio-owner-getting-started-step is-next"
+                  className={
+                    isNext
+                      ? 'portfolio-owner-getting-started-step is-next'
+                      : 'portfolio-owner-getting-started-step'
+                  }
                   onClick={() => runStep(step)}
                 >
                   {label}

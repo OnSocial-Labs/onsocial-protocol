@@ -16,6 +16,7 @@ import {
   hugEnterShouldArm,
   nextHugEnterStableSample,
   resolveGlassPortalNode,
+  latchGlassPortalTarget,
   glassSheetNeedsPortalTarget,
   glassSheetShouldProbeHost,
   portalHostShouldYield,
@@ -531,5 +532,35 @@ describe('resolvePanelPresentation', () => {
         reduceTransparency: true,
       })
     ).toBe('blur(0px)');
+  });
+});
+
+describe('latchGlassPortalTarget', () => {
+  it('keeps an open sheet on the host it already painted into', () => {
+    const first = document.createElement('div');
+    const next = document.createElement('div');
+    document.body.append(first, next);
+    expect(
+      latchGlassPortalTarget({
+        active: true,
+        latched: first,
+        resolved: next,
+      })
+    ).toBe(first);
+    first.remove();
+    expect(
+      latchGlassPortalTarget({
+        active: true,
+        latched: first,
+        resolved: next,
+      })
+    ).toBe(next);
+    expect(
+      latchGlassPortalTarget({
+        active: false,
+        latched: next,
+        resolved: next,
+      })
+    ).toBeNull();
   });
 });

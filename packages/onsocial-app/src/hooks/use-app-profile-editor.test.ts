@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAppProfileEditor } from '@/hooks/use-app-profile-editor';
 
 const fetchMock = vi.fn();
+const getClient = vi.hoisted(() => vi.fn());
 
 vi.mock('@/hooks/use-app-onsocial-client', () => ({
-  useAppOnSocialClient: () => ({ getClient: vi.fn() }),
+  useAppOnSocialClient: () => ({ getClient }),
 }));
 
 const SNAPSHOT = {
@@ -59,5 +60,71 @@ describe('useAppProfileEditor', () => {
       result.current.resetEditor();
     });
     expect(result.current.snapshot).toBeNull();
+  });
+
+  it('paints the saved name when the indexer read after the write fails', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...SNAPSHOT, hasProfile: false, name: '' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    getClient.mockResolvedValue({
+      accountId: 'alice.testnet',
+      session: null,
+      client: {
+        profiles: {
+          update: vi.fn().mockResolvedValue({ txHash: 'e2e-mock-tx' }),
+          get: vi.fn().mockRejectedValue(new Error('Authentication required')),
+          avatarUrl: () => null,
+          bannerUrl: () => null,
+          bannerMedia: () => null,
+        },
+      },
+    });
+
+    const { result } = renderHook(() =>
+      useAppProfileEditor('alice.testnet', true)
+    );
+    await waitFor(() => {
+      expect(result.current.snapshot?.hasProfile).toBe(false);
+    });
+
+    await act(async () => {
+      const saved = await result.current.saveProfile({
+        name: 'Ada Prime',
+        location: '',
+        industry: '',
+        kind: 'person',
+        bio: 'Builder on testnet',
+        about: '',
+        lead: '',
+        aboutAlign: 'left',
+        avatar: null,
+        banner: null,
+        removeAvatar: false,
+        removeBanner: false,
+        links: {
+          website: '',
+          onsocial: '',
+          x: '',
+          telegram: '',
+          github: '',
+          instagram: '',
+          tiktok: '',
+          linkedin: '',
+          youtube: '',
+          discord: '',
+        },
+        currentLinks: {},
+        hasCurrentLinks: false,
+        hasLinkInput: false,
+        linkNotes: {},
+        tags: [],
+        photos: [],
+        photoFiles: [],
+      });
+      expect(saved.name).toBe('Ada Prime');
+      expect(saved.bio).toBe('Builder on testnet');
+    });
   });
 });

@@ -67,7 +67,9 @@ test.describe('portfolio profile save face', () => {
 
     await expect(editor).toHaveCount(0, { timeout: 30_000 });
     await expect(nameStep).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.getByRole('heading', { name: 'Ada Prime' })).toBeVisible({
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Ada Prime' })
+    ).toBeVisible({
       timeout: 15_000,
     });
     await expect(page.getByText('Builder on testnet')).toBeVisible({

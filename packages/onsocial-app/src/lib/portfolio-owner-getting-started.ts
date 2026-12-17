@@ -57,6 +57,23 @@ export function nextPortfolioOwnerGettingStartedStep(
   return null;
 }
 
+/**
+ * The sequential next step is the primary control. Naming stays pressable
+ * until the page is claimed, even while Allow access is still first —
+ * the face status is "name your page", and that action must be a button.
+ */
+export function portfolioOwnerGettingStartedStepPressable(input: {
+  step: PortfolioOwnerGettingStartedStepId;
+  progress: PortfolioOwnerGettingStartedProgress;
+  pageActivated: boolean;
+}): boolean {
+  if (input.progress[input.step]) return false;
+  if (nextPortfolioOwnerGettingStartedStep(input.progress) === input.step) {
+    return true;
+  }
+  return input.step === 'name' && !input.pageActivated;
+}
+
 export function portfolioOwnerGettingStartedFaceVisible(input: {
   dismissed: boolean;
   progress: PortfolioOwnerGettingStartedProgress;

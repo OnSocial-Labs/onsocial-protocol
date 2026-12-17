@@ -3,6 +3,7 @@ import {
   nextPortfolioOwnerGettingStartedStep,
   portfolioOwnerGettingStartedFaceVisible,
   portfolioOwnerGettingStartedComplete,
+  portfolioOwnerGettingStartedStepPressable,
   resolvePortfolioOwnerGettingStartedProgress,
 } from './portfolio-owner-getting-started';
 
@@ -91,6 +92,38 @@ describe('portfolioOwnerGettingStartedFaceVisible', () => {
       portfolioOwnerGettingStartedFaceVisible({
         dismissed: true,
         progress: inProgress,
+      })
+    ).toBe(false);
+  });
+});
+
+describe('portfolioOwnerGettingStartedStepPressable', () => {
+  it('keeps Name page pressable while Allow access is still the next step', () => {
+    const fresh = resolvePortfolioOwnerGettingStartedProgress({
+      hasSocialSession: false,
+      pageActivated: false,
+      postCount: 0,
+      outgoingStandingCount: 0,
+    });
+    expect(
+      portfolioOwnerGettingStartedStepPressable({
+        step: 'session',
+        progress: fresh,
+        pageActivated: false,
+      })
+    ).toBe(true);
+    expect(
+      portfolioOwnerGettingStartedStepPressable({
+        step: 'name',
+        progress: fresh,
+        pageActivated: false,
+      })
+    ).toBe(true);
+    expect(
+      portfolioOwnerGettingStartedStepPressable({
+        step: 'name',
+        progress: { ...fresh, name: true },
+        pageActivated: true,
       })
     ).toBe(false);
   });

@@ -60,8 +60,9 @@ function PortfolioEndorsementFocusHostInner({
   }, [open]);
 
   useEffect(() => {
-    const focus = parsePortfolioEndorsementFocus(searchParams);
+    const focus = parsePortfolioEndorsementFocus(new URLSearchParams(focusKey));
     if (!focus) {
+      openRef.current = false;
       queueMicrotask(() => {
         setOpen(false);
         setItem(null);
@@ -72,8 +73,11 @@ function PortfolioEndorsementFocusHostInner({
     }
 
     // Open the shell on the same turn as the deep link — fill when ready.
+    // Mark open before the fetch: a fast stub can resolve before the
+    // open-state effect commits, and that used to drop the vouch.
     const id = ++requestId.current;
     let cancelled = false;
+    openRef.current = true;
     setOpen(true);
     setLoading(true);
     setLoadError(null);
@@ -108,10 +112,11 @@ function PortfolioEndorsementFocusHostInner({
     return () => {
       cancelled = true;
     };
-  }, [accountId, focusKey, searchParams]);
+  }, [accountId, focusKey]);
 
   const handleOpenChange = useCallback(
     (next: boolean) => {
+      openRef.current = next;
       setOpen(next);
       if (next) return;
       setItem(null);
