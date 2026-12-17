@@ -1858,8 +1858,7 @@ button.market-listing-title-link {
  * `.os-app-chrome-page { padding: var(--os-screen-body-inset) }` (immersive
  * zeros body pad-top). Clear chrome, then one gutter under the glass.
  */
-.os-app-screen[data-immersive-header='true']
-  .os-app-chrome-page.series-page {
+.os-app-screen[data-immersive-header='true'] .os-app-chrome-page.series-page {
   padding-top: calc(
     var(--os-app-screen-elevated-chrome-height) + var(--os-gutter, 0.75rem)
   );
@@ -26754,7 +26753,8 @@ a.os-surface-row,
    * Off-screen file input — must stay in the DOM for programmatic .click(),
    * but must not paint native "No file chosen" / Browse chrome.
    */
-  .scarce-cover-file-input {
+  .scarce-cover-file-input,
+  .drop-clip-file-input {
     position: fixed;
     left: 0;
     top: 0;
@@ -42861,7 +42861,9 @@ a.os-surface-row,
     max-height: 2.15rem;
   }
 
-  .endorsement-focus-meta-tools > .glass-sheet-icon-action .glass-sheet-close-icon,
+  .endorsement-focus-meta-tools
+    > .glass-sheet-icon-action
+    .glass-sheet-close-icon,
   .endorsement-focus-meta-tools
     > .glass-sheet-icon-action
     .glass-sheet-icon-action-glyph {
@@ -44578,6 +44580,36 @@ button.scarce-clip-cover-expand.collection-cover-read-hit:hover,
 button.scarce-clip-cover-expand.collection-cover-read-hit:focus-visible {
   background: transparent;
   color: var(--app-on-media-ink);
+}
+
+/* Art / Postcard clip — sits on the cover, above the full-bleed picture hit. */
+button.collection-cover-play {
+  position: absolute;
+  z-index: 3;
+  left: 0.55rem;
+  bottom: 0.55rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-scrim-media);
+  color: var(--app-on-media-ink);
+  cursor: pointer;
+}
+
+button.collection-cover-play svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+button.collection-cover-play:focus-visible {
+  outline: 2px solid var(--app-on-media-ink);
+  outline-offset: 2px;
 }
 
 .scarce-clip-cover-expand-icon {

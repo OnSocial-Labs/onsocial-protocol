@@ -5,6 +5,7 @@ import {
   CollectionPageSkeleton,
   type CollectionPageSkeletonProps,
 } from '@/features/scarces/collection-page-skeleton';
+import { collectionPageSkeletonShape } from '@/features/scarces/collection-page-view';
 
 describe('CollectionPageSkeleton', () => {
   it('reserves settled face chassis (party + commerce meter + activity)', () => {
@@ -41,6 +42,24 @@ describe('CollectionPageSkeleton', () => {
     expect(html).toContain('collection-progress');
     expect(html).not.toContain('collection-skeleton-activity-list');
     expect(html).toContain('has-fans-seat');
+  });
+
+  it('keeps a postcard clip square with the love shimmer and no track list', () => {
+    const shape = collectionPageSkeletonShape({
+      kind: 'postcard',
+      playables: [{}],
+      mediaUrl: 'ipfs://cover',
+    });
+    expect(shape.isAudio).toBe(false);
+    expect(shape.isSquare).toBe(true);
+    const html = renderToStaticMarkup(
+      createElement<CollectionPageSkeletonProps>(CollectionPageSkeleton, shape)
+    );
+    expect(html).toContain('is-square');
+    expect(html).toContain('collection-skeleton-icon');
+    expect(html).toContain('collection-activity-seat');
+    expect(html).not.toContain('collection-skeleton-track-list');
+    expect(html).not.toContain('is-immersive');
   });
 
   it('reserves love-row fans on non-audio cold shell', () => {

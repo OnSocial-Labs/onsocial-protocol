@@ -172,7 +172,8 @@ export async function stubCollectionPageGraph(
         id === 'night-drive' ||
         id === 'chapter-one' ||
         id === 'quiet-print' ||
-        id === 'gate-pass';
+        id === 'gate-pass' ||
+        id === 'postcard-note';
       const row = known
         ? e2eDropCollectionRow(id, { ended: ended.has(id) })
         : null;

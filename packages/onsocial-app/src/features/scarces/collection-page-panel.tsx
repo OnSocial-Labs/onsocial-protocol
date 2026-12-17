@@ -17,6 +17,7 @@ import {
   OsHugSheet,
   HeartFillIcon,
   HeartIcon,
+  PlayFillIcon,
   BookmarkFillIcon,
   BookmarkIcon,
   ShareIcon,
@@ -72,6 +73,7 @@ import {
   collectionCoverExpandAction,
   collectionCoverImmersive,
   collectionCoverIsAudio,
+  collectionCoverShowsPlay,
   collectionCoverIsTextCard,
   collectionCoverSquare,
   collectionDropBackHref,
@@ -1007,10 +1009,7 @@ export function CollectionPagePanel({
   // chassis, not ready yet — so footer pad does not appear after connect.
   const showMintSticky =
     showMintCta ||
-    (!isOwner &&
-      view != null &&
-      walletRemaining !== 0 &&
-      allowlistPending);
+    (!isOwner && view != null && walletRemaining !== 0 && allowlistPending);
 
   const maxQuantity = useMemo(() => {
     if (!view) return 1;
@@ -1227,6 +1226,7 @@ export function CollectionPagePanel({
     <CollectionPageSkeleton
       hasEdition={Boolean(editionToken)}
       isAudio={skeletonShape.isAudio}
+      isSquare={skeletonShape.isSquare}
       isImmersive={skeletonShape.isImmersive}
     />
   );
@@ -1236,7 +1236,12 @@ export function CollectionPagePanel({
       <div className="collection-action-band">
         <div className="commerce-sheet-footer-row">
           <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-            <OsSheetAction type="button" variant="primary" ready={false} disabled>
+            <OsSheetAction
+              type="button"
+              variant="primary"
+              ready={false}
+              disabled
+            >
               Mint
             </OsSheetAction>
           </OsSheetActions>
@@ -1393,6 +1398,11 @@ export function CollectionPagePanel({
   const passActionLabel = holdingsActionLabel(mediumKind);
   const showInlineTracks = collectionShowInlineTracks({
     hasPlayables,
+    isAudio,
+  });
+  const showCoverPlay = collectionCoverShowsPlay({
+    kind: faceKind,
+    hasPlayables,
   });
   const catalogFacePending = collectionViewNeedsCatalogSoftFill(view);
   const mediumBodyPending = collectionMediumBodyPending({
@@ -1526,6 +1536,16 @@ export function CollectionPagePanel({
                 aria-label="View full cover"
                 onClick={() => setMediaOverlayOpen(true)}
               />
+            ) : null}
+            {showCoverPlay ? (
+              <button
+                type="button"
+                className="collection-cover-play"
+                aria-label="Play audio"
+                onClick={() => setCoverListenOpen(true)}
+              >
+                <PlayFillIcon aria-hidden />
+              </button>
             ) : null}
           </div>
         </CollectionDropEnter>
@@ -1739,6 +1759,13 @@ export function CollectionPagePanel({
                     >
                       Read
                     </OsRowAction>
+                  ) : showCoverPlay ? (
+                    <OsRowAction
+                      className="collectibles-holding-action"
+                      onClick={() => setCoverListenOpen(true)}
+                    >
+                      Play
+                    </OsRowAction>
                   ) : hasPlayables &&
                     useFirst &&
                     listenOnPlayPage &&
@@ -1870,9 +1897,7 @@ export function CollectionPagePanel({
                       ? ` ${collectionStatusTone(status)}`
                       : ''
                   }`}
-                  aria-hidden={
-                    saleStatusReady || schedule ? undefined : true
-                  }
+                  aria-hidden={saleStatusReady || schedule ? undefined : true}
                 >
                   {productStatus}
                 </span>

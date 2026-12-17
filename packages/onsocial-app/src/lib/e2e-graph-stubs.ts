@@ -42,7 +42,8 @@ export type E2eDropCollectionId =
   | 'night-drive'
   | 'chapter-one'
   | 'quiet-print'
-  | 'gate-pass';
+  | 'gate-pass'
+  | 'postcard-note';
 
 export type E2eGraphCookieValue = {
   catalog?: E2eGraphCatalog;
@@ -886,7 +887,10 @@ export function filterE2eActiveListingRows<
 >(rows: readonly T[], variables: Record<string, unknown>): T[] {
   const raw = variables.search;
   if (typeof raw !== 'string' || !raw.trim()) return [...rows];
-  const needle = raw.replace(/^%+|%+$/g, '').trim().toLowerCase();
+  const needle = raw
+    .replace(/^%+|%+$/g, '')
+    .trim()
+    .toLowerCase();
   if (!needle) return [...rows];
   return rows.filter((row) => {
     const title = (row.title ?? '').toLowerCase();
@@ -1032,7 +1036,19 @@ function e2eMarketWindowRows() {
   return [...ended, ...live];
 }
 
-function dropExtra(kind: 'audio' | 'writing' | 'art' | 'ticket') {
+function dropExtra(kind: 'audio' | 'writing' | 'art' | 'ticket' | 'postcard') {
+  if (kind === 'postcard') {
+    return {
+      kind: 'postcard',
+      playable: [
+        {
+          cid: 'bafypostcardaudioaaaaaaaaaaaaaa',
+          mime: 'audio/mpeg',
+          title: 'Note',
+        },
+      ],
+    };
+  }
   if (kind === 'audio') {
     return {
       kind: 'audio',
@@ -1085,7 +1101,9 @@ export function e2eDropCollectionRow(
         ? 'writing'
         : collectionId === 'gate-pass'
           ? 'ticket'
-          : 'art';
+          : collectionId === 'postcard-note'
+            ? 'postcard'
+            : 'art';
   const title =
     collectionId === 'night-drive'
       ? 'Night Drive'
@@ -1093,7 +1111,9 @@ export function e2eDropCollectionRow(
         ? 'Chapter One'
         : collectionId === 'gate-pass'
           ? 'Gate Pass'
-          : 'Quiet Print';
+          : collectionId === 'postcard-note'
+            ? 'Postcard Note'
+            : 'Quiet Print';
   return collectionRow({
     collectionId,
     title,
@@ -1102,7 +1122,9 @@ export function e2eDropCollectionRow(
     remaining: ended ? 0 : 8,
     endTime: ended ? FIXTURE_ENDED_AT : null,
     maxRedeems: kind === 'ticket' ? 1 : null,
-    ...(kind === 'ticket' ? { coverMedia: DROPS_COVER_MEDIA } : {}),
+    ...(kind === 'ticket' || kind === 'postcard'
+      ? { coverMedia: DROPS_COVER_MEDIA }
+      : {}),
   });
 }
 
@@ -1115,7 +1137,8 @@ export function e2eDropCurrentRows(
     collectionId !== 'night-drive' &&
     collectionId !== 'chapter-one' &&
     collectionId !== 'quiet-print' &&
-    collectionId !== 'gate-pass'
+    collectionId !== 'gate-pass' &&
+    collectionId !== 'postcard-note'
   ) {
     return [];
   }

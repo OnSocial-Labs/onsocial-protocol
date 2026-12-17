@@ -126,6 +126,7 @@ export type DropFacetMedium =
   | 'audio'
   | 'writing'
   | 'art'
+  | 'postcard'
   | 'ticket'
   | 'coupon'
   | 'membership'
@@ -146,6 +147,7 @@ export function normalizeDropFacetMedium(
   if (
     key === 'writing' ||
     key === 'art' ||
+    key === 'postcard' ||
     key === 'ticket' ||
     key === 'coupon' ||
     key === 'membership' ||
@@ -166,6 +168,7 @@ export function dropFacetSuggestionsForMedium(
     case 'writing':
       return WRITING_SUBJECT_SUGGESTIONS;
     case 'art':
+    case 'postcard':
       return ART_STYLE_SUGGESTIONS;
     case 'ticket':
       return TICKET_EVENT_SUGGESTIONS;
@@ -190,6 +193,7 @@ export function dropFacetsAllowedForMedium(
     case 'writing':
       return WRITING_IDS;
     case 'art':
+    case 'postcard':
       return ART_IDS;
     case 'ticket':
       return TICKET_IDS;
@@ -215,6 +219,7 @@ export function dropFacetFieldLabel(
     case 'writing':
       return 'Subject';
     case 'art':
+    case 'postcard':
       return 'Style';
     case 'ticket':
       return 'Occasion';

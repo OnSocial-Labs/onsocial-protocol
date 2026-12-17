@@ -21,9 +21,10 @@ function drop(partial: Partial<PostScarceEmbed> = {}): PostScarceEmbed {
 
 describe('resolvePostDropCta', () => {
   it('mutes Your Drop for the post author on a primary Drop', () => {
-    expect(
-      resolvePostDropCta({ embed: drop(), isPostAuthor: true })
-    ).toEqual({ kind: 'muted', mutedLabel: 'Your Drop' });
+    expect(resolvePostDropCta({ embed: drop(), isPostAuthor: true })).toEqual({
+      kind: 'muted',
+      mutedLabel: 'Your Drop',
+    });
   });
 
   it('mutes Your edition when the author posted a holder token', () => {
@@ -59,9 +60,9 @@ describe('resolvePostDropCta', () => {
   });
 
   it('mints for viewers when primary supply remains', () => {
-    expect(
-      resolvePostDropCta({ embed: drop(), isPostAuthor: false })
-    ).toEqual({ kind: 'mint' });
+    expect(resolvePostDropCta({ embed: drop(), isPostAuthor: false })).toEqual({
+      kind: 'mint',
+    });
   });
 
   it('opens Drop when primary supply is exhausted', () => {
@@ -107,5 +108,20 @@ describe('postDropIsReadable', () => {
     expect(postDropIsReadable(drop({ mediumKind: 'book' }))).toBe(true);
     expect(postDropIsReadable(drop({ mediumKind: 'audio' }))).toBe(false);
     expect(postDropIsPlayable(drop({ mediumKind: 'audio' }))).toBe(true);
+    expect(postDropIsPlayable(drop({ mediumKind: 'art' }))).toBe(false);
+    expect(
+      postDropIsPlayable(drop({ mediumKind: 'art' }), { hasPlayable: true })
+    ).toBe(true);
+    expect(
+      postDropIsPlayable(drop({ mediumKind: 'postcard' }), {
+        hasPlayable: true,
+      })
+    ).toBe(true);
+    expect(
+      postDropIsPlayable(drop({ mediumKind: 'writing' }), { hasPlayable: true })
+    ).toBe(false);
+    expect(
+      postDropIsPlayable(drop({ mediumKind: 'ticket' }), { hasPlayable: false })
+    ).toBe(false);
   });
 });

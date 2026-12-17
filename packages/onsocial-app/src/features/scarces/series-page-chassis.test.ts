@@ -107,7 +107,7 @@ describe('series page chassis', () => {
       'utf8'
     );
     const unlayered = globals.indexOf(
-      ".os-app-screen[data-immersive-header='true']\n  .os-app-chrome-page.series-page"
+      ".os-app-screen[data-immersive-header='true'] .os-app-chrome-page.series-page"
     );
     const layeredComponents = globals.indexOf('@layer components');
     expect(unlayered).toBeGreaterThan(-1);

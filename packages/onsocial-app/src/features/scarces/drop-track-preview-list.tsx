@@ -29,6 +29,8 @@ interface DropTrackPreviewListProps {
   disabled?: boolean;
   /** When true (album), rows can be dragged to set play order. */
   sortable?: boolean;
+  /** List label. Defaults to the album track list. */
+  ariaLabel?: string;
   onRemove: (index: number) => void;
   onReorder?: (files: File[], lyrics: string[]) => void;
   onLyricsChange?: (index: number, lyrics: string) => void;
@@ -54,6 +56,7 @@ export function DropTrackPreviewList({
   lyrics,
   disabled = false,
   sortable = false,
+  ariaLabel = 'Tracks',
   onRemove,
   onReorder,
   onLyricsChange,
@@ -228,8 +231,7 @@ export function DropTrackPreviewList({
     const raw = event.dataTransfer.getData('text/plain');
     const fromData = raw === '' ? Number.NaN : Number(raw);
     const from =
-      dragFromRef.current ??
-      (Number.isSafeInteger(fromData) ? fromData : null);
+      dragFromRef.current ?? (Number.isSafeInteger(fromData) ? fromData : null);
     const gap = insertAt ?? gapFromPointer(event.clientY);
     finishDragVisual();
     dragFromRef.current = null;
@@ -258,7 +260,7 @@ export function DropTrackPreviewList({
       <ul
         ref={listRef}
         className={`drop-track-list${dragFrom != null ? ' is-reordering' : ''}`}
-        aria-label="Tracks"
+        aria-label={ariaLabel}
         onDragEnter={allowListDrop}
         onDragOver={onListDragOver}
         onDrop={onListDrop}
@@ -354,7 +356,10 @@ export function DropTrackPreviewList({
                     id={`drop-track-lyrics-${index}`}
                     className="drop-track-lyrics-editor"
                   >
-                    <label className="sr-only" htmlFor={`drop-track-lyrics-input-${index}`}>
+                    <label
+                      className="sr-only"
+                      htmlFor={`drop-track-lyrics-input-${index}`}
+                    >
                       Lyrics for {title}
                     </label>
                     <textarea

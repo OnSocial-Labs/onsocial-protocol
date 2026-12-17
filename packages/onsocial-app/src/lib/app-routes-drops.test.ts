@@ -90,6 +90,7 @@ describe('parseDropsSortParam', () => {
 
 describe('parseDropsMediumParam', () => {
   it('parses Drops rail mediums and defaults to all', () => {
+    expect(parseDropsMediumParam('postcard')).toBe('postcard');
     expect(parseDropsMediumParam('ticket')).toBe('ticket');
     expect(parseDropsMediumParam('audio')).toBe('audio');
     expect(parseDropsMediumParam('music')).toBe('audio');
