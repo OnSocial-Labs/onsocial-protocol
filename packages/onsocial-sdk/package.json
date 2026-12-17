@@ -12,7 +12,9 @@
     },
     "./advanced": {
       "types": "./dist/advanced/index.d.ts",
-      "import": "./dist/advanced/index.js"
+      "import": "./dist/advanced/index.js",
+      "require": "./dist/advanced/index.js",
+      "default": "./dist/advanced/index.js"
     },
     "./amount": {
       "types": "./dist/amount/index.d.ts",

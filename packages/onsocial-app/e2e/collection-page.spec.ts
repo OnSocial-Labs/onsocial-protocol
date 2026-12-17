@@ -1,4 +1,4 @@
-import { generateEd25519Key } from '../../onsocial-sdk/dist/advanced/index.js';
+import { generateEd25519Key } from '@onsocial/sdk/advanced';
 import { expect, test } from '@playwright/test';
 import { signTicketPassLive } from '../src/features/scarces/ticket-pass-live';
 import {
