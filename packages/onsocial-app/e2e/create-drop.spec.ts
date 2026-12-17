@@ -87,13 +87,25 @@ test.describe('create drop', () => {
     );
   });
 
-  /** Stall JS chunks so the create page cannot hydrate. */
+  /**
+   * Stall JS so the create page cannot hydrate.
+   * Turbopack serves CSS from `/_next/static/chunks` too. A stalled stylesheet
+   * blocks the next parser script, so the body never reaches DOMContentLoaded.
+   */
   async function holdJsChunks(page: Page): Promise<() => void> {
     let release = () => {};
     const opened = new Promise<void>((resolve) => {
       release = resolve;
     });
     await page.route('**/_next/static/chunks/**', async (route) => {
+      const url = route.request().url();
+      if (
+        route.request().resourceType() === 'stylesheet' ||
+        url.endsWith('.css')
+      ) {
+        await route.continue();
+        return;
+      }
       await opened;
       await route.continue().catch(() => undefined);
     });
