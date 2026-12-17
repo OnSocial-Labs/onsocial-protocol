@@ -100,6 +100,14 @@ import {
   seedCollectionViewFromNowPlaying,
 } from '@/features/scarces/collection-page-view';
 import {
+  cancelPassDeepLinkDrop,
+  collectionPassPageMatches,
+  readPassDeepLinkIntent,
+  resolvePassDeepLink,
+  schedulePassDeepLinkDrop,
+  writePassDeepLinkIntent,
+} from '@/features/scarces/collection-pass-deep-link';
+import {
   CollectionDropEnter,
   CollectionSeatSettle,
   readDropFirstPaint,
@@ -302,16 +310,6 @@ function CollectionOpenCollectiblesLead({ href }: { href: string | null }) {
     </span>
   );
 }
-
-/**
- * `?pass=1` survives a hydration / Strict remount. The first effect strips
- * the query; a later mount of the same document still opens unless the
- * guest closed the sheet.
- */
-const passDeepLinkIntent = new Map<
-  string,
-  { tokenId: string; dismissed: boolean }
->();
 
 /** Show pass seat — same button tree; ghost only toggles visibility. */
 function CollectionShowPassTrail({
@@ -880,39 +878,59 @@ export function CollectionPagePanel({
   ]);
 
   const closeShowPass = useCallback(() => {
-    const intent = passDeepLinkIntent.get(collectionId);
-    if (intent) intent.dismissed = true;
+    cancelPassDeepLinkDrop(collectionId);
+    writePassDeepLinkIntent(collectionId, null);
     setShowPassOpen(false);
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || suspendDock) return;
+    if (!collectionPassPageMatches(window.location.pathname, collectionId)) {
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     if (params.get(COLLECTION_PASS_QUERY) !== '1') return;
     params.delete(COLLECTION_PASS_QUERY);
     replaceBrowserQueryUrl(window.location.pathname, params);
-  }, [collectionId]);
+  }, [collectionId, suspendDock]);
 
   // Share deep-link ?pass=1&t=… → open once, then drop the flag so close sticks.
-  // Remember the token on the document: Strict / hydration remounts reset
-  // state after the query is gone, and the sheet would never paint.
+  // The token handoff covers a hydration remount only. A parked drop does not
+  // read or strip another page's query.
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (suspendDock) return;
     if (!isPassMediumKind(view?.kind)) return;
-    const params = new URLSearchParams(window.location.search);
-    const linked = params.get(COLLECTION_PASS_QUERY) === '1';
-    const fromQuery = params.get(COLLECTION_PASS_TOKEN_PARAM)?.trim() || null;
-    if (linked) {
-      const tokenId = fromQuery || ownedPassTokenId;
-      if (!tokenId) return;
-      passDeepLinkIntent.set(collectionId, { tokenId, dismissed: false });
-      params.delete(COLLECTION_PASS_QUERY);
-      replaceBrowserQueryUrl(window.location.pathname, params);
+    if (!collectionPassPageMatches(window.location.pathname, collectionId)) {
+      return;
     }
-    const intent = passDeepLinkIntent.get(collectionId);
-    if (!intent || intent.dismissed) return;
-    /* eslint-disable react-hooks/set-state-in-effect -- one-shot ?pass=1 deep link into Show pass */
-    setShowPassTokenId(intent.tokenId);
-    setShowPassOpen(true);
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, [collectionId, ownedPassTokenId, view?.kind]);
+    cancelPassDeepLinkDrop(collectionId);
+    const decision = resolvePassDeepLink({
+      suspendDock,
+      isPassKind: true,
+      collectionId,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      ownedPassTokenId,
+      now: Date.now(),
+      record: readPassDeepLinkIntent(collectionId),
+    });
+    writePassDeepLinkIntent(collectionId, decision.record);
+    if (decision.nextSearch != null) {
+      replaceBrowserQueryUrl(
+        window.location.pathname,
+        new URLSearchParams(decision.nextSearch)
+      );
+    }
+    if (decision.openTokenId) {
+      /* eslint-disable react-hooks/set-state-in-effect -- one-shot ?pass=1 deep link into Show pass */
+      setShowPassTokenId(decision.openTokenId);
+      setShowPassOpen(true);
+      /* eslint-enable react-hooks/set-state-in-effect */
+    }
+    if (!decision.owned || !decision.record) return;
+    const kept = decision.record;
+    return () => {
+      schedulePassDeepLinkDrop(collectionId, kept);
+    };
+  }, [collectionId, ownedPassTokenId, suspendDock, view?.kind]);
 
   // Legacy ?door=1 / ?redeem=1 → staff Admit or Redeem page.
   useEffect(() => {
