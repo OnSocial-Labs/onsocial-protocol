@@ -87,7 +87,8 @@ describe('vercel ignore build', () => {
       'pnpm-workspace.yaml',
       'package.json',
       'vercel.json',
-      'tsconfig.base.json',
+      'tsconfig.json',
+      '.npmrc',
     ]) {
       mkdirSync(join(cwd, dirname(file)), { recursive: true });
       writeFileSync(join(cwd, file), 'changed\n');

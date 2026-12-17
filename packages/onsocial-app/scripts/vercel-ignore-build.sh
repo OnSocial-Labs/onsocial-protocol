@@ -24,7 +24,8 @@ git diff --quiet HEAD^ HEAD -- \
   pnpm-workspace.yaml \
   package.json \
   vercel.json \
-  tsconfig.base.json
+  tsconfig.json \
+  .npmrc
 status=$?
 if [ "$status" -eq 0 ]; then
   exit 0
