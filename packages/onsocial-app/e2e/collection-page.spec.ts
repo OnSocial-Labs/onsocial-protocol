@@ -1,6 +1,5 @@
 import { generateEd25519Key } from '@onsocial/sdk/advanced';
 import { expect, test } from '@playwright/test';
-import { signTicketPassLive } from '../src/features/scarces/ticket-pass-live';
 import {
   E2E_CHROME_TIMEOUT_MS,
   dismissNextDevOverlay,
@@ -8,6 +7,7 @@ import {
   expectOsRowAction,
   gotoApp,
 } from './helpers';
+import { e2eSignTicketPassOs2 } from './helpers/ticket-pass-coupon-sign';
 import {
   COLLECTION_E2E_VIEWER,
   collectionPageRoot,
@@ -504,7 +504,7 @@ test.describe('collection drop page', () => {
       expiresAt: Date.now() + 120_000,
       key,
     };
-    const livePayload = await signTicketPassLive({
+    const livePayload = await e2eSignTicketPassOs2({
       session: session as never,
       collectionId: 'counter-coupon',
       tokenId: 'counter-coupon:1',
