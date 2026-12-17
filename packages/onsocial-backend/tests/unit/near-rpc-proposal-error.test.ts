@@ -38,10 +38,8 @@ vi.mock('../../src/services/governance-proposal-policy-snapshot.js', () => ({
   readProposalLastActionBlockHeight: () => null,
   readProposalSubmissionBlockHeight: () => null,
   readProposalFinalizeSnapshotBlock: () => null,
-  mergeProposalLastActionsLog: (
-    incoming: unknown,
-    previous: unknown
-  ) => incoming ?? previous ?? undefined,
+  mergeProposalLastActionsLog: (incoming: unknown, previous: unknown) =>
+    incoming ?? previous ?? undefined,
   captureProposalPolicyAtFinalizeBlock: vi.fn(async () => null),
   resolveProposalPolicySnapshotsForRecords: vi.fn(async () => new Map()),
 }));
