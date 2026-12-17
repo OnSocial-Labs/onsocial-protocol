@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DROP_CREATE_SECTION_ORDER,
   dropCreateAttachAction,
+  dropCreateMediumExtra,
   dropCreateAttachHint,
   dropCreateDescriptionOpen,
   dropCreateDescriptionPlaceholder,
@@ -908,5 +909,41 @@ describe('dropCreateDealShowsSupplyField', () => {
         isVariations: true,
       })
     ).toBe(false);
+  });
+});
+
+describe('dropCreateMediumExtra', () => {
+  const clip = [{ cid: 'bafyNote', mime: 'audio/mpeg', title: 'note' }];
+
+  it('keeps art and postcard kind when a clip is attached', () => {
+    expect(
+      dropCreateMediumExtra({ kind: 'art', playable: clip, audioFormat: null })
+    ).toEqual({ kind: 'art', playable: clip });
+    expect(dropCreateMediumExtra({ kind: 'postcard', playable: clip })).toEqual(
+      {
+        kind: 'postcard',
+        playable: clip,
+      }
+    );
+  });
+
+  it('omits audioFormat on an art clip unless the caller passes one', () => {
+    const extra = dropCreateMediumExtra({ kind: 'art', playable: clip });
+    expect(extra.kind).toBe('art');
+    expect(extra.audioFormat).toBeUndefined();
+    expect(extra.playable).toEqual(clip);
+  });
+
+  it('stamps audio format only for the audio template', () => {
+    expect(
+      dropCreateMediumExtra({
+        kind: 'audio',
+        audioFormat: 'single',
+        playable: clip,
+      })
+    ).toEqual({ kind: 'audio', audioFormat: 'single', playable: clip });
+    expect(dropCreateMediumExtra({ kind: 'ticket' })).toEqual({
+      kind: 'ticket',
+    });
   });
 });

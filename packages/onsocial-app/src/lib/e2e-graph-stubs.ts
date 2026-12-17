@@ -43,7 +43,8 @@ export type E2eDropCollectionId =
   | 'chapter-one'
   | 'quiet-print'
   | 'gate-pass'
-  | 'counter-coupon';
+  | 'counter-coupon'
+  | 'postcard-note';
 
 export type E2eGraphCookieValue = {
   catalog?: E2eGraphCatalog;
@@ -887,7 +888,10 @@ export function filterE2eActiveListingRows<
 >(rows: readonly T[], variables: Record<string, unknown>): T[] {
   const raw = variables.search;
   if (typeof raw !== 'string' || !raw.trim()) return [...rows];
-  const needle = raw.replace(/^%+|%+$/g, '').trim().toLowerCase();
+  const needle = raw
+    .replace(/^%+|%+$/g, '')
+    .trim()
+    .toLowerCase();
   if (!needle) return [...rows];
   return rows.filter((row) => {
     const title = (row.title ?? '').toLowerCase();
@@ -1033,7 +1037,19 @@ function e2eMarketWindowRows() {
   return [...ended, ...live];
 }
 
-function dropExtra(kind: 'audio' | 'writing' | 'art' | 'ticket') {
+function dropExtra(kind: 'audio' | 'writing' | 'art' | 'ticket' | 'postcard') {
+  if (kind === 'postcard') {
+    return {
+      kind: 'postcard',
+      playable: [
+        {
+          cid: 'bafypostcardaudioaaaaaaaaaaaaaa',
+          mime: 'audio/mpeg',
+          title: 'Note',
+        },
+      ],
+    };
+  }
   if (kind === 'audio') {
     return {
       kind: 'audio',
@@ -1088,7 +1104,9 @@ export function e2eDropCollectionRow(
           ? 'ticket'
           : collectionId === 'counter-coupon'
             ? 'coupon'
-            : 'art';
+            : collectionId === 'postcard-note'
+              ? 'postcard'
+              : 'art';
   const title =
     collectionId === 'night-drive'
       ? 'Night Drive'
@@ -1098,7 +1116,9 @@ export function e2eDropCollectionRow(
           ? 'Gate Pass'
           : collectionId === 'counter-coupon'
             ? 'Counter Coupon'
-            : 'Quiet Print';
+            : collectionId === 'postcard-note'
+              ? 'Postcard Note'
+              : 'Quiet Print';
   const passDrop = kind === 'ticket' || kind === 'coupon';
   return collectionRow({
     collectionId,
@@ -1107,11 +1127,13 @@ export function e2eDropCollectionRow(
     extra:
       kind === 'coupon'
         ? { kind: 'coupon' }
-        : dropExtra(kind as 'audio' | 'writing' | 'art' | 'ticket'),
+        : dropExtra(kind as 'audio' | 'writing' | 'art' | 'ticket' | 'postcard'),
     remaining: ended ? 0 : 8,
     endTime: ended ? FIXTURE_ENDED_AT : null,
-    maxRedeems: passDrop ? 1 : null,
-    ...(passDrop ? { coverMedia: DROPS_COVER_MEDIA } : {}),
+    maxRedeems: passDrop || kind === 'ticket' ? 1 : null,
+    ...(passDrop || kind === 'ticket' || kind === 'postcard'
+      ? { coverMedia: DROPS_COVER_MEDIA }
+      : {}),
   });
 }
 
@@ -1125,7 +1147,8 @@ export function e2eDropCurrentRows(
     collectionId !== 'chapter-one' &&
     collectionId !== 'quiet-print' &&
     collectionId !== 'gate-pass' &&
-    collectionId !== 'counter-coupon'
+    collectionId !== 'counter-coupon' &&
+    collectionId !== 'postcard-note'
   ) {
     return [];
   }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MARKET_MEDIUM_FILTERS } from '@/features/market/market-medium';
 import {
   DROP_TEMPLATES,
+  dropTemplateAllowsOptionalAudio,
   dropTemplateFromQuery,
   supplyUnitForMediumKind,
 } from './drop-templates';
@@ -119,12 +120,32 @@ describe('DROP_TEMPLATES', () => {
   });
 
   it('reads a create-page template query', () => {
+    expect(dropTemplateFromQuery('postcard')?.id).toBe('postcard');
     expect(dropTemplateFromQuery('ticket')?.id).toBe('ticket');
     expect(dropTemplateFromQuery(' coupon ')?.id).toBe('coupon');
     expect(dropTemplateFromQuery('membership')?.id).toBe('membership');
     expect(dropTemplateFromQuery('custom')?.presets).toBeNull();
     expect(dropTemplateFromQuery('')).toBeNull();
     expect(dropTemplateFromQuery('nope')).toBeNull();
+  });
+
+  it('postcard is a tradable one-shot card', () => {
+    const postcard = DROP_TEMPLATES.find((t) => t.id === 'postcard');
+    expect(postcard?.kind).toBe('postcard');
+    expect(postcard?.label).toBe('Postcard');
+    expect(postcard?.presets).toEqual({
+      transferable: true,
+      renewable: false,
+      maxRedeems: '',
+    });
+    expect(dropTemplateAllowsOptionalAudio('postcard')).toBe(true);
+    expect(dropTemplateAllowsOptionalAudio('art')).toBe(true);
+    expect(dropTemplateAllowsOptionalAudio('ticket')).toBe(false);
+    expect(dropTemplateAllowsOptionalAudio('writing')).toBe(false);
+    expect(dropTemplateAllowsOptionalAudio('custom')).toBe(false);
+    expect(dropTemplateAllowsOptionalAudio('coupon')).toBe(false);
+    expect(dropTemplateAllowsOptionalAudio('membership')).toBe(false);
+    expect(dropTemplateAllowsOptionalAudio('audio')).toBe(false);
   });
 
   it('custom leaves rights presets untouched and stamps kind custom', () => {
@@ -139,5 +160,9 @@ describe('supplyUnitForMediumKind', () => {
     expect(supplyUnitForMediumKind('ticket').unit).toBe('tickets');
     expect(supplyUnitForMediumKind('writing').unit).toBe('copies');
     expect(supplyUnitForMediumKind('art').unit).toBe('editions');
+    expect(supplyUnitForMediumKind('postcard')).toEqual({
+      unit: 'cards',
+      unitSingular: 'card',
+    });
   });
 });

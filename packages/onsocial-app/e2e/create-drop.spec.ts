@@ -592,6 +592,60 @@ test.describe('create drop', () => {
     ).toHaveCount(0);
   });
 
+  test('postcard and art offer one optional audio clip', async ({ page }) => {
+    await openCreateDrop(page, '/drops/create?template=postcard');
+    await expect(
+      page.getByRole('tab', { name: 'Postcard', selected: true })
+    ).toBeVisible();
+    await expect(
+      page.getByText('A collectible card — picture first, voice note optional.')
+    ).toBeVisible();
+    await expect(
+      page.getByRole('radiogroup', { name: 'Release format' })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('radiogroup', { name: 'Artwork mode' })
+    ).toHaveCount(0);
+    const clip = page.locator('[data-drop-create-attach="clip"]');
+    await expect(clip).toBeVisible();
+    await expect(clip.locator('.drop-create-attach-action')).toHaveText(
+      'Add audio'
+    );
+    await expect(clip.locator('.drop-create-attach-hint')).toHaveText(
+      'MP3, M4A, WAV, or similar · ≤20 MB'
+    );
+    await expect(page.locator('[data-drop-create-attach="audio"]')).toHaveCount(
+      0
+    );
+
+    await page.getByRole('tab', { name: 'Art', exact: true }).click();
+    await expect(
+      page.locator('[data-drop-create-attach="clip"]')
+    ).toBeVisible();
+    await expect(
+      page.getByRole('radiogroup', { name: 'Release format' })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('radiogroup', { name: 'Artwork mode' })
+    ).toBeVisible();
+
+    for (const kind of [
+      'Tickets',
+      'Coupons',
+      'Memberships',
+      'Writing',
+      'Custom',
+    ]) {
+      await page.getByRole('tab', { name: kind, exact: true }).click();
+      await expect(
+        page.locator('[data-drop-create-attach="clip"]')
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole('radiogroup', { name: 'Release format' })
+      ).toHaveCount(0);
+    }
+  });
+
   test('opens More extras in house-field sheets', async ({ page }) => {
     await openCreateDrop(page);
     await expect(

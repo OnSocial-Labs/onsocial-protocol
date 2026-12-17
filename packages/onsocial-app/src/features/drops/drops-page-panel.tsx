@@ -186,6 +186,7 @@ const DROP_MEDIUM_FILTERS: ReadonlyArray<{
       'all',
       'thought',
       'art',
+      'postcard',
       'writing',
       'audio',
       'video',
@@ -502,7 +503,9 @@ function EmptyDropsStatus({
     return (
       <DropsEmptyRecovery
         copy="No finished drops yet."
-        actions={[{ href: dropsPath({ sort: 'live' }), label: 'See Sale open' }]}
+        actions={[
+          { href: dropsPath({ sort: 'live' }), label: 'See Sale open' },
+        ]}
       />
     );
   }
@@ -916,8 +919,7 @@ export function DropsPagePanel({
           ? leave.key.split('|').slice(0, 3).join('|')
           : '';
         const nextLens = [nextSort, nextMedium, nextFormat ?? ''].join('|');
-        const keepPainted =
-          leave.items.length > 0 && leaveLens === nextLens;
+        const keepPainted = leave.items.length > 0 && leaveLens === nextLens;
         // Empty miss while refining `q` — soft pending, not cold skeleton
         // (backspace over "No matches." must not dance).
         const softSearchMiss =

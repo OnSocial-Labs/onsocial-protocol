@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import {
   clearDropPinDraft,
+  clipPinFingerprint,
   fileFingerprint,
   loadDropPinDraft,
   musicPinFingerprint,
@@ -133,6 +134,30 @@ describe('drop-pin-draft', () => {
       })
     );
     expect(loadDropPinDraft('alice.near')).toBeNull();
+  });
+
+  it('restores an art or postcard clip without becoming audio', () => {
+    const clip = new File(['a'], 'note.mp3', { type: 'audio/mpeg' });
+    const fingerprint = clipPinFingerprint(clip);
+    saveDropPinDraft({
+      kind: 'clip',
+      templateId: 'postcard',
+      accountId: 'alice.near',
+      fingerprint,
+      savedAt: Date.now(),
+      pinned: {
+        playable: [{ cid: 'bafyNote', mime: 'audio/mpeg', title: 'note' }],
+      },
+    });
+    const loaded = loadDropPinDraft('alice.near');
+    expect(loaded?.kind).toBe('clip');
+    if (loaded?.kind === 'clip') {
+      expect(loaded.templateId).toBe('postcard');
+      expect(loaded.pinned.playable).toEqual([
+        { cid: 'bafyNote', mime: 'audio/mpeg', title: 'note' },
+      ]);
+      expect(loaded.fingerprint).toBe(fingerprint);
+    }
   });
 
   it('expires drafts past the TTL', () => {

@@ -100,7 +100,8 @@ export type DropCreateAttachAction =
   | 'chapters'
   | 'file'
   | 'files'
-  | 'pdf';
+  | 'pdf'
+  | 'audio';
 
 export function dropCreateAttachAction(kind: DropCreateAttachAction): string {
   switch (kind) {
@@ -122,6 +123,8 @@ export function dropCreateAttachAction(kind: DropCreateAttachAction): string {
       return 'Add files';
     case 'pdf':
       return 'Add PDF';
+    case 'audio':
+      return 'Add audio';
   }
 }
 
@@ -862,6 +865,32 @@ export function dropRightsFacts({
 }
 
 export const DROP_CREATE_DEFAULT_BURNABLE = false;
+
+/**
+ * `metadata_template.extra` medium stamp.
+ * Audio writes `audioFormat`. An Art or Postcard clip writes `playable`
+ * and keeps `kind` — never rewritten to `audio`.
+ */
+export function dropCreateMediumExtra(opts: {
+  kind: string | null | undefined;
+  audioFormat?: string | null;
+  playable?: ReadonlyArray<{
+    cid: string;
+    mime: string;
+    title?: string;
+    lyrics?: string;
+  }> | null;
+}): Record<string, unknown> {
+  const extra: Record<string, unknown> = {};
+  const kind = opts.kind?.trim();
+  if (kind) extra.kind = kind;
+  const audioFormat = opts.audioFormat?.trim();
+  if (audioFormat) extra.audioFormat = audioFormat;
+  if (opts.playable && opts.playable.length > 0) {
+    extra.playable = opts.playable;
+  }
+  return extra;
+}
 
 export function dropCreateRoyaltySummary({
   percentLabel,

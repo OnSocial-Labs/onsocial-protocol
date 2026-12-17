@@ -30,6 +30,7 @@ describe('scarceRowFormatLabel', () => {
   it('singularizes ticket and other filter labels', () => {
     expect(scarceRowFormatLabel({ mediumKind: 'ticket' })).toBe('Ticket');
     expect(scarceRowFormatLabel({ mediumKind: 'art' })).toBe('Art');
+    expect(scarceRowFormatLabel({ mediumKind: 'postcard' })).toBe('Postcard');
   });
 
   it('returns null when kind is unknown', () => {

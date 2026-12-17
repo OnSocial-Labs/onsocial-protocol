@@ -122,9 +122,9 @@ test.describe('home feed viewer', () => {
       'aria-selected',
       'true'
     );
-    await expect(page.getByText(STALE_VIEWER_LEAK_MARKER)).toHaveCount(0, {
-      timeout: E2E_CHROME_TIMEOUT_MS,
-    });
+    await expect
+      .poll(async () => page.getByText(STALE_VIEWER_LEAK_MARKER).count())
+      .toBe(0);
     await expect(page.getByText('Nothing in your pulse yet.')).toBeVisible({
       timeout: E2E_CHROME_TIMEOUT_MS,
     });

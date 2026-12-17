@@ -39,26 +39,38 @@ export function nextEditionQueryToken(input: {
   return { seenToken: true, apply: '' };
 }
 
-/** Playable cover — clips / albums count as audio for square + tracks chrome. */
+/**
+ * Album chrome (square audio shell, track list, per-track loves).
+ * Audio / music only. A clip on Art or Postcard does not flip the hero.
+ */
 export function collectionCoverIsAudio(opts: {
   kind?: string | null;
+  /** Kept for callers. Album chrome follows kind, not a clip on the drop. */
   playablesLength?: number;
 }): boolean {
+  void opts.playablesLength;
   const mediumKind = (opts.kind ?? '').trim().toLowerCase();
-  return (
-    (opts.playablesLength ?? 0) > 0 ||
-    mediumKind === 'audio' ||
-    mediumKind === 'music'
-  );
+  return mediumKind === 'audio' || mediumKind === 'music';
 }
 
-/** Art matches create-drop / wallets: inset 1×1. Audio is also square. */
+/** Art and Postcard match create-drop: inset 1×1. Audio is also square. */
 export function collectionCoverSquare(opts: {
   kind?: string | null;
   isAudio: boolean;
 }): boolean {
   if (opts.isAudio) return true;
-  return (opts.kind ?? '').trim().toLowerCase() === 'art';
+  const kind = (opts.kind ?? '').trim().toLowerCase();
+  return kind === 'art' || kind === 'postcard';
+}
+
+/** Play on the Art / Postcard cover when a clip is attached. Audio uses the track list. */
+export function collectionCoverShowsPlay(opts: {
+  kind?: string | null;
+  hasPlayables: boolean;
+}): boolean {
+  if (!opts.hasPlayables) return false;
+  const kind = (opts.kind ?? '').trim().toLowerCase();
+  return kind === 'art' || kind === 'postcard';
 }
 
 /**
@@ -85,7 +97,8 @@ export function collectionCoverImmersive(opts: {
   kind?: string | null;
 }): boolean {
   if (!opts.hasMedia) return false;
-  return (opts.kind ?? '').trim().toLowerCase() !== 'art';
+  const kind = (opts.kind ?? '').trim().toLowerCase();
+  return kind !== 'art' && kind !== 'postcard';
 }
 
 /**
@@ -100,14 +113,15 @@ export function collectionPageSkeletonShape(
     mediaUrl?: string | null;
     cardBg?: string | null;
   } | null
-): { isAudio: boolean; isImmersive: boolean } {
-  if (!seed) return { isAudio: false, isImmersive: true };
+): { isAudio: boolean; isSquare: boolean; isImmersive: boolean } {
+  if (!seed) return { isAudio: false, isSquare: false, isImmersive: true };
   const isAudio = collectionCoverIsAudio({
     kind: seed.kind,
     playablesLength: seed.playables?.length ?? 0,
   });
   return {
     isAudio,
+    isSquare: collectionCoverSquare({ kind: seed.kind, isAudio }),
     isImmersive: collectionCoverImmersive({
       hasMedia: Boolean(seed.mediaUrl || seed.cardBg),
       kind: seed.kind,
@@ -125,9 +139,7 @@ export function collectionMintStickyPending(opts: {
   allowlistRemaining: number | null;
 }): boolean {
   return (
-    opts.needsAllowlist &&
-    opts.isConnected &&
-    opts.allowlistRemaining == null
+    opts.needsAllowlist && opts.isConnected && opts.allowlistRemaining == null
   );
 }
 
@@ -213,11 +225,12 @@ export function collectionUseFirst(ownership: CollectionOwnership): boolean {
   return ownership === 'holder';
 }
 
-/** Track list stays on the drop for every viewer. Play still opens the play page for a holder. */
+/** Album track list — Audio kind only. A clip on Art or Postcard is a Play button. */
 export function collectionShowInlineTracks(opts: {
   hasPlayables: boolean;
+  isAudio: boolean;
 }): boolean {
-  return opts.hasPlayables;
+  return opts.isAudio && opts.hasPlayables;
 }
 
 /** First paint after an SSR catalog miss — skeleton until the client settles. */

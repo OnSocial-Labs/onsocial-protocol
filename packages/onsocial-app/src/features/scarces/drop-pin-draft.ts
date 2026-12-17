@@ -4,7 +4,12 @@
  * Drafts are scoped to account + template so a Writing pin can’t list as Art.
  */
 
-export type DropPinDraftKind = 'music' | 'writing' | 'large-set' | 'generate-job';
+export type DropPinDraftKind =
+  | 'music'
+  | 'writing'
+  | 'large-set'
+  | 'generate-job'
+  | 'clip';
 
 export type PinnedMusicDraft = {
   playable: Array<{
@@ -25,6 +30,11 @@ export type PinnedWritingDraft = {
   coverHash: string;
   /** Manifest includes a whole-book PDF companion. */
   hasBookPdf?: boolean;
+};
+
+/** One optional clip on Art or Postcard. Kind stays the template — not audio. */
+export type PinnedClipDraft = {
+  playable: PinnedMusicDraft['playable'];
 };
 
 export type PinnedLargeSetDraft = {
@@ -60,6 +70,10 @@ export type DropPinDraft =
   | (DropPinDraftBase & {
       kind: 'generate-job';
       jobId: string;
+    })
+  | (DropPinDraftBase & {
+      kind: 'clip';
+      pinned: PinnedClipDraft;
     });
 
 const STORAGE_KEY = 'onsocial.drop-pin-draft.v2';
@@ -100,6 +114,10 @@ export function writingPinFingerprint(opts: {
   ].join('::');
 }
 
+export function clipPinFingerprint(file: File): string {
+  return ['clip', fileFingerprint(file)].join('::');
+}
+
 export function largeSetPinFingerprint(files: File[]): string {
   return ['large-set', files.map(fileFingerprint).join('|')].join('::');
 }
@@ -119,10 +137,11 @@ function readRaw(): DropPinDraft | null {
       typeof parsed.fingerprint !== 'string' ||
       typeof parsed.savedAt !== 'number' ||
       typeof parsed.templateId !== 'string' ||
-      parsed.kind !== 'music' &&
+      (parsed.kind !== 'music' &&
         parsed.kind !== 'writing' &&
         parsed.kind !== 'large-set' &&
-        parsed.kind !== 'generate-job'
+        parsed.kind !== 'generate-job' &&
+        parsed.kind !== 'clip')
     ) {
       return null;
     }

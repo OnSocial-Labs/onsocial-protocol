@@ -877,8 +877,11 @@ function PostCardImpl({
   const canHydrateAudio =
     Boolean(scarceEmbed?.collectionId?.trim()) ||
     Boolean(scarceEmbed?.tokenId?.trim());
+  const dropHasPlayable = listenPlayables.length > 0;
   const showDropListen =
-    listenPlayables.length > 0 ||
+    postDropIsPlayable(scarceEmbed, {
+      hasPlayable: dropHasPlayable,
+    }) ||
     (postDropIsPlayable(scarceEmbed) && canHydrateAudio);
   const showDropRead =
     collectionReadables.length > 0 ||
@@ -1252,7 +1255,8 @@ function PostCardImpl({
     }
     if (articleHasScarceFace) {
       const mode = resolveScarceFeedMediumMode(
-        scarceEmbed?.mediumKind ?? dropPaint?.mediumKind
+        scarceEmbed?.mediumKind ?? dropPaint?.mediumKind,
+        { hasPlayable: listenPlayables.length > 0 }
       );
       if (mode === 'audio') {
         openFeedMedium('audio');
@@ -1704,8 +1708,7 @@ function PostCardImpl({
           labels={labels}
           safeMode={safeMode}
           hasVisualMedia={
-            !hideMedia &&
-            (hasMedia || Boolean(articleCover) || showScarceArt)
+            !hideMedia && (hasMedia || Boolean(articleCover) || showScarceArt)
           }
         >
           <PostCardBody
@@ -1857,7 +1860,8 @@ function PostCardImpl({
               creatorDisplayName={authorProfile?.displayName}
               onActivate={({ coverSvg }) => {
                 const mode = resolveScarceFeedMediumMode(
-                  scarceEmbed.mediumKind ?? dropPaint?.mediumKind
+                  scarceEmbed.mediumKind ?? dropPaint?.mediumKind,
+                  { hasPlayable: listenPlayables.length > 0 }
                 );
                 if (mode === 'writing') {
                   openDropWriting(coverSvg);

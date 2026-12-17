@@ -122,6 +122,13 @@ describe('drop-post-payload', () => {
       dropPostKind({ collectionId: 'drop-1', title: 'x', mediumKind: 'art' })
     ).toBe('image');
     expect(
+      dropPostKind({
+        collectionId: 'drop-1',
+        title: 'x',
+        mediumKind: 'postcard',
+      })
+    ).toBe('image');
+    expect(
       dropPostKind({ tokenId: 's:1', title: 'x', mediumKind: 'video' })
     ).toBe('video');
   });

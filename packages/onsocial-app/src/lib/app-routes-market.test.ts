@@ -41,6 +41,7 @@ describe('parseMarketMediumFilter', () => {
   it('maps legacy music to audio', () => {
     expect(parseMarketMediumFilter('music')).toBe('audio');
     expect(parseMarketMediumFilter('ticket')).toBe('ticket');
+    expect(parseMarketMediumFilter('postcard')).toBe('postcard');
     expect(parseMarketMediumFilter('nope')).toBe('all');
   });
 });
@@ -87,17 +88,15 @@ describe('marketBrowseParamsKey', () => {
 
   it('builds a path that omits default All / newest', () => {
     expect(marketQueryPath(EMPTY_MARKET_PAGE_QUERY)).toBe('/market');
-    expect(
-      marketQueryPath(parseMarketPageQuery({ kind: 'ticket' }))
-    ).toBe('/market?kind=ticket');
+    expect(marketQueryPath(parseMarketPageQuery({ kind: 'ticket' }))).toBe(
+      '/market?kind=ticket'
+    );
   });
 
   it('keeps q on the path when kind changes', () => {
     const query = parseMarketPageQuery({ kind: 'audio', q: ' night ' });
     expect(query.q).toBe('night');
-    expect(marketSeedParamsKey(query)).toBe(
-      '0|all|newest|night|||audio||'
-    );
+    expect(marketSeedParamsKey(query)).toBe('0|all|newest|night|||audio||');
     expect(marketQueryPath({ ...query, kind: 'ticket' })).toBe(
       '/market?kind=ticket&q=night'
     );

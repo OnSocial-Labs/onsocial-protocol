@@ -17,6 +17,7 @@ import {
   OsHugSheet,
   HeartFillIcon,
   HeartIcon,
+  PlayFillIcon,
   BookmarkFillIcon,
   BookmarkIcon,
   ShareIcon,
@@ -72,6 +73,7 @@ import {
   collectionCoverExpandAction,
   collectionCoverImmersive,
   collectionCoverIsAudio,
+  collectionCoverShowsPlay,
   collectionCoverIsTextCard,
   collectionCoverSquare,
   collectionDropBackHref,
@@ -326,11 +328,6 @@ function CollectionShowPassTrail({
   );
 }
 
-/** ?read=1 already opened the reader this visit — Back must not open it again. */
-const consumedCollectionReadLinks = new Set<string>();
-/** `?pass=1` opens once per drop visit — same consume as `?read=1`. */
-const consumedCollectionPassLinks = new Set<string>();
-
 export function CollectionPagePanel({
   collectionId,
   initial,
@@ -375,6 +372,9 @@ export function CollectionPagePanel({
   /** Parked under another route — hide sticky Mint until restored. */
   suspendDock?: boolean;
 }) {
+  /** Per mount: ?read=1 / ?pass=1 deep links fire once, then clear the query. */
+  const consumedReadLinksRef = useRef(new Set<string>());
+  const consumedPassLinksRef = useRef(new Set<string>());
   const {
     accountId: viewerAccountId,
     isConnected,
@@ -814,7 +814,7 @@ export function CollectionPagePanel({
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (params.get(COLLECTION_READ_QUERY) !== '1') return;
-    if (consumedCollectionReadLinks.has(collectionId)) {
+    if (consumedReadLinksRef.current.has(collectionId)) {
       params.delete(COLLECTION_READ_QUERY);
       replaceBrowserQueryUrl(window.location.pathname, params);
       return;
@@ -825,7 +825,7 @@ export function CollectionPagePanel({
     });
     if (!hasWriting) return;
     if (!view) return;
-    consumedCollectionReadLinks.add(collectionId);
+    consumedReadLinksRef.current.add(collectionId);
     params.delete(COLLECTION_READ_QUERY);
     replaceBrowserQueryUrl(window.location.pathname, params);
     const openFolioReader = (nextView: CollectionView = view) => {
@@ -876,7 +876,7 @@ export function CollectionPagePanel({
     if (!isPassMediumKind(view?.kind)) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get(COLLECTION_PASS_QUERY) !== '1') return;
-    if (consumedCollectionPassLinks.has(collectionId)) {
+    if (consumedPassLinksRef.current.has(collectionId)) {
       params.delete(COLLECTION_PASS_QUERY);
       replaceBrowserQueryUrl(window.location.pathname, params);
       return;
@@ -884,7 +884,7 @@ export function CollectionPagePanel({
     const fromQuery = params.get(COLLECTION_PASS_TOKEN_PARAM)?.trim() || null;
     const tokenId = fromQuery || ownedPassTokenId;
     if (!tokenId) return;
-    consumedCollectionPassLinks.add(collectionId);
+    consumedPassLinksRef.current.add(collectionId);
     params.delete(COLLECTION_PASS_QUERY);
     replaceBrowserQueryUrl(window.location.pathname, params);
     /* eslint-disable react-hooks/set-state-in-effect -- one-shot ?pass=1 deep link into Show pass */
@@ -1011,10 +1011,7 @@ export function CollectionPagePanel({
   // chassis, not ready yet — so footer pad does not appear after connect.
   const showMintSticky =
     showMintCta ||
-    (!isOwner &&
-      view != null &&
-      walletRemaining !== 0 &&
-      allowlistPending);
+    (!isOwner && view != null && walletRemaining !== 0 && allowlistPending);
 
   const maxQuantity = useMemo(() => {
     if (!view) return 1;
@@ -1231,6 +1228,7 @@ export function CollectionPagePanel({
     <CollectionPageSkeleton
       hasEdition={Boolean(editionToken)}
       isAudio={skeletonShape.isAudio}
+      isSquare={skeletonShape.isSquare}
       isImmersive={skeletonShape.isImmersive}
     />
   );
@@ -1240,7 +1238,12 @@ export function CollectionPagePanel({
       <div className="collection-action-band">
         <div className="commerce-sheet-footer-row">
           <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-            <OsSheetAction type="button" variant="primary" ready={false} disabled>
+            <OsSheetAction
+              type="button"
+              variant="primary"
+              ready={false}
+              disabled
+            >
               Mint
             </OsSheetAction>
           </OsSheetActions>
@@ -1397,6 +1400,11 @@ export function CollectionPagePanel({
   const passActionLabel = holdingsActionLabel(mediumKind);
   const showInlineTracks = collectionShowInlineTracks({
     hasPlayables,
+    isAudio,
+  });
+  const showCoverPlay = collectionCoverShowsPlay({
+    kind: faceKind,
+    hasPlayables,
   });
   const catalogFacePending = collectionViewNeedsCatalogSoftFill(view);
   const mediumBodyPending = collectionMediumBodyPending({
@@ -1530,6 +1538,16 @@ export function CollectionPagePanel({
                 aria-label="View full cover"
                 onClick={() => setMediaOverlayOpen(true)}
               />
+            ) : null}
+            {showCoverPlay ? (
+              <button
+                type="button"
+                className="collection-cover-play"
+                aria-label="Play audio"
+                onClick={() => setCoverListenOpen(true)}
+              >
+                <PlayFillIcon aria-hidden />
+              </button>
             ) : null}
           </div>
         </CollectionDropEnter>
@@ -1743,6 +1761,13 @@ export function CollectionPagePanel({
                     >
                       Read
                     </OsRowAction>
+                  ) : showCoverPlay ? (
+                    <OsRowAction
+                      className="collectibles-holding-action"
+                      onClick={() => setCoverListenOpen(true)}
+                    >
+                      Play
+                    </OsRowAction>
                   ) : hasPlayables &&
                     useFirst &&
                     listenOnPlayPage &&
@@ -1877,9 +1902,7 @@ export function CollectionPagePanel({
                       ? ` ${collectionStatusTone(status)}`
                       : ''
                   }`}
-                  aria-hidden={
-                    saleStatusReady || schedule ? undefined : true
-                  }
+                  aria-hidden={saleStatusReady || schedule ? undefined : true}
                 >
                   {productStatus}
                 </span>
