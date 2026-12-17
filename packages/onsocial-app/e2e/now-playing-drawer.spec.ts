@@ -75,7 +75,8 @@ test.describe('dock now-playing drawer', () => {
     const chip = page.getByRole('button', { name: /Now playing One/ });
     await chip.click();
 
-    const drawer = page.getByRole('dialog', { name: /One/ });
+    // Album stays in the dialog name when the track changes.
+    const drawer = page.getByRole('dialog', { name: /Night Drive/ });
     await expect(drawer).toBeVisible();
     await expect(drawer.getByText('Night Drive')).toBeVisible();
     await expect(
@@ -124,7 +125,10 @@ test.describe('dock now-playing drawer', () => {
     await drawer
       .getByRole('button', { name: 'Next track', exact: true })
       .click();
-    await expect(drawer.getByRole('heading', { name: /Two/ })).toBeVisible();
+    await expect(drawer.getByRole('heading', { name: /^Two/ })).toBeVisible();
+    await expect(
+      drawer.getByRole('button', { name: 'Pause Two', exact: true })
+    ).toBeVisible();
 
     await drawer.getByRole('menuitem', { name: /Stop/ }).click();
     await expect(drawer).toBeHidden();
