@@ -8,7 +8,6 @@ export interface NowPlayingMediaSessionSnapshot {
   artwork: string | null;
   /** More than one playable audio track — register previous/next. */
   hasQueue: boolean;
-  playing: boolean;
 }
 
 export interface NowPlayingMediaSessionHandlers {
@@ -103,9 +102,22 @@ export function clearNowPlayingMediaSession(
   }
 }
 
+function assignMetadata(
+  session: MediaSession,
+  snapshot: NowPlayingMediaSessionSnapshot,
+  artwork: string
+): void {
+  session.metadata = new MediaMetadata({
+    title: snapshot.title,
+    artist: snapshot.artist,
+    album: snapshot.album,
+    ...(artwork ? { artwork: [{ src: artwork }] } : {}),
+  });
+}
+
 /**
- * Publish title / artwork / handlers. Position is separate so a
- * `timeupdate` does not rebind the lock-screen actions.
+ * Publish title / artwork / handlers. Playback state and position stay
+ * separate so play/pause and `timeupdate` do not rebuild this.
  */
 export function bindNowPlayingMediaSession(
   session: MediaSession | null,
@@ -119,19 +131,15 @@ export function bindNowPlayingMediaSession(
   }
   const artwork = snapshot.artwork?.trim() || '';
   try {
-    session.metadata = new MediaMetadata({
-      title: snapshot.title,
-      artist: snapshot.artist,
-      album: snapshot.album,
-      ...(artwork ? { artwork: [{ src: artwork }] } : {}),
-    });
+    assignMetadata(session, snapshot, artwork);
   } catch {
-    // MediaMetadata missing, or the artwork URL was rejected.
-  }
-  try {
-    session.playbackState = snapshot.playing ? 'playing' : 'paused';
-  } catch {
-    // Ignore.
+    // A rejected cover must not drop the title. A missing MediaMetadata
+    // throws again and is ignored.
+    try {
+      assignMetadata(session, snapshot, '');
+    } catch {
+      // MediaMetadata is unavailable.
+    }
   }
   setAction(session, 'play', () => {
     handlers.play();
@@ -145,7 +153,11 @@ export function bindNowPlayingMediaSession(
   setAction(session, 'seekto', (details) => {
     const time = details.seekTime;
     if (typeof time !== 'number' || !Number.isFinite(time)) return;
-    handlers.seekTo(time);
+    try {
+      handlers.seekTo(time);
+    } catch {
+      // currentTime before metadata throws InvalidStateError.
+    }
   });
   setAction(
     session,
@@ -157,6 +169,19 @@ export function bindNowPlayingMediaSession(
     'nexttrack',
     snapshot.hasQueue ? () => handlers.nextTrack() : null
   );
+}
+
+/** Play / pause only. Does not touch metadata or action handlers. */
+export function publishNowPlayingPlaybackState(
+  session: MediaSession | null,
+  playing: boolean
+): void {
+  if (!session) return;
+  try {
+    session.playbackState = playing ? 'playing' : 'paused';
+  } catch {
+    // Ignore.
+  }
 }
 
 /** Lock-screen playhead. Skipped when duration is not a finite length. */

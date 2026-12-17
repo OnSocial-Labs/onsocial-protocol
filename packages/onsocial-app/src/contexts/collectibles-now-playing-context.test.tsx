@@ -60,6 +60,7 @@ describe('CollectiblesNowPlayingProvider media session', () => {
   let metadata: MediaMetadata | null = null;
   let playbackState: MediaSessionPlaybackState = 'none';
   let originalPlay: HTMLMediaElement['play'];
+  let originalPause: HTMLMediaElement['pause'];
   let originalLoad: HTMLMediaElement['load'];
 
   beforeEach(() => {
@@ -97,6 +98,7 @@ describe('CollectiblesNowPlayingProvider media session', () => {
       value: session,
     });
     originalPlay = HTMLMediaElement.prototype.play;
+    originalPause = HTMLMediaElement.prototype.pause;
     originalLoad = HTMLMediaElement.prototype.load;
     HTMLMediaElement.prototype.load = function load() {};
     HTMLMediaElement.prototype.play = function play() {
@@ -119,6 +121,7 @@ describe('CollectiblesNowPlayingProvider media session', () => {
   afterEach(() => {
     cleanup();
     HTMLMediaElement.prototype.play = originalPlay;
+    HTMLMediaElement.prototype.pause = originalPause;
     HTMLMediaElement.prototype.load = originalLoad;
     vi.unstubAllGlobals();
     localStorage.clear();

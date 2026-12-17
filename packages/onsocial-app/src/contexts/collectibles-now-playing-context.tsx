@@ -29,6 +29,7 @@ import {
   bindNowPlayingMediaSession,
   clearNowPlayingMediaSession,
   nowPlayingAudioQueue,
+  publishNowPlayingPlaybackState,
   publishNowPlayingPosition,
   readMediaSession,
 } from '@/lib/now-playing-media-session';
@@ -616,46 +617,55 @@ export function CollectiblesNowPlayingProvider({
   useEffect(() => {
     const api = readMediaSession();
     if (!api) return;
-    if (!session || !engaged) {
-      clearNowPlayingMediaSession(api);
-      return;
-    }
-    const track = session.tracks[activeIndex] ?? session.tracks[0];
-    const title = track?.title?.trim() || session.title.trim() || 'Now playing';
-    bindNowPlayingMediaSession(
-      api,
-      {
-        title,
-        artist: track?.artist?.trim() || '',
-        album: session.title.trim(),
-        artwork: session.poster,
-        hasQueue: nowPlayingAudioQueue(session.tracks),
-        playing,
-      },
-      {
-        play: () => {
-          if (!getAudio().paused) return;
-          void toggle();
+    if (session && engaged) {
+      const track = session.tracks[activeIndex] ?? session.tracks[0];
+      const title =
+        track?.title?.trim() || session.title.trim() || 'Now playing';
+      bindNowPlayingMediaSession(
+        api,
+        {
+          title,
+          artist: track?.artist?.trim() || '',
+          album: session.title.trim(),
+          artwork: session.poster,
+          hasQueue: nowPlayingAudioQueue(session.tracks),
         },
-        pause,
-        stop,
-        seekTo: seek,
-        previousTrack: () => skip(-1),
-        nextTrack: () => skip(1),
-      }
-    );
+        {
+          play: () => {
+            if (!getAudio().paused) return;
+            void toggle();
+          },
+          pause,
+          stop,
+          seekTo: seek,
+          previousTrack: () => skip(-1),
+          nextTrack: () => skip(1),
+        }
+      );
+    } else {
+      clearNowPlayingMediaSession(api);
+    }
+    return () => {
+      clearNowPlayingMediaSession(api);
+    };
   }, [
     activeIndex,
     engaged,
     getAudio,
     pause,
-    playing,
     seek,
     session,
     skip,
     stop,
     toggle,
   ]);
+
+  useEffect(() => {
+    const api = readMediaSession();
+    if (!api || !session || !engaged) return;
+    // Track changes clear playbackState in the metadata effect's cleanup.
+    publishNowPlayingPlaybackState(api, playing);
+  }, [activeIndex, engaged, playing, session]);
 
   useEffect(() => {
     const api = readMediaSession();

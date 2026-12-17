@@ -103,7 +103,18 @@ test.describe('dock now-playing drawer', () => {
 
     await drawer.getByRole('slider', { name: 'Seek' }).evaluate((node) => {
       const input = node as HTMLInputElement;
-      input.value = '30';
+      const setValue = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setValue?.call(input, '30');
+      const tracker = (
+        input as HTMLInputElement & {
+          _valueTracker?: { setValue: (value: string) => void };
+        }
+      )._valueTracker;
+      tracker?.setValue('0');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await expect(drawer.locator('.scarce-clip-time-elapsed')).toHaveText(

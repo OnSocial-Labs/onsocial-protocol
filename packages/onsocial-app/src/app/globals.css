@@ -16965,19 +16965,6 @@ a.os-surface-row,
     transform: translateX(0.05rem);
   }
 
-  /* Drawer header — cover + title sit in the sheet heading, beside close. */
-  .now-playing-drawer-panel .glass-sheet-header-title-row {
-    align-items: center;
-  }
-
-  .now-playing-drawer-panel .glass-sheet-header-title {
-    display: flex;
-    align-items: center;
-    padding-top: 0;
-    letter-spacing: normal;
-    line-height: normal;
-  }
-
   .now-playing-drawer-identity {
     display: flex;
     align-items: center;
@@ -49268,4 +49255,21 @@ button.portfolio-page-chevron.glass-sheet-icon-action:focus-visible {
   background: var(--os-chip-selected-fill);
   color: var(--os-chip-selected-ink);
   cursor: default;
+}
+
+/*
+ * Unlayered on purpose. `.glass-sheet-header-title` lives in glass-sheet.css
+ * outside @layer, so a components-layer override never wins and the cover
+ * sits below the close glyph.
+ */
+.now-playing-drawer-panel .glass-sheet-header-title-row {
+  align-items: center;
+}
+
+.now-playing-drawer-panel .glass-sheet-header-title {
+  display: flex;
+  align-items: center;
+  padding-top: 0;
+  letter-spacing: normal;
+  line-height: normal;
 }
