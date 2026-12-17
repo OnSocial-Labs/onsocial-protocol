@@ -32864,6 +32864,46 @@ a.os-surface-row,
     scroll-margin-bottom: 70%;
   }
 
+  .scarce-send-recipients,
+  .scarce-send-recipient {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .scarce-send-recipient {
+    gap: 0.4rem;
+  }
+
+  button.scarce-send-add,
+  button.scarce-send-remove {
+    align-self: flex-start;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--signal-reputation, currentColor);
+    font: inherit;
+    font-size: var(--os-control-label-compact-size);
+    cursor: pointer;
+  }
+
+  button.scarce-send-remove {
+    color: rgb(var(--fg-rgb) / 0.62);
+  }
+
+  button.scarce-send-add:disabled,
+  button.scarce-send-remove:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
+  button.scarce-send-add:focus-visible,
+  button.scarce-send-remove:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
   /* Plain type-ins wear .os-field-bordered on the control; layout only here. */
   .drop-create-form .guild-field > textarea,
   .hub-create-form .guild-field > textarea,
@@ -44608,6 +44648,124 @@ button.collection-cover-play svg {
 }
 
 button.collection-cover-play:focus-visible {
+  outline: 2px solid var(--app-on-media-ink);
+  outline-offset: 2px;
+}
+
+/*
+ * Held postcard — 3D flip. overflow on the cover flattens preserve-3d,
+ * so the cover lets the turn show and each face clips its own radius.
+ * Motion lives under no-preference; reduced motion swaps faces at once.
+ */
+.collection-cover.is-postcard-flip {
+  overflow: visible;
+}
+
+.postcard-flip,
+.postcard-flip-scene,
+.postcard-flip-inner,
+.postcard-flip-face {
+  position: absolute;
+  inset: 0;
+}
+
+.postcard-flip-scene {
+  perspective: 1200px;
+}
+
+.postcard-flip-inner {
+  transform-style: preserve-3d;
+}
+
+.postcard-flip-inner[data-flipped='true'] {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .postcard-flip-inner {
+    transition: transform var(--os-motion-overlay, 320ms)
+      var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
+  }
+}
+
+.postcard-flip-face {
+  overflow: hidden;
+  border-radius: inherit;
+  backface-visibility: hidden;
+}
+
+.postcard-flip-back {
+  transform: rotateY(180deg);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: var(--os-gutter, 0.75rem);
+  background: #f3eee4;
+  color: #2a241c;
+}
+
+.postcard-flip-note {
+  margin: 0;
+  min-height: 0;
+  overflow: auto;
+  font-family:
+    var(--font-erica-type), 'Erica Type', 'Erika Type', var(--app-font-sans);
+  font-size: var(--os-post-body-size, 1rem);
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: -0.03em;
+  white-space: pre-wrap;
+}
+
+.postcard-flip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  margin: 0;
+  padding-top: 0.55rem;
+  border-top: 1px dashed rgb(42 36 28 / 0.28);
+  font-size: var(--os-stamp-size, 0.75rem);
+  line-height: 1.35;
+}
+
+.postcard-flip-sender {
+  color: inherit;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.postcard-flip-sender:hover,
+.postcard-flip-sender:focus-visible {
+  text-decoration: underline;
+}
+
+.postcard-flip-when {
+  color: rgb(42 36 28 / 0.72);
+}
+
+button.postcard-flip-toggle {
+  position: absolute;
+  z-index: 4;
+  right: 0.55rem;
+  bottom: 0.55rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-scrim-media);
+  color: var(--app-on-media-ink);
+  font: inherit;
+  font-size: var(--os-control-label-compact-size);
+  cursor: pointer;
+}
+
+button.postcard-flip-toggle:focus-visible {
   outline: 2px solid var(--app-on-media-ink);
   outline-offset: 2px;
 }

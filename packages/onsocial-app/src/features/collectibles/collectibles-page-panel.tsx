@@ -41,6 +41,7 @@ import {
   resolveCollectiblesHeldKinds,
 } from '@/lib/collectibles-held-kinds';
 import { sheetZIndexOverCopyList } from '@/features/collectibles/edition-sheet-stack';
+import { transferableSendCopies } from '@/features/scarces/scarce-transfer';
 import { ScarceSellSheet } from '@/features/scarces/scarce-sell-sheet';
 import { ScarceTransferSheet } from '@/features/scarces/scarce-transfer-sheet';
 import { normalizeDropFacetMedium } from '@/features/scarces/drop-facets';
@@ -208,11 +209,7 @@ export function CollectiblesPagePanel({
   shell?: 'portfolio' | 'os';
 } = {}) {
   const resolvedShell = embedded ? 'portfolio' : shell;
-  const {
-    accountId: viewerAccountId,
-    isConnected,
-    connect,
-  } = useAppWallet();
+  const { accountId: viewerAccountId, isConnected, connect } = useAppWallet();
   const placeDepth = usePlaceDepth();
   const columnSession = feedColumnSession(placeDepth);
   const router = useRouter();
@@ -293,6 +290,13 @@ export function CollectiblesPagePanel({
   const [editionListOpen, setEditionListOpen] = useState(false);
   const [transferItem, setTransferItem] = useState<OwnedScarceItem | null>(
     null
+  );
+  const transferCopies = useMemo(
+    () =>
+      transferItem
+        ? transferableSendCopies(transferItem, holdings.owned)
+        : null,
+    [holdings.owned, transferItem]
   );
   const [transferOpen, setTransferOpen] = useState(false);
   const scrollRootRef = useRef<HTMLElement | null>(null);
@@ -1270,6 +1274,7 @@ export function CollectiblesPagePanel({
           <ScarceTransferSheet
             open={transferOpen && transferItem != null}
             item={transferItem}
+            copies={transferCopies}
             ownerAccountId={viewerAccountId}
             zIndex={sheetZIndexOverCopyList(editionListOpen)}
             onOpenChange={(open) => {
