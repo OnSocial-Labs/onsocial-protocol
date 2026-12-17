@@ -7,11 +7,12 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { ProfileKind } from '@onsocial/sdk';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   GlassSheet,
   OsSurfaceRow,
   osHugSheetBodyClassName,
+  replaceSheet,
   useScrollLock,
 } from '@onsocial/ui';
 import { AccountWalletZone } from '@/components/wallet/account-card-parts';
@@ -19,11 +20,18 @@ import { AppAccountMenuSheet } from '@/components/wallet/app-account-menu-sheet'
 import { AccountDrawerChrome } from '@/components/wallet/account-drawer-chrome';
 import { AppAccessSheet } from '@/components/wallet/app-access-sheet';
 import { AppProfileEditorSheet } from '@/components/wallet/app-profile-editor-sheet';
+import type { ProfileEditorSaveResult } from '@/hooks/use-app-profile-editor';
 import { AppSocialSwapSheet } from '@/components/wallet/app-social-swap-sheet';
 import { AppStorageSheet } from '@/components/wallet/app-storage-sheet';
 import { MuteBlockListsSheet } from '@/components/wallet/mute-block-lists-sheet';
 import { AppTokensSheet } from '@/features/tokens/app-tokens-sheet';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { usePortfolioDockRevealAfterSheetClosed } from '@/hooks/use-portfolio-dock-reveal-after-sheet';
+import { appAccessAttentionNeeded } from '@/lib/app-access-copy';
+import {
+  getAppSocialSessionLifecycle,
+  type AppSocialSessionLifecycle,
+} from '@/lib/app-social-session';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { usePlatformStorageSummary } from '@/hooks/use-platform-storage-summary';
 import { usePortfolioCustomize } from '@/contexts/portfolio-customize-context';
@@ -37,6 +45,8 @@ import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import { ACCOUNT_SHEET_PEEK_RATIO } from '@/lib/account-sheet-config';
 import { accountSheetPageMoodPanel } from '@/lib/account-sheet-page-mood';
 import { accountIdsEqual } from '@/lib/account-match';
+import { accountIdFromPath } from '@/lib/overlay-routes';
+import { usePortfolioProfileSaveCommit } from '@/contexts/portfolio-profile-save-commit-context';
 import {
   accountDrawerPrimaryLabel,
   customDisplayName,
@@ -49,6 +59,8 @@ interface AppAccountSheetProps {
   pageAccountId?: string;
   /** Increments when the portfolio face opens Edit profile directly. */
   editorRequest?: number;
+  /** Increments when a surface opens App access directly. */
+  accessRequest?: number;
 }
 
 interface IdentityOverride {
@@ -65,6 +77,7 @@ export function AppAccountSheet({
   onClose,
   pageAccountId,
   editorRequest = 0,
+  accessRequest = 0,
 }: AppAccountSheetProps) {
   const {
     accountId,
@@ -76,7 +89,10 @@ export function AppAccountSheet({
   } = useAppWallet();
   const customize = usePortfolioCustomize();
   const profileSeed = usePortfolioProfileSeed(accountId ?? '');
+  const pathname = usePathname();
+  const router = useRouter();
   const patchProfileSeed = usePortfolioProfileSeedPatch();
+  const { commit: commitPortfolioProfileSave } = usePortfolioProfileSaveCommit();
   const viewerShell = useViewerProfileShellContext();
   const { safeMode, toggleSafeMode } = useViewerSafeMode();
   const [closing, setClosing] = useState(false);
@@ -86,13 +102,14 @@ export function AppAccountSheet({
   const [tokensOpen, setTokensOpen] = useState(false);
   const [muteBlockOpen, setMuteBlockOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
+  const [accessLifecycle, setAccessLifecycle] =
+    useState<AppSocialSessionLifecycle | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [storageRefreshKey, setStorageRefreshKey] = useState(0);
   const [editorSession, setEditorSession] = useState(0);
   const [identityOverrides, setIdentityOverrides] = useState<
     Record<string, IdentityOverride>
   >({});
-  const pendingCustomizeRef = useRef(false);
   const autoResumeAttemptedRef = useRef<string | null>(null);
   const editorOpenRef = useRef(false);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -130,10 +147,34 @@ export function AppAccountSheet({
   useEffect(() => {
     if (!accountId) autoResumeAttemptedRef.current = null;
   }, [accountId]);
+
+  useEffect(() => {
+    if (!sheetOpen || !accountId) {
+      setAccessLifecycle(null);
+      return;
+    }
+    let cancelled = false;
+    void getAppSocialSessionLifecycle(accountId).then(
+      (lifecycle) => {
+        if (!cancelled) setAccessLifecycle(lifecycle);
+      },
+      () => {
+        if (!cancelled) setAccessLifecycle(null);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, sheetOpen]);
+
+  const accessNeeded = appAccessAttentionNeeded(
+    hasSocialSession,
+    accessLifecycle
+  );
   /*
-   * Edit profile pushes over the wallet and the Account menu. Both stay
-   * mounted, so closing the editor returns to Account instead of presenting
-   * the wallet again.
+   * Edit profile is a page sheet over the open wallet. The Account menu stays
+   * mounted (and open when the user came from Account or face Edit profile)
+   * so Back / discard lands on Account, not a bare wallet sheet.
    */
   const editorSheetOpen = editorOpen;
   const storageSheetOpen = storageOpen && open;
@@ -160,14 +201,16 @@ export function AppAccountSheet({
 
   useScrollLock(open || closing);
 
+  const revealDockAfterSheet = usePortfolioDockRevealAfterSheetClosed();
+
   const requestClose = useCallback(() => {
     setClosing(true);
   }, []);
 
   const handleSheetClosed = useCallback(() => {
     setClosing(false);
-    // The editor hides this sheet. Keep Account open so closing the editor
-    // returns to the menu instead of dismissing it.
+    // Editor exit keeps the wallet mounted; do not dismiss until the editor
+    // has closed.
     if (editorOpenRef.current) {
       return;
     }
@@ -178,12 +221,8 @@ export function AppAccountSheet({
     setAccessOpen(false);
     setAccountMenuOpen(false);
     onClose();
-
-    if (pendingCustomizeRef.current) {
-      pendingCustomizeRef.current = false;
-      customize?.openCustomize();
-    }
-  }, [customize, onClose]);
+    revealDockAfterSheet();
+  }, [onClose, revealDockAfterSheet]);
 
   const handleDisconnect = useCallback(async () => {
     await disconnect();
@@ -201,16 +240,26 @@ export function AppAccountSheet({
   }, [requestClose, switchWallet]);
 
   const handleCustomize = useCallback(() => {
-    pendingCustomizeRef.current = true;
-    requestClose();
-  }, [requestClose]);
+    replaceSheet();
+    setAccountMenuOpen(false);
+    customize?.openCustomize();
+  }, [customize]);
 
   const [appliedEditorRequest, setAppliedEditorRequest] = useState(0);
   if (editorRequest !== appliedEditorRequest) {
     setAppliedEditorRequest(editorRequest);
     if (editorRequest > 0) {
       setEditorSession((current) => current + 1);
+      setAccountMenuOpen(true);
       setEditorOpen(true);
+    }
+  }
+
+  const [appliedAccessRequest, setAppliedAccessRequest] = useState(0);
+  if (accessRequest !== appliedAccessRequest) {
+    setAppliedAccessRequest(accessRequest);
+    if (accessRequest > 0) {
+      setAccessOpen(true);
     }
   }
 
@@ -260,15 +309,12 @@ export function AppAccountSheet({
   }, []);
 
   const handleProfileSaved = useCallback(
-    (result: {
-      name: string;
-      avatarUrl: string | null;
-      kind?: ProfileKind | null;
-    }) => {
+    (result: ProfileEditorSaveResult) => {
       if (!accountId) {
         return;
       }
 
+      commitPortfolioProfileSave(accountId, result);
       setIdentityOverrides((current) => ({
         ...current,
         [accountId]: {
@@ -286,8 +332,24 @@ export function AppAccountSheet({
         kind: result.kind,
       });
       setStorageRefreshKey((current) => current + 1);
+      const routePageAccountId = accountIdFromPath(pathname);
+      const ownerPortfolioPage =
+        (pageAccountId && accountIdsEqual(accountId, pageAccountId)) ||
+        (routePageAccountId &&
+          accountIdsEqual(accountId, routePageAccountId));
+      if (ownerPortfolioPage) {
+        router.refresh();
+      }
     },
-    [accountId, patchProfileSeed, viewerShell]
+    [
+      accountId,
+      commitPortfolioProfileSave,
+      pageAccountId,
+      pathname,
+      patchProfileSeed,
+      router,
+      viewerShell,
+    ]
   );
 
   if (!accountId) {
@@ -380,7 +442,7 @@ export function AppAccountSheet({
         onOpenTokens={handleOpenTokens}
         safeMode={safeMode}
         onToggleSafeMode={toggleSafeMode}
-        accessNeeded={!hasSocialSession}
+        accessNeeded={accessNeeded}
         onOpenAccess={() => setAccessOpen(true)}
         onSwitchWallet={() => void handleSwitchWallet()}
         onDisconnect={handleDisconnect}
@@ -433,6 +495,7 @@ export function AppAccountSheet({
         accountId={accountId}
         pageMoodId={pageMoodId}
         panelStyle={accountPanelStyle}
+        onAccessStatusChange={setAccessLifecycle}
         onClose={() => setAccessOpen(false)}
       />
     </>

@@ -10,6 +10,8 @@ export interface PostAuthorProfile {
   displayName: string;
   avatarUrl: string | null;
   kind?: ProfileKind | null;
+  bio?: string | null;
+  industry?: string | null;
 }
 
 /**
@@ -89,12 +91,24 @@ function toPostAuthorProfile(
   accountId: string,
   name?: string | null,
   avatar?: string | null,
-  kind?: ProfileKind | null
+  kind?: ProfileKind | null,
+  bio?: string | null,
+  industry?: string | null
 ): PostAuthorProfile | null {
   const displayName = name?.trim() ?? '';
   const avatarUrl = resolveProfileMediaUrl(avatar);
-  if (!displayName && !avatarUrl && !kind) return null;
-  return { accountId, displayName, avatarUrl, kind: kind ?? null };
+  const bioText = bio?.trim() ?? '';
+  const industryText = industry?.trim() ?? '';
+  if (!displayName && !avatarUrl && !kind && !bioText && !industryText)
+    return null;
+  return {
+    accountId,
+    displayName,
+    avatarUrl,
+    kind: kind ?? null,
+    bio: bioText || null,
+    industry: industryText || null,
+  };
 }
 
 function readCachedProfiles(
@@ -144,6 +158,12 @@ function mergeProfileRecords(
       displayName: profile.displayName || previous?.displayName || '',
       avatarUrl: profile.avatarUrl || previous?.avatarUrl || null,
       kind: profile.kind ?? previous?.kind ?? null,
+      bio: profile.bio?.trim()
+        ? profile.bio.trim()
+        : previous?.bio ?? null,
+      industry: profile.industry?.trim()
+        ? profile.industry.trim()
+        : previous?.industry ?? null,
     };
   }
   return out;
@@ -155,7 +175,16 @@ export function seedPostAuthorProfile(
 ): void {
   const displayName = profile.displayName.trim();
   const avatarUrl = profile.avatarUrl ?? null;
-  if (!displayName && !avatarUrl && !profile.kind) return;
+  const bioText = profile.bio?.trim() ?? '';
+  const industryText = profile.industry?.trim() ?? '';
+  if (
+    !displayName &&
+    !avatarUrl &&
+    !profile.kind &&
+    !bioText &&
+    !industryText
+  )
+    return;
   const existing = profileCache.get(profile.accountId);
   // Never downgrade — Hot re-sort / reconcile can reseed name-only rows
   // and would wipe avatars that already loaded.
@@ -164,6 +193,8 @@ export function seedPostAuthorProfile(
     displayName: displayName || existing?.displayName || '',
     avatarUrl: avatarUrl || existing?.avatarUrl || null,
     kind: profile.kind ?? existing?.kind ?? null,
+    bio: bioText || existing?.bio || null,
+    industry: industryText || existing?.industry || null,
   };
   // Keep the cached object when nothing changed so dependent props keep
   // their identity and subscribers are not woken for a no-op reseed.
@@ -171,7 +202,9 @@ export function seedPostAuthorProfile(
     existing &&
     existing.displayName === merged.displayName &&
     existing.avatarUrl === merged.avatarUrl &&
-    existing.kind === merged.kind
+    existing.kind === merged.kind &&
+    existing.bio === merged.bio &&
+    existing.industry === merged.industry
   ) {
     // Touch LRU without bumping version — hot authors stay ahead of one-offs.
     setProfileCacheEntry(profile.accountId, existing);
@@ -186,6 +219,18 @@ export function peekPostAuthorKind(
   accountId: string
 ): ProfileKind | null | undefined {
   return touchProfileCacheEntry(accountId)?.kind;
+}
+
+export function peekPostAuthorBio(
+  accountId: string
+): string | null | undefined {
+  return touchProfileCacheEntry(accountId)?.bio ?? undefined;
+}
+
+export function peekPostAuthorIndustry(
+  accountId: string
+): string | null | undefined {
+  return touchProfileCacheEntry(accountId)?.industry ?? undefined;
 }
 
 export function seedPostAuthorProfiles(
@@ -282,7 +327,14 @@ async function fetchPostAuthorProfilesBatch(
     for (const accountId of missing) {
       const row = byId.get(accountId);
       const profile = row
-        ? toPostAuthorProfile(accountId, row.name, row.avatar, row.kind)
+        ? toPostAuthorProfile(
+            accountId,
+            row.name,
+            row.avatar,
+            row.kind,
+            row.bio,
+            row.industry
+          )
         : null;
       if (profile) {
         seedPostAuthorProfile(profile);

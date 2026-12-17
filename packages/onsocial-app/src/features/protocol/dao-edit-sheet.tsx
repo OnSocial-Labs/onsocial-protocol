@@ -354,9 +354,13 @@ export function DaoEditSheet({
   });
 
   const requestClose = useCallback(() => {
+    if (aboutOpen) {
+      setAboutOpen(false);
+      return;
+    }
     if (!requestCloseOrConfirm()) return;
     onClose();
-  }, [onClose, requestCloseOrConfirm]);
+  }, [aboutOpen, onClose, requestCloseOrConfirm]);
 
   const onAvatarChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null;
@@ -644,7 +648,7 @@ export function DaoEditSheet({
         photos.length > 0
           ? `${photos.length} photo${photos.length === 1 ? '' : 's'}`
           : null,
-        about.trim() ? 'More bio' : null,
+        about.trim() ? 'More for About' : null,
       ]
         .filter(Boolean)
         .join(' · ') || 'Lead, photos, more'

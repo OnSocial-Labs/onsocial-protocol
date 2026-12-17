@@ -11,6 +11,7 @@ describe('LauncherHomeMineStatus', () => {
       join(dir, 'launcher-home-section.tsx'),
       'utf8'
     );
+    expect(source).toContain('walletSettling');
     expect(source).toContain('OsChromeListAlert');
     expect(source).toContain('error && hasItems');
     expect(source).toContain('{children}');

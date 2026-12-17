@@ -13,7 +13,7 @@ import {
   loadPortfolioFaceOffers,
 } from '@/lib/portfolio-face-facts';
 import { fetchAuthorArticlePresence } from '@/lib/load-portfolio-writing';
-import { PortfolioOwnerProfilePrompt } from '@/components/portfolio/portfolio-owner-profile-prompt';
+import { PortfolioOwnerGettingStarted } from '@/components/portfolio/portfolio-owner-getting-started';
 import { PortfolioEssayLeave } from '@/components/portfolio/portfolio-essay-leave';
 import { PortfolioDaoOrgChrome } from '@/components/portfolio/portfolio-dao-org-chrome';
 import { PortfolioDeferredShelf } from '@/components/portfolio/portfolio-deferred-shelf';
@@ -189,9 +189,11 @@ export async function PortfolioAccountFace({
         )}
 
         {daoEntity.isDao ? null : (
-          <PortfolioOwnerProfilePrompt
+          <PortfolioOwnerGettingStarted
             pageAccountId={accountId}
             activated={Boolean(data.activated)}
+            postCount={postCount}
+            outgoingStandingCount={seedCounts.outgoing}
           />
         )}
 

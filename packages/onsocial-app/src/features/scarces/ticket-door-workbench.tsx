@@ -155,22 +155,24 @@ export function TicketDoorWorkbench({
     <div className="ticket-door">
       {leadText ? <p className="ticket-door-lead">{leadText}</p> : null}
 
-      {/* Video stays mounted for getUserMedia; square only shows when live. */}
-      <div
-        className={
-          cameraActive
-            ? 'ticket-door-camera is-live'
-            : 'ticket-door-camera-host'
-        }
-        aria-hidden={!cameraActive}
-      >
-        <video
-          ref={videoRef}
-          className="ticket-door-video"
-          playsInline
-          muted
-          aria-label={redeemVoice ? 'Redeem camera' : 'Door camera'}
-        />
+      {/* Stage reserves scan height; video stays mounted when the host is clipped. */}
+      <div className="ticket-door-camera-stage">
+        <div
+          className={
+            cameraActive
+              ? 'ticket-door-camera is-live'
+              : 'ticket-door-camera-host'
+          }
+          aria-hidden={!cameraActive}
+        >
+          <video
+            ref={videoRef}
+            className="ticket-door-video"
+            playsInline
+            muted
+            aria-label={redeemVoice ? 'Redeem camera' : 'Door camera'}
+          />
+        </div>
       </div>
 
       {scanHint && !status ? (

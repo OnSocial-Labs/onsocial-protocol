@@ -6,7 +6,11 @@ import {
   PAGE_MOOD_CATALOG,
   type PageMoodId,
 } from '@onsocial/sdk';
-import { GlassSheet, SheetHeader } from '@onsocial/ui';
+import {
+  GlassSheet,
+  SheetHeader,
+  type GlassSheetPresentation,
+} from '@onsocial/ui';
 import {
   MOOD_CONNECT_CTA,
   moodConnectHint,
@@ -40,6 +44,9 @@ export interface MoodSheetProps {
   activeMood: ResolvedMood;
   isDao?: boolean;
   onClose: () => void;
+  onSheetClosed?: () => void;
+  zIndex?: number;
+  presentation?: GlassSheetPresentation;
 }
 
 export function MoodSheet({
@@ -49,6 +56,9 @@ export function MoodSheet({
   activeMood,
   isDao = false,
   onClose,
+  onSheetClosed,
+  zIndex = SHEET_Z.list,
+  presentation = 'enter',
 }: MoodSheetProps) {
   const { setPreviewMood, registerMoodSheetClose, unregisterMoodSheetClose } =
     usePortfolioMoodPreview();
@@ -142,12 +152,14 @@ export function MoodSheet({
     <GlassSheet
       open={open}
       onClose={onClose}
+      onClosed={onSheetClosed}
       tone="mood-thread"
       sizing="hug"
       moodId={activeMood.id}
       panelStyle={moodSheetPanelStyle(activeMood.cssVars) as CSSProperties}
       initialDetent="full"
-      zIndex={SHEET_Z.list}
+      presentation={presentation}
+      zIndex={zIndex}
       ariaLabelledBy="mood-sheet-title"
       backdropLabel="Close moods"
       panelClassName="mood-sheet-panel os-sheet-cap-standard"

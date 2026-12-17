@@ -15,6 +15,7 @@ import {
   writeDockReplySpokenName,
   swallowFollowingPointerClick,
   writeDockShouldClearReplyOnDismiss,
+  writeDockShouldClearReplyOnFeedScroll,
   writeDockShouldSendOnEnter,
   writeDockFooterOpen,
   writeDockShowCompactBarTools,
@@ -125,6 +126,15 @@ describe('os write dock helpers', () => {
         fileCount: 0,
         focusInsideDock: true,
       })
+    ).toBe(false);
+  });
+
+  it('clears an empty reply on feed scroll even when the field stays focused', () => {
+    expect(
+      writeDockShouldClearReplyOnFeedScroll({ text: '', fileCount: 0 })
+    ).toBe(true);
+    expect(
+      writeDockShouldClearReplyOnFeedScroll({ text: 'draft', fileCount: 0 })
     ).toBe(false);
   });
 

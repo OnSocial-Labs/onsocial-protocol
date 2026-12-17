@@ -1,6 +1,9 @@
 import type { ScarcesEventRow } from '@onsocial/sdk';
 import { indexerTimestampMs, SCARCES_EVENT_TYPES } from '@onsocial/sdk';
-import { formatMarketRelativeTime } from '@/features/market/market-listings';
+import {
+  formatMarketRelativePhrase,
+  formatMarketRelativeTime,
+} from '@/features/market/market-listings';
 import {
   ticketPassSeatLabel,
   type PassStaffVoice,
@@ -36,6 +39,24 @@ function timestampMs(timestamp: number | string): number {
   return indexerTimestampMs(timestamp);
 }
 
+const DOOR_LOG_RELATIVE_STAMP = /^(now|\d+[mhd])$/;
+
+/**
+ * Subline under the absolute clock — `5m ago`. Empty when the market stamp
+ * falls back to a calendar date so the row is not dated twice.
+ */
+export function doorLogRelativeAgeLine(
+  timestamp: number | string,
+  nowMs: number = Date.now()
+): string {
+  const ms = timestampMs(timestamp);
+  if (!ms) return '';
+  const stamp = formatMarketRelativeTime(ms, nowMs);
+  if (!stamp || !DOOR_LOG_RELATIVE_STAMP.test(stamp)) return '';
+  if (stamp === 'now') return 'now';
+  return formatMarketRelativePhrase(ms, nowMs);
+}
+
 /** Absolute door-log clock for disputes / overnight ops — `Aug 15 · 2:34 PM`. */
 export function formatDoorLogAbsoluteTime(
   timestamp: number,
@@ -67,7 +88,8 @@ export function doorLogEntryIso(timestamp: number): string | undefined {
 /** Map indexer redeem rows → Door log entries (newest first preserved). */
 export function mapDoorLogEntries(
   rows: ScarcesEventRow[],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  voice: PassStaffVoice = 'admit'
 ): DoorLogEntry[] {
   const out: DoorLogEntry[] = [];
   for (let i = 0; i < rows.length; i++) {
@@ -81,11 +103,11 @@ export function mapDoorLogEntries(
     out.push({
       key: `${tokenId}:${row.blockTimestamp}:${staffId}:${i}`,
       tokenId,
-      seatLabel: ticketPassSeatLabel(tokenId),
+      seatLabel: ticketPassSeatLabel(tokenId, voice),
       guestId,
       staffId,
       blockTimestamp,
-      timeLabel: formatMarketRelativeTime(blockTimestamp, nowMs) ?? '',
+      timeLabel: doorLogRelativeAgeLine(blockTimestamp, nowMs),
       timeAbsolute: formatDoorLogAbsoluteTime(blockTimestamp, nowMs),
       redeemCount: asOptionalInt(row.redeemCount),
       maxRedeems: asOptionalInt(row.maxRedeems),
@@ -156,7 +178,7 @@ export function filterDoorLogEntries(
 /** Newest redeem / check-in events for a drop. */
 export async function fetchCollectionDoorLog(
   collectionId: string,
-  opts?: { limit?: number }
+  opts?: { limit?: number; voice?: PassStaffVoice }
 ): Promise<DoorLogEntry[]> {
   const id = collectionId.trim();
   if (!id) return [];
@@ -167,5 +189,5 @@ export async function fetchCollectionDoorLog(
     collectionId: id,
     limit: opts?.limit ?? 80,
   });
-  return mapDoorLogEntries(rows);
+  return mapDoorLogEntries(rows, Date.now(), opts?.voice ?? 'admit');
 }

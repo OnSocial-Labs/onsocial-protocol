@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CopyIcon,
   DotsVerticalIcon,
@@ -48,6 +48,7 @@ import { useViewerBlock } from '@/hooks/use-viewer-block';
 import { useViewerEndorsement } from '@/hooks/use-viewer-endorsement';
 import { useViewerMute } from '@/hooks/use-viewer-mute';
 import { useViewerRelationship } from '@/hooks/use-viewer-relationship';
+import { useStepBackArm } from '@/hooks/use-step-back-arm';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
 
 /** Identity + cancel-scarce wiring every menu on the card shares. */
@@ -146,6 +147,11 @@ export const PostCardMenu = memo(function PostCardMenu({
   const showCancelScarce =
     isConnected && isSelf && canCancelScarce && onCancelScarce;
   const pending = isStandingPendingForTarget(accountId);
+  const { armedStepBack, armStepBack, clearStepBackArm } =
+    useStepBackArm(viewerStanding);
+  useEffect(() => {
+    if (!isOpen) clearStepBackArm();
+  }, [clearStepBackArm, isOpen]);
   const endorsePending = isEndorsePendingForTarget(accountId);
   const profileHref = portfolioPath(accountId);
 
@@ -190,6 +196,35 @@ export const PostCardMenu = memo(function PostCardMenu({
       close();
       return;
     }
+    if (!viewerStanding) {
+      clearStepBackArm();
+      try {
+        await updateStanding(
+          {
+            accountId,
+            name: authorProfile?.displayName?.trim() || null,
+            bio: null,
+            avatarUrl: authorProfile?.avatarUrl ?? null,
+          },
+          true
+        );
+      } catch (error) {
+        if (isWalletUserCancellation(error)) return;
+        setTxResult({
+          type: 'error',
+          msg:
+            error instanceof Error ? error.message : 'Could not update standing.',
+        });
+      } finally {
+        close();
+      }
+      return;
+    }
+    if (!armedStepBack) {
+      armStepBack();
+      return;
+    }
+    clearStepBackArm();
     try {
       await updateStanding(
         {
@@ -198,7 +233,7 @@ export const PostCardMenu = memo(function PostCardMenu({
           bio: null,
           avatarUrl: authorProfile?.avatarUrl ?? null,
         },
-        !viewerStanding
+        false
       );
     } catch (error) {
       if (isWalletUserCancellation(error)) return;
@@ -277,7 +312,9 @@ export const PostCardMenu = memo(function PostCardMenu({
         ? 'Stepping back…'
         : 'Standing…'
       : viewerStanding
-        ? 'Step back'
+        ? armedStepBack
+          ? 'Step back'
+          : 'Standing'
         : 'Stand with';
 
   const endorseLabel = isLoading

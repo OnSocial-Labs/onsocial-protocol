@@ -43,6 +43,7 @@ export type E2eDropCollectionId =
   | 'chapter-one'
   | 'quiet-print'
   | 'gate-pass'
+  | 'counter-coupon'
   | 'postcard-note';
 
 export type E2eGraphCookieValue = {
@@ -1101,9 +1102,11 @@ export function e2eDropCollectionRow(
         ? 'writing'
         : collectionId === 'gate-pass'
           ? 'ticket'
-          : collectionId === 'postcard-note'
-            ? 'postcard'
-            : 'art';
+          : collectionId === 'counter-coupon'
+            ? 'coupon'
+            : collectionId === 'postcard-note'
+              ? 'postcard'
+              : 'art';
   const title =
     collectionId === 'night-drive'
       ? 'Night Drive'
@@ -1111,18 +1114,24 @@ export function e2eDropCollectionRow(
         ? 'Chapter One'
         : collectionId === 'gate-pass'
           ? 'Gate Pass'
-          : collectionId === 'postcard-note'
-            ? 'Postcard Note'
-            : 'Quiet Print';
+          : collectionId === 'counter-coupon'
+            ? 'Counter Coupon'
+            : collectionId === 'postcard-note'
+              ? 'Postcard Note'
+              : 'Quiet Print';
+  const passDrop = kind === 'ticket' || kind === 'coupon';
   return collectionRow({
     collectionId,
     title,
     kind,
-    extra: dropExtra(kind),
+    extra:
+      kind === 'coupon'
+        ? { kind: 'coupon' }
+        : dropExtra(kind as 'audio' | 'writing' | 'art' | 'ticket' | 'postcard'),
     remaining: ended ? 0 : 8,
     endTime: ended ? FIXTURE_ENDED_AT : null,
-    maxRedeems: kind === 'ticket' ? 1 : null,
-    ...(kind === 'ticket' || kind === 'postcard'
+    maxRedeems: passDrop ? 1 : null,
+    ...(passDrop || kind === 'postcard'
       ? { coverMedia: DROPS_COVER_MEDIA }
       : {}),
   });
@@ -1138,6 +1147,7 @@ export function e2eDropCurrentRows(
     collectionId !== 'chapter-one' &&
     collectionId !== 'quiet-print' &&
     collectionId !== 'gate-pass' &&
+    collectionId !== 'counter-coupon' &&
     collectionId !== 'postcard-note'
   ) {
     return [];

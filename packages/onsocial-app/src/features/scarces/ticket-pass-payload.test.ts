@@ -243,7 +243,7 @@ describe('ticket-pass-payload', () => {
         liveError: null,
         viewerIsOwner: true,
       })
-    ).toBe('Preparing…');
+    ).toBe('Preparing pass code…');
     expect(
       showPassQrHint({
         livePayload: null,
@@ -253,6 +253,23 @@ describe('ticket-pass-payload', () => {
         connectLiveHint: 'Connect once to save this pass.',
       })
     ).toBe('Connect once to save this pass.');
+    expect(
+      showPassQrPlate({
+        livePayload: null,
+        liveReady: true,
+        liveError: null,
+        viewerIsOwner: true,
+      })
+    ).toBe(true);
+    expect(
+      showPassQrPlate({
+        livePayload: null,
+        liveReady: true,
+        liveError: 'Connect once to save this pass.',
+        viewerIsOwner: true,
+        connectLiveHint: 'Connect once to save this pass.',
+      })
+    ).toBe(false);
     expect(
       showPassQrPlate({
         livePayload: null,
@@ -271,5 +288,23 @@ describe('ticket-pass-payload', () => {
         presentationPending: true,
       })
     ).toBe('Saving door code…');
+    expect(
+      showPassQrHint({
+        livePayload: null,
+        liveReady: false,
+        liveError: null,
+        viewerIsOwner: true,
+        doorChecking: true,
+      })
+    ).toBe('Checking door code…');
+    expect(
+      showPassQrPlate({
+        livePayload: null,
+        liveReady: false,
+        liveError: null,
+        viewerIsOwner: true,
+        doorChecking: true,
+      })
+    ).toBe(true);
   });
 });

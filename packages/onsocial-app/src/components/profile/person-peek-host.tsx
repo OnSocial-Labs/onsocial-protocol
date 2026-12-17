@@ -15,6 +15,12 @@ import {
   PersonPeekSheet,
   type PersonPeekTarget,
 } from '@/components/profile/person-peek-sheet';
+import {
+  peekPostAuthorBio,
+  peekPostAuthorIndustry,
+  peekPostAuthorKind,
+  prefetchPostAuthorProfiles,
+} from '@/hooks/use-post-author-profiles';
 import { useLongPress } from '@/hooks/use-long-press';
 
 export type PersonPeekOpenOptions = {
@@ -73,7 +79,10 @@ export function usePersonPeekPress(
     onClick: onTap,
     onLongPress: () => {
       const next = targetRef.current;
-      if (!next?.accountId?.trim()) return;
+      if (!next) return;
+      const accountId = next.accountId?.trim();
+      if (!accountId) return;
+      void prefetchPostAuthorProfiles([accountId]);
       openPersonPeek(next, optionsRef.current);
     },
   });
@@ -95,7 +104,14 @@ export function PersonPeekHost({ children }: { children: ReactNode }) {
       const accountId = next.accountId?.trim();
       if (!accountId) return;
       setSession({
-        target: { ...next, accountId },
+        target: {
+          ...next,
+          accountId,
+          kind: next.kind ?? peekPostAuthorKind(accountId) ?? null,
+          bio: next.bio ?? peekPostAuthorBio(accountId) ?? null,
+          industry:
+            next.industry ?? peekPostAuthorIndustry(accountId) ?? null,
+        },
         path: pathname,
         onOpenNetwork: options?.onOpenNetwork,
       });

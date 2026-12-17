@@ -255,11 +255,13 @@ export function PortfolioMoodPreviewBar({
   }
 
   function handleCancel() {
-    const reopenCustomize = savingInk;
     setProposeConfirmOpen(false);
     discardMoodPreview();
+    // Owners: return to Customize hub (matches layout / ink cancel). Council: Moods.
+    const returnToCustomize =
+      savingInk || (!proposeOnly && Boolean(openCustomize));
     window.setTimeout(() => {
-      if (reopenCustomize) {
+      if (returnToCustomize) {
         openCustomize?.();
         return;
       }

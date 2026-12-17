@@ -29,6 +29,7 @@ import { useWebPush } from '@/components/providers/web-push-provider';
 import { useAppRewardsOptional } from '@/contexts/app-rewards-context';
 import { useAppSocialBalance } from '@/contexts/app-social-balance-context';
 import type { PlatformStorageSummary } from '@/lib/platform-storage-display';
+import { APP_ACCESS_COPY, appAccessMenuHint } from '@/lib/app-access-copy';
 import { storageManageIsHighlighted } from '@/lib/user-storage-display';
 
 /** Activity meter under the balance — Collect lives in the hero actions. */
@@ -167,6 +168,7 @@ export function AccountWalletZone({
 
   const [helpOpen, setHelpOpen] = useState(false);
 
+  const remainingToClaimYocto = rewards?.remainingToClaimYocto ?? 0n;
   const showEmptyHint =
     !rewardsLoading &&
     !balanceLoading &&
@@ -174,12 +176,23 @@ export function AccountWalletZone({
     claimableYocto === 0n &&
     balanceYocto === 0n &&
     !balanceError;
+  const partialClaimHint =
+    !rewardsLoading &&
+    !balanceError &&
+    claimableYocto > 0n &&
+    !canClaim
+      ? remainingToClaimYocto > 0n
+        ? `${formatSocialCompact(remainingToClaimYocto)} more to collect`
+        : `${formatClaimRatioLabel(claimableYocto)} toward Collect`
+      : null;
 
   const hintLine = balanceError
     ? balanceError
-    : showEmptyHint
-      ? APP_SOCIAL_EMPTY_HINT
-      : null;
+    : partialClaimHint
+      ? partialClaimHint
+      : showEmptyHint
+        ? APP_SOCIAL_EMPTY_HINT
+        : null;
 
   return (
     <section
@@ -356,11 +369,7 @@ export function AccountShortcutDock({
       />
       <AccountMenuRow
         label="App access"
-        hint={
-          accessNeeded
-            ? 'Allow this device to act without signing every time'
-            : 'Session key so this app can act for you'
-        }
+        hint={appAccessMenuHint(accessNeeded)}
         tone={accessNeeded ? 'attention' : undefined}
         onClick={onOpenAccess}
       />
@@ -380,7 +389,7 @@ export function AccountShortcutDock({
             align="start"
             title="Log out?"
             titleId={titleId}
-            body="You’ll need to connect again to collect, post, or edit your page."
+            body={APP_ACCESS_COPY.logoutDisconnectBody}
             footer={
               <OsSheetActions layout="row" tone="frosted-primary" borderless>
                 <OsSheetAction

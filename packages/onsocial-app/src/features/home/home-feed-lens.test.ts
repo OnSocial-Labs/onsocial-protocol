@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   HOME_FEED_CIRCLE_LENS_ENABLED,
+  homeFeedLensEmptyAction,
   homeFeedLensEmptyCopy,
+  homeFeedLensEmptySecondary,
   homeFeedLensLabel,
   homeFeedLensSubtitle,
   homeFeedVisibleLenses,
@@ -23,6 +25,8 @@ describe('home-feed-lens', () => {
     expect(homeFeedLensEmptyCopy('pulse')).toMatch(/pulse/i);
     expect(homeFeedLensEmptyCopy('circle')).toMatch(/circle/i);
     expect(homeFeedLensEmptyCopy('saved')).toMatch(/bookmark/i);
+    expect(homeFeedLensEmptySecondary('pulse')).toBeTruthy();
+    expect(homeFeedLensEmptyAction('pulse')?.href).toBe('/discover');
   });
 
   it('hides circle from visible chips by default', () => {

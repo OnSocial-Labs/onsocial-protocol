@@ -5,6 +5,8 @@ import { ProtocolMotionArrow, PulsingDots } from '@onsocial/ui';
 interface StandingToggleProps {
   active: boolean;
   pending?: boolean;
+  /** Touch step-back — pin the Step back face until confirm or timeout. */
+  armedStepBack?: boolean;
 }
 
 function StandingToggleSizingGhost() {
@@ -16,7 +18,11 @@ function StandingToggleSizingGhost() {
   );
 }
 
-export function StandingToggle({ active, pending = false }: StandingToggleProps) {
+export function StandingToggle({
+  active,
+  pending = false,
+  armedStepBack = false,
+}: StandingToggleProps) {
   if (pending) {
     return (
       <span className="standing-toggle">
@@ -45,6 +51,14 @@ export function StandingToggle({ active, pending = false }: StandingToggleProps)
         <span className="standing-toggle-state">
           <ProtocolMotionArrow className="standing-toggle-arrow" />
           Stand
+        </span>
+      ) : armedStepBack ? (
+        <span className="standing-toggle-state standing-toggle-state--armed">
+          <ProtocolMotionArrow
+            direction="left"
+            className="standing-toggle-arrow standing-toggle-arrow--step-back"
+          />
+          Step back
         </span>
       ) : (
         <>

@@ -1,6 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import {
   OsHugSheet,
   OsSheetAction,
@@ -13,6 +19,7 @@ import {
   useAppWallet,
   WalletConnectedReviewError,
 } from '@/contexts/app-wallet-context';
+import { APP_ACCESS_COPY } from '@/lib/app-access-copy';
 import {
   clearAppSocialSession,
   getAppSocialSessionLifecycle,
@@ -24,7 +31,10 @@ import {
 } from '@/lib/app-social-session';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
-import { isWalletUserCancellation } from '@/lib/wallet-errors';
+import {
+  isWalletUserCancellation,
+  walletMismatchInfoMessage,
+} from '@/lib/wallet-errors';
 
 interface AppAccessSheetProps {
   open: boolean;
@@ -32,6 +42,8 @@ interface AppAccessSheetProps {
   onClose: () => void;
   pageMoodId?: string | null;
   panelStyle?: CSSProperties;
+  /** Keeps account menu attention in sync with on-chain session metadata. */
+  onAccessStatusChange?: (lifecycle: AppSocialSessionLifecycle) => void;
 }
 
 function shortenSessionKey(publicKey: string): string {
@@ -50,9 +62,11 @@ export function AppAccessSheet({
   onClose,
   pageMoodId = null,
   panelStyle,
+  onAccessStatusChange,
 }: AppAccessSheetProps) {
   const {
     isBootstrappingSession,
+    hasSocialSession,
     resumeSocialSession,
     clearSocialSessionLocal,
     getSigningWallet,
@@ -60,39 +74,71 @@ export function AppAccessSheet({
   } = useAppWallet();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const [closing, setClosing] = useState(false);
-  const [lifecycle, setLifecycle] =
-    useState<AppSocialSessionLifecycle>('missing');
+  const [lifecycle, setLifecycle] = useState<AppSocialSessionLifecycle>(() =>
+    hasSocialSession ? 'active' : 'missing'
+  );
   const [publicKey, setPublicKey] = useState<string | null>(null);
-  const [loadingStatus, setLoadingStatus] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const refreshSeqRef = useRef(0);
+  const accountIdRef = useRef(accountId);
+  const sheetOpenRef = useRef(false);
 
   const sheetOpen = open && !closing;
+  sheetOpenRef.current = sheetOpen;
+  accountIdRef.current = accountId;
+
   useScrollLock(open || closing);
 
-  const refreshStatus = useCallback(async () => {
-    setLoadingStatus(true);
-    try {
-      const nextLifecycle = await getAppSocialSessionLifecycle(accountId);
+  const applyLifecycle = useCallback(
+    (nextLifecycle: AppSocialSessionLifecycle, nextPublicKey: string | null) => {
       setLifecycle(nextLifecycle);
+      setPublicKey(nextPublicKey);
+      onAccessStatusChange?.(nextLifecycle);
+    },
+    [onAccessStatusChange]
+  );
+
+  const refreshStatus = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
+    const forAccount = accountId;
+    const shouldPaint = () =>
+      seq === refreshSeqRef.current && forAccount === accountIdRef.current;
+
+    setRefreshing(true);
+    try {
+      const nextLifecycle = await getAppSocialSessionLifecycle(forAccount);
+      if (!shouldPaint()) return nextLifecycle;
+
+      let nextPublicKey: string | null = null;
       if (nextLifecycle === 'active' || nextLifecycle === 'expired') {
-        setPublicKey(await getAppSocialSessionPublicKey(accountId));
-      } else {
-        setPublicKey(null);
+        nextPublicKey = await getAppSocialSessionPublicKey(forAccount);
+        if (!shouldPaint()) return nextLifecycle;
       }
+
+      applyLifecycle(nextLifecycle, nextPublicKey);
+      return nextLifecycle;
     } catch {
-      setLifecycle('missing');
-      setPublicKey(null);
+      if (!shouldPaint()) return null;
+      if (sheetOpenRef.current) {
+        setTxResult({
+          type: 'error',
+          msg: txToastError.appAccessStatusCheckFailed,
+        });
+      }
+      return null;
     } finally {
-      setLoadingStatus(false);
+      if (shouldPaint()) {
+        setRefreshing(false);
+      }
     }
-  }, [accountId]);
+  }, [accountId, applyLifecycle, setTxResult]);
 
   useEffect(() => {
     if (!sheetOpen) {
       setConfirmRemove(false);
       setPending(false);
-      setPublicKey(null);
       return;
     }
     void refreshStatus();
@@ -111,6 +157,7 @@ export function AppAccessSheet({
   const handleAllowOrRenew = useCallback(async () => {
     if (pending || isBootstrappingSession) return;
     const renewing = lifecycle === 'expired';
+    const actionLabel = renewing ? 'Renew access' : 'Allow access';
     try {
       setPending(true);
       const ready = renewing
@@ -131,20 +178,32 @@ export function AppAccessSheet({
         return;
       }
 
+      const resumed = await resumeSocialSession({
+        renewIfExpired: false,
+        bootstrapIfMissing: false,
+      });
+      if (!resumed) {
+        setTxResult({
+          type: 'error',
+          msg: txToastError.allowAppAccessFailed,
+        });
+        await refreshStatus();
+        return;
+      }
+
       setTxResult({
         type: 'success',
         msg: renewing
           ? txToastSuccess.appAccessRenewed
           : txToastSuccess.appAccessAllowed,
       });
-      await resumeSocialSession({
-        renewIfExpired: false,
-        bootstrapIfMissing: false,
-      });
       await refreshStatus();
     } catch (error) {
       if (error instanceof WalletConnectedReviewError) {
-        setTxResult({ type: 'info', msg: error.message });
+        setTxResult({
+          type: 'info',
+          ...walletMismatchInfoMessage(error.accountId, actionLabel),
+        });
         return;
       }
       if (isWalletUserCancellation(error)) {
@@ -153,10 +212,7 @@ export function AppAccessSheet({
       }
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error
-            ? error.message
-            : txToastError.allowAppAccessFailed,
+        msg: txToastError.allowAppAccessFailed,
       });
     } finally {
       setPending(false);
@@ -191,22 +247,19 @@ export function AppAccessSheet({
 
       await clearAppSocialSession(signerId);
       clearSocialSessionLocal();
-      setPublicKey(null);
-      setLifecycle('missing');
+      applyLifecycle('missing', null);
       setConfirmRemove(false);
     } catch (error) {
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error
-            ? error.message
-            : txToastError.removeAppAccessFailed,
+        msg: txToastError.removeAppAccessFailed,
       });
     } finally {
       setPending(false);
     }
   }, [
+    applyLifecycle,
     clearSocialSessionLocal,
     getSigningWallet,
     pending,
@@ -216,18 +269,16 @@ export function AppAccessSheet({
 
   const accessActive = lifecycle === 'active';
   const accessExpired = lifecycle === 'expired';
-  const statusLabel = loadingStatus
-    ? 'Checking…'
-    : accessActive
-      ? 'Active'
-      : accessExpired
-        ? 'Expired'
-        : 'Not allowed';
-  const statusHint = accessActive
-    ? 'Lets OnSocial act for you without opening the wallet every time.'
+  const statusLabel = accessActive
+    ? 'Active'
     : accessExpired
-      ? 'Session expired. Renew keeps the same key on this device, or remove access.'
-      : 'Allow access adds the same session key as connect — post, stand, and collect without a wallet prompt each time.';
+      ? 'Expired'
+      : 'Not allowed';
+  const statusHint = accessActive
+    ? APP_ACCESS_COPY.active
+    : accessExpired
+      ? APP_ACCESS_COPY.expired
+      : APP_ACCESS_COPY.missing;
   const pillClass = accessActive
     ? ' is-active'
     : accessExpired
@@ -250,7 +301,10 @@ export function AppAccessSheet({
       {...(panelStyle ? { panelStyle } : {})}
     >
       <div className="app-storage-sheet">
-        <section className="app-storage-readout os-surface-panel">
+        <section
+          className={`app-storage-readout os-surface-panel${refreshing ? ' is-refreshing' : ''}`}
+          aria-busy={refreshing || undefined}
+        >
           <div className="app-storage-readout-head">
             <span className="account-wallet-metric-label">Session key</span>
             <span className={`app-access-status-pill${pillClass}`}>
@@ -258,6 +312,9 @@ export function AppAccessSheet({
             </span>
           </div>
           <p className="app-storage-meta">{statusHint}</p>
+          <p className="app-storage-meta app-storage-meta--secondary">
+            {APP_ACCESS_COPY.walletCaveat}
+          </p>
           {publicKey ? (
             <p className="app-access-status-key" title={publicKey}>
               {shortenSessionKey(publicKey)}
@@ -267,7 +324,7 @@ export function AppAccessSheet({
 
         {(accessActive || accessExpired) && confirmRemove ? (
           <p className="app-storage-hint app-storage-hint--compact">
-            Your wallet will ask to delete this OnSocial session key.
+            {APP_ACCESS_COPY.removeWalletHint}
           </p>
         ) : null}
 
@@ -304,6 +361,7 @@ export function AppAccessSheet({
                     ready={!pending && !isBootstrappingSession}
                     pending={pending || isBootstrappingSession}
                     pendingLabel="Renewing…"
+                    disabled={pending || isBootstrappingSession}
                     onClick={() => void handleAllowOrRenew()}
                   >
                     Renew access
@@ -326,9 +384,10 @@ export function AppAccessSheet({
               ready={!pending && !isBootstrappingSession}
               pending={pending || isBootstrappingSession}
               pendingLabel="Allowing…"
+              disabled={pending || isBootstrappingSession}
               onClick={() => void handleAllowOrRenew()}
             >
-              Allow access
+              {APP_ACCESS_COPY.allowAccessLabel}
             </OsSheetAction>
           )}
         </OsSheetActions>

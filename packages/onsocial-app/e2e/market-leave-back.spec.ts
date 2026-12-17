@@ -259,7 +259,7 @@ for (const viewport of VIEWPORTS) {
       await slide.getByRole('link', { name: 'Drop', exact: true }).click();
       const drop = page.locator('[data-drop-layer-sheet]');
       await expect(drop).toBeVisible({ timeout: 15_000 });
-      await drop.getByRole('link', { name: 'Shop this creator' }).click();
+      await page.getByRole('link', { name: 'Shop this creator' }).click();
       await page.waitForURL(/\/market\?creator=/);
 
       await pressDockBack(page);

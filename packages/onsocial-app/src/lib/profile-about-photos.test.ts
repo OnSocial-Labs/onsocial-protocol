@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   PROFILE_ABOUT_PHOTOS_MAX,
   moveProfileAboutPhoto,
@@ -6,6 +6,7 @@ import {
   profileAboutPhotoKey,
   profileAboutPhotoRefsEqual,
   profileAboutPhotosFromStored,
+  revokeDroppedProfileAboutPhotoBlobs,
   swapProfileAboutPhoto,
 } from './profile-about-photos';
 
@@ -89,6 +90,26 @@ describe('moveProfileAboutPhoto', () => {
       'b',
       'c',
     ]);
+  });
+});
+
+describe('revokeDroppedProfileAboutPhotoBlobs', () => {
+  it('revokes blob URLs dropped from the draft list', () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const kept = {
+      ref: 'local:kept',
+      url: 'blob:kept',
+      file: new File(['a'], 'kept.png', { type: 'image/png' }),
+    };
+    const dropped = {
+      ref: 'local:drop',
+      url: 'blob:drop',
+      file: new File(['b'], 'drop.png', { type: 'image/png' }),
+    };
+    revokeDroppedProfileAboutPhotoBlobs([kept, dropped], [kept]);
+    expect(revoke).toHaveBeenCalledWith('blob:drop');
+    expect(revoke).not.toHaveBeenCalledWith('blob:kept');
+    revoke.mockRestore();
   });
 });
 

@@ -109,7 +109,7 @@ describe('series page chassis', () => {
     const unlayered = globals.indexOf(
       ".os-app-screen[data-immersive-header='true'] .os-app-chrome-page.series-page"
     );
-    const layeredComponents = globals.indexOf('@layer components');
+    const layeredComponents = globals.indexOf('@layer components {');
     expect(unlayered).toBeGreaterThan(-1);
     expect(unlayered).toBeLessThan(layeredComponents);
     expect(globals).toContain(

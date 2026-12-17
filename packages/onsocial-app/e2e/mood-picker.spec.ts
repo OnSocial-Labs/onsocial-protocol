@@ -3,8 +3,12 @@ import { seedE2eWallet } from './helpers/collection-page';
 import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
 import {
   E2E_CHROME_TIMEOUT_MS,
+  dismissNextDevOverlay,
   expectPortfolioIdentityOrSkip,
   gotoApp,
+  openCustomizeSheet,
+  openMoodSheetFromCustomize,
+  walletPanelLocator,
 } from './helpers';
 
 const BUILT_IN_ROWS = [
@@ -18,52 +22,19 @@ const BUILT_IN_ROWS = [
   'Journal',
 ] as const;
 
-async function openMoodSheet(page: import('@playwright/test').Page) {
-  const dockAccount = page
-    .locator('.portfolio-summon-account[aria-haspopup="dialog"]')
-    .first();
-  await dockAccount.waitFor({
-    state: 'visible',
-    timeout: E2E_CHROME_TIMEOUT_MS,
-  });
-  await dockAccount.click();
-  const accountSheet = page.getByRole('dialog');
-  await accountSheet.waitFor({
-    state: 'visible',
-    timeout: E2E_CHROME_TIMEOUT_MS,
-  });
-  await page.getByRole('button', { name: /Account Profile, alerts/i }).click();
-  const customizeBtn = page.getByRole('button', { name: /Customize page/i });
-  await customizeBtn.waitFor({
-    state: 'visible',
-    timeout: E2E_CHROME_TIMEOUT_MS,
-  });
-  await customizeBtn.click();
-  const customizeSheet = page.getByRole('dialog', { name: /Customize/i });
-  await customizeSheet.waitFor({
-    state: 'visible',
-    timeout: E2E_CHROME_TIMEOUT_MS,
-  });
-  await customizeSheet.locator('.customize-mood-option').click();
-  const moodSheet = page.getByRole('dialog', { name: /Moods/i });
-  await moodSheet.waitFor({
-    state: 'visible',
-    timeout: E2E_CHROME_TIMEOUT_MS,
-  });
-  return moodSheet;
-}
-
 test.describe('mood picker', () => {
   test.beforeEach(async ({ page }) => {
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
     await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
   });
 
   test('lists every built-in mood and the premium store sections', async ({
     page,
   }) => {
-    const moodSheet = await openMoodSheet(page);
+    const customizeSheet = await openCustomizeSheet(page);
+    const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
 
     for (const label of BUILT_IN_ROWS) {
       await expect(
@@ -92,7 +63,8 @@ test.describe('mood picker', () => {
   test('each row renders in its own mood with a readable accent', async ({
     page,
   }) => {
-    const moodSheet = await openMoodSheet(page);
+    const customizeSheet = await openCustomizeSheet(page);
+    const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
     const noirRow = moodSheet.getByRole('button', { name: /^Noir/ });
     const accent = await noirRow.evaluate((el) =>
       getComputedStyle(el).getPropertyValue('--mood-preset-accent').trim()
@@ -110,15 +82,49 @@ test.describe('mood picker', () => {
   test('tapping a mood opens live preview with cancel returning to the sheet', async ({
     page,
   }) => {
-    const moodSheet = await openMoodSheet(page);
+    const customizeSheet = await openCustomizeSheet(page);
+    const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
     await moodSheet.getByRole('button', { name: /^Noir/ }).click();
 
     const bar = page.locator('.portfolio-mood-preview-bar');
     await bar.waitFor({ state: 'visible', timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(bar.getByRole('button', { name: /Cancel/i })).toBeVisible();
     await expect(bar.getByRole('button', { name: /Save/i })).toBeVisible();
+    await expect(walletPanelLocator(page)).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: /Customize/i })).toHaveCount(
+      0,
+    );
 
     await bar.getByRole('button', { name: /Cancel/i }).click();
-    await expect(page.getByRole('dialog', { name: /Moods/i })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: /Customize/i })).toBeVisible();
+  });
+
+  test('layout choice opens the face preview bar', async ({ page }) => {
+    const customizeSheet = await openCustomizeSheet(page);
+    const card = customizeSheet.getByRole('button', { name: 'Card', exact: true });
+    const cover = customizeSheet.getByRole('button', { name: 'Cover', exact: true });
+    await expect(card).toBeVisible();
+    await expect(cover).toBeVisible();
+
+    const cardPressed = await card.getAttribute('aria-pressed');
+    if (cardPressed === 'true') {
+      await cover.click();
+    } else {
+      await card.click();
+    }
+
+    const layoutBar = page.locator(
+      '.portfolio-face-preview-bar:not(.portfolio-mood-preview-bar)',
+    );
+    await layoutBar.waitFor({
+      state: 'visible',
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(layoutBar.getByRole('button', { name: /Cancel/i })).toBeVisible();
+    await expect(layoutBar.getByRole('button', { name: /Save/i })).toBeVisible();
+    await expect(walletPanelLocator(page)).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: /Customize/i })).toHaveCount(
+      0,
+    );
   });
 });

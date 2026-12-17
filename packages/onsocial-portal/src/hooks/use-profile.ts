@@ -9,6 +9,10 @@ import type {
   RelayResponse,
 } from '@onsocial/sdk';
 import {
+  canAttemptPlatformRewardCredit,
+  fetchPlatformRewardActionProgress,
+} from '@onsocial/sdk';
+import {
   upsertEndorsement,
   type EndorsementSubmitInput,
   type EndorsementWriteResult,
@@ -634,10 +638,21 @@ export function useProfileState() {
         const currentProfile =
           profile?.accountId === accountId ? profile : null;
         const response = await os.profiles.update(payload, { wait: true });
-        creditPortalSocialReward({
+        const rewardProgress =
+          await fetchPlatformRewardActionProgress(accountId);
+        const rewardProof = { txHash: response.txHash };
+        if (canAttemptPlatformRewardCredit('profile_created', rewardProgress)) {
+          creditPortalReward({
+            accountId,
+            action: 'profile_created',
+            proof: rewardProof,
+            session,
+          });
+        }
+        creditPortalReward({
           accountId,
-          action: 'profile_created',
-          proof: { txHash: response.txHash },
+          action: 'daily_active',
+          proof: rewardProof,
           session,
         });
         const expected = buildProfileRefreshExpectation(

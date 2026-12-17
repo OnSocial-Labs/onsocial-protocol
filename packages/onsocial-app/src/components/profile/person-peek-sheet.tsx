@@ -1,25 +1,46 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useCallback } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { OsHugSheet, OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { PersonPeekGestures } from '@/components/profile/person-peek-gestures';
+import { PersonPeekRelationshipWhisper } from '@/components/profile/person-peek-relationship-whisper';
+import { PortfolioOrgKindMark } from '@/components/portfolio/portfolio-org-kind-mark';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import { peekPostAuthorKind } from '@/hooks/use-post-author-profiles';
+import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
+import {
+  peekPostAuthorBio,
+  peekPostAuthorIndustry,
+  peekPostAuthorKind,
+  usePostAuthorProfiles,
+} from '@/hooks/use-post-author-profiles';
+import { accountAvatarShape } from '@/lib/account-avatar-shape';
+import { profileBioFace } from '@/lib/profile-bio-face';
+import { profileAboutBlocks } from '@/lib/profile-bio-rich';
+import { resolvePortfolioAboutIndustryLabel } from '@/lib/portfolio-about-layout';
+import {
+  type PersonPeekTarget,
+} from '@/lib/person-peek-target';
+import {
+  profileKindFaceLabel,
+  profileKindShowsCrafts,
+  profileKindShowsIndustry,
+  resolveDisplayProfileKind,
+} from '@onsocial/sdk';
 import { useViewerRelationship } from '@/hooks/use-viewer-relationship';
 import { accountIdsEqual } from '@/lib/account-match';
 import { isDaoStandingTarget } from '@/lib/dao-standing-account';
 import { daoPath } from '@/lib/app-routes';
 import { networkPath, portfolioPath } from '@/lib/overlay-routes';
-import { displayName as resolveDisplayName } from '@/lib/profile-display';
+import {
+  displayName as resolveDisplayName,
+  fallbackLabel,
+} from '@/lib/profile-display';
+import { useDeferSheetCloseUntilRoute } from '@/hooks/use-defer-sheet-close-until-route';
 import { SHEET_Z } from '@/lib/sheet-z';
 
-export type PersonPeekTarget = {
-  accountId: string;
-  name?: string | null;
-  avatarUrl?: string | null;
-  isDao?: boolean;
-};
+export type { PersonPeekTarget } from '@/lib/person-peek-target';
 
 export interface PersonPeekSheetProps {
   open: boolean;
@@ -44,19 +65,58 @@ export function PersonPeekSheet({
   onOpenNetwork,
 }: PersonPeekSheetProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const { accountId: viewerAccountId } = useAppWallet();
   const accountId = target?.accountId?.trim() ?? '';
-  const kind = accountId ? peekPostAuthorKind(accountId) : null;
-  const isDao = Boolean(
-    target && isDaoStandingTarget(accountId, target.isDao ?? kind === 'dao')
+  const sheetOpen = open && Boolean(target && accountId);
+  const authorProfiles = usePostAuthorProfiles(
+    sheetOpen && accountId ? [accountId] : []
   );
+  const warmedProfile = accountId ? authorProfiles[accountId] : undefined;
+  const avatarKind =
+    target?.kind ??
+    warmedProfile?.kind ??
+    (accountId ? peekPostAuthorKind(accountId) : undefined) ??
+    null;
+  const isDao = Boolean(
+    target &&
+      isDaoStandingTarget(accountId, target.isDao ?? avatarKind === 'dao')
+  );
+  const displayKind = resolveDisplayProfileKind(avatarKind, isDao);
+  const avatarShape = accountAvatarShape(accountId, avatarKind, isDao);
+  const rawBio =
+    target?.bio?.trim() ||
+    warmedProfile?.bio?.trim() ||
+    (accountId ? peekPostAuthorBio(accountId)?.trim() : '') ||
+    '';
+  const faceBioText = profileKindShowsCrafts(displayKind)
+    ? profileBioFace(rawBio)
+    : '';
+  const showFaceBio =
+    Boolean(faceBioText) &&
+    profileAboutBlocks(faceBioText).length > 0;
+  const industryLine = profileKindShowsIndustry(displayKind)
+    ? resolvePortfolioAboutIndustryLabel({
+        kind: displayKind,
+        industry:
+          target?.industry?.trim() ||
+          warmedProfile?.industry?.trim() ||
+          (accountId ? peekPostAuthorIndustry(accountId)?.trim() : '') ||
+          '',
+      })
+    : null;
   const isSelf =
     Boolean(viewerAccountId) &&
     Boolean(accountId) &&
     accountIdsEqual(viewerAccountId!, accountId);
   const label = target
-    ? resolveDisplayName(accountId, target.name ?? undefined)
+    ? resolveDisplayName(
+        accountId,
+        target.name ?? warmedProfile?.displayName ?? undefined
+      )
     : '';
+  const kindEyebrow = profileKindFaceLabel(displayKind);
+  const handleLabel = fallbackLabel(accountId);
   const {
     viewerStanding,
     theyStandWithViewer,
@@ -70,12 +130,28 @@ export function PersonPeekSheet({
       : portfolioPath(accountId)
     : '';
   const theirNetworkHref = accountId ? networkPath(accountId) : '';
-  const sheetOpen = open && Boolean(target && accountId);
+
+  const dismissPeek = useCallback(() => {
+    onClose();
+  }, [onClose]);
+
+  const { cancelPending, navigateThenDeferClose } = useDeferSheetCloseUntilRoute(
+    {
+      sheetOpen,
+      pathname,
+      onClose: dismissPeek,
+    }
+  );
+
+  const closePeek = useCallback(() => {
+    cancelPending();
+    onClose();
+  }, [cancelPending, onClose]);
 
   return (
     <OsHugSheet
       open={sheetOpen}
-      onClose={onClose}
+      onClose={closePeek}
       onClosed={onClosed}
       chrome="plain"
       label={label || accountId || 'Profile'}
@@ -83,20 +159,52 @@ export function PersonPeekSheet({
       backdropLabel="Close profile"
       zIndex={SHEET_Z.facts}
       panelClassName="os-sheet-cap-short"
+      headerClassName="person-peek-sheet-header"
     >
       {target && accountId ? (
         <div className="person-peek">
           <div className="person-peek-identity">
             <AccountAvatar
               accountId={accountId}
-              kind={kind}
+              kind={avatarKind}
               isDao={isDao}
+              shape={avatarShape}
               src={target.avatarUrl ?? null}
               fallbackInitial={label || accountId}
               size="lg"
+              imgSizes="72px"
             />
-            <p className="person-peek-handle">@{accountId}</p>
+            {displayKind === 'org' && kindEyebrow ? (
+              <p className="person-peek-kind">
+                <PortfolioOrgKindMark />
+                {kindEyebrow}
+              </p>
+            ) : displayKind === 'dao' && kindEyebrow ? (
+              <p className="person-peek-kind">{kindEyebrow}</p>
+            ) : null}
+            <p className="person-peek-name">{label}</p>
+            <p className="person-peek-handle">@{handleLabel}</p>
+            {showFaceBio ? (
+              <div className="person-peek-bio">
+                <PortfolioBioBlocks text={faceBioText} headingAs="p" />
+              </div>
+            ) : null}
+            {industryLine ? (
+              <p className="person-peek-bio person-peek-industry">
+                {industryLine}
+              </p>
+            ) : null}
           </div>
+          {!isSelf ? (
+            <PersonPeekRelationshipWhisper
+              relationship={{
+                viewerStanding,
+                theyStandWithViewer,
+                viewerEndorsed,
+                isLoading: relationshipLoading,
+              }}
+            />
+          ) : null}
           {!isSelf ? (
             <PersonPeekGestures
               pageAccountId={accountId}
@@ -116,8 +224,13 @@ export function PersonPeekSheet({
               type="button"
               ready
               onClick={() => {
-                onClose();
-                if (visitHref) router.push(visitHref, { scroll: false });
+                if (!visitHref) {
+                  closePeek();
+                  return;
+                }
+                navigateThenDeferClose(visitHref, (href) => {
+                  router.push(href, { scroll: false });
+                });
               }}
             >
               Visit page
@@ -130,13 +243,16 @@ export function PersonPeekSheet({
                 onClick={() => {
                   if (onOpenNetwork && target) {
                     onOpenNetwork(target);
-                    onClose();
+                    closePeek();
                     return;
                   }
-                  onClose();
-                  if (theirNetworkHref) {
-                    router.push(theirNetworkHref, { scroll: false });
+                  if (!theirNetworkHref) {
+                    closePeek();
+                    return;
                   }
+                  navigateThenDeferClose(theirNetworkHref, (href) => {
+                    router.push(href, { scroll: false });
+                  });
                 }}
               >
                 Network

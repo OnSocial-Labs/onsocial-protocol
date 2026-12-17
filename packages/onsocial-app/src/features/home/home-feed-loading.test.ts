@@ -126,4 +126,16 @@ describe('home feed loading contract', () => {
     expect(appear).toContain('var(--os-motion-ease-out');
     expect(appear).not.toContain('var(--os-motion-ease-standard');
   });
+
+  it('clears painted feed rows when the connected viewer changes', () => {
+    const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
+    expect(source).toContain('shouldKeepPaintedHomeFeedDuringLoad');
+    expect(source).toContain('prevConnectedViewerRef');
+    expect(source).toContain('paintedViewerAccountIdRef');
+    expect(source).toContain('viewerAccountId: connectedViewerRef.current');
+    expect(source).toContain('setQuotedSeed({})');
+    expect(source).toContain('sidePaintSavedRef.current = false');
+    expect(source).toMatch(/peekHomeFeedSession\([^)]*viewerAccountId:\s*accountId/);
+    expect(source).toMatch(/walletLoading\) return;/);
+  });
 });

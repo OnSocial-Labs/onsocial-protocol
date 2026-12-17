@@ -2,6 +2,7 @@ import { postContentPath, type PostRow } from '@onsocial/sdk';
 import type { HomeFeedLens } from '@/features/home/home-feed-lens';
 import type { HomeFeedSort } from '@/features/home/home-feed-sort';
 import type { PostEngagement } from '@/hooks/use-post-engagement';
+import { accountIdsEqual } from '@/lib/account-match';
 import type { PollTally } from '@/lib/poll-votes';
 import { postKey } from '@/lib/post-display';
 import type { FeedQuoteSeed } from '@/lib/prepare-feed-paint';
@@ -81,6 +82,8 @@ export type HomeFeedSessionSnapshot = {
    * older copies stay readable.
    */
   amplifyEpoch?: number;
+  /** Connected viewer when the snapshot was written — Global keys omit account. */
+  viewerAccountId?: string;
   /**
    * Measured feed block heights (px) keyed by block head post key. Lets a
    * restored session land the windowed feed on the same content instead of
@@ -134,6 +137,8 @@ export function shouldKeepRestoredHomeFeed(input: {
   restoreReloadNonce: number;
   standStale: boolean;
   amplifyStale?: boolean;
+  viewerAccountId: string | null;
+  restoredViewerAccountId?: string;
 }): boolean {
   return (
     input.restoredKey != null &&
@@ -143,7 +148,74 @@ export function shouldKeepRestoredHomeFeed(input: {
     input.paintedKey === input.sessionKey &&
     input.reloadNonce === input.restoreReloadNonce &&
     !input.standStale &&
-    !input.amplifyStale
+    !input.amplifyStale &&
+    !homeFeedRestoredViewerMismatch(
+      input.restoredViewerAccountId,
+      input.viewerAccountId
+    )
+  );
+}
+
+export type ParsedHomeFeedSessionKey = {
+  lens: string;
+  sort: string;
+  focusKey: string;
+  accountId: string;
+};
+
+export function parseHomeFeedSessionKey(
+  key: string
+): ParsedHomeFeedSessionKey | null {
+  const parts = key.split('|');
+  if (parts.length !== 4) return null;
+  return {
+    lens: parts[0]!,
+    sort: parts[1]!,
+    focusKey: parts[2]!,
+    accountId: parts[3]!,
+  };
+}
+
+export function homeFeedRestoredViewerMismatch(
+  storedViewer: string | undefined,
+  viewerAccountId: string | null
+): boolean {
+  const viewer = viewerAccountId?.trim();
+  if (!viewer) return false;
+  if (!storedViewer?.trim()) return true;
+  return !accountIdsEqual(storedViewer, viewer);
+}
+
+/**
+ * While a feed page loads, keep painted rows only for the same viewer and
+ * surface, or a sort-only soft refresh (Global hot → recent). Wallet switch,
+ * lens, focus, or account-scoped viewer changes must clear first.
+ */
+export function shouldKeepPaintedHomeFeedDuringLoad(input: {
+  paintedKey: string | null;
+  sessionKey: string;
+  paintedCount: number;
+  paintedViewerAccountId: string | null;
+  viewerAccountId: string | null;
+}): boolean {
+  if (input.paintedCount <= 0 || input.paintedKey == null) return false;
+  if (
+    homeFeedRestoredViewerMismatch(
+      input.paintedViewerAccountId ?? undefined,
+      input.viewerAccountId
+    )
+  ) {
+    return false;
+  }
+  if (input.paintedKey === input.sessionKey) return true;
+  const painted = parseHomeFeedSessionKey(input.paintedKey);
+  const next = parseHomeFeedSessionKey(input.sessionKey);
+  if (!painted || !next) return false;
+  return (
+    painted.lens === next.lens &&
+    painted.focusKey === next.focusKey &&
+    painted.accountId === next.accountId &&
+    painted.sort !== next.sort
   );
 }
 
@@ -427,6 +499,7 @@ export function writeHomeFeedSession(input: {
   scrollAnchorTop?: number;
   standEpoch?: number;
   amplifyEpoch?: number;
+  viewerAccountId?: string | null;
   blockHeights?: Record<string, number>;
   quoted?: FeedQuoteSeed;
   tallies?: Record<string, PollTally>;
@@ -479,6 +552,7 @@ export function writeHomeFeedSession(input: {
     savedAt: input.now ?? Date.now(),
     standEpoch: input.standEpoch,
     amplifyEpoch: input.amplifyEpoch,
+    viewerAccountId: input.viewerAccountId?.trim() || undefined,
     blockHeights: sanitizeBlockHeights(input.blockHeights),
     quoted:
       input.quoted !== undefined
@@ -511,7 +585,10 @@ export function noteHomeFeedSessionScroll(scrollTop: number): void {
 
 export function peekHomeFeedSession(
   now: number = Date.now(),
-  options: { hydrateStorage?: boolean } = {}
+  options: {
+    hydrateStorage?: boolean;
+    viewerAccountId?: string | null;
+  } = {}
 ): HomeFeedSessionSnapshot | null {
   // Render passes `hydrateStorage: false` — the server and the first client
   // render must agree, so storage only joins in an effect after hydration.
@@ -520,6 +597,15 @@ export function peekHomeFeedSession(
     snapshot = readStorage();
   }
   if (!snapshot) return null;
+  if (
+    homeFeedRestoredViewerMismatch(
+      snapshot.viewerAccountId,
+      options.viewerAccountId ?? null
+    )
+  ) {
+    clearHomeFeedSession();
+    return null;
+  }
   if (now - snapshot.savedAt > HOME_FEED_SESSION_TTL_MS) {
     snapshot = null;
     clearStorage();

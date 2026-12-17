@@ -1,6 +1,6 @@
 'use client';
 
-import { Divider, GlassSheet, SheetHeader } from '@onsocial/ui';
+import { Divider, GlassSheet, pushSheet, SheetHeader } from '@onsocial/ui';
 import {
   useRef,
   useState,
@@ -20,6 +20,7 @@ import {
   CUSTOMIZE_CONNECT_HINT,
 } from '@/components/portfolio/customize-connect-voice';
 import { accountIdsEqual } from '@/lib/account-match';
+import { moodSheetRowInlineStyle } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
 import { PREMIUM_MOOD_PRESETS as APP_PREMIUM_MOOD_PRESETS } from '@/lib/moods/presets';
 import type {
@@ -40,6 +41,7 @@ import {
 import { useDaoPageCapability } from '@/hooks/use-dao-page-capability';
 import { usePortfolioMoodVars } from '@/hooks/use-portfolio-mood-vars';
 import { usePortfolioCustomize } from '@/contexts/portfolio-customize-context';
+import { usePortfolioDockRevealAfterSheetClosed } from '@/hooks/use-portfolio-dock-reveal-after-sheet';
 import { usePortfolioMoodPreview } from '@/contexts/portfolio-mood-preview-context';
 
 interface PortfolioCustomizeProps {
@@ -77,7 +79,9 @@ export function PortfolioCustomize({
   const {
     effectiveAvatarMode,
     effectiveHeroSource,
+    isPreviewing: isPreviewingFace,
     isPreviewingHeroSource,
+    isPreviewingLayout,
     setPreviewAvatarMode,
     setPreviewHeroSource,
   } = usePortfolioFacePreview();
@@ -111,6 +115,8 @@ export function PortfolioCustomize({
     );
   const controlsDisabled = isApplying || controlsLocked;
   const {
+    effectiveMood,
+    isPreviewingMood,
     registerMoodSheetOpen,
     unregisterMoodSheetOpen,
     setPreviewTint,
@@ -134,14 +140,19 @@ export function PortfolioCustomize({
   const [draftSignatureHue, setDraftSignatureHue] = useState(savedSignatureHue);
   const draftSignatureHueRef = useRef(savedSignatureHue);
   const customizeApi = usePortfolioCustomize();
+  const customizeOpenRef = useRef(false);
+  customizeOpenRef.current = open;
+  const revealDockAfterSheet = usePortfolioDockRevealAfterSheetClosed();
+
+  // Face mood comes from preview state — skip live DOM observer while Customize opens.
   const { moodId: portfolioMoodId, style: portfolioMoodStyle } =
-    usePortfolioMoodVars(pageAccountId, walletAccountId ?? '', open);
+    usePortfolioMoodVars(pageAccountId, walletAccountId ?? '', false);
   const moodAccent =
-    mood.cssVars['--mood-accent-chrome'] ??
-    mood.cssVars['--mood-preset-accent'] ??
-    mood.cssVars['--mood-accent'];
+    effectiveMood.cssVars['--mood-accent-chrome'] ??
+    effectiveMood.cssVars['--mood-preset-accent'] ??
+    effectiveMood.cssVars['--mood-accent'];
   const customizePanelStyle = {
-    ...mood.cssVars,
+    ...effectiveMood.cssVars,
     ...portfolioMoodStyle,
     ...(moodAccent
       ? {
@@ -151,6 +162,13 @@ export function PortfolioCustomize({
         }
       : {}),
   } as CSSProperties;
+  const customizeMoodRowStyle = moodSheetRowInlineStyle(
+    {},
+    effectiveMood.cssVars['--mood-preset-accent'] ??
+      effectiveMood.cssVars['--mood-accent'],
+    effectiveMood.cssVars['--mood-preset-accent-light'] ??
+      effectiveMood.cssVars['--mood-accent-light']
+  ) as CSSProperties;
 
   const openCustomizeSheet = useCallback(() => {
     setDraftSignatureHue(savedSignatureHue);
@@ -159,9 +177,11 @@ export function PortfolioCustomize({
   }, [savedSignatureHue]);
 
   const openMoodSheet = useCallback(() => {
-    setOpen(false);
+    if (open) {
+      pushSheet();
+    }
     setMoodOpen(true);
-  }, []);
+  }, [open]);
 
   useEffect(() => {
     if (!customizeApi || !canCustomizeFace) {
@@ -189,6 +209,14 @@ export function PortfolioCustomize({
     unregisterMoodSheetOpen,
   ]);
 
+  useEffect(() => {
+    if (!isPreviewingMood && !isPreviewingFace) {
+      return;
+    }
+    setOpen(false);
+    setMoodOpen(false);
+  }, [isPreviewingFace, isPreviewingMood]);
+
   if (!canEditMood) {
     return null;
   }
@@ -202,6 +230,7 @@ export function PortfolioCustomize({
         activeMood={mood}
         isDao={isDao}
         onClose={() => setMoodOpen(false)}
+        onSheetClosed={revealDockAfterSheet}
       />
     );
   }
@@ -243,20 +272,22 @@ export function PortfolioCustomize({
   }
 
   const showSignatureHue =
-    mood.id === 'signature' &&
+    effectiveMood.id === 'signature' &&
     signatureUnlocked &&
     isAccountOwner &&
     !needsConnect;
-  const moodPageId = resolvePageMoodId(String(mood.id)) ?? 'protocol';
+  const moodPageId =
+    resolvePageMoodId(String(effectiveMood.id)) ?? 'protocol';
 
   return (
     <>
       <GlassSheet
         open={open}
         onClose={() => setOpen(false)}
+        onClosed={revealDockAfterSheet}
         tone="mood-thread"
         sizing="hug"
-        moodId={portfolioMoodId ?? mood.id}
+        moodId={portfolioMoodId ?? effectiveMood.id}
         panelStyle={customizePanelStyle}
         initialDetent="full"
         zIndex={SHEET_Z.facts}
@@ -305,15 +336,23 @@ export function PortfolioCustomize({
             <button
               type="button"
               data-mood={moodPageId}
-              className="mood-sheet-item customize-mood-option is-active is-selectable"
-              style={mood.cssVars as CSSProperties}
+              className={`mood-sheet-item customize-mood-option is-active is-selectable${
+                isPreviewingMood ? ' is-previewing' : ''
+              }`}
+              style={customizeMoodRowStyle}
               disabled={controlsDisabled}
               onClick={openMoodSheet}
             >
-              <span className="os-surface-row-badge">Change</span>
+              <span className="os-surface-row-badge">
+                {isPreviewingMood ? 'Previewing' : 'Change'}
+              </span>
               <span className="customize-mood-option-copy">
-                <span className="mood-sheet-item-label">{mood.label}</span>
-                <span className="mood-sheet-item-tagline">{mood.tagline}</span>
+                <span className="mood-sheet-item-label">
+                  {effectiveMood.label}
+                </span>
+                <span className="mood-sheet-item-tagline">
+                  {effectiveMood.tagline}
+                </span>
               </span>
             </button>
           </div>
@@ -323,7 +362,9 @@ export function PortfolioCustomize({
           <>
             <Divider variant="section" className="customize-sheet-divider" />
             <div className="customize-sheet-section">
-              <p className="customize-sheet-label">Ink hue</p>
+              <p className="customize-sheet-label" id="customize-ink-hue-label">
+                Ink hue
+              </p>
               <p className="customize-sheet-copy customize-sheet-copy--inline">
                 Release to preview on your page. Save when it looks right.
               </p>
@@ -344,6 +385,7 @@ export function PortfolioCustomize({
                   step={1}
                   value={draftSignatureHue}
                   disabled={controlsDisabled}
+                  aria-labelledby="customize-ink-hue-label"
                   aria-valuetext={`${Math.round(draftSignatureHue)} degrees`}
                   onChange={(event) =>
                     handleSignatureHueInput(Number(event.target.value))
@@ -366,8 +408,11 @@ export function PortfolioCustomize({
         <Divider variant="section" className="customize-sheet-divider" />
         <div className="customize-sheet-section">
           <p className="customize-sheet-label">Layout</p>
+          <p className="customize-sheet-copy customize-sheet-copy--inline">
+            Preview on your page. Save from the bar when it looks right.
+          </p>
           <div
-            className="app-storage-mode-toggle"
+            className="os-segmented-control"
             role="group"
             aria-label="Layout"
           >
@@ -375,7 +420,7 @@ export function PortfolioCustomize({
               <button
                 key={option.id}
                 type="button"
-                className={`app-storage-mode os-disabled-ink${
+                className={`os-segmented-option os-disabled-ink${
                   option.id === effectiveAvatarMode ? ' is-active' : ''
                 }`}
                 disabled={controlsDisabled}
@@ -392,12 +437,19 @@ export function PortfolioCustomize({
         <div className="customize-sheet-section">
           <p className="customize-sheet-label">Hero</p>
           {isCoverLayout ? (
-            <p className="customize-sheet-copy customize-sheet-copy--inline">
-              Cover uses your avatar.
-            </p>
+            <>
+              <p className="customize-sheet-copy customize-sheet-copy--inline">
+                Cover uses your avatar.
+              </p>
+              {isPreviewingLayout && isPreviewingHeroSource ? (
+                <p className="customize-sheet-copy customize-sheet-copy--inline">
+                  Switch to Card to preview Banner, Avatar, or Minimal.
+                </p>
+              ) : null}
+            </>
           ) : (
             <div
-              className="app-storage-mode-toggle"
+              className="os-segmented-control"
               role="group"
               aria-label="Hero source"
             >
@@ -405,7 +457,7 @@ export function PortfolioCustomize({
                 <button
                   key={option.id}
                   type="button"
-                  className={`app-storage-mode os-disabled-ink${
+                  className={`os-segmented-option os-disabled-ink${
                     option.id === effectiveHeroSource ? ' is-active' : ''
                   }`}
                   disabled={controlsDisabled}
@@ -450,6 +502,13 @@ export function PortfolioCustomize({
         activeMood={mood}
         isDao={isDao}
         onClose={() => setMoodOpen(false)}
+        onSheetClosed={() => {
+          if (!customizeOpenRef.current) {
+            revealDockAfterSheet();
+          }
+        }}
+        zIndex={moodOpen && open ? SHEET_Z.nested : SHEET_Z.list}
+        presentation={open ? 'appear' : 'enter'}
       />
     </>
   );

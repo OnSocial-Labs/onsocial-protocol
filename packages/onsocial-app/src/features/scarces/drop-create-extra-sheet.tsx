@@ -10,6 +10,7 @@ import {
 } from '@onsocial/ui';
 import { SHEET_Z } from '@/lib/sheet-z';
 
+/** Type-in rows (Series, Place, Per wallet, Check-ins) mark the primary input. */
 export function DropCreateExtraSheet({
   open,
   sheetId = '',

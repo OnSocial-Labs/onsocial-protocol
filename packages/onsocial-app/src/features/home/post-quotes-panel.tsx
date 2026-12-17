@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { PostRow, ReposterRow } from '@onsocial/sdk';
 import { Divider, PulsingDots, RepeatIcon } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
@@ -21,6 +22,7 @@ import {
   PostQuotesPageSkeleton,
   PostQuotesTrackSkeleton,
 } from '@/features/home/post-quotes-skeleton';
+import { PostRowSkeleton } from '@/features/home/post-skeleton';
 import { PostIdentityMeta } from '@/features/home/post-identity-meta';
 import { seedScarceEmbedsFromSsr } from '@/features/scarces/scarce-embed-ledger';
 import { adoptAppLenisScroll } from '@/lib/app-lenis-registry';
@@ -46,8 +48,14 @@ import {
 import { usePostQuotesTrackHost } from '@/features/home/post-quotes-track-host';
 import { portfolioPath } from '@/lib/overlay-routes';
 import { displayName } from '@/lib/profile-display';
+import { FeedStandingEmpty } from '@/features/home/home-feed-empty';
 import { POST_REACH_TITLE } from '@/lib/post-reach-title';
-import { postThreadPath, type PostQuotesTab } from '@/lib/post-routes';
+import {
+  postQuotesPath,
+  postThreadPath,
+  withPostQuotesTab,
+  type PostQuotesTab,
+} from '@/lib/post-routes';
 import { resolveThreadShareTotals } from '@/lib/thread-share-row';
 import { writeQuotesSession } from '@/lib/quotes-session-cache';
 import {
@@ -56,6 +64,11 @@ import {
   shouldReplacePaginatedList,
 } from '@/lib/thread-first-page';
 import { planThreadLoad } from '@/lib/thread-open';
+import { positionSlidingTabThumbLerp } from '@/lib/sliding-tab-thumb';
+import {
+  reachListShowsEmpty,
+  reachListShowsPending,
+} from '@/lib/reach-list-paint';
 
 type LoadState = 'loading' | 'ready' | 'missing' | 'error';
 type QuotesTab = PostQuotesTab;
@@ -88,6 +101,7 @@ export function PostQuotesPanel({
   onThreadPainted,
 }: PostQuotesPanelProps) {
   seedScarceEmbedsFromSsr(initial?.scarceEmbeds);
+  const router = useRouter();
   const { setTxResult } = useAppTransactionFeedback();
   const [loadState, setLoadState] = useState<LoadState>(() =>
     initial ? 'ready' : 'loading'
@@ -102,6 +116,12 @@ export function PostQuotesPanel({
   );
   const [hasMoreReposters, setHasMoreReposters] = useState(
     () => initial?.hasMoreReposters ?? false
+  );
+  const [quotesSettled, setQuotesSettled] = useState(
+    () => initial?.quotesSettled ?? false
+  );
+  const [repostersSettled, setRepostersSettled] = useState(
+    () => initial?.repostersSettled ?? false
   );
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMoreInFlightRef = useRef(false);
@@ -149,10 +169,12 @@ export function PostQuotesPanel({
             limit: POST_REPOSTERS_PAGE_SIZE,
           }),
         ]);
-        const fetchedQuotes =
-          quotesResult.status === 'fulfilled' ? quotesResult.value : [];
-        const fetchedReposters =
-          repostersResult.status === 'fulfilled' ? repostersResult.value : [];
+        const quotesFetchOk = quotesResult.status === 'fulfilled';
+        const repostersFetchOk = repostersResult.status === 'fulfilled';
+        const fetchedQuotes = quotesFetchOk ? quotesResult.value : [];
+        const fetchedReposters = repostersFetchOk
+          ? repostersResult.value
+          : [];
         const replaceQuotes = shouldReplacePaginatedList({
           background,
           paginated: paginatedQuotesRef.current,
@@ -182,6 +204,12 @@ export function PostQuotesPanel({
           setReposters(fetchedReposters);
           setHasMoreReposters(hasMoreRepostersNext);
         }
+        if (quotesFetchOk) {
+          setQuotesSettled(true);
+        }
+        if (repostersFetchOk) {
+          setRepostersSettled(true);
+        }
         writeQuotesSession(path, {
           root: fetchedRoot,
           quotes: nextQuotes,
@@ -190,6 +218,8 @@ export function PostQuotesPanel({
           hasMoreReposters: hasMoreRepostersNext,
           engagement: {},
           scarceEmbeds: {},
+          quotesSettled: quotesFetchOk,
+          repostersSettled: repostersFetchOk,
         });
         if (!background) setLoadState('ready');
       } catch (cause) {
@@ -210,10 +240,16 @@ export function PostQuotesPanel({
   const paintedKeyRef = useRef<string | null>(
     initial ? `${author}/${postId}` : null
   );
+  const routeKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const key = `${author}/${postId}`;
+    if (routeKeyRef.current !== null && routeKeyRef.current !== key) {
+      setQuotesSettled(false);
+      setRepostersSettled(false);
+    }
+    routeKeyRef.current = key;
     // New root — load-more flags belong to the previous post.
     paginatedQuotesRef.current = false;
     paginatedRepostersRef.current = false;
@@ -244,6 +280,25 @@ export function PostQuotesPanel({
     return { [contentPathFor(root)]: root };
   }, [root]);
   const hrefForPost = (target: PostRow) => postThreadPath(target);
+
+  const syncReachTabToUrl = useCallback(
+    (tab: QuotesTab) => {
+      if (embedded || !root) return;
+      const next = withPostQuotesTab(
+        postQuotesPath({
+          accountId: root.accountId,
+          postId: root.postId,
+          groupId: root.groupId,
+        }),
+        tab
+      );
+      if (typeof window === 'undefined') return;
+      const current = `${window.location.pathname}${window.location.search}`;
+      if (current === next) return;
+      router.replace(next, { scroll: false });
+    },
+    [embedded, root, router]
+  );
 
   const loadMore = useCallback(
     (tab: QuotesTab) => {
@@ -412,6 +467,31 @@ export function PostQuotesPanel({
     localQuotes: quotes.length,
     localReposts: reposters.length,
   });
+  const threadCountsReady = rootEngagement?.threadCountsReady;
+  const showQuotesEmpty = reachListShowsEmpty({
+    settled: quotesSettled,
+    rowCount: quotes.length,
+    indexerTotal: quoteTotal,
+    threadCountsReady,
+  });
+  const showQuotesPending = reachListShowsPending({
+    settled: quotesSettled,
+    rowCount: quotes.length,
+    indexerTotal: quoteTotal,
+    threadCountsReady,
+  });
+  const showRepostersEmpty = reachListShowsEmpty({
+    settled: repostersSettled,
+    rowCount: reposters.length,
+    indexerTotal: repostTotal,
+    threadCountsReady,
+  });
+  const showRepostersPending = reachListShowsPending({
+    settled: repostersSettled,
+    rowCount: reposters.length,
+    indexerTotal: repostTotal,
+    threadCountsReady,
+  });
 
   const placeThumb = useCallback(() => {
     const pager = pagerRef.current;
@@ -429,13 +509,7 @@ export function PostQuotesPanel({
         : activeTab === 'reposts'
           ? 1
           : 0;
-    const left =
-      first.offsetLeft + (second.offsetLeft - first.offsetLeft) * progress;
-    const buttonWidth =
-      first.offsetWidth + (second.offsetWidth - first.offsetWidth) * progress;
-    thumb.style.width = `${buttonWidth}px`;
-    thumb.style.height = `${first.offsetHeight}px`;
-    thumb.style.transform = `translate3d(${left}px, ${first.offsetTop}px, 0)`;
+    positionSlidingTabThumbLerp(thumb, first, second, progress);
   }, [activeTab]);
 
   // Full page: OsRouteSettle fades cover with `--os-motion-appear` (same as
@@ -493,6 +567,7 @@ export function PostQuotesPanel({
       if (settledRef.current === next) return;
       settledRef.current = next;
       setActiveTab(next);
+      syncReachTabToUrl(next);
     };
     pager.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', placeThumb);
@@ -500,11 +575,12 @@ export function PostQuotesPanel({
       pager.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', placeThumb);
     };
-  }, [loadState, placeThumb]);
+  }, [loadState, placeThumb, syncReachTabToUrl]);
 
   const selectTab = (tab: QuotesTab) => {
     settledRef.current = tab;
     setActiveTab(tab);
+    syncReachTabToUrl(tab);
     const pager = pagerRef.current;
     if (!pager || pager.clientWidth <= 0) return;
     const reduce = window.matchMedia(
@@ -519,7 +595,7 @@ export function PostQuotesPanel({
   const track = (
     <div
       ref={trackRef}
-      className="app-storage-mode-toggle post-quotes-track"
+      className="app-storage-mode-toggle os-sliding-tab-track os-sliding-tab-track--chrome post-quotes-track"
       role="tablist"
       aria-label="Quotes and reposts"
       onKeyDown={(event) => {
@@ -528,7 +604,7 @@ export function PostQuotesPanel({
         selectTab(event.key === 'ArrowRight' ? 'reposts' : 'quotes');
       }}
     >
-      <span ref={thumbRef} className="post-quotes-track-thumb" aria-hidden />
+      <span ref={thumbRef} className="os-sliding-tab-thumb" aria-hidden />
       <button
         type="button"
         role="tab"
@@ -581,7 +657,34 @@ export function PostQuotesPanel({
       ) : null}
 
       {loadState === 'ready' && root ? (
-        <div ref={pagerRef} className="post-quotes-pager os-scrollbar-none">
+        <>
+          {!embedded ? (
+            <section
+              className="post-quotes-root-context"
+              aria-label="Original post"
+            >
+              <ResolvedFeedPostCard
+                post={root}
+                quotedPosts={quotedPosts}
+                postAuthorProfiles={postAuthorProfiles}
+                hrefForPost={hrefForPost}
+                showRelationBadge={false}
+                authorProfiles={postAuthorProfiles}
+                engagement={engagement}
+                isReactionPending={isReactionPending}
+                isSavePending={isSavePending}
+                onToggleReaction={toggleReaction}
+                onToggleSave={toggleSave}
+                pollTallyFor={pollTallyFor}
+                isPollVotePending={isPollVotePending}
+                onPollVote={(post, optionIndex) => {
+                  void castVote(post, optionIndex);
+                }}
+              />
+              <Divider variant="section" className="post-quotes-root-divider" />
+            </section>
+          ) : null}
+          <div ref={pagerRef} className="post-quotes-pager os-scrollbar-none">
           <div
             id="post-quotes-page-quotes"
             className="post-quotes-page"
@@ -645,9 +748,17 @@ export function PostQuotesPanel({
                         </div>
                       );
                     })
-                ) : (
-                  <div className="guild-state-card">No quotes yet.</div>
-                )}
+                ) : showQuotesEmpty ? (
+                  <FeedStandingEmpty
+                    className="post-quotes-tab-empty"
+                    primary={emptyCopy.noQuotesYet}
+                  />
+                ) : showQuotesPending ? (
+                  <div aria-busy="true" aria-live="polite">
+                    <p className="sr-only">Loading quotes…</p>
+                    <PostRowSkeleton rows={3} />
+                  </div>
+                ) : null}
                 {quotesWindow.windowed && quotesWindow.bottomSpacer > 0 ? (
                   <div
                     style={{ height: quotesWindow.bottomSpacer }}
@@ -754,9 +865,17 @@ export function PostQuotesPanel({
                         </div>
                       );
                     })
-                ) : (
-                  <div className="guild-state-card">No reposts yet.</div>
-                )}
+                ) : showRepostersEmpty ? (
+                  <FeedStandingEmpty
+                    className="post-quotes-tab-empty"
+                    primary={emptyCopy.noRepostsYet}
+                  />
+                ) : showRepostersPending ? (
+                  <div aria-busy="true" aria-live="polite">
+                    <p className="sr-only">Loading reposts…</p>
+                    <PostRowSkeleton rows={3} />
+                  </div>
+                ) : null}
                 {repostersWindow.windowed &&
                 repostersWindow.bottomSpacer > 0 ? (
                   <div
@@ -796,6 +915,7 @@ export function PostQuotesPanel({
             </div>
           </div>
         </div>
+        </>
       ) : null}
     </div>
   );

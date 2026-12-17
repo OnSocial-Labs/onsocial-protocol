@@ -43,6 +43,7 @@ import {
 } from '@/hooks/use-post-engagement';
 import { useSheetMounted } from '@/hooks/use-sheet-mounted';
 import { useViewerRelationship } from '@/hooks/use-viewer-relationship';
+import { useStandingButtonClick } from '@/hooks/use-standing-button-click';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
 
 export function PostPeekStandButton({
@@ -63,7 +64,7 @@ export function PostPeekStandButton({
   const pending = isStandingPendingForTarget(accountId);
   const isDao = isDaoStandingTarget(accountId, authorProfile?.kind === 'dao');
 
-  async function handleStandToggle() {
+  async function runStanding(shouldStand: boolean) {
     if (pending) return;
     if (!isConnected) {
       await connect();
@@ -87,7 +88,7 @@ export function PostPeekStandButton({
           isDao: isDao || undefined,
           theyStandWithViewer,
         },
-        !viewerStanding
+        shouldStand
       );
     } catch (error) {
       if (isWalletUserCancellation(error)) return;
@@ -98,19 +99,28 @@ export function PostPeekStandButton({
     }
   }
 
+  const standButton = useStandingButtonClick({
+    subjectLabel: name,
+    viewerStanding,
+    pending,
+    onStand: () => runStanding(true),
+    onStepBack: () => runStanding(false),
+  });
+
   return (
     <button
       type="button"
-      className={`standing-action os-disabled-ink feed-photo-caption-stand group${
-        viewerStanding ? ' is-standing' : ''
-      }`}
+      className={`standing-action os-disabled-ink feed-photo-caption-stand group${standButton.standButtonClassSuffix}`}
       disabled={pending}
-      onClick={() => void handleStandToggle()}
-      aria-label={
-        viewerStanding ? `Step back from ${name}` : `Stand with ${name}`
-      }
+      onClick={standButton.onClick}
+      onBlur={standButton.onBlur}
+      aria-label={standButton.standAriaLabel}
     >
-      <StandingToggle active={viewerStanding} pending={pending} />
+      <StandingToggle
+        active={viewerStanding}
+        pending={pending}
+        armedStepBack={standButton.armedStepBack}
+      />
     </button>
   );
 }

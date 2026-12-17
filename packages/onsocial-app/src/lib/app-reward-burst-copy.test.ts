@@ -4,6 +4,7 @@ import {
   APP_REWARD_BURST_STAND_BATCH_MS,
   buildBurstFlushSignature,
   compressAppRewardBurstReasons,
+  formatAppRewardBurstReason,
   formatShortBurstReason,
   resolveBurstAggregateDelayMs,
   resolveBurstDisplayAmount,
@@ -85,6 +86,14 @@ describe('resolveBurstAggregateDelayMs', () => {
     expect(resolveBurstAggregateDelayMs([{ action: 'profile_created' }])).toBe(
       APP_REWARD_BURST_AGGREGATE_MS
     );
+  });
+});
+
+describe('formatAppRewardBurstReason', () => {
+  it('labels the once-only profile credit as created', () => {
+    expect(
+      formatAppRewardBurstReason({ action: 'profile_created' })
+    ).toBe('Profile created');
   });
 });
 

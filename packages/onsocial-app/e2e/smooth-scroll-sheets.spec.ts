@@ -250,8 +250,18 @@ test.describe('drawer smooth scroll (Lenis)', () => {
       '#post-quotes-page-quotes .post-quotes-page-scroll'
     );
     await expect(
+      page.locator('.post-quotes-root-context').getByText(
+        'Root post for the quotes drawer.',
+        { exact: true }
+      )
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
       quotesScroll.getByText('Quoted take 1', { exact: true })
     ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await page.getByRole('tab', { name: /^Reposts/ }).click();
+    await expect(page).toHaveURL(/\?tab=reposts/, {
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
     await expect(quotesScroll).toHaveClass(/\blenis\b/);
     await expect(quotesScroll).not.toHaveClass(/\blenis-stopped\b/);
 

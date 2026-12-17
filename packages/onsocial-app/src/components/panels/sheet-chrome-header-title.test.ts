@@ -42,6 +42,12 @@ describe('title sheet header', () => {
     }
   });
 
+  it('keeps the launcher sheet up until the route under it swaps', () => {
+    const summon = readApp('src/components/os/summon-launcher.tsx');
+    expect(summon).toContain('useDeferSheetCloseUntilRoute');
+    expect(summon).toContain('osAppNavHref');
+  });
+
   it('lets stacked payout titles grow and sit the close on the amount', () => {
     const compactAt = globals.indexOf(
       '.standing-sheet-header--compact .standing-sheet-subject-row'

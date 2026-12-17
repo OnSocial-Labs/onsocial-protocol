@@ -10,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -57,10 +58,14 @@ import {
   profileAboutPhotoKey,
   type ProfileAboutPhotoDraft,
 } from '@/lib/profile-about-photos';
+import {
+  PROFILE_ABOUT_EDIT_LEAD_FILM_HINT,
+  profileAboutEditPrintOnlyNote,
+  resolveProfileAboutEditFilmRow,
+} from '@/lib/profile-about-edit-copy';
 import { preserveSheetScroll } from '@/lib/preserve-sheet-scroll';
 import { SHEET_Z } from '@/lib/sheet-z';
 
-const ABOUT_FILM_SLOTS = PROFILE_ABOUT_PHOTOS_MAX - 1;
 const ABOUT_EDIT_SCROLL_ROOT = '.profile-about-edit-slide .os-app-screen-body';
 
 export function ProfileAboutEditorSheet({
@@ -120,7 +125,6 @@ export function ProfileAboutEditorSheet({
   const [editingField, setEditingField] = useState<'lead' | 'more' | null>(
     null
   );
-  const [leadOpen, setLeadOpen] = useState(false);
   const scrollFieldIntoView = useMobileFieldFocusScroll();
   const pageSnapRef = useRef<PageScrollSnap | null>(null);
   const pinAboutRoot = useCallback(
@@ -155,42 +159,32 @@ export function ProfileAboutEditorSheet({
     Boolean(industryLabel) || (showCrafts && tags.length > 0);
   const print = photos[0] ?? null;
   const film = photos.slice(1);
-  const filmSlots: Array<ProfileAboutPhotoDraft | null> = Array.from(
-    { length: ABOUT_FILM_SLOTS },
-    (_, index) => film[index] ?? null
-  );
   const atMax = photos.length >= PROFILE_ABOUT_PHOTOS_MAX;
   const canReorder = !disabled && photos.length > 1;
   const hasPrint = Boolean(print);
   const hasFilm = film.length > 0;
   const hasLeadCopy = lead.trim().length > 0;
-  /** Live only paints lead above film; editor reveals a quiet ghost until then. */
-  const showLeadEditor = hasFilm || hasLeadCopy || leadOpen;
+  /** Live paints lead only above film stills — same gate in the editor. */
+  const showLeadEditor = hasFilm || hasLeadCopy;
+  const showLeadHiddenHint = hasLeadCopy && !hasFilm;
+  const printOnlyNote = profileAboutEditPrintOnlyNote({ hasPrint, hasFilm });
+  const filmRow = useMemo(
+    () =>
+      resolveProfileAboutEditFilmRow({
+        hasPrint,
+        film,
+        photoCount: photos.length,
+      }),
+    [film, hasPrint, photos.length]
+  );
   const canAddFilm = hasPrint && !atMax;
 
   useEffect(() => {
     photosRef.current = photos;
   }, [photos]);
 
-  const prevLeadOpenRef = useRef(false);
-  useEffect(() => {
-    const justOpened = leadOpen && !prevLeadOpenRef.current;
-    prevLeadOpenRef.current = leadOpen;
-    if (!justOpened || !showLeadEditor) return;
-    const id = window.setTimeout(() => {
-      const node = leadRef.current;
-      if (!node) return;
-      armAboutPage(node);
-      node.focus();
-      keepPageScrollOutside(pageSnapRef.current);
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, [armAboutPage, leadOpen, showLeadEditor]);
-
   const handleClose = () => {
     setEditingField(null);
-    setLeadOpen(false);
-    prevLeadOpenRef.current = false;
     onClose();
   };
 
@@ -220,7 +214,6 @@ export function ProfileAboutEditorSheet({
     const trimmed =
       field === 'lead' ? normalizeProfileLeadInput(value) : value.trim();
     if (trimmed !== value) onChange(trimmed);
-    if (field === 'lead' && !trimmed && !hasFilm) setLeadOpen(false);
   };
 
   const handleAdd = (event: ChangeEvent<HTMLInputElement>) => {
@@ -424,7 +417,7 @@ export function ProfileAboutEditorSheet({
             className="portfolio-about profile-about-edit-studio"
             data-has-print="true"
             data-has-type="true"
-            data-has-film="true"
+            data-has-film={hasFilm ? 'true' : 'false'}
             data-has-film-lead={
               showLeadEditor && hasLeadCopy ? 'true' : 'false'
             }
@@ -496,6 +489,11 @@ export function ProfileAboutEditorSheet({
                 className="portfolio-about-film-lead profile-about-edit-section profile-about-edit-section--lead"
                 aria-label="Lead"
               >
+                {showLeadHiddenHint ? (
+                  <p className="profile-about-edit-section-hint">
+                    {PROFILE_ABOUT_EDIT_LEAD_FILM_HINT}
+                  </p>
+                ) : null}
                 <label htmlFor="profile-about-editor-lead" className="sr-only">
                   Lead
                 </label>
@@ -513,7 +511,6 @@ export function ProfileAboutEditorSheet({
                   }
                   onFocus={(event) => {
                     setEditingField('lead');
-                    setLeadOpen(true);
                     scrollFieldIntoView(event);
                   }}
                   onChange={onLeadChange}
@@ -530,32 +527,24 @@ export function ProfileAboutEditorSheet({
                   </p>
                 ) : null}
               </section>
-            ) : (
-              <button
-                type="button"
-                className="profile-about-edit-lead-ghost"
-                disabled={disabled}
-                onClick={() => {
-                  setLeadOpen(true);
-                  setEditingField('lead');
-                }}
-              >
-                Lead
-              </button>
-            )}
+            ) : null}
 
-            <ul
-              className="portfolio-about-film profile-about-edit-film"
-              data-count={String(ABOUT_FILM_SLOTS)}
-            >
-              {filmSlots.map((still, filmIndex) => {
-                const index = filmIndex + 1;
-                if (!still) {
-                  return (
+            {filmRow.kind !== 'none' ? (
+              <>
+                {printOnlyNote ? (
+                  <p className="profile-about-edit-section-hint profile-about-edit-film-note">
+                    {printOnlyNote}
+                  </p>
+                ) : null}
+                {filmRow.kind === 'add-first' ? (
+                  <ul
+                    className="portfolio-about-film profile-about-edit-film"
+                    data-count="1"
+                    aria-label="Film stills"
+                  >
                     <li
-                      key={`film-slot-${filmIndex}`}
                       className="profile-about-edit-film-item is-empty"
-                      aria-label={`Film ${filmIndex + 1}`}
+                      aria-label="Film 1"
                     >
                       <button
                         type="button"
@@ -566,39 +555,64 @@ export function ProfileAboutEditorSheet({
                         Add film
                       </button>
                     </li>
-                  );
-                }
-                return (
-                  <li
-                    key={profileAboutPhotoKey(still, index)}
-                    ref={(node) => {
-                      photoItemRefs.current[index] = node;
-                    }}
-                    className={[
-                      'profile-about-edit-film-item',
-                      dragFrom === index ? 'is-dragging' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    aria-label={`Film ${filmIndex + 1}`}
-                  >
-                    <span className="profile-about-edit-role" aria-hidden>
-                      Film
-                    </span>
-                    <MediaFramePanSurface
-                      src={still.url}
-                      pan={still.pan ?? MEDIA_FRAME_PAN_CENTER}
-                      onPanChange={(next) => setPhotoPan(index, next)}
-                      onTap={() => openFilePicker(index)}
-                      disabled={disabled}
-                      className="profile-about-edit-pan"
-                      imgClassName="portfolio-about-film-shot"
-                    />
-                    {photoControls(index, 'film')}
-                  </li>
-                );
-              })}
-            </ul>
+                  </ul>
+                ) : (
+                  <>
+                    <ul
+                      className="portfolio-about-film profile-about-edit-film"
+                      data-count={String(filmRow.stills.length)}
+                      aria-label="Film stills"
+                    >
+                      {filmRow.stills.map(({ still, filmIndex }) => {
+                        const index = filmIndex + 1;
+                        return (
+                          <li
+                            key={profileAboutPhotoKey(still, index)}
+                            ref={(node) => {
+                              photoItemRefs.current[index] = node;
+                            }}
+                            className={[
+                              'profile-about-edit-film-item',
+                              dragFrom === index ? 'is-dragging' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                            aria-label={`Film ${filmIndex + 1}`}
+                          >
+                            <span
+                              className="profile-about-edit-role"
+                              aria-hidden
+                            >
+                              Film
+                            </span>
+                            <MediaFramePanSurface
+                              src={still.url}
+                              pan={still.pan ?? MEDIA_FRAME_PAN_CENTER}
+                              onPanChange={(next) => setPhotoPan(index, next)}
+                              onTap={() => openFilePicker(index)}
+                              disabled={disabled}
+                              className="profile-about-edit-pan"
+                              imgClassName="portfolio-about-film-shot"
+                            />
+                            {photoControls(index, 'film')}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {filmRow.showAddAnother ? (
+                      <button
+                        type="button"
+                        className="profile-about-edit-film-add"
+                        disabled={disabled || !canAddFilm}
+                        onClick={() => openFilePicker()}
+                      >
+                        Add film
+                      </button>
+                    ) : null}
+                  </>
+                )}
+              </>
+            ) : null}
 
             <section
               className="portfolio-about-essay portfolio-about-rest profile-about-edit-section profile-about-edit-section--story"

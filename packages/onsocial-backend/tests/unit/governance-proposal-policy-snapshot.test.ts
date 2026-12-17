@@ -35,6 +35,7 @@ vi.mock('../../src/services/near.js', () => ({
 
 import { fetchWithRetry } from '../../src/services/governance-policy-block-cache.js';
 import {
+  mergeProposalLastActionsLog,
   readProposalFinalizeSnapshotBlock,
   resolveProposalPolicySnapshot,
   resolveProposalPolicySnapshotsForRecords,
@@ -95,6 +96,39 @@ describe('readProposalFinalizeSnapshotBlock', () => {
         last_actions_log: [{ block_height: '0' }],
       })
     ).toBeNull();
+  });
+});
+
+describe('mergeProposalLastActionsLog', () => {
+  it('keeps the stored log when live get_proposal returns null or empty', () => {
+    const previous = [{ block_height: '100' }, { block_height: '250' }];
+    expect(mergeProposalLastActionsLog(null, previous)).toEqual(previous);
+    expect(mergeProposalLastActionsLog([], previous)).toEqual(previous);
+    expect(mergeProposalLastActionsLog(undefined, previous)).toEqual(previous);
+  });
+
+  it('prefers the log with the newer finalize action', () => {
+    expect(
+      mergeProposalLastActionsLog(
+        [{ block_height: '400' }],
+        [{ block_height: '100' }, { block_height: '250' }]
+      )
+    ).toEqual([{ block_height: '400' }]);
+    expect(
+      mergeProposalLastActionsLog(
+        [{ block_height: '200' }],
+        [{ block_height: '500' }]
+      )
+    ).toEqual([{ block_height: '500' }]);
+  });
+
+  it('still yields a finalize block after a pruned live log merge', () => {
+    const merged = mergeProposalLastActionsLog(null, [
+      { block_height: '12345' },
+    ]);
+    expect(
+      readProposalFinalizeSnapshotBlock({ last_actions_log: merged })
+    ).toBe(12344);
   });
 });
 

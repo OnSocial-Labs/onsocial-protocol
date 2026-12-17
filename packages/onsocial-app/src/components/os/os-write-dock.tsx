@@ -26,6 +26,7 @@ import {
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { ComposeCraftPendingStatus } from '@/components/os/compose-craft-pending-status';
 import { useComposerTighten } from '@/hooks/use-composer-tighten';
+import { useWriteDockEmptyReplyScrollDismiss } from '@/hooks/use-write-dock-empty-reply-scroll-dismiss';
 import {
   OS_KEYBOARD_LIFT_VAR,
   readKeyboardOverlapPx,
@@ -331,8 +332,8 @@ export function OsWriteDock({
     }
   }, [fieldFocused, viewport.lift]);
 
-  /* Empty reply — a tap outside the field drops the chip. The keyboard
-     dismiss path is the field blur below. A draft keeps the chip. */
+  /* Empty reply — tap outside, blur, or feed scroll drops the chip.
+     A draft keeps the chip. */
   const clearReplyOnDismiss = Boolean(onClearReply);
   useEffect(() => {
     if (!clearReplyOnDismiss) return;
@@ -357,6 +358,20 @@ export function OsWriteDock({
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [clearReplyOnDismiss]);
+
+  useWriteDockEmptyReplyScrollDismiss(
+    clearReplyOnDismiss,
+    () => ({
+      text: textRef.current?.value ?? '',
+      fileCount: mediaFilesRef.current.length,
+      pending: pendingRef.current,
+      hasError: dismissErrorRef.current,
+    }),
+    () => onClearReplyRef.current?.(),
+    () => {
+      textRef.current?.blur();
+    }
+  );
 
   useEffect(() => {
     setWritePinned?.(toolsOpen || isTall || fieldFocused);

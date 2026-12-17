@@ -19,6 +19,7 @@ import {
   APP_PROTOCOL_PATH,
 } from '@/lib/app-routes';
 import {
+  overlayPath,
   portfolioCollectiblesPath,
   discoverPath,
   type OverlayPanel,
@@ -153,6 +154,23 @@ export function isOsAppActive(appId: string, activeId: string | null): boolean {
 
 export function osAppOpensWithWallet(app: OsAppLink): boolean {
   return app.kind === 'open-page';
+}
+
+/** Path `router.push` uses for a launcher tile (null when async / external). */
+export function osAppNavHref(
+  app: OsAppLink,
+  pageAccountId?: string | null
+): string | null {
+  if (app.soon || osAppOpensWithWallet(app)) return null;
+  if (app.kind === 'app' && app.href) return app.href;
+  if (app.kind === 'overlay' && app.overlay && pageAccountId?.trim()) {
+    return overlayPath(pageAccountId, app.overlay);
+  }
+  return null;
+}
+
+export function osAppNavPathname(href: string): string {
+  return href.split(/[?#]/)[0] ?? href;
 }
 
 const PAGE_APP: OsAppLink = {

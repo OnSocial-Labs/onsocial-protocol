@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Divider, OsIconAction, SearchIcon } from '@onsocial/ui';
 import {
   LauncherHomeMineStatus,
@@ -33,7 +33,10 @@ import {
   readLauncherHomeScroll,
   writeLauncherHomeScroll,
 } from '@/lib/launcher-home-scroll';
-import { writeLauncherMineSession } from '@/lib/launcher-mine-session';
+import {
+  launcherHomeShowLatestSection,
+  writeLauncherMineSession,
+} from '@/lib/launcher-mine-session';
 import {
   createListScrollMemory,
   scrollTopToPersist,
@@ -52,8 +55,10 @@ export function HubsIndexPanel({
   /** SSR wallet cookie hint — avoids logged-out empty on hard refresh. */
   initialAccountId?: string | null;
 } = {}) {
-  const { accountId: walletAccountId } = useAppWallet();
+  const { accountId: walletAccountId, isLoading: walletLoading } =
+    useAppWallet();
   const accountId = walletAccountId ?? initialAccountId ?? null;
+  const walletSettling = walletLoading && !walletAccountId;
   const [myHubs, setMyHubs] = useState<AppView[] | null>(() =>
     readMergedLauncherHubMine(accountId)
   );
@@ -90,28 +95,25 @@ export function HubsIndexPanel({
 
   const discoverHubsHref = appDiscoverTabHref('hubs');
 
+  useLayoutEffect(() => {
+    if (!accountId) {
+      setMyHubs(null);
+      setLoadError(null);
+      return;
+    }
+    setMyHubs(readMergedLauncherHubMine(accountId));
+    setLoadError(null);
+  }, [accountId]);
+
   useEffect(() => {
     let cancelled = false;
     let softRetry: number | undefined;
 
     if (!accountId) {
-      queueMicrotask(() => {
-        if (!cancelled) {
-          setMyHubs(null);
-          setLoadError(null);
-        }
-      });
       return () => {
         cancelled = true;
       };
     }
-
-    const restored = readMergedLauncherHubMine(accountId);
-    queueMicrotask(() => {
-      if (cancelled) return;
-      setMyHubs(restored);
-      setLoadError(null);
-    });
 
     const loadMyHubs = () => {
       void fetchPublishableApps(accountId, {
@@ -158,8 +160,12 @@ export function HubsIndexPanel({
 
   const myHubsReady = myHubs !== null;
   const hasMineItems = (myHubs?.length ?? 0) > 0;
-  /** Reserve Latest while mine is unknown or non-empty — avoid late mount jump. */
-  const showLatest = Boolean(accountId && (!myHubsReady || hasMineItems));
+  const showLatest = launcherHomeShowLatestSection({
+    accountId,
+    mineReady: myHubsReady,
+    hasMineItems,
+    paintedMine: readMergedLauncherHubMine(accountId),
+  });
 
   useListScrollRestore(
     scrollRootRef,
@@ -193,6 +199,7 @@ export function HubsIndexPanel({
         <LauncherHomeSection aria-label="My hubs">
           <LauncherHomeMineStatus
             connected={Boolean(accountId)}
+            walletSettling={walletSettling}
             loading={!myHubsReady}
             error={loadError}
             onRetry={() => setRetryKey((value) => value + 1)}

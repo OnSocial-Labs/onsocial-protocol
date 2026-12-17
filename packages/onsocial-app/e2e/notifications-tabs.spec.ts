@@ -315,7 +315,9 @@ test.describe('activity inbox tabs', () => {
 
     const allTab = page.getByRole('tab', { name: 'All', exact: true });
     const mentionsTab = page.getByRole('tab', { name: 'Mentions' });
-    const thumb = page.locator('.notifications-activity-tabs-thumb');
+    const thumb = page.locator(
+      '.notifications-activity-tabs .os-sliding-tab-thumb'
+    );
     await expect(thumb).toBeAttached();
 
     const thumbLeft = () =>

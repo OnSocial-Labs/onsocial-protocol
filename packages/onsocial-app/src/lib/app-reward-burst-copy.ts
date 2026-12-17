@@ -50,7 +50,7 @@ const APP_REWARD_BURST_ACTION_LABELS: Record<
   Exclude<PlatformRewardAction, 'stand_given' | 'endorsement_given'>,
   string
 > = {
-  profile_created: 'Profile saved',
+  profile_created: 'Profile created',
   daily_active: 'Daily check-in',
   mutual_stand_created: 'Mutual stand',
 };

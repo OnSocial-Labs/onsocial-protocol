@@ -83,6 +83,7 @@ test.describe('profile location drawer', () => {
     await location.click();
     const drawer = page.getByRole('dialog', { name: 'Location' });
     const field = await expectLocationDrawerOpen(drawer);
+    await expect(field).toBeFocused();
     await field.fill('Lisbon');
     await expect(drawer.getByRole('button', { name: 'Done' })).toBeInViewport();
     await page.screenshot({
@@ -108,6 +109,7 @@ test.describe('profile location drawer', () => {
     await editor.getByRole('button', { name: 'Location, Location' }).click();
     const drawer = page.getByRole('dialog', { name: 'Location' });
     const field = await expectLocationDrawerOpen(drawer);
+    await expect(field).toBeFocused();
     await expect(drawer.getByRole('button', { name: 'Done' })).toBeInViewport();
     await page.screenshot({
       path: '/opt/cursor/artifacts/org-location-drawer.png',

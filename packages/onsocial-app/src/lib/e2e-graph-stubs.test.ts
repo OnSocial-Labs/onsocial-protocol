@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   E2E_ARTICLES_WINDOW_COUNT,
   e2eGraphStubsAllowed,
+  e2eDropCollectionRow,
   e2eDropCurrentRows,
   e2eDropsCoverCatalogRows,
   e2eEventsCatalogRows,
@@ -484,6 +485,18 @@ describe('resolveE2eGraphStub', () => {
       title: 'Gate Pass',
     });
     expect(rows[0]?.extraJson).toContain('lisbon');
+  });
+
+  it('returns a live coupon drop for Redeem E2E', () => {
+    const row = e2eDropCollectionRow('counter-coupon');
+    expect(row).toMatchObject({
+      collectionId: 'counter-coupon',
+      kind: 'coupon',
+      mediumKind: 'coupon',
+      title: 'Counter Coupon',
+      maxRedeems: 1,
+    });
+    expect(row.extraJson).toContain('"kind":"coupon"');
   });
 
   it('returns audio, writing, and art rows for the Drops list', () => {

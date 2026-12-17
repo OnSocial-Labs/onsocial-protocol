@@ -18,6 +18,10 @@ import {
   PortfolioMoodPreviewProvider,
   usePortfolioMoodPreview,
 } from '@/contexts/portfolio-mood-preview-context';
+import {
+  usePortfolioProfileSaveCommitBannerMedia,
+  usePortfolioProfileSaveCommitForFace,
+} from '@/contexts/portfolio-profile-save-commit-context';
 import { PageContentDrawerProvider } from '@/contexts/page-content-drawer-context';
 import { PortfolioPostPeeksProvider } from '@/contexts/portfolio-post-peeks-context';
 import { PortfolioShelfProvider } from '@/contexts/portfolio-shelf-context';
@@ -27,6 +31,7 @@ import { PageContentDrawer } from '@/components/portfolio/page-content-drawer';
 import { PortfolioPageDock } from '@/components/portfolio/portfolio-page-dock';
 import { PortfolioDrawerScrollTrigger } from '@/components/portfolio/portfolio-drawer-scroll-trigger';
 import { PortfolioPersonalComposer } from '@/components/portfolio/portfolio-personal-composer';
+import { DismissWalletForPagePreview } from '@/components/portfolio/dismiss-wallet-for-page-preview';
 import { ViewerWalletMoodSync } from '@/components/wallet/viewer-wallet-mood-sync';
 import { PortfolioCustomize } from '@/components/portfolio/portfolio-customize';
 import { PortfolioBookMarkProvider } from '@/components/portfolio/portfolio-book-mark';
@@ -107,6 +112,16 @@ function PortfolioShellPreviewBridge({
   | 'guilds'
 >) {
   const { drawerMeta } = usePortfolioDrawerData();
+  const faceShell = usePortfolioProfileSaveCommitForFace(pageAccountId, {
+    name: profileName,
+    kind: profileKind,
+  });
+  const liveProfileName = faceShell.name ?? profileName;
+  const liveProfileKind = faceShell.kind ?? profileKind;
+  const liveBannerMedia = usePortfolioProfileSaveCommitBannerMedia(
+    pageAccountId,
+    bannerMedia
+  );
   const {
     effectiveAvatarMode,
     effectiveHeroSource,
@@ -125,7 +140,7 @@ function PortfolioShellPreviewBridge({
     config: previewConfig,
     avatarMode: effectiveAvatarMode,
     avatarMedia: avatarMedia ?? null,
-    bannerMedia: bannerMedia ?? null,
+    bannerMedia: liveBannerMedia ?? null,
   });
   const hasBanner = Boolean(hero);
   const songId = hero ? readPinnedSongId(previewConfig) : null;
@@ -147,17 +162,18 @@ function PortfolioShellPreviewBridge({
               <PortfolioShell
                 pageAccountId={pageAccountId}
                 isDao={isDao}
-                profileKind={profileKind}
+                profileKind={liveProfileKind}
                 mood={effectiveMood}
                 config={previewConfig}
                 avatarMode={effectiveAvatarMode}
                 avatarMedia={avatarMedia}
-                bannerMedia={bannerMedia}
+                bannerMedia={liveBannerMedia}
                 isPreviewing={isPreviewing}
                 isPreviewingMood={isPreviewingMood}
               >
                 {children}
               </PortfolioShell>
+              <DismissWalletForPagePreview />
               <ViewerWalletMoodSync
                 pageAccountId={pageAccountId}
                 mood={effectiveMood}
@@ -189,7 +205,7 @@ function PortfolioShellPreviewBridge({
                 <PageContentDrawer
                   pageAccountId={pageAccountId}
                   mood={effectiveMood}
-                  profileName={profileName}
+                  profileName={liveProfileName}
                   drawerMeta={drawerMeta}
                   avatarUrl={avatarMedia?.url ?? null}
                   stats={stats}

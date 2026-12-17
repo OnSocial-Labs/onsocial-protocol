@@ -18,7 +18,7 @@ test.describe('page drawer feed inset', () => {
     const drawer = page.locator('.glass-sheet-panel.page-drawer-panel');
     await expect(drawer).toBeVisible({ timeout: 20_000 });
     await expect(
-      page.locator('.home-feed-state, .home-feed-list').first()
+      page.locator('.home-feed-empty, .home-feed-list').first()
     ).toBeVisible({ timeout: 20_000 });
 
     const metrics = await page.evaluate(() => {
@@ -42,7 +42,7 @@ test.describe('page drawer feed inset', () => {
         hasScrollEnd: Boolean(
           document.querySelector('.page-drawer-scroll-end')
         ),
-        hasHomeState: Boolean(document.querySelector('.home-feed-state')),
+        hasHomeState: Boolean(document.querySelector('.home-feed-empty')),
         hasFeedList: Boolean(document.querySelector('.home-feed-list')),
       };
     });

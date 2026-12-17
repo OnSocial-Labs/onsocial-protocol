@@ -22,6 +22,7 @@ import {
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
 import { OsLoadMore } from '@/lib/os-load-more';
 import { FeedWindowSizeCache } from '@/features/home/feed-window';
+import { FeedStandingEmpty } from '@/features/home/home-feed-empty';
 import {
   captureVisibleFeedAnchor,
   restoreFeedAnchor,
@@ -800,10 +801,7 @@ export function ProfileFeedClient({
       return (
         <>
           <OsPageBodyAppear>
-            <div className="home-feed-state">
-              <span>{emptyTitle}</span>
-              <span>{emptyHint}</span>
-            </div>
+            <FeedStandingEmpty primary={emptyTitle} secondary={emptyHint} />
             <OsLoadMore onClick={loadOlderMedia} pending={mediaPaging}>
               Show earlier
             </OsLoadMore>
@@ -816,10 +814,7 @@ export function ProfileFeedClient({
       return (
         <>
           <OsPageBodyAppear>
-            <div className="home-feed-state">
-              <span>{emptyTitle}</span>
-              <span>{emptyHint}</span>
-            </div>
+            <FeedStandingEmpty primary={emptyTitle} secondary={emptyHint} />
             <OsLoadMore onClick={loadOlderSection} pending={sectionPaging}>
               Show earlier
             </OsLoadMore>
@@ -837,20 +832,21 @@ export function ProfileFeedClient({
               Public posts from <strong>@{accountId}</strong>.
             </p>
           ) : null}
-          <div className="home-feed-state">
-            <span>{emptyTitle}</span>
-            {showOwnerComposeAction ? (
-              <button
-                type="button"
-                className="profile-feed-compose-teaser"
-                onClick={() => openPost()}
-              >
-                Write your first post.
-              </button>
-            ) : (
-              <span>{emptyHint}</span>
-            )}
-          </div>
+          <FeedStandingEmpty
+            primary={emptyTitle}
+            secondary={showOwnerComposeAction ? null : emptyHint}
+            actions={
+              showOwnerComposeAction ? (
+                <button
+                  type="button"
+                  className="profile-feed-compose-teaser"
+                  onClick={() => openPost()}
+                >
+                  Write your first post.
+                </button>
+              ) : null
+            }
+          />
         </OsPageBodyAppear>
         {sheet}
       </>

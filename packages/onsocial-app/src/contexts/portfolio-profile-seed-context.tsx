@@ -164,11 +164,14 @@ export function usePortfolioProfileSeedPatch() {
       const existing =
         context.readSeed(accountId) ??
         (context.seed?.accountId === accountId ? context.seed : null);
-      if (!existing) {
-        return;
-      }
+      const base = existing ?? {
+        accountId,
+        displayName: patch.displayName,
+        avatarUrl: patch.avatarUrl,
+        counts: { incoming: 0, outgoing: 0, mutual: 0 },
+      };
 
-      context.commitSeed({ ...existing, ...patch });
+      context.commitSeed({ ...base, ...patch });
     },
     [context]
   );

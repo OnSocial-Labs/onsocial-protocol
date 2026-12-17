@@ -954,12 +954,16 @@ function useGlassSheetPortalTarget(
 ): HTMLElement | null {
   const portal = useContext(GlassSheetPortalContext);
   const [body, setBody] = useState<HTMLElement | null>(null);
+  const latchedRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     setBody(document.body);
   }, []);
 
-  if (!active) return null;
+  if (!active) {
+    latchedRef.current = null;
+    return null;
+  }
 
   const yieldRegistered = portal.container
     ? portalHostShouldYield(portal.container)
@@ -973,13 +977,20 @@ function useGlassSheetPortalTarget(
     ? (portal.resolveHost?.() ?? null)
     : null;
 
-  return resolveGlassPortalNode({
+  const resolved = resolveGlassPortalNode({
     explicit: portalContainer,
     registered: portal.container,
     probed,
     body,
     yieldRegistered,
   });
+  const next = latchGlassPortalTarget({
+    active: true,
+    latched: latchedRef.current,
+    resolved,
+  });
+  latchedRef.current = next;
+  return next;
 }
 
 /**
@@ -992,6 +1003,21 @@ export function portalHostShouldYield(node: HTMLElement): boolean {
   if (!node.closest('[data-feed-session]')) return false;
   // Class presence is enough — avoid a deep querySelector on every redraw.
   return document.getElementsByClassName('feed-session-front').length > 0;
+}
+
+/**
+ * Keep an open sheet on the host it opened in. A later card registration
+ * or a one-frame null host moves `createPortal` and detaches the footer
+ * under a click.
+ */
+export function latchGlassPortalTarget(input: {
+  active: boolean;
+  latched: HTMLElement | null;
+  resolved: HTMLElement | null;
+}): HTMLElement | null {
+  if (!input.active) return null;
+  if (input.latched?.isConnected) return input.latched;
+  return input.resolved;
 }
 
 export function resolveGlassPortalNode(input: {

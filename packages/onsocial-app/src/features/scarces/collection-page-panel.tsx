@@ -100,6 +100,14 @@ import {
   seedCollectionViewFromNowPlaying,
 } from '@/features/scarces/collection-page-view';
 import {
+  cancelPassDeepLinkDrop,
+  collectionPassPageMatches,
+  readPassDeepLinkIntent,
+  resolvePassDeepLink,
+  schedulePassDeepLinkDrop,
+  writePassDeepLinkIntent,
+} from '@/features/scarces/collection-pass-deep-link';
+import {
   CollectionDropEnter,
   CollectionSeatSettle,
   readDropFirstPaint,
@@ -161,7 +169,11 @@ import {
   dropDoorFaceLabel,
 } from '@/features/scarces/ticket-door-voice';
 import { CollectionEventGuests } from '@/features/events/event-guests-sheet';
-import { collectionGuestRoster } from '@/features/events/event-guests';
+import {
+  collectionGuestRoster,
+  eventGuestKind,
+  guestRosterShouldLive,
+} from '@/features/events/event-guests';
 import { eventWindowFor } from '@/features/events/events-catalog';
 import { TicketShowPassSheet } from '@/features/scarces/ticket-show-pass-sheet';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
@@ -325,11 +337,6 @@ function CollectionShowPassTrail({
   );
 }
 
-/** ?read=1 already opened the reader this visit — Back must not open it again. */
-const consumedCollectionReadLinks = new Set<string>();
-/** `?pass=1` opens once per drop visit — same consume as `?read=1`. */
-const consumedCollectionPassLinks = new Set<string>();
-
 export function CollectionPagePanel({
   collectionId,
   initial,
@@ -374,6 +381,8 @@ export function CollectionPagePanel({
   /** Parked under another route — hide sticky Mint until restored. */
   suspendDock?: boolean;
 }) {
+  /** Per mount: ?read=1 fires once, then clears the query. */
+  const consumedReadLinksRef = useRef(new Set<string>());
   const {
     accountId: viewerAccountId,
     isConnected,
@@ -813,7 +822,7 @@ export function CollectionPagePanel({
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (params.get(COLLECTION_READ_QUERY) !== '1') return;
-    if (consumedCollectionReadLinks.has(collectionId)) {
+    if (consumedReadLinksRef.current.has(collectionId)) {
       params.delete(COLLECTION_READ_QUERY);
       replaceBrowserQueryUrl(window.location.pathname, params);
       return;
@@ -824,7 +833,7 @@ export function CollectionPagePanel({
     });
     if (!hasWriting) return;
     if (!view) return;
-    consumedCollectionReadLinks.add(collectionId);
+    consumedReadLinksRef.current.add(collectionId);
     params.delete(COLLECTION_READ_QUERY);
     replaceBrowserQueryUrl(window.location.pathname, params);
     const openFolioReader = (nextView: CollectionView = view) => {
@@ -869,28 +878,60 @@ export function CollectionPagePanel({
     viewerAccountId,
   ]);
 
-  // Share deep-link ?pass=1&t=… → open once, then drop the flag so close sticks.
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (!isPassMediumKind(view?.kind)) return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get(COLLECTION_PASS_QUERY) !== '1') return;
-    if (consumedCollectionPassLinks.has(collectionId)) {
-      params.delete(COLLECTION_PASS_QUERY);
-      replaceBrowserQueryUrl(window.location.pathname, params);
+  const closeShowPass = useCallback(() => {
+    cancelPassDeepLinkDrop(collectionId);
+    writePassDeepLinkIntent(collectionId, null);
+    setShowPassOpen(false);
+    if (typeof window === 'undefined' || suspendDock) return;
+    if (!collectionPassPageMatches(window.location.pathname, collectionId)) {
       return;
     }
-    const fromQuery = params.get(COLLECTION_PASS_TOKEN_PARAM)?.trim() || null;
-    const tokenId = fromQuery || ownedPassTokenId;
-    if (!tokenId) return;
-    consumedCollectionPassLinks.add(collectionId);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get(COLLECTION_PASS_QUERY) !== '1') return;
     params.delete(COLLECTION_PASS_QUERY);
     replaceBrowserQueryUrl(window.location.pathname, params);
-    /* eslint-disable react-hooks/set-state-in-effect -- one-shot ?pass=1 deep link into Show pass */
-    setShowPassTokenId(tokenId);
-    setShowPassOpen(true);
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, [collectionId, ownedPassTokenId, view?.kind]);
+  }, [collectionId, suspendDock]);
+
+  // Share deep-link ?pass=1&t=… → open once, then drop the flag so close sticks.
+  // The token handoff covers a hydration remount only. A parked drop does not
+  // read or strip another page's query.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (suspendDock) return;
+    if (!isPassMediumKind(view?.kind)) return;
+    if (!collectionPassPageMatches(window.location.pathname, collectionId)) {
+      return;
+    }
+    cancelPassDeepLinkDrop(collectionId);
+    const decision = resolvePassDeepLink({
+      suspendDock,
+      isPassKind: true,
+      collectionId,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      ownedPassTokenId,
+      now: Date.now(),
+      record: readPassDeepLinkIntent(collectionId),
+    });
+    writePassDeepLinkIntent(collectionId, decision.record);
+    if (decision.nextSearch != null) {
+      replaceBrowserQueryUrl(
+        window.location.pathname,
+        new URLSearchParams(decision.nextSearch)
+      );
+    }
+    if (decision.openTokenId) {
+      /* eslint-disable react-hooks/set-state-in-effect -- one-shot ?pass=1 deep link into Show pass */
+      setShowPassTokenId(decision.openTokenId);
+      setShowPassOpen(true);
+      /* eslint-enable react-hooks/set-state-in-effect */
+    }
+    if (!decision.owned || !decision.record) return;
+    const kept = decision.record;
+    return () => {
+      schedulePassDeepLinkDrop(collectionId, kept);
+    };
+  }, [collectionId, ownedPassTokenId, suspendDock, view?.kind]);
 
   // Legacy ?door=1 / ?redeem=1 → staff Admit or Redeem page.
   useEffect(() => {
@@ -1848,6 +1889,9 @@ export function CollectionPagePanel({
                 );
               })()}
             </div>
+            {!isTicketKind && aboutEvent.place ? (
+              <p className="collection-product-line">{aboutEvent.place}</p>
+            ) : null}
             {isTicketKind ? (
               <div className="collection-event-lines">
                 <p
@@ -2346,7 +2390,7 @@ export function CollectionPagePanel({
           {showPassTokenId ? (
             <TicketShowPassSheet
               open={showPassOpen}
-              onClose={() => setShowPassOpen(false)}
+              onClose={closeShowPass}
               title={view.title}
               cover={editionCoverUrl(view, showPassTokenId)}
               collectionId={view.collectionId}
@@ -2364,6 +2408,10 @@ export function CollectionPagePanel({
               onClose={() => setDoorScansOpen(false)}
               collectionId={view.collectionId}
               voice={staffVoice}
+              liveRefresh={guestRosterShouldLive(
+                eventGuestKind(doorWindow),
+                supplyLive
+              )}
             />
           ) : null}
 

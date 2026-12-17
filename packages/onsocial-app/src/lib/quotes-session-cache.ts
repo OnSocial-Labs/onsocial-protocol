@@ -88,6 +88,8 @@ export function seedQuotesFromSession(input: {
   if (dedicated) {
     const data: PostQuotesPageData & { fetchedAt?: number } = {
       ...dedicated,
+      quotesSettled: dedicated.quotesSettled ?? true,
+      repostersSettled: dedicated.repostersSettled ?? true,
     };
     delete data.fetchedAt;
     return data;
@@ -104,6 +106,8 @@ export function seedQuotesFromSession(input: {
       hasMoreReposters: false,
       engagement: thread.engagement ?? {},
       scarceEmbeds: thread.scarceEmbeds ?? {},
+      quotesSettled: true,
+      repostersSettled: false,
     };
   }
   if (!input.root) return null;
@@ -117,6 +121,8 @@ export function seedQuotesFromSession(input: {
       ? { [postKey(input.root)]: input.rootEngagement }
       : {},
     scarceEmbeds: {},
+    quotesSettled: false,
+    repostersSettled: false,
   };
 }
 

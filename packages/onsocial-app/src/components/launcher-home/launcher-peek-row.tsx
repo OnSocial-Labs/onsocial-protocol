@@ -5,6 +5,10 @@ import type { PostRow } from '@onsocial/sdk';
 import { Divider, RepeatIcon, standingIdentityLabel } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { usePersonPeekPress } from '@/components/profile/person-peek-host';
+import {
+  peekPostAuthorBio,
+  peekPostAuthorKind,
+} from '@/hooks/use-post-author-profiles';
 import type { MouseEvent, ReactNode } from 'react';
 import {
   isUnmodifiedPrimaryClick,
@@ -225,6 +229,8 @@ export function LauncherSocialPeekRow({
           accountId,
           name: profileName,
           avatarUrl,
+          kind: peekPostAuthorKind(accountId) ?? null,
+          bio: peekPostAuthorBio(accountId) ?? null,
         }
       : null,
     () => {

@@ -1,4 +1,11 @@
+import { APP_DISCOVER_PATH } from '@/lib/app-routes';
+
 export type HomeFeedLens = 'pulse' | 'circle' | 'global' | 'saved';
+
+export type HomeFeedLensEmptyAction = {
+  label: string;
+  href: string;
+};
 
 export const HOME_FEED_LENS_STORAGE_KEY = 'onsocial.home.feed-lens';
 
@@ -59,6 +66,29 @@ export function homeFeedLensEmptyCopy(lens: HomeFeedLens): string {
       return 'No posts yet. Be the first to share something.';
     case 'saved':
       return 'No saved posts yet. Tap the bookmark on a post to save it.';
+  }
+}
+
+export function homeFeedLensEmptySecondary(lens: HomeFeedLens): string | null {
+  switch (lens) {
+    case 'pulse':
+      return 'Pulse is from everyone you stand with—their posts and threads they join.';
+    case 'circle':
+      return 'Your circle is everyone you stand with.';
+    default:
+      return null;
+  }
+}
+
+export function homeFeedLensEmptyAction(
+  lens: HomeFeedLens
+): HomeFeedLensEmptyAction | null {
+  switch (lens) {
+    case 'pulse':
+    case 'circle':
+      return { label: 'Discover', href: APP_DISCOVER_PATH };
+    default:
+      return null;
   }
 }
 

@@ -1,18 +1,14 @@
 'use client';
 
-import {
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  DirectionUpRightIcon,
   Divider,
+  NextFillIcon,
   PauseFillIcon,
   PlayFillIcon,
-  ScaleUpIcon,
+  PreviousFillIcon,
   StopIcon,
 } from '@onsocial/ui';
 import {
@@ -21,43 +17,36 @@ import {
 } from '@/components/ui/action-drawer';
 import { useCollectiblesNowPlayingOptional } from '@/contexts/collectibles-now-playing-context';
 import {
+  ClipProgressTrack,
+  paintClipProgress,
+} from '@/features/home/feed-media-progress';
+import {
   APP_COLLECTIBLES_PLAY_PATH,
   APP_COLLECTION_PATH,
-  collectiblesPlayPath,
   collectionPath,
 } from '@/lib/app-routes';
-
-const LONG_PRESS_MS = 480;
-const TAP_SLOP_PX = 12;
+import {
+  nowPlayingAudioQueue,
+  nowPlayingHasNeighbor,
+} from '@/lib/now-playing-media-session';
 
 /**
  * Dock-native now-playing: cover between summon grip and compose.
- * Tap = play/pause; hold = Open player · Stop.
+ * One tap opens the audio drawer. Playback status stays on this indicator.
  */
 export function CollectiblesNowPlayingDockChip() {
   const np = useCollectiblesNowPlayingOptional();
   const pathname = usePathname();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pointerStart = useRef<{
-    x: number;
-    y: number;
-    longPress: boolean;
-  } | null>(null);
 
-  const clearLongPress = useCallback(() => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  }, []);
+  const close = useCallback(() => setMenuOpen(false), []);
 
-  const openPlayer = useCallback(() => {
+  const jumpToDrop = useCallback(() => {
     const collectionId = np?.session?.collectionId;
     if (!collectionId) return;
     setMenuOpen(false);
-    router.push(collectiblesPlayPath(collectionId), { scroll: false });
+    router.push(collectionPath(collectionId), { scroll: false });
   }, [np?.session?.collectionId, router]);
 
   const stopPlayback = useCallback(() => {
@@ -65,14 +54,31 @@ export function CollectiblesNowPlayingDockChip() {
     np?.stop();
   }, [np]);
 
+  const session = np?.session ?? null;
+  const engaged = Boolean(np?.engaged);
+  const activeIndex = np?.activeIndex ?? 0;
+  const playing = Boolean(np?.playing);
+  const track = session?.tracks[activeIndex] ?? session?.tracks[0];
+  const albumTitle = session?.title?.trim() || '';
+  const trackTitle = track?.title?.trim() || albumTitle || 'Now playing';
+  const artist = track?.artist?.trim() || '';
+  const albumLine = albumTitle && albumTitle !== trackTitle ? albumTitle : '';
+  const subtitle = [artist, albumLine].filter(Boolean).join(' · ');
+  const cover = session?.poster?.trim() || null;
+  const tracks = session?.tracks ?? [];
+  const showQueue = nowPlayingAudioQueue(tracks);
+  const canNext = nowPlayingHasNeighbor(tracks, activeIndex, 1);
+
   const menuItems: ActionDrawerItem[] = useMemo(
     () => [
       {
-        id: 'open',
-        label: 'Open player',
-        description: 'Full listen controls',
-        leading: <ScaleUpIcon className="os-action-drawer-icon" aria-hidden />,
-        onSelect: openPlayer,
+        id: 'drop',
+        label: 'Jump to drop',
+        description: 'Open this drop',
+        leading: (
+          <DirectionUpRightIcon className="os-action-drawer-icon" aria-hidden />
+        ),
+        onSelect: jumpToDrop,
       },
       {
         id: 'stop',
@@ -83,17 +89,8 @@ export function CollectiblesNowPlayingDockChip() {
         onSelect: stopPlayback,
       },
     ],
-    [openPlayer, stopPlayback]
+    [jumpToDrop, stopPlayback]
   );
-
-  const session = np?.session ?? null;
-  const engaged = Boolean(np?.engaged);
-  const activeIndex = np?.activeIndex ?? 0;
-  const playing = Boolean(np?.playing);
-  const toggle = np?.toggle;
-  const track = session?.tracks[activeIndex] ?? session?.tracks[0];
-  const trackTitle = track?.title?.trim() || session?.title || 'Now playing';
-  const cover = session?.poster?.trim() || null;
 
   const onPlaySurface =
     pathname === APP_COLLECTIBLES_PLAY_PATH ||
@@ -105,40 +102,7 @@ export function CollectiblesNowPlayingDockChip() {
   );
   const visible = Boolean(session && engaged && !onPlaySurface && !onThisDrop);
 
-  const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    pointerStart.current = {
-      x: event.clientX,
-      y: event.clientY,
-      longPress: false,
-    };
-    clearLongPress();
-    longPressTimer.current = setTimeout(() => {
-      if (!pointerStart.current) return;
-      pointerStart.current.longPress = true;
-      setMenuOpen(true);
-    }, LONG_PRESS_MS);
-  };
-
-  const handlePointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const start = pointerStart.current;
-    if (!start) return;
-    if (
-      Math.abs(event.clientX - start.x) > TAP_SLOP_PX ||
-      Math.abs(event.clientY - start.y) > TAP_SLOP_PX
-    ) {
-      clearLongPress();
-    }
-  };
-
-  const finishPointer = () => {
-    const start = pointerStart.current;
-    clearLongPress();
-    pointerStart.current = null;
-    if (!start || start.longPress) return;
-    void toggle?.();
-  };
-
-  if (!visible || !session) return null;
+  if (!visible || !session || !np) return null;
 
   return (
     <>
@@ -150,21 +114,10 @@ export function CollectiblesNowPlayingDockChip() {
       <button
         type="button"
         className={`portfolio-summon-now-playing${cover ? ' has-media' : ''}`}
-        aria-label={
-          playing
-            ? `Pause ${trackTitle}. Hold for more.`
-            : `Play ${trackTitle}. Hold for more.`
-        }
+        aria-label={`Now playing ${trackTitle}, ${playing ? 'playing' : 'paused'}`}
         aria-haspopup="dialog"
         aria-expanded={menuOpen}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={finishPointer}
-        onPointerCancel={() => {
-          clearLongPress();
-          pointerStart.current = null;
-        }}
-        onContextMenu={(event) => event.preventDefault()}
+        onClick={() => setMenuOpen(true)}
       >
         <span className="portfolio-summon-now-playing-cover" aria-hidden>
           {cover ? <img src={cover} alt="" draggable={false} /> : null}
@@ -179,12 +132,211 @@ export function CollectiblesNowPlayingDockChip() {
       </button>
       <ActionDrawer
         open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        label={trackTitle}
-        copy={session.title !== trackTitle ? session.title : undefined}
-        listAriaLabel="Now playing options"
+        onClose={close}
+        label="Now playing"
+        title={
+          <span className="now-playing-drawer-identity">
+            <span className="now-playing-drawer-cover" aria-hidden>
+              {cover ? <img src={cover} alt="" draggable={false} /> : null}
+            </span>
+            <span className="now-playing-drawer-copy">
+              <span className="now-playing-drawer-title">{trackTitle}</span>
+              {subtitle ? (
+                <span className="now-playing-drawer-sub">{subtitle}</span>
+              ) : null}
+            </span>
+          </span>
+        }
+        listAriaLabel="Now playing"
+        panelClassName="now-playing-drawer-panel"
         items={menuItems}
-      />
+      >
+        <NowPlayingDrawerControls
+          trackKey={track?.url || trackTitle}
+          trackTitle={trackTitle}
+          playing={playing}
+          showQueue={showQueue}
+          canNext={canNext}
+          getAudio={np.getAudio}
+          onToggle={() => {
+            void np.toggle();
+          }}
+          onSeek={np.seek}
+          onSkip={np.skip}
+        />
+      </ActionDrawer>
     </>
+  );
+}
+
+function formatPlaybackClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const whole = Math.floor(seconds);
+  const minutes = Math.floor(whole / 60);
+  const remain = whole % 60;
+  return `${minutes}:${remain.toString().padStart(2, '0')}`;
+}
+
+function finiteDuration(audio: HTMLAudioElement): number {
+  return Number.isFinite(audio.duration) && audio.duration > 0
+    ? audio.duration
+    : 0;
+}
+
+function NowPlayingDrawerControls({
+  trackKey,
+  trackTitle,
+  playing,
+  showQueue,
+  canNext,
+  getAudio,
+  onToggle,
+  onSeek,
+  onSkip,
+}: {
+  trackKey: string;
+  trackTitle: string;
+  playing: boolean;
+  showQueue: boolean;
+  canNext: boolean;
+  getAudio: () => HTMLAudioElement;
+  onToggle: () => void;
+  onSeek: (seconds: number) => void;
+  onSkip: (delta: -1 | 1) => void;
+}) {
+  const railRef = useRef<HTMLDivElement | null>(null);
+  const scrubRef = useRef<HTMLInputElement | null>(null);
+  const elapsedRef = useRef<HTMLSpanElement | null>(null);
+  const scrubbingRef = useRef(false);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [duration, setDuration] = useState(() => finiteDuration(getAudio()));
+
+  const paint = useCallback((time: number, total: number) => {
+    const label = formatPlaybackClock(time);
+    paintClipProgress(
+      railRef.current,
+      scrubRef.current,
+      elapsedRef.current,
+      time,
+      total,
+      label,
+      label
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    const audio = getAudio();
+    const sync = () => {
+      const total = finiteDuration(audio);
+      setDuration((prev) => (prev === total ? prev : total));
+      if (scrubbingRef.current) return;
+      const time = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      paint(time, total);
+    };
+    sync();
+    audio.addEventListener('timeupdate', sync);
+    audio.addEventListener('durationchange', sync);
+    audio.addEventListener('loadedmetadata', sync);
+    audio.addEventListener('seeked', sync);
+    return () => {
+      audio.removeEventListener('timeupdate', sync);
+      audio.removeEventListener('durationchange', sync);
+      audio.removeEventListener('loadedmetadata', sync);
+      audio.removeEventListener('seeked', sync);
+    };
+  }, [getAudio, paint, trackKey]);
+
+  return (
+    <div className="scarce-clip-listen-controls now-playing-drawer-controls">
+      <div className="scarce-clip-progress scarce-clip-progress--stacked">
+        <div className="scarce-clip-progress-meta">
+          <span className="scarce-clip-cover-time-pill scarce-clip-listen-time-pill">
+            <span
+              ref={elapsedRef}
+              className="scarce-clip-time-elapsed"
+              suppressHydrationWarning
+            >
+              0:00
+            </span>
+            <span className="scarce-clip-time-sep" aria-hidden>
+              /
+            </span>
+            <span className="scarce-clip-time-total">
+              {formatPlaybackClock(duration)}
+            </span>
+          </span>
+        </div>
+        <ClipProgressTrack
+          railRef={railRef}
+          scrubRef={scrubRef}
+          duration={duration}
+          progressKey={trackKey}
+          ariaLabel="Seek"
+          scrubbing={scrubbing}
+          onScrubStart={() => {
+            scrubbingRef.current = true;
+            setScrubbing(true);
+          }}
+          onPreview={(time) => {
+            paint(time, duration);
+          }}
+          onCommit={(time) => {
+            scrubbingRef.current = false;
+            setScrubbing(false);
+            const total = finiteDuration(getAudio()) || duration;
+            const capped =
+              total > 0
+                ? Math.min(Math.max(0, time), total)
+                : Math.max(0, time);
+            onSeek(capped);
+            paint(capped, total);
+          }}
+        />
+      </div>
+      <div className="scarce-clip-transport scarce-clip-listen-transport">
+        {showQueue ? (
+          <button
+            type="button"
+            className="scarce-clip-transport-btn os-disabled-ink"
+            aria-label="Previous track"
+            onClick={() => onSkip(-1)}
+          >
+            <PreviousFillIcon
+              className="scarce-clip-transport-icon"
+              aria-hidden
+            />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="scarce-clip-transport-btn os-disabled-ink scarce-clip-transport-btn--play"
+          aria-label={playing ? `Pause ${trackTitle}` : `Play ${trackTitle}`}
+          onClick={onToggle}
+        >
+          {playing ? (
+            <PauseFillIcon
+              className="scarce-clip-transport-icon scarce-clip-transport-icon--pause"
+              aria-hidden
+            />
+          ) : (
+            <PlayFillIcon
+              className="scarce-clip-transport-icon scarce-clip-transport-icon--play"
+              aria-hidden
+            />
+          )}
+        </button>
+        {showQueue ? (
+          <button
+            type="button"
+            className="scarce-clip-transport-btn os-disabled-ink"
+            aria-label="Next track"
+            disabled={!canNext}
+            onClick={() => onSkip(1)}
+          >
+            <NextFillIcon className="scarce-clip-transport-icon" aria-hidden />
+          </button>
+        ) : null}
+      </div>
+    </div>
   );
 }

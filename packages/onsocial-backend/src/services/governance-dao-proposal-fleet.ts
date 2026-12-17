@@ -268,7 +268,7 @@ export async function runDaoProposalFleetBackfill(
 ): Promise<{ skipped: boolean; reason?: string; daos: number }> {
   if (!fleetApiKeyPresent()) {
     logger.warn(
-      'DAO proposal fleet backfill skipped: FASTNEAR_API_KEY is not set'
+      'DAO proposal fleet backfill skipped: set NEAR_RPC_URL and/or FASTNEAR_API_KEY'
     );
     return { skipped: true, reason: 'missing_api_key', daos: 0 };
   }
@@ -510,7 +510,7 @@ export async function runDaoProposalReconcileTick(
     }
     if (fleetBackfillEnabled() && !fleetApiKeyPresent()) {
       logger.warn(
-        'DAO proposal catalog reconcile skipped: FASTNEAR_API_KEY is not set'
+        'DAO proposal catalog reconcile skipped: set NEAR_RPC_URL and/or FASTNEAR_API_KEY'
       );
     }
     await runDaoProposalReconcile(protocolDaoIds);

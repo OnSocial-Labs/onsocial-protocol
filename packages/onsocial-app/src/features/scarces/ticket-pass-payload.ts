@@ -1,3 +1,9 @@
+import {
+  TICKET_PASS_CHECKING_DOOR,
+  TICKET_PASS_PREPARING_CODE,
+  TICKET_PASS_SAVING_DOOR,
+} from '@/features/scarces/ticket-door-voice';
+
 /**
  * Compact Show-pass QR payload.
  * Door scan uses live `os2|…` / `os3|…` (signed), presentation `os4|…`
@@ -176,10 +182,17 @@ export function showPassQrPlate(opts: {
   liveError: string | null | undefined;
   viewerIsOwner: boolean;
   presentationPending?: boolean;
+  doorChecking?: boolean;
+  /** Logged-out connect copy — note only, no white plate (`TICKET_PASS_CONNECT_LIVE`). */
+  connectLiveHint?: string | null;
 }): boolean {
+  if (opts.doorChecking) return true;
   if (opts.presentationPending) return true;
   if (opts.livePayload?.trim()) return true;
-  return opts.viewerIsOwner && !opts.liveReady && !opts.liveError;
+  if (!opts.viewerIsOwner) return false;
+  const err = opts.liveError?.trim() || '';
+  if (opts.connectLiveHint && err === opts.connectLiveHint) return false;
+  return !opts.livePayload?.trim();
 }
 
 /**
@@ -194,13 +207,16 @@ export function showPassQrHint(opts: {
   presentationPending?: boolean;
   /** Quiet connect line when signed out (`TICKET_PASS_CONNECT_LIVE`). */
   connectLiveHint?: string | null;
+  /** Checking saved proof / gateway registration before painting a QR. */
+  doorChecking?: boolean;
 }): string | null {
   if (opts.livePayload?.trim()) return null;
-  if (opts.presentationPending) return 'Saving door code…';
+  if (opts.doorChecking) return TICKET_PASS_CHECKING_DOOR;
+  if (opts.presentationPending) return TICKET_PASS_SAVING_DOOR;
   const err = opts.liveError?.trim() || '';
   if (opts.connectLiveHint && err === opts.connectLiveHint) return err;
   if (!opts.viewerIsOwner) return null;
-  if (!opts.liveReady) return 'Preparing…';
+  if (!opts.liveReady) return TICKET_PASS_PREPARING_CODE;
   return err || 'Pass code unavailable.';
 }
 

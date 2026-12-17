@@ -1,58 +1,35 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  TICKET_PASS_CONNECT_LIVE,
-  dropDoorFaceAction,
-  dropDoorFaceLabel,
-  ticketStaffConnectError,
-  ticketStaffConnectHint,
+  TICKET_PASS_RECOVERY_OWNER_KEY,
+  TICKET_PASS_RECOVERY_PRESENTATION,
+  TICKET_PASS_ENABLE_SESSION,
+  ticketPassRecoveryHint,
+  ticketPassRecoveryKindFromDoorFailure,
 } from '@/features/scarces/ticket-door-voice';
 
-const doorPage = readFileSync(
-  join(__dirname, 'ticket-door-page-panel.tsx'),
-  'utf8'
-);
-
-describe('ticket door / redeem Connect voice', () => {
-  it('asks staff to Connect, not Connect wallet', () => {
-    expect(ticketStaffConnectHint('admit')).toBe('Connect to admit guests.');
-    expect(ticketStaffConnectHint('redeem')).toBe(
-      'Connect to redeem coupons.'
+describe('ticketPassRecoveryHint', () => {
+  it('maps each recovery kind to distinct copy', () => {
+    expect(ticketPassRecoveryHint('owner_key')).toBe(
+      TICKET_PASS_RECOVERY_OWNER_KEY
     );
-    expect(ticketStaffConnectError('admit')).toBe('Connect to admit.');
-    expect(ticketStaffConnectError('redeem')).toBe('Connect to redeem.');
-    expect(TICKET_PASS_CONNECT_LIVE).toBe('Connect once to save this pass.');
+    expect(ticketPassRecoveryHint('presentation')).toBe(
+      TICKET_PASS_RECOVERY_PRESENTATION
+    );
+    expect(ticketPassRecoveryHint('enable_session')).toBe(
+      TICKET_PASS_ENABLE_SESSION
+    );
+    expect(TICKET_PASS_RECOVERY_OWNER_KEY).not.toContain('Allow access');
+    expect(TICKET_PASS_RECOVERY_PRESENTATION).not.toMatch(/removed/i);
+    expect(TICKET_PASS_ENABLE_SESSION).toMatch(/Allow access in Account/i);
   });
-});
 
-describe('ticket door dock back', () => {
-  it('pops the soft-open place trail like other catalog children', () => {
-    expect(doorPage).toContain('useCatalogDockBack');
-    expect(doorPage).toContain('onDockBack={onDockBack}');
-    expect(doorPage).toContain('stopCamera()');
-  });
-});
-
-describe('ticket door scans chrome', () => {
-  it('opens the door log from Scans — not an Event facts hop', () => {
-    expect(doorPage).toContain('Scans');
-    expect(doorPage).toContain('CollectionDoorLogSheet');
-    expect(doorPage).toContain('ticket-door-scans-action');
-    expect(doorPage).not.toContain('TicketDoorEventSheet');
-    expect(doorPage).not.toContain('ticket-door-event-action');
-    expect(doorPage).not.toMatch(/>\s*Event\s*</);
-  });
-});
-
-describe('drop door face action', () => {
-  it('keeps Admit live and swaps to Scans after the show', () => {
-    expect(dropDoorFaceAction('upcoming')).toBe('admit');
-    expect(dropDoorFaceAction('now')).toBe('admit');
-    expect(dropDoorFaceAction('past')).toBe('scans');
-    expect(dropDoorFaceLabel('admit', 'admit')).toBe('Admit');
-    expect(dropDoorFaceLabel('admit', 'redeem')).toBe('Redeem');
-    expect(dropDoorFaceLabel('scans', 'admit')).toBe('Door log');
-    expect(dropDoorFaceLabel('scans', 'redeem')).toBe('Redeem log');
+  it('maps door failures to recovery kinds', () => {
+    expect(ticketPassRecoveryKindFromDoorFailure('owner_key')).toBe(
+      'owner_key'
+    );
+    expect(ticketPassRecoveryKindFromDoorFailure('presentation')).toBe(
+      'presentation'
+    );
+    expect(ticketPassRecoveryKindFromDoorFailure('expired')).toBeNull();
   });
 });

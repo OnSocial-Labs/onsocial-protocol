@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -30,6 +31,11 @@ interface PortfolioFacePreviewContextValue {
   setPreviewAvatarMode: (mode: PageAvatarMode) => void;
   setPreviewHeroSource: (source: PageHeroSource) => void;
   discardPreview: () => void;
+  /** After on-chain save — hold layout until SSR props catch up. */
+  commitFacePreview: (next: {
+    avatarMode: PageAvatarMode;
+    heroSource: PageHeroSource;
+  }) => void;
 }
 
 const PortfolioFacePreviewContext =
@@ -49,18 +55,37 @@ export function PortfolioFacePreviewProvider({
   children,
 }: PortfolioFacePreviewProviderProps) {
   const [previewDraft, setPreviewDraft] = useState<PreviewDraft | null>(null);
+  const [committedOverride, setCommittedOverride] = useState<{
+    avatarMode: PageAvatarMode;
+    heroSource: PageHeroSource;
+  } | null>(null);
+
+  const resolvedCommittedAvatar =
+    committedOverride?.avatarMode ?? committedAvatarMode;
+  const resolvedCommittedHero =
+    committedOverride?.heroSource ?? committedHeroSource;
+
+  useEffect(() => {
+    if (
+      committedOverride != null &&
+      committedAvatarMode === committedOverride.avatarMode &&
+      committedHeroSource === committedOverride.heroSource
+    ) {
+      setCommittedOverride(null);
+    }
+  }, [committedAvatarMode, committedHeroSource, committedOverride]);
 
   const activePreview =
-    previewDraft?.baselineAvatarMode === committedAvatarMode &&
-    previewDraft?.baselineHeroSource === committedHeroSource
+    previewDraft?.baselineAvatarMode === resolvedCommittedAvatar &&
+    previewDraft?.baselineHeroSource === resolvedCommittedHero
       ? previewDraft
       : null;
 
   const upsertPreview = useCallback(
     (next: { avatarMode: PageAvatarMode; heroSource: PageHeroSource }) => {
       if (
-        next.avatarMode === committedAvatarMode &&
-        next.heroSource === committedHeroSource
+        next.avatarMode === resolvedCommittedAvatar &&
+        next.heroSource === resolvedCommittedHero
       ) {
         setPreviewDraft(null);
         return;
@@ -69,11 +94,19 @@ export function PortfolioFacePreviewProvider({
       setPreviewDraft({
         avatarMode: next.avatarMode,
         heroSource: next.heroSource,
-        baselineAvatarMode: committedAvatarMode,
-        baselineHeroSource: committedHeroSource,
+        baselineAvatarMode: resolvedCommittedAvatar,
+        baselineHeroSource: resolvedCommittedHero,
       });
     },
-    [committedAvatarMode, committedHeroSource]
+    [resolvedCommittedAvatar, resolvedCommittedHero]
+  );
+
+  const commitFacePreview = useCallback(
+    (next: { avatarMode: PageAvatarMode; heroSource: PageHeroSource }) => {
+      setCommittedOverride(next);
+      setPreviewDraft(null);
+    },
+    []
   );
 
   const discardPreview = useCallback(() => {
@@ -82,37 +115,41 @@ export function PortfolioFacePreviewProvider({
 
   const setPreviewAvatarMode = useCallback(
     (mode: PageAvatarMode) => {
-      const heroSource = activePreview?.heroSource ?? committedHeroSource;
+      const heroSource = activePreview?.heroSource ?? resolvedCommittedHero;
 
       upsertPreview({ avatarMode: mode, heroSource });
     },
-    [activePreview, committedHeroSource, upsertPreview]
+    [activePreview, resolvedCommittedHero, upsertPreview]
   );
 
   const setPreviewHeroSource = useCallback(
     (source: PageHeroSource) => {
-      const avatarMode = activePreview?.avatarMode ?? committedAvatarMode;
+      const avatarMode = activePreview?.avatarMode ?? resolvedCommittedAvatar;
       upsertPreview({ avatarMode, heroSource: source });
     },
-    [activePreview, committedAvatarMode, upsertPreview]
+    [activePreview, resolvedCommittedAvatar, upsertPreview]
   );
 
   const value = useMemo<PortfolioFacePreviewContextValue>(() => {
     const previewAvatarMode = activePreview?.avatarMode ?? null;
     const previewHeroSource = activePreview?.heroSource ?? null;
-    const effectiveAvatarMode = previewAvatarMode ?? initialAvatarMode;
-    const effectiveHeroSource = previewHeroSource ?? committedHeroSource;
+    const effectiveAvatarMode =
+      previewAvatarMode ??
+      committedOverride?.avatarMode ??
+      initialAvatarMode;
+    const effectiveHeroSource =
+      previewHeroSource ?? resolvedCommittedHero;
     const isPreviewingLayout =
       previewAvatarMode !== null &&
-      previewAvatarMode !== committedAvatarMode;
+      previewAvatarMode !== resolvedCommittedAvatar;
     const isPreviewingHeroSource =
       previewHeroSource !== null &&
-      previewHeroSource !== committedHeroSource;
+      previewHeroSource !== resolvedCommittedHero;
     const isPreviewing = isPreviewingLayout || isPreviewingHeroSource;
 
     return {
-      committedAvatarMode,
-      committedHeroSource,
+      committedAvatarMode: resolvedCommittedAvatar,
+      committedHeroSource: resolvedCommittedHero,
       previewAvatarMode,
       previewHeroSource,
       effectiveAvatarMode,
@@ -123,13 +160,16 @@ export function PortfolioFacePreviewProvider({
       setPreviewAvatarMode,
       setPreviewHeroSource,
       discardPreview,
+      commitFacePreview,
     };
   }, [
     activePreview,
-    committedAvatarMode,
-    committedHeroSource,
+    commitFacePreview,
+    committedOverride?.avatarMode,
     discardPreview,
     initialAvatarMode,
+    resolvedCommittedAvatar,
+    resolvedCommittedHero,
     setPreviewAvatarMode,
     setPreviewHeroSource,
   ]);

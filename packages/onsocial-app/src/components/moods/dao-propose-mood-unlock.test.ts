@@ -39,4 +39,10 @@ describe('DAO Propose mood premium unlock', () => {
       'isDao ? canProposeCall : canPropose'
     );
   });
+
+  it('returns council cancel to Moods and owner cancel to Customize', () => {
+    expect(previewBar).toContain('returnToCustomize =');
+    expect(previewBar).toContain('!proposeOnly && Boolean(openCustomize)');
+    expect(previewBar).toContain('requestOpenMoodSheet()');
+  });
 });
