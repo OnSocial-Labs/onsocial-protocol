@@ -127,6 +127,26 @@
 }
 
 /*
+ * Person peek — dialog name stays on the sr-only header h2; identity stack owns
+ * the visible name. Unlayered so it wins glass-sheet header layout.
+ */
+.glass-sheet-header.person-peek-sheet-header .glass-sheet-header-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.glass-sheet-header.person-peek-sheet-header .glass-sheet-header-title-row {
+  justify-content: flex-end;
+}
+
+/*
  * Heading SearchField — beat @onsocial/ui SearchField's 2rem default so Discover /
  * Market / Messages / Proposals share the same 2.35rem compact nav band.
  */
@@ -970,15 +990,34 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   overflow-y: auto;
 }
 
-.post-quotes-track {
+.post-quotes-root-context {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.post-quotes-root-divider {
+  margin: 0;
+}
+
+.post-quotes-tab-empty {
+  padding-block: var(--os-screen-body-pad-y, 1.25rem);
+}
+
+/* Chrome tab track — transparent rail; thumb is the only fill (reach, activity, wallet lists). */
+.os-sliding-tab-track {
   position: relative;
-  flex: 1 1 auto;
   min-width: 0;
   background: transparent;
   box-shadow: none;
 }
 
-.post-quotes-track-thumb {
+.app-storage-mode-toggle.os-sliding-tab-track--chrome {
+  gap: 0.22rem;
+  padding: 0;
+  background: transparent;
+}
+
+.os-sliding-tab-thumb {
   position: absolute;
   z-index: 0;
   left: 0;
@@ -988,15 +1027,36 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   background: var(--os-surface-fill);
 }
 
-.post-quotes-track .app-storage-mode,
-.post-quotes-track .app-storage-mode.is-active {
+.os-sliding-tab-thumb--animated {
+  transition:
+    transform 160ms ease,
+    width 160ms ease,
+    height 160ms ease;
+}
+
+.os-sliding-tab-track .app-storage-mode,
+.os-sliding-tab-track .app-storage-mode.is-active {
   position: relative;
   z-index: 1;
+  background: transparent;
+}
+
+.post-quotes-track {
+  flex: 1 1 auto;
+}
+
+.post-quotes-track .app-storage-mode,
+.post-quotes-track .app-storage-mode.is-active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
-  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .os-sliding-tab-thumb--animated {
+    transition: none;
+  }
 }
 
 .post-quotes-pager {
@@ -1716,6 +1776,65 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+/*
+ * Show pass QR plate is always #fff. Armed primary must stay dark-fill / light-ink
+ * on every viewer mood (theme --os-action-solid flips on dark chrome).
+ * Unlayered so it beats @layer components + matches os-sheet-action armed rules.
+ */
+.ticket-show-pass-qr {
+  --pass-qr-commit-fill: rgb(17 17 17 / 0.92);
+  --pass-qr-commit-fill-hover: rgb(17 17 17);
+  --pass-qr-commit-ink: #fff;
+  /* Pending — same language as borderless frosted-primary (dormant + dots, no frame). */
+  --pass-qr-commit-pending-fill: rgb(17 17 17 / 0.08);
+  --pass-qr-commit-pending-ink: rgb(17 17 17 / 0.5);
+  --pass-qr-commit-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.28);
+  --pass-qr-commit-shadow-hover: 0 10px 28px -8px rgb(0 0 0 / 0.32);
+}
+
+.ticket-show-pass-qr.is-recovery
+  .ticket-show-pass-recovery-actions
+  .os-sheet-action--primary.is-ready:not(:disabled):not(.is-succeeded):not(
+    .is-pending
+  ) {
+  border-color: transparent;
+  background: var(--pass-qr-commit-fill);
+  color: var(--pass-qr-commit-ink);
+  box-shadow: var(--pass-qr-commit-shadow);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ticket-show-pass-qr.is-recovery
+    .ticket-show-pass-recovery-actions
+    .os-sheet-action--primary.is-ready:not(:disabled):not(.is-succeeded):not(
+      .is-pending
+    ):hover {
+    background: var(--pass-qr-commit-fill-hover);
+    color: var(--pass-qr-commit-ink);
+    box-shadow: var(--pass-qr-commit-shadow-hover);
+  }
+}
+
+/* Pending — borderless primary on white (no framed mute ring). */
+.ticket-show-pass-qr.is-recovery
+  .ticket-show-pass-recovery-actions.os-sheet-actions--borderless
+  .os-sheet-action--primary.is-pending:disabled:not(.is-succeeded) {
+  border: 0;
+  border-color: transparent;
+  background: var(--pass-qr-commit-pending-fill);
+  color: var(--pass-qr-commit-pending-ink);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  cursor: progress;
+}
+
+.ticket-show-pass-qr.is-recovery
+  .ticket-show-pass-recovery-actions
+  .os-sheet-action__pending {
+  color: var(--pass-qr-commit-pending-ink);
 }
 
 /* Unlayered — pass rows and actions sit outside the components layer so layout holds. */
@@ -3027,125 +3146,7 @@ button.post-media-tile {
     );
 }
 
-/* Customize sheet — surface-halo backlight on selected rows. */
-.customize-sheet-panel .os-surface-row {
-  position: relative;
-  z-index: 1;
-  padding: 0.72rem 0.78rem;
-  border-radius: 1rem;
-  transition:
-    background 160ms ease,
-    box-shadow 450ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.customize-sheet-panel .os-surface-row:not(.is-active):not(:disabled):hover,
-.customize-sheet-panel
-  .os-surface-row:not(.is-active):not(:disabled):focus-visible {
-  z-index: 2;
-  background: var(--os-surface-fill-hover-soft);
-  box-shadow: none;
-  outline: none;
-}
-
-.customize-sheet-panel
-  .os-surface-row--navigate:not(.is-active):not(:disabled):hover,
-.customize-sheet-panel
-  .os-surface-row--navigate:not(.is-active):not(:disabled):focus-visible {
-  z-index: 2;
-  background: var(--os-surface-fill-hover);
-  box-shadow: none;
-  outline: none;
-}
-
-.customize-sheet-panel
-  .os-surface-row--navigate:not(.is-active):not(:disabled):hover
-  .os-surface-row-badge,
-.customize-sheet-panel
-  .os-surface-row--navigate:not(.is-active):not(:disabled):focus-visible
-  .os-surface-row-badge,
-.customize-sheet-panel
-  .os-surface-row.is-active.os-surface-row--navigate:not(:disabled):hover
-  .os-surface-row-badge,
-.customize-sheet-panel
-  .os-surface-row.is-active.os-surface-row--navigate:not(
-    :disabled
-  ):focus-visible
-  .os-surface-row-badge {
-  background: rgb(var(--fg-rgb) / 0.12);
-  color: rgb(var(--fg-rgb) / 0.78);
-}
-
-.customize-sheet-panel .os-surface-row.is-active {
-  /* Layout / hero — neutral OS backlight, not mood-tinted. */
-  --os-surface-halo-accent: rgb(var(--fg-rgb) / 0.72);
-  --os-surface-halo-glow: color-mix(
-    in srgb,
-    var(--os-surface-halo-accent) 10%,
-    transparent
-  );
-  z-index: 0;
-  isolation: isolate;
-  border: 0;
-  background: var(--os-surface-halo-fill);
-  box-shadow: none;
-}
-
-.customize-sheet-panel .os-surface-row.is-active::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  z-index: -1;
-  box-shadow:
-    0 0 var(--os-surface-halo-spread) var(--os-surface-halo-glow),
-    var(--os-surface-halo-depth);
-  pointer-events: none;
-}
-
-.customize-sheet-panel .os-surface-row.is-active:not(:disabled):hover,
-.customize-sheet-panel .os-surface-row.is-active:not(:disabled):focus-visible {
-  z-index: 2;
-  border: 0;
-  outline: none;
-  background: color-mix(
-    in srgb,
-    var(--os-surface-halo-fill) 88%,
-    rgb(var(--fg-rgb) / 0.06)
-  );
-}
-
-.customize-sheet-panel
-  .os-surface-row.is-active.os-surface-row--navigate:not(:disabled):hover,
-.customize-sheet-panel
-  .os-surface-row.is-active.os-surface-row--navigate:not(
-    :disabled
-  ):focus-visible {
-  background: color-mix(
-    in srgb,
-    var(--os-surface-halo-fill) 84%,
-    rgb(var(--fg-rgb) / 0.08)
-  );
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .customize-sheet-panel .os-surface-row.is-active {
-    background: rgb(var(--bg-rgb) / 0.94);
-  }
-
-  .customize-sheet-panel .os-surface-row.is-active::before {
-    box-shadow:
-      0 0 10px color-mix(in srgb, var(--os-surface-halo-accent) 6%, transparent),
-      0 10px 28px -16px rgb(0 0 0 / 0.34);
-  }
-
-  .customize-sheet-panel .os-surface-row.is-active:not(:disabled):hover,
-  .customize-sheet-panel
-    .os-surface-row.is-active:not(:disabled):focus-visible {
-    background: rgb(var(--bg-rgb) / 0.98);
-  }
-}
-
-/* Customize sheet — current mood row uses real mood material preview. */
+/* Customize sheet — current mood row matches mood picker active row. */
 .customize-sheet-panel .customize-mood-option.mood-sheet-item {
   border: 0;
   width: 100%;
@@ -3153,19 +3154,42 @@ button.post-media-tile {
   opacity: 1;
   position: relative;
   z-index: 1;
+  isolation: isolate;
   padding: 0.78rem 5.1rem 0.78rem 0.85rem;
   transition:
     background 160ms ease,
-    box-shadow 450ms cubic-bezier(0.4, 0, 0.2, 1),
-    filter 160ms ease;
+    box-shadow 450ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .customize-sheet-panel .customize-mood-option.mood-sheet-item.is-active {
   border: 0;
+  background: rgb(var(--fg-rgb) / 0.04);
+  color: rgb(var(--fg-rgb) / 0.82);
   box-shadow:
     0 0 var(--os-surface-halo-spread)
-      color-mix(in srgb, var(--mood-accent) 10%, transparent),
+      color-mix(in srgb, var(--mood-row-accent) 16%, transparent),
     var(--os-surface-halo-depth);
+}
+
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item.is-active
+  .mood-sheet-item-label,
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item.is-active
+  .os-surface-row-badge {
+  color: var(--mood-row-accent);
+}
+
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item.is-active
+  .mood-sheet-item-tagline {
+  color: rgb(var(--fg-rgb) / 0.62);
+}
+
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item.is-previewing
+  .os-surface-row-badge {
+  color: var(--mood-row-accent-light, var(--mood-row-accent));
 }
 
 .customize-sheet-panel
@@ -3177,28 +3201,11 @@ button.post-media-tile {
   z-index: 2;
   border: 0;
   outline: none;
-  filter: none;
-  background: color-mix(in srgb, var(--mood-bg) 86%, rgb(var(--fg-rgb) / 0.1));
+  background: rgb(var(--fg-rgb) / 0.06);
   box-shadow:
     0 0 calc(var(--os-surface-halo-spread) + 2px)
-      color-mix(in srgb, var(--mood-accent) 16%, transparent),
+      color-mix(in srgb, var(--mood-row-accent) 20%, transparent),
     var(--os-surface-halo-depth);
-}
-
-.customize-sheet-panel
-  .customize-mood-option.mood-sheet-item.is-selectable:not(:disabled):hover
-  .os-surface-row-badge,
-.customize-sheet-panel
-  .customize-mood-option.mood-sheet-item.is-selectable:not(
-    :disabled
-  ):focus-visible
-  .os-surface-row-badge {
-  background: color-mix(
-    in srgb,
-    var(--mood-accent) 14%,
-    rgb(var(--fg-rgb) / 0.1)
-  );
-  color: rgb(var(--fg-rgb) / 0.82);
 }
 
 .customize-sheet-panel .customize-mood-option .customize-mood-option-copy {
@@ -3225,7 +3232,7 @@ button.post-media-tile {
 @media (prefers-reduced-transparency: reduce) {
   .customize-sheet-panel .customize-mood-option.mood-sheet-item.is-active {
     box-shadow:
-      0 0 10px color-mix(in srgb, var(--mood-accent) 6%, transparent),
+      0 0 10px color-mix(in srgb, var(--mood-row-accent) 8%, transparent),
       0 10px 28px -16px rgb(0 0 0 / 0.3);
   }
 
@@ -3236,7 +3243,7 @@ button.post-media-tile {
       :disabled
     ):focus-visible {
     box-shadow:
-      0 0 12px color-mix(in srgb, var(--mood-accent) 10%, transparent),
+      0 0 12px color-mix(in srgb, var(--mood-row-accent) 12%, transparent),
       0 10px 28px -16px rgb(0 0 0 / 0.3);
   }
 }
@@ -3886,6 +3893,8 @@ a.os-surface-row,
     /* Large face — same as .profile-avatar--lg, phone and desktop.
        Shared type / glyph ladder lives in @onsocial/ui os-surface-interactive. */
     --os-avatar-feed: 2.5rem;
+    /* Person peek hero — between feed and portfolio face (--portfolio-avatar-size). */
+    --os-avatar-peek: 3.75rem;
     --os-post-body-size: 1rem;
     --os-post-body-leading: 1.5;
     --os-article-title-size: 1.125rem;
@@ -5366,31 +5375,100 @@ a.os-surface-row,
     width: min(100%, 14rem);
   }
 
-  .portfolio-owner-profile-prompt {
+  .portfolio-owner-getting-started {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
     width: 100%;
     max-width: var(--portfolio-content-width);
+    min-height: 3.25rem;
     margin: 0 auto;
     font-size: var(--os-stamp-size, 0.75rem);
     text-align: center;
     color: rgb(var(--fg-rgb) / 0.42);
   }
 
-  .portfolio-owner-profile-edit {
+  .portfolio-owner-getting-started-status {
+    margin: 0;
+    max-width: 22rem;
+    min-height: 1.35rem;
+    font-size: var(--os-control-label-compact-size, 0.8125rem);
+    line-height: 1.45;
+    color: rgb(var(--fg-rgb) / 0.52);
+  }
+
+  .portfolio-owner-getting-started .os-empty-action {
+    width: 100%;
+    max-width: 18rem;
+    justify-content: center;
+  }
+
+  .portfolio-owner-getting-started-track {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    max-width: 22rem;
+    margin: 0;
+    font-size: var(--os-stamp-size, 0.75rem);
+    line-height: 1.5;
+    color: rgb(var(--fg-rgb) / 0.42);
+  }
+
+  .portfolio-owner-getting-started-sep {
+    color: rgb(var(--fg-rgb) / 0.28);
+    user-select: none;
+  }
+
+  .portfolio-owner-getting-started-step {
+    font-size: var(--os-control-label-compact-size, 0.8125rem);
+    line-height: 1.35;
+  }
+
+  .portfolio-owner-getting-started-step.is-done {
+    color: rgb(var(--fg-rgb) / 0.36);
+    text-decoration: line-through;
+    text-decoration-color: rgb(var(--fg-rgb) / 0.22);
+  }
+
+  .portfolio-owner-getting-started-step.is-later {
+    color: rgb(var(--fg-rgb) / 0.34);
+  }
+
+  .portfolio-owner-getting-started-step.is-next {
     border: 0;
     padding: 0;
     background: none;
     font: inherit;
-    font-size: var(--os-control-label-compact-size, 0.8125rem);
+    font-size: inherit;
     font-weight: 600;
-    letter-spacing: 0.01em;
-    color: rgb(var(--fg-rgb) / 0.62);
+    color: rgb(var(--fg-rgb) / 0.65);
     cursor: pointer;
   }
 
-  .portfolio-owner-profile-edit:hover,
-  .portfolio-owner-profile-edit:focus-visible {
+  .portfolio-owner-getting-started-step.is-next:hover,
+  .portfolio-owner-getting-started-step.is-next:focus-visible {
     color: var(--protocol-green-hover, var(--protocol-green, #00ec97));
     text-decoration: none;
+  }
+
+  .portfolio-owner-getting-started-skip {
+    border: 0;
+    padding: 0.15rem 0 0;
+    background: none;
+    font: inherit;
+    font-size: var(--os-stamp-size, 0.75rem);
+    line-height: 1.35;
+    color: rgb(var(--fg-rgb) / 0.38);
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .portfolio-owner-getting-started-skip:hover,
+  .portfolio-owner-getting-started-skip:focus-visible {
+    color: rgb(var(--fg-rgb) / 0.52);
   }
 
   .portfolio-frame {
@@ -7675,7 +7753,8 @@ a.os-surface-row,
   }
 
   .portfolio-frame[data-mood='signature'] .portfolio-name::after,
-  .profile-edit-slide[data-mood='signature'] .account-editor-name-wrap::after,
+  .profile-edit-slide[data-mood='signature']
+    .account-editor-name-wrap:has(.account-editor-name)::after,
   .mood-sheet-item[data-mood='signature'] .mood-sheet-item-label::after {
     content: '';
     position: absolute;
@@ -7899,7 +7978,8 @@ a.os-surface-row,
   }
 
   .portfolio-frame[data-mood='terminal'] .portfolio-name::before,
-  .profile-edit-slide[data-mood='terminal'] .account-editor-name-wrap::before,
+  .profile-edit-slide[data-mood='terminal']
+    .account-editor-name-wrap:has(.account-editor-name)::before,
   .mood-sheet-item[data-mood='terminal'] .mood-sheet-item-label::before {
     content: '> ';
     opacity: 0.68;
@@ -14334,6 +14414,42 @@ a.os-surface-row,
     padding: 0.55rem 0;
   }
 
+  /* Layout / Hero — segmented control (not storage-balance tabs). */
+  .os-segmented-control {
+    display: flex;
+    gap: 0.22rem;
+    padding: 0.18rem;
+    border-radius: 9999px;
+    background: rgb(var(--fg-rgb) / 0.05);
+  }
+
+  .os-segmented-option {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 0.28rem;
+    min-width: 0;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: rgb(var(--fg-rgb) / 0.55);
+    font: inherit;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 600;
+    padding: 0.32rem 0.4rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background 160ms ease,
+      color 160ms ease;
+  }
+
+  .os-segmented-option.is-active {
+    background: rgb(var(--fg-rgb) / 0.08);
+    color: rgb(var(--fg-rgb) / 0.92);
+  }
+
   .customize-sheet-body > .customize-sheet-divider {
     width: 100%;
     margin-inline: 0;
@@ -14488,10 +14604,6 @@ a.os-surface-row,
     letter-spacing: 0.04em;
     color: rgb(var(--fg-rgb) / 0.55);
     text-align: right;
-  }
-
-  .customize-sheet-panel .os-surface-row:disabled {
-    cursor: progress;
   }
 
   /* Full-viewport OS glass app surface (Home, Discover, Market, Guilds). */
@@ -19235,6 +19347,21 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.92);
   }
 
+  .standing-action.is-standing.is-armed-step-back,
+  .standing-action.is-standing.is-armed-step-back:hover:not(:disabled) {
+    background: color-mix(
+      in srgb,
+      var(--signal-error, var(--protocol-red)) 8%,
+      rgb(var(--fg-rgb) / 0.09)
+    );
+    color: rgb(var(--fg-rgb) / 0.92);
+  }
+
+  .portfolio-identity-gesture--stand.is-armed-step-back,
+  .portfolio-identity-gesture--stand.is-armed-step-back:hover:not(:disabled) {
+    color: var(--signal-error, var(--protocol-red));
+  }
+
   .standing-toggle {
     display: inline-grid;
     grid-template-columns: 1fr;
@@ -20214,6 +20341,12 @@ a.os-surface-row,
     box-shadow: inset 0 1px 0 rgb(var(--fg-rgb) / 0.055);
   }
 
+  .app-storage-readout.is-refreshing {
+    opacity: 0.72;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1));
+  }
+
   .app-storage-readout-head {
     display: flex;
     align-items: baseline;
@@ -20957,11 +21090,60 @@ a.os-surface-row,
     border-radius: 0.4rem;
   }
 
+  /* Edit profile cold — no terminal prompt or signature rule on shimmers. */
+  .profile-edit-slide[data-mood='terminal']
+    .profile-edit-form--loading
+    .account-editor-name-wrap::before,
+  .profile-edit-slide[data-mood='signature']
+    .profile-edit-form--loading
+    .account-editor-name-wrap::after {
+    content: none;
+  }
+
   .account-editor-shimmer-handle {
     height: 0.85rem;
     width: 6.25rem;
     max-width: 42%;
     margin-top: 0.02rem;
+  }
+
+  .account-editor-shimmer-kind-chip {
+    width: 4.35rem;
+    height: 1.62rem;
+    border-radius: 9999px;
+  }
+
+  .account-editor-shimmer-location {
+    width: 5.75rem;
+    height: 0.92rem;
+    border-radius: 0.35rem;
+  }
+
+  .account-editor-shimmer-offers {
+    width: 3.65rem;
+    height: 0.92rem;
+    border-radius: 0.35rem;
+  }
+
+  .account-editor-shimmer-org-part {
+    width: 5.5rem;
+    height: 0.92rem;
+    border-radius: 0.35rem;
+  }
+
+  .account-editor-shimmer-org-part.is-location {
+    width: 4.75rem;
+  }
+
+  .account-editor-about-skeleton {
+    margin-top: 0.35rem;
+  }
+
+  .account-editor-shimmer-about-row {
+    display: block;
+    width: 100%;
+    height: 2.85rem;
+    border-radius: 0.65rem;
   }
 
   .account-editor-bio-shell .account-editor-shimmer-bio {
@@ -21608,107 +21790,8 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.42);
   }
 
-  .profile-about-edit-body {
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
-    padding-top: 0.35rem;
-  }
-
-  .profile-about-edit-body--studio .profile-about-edit-section {
-    align-items: stretch;
-  }
-
-  .profile-about-edit-body--studio .profile-about-edit-section-label,
-  .profile-about-edit-body--studio .profile-about-edit-section-hint,
-  .profile-about-edit-body--studio .account-editor-limits {
-    text-align: start;
-    max-width: none;
-    margin-inline: 0;
-  }
-
-  .profile-about-edit-body--studio .account-editor-topics-face,
-  .profile-about-edit-body--studio
-    .account-editor-topics-list.portfolio-topics {
-    align-items: stretch;
-    justify-content: flex-start;
-    text-align: start;
-    margin-inline: 0;
-    max-width: none;
-    width: 100%;
-  }
-
-  .profile-about-edit-body--studio .account-editor-bio-shell,
-  .profile-about-edit-body--studio .account-editor-bio-shell--about,
-  .profile-about-edit-body--studio .account-editor-bio-shell--about-lead {
-    max-width: none;
-    margin-inline: 0;
-    width: 100%;
-  }
-
-  .profile-about-edit-body--studio .account-editor-bio-shell--about-lead {
-    text-align: center;
-  }
-
-  .profile-about-edit-body--studio
-    .account-editor-bio-shell--about-lead
-    .account-editor-bio,
-  .profile-about-edit-body--studio
-    .account-editor-bio-shell--about-lead
-    .account-editor-bio--wysiwyg {
-    text-align: center;
-    font-size: clamp(0.84rem, 3.4cqi, 1.05rem);
-    font-weight: 550;
-    letter-spacing: 0.01em;
-    line-height: 1.4;
-    color: var(--mood-muted, rgb(var(--fg-rgb) / 0.46));
-  }
-
-  .profile-about-edit-body--studio
-    .account-editor-bio-shell--about-lead
-    .account-editor-bio--wysiwyg
-    h3 {
-    margin: 0;
-    font-size: inherit;
-    font-weight: 650;
-    letter-spacing: inherit;
-    line-height: inherit;
-    color: inherit;
-  }
-
   .profile-about-edit-section--lead .account-editor-limits {
     text-align: center;
-  }
-
-  .profile-about-edit-lead {
-    box-sizing: border-box;
-    width: 100%;
-    text-align: start;
-  }
-
-  .profile-about-edit-face-preview {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    max-width: min(100%, 20rem);
-    margin-inline: auto;
-    text-align: center;
-  }
-
-  .profile-about-edit-face-label {
-    margin: 0;
-    font-size: var(--os-stamp-size, 0.75rem);
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: rgb(var(--fg-rgb) / 0.38);
-  }
-
-  .profile-about-edit-face-text {
-    margin: 0;
-    white-space: pre-wrap;
-    font-size: var(--os-identity-meta-size, 0.875rem);
-    line-height: 1.45;
-    color: rgb(var(--fg-rgb) / 0.72);
   }
 
   .profile-about-edit-section {
@@ -21716,14 +21799,6 @@ a.os-surface-row,
     flex-direction: column;
     gap: 0.55rem;
     align-items: center;
-  }
-
-  .profile-about-edit-section-label {
-    margin: 0;
-    font-size: var(--os-stamp-size, 0.75rem);
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: rgb(var(--fg-rgb) / 0.42);
   }
 
   .profile-about-edit-section-hint {
@@ -21735,10 +21810,42 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.4);
   }
 
-  .profile-about-edit-lead {
+  .profile-about-edit-film-note {
+    margin: 0.35rem auto 0.15rem;
+    padding-inline: var(--os-screen-body-pad-x, 1rem);
+    max-width: 38rem;
+  }
+
+  .profile-about-edit-film-add {
+    appearance: none;
+    display: block;
     box-sizing: border-box;
     width: 100%;
-    text-align: start;
+    margin: 0.5rem 0 0;
+    padding: 0.65rem 0.75rem;
+    border: 1px dashed rgb(var(--fg-rgb) / 0.18);
+    border-radius: var(--os-surface-radius-tile, 0.85rem);
+    background: rgb(var(--fg-rgb) / 0.025);
+    color: rgb(var(--fg-rgb) / 0.4);
+    font-family: var(--font-space-grotesk), system-ui, sans-serif;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    text-align: center;
+  }
+
+  .profile-about-edit-film-add:hover,
+  .profile-about-edit-film-add:focus-visible {
+    color: rgb(var(--fg-rgb) / 0.62);
+    border-color: rgb(var(--fg-rgb) / 0.3);
+    background: rgb(var(--fg-rgb) / 0.045);
+    outline: none;
+  }
+
+  .profile-about-edit-film-add:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .account-editor-bio-shell {
@@ -21968,44 +22075,6 @@ a.os-surface-row,
   .profile-about-edit-film-item:focus-within .profile-about-edit-role,
   .profile-about-edit-film-item.is-dragging .profile-about-edit-role {
     opacity: 1;
-  }
-
-  .profile-about-edit-lead-ghost {
-    appearance: none;
-    display: block;
-    width: 100%;
-    margin: 0;
-    padding: 0.15rem 0.5rem;
-    border: 0;
-    background: transparent;
-    color: var(--portfolio-about-quiet, rgb(var(--fg-rgb) / 0.38));
-    font-family: var(--font-space-grotesk), system-ui, sans-serif;
-    font-size: clamp(0.84rem, 3.4cqi, 1.05rem);
-    font-weight: 550;
-    letter-spacing: 0.01em;
-    line-height: 1.4;
-    text-align: center;
-    cursor: pointer;
-    opacity: 0.55;
-  }
-
-  .profile-about-edit-lead-ghost:hover,
-  .profile-about-edit-lead-ghost:focus-visible {
-    opacity: 0.88;
-  }
-
-  .profile-about-edit-lead-ghost:focus-visible {
-    outline: none;
-    box-shadow: var(
-      --os-focus-ring,
-      0 0 0 2px color-mix(in srgb, var(--protocol-blue) 35%, transparent)
-    );
-    border-radius: 0.25rem;
-  }
-
-  .profile-about-edit-lead-ghost:disabled {
-    cursor: default;
-    opacity: 0.35;
   }
 
   .account-editor-topics--masthead {
@@ -23702,6 +23771,18 @@ a.os-surface-row,
     width: 2.2rem;
   }
 
+  /* Feed / drawer true empty — standing-panel family (no dashed placeholder). */
+  .home-feed-empty {
+    width: 100%;
+    padding-block: 0.35rem 0.65rem;
+  }
+
+  .home-feed-empty .profile-feed-compose-teaser {
+    margin-top: 0;
+    text-align: center;
+  }
+
+  /** @deprecated Legacy dashed box — errors only; prefer `.home-feed-empty`. */
   .home-feed-state {
     display: flex;
     flex-direction: column;
@@ -23817,7 +23898,8 @@ a.os-surface-row,
       .portfolio-frame[data-mood]
     )
     :is(
-      .portfolio-owner-profile-edit,
+      .portfolio-owner-getting-started-step.is-next,
+      .portfolio-owner-getting-started-skip,
       .portfolio-topics-link,
       a.portfolio-org-meta-industry,
       .portfolio-writing-byline a,
@@ -31590,6 +31672,26 @@ a.os-surface-row,
     box-shadow: 0 0 0 1px rgb(var(--fg-rgb) / 0.08);
   }
 
+  .ticket-show-pass-qr.is-pending {
+    color: rgb(17 17 17 / 0.45);
+  }
+
+  .ticket-show-pass-qr.is-recovery {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0.65rem;
+    padding: 0.85rem;
+    box-sizing: border-box;
+    overflow: auto;
+  }
+
+
+  .ticket-show-pass-qr-pending {
+    flex-shrink: 0;
+  }
+
   /* Live code — same tap-to-enlarge path as the pass mark cover. */
   button.ticket-show-pass-qr--zoom {
     padding: 0;
@@ -31609,6 +31711,20 @@ a.os-surface-row,
     height: 100%;
     min-width: 0;
     min-height: 0;
+    opacity: 0;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-page-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  }
+
+  .ticket-show-pass-qr-code.is-revealed {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ticket-show-pass-qr-code {
+      opacity: 1;
+      transition: none;
+    }
   }
 
   .ticket-show-pass-qr svg {
@@ -31633,6 +31749,20 @@ a.os-surface-row,
     height: 100%;
     min-width: 0;
     min-height: 0;
+    opacity: 0;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-page-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  }
+
+  .ticket-show-pass-qr-zoom-code.is-revealed {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ticket-show-pass-qr-zoom-code {
+      opacity: 1;
+      transition: none;
+    }
   }
 
   .ticket-show-pass-qr-zoom svg {
@@ -31650,6 +31780,21 @@ a.os-surface-row,
     line-height: 1.35;
     /* Sits on the white QR plate, not the mood wash. */
     color: rgb(17 17 17 / 0.62);
+  }
+
+  .ticket-show-pass-qr.is-recovery .ticket-show-pass-hint {
+    flex: 1 1 auto;
+    align-content: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ticket-show-pass-qr.is-recovery .ticket-show-pass-recovery-actions {
+    flex-shrink: 0;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
   }
 
   /* Non-owner / no code — one line, no white barcode plate. */
@@ -31852,13 +31997,12 @@ a.os-surface-row,
     border: 0;
     border-radius: 0.35rem;
     background: transparent;
-    color: rgb(var(--fg-rgb) / 0.78);
+    color: rgb(var(--fg-rgb));
     cursor: pointer;
   }
 
   .ticket-show-pass-share:hover,
   .ticket-show-pass-share:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.95);
     outline: none;
   }
 
@@ -31929,7 +32073,7 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.72);
   }
 
-  .ticket-door-camera {
+  .ticket-door-camera-stage {
     position: relative;
     width: 100%;
     aspect-ratio: 4 / 3;
@@ -31939,7 +32083,18 @@ a.os-surface-row,
     border: 1px solid rgb(var(--fg-rgb) / 0.08);
   }
 
-  /* Keeps <video> in the DOM for getUserMedia without showing an empty square. */
+  .ticket-door-camera.is-live {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    overflow: hidden;
+    background: transparent;
+    border: 0;
+  }
+
+  /* Keeps <video> in the DOM for getUserMedia without painting a second box. */
   .ticket-door-camera-host {
     position: absolute;
     width: 1px;
@@ -31983,13 +32138,13 @@ a.os-surface-row,
     padding: 0;
   }
 
-  .ticket-door-page .ticket-door-camera {
+  .ticket-door-page .ticket-door-camera-stage {
     aspect-ratio: 3 / 4;
     max-height: min(58vh, 28rem);
   }
 
   @media (min-width: 640px) {
-    .ticket-door-page .ticket-door-camera {
+    .ticket-door-page .ticket-door-camera-stage {
       aspect-ratio: 4 / 3;
       max-height: min(52vh, 26rem);
     }
@@ -32675,8 +32830,88 @@ a.os-surface-row,
     color: var(--os-surface-muted);
   }
 
+  .collection-door-log-updated-hint {
+    color: rgb(var(--fg-rgb) / 0.72);
+    font-weight: 550;
+  }
+
+  .collection-door-log-refresh-now {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    line-height: inherit;
+    color: rgb(var(--fg-rgb) / 0.72);
+    font-weight: 550;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: rgb(var(--fg-rgb) / 0.28);
+    text-underline-offset: 0.14em;
+    transition: color var(--os-motion-chip, 120ms ease);
+  }
+
+  .collection-door-log-refresh-now:hover:not(:disabled) {
+    color: rgb(var(--fg-rgb) / 0.92);
+  }
+
+  .collection-door-log-refresh-now:disabled {
+    cursor: default;
+    opacity: 0.55;
+    text-decoration: none;
+  }
+
+  .collection-door-log-refresh-now.is-refreshing {
+    text-decoration: none;
+    cursor: wait;
+  }
+
+  .collection-door-log-row.is-fresh {
+    animation: collection-door-log-row-fresh 1.1s
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1));
+  }
+
+  @keyframes collection-door-log-row-fresh {
+    0% {
+      background: rgb(var(--fg-rgb) / 0.08);
+    }
+    100% {
+      background: transparent;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .collection-door-log-row.is-fresh {
+      animation: none;
+      background: rgb(var(--fg-rgb) / 0.06);
+    }
+  }
+
   .collection-door-log-list {
     margin-top: 0.1rem;
+  }
+
+  .collection-door-log-list.is-refreshing {
+    opacity: 0.72;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1));
+    pointer-events: none;
+  }
+
+  .collection-door-log-slide .glass-sheet-icon-action.is-refreshing svg {
+    animation: collection-door-log-refresh-spin 0.75s linear infinite;
+  }
+
+  @keyframes collection-door-log-refresh-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .collection-door-log-slide .glass-sheet-icon-action.is-refreshing svg {
+      animation: none;
+    }
   }
 
   .collection-door-log-row,
@@ -32701,29 +32936,114 @@ a.os-surface-row,
     display: block;
   }
 
+  /* Match `.profile-avatar--sm` (1.35rem) so verb, face, and name share one row band. */
   .collection-door-log-staff-line {
-    display: block;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.35rem;
+    min-width: 0;
+    line-height: 1.35rem;
+  }
+
+  .collection-door-log-staff-verb {
+    flex-shrink: 0;
+    line-height: 1.35rem;
   }
 
   /*
-   * Island above `.standing-row-hit` (same as bio @/#/$ and earnings post link):
-   * parent copy is pointer-events:none when a row hit is present.
+   * Staff wallet — `.scarce-buy-party` hover tokens, compact stamp meta.
+   * Island above `.standing-row-hit`.
    */
-  .collection-door-log-staff {
+  .collection-door-log-meta .collection-door-log-staff-party.scarce-buy-party {
     position: relative;
     z-index: 2;
     pointer-events: auto;
-    cursor: pointer;
-    color: rgb(var(--fg-rgb) / 0.78);
-    font-weight: 650;
-    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    gap: 0.3rem;
+    min-width: 0;
+    max-width: 100%;
   }
 
-  .collection-door-log-staff:hover,
-  .collection-door-log-staff:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.96);
-    text-decoration: underline;
-    text-underline-offset: 0.12em;
+  .collection-door-log-meta
+    .collection-door-log-staff-party
+    .scarce-buy-party-avatar {
+    margin-top: 0;
+    flex-shrink: 0;
+  }
+
+  .collection-door-log-meta
+    .collection-door-log-staff-party
+    .scarce-buy-party-name {
+    display: block;
+    margin: 0;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 650;
+    letter-spacing: 0;
+    line-height: 1.35rem;
+    color: rgb(var(--fg-rgb) / 0.78);
+  }
+
+  .collection-door-log-meta
+    .collection-door-log-staff-party:hover
+    .scarce-buy-party-name,
+  .collection-door-log-meta
+    .collection-door-log-staff-party:focus-visible
+    .scarce-buy-party-name {
+    color: var(--os-identity-name-hover);
+  }
+
+  .collection-door-log-meta
+    .collection-door-log-staff-party:hover
+    .profile-avatar,
+  .collection-door-log-meta
+    .collection-door-log-staff-party:focus-visible
+    .profile-avatar {
+    box-shadow: 0 0 0 1px rgb(var(--fg-rgb) / 0.08);
+    transition: box-shadow 160ms ease;
+  }
+
+  /* Staff link is its own target — don't light the guest row underneath. */
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:hover),
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:focus-visible) {
+    background: transparent;
+  }
+
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:hover)
+    .standing-row-name,
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:focus-visible)
+    .standing-row-name {
+    color: var(--os-identity-name);
+  }
+
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:hover)
+    .standing-row-handle,
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:focus-visible)
+    .standing-row-handle {
+    color: var(--os-identity-handle);
+  }
+
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:hover)
+    .standing-row-avatar-slot,
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:focus-visible)
+    .standing-row-avatar-slot,
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:hover)
+    .standing-row-avatar,
+  .collection-door-log-list
+    .standing-row:has(.collection-door-log-staff-party:focus-visible)
+    .standing-row-avatar {
+    box-shadow: none;
   }
 
   .collection-door-log-aside {
@@ -42827,7 +43147,7 @@ a.os-surface-row,
     align-items: center;
     gap: 0.45rem;
     margin: 0;
-    min-height: 2.15rem;
+    min-height: var(--endorsement-meta-tool-hit, 2.15rem);
     font-size: var(--os-stamp-size, 0.75rem);
     font-variant-numeric: normal;
     color: rgb(var(--fg-rgb) / 0.45);
@@ -42845,28 +43165,6 @@ a.os-surface-row,
     align-items: center;
     gap: 0.15rem;
     margin-left: auto;
-  }
-
-  /*
-   * Edit matches Share hit (2.15rem). Stock OsIconAction is the
-   * sheet-header size (3.25rem / 1.5rem glyph) — too large for this band.
-   */
-  .endorsement-focus-meta-tools > .glass-sheet-icon-action {
-    box-sizing: border-box;
-    width: 2.15rem;
-    height: 2.15rem;
-    min-width: 2.15rem;
-    min-height: 2.15rem;
-    max-width: 2.15rem;
-    max-height: 2.15rem;
-  }
-
-  .endorsement-focus-meta-tools > .glass-sheet-icon-action .glass-sheet-close-icon,
-  .endorsement-focus-meta-tools
-    > .glass-sheet-icon-action
-    .glass-sheet-icon-action-glyph {
-    width: 1.05rem;
-    height: 1.05rem;
   }
 
   .endorsement-focus-meta-supporters {
@@ -42946,37 +43244,6 @@ a.os-surface-row,
       0 0 0 2px color-mix(in srgb, var(--protocol-blue) 35%, transparent)
     );
     border-radius: 0.2rem;
-  }
-
-  .endorsement-focus-share {
-    box-sizing: border-box;
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.15rem;
-    height: 2.15rem;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0.5rem;
-    background: transparent;
-    color: rgb(var(--fg-rgb) / 0.48);
-    cursor: pointer;
-    appearance: none;
-    -webkit-appearance: none;
-  }
-
-  .endorsement-focus-share:hover,
-  .endorsement-focus-share:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.88);
-    outline: none;
-  }
-
-  .endorsement-focus-share-icon {
-    display: block;
-    width: 1.05rem;
-    height: 1.05rem;
   }
 
   .endorsement-supporters-sheet-body {
@@ -47190,37 +47457,8 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   margin-top: var(--os-app-chrome-chip-gap, 0.28rem);
 }
 
-/* Quotes-track chips: `.post-quotes-track` clears the segmented-pill wash.
-   The thumb is the only fill. Transition stands in for the pager slide. */
 .notifications-activity-tabs {
-  position: relative;
-}
-
-.notifications-activity-tabs-thumb {
-  position: absolute;
-  z-index: 0;
-  left: 0;
-  top: 0;
-  border-radius: 9999px;
-  pointer-events: none;
-  background: var(--os-surface-fill);
-  transition:
-    transform 160ms ease,
-    width 160ms ease,
-    height 160ms ease;
-}
-
-.notifications-activity-tabs .app-storage-mode,
-.notifications-activity-tabs .app-storage-mode.is-active {
-  position: relative;
-  z-index: 1;
-  background: transparent;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .notifications-activity-tabs-thumb {
-    transition: none;
-  }
+  flex: 1 1 auto;
 }
 
 .notifications-activity-list {
@@ -48145,6 +48383,36 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   opacity: 0.55;
 }
 
+/*
+ * Endorsement focus Share / Edit — unlayered beats glass-sheet 3.25rem / 1.5rem.
+ * In-body meta toolbar: same 2.15rem / 1.05rem as `.portfolio-writing-article-action`
+ * (not compact sheet header 2.35rem / 1.5rem ×).
+ */
+.endorsement-focus-meta,
+.endorsement-focus-meta-tools {
+  --endorsement-meta-tool-hit: 2.15rem;
+  --endorsement-meta-tool-glyph: 1.05rem;
+}
+
+.endorsement-focus-meta-tools > .glass-sheet-icon-action {
+  box-sizing: border-box;
+  width: var(--endorsement-meta-tool-hit);
+  height: var(--endorsement-meta-tool-hit);
+  min-width: var(--endorsement-meta-tool-hit);
+  min-height: var(--endorsement-meta-tool-hit);
+  max-width: var(--endorsement-meta-tool-hit);
+  max-height: var(--endorsement-meta-tool-hit);
+}
+
+.endorsement-focus-meta-tools > .glass-sheet-icon-action > svg,
+.endorsement-focus-meta-tools > .glass-sheet-icon-action > .glass-sheet-close-icon,
+.endorsement-focus-meta-tools
+  > .glass-sheet-icon-action
+  > .glass-sheet-icon-action-glyph {
+  width: var(--endorsement-meta-tool-glyph);
+  height: var(--endorsement-meta-tool-glyph);
+}
+
 .ticket-show-pass-code
   .ticket-show-pass-code-icon:not(.ticket-show-pass-code-tick) {
   color: rgb(var(--fg-rgb));
@@ -48158,14 +48426,37 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   opacity: 0.72;
 }
 
-.ticket-show-pass-share > .ticket-show-pass-share-icon {
+.ticket-show-pass-share > .ticket-show-pass-share-icon,
+.ticket-show-pass-share > .mage-stroke-icon {
   color: rgb(var(--fg-rgb));
   opacity: 0.78;
 }
 
 .ticket-show-pass-share:hover > .ticket-show-pass-share-icon,
-.ticket-show-pass-share:focus-visible > .ticket-show-pass-share-icon {
+.ticket-show-pass-share:focus-visible > .ticket-show-pass-share-icon,
+.ticket-show-pass-share:hover > .mage-stroke-icon,
+.ticket-show-pass-share:focus-visible > .mage-stroke-icon {
   opacity: 0.95;
+}
+
+.app-storage-back > .app-storage-back-icon {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.72;
+}
+
+.app-storage-back:hover > .app-storage-back-icon,
+.app-storage-back:focus-visible > .app-storage-back-icon {
+  opacity: 0.92;
+}
+
+.app-storage-share-link > .app-storage-share-add-icon {
+  color: var(--protocol-green);
+  opacity: 1;
+}
+
+.app-storage-share-link:hover > .app-storage-share-add-icon,
+.app-storage-share-link:focus-visible > .app-storage-share-add-icon {
+  color: var(--protocol-green-hover, var(--protocol-green));
 }
 
 /*
@@ -48338,6 +48629,9 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 
 @layer components {
   .person-peek {
+    /* OS neutrals only — not the viewed account’s portfolio mood. */
+    --mood-muted: hsl(var(--muted-foreground));
+    --mood-text: hsl(var(--foreground));
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -48352,16 +48646,92 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
     text-align: center;
   }
 
+  .person-peek-identity .profile-avatar {
+    width: var(--os-avatar-peek);
+    height: var(--os-avatar-peek);
+  }
+
+  .person-peek-identity .profile-avatar__initial {
+    font-size: calc(var(--os-avatar-peek) * 0.28);
+  }
+
+  .person-peek-kind {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    margin: 0;
+    max-width: 100%;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--os-surface-muted);
+  }
+
+  .person-peek-kind .portfolio-location-mark {
+    width: 0.75rem;
+    height: 0.75rem;
+    flex-shrink: 0;
+  }
+
+  .person-peek-name {
+    margin: 0;
+    max-width: 100%;
+    font-size: var(--os-title-size, 1.05rem);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    color: rgb(var(--fg-rgb) / 0.94);
+    text-wrap: balance;
+  }
+
   .person-peek-handle {
     margin: 0;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: var(--os-stamp-size, 0.75rem);
-    font-weight: 500;
-    letter-spacing: 0.02em;
-    color: var(--os-surface-muted);
+    font-size: var(--os-identity-meta-size, 0.875rem);
+    font-weight: var(--os-identity-handle-weight, 400);
+    line-height: 1.45;
+    color: var(--os-identity-handle);
+  }
+
+  /* Face-bio budget — same four-line cap as the portfolio face. */
+  .person-peek-bio {
+    margin: 0;
+    width: 100%;
+    max-width: min(100%, var(--mood-bio-max-width, 20rem));
+    max-height: calc(1.5em * 4);
+    overflow: hidden;
+    font-size: var(--os-identity-bio-size, var(--os-meta-size, 0.875rem));
+    font-weight: 400;
+    line-height: 1.5;
+    text-wrap: pretty;
+    color: hsl(var(--muted-foreground));
+  }
+
+  .person-peek-bio .portfolio-about-bio,
+  .person-peek-bio .portfolio-about-heading,
+  .person-peek-bio .portfolio-about-list {
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .person-peek-industry {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .person-peek-whisper {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.35rem 0.5rem;
   }
 
   /*
@@ -48407,6 +48777,47 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
     min-height: var(--gestures-row-height, 1.65rem);
   }
 
+  .person-peek-gesture-row--loading {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    height: var(--gestures-row-height, 1.65rem);
+    min-height: var(--gestures-row-height, 1.65rem);
+    max-height: var(--gestures-row-height, 1.65rem);
+    overflow: hidden;
+  }
+
+  .person-peek-gesture-shimmer {
+    display: inline-block;
+    width: 4.5rem;
+    height: 0.72rem;
+    margin: 0.46rem 0.55rem;
+    border-radius: 9999px;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      rgb(var(--fg-rgb) / 0.03) 0%,
+      rgb(var(--fg-rgb) / 0.07) 50%,
+      rgb(var(--fg-rgb) / 0.03) 100%
+    );
+    background-size: 200% 100%;
+    animation: standing-shimmer 1.2s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .person-peek-gesture-shimmer {
+      animation: none;
+    }
+  }
+
+  .person-peek-gesture-row--loading .person-peek-gesture-shimmer {
+    align-self: center;
+    width: 2.75rem;
+    height: 0.7rem;
+    margin: 0;
+    vertical-align: middle;
+  }
+
   .person-peek-gesture-sep {
     display: inline-flex;
     flex-shrink: 0;
@@ -48422,6 +48833,23 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
     pointer-events: none;
   }
 
+  .person-peek-gesture--stand
+    .standing-toggle-arrow:not(.standing-toggle-arrow--step-back) {
+    color: var(--signal-standing);
+  }
+
+  .person-peek-gesture--stand .standing-toggle-arrow--step-back {
+    color: var(--signal-error, var(--protocol-red));
+  }
+
+  .person-peek-gesture--stand .standing-toggle-dot {
+    background: var(--signal-standing);
+  }
+
+  .person-peek-gesture--endorse .endorse-toggle-dot {
+    background: var(--signal-endorse, #dab872);
+  }
+
   .person-peek-gesture {
     display: inline-flex;
     flex-shrink: 0;
@@ -48431,7 +48859,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
     min-width: 0;
     height: var(--gestures-row-height, 1.65rem);
     padding: 0 var(--gestures-pad-x, 0.55rem);
-    border: 0;
+    border: 1px solid transparent;
     border-radius: 9999px;
     background: transparent;
     color: rgb(var(--fg-rgb) / 0.72);
@@ -49141,26 +49569,3 @@ button.portfolio-page-chevron.glass-sheet-icon-action:focus-visible {
   text-overflow: ellipsis;
 }
 
-/* Mixed-key status pill. Unlayered so it beats `.os-surface-row-badge`. */
-.account-drawer-handle-row {
-  grid-column: 2;
-  grid-row: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--os-media-copy-gap, 0.55rem);
-  min-width: 0;
-}
-
-.account-drawer-handle-row > .account-drawer-handle {
-  grid-column: auto;
-  grid-row: auto;
-  width: auto;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.account-drawer-identity .os-surface-row-badge.account-key-posture {
-  background: var(--os-chip-selected-fill);
-  color: var(--os-chip-selected-ink);
-  cursor: default;
-}

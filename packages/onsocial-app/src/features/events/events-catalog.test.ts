@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DropDiscoveryItem } from '@/features/drops/drops-data';
 import { collectionGuestRoster } from '@/features/events/event-guests';
 import {
+  dropQualifiesForEventsCatalog,
   eventMatchesMine,
   eventMatchesQuery,
   eventRowPrice,
@@ -56,6 +57,33 @@ function item(
 }
 
 const now = 1_000_000;
+
+describe('dropQualifiesForEventsCatalog', () => {
+  it('keeps tickets and rejects place-only non-tickets', () => {
+    expect(dropQualifiesForEventsCatalog(item('show'))).toBe(true);
+    const artPlaceOnly = {
+      ...item('print'),
+      mediumKind: 'art',
+      view: {
+        ...item('print').view!,
+        kind: 'art',
+        eventStartsAtMs: null,
+        eventEndsAtMs: null,
+        place: 'lisbon',
+      } as DropDiscoveryItem['view'],
+    };
+    expect(dropQualifiesForEventsCatalog(artPlaceOnly)).toBe(false);
+    const artShow = {
+      ...artPlaceOnly,
+      view: {
+        ...artPlaceOnly.view!,
+        eventStartsAtMs: now + 10,
+        eventEndsAtMs: now + 20,
+      } as DropDiscoveryItem['view'],
+    };
+    expect(dropQualifiesForEventsCatalog(artShow)).toBe(true);
+  });
+});
 
 describe('event windows', () => {
   it('buckets by show time', () => {

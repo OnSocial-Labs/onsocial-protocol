@@ -285,6 +285,17 @@ export {
   creditPlatformRewardSafe,
   creditPlatformSocialReward,
 } from './platform-rewards-credit.js';
+export {
+  PLATFORM_REWARD_ACTION_CAPS,
+  canAttemptPlatformRewardCredit,
+  emptyPlatformRewardActionProgress,
+  fetchPlatformRewardActionProgress,
+  parsePlatformRewardActionProgress,
+} from './platform-reward-progress.js';
+export type {
+  PlatformRewardActionProgress,
+  PlatformRewardActionProgressEntry,
+} from './platform-reward-progress.js';
 export type {
   CreditPlatformRewardInput,
   PlatformRewardCreditEvent,

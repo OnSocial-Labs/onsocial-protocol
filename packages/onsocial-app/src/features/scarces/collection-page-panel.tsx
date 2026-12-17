@@ -158,7 +158,11 @@ import {
   dropDoorFaceLabel,
 } from '@/features/scarces/ticket-door-voice';
 import { CollectionEventGuests } from '@/features/events/event-guests-sheet';
-import { collectionGuestRoster } from '@/features/events/event-guests';
+import {
+  collectionGuestRoster,
+  eventGuestKind,
+  guestRosterShouldLive,
+} from '@/features/events/event-guests';
 import { eventWindowFor } from '@/features/events/events-catalog';
 import { TicketShowPassSheet } from '@/features/scarces/ticket-show-pass-sheet';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
@@ -1803,6 +1807,9 @@ export function CollectionPagePanel({
                 );
               })()}
             </div>
+            {!isTicketKind && aboutEvent.place ? (
+              <p className="collection-product-line">{aboutEvent.place}</p>
+            ) : null}
             {isTicketKind ? (
               <div className="collection-event-lines">
                 <p
@@ -2321,6 +2328,10 @@ export function CollectionPagePanel({
               onClose={() => setDoorScansOpen(false)}
               collectionId={view.collectionId}
               voice={staffVoice}
+              liveRefresh={guestRosterShouldLive(
+                eventGuestKind(doorWindow),
+                supplyLive
+              )}
             />
           ) : null}
 

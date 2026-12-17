@@ -399,6 +399,9 @@ describe('dropCreateExtraHint', () => {
     expect(dropCreateExtraHint('place', { isTicket: true })).toBe(
       'Where it happens — city, venue, or room.'
     );
+    expect(dropCreateExtraHint('place', { isTicket: false })).toBe(
+      'Optional — city, venue, or where fans meet in person.'
+    );
     expect(dropCreateExtraHint('renewals')).toBe(
       'Yes lets you extend the end date.'
     );

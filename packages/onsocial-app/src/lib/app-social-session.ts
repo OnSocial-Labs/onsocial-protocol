@@ -19,6 +19,7 @@ import {
   type StoredSession,
 } from '@onsocial/sdk/advanced';
 import type { NearWalletBase } from '@hot-labs/near-connect';
+import { APP_ACCESS_COPY } from '@/lib/app-access-copy';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { extractNearTransactionHashes } from '@/lib/app-near-rpc';
@@ -545,9 +546,7 @@ async function persistAppSessionAfterSignIn(
     sessionKey.publicKey
   );
   if (allowanceYocto === null) {
-    throw new Error(
-      'Session key is not on-chain yet. Connect your wallet and approve the session key, then try again.'
-    );
+    throw new Error(APP_ACCESS_COPY.sessionKeyNotOnChainYet);
   }
 
   const session = await persistSessionFromKey({

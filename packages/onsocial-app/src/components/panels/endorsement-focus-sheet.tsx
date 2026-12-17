@@ -286,15 +286,11 @@ export function EndorsementFocusSheet({
 
   // Verb-only header. Avatar who answers who → whom → what. Share + Edit sit
   // on the meta tools band; the footer is only the full-width money CTA.
+  const metaToolGlyph = `${osIconActionGlyphClassName} glass-sheet-close-icon`;
   const shareControl = (
-    <button
-      type="button"
-      className="endorsement-focus-share"
-      aria-label="Share endorsement"
-      onClick={handleShare}
-    >
-      <ShareIcon className="endorsement-focus-share-icon" aria-hidden />
-    </button>
+    <OsIconAction ariaLabel="Share endorsement" onClick={handleShare}>
+      <ShareIcon className={metaToolGlyph} aria-hidden />
+    </OsIconAction>
   );
 
   return (
@@ -416,10 +412,7 @@ export function EndorsementFocusSheet({
                     ariaLabel="Edit endorsement"
                     onClick={handleEdit}
                   >
-                    <EditIcon
-                      className={`${osIconActionGlyphClassName} glass-sheet-close-icon`}
-                      aria-hidden
-                    />
+                    <EditIcon className={metaToolGlyph} aria-hidden />
                   </OsIconAction>
                 ) : null}
               </div>

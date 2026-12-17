@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   IpfsBlurPreview,
   IpfsImg,
@@ -14,6 +14,7 @@ import { PortfolioFaceBio } from '@/components/portfolio/portfolio-face-bio';
 import { PortfolioOffersLine } from '@/components/portfolio/portfolio-offers-line';
 import { PortfolioOrgMetaLine } from '@/components/portfolio/portfolio-org-meta-line';
 import { usePortfolioMoodPreviewOptional } from '@/contexts/portfolio-mood-preview-context';
+import { usePortfolioProfileSaveCommitForFace } from '@/contexts/portfolio-profile-save-commit-context';
 import { ProtocolNameTrailing } from '@/features/protocol/protocol-name-trailing';
 import { rememberDaoStandingTarget } from '@/lib/dao-standing-account';
 import { isProtocolFacePairDao } from '@/lib/portfolio-dao-entity';
@@ -96,27 +97,54 @@ export function PortfolioIdentity({
   articlePresence = null,
   pairActiveAccountId = null,
 }: PortfolioIdentityProps) {
+  const ssrFace = useMemo(
+    () => ({
+      name: profileName,
+      location,
+      industry,
+      kind: profileKind,
+      bio,
+      about: aboutBio,
+      lead,
+      avatarUrl,
+      photoCount,
+      tags,
+    }),
+    [
+      aboutBio,
+      avatarUrl,
+      bio,
+      industry,
+      lead,
+      location,
+      photoCount,
+      profileKind,
+      profileName,
+      tags,
+    ]
+  );
+  const face = usePortfolioProfileSaveCommitForFace(accountId, ssrFace);
   const moodPreview = usePortfolioMoodPreviewOptional();
   const mood = moodPreview?.effectiveMood ?? savedMood;
-  const displayKind = resolveDisplayProfileKind(profileKind, isDao);
+  const displayKind = resolveDisplayProfileKind(face.kind ?? profileKind, isDao);
   const profileKindLabel = profileKindFaceLabel(displayKind);
 
-  const titleLabel = displayName(accountId, profileName ?? undefined);
-  const summary = bio?.trim() || '';
-  const locationLabel = location?.trim() || null;
+  const titleLabel = displayName(accountId, face.name ?? undefined);
+  const summary = face.bio?.trim() || '';
+  const locationLabel = face.location?.trim() || null;
   const tagCount = profileKindShowsCrafts(displayKind)
-    ? profileIdentityTopics(tags).length
+    ? profileIdentityTopics(face.tags).length
     : 0;
   const showAbout = profileAboutHasMoreThanFace({
-    aboutText: aboutBio,
-    leadText: lead,
-    photoCount,
+    aboutText: face.about,
+    leadText: face.lead,
+    photoCount: face.photoCount ?? photoCount,
     tagCount,
   });
   const handleLabel = portfolioHandleForMood(accountId, mood.id);
-  const avatarSrcSet = ipfsImgSrcSet(avatarUrl, [128, 384]);
-  const avatarBlurPreview = Boolean(ipfsImgVariantUrl(avatarUrl, 128));
-  const portrait = portraitKey(avatarUrl);
+  const avatarSrcSet = ipfsImgSrcSet(face.avatarUrl, [128, 384]);
+  const avatarBlurPreview = Boolean(ipfsImgVariantUrl(face.avatarUrl, 128));
+  const portrait = portraitKey(face.avatarUrl);
   const [shownPortrait, setShownPortrait] = useState<string | null>(null);
   const avatarReady = portrait != null && shownPortrait === portrait;
   const markAvatarReady = () => {
@@ -130,7 +158,7 @@ export function PortfolioIdentity({
 
   return (
     <section className="portfolio-identity" data-profile-kind={displayKind}>
-      {avatarUrl ? (
+      {face.avatarUrl ? (
         <span
           className={
             avatarBlurPreview
@@ -139,7 +167,7 @@ export function PortfolioIdentity({
           }
         >
           {avatarBlurPreview && !avatarReady ? (
-            <IpfsBlurPreview src={avatarUrl} />
+            <IpfsBlurPreview src={face.avatarUrl} />
           ) : null}
           <IpfsImg
             ref={(node) => {
@@ -151,7 +179,7 @@ export function PortfolioIdentity({
                 ? 'portfolio-avatar-img is-resolved'
                 : 'portfolio-avatar-img'
             }
-            src={avatarUrl}
+            src={face.avatarUrl}
             srcSet={avatarSrcSet}
             sizes={avatarSrcSet ? '104px' : undefined}
             decoding="async"
@@ -198,17 +226,17 @@ export function PortfolioIdentity({
           <PortfolioOrgMetaLine
             accountId={accountId}
             orgName={titleLabel}
-            industry={industry}
+            industry={face.industry}
             location={locationLabel}
             initialJobs={openJobs}
             initialOffers={initialOffers}
-            avatarUrl={avatarUrl}
+            avatarUrl={face.avatarUrl}
           />
         ) : displayKind === 'dao' ? (
           <PortfolioOrgMetaLine
             accountId={accountId}
             orgName={titleLabel}
-            industry={industry}
+            industry={face.industry}
             location={locationLabel}
             showHiring={false}
             showOffers={false}
@@ -222,7 +250,7 @@ export function PortfolioIdentity({
             locationLabel={locationLabel}
             kind="person"
             initialOffers={initialOffers}
-            avatarUrl={avatarUrl}
+            avatarUrl={face.avatarUrl}
           />
         )}
         {summary ? (

@@ -22,6 +22,31 @@ describe('TicketShowPassSheet layout', () => {
     expect(sheet).toContain('preparingOwnerCode');
     expect(sheet).toContain('ticket-show-pass-qr-note');
     expect(sheet).toContain('visibilitychange');
+    expect(sheet).toContain('passRefreshKey');
+    expect(sheet).toContain('savedTicketPassDoorEligible');
+    expect(sheet).toContain('restoreViewerSocialSession');
+    expect(sheet).toContain('TICKET_PASS_VERIFY_FAILED');
+    expect(sheet).toContain('size="sm"');
+    expect(sheet).toContain('row-compact');
+    expect(sheet).not.toContain('recoveryNote');
+    expect(sheet).toContain('borderless');
+    expect(sheet).toContain('ready={!accessPending}');
+    expect(css).toContain('--pass-qr-commit-fill');
+    expect(css).toContain('--pass-qr-commit-ink');
+    expect(sheet).toContain('TICKET_PASS_ALLOW_ACCESS');
+    expect(sheet).toContain('OsSheetAction');
+    expect(sheet).toContain('is-recovery');
+    expect(sheet).toContain('accessPendingRef');
+    expect(sheet).toContain('passRecoveryStickyRef');
+    expect(sheet).toContain('activeRecoveryKind');
+    expect(sheet).toContain('commitPassRecoveryKind');
+    expect(sheet).toContain('ticketPassRecoveryHint');
+    expect(sheet).toContain('TICKET_PASS_TRY_AGAIN');
+    expect(sheet).toContain('handleVerifyRetry');
+    expect(sheet).toContain('plateRecoveryOpen');
+    expect(sheet).toContain('doorChecking');
+    expect(sheet).toContain('PulsingDots');
+    expect(sheet).toContain('ticket-show-pass-qr-pending');
     expect(sheet).not.toContain('Only the pass owner can save this pass.');
     expect(css).toContain('.ticket-show-pass-qr-note');
     expect(css).toContain('.ticket-show-pass-when.is-reserved');
@@ -51,12 +76,14 @@ describe('TicketShowPassSheet layout', () => {
 
   it('clears presentation pending ref even when register is cancelled', () => {
     expect(sheet).toContain('presentationPendingRef');
+    expect(sheet).toContain('endPassPrepare');
     expect(sheet).toMatch(
-      /} finally \{[\s\S]*?presentationPendingRef\.current = false;[\s\S]*?if \(!cancelled\) setPresentationPending\(false\);/
+      /} finally \{[\s\S]*?if \(cancelled\) \{[\s\S]*?presentationPendingRef\.current = false;/
     );
-    expect(sheet).toContain('if (!open || presentationPendingRef.current) return');
-    expect(sheet).toMatch(
-      /saved\.qrValue\?\.trim\(\) \|\| null/
+    expect(sheet).toContain('qrRevealed');
+    expect(sheet).toContain('savedTicketPassDoorEligible');
+    expect(sheet).not.toMatch(
+      /if \(!open \|\| presentationPendingRef\.current\) return/
     );
   });
 

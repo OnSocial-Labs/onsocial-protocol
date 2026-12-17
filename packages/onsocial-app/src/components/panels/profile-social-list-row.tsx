@@ -10,6 +10,7 @@ import { StandingIdentity } from '@/components/profile/standing-identity';
 import { usePersonPeekPress } from '@/components/profile/person-peek-host';
 import { StandingRelationshipSignal } from '@/components/ui/standing-relationship-signal';
 import { StandingToggle } from '@/components/ui/standing-toggle';
+import { useStandingButtonClick } from '@/hooks/use-standing-button-click';
 import { PostRichText } from '@/features/home/post-rich-text';
 import { ProtocolNameTrailing } from '@/features/protocol/protocol-name-trailing';
 import { DiscoverDirectoryActions } from '@/features/discover/discover-directory-actions';
@@ -20,6 +21,7 @@ import { isDaoStandingTarget } from '@/lib/dao-standing-account';
 import { offerLineLabel } from '@onsocial/sdk';
 import { hiringLineLabel } from '@/lib/profile-jobs';
 import type { ProfileListAccount } from '@/lib/profile-list-account';
+import { personPeekTargetFromListAccount } from '@/lib/person-peek-target';
 import { isProfileListAccountDisplayReady } from '@/lib/profile-list-display';
 import { standingTimeMeta } from '@/lib/standing-list-meta';
 import { formatFaceReputation } from '@/lib/profile-display';
@@ -317,9 +319,7 @@ export function ProfileSocialListRow({
   const peekPress = usePersonPeekPress(
     displayReady
       ? {
-          accountId: account.accountId,
-          name: account.name,
-          avatarUrl: account.avatarUrl,
+          ...personPeekTargetFromListAccount(account),
           isDao: isDaoTarget,
         }
       : null,
@@ -327,14 +327,6 @@ export function ProfileSocialListRow({
       /* Tap keeps the row Link navigation. */
     }
   );
-
-  if (!displayReady) {
-    return (
-      <ProfileSocialListSkeletonRow
-        rowVariant={ledger ? 'standing' : 'person'}
-      />
-    );
-  }
 
   const canShowViewerRelationship =
     Boolean(viewerAccountId) && viewerAccountId !== account.accountId;
@@ -355,6 +347,23 @@ export function ProfileSocialListRow({
   const showEndorsedYou =
     relationshipKnown && Boolean(account.targetEndorsedViewer);
   const showEndorsedThem = relationshipKnown && Boolean(account.viewerEndorsed);
+  const rowLabel = accountLabel(account);
+  const standButton = useStandingButtonClick({
+    subjectLabel: rowLabel,
+    viewerStanding: viewerStandsWithAccount,
+    pending: Boolean(isPending),
+    onStand: () => onUpdateStanding?.(true),
+    onStepBack: () => onUpdateStanding?.(false),
+  });
+
+  if (!displayReady) {
+    return (
+      <ProfileSocialListSkeletonRow
+        rowVariant={ledger ? 'standing' : 'person'}
+      />
+    );
+  }
+
   const bio = account.bio?.trim();
   const hiringHint =
     (account.openJobsCount ?? 0) > 0
@@ -503,18 +512,16 @@ export function ProfileSocialListRow({
         ) : showStandingAction && onUpdateStanding ? (
           <button
             type="button"
-            className={`standing-action os-disabled-ink group${viewerStandsWithAccount ? ' is-standing' : ''}`}
+            className={`standing-action os-disabled-ink group${standButton.standButtonClassSuffix}`}
             disabled={isPending}
-            onClick={() => onUpdateStanding(!viewerStandsWithAccount)}
-            aria-label={
-              viewerStandsWithAccount
-                ? `Step back from ${accountLabel(account)}`
-                : `Stand with ${accountLabel(account)}`
-            }
+            onClick={standButton.onClick}
+            onBlur={standButton.onBlur}
+            aria-label={standButton.standAriaLabel}
           >
             <StandingToggle
               active={viewerStandsWithAccount}
               pending={isPending}
+              armedStepBack={standButton.armedStepBack}
             />
           </button>
         ) : null}

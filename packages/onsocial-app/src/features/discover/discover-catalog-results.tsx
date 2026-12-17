@@ -9,6 +9,13 @@ import { ListLoadError } from '@/components/panels/list-load-error';
 import { ProfileSocialListSkeleton } from '@/components/panels/profile-social-list-row';
 import { usePersonPeekPress } from '@/components/profile/person-peek-host';
 import {
+  peekPostAuthorBio,
+  peekPostAuthorIndustry,
+  peekPostAuthorKind,
+} from '@/hooks/use-post-author-profiles';
+import { isDaoStandingTarget } from '@/lib/dao-standing-account';
+import { personPeekTargetFromListAccount } from '@/lib/person-peek-target';
+import {
   isDiscoverCatalogQuery,
   visibleCatalogSectionIds,
   type DiscoverCatalogSectionId,
@@ -133,11 +140,18 @@ function CatalogRow({
   const personPeek = Boolean(face && !drop);
   const peekPress = usePersonPeekPress(
     personPeek && face
-      ? {
+      ? personPeekTargetFromListAccount({
           accountId: face.accountId,
           name: face.name?.trim() || title,
-          avatarUrl: face.avatarUrl,
-        }
+          avatarUrl: face.avatarUrl ?? null,
+          bio: peekPostAuthorBio(face.accountId) ?? null,
+          kind: peekPostAuthorKind(face.accountId) ?? null,
+          industry: peekPostAuthorIndustry(face.accountId) ?? null,
+          isDao: isDaoStandingTarget(
+            face.accountId,
+            peekPostAuthorKind(face.accountId) === 'dao'
+          ),
+        })
       : null,
     () => {
       /* Tap keeps Link navigation for people. */

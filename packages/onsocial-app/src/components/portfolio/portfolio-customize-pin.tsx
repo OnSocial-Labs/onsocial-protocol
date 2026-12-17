@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Divider,
   OsHugSheet,
@@ -11,6 +11,7 @@ import {
 import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { nearExplorerTxHref } from '@/lib/app-config';
+import { usePortfolioDockRevealAfterSheetClosed } from '@/hooks/use-portfolio-dock-reveal-after-sheet';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 const FIND_AFTER = 6;
@@ -65,15 +66,21 @@ export function PortfolioCustomizePin({
   const [draftStart, setDraftStart] = useState(pinnedStart ?? 0);
   const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
+  const [savedId, setSavedId] = useState(pinnedId);
+  const [savedStart, setSavedStart] = useState(pinnedStart ?? 0);
 
-  const current = choices.find((entry) => entry.id === pinnedId) ?? null;
+  useEffect(() => {
+    setSavedId(pinnedId);
+    setSavedStart(pinnedStart ?? 0);
+  }, [pinnedId, pinnedStart]);
+
+  const current = choices.find((entry) => entry.id === savedId) ?? null;
   const draft = choices.find((entry) => entry.id === draftId) ?? null;
   const trackCount = draft?.tracks?.length ?? 0;
-  const savedStart = pinnedStart ?? 0;
   const start =
     trackCount > 1
       ? Math.min(Math.max(draftStart, 0), trackCount - 1)
-      : draftId === pinnedId && !draft
+      : draftId === savedId && !draft
         ? savedStart
         : 0;
   const visible = useMemo(() => {
@@ -91,13 +98,14 @@ export function PortfolioCustomizePin({
     choices.some((entry) => entry.source === 'released') &&
     choices.some((entry) => entry.source === 'collected');
   const dirty =
-    draftId !== pinnedId || (draftId !== null && start !== savedStart);
+    draftId !== savedId || (draftId !== null && start !== savedStart);
+  const revealDockAfterSheet = usePortfolioDockRevealAfterSheetClosed();
 
-  if (!ready || (choices.length === 0 && !pinnedId)) return null;
+  if (!ready || (choices.length === 0 && !savedId)) return null;
 
   function openSheet() {
-    setDraftId(pinnedId);
-    setDraftStart(pinnedStart ?? 0);
+    setDraftId(savedId);
+    setDraftStart(savedStart);
     setQuery('');
     setOpen(true);
   }
@@ -118,6 +126,8 @@ export function PortfolioCustomizePin({
         msg: savedMessage,
         explorerHref: nearExplorerTxHref(hash),
       });
+      setSavedId(draftId);
+      setSavedStart(draftId && start > 0 ? start : 0);
       setOpen(false);
     } finally {
       setSaving(false);
@@ -142,14 +152,14 @@ export function PortfolioCustomizePin({
                 current ? 'market-listing-title' : 'customize-pin-none-label'
               }
             >
-              {current?.title ?? (pinnedId ? 'Saved' : noneLabel)}
+              {current?.title ?? (savedId ? 'Saved' : noneLabel)}
             </span>
             {current?.byline ? (
               <span className="customize-song-by">{current.byline}</span>
             ) : null}
-            {current && pinnedStart && current.tracks?.[pinnedStart] ? (
+            {current && savedStart > 0 && current.tracks?.[savedStart] ? (
               <span className="customize-song-by">
-                Starts with {current.tracks[pinnedStart].title}
+                Starts with {current.tracks[savedStart].title}
               </span>
             ) : null}
           </span>
@@ -162,6 +172,7 @@ export function PortfolioCustomizePin({
           if (saving) return;
           setOpen(false);
         }}
+        onClosed={revealDockAfterSheet}
         label={sheetTitle}
         zIndex={SHEET_Z.nested}
         panelClassName="os-hug-sheet--with-footer os-sheet-cap-standard"

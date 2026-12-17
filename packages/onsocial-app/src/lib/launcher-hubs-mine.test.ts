@@ -71,7 +71,7 @@ describe('launcher hubs mine', () => {
     expect(latestSrc).toContain('CoverPeekDropRow');
     expect(latestSrc).toContain('CoverPeekListSkeleton');
     expect(latestSrc).not.toContain('LauncherSocialPeekRow');
-    expect(indexSrc).toContain('showLatest');
+    expect(indexSrc).toContain('launcherHomeShowLatestSection');
     expect(indexSrc).toContain('useListScrollRestore');
     expect(pageSrc).toContain('walletAccountHintFromCookie');
     expect(createSrc).toContain('upsertLauncherHubMine');

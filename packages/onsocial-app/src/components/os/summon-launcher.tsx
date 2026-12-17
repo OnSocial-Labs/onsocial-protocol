@@ -66,6 +66,7 @@ import { useOsPortalHost } from '@/contexts/os-portal-host-context';
 import { probeOsCardHost, resolveOsOverlayPortal } from '@/lib/os-card-host';
 import { accountIdsEqual } from '@/lib/account-match';
 import { useDockAutoHide } from '@/hooks/use-dock-auto-hide';
+import { useDeferSheetCloseUntilRoute } from '@/hooks/use-defer-sheet-close-until-route';
 import { useOsAppNavigate } from '@/hooks/use-os-app-navigate';
 import { useSummonDockOccupiedHeight } from '@/hooks/use-summon-dock-occupied-height';
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
@@ -80,6 +81,8 @@ import { SHEET_Z } from '@/lib/sheet-z';
 import {
   appShellOsApps,
   isOsAppActive,
+  osAppNavHref,
+  osAppNavPathname,
   osAppOpensWithWallet,
   ownerPortfolioOsApps,
   resolveActiveOsAppId,
@@ -356,11 +359,23 @@ export function SummonLauncher({
     dragStateRef.current = null;
   }, []);
 
-  const closeLauncher = useCallback(() => {
+  const dismissLauncher = useCallback(() => {
     resetDrag();
     setRallyHandoff(false);
     setOpen(false);
   }, [resetDrag, setOpen]);
+
+  const { cancelPending, deferCloseUntilRoute } = useDeferSheetCloseUntilRoute({
+    sheetOpen: open,
+    pathname,
+    onClose: dismissLauncher,
+  });
+
+  const closeLauncher = useCallback(() => {
+    cancelPending();
+    dismissLauncher();
+  }, [cancelPending, dismissLauncher]);
+
   const reduceTransparency = usePrefersReducedTransparency();
 
   useScrollLock(open);
@@ -410,9 +425,17 @@ export function SummonLauncher({
   }, [closeLauncher, open, rallyHandoff]);
 
   function handleNavigate(app: OsAppLink) {
-    if (navigate(app)) {
-      closeLauncher();
+    if (!navigate(app)) {
+      return;
     }
+    const href = osAppNavHref(app, pageAccountId);
+    if (href) {
+      if (deferCloseUntilRoute(osAppNavPathname(href))) {
+        return;
+      }
+      return;
+    }
+    closeLauncher();
   }
 
   function handleCommunityActivate(app: OsAppLink) {

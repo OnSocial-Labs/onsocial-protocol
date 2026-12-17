@@ -14,14 +14,19 @@ import { AppAccountSheet } from '@/components/wallet/app-account-sheet';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { APP_SHEET_PARAM, parseAppWalletSheetParam } from '@/lib/app-routes';
 import { buildPathWithQuery } from '@/lib/sync-browser-url-query';
+import { accountIdFromPath } from '@/lib/overlay-routes';
+import { accountIdsEqual } from '@/lib/account-match';
 
 interface AppAccountSheetContextValue {
   open: boolean;
   pageAccountId?: string;
   /** Bumps when the face asks to open Edit profile directly. */
   editorRequest: number;
+  /** Bumps when a surface asks to open App access directly. */
+  accessRequest: number;
   openAccountSheet: (options?: { pageAccountId?: string }) => void;
   openProfileEditor: (options?: { pageAccountId?: string }) => void;
+  openAppAccess: (options?: { pageAccountId?: string }) => void;
   closeAccountSheet: () => void;
 }
 
@@ -29,8 +34,10 @@ const AppAccountSheetContext = createContext<AppAccountSheetContextValue>({
   open: false,
   pageAccountId: undefined,
   editorRequest: 0,
+  accessRequest: 0,
   openAccountSheet: () => {},
   openProfileEditor: () => {},
+  openAppAccess: () => {},
   closeAccountSheet: () => {},
 });
 
@@ -74,7 +81,7 @@ export function WalletSheetDeepLink() {
 
 export function AppAccountSheetHost() {
   const { accountId } = useAppWallet();
-  const { open, pageAccountId, editorRequest, closeAccountSheet } =
+  const { open, pageAccountId, editorRequest, accessRequest, closeAccountSheet } =
     useAppAccountSheet();
 
   if (!accountId) {
@@ -87,30 +94,63 @@ export function AppAccountSheetHost() {
       onClose={closeAccountSheet}
       pageAccountId={pageAccountId}
       editorRequest={editorRequest}
+      accessRequest={accessRequest}
     />
   );
 }
 
 export function AppAccountSheetProvider({ children }: { children: ReactNode }) {
+  const { accountId } = useAppWallet();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [pageAccountId, setPageAccountId] = useState<string | undefined>();
   const [editorRequest, setEditorRequest] = useState(0);
+  const [accessRequest, setAccessRequest] = useState(0);
+
+  const resolvePageAccountId = useCallback(
+    (explicit?: string) => {
+      if (explicit) {
+        return explicit;
+      }
+      if (!accountId) {
+        return undefined;
+      }
+      const routeAccountId = accountIdFromPath(pathname);
+      if (
+        routeAccountId &&
+        accountIdsEqual(routeAccountId, accountId)
+      ) {
+        return routeAccountId;
+      }
+      return undefined;
+    },
+    [accountId, pathname]
+  );
 
   const openAccountSheet = useCallback(
     (options?: { pageAccountId?: string }) => {
-      setPageAccountId(options?.pageAccountId);
+      setPageAccountId(resolvePageAccountId(options?.pageAccountId));
       setOpen(true);
     },
-    []
+    [resolvePageAccountId]
   );
 
   const openProfileEditor = useCallback(
     (options?: { pageAccountId?: string }) => {
-      setPageAccountId(options?.pageAccountId);
+      setPageAccountId(resolvePageAccountId(options?.pageAccountId));
       setEditorRequest((current) => current + 1);
       setOpen(true);
     },
-    []
+    [resolvePageAccountId]
+  );
+
+  const openAppAccess = useCallback(
+    (options?: { pageAccountId?: string }) => {
+      setPageAccountId(resolvePageAccountId(options?.pageAccountId));
+      setAccessRequest((current) => current + 1);
+      setOpen(true);
+    },
+    [resolvePageAccountId]
   );
 
   const closeAccountSheet = useCallback(() => {
@@ -123,8 +163,10 @@ export function AppAccountSheetProvider({ children }: { children: ReactNode }) {
         open,
         pageAccountId,
         editorRequest,
+        accessRequest,
         openAccountSheet,
         openProfileEditor,
+        openAppAccess,
         closeAccountSheet,
       }}
     >

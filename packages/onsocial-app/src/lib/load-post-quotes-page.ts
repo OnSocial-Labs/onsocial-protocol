@@ -21,6 +21,10 @@ export type PostQuotesPageData = {
   hasMoreReposters: boolean;
   engagement: PostEngagementMap;
   scarceEmbeds: PostScarceEmbedMap;
+  /** First quotes query finished (list may be empty). */
+  quotesSettled?: boolean;
+  /** First reposters query finished (list may be empty). */
+  repostersSettled?: boolean;
 };
 
 /**
@@ -68,6 +72,8 @@ export const loadPostQuotesPageData = cache(
         hasMoreReposters: reposters.length >= POST_REPOSTERS_PAGE_SIZE,
         engagement,
         scarceEmbeds,
+        quotesSettled: true,
+        repostersSettled: true,
       };
     } catch {
       return null;

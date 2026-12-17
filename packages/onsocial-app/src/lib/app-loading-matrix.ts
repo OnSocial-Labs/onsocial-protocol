@@ -26,7 +26,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     refreshing: 'Keep visible posts and apply is-refreshing',
     appending:
       'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
-    empty: 'home-feed-state',
+    empty: 'home-feed-empty (standing-panel-empty)',
     error: 'OsChromeListAlert with painted posts; in-flow state otherwise',
     routeFallback: 'preserve-shell',
     implementationFiles: [
@@ -161,7 +161,8 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'guilds-index',
     route: '/groups',
     family: 'glass-list',
-    cold: 'In-panel launcher cold (no parent route loading over /groups/create)',
+    cold:
+      'In-panel launcher cold (no parent route loading over /groups/create); first tab visit: mine skeleton then OsPageBodyAppear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
     refreshing: 'Keep visible guild cards',
     appending: 'n/a',
     empty: 'LauncherHomeEmpty mine rail',
@@ -173,7 +174,8 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'daos-index',
     route: '/daos',
     family: 'glass-list',
-    cold: 'In-panel launcher cold; ?create= server-redirects to /daos/create',
+    cold:
+      'In-panel launcher cold; ?create= server-redirects to /daos/create; first tab visit: mine skeleton then appear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
     refreshing: 'Keep visible DAO cards',
     appending: 'n/a',
     empty: 'LauncherHomeEmpty mine rail',
@@ -188,7 +190,8 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'hubs-index',
     route: '/apps',
     family: 'glass-list',
-    cold: 'In-panel launcher cold (no parent route loading over /apps/create)',
+    cold:
+      'In-panel launcher cold (no parent route loading over /apps/create); first tab visit: mine skeleton then appear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
     refreshing: 'Keep visible hub cards',
     appending: 'n/a',
     empty: 'LauncherHomeEmpty mine rail',
@@ -260,7 +263,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     refreshing: 'Keep visible quotes or reposts',
     appending:
       'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
-    empty: 'Quotes empty state',
+    empty: 'FeedStandingEmpty + emptyCopy.noQuotesYet / noRepostsYet',
     error: 'Quotes error state',
     routeFallback: 'shell-skeleton',
     implementationFiles: [
@@ -279,7 +282,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     refreshing: 'Keep visible quotes or reposts',
     appending:
       'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
-    empty: 'Quotes empty state',
+    empty: 'FeedStandingEmpty + emptyCopy.noQuotesYet / noRepostsYet',
     error: 'Quotes error state',
     routeFallback: 'shell-skeleton',
     implementationFiles: [
@@ -416,7 +419,8 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     route: '/[accountId]',
     family: 'immersive-detail',
     cold: 'Hard load paints complete face once (no pending stub / CLS); soft-nav keeps previous route until ready',
-    refreshing: 'Keep visible face; preview bars only',
+    refreshing:
+      'Keep visible face; Customize / mood / layout preview bars only (no sheet skeleton)',
     appending: 'Deferred shelf streams without remounting face',
     empty: 'Identity empty copy',
     error: 'notFound or quiet sibling fallback',
@@ -425,7 +429,31 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
       'components/portfolio/portfolio-shell.tsx',
       'components/portfolio/portfolio-shell-root.tsx',
       'components/portfolio/portfolio-account-face.tsx',
+      'components/portfolio/portfolio-customize.tsx',
+      'components/portfolio/portfolio-mood-preview-bar.tsx',
+      'components/portfolio/portfolio-face-preview-bar.tsx',
+      'components/moods/mood-sheet.tsx',
       'app/[accountId]/page.tsx',
+    ],
+  },
+  {
+    id: 'person-peek',
+    route: 'global-person-peek-sheet',
+    family: 'private',
+    cold:
+      'OsHugSheet paints target avatar, name, and handle immediately; kind/bio/industry enrich via author batch',
+    refreshing: 'n/a — session keyed to pathname',
+    appending: 'n/a',
+    empty: 'Identity omits bio/industry when unset; gestures omit on self',
+    error: 'Relationship fetch fails soft — acts omit whisper, Stand uses ledger',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'components/profile/person-peek-host.tsx',
+      'components/profile/person-peek-sheet.tsx',
+      'components/profile/person-peek-gestures.tsx',
+      'components/profile/person-peek-relationship-whisper.tsx',
+      'hooks/use-post-author-profiles.ts',
+      'hooks/use-viewer-relationship.ts',
     ],
   },
   {
@@ -448,6 +476,61 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
       'components/profile/person-peek-host.tsx',
       'app/[accountId]/network/page.tsx',
       'app/[accountId]/network/loading.tsx',
+    ],
+  },
+  {
+    id: 'profile-edit',
+    route: 'account-profile-edit-sheet',
+    family: 'private',
+    cold:
+      'ProfileEditorLoadingSkeleton — mood accent shimmer; terminal prompt / signature rule after name input paints',
+    refreshing:
+      'n/a — no skeleton on close exit; last paint held until onClosed',
+    appending: 'n/a',
+    empty: 'n/a',
+    error: 'ProfileEditorLoadError + Retry; footer Save stays disabled until formReady',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'components/wallet/app-profile-editor-sheet.tsx',
+      'components/wallet/profile-editor-loading-skeleton.tsx',
+      'components/wallet/profile-editor-load-error.tsx',
+      'hooks/use-app-profile-editor.ts',
+    ],
+  },
+  {
+    id: 'profile-about-edit',
+    route: 'profile-about-editor-slide',
+    family: 'private',
+    cold:
+      'Instant — parent profile draft; print/film slots reserved; lead field only after film or stored lead',
+    refreshing: 'n/a',
+    appending: 'n/a',
+    empty:
+      'Add print; film row matches live still count; add-first cell or below-row Add film',
+    error: 'n/a — save and errors on parent Edit profile or DAO propose',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'components/wallet/profile-about-editor-sheet.tsx',
+      'components/wallet/app-profile-editor-sheet.tsx',
+      'features/protocol/dao-edit-sheet.tsx',
+    ],
+  },
+  {
+    id: 'show-pass',
+    route: 'ticket-show-pass-sheet',
+    family: 'immersive-detail',
+    cold: 'Peek show-pass-ahead status + schedule on tap; reserved when/place seats; white QR plate with PulsingDots until door-eligible os4',
+    refreshing: 'visibilitychange revalidates token status and pass eligibility',
+    appending: 'n/a',
+    empty: 'n/a',
+    error:
+      'Reserved QR plate: PulsingDots, recovery hint + Allow access, or Try again — never a false QR',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'features/scarces/ticket-show-pass-sheet.tsx',
+      'features/scarces/ticket-pass-saved-door.ts',
+      'features/scarces/show-pass-ahead.ts',
+      'features/scarces/ticket-show-pass-session.ts',
     ],
   },
   {

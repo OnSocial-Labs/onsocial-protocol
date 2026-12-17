@@ -168,6 +168,15 @@ describe('feed reply open wiring', () => {
     expect(dock).toContain('keepChipWhilePending');
     expect(dock).toContain('blockedMessage');
     expect(writeDock).toContain('accessPending');
+    expect(writeDock).toContain('useWriteDockEmptyReplyScrollDismiss');
+    const scrollDismiss = readFileSync(
+      join(
+        __dirname,
+        '../../hooks/use-write-dock-empty-reply-scroll-dismiss.ts'
+      ),
+      'utf8'
+    );
+    expect(scrollDismiss).toContain('usePageContentDrawerOptional');
     expect(writeDock).toContain('os-write-dock-access-pending');
     expect(writeDock).toContain('PulsingDots');
     expect(pill).not.toContain('writeAccessPending');
@@ -194,5 +203,8 @@ describe('feed reply open wiring', () => {
     );
     expect(summon).toContain('key="write"');
     expect(summon).toContain('replyWriteFieldUp');
+    expect(summon).toContain('open || writing');
+    expect(summon).toContain('autoHide && !writing');
+    expect(summon).not.toContain('open || writePinned');
   });
 });

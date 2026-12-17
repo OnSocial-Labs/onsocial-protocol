@@ -15,6 +15,7 @@ import {  GlassSheet,
   useScrollLock,
 } from '@onsocial/ui';
 import { usePageContentDrawer } from '@/contexts/page-content-drawer-context';
+import { usePortfolioDockRevealAfterSheetClosed } from '@/hooks/use-portfolio-dock-reveal-after-sheet';
 import { usePortfolioPostPeeks } from '@/contexts/portfolio-post-peeks-context';
 import { usePortfolioShelf } from '@/contexts/portfolio-shelf-context';
 import { PAGE_DRAWER_HUBS_PEEK } from '@/components/portfolio/page-drawer-hubs';
@@ -138,6 +139,7 @@ function PageContentDrawerInner({
 }: PageContentDrawerProps) {
   const { isOpen, closing, beginClose, close, scrollNode, setScrollNode } =
     usePageContentDrawer();
+  const revealDockAfterSheet = usePortfolioDockRevealAfterSheetClosed();
   const { postPeeks } = usePortfolioPostPeeks();
   const shelf = usePortfolioShelf();
   const createdPeeksResolved =
@@ -262,8 +264,10 @@ function PageContentDrawerInner({
   const handleSheetClosed = useCallback(() => {
     // URL mirrors drawer state — closed face carries no `?tab=`.
     clearPortfolioRailTabParam();
+    setScrollNode(null);
     close();
-  }, [close]);
+    revealDockAfterSheet();
+  }, [close, revealDockAfterSheet, setScrollNode]);
 
   // Switching tabs from deep content — snap the sheet body back to the top.
   const handleTabChange = useCallback(

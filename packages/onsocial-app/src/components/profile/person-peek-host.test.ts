@@ -37,6 +37,9 @@ describe('PersonPeekHost contract', () => {
     expect(host).toContain('export function PersonPeekHost');
     expect(host).toContain('export function usePersonPeek');
     expect(host).toContain('export function usePersonPeekPress');
+    expect(host).toContain('prefetchPostAuthorProfiles');
+    expect(host).toContain('peekPostAuthorKind');
+    expect(host).toContain('peekPostAuthorIndustry');
     expect(host).toContain('PersonPeekSheet');
     expect(host).toContain('useMemo');
     expect(host).toContain('usePathname');

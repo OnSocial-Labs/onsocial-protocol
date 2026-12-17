@@ -4,6 +4,7 @@ import { StandingToggle } from '@/components/ui/standing-toggle';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useViewerRelationship } from '@/hooks/use-viewer-relationship';
+import { useStandingButtonClick } from '@/hooks/use-standing-button-click';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
 import { peekPostAuthorKind } from '@/hooks/use-post-author-profiles';
 import { isBlockEitherWay } from '@/lib/viewer-mute-block-filter';
@@ -40,7 +41,7 @@ export function MediaFaceStandButton({
     peekPostAuthorKind(accountId) === 'dao'
   );
 
-  async function handleStandToggle() {
+  async function runStanding(shouldStand: boolean) {
     if (pending) return;
     if (!isConnected) {
       await connect();
@@ -64,7 +65,7 @@ export function MediaFaceStandButton({
           isDao: isDao || undefined,
           theyStandWithViewer,
         },
-        !viewerStanding
+        shouldStand
       );
     } catch (error) {
       if (isWalletUserCancellation(error)) return;
@@ -75,19 +76,30 @@ export function MediaFaceStandButton({
     }
   }
 
+  const standButton = useStandingButtonClick({
+    subjectLabel: name,
+    viewerStanding,
+    pending,
+    onStand: () => runStanding(true),
+    onStepBack: () => runStanding(false),
+  });
+
   return (
     <button
       type="button"
       className={`standing-action os-disabled-ink group${
         className ? ` ${className}` : ''
-      }${viewerStanding ? ' is-standing' : ''}`}
+      }${standButton.standButtonClassSuffix}`}
       disabled={pending}
-      onClick={() => void handleStandToggle()}
-      aria-label={
-        viewerStanding ? `Step back from ${name}` : `Stand with ${name}`
-      }
+      onClick={standButton.onClick}
+      onBlur={standButton.onBlur}
+      aria-label={standButton.standAriaLabel}
     >
-      <StandingToggle active={viewerStanding} pending={pending} />
+      <StandingToggle
+        active={viewerStanding}
+        pending={pending}
+        armedStepBack={standButton.armedStepBack}
+      />
     </button>
   );
 }

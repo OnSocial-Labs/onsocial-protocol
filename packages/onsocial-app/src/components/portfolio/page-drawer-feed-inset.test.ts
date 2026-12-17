@@ -199,7 +199,7 @@ describe('page drawer feed inset', () => {
   it('does not wrap the profile feed in overlay panel-body', () => {
     expect(feedClient).not.toContain('panel-body');
     expect(feedClient).not.toContain('panel-placeholder');
-    expect(feedClient).toContain('home-feed-state');
+    expect(feedClient).toContain('FeedStandingEmpty');
     expect(feedClient).toContain('className="home-feed-list"');
   });
 

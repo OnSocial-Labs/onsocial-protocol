@@ -42,7 +42,8 @@ export type E2eDropCollectionId =
   | 'night-drive'
   | 'chapter-one'
   | 'quiet-print'
-  | 'gate-pass';
+  | 'gate-pass'
+  | 'counter-coupon';
 
 export type E2eGraphCookieValue = {
   catalog?: E2eGraphCatalog;
@@ -1085,7 +1086,9 @@ export function e2eDropCollectionRow(
         ? 'writing'
         : collectionId === 'gate-pass'
           ? 'ticket'
-          : 'art';
+          : collectionId === 'counter-coupon'
+            ? 'coupon'
+            : 'art';
   const title =
     collectionId === 'night-drive'
       ? 'Night Drive'
@@ -1093,16 +1096,22 @@ export function e2eDropCollectionRow(
         ? 'Chapter One'
         : collectionId === 'gate-pass'
           ? 'Gate Pass'
-          : 'Quiet Print';
+          : collectionId === 'counter-coupon'
+            ? 'Counter Coupon'
+            : 'Quiet Print';
+  const passDrop = kind === 'ticket' || kind === 'coupon';
   return collectionRow({
     collectionId,
     title,
     kind,
-    extra: dropExtra(kind),
+    extra:
+      kind === 'coupon'
+        ? { kind: 'coupon' }
+        : dropExtra(kind as 'audio' | 'writing' | 'art' | 'ticket'),
     remaining: ended ? 0 : 8,
     endTime: ended ? FIXTURE_ENDED_AT : null,
-    maxRedeems: kind === 'ticket' ? 1 : null,
-    ...(kind === 'ticket' ? { coverMedia: DROPS_COVER_MEDIA } : {}),
+    maxRedeems: passDrop ? 1 : null,
+    ...(passDrop ? { coverMedia: DROPS_COVER_MEDIA } : {}),
   });
 }
 
@@ -1115,7 +1124,8 @@ export function e2eDropCurrentRows(
     collectionId !== 'night-drive' &&
     collectionId !== 'chapter-one' &&
     collectionId !== 'quiet-print' &&
-    collectionId !== 'gate-pass'
+    collectionId !== 'gate-pass' &&
+    collectionId !== 'counter-coupon'
   ) {
     return [];
   }

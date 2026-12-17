@@ -1,0 +1,58 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { loadAppRewardActionProgress } from '@/lib/app-reward-progress-server';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const ACCOUNT_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/;
+
+function readAccountId(request: NextRequest): string | null {
+  const accountId = request.nextUrl.searchParams.get('accountId')?.trim();
+  if (!accountId || !ACCOUNT_ID_PATTERN.test(accountId)) {
+    return null;
+  }
+  return accountId;
+}
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  return 'Reward progress lookup failed';
+}
+
+export async function GET(request: NextRequest) {
+  const accountId = readAccountId(request);
+  if (!accountId) {
+    return NextResponse.json(
+      { error: 'A valid accountId query parameter is required' },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const actions = await loadAppRewardActionProgress(accountId);
+    if (!actions) {
+      return NextResponse.json(
+        { error: 'Reward progress lookup failed' },
+        { status: 502 }
+      );
+    }
+
+    return NextResponse.json(
+      { actions },
+      {
+        headers: {
+          'Cache-Control': 'private, max-age=15, stale-while-revalidate=30',
+        },
+      }
+    );
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error: 'Reward progress lookup failed',
+        detail: getErrorMessage(error),
+      },
+      { status: 502 }
+    );
+  }
+}

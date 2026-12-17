@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { APP_ACCESS_COPY } from '@/lib/app-access-copy';
 import {
   sessionPendingFeedback,
   txToastSession,
 } from './transaction-toast-copy';
 
 describe('session pending toast', () => {
-  it('keeps one pending body across setup, wallet, and confirming', () => {
+  it('uses setup copy for chain phases and wallet copy for AddKey', () => {
     const line = txToastSession.settingUpSession;
     expect(sessionPendingFeedback('setup')).toEqual({
       type: 'pending',
@@ -17,8 +18,9 @@ describe('session pending toast', () => {
       type: 'pending',
       pendingPhase: 'wallet',
       eyebrow: 'Wallet',
-      msg: line,
+      msg: APP_ACCESS_COPY.walletAddKeyToast,
     });
+    expect(txToastSession.walletAddKeyBody).toBe(APP_ACCESS_COPY.walletAddKeyToast);
     expect(sessionPendingFeedback('confirming')).toEqual({
       type: 'pending',
       pendingPhase: 'chain',
@@ -28,7 +30,7 @@ describe('session pending toast', () => {
   });
 
   it('keeps the ready line free of chain jargon', () => {
-    expect(txToastSession.ready).toBe("You're set to post.");
+    expect(txToastSession.ready).toBe(APP_ACCESS_COPY.sessionReady);
     expect(txToastSession.ready.toLowerCase()).not.toContain('on-chain');
   });
 

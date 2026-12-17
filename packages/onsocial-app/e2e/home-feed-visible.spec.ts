@@ -93,7 +93,7 @@ test.describe('Home feed visible cards', () => {
 
     await gotoApp(page, '/home');
     await dismissNextDevOverlay(page);
-    await expect(page.locator('.home-feed-state')).toContainText(
+    await expect(page.locator('.home-feed-empty')).toContainText(
       'No posts yet. Be the first to share something.'
     );
     await expect(page.locator('.home-feed-list')).toHaveCount(0);
@@ -138,7 +138,7 @@ test.describe('Home feed visible cards', () => {
     const feed = page.locator('.home-feed-list');
     await expect(feed).toContainText('Visible root');
     await expect(feed).not.toContainText('Hidden reply 0');
-    await expect(page.locator('.home-feed-state')).toHaveCount(0);
+    await expect(page.locator('.home-feed-empty')).toHaveCount(0);
   });
 
   test('keeps Recent on a topic opened from Saved', async ({ page }) => {

@@ -35,6 +35,7 @@ export function LauncherHomeSection({
  */
 export function LauncherHomeMineStatus({
   connected,
+  walletSettling,
   loading,
   error,
   onRetry,
@@ -46,6 +47,8 @@ export function LauncherHomeMineStatus({
   children,
 }: {
   connected: boolean;
+  /** Wallet restore in flight — hold shimmer, not logged-out copy. */
+  walletSettling?: boolean;
   loading: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -57,6 +60,10 @@ export function LauncherHomeMineStatus({
   hasItems: boolean;
   children: ReactNode;
 }) {
+  if (walletSettling) {
+    if (loadingSkeleton) return <>{loadingSkeleton}</>;
+    return <LauncherHomeEmpty>{loadingLabel}</LauncherHomeEmpty>;
+  }
   if (!connected) {
     return <LauncherHomeEmpty>{emptyLoggedOut}</LauncherHomeEmpty>;
   }

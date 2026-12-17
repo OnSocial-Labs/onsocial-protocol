@@ -68,3 +68,25 @@ export function readLauncherMineSession<T>(
   if (!peeked || !accountIdsEqual(peeked.accountId, accountId)) return null;
   return peeked.items;
 }
+
+/**
+ * Latest peeks under Guilds / Hubs / DAOs Home.
+ * Skip when mine is painted empty. Cold mine (no session): mount Latest only after
+ * fetch proves memberships. Warm non-empty paint: reserve Latest while refreshing.
+ */
+export function launcherHomeShowLatestSection(input: {
+  accountId: string | null;
+  mineReady: boolean;
+  hasMineItems: boolean;
+  /** `readMergedLauncher*Mine` / `seedMyDaos` — null cold, [] painted empty. */
+  paintedMine: readonly unknown[] | null;
+}): boolean {
+  if (!input.accountId) return false;
+  const knownEmpty =
+    input.paintedMine !== null && input.paintedMine.length === 0;
+  if (knownEmpty) return false;
+  if (input.paintedMine === null) {
+    return input.mineReady && input.hasMineItems;
+  }
+  return !input.mineReady || input.hasMineItems;
+}

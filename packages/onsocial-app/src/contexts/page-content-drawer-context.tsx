@@ -66,3 +66,8 @@ export function usePageContentDrawer(): PageContentDrawerContextValue {
   }
   return context;
 }
+
+/** Home / routes without a page drawer — null instead of throwing. */
+export function usePageContentDrawerOptional(): PageContentDrawerContextValue | null {
+  return useContext(PageContentDrawerContext);
+}

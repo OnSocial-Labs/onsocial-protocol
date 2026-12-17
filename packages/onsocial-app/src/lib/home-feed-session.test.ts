@@ -14,6 +14,7 @@ import {
   clampHomeFeedSessionPagination,
   homeFeedSessionKey,
   homeFeedSessionProbeDelayMs,
+  shouldKeepPaintedHomeFeedDuringLoad,
   shouldKeepRestoredHomeFeed,
   noteHomeFeedSessionScroll,
   peekHomeFeedSession,
@@ -680,6 +681,8 @@ describe('shouldKeepRestoredHomeFeed', () => {
         reloadNonce: 0,
         restoreReloadNonce: 0,
         standStale: false,
+        viewerAccountId: 'alice.near',
+        restoredViewerAccountId: 'alice.near',
       })
     ).toBe(true);
   });
@@ -695,6 +698,7 @@ describe('shouldKeepRestoredHomeFeed', () => {
         reloadNonce: 0,
         restoreReloadNonce: 0,
         standStale: false,
+        viewerAccountId: 'alice.near',
       })
     ).toBe(false);
   });
@@ -710,6 +714,8 @@ describe('shouldKeepRestoredHomeFeed', () => {
         reloadNonce: 1,
         restoreReloadNonce: 0,
         standStale: false,
+        viewerAccountId: 'alice.near',
+        restoredViewerAccountId: 'alice.near',
       })
     ).toBe(false);
     expect(
@@ -722,6 +728,8 @@ describe('shouldKeepRestoredHomeFeed', () => {
         reloadNonce: 0,
         restoreReloadNonce: 0,
         standStale: true,
+        viewerAccountId: 'alice.near',
+        restoredViewerAccountId: 'alice.near',
       })
     ).toBe(false);
   });
@@ -738,6 +746,123 @@ describe('shouldKeepRestoredHomeFeed', () => {
         restoreReloadNonce: 0,
         standStale: false,
         amplifyStale: true,
+        viewerAccountId: 'alice.near',
+        restoredViewerAccountId: 'alice.near',
+      })
+    ).toBe(false);
+  });
+
+  it('ignores a stored snapshot for another viewer once the wallet is known', () => {
+    const posts = [row('a.near', '1')];
+    writeHomeFeedSession({
+      sessionKey: 'pulse|hot||alice.near',
+      posts,
+      nextOffset: undefined,
+      standingNetworkIds: null,
+      offsetShiftApplied: 0,
+      scrollTop: 0,
+      storage: false,
+    });
+    expect(
+      peekHomeFeedSession(Date.now(), {
+        viewerAccountId: 'bob.near',
+      })
+    ).toBeNull();
+    expect(peekHomeFeedSession()).toBeNull();
+  });
+
+  it('reloads when the snapshot viewer no longer matches', () => {
+    expect(
+      shouldKeepRestoredHomeFeed({
+        restoredKey: globalHot,
+        sessionKey: globalHot,
+        paintedKey: globalHot,
+        restoredCount: 4,
+        paintedCount: 4,
+        reloadNonce: 0,
+        restoreReloadNonce: 0,
+        standStale: false,
+        viewerAccountId: 'bob.near',
+        restoredViewerAccountId: 'alice.near',
+      })
+    ).toBe(false);
+  });
+});
+
+describe('shouldKeepPaintedHomeFeedDuringLoad', () => {
+  const globalHot = HOME_FEED_SSR_SESSION_KEY;
+  const globalRecent = homeFeedSessionKey({
+    lens: 'global',
+    sort: 'recent',
+    focusKey: null,
+    accountId: null,
+  });
+  const pulseAlice = homeFeedSessionKey({
+    lens: 'pulse',
+    sort: 'hot',
+    focusKey: null,
+    accountId: 'alice.near',
+  });
+  const pulseBob = homeFeedSessionKey({
+    lens: 'pulse',
+    sort: 'hot',
+    focusKey: null,
+    accountId: 'bob.near',
+  });
+
+  it('keeps rows for the same surface and viewer', () => {
+    expect(
+      shouldKeepPaintedHomeFeedDuringLoad({
+        paintedKey: pulseAlice,
+        sessionKey: pulseAlice,
+        paintedCount: 3,
+        paintedViewerAccountId: 'alice.near',
+        viewerAccountId: 'alice.near',
+      })
+    ).toBe(true);
+  });
+
+  it('soft-refreshes sort on the same lens without flashing empty', () => {
+    expect(
+      shouldKeepPaintedHomeFeedDuringLoad({
+        paintedKey: globalHot,
+        sessionKey: globalRecent,
+        paintedCount: 5,
+        paintedViewerAccountId: 'alice.near',
+        viewerAccountId: 'alice.near',
+      })
+    ).toBe(true);
+  });
+
+  it('drops painted rows when the viewer stamp is missing but a wallet is connected', () => {
+    expect(
+      shouldKeepPaintedHomeFeedDuringLoad({
+        paintedKey: globalHot,
+        sessionKey: globalHot,
+        paintedCount: 5,
+        paintedViewerAccountId: null,
+        viewerAccountId: 'bob.near',
+      })
+    ).toBe(false);
+  });
+
+  it('drops the list when the wallet changes on Global or Pulse', () => {
+    expect(
+      shouldKeepPaintedHomeFeedDuringLoad({
+        paintedKey: globalHot,
+        sessionKey: globalHot,
+        paintedCount: 5,
+        paintedViewerAccountId: 'alice.near',
+        viewerAccountId: 'bob.near',
+      })
+    ).toBe(false);
+    expect(
+      shouldKeepPaintedHomeFeedDuringLoad({
+        paintedKey: pulseAlice,
+        sessionKey: pulseBob,
+        paintedCount: 2,
+        paintedViewerAccountId: 'alice.near',
+        viewerAccountId: 'bob.near',
       })
     ).toBe(false);
   });

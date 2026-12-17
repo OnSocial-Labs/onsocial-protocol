@@ -5,6 +5,7 @@ import {
   doorLogEntryMeta,
   doorLogEntrySeatLine,
   filterDoorLogEntries,
+  doorLogRelativeAgeLine,
   formatDoorLogAbsoluteTime,
   mapDoorLogEntries,
 } from '@/features/scarces/ticket-door-log';
@@ -87,6 +88,27 @@ describe('ticket-door-log', () => {
       /^Aug 15 · /
     );
     expect(doorLogEntryIso(now * 1e6)).toBe(new Date(now).toISOString());
+    const coupon = mapDoorLogEntries(
+      [
+        redeemRow({
+          author: 'door.near',
+          ownerId: 'guest.near',
+          tokenId: 'perk:2',
+          blockTimestamp: now * 1e6,
+        }),
+      ],
+      now,
+      'redeem'
+    );
+    expect(coupon[0]?.seatLabel).toBe('Coupon #2');
+  });
+
+  it('uses ago subline for recent redeems and skips duplicate dates when old', () => {
+    const now = Date.UTC(2026, 7, 15, 12, 0, 0);
+    const recent = doorLogRelativeAgeLine(now - 5 * 60_000, now);
+    expect(recent).toBe('5m ago');
+    const stale = doorLogRelativeAgeLine(now - 40 * 86_400_000, now);
+    expect(stale).toBe('');
   });
 
   it('builds seat + meta lines with staff label and multi-redeem', () => {

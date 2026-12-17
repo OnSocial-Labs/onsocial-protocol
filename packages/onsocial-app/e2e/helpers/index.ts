@@ -77,3 +77,12 @@ export {
   clickCollectiblesKindAndWaitUrl,
   expectCollectiblesChrome,
 } from './collectibles-vault';
+export {
+  ACCOUNT_MENU_BUTTON,
+  openAccountMenu,
+  openCustomizeFromMenu,
+  openCustomizeSheet,
+  openMoodSheetFromCustomize,
+  openWalletFromDock,
+  walletPanelLocator,
+} from './account-customize';

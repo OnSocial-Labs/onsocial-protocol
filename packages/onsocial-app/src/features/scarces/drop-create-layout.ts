@@ -367,7 +367,9 @@ export function dropCreateExtraHint(
     case 'checkIns':
       return dropCreateCheckInsHint(opts.pass !== false);
     case 'place':
-      return 'Where it happens — city, venue, or room.';
+      return opts.isTicket
+        ? 'Where it happens — city, venue, or room.'
+        : 'Optional — city, venue, or where fans meet in person.';
     case 'event':
       return '';
     case 'access':

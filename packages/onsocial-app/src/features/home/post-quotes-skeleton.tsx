@@ -13,7 +13,7 @@ export function PostQuotesTrackSkeleton({
 }: PostQuotesTrackSkeletonProps) {
   return (
     <div
-      className="app-storage-mode-toggle post-quotes-track"
+      className="app-storage-mode-toggle os-sliding-tab-track os-sliding-tab-track--chrome post-quotes-track"
       role="tablist"
       aria-label="Quotes and reposts"
       aria-hidden

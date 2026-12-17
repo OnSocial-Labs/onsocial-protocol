@@ -23,6 +23,10 @@ export const emptyCopy = {
   couldntLoadPost: "Couldn't load this post.",
   /** Quotes / reposts reach page failure. */
   couldntLoadQuotes: "Couldn't load quotes.",
+  /** Post reach — Quotes tab has no rows yet. */
+  noQuotesYet: 'No quotes yet.',
+  /** Post reach — Reposts tab has no rows yet. */
+  noRepostsYet: 'No reposts yet.',
   /**
    * Focus-reply under-header land can pad below the reply so it can sit on
    * the shared seat — label that pad so it does not read as a blank bug.

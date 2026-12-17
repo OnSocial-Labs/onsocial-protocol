@@ -29,6 +29,7 @@ import {
   invalidateAppSocialSessionCache,
   setCachedAppSocialSession,
 } from '@/lib/app-social-session-cache';
+import { APP_ACCESS_COPY } from '@/lib/app-access-copy';
 import { createAppOnSocialClient } from '@/lib/create-app-onsocial-client';
 import {
   readE2eAuthSessionEnabled,
@@ -55,9 +56,7 @@ export { invalidateAppSocialSessionCache } from '@/lib/app-social-session-cache'
 
 export class AppSocialSessionRequiredError extends Error {
   readonly code = 'APP_SOCIAL_SESSION_REQUIRED' as const;
-  constructor(
-    message = 'Allow App access to use this feature without signing every action.'
-  ) {
+  constructor(message = APP_ACCESS_COPY.sessionRequired) {
     super(message);
     this.name = 'AppSocialSessionRequiredError';
   }
@@ -123,7 +122,7 @@ export function useAppOnSocialClient() {
         allowWalletFallback: options?.allowWalletFallback,
       });
       if (!token) {
-        throw new Error('Gateway auth requires a social session.');
+        throw new Error(APP_ACCESS_COPY.gatewaySessionRequired);
       }
       bundle.client.auth.setToken(token);
       return { ...bundle, token };

@@ -23,7 +23,6 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   MultiplyIcon,
-  ProtocolMotionArrow,
   PulsingDots,
   StarMovingFillIcon,
 } from '@onsocial/ui';
@@ -2618,7 +2617,6 @@ function MarketPagePanelInner({
                         href={portfolioCollectiblesPath(viewerAccountId)}
                       >
                         Open Collectibles
-                        <ProtocolMotionArrow className="os-row-action-arrow" />
                       </OsRowAction>
                     ) : null}
                   </div>

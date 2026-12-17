@@ -23,6 +23,10 @@ describe('notifications loading contract', () => {
     expect(source).toContain('PulsingDots');
     expect(source).toContain('showRestoredInbox');
     expect(source).toContain('peekActivityInboxSession');
+    expect(source).toContain('readActivityInboxSession');
+    expect(source).toMatch(
+      /accountChanged[\s\S]*readActivityInboxSession\(accountId\)/
+    );
     expect(source).toContain('errorPresentation');
     expect(source).not.toContain('showAppendSkeleton');
     expect(source).not.toContain('NotificationActivityAppendSkeleton');

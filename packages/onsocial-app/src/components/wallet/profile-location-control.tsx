@@ -19,7 +19,7 @@ import {
   osFieldBorderedClassName,
 } from '@onsocial/ui';
 import { PortfolioLocationMark } from '@/components/portfolio/portfolio-location-mark';
-import { focusFieldStill } from '@/lib/hold-drawer-still';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 export function ProfileLocationControl({
@@ -100,6 +100,7 @@ export function ProfileLocationControl({
           <label className="guild-field" htmlFor={`${formId}-input`}>
             <input
               id={`${formId}-input`}
+              ref={markSheetInitialField}
               className={osFieldBorderedClassName}
               value={draft}
               maxLength={PROFILE_LOCATION_MAX}
@@ -107,7 +108,6 @@ export function ProfileLocationControl({
               placeholder="Based in"
               aria-label="Based in"
               disabled={disabled}
-              onPointerDown={focusFieldStill}
               onChange={(event) =>
                 setDraft(sanitizeProfileLocationDraft(event.target.value))
               }

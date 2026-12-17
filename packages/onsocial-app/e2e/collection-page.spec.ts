@@ -1,4 +1,6 @@
+import { generateEd25519Key } from '@onsocial/sdk/advanced';
 import { expect, test } from '@playwright/test';
+import { signTicketPassLive } from '../src/features/scarces/ticket-pass-live';
 import {
   E2E_CHROME_TIMEOUT_MS,
   dismissNextDevOverlay,
@@ -20,10 +22,16 @@ import {
 } from './helpers/collection-page';
 import { setE2eGraphDrop, setE2eGraphDrops } from './helpers/e2e-graph';
 import { e2ePaintAccountId } from './helpers/e2e-signers';
+import {
+  stubDoorLogRedeemGraph,
+  stubTicketDoorNearRpc,
+} from './helpers/ticket-door';
 import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
 
 /** Gate Pass drop creator in `e2eDropCollectionRow` (default `alice.near`). */
 const GATE_PASS_STAFF = e2ePaintAccountId('alice.near');
+const COUPON_REDEEM_PATH = '/collection/counter-coupon/redeem';
+const COUPON_GUEST = 'maya.near';
 
 /** Keep in step with `LIVE_DROP_SUPPLY_MS` in use-live-drop-supply.ts. */
 const LIVE_DROP_SUPPLY_MS = 8_000;
@@ -414,6 +422,184 @@ test.describe('collection drop page', () => {
     ).toBeVisible();
   });
 
+  test('Redeem door asks Connect, not Connect wallet', async ({ page }) => {
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await gotoApp(page, COUPON_REDEEM_PATH);
+
+    await expect(
+      page.getByText('Connect to redeem coupons.', { exact: true })
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Connect wallet')).toHaveCount(0);
+    await expect(
+      page.locator('.os-app-screen[data-header-owns-connect]')
+    ).toHaveCount(0);
+    await expect(page.locator('.ticket-door-page-actions')).toHaveCount(0);
+    await expectConnectVoice(page);
+    await expect(
+      page
+        .getByRole('main')
+        .getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
+  });
+
+  test('redeem camera stage keeps scan height before the camera opens', async ({
+    page,
+  }) => {
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await seedE2eWallet(page, GATE_PASS_STAFF);
+    await gotoApp(page, COUPON_REDEEM_PATH);
+
+    const stage = page.locator('.ticket-door-camera-stage');
+    await expect(
+      page.getByRole('textbox', { name: 'Saved coupon' })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const before = await stage.boundingBox();
+    expect(before).toBeTruthy();
+    expect(before!.height).toBeGreaterThan(180);
+    await expect
+      .poll(async () => {
+        const after = await stage.boundingBox();
+        return after?.height ?? 0;
+      })
+      .toBeCloseTo(before!.height, 0);
+  });
+
+  test('redeem looks up os4 coupon codes online', async ({ page }) => {
+    let resolveRequested = false;
+    await page.route('**/api/onapi/ticket-pass/resolve/**', async (route) => {
+      resolveRequested = true;
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Pass not found', code: 'not_found' }),
+      });
+    });
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await seedE2eWallet(page, GATE_PASS_STAFF);
+    await gotoApp(page, COUPON_REDEEM_PATH);
+    await expect(
+      page.getByRole('textbox', { name: 'Saved coupon' })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+
+    const paste = page.getByRole('textbox', { name: 'Saved coupon' });
+    await paste.fill('os4|e2e-counter-coupon');
+    await page.getByRole('button', { name: 'Look up' }).click();
+    await expect(
+      page.getByText('Door code expired or offline', { exact: false })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    expect(resolveRequested).toBe(true);
+  });
+
+  test('redeem looks up a signed coupon', async ({ page }) => {
+    const key = await generateEd25519Key();
+    const session = {
+      accountId: COUPON_GUEST,
+      network: 'testnet' as const,
+      contract: 'core' as const,
+      path: `${COUPON_GUEST}/`,
+      publicKey: key.publicKey,
+      expiresAt: Date.now() + 120_000,
+      key,
+    };
+    const livePayload = await signTicketPassLive({
+      session: session as never,
+      collectionId: 'counter-coupon',
+      tokenId: 'counter-coupon:1',
+      nowMs: Date.now(),
+      ttlMs: 60_000,
+    });
+    expect(livePayload).toBeTruthy();
+
+    await stubTicketDoorNearRpc(page, {
+      tokenStatus: {
+        tokenId: 'counter-coupon:1',
+        ownerId: COUPON_GUEST,
+        collectionId: 'counter-coupon',
+        title: 'Counter Coupon',
+      },
+      ownerAccessKeys: [key.publicKey],
+    });
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await seedE2eWallet(page, GATE_PASS_STAFF);
+    await gotoApp(page, COUPON_REDEEM_PATH);
+    await expect(
+      page.getByRole('textbox', { name: 'Saved coupon' })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+
+    await page.getByRole('textbox', { name: 'Saved coupon' }).fill(livePayload!);
+    await page.getByRole('button', { name: 'Look up' }).click();
+    await expect(
+      page.getByText('Confirm this guest to redeem', { exact: true })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(page.getByText('Coupon #1', { exact: true })).toBeVisible();
+  });
+
+  test('door log shows staff face aligned with name on check-in rows', async ({
+    page,
+  }) => {
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await stubDoorLogRedeemGraph(page, {
+      collectionId: 'gate-pass',
+      tokenId: 'gate-pass:1',
+      guestId: 'maya.near',
+      staffId: GATE_PASS_STAFF,
+    });
+    await seedE2eWallet(page, GATE_PASS_STAFF);
+    await gotoApp(page, '/collection/gate-pass');
+    await expectCollectionPageSettled(page);
+    await page.getByRole('button', { name: 'Door log', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Door log' });
+    await expect(sheet).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(sheet.getByText('Pass #1', { exact: true })).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(sheet.getByText('Maya Chen')).toBeVisible();
+    const staffParty = sheet.locator('.collection-door-log-staff-party');
+    await expect(staffParty).toHaveCount(1);
+    await expect(staffParty.getByText('Door Staff', { exact: true })).toBeVisible();
+    await expect(staffParty.locator('.profile-avatar--sm')).toHaveCount(1);
+    const avatar = staffParty.locator('.profile-avatar--sm');
+    const name = staffParty.locator('.scarce-buy-party-name');
+    const avatarBox = await avatar.boundingBox();
+    const nameBox = await name.boundingBox();
+    expect(avatarBox && nameBox).toBeTruthy();
+    const avatarMid = avatarBox!.y + avatarBox!.height / 2;
+    const nameMid = nameBox!.y + nameBox!.height / 2;
+    expect(Math.abs(avatarMid - nameMid)).toBeLessThan(2);
+    await expect(
+      sheet.locator('.collection-door-log-absolute').first()
+    ).toContainText('·');
+    await expect(sheet.locator('.standing-row-time').first()).toBeVisible();
+  });
+
+  test('past ticket drop opens door log with empty copy', async ({ page }) => {
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await seedE2eWallet(page, GATE_PASS_STAFF);
+    await gotoApp(page, '/collection/gate-pass');
+    await expectCollectionPageSettled(page);
+    await page.getByRole('button', { name: 'Door log', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Door log' });
+    await expect(sheet).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      sheet.getByText(
+        'No check-ins yet. Passes admitted at the door show up here.',
+        { exact: true }
+      )
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(sheet.locator('.collection-door-log-staff-party')).toHaveCount(
+      0
+    );
+    await expect(
+      sheet.getByRole('button', { name: 'Refresh door log' })
+    ).toBeVisible();
+  });
+
   test('Admit door asks Connect, not Connect wallet', async ({ page }) => {
     await setE2eGraphDrop(page, 'default');
     await stubCollectionPageGraph(page);
@@ -518,6 +704,105 @@ test.describe('collection drop page', () => {
     await pass.getByRole('button', { name: 'Download' }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe('gate-pass-pass.png');
+  });
+
+  test('Show pass recovery when door presentation is gone', async ({
+    page,
+  }) => {
+    const expMs = Date.now() + 86_400_000;
+    const payload = `os2|gate-pass|gate-pass:1|${expMs}|pk|nonce|sig`;
+    const qrValue = 'os4|e2e-gate-pass-door';
+    await page.route('**/api/onapi/ticket-pass/resolve/**', async (route) => {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Pass not found', code: 'not_found' }),
+      });
+    });
+    await page.addInitScript(
+      (record) => {
+        window.localStorage.setItem(
+          'onsocial.ticket-pass.v1',
+          JSON.stringify({ 'gate-pass:1': record })
+        );
+      },
+      {
+        tokenId: 'gate-pass:1',
+        ownerId: 'alice.near',
+        payload,
+        expMs,
+        presentationId: 'e2e-gate-pass-door',
+        qrValue,
+      }
+    );
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await gotoApp(page, '/collection/gate-pass?pass=1&t=gate-pass:1');
+
+    const pass = page.locator('.ticket-show-pass');
+    await expect(pass).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      pass.getByText('Door code expired. Sign a new door code.', {
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(
+      pass.getByRole('button', { name: 'Allow access', exact: true })
+    ).toBeVisible();
+    await expect(
+      pass.getByRole('img', { name: 'QR for Gate Pass' })
+    ).toHaveCount(0);
+    await expect(pass.locator('.ticket-show-pass-qr.is-recovery')).toBeVisible();
+    await expect(pass.locator('.ticket-show-pass-qr-pending')).toHaveCount(0);
+  });
+
+  test('Show pass recovery survives Allow access tap', async ({ page }) => {
+    const expMs = Date.now() + 86_400_000;
+    const payload = `os2|gate-pass|gate-pass:1|${expMs}|pk|nonce|sig`;
+    const qrValue = 'os4|e2e-gate-pass-door';
+    await page.route('**/api/onapi/ticket-pass/resolve/**', async (route) => {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Pass not found', code: 'not_found' }),
+      });
+    });
+    await page.addInitScript(
+      (record) => {
+        window.localStorage.setItem(
+          'onsocial.ticket-pass.v1',
+          JSON.stringify({ 'gate-pass:1': record })
+        );
+      },
+      {
+        tokenId: 'gate-pass:1',
+        ownerId: 'alice.near',
+        payload,
+        expMs,
+        presentationId: 'e2e-gate-pass-door',
+        qrValue,
+      }
+    );
+    await seedE2eWallet(page, GATE_PASS_STAFF);
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await gotoApp(page, '/collection/gate-pass?pass=1&t=gate-pass:1');
+
+    const pass = page.locator('.ticket-show-pass');
+    const recoveryCopy = 'Door code expired. Sign a new door code.';
+    await expect(pass).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(pass.getByText(recoveryCopy, { exact: true })).toBeVisible();
+    const allow = pass.getByRole('button', { name: 'Allow access', exact: true });
+    await expect(allow).toBeVisible();
+    await allow.click();
+    await expect(pass.getByText(recoveryCopy, { exact: true })).toBeVisible({
+      timeout: 5_000,
+    });
+    await expect(pass.locator('.ticket-show-pass-qr.is-recovery')).toBeVisible();
+    await expect(pass.locator('.ticket-show-pass-qr-pending')).toHaveCount(0);
+    await expect(
+      pass.getByText('Checking door code…', { exact: true })
+    ).toHaveCount(0);
   });
 
   test('door looks up os4 presentation codes online', async ({ page }) => {

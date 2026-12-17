@@ -7,6 +7,7 @@ import {
   AccountShortcutDock,
 } from '@/components/wallet/account-card-parts';
 import { DmDevicesSheet } from '@/features/messages/dm-devices-sheet';
+import { usePortfolioDockRevealAfterSheetClosed } from '@/hooks/use-portfolio-dock-reveal-after-sheet';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 interface AppAccountMenuSheetProps {
@@ -50,12 +51,14 @@ export function AppAccountMenuSheet({
   onDisconnect,
 }: AppAccountMenuSheetProps) {
   const [devicesOpen, setDevicesOpen] = useState(false);
+  const revealDockAfterSheet = usePortfolioDockRevealAfterSheetClosed();
 
   return (
     <>
       <OsHugSheet
         open={open}
         onClose={onClose}
+        onClosed={revealDockAfterSheet}
         label="Account"
         zIndex={SHEET_Z.facts}
         moodId={pageMoodId ?? undefined}

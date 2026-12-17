@@ -21,6 +21,14 @@ import {
   OsChromeWhisper,
 } from '@/components/chrome/os-chrome-whisper';
 import { usePersonPeek } from '@/components/profile/person-peek-host';
+import {
+  personPeekTargetFromAuthorProfile,
+} from '@/lib/person-peek-target';
+import {
+  prefetchPostAuthorProfiles,
+  type PostAuthorProfile,
+} from '@/hooks/use-post-author-profiles';
+import type { ProfileKind } from '@onsocial/sdk';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { displayName } from '@/lib/profile-display';
@@ -57,6 +65,9 @@ import {
 export interface ThreadCatchUpProfile {
   displayName?: string | null;
   avatarUrl?: string | null;
+  kind?: ProfileKind | null;
+  bio?: string | null;
+  industry?: string | null;
 }
 
 export type ThreadCatchUpPhase = 'loading' | 'ready';
@@ -82,11 +93,16 @@ export function CatchUpBulletText({
           const label = displayName(accountId, profile?.displayName);
           const openPeek = (event: { stopPropagation: () => void }) => {
             event.stopPropagation();
-            openPersonPeek({
+            void prefetchPostAuthorProfiles([accountId]);
+            const seeded: PostAuthorProfile = {
               accountId,
-              name: profile?.displayName,
-              avatarUrl: profile?.avatarUrl,
-            });
+              displayName: profile?.displayName?.trim() ?? '',
+              avatarUrl: profile?.avatarUrl ?? null,
+              kind: profile?.kind ?? null,
+              bio: profile?.bio ?? null,
+              industry: profile?.industry ?? null,
+            };
+            openPersonPeek(personPeekTargetFromAuthorProfile(seeded));
           };
           if (mentionAs === 'link') {
             return (

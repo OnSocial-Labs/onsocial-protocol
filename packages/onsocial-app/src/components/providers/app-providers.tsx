@@ -28,6 +28,7 @@ import {
   useOsPortalHost,
 } from '@/contexts/os-portal-host-context';
 import { PortfolioCustomizeProvider } from '@/contexts/portfolio-customize-context';
+import { PortfolioProfileSaveCommitProvider } from '@/contexts/portfolio-profile-save-commit-context';
 import { ViewerProfileShellProvider } from '@/contexts/viewer-profile-shell-context';
 import { ViewerWalletMoodProvider } from '@/contexts/viewer-wallet-mood-context';
 import { DropComposeHost } from '@/features/scarces/drop-compose-host';
@@ -96,6 +97,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
               <AppSocialBalanceProvider>
                 <ViewerProfileShellProvider>
                   <ViewerWalletMoodProvider>
+                    <PortfolioProfileSaveCommitProvider>
                     <AppAccountSheetProvider>
                       <AppRewardsProvider>
                         <PortfolioCustomizeProvider>
@@ -145,6 +147,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
                         </PortfolioCustomizeProvider>
                       </AppRewardsProvider>
                     </AppAccountSheetProvider>
+                    </PortfolioProfileSaveCommitProvider>
                   </ViewerWalletMoodProvider>
                 </ViewerProfileShellProvider>
               </AppSocialBalanceProvider>

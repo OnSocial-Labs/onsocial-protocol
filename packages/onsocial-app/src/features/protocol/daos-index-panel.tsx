@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Divider, OsIconAction, SearchIcon } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { LAUNCHER_HOME_PAGE_CLASS } from '@/lib/os-chrome-page';
@@ -37,6 +37,7 @@ import {
   writeLauncherHomeScroll,
 } from '@/lib/launcher-home-scroll';
 import {
+  launcherHomeShowLatestSection,
   readLauncherMineSession,
   writeLauncherMineSession,
 } from '@/lib/launcher-mine-session';
@@ -89,8 +90,10 @@ export function DaosIndexPanel({
   /** SSR wallet cookie hint — avoids logged-out empty on hard refresh. */
   initialAccountId?: string | null;
 } = {}) {
-  const { accountId: walletAccountId } = useAppWallet();
+  const { accountId: walletAccountId, isLoading: walletLoading } =
+    useAppWallet();
   const accountId = walletAccountId ?? initialAccountId ?? null;
+  const walletSettling = walletLoading && !walletAccountId;
   const [myDaos, setMyDaos] = useState<MyDaoMembership[] | null>(() =>
     seedMyDaos(accountId)
   );
@@ -127,32 +130,30 @@ export function DaosIndexPanel({
 
   const discoverDaosHref = appDiscoverTabHref('daos');
 
+  useLayoutEffect(() => {
+    if (!accountId) {
+      setMyDaos(null);
+      setLoadError(null);
+      return;
+    }
+    setLoadError(null);
+    const restored = seedMyDaos(accountId);
+    if (restored != null) {
+      setMyDaos(restored);
+    } else if (retryKey > 0) {
+      setMyDaos(null);
+    }
+  }, [accountId, retryKey]);
+
   useEffect(() => {
     let cancelled = false;
     let softRetry: number | undefined;
 
     if (!accountId) {
-      queueMicrotask(() => {
-        if (!cancelled) {
-          setMyDaos(null);
-          setLoadError(null);
-        }
-      });
       return () => {
         cancelled = true;
       };
     }
-
-    queueMicrotask(() => {
-      if (cancelled) return;
-      setLoadError(null);
-      const restored = seedMyDaos(accountId);
-      if (restored != null) {
-        setMyDaos(restored);
-      } else if (retryKey > 0) {
-        setMyDaos(null);
-      }
-    });
 
     const loadMyDaos = () => {
       void fetchMyDaos(accountId)
@@ -237,8 +238,12 @@ export function DaosIndexPanel({
 
   const myDaosReady = myDaos !== null;
   const hasMineItems = myEntries.length > 0;
-  /** Reserve Latest while mine is unknown or non-empty — avoid late mount jump. */
-  const showLatest = Boolean(accountId && (!myDaosReady || hasMineItems));
+  const showLatest = launcherHomeShowLatestSection({
+    accountId,
+    mineReady: myDaosReady,
+    hasMineItems,
+    paintedMine: seedMyDaos(accountId),
+  });
 
   useListScrollRestore(
     scrollRootRef,
@@ -287,6 +292,7 @@ export function DaosIndexPanel({
         <LauncherHomeSection aria-label="My DAOs">
           <LauncherHomeMineStatus
             connected={Boolean(accountId)}
+            walletSettling={walletSettling}
             loading={!myDaosReady}
             error={loadError}
             onRetry={() => setRetryKey((value) => value + 1)}

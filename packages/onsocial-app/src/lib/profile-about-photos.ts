@@ -135,3 +135,20 @@ export function isProfileAboutPhotoFile(file: File | null | undefined): boolean 
   if (!file) return false;
   return PHOTO_ACCEPT.has(file.type);
 }
+
+/** Drop local blob URLs when drafts leave the editor state (discard / re-seed). */
+export function revokeDroppedProfileAboutPhotoBlobs(
+  prev: ProfileAboutPhotoDraft[],
+  next: ProfileAboutPhotoDraft[]
+): void {
+  const nextUrls = new Set(next.map((photo) => photo.url));
+  for (const photo of prev) {
+    if (
+      photo.file &&
+      photo.url.startsWith('blob:') &&
+      !nextUrls.has(photo.url)
+    ) {
+      URL.revokeObjectURL(photo.url);
+    }
+  }
+}
