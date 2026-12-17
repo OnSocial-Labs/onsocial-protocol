@@ -20,7 +20,10 @@ import {
 import type { Session } from '@onsocial/sdk/advanced';
 import { useWallet } from '@/contexts/wallet-context';
 import { createPortalOnSocialClient } from '@/lib/onsocial-client';
-import { creditPortalReward, creditPortalSocialReward } from '@/lib/portal-rewards';
+import {
+  creditPortalReward,
+  creditPortalSocialReward,
+} from '@/lib/portal-rewards';
 import {
   PORTAL_SOCIAL_SESSION_MISSING_MESSAGE,
   restorePortalSocialSession,
@@ -635,9 +638,8 @@ export function useProfileState() {
         const currentProfile =
           profile?.accountId === accountId ? profile : null;
         const response = await os.profiles.update(payload, { wait: true });
-        const rewardProgress = await fetchPlatformRewardActionProgress(
-          accountId
-        );
+        const rewardProgress =
+          await fetchPlatformRewardActionProgress(accountId);
         const rewardProof = { txHash: response.txHash };
         if (canAttemptPlatformRewardCredit('profile_created', rewardProgress)) {
           creditPortalReward({
