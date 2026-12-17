@@ -113,14 +113,15 @@ export function collectionPageSkeletonShape(
     mediaUrl?: string | null;
     cardBg?: string | null;
   } | null
-): { isAudio: boolean; isImmersive: boolean } {
-  if (!seed) return { isAudio: false, isImmersive: true };
+): { isAudio: boolean; isSquare: boolean; isImmersive: boolean } {
+  if (!seed) return { isAudio: false, isSquare: false, isImmersive: true };
   const isAudio = collectionCoverIsAudio({
     kind: seed.kind,
     playablesLength: seed.playables?.length ?? 0,
   });
   return {
     isAudio,
+    isSquare: collectionCoverSquare({ kind: seed.kind, isAudio }),
     isImmersive: collectionCoverImmersive({
       hasMedia: Boolean(seed.mediaUrl || seed.cardBg),
       kind: seed.kind,

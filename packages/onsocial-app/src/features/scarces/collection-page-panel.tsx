@@ -1226,6 +1226,7 @@ export function CollectionPagePanel({
     <CollectionPageSkeleton
       hasEdition={Boolean(editionToken)}
       isAudio={skeletonShape.isAudio}
+      isSquare={skeletonShape.isSquare}
       isImmersive={skeletonShape.isImmersive}
     />
   );

@@ -44590,13 +44590,15 @@ button.collection-cover-play {
   bottom: 0.55rem;
   display: grid;
   place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: rgb(0 0 0 / 0.55);
-  color: #fff;
+  background: var(--app-scrim-media);
+  color: var(--app-on-media-ink);
   cursor: pointer;
 }
 
@@ -44606,7 +44608,7 @@ button.collection-cover-play svg {
 }
 
 button.collection-cover-play:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--app-on-media-ink);
   outline-offset: 2px;
 }
 

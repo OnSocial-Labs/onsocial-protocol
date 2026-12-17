@@ -635,6 +635,7 @@ describe('collection page view', () => {
   it('shapes cold skeleton from seed or shell hint; true cold stays immersive', () => {
     expect(collectionPageSkeletonShape(null)).toEqual({
       isAudio: false,
+      isSquare: false,
       isImmersive: true,
     });
     expect(
@@ -644,27 +645,27 @@ describe('collection page view', () => {
         mediaUrl: 'ipfs://cover',
         cardBg: null,
       })
-    ).toEqual({ isAudio: true, isImmersive: true });
+    ).toEqual({ isAudio: true, isSquare: true, isImmersive: true });
     expect(
       collectionPageSkeletonShape({
         kind: 'art',
         playables: [{}],
         mediaUrl: 'ipfs://cover',
       })
-    ).toEqual({ isAudio: false, isImmersive: false });
+    ).toEqual({ isAudio: false, isSquare: true, isImmersive: false });
     expect(
       collectionPageSkeletonShape({
         kind: 'postcard',
         playables: [{}],
         mediaUrl: 'ipfs://cover',
       })
-    ).toEqual({ isAudio: false, isImmersive: false });
+    ).toEqual({ isAudio: false, isSquare: true, isImmersive: false });
     expect(
       collectionPageSkeletonShape({
         kind: 'audio',
         mediaUrl: 'ipfs://cover',
       })
-    ).toEqual({ isAudio: true, isImmersive: true });
+    ).toEqual({ isAudio: true, isSquare: true, isImmersive: true });
   });
 
   it('reserves sticky Mint while allowlist remaining loads', () => {

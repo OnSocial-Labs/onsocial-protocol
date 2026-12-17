@@ -95,6 +95,6 @@ export function postKindFromDropMedium(
   const key = (mediumKind ?? '').trim().toLowerCase();
   if (key === 'audio' || key === 'music') return 'audio';
   if (key === 'video') return 'video';
-  if (key === 'art' || key === 'image') return 'image';
+  if (key === 'art' || key === 'postcard' || key === 'image') return 'image';
   return 'text';
 }
