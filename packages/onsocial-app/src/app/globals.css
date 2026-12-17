@@ -16998,7 +16998,7 @@ a.os-surface-row,
 
   /**
    * Dock-native now-playing — cover between grip and compose.
-   * Tap play/pause; long-press opens full player. Clean cover, no ring.
+   * One tap opens the audio drawer. Clean cover, no ring.
    */
   .portfolio-summon-now-playing {
     flex-shrink: 0;
@@ -17075,6 +17075,58 @@ a.os-surface-row,
 
   .portfolio-summon-now-playing-icon--play {
     transform: translateX(0.05rem);
+  }
+
+  .now-playing-drawer-identity {
+    display: flex;
+    align-items: center;
+    gap: var(--os-media-copy-gap, 0.55rem);
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .now-playing-drawer-cover {
+    flex: 0 0 auto;
+    width: var(--os-avatar-feed, 2.5rem);
+    height: var(--os-avatar-feed, 2.5rem);
+    border-radius: 0.4rem;
+    overflow: hidden;
+    background: rgb(var(--fg-rgb) / 0.1);
+  }
+
+  .now-playing-drawer-cover img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .now-playing-drawer-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    min-width: 0;
+  }
+
+  .now-playing-drawer-title {
+    overflow: hidden;
+    font-size: var(--os-title-size, 1.05rem);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .now-playing-drawer-sub {
+    overflow: hidden;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    line-height: 1.25;
+    color: rgb(var(--fg-rgb) / 0.42);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .portfolio-summon-compose:hover,
@@ -28476,6 +28528,14 @@ a.os-surface-row,
   .scarce-clip-listen-transport .scarce-clip-transport-icon--play {
     width: 1.2rem;
     height: 1.2rem;
+  }
+
+  /* Same listen transport, hugged to the now-playing drawer body. */
+  .now-playing-drawer-controls.scarce-clip-listen-controls {
+    align-items: stretch;
+    width: 100%;
+    margin-top: 0;
+    margin-bottom: 0.85rem;
   }
 
   .scarce-clip-listen-controls .scarce-clip-lyrics-toggle {
@@ -49622,3 +49682,19 @@ button.portfolio-page-chevron.glass-sheet-icon-action:focus-visible {
   text-overflow: ellipsis;
 }
 
+/*
+ * Unlayered on purpose. `.glass-sheet-header-title` lives in glass-sheet.css
+ * outside @layer, so a components-layer override never wins and the cover
+ * sits below the close glyph.
+ */
+.now-playing-drawer-panel .glass-sheet-header-title-row {
+  align-items: center;
+}
+
+.now-playing-drawer-panel .glass-sheet-header-title {
+  display: flex;
+  align-items: center;
+  padding-top: 0;
+  letter-spacing: normal;
+  line-height: normal;
+}
