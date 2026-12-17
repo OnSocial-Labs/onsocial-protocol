@@ -305,7 +305,7 @@ export function DaosIndexPanel({
                     href={entry.href}
                     seedId={entry.accountId}
                     title={title}
-                    subtitle={`@${entry.accountId}`}
+                    subtitle={entry.subtitle}
                     bannerUrl={entry.bannerUrl}
                     markUrl={entry.avatarUrl}
                     markVariant="crest"

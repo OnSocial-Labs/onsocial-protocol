@@ -1313,6 +1313,198 @@ describe('protocol card view', () => {
     expect(view.votingProgress.threshold).toBe(2);
   });
 
+  it('scores Join/Leave against the VoteApprove role, not the Gods target', () => {
+    const aureveilPolicy: ProtocolDaoPolicy = {
+      proposal_period: String(7n * 24n * 60n * 60n * 1_000_000_000n),
+      default_vote_policy: {
+        quorum: '0',
+        threshold: [1, 2],
+        weight_kind: 'RoleWeight',
+      },
+      roles: [
+        {
+          name: 'gods',
+          kind: {
+            Group: [
+              'erlik.adfontes-mw1fjpfx.testnet',
+              'sugaar.adfontes-mw1fjpfx.testnet',
+              'aphrodite.adfontes-mw1fjpfx.testnet',
+            ],
+          },
+          permissions: ['*:*'],
+        },
+        {
+          name: 'world',
+          kind: { Group: ['w6.adf-pool1-hf0w8.testnet'] },
+          permissions: [
+            'add_member_to_role:VoteApprove',
+            'remove_member_from_role:VoteApprove',
+            'add_member_to_role:AddProposal',
+            'remove_member_from_role:AddProposal',
+          ],
+        },
+      ],
+    };
+
+    const joinProposal: ProtocolDaoProposal = {
+      id: 123,
+      proposer: 'w6.adf-pool1-hf0w8.testnet',
+      description:
+        'AD FONTES: erlik.adfontes-mw1fjpfx.testnet blessed this clan and joins its gods',
+      kind: {
+        AddMemberToRole: {
+          member_id: 'erlik.adfontes-mw1fjpfx.testnet',
+          role: 'gods',
+        },
+      },
+      status: 'Approved',
+      vote_counts: { world: ['1', '0', '0'] },
+      votes: { 'w6.adf-pool1-hf0w8.testnet': 'Approve' },
+      submission_time: '1',
+    };
+    const joinView = deriveProtocolProposalView({
+      application: {
+        app_id: 'protocol-proposal-123',
+        label: 'Join',
+        status: 'approved',
+        description: null,
+        created_at: '1',
+        protocol_kind: 'join',
+        protocol_subject: 'erlik.adfontes-mw1fjpfx.testnet',
+        governance_proposal: {
+          proposal_id: 123,
+          status: 'Approved',
+          description: joinProposal.description,
+          dao_account: GOVERNANCE_DAO_ACCOUNT,
+          tx_hash: null,
+          submitted_at: joinProposal.submission_time,
+          snapshot: joinProposal,
+        },
+      },
+      accountId: 'w6.adf-pool1-hf0w8.testnet',
+      daoPolicy: aureveilPolicy,
+    });
+    expect(joinView.approveVotes).toBe(1);
+    expect(joinView.votingProgress.totalWeight).toBe(1);
+    expect(joinView.votingProgress.threshold).toBe(1);
+    expect(joinView.eligibleVoters).toEqual(['w6.adf-pool1-hf0w8.testnet']);
+
+    const leaveProposal: ProtocolDaoProposal = {
+      id: 122,
+      proposer: 'w6.adf-pool1-hf0w8.testnet',
+      description:
+        'AD FONTES: demeter.adfontes-mw1fjpfx.testnet withdrew and leaves its gods',
+      kind: {
+        RemoveMemberFromRole: {
+          member_id: 'demeter.adfontes-mw1fjpfx.testnet',
+          role: 'gods',
+        },
+      },
+      status: 'Approved',
+      vote_counts: { world: ['1', '0', '0'] },
+      votes: { 'w6.adf-pool1-hf0w8.testnet': 'Approve' },
+      submission_time: '1',
+    };
+    const leaveView = deriveProtocolProposalView({
+      application: {
+        app_id: 'protocol-proposal-122',
+        label: 'Leave',
+        status: 'approved',
+        description: null,
+        created_at: '1',
+        protocol_kind: 'leave',
+        protocol_subject: 'demeter.adfontes-mw1fjpfx.testnet',
+        governance_proposal: {
+          proposal_id: 122,
+          status: 'Approved',
+          description: leaveProposal.description,
+          dao_account: GOVERNANCE_DAO_ACCOUNT,
+          tx_hash: null,
+          submitted_at: leaveProposal.submission_time,
+          snapshot: leaveProposal,
+        },
+      },
+      accountId: 'w6.adf-pool1-hf0w8.testnet',
+      daoPolicy: aureveilPolicy,
+    });
+    expect(leaveView.approveVotes).toBe(1);
+    expect(leaveView.votingProgress.totalWeight).toBe(1);
+    expect(leaveView.votingProgress.threshold).toBe(1);
+    expect(leaveView.eligibleVoters).toEqual(['w6.adf-pool1-hf0w8.testnet']);
+
+    // Gods listed first with a zero bucket must not beat World’s real tally.
+    const multiKeyJoin: ProtocolDaoProposal = {
+      ...joinProposal,
+      id: 125,
+      vote_counts: {
+        gods: ['0', '0', '0'],
+        world: ['1', '0', '0'],
+      },
+    };
+    const multiKeyView = deriveProtocolProposalView({
+      application: {
+        app_id: 'protocol-proposal-125',
+        label: 'Join',
+        status: 'approved',
+        description: null,
+        created_at: '1',
+        protocol_kind: 'join',
+        protocol_subject: 'erlik.adfontes-mw1fjpfx.testnet',
+        governance_proposal: {
+          proposal_id: 125,
+          status: 'Approved',
+          description: multiKeyJoin.description,
+          dao_account: GOVERNANCE_DAO_ACCOUNT,
+          tx_hash: null,
+          submitted_at: multiKeyJoin.submission_time,
+          snapshot: multiKeyJoin,
+        },
+      },
+      accountId: 'w6.adf-pool1-hf0w8.testnet',
+      daoPolicy: aureveilPolicy,
+    });
+    expect(multiKeyView.approveVotes).toBe(1);
+    expect(multiKeyView.votingProgress.totalWeight).toBe(1);
+    expect(multiKeyView.votingProgress.threshold).toBe(1);
+    expect(multiKeyView.eligibleVoters).toEqual([
+      'w6.adf-pool1-hf0w8.testnet',
+    ]);
+
+    const openJoin: ProtocolDaoProposal = {
+      ...joinProposal,
+      id: 124,
+      status: 'InProgress',
+      vote_counts: {},
+      votes: {},
+      submission_time: String(BigInt(Date.now()) * 1_000_000n),
+    };
+    const openView = deriveProtocolProposalView({
+      application: {
+        app_id: 'protocol-proposal-124',
+        label: 'Join',
+        status: 'approved',
+        description: null,
+        created_at: '1',
+        protocol_kind: 'join',
+        protocol_subject: 'erlik.adfontes-mw1fjpfx.testnet',
+        governance_proposal: {
+          proposal_id: 124,
+          status: 'InProgress',
+          description: openJoin.description,
+          dao_account: GOVERNANCE_DAO_ACCOUNT,
+          tx_hash: null,
+          submitted_at: openJoin.submission_time,
+          snapshot: openJoin,
+        },
+      },
+      accountId: 'w6.adf-pool1-hf0w8.testnet',
+      daoPolicy: aureveilPolicy,
+    });
+    expect(openView.votingProgress.totalWeight).toBe(1);
+    expect(openView.votingProgress.threshold).toBe(1);
+    expect(openView.eligibleVoters).toEqual(['w6.adf-pool1-hf0w8.testnet']);
+  });
+
   it('blocks voting after the review window closes', () => {
     const staleMs = Date.now() - 8 * 86_400_000;
     const staleProposal: ProtocolDaoProposal = {

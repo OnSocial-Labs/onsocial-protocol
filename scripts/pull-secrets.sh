@@ -56,6 +56,9 @@ SECRETS=(
 
 OPTIONAL_SECRETS=(
   FASTNEAR_API_KEY
+  # Private node / bridge URL on the data host (e.g. http://172.18.0.1:3030).
+  # Missing is fine — backend then starts at keyed FastNear / Lava.
+  NEAR_RPC_URL
   REVOLUT_ENVIRONMENT
   NEARBLOCKS_API_KEY
   NEAR_AI_API_KEY

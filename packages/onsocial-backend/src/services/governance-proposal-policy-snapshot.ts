@@ -68,6 +68,43 @@ export function readProposalLastActionBlockHeight(proposal: {
   return Math.max(...heights);
 }
 
+function normalizeActionsLog(
+  log: Array<{ block_height?: string | number }> | null | undefined
+): Array<{ block_height: string }> {
+  if (!Array.isArray(log) || log.length === 0) return [];
+  const out: Array<{ block_height: string }> = [];
+  for (const entry of log) {
+    const height = Number(entry?.block_height);
+    if (!Number.isFinite(height) || height <= 0) continue;
+    out.push({ block_height: String(Math.trunc(height)) });
+  }
+  return out;
+}
+
+function maxActionsLogHeight(log: Array<{ block_height: string }>): number {
+  if (log.length === 0) return 0;
+  return Math.max(...log.map((entry) => Number(entry.block_height)));
+}
+
+/**
+ * Keep the richest action log across live syncs. Sputnik may drop
+ * `last_actions_log` after finalize; without it we cannot pick the finalize
+ * block for `get_policy`. Prefer the log with the higher max block height.
+ */
+export function mergeProposalLastActionsLog(
+  incoming: Array<{ block_height?: string | number }> | null | undefined,
+  previous: Array<{ block_height?: string | number }> | null | undefined
+): Array<{ block_height: string }> | undefined {
+  const next = normalizeActionsLog(incoming);
+  const prev = normalizeActionsLog(previous);
+  if (next.length === 0 && prev.length === 0) {
+    return undefined;
+  }
+  if (next.length === 0) return prev;
+  if (prev.length === 0) return next;
+  return maxActionsLogHeight(next) >= maxActionsLogHeight(prev) ? next : prev;
+}
+
 /**
  * Sputnik decides with the policy at the act block. ChangePolicy, AddMember,
  * and RemoveMember write the new policy in that same call, so the council

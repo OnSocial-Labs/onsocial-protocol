@@ -165,6 +165,7 @@ describe('runDaoProposalFleetBackfill', () => {
   let failProposalId: number | null = null;
   let policyFillRows: Array<Record<string, unknown>> = [];
   const originalKey = process.env.FASTNEAR_API_KEY;
+  const originalNearRpc = process.env.NEAR_RPC_URL;
   const originalFleet = process.env.DAO_PROPOSAL_FLEET_BACKFILL;
 
   beforeEach(() => {
@@ -182,6 +183,7 @@ describe('runDaoProposalFleetBackfill', () => {
     vi.mocked(resolveProposalResolvedAt).mockClear();
     resetDaoProposalFleetLocksForTests();
     process.env.FASTNEAR_API_KEY = 'test-fastnear-key';
+    delete process.env.NEAR_RPC_URL;
 
     mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
       if (sql.includes('snapshot_block_height IS NULL')) {
@@ -263,6 +265,8 @@ describe('runDaoProposalFleetBackfill', () => {
   afterEach(() => {
     if (originalKey == null) delete process.env.FASTNEAR_API_KEY;
     else process.env.FASTNEAR_API_KEY = originalKey;
+    if (originalNearRpc == null) delete process.env.NEAR_RPC_URL;
+    else process.env.NEAR_RPC_URL = originalNearRpc;
     if (originalFleet == null) delete process.env.DAO_PROPOSAL_FLEET_BACKFILL;
     else process.env.DAO_PROPOSAL_FLEET_BACKFILL = originalFleet;
     vi.useRealTimers();
@@ -275,8 +279,9 @@ describe('runDaoProposalFleetBackfill', () => {
     return cursors.get(DAO);
   }
 
-  it('refuses to run without FASTNEAR_API_KEY', async () => {
+  it('refuses to run without NEAR_RPC_URL or FASTNEAR_API_KEY', async () => {
     delete process.env.FASTNEAR_API_KEY;
+    delete process.env.NEAR_RPC_URL;
     const result = await runDaoProposalFleetBackfill({
       daoAccountIds: [DAO],
       queue: createFleetQueue(2),
@@ -288,6 +293,22 @@ describe('runDaoProposalFleetBackfill', () => {
       daos: 0,
     });
     expect(mockView).not.toHaveBeenCalled();
+  });
+
+  it('runs fleet backfill when only NEAR_RPC_URL is set', async () => {
+    delete process.env.FASTNEAR_API_KEY;
+    process.env.NEAR_RPC_URL = 'http://127.0.0.1:3030';
+    mockView.mockImplementation(async (_dao: string, method: string) => {
+      if (method === 'get_last_proposal_id') return 0;
+      throw new Error(`unexpected ${method}`);
+    });
+    const result = await runDaoProposalFleetBackfill({
+      daoAccountIds: [DAO],
+      queue: createFleetQueue(2),
+      sleep: async () => undefined,
+    });
+    expect(result).toEqual({ skipped: false, daos: 1 });
+    expect(mockView).toHaveBeenCalled();
   });
 
   it('resumes at the cursor and does not re-read earlier ids', async () => {

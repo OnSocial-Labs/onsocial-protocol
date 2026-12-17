@@ -97,6 +97,7 @@ echo ""
 echo "Optional secrets are not created with a placeholder."
 OPTIONAL=(
   "FASTNEAR_API_KEY:FastNear RPC bearer token"
+  "NEAR_RPC_URL:Private node or rpc-bridge URL (data host only)"
 )
 for entry in "${OPTIONAL[@]}"; do
   name="${entry%%:*}"
