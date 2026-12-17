@@ -104,6 +104,101 @@ export function useNearAccountStatus(accountId: string): NearAccountStatus {
   return 'idle';
 }
 
+function statusFromPhase(
+  phase: Phase | undefined,
+  trimmed: string,
+  normalized: string,
+  ready: boolean
+): NearAccountStatus {
+  if (!trimmed) return 'idle';
+  if (
+    phase &&
+    phase.id === normalized &&
+    phase.kind === 'settled' &&
+    ((!ready && phase.status === 'invalid') ||
+      (ready && (phase.status === 'found' || phase.status === 'missing')))
+  ) {
+    return phase.status;
+  }
+  if (phase?.kind === 'checking' && phase.id === normalized && ready) {
+    return 'checking';
+  }
+  return 'idle';
+}
+
+/**
+ * One debounced probe per row. Status lives with the caller so a submit
+ * in that render already sees a settled lip.
+ */
+export function useNearAccountStatusMap(
+  accountIds: readonly string[]
+): NearAccountStatus[] {
+  const key = accountIds.map((id) => id.trim()).join('\n');
+  const [phases, setPhases] = useState<Record<string, Phase>>({});
+
+  useEffect(() => {
+    const ids = key.length > 0 ? key.split('\n') : [];
+    let cancelled = false;
+    const timers: number[] = [];
+    for (const trimmed of ids) {
+      if (!trimmed) continue;
+      const normalized = normalizeNearAccountId(trimmed);
+      const ready = isNearAccountInputReady(trimmed);
+      timers.push(
+        window.setTimeout(() => {
+          if (cancelled) return;
+          if (!ready) {
+            setPhases((prev) => ({
+              ...prev,
+              [trimmed]: { kind: 'settled', id: normalized, status: 'invalid' },
+            }));
+            return;
+          }
+          setPhases((prev) => ({
+            ...prev,
+            [trimmed]: { kind: 'checking', id: normalized },
+          }));
+          void probeNearAccountExists(normalized)
+            .then((exists) => {
+              if (cancelled) return;
+              setPhases((prev) => ({
+                ...prev,
+                [trimmed]: {
+                  kind: 'settled',
+                  id: normalized,
+                  status: exists ? 'found' : 'missing',
+                },
+              }));
+            })
+            .catch(() => {
+              if (cancelled) return;
+              setPhases((prev) => {
+                if (!(trimmed in prev)) return prev;
+                const next = { ...prev };
+                delete next[trimmed];
+                return next;
+              });
+            });
+        }, SETTLE_MS)
+      );
+    }
+    return () => {
+      cancelled = true;
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [key]);
+
+  return accountIds.map((accountId) => {
+    const trimmed = accountId.trim();
+    return statusFromPhase(
+      phases[trimmed],
+      trimmed,
+      normalizeNearAccountId(trimmed),
+      isNearAccountInputReady(trimmed)
+    );
+  });
+}
+
 /**
  * Lip tint only after a complete id settles.
  * Green = on-chain account found; amber = invalid or not found; idle while typing.

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ProfileAccountSearchPicks,
   profileAccountSearchActive,
@@ -40,7 +40,7 @@ import { pollTransferOwner } from '@/features/scarces/transfer-index-confirm';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
 import {
   nearAccountStatusClass,
-  useNearAccountStatus,
+  useNearAccountStatusMap,
   type NearAccountStatus,
 } from '@/hooks/use-near-account-status';
 import { accountIdsEqual } from '@/lib/account-match';
@@ -131,9 +131,6 @@ export function ScarceTransferForm({
   ]);
   const [sharedNote, setSharedNote] = useState('');
   const [activeKey, setActiveKey] = useState(() => rows[0]?.key ?? '');
-  const [statuses, setStatuses] = useState<Record<string, NearAccountStatus>>(
-    {}
-  );
   const seeded = transferableSendCopies(item, copies);
   const copyKey = seeded.map((copy) => copy.tokenId).join('\n');
   const [fetched, setFetched] = useState<{
@@ -154,12 +151,6 @@ export function ScarceTransferForm({
     item.ownerId?.trim() ||
     viewerAccountId?.trim() ||
     null;
-
-  const onStatus = useCallback((key: string, status: NearAccountStatus) => {
-    setStatuses((prev) =>
-      prev[key] === status ? prev : { ...prev, [key]: status }
-    );
-  }, []);
 
   useEffect(() => {
     const collectionId =
@@ -198,14 +189,21 @@ export function ScarceTransferForm({
     sharedNote,
     ownerId,
   });
+  const accountStatuses = useNearAccountStatusMap(
+    shownRows.map((row) => row.accountId)
+  );
   const allFound =
     shownRows.length > 0 &&
-    shownRows.every((row) => statuses[row.key] === 'found');
+    accountStatuses.every((status) => status === 'found');
   const canSubmit = !pending && planResult.ok && allFound;
   const cap = pool.length;
   const activeRow =
     shownRows.find((row) => row.key === activeKey) ?? shownRows[0];
-  const activeStatus = activeRow ? statuses[activeRow.key] : 'idle';
+  const activeIndex = activeRow
+    ? shownRows.findIndex((row) => row.key === activeRow.key)
+    : -1;
+  const activeStatus =
+    activeIndex >= 0 ? (accountStatuses[activeIndex] ?? 'idle') : 'idle';
   const searchActive = activeRow
     ? profileAccountSearchActive(activeRow.accountId, activeStatus === 'found')
     : false;
@@ -275,12 +273,6 @@ export function ScarceTransferForm({
     if (next.length === rows.length || next.length < 1) return;
     setRows(next);
     if (activeKey === key) setActiveKey(next[0]?.key ?? '');
-    setStatuses((prev) => {
-      if (!(key in prev)) return prev;
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
   }
 
   async function handleSubmit() {
@@ -360,7 +352,10 @@ export function ScarceTransferForm({
   const assigned = pool.slice(0, shownRows.length);
   const listed = assigned.some((copy) => copy.listingKind != null);
   const planHint = planResult.ok ? null : scarceSendPlanHint(planResult.reason);
-  const missingRow = shownRows.find((row) => statuses[row.key] === 'missing');
+  const missingIndex = accountStatuses.findIndex(
+    (status) => status === 'missing'
+  );
+  const missingRow = missingIndex >= 0 ? shownRows[missingIndex] : undefined;
   const missingId = missingRow
     ? normalizeNearAccountId(missingRow.accountId)
     : '';
@@ -435,7 +430,7 @@ export function ScarceTransferForm({
             onAccountChange={(accountId) => updateRow(row.key, { accountId })}
             onNoteChange={(note) => updateRow(row.key, { note })}
             onRemove={() => removeRow(row.key)}
-            onStatus={onStatus}
+            status={accountStatuses[index] ?? 'idle'}
             searchOpen={searchActive && activeRow?.key === row.key}
             excludeAccountIds={excludeAccountIds}
             onPick={(accountId) => updateRow(row.key, { accountId })}
@@ -500,7 +495,7 @@ function ScarceSendRecipientRow({
   onAccountChange,
   onNoteChange,
   onRemove,
-  onStatus,
+  status,
   searchOpen,
   excludeAccountIds,
   onPick,
@@ -516,19 +511,14 @@ function ScarceSendRecipientRow({
   onAccountChange: (accountId: string) => void;
   onNoteChange: (note: string) => void;
   onRemove: () => void;
-  onStatus: (key: string, status: NearAccountStatus) => void;
+  status: NearAccountStatus;
   searchOpen: boolean;
   excludeAccountIds: string[];
   onPick: (accountId: string) => void;
 }) {
-  const status = useNearAccountStatus(row.accountId);
   const normalized = normalizeNearAccountId(row.accountId);
   const isSelf = Boolean(ownerId && accountIdsEqual(normalized, ownerId));
   const statusClass = isSelf ? 'is-taken' : nearAccountStatusClass(status);
-
-  useEffect(() => {
-    onStatus(row.key, status);
-  }, [onStatus, row.key, status]);
 
   return (
     <div className="scarce-send-recipient">
