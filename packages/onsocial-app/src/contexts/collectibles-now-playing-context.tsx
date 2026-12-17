@@ -25,6 +25,13 @@ import {
   playbackLoadIsCurrent,
   shouldApplyPlaybackSrc,
 } from '@/lib/playback-load';
+import {
+  bindNowPlayingMediaSession,
+  clearNowPlayingMediaSession,
+  nowPlayingAudioQueue,
+  publishNowPlayingPosition,
+  readMediaSession,
+} from '@/lib/now-playing-media-session';
 import { isRenderablePostAudioMime } from '@/lib/post-media';
 import { nextDockHoldForForeignMedia } from '@/features/scarces/drop-preview-dock';
 import {
@@ -62,6 +69,11 @@ interface CollectiblesNowPlayingContextValue {
   toggle: () => Promise<void>;
   pause: () => void;
   seek: (seconds: number) => void;
+  /**
+   * Previous restarts the track after 3s, otherwise steps to the prior
+   * audio track (or restarts on the first). Next steps forward.
+   */
+  skip: (delta: -1 | 1) => void;
   stop: () => void;
 }
 
@@ -561,6 +573,113 @@ export function CollectiblesNowPlayingProvider({
     blobUrlsRef.current.clear();
   }, [getAudio]);
 
+  const skip = useCallback(
+    (delta: -1 | 1) => {
+      const current = sessionRef.current;
+      const audio = getAudio();
+      if (!current) return;
+      // Same restart window as the listen player.
+      if (delta < 0 && audio.currentTime > 3) {
+        audio.currentTime = 0;
+        return;
+      }
+      const restrict =
+        Boolean(current.localOnly) ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false);
+      void (async () => {
+        let index = activeIndexRef.current + delta;
+        while (index >= 0 && index < current.tracks.length) {
+          const track = current.tracks[index];
+          if (!track || !isRenderablePostAudioMime(track.mime)) {
+            index += delta;
+            continue;
+          }
+          if (restrict) {
+            const cid = trackCidFromPlayable(track);
+            if (!cid || !(await isTrackCached(cid))) {
+              index += delta;
+              continue;
+            }
+          }
+          if (sessionRef.current !== current) return;
+          setTrack(index, true);
+          return;
+        }
+        if (delta < 0 && sessionRef.current === current) {
+          audio.currentTime = 0;
+        }
+      })();
+    },
+    [getAudio, setTrack]
+  );
+
+  useEffect(() => {
+    const api = readMediaSession();
+    if (!api) return;
+    if (!session || !engaged) {
+      clearNowPlayingMediaSession(api);
+      return;
+    }
+    const track = session.tracks[activeIndex] ?? session.tracks[0];
+    const title = track?.title?.trim() || session.title.trim() || 'Now playing';
+    bindNowPlayingMediaSession(
+      api,
+      {
+        title,
+        artist: track?.artist?.trim() || '',
+        album: session.title.trim(),
+        artwork: session.poster,
+        hasQueue: nowPlayingAudioQueue(session.tracks),
+        playing,
+      },
+      {
+        play: () => {
+          if (!getAudio().paused) return;
+          void toggle();
+        },
+        pause,
+        stop,
+        seekTo: seek,
+        previousTrack: () => skip(-1),
+        nextTrack: () => skip(1),
+      }
+    );
+  }, [
+    activeIndex,
+    engaged,
+    getAudio,
+    pause,
+    playing,
+    seek,
+    session,
+    skip,
+    stop,
+    toggle,
+  ]);
+
+  useEffect(() => {
+    const api = readMediaSession();
+    if (!api || !session || !engaged) return;
+    const audio = getAudio();
+    const publish = () => {
+      publishNowPlayingPosition(
+        api,
+        audio.duration,
+        audio.currentTime,
+        audio.playbackRate
+      );
+    };
+    audio.addEventListener('timeupdate', publish);
+    audio.addEventListener('durationchange', publish);
+    audio.addEventListener('seeked', publish);
+    publish();
+    return () => {
+      audio.removeEventListener('timeupdate', publish);
+      audio.removeEventListener('durationchange', publish);
+      audio.removeEventListener('seeked', publish);
+    };
+  }, [activeIndex, engaged, getAudio, session]);
+
   useEffect(() => {
     const saved = readPersistedNowPlayingSession();
     if (!saved || sessionRef.current) return;
@@ -619,6 +738,7 @@ export function CollectiblesNowPlayingProvider({
       toggle,
       pause,
       seek,
+      skip,
       stop,
     }),
     [
@@ -633,6 +753,7 @@ export function CollectiblesNowPlayingProvider({
       toggle,
       pause,
       seek,
+      skip,
       stop,
     ]
   );
