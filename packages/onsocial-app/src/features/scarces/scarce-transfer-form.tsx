@@ -360,13 +360,15 @@ export function ScarceTransferForm({
     ? normalizeNearAccountId(missingRow.accountId)
     : '';
   const hintParts = [
-    listed
+    !searchActive && listed
       ? shownRows.length > 1
         ? 'Listed copies come off sale.'
         : 'This comes off sale.'
       : '',
     planHint ?? '',
-    missingRow ? `No NEAR account found for ${fallbackLabel(missingId)}.` : '',
+    !searchActive && missingRow
+      ? `No NEAR account found for ${fallbackLabel(missingId)}.`
+      : '',
   ].filter(Boolean);
   const excludeAccountIds = [
     ...(ownerId ? [ownerId] : []),
@@ -476,7 +478,7 @@ export function ScarceTransferForm({
         </small>
       </label>
 
-      {!searchActive && hintParts.length > 0 ? (
+      {hintParts.length > 0 ? (
         <p className="profile-support-hint">{hintParts.join(' ')}</p>
       ) : null}
     </form>

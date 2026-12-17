@@ -204,8 +204,9 @@ test.describe('collection drop page', () => {
     await gotoApp(page, '/collection/postcard-note');
     await expectCollectionPageSettled(page);
 
-    const flip = page.getByRole('button', { name: 'Show postcard back' });
+    const flip = page.locator('button.postcard-flip-toggle');
     await expect(flip).toBeVisible();
+    await expect(flip).toHaveAccessibleName('Show postcard back');
     await expect(flip).toHaveAttribute('aria-pressed', 'false');
     const motion = await page
       .locator('.postcard-flip-inner')
@@ -216,6 +217,7 @@ test.describe('collection drop page', () => {
       page.getByRole('button', { name: 'Play audio', exact: true })
     ).toBeVisible();
     await flip.click();
+    await expect(flip).toHaveAccessibleName('Show postcard front');
     await expect(flip).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.postcard-flip')).toHaveAttribute(
       'data-face',
