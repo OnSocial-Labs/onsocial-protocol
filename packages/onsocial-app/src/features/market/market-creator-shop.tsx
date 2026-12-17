@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useMemo, useRef } from 'react';
 import { MultiplyIcon, standingIdentityLabel } from '@onsocial/ui';
+import { usePersonPeekPress } from '@/components/profile/person-peek-host';
 import { StandingIdentity } from '@/components/profile/standing-identity';
+import { personPeekTargetFromListAccount } from '@/lib/person-peek-target';
 import { MarketCreatorDropRow } from '@/features/market/market-creator-drop-row';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { CATALOG_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
@@ -106,6 +108,16 @@ export function MarketCreatorShop({
     dropCount: drops.length,
     listingCount,
   });
+  const peekPress = usePersonPeekPress(
+    personPeekTargetFromListAccount({
+      accountId: creatorId,
+      name: creatorNameLine,
+      avatarUrl,
+    }),
+    () => {
+      /* Tap keeps Link navigation to portfolio. */
+    }
+  );
 
   return (
     <header className="market-creator-shop">
@@ -116,6 +128,12 @@ export function MarketCreatorShop({
             className="standing-row-hit"
             scroll={false}
             aria-label={`View ${creatorLabel}'s profile`}
+            onPointerDown={peekPress.onPointerDown}
+            onPointerMove={peekPress.onPointerMove}
+            onPointerUp={peekPress.onPointerUp}
+            onPointerCancel={peekPress.onPointerCancel}
+            onClick={peekPress.onClick}
+            onContextMenu={peekPress.onContextMenu}
           />
           <StandingIdentity
             accountId={creatorId}

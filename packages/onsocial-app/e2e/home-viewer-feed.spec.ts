@@ -97,6 +97,7 @@ test.describe('home feed viewer', () => {
             v: sessionVersion,
             snapshot: {
               sessionKey: `pulse|hot||${bob}`,
+              viewerAccountId: 'alice.near',
               posts: snapshot,
               nextOffset: undefined,
               standingNetworkIds: null,
@@ -123,10 +124,9 @@ test.describe('home feed viewer', () => {
       'aria-selected',
       'true'
     );
-    await expect(page.locator('.home-feed-list')).not.toContainText(
-      STALE_VIEWER_LEAK_MARKER
-    );
     const pulseEmpty = page.locator('.home-feed-empty');
+    await expect(pulseEmpty).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(STALE_VIEWER_LEAK_MARKER)).toHaveCount(0);
     await expect(pulseEmpty).toContainText('Nothing in your pulse yet.');
     await expect(pulseEmpty).toContainText('threads they join');
     await expect(pulseEmpty.getByRole('link', { name: 'Discover' })).toBeVisible();
@@ -161,10 +161,9 @@ test.describe('home feed viewer', () => {
     await stubPulseFeed(page, []);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissNextDevOverlay(page);
-    await expect(page.locator('.home-feed-list')).not.toContainText(
-      ALICE_LIVE_PULSE_MARKER
-    );
     const pulseEmpty = page.locator('.home-feed-empty');
+    await expect(pulseEmpty).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(ALICE_LIVE_PULSE_MARKER)).toHaveCount(0);
     await expect(pulseEmpty).toContainText('Nothing in your pulse yet.');
     await expect(pulseEmpty).toContainText('threads they join');
     await expect(pulseEmpty.getByRole('link', { name: 'Discover' })).toBeVisible();

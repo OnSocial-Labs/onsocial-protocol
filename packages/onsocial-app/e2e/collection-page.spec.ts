@@ -552,7 +552,7 @@ test.describe('collection drop page', () => {
     await seedE2eWallet(page, GATE_PASS_STAFF);
     await gotoApp(page, '/collection/gate-pass');
     await expectCollectionPageSettled(page);
-    await page.getByRole('button', { name: 'Door log', exact: true }).click();
+    await page.getByRole('button', { name: 'Open door log' }).click();
     const sheet = page.getByRole('dialog', { name: 'Door log' });
     await expect(sheet).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(sheet.getByText('Pass #1', { exact: true })).toBeVisible({
@@ -583,7 +583,7 @@ test.describe('collection drop page', () => {
     await seedE2eWallet(page, GATE_PASS_STAFF);
     await gotoApp(page, '/collection/gate-pass');
     await expectCollectionPageSettled(page);
-    await page.getByRole('button', { name: 'Door log', exact: true }).click();
+    await page.getByRole('button', { name: 'Open door log' }).click();
     const sheet = page.getByRole('dialog', { name: 'Door log' });
     await expect(sheet).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(
@@ -656,7 +656,7 @@ test.describe('collection drop page', () => {
     const pass = page.locator('.ticket-show-pass');
     await expect(pass).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(
-      pass.getByRole('img', { name: 'QR for Gate Pass' })
+      pass.getByRole('button', { name: 'Enlarge pass code for Gate Pass' })
     ).toBeVisible();
     const artwork = pass.getByRole('button', {
       name: 'View artwork for Gate Pass',
@@ -750,7 +750,7 @@ test.describe('collection drop page', () => {
       pass.getByRole('button', { name: 'Allow access', exact: true })
     ).toBeVisible();
     await expect(
-      pass.getByRole('img', { name: 'QR for Gate Pass' })
+      pass.getByRole('button', { name: 'Enlarge pass code for Gate Pass' })
     ).toHaveCount(0);
     await expect(pass.locator('.ticket-show-pass-qr.is-recovery')).toBeVisible();
     await expect(pass.locator('.ticket-show-pass-qr-pending')).toHaveCount(0);

@@ -114,12 +114,19 @@ test.describe('account drawer identity', () => {
       await dismissNextDevOverlay(page);
       await page.getByRole('button', { name: /^You, @/ }).click();
       const identity = page
-        .locator('.glass-sheet-panel.account-drawer-panel.is-open')
+        .locator(
+          '.glass-sheet-panel.account-drawer-panel.is-open:not(.account-menu-sheet)'
+        )
         .locator('.account-drawer-identity');
       await expect(identity).toBeVisible();
       await expect(identity.getByRole('status')).toHaveCount(0);
       await expect(identity.locator('.account-key-posture')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Close' }).click();
+      await page
+        .locator(
+          '.glass-sheet-panel.account-drawer-panel.is-open:not(.account-menu-sheet)'
+        )
+        .getByRole('button', { name: 'Close' })
+        .click();
     }
   });
 });

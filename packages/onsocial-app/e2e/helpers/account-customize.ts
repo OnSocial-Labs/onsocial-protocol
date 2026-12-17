@@ -6,7 +6,9 @@ export const ACCOUNT_MENU_BUTTON =
   /Account[\s\S]*Profile, alerts, log out/;
 
 export function walletPanelLocator(page: Page): Locator {
-  return page.locator('.glass-sheet-panel.account-drawer-panel.is-open');
+  return page.locator(
+    '.glass-sheet-panel.account-drawer-panel.is-open:not(.account-menu-sheet)'
+  );
 }
 
 export async function openWalletFromDock(page: Page): Promise<Locator> {
