@@ -4,6 +4,7 @@ import { viewContractAt } from './near.js';
 import {
   isDaoPolicyCaptureStatus,
   isTerminalDaoProposalStatus,
+  mergeProposalLastActionsLog,
   readProposalFinalizeSnapshotBlock,
   readProposalLastActionBlockHeight,
   readProposalSubmissionBlockHeight,
@@ -329,23 +330,35 @@ async function enrichAndPersistProposal(
   );
 
   const normalizedStatus = normalizeDaoProposalStatus(proposal.status);
+  // Preserve the action log when chain returns null after finalize — needed to
+  // resolve get_policy at finalize−1 for the live council snapshot.
+  const mergedActionsLog = mergeProposalLastActionsLog(
+    proposal.last_actions_log,
+    previous?.last_actions_log
+  );
   const normalizedProposal: GovernanceDaoProposalRecord = {
     ...proposal,
     id: proposalId,
     status: normalizedStatus ?? proposal.status,
+    last_actions_log: mergedActionsLog,
   };
 
-  // Historical backfill still resolves the council at the finalize block for
-  // terminal rows. resolved_at stays on the live path. Removed stays unknown.
+  // Live and historical terminal rows capture council at the finalize block.
+  // resolved_at stays on the live path. Removed stays unknown.
   const policyByProposalId =
     !opts.historical || isDaoPolicyCaptureStatus(normalizedStatus)
       ? await resolveProposalPolicySnapshotsForRecords(daoAccountId, [
           normalizedProposal,
         ])
       : new Map();
-  const policySnapshot = policyByProposalId.get(proposalId) ?? null;
+  // Prefer a freshly resolved/captured policy. Falling back to the prior row
+  // must not invent a new snapshot_block_height lock — SQL COALESCE keeps any
+  // height already stored when we pass null.
+  const resolvedPolicy = policyByProposalId.get(proposalId) ?? null;
+  const policySnapshot =
+    resolvedPolicy ?? previous?.policy_snapshot ?? null;
   const snapshotBlockHeight =
-    policySnapshot != null
+    resolvedPolicy != null
       ? readProposalFinalizeSnapshotBlock(normalizedProposal)
       : null;
 

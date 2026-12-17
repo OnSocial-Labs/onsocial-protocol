@@ -4,14 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LauncherHomeEmpty,
   LauncherHomeError,
-  LauncherPeekSeeAll,
   LauncherSocialPeekList,
   LauncherSocialPeekRow,
   LauncherSocialPeekSkeleton,
-  launcherPeekHasOverflow,
   LAUNCHER_PEEK_DISPLAY_LIMIT,
 } from '@/components/launcher-home';
-import { appDiscoverTabHref } from '@/features/discover/discover-tabs';
 import {
   fetchProtocolProposalPeeks,
   type ProtocolProposalPeek,
@@ -36,6 +33,29 @@ import {
 
 const EXPLORE_DAO_LIMIT = PROTOCOL_PROPOSAL_PEEK_DAO_LIMIT;
 const EXPLORE_PEEK_LIMIT = PROTOCOL_PROPOSAL_PEEK_LIMIT;
+
+/** Prefer recently updated memberships when the peek fan-in cap bites. */
+export function daoIdsForProposalPeeks(
+  myDaos: MyDaoMembership[] | null,
+  limit = EXPLORE_DAO_LIMIT
+): string[] {
+  if (!myDaos?.length) return [];
+  return [...myDaos]
+    .sort((a, b) => {
+      const aAt = Date.parse(a.updatedAt);
+      const bAt = Date.parse(b.updatedAt);
+      const aOk = Number.isFinite(aAt) ? aAt : 0;
+      const bOk = Number.isFinite(bAt) ? bAt : 0;
+      if (bOk !== aOk) return bOk - aOk;
+      return a.daoAccountId
+        .trim()
+        .toLowerCase()
+        .localeCompare(b.daoAccountId.trim().toLowerCase());
+    })
+    .map((row) => row.daoAccountId.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, limit);
+}
 
 export type DaosExplorePeek = {
   key: string;
@@ -112,13 +132,10 @@ export function DaosExplorePanel({
     };
   }, []);
 
-  const daoIds = useMemo(() => {
-    if (!myDaos) return [];
-    return myDaos
-      .map((row) => row.daoAccountId.trim().toLowerCase())
-      .filter(Boolean)
-      .slice(0, EXPLORE_DAO_LIMIT);
-  }, [myDaos]);
+  const daoIds = useMemo(
+    () => daoIdsForProposalPeeks(myDaos, EXPLORE_DAO_LIMIT),
+    [myDaos]
+  );
 
   useEffect(() => {
     if (!accountId) {
@@ -209,8 +226,6 @@ export function DaosExplorePanel({
     [visiblePeeks]
   );
   const proposerProfiles = usePostAuthorProfiles(proposerIds);
-  const discoverDaosHref = appDiscoverTabHref('daos');
-  const showSeeAll = launcherPeekHasOverflow(peeks?.length ?? 0);
 
   if (!accountId) {
     return null;
@@ -237,15 +252,9 @@ export function DaosExplorePanel({
     return <LauncherHomeEmpty>Nothing open right now.</LauncherHomeEmpty>;
   }
 
+  // No See all: there is no multi-DAO proposals inbox; Discover DAOs is catalog find.
   return (
-    <LauncherSocialPeekList
-      aria-label="Latest proposals from your DAOs"
-      footer={
-        showSeeAll ? (
-          <LauncherPeekSeeAll href={discoverDaosHref} destination="discover" />
-        ) : null
-      }
-    >
+    <LauncherSocialPeekList aria-label="Latest proposals from your DAOs">
       {visiblePeeks.map((peek, index) => {
         const profile = proposerProfiles[peek.proposer];
         const timeLabel =

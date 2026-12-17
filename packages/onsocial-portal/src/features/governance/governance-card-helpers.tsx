@@ -1082,6 +1082,103 @@ function readMembershipProposalMemberId(
   };
 }
 
+/**
+ * Membership target (e.g. Gods) is display-only. Threshold math uses the role
+ * that can VoteApprove — often a different Group (e.g. World).
+ */
+function membershipAdjustsVotingPool(
+  role: GovernanceDaoRole,
+  membership: MembershipProposalInfo | null
+): membership is MembershipProposalInfo {
+  if (!membership?.roleId) return false;
+  return (
+    role.name?.trim().toLowerCase() === membership.roleId.trim().toLowerCase()
+  );
+}
+
+function voteApproveSpecificity(
+  role: GovernanceDaoRole,
+  proposalPolicyLabel: string
+): number {
+  const permissions = role.permissions ?? [];
+  if (permissions.includes(`${proposalPolicyLabel}:VoteApprove`)) return 3;
+  if (permissions.includes('*:VoteApprove')) return 2;
+  if (permissions.includes('*:*')) return 1;
+  return 0;
+}
+
+function voteCountBucketTotal(
+  counts: [string, string, string] | undefined
+): number {
+  if (!counts) return 0;
+  let total = 0;
+  for (const index of [0, 1, 2] as const) {
+    const n = Number.parseInt(String(counts[index] ?? '0'), 10);
+    if (Number.isFinite(n) && n > 0) total += n;
+  }
+  return total;
+}
+
+function roleVoteCountTotal(
+  voteCounts: Record<string, [string, string, string]> | null | undefined,
+  roleName: string | null | undefined
+): number {
+  const normalized = roleName?.trim().toLowerCase();
+  if (!normalized || !voteCounts) return 0;
+  for (const [rawKey, counts] of Object.entries(voteCounts)) {
+    if (rawKey.trim().toLowerCase() === normalized) {
+      return voteCountBucketTotal(counts);
+    }
+  }
+  return 0;
+}
+
+function pickVotingRoleFromCandidates(
+  candidates: GovernanceDaoRole[],
+  liveProposal: GovernanceDaoProposal | null,
+  proposalPolicyLabel: string
+): GovernanceDaoRole | null {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0] ?? null;
+
+  const maxSpecificity = Math.max(
+    ...candidates.map((role) =>
+      voteApproveSpecificity(role, proposalPolicyLabel)
+    )
+  );
+  const specific = candidates.filter(
+    (role) =>
+      voteApproveSpecificity(role, proposalPolicyLabel) === maxSpecificity
+  );
+  const pool = specific.length > 0 ? specific : candidates;
+
+  const voterAccounts = new Set(
+    Object.keys(liveProposal?.votes ?? {}).map((id) => id.trim().toLowerCase())
+  );
+  if (voterAccounts.size > 0) {
+    const withBallots = pool.find((role) =>
+      getGroupMembers(role).some((member) => voterAccounts.has(member))
+    );
+    if (withBallots) return withBallots;
+  }
+
+  const countKeys = Object.keys(liveProposal?.vote_counts ?? {})
+    .map((key) => key.trim().toLowerCase())
+    .filter((key) => key && key !== 'all');
+  if (countKeys.length > 0) {
+    const matching = pool.filter((role) =>
+      countKeys.includes(role.name?.trim().toLowerCase() ?? '')
+    );
+    const withTallies = matching.filter(
+      (role) => roleVoteCountTotal(liveProposal?.vote_counts, role.name) > 0
+    );
+    const fromCounts = withTallies[0] ?? matching[0];
+    if (fromCounts) return fromCounts;
+  }
+
+  return pool[0] ?? null;
+}
+
 function getProposalVotingRole(
   liveProposal: GovernanceDaoProposal | null,
   daoPolicy: GovernanceDaoPolicy | null,
@@ -1089,26 +1186,55 @@ function getProposalVotingRole(
   proposalPolicyLabel: string,
   votingClosed = false
 ): GovernanceDaoRole | null {
-  const membership = readMembershipProposalMemberId(liveProposal);
-  if (membership?.roleId && daoPolicy?.roles) {
-    const targetRole = daoPolicy.roles.find(
-      (role) => role.name === membership.roleId
+  const approveRoles = (daoPolicy?.roles ?? []).filter((role) =>
+    roleAllowsAction(role, proposalPolicyLabel, 'VoteApprove')
+  );
+
+  // Prefer roles named in on-chain vote_counts that can approve this kind.
+  // When several keys exist, prefer non-zero tallies so Gods [0,0,0] does not
+  // beat World [1,0,0] just because Object.keys order listed Gods first.
+  const countedRoles: GovernanceDaoRole[] = [];
+  for (const rawKey of Object.keys(liveProposal?.vote_counts ?? {})) {
+    const key = rawKey.trim();
+    if (!key || key.toLowerCase() === 'all') continue;
+    const counted = (daoPolicy?.roles ?? []).find(
+      (role) => role.name?.trim().toLowerCase() === key.toLowerCase()
     );
-    if (targetRole) {
-      return targetRole;
+    if (
+      counted &&
+      roleAllowsAction(counted, proposalPolicyLabel, 'VoteApprove')
+    ) {
+      countedRoles.push(counted);
     }
   }
+  if (countedRoles.length > 0) {
+    const withTallies = countedRoles.filter(
+      (role) => roleVoteCountTotal(liveProposal?.vote_counts, role.name) > 0
+    );
+    const preferred =
+      withTallies.length > 0 ? withTallies : countedRoles;
+    return (
+      pickVotingRoleFromCandidates(
+        preferred,
+        liveProposal,
+        proposalPolicyLabel
+      ) ??
+      preferred[0] ??
+      null
+    );
+  }
+
+  const fromPermissions = pickVotingRoleFromCandidates(
+    approveRoles,
+    liveProposal,
+    proposalPolicyLabel
+  );
+  if (fromPermissions) return fromPermissions;
 
   const preferVoteTimePolicyRole =
     votingClosed && hasFrozenProposalPolicySnapshot(liveProposal);
 
-  return (
-    (preferVoteTimePolicyRole ? null : connectedRole) ??
-    (daoPolicy?.roles ?? []).find((role) =>
-      roleAllowsAction(role, proposalPolicyLabel, 'VoteApprove')
-    ) ??
-    null
-  );
+  return preferVoteTimePolicyRole ? null : connectedRole;
 }
 
 function getVotingPoolSize(
@@ -1131,7 +1257,8 @@ function getVotingPoolSize(
   }
 
   const membership = readMembershipProposalMemberId(liveProposal);
-  if (!membership) {
+  // Only when council votes on changing itself — not World voting on Gods.
+  if (!membershipAdjustsVotingPool(role, membership)) {
     return baseSize;
   }
 
@@ -1188,7 +1315,7 @@ export function getEligibleVotersForProposal(
 
   const members = getGroupMembers(role);
   const membership = readMembershipProposalMemberId(liveProposal);
-  if (!membership) {
+  if (!membershipAdjustsVotingPool(role, membership)) {
     return members;
   }
 

@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { resolveNearRpcUrl, type Network } from '@onsocial/rpc';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -56,11 +57,16 @@ export const config = {
   activeSeasonId: (process.env.ACTIVE_SEASON_ID || 'season-one')
     .trim()
     .toLowerCase(),
-  nearRpcUrl:
-    process.env.NEAR_RPC_URL ||
+  /** Same order as @onsocial/rpc: private node → keyed FastNear → Lava → public. */
+  nearRpcUrl: resolveNearRpcUrl(
     ((process.env.NEAR_NETWORK || 'testnet') === 'mainnet'
-      ? 'https://free.rpc.fastnear.com'
-      : 'https://test.rpc.fastnear.com'),
+      ? 'mainnet'
+      : 'testnet') as Network,
+    {
+      lavaApiKey: process.env.LAVA_API_KEY,
+      fastnearApiKey: process.env.FASTNEAR_API_KEY,
+    }
+  ),
   nearArchivalRpcUrl:
     process.env.NEAR_ARCHIVAL_RPC_URL ||
     ((process.env.NEAR_NETWORK || 'testnet') === 'mainnet'

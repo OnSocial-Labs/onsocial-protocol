@@ -14,6 +14,7 @@ import {
   listIndexedDaoAccountIds,
   listMyDaoMemberships,
 } from '../services/governance-dao-membership-store.js';
+import { scheduleMyDaoMembershipRefresh } from '../services/governance-dao-membership-backfill.js';
 import {
   searchDaoCatalog,
   getDaoCatalogRowsByIds,
@@ -420,6 +421,9 @@ router.get('/my-daos', async (req: Request, res: Response): Promise<void> => {
       listMyDaoMemberships(accountId),
       listIndexedDaoAccountIds(),
     ]);
+
+    // Soft catch-up for this viewer's already-listed DAOs; catalog walk finds new ones.
+    scheduleMyDaoMembershipRefresh(daos.map((row) => row.daoAccountId));
 
     res.json({
       success: true,

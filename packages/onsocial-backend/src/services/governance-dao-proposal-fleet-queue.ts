@@ -71,8 +71,15 @@ export function isFleetRateLimitError(error: unknown): boolean {
   return /HTTP 429|RPC rate limit|rate_limited|Too Many Requests/i.test(msg);
 }
 
+/**
+ * Fleet JSON-RPC work may run on our private node and/or keyed FastNear.
+ * The FastNear *transactions* API (Removed vote rebuild) still needs the key
+ * on its own path; this gate only covers get_proposal / get_policy traffic.
+ */
 export function fleetApiKeyPresent(): boolean {
-  return Boolean(process.env.FASTNEAR_API_KEY?.trim());
+  return Boolean(
+    process.env.NEAR_RPC_URL?.trim() || process.env.FASTNEAR_API_KEY?.trim()
+  );
 }
 
 export function fleetBackfillEnabled(): boolean {

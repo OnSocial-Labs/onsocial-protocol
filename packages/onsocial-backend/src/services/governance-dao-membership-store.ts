@@ -163,3 +163,62 @@ export async function listIndexedDaoAccountIds(): Promise<string[]> {
   );
   return result.rows.map((row) => row.dao_account_id);
 }
+
+/**
+ * Catalog DAOs whose Group membership index is missing or older than
+ * `staleBefore`. Never-synced rows come first.
+ */
+export async function listDaoAccountsNeedingMembershipSync(opts: {
+  limit: number;
+  staleBefore: Date;
+}): Promise<string[]> {
+  const limit = Math.min(Math.max(Math.trunc(opts.limit) || 0, 1), 100);
+  const result = await query<{ dao_account_id: string }>(
+    `SELECT c.dao_account_id
+       FROM governance_dao_catalog c
+       LEFT JOIN governance_dao_policy_sync s
+         ON s.dao_account_id = c.dao_account_id
+      WHERE s.synced_at IS NULL OR s.synced_at < $1
+      ORDER BY s.synced_at ASC NULLS FIRST, c.dao_account_id ASC
+      LIMIT $2`,
+    [opts.staleBefore.toISOString(), limit]
+  );
+  return result.rows
+    .map((row) => normalizeDaoAccountId(row.dao_account_id))
+    .filter(Boolean);
+}
+
+/** Policy-sync timestamps for a set of DAOs (for my-daos soft refresh). */
+export async function listDaoMembershipSyncAges(
+  daoAccountIds: string[]
+): Promise<Map<string, string>> {
+  const ids = Array.from(
+    new Set(
+      daoAccountIds.map((id) => normalizeDaoAccountId(id)).filter(Boolean)
+    )
+  );
+  if (ids.length === 0) return new Map();
+
+  const result = await query<{
+    dao_account_id: string;
+    synced_at: string | Date;
+  }>(
+    `SELECT dao_account_id, synced_at
+       FROM governance_dao_policy_sync
+      WHERE dao_account_id = ANY($1::text[])`,
+    [ids]
+  );
+
+  const out = new Map<string, string>();
+  for (const row of result.rows) {
+    const id = normalizeDaoAccountId(row.dao_account_id);
+    if (!id) continue;
+    out.set(
+      id,
+      row.synced_at instanceof Date
+        ? row.synced_at.toISOString()
+        : String(row.synced_at)
+    );
+  }
+  return out;
+}

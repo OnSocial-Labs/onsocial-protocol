@@ -24,6 +24,10 @@ import {
 } from './services/governance-dao-proposal-fleet.js';
 import { startDaoMembershipSyncInBackground } from './services/governance-dao-membership-sync.js';
 import {
+  startDaoMembershipBackfillInBackground,
+  stopDaoMembershipBackfillInBackground,
+} from './services/governance-dao-membership-backfill.js';
+import {
   ensureSeedDaoCatalogRows,
   refreshProtocolDaoCatalogFromChain,
 } from './services/governance-dao-catalog-store.js';
@@ -174,6 +178,7 @@ const server = app.listen(config.port, async () => {
     logger.warn({ err }, 'Failed to seed/sync protocol DAO catalog rows');
   }
   startDaoCatalogSyncInBackground();
+  startDaoMembershipBackfillInBackground();
 
   startSeasonAutoFinalizeInBackground();
 
@@ -209,6 +214,7 @@ function shutdown(signal: string): void {
   stopOpenDaoProposalRefreshInBackground();
   stopDaoProposalMaintenance();
   stopDaoCatalogSyncInBackground();
+  stopDaoMembershipBackfillInBackground();
   stopSeasonAutoFinalizeInBackground();
   server.close(async () => {
     try {
