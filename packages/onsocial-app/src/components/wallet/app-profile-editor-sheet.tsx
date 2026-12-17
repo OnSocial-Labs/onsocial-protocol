@@ -9,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -54,6 +55,7 @@ import {
   type ProfileEditorSaveResult,
   type ProfileEditorSnapshot,
 } from '@/hooks/use-app-profile-editor';
+import { usePortfolioDockRevealAfterSheetClosed } from '@/hooks/use-portfolio-dock-reveal-after-sheet';
 import {
   MEDIA_FRAME_PAN_CENTER,
   type MediaFramePan,
@@ -73,7 +75,10 @@ import {
   sanitizeLinkNotes,
 } from '@/lib/page-launch-config';
 import { preserveSheetScroll } from '@/lib/preserve-sheet-scroll';
-import type { ProfileAboutPhotoDraft } from '@/lib/profile-about-photos';
+import {
+  revokeDroppedProfileAboutPhotoBlobs,
+  type ProfileAboutPhotoDraft,
+} from '@/lib/profile-about-photos';
 import {
   FACE_BIO_LIMIT_WARN,
   FACE_BIO_WRAP_CHARS,
@@ -107,9 +112,8 @@ import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { isDaoStandingTarget } from '@/lib/dao-standing-account';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { nearExplorerTxHref } from '@/lib/app-config';
+import { OS_MOBILE_MAX_WIDTH_PX } from '@/lib/os-mobile-breakpoint';
 import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
-
-const MOBILE_MAX_WIDTH_PX = 767;
 const PROFILE_NAME_MAX = 50;
 const PROFILE_NAME_LIMIT_WARN = 40;
 const PROFILE_EDIT_SCROLL_ROOT =
@@ -251,6 +255,7 @@ export function AppProfileEditorSheet({
     loadError,
     loadProfile,
     saveProfile,
+    resetEditor,
     linksFromSnapshot,
   } = useAppProfileEditor(accountId, open);
   const { moodId: viewerMoodId, style: viewerMoodStyle } =
@@ -270,7 +275,21 @@ export function AppProfileEditorSheet({
   const [aboutOpen, setAboutOpen] = useState(false);
   const { keyboardOpen, panelStyle } = usePageKeyboardLift(open && !aboutOpen);
   const [tags, setTags] = useState<string[]>([]);
-  const [photos, setPhotos] = useState<ProfileAboutPhotoDraft[]>([]);
+  const [photos, setPhotosState] = useState<ProfileAboutPhotoDraft[]>([]);
+  const setPhotos = useCallback(
+    (
+      value:
+        | ProfileAboutPhotoDraft[]
+        | ((prev: ProfileAboutPhotoDraft[]) => ProfileAboutPhotoDraft[])
+    ) => {
+      setPhotosState((prev) => {
+        const next = typeof value === 'function' ? value(prev) : value;
+        revokeDroppedProfileAboutPhotoBlobs(prev, next);
+        return next;
+      });
+    },
+    []
+  );
   const [links, setLinks] = useState<ProfileLinksInput>(() =>
     profileLinksInputFromRecord(null)
   );
@@ -306,71 +325,121 @@ export function AppProfileEditorSheet({
       ? `${sessionKey}:${snapshot.loadId ?? snapshot.accountId}`
       : null;
 
+  const draftForSeedRef = useRef({
+    name,
+    location,
+    industry,
+    kind,
+    faceBio,
+    aboutBio,
+    lead,
+    aboutAlign,
+    links,
+    tags,
+    photos,
+    linkNotes,
+    websites,
+    avatarFile,
+    bannerFile,
+    avatarPan,
+    bannerPan,
+    avatarRemoved,
+    bannerRemoved,
+  });
+  draftForSeedRef.current = {
+    name,
+    location,
+    industry,
+    kind,
+    faceBio,
+    aboutBio,
+    lead,
+    aboutAlign,
+    links,
+    tags,
+    photos,
+    linkNotes,
+    websites,
+    avatarFile,
+    bannerFile,
+    avatarPan,
+    bannerPan,
+    avatarRemoved,
+    bannerRemoved,
+  };
+
   // Fill from the newest read. Keep text the person already changed.
-  if (loadKey && loadKey !== seedKey && snapshot) {
+  useLayoutEffect(() => {
+    if (!open || !loadKey || loadKey === seedKey || !snapshot) return;
+
+    const draft = draftForSeedRef.current;
     const untouched =
       !seededFrom ||
       !profileDraftChanged(seededFrom, {
-        name,
-        location,
-        industry,
-        kind,
-        bio: faceBio,
-        about: aboutBio,
-        lead,
-        aboutAlign,
-        links,
-        tags,
-        photos,
-        linkNotes,
-        websites,
-        avatarFile,
-        bannerFile,
-        avatarPan,
-        bannerPan,
-        avatarRemoved,
-        bannerRemoved,
+        name: draft.name,
+        location: draft.location,
+        industry: draft.industry,
+        kind: draft.kind,
+        bio: draft.faceBio,
+        about: draft.aboutBio,
+        lead: draft.lead,
+        aboutAlign: draft.aboutAlign,
+        links: draft.links,
+        tags: draft.tags,
+        photos: draft.photos,
+        linkNotes: draft.linkNotes,
+        websites: draft.websites,
+        avatarFile: draft.avatarFile,
+        bannerFile: draft.bannerFile,
+        avatarPan: draft.avatarPan,
+        bannerPan: draft.bannerPan,
+        avatarRemoved: draft.avatarRemoved,
+        bannerRemoved: draft.bannerRemoved,
         isDao: isDaoAccount,
       });
+
     setSeedKey(loadKey);
     setSeededFrom(snapshot);
-    if (untouched) {
-      setName(profileEditorShownName(snapshot.accountId, snapshot.name));
-      setLocation(snapshot.location);
-      setIndustry(snapshot.industry ?? '');
-      setKind(editorFaceKind(snapshot.kind));
-      setFaceBio(snapshot.bio);
-      setAboutBio(snapshot.about ?? '');
-      setLead(snapshot.lead ?? '');
-      setAboutAlign(snapshot.aboutAlign ?? 'left');
-      setAboutOpen(false);
-      setTags(snapshot.tags ?? []);
-      setPhotos(snapshot.photos ?? []);
-      setLinks(linksFromSnapshot);
-      setLinkNotes(sanitizeLinkNotes(snapshot.pageConfig?.linkNotes));
-      setWebsites(
-        readPortfolioWebsites(
-          snapshot.links,
-          snapshot.pageConfig?.linkNotes,
-          snapshot.pageConfig?.linkLines,
-          snapshot.pageConfig?.linkImages
-        )
-      );
-      setWebsiteErrors({});
-      setLinkFieldErrors({});
-      setAvatarFile(null);
-      setBannerFile(null);
-      setAvatarPan(MEDIA_FRAME_PAN_CENTER);
-      setBannerPan(MEDIA_FRAME_PAN_CENTER);
-      setAvatarRemoved(false);
-      setBannerRemoved(false);
-    }
-  }
+    if (!untouched) return;
 
-  if (!open && (seedKey !== null || seededFrom !== null)) {
-    setSeedKey(null);
-    setSeededFrom(null);
-  }
+    setName(profileEditorShownName(snapshot.accountId, snapshot.name));
+    setLocation(snapshot.location);
+    setIndustry(snapshot.industry ?? '');
+    setKind(editorFaceKind(snapshot.kind));
+    setFaceBio(snapshot.bio);
+    setAboutBio(snapshot.about ?? '');
+    setLead(snapshot.lead ?? '');
+    setAboutAlign(snapshot.aboutAlign ?? 'left');
+    setAboutOpen(false);
+    setTags(snapshot.tags ?? []);
+    setPhotos(snapshot.photos ?? []);
+    setLinks(linksFromSnapshot);
+    setLinkNotes(sanitizeLinkNotes(snapshot.pageConfig?.linkNotes));
+    setWebsites(
+      readPortfolioWebsites(
+        snapshot.links,
+        snapshot.pageConfig?.linkNotes,
+        snapshot.pageConfig?.linkLines,
+        snapshot.pageConfig?.linkImages
+      )
+    );
+    setWebsiteErrors({});
+    setLinkFieldErrors({});
+    setAvatarFile(null);
+    setBannerFile(null);
+    setAvatarPan(MEDIA_FRAME_PAN_CENTER);
+    setBannerPan(MEDIA_FRAME_PAN_CENTER);
+    setAvatarRemoved(false);
+    setBannerRemoved(false);
+  }, [
+    isDaoAccount,
+    linksFromSnapshot,
+    loadKey,
+    open,
+    seedKey,
+    seededFrom,
+    snapshot,
+  ]);
 
   const handleFaceBioChange = useCallback(
     (next: string) => {
@@ -382,7 +451,7 @@ export function AppProfileEditorSheet({
 
   useEffect(() => {
     if (!open || !snapshot) return;
-    if (window.matchMedia(`(max-width: ${MOBILE_MAX_WIDTH_PX}px)`).matches) {
+    if (window.matchMedia(`(max-width: ${OS_MOBILE_MAX_WIDTH_PX}px)`).matches) {
       return;
     }
     const focusTimer = window.setTimeout(() => {
@@ -510,10 +579,16 @@ export function AppProfileEditorSheet({
     setAboutOpen,
   ]);
 
+  const revealDockAfterSheet = usePortfolioDockRevealAfterSheetClosed();
+
   const handleClosed = useCallback(() => {
     clearDiscardConfirm();
+    setSeedKey(null);
+    setSeededFrom(null);
+    resetEditor();
     onClose();
-  }, [clearDiscardConfirm, onClose]);
+    revealDockAfterSheet();
+  }, [clearDiscardConfirm, onClose, resetEditor, revealDockAfterSheet]);
 
   const nameReady = name.trim().length > 0;
   const hasInvalidLinks = useMemo(() => {
@@ -689,7 +764,10 @@ export function AppProfileEditorSheet({
       onSaved(result);
       setTxResult({
         type: 'success',
-        msg: txToastSuccess.profileSaved,
+        msg:
+          snapshot.hasProfile === false
+            ? txToastSuccess.profileCreated
+            : txToastSuccess.profileSaved,
         explorerHref: nearExplorerTxHref(result.txHash),
       });
       handleLeave();
@@ -735,6 +813,9 @@ export function AppProfileEditorSheet({
     });
   };
 
+  const skeletonLayout: 'person' | 'org' =
+    isDaoAccount || editorFaceKind(snapshot?.kind) === 'org' ? 'org' : 'person';
+
   const formReady = Boolean(snapshot && seedKey === loadKey);
   const aboutDetail = profileAboutHasMoreThanFace({
     aboutText: aboutBio,
@@ -750,7 +831,7 @@ export function AppProfileEditorSheet({
         photos.length > 0
           ? `${photos.length} photo${photos.length === 1 ? '' : 's'}`
           : null,
-        aboutBio.trim() ? 'More bio' : null,
+        aboutBio.trim() ? 'More for About' : null,
       ]
         .filter(Boolean)
         .join(' · ')
@@ -813,6 +894,8 @@ export function AppProfileEditorSheet({
             </OsIconAction>
           }
           className="profile-edit-slide"
+          moodId={viewerMoodId ?? undefined}
+          moodStyle={viewerMoodStyle}
         >
           <span id={titleId} className="sr-only">
             Edit profile
@@ -1070,14 +1153,14 @@ export function AppProfileEditorSheet({
                 }}
               />
             </form>
-          ) : loading || !loadError ? (
-            <ProfileEditorLoadingSkeleton />
-          ) : (
+          ) : open && (loading || !loadError) ? (
+            <ProfileEditorLoadingSkeleton layout={skeletonLayout} />
+          ) : loadError ? (
             <ProfileEditorLoadError
               message={loadError}
               onRetry={() => void loadProfile()}
             />
-          )}
+          ) : null}
           </OsPageBodyAppear>
         </OsAppScreen>
       </OsPageSheet>

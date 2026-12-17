@@ -14,6 +14,8 @@ Avatar, name, **full** NEAR account id as the handle, full bio. One face in the 
 
 Signals (standing · solidarity · endorsements · reputation) are browse metrics. Hide the row when every count is zero. The compact fallback (`N standing · N posts`) also omits zeros. Face keeps link **icons**. Dock is connect / account / summon. Dock arrows match Stand (`0.55rem`), not the larger face signal clamp.
 
+**Summon dock.** Scroll-down tucks the grip (`is-scroll-hidden`); scroll-up or near the top brings it back. Hug sheets without `keepDock` also tuck via CSS while open. After the **last** tucking sheet closes, restore the grip via `usePortfolioDockRevealAfterSheetClosed` on sheet `onClosed` (`schedulePortfolioDockRevealIfClear` — do not reveal on every DOM mutation; page drawer uses `keepDock` and its feed must still scroll-hide the dock).
+
 ## Gestures
 
 Quiet text, `·` separators, colored arrows, no border, no pills (not Portal’s bordered cluster; face tags are not pills either). Same height as the standing modal; hover is a soft wash. No disabled CTAs before connect. The Support **form** is the sheet only — not on the face, not in the drawer, and face Support does not open the drawer.
@@ -62,3 +64,5 @@ Mood-blended (Protocol mood = originals). Reply hover `--signal-standing`. `--si
 Protocol, not mood: Like `--protocol-red`; Boost / amplify `--protocol-amber`; Love, player progress, Save, copied, chip `is-ready` / `is-succeeded` `--protocol-green`. Portfolio desktop is a hairline — no `0 0 20px` halo.
 
 Preview while browsing. On chain success `commitMoodPreview(moodId)` — do not `discardMoodPreview()` or clear before props catch up (stale SSR snap-back). Then `seedViewerCommittedMood` + wallet `setMood` + `router.refresh()`. Prefer RSC `mood` / `config`; chain soft-fill only when SSR config was empty. No hard refresh. Preview bar: `app-button-toast-contract.mdc`.
+
+**Customize save models.** `PortfolioCustomize` hub (`GlassSheet`): **mood**, **ink**, **layout**, and **hero** → tap choice closes sheet, paints the live face, floating bar **Save / Cancel** (`commitMoodPreview` / `commitFacePreview` + `router.refresh()`). **Song** and **book** pins → nested hug + **Save** on the pin sheet (immediate chain write, toast, optimistic summary row until config props catch up) — no face preview bar.

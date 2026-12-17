@@ -272,6 +272,21 @@ test.describe('create drop', () => {
     await page.waitForURL(/\/drops(?:\?|$)/, { timeout: 15_000 });
   });
 
+  test('art drop sets optional place from More', async ({ page }) => {
+    await openCreateDrop(page, '/drops/create?template=art');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('button', { name: 'Place: None' }).click();
+    const place = page.getByRole('dialog', { name: 'Place' });
+    await place.getByRole('textbox', { name: 'Place' }).fill('Brooklyn Studio');
+    await place.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Place: Brooklyn Studio' })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Location:', exact: false })
+    ).toHaveCount(0);
+  });
+
   test('a ticket location asks before leaving', async ({ page }) => {
     await openCreateDrop(page, '/drops/create?template=ticket');
     await page.getByRole('button', { name: 'Location: Required' }).click();
@@ -724,7 +739,7 @@ test.describe('create drop', () => {
     await expect(perWallet.getByLabel('Max editions per wallet')).toBeVisible();
     await expect(
       perWallet.getByLabel('Max editions per wallet')
-    ).not.toBeFocused();
+    ).toBeFocused();
     await expect(perWallet.getByText('Opens', { exact: true })).toHaveCount(0);
     await perWallet.getByRole('button', { name: 'Done', exact: true }).click();
 

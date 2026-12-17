@@ -7,9 +7,11 @@ import {
   parsePostText,
   truncatePostPreview,
 } from '@/lib/post-display';
+import { OS_MOBILE_MAX_WIDTH_PX } from '@/lib/os-mobile-breakpoint';
 import { displayName } from '@/lib/profile-display';
 
-export const WRITE_DOCK_MOBILE_MAX_WIDTH_PX = 767;
+/** @deprecated Use `OS_MOBILE_MAX_WIDTH_PX` from `@/lib/os-mobile-breakpoint`. */
+export const WRITE_DOCK_MOBILE_MAX_WIDTH_PX = OS_MOBILE_MAX_WIDTH_PX;
 
 export const WRITE_DOCK_MEDIA_ACCEPT =
   'image/jpeg,image/png,image/webp,video/mp4,video/webm';
@@ -215,4 +217,20 @@ export function writeDockShouldClearReplyOnDismiss(input: {
 }): boolean {
   if (input.pending || input.hasError || input.focusInsideDock) return false;
   return input.text.trim().length === 0 && input.fileCount === 0;
+}
+
+/**
+ * Empty quick reply on the feed — scrolling the top screen drops the chip even
+ * when the field stays focused (desktop wheel). Draft / media rules match blur.
+ */
+export function writeDockShouldClearReplyOnFeedScroll(input: {
+  text: string;
+  fileCount: number;
+  pending?: boolean;
+  hasError?: boolean;
+}): boolean {
+  return writeDockShouldClearReplyOnDismiss({
+    ...input,
+    focusInsideDock: false,
+  });
 }

@@ -5,8 +5,6 @@ import Link from 'next/link';
 import { CheckIcon, CopyIcon, standingIdentityAccountCopy } from '@onsocial/ui';
 import type { ProfileKind } from '@onsocial/sdk';
 import { AccountAvatar } from '@/components/profile/account-avatar';
-import { AccountKeyPostureBadge } from '@/components/wallet/account-key-posture-badge';
-import { useAccountKeyPosture } from '@/components/wallet/use-account-key-posture';
 import { SheetChromeHeader } from '@/components/panels/sheet-chrome-header';
 import { portfolioPath } from '@/lib/overlay-routes';
 import { accountDrawerPrimaryLabel } from '@/lib/profile-display';
@@ -72,8 +70,6 @@ export function AccountDrawerChrome({
   kind?: ProfileKind | null;
 }) {
   const primaryLabel = accountDrawerPrimaryLabel(accountId, profileName);
-  const posture = useAccountKeyPosture(accountId);
-  const showPosture = posture === 'mixed' || posture === 'pq';
 
   return (
     <SheetChromeHeader
@@ -106,14 +102,7 @@ export function AccountDrawerChrome({
           />
           <span className="account-drawer-name">{primaryLabel}</span>
         </Link>
-        {showPosture ? (
-          <div className="account-drawer-handle-row">
-            <AccountDrawerHandle accountId={accountId} />
-            <AccountKeyPostureBadge posture={posture} />
-          </div>
-        ) : (
-          <AccountDrawerHandle accountId={accountId} />
-        )}
+        <AccountDrawerHandle accountId={accountId} />
       </div>
     </SheetChromeHeader>
   );

@@ -110,7 +110,8 @@ describe('endorsement focus sheet composition', () => {
     expect(source).toContain('endorsement-focus-supporters-facepile');
     expect(source).toContain("one: 'supporter'");
     expect(source).toContain('showCount');
-    expect(source).toContain('endorsement-focus-share');
+    expect(source).toContain('Share endorsement');
+    expect(source).toContain('OsIconAction');
     expect(source).toContain('endorsement-focus-meta-tools');
     expect(source).toContain('endorsement-focus-meta-slot');
     expect(source).toContain('standing-row-aside');
@@ -127,6 +128,7 @@ describe('endorsement focus sheet composition', () => {
     expect(css).toContain('.endorsement-focus-supporters-facepile.guild-facepile');
     expect(css).toContain('--guild-facepile-avatar-size: 1.25rem');
     expect(css).toContain('.endorsement-focus-meta-tools');
+    expect(css).toContain('--endorsement-meta-tool-glyph');
     expect(css).toContain('.endorsement-focus-meta-slot');
     expect(source).toMatch(
       /<OsSheetAction[\s\S]*?ready[\s\S]*?onClick=\{handleSupport\}/
@@ -134,9 +136,7 @@ describe('endorsement focus sheet composition', () => {
     expect(css).toContain(
       '.endorsement-focus-toolbar .endorsement-focus-support'
     );
-    expect(css).not.toContain(
-      '.endorsement-focus-toolbar > .endorsement-focus-share'
-    );
+    expect(css).not.toContain('.endorsement-focus-share-icon');
     expect(css).not.toContain('.endorsement-focus-meta-time');
     expect(css).not.toContain('.endorsement-focus-supporter-faces');
   });

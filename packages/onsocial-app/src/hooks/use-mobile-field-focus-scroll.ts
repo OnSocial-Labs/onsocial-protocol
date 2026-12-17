@@ -1,8 +1,7 @@
 'use client';
 
 import { useCallback, type FocusEventHandler } from 'react';
-
-const MOBILE_MAX_WIDTH_PX = 767;
+import { OS_MOBILE_MAX_WIDTH_PX } from '@/lib/os-mobile-breakpoint';
 const KEYBOARD_SCROLL_RETRY_MS = 280;
 /** Fallback when `--os-caret-drop-clearance` is unset (3.25rem @ 16px). */
 const CARET_DROP_CLEARANCE_PX = 52;
@@ -252,7 +251,7 @@ export function scrollMobileFieldIntoView(
     return;
   }
 
-  if (!window.matchMedia(`(max-width: ${MOBILE_MAX_WIDTH_PX}px)`).matches) {
+  if (!window.matchMedia(`(max-width: ${OS_MOBILE_MAX_WIDTH_PX}px)`).matches) {
     return;
   }
 

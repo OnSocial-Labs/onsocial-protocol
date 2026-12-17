@@ -14,10 +14,12 @@ import {
 import {
   appShellOsApps,
   gateOsApps,
+  osAppNavHref,
   ownerPortfolioOsApps,
   resolveActiveOsAppId,
   visitorPortfolioOsApps,
 } from '@/lib/os-apps';
+import { APP_GROUPS_PATH } from '@/lib/app-routes';
 
 describe('collectibles routes', () => {
   it('registers /collectibles as an app shell path', () => {
@@ -107,6 +109,12 @@ describe('collectibles os apps', () => {
     for (const apps of rails) {
       expect(apps.some((app) => app.id === 'protocol')).toBe(false);
     }
+  });
+
+  it('resolves launcher app hrefs for router navigation', () => {
+    const guilds = gateOsApps().find((app) => app.id === 'groups');
+    expect(osAppNavHref(guilds!, null)).toBe(APP_GROUPS_PATH);
+    expect(osAppNavHref({ id: 'page', label: 'Page', kind: 'open-page' }, null)).toBeNull();
   });
 
   it('keeps the signed-out gate to real apps', () => {

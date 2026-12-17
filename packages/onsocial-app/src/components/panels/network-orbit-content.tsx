@@ -6,6 +6,13 @@ import { IpfsImg, ipfsImgSrcSet, UserIcon } from '@onsocial/ui';
 import { useNetworkOrbit } from '@/components/panels/network-orbit-context';
 import { useOpenNetworkStandingList } from '@/components/panels/network-orbit-sheet-header';
 import { usePersonPeekPress } from '@/components/profile/person-peek-host';
+import {
+  peekPostAuthorBio,
+  peekPostAuthorIndustry,
+  peekPostAuthorKind,
+} from '@/hooks/use-post-author-profiles';
+import { isDaoStandingTarget } from '@/lib/dao-standing-account';
+import { personPeekTargetFromListAccount } from '@/lib/person-peek-target';
 import { displayName as resolveDisplayName } from '@/lib/profile-display';
 import {
   orbitCenterIdentity,
@@ -248,11 +255,17 @@ function OrbitNode({
     settleSeat(seat, event.currentTarget.matches(':hover, :focus-visible'));
   };
 
-  const peekTarget = {
-    accountId: node.account.accountId,
+  const peekAccountId = node.account.accountId;
+  const peekKind = peekPostAuthorKind(peekAccountId) ?? null;
+  const peekTarget = personPeekTargetFromListAccount({
+    accountId: peekAccountId,
     name: node.account.name,
     avatarUrl: node.account.avatarUrl,
-  };
+    bio: peekPostAuthorBio(peekAccountId) ?? null,
+    kind: peekKind,
+    industry: peekPostAuthorIndustry(peekAccountId) ?? null,
+    isDao: isDaoStandingTarget(peekAccountId, peekKind === 'dao'),
+  });
   const press = usePersonPeekPress(
     peekTarget,
     (event) => {

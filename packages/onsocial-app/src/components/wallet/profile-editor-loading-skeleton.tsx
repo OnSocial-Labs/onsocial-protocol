@@ -2,10 +2,15 @@
 
 const LINK_ROW_WIDTHS = ['is-wide', 'is-mid'] as const;
 
-export function ProfileEditorLoadingSkeleton() {
+export function ProfileEditorLoadingSkeleton({
+  layout = 'person',
+}: {
+  /** Person chips + location; org/DAO uses a single meta line instead. */
+  layout?: 'person' | 'org';
+}) {
   return (
     <div
-      className="account-editor-form profile-edit-form"
+      className="account-editor-form profile-edit-form profile-edit-form--loading"
       aria-busy="true"
       aria-label="Loading profile"
     >
@@ -29,6 +34,23 @@ export function ProfileEditorLoadingSkeleton() {
                     <span className="account-editor-shimmer account-editor-shimmer-name" />
                   </div>
                   <span className="account-editor-shimmer account-editor-shimmer-handle" />
+                  {layout === 'person' ? (
+                    <>
+                      <div className="account-editor-kind" aria-hidden>
+                        <span className="account-editor-shimmer account-editor-shimmer-kind-chip" />
+                        <span className="account-editor-shimmer account-editor-shimmer-kind-chip" />
+                      </div>
+                      <div className="account-editor-location-row" aria-hidden>
+                        <span className="account-editor-shimmer account-editor-shimmer-location" />
+                        <span className="account-editor-shimmer account-editor-shimmer-offers" />
+                      </div>
+                    </>
+                  ) : (
+                    <div className="account-editor-org-meta" aria-hidden>
+                      <span className="account-editor-shimmer account-editor-shimmer-org-part" />
+                      <span className="account-editor-shimmer account-editor-shimmer-org-part is-location" />
+                    </div>
+                  )}
                   <div className="account-editor-bio-shell">
                     <span className="account-editor-shimmer account-editor-shimmer-bio" />
                   </div>
@@ -58,6 +80,12 @@ export function ProfileEditorLoadingSkeleton() {
               <span className="account-editor-shimmer account-editor-shimmer-add-link" />
             </div>
           </section>
+          <div
+            className="os-surface-row-list account-editor-about-skeleton"
+            aria-hidden
+          >
+            <span className="account-editor-shimmer account-editor-shimmer-about-row" />
+          </div>
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ export const APP_REWARD_MIN_CLAIM_YOCTO = 1_000_000_000_000_000_000n;
 export const APP_SOCIAL_WALLET_ARIA_LABEL = 'Your SOCIAL';
 
 export const APP_SOCIAL_EMPTY_HINT =
-  'Show up — stands, saves, and posts build SOCIAL.';
+  'Name your page once, stand, and endorse — each step adds 0.1 SOCIAL.';
 
 /** Compact row label beside the collect progress bar. */
 export const APP_ACTIVITY_METRIC_LABEL = 'Activity';
@@ -20,7 +20,7 @@ export const APP_SOCIAL_HELP_TITLE = 'How SOCIAL works';
 export const APP_SOCIAL_CREDIT_LABEL = '0.1 SOCIAL';
 
 export const APP_SOCIAL_HELP_SUMMARY =
-  'Earn 0.1 SOCIAL when you stand, save, or show up · collect at 1 SOCIAL';
+  '0.1 SOCIAL for profile (once), stands, endorsements, and daily check-in · collect at 1 SOCIAL';
 
 export const APP_SOCIAL_HELP_DETAIL =
   'SOCIAL stacks from what you do on your page and across OnSocial. When you hit 1 SOCIAL, tap Collect and it’s yours.';

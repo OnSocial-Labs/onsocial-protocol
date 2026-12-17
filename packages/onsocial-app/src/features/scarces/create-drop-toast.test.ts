@@ -33,9 +33,11 @@ describe('create drop deal line', () => {
 });
 
 describe('create drop field drawers', () => {
-  it('focuses Series and Place when those drawers open', () => {
+  it('focuses type-in drawers (Series, Place, Per wallet, Check-ins)', () => {
     expect(panel).toContain('ref={markSheetInitialField}');
+    expect(panel).toContain('inputRef={markSheetInitialField}');
     expect(panel.match(/ref=\{markSheetInitialField\}/g)?.length).toBe(2);
+    expect(panel.match(/inputRef=\{markSheetInitialField\}/g)?.length).toBe(2);
     expect(panel).not.toContain('dropIdRef');
     expect(panel).not.toContain('seriesFieldRef');
     expect(panel).not.toContain('placeFieldRef');

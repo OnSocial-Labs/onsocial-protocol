@@ -283,6 +283,13 @@ export function useImmersiveChromeQuiet(): boolean {
   return useContext(DockChromeContext)?.immersiveChromeQuiet ?? false;
 }
 
+export function useRequestDockReveal(): () => void {
+  const requestDockReveal = useContext(DockChromeContext)?.requestDockReveal;
+  return useCallback(() => {
+    requestDockReveal?.();
+  }, [requestDockReveal]);
+}
+
 /** Top screen's scroller. Null until a screen registers its body. */
 export function useDockScrollRoot(): Element | null {
   return useContext(DockChromeContext)?.dockScrollRoot ?? null;

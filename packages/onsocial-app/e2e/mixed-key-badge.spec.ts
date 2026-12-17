@@ -7,16 +7,6 @@ const ACCOUNT = 'alice.testnet';
 const ED25519_KEY = 'ed25519:11111111111111111111111111111111';
 const PQ_KEY = 'ml-dsa-65-hash:7Xx2X4vHb9dG8pJ5tZqD3mN6kRfWcA1sLuYoP2eB4hT';
 
-/**
- * Stills are opt-in. Set OS_PQ_BADGE_STILL_DIR to a directory; the spec
- * itself contains no host path.
- */
-function stillPath(name: string): string | null {
-  const dir = process.env.OS_PQ_BADGE_STILL_DIR?.trim();
-  if (!dir) return null;
-  return `${dir}/${name}.png`;
-}
-
 async function stubKeyList(page: Page, publicKeys: string[]): Promise<void> {
   await page.route('**/api/near/rpc', async (route) => {
     const body = route.request().postDataJSON() as {
@@ -105,166 +95,38 @@ async function paintAccount(page: Page): Promise<void> {
   );
 }
 
-async function finishFiniteAnimations(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    for (const animation of document.getAnimations()) {
-      const iterations = animation.effect?.getComputedTiming().iterations;
-      if (iterations === Infinity) continue;
-      try {
-        animation.finish();
-      } catch {
-        // Infinite or already-finished effects cannot finish.
-      }
-    }
-  });
-}
-
-/**
- * The account sheet is fully open: enter animation done, identity and the
- * optional badge sit inside the viewport, and their boxes have stopped moving.
- * Loading and shimmer inside the sheet are gone.
- */
-async function waitForSettledAccountSheet(
-  page: Page,
-  badgeName?: string
-): Promise<void> {
-  const panel = page.locator('.glass-sheet-panel.account-drawer-panel.is-open');
-  await expect(panel).toBeVisible();
-  await finishFiniteAnimations(page);
-  await expect(panel).not.toHaveClass(/glass-sheet-panel--enter/);
-  await expect(panel.locator('.is-loading')).toHaveCount(0);
-  await expect(panel.locator('[class*="shimmer"]')).toHaveCount(0);
-  await expect(panel.locator('[aria-busy="true"]')).toHaveCount(0);
-
-  const identity = panel.locator('.account-drawer-identity');
-  await expect(identity).toBeVisible();
-  if (badgeName) {
-    await expect(
-      identity.getByRole('status', { name: badgeName })
-    ).toBeVisible();
-  }
-
-  await page.waitForFunction((expectedBadge) => {
-    const open = document.querySelector(
-      '.glass-sheet-panel.account-drawer-panel.is-open'
-    );
-    if (
-      !open ||
-      open.classList.contains('glass-sheet-panel--enter') ||
-      open.classList.contains('is-dragging')
-    ) {
-      return false;
-    }
-    if (
-      open.querySelector('.is-loading, [class*="shimmer"], [aria-busy="true"]')
-    ) {
-      return false;
-    }
-    const identityEl = open.querySelector('.account-drawer-identity');
-    if (!identityEl) return false;
-    const margin = 16;
-    const view = { w: window.innerWidth, h: window.innerHeight };
-    const inside = (box: DOMRect) =>
-      box.width > 8 &&
-      box.height > 8 &&
-      box.top >= margin &&
-      box.left >= 0 &&
-      box.bottom <= view.h - margin &&
-      box.right <= view.w;
-    const identityBox = identityEl.getBoundingClientRect();
-    const panelBox = open.getBoundingClientRect();
-    if (!inside(identityBox)) return false;
-    if (panelBox.height < view.h * 0.35) return false;
-    if (panelBox.top > view.h * 0.62) return false;
-    if (panelBox.bottom > view.h + 1) return false;
-    const badge = expectedBadge
-      ? identityEl.querySelector('.account-key-posture')
-      : null;
-    if (expectedBadge) {
-      if (!badge) return false;
-      const label = badge.getAttribute('aria-label');
-      if (label !== expectedBadge) return false;
-      if (!inside(badge.getBoundingClientRect())) return false;
-    }
-    const key = [
-      identityBox.top,
-      identityBox.left,
-      identityBox.width,
-      identityBox.height,
-      panelBox.top,
-      panelBox.height,
-    ]
-      .map((value) => Math.round(value))
-      .join(',');
-    const mark = window as Window & {
-      __accountSheetBox?: string;
-      __accountSheetSince?: number;
-    };
-    const now = performance.now();
-    if (mark.__accountSheetBox !== key) {
-      mark.__accountSheetBox = key;
-      mark.__accountSheetSince = now;
-      return false;
-    }
-    return now - (mark.__accountSheetSince ?? now) >= 150;
-  }, badgeName ?? null);
-}
-
-async function openSettledAccountSheet(
-  page: Page,
-  badgeName?: string
-): Promise<void> {
-  await page.getByRole('button', { name: /^You, @/ }).click();
-  await waitForSettledAccountSheet(page, badgeName);
-}
-
-test.describe('mixed account key badge', () => {
-  test('shows a settled pill for a mixed account and nothing for ed25519-only', async ({
+test.describe('account drawer identity', () => {
+  test('does not show a post-quantum status pill on the handle row', async ({
     page,
   }) => {
     await stubSettledWalletReads(page);
-    await stubKeyList(page, [ED25519_KEY]);
     await paintAccount(page);
     await gotoApp(page, '/');
     await dismissNextDevOverlay(page);
-    await openSettledAccountSheet(page);
-    await expect(
-      page.locator('.account-drawer-identity').getByRole('status')
-    ).toHaveCount(0);
 
-    await page.unroute('**/api/near/rpc');
-    await stubKeyList(page, [ED25519_KEY, PQ_KEY]);
-    const shots: Array<{
-      width: number;
-      theme: 'light' | 'dark';
-      name: string;
-    }> = [
-      { width: 390, theme: 'light', name: 'mixed-key-badge-390-light' },
-      { width: 390, theme: 'dark', name: 'mixed-key-badge-390-dark' },
-      { width: 1280, theme: 'light', name: 'mixed-key-badge-1280-light' },
-      { width: 1280, theme: 'dark', name: 'mixed-key-badge-1280-dark' },
-    ];
-
-    for (const shot of shots) {
-      await page.setViewportSize({
-        width: shot.width,
-        height: shot.width === 390 ? 844 : 800,
-      });
-      await page.evaluate(
-        ([themeKey, theme]) => {
-          window.localStorage.setItem(themeKey, theme);
-        },
-        [THEME_STORAGE_KEY, shot.theme] as const
-      );
+    for (const keys of [[ED25519_KEY], [ED25519_KEY, PQ_KEY]] as const) {
+      await page.unroute('**/api/near/rpc');
+      await stubKeyList(page, [...keys]);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForFunction(
         () => document.body.dataset.appHydrated === 'true'
       );
       await dismissNextDevOverlay(page);
-      await openSettledAccountSheet(page, 'PQ ready');
-      await finishFiniteAnimations(page);
-      const path = stillPath(shot.name);
-      if (path) await page.screenshot({ path });
+      await page.getByRole('button', { name: /^You, @/ }).click();
+      const identity = page
+        .locator(
+          '.glass-sheet-panel.account-drawer-panel.is-open:not(.account-menu-sheet)'
+        )
+        .locator('.account-drawer-identity');
+      await expect(identity).toBeVisible();
+      await expect(identity.getByRole('status')).toHaveCount(0);
+      await expect(identity.locator('.account-key-posture')).toHaveCount(0);
+      await page
+        .locator(
+          '.glass-sheet-panel.account-drawer-panel.is-open:not(.account-menu-sheet)'
+        )
+        .getByRole('button', { name: 'Close' })
+        .click();
     }
   });
 });

@@ -2170,7 +2170,10 @@ function reviewNotice() {
   const text = collectText(renderer!.root);
   return {
     ...accountSnapshot(),
-    review: text.includes('Review this account, then confirm.'),
+    review:
+      text.includes('Review this account, then confirm.') ||
+      text.includes('Tap Allow access again to continue.') ||
+      text.includes('Tap Renew access again to continue.'),
     info: renderer!.root
       .findAll((node) => node.props?.role === 'status')
       .some(

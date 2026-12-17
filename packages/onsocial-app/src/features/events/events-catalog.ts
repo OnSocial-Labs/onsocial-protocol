@@ -127,6 +127,21 @@ export function eventRowPlace(item: DropDiscoveryItem): string | null {
   return ticketEventPlaceLabel(item.view?.place);
 }
 
+/**
+ * Events catalog loads `mediumKind: ticket` today. If that widens, only list
+ * tickets or drops that pair a show window with a place — not place-only art.
+ */
+export function dropQualifiesForEventsCatalog(
+  item: DropDiscoveryItem
+): boolean {
+  const kind = item.view?.kind?.trim().toLowerCase();
+  if (kind === 'ticket' || item.mediumKind === 'ticket') return true;
+  const hasShow =
+    item.view?.eventStartsAtMs != null || item.view?.eventEndsAtMs != null;
+  const hasPlace = Boolean(item.view?.place?.trim());
+  return hasShow && hasPlace;
+}
+
 export function eventRowPrice(item: DropDiscoveryItem): string {
   const sticker = dollarStickerLabel(item.usdE6 ?? item.view?.usdE6);
   if (sticker) return sticker;

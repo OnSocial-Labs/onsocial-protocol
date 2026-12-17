@@ -29,7 +29,11 @@ import {
   type PassStaffVoice,
 } from '@/features/scarces/ticket-pass-payload';
 import { fetchIsCollectionRedeemer } from '@/features/scarces/ticket-redeemers';
-import { ticketStaffConnectHint } from '@/features/scarces/ticket-door-voice';
+import {
+  dropDoorFaceLabel,
+  ticketStaffConnectHint,
+} from '@/features/scarces/ticket-door-voice';
+import { LIVE_DROP_SUPPLY_MS } from '@/features/scarces/use-live-drop-supply';
 import { useTicketDoorAdmit } from '@/features/scarces/use-ticket-door-admit';
 import { eventGuestTallyLine } from '@/features/events/event-guests';
 import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
@@ -201,16 +205,34 @@ export function TicketDoorPagePanel({
   useEffect(() => {
     if (!doorActive) return;
     let cancelled = false;
+    let timer = 0;
     const load = () => {
       void fetchCollectionRedeemAttendance(collectionId).then((next) => {
         if (!cancelled && next) setAttendance(next);
       });
     };
+    const arm = () => {
+      window.clearInterval(timer);
+      timer = 0;
+      if (document.hidden) return;
+      timer = window.setInterval(load, LIVE_DROP_SUPPLY_MS);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        window.clearInterval(timer);
+        timer = 0;
+        return;
+      }
+      load();
+      arm();
+    };
     load();
-    const timer = window.setInterval(load, 12_000);
+    arm();
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [attendanceRefresh, collectionId, doorActive]);
 
@@ -400,10 +422,10 @@ export function TicketDoorPagePanel({
             className="ticket-door-scans-action"
             onClick={() => setScansOpen(true)}
             aria-label={
-              redeemVoice ? 'Open redeem scans' : 'Open door scans'
+              redeemVoice ? 'Open redeem log' : 'Open door log'
             }
           >
-            Scans
+            {dropDoorFaceLabel('scans', voiceProp)}
           </OsRowAction>
         ) : null
       }
@@ -417,6 +439,7 @@ export function TicketDoorPagePanel({
           voice={voiceProp}
           attendanceLine={scansAttendanceLine}
           revision={attendanceRefresh}
+          liveRefresh={doorActive}
         />
       ) : null}
     </OsAppScreen>

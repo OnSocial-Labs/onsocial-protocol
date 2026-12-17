@@ -90,6 +90,8 @@ describe('quotes session cache', () => {
     });
     expect(seed?.root.postId).toBe('1');
     expect(seed?.quotes).toEqual([]);
+    expect(seed?.quotesSettled).toBe(false);
+    expect(seed?.repostersSettled).toBe(false);
     expect(seed?.engagement['alice.near:1']?.quoteCount).toBe(2);
   });
 

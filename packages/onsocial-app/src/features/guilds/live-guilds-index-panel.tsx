@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Divider, OsIconAction, SearchIcon } from '@onsocial/ui';
 import {
   LauncherHomeMineStatus,
@@ -35,7 +35,10 @@ import {
   writeLauncherHomeScroll,
 } from '@/lib/launcher-home-scroll';
 import { writeGuildShellCache } from '@/lib/guild-shell-cache';
-import { writeLauncherMineSession } from '@/lib/launcher-mine-session';
+import {
+  launcherHomeShowLatestSection,
+  writeLauncherMineSession,
+} from '@/lib/launcher-mine-session';
 import {
   createListScrollMemory,
   scrollTopToPersist,
@@ -54,8 +57,10 @@ export function LiveGuildsIndexPanel({
   /** SSR wallet cookie hint — avoids logged-out empty on hard refresh. */
   initialAccountId?: string | null;
 } = {}) {
-  const { accountId: walletAccountId } = useAppWallet();
+  const { accountId: walletAccountId, isLoading: walletLoading } =
+    useAppWallet();
   const accountId = walletAccountId ?? initialAccountId ?? null;
+  const walletSettling = walletLoading && !walletAccountId;
   const [myGuilds, setMyGuilds] = useState<GuildSummaryCardModel[] | null>(() =>
     readMergedLauncherGuildMine(accountId)
   );
@@ -92,28 +97,25 @@ export function LiveGuildsIndexPanel({
 
   const discoverGuildsHref = appDiscoverTabHref('guilds');
 
+  useLayoutEffect(() => {
+    if (!accountId) {
+      setMyGuilds(null);
+      setLoadError(null);
+      return;
+    }
+    setMyGuilds(readMergedLauncherGuildMine(accountId));
+    setLoadError(null);
+  }, [accountId]);
+
   useEffect(() => {
     let cancelled = false;
     let softRetry: number | undefined;
 
     if (!accountId) {
-      queueMicrotask(() => {
-        if (!cancelled) {
-          setMyGuilds(null);
-          setLoadError(null);
-        }
-      });
       return () => {
         cancelled = true;
       };
     }
-
-    const restored = readMergedLauncherGuildMine(accountId);
-    queueMicrotask(() => {
-      if (cancelled) return;
-      setMyGuilds(restored);
-      setLoadError(null);
-    });
 
     const loadMyGuilds = () => {
       void (async () => {
@@ -168,10 +170,12 @@ export function LiveGuildsIndexPanel({
 
   const myGuildsReady = myGuilds !== null;
   const hasMineItems = (myGuilds?.length ?? 0) > 0;
-  /** Reserve Latest while mine is unknown or non-empty — avoid late mount jump. */
-  const showLatest = Boolean(
-    accountId && (!myGuildsReady || hasMineItems)
-  );
+  const showLatest = launcherHomeShowLatestSection({
+    accountId,
+    mineReady: myGuildsReady,
+    hasMineItems,
+    paintedMine: readMergedLauncherGuildMine(accountId),
+  });
 
   useListScrollRestore(
     scrollRootRef,
@@ -208,6 +212,7 @@ export function LiveGuildsIndexPanel({
         <LauncherHomeSection aria-label="My guilds">
           <LauncherHomeMineStatus
             connected={Boolean(accountId)}
+            walletSettling={walletSettling}
             loading={!myGuildsReady}
             error={loadError}
             onRetry={() => setRetryKey((value) => value + 1)}

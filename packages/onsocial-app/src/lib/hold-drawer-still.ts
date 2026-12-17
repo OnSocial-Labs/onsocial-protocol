@@ -3,8 +3,14 @@
 import type { PointerEvent } from 'react';
 
 /**
- * The sheet focuses an `autofocus` field on open, without scrolling.
- * React `autoFocus` calls `focus()` and can pan the page.
+ * Hug-sheet open focus — GlassSheet prefers `[autofocus]` then the first focusable.
+ *
+ * Use on the **single primary text/number input** when the drawer exists to type
+ * one value (Series, Place, Per wallet, Check-ins). Do **not** use on Yes/No
+ * choice sheets, schedule pickers, or multi-control sheets (Renewals, Royalty).
+ *
+ * React `autoFocus` calls `focus()` and can pan the page; this sets HTML autofocus
+ * so the trap can `focus({ preventScroll: true })`.
  */
 export function markSheetInitialField(node: HTMLElement | null): void {
   node?.setAttribute('autofocus', '');

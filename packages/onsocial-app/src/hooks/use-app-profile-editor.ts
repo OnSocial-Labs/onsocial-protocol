@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   editorFaceKind,
   formatProfileMediaRef,
@@ -13,6 +12,8 @@ import {
   type PageConfig,
   type ProfileAboutAlign,
   type ProfileKind,
+  canAttemptPlatformRewardCredit,
+  fetchPlatformRewardActionProgress,
 } from '@onsocial/sdk';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { creditAppPlatformReward } from '@/lib/app-platform-rewards';
@@ -113,6 +114,8 @@ export interface ProfileEditorSaveResult {
   avatarUrl: string | null;
   bannerUrl: string | null;
   bannerMedia: ResolvedPageHero | null;
+  tags: string[];
+  photoCount: number;
   txHash?: string | null;
   /** True when save found nothing to write. The sheet closes without a saved toast. */
   unchanged?: boolean;
@@ -138,7 +141,6 @@ export function useAppProfileEditor(
   accountId: string | null,
   enabled: boolean
 ) {
-  const router = useRouter();
   const { getClient } = useAppOnSocialClient();
   const [snapshot, setSnapshot] = useState<ProfileEditorSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
@@ -213,14 +215,22 @@ export function useAppProfileEditor(
 
   useEffect(() => {
     if (!enabled) {
+      // Cancel in-flight reads only — keep the last paint until resetEditor()
+      // runs on sheet onClosed so the exit animation does not flash skeleton.
       loadRequest.current += 1;
-      setSnapshot(null);
-      setLoadError(null);
       setLoading(false);
       return;
     }
     void loadProfile();
   }, [enabled, loadProfile]);
+
+  const resetEditor = useCallback(() => {
+    loadRequest.current += 1;
+    setSnapshot(null);
+    setLoadError(null);
+    setLoading(false);
+    setSaving(false);
+  }, []);
 
   const saveProfile = useCallback(
     async (input: ProfileEditorSaveInput): Promise<ProfileEditorSaveResult> => {
@@ -246,6 +256,10 @@ export function useAppProfileEditor(
       if (!snapshotNow || snapshotNow.accountId !== accountId) {
         throw new Error('Could not load profile.');
       }
+      const savedPhotoCount = input.photos.filter((photo) =>
+        photo.url.trim()
+      ).length;
+      const savedTags = input.tags.map((tag) => tag.trim()).filter(Boolean);
 
       const savedWebsites = input.websites
         ? readPortfolioWebsites(
@@ -319,6 +333,8 @@ export function useAppProfileEditor(
           avatarUrl: snapshotNow.avatarUrl,
           bannerUrl: snapshotNow.bannerUrl,
           bannerMedia: snapshotNow.bannerMedia,
+          tags: savedTags,
+          photoCount: savedPhotoCount,
           txHash: null,
           unchanged: true,
         };
@@ -432,12 +448,19 @@ export function useAppProfileEditor(
           });
           txHash = response.txHash ?? null;
           if (session) {
-            creditAppPlatformReward({
-              accountId: signingAccountId,
-              action: 'profile_created',
-              proof: { txHash: txHash ?? '' },
-              session,
-            });
+            const progress = await fetchPlatformRewardActionProgress(
+              signingAccountId
+            );
+            if (
+              canAttemptPlatformRewardCredit('profile_created', progress)
+            ) {
+              creditAppPlatformReward({
+                accountId: signingAccountId,
+                action: 'profile_created',
+                proof: { txHash: txHash ?? '' },
+                session,
+              });
+            }
           }
         }
 
@@ -466,9 +489,16 @@ export function useAppProfileEditor(
           }
         }
 
-        const refreshed = contentDirty
-          ? await client.profiles.get(accountId)
-          : null;
+        // The write already landed. A failed indexer read must not fail the
+        // save — the face paints from this result before the profile is indexed.
+        let refreshed: MaterialisedProfile | null = null;
+        if (contentDirty) {
+          try {
+            refreshed = await client.profiles.get(accountId);
+          } catch {
+            refreshed = null;
+          }
+        }
         const avatarUrl = refreshed
           ? client.profiles.avatarUrl(refreshed)
           : snapshotNow.avatarUrl;
@@ -479,9 +509,7 @@ export function useAppProfileEditor(
           ? client.profiles.bannerMedia(refreshed)
           : snapshotNow.bannerMedia;
 
-        router.refresh();
-
-        return {
+        const saved: ProfileEditorSaveResult = {
           name,
           location,
           industry,
@@ -493,8 +521,31 @@ export function useAppProfileEditor(
           avatarUrl,
           bannerUrl,
           bannerMedia,
+          tags: savedTags,
+          photoCount: savedPhotoCount,
           txHash,
         };
+
+        setSnapshot((current) => {
+          if (!current || current.accountId !== accountId) return current;
+          return {
+            ...current,
+            hasProfile: true,
+            name: saved.name,
+            location: saved.location,
+            industry: saved.industry,
+            kind: saved.kind,
+            bio: saved.bio,
+            about: saved.about,
+            lead: saved.lead,
+            aboutAlign: saved.aboutAlign,
+            avatarUrl: saved.avatarUrl,
+            bannerUrl: saved.bannerUrl,
+            bannerMedia: saved.bannerMedia,
+          };
+        });
+
+        return saved;
       } catch (err) {
         if (isWalletUserCancellation(err)) {
           throw err;
@@ -505,7 +556,7 @@ export function useAppProfileEditor(
         setSaving(false);
       }
     },
-    [accountId, getClient, router, snapshot]
+    [accountId, getClient, snapshot]
   );
 
   return {
@@ -515,6 +566,7 @@ export function useAppProfileEditor(
     loadError,
     loadProfile,
     saveProfile,
+    resetEditor,
     linksFromSnapshot: profileLinksInputFromRecord(snapshot?.links),
   };
 }

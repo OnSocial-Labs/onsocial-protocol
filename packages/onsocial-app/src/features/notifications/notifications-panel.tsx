@@ -38,6 +38,7 @@ import {
   getCachedAppGatewayAuth,
 } from '@/lib/app-gateway-auth';
 import { getAppLenis } from '@/lib/app-lenis-registry';
+import { useSlidingTabThumb } from '@/hooks/use-sliding-tab-thumb';
 import {
   APP_HOME_PATH,
   messagesPath,
@@ -94,14 +95,11 @@ export function NotificationsPanel() {
   const authPending = isLoading || isBootstrappingSession;
   const { getClient } = useAppOnSocialClient();
   const activityUnread = useNotificationsUnreadCount();
-  const restoredSessionRef = useRef(peekActivityInboxSession());
-  const restoredSession = restoredSessionRef.current;
-  const [items, setItems] = useState<Notification[] | null>(
-    () => restoredSession?.items ?? null
+  const restoredSessionRef = useRef(
+    peekActivityInboxSession()
   );
-  const [nextCursor, setNextCursor] = useState<string | null>(
-    () => restoredSession?.nextCursor ?? null
-  );
+  const [items, setItems] = useState<Notification[] | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingInitial, setLoadingInitial] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,9 +131,7 @@ export function NotificationsPanel() {
   const itemsRef = useRef(items);
   const nextCursorRef = useRef(nextCursor);
   const scrollRootRef = useRef<HTMLElement | null>(null);
-  const scrollMemoryRef = useRef(
-    createListScrollMemory(restoredSession?.scrollTop ?? 0)
-  );
+  const scrollMemoryRef = useRef(createListScrollMemory(0));
 
   useLayoutEffect(() => {
     itemsRef.current = items;
@@ -335,18 +331,16 @@ export function NotificationsPanel() {
     if (accountChanged) {
       previousUnreadRef.current = null;
       tabCacheRef.current = {};
-      const restored = restoredSessionRef.current;
-      if (restored && !accountIdsEqual(restored.accountId, accountId)) {
-        restoredSessionRef.current = null;
+      const matched = readActivityInboxSession(accountId);
+      restoredSessionRef.current = matched;
+      if (!matched) {
         setItems(null);
         setNextCursor(null);
         resetListScrollMemory(scrollMemoryRef.current, 0);
-      } else if (restored && tabRef.current === 'all') {
-        const matched = readActivityInboxSession(accountId);
-        if (matched) {
-          setItems(matched.items);
-          setNextCursor(matched.nextCursor);
-        }
+      } else if (tabRef.current === 'all') {
+        setItems(matched.items);
+        setNextCursor(matched.nextCursor);
+        resetListScrollMemory(scrollMemoryRef.current, matched.scrollTop);
       }
     }
     void loadInitial(tab);
@@ -588,41 +582,13 @@ export function NotificationsPanel() {
   ) : null;
 
   const showActivityTabs = showActivityChrome;
-  const activityTabsTrackRef = useRef<HTMLDivElement | null>(null);
-  const activityTabsThumbRef = useRef<HTMLSpanElement | null>(null);
-
-  // Quotes-track recipe: a thumb span measured under the active tab; the
-  // CSS transition does the slide (no swipe pager on this screen).
-  const placeActivityTabsThumb = useCallback(() => {
-    const track = activityTabsTrackRef.current;
-    const thumb = activityTabsThumbRef.current;
-    if (!track || !thumb) return;
-    const active = track.querySelector<HTMLElement>(
-      '[role="tab"][aria-selected="true"]'
-    );
-    if (!active) return;
-    thumb.style.width = `${active.offsetWidth}px`;
-    thumb.style.height = `${active.offsetHeight}px`;
-    thumb.style.transform = `translate3d(${active.offsetLeft}px, ${active.offsetTop}px, 0)`;
-  }, []);
-
-  useLayoutEffect(() => {
-    placeActivityTabsThumb();
-  });
-
-  useLayoutEffect(() => {
-    if (!showActivityTabs) return undefined;
-    const track = activityTabsTrackRef.current;
-    if (!track || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(() => placeActivityTabsThumb());
-    observer.observe(track);
-    return () => observer.disconnect();
-  }, [showActivityTabs, placeActivityTabsThumb]);
+  const { trackRef: activityTabsTrackRef, thumbRef: activityTabsThumbRef } =
+    useSlidingTabThumb({ enabled: showActivityTabs });
 
   const activityTabs = showActivityTabs ? (
     <div
       ref={activityTabsTrackRef}
-      className="app-storage-mode-toggle post-quotes-track notifications-activity-tabs"
+      className="app-storage-mode-toggle os-sliding-tab-track os-sliding-tab-track--chrome post-quotes-track notifications-activity-tabs"
       role="tablist"
       aria-label="Activity filter"
       onKeyDown={(event) => {
@@ -633,7 +599,7 @@ export function NotificationsPanel() {
     >
       <span
         ref={activityTabsThumbRef}
-        className="post-quotes-track-thumb notifications-activity-tabs-thumb"
+        className="os-sliding-tab-thumb os-sliding-tab-thumb--animated"
         aria-hidden
       />
       <button

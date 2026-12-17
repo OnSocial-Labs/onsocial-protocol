@@ -1,3 +1,5 @@
+import { APP_ACCESS_COPY } from '@/lib/app-access-copy';
+
 export const TX_TOAST_EYEBROW = {
   wallet: 'Wallet',
   confirming: 'Confirming',
@@ -6,7 +8,9 @@ export const TX_TOAST_EYEBROW = {
 /** Wallet connect / session key — one pending line for gift, wallet, and grant. */
 export const txToastSession = {
   settingUpSession: 'Setting up your session…',
-  ready: "You're set to post.",
+  /** Wallet sheet for AddKey — explains the second connect prompt. */
+  walletAddKeyBody: APP_ACCESS_COPY.walletAddKeyToast,
+  ready: APP_ACCESS_COPY.sessionReady,
   /** User dismissed the wallet mid-setup — info toast, not a failure. */
   canceled: 'Session not finished.',
   failed: 'Session setup did not finish.',
@@ -33,7 +37,7 @@ export function sessionPendingFeedback(
       type: 'pending',
       pendingPhase: 'wallet',
       eyebrow: TX_TOAST_EYEBROW.wallet,
-      msg: txToastSession.settingUpSession,
+      msg: txToastSession.walletAddKeyBody,
     };
   }
   return {
@@ -143,8 +147,6 @@ export const txToastConfirming = {
   blockingAccount: 'Confirming block…',
   unblockingAccount: 'Confirming unblock…',
   grantingCommunityApp: 'Confirming access…',
-  allowingAppAccess: 'Confirming access…',
-  renewingAppAccess: 'Confirming renewal…',
   removingAppAccess: 'Confirming removal…',
 } as const;
 
@@ -222,6 +224,7 @@ export const txToastSuccess = {
       ? `+${amountLabel} SOCIAL · ${reason.trim()}`
       : `+${amountLabel} SOCIAL`,
   profileSaved: 'Profile saved.',
+  profileCreated: 'Profile created.',
   moodSaved: 'Mood saved.',
   inkSaved: 'Ink saved.',
   pageLookSaved: 'Page look saved.',
@@ -498,6 +501,7 @@ export const txToastError = {
   communityAppGrantFailed: 'Could not grant app access.',
   removeAppAccessFailed: 'Could not remove app access.',
   allowAppAccessFailed: 'Could not allow app access.',
+  appAccessStatusCheckFailed: 'Could not check app access. Try again.',
 } as const;
 
 /** Governance / partners — formal one-liners for DAO act_proposal flows. */

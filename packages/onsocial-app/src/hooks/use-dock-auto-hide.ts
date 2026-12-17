@@ -15,7 +15,7 @@ export const DOCK_MIN_SCROLL_ROOM_PX = DOCK_TOP_REVEAL_PX + DOCK_HIDE_DELTA_PX;
 
 type ScrollRootInput = Element | RefObject<Element | null> | null;
 
-function scrollTopOf(target: EventTarget | null): number | null {
+export function scrollTopOf(target: EventTarget | null): number | null {
   if (target instanceof Element) return target.scrollTop;
   if (target instanceof Document) {
     return target.scrollingElement?.scrollTop ?? null;
@@ -23,7 +23,7 @@ function scrollTopOf(target: EventTarget | null): number | null {
   return null;
 }
 
-function scrollElementOf(target: EventTarget | null): Element | null {
+export function scrollElementOf(target: EventTarget | null): Element | null {
   if (target instanceof Element) return target;
   if (target instanceof Document) {
     return target.scrollingElement ?? null;

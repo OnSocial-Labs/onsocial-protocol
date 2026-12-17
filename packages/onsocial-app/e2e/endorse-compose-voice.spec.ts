@@ -224,7 +224,7 @@ test.describe('endorse compose voice', () => {
     await expect(share).toBeVisible();
     await expect(share).toBeInViewport();
     await expect(share).toHaveText('');
-    await expect(share).toHaveClass(/endorsement-focus-share/);
+    await expect(share).toHaveClass(/glass-sheet-icon-action/);
     const meta = vouch.locator('.endorsement-focus-meta');
     await expect(meta).toBeVisible();
     await expect(meta.locator('.endorsement-focus-meta-slot')).toBeVisible();

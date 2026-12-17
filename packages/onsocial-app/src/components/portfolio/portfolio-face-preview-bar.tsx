@@ -96,6 +96,7 @@ export function PortfolioFacePreviewBar({
     isPreviewingLayout,
     isPreviewingHeroSource,
     discardPreview,
+    commitFacePreview,
   } = usePortfolioFacePreview();
   const { applyFacePatch, isApplying, isOwner, error } = useApplyPageFace(
     pageAccountId,
@@ -179,6 +180,14 @@ export function PortfolioFacePreviewBar({
       type: 'success',
       msg: txToastSuccess.pageLookSaved,
       explorerHref: nearExplorerTxHref(txHash),
+    });
+    commitFacePreview({
+      avatarMode: snapshot.isPreviewingLayout
+        ? snapshot.previewAvatarMode
+        : snapshot.committedAvatarMode,
+      heroSource: snapshot.isPreviewingHeroSource
+        ? snapshot.previewHeroSource
+        : snapshot.committedHeroSource,
     });
     setFarewellSnapshot(snapshot);
     dismissTimerRef.current = setTimeout(() => {

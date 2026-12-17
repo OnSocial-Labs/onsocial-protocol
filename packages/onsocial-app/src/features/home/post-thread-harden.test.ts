@@ -280,6 +280,27 @@ describe('post thread harden contracts', () => {
     expect(layer).toContain('PostQuotesPageSkeleton');
   });
 
+  it('notifications activity tabs share the sliding thumb hook', () => {
+    const notifications = readFileSync(
+      join(here, '../notifications/notifications-panel.tsx'),
+      'utf8'
+    );
+    expect(notifications).toContain('useSlidingTabThumb');
+    expect(notifications).toContain('os-sliding-tab-track--chrome');
+  });
+
+  it('reach permalink paints root context and syncs tab query', () => {
+    const quotes = readFileSync(join(here, 'post-quotes-panel.tsx'), 'utf8');
+    expect(quotes).toContain('post-quotes-root-context');
+    expect(quotes).toContain('!embedded');
+    expect(quotes).toContain('syncReachTabToUrl');
+    expect(quotes).toContain('withPostQuotesTab');
+    expect(quotes).toContain('emptyCopy.noQuotesYet');
+    expect(quotes).toContain('FeedStandingEmpty');
+    expect(quotes).toContain('reachListShowsEmpty');
+    expect(quotes).toContain('quoteTotal');
+  });
+
   it('a background miss settles the reply seat and a new reply replaces catch-up timers', () => {
     const personal = readFileSync(
       join(here, 'live-personal-post-panel.tsx'),

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef } from 'react';
 import { OsNoticeCard, OsSheetAction, OsSheetActions } from '@onsocial/ui';
+import { profileEditorLoadErrorBody } from '@/lib/profile-editor-load-error-copy';
 
 interface ProfileEditorLoadErrorProps {
   message: string;
@@ -39,7 +40,7 @@ export function ProfileEditorLoadError({
           className="account-editor-load-error-card"
           title="Couldn’t load profile"
           titleId={titleId}
-          body={message}
+          body={profileEditorLoadErrorBody(message)}
           footer={
             <OsSheetActions layout="stack" tone="frosted-primary" borderless>
               <OsSheetAction

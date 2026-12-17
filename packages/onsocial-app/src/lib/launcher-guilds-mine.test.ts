@@ -67,7 +67,7 @@ describe('launcher guilds mine', () => {
     expect(latestSrc).toContain('seedReplies={open.seedReplies}');
     expect(latestSrc).not.toContain('GUILD_FEED_LIMIT');
     expect(indexSrc).toContain('GUILD_LAUNCHER_MINE_LIMIT');
-    expect(indexSrc).toContain('showLatest');
+    expect(indexSrc).toContain('launcherHomeShowLatestSection');
     expect(indexSrc).toContain('useListScrollRestore');
     expect(indexSrc).toContain('initialAccountId');
     expect(indexSrc).toContain('writeGuildShellCache');

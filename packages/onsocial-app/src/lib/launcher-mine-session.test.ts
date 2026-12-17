@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   LAUNCHER_MINE_SESSION_TTL_MS,
   clearLauncherMineSession,
+  launcherHomeShowLatestSection,
   peekLauncherMineSession,
   readLauncherMineSession,
   writeLauncherMineSession,
@@ -65,6 +66,65 @@ describe('launcher mine session snapshot', () => {
     expect(peekLauncherMineSession('hubs')).toBeNull();
   });
 
+  it('gates Latest by painted mine (empty, cold, warm)', () => {
+    expect(
+      launcherHomeShowLatestSection({
+        accountId: 'alice.near',
+        mineReady: false,
+        hasMineItems: false,
+        paintedMine: [],
+      })
+    ).toBe(false);
+    expect(
+      launcherHomeShowLatestSection({
+        accountId: 'alice.near',
+        mineReady: false,
+        hasMineItems: false,
+        paintedMine: null,
+      })
+    ).toBe(false);
+    expect(
+      launcherHomeShowLatestSection({
+        accountId: 'alice.near',
+        mineReady: true,
+        hasMineItems: false,
+        paintedMine: null,
+      })
+    ).toBe(false);
+    expect(
+      launcherHomeShowLatestSection({
+        accountId: 'alice.near',
+        mineReady: true,
+        hasMineItems: true,
+        paintedMine: null,
+      })
+    ).toBe(true);
+    expect(
+      launcherHomeShowLatestSection({
+        accountId: 'alice.near',
+        mineReady: false,
+        hasMineItems: false,
+        paintedMine: [{ groupId: 'os' }],
+      })
+    ).toBe(true);
+    expect(
+      launcherHomeShowLatestSection({
+        accountId: 'alice.near',
+        mineReady: true,
+        hasMineItems: true,
+        paintedMine: [{ groupId: 'os' }],
+      })
+    ).toBe(true);
+    expect(
+      launcherHomeShowLatestSection({
+        accountId: null,
+        mineReady: false,
+        hasMineItems: false,
+        paintedMine: [],
+      })
+    ).toBe(false);
+  });
+
   it('expires after the session TTL', () => {
     writeLauncherMineSession({
       kind: 'guilds',
@@ -110,7 +170,11 @@ describe('launcher mine session wiring', () => {
     expect(daosSrc).toContain('writeLauncherMineSession');
     expect(daosSrc).toContain('useListScrollRestore');
     expect(daosSrc).toContain('initialAccountId');
-    expect(daosSrc).toContain('showLatest');
+    expect(guildsSrc).toContain('launcherHomeShowLatestSection');
+    expect(guildsSrc).toContain('walletSettling');
+    expect(guildsSrc).toContain('useLayoutEffect');
+    expect(hubsSrc).toContain('launcherHomeShowLatestSection');
+    expect(daosSrc).toContain('launcherHomeShowLatestSection');
     expect(daosSrc).toContain('Couldn’t refresh your DAOs.');
     expect(daosSrc).not.toContain('sessionStorage.setItem');
     const daosPageSrc = readFileSync(

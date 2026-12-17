@@ -54,6 +54,7 @@ export function useScarceCollectionSaves(opts: {
     });
   }, []);
 
+  // Wallet switch/disconnect also binds via `resetViewerScopedClientState`.
   useEffect(() => {
     if (!accountId && walletLoading) return;
     bindScarceCollectionSavesViewer(accountId);

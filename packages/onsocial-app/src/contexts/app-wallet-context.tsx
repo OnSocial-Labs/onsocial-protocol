@@ -40,6 +40,7 @@ import {
 } from '@/lib/welcome-near';
 import { clearAppGatewayAuth } from '@/lib/app-gateway-auth';
 import { invalidateAppSocialSessionCache } from '@/lib/app-social-session-cache';
+import { resetViewerScopedClientState } from '@/lib/viewer-scoped-client-state';
 import {
   isWalletUserCancellation,
   walletMismatchInfoMessage,
@@ -1011,6 +1012,10 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
         previousAccountId.toLowerCase() !== nextAccountId.toLowerCase()
       ) {
         clearAppGatewayAuth(previousAccountId);
+        resetViewerScopedClientState({
+          previousAccountId,
+          nextAccountId,
+        });
       }
       await ensureSocialSession(nextAccountId);
     })()
@@ -1053,6 +1058,10 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
     writeStoredWalletAccountId(null);
     invalidateAppSocialSessionCache();
     clearAppGatewayAuth(previousAccountId);
+    resetViewerScopedClientState({
+      previousAccountId,
+      nextAccountId: null,
+    });
   }, []);
 
   const clearSocialSessionLocal = useCallback(() => {

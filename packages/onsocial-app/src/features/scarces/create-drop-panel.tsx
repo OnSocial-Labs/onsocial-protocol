@@ -1926,9 +1926,9 @@ export function CreateDropPanel({
       });
     }
     const placeSlug = normalizePlaceSlug(placeDraft);
-    if (isTicket && placeSlug) {
+    if (placeSlug) {
       rows.push({
-        label: 'Location',
+        label: dropCreateExtraRowLabel('place', { isTicket }),
         value: placeDraft.trim(),
       });
     }
@@ -2708,13 +2708,15 @@ export function CreateDropPanel({
                     chapterCount: writingPin.chapterCount,
                   }
                 : {}),
-              ...(isTicket
-                ? ticketEventExtraFields({
-                    eventStartsAtMs: eventStartsMs,
-                    eventEndsAtMs: eventEndsMs,
-                    place: placeDraft,
-                  })
-                : {}),
+              ...ticketEventExtraFields(
+                isTicket
+                  ? {
+                      eventStartsAtMs: eventStartsMs,
+                      eventEndsAtMs: eventEndsMs,
+                      place: placeDraft,
+                    }
+                  : { place: placeDraft }
+              ),
               ...dropFacetsExtraFields(facets, createFacetMedium),
             },
             ...(collectionMetadata ? { metadata: collectionMetadata } : {}),
@@ -4266,6 +4268,14 @@ export function CreateDropPanel({
                 disabled={pending}
                 onClick={() => openExtraSheet('series')}
               />
+              {!isTicket ? (
+                <DropCreateExtraRow
+                  label={dropCreateExtraRowLabel('place', { isTicket: false })}
+                  value={dropCreatePlaceSummary(placeDraft, false)}
+                  disabled={pending}
+                  onClick={() => openExtraSheet('place')}
+                />
+              ) : null}
               {createFacetMedium ? (
                 <DropCreateExtraRow
                   label={dropCreateExtraRowLabel('facets', {
@@ -4520,6 +4530,7 @@ export function CreateDropPanel({
           <label className="guild-field" htmlFor={fieldId('per-wallet')}>
             <SuffixField
               id={fieldId('per-wallet')}
+              inputRef={markSheetInitialField}
               value={perWalletInput}
               onValueChange={(value) =>
                 setMaxPerWallet(
@@ -4694,6 +4705,7 @@ export function CreateDropPanel({
           <label className="guild-field" htmlFor={fieldId('check-ins')}>
             <SuffixField
               id={fieldId('check-ins')}
+              inputRef={markSheetInitialField}
               value={maxRedeemsInput}
               onValueChange={(value) =>
                 setMaxRedeemsInput(dropCreateMaxRedeemsDraft(value))

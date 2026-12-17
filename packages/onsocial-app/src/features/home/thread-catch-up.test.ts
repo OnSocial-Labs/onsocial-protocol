@@ -111,6 +111,16 @@ vi.mock('@/features/home/thread-catch-up', async (importOriginal) => {
   };
 });
 
+vi.mock('@/hooks/use-post-author-profiles', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/hooks/use-post-author-profiles')>();
+  return {
+    ...actual,
+    prefetchPostAuthorProfiles: vi.fn(() => Promise.resolve()),
+    usePostAuthorProfiles: () => ({}),
+  };
+});
+
 vi.mock('@/components/profile/person-peek-host', () => ({
   usePersonPeek: () => ({
     openPersonPeek,
@@ -921,6 +931,9 @@ describe('ThreadCatchUpPanel', () => {
       accountId: 'bob.near',
       name: 'Robert',
       avatarUrl: 'https://cdn.example/bob.png',
+      kind: null,
+      bio: null,
+      industry: null,
     });
   });
 

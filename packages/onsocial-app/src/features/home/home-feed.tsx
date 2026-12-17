@@ -71,7 +71,6 @@ import {
   speculativeFeedKeepsPaint,
 } from '@/features/home/home-feed-speculative';
 import {
-  homeFeedLensEmptyCopy,
   readStoredHomeFeedLens,
   resolveHomeFeedLens,
   writeStoredHomeFeedLens,
@@ -83,9 +82,9 @@ import {
   type HomeFeedSort,
 } from '@/features/home/home-feed-sort';
 import { HomeActiveFocusProvider } from '@/features/home/home-active-hashtag';
+import { HomeFeedEmpty } from '@/features/home/home-feed-empty';
 import {
   homeFeedFocusClearPath,
-  homeFeedFocusEmptyCopy,
   homeFeedFocusKey,
   homeFeedFocusPath,
   HOME_HASHTAG_QUERY_KEY,
@@ -154,11 +153,13 @@ import {
   getViewerAmplifyEpoch,
   subscribeViewerAmplifyConfirmed,
 } from '@/lib/home-feed-amplify-epoch';
+import { accountIdsEqual } from '@/lib/account-match';
 import {
   HOME_FEED_SSR_SESSION_KEY,
   clampHomeFeedCursorAfterTrim,
   homeFeedSessionKey,
   homeFeedSessionProbeDelayMs,
+  shouldKeepPaintedHomeFeedDuringLoad,
   shouldKeepRestoredHomeFeed,
   noteHomeFeedSessionScroll,
   peekHomeFeedSession,
@@ -507,6 +508,11 @@ export function HomePagePanel({
     restoredSession?.sessionKey ??
       (initialPage != null ? HOME_FEED_SSR_SESSION_KEY : null)
   );
+  const paintedViewerAccountIdRef = useRef<string | null>(
+    restoredSession?.viewerAccountId ?? accountId
+  );
+  const connectedViewerRef = useRef(accountId);
+  connectedViewerRef.current = accountId;
 
   const persistFeedSession = useCallback((options?: { storage?: boolean }) => {
     const node = scrollRootRef.current;
@@ -532,6 +538,7 @@ export function HomePagePanel({
       scrollAnchorTop: scrollAnchor?.top,
       standEpoch: getViewerStandEpoch(),
       amplifyEpoch: getViewerAmplifyEpoch(),
+      viewerAccountId: connectedViewerRef.current,
       blockHeights: feedWindowCacheRef.current?.toJSON(),
       quoted: sidePaintSavedRef.current ? quotedSeedRef.current : undefined,
       tallies: sidePaintSavedRef.current ? pollSeedRef.current : undefined,
@@ -565,8 +572,10 @@ export function HomePagePanel({
    * paint. The main load effect sees the ref and skips a duplicate fetch.
    */
   useLayoutEffect(() => {
-    if (restoredSessionRef.current) return;
-    const snap = peekHomeFeedSession();
+    if (restoredSessionRef.current || walletLoading) return;
+    const snap = peekHomeFeedSession(undefined, {
+      viewerAccountId: accountId,
+    });
     if (!snap) return;
     restoredSessionRef.current = snap;
     feedWindowCacheRef.current?.prime(snap.blockHeights);
@@ -582,6 +591,8 @@ export function HomePagePanel({
     nextBeforeEventKeyRef.current = snap.nextBeforeEventKey;
     offsetShiftAppliedRef.current = snap.offsetShiftApplied;
     feedSessionKeyRef.current = snap.sessionKey;
+    paintedViewerAccountIdRef.current =
+      snap.viewerAccountId ?? connectedViewerRef.current;
     scrollMemoryRef.current = createListScrollMemory(snap.scrollTop);
     ssrBootstrapDoneRef.current = true;
     isLoadingRef.current = false;
@@ -610,7 +621,7 @@ export function HomePagePanel({
     setNextBeforeEventKey(snap.nextBeforeEventKey);
     setSsrBootstrapDone(true);
     setIsLoading(false);
-  }, []);
+  }, [accountId, walletLoading]);
 
   // After the storage read above. Memory only, so a cold seed cannot
   // overwrite a saved tab list. Leaving remounts from this copy.
@@ -741,6 +752,46 @@ export function HomePagePanel({
     postsRef.current = posts;
     seenPostKeysRef.current = feedPostKeySet(posts);
   }, [posts]);
+
+  const prevConnectedViewerRef = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    const prev = prevConnectedViewerRef.current;
+    prevConnectedViewerRef.current = accountId;
+    if (prev === undefined) return;
+    if ((prev ?? null) === (accountId ?? null)) return;
+    if (prev != null && accountId != null && accountIdsEqual(prev, accountId)) {
+      return;
+    }
+    if (prev == null) return;
+
+    restoredSessionRef.current = null;
+    feedSessionKeyRef.current = null;
+    paintedViewerAccountIdRef.current = accountId;
+    postsRef.current = [];
+    postsLengthRef.current = 0;
+    seenPostKeysRef.current = new Set();
+    standingSourcesRef.current = null;
+    setStandingNetworkIds(null);
+    offsetShiftAppliedRef.current = 0;
+    clearFeedPageCursor();
+    ssrBootstrapDoneRef.current = false;
+    setSsrBootstrapDone(false);
+    ssrHotGlobalSkipRef.current = false;
+    setPosts([]);
+    setLoadError(null);
+    setEngagementError(null);
+    setQuotedSeed({});
+    setPollSeed({});
+    setDaoSeed({});
+    setEngagementSeed(null);
+    quotedSeedRef.current = {};
+    pollSeedRef.current = {};
+    daoSeedRef.current = {};
+    engagementSeedRef.current = null;
+    sidePaintSavedRef.current = false;
+    sessionRestoreReloadNonceRef.current += 1;
+    setReloadNonce((value) => value + 1);
+  }, [accountId, clearFeedPageCursor]);
 
   useEffect(() => {
     isRefreshingRef.current = isRefreshing;
@@ -907,6 +958,8 @@ export function HomePagePanel({
         restoreReloadNonce: sessionRestoreReloadNonceRef.current,
         standStale: restoredStandStale,
         amplifyStale: restoredAmplifyStale,
+        viewerAccountId: accountId,
+        restoredViewerAccountId: restored.viewerAccountId,
       })
     ) {
       standingSourcesRef.current = restored.standingNetworkIds
@@ -914,6 +967,8 @@ export function HomePagePanel({
         : null;
       setStandingNetworkIds(standingSourcesRef.current);
       feedSessionKeyRef.current = sessionKey;
+      paintedViewerAccountIdRef.current =
+        restored.viewerAccountId ?? accountId;
       setSsrBootstrapDone(true);
       ssrBootstrapDoneRef.current = true;
       releaseColdLoad(postsRef.current);
@@ -939,6 +994,7 @@ export function HomePagePanel({
       );
       applyFeedPageCursor(speculativePage);
       feedSessionKeyRef.current = HOME_FEED_SSR_SESSION_KEY;
+      paintedViewerAccountIdRef.current = accountId;
       if (speculativeFeedKeepsPaint(activeLens, sort)) {
         ssrHotGlobalSkipRef.current = true;
         ssrHotGlobalReloadNonceRef.current = reloadNonce;
@@ -1031,7 +1087,19 @@ export function HomePagePanel({
       offsetShiftAppliedRef.current = 0;
     }
 
-    const keepPrevious = postsLengthRef.current > 0;
+    const keepPrevious = shouldKeepPaintedHomeFeedDuringLoad({
+      paintedKey: feedSessionKeyRef.current,
+      sessionKey,
+      paintedCount: postsLengthRef.current,
+      paintedViewerAccountId: paintedViewerAccountIdRef.current,
+      viewerAccountId: accountId,
+    });
+    if (!keepPrevious && postsLengthRef.current > 0) {
+      setPosts([]);
+      postsRef.current = [];
+      postsLengthRef.current = 0;
+      feedSessionKeyRef.current = null;
+    }
     if (keepPrevious) {
       const refresh = slowRefreshReveal();
       isRefreshingRef.current = refresh.refreshing;
@@ -1100,6 +1168,7 @@ export function HomePagePanel({
           fillEngagementSeedFromFeedRows(current, items)
         );
         feedSessionKeyRef.current = sessionKey;
+        paintedViewerAccountIdRef.current = accountId;
         if (mergeHead) {
           growFeedWindow(insertedCount);
         } else {
@@ -1824,10 +1893,6 @@ export function HomePagePanel({
   const repostHandler = isConnected ? openRepost : undefined;
   const undoRepostHandler = isConnected ? openUndoRepost : undefined;
 
-  const emptyCopy = activeFocus
-    ? homeFeedFocusEmptyCopy(activeFocus)
-    : homeFeedLensEmptyCopy(activeLens);
-
   const hasPaintedRows = visibleCardCount > 0;
   const loadingPresentation = isLoadingMore
     ? resolveAppLoadingPresentation('appending', { hasPaintedRows })
@@ -1927,7 +1992,11 @@ export function HomePagePanel({
           >
             {showEmpty ? (
               <OsPageBodyAppear>
-                <div className="home-feed-state">{emptyCopy}</div>
+                <HomeFeedEmpty
+                  lens={activeLens}
+                  focus={activeFocus}
+                  isConnected={isConnected}
+                />
               </OsPageBodyAppear>
             ) : showFeed ? (
               <>

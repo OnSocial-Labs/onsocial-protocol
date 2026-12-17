@@ -1,6 +1,12 @@
 'use client';
 
-import { useCallback, useMemo, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { useSlidingTabThumb } from '@/hooks/use-sliding-tab-thumb';
 import {
   OsHugSheet,
   OsSurfaceRow,
@@ -46,6 +52,7 @@ export function MuteBlockListsSheet({
   panelStyle,
 }: MuteBlockListsSheetProps) {
   const { setTxResult } = useAppTransactionFeedback();
+  const { trackRef, thumbRef } = useSlidingTabThumb({ enabled: open });
   const {
     mutedAccountIds,
     updateMute,
@@ -199,14 +206,28 @@ export function MuteBlockListsSheet({
       >
         <div className="app-storage-sheet">
           <div
-            className="app-storage-mode-toggle"
+            ref={trackRef}
+            className="app-storage-mode-toggle os-sliding-tab-track os-sliding-tab-track--chrome"
             role="tablist"
             aria-label="List"
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') {
+                return;
+              }
+              event.preventDefault();
+              setKind(event.key === 'ArrowRight' ? 'blocked' : 'muted');
+            }}
           >
+            <span
+              ref={thumbRef}
+              className="os-sliding-tab-thumb os-sliding-tab-thumb--animated"
+              aria-hidden
+            />
             <button
               type="button"
               role="tab"
               aria-selected={kind === 'muted'}
+              tabIndex={kind === 'muted' ? 0 : -1}
               className={`app-storage-mode os-disabled-ink${kind === 'muted' ? ' is-active' : ''}`}
               onClick={() => setKind('muted')}
             >
@@ -216,6 +237,7 @@ export function MuteBlockListsSheet({
               type="button"
               role="tab"
               aria-selected={kind === 'blocked'}
+              tabIndex={kind === 'blocked' ? 0 : -1}
               className={`app-storage-mode os-disabled-ink${kind === 'blocked' ? ' is-active' : ''}`}
               onClick={() => setKind('blocked')}
             >

@@ -1,0 +1,120 @@
+---
+description: >-
+  On-demand page/feature audit (handoff, copy/state table, R-table). Invoke
+  when the user says "app audit", "page audit", or "Run app-audit-protocol".
+  Output short ≠ shallow investigation. No code until Build R-numbers.
+alwaysApply: false
+---
+
+# App audit protocol
+
+Use this when the user requests a **page or feature audit** (new screen, pre-merge review, UX pass, or a filed symptom). It is a **review workflow**, not the implementation bar. Implementation still follows `implement-clean.mdc` and scoped app rules.
+
+**Short output is not a shallow audit.** Investigation steps in **Investigation (always)** apply for every `Output` value.
+
+## App context
+
+Busy, high-traffic, user-owned social app on NEAR Protocol. Feed-driven; users own identity, content, and data. Onchain actions take time and can fail — UI updates instantly, shows pending, then settles to the true result or rolls back. Judge and recommend everything against this. Applies to every surface and state: pages, overlays, cold and warm loads, refetch, pending.
+
+## Standards (judge against existing rules — do not duplicate)
+
+Read the repo **now**; do not treat prior chat as evidence. For `packages/onsocial-app`, load scoped rules for paths you audit:
+
+- Always on: `implement-clean.mdc`
+- App build + feel: `app-ux-contract.mdc`
+- Loading / skeletons: `app-loading-contract.mdc`, `app-loading-matrix.ts`, `resolveAppLoadingPresentation`
+- Copy / empty: `app-empty-copy.mdc`, `app-button-toast-contract.mdc`, portal toasts if relevant
+- Chrome, sheets, gestures, faces: `app-chrome-spacing.mdc`, `hug-drawer-actions.mdc`, `app-gesture-opens-surface.mdc`, `app-dao-face.mdc`, `app-portfolio-face.mdc`, `app-indexer-first-paint.mdc`, `app-mage-icons.mdc`
+
+When auditing, explicitly verify against:
+
+1. **Layout and loading** — zero CLS; skeleton only when the contract says so; 280ms appear (`--os-motion-appear`); **only correct content for the current async state** (no false empty; no stale peek painted as final).
+2. **Smooth** — non-blocking; thresholds from repo, stated in findings.
+3. **Lean memory** — listeners/timers/list windows released on leave; call out growth leaks.
+4. **Shared values** — tokens, spacing, motion; no one-off numbers when a token exists.
+5. **Synced state** — one source of truth; pending/rollback; name cache/peek sources in handoff when they affect paint.
+6. **Navigation** — canonical routes; back/stack; no twin screens; interim paint steps in **Open handoff**.
+7. **Truth and logic** — UI matches chain/indexer/backend; edge cases and onchain pending.
+
+## Investigation (always — regardless of Output)
+
+8. **Audit first** — whole files, not just diff lines. Shared data: every reader/writer.
+9. **Root cause only** — **Build** R# only with `Evidence: file:line` or user-provided repro; else **Backlog** and mark **unverified**.
+10. **Symptom discipline** — quote user wording; grep exact UI strings; if absent, label **user paraphrase**; do not invent on-screen copy.
+11. **Open handoff** (required output) — for **Entry path** (user-supplied or stated inferred): ordered steps from first paint to settled UI (e.g. route `loading.tsx` → panel mount → cache peek → skeleton / preserve / empty → network replace). Each step: what renders + `file:line` or **unverified**.
+12. **Copy/state table** (required output) — every empty, status, error, and misleading success line on this surface: string | render when | data/query source | `file:line`. If none: one line `none on this surface`.
+13. **Loading matrix** — name the row in `app-loading-matrix.ts` or `not registered`; note cold vs warm vs refetch presentation.
+14. **False content check** — can empty, visitor, wrong-owner, or partial list show while `loading`, peek, or stale cache? Trace boolean gates in code.
+15. **No workarounds** — current best practice; say how you checked when claiming “latest”.
+16. **Safety** — what could break; never push a PR until asked.
+17. **Code and cleanup** — never n/a in audit: dead/duplicate/hardcoded findings as R# (type `code`) with file and line. In fix mode, cleanup only in touched files, separate from bug fixes.
+18. **Page review** — state purpose; every section/element: keep / improve / move / merge / remove + reason. Hierarchy, touch targets, motion, states (empty, error, offline, pending), a11y, onchain clarity. Propose improvements even when nothing is broken. **Output full:** full section table. **Output short + symptom:** cap at ≤5 rows on doubtful sections.
+19. **Recommendations** — R1, R2… user benefit, effort, risk; Build or Backlog; type (UX, logic, code, **copy**). **Never implement without approval.**
+20. **Consistency** — align with app; flag missing pattern elsewhere (include in findings or page review).
+21. **Copy** — accurate for real state; pending vs confirmed vs failed; same action same word; no false claims (saved, instant, owned). Inaccurate copy → R# (type `copy`) with file and line; **accuracy beats tone, warmth, and “universal” lists**.
+    - **Factual** — empty states, lens labels, and toasts must match **what the code actually loads** (query, filter, onchain step). Read the fetch path or an in-repo comment; cross-check sibling copy (e.g. lens subtitle vs empty secondary). If shorthand omits behavior (Pulse: stood-with posts **and threads they join**), flag it or propose the precise line.
+    - **Universal without a glossary** — prefer **one product primitive** (stand, Allow access, Discover) over enumerating account kinds (people, orgs, agents) unless the UI is filtered to that kind. Do not imply friends-of-friends, connections, or rewards unless the feature does that.
+    - **One vocabulary** — reuse `APP_ACCESS_COPY`, `emptyCopy`, lens copy helpers, toast/session lines; do not invent parallel wording on the same surface. CTAs name the **destination** (`Discover`), not a subset of it (`Discover people`).
+    - **Empty / status** — status line vs true empty per `app-empty-copy.mdc`; recovery via `OsEmptyAction`; no dashed placeholder boxes or decorative empty icons as audit recommendations.
+22. **Testing and evidence** — cite file and line in R-table **Evidence**. Run touched tests when practical and show commands. If recommending Build that changes behavior, note Playwright/unit coverage. UI timing: code trace of gates counts; state `browser not used` or what was used.
+
+## Task (user fills each audit)
+
+```text
+Mode: audit only | fix | both
+Output (optional): short (default) | full
+Focus (optional): all (default) | copy | loading | navigation
+Screen or feature:
+What is wrong or needed:
+Entry path (required if symptom / timing / flash / wrong copy):
+Sections I doubt (optional):
+Files or areas involved (optional):
+Re-audit (optional): R-numbers or commits to re-check only
+```
+
+**Aliases (backward compatible):** `Length: concise` = `Output: short`; `Length: full audit` = `Output: full`.
+
+### Output vs investigation
+
+- **`Output` omitted, `short`, or `concise`** — shorter deliverable, **same investigation**. Deliver OUTPUT **1–6 and 8** (skip **7** full page table and **10** full rule check). No long prose in summary; paths live in handoff, copy table, and R# **Evidence**.
+- **`Output: full` or `full audit`** — deliver OUTPUT **1–8 and 10** (full page review + full rule check). Tables beat paragraphs.
+
+**Auto `Output: full`** when `What is wrong or needed` describes timing, flash, wrong empty, or wrong copy **unless** the user explicitly sets `Output: short` (or `concise`).
+
+**Focus** narrows emphasis (e.g. `Focus: copy` still requires mini rule check and handoff if loading affects copy); it does not skip required output blocks.
+
+## Gate (required)
+
+- **audit only** → follow **Output** above. **No code.**
+- **fix / both** → same audit output, then **stop**. No code until the user replies with Build R-numbers (e.g. `Build R2, R5` or `All Build`).
+- Phrases like “best UX” or “your recommendation” mean **propose R#s**, not permission to implement.
+- `@app-audit-protocol` with no `Output` → **short** investigation + required handoff/copy/mini check.
+
+Short user invoke (after this rule is loaded):
+
+```text
+Run app-audit-protocol. Mode: audit only.
+Screen or feature: …
+What is wrong or needed: …
+Entry path: … (when symptom)
+No code until R-numbers.
+```
+
+(Add `Output: full` for whole-screen or pre-ship review.)
+
+## Output order
+
+1. **Plain summary** — short, no jargon, **no file paths**. One line per theme; restate symptom in product language.
+2. **Open handoff** — numbered steps (**always**).
+3. **Copy/state table** — compact table (**always**).
+4. **Mini rule check** — standards items **1–7**: pass | fail | not checked + short note (**always**).
+5. **Recommendations table** — R#, change, user benefit, effort, Build|Backlog, type (UX, logic, code, **copy**), **Evidence** (`file:line` | unverified). For **copy** rows: **fact checked against** (behavior) or **unverified**. Cleanup here too.
+6. **Audit findings** — shared tokens/patterns already in repo; loading matrix row if relevant; consistency gaps. **Short:** ≤5 bullets.
+7. **Page review** — purpose, then table of every section with verdict and reason. **`Output: full` only** (or ≤5 rows for short + targeted symptom per item 18).
+8. **Implementation plan** — Build items in order; Backlog separate. **Wait for approval by R-number.**
+9. **Code** — skip in audit-only; skip until R approval in fix/both.
+10. **Full rule check** — one line per investigation items **8–22**: pass | fail | not checked + short note. Item 17 never n/a. **`Output: full` only.**
+
+## One-line invoke
+
+`@app-audit-protocol audit only: [screen]. Entry path: […]. No code until Build R-numbers.`

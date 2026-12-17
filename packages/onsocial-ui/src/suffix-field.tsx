@@ -1,6 +1,11 @@
 'use client';
 
-import type { FocusEventHandler, InputHTMLAttributes, ReactNode } from 'react';
+import type {
+  FocusEventHandler,
+  InputHTMLAttributes,
+  ReactNode,
+  Ref,
+} from 'react';
 import { Divider } from './divider.js';
 import {
   OsFieldPlainValue,
@@ -39,6 +44,7 @@ export function SuffixField({
   onBlur,
   className,
   inputClassName,
+  inputRef,
 }: {
   value: string;
   onValueChange: (value: string) => void;
@@ -54,10 +60,13 @@ export function SuffixField({
   onBlur?: FocusEventHandler<HTMLInputElement>;
   className?: string;
   inputClassName?: string;
+  /** Hug sheets: compose with `markSheetInitialField` for drawer open focus. */
+  inputRef?: Ref<HTMLInputElement>;
 }) {
   const plain = chrome === 'plain';
   const input = (
     <input
+      ref={inputRef}
       id={id}
       type="text"
       inputMode={inputMode}

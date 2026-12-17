@@ -263,7 +263,7 @@ describe('mood chrome map', () => {
     );
     expect(globalsCss).not.toContain('See work');
     expect(globalsCss).not.toMatch(
-      /:is\(\s*\.portfolio-owner-profile-edit,[\s\S]*?\.portfolio-about-link,/
+      /:is\(\s*\.portfolio-owner-getting-started-step\.is-next,[\s\S]*?\.portfolio-about-link,/
     );
   });
 });

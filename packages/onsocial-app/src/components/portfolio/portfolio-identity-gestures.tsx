@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ProtocolMotionArrow } from '@onsocial/ui';
 import { EndorseToggle } from '@/components/ui/endorse-toggle';
 import { StandingToggle } from '@/components/ui/standing-toggle';
+import { useStandingButtonClick } from '@/hooks/use-standing-button-click';
 import { PortfolioDaoCouncilMarks } from '@/components/portfolio/portfolio-dao-council-marks';
 import { PortfolioOwnerPayoutMarks } from '@/components/portfolio/portfolio-owner-payout-marks';
 import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
@@ -159,7 +160,7 @@ function PortfolioIdentityGesturesVisitor({
   const viewerMuted = isMuting(pageAccountId) || isViewerMuting(pageAccountId);
   const messagingBlocked = blockEitherWay || viewerMuted;
 
-  async function handleStandToggle() {
+  async function runStanding(shouldStand: boolean) {
     if (pending) return;
     if (blockEitherWay) {
       setTxResult({
@@ -181,7 +182,7 @@ function PortfolioIdentityGesturesVisitor({
           isDao: isDao || undefined,
           theyStandWithViewer,
         },
-        !viewerStanding
+        shouldStand
       );
     } catch (error) {
       if (isWalletUserCancellation(error)) return;
@@ -191,6 +192,14 @@ function PortfolioIdentityGesturesVisitor({
       });
     }
   }
+
+  const standButton = useStandingButtonClick({
+    subjectLabel: label,
+    viewerStanding,
+    pending,
+    onStand: () => runStanding(true),
+    onStepBack: () => runStanding(false),
+  });
 
   return (
     <div className="portfolio-identity-gestures">
@@ -204,16 +213,17 @@ function PortfolioIdentityGesturesVisitor({
         >
           <button
             type="button"
-            className={`portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--stand group${
-              viewerStanding ? ' is-standing' : ''
-            }`}
+            className={`portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--stand group${standButton.standButtonClassSuffix}`}
             disabled={pending || blockEitherWay}
-            onClick={() => void handleStandToggle()}
-            aria-label={
-              viewerStanding ? `Step back from ${label}` : `Stand with ${label}`
-            }
+            onClick={standButton.onClick}
+            onBlur={standButton.onBlur}
+            aria-label={standButton.standAriaLabel}
           >
-            <StandingToggle active={viewerStanding} pending={pending} />
+            <StandingToggle
+              active={viewerStanding}
+              pending={pending}
+              armedStepBack={standButton.armedStepBack}
+            />
           </button>
 
           {isDao ? (

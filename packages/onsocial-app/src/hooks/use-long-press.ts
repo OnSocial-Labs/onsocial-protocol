@@ -7,6 +7,20 @@ export const LONG_PRESS_MS = 480;
 /** Cancel long-press if the pointer moves more than this (px). */
 export const LONG_PRESS_MOVE_PX = 10;
 
+/**
+ * A hold that already lasted long enough still counts if the timer has not
+ * run yet. A busy main thread can deliver pointerup before the timeout.
+ */
+export function longPressReleaseFires(input: {
+  alreadyFired: boolean;
+  timerPending: boolean;
+  heldMs: number;
+  thresholdMs?: number;
+}): boolean {
+  if (input.alreadyFired || !input.timerPending) return false;
+  return input.heldMs >= (input.thresholdMs ?? LONG_PRESS_MS);
+}
+
 export type LongPressHandlers = {
   onClick: (event: {
     preventDefault: () => void;
@@ -22,7 +36,7 @@ export type LongPressHandlers = {
 export function useLongPress({ onClick, onLongPress }: LongPressHandlers) {
   const timerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
-  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const startRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const onClickRef = useRef(onClick);
   const onLongPressRef = useRef(onLongPress);
 
@@ -40,19 +54,52 @@ export function useLongPress({ onClick, onLongPress }: LongPressHandlers) {
 
   useEffect(() => () => clearTimer(), [clearTimer]);
 
+  const fireLongPress = useCallback(() => {
+    if (longFiredRef.current) return;
+    clearTimer();
+    longFiredRef.current = true;
+    startRef.current = null;
+    onLongPressRef.current();
+  }, [clearTimer]);
+
   const onPointerDown = useCallback(
-    (event: { button?: number; clientX: number; clientY: number }) => {
+    (event: {
+      button?: number;
+      clientX: number;
+      clientY: number;
+      pointerId?: number;
+      currentTarget?: EventTarget | null;
+      timeStamp?: number;
+    }) => {
       if (event.button != null && event.button !== 0) return;
       longFiredRef.current = false;
-      startRef.current = { x: event.clientX, y: event.clientY };
+      startRef.current = {
+        x: event.clientX,
+        y: event.clientY,
+        at:
+          typeof event.timeStamp === 'number'
+            ? event.timeStamp
+            : performance.now(),
+      };
+      const node = event.currentTarget;
+      if (
+        node instanceof Element &&
+        typeof node.setPointerCapture === 'function' &&
+        typeof event.pointerId === 'number'
+      ) {
+        try {
+          node.setPointerCapture(event.pointerId);
+        } catch {
+          /* pointer already gone */
+        }
+      }
       clearTimer();
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
-        longFiredRef.current = true;
-        onLongPressRef.current();
+        fireLongPress();
       }, LONG_PRESS_MS);
     },
-    [clearTimer]
+    [clearTimer, fireLongPress]
   );
 
   const onPointerMove = useCallback(
@@ -69,10 +116,25 @@ export function useLongPress({ onClick, onLongPress }: LongPressHandlers) {
     [clearTimer]
   );
 
-  const onPointerUp = useCallback(() => {
+  const onPointerUp = useCallback((event?: { timeStamp?: number }) => {
+    const start = startRef.current;
+    const pending = timerRef.current != null;
+    const now =
+      typeof event?.timeStamp === 'number' ? event.timeStamp : performance.now();
+    const heldMs = start ? now - start.at : 0;
+    if (
+      longPressReleaseFires({
+        alreadyFired: longFiredRef.current,
+        timerPending: pending,
+        heldMs,
+      })
+    ) {
+      fireLongPress();
+      return;
+    }
     clearTimer();
     startRef.current = null;
-  }, [clearTimer]);
+  }, [clearTimer, fireLongPress]);
 
   const onPointerCancel = useCallback(() => {
     clearTimer();

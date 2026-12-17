@@ -1,7 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckIcon, CopyIcon, Divider, ShareIcon } from '@onsocial/ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckIcon,
+  CopyIcon,
+  Divider,
+  OsSheetAction,
+  OsSheetActions,
+  PulsingDots,
+  ShareIcon,
+} from '@onsocial/ui';
 import { OsMediaFaceShell } from '@/components/os/os-media-face-shell';
 import { DropArtOverlay } from '@/features/scarces/drop-artwork-preview';
 import { AccountAvatar } from '@/components/profile/account-avatar';
@@ -42,7 +50,24 @@ import { registerTicketPassPresentation } from '@/features/scarces/ticket-pass-g
 import { isTicketPassPresentQr } from '@/features/scarces/ticket-pass-present';
 import { TicketPassQr } from '@/features/scarces/ticket-pass-qr';
 import { TicketClaimRefundAction } from '@/features/scarces/ticket-claim-refund-action';
-import { TICKET_PASS_CONNECT_LIVE } from '@/features/scarces/ticket-door-voice';
+import {
+  TICKET_PASS_ALLOW_ACCESS,
+  TICKET_PASS_CHECKING_DOOR,
+  TICKET_PASS_CONNECT_LIVE,
+  TICKET_PASS_PREPARING_CODE,
+  TICKET_PASS_REGISTER_OFFLINE,
+  TICKET_PASS_SAVING_DOOR,
+  TICKET_PASS_TRY_AGAIN,
+  TICKET_PASS_VERIFY_FAILED,
+  ticketPassRecoveryHint,
+  ticketPassRecoveryKindFromDoorFailure,
+  type TicketPassRecoveryKind,
+} from '@/features/scarces/ticket-door-voice';
+import { restoreViewerSocialSession } from '@/features/scarces/ticket-show-pass-session';
+import {
+  savedTicketPassDoorEligible,
+  savedTicketPassNeedsAppAccessRecovery,
+} from '@/features/scarces/ticket-pass-saved-door';
 import { OS_COPY_FEEDBACK_MS } from '@/lib/os-copy-feedback';
 import {
   peekShowPassStatus,
@@ -58,11 +83,6 @@ import { resolveScarceMediaUrl } from '@/features/market/market-listings';
 import { IpfsImg, ipfsImgSrcSet } from '@onsocial/ui';
 import { EDITOR_MARK_WIDTHS, TICKET_MARK_SIZES } from '@/lib/hero-img-variants';
 import { accountIdsEqual } from '@/lib/account-match';
-import { restoreAppSocialSession } from '@/lib/app-social-session';
-import {
-  getCachedAppSocialSession,
-  setCachedAppSocialSession,
-} from '@/lib/app-social-session-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
 
@@ -120,8 +140,30 @@ export function TicketShowPassSheet({
     null
   );
   const [holderFetchDone, setHolderFetchDone] = useState(false);
-  const { accountId } = useAppWallet();
+  const [doorEligible, setDoorEligible] = useState(false);
+  const [doorChecking, setDoorChecking] = useState(false);
+  const [passRecoveryKind, setPassRecoveryKind] =
+    useState<TicketPassRecoveryKind | null>(null);
+  const [accessPending, setAccessPending] = useState(false);
+  const [passRefreshKey, setPassRefreshKey] = useState(0);
+  const [qrRevealed, setQrRevealed] = useState(false);
+  const { accountId, resumeSocialSession } = useAppWallet();
   const presentationPendingRef = useRef(false);
+  const accessPendingRef = useRef(false);
+  const passRecoveryStickyRef = useRef<TicketPassRecoveryKind | null>(null);
+  const lastPassTokenRef = useRef(tokenId);
+
+  const commitPassRecoveryKind = useCallback(
+    (kind: TicketPassRecoveryKind | null) => {
+      setPassRecoveryKind(kind);
+      if (kind) {
+        passRecoveryStickyRef.current = kind;
+      } else if (!accessPendingRef.current) {
+        passRecoveryStickyRef.current = null;
+      }
+    },
+    []
+  );
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -144,14 +186,23 @@ export function TicketShowPassSheet({
       setCodeCopied(false);
       setPresentationPending(false);
       presentationPendingRef.current = false;
-      const saved = readSavedTicketPass(tokenId);
-      const cached =
-        saved && isTicketPassLiveFresh(saved.expMs)
-          ? saved.qrValue?.trim() || null
-          : null;
-      setLivePayload(cached);
+      accessPendingRef.current = false;
+      setAccessPending(false);
+      setLivePayload(null);
       setLiveError(null);
-      setLiveReady(Boolean(cached));
+      setLiveReady(false);
+      setDoorEligible(false);
+      commitPassRecoveryKind(null);
+      passRecoveryStickyRef.current = null;
+      const peekOwner = peeked?.status?.ownerId?.trim() || '';
+      const viewerOnOpen = accountId?.trim() || '';
+      setDoorChecking(
+        Boolean(
+          viewerOnOpen &&
+            (!peekOwner || accountIdsEqual(viewerOnOpen, peekOwner))
+        )
+      );
+      lastPassTokenRef.current = tokenId;
       // Keep latched holder face across reopen — wipe only when the token changes.
     }
   }
@@ -162,12 +213,37 @@ export function TicketShowPassSheet({
     setHolderFetchDone(false);
   }, [tokenId]);
 
+  useEffect(() => {
+    if (!open || lastPassTokenRef.current === tokenId) return;
+    lastPassTokenRef.current = tokenId;
+    setLivePayload(null);
+    setLiveError(null);
+    setLiveReady(false);
+    setDoorEligible(false);
+    commitPassRecoveryKind(null);
+    passRecoveryStickyRef.current = null;
+    accessPendingRef.current = false;
+    setAccessPending(false);
+    const viewer = accountId?.trim() || '';
+    setDoorChecking(Boolean(viewer));
+  }, [accountId, commitPassRecoveryKind, open, tokenId]);
+
   const statusLoading = open && !statusReady;
 
-  const passCode = livePayload?.trim() || '';
-  const savedForCopy = readSavedTicketPass(tokenId);
+  const passCode = doorEligible ? livePayload?.trim() || '' : '';
+  const savedForCopy = useMemo(
+    () => readSavedTicketPass(tokenId),
+    [passRefreshKey, tokenId]
+  );
+  const activeRecoveryKind =
+    passRecoveryKind ??
+    (accessPending ? passRecoveryStickyRef.current : null);
+  const showAppAccessCta = activeRecoveryKind !== null;
   const codeToCopy =
-    passCode || savedForCopy?.payload?.trim() || '';
+    passCode ||
+    (liveError === TICKET_PASS_REGISTER_OFFLINE
+      ? savedForCopy?.payload?.trim() || ''
+      : '');
   const passCodePreview = codeToCopy
     ? ticketPassLiveCodePreview(codeToCopy)
     : '';
@@ -189,15 +265,16 @@ export function TicketShowPassSheet({
   }, [codeToCopy]);
 
   useEffect(() => {
-    if (!open || presentationPendingRef.current) return;
-    const saved = readSavedTicketPass(tokenId);
-    if (!saved || !isTicketPassLiveFresh(saved.expMs)) return;
-    const qrValue = saved.qrValue?.trim();
-    if (!qrValue) return;
-    setLivePayload(qrValue);
-    setLiveError(null);
-    setLiveReady(true);
-  }, [open, tokenId]);
+    if (!passCode) {
+      setQrRevealed(false);
+      return;
+    }
+    setQrRevealed(false);
+    const frame = window.requestAnimationFrame(() => {
+      setQrRevealed(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [passCode]);
 
   useEffect(() => {
     if (!open) return;
@@ -223,6 +300,7 @@ export function TicketShowPassSheet({
     const onVisibility = () => {
       if (document.hidden) return;
       refresh();
+      setPassRefreshKey((key) => key + 1);
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -272,16 +350,49 @@ export function TicketShowPassSheet({
     let cancelled = false;
 
     const ensureSavedPass = async () => {
+      if (accessPendingRef.current) return;
+
       const beginPresentation = () => {
         if (cancelled) return;
         presentationPendingRef.current = true;
         setPresentationPending(true);
         setLivePayload(null);
         setLiveError(null);
+        setDoorEligible(false);
       };
 
-      try {
+      const endPassPrepare = () => {
+        presentationPendingRef.current = false;
+        setPresentationPending(false);
+        setDoorChecking(false);
+      };
+
+      const finishLive = (qrValue: string | null, error: string | null) => {
+        if (cancelled) return;
+        const code = qrValue?.trim() || '';
+        setLivePayload(code || null);
+        setLiveError(error);
+        setDoorEligible(Boolean(code));
+        setLiveReady(true);
+        commitPassRecoveryKind(null);
+        endPassPrepare();
+      };
+
       const owner = status?.ownerId?.trim() || '';
+      const viewer = accountId?.trim() || '';
+      const viewerIsOwner =
+        Boolean(viewer) && Boolean(owner) && accountIdsEqual(viewer, owner);
+
+      if (viewerIsOwner) {
+        setDoorChecking(true);
+        setDoorEligible(false);
+        setLivePayload(null);
+        if (!accessPendingRef.current) {
+          commitPassRecoveryKind(null);
+        }
+      }
+
+      try {
       const saved = readSavedTicketPass(tokenId);
       const savedFresh = Boolean(
         saved &&
@@ -296,38 +407,57 @@ export function TicketShowPassSheet({
         clearSavedTicketPass(tokenId);
       }
 
-      if (savedForOwner && saved) {
-        const viewer = accountId?.trim() || '';
-        const canResign =
-          Boolean(viewer) && Boolean(owner) && accountIdsEqual(viewer, owner);
-        let sessionKey = '';
-        if (canResign) {
-          let session = getCachedAppSocialSession(viewer);
-          if (!session) {
-            session = await restoreAppSocialSession(viewer);
-            if (session) setCachedAppSocialSession(viewer, session);
-          }
-          sessionKey = session?.key?.publicKey ?? '';
-        }
-        const sameKey =
-          !sessionKey ||
-          ticketPassLiveMatchesSessionKey(saved.payload, sessionKey);
-        if (sameKey && saved.qrValue?.trim()) {
-          if (!cancelled) {
-            setLivePayload(saved.qrValue);
-            setLiveError(null);
-            setLiveReady(true);
-            setPresentationPending(false);
-          }
+      if (savedForOwner && saved && owner) {
+        const door = await savedTicketPassDoorEligible(saved, {
+          ownerId: owner,
+          collectionId,
+        });
+        if (cancelled) return;
+        if (door.ok) {
+          finishLive(door.qrValue, null);
           return;
         }
-        if (sameKey && canResign && sessionKey) {
-          beginPresentation();
-          const session =
-            getCachedAppSocialSession(viewer) ??
-            (await restoreAppSocialSession(viewer));
-          if (session) setCachedAppSocialSession(viewer, session);
-          if (session?.key?.publicKey) {
+        if (savedTicketPassNeedsAppAccessRecovery(door.reason)) {
+          const resignSession = viewerIsOwner
+            ? await restoreViewerSocialSession(viewer)
+            : null;
+          const resignKey = resignSession?.key?.publicKey ?? '';
+          const canResignFresh =
+            Boolean(resignSession?.key?.sign) &&
+            Boolean(resignKey) &&
+            !ticketPassLiveMatchesSessionKey(saved.payload, resignKey);
+          if (!canResignFresh) {
+            if (!cancelled) {
+              const recoveryKind = ticketPassRecoveryKindFromDoorFailure(
+                door.reason
+              );
+              setLivePayload(null);
+              setDoorEligible(false);
+              setLiveReady(true);
+              if (recoveryKind) {
+                commitPassRecoveryKind(recoveryKind);
+                setLiveError(ticketPassRecoveryHint(recoveryKind));
+              } else {
+                commitPassRecoveryKind(null);
+                setLiveError(TICKET_PASS_VERIFY_FAILED);
+              }
+              endPassPrepare();
+            }
+            return;
+          }
+        }
+
+        if (viewerIsOwner) {
+          const session = await restoreViewerSocialSession(viewer);
+          if (
+            session?.key?.publicKey &&
+            ticketPassLiveMatchesSessionKey(
+              saved.payload,
+              session.key.publicKey
+            ) &&
+            door.reason === 'presentation'
+          ) {
+            beginPresentation();
             const registered = await registerTicketPassPresentation({
               accountId: viewer,
               signedPayload: saved.payload,
@@ -343,9 +473,7 @@ export function TicketShowPassSheet({
                 presentationId: registered.passId,
                 qrValue: registered.qrValue,
               });
-              setLivePayload(registered.qrValue);
-              setLiveError(null);
-              setLiveReady(true);
+              finishLive(registered.qrValue, null);
               return;
             }
           }
@@ -354,21 +482,28 @@ export function TicketShowPassSheet({
 
       if (!status) {
         if (!cancelled) {
+          setLivePayload(null);
+          setDoorEligible(false);
+          setLiveError(
+            savedFresh && viewerIsOwner
+              ? (statusError ?? 'Pass code unavailable.')
+              : savedFresh
+                ? null
+                : (statusError ?? 'Pass code unavailable.')
+          );
           setLiveReady(true);
-          if (!savedFresh) {
-            setLivePayload(null);
-            setLiveError(statusError ?? 'Pass code unavailable.');
-          }
+          endPassPrepare();
         }
         return;
       }
 
-      const viewer = accountId?.trim() || '';
       if (!viewer) {
         if (!cancelled) {
           setLivePayload(null);
           setLiveError(TICKET_PASS_CONNECT_LIVE);
           setLiveReady(true);
+          setDoorEligible(false);
+          endPassPrepare();
         }
         return;
       }
@@ -378,20 +513,21 @@ export function TicketShowPassSheet({
           setLivePayload(null);
           setLiveError(null);
           setLiveReady(true);
+          setDoorEligible(false);
+          endPassPrepare();
         }
         return;
       }
 
-      let session = getCachedAppSocialSession(viewer);
-      if (!session) {
-        session = await restoreAppSocialSession(viewer);
-        if (session) setCachedAppSocialSession(viewer, session);
-      }
+      const session = await restoreViewerSocialSession(viewer);
       if (!session?.key?.sign) {
         if (!cancelled) {
           setLivePayload(null);
-          setLiveError('Enable your App session to save this pass.');
+          commitPassRecoveryKind('enable_session');
+          setLiveError(ticketPassRecoveryHint('enable_session'));
           setLiveReady(true);
+          setDoorEligible(false);
+          endPassPrepare();
         }
         return;
       }
@@ -412,9 +548,7 @@ export function TicketShowPassSheet({
         ? parseTicketPassLivePayload(next, collectionId)
         : null;
       if (!next || !parsed) {
-        setLivePayload(null);
-        setLiveError('Could not save pass code.');
-        setLiveReady(true);
+        finishLive(null, 'Could not save pass code.');
         return;
       }
 
@@ -431,11 +565,7 @@ export function TicketShowPassSheet({
           payload: next,
           expMs: parsed.expMs,
         });
-        setLivePayload(null);
-        setLiveError(
-          'Could not save your door QR. Stay online and reopen Show pass, or copy the full pass below for staff to paste.'
-        );
-        setLiveReady(true);
+        finishLive(null, TICKET_PASS_REGISTER_OFFLINE);
         return;
       }
 
@@ -447,12 +577,20 @@ export function TicketShowPassSheet({
         presentationId: registered.passId,
         qrValue: registered.qrValue,
       });
-      setLivePayload(registered.qrValue);
-      setLiveError(null);
-      setLiveReady(true);
+      finishLive(registered.qrValue, null);
+      } catch {
+        if (!cancelled) {
+          setLivePayload(null);
+          setLiveError(TICKET_PASS_VERIFY_FAILED);
+          setDoorEligible(false);
+          setLiveReady(true);
+          commitPassRecoveryKind(null);
+          endPassPrepare();
+        }
       } finally {
-        presentationPendingRef.current = false;
-        if (!cancelled) setPresentationPending(false);
+        if (cancelled) {
+          presentationPendingRef.current = false;
+        }
       }
     };
 
@@ -469,6 +607,8 @@ export function TicketShowPassSheet({
     statusError,
     statusReady,
     tokenId,
+    passRefreshKey,
+    commitPassRecoveryKind,
   ]);
 
   // Prop / schedule title first — status metadata must not replace a painted name.
@@ -489,7 +629,10 @@ export function TicketShowPassSheet({
         maxRedeems: status.maxRedeems,
         voice,
       })
-    : !passCode && statusLoading
+    : !passCode &&
+        statusLoading &&
+        !doorChecking &&
+        !presentationPending
       ? 'Checking…'
       : !passCode
         ? (statusError ?? '')
@@ -511,22 +654,73 @@ export function TicketShowPassSheet({
   const viewerIsOwner =
     Boolean(viewerId) && Boolean(ownerId) && accountIdsEqual(viewerId, ownerId);
   const showQrPlate = showPassQrPlate({
-    livePayload,
+    livePayload: passCode || null,
     liveReady,
     liveError,
     viewerIsOwner,
     presentationPending,
-  });
-  const preparingOwnerCode =
-    showQrPlate && !livePayload?.trim() && viewerIsOwner;
-  const qrHint = showPassQrHint({
-    livePayload,
-    liveReady,
-    liveError,
-    viewerIsOwner,
-    presentationPending,
+    doorChecking,
     connectLiveHint: TICKET_PASS_CONNECT_LIVE,
   });
+  const preparingOwnerCode = showQrPlate && !passCode && viewerIsOwner;
+  const qrHint = showPassQrHint({
+    livePayload: passCode || null,
+    liveReady,
+    liveError,
+    viewerIsOwner,
+    presentationPending,
+    doorChecking,
+    connectLiveHint: TICKET_PASS_CONNECT_LIVE,
+  });
+  const passRecoveryHint = activeRecoveryKind
+    ? ticketPassRecoveryHint(activeRecoveryKind)
+    : null;
+  const showVerifyRetry =
+    viewerIsOwner &&
+    liveReady &&
+    !passCode &&
+    !showAppAccessCta &&
+    liveError === TICKET_PASS_VERIFY_FAILED;
+  const plateRecoveryOpen = showAppAccessCta || showVerifyRetry;
+  const qrPlateLoading =
+    !accessPending &&
+    (doorChecking ||
+      presentationPending ||
+      (viewerIsOwner && !liveReady && !plateRecoveryOpen));
+  const qrPlatePending =
+    showQrPlate && !passCode && qrPlateLoading && !plateRecoveryOpen;
+  const qrPlatePendingLabel =
+    qrHint ||
+    (doorChecking
+      ? TICKET_PASS_CHECKING_DOOR
+      : presentationPending
+        ? TICKET_PASS_SAVING_DOOR
+        : TICKET_PASS_PREPARING_CODE);
+
+  const handleAllowAppAccess = useCallback(async () => {
+    if (accessPendingRef.current) return;
+    accessPendingRef.current = true;
+    setAccessPending(true);
+    try {
+      const ready = await resumeSocialSession({
+        renewIfExpired: true,
+        bootstrapIfMissing: true,
+      });
+      if (ready) {
+        setPassRefreshKey((key) => key + 1);
+      }
+    } finally {
+      accessPendingRef.current = false;
+      setAccessPending(false);
+    }
+  }, [resumeSocialSession]);
+
+  const handleVerifyRetry = useCallback(() => {
+    setLiveError(null);
+    setLiveReady(false);
+    setDoorChecking(true);
+    setPassRefreshKey((key) => key + 1);
+  }, []);
 
   const noteExport = useCallback((note: string) => {
     setExportNote(note);
@@ -666,7 +860,7 @@ export function TicketShowPassSheet({
           </div>
 
           {showQrPlate ? (
-            livePayload ? (
+            passCode ? (
               <button
                 type="button"
                 className="ticket-show-pass-qr ticket-show-pass-qr--zoom"
@@ -676,14 +870,83 @@ export function TicketShowPassSheet({
                 aria-expanded={qrEnlargeOpen}
               >
                 <TicketPassQr
-                  value={livePayload}
+                  value={passCode}
                   title={`QR for ${name}`}
-                  className="ticket-show-pass-qr-code"
+                  className={`ticket-show-pass-qr-code${
+                    qrRevealed ? ' is-revealed' : ''
+                  }`}
                 />
               </button>
             ) : (
-              <div className="ticket-show-pass-qr" aria-busy>
-                <p className="ticket-show-pass-hint">{qrHint}</p>
+              <div
+                className={`ticket-show-pass-qr${
+                  qrPlatePending ? ' is-pending' : ''
+                }${plateRecoveryOpen ? ' is-recovery' : ''}`}
+                aria-busy={
+                  qrPlatePending || accessPending || undefined
+                }
+                {...(plateRecoveryOpen
+                  ? { role: 'status' as const, 'aria-live': 'polite' as const }
+                  : {})}
+              >
+                {qrPlatePending ? (
+                  <PulsingDots
+                    size="md"
+                    className="ticket-show-pass-qr-pending"
+                    label={qrPlatePendingLabel}
+                  />
+                ) : showAppAccessCta ? (
+                  <>
+                    {passRecoveryHint ? (
+                      <p className="ticket-show-pass-hint">
+                        {passRecoveryHint}
+                      </p>
+                    ) : null}
+                    <OsSheetActions
+                      layout="row-compact"
+                      tone="frosted-primary"
+                      size="sm"
+                      borderless
+                      className="ticket-show-pass-recovery-actions"
+                    >
+                      <OsSheetAction
+                        type="button"
+                        variant="primary"
+                        ready={!accessPending}
+                        pending={accessPending}
+                        pendingLabel="Allowing…"
+                        disabled={accessPending}
+                        onClick={() => void handleAllowAppAccess()}
+                      >
+                        {TICKET_PASS_ALLOW_ACCESS}
+                      </OsSheetAction>
+                    </OsSheetActions>
+                  </>
+                ) : showVerifyRetry ? (
+                  <>
+                    <p className="ticket-show-pass-hint">
+                      {TICKET_PASS_VERIFY_FAILED}
+                    </p>
+                    <OsSheetActions
+                      layout="row-compact"
+                      tone="frosted-primary"
+                      size="sm"
+                      borderless
+                      className="ticket-show-pass-recovery-actions"
+                    >
+                      <OsSheetAction
+                        type="button"
+                        variant="primary"
+                        ready
+                        onClick={handleVerifyRetry}
+                      >
+                        {TICKET_PASS_TRY_AGAIN}
+                      </OsSheetAction>
+                    </OsSheetActions>
+                  </>
+                ) : viewerIsOwner && liveError ? (
+                  <p className="ticket-show-pass-hint">{liveError}</p>
+                ) : null}
               </div>
             )
           ) : qrHint ? (
@@ -853,7 +1116,7 @@ export function TicketShowPassSheet({
           onClose={() => setArtEnlargeOpen(false)}
         />
       ) : null}
-      {livePayload && qrEnlargeOpen ? (
+      {passCode && qrEnlargeOpen ? (
         <DropArtOverlay
           open={qrEnlargeOpen}
           label={`Pass code for ${name}`}
@@ -862,9 +1125,11 @@ export function TicketShowPassSheet({
         >
           <div className="ticket-show-pass-qr-zoom">
             <TicketPassQr
-              value={livePayload}
+              value={passCode}
               title={`QR for ${name}`}
-              className="ticket-show-pass-qr-zoom-code"
+              className={`ticket-show-pass-qr-zoom-code${
+                qrRevealed ? ' is-revealed' : ''
+              }`}
             />
           </div>
         </DropArtOverlay>
