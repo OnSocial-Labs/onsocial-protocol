@@ -15,8 +15,30 @@ describe('resolveScarceFeedMediumMode', () => {
     expect(resolveScarceFeedMediumMode('issue')).toBe('writing');
     expect(resolveScarceFeedMediumMode('book')).toBe('writing');
     expect(resolveScarceFeedMediumMode('art')).toBe('viewer');
+    expect(resolveScarceFeedMediumMode('postcard')).toBe('viewer');
     expect(resolveScarceFeedMediumMode('thought')).toBe('viewer');
     expect(resolveScarceFeedMediumMode(null)).toBe('viewer');
+  });
+
+  it('plays a hydrated clip in place on art and postcard', () => {
+    expect(resolveScarceFeedMediumMode('art', { hasPlayable: true })).toBe(
+      'audio'
+    );
+    expect(resolveScarceFeedMediumMode('postcard', { hasPlayable: true })).toBe(
+      'audio'
+    );
+    expect(resolveScarceFeedMediumMode('art', { hasPlayable: false })).toBe(
+      'viewer'
+    );
+    expect(
+      resolveScarceFeedMediumMode('postcard', { hasPlayable: false })
+    ).toBe('viewer');
+    expect(resolveScarceFeedMediumMode('writing', { hasPlayable: true })).toBe(
+      'writing'
+    );
+    expect(resolveScarceFeedMediumMode('audio', { hasPlayable: false })).toBe(
+      'audio'
+    );
   });
 });
 

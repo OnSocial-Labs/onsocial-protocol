@@ -68,6 +68,10 @@ describe('drop-facets', () => {
     expect(dropFacetLabel('scifi')).toBe('Sci-fi');
     expect(dropFacetLabel('generative')).toBe('Generative');
     expect(dropFacetFieldLabel('art')).toBe('Style');
+    expect(dropFacetFieldLabel('postcard')).toBe('Style');
+    expect(normalizeDropFacets(['generative', 'rock'], 'postcard')).toEqual([
+      'generative',
+    ]);
     expect(dropFacetFieldLabel('ticket')).toBe('Occasion');
     expect(dropFacetFieldLabel('membership')).toBe('Tier');
     expect(dropFacetFieldLabel('custom')).toBe('Theme');

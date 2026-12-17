@@ -3,13 +3,14 @@
  * Kept in a server-safe module (no `'use client'`) so portfolio peeks can import it.
  *
  * Includes post-scarce kinds (`thought` / `video`) inferred at mint/list time,
- * plus drop templates (`art` / `writing` / `audio` / `ticket` / …).
+ * plus drop templates (`art` / `postcard` / `writing` / `audio` / `ticket` / …).
  */
 
 export type MarketMediumFilter =
   | 'all'
   | 'thought'
   | 'art'
+  | 'postcard'
   | 'writing'
   | 'audio'
   | 'video'
@@ -25,6 +26,7 @@ export const MARKET_MEDIUM_FILTERS: ReadonlyArray<{
   { id: 'all', label: 'All' },
   { id: 'thought', label: 'Thoughts' },
   { id: 'art', label: 'Art' },
+  { id: 'postcard', label: 'Postcard' },
   { id: 'writing', label: 'Writing' },
   { id: 'audio', label: 'Audio' },
   { id: 'video', label: 'Video' },

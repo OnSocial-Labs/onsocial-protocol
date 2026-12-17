@@ -55,9 +55,21 @@ export function resolvePostDropCta(input: {
   return { kind: 'open' };
 }
 
-export function postDropIsPlayable(embed: PostScarceEmbed | null): boolean {
-  if (!embed) return false;
-  const medium = (embed.mediumKind ?? '').trim().toLowerCase();
+export function postDropIsPlayable(
+  embed: PostScarceEmbed | null,
+  opts?: { hasPlayable?: boolean }
+): boolean {
+  const medium = (embed?.mediumKind ?? '').trim().toLowerCase();
+  if (
+    medium === 'writing' ||
+    medium === 'issue' ||
+    medium === 'article' ||
+    medium === 'book' ||
+    medium === 'text'
+  ) {
+    return false;
+  }
+  if (opts?.hasPlayable) return true;
   return medium === 'audio' || medium === 'music';
 }
 

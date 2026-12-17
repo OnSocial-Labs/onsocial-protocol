@@ -111,6 +111,7 @@ import {
 } from '@/features/scarces/drop-facets';
 import {
   DROP_TEMPLATES,
+  dropTemplateAllowsOptionalAudio,
   dropTemplateFromQuery,
   type DropTemplate,
   type DropTemplateId,
@@ -132,6 +133,7 @@ import { GenerativeStudioHelpDrawer } from '@/features/scarces/generative-studio
 import {
   clearDropPinDraft,
   clearDropPinDraftIfKind,
+  clipPinFingerprint,
   largeSetPinFingerprint,
   loadDropPinDraft,
   musicPinFingerprint,
@@ -187,6 +189,7 @@ import {
   dropCreateSaleReviewSummary,
   dropCreateSaleCloseEmptyLabel,
   dropCreateTicketSaleWindow,
+  dropCreateMediumExtra,
   dropCreateScreenTitle,
   dropCreateTransferableSummary,
   dropCreateBurnableSummary,
@@ -424,6 +427,13 @@ export function CreateDropPanel({
     coverCid: string;
     coverHash: string;
   } | null>(null);
+  /** Optional clip on Art / Postcard. Does not change `kind` or `audioFormat`. */
+  const [pinnedClip, setPinnedClip] = useState<Array<{
+    cid: string;
+    mime: string;
+    title?: string;
+    lyrics?: string;
+  }> | null>(null);
   const [pinnedWriting, setPinnedWriting] = useState<{
     writingManifestCid: string;
     writingFormat: WritingReleaseFormat;
@@ -451,6 +461,7 @@ export function CreateDropPanel({
   const prevAccountIdRef = useRef<string | null | undefined>(undefined);
   const startInFlightRef = useRef(false);
   const skipMusicPinInvalidate = useRef(true);
+  const skipClipPinInvalidate = useRef(true);
   const skipWritingPinInvalidate = useRef(true);
   const skipLargePinInvalidate = useRef(true);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -509,6 +520,7 @@ export function CreateDropPanel({
 
   const clearPins = useCallback(() => {
     setPinnedMusic(null);
+    setPinnedClip(null);
     setPinnedWriting(null);
     setPinnedLargeSet(null);
     setGenerateJobId(null);
@@ -698,6 +710,27 @@ export function CreateDropPanel({
   }, [trackFiles, trackLyrics, imageFile, musicFormat]);
 
   useEffect(() => {
+    if (skipClipPinInvalidate.current) {
+      skipClipPinInvalidate.current = false;
+      return;
+    }
+    if (!dropTemplateAllowsOptionalAudio(templateId)) return;
+    const file = trackFiles[0];
+    if (!file) return;
+    if (accountId) {
+      const fingerprint = clipPinFingerprint(file);
+      const draft = loadDropPinDraft(accountId);
+      if (draft?.kind === 'clip' && draft.fingerprint === fingerprint) {
+        setPinnedClip(draft.pinned.playable);
+        return;
+      }
+    }
+    setPinnedClip(null);
+    clearDropPinDraftIfKind(accountId, 'clip');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trackFiles, accountId, templateId]);
+
+  useEffect(() => {
     if (skipWritingPinInvalidate.current) {
       skipWritingPinInvalidate.current = false;
       return;
@@ -845,6 +878,15 @@ export function CreateDropPanel({
             setTemplateId('audio');
             setMusicFormat(draft.musicFormat);
             setPinnedMusic(draft.pinned);
+          }
+        } else if (draft.kind === 'clip') {
+          const clipTemplate =
+            draft.templateId === 'postcard' ? 'postcard' : 'art';
+          if (!formTemplate || formTemplate === clipTemplate) {
+            setTemplateId(clipTemplate);
+            if (draft.pinned.playable.length > 0) {
+              setPinnedClip(draft.pinned.playable);
+            }
           }
         } else if (draft.kind === 'writing') {
           if (!formTemplate || formTemplate === 'writing') {
@@ -1044,6 +1086,9 @@ export function CreateDropPanel({
       if (next.id === 'audio') {
         setMusicFormat('single');
       }
+      if (next.id === 'postcard') {
+        setArtMode('single');
+      }
       if (next.id === 'writing') {
         setWritingFormat('issue');
       }
@@ -1078,6 +1123,8 @@ export function CreateDropPanel({
   }, [templateQuery, applyTemplate, applyTemplatePresets]);
 
   const isAudio = templateId === 'audio';
+  const isPostcard = templateId === 'postcard';
+  const allowsOptionalClip = dropTemplateAllowsOptionalAudio(templateId);
   const isWriting = templateId === 'writing';
   const isTicket = templateId === 'ticket';
   const isCoupon = templateId === 'coupon';
@@ -1090,7 +1137,8 @@ export function CreateDropPanel({
     : isWriting
       ? ('writing' as const)
       : normalizeDropFacetMedium(template.kind ?? templateId);
-  const isVariations = !isAudio && !isWriting && artMode === 'variations';
+  const isVariations =
+    !isAudio && !isWriting && !isPostcard && artMode === 'variations';
   const isPinnedSet = isVariations && variationSource === 'cid';
   const isGeneratedSet = isVariations && variationSource === 'generate';
   const pinnedCidValid = looksLikeCid(variationsCid.trim());
@@ -1280,6 +1328,31 @@ export function CreateDropPanel({
       return URL.createObjectURL(file);
     });
   }, []);
+
+  const onClipChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    const picked = event.target.files?.[0] ?? null;
+    event.target.value = '';
+    if (!picked) return;
+    if (!isDropAudioMime(picked.type)) {
+      setError('Use MP3, M4A, WAV, or another audio file.');
+      return;
+    }
+    if (picked.size > DROP_AUDIO_MAX_BYTES) {
+      setError('Audio must be 20 MB or smaller.');
+      return;
+    }
+    setError(null);
+    setTrackFiles([picked]);
+    setTrackLyrics(['']);
+  }, []);
+
+  const clearOptionalClip = useCallback(() => {
+    setTrackFiles([]);
+    setTrackLyrics([]);
+    setPinnedClip(null);
+    setError(null);
+    clearDropPinDraftIfKind(accountId, 'clip');
+  }, [accountId]);
 
   const onTracksChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
@@ -1660,6 +1733,7 @@ export function CreateDropPanel({
 
   const needsWalletConfirm =
     (isAudio && pinnedMusic != null) ||
+    (allowsOptionalClip && (pinnedClip?.length ?? 0) > 0) ||
     (isWriting && pinnedWriting != null) ||
     (isVariations && variationSource === 'upload' && pinnedLargeSet != null);
 
@@ -1667,6 +1741,9 @@ export function CreateDropPanel({
     if (isAudio && pinnedMusic) {
       const n = pinnedMusic.playable.length;
       return `Pinned · ${n} ${n === 1 ? 'track' : 'tracks'} · ready to sign`;
+    }
+    if (allowsOptionalClip && pinnedClip && pinnedClip.length > 0) {
+      return 'Pinned · audio · ready to sign';
     }
     if (isWriting && pinnedWriting) {
       const n = pinnedWriting.chapterCount;
@@ -1687,6 +1764,8 @@ export function CreateDropPanel({
     return 'Media ready · confirm in wallet to start';
   }, [
     isAudio,
+    allowsOptionalClip,
+    pinnedClip,
     isWriting,
     isVariations,
     pinnedMusic,
@@ -1785,6 +1864,11 @@ export function CreateDropPanel({
       if (supplyValid) {
         kindParts.push(`${supply} pieces`);
       }
+    } else if (
+      allowsOptionalClip &&
+      (trackFiles.length > 0 || (pinnedClip?.length ?? 0) > 0)
+    ) {
+      kindParts.push('Audio');
     }
 
     const royaltyValue =
@@ -1901,6 +1985,8 @@ export function CreateDropPanel({
     template.label,
     template.unit,
     isAudio,
+    allowsOptionalClip,
+    pinnedClip,
     musicFormat,
     trackFiles.length,
     pinnedMusic,
@@ -2234,11 +2320,18 @@ export function CreateDropPanel({
 
       // Ignore cross-kind leftover pins — only the active template may use them.
       const musicPin = isAudio ? pinnedMusic : null;
+      const clipPin =
+        allowsOptionalClip && pinnedClip && pinnedClip.length > 0
+          ? pinnedClip
+          : null;
       const writingPin = isWriting ? pinnedWriting : null;
       const largePin =
         isVariations && variationSource === 'upload' ? pinnedLargeSet : null;
       const hasMatchingPin =
-        musicPin != null || writingPin != null || largePin != null;
+        musicPin != null ||
+        clipPin != null ||
+        writingPin != null ||
+        largePin != null;
 
       // Phase 1 — pin heavy media without touching the wallet. Sheet stays open;
       // wallet approve is a separate confirm once phase is ready.
@@ -2283,6 +2376,44 @@ export function CreateDropPanel({
               pinned,
             });
           }
+          setConfirmPhase('ready');
+          setUploadLabel('Uploading…');
+        } catch (cause) {
+          setConfirmPhase('review');
+          setError(null);
+          setTxResult({
+            type: 'error',
+            msg:
+              cause instanceof Error
+                ? cause.message
+                : txToastError.createCollectionFailed,
+          });
+        } finally {
+          setPending(false);
+          setPendingLabel('Publishing…');
+        }
+        return;
+      }
+
+      if (allowsOptionalClip && trackFiles.length > 0 && !clipPin) {
+        setConfirmPhase('uploading');
+        setUploadLabel('Uploading audio…');
+        setPending(true);
+        setPendingLabel('Uploading audio…');
+        try {
+          const uploadClient = createAppOnSocialClient(uploaderAccountId);
+          const clipFile = trackFiles[0]!;
+          const uploaded = await uploadClient.storage.uploadMany([clipFile]);
+          const playable = playableFromPinnedFiles([clipFile], uploaded);
+          setPinnedClip(playable);
+          saveDropPinDraft({
+            kind: 'clip',
+            templateId,
+            accountId: uploaderAccountId,
+            fingerprint: clipPinFingerprint(clipFile),
+            savedAt: Date.now(),
+            pinned: { playable },
+          });
           setConfirmPhase('ready');
           setUploadLabel('Uploading…');
         } catch (cause) {
@@ -2565,9 +2696,11 @@ export function CreateDropPanel({
             burnable,
             renewable,
             extra: {
-              ...(template.kind ? { kind: template.kind } : {}),
-              ...(isAudio ? { audioFormat: musicFormat } : {}),
-              ...(isAudio && musicPin ? { playable: musicPin.playable } : {}),
+              ...dropCreateMediumExtra({
+                kind: template.kind,
+                audioFormat: isAudio ? musicFormat : null,
+                playable: isAudio ? musicPin?.playable : clipPin,
+              }),
               ...(isWriting && writingPin
                 ? {
                     writingFormat: writingPin.writingFormat,
@@ -2624,6 +2757,7 @@ export function CreateDropPanel({
         clearDropPinDraft();
         clearDropFormDraft();
         setPinnedMusic(null);
+        setPinnedClip(null);
         setPinnedWriting(null);
         setPinnedLargeSet(null);
         setConfirmOpen(false);
@@ -2662,7 +2796,9 @@ export function CreateDropPanel({
     connect,
     collectionId,
     isAudio,
+    allowsOptionalClip,
     pinnedMusic,
+    pinnedClip,
     trackFiles,
     trackLyrics,
     imageFile,
@@ -3058,7 +3194,7 @@ export function CreateDropPanel({
                   </button>
                 </div>
               </div>
-            ) : (
+            ) : isPostcard ? null : (
               <div className="drop-create-mode">
                 <div
                   className="app-access-options drop-create-artwork-line"
@@ -3524,6 +3660,76 @@ export function CreateDropPanel({
                   aria-hidden
                   disabled={pending}
                   onChange={onTracksChange}
+                />
+              </div>
+            ) : null}
+            {allowsOptionalClip ? (
+              <div
+                className="drop-create-attach"
+                data-drop-create-attach="clip"
+              >
+                {trackFiles.length > 0 ? (
+                  <DropTrackPreviewList
+                    files={trackFiles}
+                    disabled={pending}
+                    ariaLabel="Audio"
+                    onRemove={() => {
+                      clearOptionalClip();
+                    }}
+                  />
+                ) : pinnedClip && pinnedClip.length > 0 ? (
+                  <p className="drop-pin-resume-detail">
+                    Audio pinned · ready to sign
+                  </p>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="collection-allowlist-toggle drop-create-attach-action"
+                      disabled={pending}
+                      onClick={() => tracksInputRef.current?.click()}
+                    >
+                      {dropCreateAttachAction('audio')}
+                    </button>
+                    <p className="drop-create-attach-hint">
+                      {dropCreateAttachHint('single')}
+                    </p>
+                  </>
+                )}
+                {trackFiles.length > 0 ||
+                (pinnedClip && pinnedClip.length > 0) ? (
+                  <div
+                    className="app-storage-presets"
+                    role="group"
+                    aria-label="Audio actions"
+                  >
+                    <button
+                      type="button"
+                      className="os-surface-chip"
+                      disabled={pending}
+                      onClick={() => tracksInputRef.current?.click()}
+                    >
+                      {trackFiles.length === 0 ? 'Add audio' : 'Replace audio'}
+                    </button>
+                    <button
+                      type="button"
+                      className="os-surface-chip"
+                      disabled={pending}
+                      onClick={clearOptionalClip}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                ) : null}
+                <input
+                  ref={tracksInputRef}
+                  type="file"
+                  accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.webm"
+                  className="scarce-cover-file-input"
+                  tabIndex={-1}
+                  aria-hidden
+                  disabled={pending}
+                  onChange={onClipChange}
                 />
               </div>
             ) : null}

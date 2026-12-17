@@ -13,6 +13,7 @@ import {
   collectionCoverExpandAction,
   collectionCoverImmersive,
   collectionCoverIsAudio,
+  collectionCoverShowsPlay,
   collectionCoverIsTextCard,
   collectionCoverSquare,
   collectionOpensWritingReader,
@@ -77,11 +78,17 @@ describe('collection page view', () => {
 
   it('keeps Art as an inset square, not a 16/10 bleed', () => {
     expect(collectionCoverSquare({ kind: 'art', isAudio: false })).toBe(true);
+    expect(collectionCoverSquare({ kind: 'postcard', isAudio: false })).toBe(
+      true
+    );
     expect(collectionCoverSquare({ kind: 'ticket', isAudio: false })).toBe(
       false
     );
     expect(collectionCoverSquare({ kind: 'audio', isAudio: true })).toBe(true);
     expect(collectionCoverImmersive({ hasMedia: true, kind: 'art' })).toBe(
+      false
+    );
+    expect(collectionCoverImmersive({ hasMedia: true, kind: 'postcard' })).toBe(
       false
     );
     expect(collectionCoverImmersive({ hasMedia: true, kind: 'ticket' })).toBe(
@@ -92,13 +99,40 @@ describe('collection page view', () => {
     );
   });
 
-  it('treats playables and writing cards like the live drop place', () => {
-    expect(collectionCoverIsAudio({ kind: 'video', playablesLength: 2 })).toBe(
+  it('treats album chrome as audio kind only', () => {
+    expect(collectionCoverIsAudio({ kind: 'audio', playablesLength: 2 })).toBe(
       true
     );
-    expect(collectionCoverIsAudio({ kind: 'art', playablesLength: 0 })).toBe(
+    expect(collectionCoverIsAudio({ kind: 'music', playablesLength: 0 })).toBe(
+      true
+    );
+    expect(collectionCoverIsAudio({ kind: 'video', playablesLength: 2 })).toBe(
       false
     );
+    expect(collectionCoverIsAudio({ kind: 'art', playablesLength: 1 })).toBe(
+      false
+    );
+    expect(
+      collectionCoverIsAudio({ kind: 'postcard', playablesLength: 1 })
+    ).toBe(false);
+    expect(collectionCoverIsAudio({ kind: 'ticket', playablesLength: 1 })).toBe(
+      false
+    );
+    expect(collectionCoverShowsPlay({ kind: 'art', hasPlayables: true })).toBe(
+      true
+    );
+    expect(
+      collectionCoverShowsPlay({ kind: 'postcard', hasPlayables: true })
+    ).toBe(true);
+    expect(collectionCoverShowsPlay({ kind: 'art', hasPlayables: false })).toBe(
+      false
+    );
+    expect(
+      collectionCoverShowsPlay({ kind: 'audio', hasPlayables: true })
+    ).toBe(false);
+    expect(
+      collectionCoverShowsPlay({ kind: 'ticket', hasPlayables: true })
+    ).toBe(false);
     expect(
       collectionCoverIsTextCard({
         kind: 'writing',
@@ -200,9 +234,16 @@ describe('collection page view', () => {
     expect(collectionUseFirst('unknown')).toBe(false);
   });
 
-  it('keeps the track list for every viewer', () => {
-    expect(collectionShowInlineTracks({ hasPlayables: true })).toBe(true);
-    expect(collectionShowInlineTracks({ hasPlayables: false })).toBe(false);
+  it('keeps the track list on audio and a clip off the album seat', () => {
+    expect(
+      collectionShowInlineTracks({ hasPlayables: true, isAudio: true })
+    ).toBe(true);
+    expect(
+      collectionShowInlineTracks({ hasPlayables: true, isAudio: false })
+    ).toBe(false);
+    expect(
+      collectionShowInlineTracks({ hasPlayables: false, isAudio: true })
+    ).toBe(false);
   });
 
   it('paints a skeleton on SSR miss until the client catalog settles', () => {
@@ -607,6 +648,14 @@ describe('collection page view', () => {
     expect(
       collectionPageSkeletonShape({
         kind: 'art',
+        playables: [{}],
+        mediaUrl: 'ipfs://cover',
+      })
+    ).toEqual({ isAudio: false, isImmersive: false });
+    expect(
+      collectionPageSkeletonShape({
+        kind: 'postcard',
+        playables: [{}],
         mediaUrl: 'ipfs://cover',
       })
     ).toEqual({ isAudio: false, isImmersive: false });

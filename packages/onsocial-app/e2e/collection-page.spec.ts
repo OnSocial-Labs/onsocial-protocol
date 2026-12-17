@@ -148,6 +148,41 @@ test.describe('collection drop page', () => {
     );
   });
 
+  test('postcard with a clip keeps the art hero, play, and drop love', async ({
+    page,
+  }) => {
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await gotoApp(page, '/collection/postcard-note');
+    await expectCollectionPageSettled(page);
+    await expect(
+      collectionPageRoot(page).locator('.collection-title')
+    ).toHaveText('Postcard Note');
+    await expect(page.locator('.drops-discovery-lead')).toHaveText(
+      'Postcard by'
+    );
+    await expect(page.locator('.collection-tracks')).toHaveCount(0);
+    await expect(page.getByText('1 track')).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Play audio', exact: true })
+    ).toBeVisible();
+    await expect(
+      page
+        .locator('.collection-use-actions')
+        .getByRole('button', { name: 'Play', exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Love this drop' })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'View full cover' })
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Play audio', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Back from listen' })
+    ).toBeVisible();
+  });
+
   test.describe('visitor writing at 390', () => {
     test.use({ viewport: { width: 390, height: 844 } });
 
@@ -534,9 +569,11 @@ test.describe('collection drop page', () => {
     await stubCollectionPageGraph(page);
     await seedE2eWallet(page, GATE_PASS_STAFF);
     await gotoApp(page, '/collection/gate-pass/door');
-    await expect(page.getByRole('textbox', { name: 'Saved pass' })).toBeVisible({
-      timeout: E2E_CHROME_TIMEOUT_MS,
-    });
+    await expect(page.getByRole('textbox', { name: 'Saved pass' })).toBeVisible(
+      {
+        timeout: E2E_CHROME_TIMEOUT_MS,
+      }
+    );
 
     const paste = page.getByRole('textbox', { name: 'Saved pass' });
     await paste.fill('os4|e2e-missing-presentation');

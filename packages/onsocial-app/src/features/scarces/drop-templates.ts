@@ -12,12 +12,21 @@
 
 export type DropTemplateId =
   | 'art'
+  | 'postcard'
   | 'writing'
   | 'audio'
   | 'ticket'
   | 'coupon'
   | 'membership'
   | 'custom';
+
+/** Art and Postcard can carry one optional clip. Kind stays the template. */
+export function dropTemplateAllowsOptionalAudio(
+  templateId: string | null | undefined
+): boolean {
+  const id = (templateId ?? '').trim();
+  return id === 'art' || id === 'postcard';
+}
 
 export interface DropTemplate {
   id: DropTemplateId;
@@ -61,6 +70,18 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     kind: 'art',
     unit: 'editions',
     unitSingular: 'edition',
+    presets: { transferable: true, renewable: false, maxRedeems: '' },
+    openAdvanced: false,
+  },
+  {
+    id: 'postcard',
+    label: 'Postcard',
+    helpTitle: 'Postcard drop',
+    tagline: 'A collectible card — picture first, voice note optional.',
+    hint: 'Good for notes, invites, and keepsakes. One image, plus an optional voice note fans can play. e.g. “Thanks for coming” — 50 cards at 1 NEAR. Tradable by default. Sale starts now.',
+    kind: 'postcard',
+    unit: 'cards',
+    unitSingular: 'card',
     presets: { transferable: true, renewable: false, maxRedeems: '' },
     openAdvanced: false,
   },

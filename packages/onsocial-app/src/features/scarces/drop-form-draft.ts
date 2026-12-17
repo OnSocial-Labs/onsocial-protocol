@@ -71,6 +71,7 @@ export const DROP_FORM_DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
 const TEMPLATE_IDS = new Set<DropTemplateId>([
   'art',
+  'postcard',
   'writing',
   'audio',
   'ticket',

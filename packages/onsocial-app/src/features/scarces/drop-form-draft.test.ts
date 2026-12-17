@@ -85,6 +85,24 @@ describe('drop-form-draft', () => {
     expect(dropFormDraftHasContent(baseDraft())).toBe(false);
   });
 
+  it('restores a postcard draft', () => {
+    saveDropFormDraft(
+      baseDraft({
+        templateId: 'postcard',
+        title: 'Thanks for coming',
+        transferable: true,
+        renewable: false,
+        maxRedeemsInput: '',
+      })
+    );
+    const loaded = loadDropFormDraft('alice.near');
+    expect(loaded?.templateId).toBe('postcard');
+    expect(loaded?.title).toBe('Thanks for coming');
+    expect(loaded?.transferable).toBe(true);
+    expect(loaded?.renewable).toBe(false);
+    expect(loaded?.maxRedeemsInput).toBe('');
+  });
+
   it('saves and loads a titled draft for the same account', () => {
     saveDropFormDraft(baseDraft({ title: 'Genesis Prints' }));
     const loaded = loadDropFormDraft('alice.near');

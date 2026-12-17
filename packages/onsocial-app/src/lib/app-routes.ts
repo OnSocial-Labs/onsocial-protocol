@@ -153,6 +153,7 @@ export function parseDropsSortParam(
 const DROPS_KIND_VALUES = new Set<string>([
   'thought',
   'art',
+  'postcard',
   'writing',
   'audio',
   'video',
@@ -163,6 +164,7 @@ export type DropsMediumParam =
   | 'all'
   | 'thought'
   | 'art'
+  | 'postcard'
   | 'writing'
   | 'audio'
   | 'video'

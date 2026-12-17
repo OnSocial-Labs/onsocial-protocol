@@ -146,6 +146,27 @@ describe('toCollectionView cover seat', () => {
     expect(view?.mediaUrl).toContain('/2.png');
   });
 
+  it('keeps a postcard clip as postcard, not an album', () => {
+    const view = toCollectionView({
+      collection_id: 'note-1',
+      creator_id: 'alice.near',
+      total_supply: 10,
+      minted_count: 0,
+      metadata_template: JSON.stringify({
+        title: 'Thanks',
+        media: 'https://cdn.example/ipfs/bafycover',
+        extra: JSON.stringify({
+          kind: 'postcard',
+          playable: [{ cid: 'bafynote', mime: 'audio/mpeg', title: 'Note' }],
+        }),
+      }),
+    });
+    expect(view?.kind).toBe('postcard');
+    expect(view?.audioFormat).toBeNull();
+    expect(view?.playables).toHaveLength(1);
+    expect(view?.playables[0]?.title).toBe('Note');
+  });
+
   it('reads audio playables from the token template extra', () => {
     const view = toCollectionView({
       collection_id: 'album-1',
