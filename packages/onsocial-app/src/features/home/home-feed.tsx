@@ -150,6 +150,7 @@ import {
   unseenFeedSummariesEqual,
   type UnseenFeedSummary,
 } from '@/lib/home-feed-new-posts';
+import { shouldRefreshWhileVisible } from '@/lib/visible-poll';
 import {
   getViewerAmplifyEpoch,
   subscribeViewerAmplifyConfirmed,
@@ -171,9 +172,7 @@ import {
   coalesceFeedThreads,
   type FeedBlockKeyState,
 } from '@/lib/feed-threads';
-import {
-  jumpFeedToNewest,
-} from '@/lib/feed-jump-to-newest';
+import { jumpFeedToNewest } from '@/lib/feed-jump-to-newest';
 import { warmFeedOpenChunks } from '@/lib/thread-first-page';
 import {
   reconcileFeedRows,
@@ -365,8 +364,7 @@ export function HomePagePanel({
   const [nextBeforeEventKey, setNextBeforeEventKey] = useState<
     string | undefined
   >(
-    () =>
-      restoredSession?.nextBeforeEventKey ?? initialPage?.nextBeforeEventKey
+    () => restoredSession?.nextBeforeEventKey ?? initialPage?.nextBeforeEventKey
   );
   const [isLoading, setIsLoading] = useState(
     () => restoredSession == null && initialPage == null
@@ -448,8 +446,7 @@ export function HomePagePanel({
   );
   const nextOffsetRef = useRef<number | undefined>(undefined);
   const nextBeforeBlockHeightRef = useRef<number | undefined>(
-    restoredSession?.nextBeforeBlockHeight ??
-      initialPage?.nextBeforeBlockHeight
+    restoredSession?.nextBeforeBlockHeight ?? initialPage?.nextBeforeBlockHeight
   );
   const nextBeforeHeatRef = useRef<number | undefined>(
     restoredSession?.nextBeforeHeat ?? initialPage?.nextBeforeHeat
@@ -1521,10 +1518,7 @@ export function HomePagePanel({
       includeForeignReplies: includeForeignRepliesRef.current,
       stoodWithAccountIds: stoodWithAccountIdsRef.current,
     });
-    if (
-      trimmed.droppedHead.length === 0 &&
-      trimmed.droppedTail.length === 0
-    ) {
+    if (trimmed.droppedHead.length === 0 && trimmed.droppedTail.length === 0) {
       return;
     }
     // Head drop shifts document flow — pin the visible row for one restore.
@@ -1612,9 +1606,13 @@ export function HomePagePanel({
       // Always probe chronological head so “new” means newer content, not Hot churn.
       const result = focus
         ? {
-            page: await loadFocusedFeedPage(focus, { offset: 0 }, {
-              limit: HOME_FEED_NEW_PROBE_SIZE,
-            }),
+            page: await loadFocusedFeedPage(
+              focus,
+              { offset: 0 },
+              {
+                limit: HOME_FEED_NEW_PROBE_SIZE,
+              }
+            ),
           }
         : await fetchHomeFeedPageClient(
             activeLens,
@@ -1676,9 +1674,7 @@ export function HomePagePanel({
             reconcileTargets
           );
           // The posts-effect sync resyncs postsRef/length/seen keys.
-          if (
-            feedListMutationNeedsScrollAnchor({ removedKeys, updatedKeys })
-          ) {
+          if (feedListMutationNeedsScrollAnchor({ removedKeys, updatedKeys })) {
             holdFeedScrollAnchor();
             setPosts(next);
           }
@@ -1705,6 +1701,7 @@ export function HomePagePanel({
     if (!lensReady || walletLoading) return;
 
     const tick = () => {
+      if (!shouldRefreshWhileVisible(document.hidden)) return;
       const root = scrollRootRef.current;
       if (root?.closest('[data-feed-session="covered"]')) return;
       void probeNewPosts();

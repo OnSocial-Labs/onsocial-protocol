@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ACTIVE_BACKEND_URL } from '@/lib/app-config';
+import {
+  resolveAnonymousReadCacheControl,
+  seasonsPublicReadCacheControl,
+} from '@/lib/public-read-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const FORWARDED_RESPONSE_HEADERS = ['content-type', 'cache-control'] as const;
+const FORWARDED_RESPONSE_HEADERS = ['content-type'] as const;
 
 function buildTargetUrl(pathSegments: string[], search: string): string {
   const trimmedBase = ACTIVE_BACKEND_URL.replace(/\/$/, '');
@@ -27,6 +31,14 @@ export async function GET(
       const value = res.headers.get(headerName);
       if (value) headers.set(headerName, value);
     }
+    headers.set(
+      'cache-control',
+      resolveAnonymousReadCacheControl({
+        headers: request.headers,
+        status: res.status,
+        cacheControl: seasonsPublicReadCacheControl(path),
+      })
+    );
     return new NextResponse(body, { status: res.status, headers });
   } catch (error) {
     const message =

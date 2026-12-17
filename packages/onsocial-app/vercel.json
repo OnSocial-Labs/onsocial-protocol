@@ -1,5 +1,6 @@
 {
   "installCommand": "pnpm --dir ../.. install --frozen-lockfile",
   "buildCommand": "cd ../.. && pnpm --filter @onsocial/app build",
-  "framework": "nextjs"
+  "framework": "nextjs",
+  "ignoreCommand": "sh scripts/vercel-ignore-build.sh"
 }

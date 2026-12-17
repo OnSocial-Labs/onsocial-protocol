@@ -11,7 +11,7 @@ pnpm run build:deps
 
 ok=0
 for attempt in 1 2 3; do
-  if pnpm exec next build --webpack; then
+  if pnpm exec next build; then
     ok=1
     break
   fi

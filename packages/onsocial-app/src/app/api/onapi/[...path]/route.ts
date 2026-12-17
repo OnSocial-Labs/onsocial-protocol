@@ -16,6 +16,7 @@ import {
   SUMMARY_CLIENT_IP_HEADER,
   platformClientIp,
 } from '@/lib/platform-client-ip';
+import { resolveOnApiProxyCacheControl } from '@/lib/public-read-cache';
 import {
   SCARCES_TOKEN_GATEWAY_TIMEOUT_MS,
   isScarcesTokenGatewayTimeout,
@@ -119,14 +120,14 @@ function upstreamResponse(
   status: number,
   body: BodyInit | null,
   upstreamHeaders: { get(name: string): string | null },
-  pinNoStore = false
+  cacheControl: string | null
 ): NextResponse {
   const responseHeaders = new Headers({ 'Cache-Control': 'no-store' });
   for (const headerName of FORWARDED_RESPONSE_HEADERS) {
     const value = upstreamHeaders.get(headerName);
     if (value) responseHeaders.set(headerName, value);
   }
-  if (pinNoStore) responseHeaders.set('Cache-Control', 'no-store');
+  if (cacheControl) responseHeaders.set('Cache-Control', cacheControl);
   return new NextResponse(body, {
     status,
     headers: responseHeaders,
@@ -135,6 +136,7 @@ function upstreamResponse(
 
 function scarcesTokenFallbackResponse(
   result: ScarcesTokenFallbackResult,
+  cacheControl: string | null,
   upstreamHeaders?: Headers
 ): NextResponse {
   if (result.kind === 'upstream') {
@@ -142,13 +144,13 @@ function scarcesTokenFallbackResponse(
     if (!headers.get('content-type') && result.contentType) {
       headers.set('content-type', result.contentType);
     }
-    return upstreamResponse(result.status, result.body, headers);
+    return upstreamResponse(result.status, result.body, headers, cacheControl);
   }
   return new NextResponse(result.body, {
     status: result.status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
+      'cache-control': cacheControl ?? 'no-store',
     },
   });
 }
@@ -262,6 +264,16 @@ async function proxyOnApiRequest(
   }
 
   const targetUrl = buildTargetUrl(pathSegments, request.nextUrl.search);
+  const proxyPath = pathSegments.join('/');
+  const responseCache = (status: number, pinNoStore = false) =>
+    resolveOnApiProxyCacheControl({
+      method: request.method,
+      path: proxyPath,
+      status,
+      headers: request.headers,
+      forwardAuthorization: Boolean(route.forwardAuthorization),
+      pinNoStore,
+    });
   const scarcesTokenRead = isScarcesTokenRead(request.method, pathSegments);
   const scarcesTokenId = scarcesTokenRead
     ? (request.nextUrl.searchParams.get('tokenId')?.trim() ?? '')
@@ -273,7 +285,7 @@ async function proxyOnApiRequest(
       tokenId: scarcesTokenId,
       reason: 'cool_off',
     });
-    return scarcesTokenFallbackResponse(result);
+    return scarcesTokenFallbackResponse(result, 'no-store');
   }
 
   const init: RequestInit = {
@@ -308,7 +320,7 @@ async function proxyOnApiRequest(
         response.status,
         response.body,
         response.headers,
-        dmRoute
+        responseCache(response.status, dmRoute)
       );
     }
     if (route.body === 'binary') {
@@ -317,7 +329,7 @@ async function proxyOnApiRequest(
         response.status,
         bytes,
         response.headers,
-        dmRoute
+        responseCache(response.status, dmRoute)
       );
     }
     const responseBody = await response.text();
@@ -335,7 +347,7 @@ async function proxyOnApiRequest(
           contentType: response.headers.get('content-type'),
         },
       });
-      return scarcesTokenFallbackResponse(result, response.headers);
+      return scarcesTokenFallbackResponse(result, 'no-store', response.headers);
     }
     if (scarcesTokenRead && response.ok) {
       noteScarcesTokenGatewaySuccess();
@@ -344,7 +356,7 @@ async function proxyOnApiRequest(
       response.status,
       responseBody,
       response.headers,
-      dmRoute
+      responseCache(response.status, dmRoute)
     );
   } catch (error) {
     if (scarcesTokenFallback) {
@@ -353,7 +365,7 @@ async function proxyOnApiRequest(
         tokenId: scarcesTokenId,
         reason: isScarcesTokenGatewayTimeout(error) ? 'timeout' : 'network',
       });
-      return scarcesTokenFallbackResponse(result);
+      return scarcesTokenFallbackResponse(result, 'no-store');
     }
     return NextResponse.json(
       {
