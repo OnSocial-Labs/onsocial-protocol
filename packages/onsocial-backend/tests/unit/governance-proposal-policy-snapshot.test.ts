@@ -101,10 +101,7 @@ describe('readProposalFinalizeSnapshotBlock', () => {
 
 describe('mergeProposalLastActionsLog', () => {
   it('keeps the stored log when live get_proposal returns null or empty', () => {
-    const previous = [
-      { block_height: '100' },
-      { block_height: '250' },
-    ];
+    const previous = [{ block_height: '100' }, { block_height: '250' }];
     expect(mergeProposalLastActionsLog(null, previous)).toEqual(previous);
     expect(mergeProposalLastActionsLog([], previous)).toEqual(previous);
     expect(mergeProposalLastActionsLog(undefined, previous)).toEqual(previous);
@@ -114,10 +111,7 @@ describe('mergeProposalLastActionsLog', () => {
     expect(
       mergeProposalLastActionsLog(
         [{ block_height: '400' }],
-        [
-          { block_height: '100' },
-          { block_height: '250' },
-        ]
+        [{ block_height: '100' }, { block_height: '250' }]
       )
     ).toEqual([{ block_height: '400' }]);
     expect(
@@ -132,9 +126,9 @@ describe('mergeProposalLastActionsLog', () => {
     const merged = mergeProposalLastActionsLog(null, [
       { block_height: '12345' },
     ]);
-    expect(readProposalFinalizeSnapshotBlock({ last_actions_log: merged })).toBe(
-      12344
-    );
+    expect(
+      readProposalFinalizeSnapshotBlock({ last_actions_log: merged })
+    ).toBe(12344);
   });
 });
 

@@ -355,8 +355,7 @@ async function enrichAndPersistProposal(
   // must not invent a new snapshot_block_height lock — SQL COALESCE keeps any
   // height already stored when we pass null.
   const resolvedPolicy = policyByProposalId.get(proposalId) ?? null;
-  const policySnapshot =
-    resolvedPolicy ?? previous?.policy_snapshot ?? null;
+  const policySnapshot = resolvedPolicy ?? previous?.policy_snapshot ?? null;
   const snapshotBlockHeight =
     resolvedPolicy != null
       ? readProposalFinalizeSnapshotBlock(normalizedProposal)

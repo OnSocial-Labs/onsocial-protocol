@@ -74,10 +74,9 @@ describe('runDaoMembershipCatalogBackfillPass', () => {
       limit: 12,
       staleBefore: new Date(1_000_000 - 24 * 60 * 60 * 1000),
     });
-    expect(syncDaoMemberships).toHaveBeenCalledWith(
-      'alpha.sputnikv2.testnet',
-      { force: true }
-    );
+    expect(syncDaoMemberships).toHaveBeenCalledWith('alpha.sputnikv2.testnet', {
+      force: true,
+    });
     expect(syncDaoMemberships).toHaveBeenCalledWith('beta.sputnikv2.testnet', {
       force: true,
     });

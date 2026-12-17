@@ -81,9 +81,7 @@ function normalizeActionsLog(
   return out;
 }
 
-function maxActionsLogHeight(
-  log: Array<{ block_height: string }>
-): number {
+function maxActionsLogHeight(log: Array<{ block_height: string }>): number {
   if (log.length === 0) return 0;
   return Math.max(...log.map((entry) => Number(entry.block_height)));
 }
