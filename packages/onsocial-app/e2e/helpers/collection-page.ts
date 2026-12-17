@@ -136,6 +136,12 @@ export async function stubCollectionPageGraph(
     endedIds?: readonly StubCollectionId[];
     /** Hold ScarcesCollectionCurrent so the SSR-miss skeleton can be asserted. */
     catalogDelayMs?: number;
+    /** Latest transfer inscribed on a held postcard. */
+    postcardTransfer?: {
+      memo: string;
+      senderId: string;
+      blockTimestamp: number;
+    };
     profileDelayMs?: number;
     fansDelayMs?: number;
   }
@@ -143,6 +149,7 @@ export async function stubCollectionPageGraph(
   const held = new Set(opts?.heldIds ?? []);
   const ended = new Set(opts?.endedIds ?? []);
   const catalogDelayMs = opts?.catalogDelayMs ?? 0;
+  const postcardTransfer = opts?.postcardTransfer;
   const profileDelayMs = opts?.profileDelayMs ?? 0;
   const fansDelayMs = opts?.fansDelayMs ?? 0;
   await page.route('**/api/onapi/graph/query', async (route) => {
@@ -199,6 +206,37 @@ export async function stubCollectionPageGraph(
             scarcesTokenOwners: tokenId ? [{ tokenId }] : [],
           },
         }),
+      });
+      return;
+    }
+
+    if (query.includes('TokenHistory')) {
+      const tokenId = String(variables.tokenId ?? '');
+      const event =
+        postcardTransfer && tokenId.startsWith('postcard-note')
+          ? [
+              {
+                id: 'receipt-1-SCARCE_UPDATE-transfer',
+                eventType: 'SCARCE_UPDATE',
+                operation: 'transfer',
+                author: postcardTransfer.senderId,
+                blockHeight: 12,
+                blockTimestamp: postcardTransfer.blockTimestamp,
+                tokenId,
+                memo: postcardTransfer.memo,
+                extraData: JSON.stringify({
+                  old_owner_id: postcardTransfer.senderId,
+                  sender_id: postcardTransfer.senderId,
+                  token_id: tokenId,
+                  memo: postcardTransfer.memo,
+                }),
+              },
+            ]
+          : [];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { scarcesEvents: event } }),
       });
       return;
     }

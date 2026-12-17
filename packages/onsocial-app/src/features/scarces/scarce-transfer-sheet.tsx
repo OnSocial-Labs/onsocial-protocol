@@ -18,6 +18,8 @@ import { SHEET_Z } from '@/lib/sheet-z';
 interface ScarceTransferSheetProps {
   open: boolean;
   item: OwnedScarceItem | null;
+  /** Sibling copies of this drop. The form also loads any the caller missed. */
+  copies?: readonly OwnedScarceItem[] | null;
   ownerAccountId?: string | null;
   onOpenChange: (open: boolean) => void;
   onTransferred?: (detail: ScarceTransferSuccessDetail) => void;
@@ -34,10 +36,11 @@ const TRANSFER_FOOTER_SEED: CommerceSheetFooterState = {
   disabled: true,
 };
 
-/** Owner sheet: send one scarce to another NEAR account. */
+/** Owner sheet: send one or more copies, one recipient each. */
 export function ScarceTransferSheet({
   open,
   item,
+  copies = null,
   ownerAccountId = null,
   onOpenChange,
   onTransferred,
@@ -113,6 +116,7 @@ export function ScarceTransferSheet({
           key={`${formKey}:${item.tokenId}`}
           formId={formId}
           item={item}
+          copies={copies}
           ownerAccountId={ownerAccountId}
           keyboardOpen={keyboardOpen}
           onFooterStateChange={handleFooterStateChange}

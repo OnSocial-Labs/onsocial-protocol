@@ -119,6 +119,7 @@ import {
   CollectionTracksSkeleton,
 } from '@/features/scarces/collection-page-skeleton';
 import { DropArtOverlay } from '@/features/scarces/drop-artwork-preview';
+import { PostcardFlip } from '@/features/scarces/postcard-flip';
 import { CollectionFactsSheet } from '@/features/scarces/collection-facts-sheet';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { VariationSetPeek } from '@/features/scarces/variation-set-peek';
@@ -1445,6 +1446,10 @@ export function CollectionPagePanel({
     kind: faceKind,
     hasPlayables,
   });
+  const heldPostcardToken =
+    mediumKind === 'postcard' && holdsEdition === true
+      ? faceEditionToken.trim()
+      : '';
   const catalogFacePending = collectionViewNeedsCatalogSoftFill(view);
   const mediumBodyPending = collectionMediumBodyPending({
     softFillPeek: softFillPeek && catalogFacePending,
@@ -1540,6 +1545,37 @@ export function CollectionPagePanel({
       : '\u00a0';
   const isTicketKind = mediumKind === 'ticket';
   const capApplicable = needsAllowlist && !isOwner && isConnected;
+  const coverFace = (
+    <>
+      {coverSrc ? (
+        <IpfsImg
+          src={coverSrc}
+          srcSet={coverSrcSet}
+          sizes={coverSrcSet ? APP_COLUMN_HERO_SIZES : undefined}
+          alt=""
+          decoding="async"
+        />
+      ) : null}
+      {coverExpand === 'artwork' ? (
+        <button
+          type="button"
+          className="scarce-clip-cover-expand collection-cover-read-expand collection-cover-read-hit"
+          aria-label="View full cover"
+          onClick={() => setMediaOverlayOpen(true)}
+        />
+      ) : null}
+      {showCoverPlay ? (
+        <button
+          type="button"
+          className="collection-cover-play"
+          aria-label="Play audio"
+          onClick={() => setCoverListenOpen(true)}
+        >
+          <PlayFillIcon aria-hidden />
+        </button>
+      ) : null}
+    </>
+  );
   const dropFace = (
     <div
       className={osChromePageClassName(
@@ -1556,38 +1592,20 @@ export function CollectionPagePanel({
               isSquareCover ? ' is-square' : ''
             }${isTextCardCover ? ' is-card' : ''}${
               immersive ? ' is-immersive' : ''
-            }${coverExpand ? ' has-read' : ''}`}
+            }${coverExpand ? ' has-read' : ''}${
+              heldPostcardToken ? ' is-postcard-flip' : ''
+            }`}
             {...(view.cardBg && !coverSrc
               ? { style: { background: view.cardBg } }
               : {})}
           >
-            {coverSrc ? (
-              <IpfsImg
-                src={coverSrc}
-                srcSet={coverSrcSet}
-                sizes={coverSrcSet ? APP_COLUMN_HERO_SIZES : undefined}
-                alt=""
-                decoding="async"
-              />
-            ) : null}
-            {coverExpand === 'artwork' ? (
-              <button
-                type="button"
-                className="scarce-clip-cover-expand collection-cover-read-expand collection-cover-read-hit"
-                aria-label="View full cover"
-                onClick={() => setMediaOverlayOpen(true)}
-              />
-            ) : null}
-            {showCoverPlay ? (
-              <button
-                type="button"
-                className="collection-cover-play"
-                aria-label="Play audio"
-                onClick={() => setCoverListenOpen(true)}
-              >
-                <PlayFillIcon aria-hidden />
-              </button>
-            ) : null}
+            {heldPostcardToken ? (
+              <PostcardFlip tokenId={heldPostcardToken}>
+                {coverFace}
+              </PostcardFlip>
+            ) : (
+              coverFace
+            )}
           </div>
         </CollectionDropEnter>
 

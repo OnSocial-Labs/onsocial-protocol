@@ -228,10 +228,101 @@ test.describe('collection drop page', () => {
     await expect(
       page.getByRole('button', { name: 'View full cover' })
     ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Show postcard back' })
+    ).toHaveCount(0);
     await page.getByRole('button', { name: 'Play audio', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Back from listen' })
     ).toBeVisible();
+  });
+
+  test('held postcard flips to the transfer note in Erica Type', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await seedE2eWallet(page);
+    await setE2eGraphDrop(page, 'held');
+    await stubCollectionPageGraph(page, {
+      heldIds: ['postcard-note'],
+      endedIds: ['postcard-note'],
+      postcardTransfer: {
+        memo: 'Wish you were here',
+        senderId: 'maya.near',
+        blockTimestamp: 1720000000000,
+      },
+    });
+    await gotoApp(page, '/collection/postcard-note');
+    await expectCollectionPageSettled(page);
+
+    const flip = page.locator('button.postcard-flip-toggle');
+    await expect(flip).toBeVisible();
+    await expect(flip).toHaveAccessibleName('Show postcard back');
+    await expect(flip).toHaveAttribute('aria-pressed', 'false');
+    const motion = await page
+      .locator('.postcard-flip-inner')
+      .evaluate((el) => getComputedStyle(el).transitionDuration);
+    expect(motion === '0s' || motion === '0ms').toBe(true);
+
+    await expect(
+      page.getByRole('button', { name: 'Play audio', exact: true })
+    ).toBeVisible();
+    await flip.click();
+    await expect(flip).toHaveAccessibleName('Show postcard front');
+    await expect(flip).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.postcard-flip')).toHaveAttribute(
+      'data-face',
+      'back'
+    );
+    const note = page.locator('.postcard-flip-note');
+    await expect(note).toHaveText('Wish you were here');
+    const family = await note.evaluate((el) => getComputedStyle(el).fontFamily);
+    const token = await page.evaluate(() =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue('--font-erica-type')
+        .trim()
+    );
+    expect(token.length).toBeGreaterThan(0);
+    expect(family.replaceAll('"', '').toLowerCase()).toContain(
+      token.replaceAll('"', '').split(',')[0]!.trim().toLowerCase()
+    );
+    await expect(page.locator('.postcard-flip-sender')).toHaveAttribute(
+      'href',
+      /@maya\.near/
+    );
+    await expect(page.locator('.postcard-flip-when')).toHaveAttribute(
+      'dateTime',
+      /^2024-07-03/
+    );
+    await expect(page.locator('.postcard-flip-when')).toContainText('2024');
+
+    await page.getByRole('button', { name: 'Show postcard front' }).click();
+    await expect(page.locator('.postcard-flip')).toHaveAttribute(
+      'data-face',
+      'front'
+    );
+    await page.getByRole('button', { name: 'Play audio', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Back from listen' })
+    ).toBeVisible();
+  });
+
+  test('held postcard without a transfer shows the direct fallback', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page);
+    await setE2eGraphDrop(page, 'held');
+    await stubCollectionPageGraph(page, {
+      heldIds: ['postcard-note'],
+      endedIds: ['postcard-note'],
+    });
+    await gotoApp(page, '/collection/postcard-note');
+    await expectCollectionPageSettled(page);
+    await page.getByRole('button', { name: 'Show postcard back' }).click();
+    await expect(page.locator('.postcard-flip-note')).toHaveText(
+      'Collected directly. No note came with it.'
+    );
+    await expect(page.locator('.postcard-flip-sender')).toHaveCount(0);
   });
 
   test.describe('visitor writing at 390', () => {
@@ -468,6 +559,9 @@ test.describe('collection drop page', () => {
       page.getByRole('link', { name: 'Play', exact: true })
     ).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Read' })).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Show postcard back' })
+    ).toHaveCount(0);
   });
 
   test('Collect sheet speaks one deal, not a mint form', async ({ page }) => {
