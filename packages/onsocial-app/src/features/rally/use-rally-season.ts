@@ -28,6 +28,7 @@ import {
   type RallyRegistrySnapshot,
   type RallyStanding,
 } from '@/lib/rally-season';
+import { shouldRefreshWhileVisible } from '@/lib/visible-poll';
 
 const REGISTRY_REFRESH_MS = 60_000;
 
@@ -194,13 +195,20 @@ export function useRallySeason(
       setRegistry(next);
       setOccasionLoaded(true);
     };
-    void load();
+    if (shouldRefreshWhileVisible(document.hidden)) void load();
     const timer = window.setInterval(() => {
+      if (!shouldRefreshWhileVisible(document.hidden)) return;
       void load();
     }, REGISTRY_REFRESH_MS);
+    const onVisible = () => {
+      if (!shouldRefreshWhileVisible(document.hidden)) return;
+      void load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [reloadNonce]);
 

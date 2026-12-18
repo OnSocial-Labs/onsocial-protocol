@@ -26,6 +26,7 @@ import {
   getCachedAppGatewayAuth,
 } from '@/lib/app-gateway-auth';
 import { ACTIVITY_EXCLUDE_TYPE } from '@/lib/notification-display';
+import { shouldRefreshWhileVisible } from '@/lib/visible-poll';
 
 const POLL_MS = 20_000;
 /** Mailbox badge owns DMs — keep activity count free of double-count. */
@@ -86,6 +87,8 @@ export function NotificationsHost({ children }: { children?: ReactNode }) {
   );
   const previousAccountRef = useRef<string | null>(null);
   const refreshGenRef = useRef(0);
+  const refreshFlightRef = useRef<Promise<void> | null>(null);
+  const refreshAgainRef = useRef(false);
 
   useEffect(() => {
     const nextAccount = accountId?.trim().toLowerCase() || null;
@@ -97,33 +100,49 @@ export function NotificationsHost({ children }: { children?: ReactNode }) {
   }, [accountId]);
 
   const refresh = useCallback(async () => {
-    const gen = refreshGenRef.current;
-    if (!accountId || !isConnected || !hasSocialSession) {
-      if (gen === refreshGenRef.current) publishUnread(0);
-      return;
+    if (refreshFlightRef.current) {
+      refreshAgainRef.current = true;
+      return refreshFlightRef.current;
     }
-    try {
-      const { client, session, wallet, accountId: id } = await getClient();
-      if (!session) return;
-      let token = getCachedAppGatewayAuth(id);
-      if (!token) {
-        token = await ensureAppGatewayAuth({
-          accountId: id,
-          wallet,
-          session,
-          allowWalletFallback: true,
-        });
+    const run = (async () => {
+      const gen = refreshGenRef.current;
+      if (!accountId || !isConnected || !hasSocialSession) {
+        if (gen === refreshGenRef.current) publishUnread(0);
+        return;
       }
-      client.auth.setToken(token);
-      const next = await client.notifications.unreadCount(id, {
-        excludeType: EXCLUDE_TYPE,
-        tzOffsetMinutes: new Date().getTimezoneOffset(),
-      });
-      if (gen !== refreshGenRef.current) return;
-      if (id.trim().toLowerCase() !== accountId.trim().toLowerCase()) return;
-      publishUnread(Number.isFinite(next) ? next : 0);
-    } catch {
-      // Soft poll — ignore transient auth/network errors.
+      try {
+        const { client, session, wallet, accountId: id } = await getClient();
+        if (!session) return;
+        let token = getCachedAppGatewayAuth(id);
+        if (!token) {
+          token = await ensureAppGatewayAuth({
+            accountId: id,
+            wallet,
+            session,
+            allowWalletFallback: true,
+          });
+        }
+        client.auth.setToken(token);
+        const next = await client.notifications.unreadCount(id, {
+          excludeType: EXCLUDE_TYPE,
+          tzOffsetMinutes: new Date().getTimezoneOffset(),
+        });
+        if (gen !== refreshGenRef.current) return;
+        if (id.trim().toLowerCase() !== accountId.trim().toLowerCase()) return;
+        publishUnread(Number.isFinite(next) ? next : 0);
+      } catch {
+        // Soft poll — ignore transient auth/network errors.
+      }
+    })();
+    refreshFlightRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (refreshFlightRef.current === run) refreshFlightRef.current = null;
+      if (refreshAgainRef.current) {
+        refreshAgainRef.current = false;
+        void refresh();
+      }
     }
   }, [accountId, getClient, hasSocialSession, isConnected]);
 
@@ -135,16 +154,23 @@ export function NotificationsHost({ children }: { children?: ReactNode }) {
   }, [refresh]);
 
   useEffect(() => {
-    void refresh();
+    const hidden = !shouldRefreshWhileVisible(document.hidden);
+    if (!hidden || !isConnected || !hasSocialSession) void refresh();
     if (!isConnected || !hasSocialSession) return;
-    const id = window.setInterval(() => void refresh(), POLL_MS);
-    const onFocus = () => void refresh();
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onFocus);
+    const id = window.setInterval(() => {
+      if (!shouldRefreshWhileVisible(document.hidden)) return;
+      void refresh();
+    }, POLL_MS);
+    const onVisible = () => {
+      if (!shouldRefreshWhileVisible(document.hidden)) return;
+      void refresh();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.clearInterval(id);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onFocus);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [hasSocialSession, isConnected, refresh]);
 

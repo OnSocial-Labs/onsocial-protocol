@@ -3,6 +3,7 @@ import {
   RELAYER_ACCOUNT,
   SOCIAL_TOKEN_CONTRACT,
 } from '@/lib/app-config';
+import { withInflightQueryDedupe } from '@/lib/near-query-dedupe';
 import {
   createBffNearRpcClient,
   createConfiguredNearRpc,
@@ -39,10 +40,12 @@ let _rpc: NearRpc | null = null;
 function getRpc(): NearRpc {
   if (!_rpc) {
     if (typeof window !== 'undefined') {
-      _rpc = createBffNearRpcClient({
-        endpoint: resolveNearRpcBffEndpoint({ path: '/api/near/rpc' }),
-        network: ACTIVE_NEAR_NETWORK,
-      });
+      _rpc = withInflightQueryDedupe(
+        createBffNearRpcClient({
+          endpoint: resolveNearRpcBffEndpoint({ path: '/api/near/rpc' }),
+          network: ACTIVE_NEAR_NETWORK,
+        })
+      );
     } else {
       _rpc = createConfiguredNearRpc({
         network: ACTIVE_NEAR_NETWORK,
@@ -70,10 +73,7 @@ function isNearUnknownAccountError(
   error: NonNullable<NearRpcResponse['error']>
 ): boolean {
   if (error.cause?.name === 'UNKNOWN_ACCOUNT') return true;
-  const blob = [
-    error.message,
-    typeof error.data === 'string' ? error.data : '',
-  ]
+  const blob = [error.message, typeof error.data === 'string' ? error.data : '']
     .join(' ')
     .toLowerCase();
   return (
@@ -87,7 +87,10 @@ function maxYocto(value: bigint): string {
   return (value > 0n ? value : 0n).toString();
 }
 
-function sanitizeDecimalAmountInput(value: string, maxDecimals: number): string {
+function sanitizeDecimalAmountInput(
+  value: string,
+  maxDecimals: number
+): string {
   let normalized = value
     .replace(/,/g, '.')
     .replace(/\s+/g, '')
@@ -157,7 +160,9 @@ export function yoctoToNear(yocto: string): string {
   return frac ? `${whole}.${frac}` : whole;
 }
 
-export function getSpendableNearBalance(account: NearAccountView | null): string {
+export function getSpendableNearBalance(
+  account: NearAccountView | null
+): string {
   if (!account) {
     return '0';
   }
@@ -274,7 +279,9 @@ export async function viewNearContractState(
   return result.values ?? [];
 }
 
-function decodeViewResultBytes(result: number[] | string | undefined): Uint8Array {
+function decodeViewResultBytes(
+  result: number[] | string | undefined
+): Uint8Array {
   if (typeof result === 'string') {
     if (!result) return new Uint8Array();
     const binary = atob(result);

@@ -6,6 +6,7 @@ import {
 } from '@onsocial/rpc';
 import { nearAccessKeysMatch } from '@onsocial/sdk/advanced';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
+import { withInflightQueryDedupe } from '@/lib/near-query-dedupe';
 
 /**
  * Browser NEAR RPC for session key checks — same BFF path as `app-near-rpc.ts`.
@@ -27,10 +28,12 @@ let _rpc: NearRpc | null = null;
 function getRpc(): NearRpc {
   if (!_rpc) {
     if (typeof window !== 'undefined') {
-      _rpc = createBffNearRpcClient({
-        endpoint: resolveNearRpcBffEndpoint({ path: '/api/near/rpc' }),
-        network: ACTIVE_NEAR_NETWORK,
-      });
+      _rpc = withInflightQueryDedupe(
+        createBffNearRpcClient({
+          endpoint: resolveNearRpcBffEndpoint({ path: '/api/near/rpc' }),
+          network: ACTIVE_NEAR_NETWORK,
+        })
+      );
     } else {
       _rpc = createConfiguredNearRpc({
         network: ACTIVE_NEAR_NETWORK,
