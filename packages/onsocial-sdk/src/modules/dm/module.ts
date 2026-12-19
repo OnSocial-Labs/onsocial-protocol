@@ -333,7 +333,7 @@ export class DmModule {
     private readonly options: DmModuleOptions = {}
   ) {}
 
-  /** Session cache: one chain read per sender device. */
+  /** In-flight lookups: overlapping reads of one device share a chain request. */
   private readonly deviceReads = new Map<
     string,
     Promise<DmDeviceRecord | null>
@@ -593,15 +593,9 @@ export class DmModule {
     const key = this.deviceCacheKey(accountId, deviceId);
     const cached = this.deviceReads.get(key);
     if (cached) return cached;
-    const pending = this.readDevice(accountId, deviceId)
-      .then((record) => {
-        if (!record) this.deviceReads.delete(key);
-        return record;
-      })
-      .catch((error) => {
-        this.deviceReads.delete(key);
-        throw error;
-      });
+    const pending = this.readDevice(accountId, deviceId).finally(() => {
+      if (this.deviceReads.get(key) === pending) this.deviceReads.delete(key);
+    });
     this.deviceReads.set(key, pending);
     return pending;
   }
