@@ -154,13 +154,21 @@ export async function accessKeyExists(
   publicKey: string
 ): Promise<boolean> {
   try {
-    const data = await getBackendNearRpc().call('query', {
+    const data = await getBackendNearRpc().call<{
+      error?: unknown;
+      nonce?: unknown;
+      permission?: unknown;
+    }>('query', {
       request_type: 'view_access_key',
       finality: 'final',
       account_id: accountId,
       public_key: publicKey,
     });
-    return Boolean(data.result && !data.error);
+    const result = data.result;
+    if (data.error || !result || result.error) {
+      return false;
+    }
+    return result.permission != null || result.nonce != null;
   } catch {
     return false;
   }
