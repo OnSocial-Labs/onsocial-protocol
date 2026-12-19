@@ -21,6 +21,7 @@
     "check": "pnpm lint && pnpm format:check && pnpm build && pnpm test"
   },
   "dependencies": {
+    "@noble/post-quantum": "0.7.1",
     "@onsocial/rpc": "workspace:*",
     "dotenv": "^17.2.3",
     "express": "^5.3.0",
