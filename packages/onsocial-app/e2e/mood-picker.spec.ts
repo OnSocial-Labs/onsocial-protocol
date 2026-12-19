@@ -387,6 +387,10 @@ test.describe('mood picker', () => {
     await expect(
       songSheet.getByRole('button', { name: 'No song' })
     ).toBeVisible();
+    await expect(
+      songSheet.getByRole('button', { name: 'Save' })
+    ).toBeDisabled();
+    await songSheet.getByRole('button', { name: 'No song' }).click();
     await expect(songSheet.getByRole('button', { name: 'Save' })).toBeEnabled();
     await songSheet.getByRole('button', { name: /Close song/i }).click();
     await expect(songSheet).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
