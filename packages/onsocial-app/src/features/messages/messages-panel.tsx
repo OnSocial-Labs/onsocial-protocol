@@ -98,6 +98,10 @@ import {
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
 import { shouldRefreshWhileVisible } from '@/lib/visible-poll';
+import {
+  isScrolledToEnd,
+  pinMessagesToLatest,
+} from '@/lib/write-dock-keyboard-hold';
 import './messages.css';
 
 const DM_VISIBLE_REFRESH_MS = 4_000;
@@ -192,6 +196,7 @@ export function MessagesPanel({
   const urlsRef = useRef<string[]>([]);
   const openedRef = useRef(opened);
   const sendScroll = useRef(false);
+  const pinThreadToLatestRef = useRef(true);
   useEffect(() => {
     openedRef.current = opened;
   }, [opened]);
@@ -478,6 +483,7 @@ export function MessagesPanel({
     setPeerReach('pending');
     setReplyDraft(null);
     setQuoteFlashId(null);
+    pinThreadToLatestRef.current = true;
     const url = new URL(window.location.href);
     url.searchParams.delete('peer');
     url.searchParams.set('thread', id);
@@ -516,6 +522,7 @@ export function MessagesPanel({
       setPeerReach('pending');
       setReplyDraft(null);
       setQuoteFlashId(null);
+      pinThreadToLatestRef.current = Boolean(thread);
       openedThread.current = Boolean(thread);
     };
     window.addEventListener('popstate', onPop);
@@ -704,6 +711,7 @@ export function MessagesPanel({
     };
     setOutgoing((current) => [...current, item]);
     sendScroll.current = true;
+    pinThreadToLatestRef.current = true;
     void deliverOutgoing(item);
   };
 
@@ -989,6 +997,27 @@ export function MessagesPanel({
   }, [quoteFlashId]);
 
   const lastThreadId = threadRows.at(-1)?.id ?? null;
+  useEffect(() => {
+    if (!showThread) return;
+    const el = document.querySelector('.os-app-screen-body');
+    if (!(el instanceof HTMLElement)) return;
+    const onScroll = () => {
+      pinThreadToLatestRef.current = isScrolledToEnd(
+        el.scrollTop,
+        el.scrollHeight,
+        el.clientHeight
+      );
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [showThread, activeThreadId]);
+
+  useLayoutEffect(() => {
+    if (!showThread || !pinThreadToLatestRef.current) return;
+    const scroller = document.querySelector('.os-app-screen-body');
+    if (scroller instanceof HTMLElement) pinMessagesToLatest(scroller);
+  }, [lastThreadId, mediaUrls, showThread, threadRows.length, activeThreadId]);
+
   useLayoutEffect(() => {
     if (!showThread || !sendScroll.current || !lastThreadId) return;
     const row = document.querySelector(`[data-dm-row-key="${lastThreadId}"]`);
@@ -1104,8 +1133,8 @@ export function MessagesPanel({
         glassChrome
         dockBack={false}
         backFallbackHref={APP_MESSAGES_PATH}
-        moodId={threadMood.moodId}
-        moodStyle={threadMood.moodStyle}
+        moodId={peerMood ? threadMood.moodId : undefined}
+        moodStyle={peerMood ? threadMood.moodStyle : undefined}
         leading={
           <OsHeaderBack fallbackHref={APP_MESSAGES_PATH} onBack={leaveThread} />
         }

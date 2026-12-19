@@ -179,7 +179,7 @@ vi.mock('@/components/app/os-app-screen', () => ({
   }) => (
     <section
       data-testid="os-app-screen"
-      {...(moodId !== undefined ? { 'data-mood': moodId ?? '' } : {})}
+      data-mood={moodId === undefined ? 'protocol' : (moodId ?? '')}
       {...(moodStyle !== undefined
         ? { 'data-mood-style': JSON.stringify(moodStyle) }
         : {})}
@@ -188,7 +188,7 @@ vi.mock('@/components/app/os-app-screen', () => ({
       {leading}
       {heading}
       {actions}
-      {children}
+      <div className="os-app-screen-body">{children}</div>
       {footer}
     </section>
   ),
@@ -343,7 +343,7 @@ describe('MessagesPanel deep links', () => {
 
     renderPanel(<MessagesPanel />);
     const inbox = await screen.findByTestId('os-app-screen');
-    expect(inbox.hasAttribute('data-mood')).toBe(false);
+    expect(inbox.getAttribute('data-mood')).toBe('protocol');
     expect(inbox.hasAttribute('data-mood-style')).toBe(false);
     expect(screen.getByRole('heading', { name: 'Messages' })).toBeTruthy();
   });
@@ -511,6 +511,99 @@ describe('MessagesPanel deep links', () => {
       await screen.findByRole('button', { name: "Couldn't send · Retry" })
     ).toBeTruthy();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('keeps the viewer mood on a thread until the peer mood loads', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.mood = null;
+    renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+    await screen.findByRole('heading', { name: BOB });
+    expect(screen.getByTestId('os-app-screen').getAttribute('data-mood')).toBe(
+      'protocol'
+    );
+  });
+
+  it('lands a reopened thread on the latest message', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.openText = async (message) =>
+      message.id === 'm11' ? 'Latest note.' : `Earlier note ${message.id}.`;
+    dm.mailbox = Array.from({ length: 12 }, (_, index) => ({
+      id: `m${index}`,
+      conversationId: `${ALICE}::${BOB}`,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      senderDeviceId: 'cd'.repeat(32),
+      createdAt: `2026-06-01T12:${String(index).padStart(2, '0')}:00.000Z`,
+      ciphertext: 'c',
+      nonce: 'n',
+      signature: 's',
+      signatureDomain: 'onsocial-dm-v1',
+      wrapHashes: [],
+      wrap: {},
+      acks: [],
+    }));
+    const scrollHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollHeight'
+    );
+    const clientHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'clientHeight'
+    );
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get() {
+        return this.classList?.contains('os-app-screen-body') ? 2400 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get() {
+        return this.classList?.contains('os-app-screen-body') ? 480 : 0;
+      },
+    });
+    try {
+      renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+      expect(await screen.findByText('Latest note.')).toBeTruthy();
+      const body = document.querySelector('.os-app-screen-body');
+      expect(body).toBeTruthy();
+      await waitFor(() => {
+        expect((body as HTMLElement).scrollTop).toBe(1920);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(
+        await screen.findByRole('heading', { name: 'Messages' })
+      ).toBeTruthy();
+      (document.querySelector('.os-app-screen-body') as HTMLElement).scrollTop =
+        0;
+      fireEvent.click(screen.getByRole('button', { name: /Latest note/ }));
+      expect(await screen.findByText('Latest note.')).toBeTruthy();
+      await waitFor(() => {
+        expect(
+          (document.querySelector('.os-app-screen-body') as HTMLElement)
+            .scrollTop
+        ).toBe(1920);
+      });
+    } finally {
+      if (scrollHeight) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollHeight',
+          scrollHeight
+        );
+      }
+      if (clientHeight) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'clientHeight',
+          clientHeight
+        );
+      }
+    }
   });
 
   it('renders when localStorage throws SecurityError', async () => {

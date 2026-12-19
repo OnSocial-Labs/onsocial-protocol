@@ -152,6 +152,28 @@ function endorseSignal(moodId: PageMoodId, mode: Mode): Rgba {
   return mix(raw, 0.68, THEME.light.fg);
 }
 
+function moodAccent(moodId: PageMoodId, mode: Mode): Rgba {
+  const preset = presets.find((item) => item.id === moodId);
+  if (!preset) throw new Error(`missing mood ${moodId}`);
+  const token =
+    mode === 'light'
+      ? (preset.theme.accentLight ?? preset.theme.accent)
+      : preset.theme.accent;
+  return parseColor(token);
+}
+
+function frostFill(
+  accent: Rgba,
+  accentWeight: number,
+  page: Rgba,
+  mode: Mode
+): Rgba {
+  const frostBase = { ...THEME[mode].canvas, a: 0.72 };
+  const tint = { ...accent, a: accentWeight };
+  const mixed = mix(frostBase, 1 - accentWeight, tint);
+  return opaque(mixed, page);
+}
+
 interface CssRule {
   selectors: string[];
   body: string;
@@ -261,6 +283,13 @@ function resolveBackground(
   const page = moodBackground(moodId, mode);
   if (!value) return opaque(theme.surface, page);
   const flattened = value.replace(/\s+/g, ' ');
+  if (flattened.includes('rgb(var(--bg-rgb) / 0.72)')) {
+    const endorse = endorsePercent(flattened);
+    if (endorse !== null) {
+      return frostFill(endorseSignal(moodId, mode), endorse / 100, page, mode);
+    }
+    return frostFill(moodAccent(moodId, mode), 0.14, page, mode);
+  }
   const endorse = endorsePercent(flattened);
   if (endorse !== null) {
     const mixed = mix(endorseSignal(moodId, mode), endorse / 100, page);
@@ -398,23 +427,57 @@ describe('DM message contrast', () => {
     }
   });
 
-  it('paints November bubbles with a mood wash and no glass border', () => {
+  it('paints frosted bubbles with the composer frost, lip, and no glass border', () => {
     const theirs = ruleDecls('.messages-bubble');
     const mine = ruleDecls('.messages-bubble.is-mine');
     expect(theirs.border === '0' || theirs.border === undefined).toBe(true);
     expect(theirs['border-radius']).toBe('1.05rem');
     expect(theirs.padding).toBe('0.48rem 0.7rem');
     expect(theirs['max-width']).toBe('78%');
-    expect(theirs.background).toContain('var(--mood-surface');
-    expect(theirs.background).toContain('var(--mood-bg');
+    expect(theirs.background).toContain('rgb(var(--bg-rgb) / 0.72)');
+    expect(theirs.background).toContain('78%');
+    expect(theirs.background).toContain('14%');
+    expect(theirs['backdrop-filter']).toBe('blur(20px) saturate(1.3)');
+    expect(theirs['backdrop-filter']).not.toContain('-webkit-');
+    expect(css).not.toMatch(
+      /\.messages-bubble[^{]*\{[^}]*-webkit-backdrop-filter/
+    );
+    expect(theirs['box-shadow']).toContain('inset 0 1px 0');
+    expect(theirs['box-shadow']).not.toContain('--os-chrome-elev-shadow');
+    expect(mine.background).toContain('rgb(var(--bg-rgb) / 0.72)');
     expect(mine.background).toContain('16%');
-    expect(mine.background).toContain('var(--mood-bg');
     expect(mine.background).not.toContain('var(--glass-surface-solid');
     expect(css).not.toContain(":root[data-theme='light'] .messages-bubble");
     const light = bubbleDecls('light', 'mine').background ?? '';
     const dark = bubbleDecls('dark', 'mine').background ?? '';
     expect(endorsePercent(light)).toBe(16);
     expect(endorsePercent(dark)).toBe(16);
+  });
+
+  it('sticks a frosted day pill below the thread header', () => {
+    const rule = ruleDecls('.messages-day-rule');
+    const day = ruleDecls('.messages-day');
+    expect(rule.position).toBe('sticky');
+    expect(rule.top).toContain('--os-screen-chrome-height');
+    expect(day['border-radius']).toBe('999px');
+    expect(day['font-size']).toBe('var(--os-stamp-size)');
+    expect(day.background).toContain('rgb(var(--bg-rgb) / 0.72)');
+    expect(day['backdrop-filter']).toBe('blur(20px) saturate(1.3)');
+    expect(day['box-shadow']).toContain('inset 0 1px 0');
+  });
+
+  it('drops bubble and day blur under reduced transparency and keeps the lip', () => {
+    const reduced = css.slice(
+      css.indexOf('@media (prefers-reduced-transparency: reduce)')
+    );
+    expect(reduced).toContain('backdrop-filter: none');
+    expect(reduced).toContain(
+      'background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94))'
+    );
+    expect(ruleDecls('.messages-bubble')['box-shadow']).toContain(
+      'inset 0 1px 0'
+    );
+    expect(ruleDecls('.messages-day')['box-shadow']).toContain('inset 0 1px 0');
   });
 
   it('clears 4.5:1 on journal, gold, terminal, and autumn bubbles', () => {
