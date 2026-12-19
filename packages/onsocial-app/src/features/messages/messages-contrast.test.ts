@@ -470,7 +470,7 @@ describe('DM message contrast', () => {
     const rule = ruleDecls('.messages-day-rule');
     const day = ruleDecls('.messages-day');
     expect(rule.position).toBe('sticky');
-    expect(rule.top).toContain('--os-screen-chrome-height');
+    expect(rule.top).toBe('0');
     expect(day['border-radius']).toBe('999px');
     expect(day['font-size']).toBe('var(--os-stamp-size)');
     expect(day.background).toContain('rgb(var(--bg-rgb) / 0.72)');

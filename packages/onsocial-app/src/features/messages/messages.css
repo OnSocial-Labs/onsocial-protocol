@@ -20,7 +20,7 @@
 
 .messages-day-rule {
   position: sticky;
-  top: var(--os-screen-chrome-height, var(--os-app-screen-chrome-height, 0px));
+  top: 0;
   z-index: 1;
   display: flex;
   justify-content: center;
