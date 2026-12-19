@@ -205,10 +205,10 @@ function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
       }),
     });
   };
-  return page.route(
-    /rpc\.testnet\.near\.org|test\.rpc\.fastnear\.com/,
-    handler
-  );
+  return Promise.all([
+    page.route(/rpc\.testnet\.near\.org|test\.rpc\.fastnear\.com/, handler),
+    page.route('**/api/near/rpc', handler),
+  ]);
 }
 
 async function scrollThreadToEnd(page: Page) {
@@ -541,6 +541,21 @@ test.describe('DM v1 messages and devices', () => {
     await expect(
       page.locator('.messages-bubble-text').getByText('On my way.')
     ).toBeVisible();
+    const receivedHug = await page.evaluate(() => {
+      const row = document.querySelector<HTMLElement>(
+        '.messages-bubble-row:not(.is-mine)'
+      );
+      const bubble = row?.querySelector<HTMLElement>('.messages-bubble');
+      return {
+        row: row?.getBoundingClientRect().width ?? 0,
+        bubble: bubble?.getBoundingClientRect().width ?? 0,
+      };
+    });
+    expect(receivedHug.bubble).toBeGreaterThan(0);
+    expect(receivedHug.bubble).toBeLessThan(receivedHug.row - 8);
+    await expect(
+      page.locator('.messages-bubble-swipe-hint path').first()
+    ).toHaveAttribute('d', /m14\.68 3\.5/);
     await expect(
       page.getByRole('button', {
         name: 'Show Ada Lovelace’s message, See you at the studio.',

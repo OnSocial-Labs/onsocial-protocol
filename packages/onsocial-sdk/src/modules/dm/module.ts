@@ -333,6 +333,12 @@ export class DmModule {
     private readonly options: DmModuleOptions = {}
   ) {}
 
+  /** Session cache: one chain read per sender device. */
+  private readonly deviceReads = new Map<
+    string,
+    Promise<DmDeviceRecord | null>
+  >();
+
   async registerDevice(
     input: RegisterDmDeviceInput
   ): Promise<DmDeviceRegistrationResult> {
@@ -409,6 +415,7 @@ export class DmModule {
       walletDelegateSigner: input.walletDelegateSigner,
       label: 'dm.registerDevice',
     });
+    this.forgetDevice(accountId, record.device_id);
     return { ...written, record };
   }
 
@@ -481,6 +488,7 @@ export class DmModule {
       walletDelegateSigner: input.walletDelegateSigner,
       label: 'dm.registerBackupDevice',
     });
+    this.forgetDevice(accountId, DM_BACKUP_DEVICE_ID);
     return { ...written, record };
   }
 
@@ -536,6 +544,7 @@ export class DmModule {
           undefined,
           'dm.revokeDevice'
         );
+        this.forgetDevice(accountId, deviceId);
         return {
           path: 'delegate',
           relay,
@@ -567,6 +576,7 @@ export class DmModule {
       { refund_unused_deposit: true },
       'dm.revokeDevice'
     );
+    this.forgetDevice(accountId, deviceId);
     return {
       path: 'wallet',
       relay,
@@ -577,6 +587,34 @@ export class DmModule {
   }
 
   async getDevice(
+    accountId: string,
+    deviceId: string
+  ): Promise<DmDeviceRecord | null> {
+    const key = this.deviceCacheKey(accountId, deviceId);
+    const cached = this.deviceReads.get(key);
+    if (cached) return cached;
+    const pending = this.readDevice(accountId, deviceId)
+      .then((record) => {
+        if (!record) this.deviceReads.delete(key);
+        return record;
+      })
+      .catch((error) => {
+        this.deviceReads.delete(key);
+        throw error;
+      });
+    this.deviceReads.set(key, pending);
+    return pending;
+  }
+
+  private deviceCacheKey(accountId: string, deviceId: string): string {
+    return `${accountId.trim().toLowerCase()}\n${deviceId.trim().toLowerCase()}`;
+  }
+
+  private forgetDevice(accountId: string, deviceId: string): void {
+    this.deviceReads.delete(this.deviceCacheKey(accountId, deviceId));
+  }
+
+  private async readDevice(
     accountId: string,
     deviceId: string
   ): Promise<DmDeviceRecord | null> {

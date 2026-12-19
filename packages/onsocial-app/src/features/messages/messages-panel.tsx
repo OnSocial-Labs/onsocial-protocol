@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { CSSProperties } from 'react';
 import Link from 'next/link';
 import {
@@ -90,7 +97,10 @@ import {
 } from '@/lib/profile-account-search';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
+import { shouldRefreshWhileVisible } from '@/lib/visible-poll';
 import './messages.css';
+
+const DM_VISIBLE_REFRESH_MS = 4_000;
 
 interface OutgoingDm {
   id: string;
@@ -125,7 +135,9 @@ function peerThreadMoodProps(mood: ResolvedMood | null): {
       ...pageContentDrawerPanelStyle(mood.cssVars),
       ...moodSignals,
       ...(mood.cssVars['--mood-surface']
-        ? ({ '--mood-surface': mood.cssVars['--mood-surface'] } as CSSProperties)
+        ? ({
+            '--mood-surface': mood.cssVars['--mood-surface'],
+          } as CSSProperties)
         : {}),
     },
   };
@@ -178,6 +190,11 @@ export function MessagesPanel({
   >({});
   const loadId = useRef(0);
   const urlsRef = useRef<string[]>([]);
+  const openedRef = useRef(opened);
+  const sendScroll = useRef(false);
+  useEffect(() => {
+    openedRef.current = opened;
+  }, [opened]);
   const openedThread = useRef(false);
   const [trackedAccount, setTrackedAccount] = useState(accountId);
   // Account switch has to drop in-flight loads and blob URLs before paint.
@@ -233,17 +250,33 @@ export function MessagesPanel({
       keys: DmDeviceKeys,
       page: readonly DmMailboxMessage[]
     ) => {
-      const next: Record<string, OpenedMessage> = {};
+      const senders = new Map<string, DmMailboxMessage>();
       for (const message of page) {
-        try {
-          next[message.id] = decodeDmPlaintext(
-            await client.dm.openText(message, keys)
-          );
-        } catch {
-          next[message.id] = 'sealed';
-        }
+        senders.set(
+          `${message.senderAccountId}\n${message.senderDeviceId}`,
+          message
+        );
       }
-      return next;
+      await Promise.all(
+        [...senders.values()].map((message) =>
+          client.dm
+            .getDevice(message.senderAccountId, message.senderDeviceId)
+            .catch(() => null)
+        )
+      );
+      const opened = await Promise.all(
+        page.map(async (message) => {
+          try {
+            return [
+              message.id,
+              decodeDmPlaintext(await client.dm.openText(message, keys)),
+            ] as const;
+          } catch {
+            return [message.id, 'sealed'] as const;
+          }
+        })
+      );
+      return Object.fromEntries(opened);
     },
     []
   );
@@ -287,6 +320,13 @@ export function MessagesPanel({
         return;
       }
       setDevice(keys);
+      const history = await readRestoredHistory(accountId, keys);
+      if (loadId.current !== id) return;
+      if (history.length > 0) {
+        setRestored(history);
+        setRestoreNotice(takeRestoreNotice());
+        setPhase('ready');
+      }
       const page = await client.dm.list({ accountId, device: keys });
       if (loadId.current !== id) return;
       const decrypted = await openMessages(client, keys, page.messages);
@@ -294,8 +334,8 @@ export function MessagesPanel({
       setMessages(page.messages);
       setOpened(decrypted);
       setCursor(page.nextCursor);
-      setRestored(await readRestoredHistory(accountId, keys));
-      setRestoreNotice(takeRestoreNotice());
+      setRestored(history);
+      if (history.length === 0) setRestoreNotice(takeRestoreNotice());
       setPhase('ready');
       void fillProfiles(client, page.messages, accountId, setProfiles);
     } catch (error) {
@@ -313,7 +353,7 @@ export function MessagesPanel({
         setPhase('ready');
         return;
       }
-      setPhase('error');
+      setPhase((current) => (current === 'ready' ? current : 'error'));
     }
   }, [accountId, getDmClient, openMessages]);
 
@@ -324,6 +364,52 @@ export function MessagesPanel({
     }, 0);
     return () => window.clearTimeout(id);
   }, [accountId, isLoading, load]);
+
+  const refreshMailbox = useCallback(async () => {
+    if (!accountId || !device || phase !== 'ready') return;
+    const id = loadId.current;
+    try {
+      const { client } = await getDmClient(false);
+      if (loadId.current !== id) return;
+      const page = await client.dm.list({ accountId, device });
+      if (loadId.current !== id) return;
+      const incoming = page.messages;
+      setMessages((current) => {
+        const seen = new Set(current.map((message) => message.id));
+        const added = incoming.filter((message) => !seen.has(message.id));
+        return added.length === 0 ? current : [...current, ...added];
+      });
+      const missing = incoming.filter(
+        (message) => openedRef.current[message.id] == null
+      );
+      if (missing.length > 0) {
+        const decrypted = await openMessages(client, device, missing);
+        if (loadId.current !== id) return;
+        setOpened((current) => ({ ...current, ...decrypted }));
+        void fillProfiles(client, missing, accountId, setProfiles);
+      }
+    } catch (error) {
+      if (loadId.current !== id) return;
+      if (dmMailboxFailure(error) === 'auth') setPhase('auth');
+    }
+  }, [accountId, device, getDmClient, openMessages, phase]);
+
+  useEffect(() => {
+    if (!device || !accountId || phase !== 'ready') return;
+    const tick = () => {
+      if (!shouldRefreshWhileVisible(document.hidden)) return;
+      void refreshMailbox();
+    };
+    const timer = window.setInterval(tick, DM_VISIBLE_REFRESH_MS);
+    const onVisible = () => tick();
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [accountId, device, phase, refreshMailbox]);
 
   useEffect(() => {
     if (!device || !accountId) return;
@@ -617,6 +703,7 @@ export function MessagesPanel({
       ...(replyToMessageId ? { replyToMessageId } : {}),
     };
     setOutgoing((current) => [...current, item]);
+    sendScroll.current = true;
     void deliverOutgoing(item);
   };
 
@@ -900,6 +987,40 @@ export function MessagesPanel({
     const timer = window.setTimeout(() => setQuoteFlashId(null), 1100);
     return () => window.clearTimeout(timer);
   }, [quoteFlashId]);
+
+  const lastThreadId = threadRows.at(-1)?.id ?? null;
+  useLayoutEffect(() => {
+    if (!showThread || !sendScroll.current || !lastThreadId) return;
+    const row = document.querySelector(`[data-dm-row-key="${lastThreadId}"]`);
+    const bubble = row?.querySelector('.messages-bubble');
+    const scroller = document.querySelector('.os-app-screen-body');
+    if (
+      !(bubble instanceof HTMLElement) ||
+      !(scroller instanceof HTMLElement)
+    ) {
+      return;
+    }
+    const dock = document.querySelector<HTMLElement>(
+      '.portfolio-summon-dock .os-write-dock, .os-write-dock'
+    );
+    const chip = dock?.querySelector<HTMLElement>('.os-write-dock-reply');
+    const dockTop = Math.min(
+      dock?.getBoundingClientRect().top ?? window.innerHeight,
+      chip?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY
+    );
+    const gapRaw = getComputedStyle(document.documentElement)
+      .getPropertyValue('--os-dock-clearance-gap')
+      .trim();
+    const rootPx = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize
+    );
+    const gapPx = gapRaw.endsWith('rem')
+      ? Number.parseFloat(gapRaw) * rootPx
+      : Number.parseFloat(gapRaw) || 0;
+    const overflow = bubble.getBoundingClientRect().bottom - (dockTop - gapPx);
+    if (overflow > 0) scroller.scrollTop += overflow;
+    if (!lastThreadId.startsWith('local-')) sendScroll.current = false;
+  }, [lastThreadId, replyDraft, showThread, threadRows.length]);
 
   const peopleQuery = normalizeProfileSearchQuery(inboxQuery);
   const peopleActive =

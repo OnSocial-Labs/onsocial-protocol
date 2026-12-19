@@ -506,7 +506,13 @@ describe('DM message contrast', () => {
   });
 
   it('keeps reply rows from stretching edge to edge', () => {
-    expect(ruleDecls('.messages-bubble-row')['max-width']).toBe('78%');
+    expect(ruleDecls('.messages-bubble-row')['width']).toBe('100%');
+    expect(ruleDecls('.messages-bubble-row > .messages-bubble')['width']).toBe(
+      'fit-content'
+    );
+    expect(
+      ruleDecls('.messages-bubble-row > .messages-bubble')['max-width']
+    ).toBe('78%');
     const threadPad = (
       ruleDecls('.messages-thread')['padding-bottom'] ?? ''
     ).replace(/\s+/g, ' ');

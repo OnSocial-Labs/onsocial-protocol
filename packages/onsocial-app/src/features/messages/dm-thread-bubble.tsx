@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { ArrowLeftIcon } from '@onsocial/ui';
+import { LArrowUpRightIcon } from '@onsocial/ui';
 import {
   DM_REPLY_SWIPE_COMMIT_PX,
   dmReplySwipeBlockedTarget,
@@ -166,7 +166,7 @@ export function DmThreadBubble({
             opacity: Math.min(1, offset / DM_REPLY_SWIPE_COMMIT_PX),
           }}
         >
-          <ArrowLeftIcon />
+          <LArrowUpRightIcon />
         </span>
       ) : null}
       <div

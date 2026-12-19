@@ -32,26 +32,26 @@
 .messages-bubble-row {
   position: relative;
   display: flex;
-  max-width: 78%;
+  width: 100%;
+  max-width: none;
   min-width: 0;
   touch-action: pan-y;
 }
 
 .messages-bubble-row.is-mine {
-  align-self: flex-end;
-  width: fit-content;
+  align-self: stretch;
+  justify-content: flex-end;
 }
 
 .messages-bubble-row > .messages-bubble {
-  width: 100%;
-  max-width: none;
-  align-self: stretch;
+  width: fit-content;
+  max-width: 78%;
   transition: transform 160ms var(--os-motion-ease-standard, ease);
 }
 
-.messages-bubble-row.is-mine > .messages-bubble {
-  width: auto;
-  max-width: 100%;
+.messages-bubble-row > .messages-bubble:has(.messages-media),
+.messages-bubble-row > .messages-bubble:has(.messages-media-frame) {
+  width: 78%;
 }
 
 .messages-bubble-row.is-reply-swiping > .messages-bubble {
