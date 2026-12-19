@@ -333,6 +333,12 @@ export class DmModule {
     private readonly options: DmModuleOptions = {}
   ) {}
 
+  /** Session cache: one chain read per sender device. */
+  private readonly deviceReads = new Map<
+    string,
+    Promise<DmDeviceRecord | null>
+  >();
+
   async registerDevice(
     input: RegisterDmDeviceInput
   ): Promise<DmDeviceRegistrationResult> {
@@ -577,6 +583,21 @@ export class DmModule {
   }
 
   async getDevice(
+    accountId: string,
+    deviceId: string
+  ): Promise<DmDeviceRecord | null> {
+    const key = `${accountId.trim().toLowerCase()}\n${deviceId.trim().toLowerCase()}`;
+    const cached = this.deviceReads.get(key);
+    if (cached) return cached;
+    const pending = this.readDevice(accountId, deviceId).catch((error) => {
+      this.deviceReads.delete(key);
+      throw error;
+    });
+    this.deviceReads.set(key, pending);
+    return pending;
+  }
+
+  private async readDevice(
     accountId: string,
     deviceId: string
   ): Promise<DmDeviceRecord | null> {

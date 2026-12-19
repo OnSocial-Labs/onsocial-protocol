@@ -12,6 +12,7 @@ import {
   loadVerifiedDmDevice,
 } from '@onsocial/sdk';
 import { config } from '../../config/index.js';
+import { nearRpc } from '../../rpc/index.js';
 import { DmMailboxError } from './errors.js';
 
 export type DmDeviceVerdict =
@@ -201,14 +202,20 @@ async function lookup(
     if (injected) return await injected({ accountId, deviceId });
     const network = config.nearNetwork === 'mainnet' ? 'mainnet' : 'testnet';
     const configured = config.dmNearRpcUrls;
-    const record = await loadVerifiedDmDevice({
-      accountId,
-      deviceId,
-      network,
-      contractId: dmCoreContractId(network),
-      rpcUrls:
-        configured.length > 0 ? configured : [...defaultDmRpcUrls(network)],
-    });
+    const record =
+      configured.length > 0
+        ? await loadVerifiedDmDevice({
+            accountId,
+            deviceId,
+            network,
+            contractId: dmCoreContractId(network),
+            rpcUrls: configured,
+          })
+        : await loadDmDevicePreferringOnsocialRpc({
+            accountId,
+            deviceId,
+            network,
+          });
     const mldsa =
       record.mldsaKey && record.mldsaKey.length === ML_DSA_65_PUBLIC_KEY_BYTES
         ? bytesToBase64(record.mldsaKey)
@@ -234,3 +241,60 @@ async function lookup(
     return { ok: false, reason };
   }
 }
+
+/** Gateway OnSocial RPC first. Public NEAR, then FastNear, only if that path fails. */
+async function loadDmDevicePreferringOnsocialRpc(input: {
+  accountId: string;
+  deviceId: string;
+  network: 'mainnet' | 'testnet';
+}) {
+  try {
+    return await loadVerifiedDmDevice({
+      accountId: input.accountId,
+      deviceId: input.deviceId,
+      network: input.network,
+      contractId: dmCoreContractId(input.network),
+      rpcUrls: ['onsocial-rpc'],
+      fetchImpl: onsocialDmRpcFetch,
+    });
+  } catch (error) {
+    if (
+      !(error instanceof DmRegistrationError) ||
+      error.code !== 'RPC_FAILED'
+    ) {
+      throw error;
+    }
+    return loadVerifiedDmDevice({
+      accountId: input.accountId,
+      deviceId: input.deviceId,
+      network: input.network,
+      contractId: dmCoreContractId(input.network),
+      rpcUrls: [...defaultDmRpcUrls(input.network)],
+    });
+  }
+}
+
+const onsocialDmRpcFetch: typeof fetch = async (_url, init) => {
+  const body = JSON.parse(String(init?.body ?? '{}')) as {
+    id?: string;
+    method?: string;
+    params?: unknown;
+  };
+  try {
+    const response = await nearRpc.call(body.method ?? 'query', body.params);
+    return new Response(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: body.id ?? 'onsocial-dm',
+        result: response.result,
+        error: response.error,
+      }),
+      {
+        status: response.error ? 502 : 200,
+        headers: { 'content-type': 'application/json' },
+      }
+    );
+  } catch (error) {
+    throw error instanceof Error ? error : new Error('OnSocial RPC failed');
+  }
+};

@@ -196,8 +196,9 @@ export const config = {
   // NEAR
   nearNetwork: process.env.NEAR_NETWORK || 'testnet',
   /**
-   * Public NEAR RPCs for DM device checks. Comma-separated
-   * `DM_NEAR_RPC_URLS` replaces the defaults. The first URL is tried first.
+   * Optional DM device-check RPC override. Comma-separated
+   * `DM_NEAR_RPC_URLS` replaces the default path. Unset uses OnSocial RPC
+   * first, then the public fallback. The first URL is tried first.
    */
   dmNearRpcUrls: (process.env.DM_NEAR_RPC_URLS ?? '')
     .split(',')

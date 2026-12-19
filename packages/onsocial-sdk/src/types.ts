@@ -93,6 +93,11 @@ export interface OnSocialConfig {
     accountId: string,
     publicKey: string
   ) => Promise<number>;
+  /**
+   * DM device-read overrides. Unset keeps the public RPC list.
+   * Callers that have an OnSocial RPC pass that URL first.
+   */
+  dm?: import('./modules/dm/module.js').DmModuleOptions;
 }
 
 // ── Auth ────────────────────────────────────────────────────────────────────

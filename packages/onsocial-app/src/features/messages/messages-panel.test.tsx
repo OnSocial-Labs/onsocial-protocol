@@ -72,6 +72,7 @@ const dm = vi.hoisted(() => {
       client: {
         dm: {
           listDevices: async (id: string) => bag.devices[id] ?? [],
+          getDevice: async () => null,
           list: async () => ({ messages: bag.mailbox, nextCursor: null }),
           openText: async () => {
             if (bag.plaintext == null) throw new Error('sealed');

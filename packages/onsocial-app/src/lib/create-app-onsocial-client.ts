@@ -5,6 +5,7 @@ import {
 } from '@onsocial/sdk';
 import type { NearWalletBase } from '@hot-labs/near-connect';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
+import { appDmRpcUrls } from '@/lib/app-dm-rpc-urls';
 import { BROWSER_GATEWAY_PROXY } from '@/lib/app-gateway-url';
 import { dedupePublicReadFetch } from '@/lib/public-read-fetch-dedupe';
 
@@ -84,6 +85,7 @@ export function createAppOnSocialClient(
     gatewayUrl: BROWSER_GATEWAY_PROXY,
     fetch: dedupePublicReadFetch,
     actorId: accountId,
+    dm: { rpcUrls: appDmRpcUrls() },
     ...(wallet
       ? {
           defaultBroadcast: {

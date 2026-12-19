@@ -546,7 +546,8 @@ export class OnSocial {
           return broadcast.signer;
         }
         return undefined;
-      }
+      },
+      config.dm
     );
 
     // Grouped namespaces — same instances, organised for discoverability.

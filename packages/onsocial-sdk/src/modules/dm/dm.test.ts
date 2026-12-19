@@ -1012,6 +1012,41 @@ describe('DM v1 device registration', () => {
     expect(lookups).toBe(0);
   });
 
+  it('reads a sender device once for the session', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const record = await signedRecord(accountId, device, wallet);
+    let reads = 0;
+    const { HttpClient } = await import('../../internal/http.js');
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        fullAccessVerifier: async () => 'FullAccess',
+        rpcFetch: (async (url, init) => {
+          reads += 1;
+          return rpcRecordFetch(record)(url, init);
+        }) as typeof fetch,
+      }
+    );
+    await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    const first = reads;
+    expect(first).toBeGreaterThan(0);
+    await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    expect(reads).toBe(first);
+  });
+
   it('opens a message only with the registered sender key', async () => {
     const alice = generateDmDevice();
     const bob = generateDmDevice();
