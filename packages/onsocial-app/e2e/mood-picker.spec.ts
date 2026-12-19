@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { seedE2eWallet } from './helpers/collection-page';
 import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
+import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
 import {
   E2E_CHROME_TIMEOUT_MS,
   dismissNextDevOverlay,
@@ -12,6 +13,154 @@ import {
   waitForPortfolioClientReady,
   walletPanelLocator,
 } from './helpers';
+
+const GREENGHOST_SONG_ID = 'onsocial-music-album-1-2elrg0';
+const GREENGHOST_SONG_TITLE = 'Onsocial music album';
+const BERRY_SONG_ID = 'onsocial-music-album-1';
+const BERRY_SONG_TITLE = 'Onsocial music album #1';
+const DAO_ACCOUNT = 'governance.onsocial.testnet';
+
+function nearViewResult(value: unknown) {
+  const bytes = Array.from(Buffer.from(JSON.stringify(value), 'utf8'));
+  return {
+    jsonrpc: '2.0',
+    id: 'onsocial-bff',
+    result: { result: bytes },
+  };
+}
+
+function pinAlbumRow(opts: {
+  collectionId: string;
+  title: string;
+  creatorId: string;
+}) {
+  const base = e2eDropCollectionRow('night-drive');
+  const template = JSON.parse(base.metadataTemplate) as { title?: string };
+  template.title = opts.title;
+  return {
+    ...base,
+    collectionId: opts.collectionId,
+    title: opts.title,
+    creatorId: opts.creatorId,
+    metadataTemplate: JSON.stringify(template),
+  };
+}
+
+/** Creator catalog + pin lookup so Customize can name a song without live Graph. */
+async function stubPinCatalog(
+  page: Page,
+  opts: { creatorId: string; collectionId: string; title: string }
+) {
+  const row = pinAlbumRow(opts);
+  await page.route('**/api/onapi/graph/query', async (route) => {
+    const raw = route.request().postData() ?? '';
+    let query = '';
+    let collectionId = '';
+    try {
+      const body = JSON.parse(raw) as {
+        query?: string;
+        variables?: { collectionId?: string };
+      };
+      query = String(body.query ?? '');
+      collectionId = String(body.variables?.collectionId ?? '');
+    } catch {
+      query = raw;
+    }
+    if (
+      query.includes('ScarcesCollectionsCurrent') &&
+      !query.includes('ScarcesCollectionsCurrentByIds')
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: { scarcesCollectionsCurrent: [row] },
+        }),
+      });
+      return;
+    }
+    if (
+      query.includes('ScarcesCollectionCurrent') &&
+      !query.includes('ScarcesCollectionsCurrent')
+    ) {
+      const match = [
+        { ...row, collectionId: collectionId || opts.collectionId },
+      ];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: { scarcesCollectionsCurrent: match },
+        }),
+      });
+      return;
+    }
+    if (query.includes('ScarcesOwnedBy')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { scarcesTokenOwners: [] } }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+}
+
+async function stubDaoCouncilCall(page: Page) {
+  await page.route('**/api/near/rpc', async (route: Route) => {
+    let method = '';
+    let accountId = '';
+    try {
+      const body = route.request().postDataJSON() as {
+        params?: { method_name?: string; account_id?: string };
+      };
+      method = body.params?.method_name ?? '';
+      accountId = body.params?.account_id ?? '';
+    } catch {
+      await route.continue();
+      return;
+    }
+    if (accountId !== DAO_ACCOUNT) {
+      await route.continue();
+      return;
+    }
+    if (method === 'get_staking_contract') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          nearViewResult('staking-governance.onsocial.testnet')
+        ),
+      });
+      return;
+    }
+    if (method === 'get_policy') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          nearViewResult({
+            roles: [
+              {
+                name: 'council',
+                kind: { Group: [COLLECTIBLES_VAULT_OWNER] },
+                permissions: [
+                  '*:VoteApprove',
+                  '*:VoteReject',
+                  '*:VoteRemove',
+                  '*:AddProposal',
+                ],
+              },
+            ],
+          })
+        ),
+      });
+      return;
+    }
+    await route.continue();
+  });
+}
 
 const BUILT_IN_ROWS = [
   'Protocol',
@@ -158,6 +307,14 @@ test.describe('mood picker', () => {
   test('Customize names a saved pin and keeps the Account row unlabeled', async ({
     page,
   }) => {
+    await stubPinCatalog(page, {
+      creatorId: COLLECTIBLES_VAULT_OWNER,
+      collectionId: GREENGHOST_SONG_ID,
+      title: GREENGHOST_SONG_TITLE,
+    });
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
     const customizeSheet = await openCustomizeSheet(page);
     await expect(
       customizeSheet.getByText('Saved', { exact: true })
@@ -174,7 +331,7 @@ test.describe('mood picker', () => {
       .first();
     await expect(songRow).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(songRow).not.toHaveText(/Saved/);
-    await expect(songRow).toHaveText(/No song/);
+    await expect(songRow).toHaveText(new RegExp(GREENGHOST_SONG_TITLE));
 
     await songRow.click();
     const songSheet = page.getByRole('dialog', { name: 'Song' });
@@ -309,7 +466,7 @@ test.describe('mood picker', () => {
           getComputedStyle(el).getPropertyValue('--holo-name-cyan').trim()
         )
       )
-      .toBe('rgb(0 92 128)');
+      .toMatch(/^(?:rgb\(0 92 128\)|#005c80)$/);
     await expect
       .poll(async () =>
         name.evaluate((el) => getComputedStyle(el).backgroundClip)
@@ -326,6 +483,7 @@ test.describe('mood picker', () => {
     page,
   }) => {
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await stubDaoCouncilCall(page);
     await gotoApp(page, '/@governance.onsocial.testnet');
     await expectPortfolioIdentityOrSkip(page, 'governance.onsocial.testnet');
     await waitForPortfolioClientReady(page);
@@ -373,6 +531,11 @@ test.describe('mood picker', () => {
 
   test('Berry song picker names the album', async ({ page }) => {
     await seedE2eWallet(page, 'berrysamba.testnet');
+    await stubPinCatalog(page, {
+      creatorId: 'berrysamba.testnet',
+      collectionId: BERRY_SONG_ID,
+      title: BERRY_SONG_TITLE,
+    });
     await gotoApp(page, '/@berrysamba.testnet');
     await expectPortfolioIdentityOrSkip(page, 'berrysamba.testnet');
     await dismissNextDevOverlay(page);

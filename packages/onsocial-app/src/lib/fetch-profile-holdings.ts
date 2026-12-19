@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { fetchOwnedScarcesPage } from '@/features/market/market-listings';
+import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 import {
   PAGE_DRAWER_HOLDINGS_PEEK,
   toPortfolioHoldingPeek,
@@ -19,9 +20,16 @@ export const fetchProfileHoldingsPeeks = cache(
     const owner = accountId.trim();
     if (!owner) return { items: [], known: true };
     try {
+      let client: ReturnType<typeof createServerOnSocialClient> | undefined;
+      try {
+        client = createServerOnSocialClient();
+      } catch {
+        client = undefined;
+      }
       const page = await fetchOwnedScarcesPage(owner, {
         pageSize: PAGE_DRAWER_HOLDINGS_PEEK,
         hydrateTokenMeta: false,
+        ...(client ? { client } : {}),
       });
       return {
         items: page.items.map(toPortfolioHoldingPeek),

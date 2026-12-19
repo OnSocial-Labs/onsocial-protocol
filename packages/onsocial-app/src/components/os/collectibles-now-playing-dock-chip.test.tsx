@@ -253,7 +253,8 @@ describe('CollectiblesNowPlayingDockChip', () => {
       screen.getByRole('button', { name: 'Couldn’t play — tap to retry' })
     );
     await screen.findByRole('dialog');
-    expect(screen.getByText('Couldn’t play — tap to retry')).toBeTruthy();
+    expect(screen.getByText(/Night Drive/)).toBeTruthy();
+    expect(screen.getByText(/Couldn’t play — tap to retry/)).toBeTruthy();
     expect(
       screen.getAllByRole('button', { name: 'Couldn’t play — tap to retry' })
     ).toHaveLength(2);

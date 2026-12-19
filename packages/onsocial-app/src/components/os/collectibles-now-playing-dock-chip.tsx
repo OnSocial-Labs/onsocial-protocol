@@ -64,9 +64,10 @@ export function CollectiblesNowPlayingDockChip() {
   const artist = track?.artist?.trim() || '';
   const albumLine = albumTitle && albumTitle !== trackTitle ? albumTitle : '';
   const playbackFault = np?.playbackFault ?? null;
+  const albumArtist = [artist, albumLine].filter(Boolean).join(' · ');
   const subtitle = playbackFault
-    ? playbackFault
-    : [artist, albumLine].filter(Boolean).join(' · ');
+    ? [albumArtist, playbackFault].filter(Boolean).join(' · ')
+    : albumArtist;
   const cover = session?.poster?.trim() || null;
   const tracks = session?.tracks ?? [];
   const showQueue = nowPlayingAudioQueue(tracks);

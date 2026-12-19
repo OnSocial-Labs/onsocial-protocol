@@ -33,6 +33,7 @@ async function armDockAudio(page: Page): Promise<void> {
         get: () => time,
         set: (next: number) => {
           time = next;
+          this.dispatchEvent(new Event('seeked'));
         },
       });
       this.dispatchEvent(new Event('play'));

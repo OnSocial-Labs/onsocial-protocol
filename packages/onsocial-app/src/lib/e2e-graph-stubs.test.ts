@@ -415,6 +415,14 @@ describe('resolveE2eGraphStub', () => {
     ).toEqual({ data: { postsFeed: e2eWritingShelfRows() } });
     expect(
       resolveE2eGraphStub({
+        query:
+          'query PersonalPost($accountId: String!, $postId: String!) { postsCurrent }',
+        variables: { accountId: 'alice.testnet', postId: 'night' },
+        cookieValue: 'writing=shelf',
+      })?.data.postsCurrent
+    ).toEqual([e2eWritingShelfRows()[0]]);
+    expect(
+      resolveE2eGraphStub({
         query: 'query Posts($author: String!, $limit: Int!) { postsFeed }',
         cookieValue: 'writing=reader',
       })?.data.postsFeed

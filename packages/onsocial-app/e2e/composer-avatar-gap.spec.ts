@@ -42,7 +42,9 @@ async function headerToAvatarGap(page: Page, surface: 'post' | 'composer') {
     const avatar =
       which === 'composer'
         ? sheet?.querySelector('.guild-composer-row-avatar')
-        : document.querySelector('.guild-thread-root .post-card-avatar');
+        : document.querySelector(
+            '.guild-thread-root .post-card-header .post-card-avatar'
+          );
     if (!header || !avatar) return null;
     return (
       avatar.getBoundingClientRect().top - header.getBoundingClientRect().bottom
@@ -62,9 +64,11 @@ test('composer first avatar matches the Post page gap', async ({ page }) => {
 
   await gotoApp(page, '/@alice.testnet/posts/night');
   await dismissNextDevOverlay(page);
-  await page.locator('.guild-thread-root .post-card-avatar').waitFor({
-    state: 'visible',
-  });
+  await page
+    .locator('.guild-thread-root .post-card-header .post-card-avatar')
+    .waitFor({
+      state: 'visible',
+    });
   await settle(page);
   const postPageGap = await headerToAvatarGap(page, 'post');
   expect(postPageGap).not.toBeNull();
