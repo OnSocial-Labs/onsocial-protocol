@@ -13,11 +13,13 @@ import {
 import {
   ChevronDownIcon,
   Divider,
-  OsGestureSheet,
+  GlassSheet,
+  osHugSheetBodyClassName,
   useScrollLock,
 } from '@onsocial/ui';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { ProfileSocialListSkeleton } from '@/components/panels/profile-social-list-row';
+import { SheetChromeHeader } from '@/components/panels/sheet-chrome-header';
 import { PortfolioPayoutKindFilters } from '@/components/portfolio/portfolio-payout-kind-filters';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { usePortfolioMoodPreviewOptional } from '@/contexts/portfolio-mood-preview-context';
@@ -322,23 +324,50 @@ export function PortfolioSupportCollectInfoSheet({
   })();
 
   return (
-    <OsGestureSheet
+    <GlassSheet
       open={sheetOpen}
       onClose={requestClose}
       onClosed={handleSheetClosed}
-      verb="Support"
-      subject={`${claimableLabel} SOCIAL`}
-      titleLabel={`Support ${claimableLabel} SOCIAL`}
-      signal="reputation"
-      closeAriaLabel="Close support"
-      backdropLabel="Close support"
+      tone="os"
+      sizing="hug"
       moodId={mood?.id}
-      panelStyle={panelStyle}
-      panelClassName="portfolio-support-collect-info-panel"
-      bodyClassName="portfolio-support-collect-info-body"
-      bodyRef={bodyRef}
-      titleId={titleId}
+      initialDetent="full"
       zIndex={SHEET_Z.gesture}
+      ariaLabelledBy={titleId}
+      backdropLabel="Close support"
+      bodyClassName={`portfolio-support-collect-info-body ${osHugSheetBodyClassName}`}
+      bodyRef={bodyRef}
+      panelClassName="portfolio-support-collect-info-panel os-sheet-cap-standard"
+      panelStyle={panelStyle}
+      header={
+        <SheetChromeHeader
+          variant="title"
+          onClose={requestClose}
+          closeAriaLabel="Close support"
+        >
+          <div className="standing-sheet-subject">
+            <div className="standing-sheet-subject-copy">
+              <p className="portfolio-payout-sheet-eyebrow">Support</p>
+              <h2 id={titleId} className="portfolio-payout-sheet-total">
+                {claimableLabel}{' '}
+                <span className="portfolio-payout-sheet-unit">SOCIAL</span>
+              </h2>
+              {kindTotals.length > 0 ? (
+                <PortfolioPayoutKindFilters
+                  parts={kindTotals.map((entry) => ({
+                    id: entry.action,
+                    label: entry.label,
+                    amountLabel: entry.amountLabel,
+                  }))}
+                  active={kindFilter}
+                  onChange={setKindFilter}
+                  ariaLabel="Filter support by kind"
+                />
+              ) : null}
+            </div>
+          </div>
+        </SheetChromeHeader>
+      }
       footer={
         footerState ? (
           <CommerceSheetFooter
@@ -349,18 +378,6 @@ export function PortfolioSupportCollectInfoSheet({
         ) : undefined
       }
     >
-      {kindTotals.length > 0 ? (
-        <PortfolioPayoutKindFilters
-          parts={kindTotals.map((entry) => ({
-            id: entry.action,
-            label: entry.label,
-            amountLabel: entry.amountLabel,
-          }))}
-          active={kindFilter}
-          onChange={setKindFilter}
-          ariaLabel="Filter support by kind"
-        />
-      ) : null}
       <section className="portfolio-support-collect-info-block">
         {loadError ? (
           <p className="portfolio-support-collect-info-empty">{loadError}</p>
@@ -434,6 +451,6 @@ export function PortfolioSupportCollectInfoSheet({
           ) : null}
         </section>
       ) : null}
-    </OsGestureSheet>
+    </GlassSheet>
   );
 }
