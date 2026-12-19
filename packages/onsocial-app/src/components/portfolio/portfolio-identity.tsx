@@ -69,10 +69,14 @@ interface PortfolioIdentityProps {
   openJobs?: JobSearchRow[];
   /** Standing offers already known with the shell. */
   initialOffers?: OfferRecord[];
+  /** Server read succeeded — skip the immediate client refetch. */
+  offersKnown?: boolean;
   /** First Writing window. Null when that read failed. */
   articlePresence?: boolean | null;
   /** Protocol pair URL face — SSR both switches to the same kind. */
   pairActiveAccountId?: string | null;
+  /** Cookie wallet hint for first HTML — not auth. */
+  walletHintAccountId?: string | null;
 }
 
 export function PortfolioIdentity({
@@ -94,8 +98,10 @@ export function PortfolioIdentity({
   incomingStandingCount = 0,
   openJobs = [],
   initialOffers = [],
+  offersKnown = false,
   articlePresence = null,
   pairActiveAccountId = null,
+  walletHintAccountId = null,
 }: PortfolioIdentityProps) {
   const ssrFace = useMemo(
     () => ({
@@ -126,7 +132,10 @@ export function PortfolioIdentity({
   const face = usePortfolioProfileSaveCommitForFace(accountId, ssrFace);
   const moodPreview = usePortfolioMoodPreviewOptional();
   const mood = moodPreview?.effectiveMood ?? savedMood;
-  const displayKind = resolveDisplayProfileKind(face.kind ?? profileKind, isDao);
+  const displayKind = resolveDisplayProfileKind(
+    face.kind ?? profileKind,
+    isDao
+  );
   const profileKindLabel = profileKindFaceLabel(displayKind);
 
   const titleLabel = displayName(accountId, face.name ?? undefined);
@@ -230,7 +239,7 @@ export function PortfolioIdentity({
             location={locationLabel}
             initialJobs={openJobs}
             initialOffers={initialOffers}
-            avatarUrl={face.avatarUrl}
+            offersKnown={offersKnown}
           />
         ) : displayKind === 'dao' ? (
           <PortfolioOrgMetaLine
@@ -250,7 +259,7 @@ export function PortfolioIdentity({
             locationLabel={locationLabel}
             kind="person"
             initialOffers={initialOffers}
-            avatarUrl={face.avatarUrl}
+            offersKnown={offersKnown}
           />
         )}
         {summary ? (
@@ -268,12 +277,13 @@ export function PortfolioIdentity({
         />
         <PortfolioIdentityGestures
           pageAccountId={accountId}
-          profileName={profileName}
+          profileName={face.name ?? profileName}
           bio={bio}
           avatarUrl={avatarUrl}
           mood={mood}
           isDao={isDao}
           incomingStandingCount={incomingStandingCount}
+          walletHintAccountId={walletHintAccountId}
         />
       </div>
     </section>

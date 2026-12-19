@@ -2,7 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   dismissNextDevOverlay,
   gotoApp,
+  openAccountMenu,
+  openWalletFromDock,
   waitForPortfolioClientReady,
+  walletPanelLocator,
 } from './helpers';
 import { seedE2eWallet } from './helpers/collection-page';
 import {
@@ -55,9 +58,18 @@ test.describe('portfolio profile save face', () => {
     await waitForPortfolioClientReady(page);
     await dismissNextDevOverlay(page);
 
-    const nameStep = page.getByRole('button', { name: 'Name page', exact: true });
-    await expect(nameStep).toBeVisible({ timeout: 15_000 });
-    await nameStep.click();
+    await openWalletFromDock(page);
+    await expect(
+      page.getByText('Name your page so people recognize you.')
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Name page', exact: true })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Dismiss', exact: true })
+    ).toHaveCount(0);
+    const accountMenu = await openAccountMenu(page);
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
 
     const editor = page.getByRole('dialog', { name: 'Edit profile' });
     await expect(editor).toBeVisible({ timeout: 15_000 });
@@ -66,7 +78,17 @@ test.describe('portfolio profile save face', () => {
     await editor.getByRole('button', { name: 'Create', exact: true }).click();
 
     await expect(editor).toHaveCount(0, { timeout: 30_000 });
-    await expect(nameStep).toHaveCount(0, { timeout: 15_000 });
+    await expect(accountMenu).toBeVisible({ timeout: 15_000 });
+    await accountMenu.getByRole('button', { name: 'Close account' }).click();
+    const walletPanel = walletPanelLocator(page);
+    await expect(walletPanel).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByText('Name your page so people recognize you.')
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Name page', exact: true })
+    ).toHaveCount(0);
+    await walletPanel.getByRole('button', { name: 'Close' }).first().click();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Ada Prime' })
     ).toBeVisible({

@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { ProtocolMotionArrow } from '@onsocial/ui';
 import { EndorseToggle } from '@/components/ui/endorse-toggle';
 import { StandingToggle } from '@/components/ui/standing-toggle';
@@ -10,12 +9,13 @@ import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
 import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { ProfileSupportSheet } from '@/components/portfolio/profile-support-sheet';
-import { messagesPath } from '@/lib/app-routes';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { usePeerMessagingReach } from '@/hooks/use-peer-messaging-reach';
 import { useViewerEndorsement } from '@/hooks/use-viewer-endorsement';
 import { useViewerMute } from '@/hooks/use-viewer-mute';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import { rememberDaoStandingTarget } from '@/lib/dao-standing-account';
 import { displayName } from '@/lib/profile-display';
 import {
@@ -51,8 +51,8 @@ export function PersonPeekGestures({
   isDao?: boolean;
   relationship: PersonPeekRelationship;
 }) {
-  const router = useRouter();
-  const { isConnected, connect, isLoading: walletLoading } = useAppWallet();
+  const knownAccount = useKnownWalletAccount();
+  const { isConnected, connect } = useAppWallet();
   const { setTxResult } = useAppTransactionFeedback();
   const { viewerStanding, theyStandWithViewer, viewerEndorsed, isLoading } =
     relationship;
@@ -63,6 +63,11 @@ export function PersonPeekGestures({
   const [supportOpen, setSupportOpen] = useState(false);
   const [endorseOpen, setEndorseOpen] = useState(false);
   const [messageOpen, setMessageOpen] = useState(false);
+  const peerReach = usePeerMessagingReach(
+    pageAccountId,
+    Boolean(knownAccount) && !isDao
+  );
+  const showMessage = !isDao && peerReach !== 'unreachable';
 
   const pending = isStandingPendingForTarget(pageAccountId);
   const endorsePending = isEndorsePendingForTarget(pageAccountId);
@@ -114,7 +119,11 @@ export function PersonPeekGestures({
     onStepBack: () => runStanding(false),
   });
 
-  if (walletLoading || (isConnected && isLoading)) {
+  if (!knownAccount) {
+    return null;
+  }
+
+  if (isLoading) {
     return (
       <div className="person-peek-gestures" aria-busy>
         <div
@@ -122,27 +131,6 @@ export function PersonPeekGestures({
           aria-hidden
         >
           <span className="person-peek-gesture-shimmer" />
-        </div>
-      </div>
-    );
-  }
-
-  if (!isConnected) {
-    if (isDao) return null;
-    return (
-      <div className="person-peek-gestures">
-        <div
-          className="person-peek-gesture-row"
-          role="group"
-          aria-label="Actions"
-        >
-          <button
-            type="button"
-            className="person-peek-gesture person-peek-gesture--message group"
-            onClick={() => router.push(messagesPath({ peer: pageAccountId }))}
-          >
-            Message
-          </button>
         </div>
       </div>
     );
@@ -197,10 +185,7 @@ export function PersonPeekGestures({
                   : `Endorse ${label}`
               }
             >
-              <EndorseToggle
-                active={viewerEndorsed}
-                pending={endorsePending}
-              />
+              <EndorseToggle active={viewerEndorsed} pending={endorsePending} />
             </button>
           </>
         ) : null}
@@ -220,7 +205,7 @@ export function PersonPeekGestures({
           Support
         </button>
 
-        {!isDao ? (
+        {showMessage ? (
           <>
             <span className="person-peek-gesture-sep" aria-hidden>
               ·
@@ -251,7 +236,6 @@ export function PersonPeekGestures({
         open={supportOpen}
         pageAccountId={pageAccountId}
         profileName={profileName}
-        avatarUrl={avatarUrl}
         onOpenChange={setSupportOpen}
       />
       {!isDao ? (
@@ -267,7 +251,6 @@ export function PersonPeekGestures({
             open={messageOpen}
             pageAccountId={pageAccountId}
             profileName={profileName}
-            avatarUrl={avatarUrl}
             onOpenChange={setMessageOpen}
             zIndex={SHEET_Z.nested}
           />

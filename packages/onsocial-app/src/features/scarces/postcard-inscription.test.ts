@@ -42,6 +42,21 @@ describe('postcardBackFromHistory', () => {
     });
   });
 
+  it('reads the typed previous holder before the raw event', () => {
+    expect(
+      postcardBackFromHistory([
+        {
+          operation: 'transfer',
+          author: 'operator.near',
+          blockHeight: 8,
+          oldOwner: 'maya.near',
+          senderId: 'operator.near',
+          extraData: JSON.stringify({ sender_id: 'operator.near' }),
+        },
+      ])
+    ).toMatchObject({ kind: 'blank-transfer', senderId: 'maya.near' });
+  });
+
   it('falls back to sender_id, then the author', () => {
     expect(
       postcardBackFromHistory([

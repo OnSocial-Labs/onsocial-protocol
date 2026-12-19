@@ -27,7 +27,7 @@ export function PortfolioOffersLine({
   variant = 'person',
   leadingSep = false,
   initialOffers = [],
-  avatarUrl = null,
+  offersKnown = false,
 }: {
   accountId: string;
   profileName: string;
@@ -39,7 +39,8 @@ export function PortfolioOffersLine({
   leadingSep?: boolean;
   /** Standing offers already known with the shell. */
   initialOffers?: OfferRecord[];
-  avatarUrl?: string | null;
+  /** When the server read succeeded, do not fetch the same list again. */
+  offersKnown?: boolean;
 }) {
   const { accountId: viewerId, isConnected } = useAppWallet();
   const isOwner =
@@ -57,6 +58,7 @@ export function PortfolioOffersLine({
   if (!open && previewOpen) setPreviewOpen(false);
 
   useEffect(() => {
+    if (offersKnown) return;
     const controller = new AbortController();
     void fetchAccountOffers(accountId, controller.signal)
       .then((next) => {
@@ -64,7 +66,7 @@ export function PortfolioOffersLine({
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [accountId]);
+  }, [accountId, offersKnown]);
 
   useEffect(() => {
     const onChange = (event: Event) => {
@@ -96,7 +98,6 @@ export function PortfolioOffersLine({
             offers={offers}
             profileName={profileName}
             pageAccountId={accountId}
-            avatarUrl={avatarUrl}
             zIndex={SHEET_Z.overlayNested}
           />
         </>
@@ -107,7 +108,6 @@ export function PortfolioOffersLine({
           offers={offers}
           profileName={profileName}
           pageAccountId={accountId}
-          avatarUrl={avatarUrl}
         />
       )}
     </>

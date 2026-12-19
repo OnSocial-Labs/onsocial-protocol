@@ -31,6 +31,10 @@ import {
   type PageDrawerMeta,
 } from '@/lib/page-drawer-meta';
 import { fetchDaoRolesClient } from '@/lib/fetch-dao-roles-client';
+import {
+  profileIdentityTopicLabel,
+  profileIdentityTopics,
+} from '@/lib/profile-identity-topics';
 import { pageContentDrawerPanelStyle } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
 import { SHEET_Z } from '@/lib/sheet-z';
@@ -221,6 +225,16 @@ export function PageJoinedFactsSheet({
       />
     );
   }
+  const crafts = profileIdentityTopics(meta.tags);
+  if (crafts.length > 0) {
+    onSocialRows.push(
+      <SheetFactRow
+        key="crafts"
+        label="Crafts"
+        value={crafts.map(profileIdentityTopicLabel).join(' · ')}
+      />
+    );
+  }
 
   return (
     <GlassSheet
@@ -244,7 +258,7 @@ export function PageJoinedFactsSheet({
             eyebrow="Account"
             title={meta.name}
             onClose={requestClose}
-            closeAriaLabel="Close"
+            closeAriaLabel="Close account facts"
           />{' '}
         </>
       }

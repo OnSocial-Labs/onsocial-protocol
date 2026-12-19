@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type CSSProperties, type ReactNode } from 'react';
+import { useId, type CSSProperties, type ReactNode, type Ref } from 'react';
 import {
   GlassSheet,
   type GlassSheetDetent,
@@ -42,6 +42,8 @@ export interface OsGestureSheetProps {
   backdropLabel?: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** Scroll container for nested infinite lists (`.glass-sheet-body`). */
+  bodyRef?: Ref<HTMLDivElement | null>;
   moodId?: string;
   panelStyle?: CSSProperties;
   /** Extra panel classes (after shared gesture chrome). */
@@ -85,6 +87,7 @@ export function OsGestureSheet({
   backdropLabel,
   children,
   footer,
+  bodyRef,
   moodId,
   panelStyle,
   panelClassName,
@@ -117,6 +120,7 @@ export function OsGestureSheet({
       {...(presentation ? { presentation } : {})}
       {...(panelStyle ? { panelStyle } : {})}
       {...(footer !== undefined ? { footer } : {})}
+      {...(bodyRef != null ? { bodyRef } : {})}
       panelClassName={cn(
         osGestureSheetPanelClassName,
         size === 'tall' && osGestureSheetPanelTallClassName,

@@ -19,6 +19,23 @@ export type AppLoadingMatrixRow = {
  */
 export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
   {
+    id: 'gate',
+    route: '/',
+    family: 'private',
+    cold: 'SSR logo, app rail, and Let’s connect — no skeleton',
+    refreshing: 'n/a — signed-in return replaces to the owner page',
+    appending: 'n/a',
+    empty: 'n/a — public rooms live on the rail',
+    error: 'n/a',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'app/page.tsx',
+      'components/gate/gate-connect.tsx',
+      'components/gate/gate-dapp-rail.tsx',
+      'components/gate/gate-pwa-install.tsx',
+    ],
+  },
+  {
     id: 'home',
     route: '/home',
     family: 'glass-list',
@@ -121,13 +138,31 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     ],
   },
   {
+    id: 'standing',
+    route: '/[accountId]/standing/[kind]',
+    family: 'glass-list',
+    cold: 'Standing list skeleton / StandingSheetOpening',
+    refreshing: 'Keep visible rows and apply is-refreshing',
+    appending:
+      'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
+    empty: 'standing-panel-empty-state + OsPageBodyAppear',
+    error: 'ListLoadError; OsChromeListAlert with painted rows',
+    routeFallback: 'shell-skeleton',
+    implementationFiles: [
+      'components/panels/standing-panel.tsx',
+      'components/panels/standing-sheet-opening.tsx',
+      'components/panels/standing-overlay-route.tsx',
+      'app/[accountId]/@overlay/(.)standing/[kind]/page.tsx',
+      'app/[accountId]/standing/[kind]/page.tsx',
+    ],
+  },
+  {
     id: 'endorsements',
     route: '/[accountId]/endorsements',
     family: 'glass-list',
     cold: 'EndorsementListSkeleton / EndorsementsPanelSeat',
     refreshing: 'Keep visible rows and apply is-refreshing',
-    appending:
-      'Footer PulsingDots (silent edge); cold skeletons only',
+    appending: 'Footer PulsingDots (silent edge); cold skeletons only',
     empty: 'standing-panel-empty-state + OsPageBodyAppear',
     error: 'ListLoadError; OsChromeListAlert with painted rows',
     routeFallback: 'shell-skeleton',
@@ -161,8 +196,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'guilds-index',
     route: '/groups',
     family: 'glass-list',
-    cold:
-      'In-panel launcher cold (no parent route loading over /groups/create); first tab visit: mine skeleton then OsPageBodyAppear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
+    cold: 'In-panel launcher cold (no parent route loading over /groups/create); first tab visit: mine skeleton then OsPageBodyAppear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
     refreshing: 'Keep visible guild cards',
     appending: 'n/a',
     empty: 'LauncherHomeEmpty mine rail',
@@ -174,8 +208,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'daos-index',
     route: '/daos',
     family: 'glass-list',
-    cold:
-      'In-panel launcher cold; ?create= server-redirects to /daos/create; first tab visit: mine skeleton then appear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
+    cold: 'In-panel launcher cold; ?create= server-redirects to /daos/create; first tab visit: mine skeleton then appear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
     refreshing: 'Keep visible DAO cards',
     appending: 'n/a',
     empty: 'LauncherHomeEmpty mine rail',
@@ -190,8 +223,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'hubs-index',
     route: '/apps',
     family: 'glass-list',
-    cold:
-      'In-panel launcher cold (no parent route loading over /apps/create); first tab visit: mine skeleton then appear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
+    cold: 'In-panel launcher cold (no parent route loading over /apps/create); first tab visit: mine skeleton then appear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
     refreshing: 'Keep visible hub cards',
     appending: 'n/a',
     empty: 'LauncherHomeEmpty mine rail',
@@ -352,7 +384,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     refreshing: 'Keep visible conversations',
     appending: 'Footer PulsingDots (OsLoadMore)',
     empty:
-      'standing-panel-empty-state — No messages yet. Signed out or missing JWT: Sign in. Unregistered device, including ?thread= and ?peer=: OsNoticeCard setup, never the empty thread.',
+      'standing-panel-empty-state — No messages yet. Signed out or missing JWT: Sign in. ?peer= names that person on Sign in. Unregistered device, including ?thread= and ?peer=: OsNoticeCard setup, never the empty thread.',
     error: 'ListLoadError when nothing is painted',
     routeFallback: 'preserve-shell',
     implementationFiles: [
@@ -421,9 +453,12 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     cold: 'Hard load paints complete face once (no pending stub / CLS); soft-nav keeps previous route until ready',
     refreshing:
       'Keep visible face; Customize / mood / layout preview bars only (no sheet skeleton)',
-    appending: 'Deferred shelf streams without remounting face',
-    empty: 'Identity empty copy',
-    error: 'notFound or quiet sibling fallback',
+    appending:
+      'Deferred shelf streams the first Posts page, holdings, and drawer meta without remounting the face',
+    empty:
+      'Face still paints identity; missing account is notFound with Home and dock',
+    error:
+      'Account error Retry; missing account is notFound with Home and dock',
     routeFallback: 'preserve-shell',
     implementationFiles: [
       'components/portfolio/portfolio-shell.tsx',
@@ -434,18 +469,21 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
       'components/portfolio/portfolio-face-preview-bar.tsx',
       'components/moods/mood-sheet.tsx',
       'app/[accountId]/page.tsx',
+      'app/[accountId]/not-found.tsx',
+      'components/account/account-not-found-screen.tsx',
     ],
   },
   {
     id: 'person-peek',
     route: 'global-person-peek-sheet',
     family: 'private',
-    cold:
-      'OsHugSheet paints target avatar, name, and handle immediately; kind/bio/industry enrich via author batch',
+    cold: 'OsHugSheet paints target avatar, name, and handle immediately; kind/bio/industry enrich via author batch',
     refreshing: 'n/a — session keyed to pathname',
     appending: 'n/a',
-    empty: 'Identity omits bio/industry when unset; gestures omit on self',
-    error: 'Relationship fetch fails soft — acts omit whisper, Stand uses ledger',
+    empty:
+      'Identity omits bio/industry when unset; gestures omit on self and signed-out',
+    error:
+      'Relationship fetch fails soft — acts omit whisper, Stand uses ledger',
     routeFallback: 'preserve-shell',
     implementationFiles: [
       'components/profile/person-peek-host.tsx',
@@ -482,13 +520,13 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'profile-edit',
     route: 'account-profile-edit-sheet',
     family: 'private',
-    cold:
-      'ProfileEditorLoadingSkeleton — mood accent shimmer; terminal prompt / signature rule after name input paints',
+    cold: 'ProfileEditorLoadingSkeleton — mood accent shimmer; terminal prompt / signature rule after name input paints',
     refreshing:
       'n/a — no skeleton on close exit; last paint held until onClosed',
     appending: 'n/a',
     empty: 'n/a',
-    error: 'ProfileEditorLoadError + Retry; footer Save stays disabled until formReady',
+    error:
+      'ProfileEditorLoadError + Retry; footer Save stays disabled until formReady',
     routeFallback: 'preserve-shell',
     implementationFiles: [
       'components/wallet/app-profile-editor-sheet.tsx',
@@ -501,8 +539,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'profile-about-edit',
     route: 'profile-about-editor-slide',
     family: 'private',
-    cold:
-      'Instant — parent profile draft; print/film slots reserved; lead field only after film or stored lead',
+    cold: 'Instant — parent profile draft; print/film slots reserved; lead field only after film or stored lead',
     refreshing: 'n/a',
     appending: 'n/a',
     empty:
@@ -520,7 +557,8 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     route: 'ticket-show-pass-sheet',
     family: 'immersive-detail',
     cold: 'Peek show-pass-ahead status + schedule on tap; reserved when/place seats; white QR plate with PulsingDots until door-eligible os4',
-    refreshing: 'visibilitychange revalidates token status and pass eligibility',
+    refreshing:
+      'visibilitychange revalidates token status and pass eligibility',
     appending: 'n/a',
     empty: 'n/a',
     error:

@@ -66,6 +66,24 @@ describe('scarce post CTA seat', () => {
     expect(html).toContain('post-card-scarce-cta--pending');
   });
 
+  it('drops the seat once the read finishes without a price', () => {
+    expect(
+      scarcePostCtaPhase({
+        isRepostShell: false,
+        embed: {
+          status: 'drop',
+          collectionId: 'drop-1',
+          events: [],
+        },
+        hasDropPaint: false,
+        hasCollectionEmbed: true,
+        hasTokenEmbed: false,
+        canListScarce: false,
+        fetchSettled: true,
+      })
+    ).toBe('live');
+  });
+
   it('keeps the author Drop control live when the seed is none', () => {
     expect(
       scarcePostCtaPhase({

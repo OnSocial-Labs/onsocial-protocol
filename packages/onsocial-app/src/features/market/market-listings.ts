@@ -1669,6 +1669,7 @@ export async function fetchOwnedScarceForCollection(
 /**
  * Every edition of one drop the viewer still holds, seat order.
  * Used so Transfer can ask which copy to send.
+ * Asks the indexer for this collection — does not scan the vault.
  */
 export async function fetchOwnedScarcesForCollection(
   accountId: string,
@@ -1684,15 +1685,12 @@ export async function fetchOwnedScarcesForCollection(
     const page = await fetchOwnedScarcesPage(owner, {
       fromEnd,
       pageSize: OWNED_PAGE_SIZE,
+      collectionId: target,
+      bypassCache: true,
     });
-    for (const item of page.items) {
-      const id =
-        item.collectionId?.trim() ||
-        collectionIdFromTokenId(item.tokenId) ||
-        '';
-      if (id === target) found.push(item);
-    }
+    found.push(...page.items);
     if (!page.hasMore) break;
+    if (page.nextFromEnd === fromEnd) break;
     fromEnd = page.nextFromEnd;
   }
   found.sort((a, b) => {
@@ -1741,7 +1739,9 @@ async function fetchOwnedScarcesPageFromIndexer(
   fromEnd: number,
   pageSize: number,
   maxTokens: number,
-  client: import('@onsocial/sdk').OnSocial = createReadOnlyOnSocialClient()
+  collectionId: string,
+  client: import('@onsocial/sdk').OnSocial = createReadOnlyOnSocialClient(),
+  hydrateTokenMeta = true
 ): Promise<OwnedScarcesPage | null> {
   const take = Math.min(pageSize, maxTokens - fromEnd);
   if (take <= 0) {
@@ -1751,6 +1751,7 @@ async function fetchOwnedScarcesPageFromIndexer(
   const page = await client.query.scarces.ownedBy(owner, {
     limit: take,
     offset: fromEnd,
+    ...(collectionId ? { collectionId } : {}),
   });
   const rows = page.items ?? [];
   const collectionIds = [
@@ -1850,9 +1851,13 @@ async function fetchOwnedScarcesPageFromIndexer(
   }
 
   // Solo tokens / thin catalog rows — token metadata has the real title/art.
-  const thinIndexes = items
-    .map((item, index) => (ownedItemNeedsTokenMeta(item) ? index : -1))
-    .filter((index) => index >= 0);
+  // Portfolio tab presence skips this. One nft_token per thin row is for
+  // a visible vault, not a closed page.
+  const thinIndexes = hydrateTokenMeta
+    ? items
+        .map((item, index) => (ownedItemNeedsTokenMeta(item) ? index : -1))
+        .filter((index) => index >= 0)
+    : [];
   if (thinIndexes.length > 0) {
     await Promise.all(
       thinIndexes.map(async (index) => {
@@ -1958,14 +1963,22 @@ export async function fetchOwnedScarcesPage(
      * rest of the wallet.
      */
     maxTokens?: number;
+    /** Limit the page to one drop. Skips the shared vault cache. */
+    collectionId?: string;
     /** SSR passes the API-key client so e2e graph stubs can seed first paint. */
     client?: import('@onsocial/sdk').OnSocial;
+    /**
+     * False skips per-token nft reads. Use that to decide a tab from the
+     * indexer list. A visible vault still hydrates thin titles.
+     */
+    hydrateTokenMeta?: boolean;
   } = {}
 ): Promise<OwnedScarcesPage> {
   const owner = accountId.trim();
   const fromEnd = Math.max(0, opts.fromEnd ?? 0);
   const pageSize = Math.max(1, opts.pageSize ?? OWNED_PAGE_SIZE);
   const maxTokens = Math.max(1, opts.maxTokens ?? OWNED_MAX_TOKENS);
+  const collectionFilter = opts.collectionId?.trim() ?? '';
   const empty: OwnedScarcesPage = {
     items: [],
     nextFromEnd: fromEnd,
@@ -1973,7 +1986,10 @@ export async function fetchOwnedScarcesPage(
   };
   if (!owner || fromEnd >= maxTokens) return empty;
 
-  const useSharedCache = maxTokens === OWNED_MAX_TOKENS;
+  const hydrateTokenMeta = opts.hydrateTokenMeta !== false;
+  // A title-only page must not satisfy a later vault read.
+  const useSharedCache =
+    hydrateTokenMeta && !collectionFilter && maxTokens === OWNED_MAX_TOKENS;
   if (fromEnd === 0 && !opts.bypassCache && useSharedCache) {
     const cached = peekOwnedVaultPage(owner);
     if (cached) return cached;
@@ -1986,7 +2002,9 @@ export async function fetchOwnedScarcesPage(
       fromEnd,
       pageSize,
       maxTokens,
-      opts.client ?? createReadOnlyOnSocialClient()
+      collectionFilter,
+      opts.client ?? createReadOnlyOnSocialClient(),
+      hydrateTokenMeta
     );
   } catch {
     // Hasura / OnAPI unavailable — fall through to RPC.
@@ -2001,9 +2019,18 @@ export async function fetchOwnedScarcesPage(
     );
   }
 
+  const resolved = await withResolvedOwnedPostHrefs(page.items);
   page = {
     ...page,
-    items: await withResolvedOwnedPostHrefs(page.items),
+    items: collectionFilter
+      ? resolved.filter((item) => {
+          const id =
+            item.collectionId?.trim() ||
+            collectionIdFromTokenId(item.tokenId) ||
+            '';
+          return id === collectionFilter;
+        })
+      : resolved,
   };
 
   if (fromEnd === 0 && useSharedCache) {

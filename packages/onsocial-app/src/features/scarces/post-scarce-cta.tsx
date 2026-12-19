@@ -137,6 +137,8 @@ export function scarcePostCtaPhase(input: {
   hasCollectionEmbed: boolean;
   hasTokenEmbed: boolean;
   canListScarce: boolean;
+  /** Indexer read finished, including a miss. Omit while that read is still out. */
+  fetchSettled?: boolean;
 }): ScarcePostCtaPhase {
   if (input.isRepostShell) return 'hidden';
   const commerceReady = scarceEmbedCommercePaintReady(input.embed);
@@ -151,7 +153,12 @@ export function scarcePostCtaPhase(input: {
   if (live) return 'live';
   // Settled `none` (delisted token or collection) is not an ask still loading.
   if (input.embed?.status === 'none') return 'hidden';
-  if (jacketKnown && !commerceReady) return 'pending';
+  if (jacketKnown && !commerceReady) {
+    // The read finished without a price. Show Drop / the known action,
+    // not a dash that never leaves.
+    if (input.fetchSettled) return 'live';
+    return 'pending';
+  }
   return 'hidden';
 }
 

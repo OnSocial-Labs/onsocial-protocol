@@ -16,6 +16,8 @@ export const SCARCE_EMBED_OVERRIDE_CACHE_LIMIT = 64;
 const overrides = new Map<string, PostScarceEmbed>();
 /** SSR / page-level activeListings seed — first paint before per-card IO. */
 const ssrSeeds = new Map<string, PostScarceEmbed>();
+/** Reads that finished without writing a seed (network miss). */
+const fetchSettledKeys = new Set<string>();
 const listeners = new Set<Listener>();
 
 function emit() {
@@ -49,6 +51,19 @@ function touchLruMapEntry<T>(map: Map<string, T>, key: string): T | undefined {
 export function clearScarceEmbedLedger(): void {
   overrides.clear();
   ssrSeeds.clear();
+  fetchSettledKeys.clear();
+}
+
+/** A finished indexer read, including one that found no ask. */
+export function markScarceEmbedFetchSettled(key: string): void {
+  if (!key || fetchSettledKeys.has(key) || ssrSeeds.has(key)) return;
+  fetchSettledKeys.add(key);
+  emit();
+}
+
+/** True after a seed landed or the read failed. Paint alone is not settled. */
+export function scarceEmbedFetchSettled(key: string): boolean {
+  return fetchSettledKeys.has(key) || ssrSeeds.has(key);
 }
 
 export function scarceEmbedSeedCacheSize(): number {

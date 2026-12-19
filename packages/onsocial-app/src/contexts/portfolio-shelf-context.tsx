@@ -15,10 +15,13 @@ import {
   type ProfileStoreShelf,
 } from '@/lib/profile-store-types';
 
+export type PortfolioHoldingsState = 'pending' | 'ready' | 'error';
+
 interface PortfolioShelfSnapshot {
   createdPeeks: ProfileCreatedPeek[];
   storeShelf: ProfileStoreShelf;
   holdings: PortfolioHoldingPeek[];
+  holdingsState?: PortfolioHoldingsState;
 }
 
 interface PortfolioShelfContextValue extends PortfolioShelfSnapshot {
@@ -38,6 +41,8 @@ export function PortfolioShelfProvider({
   const [storeShelf, setStoreShelf] =
     useState<ProfileStoreShelf>(EMPTY_PROFILE_STORE);
   const [holdings, setHoldings] = useState<PortfolioHoldingPeek[]>([]);
+  const [holdingsState, setHoldingsState] =
+    useState<PortfolioHoldingsState>('pending');
 
   const hydrateShelf = useCallback((next: Partial<PortfolioShelfSnapshot>) => {
     if (next.createdPeeks) {
@@ -49,11 +54,20 @@ export function PortfolioShelfProvider({
     if (next.holdings) {
       setHoldings(next.holdings);
     }
+    if (next.holdingsState) {
+      setHoldingsState(next.holdingsState);
+    }
   }, []);
 
   const value = useMemo(
-    () => ({ createdPeeks, storeShelf, holdings, hydrateShelf }),
-    [createdPeeks, holdings, hydrateShelf, storeShelf]
+    () => ({
+      createdPeeks,
+      storeShelf,
+      holdings,
+      holdingsState,
+      hydrateShelf,
+    }),
+    [createdPeeks, holdings, holdingsState, hydrateShelf, storeShelf]
   );
 
   return (
@@ -65,7 +79,7 @@ export function PortfolioShelfProvider({
 
 export function usePortfolioShelf(): Pick<
   PortfolioShelfContextValue,
-  'createdPeeks' | 'storeShelf' | 'holdings'
+  'createdPeeks' | 'storeShelf' | 'holdings' | 'holdingsState'
 > {
   const context = useContext(PortfolioShelfContext);
   if (!context) {
@@ -77,6 +91,7 @@ export function usePortfolioShelf(): Pick<
     createdPeeks: context.createdPeeks,
     storeShelf: context.storeShelf,
     holdings: context.holdings,
+    holdingsState: context.holdingsState ?? 'pending',
   };
 }
 

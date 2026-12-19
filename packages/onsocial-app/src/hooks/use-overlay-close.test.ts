@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   overlayDismissShouldReplace,
   standingCloseAccountId,
+  standingCloseLandedOnFace,
   standingCloseLeavesToFace,
+  standingCloseSettleAction,
   standingCloseSkipsReveal,
 } from './use-overlay-close';
 
@@ -80,5 +82,31 @@ describe('overlayDismissShouldReplace', () => {
         '/@bob.testnet/standing/incoming'
       )
     ).toBe(true);
+  });
+});
+
+describe('standingCloseSettleAction', () => {
+  it('is done on the face', () => {
+    expect(standingCloseLandedOnFace('/@bob.testnet', 'bob.testnet')).toBe(
+      true
+    );
+    expect(standingCloseSettleAction('/@bob.testnet', 'bob.testnet')).toBe(
+      'done'
+    );
+  });
+
+  it('backs when the standing URL is still up', () => {
+    expect(
+      standingCloseSettleAction(
+        '/@bob.testnet/standing/incoming',
+        'bob.testnet'
+      )
+    ).toBe('back');
+  });
+
+  it('replaces onto the face after a pop onto the map', () => {
+    expect(
+      standingCloseSettleAction('/@bob.testnet/network', 'bob.testnet')
+    ).toBe('replace');
   });
 });

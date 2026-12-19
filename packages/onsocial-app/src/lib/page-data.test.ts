@@ -87,3 +87,15 @@ describe('fetchPublicPageDataFromIndexer', () => {
     expect(src).not.toMatch(/Promise\.all\(\[\s*fetchAccountExists/);
   });
 });
+
+describe('fetchPublicPageDataFromGateway', () => {
+  it('does not treat rate limits or gateway outages as a missing account', () => {
+    expect(src).toContain('response.status === 429 || response.status >= 502');
+    expect(src).toContain(
+      'throw new Error(`Gateway returned ${response.status} for ${accountId}`)'
+    );
+    expect(src).not.toMatch(
+      /response\.status === 429 \|\| response\.status >= 502\) \{\s*return null;/
+    );
+  });
+});

@@ -20,6 +20,8 @@ export interface PortfolioProfileSeedData {
     outgoing: number;
     mutual: number;
   };
+  postCount: number;
+  activated: boolean;
 }
 
 interface PortfolioProfileSeedContextValue {
@@ -47,7 +49,9 @@ function seedsEqual(
     current.avatarUrl === next.avatarUrl &&
     current.counts.incoming === next.counts.incoming &&
     current.counts.outgoing === next.counts.outgoing &&
-    current.counts.mutual === next.counts.mutual
+    current.counts.mutual === next.counts.mutual &&
+    current.postCount === next.postCount &&
+    current.activated === next.activated
   );
 }
 
@@ -93,6 +97,8 @@ export function PortfolioProfileSeed({
   displayName,
   avatarUrl,
   counts,
+  postCount,
+  activated,
 }: PortfolioProfileSeedData) {
   const context = useContext(PortfolioProfileSeedContext);
   const writeSeed = context?.writeSeed;
@@ -105,12 +111,16 @@ export function PortfolioProfileSeed({
       displayName,
       avatarUrl,
       counts,
+      postCount,
+      activated,
     }),
     [
       accountId,
+      activated,
       avatarUrl,
       counts,
       displayName,
+      postCount,
     ]
   );
 
@@ -169,6 +179,8 @@ export function usePortfolioProfileSeedPatch() {
         displayName: patch.displayName,
         avatarUrl: patch.avatarUrl,
         counts: { incoming: 0, outgoing: 0, mutual: 0 },
+        postCount: 0,
+        activated: false,
       };
 
       context.commitSeed({ ...base, ...patch });

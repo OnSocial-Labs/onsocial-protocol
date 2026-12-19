@@ -623,7 +623,6 @@ export const PostCardMenu = memo(function PostCardMenu({
           open={supportOpen}
           pageAccountId={accountId}
           profileName={authorProfile?.displayName}
-          avatarUrl={authorProfile?.avatarUrl}
           onOpenChange={(next) => {
             setSupportOpen(next);
             if (!next) releaseSupport();

@@ -320,13 +320,11 @@ export function classifyStoredSessionLifecycle(
   return 'active';
 }
 
-/**
- * Local + on-chain lifecycle. Expired keeps the secret so renew can reuse the
- * same FunctionCall key instead of minting an orphan replacement.
- */
-export async function getAppSocialSessionLifecycle(
+const lifecycleInflight = new Map<string, Promise<AppSocialSessionLifecycle>>();
+
+async function readAppSocialSessionLifecycle(
   accountId: string,
-  nowMs = Date.now()
+  nowMs: number
 ): Promise<AppSocialSessionLifecycle> {
   const stored = await peekStoredAppSocialSession(accountId);
   const local = classifyStoredSessionLifecycle(stored, nowMs);
@@ -347,6 +345,33 @@ export async function getAppSocialSessionLifecycle(
   }
 
   return local;
+}
+
+/**
+ * Local + on-chain lifecycle. Expired keeps the secret so renew can reuse the
+ * same FunctionCall key instead of minting an orphan replacement.
+ * Concurrent callers for the same account share one in-flight check.
+ */
+export async function getAppSocialSessionLifecycle(
+  accountId: string,
+  nowMs?: number
+): Promise<AppSocialSessionLifecycle> {
+  if (nowMs != null) {
+    return readAppSocialSessionLifecycle(accountId, nowMs);
+  }
+
+  const existing = lifecycleInflight.get(accountId);
+  if (existing) return existing;
+
+  const pending = readAppSocialSessionLifecycle(accountId, Date.now()).finally(
+    () => {
+      if (lifecycleInflight.get(accountId) === pending) {
+        lifecycleInflight.delete(accountId);
+      }
+    }
+  );
+  lifecycleInflight.set(accountId, pending);
+  return pending;
 }
 
 export async function restoreAppSocialSession(

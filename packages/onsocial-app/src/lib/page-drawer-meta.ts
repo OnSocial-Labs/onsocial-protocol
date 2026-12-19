@@ -84,14 +84,6 @@ export function formatCompactCount(count: number): string {
   }).format(n);
 }
 
-/** DAO / protocol roles only — reputation score stays on the face. */
-export function formatPageDrawerCredentialsLine(meta: {
-  daoRoleLabels: string[];
-}): string | null {
-  const parts = meta.daoRoleLabels.map((label) => label.trim()).filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : null;
-}
-
 export function formatDaoRoleLabel(roleId: string): string {
   const id = roleId.trim().toLowerCase();
   if (id === 'all') return 'Everyone';

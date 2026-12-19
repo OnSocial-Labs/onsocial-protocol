@@ -2,7 +2,7 @@
 
 import { useLayoutEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { osDockPillClassName } from '@onsocial/ui';
+import { osDockPillClassName, PulsingDots } from '@onsocial/ui';
 import { GatePwaInstall } from '@/components/gate/gate-pwa-install';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import type { GateInstallPlatform } from '@/lib/gate-install-platform';
@@ -10,7 +10,8 @@ import { gateContinuePath } from '@/lib/overlay-routes';
 
 export function GateConnect({ platform }: { platform: GateInstallPlatform }) {
   const router = useRouter();
-  const { accountId, isConnected, isLoading, connect } = useAppWallet();
+  const { accountId, isConnected, isLoading, isConnecting, connect } =
+    useAppWallet();
 
   useLayoutEffect(() => {
     if (!isLoading && isConnected && accountId) {
@@ -31,13 +32,27 @@ export function GateConnect({ platform }: { platform: GateInstallPlatform }) {
             className={`${osDockPillClassName} gate-connect-button`}
             type="button"
             onClick={() => {
-              if (!ready) return;
-              connect();
+              if (!ready || isConnecting) return;
+              void connect();
             }}
             aria-hidden={ready ? undefined : true}
             tabIndex={ready ? undefined : -1}
+            aria-busy={isConnecting || undefined}
+            disabled={isConnecting}
           >
-            <span className="gate-connect-label">Let’s connect</span>
+            <span className="gate-connect-face">
+              <span
+                className={`gate-connect-label${isConnecting ? ' is-hidden' : ''}`}
+                aria-hidden={isConnecting || undefined}
+              >
+                Let’s connect
+              </span>
+              {isConnecting ? (
+                <span className="gate-connect-pending">
+                  <PulsingDots size="sm" label="Let’s connect" />
+                </span>
+              ) : null}
+            </span>
           </button>
           <GatePwaInstall platform={platform} />
         </>

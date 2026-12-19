@@ -9,6 +9,7 @@ import {
 import {
   getScarceEmbedOverride,
   getScarceEmbedSeed,
+  markScarceEmbedFetchSettled,
   postScarceKey,
   reconcileScarceEmbedFromApi,
   rememberScarceEmbedFetch,
@@ -211,6 +212,7 @@ export function usePostScarceEmbed(
       })
       .catch(() => {
         if (cancelled) return;
+        markScarceEmbedFetchSettled(key);
         setErrorKey(key);
       });
     return () => {

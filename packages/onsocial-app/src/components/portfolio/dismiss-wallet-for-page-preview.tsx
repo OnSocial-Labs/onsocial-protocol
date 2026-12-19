@@ -9,14 +9,15 @@ import { usePortfolioMoodPreview } from '@/contexts/portfolio-mood-preview-conte
 export function DismissWalletForPagePreview() {
   const { isPreviewing: isPreviewingFace } = usePortfolioFacePreview();
   const { isPreviewingMood } = usePortfolioMoodPreview();
-  const { open: walletOpen, closeAccountSheet } = useAppAccountSheet();
+  const { open: walletOpen, closeAccountSheetForPreview } =
+    useAppAccountSheet();
   const previewing = isPreviewingFace || isPreviewingMood;
 
   useEffect(() => {
     if (previewing && walletOpen) {
-      closeAccountSheet();
+      closeAccountSheetForPreview();
     }
-  }, [previewing, walletOpen, closeAccountSheet]);
+  }, [previewing, walletOpen, closeAccountSheetForPreview]);
 
   return null;
 }

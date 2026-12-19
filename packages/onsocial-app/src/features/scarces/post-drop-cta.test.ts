@@ -65,6 +65,15 @@ describe('resolvePostDropCta', () => {
     });
   });
 
+  it('opens Drop when the ask never arrived', () => {
+    expect(
+      resolvePostDropCta({
+        embed: drop({ priceNear: undefined, usdE6: undefined }),
+        isPostAuthor: false,
+      })
+    ).toEqual({ kind: 'open' });
+  });
+
   it('opens Drop when primary supply is exhausted', () => {
     expect(
       resolvePostDropCta({

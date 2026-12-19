@@ -23,7 +23,6 @@ import {
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useCommerceSheetKeyboard } from '@/features/scarces/commerce-sheet-keyboard';
-import { ScarcePartyLine } from '@/features/scarces/scarce-party-line';
 import {
   activeDmMessagingDevices,
   dmThreadIdFor,
@@ -74,7 +73,6 @@ export function DmComposeSheet({
   open,
   pageAccountId,
   profileName = null,
-  avatarUrl = null,
   mood = null,
   onOpenChange,
   zIndex = SHEET_Z.gesture,
@@ -82,7 +80,6 @@ export function DmComposeSheet({
   open: boolean;
   pageAccountId: string;
   profileName?: string | null;
-  avatarUrl?: string | null;
   mood?: ResolvedMood | null;
   onOpenChange: (open: boolean) => void;
   zIndex?: number;
@@ -335,6 +332,8 @@ export function DmComposeSheet({
         onClose={requestClose}
         onClosed={handleSheetClosed}
         verb="Message"
+        personName={name}
+        handle={pageAccountId}
         titleLabel={`Message ${name}`}
         signal="message"
         closeAriaLabel="Close message"
@@ -365,11 +364,6 @@ export function DmComposeSheet({
           ) : undefined
         }
       >
-        <ScarcePartyLine
-          accountId={pageAccountId}
-          displayNameValue={profileName}
-          avatarUrl={avatarUrl}
-        />
         {isSelf ? (
           <p className="messages-composer-blocked" role="status">
             You can&apos;t message yourself.

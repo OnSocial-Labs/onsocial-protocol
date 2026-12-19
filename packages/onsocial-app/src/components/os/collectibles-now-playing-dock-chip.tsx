@@ -63,7 +63,10 @@ export function CollectiblesNowPlayingDockChip() {
   const trackTitle = track?.title?.trim() || albumTitle || 'Now playing';
   const artist = track?.artist?.trim() || '';
   const albumLine = albumTitle && albumTitle !== trackTitle ? albumTitle : '';
-  const subtitle = [artist, albumLine].filter(Boolean).join(' · ');
+  const playbackFault = np?.playbackFault ?? null;
+  const subtitle = playbackFault
+    ? playbackFault
+    : [artist, albumLine].filter(Boolean).join(' · ');
   const cover = session?.poster?.trim() || null;
   const tracks = session?.tracks ?? [];
   const showQueue = nowPlayingAudioQueue(tracks);
@@ -114,7 +117,11 @@ export function CollectiblesNowPlayingDockChip() {
       <button
         type="button"
         className={`portfolio-summon-now-playing${cover ? ' has-media' : ''}`}
-        aria-label={`Now playing ${trackTitle}, ${playing ? 'playing' : 'paused'}`}
+        aria-label={
+          playbackFault
+            ? playbackFault
+            : `Now playing ${trackTitle}, ${playing ? 'playing' : 'paused'}`
+        }
         aria-haspopup="dialog"
         aria-expanded={menuOpen}
         onClick={() => setMenuOpen(true)}
@@ -155,6 +162,7 @@ export function CollectiblesNowPlayingDockChip() {
           trackKey={track?.url || trackTitle}
           trackTitle={trackTitle}
           playing={playing}
+          playbackFault={playbackFault}
           showQueue={showQueue}
           canNext={canNext}
           getAudio={np.getAudio}
@@ -187,6 +195,7 @@ function NowPlayingDrawerControls({
   trackKey,
   trackTitle,
   playing,
+  playbackFault,
   showQueue,
   canNext,
   getAudio,
@@ -197,6 +206,7 @@ function NowPlayingDrawerControls({
   trackKey: string;
   trackTitle: string;
   playing: boolean;
+  playbackFault: string | null;
   showQueue: boolean;
   canNext: boolean;
   getAudio: () => HTMLAudioElement;
@@ -310,7 +320,13 @@ function NowPlayingDrawerControls({
         <button
           type="button"
           className="scarce-clip-transport-btn os-disabled-ink scarce-clip-transport-btn--play"
-          aria-label={playing ? `Pause ${trackTitle}` : `Play ${trackTitle}`}
+          aria-label={
+            playbackFault && !playing
+              ? playbackFault
+              : playing
+                ? `Pause ${trackTitle}`
+                : `Play ${trackTitle}`
+          }
           onClick={onToggle}
         >
           {playing ? (

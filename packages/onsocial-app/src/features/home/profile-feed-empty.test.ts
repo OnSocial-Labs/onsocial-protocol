@@ -14,11 +14,12 @@ describe('profile feed empty state contract', () => {
 
     expect(source).toContain('openPost');
     expect(source).toContain('showOwnerComposeAction');
-    expect(source).toContain(
-      "isOwner && (tab ? tab === 'posts' : total === 0)"
-    );
-    expect(source).toContain('className="profile-feed-compose-teaser"');
+    expect(source).toContain("isOwner && tab === 'posts'");
+    expect(source).toContain('<OsEmptyAction onClick={() => openPost()}>');
     expect(source).toContain('Write your first post.');
+    expect(source).toContain('Try again');
+    expect(source).toContain('couldntLoadPosts');
+    expect(source).toContain('postsSeedPhase');
     expect(source).toContain('onClick={() => openPost()}');
   });
 
@@ -29,7 +30,8 @@ describe('profile feed empty state contract', () => {
     );
 
     expect(source).not.toContain('Use the pen to post.');
-    expect(source).toContain("'Nothing published yet.'");
+    expect(source).not.toContain('Public posts from');
+    expect(source).toContain('nothingHereYet');
   });
 
   it('keeps the per-tab owner hints on replies, reposts, and media', () => {
@@ -43,11 +45,10 @@ describe('profile feed empty state contract', () => {
     expect(source).toContain('Posts with photos or video will show up here.');
   });
 
-  it('styles the teaser as a composer-like tappable row', () => {
+  it('does not keep a one-off compose teaser style', () => {
     const css = readFileSync(join(homeSrc, '../../app/globals.css'), 'utf8');
 
-    expect(css).toContain('.profile-feed-compose-teaser');
-    expect(css).toContain('cursor: text');
+    expect(css).not.toContain('.profile-feed-compose-teaser');
   });
 
   it('keeps a durable FeedWindowSizeCache for the drawer visit', () => {
@@ -72,7 +73,7 @@ describe('profile feed empty state contract', () => {
     expect(source).toContain('fetchSectionPage');
     expect(source).toContain('sectionSentinelRef');
     expect(source).toContain('list-append-pending');
-    expect(source).toContain("section,");
+    expect(source).toContain('section,');
     expect(source).toContain('feedPageHasMore(page)');
   });
 });

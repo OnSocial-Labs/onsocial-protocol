@@ -5124,6 +5124,8 @@ describe('QueryModule', () => {
         limit: 200,
         offset: 0,
       });
+      expect(body.query).toMatch(/\boldOwner\b/);
+      expect(body.query).toMatch(/\bsenderId\b/);
       expect(body.query).toMatch(/tokenId: \{_eq: \$tokenId\}/);
       expect(body.query).toMatch(/tokenIds: \{_like: \$tokenIdLike\}/);
       expect(body.query).toMatch(
@@ -5195,6 +5197,24 @@ describe('QueryModule', () => {
         author: 'a.near',
         eventType: 'SCARCE_UPDATE',
         operation: ['quick_mint'],
+      });
+    });
+
+    it('mintCountBy counts mint events instead of a page', async () => {
+      const { os, fetch } = makeOs({
+        data: { scarcesEventsAggregate: { aggregate: { count: 140 } } },
+      });
+      await expect(os.query.scarces.mintCountBy('a.near')).resolves.toBe(140);
+
+      const body = JSON.parse(
+        (fetch.mock.calls[0][1] as RequestInit).body as string
+      );
+      expect(body.query).toContain('scarcesEventsAggregate');
+      expect(body.query).not.toContain('limit:');
+      expect(body.variables).toMatchObject({
+        author: 'a.near',
+        eventType: 'SCARCE_UPDATE',
+        operation: 'quick_mint',
       });
     });
 

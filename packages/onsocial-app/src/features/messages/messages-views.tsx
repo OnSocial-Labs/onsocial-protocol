@@ -310,15 +310,20 @@ function DmMediaPreview({
 
 export function DmEmptyCopy({
   primary,
+  secondary,
   action,
 }: {
   primary: string;
+  secondary?: string;
   action?: ReactNode;
 }) {
   return (
     <div className="standing-panel-empty-block is-centered">
       <div className="standing-panel-empty-state">
         <p className="standing-panel-empty-primary">{primary}</p>
+        {secondary ? (
+          <p className="standing-panel-empty-secondary">{secondary}</p>
+        ) : null}
         {action ? (
           <div className="standing-panel-empty-actions">{action}</div>
         ) : null}

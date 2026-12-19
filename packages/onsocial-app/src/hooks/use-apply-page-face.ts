@@ -1,17 +1,13 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { PageConfig, PageFaceConfig } from '@onsocial/sdk';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { accountIdsEqual } from '@/lib/account-match';
 import { sanitizePageFace } from '@/lib/page-face';
-import type {
-  PageAvatarMode,
-  PageHeroSource,
-  PublicPageConfig,
-} from '@/lib/page-data';
+import type { PublicPageConfig } from '@/lib/page-data';
 import { fetchPageConfigFromBrowserProxy } from '@/lib/read-page-config';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
@@ -38,11 +34,12 @@ export function useApplyPageFace(
   initialConfig: PublicPageConfig
 ) {
   const router = useRouter();
-  const { accountId, isConnected, isLoading, isBootstrappingSession, connect } =
-    useAppWallet();
+  const { accountId, isConnected, isBootstrappingSession } = useAppWallet();
   const { getClient } = useAppOnSocialClient();
   const [isApplying, setIsApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const applyFailedRef = useRef(false);
+  const applyFailed = useCallback(() => applyFailedRef.current, []);
 
   const isOwner =
     isConnected &&
@@ -52,6 +49,7 @@ export function useApplyPageFace(
   const applyFacePatch = useCallback(
     async (patch: Partial<PageFaceConfig>): Promise<string | null> => {
       setError(null);
+      applyFailedRef.current = false;
       setIsApplying(true);
 
       try {
@@ -84,6 +82,7 @@ export function useApplyPageFace(
         if (isWalletUserCancellation(err)) {
           return null;
         }
+        applyFailedRef.current = true;
         setError(formatApplyFaceError(err));
         return null;
       } finally {
@@ -91,18 +90,6 @@ export function useApplyPageFace(
       }
     },
     [getClient, initialConfig, pageAccountId, router]
-  );
-
-  const applyAvatarMode = useCallback(
-    async (avatarMode: PageAvatarMode): Promise<string | null> =>
-      applyFacePatch({ avatarMode }),
-    [applyFacePatch]
-  );
-
-  const applyHeroSource = useCallback(
-    async (heroSource: PageHeroSource): Promise<string | null> =>
-      applyFacePatch({ heroSource }),
-    [applyFacePatch]
   );
 
   const applyPinnedSong = useCallback(
@@ -124,16 +111,13 @@ export function useApplyPageFace(
   );
 
   return {
-    applyAvatarMode,
     applyFacePatch,
-    applyHeroSource,
+    applyFailed,
     applyPinnedBook,
     applyPinnedSong,
-    connect,
     error,
     isApplying: isApplying || isBootstrappingSession,
     isOwner,
-    needsConnect: !isLoading && !isConnected,
     walletAccountId: accountId,
   };
 }

@@ -58,7 +58,6 @@ import { supportSheetPanelStyle } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
 import { commerceSheetKeyboardPanelStyle } from '@/features/scarces/commerce-sheet-keyboard';
 import { commercePartyLines } from '@/features/scarces/collection-creator-face';
-import { ScarcePartyLine } from '@/features/scarces/scarce-party-line';
 import {
   ENDORSE_CONNECTED_HINT,
   ENDORSE_CONNECT_CTA,
@@ -110,8 +109,8 @@ function mediaFingerprint(media: MediaRef | null): string {
 
 /**
  * Face Endorse compose — same hug gesture family as Support (host mood +
- * OsGestureSheet). Header is the verb only. The person sits on the first
- * body row. Bordered type-ins so mood wash shows through. Edit/remove
+ * OsGestureSheet). Header is verb + person, then quiet @ + full id.
+ * Bordered type-ins so mood wash shows through. Edit/remove
  * via upsert; dirty close uses discard confirm; rewards on first create save.
  * Optional photo/video attach mirrors portal endorsement media.
  */
@@ -465,7 +464,7 @@ export function EndorseComposeSheet({
         }
       );
 
-      if (!isEditing && accountId && session) {
+      if (!isEditing && accountId) {
         creditAppPlatformSocialReward({
           accountId,
           action: 'endorsement_given',
@@ -575,6 +574,8 @@ export function EndorseComposeSheet({
         onClose={requestClose}
         onClosed={handleSheetClosed}
         verb={verb}
+        personName={name}
+        handle={pageAccountId}
         titleLabel={name ? `${verb} ${name}` : verb}
         signal="endorse"
         closeAriaLabel="Close endorse"
@@ -618,11 +619,6 @@ export function EndorseComposeSheet({
         }
       >
         <div className="endorse-compose-form">
-          <ScarcePartyLine
-            accountId={pageAccountId}
-            displayNameValue={displayNameValue}
-            avatarUrl={avatarUrl}
-          />
           <label className="endorse-compose-field">
             <span className="endorse-compose-label">Topic</span>
             <input

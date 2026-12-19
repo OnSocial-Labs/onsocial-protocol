@@ -12,6 +12,7 @@ import { postContentPath, type PostRow } from '@onsocial/sdk';
 import { PulsingDots } from '@onsocial/ui';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { usePageContentDrawer } from '@/contexts/page-content-drawer-context';
+import { useOptionalPortfolioPostsSeed } from '@/contexts/portfolio-posts-seed-context';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import {
   PageDrawerMediaGrid,
@@ -20,6 +21,7 @@ import {
   profileMediaAdvance,
 } from '@/components/portfolio/page-drawer-media-grid';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
 import { FeedWindowSizeCache } from '@/features/home/feed-window';
 import { FeedStandingEmpty } from '@/features/home/home-feed-empty';
@@ -42,7 +44,8 @@ import {
 import type { FeedWindowRangeChange } from '@/features/home/use-feed-window';
 import { usePersonalComposer } from '@/features/home/use-personal-composer';
 import { accountIdsEqual } from '@/lib/account-match';
-import { emptyCopy } from '@/lib/empty-copy';
+import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
+import { PROFILE_FEED_PAGE_SIZE } from '@/lib/profile-feed-page';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { readAppScrollTop } from '@/lib/app-lenis-registry';
 import { feedPageHasMore } from '@/lib/feed-page-cursor';
@@ -66,8 +69,8 @@ import { isRepostRefType } from '@/lib/post-relation';
 /** Profile feed sections — Posts / Replies / Reposts / Media. */
 export type ProfileFeedTab = 'posts' | 'replies' | 'reposts' | 'media';
 
-/** Text-section page size — matches the prior one-shot section fetch. */
-export const PROFILE_FEED_PAGE_SIZE = 24;
+/** Text-section page size — matches the server Posts seed. */
+export { PROFILE_FEED_PAGE_SIZE };
 
 type ProfileTextTab = Exclude<ProfileFeedTab, 'media'>;
 
@@ -143,6 +146,15 @@ const FEED_TAB_EMPTY: Record<ProfileFeedTab, string> = {
   reposts: 'No reposts yet',
   media: 'No media yet',
 };
+
+const FEED_TAB_LOAD_ERROR: Record<ProfileFeedTab, string> = {
+  posts: emptyCopy.couldntLoadPosts,
+  replies: emptyCopy.couldntLoadReplies,
+  reposts: emptyCopy.couldntLoadReposts,
+  media: emptyCopy.couldntLoadMedia,
+};
+
+type PostsSeedPhase = 'absent' | 'pending' | 'ready' | 'error';
 
 // Posts has no owner hint — the empty state renders a compose action instead.
 const FEED_TAB_OWNER_HINT: Partial<Record<ProfileFeedTab, string>> = {
@@ -251,7 +263,6 @@ export function ProfileFeedClient({
   const { scrollNode } = usePageContentDrawer();
   const [posts, setPosts] = useState(initialPosts);
   const postsRef = useRef(posts);
-  const total = Math.max(postCount, posts.length);
   const [mediaPage, setMediaPage] = useState({
     nextOffset: 0,
     nextBeforeBlockHeight: undefined as number | undefined,
@@ -301,6 +312,37 @@ export function ProfileFeedClient({
       ? 'posts'
       : null
   );
+  const postsSeed = useOptionalPortfolioPostsSeed();
+  const postsSeedPhase: PostsSeedPhase =
+    postsSeed == null
+      ? 'absent'
+      : postsSeed.status === 'pending' || postsSeed.accountId !== accountId
+        ? 'pending'
+        : postsSeed.status;
+  const readySeed =
+    postsSeed?.status === 'ready' && postsSeed.accountId === accountId
+      ? postsSeed
+      : null;
+  const readySeedId = readySeed
+    ? `${accountId}:${readySeed.posts.length}:${readySeed.posts[0]?.blockHeight ?? ''}:${readySeed.hasMore ? 1 : 0}`
+    : null;
+  const [appliedSeedId, setAppliedSeedId] = useState<string | null>(null);
+  if (readySeed && readySeedId && appliedSeedId !== readySeedId) {
+    setAppliedSeedId(readySeedId);
+    setPosts(readySeed.posts);
+    setSectionPages((current) => ({
+      ...current,
+      posts: {
+        nextOffset: 0,
+        nextBeforeBlockHeight: readySeed.nextBeforeBlockHeight,
+        nextBeforeEventKey: readySeed.nextBeforeEventKey,
+        hasMore: readySeed.hasMore,
+        started: true,
+      },
+    }));
+    setPendingTab((current) => (current === 'posts' ? null : current));
+    setSectionFailedMap((current) => ({ ...current, posts: false }));
+  }
 
   const fetchMediaPage = useCallback(
     (cursor: FeedPageCursor) => {
@@ -359,7 +401,7 @@ export function ProfileFeedClient({
           setMediaPage((current) => ({
             ...current,
             started: true,
-            hasMore: true,
+            hasMore: isFirst ? false : current.hasMore,
           }));
         })
         .finally(() => {
@@ -414,7 +456,7 @@ export function ProfileFeedClient({
             [section]: {
               ...current[section],
               started: true,
-              hasMore: true,
+              hasMore: isFirst ? false : current[section].hasMore,
             },
           }));
         })
@@ -461,8 +503,17 @@ export function ProfileFeedClient({
 
   useEffect(() => {
     if (!isProfileTextTab(tab) || activeTextStarted) return;
+    // Posts already streamed with the face. Fetch only if that read failed,
+    // or this list is not inside the portfolio shell.
+    if (
+      tab === 'posts' &&
+      postsSeedPhase !== 'absent' &&
+      postsSeedPhase !== 'error'
+    ) {
+      return;
+    }
     fetchSectionPage(tab, { offset: 0 });
-  }, [tab, activeTextStarted, fetchSectionPage]);
+  }, [tab, activeTextStarted, fetchSectionPage, postsSeedPhase]);
 
   useEffect(() => {
     if (tab !== 'media' || mediaPage.started) return;
@@ -757,27 +808,28 @@ export function ProfileFeedClient({
     onIntersect: loadOlderSection,
   });
 
-  const emptyTitle = tab
-    ? FEED_TAB_EMPTY[tab]
-    : total > 0
-      ? `${total} indexed`
-      : 'No posts yet';
+  const postsAwaitingServer =
+    tab === 'posts' &&
+    postsSeedPhase === 'pending' &&
+    visiblePosts.length === 0;
+  const emptyTitle = tab ? FEED_TAB_EMPTY[tab] : FEED_TAB_EMPTY.posts;
+  const loadErrorTitle = emptyCopyWhenOffline(
+    tab ? FEED_TAB_LOAD_ERROR[tab] : emptyCopy.couldntLoadPosts
+  );
   /** One tappable action on the main posts empty state; other tabs keep hints. */
-  const showOwnerComposeAction =
-    isOwner && (tab ? tab === 'posts' : total === 0);
+  const showOwnerComposeAction = isOwner && tab === 'posts';
   const emptyHint = showOwnerComposeAction
     ? null
-    : tab
-      ? isOwner
+    : isOwner
+      ? tab
         ? FEED_TAB_OWNER_HINT[tab]
-        : emptyCopy.nothingHereYet
-      : total > 0
-        ? 'Indexed posts could not be loaded right now.'
-        : 'Nothing published yet.';
+        : null
+      : emptyCopy.nothingHereYet;
 
   if (visiblePosts.length === 0) {
     // Don't claim "No replies yet" while the section fetch is in flight.
     if (
+      postsAwaitingServer ||
       (tab && pendingTab === tab) ||
       mediaLooking ||
       (tab === 'media' && mediaPaging && visiblePosts.length === 0) ||
@@ -801,10 +853,20 @@ export function ProfileFeedClient({
       return (
         <>
           <OsPageBodyAppear>
-            <FeedStandingEmpty primary={emptyTitle} secondary={emptyHint} />
-            <OsLoadMore onClick={loadOlderMedia} pending={mediaPaging}>
-              Show earlier
-            </OsLoadMore>
+            <FeedStandingEmpty
+              primary={loadErrorTitle}
+              actions={
+                <OsEmptyAction
+                  onClick={() => {
+                    setMediaFailed(false);
+                    setPendingTab('media');
+                    fetchMediaPage({ offset: 0 });
+                  }}
+                >
+                  Try again
+                </OsEmptyAction>
+              }
+            />
           </OsPageBodyAppear>
           {sheet}
         </>
@@ -814,10 +876,23 @@ export function ProfileFeedClient({
       return (
         <>
           <OsPageBodyAppear>
-            <FeedStandingEmpty primary={emptyTitle} secondary={emptyHint} />
-            <OsLoadMore onClick={loadOlderSection} pending={sectionPaging}>
-              Show earlier
-            </OsLoadMore>
+            <FeedStandingEmpty
+              primary={loadErrorTitle}
+              actions={
+                <OsEmptyAction
+                  onClick={() => {
+                    setSectionFailedMap((current) => ({
+                      ...current,
+                      [activeSection]: false,
+                    }));
+                    setPendingTab(activeSection);
+                    fetchSectionPage(activeSection, { offset: 0 });
+                  }}
+                >
+                  Try again
+                </OsEmptyAction>
+              }
+            />
           </OsPageBodyAppear>
           {sheet}
         </>
@@ -826,24 +901,14 @@ export function ProfileFeedClient({
     return (
       <>
         <OsPageBodyAppear>
-          {/* Tabs already name the section — lead line only on the legacy page. */}
-          {!tab ? (
-            <p className="panel-lead">
-              Public posts from <strong>@{accountId}</strong>.
-            </p>
-          ) : null}
           <FeedStandingEmpty
             primary={emptyTitle}
             secondary={showOwnerComposeAction ? null : emptyHint}
             actions={
               showOwnerComposeAction ? (
-                <button
-                  type="button"
-                  className="profile-feed-compose-teaser"
-                  onClick={() => openPost()}
-                >
+                <OsEmptyAction onClick={() => openPost()}>
                   Write your first post.
-                </button>
+                </OsEmptyAction>
               ) : null
             }
           />
@@ -855,12 +920,6 @@ export function ProfileFeedClient({
 
   return (
     <>
-      {!tab ? (
-        <p className="panel-lead">
-          Public posts from <strong>@{accountId}</strong>
-          {total > posts.length ? ` · showing ${posts.length}` : null}.
-        </p>
-      ) : null}
       {tab === 'media' ? (
         <>
           <PageDrawerMediaGrid posts={visiblePosts} />

@@ -47,8 +47,11 @@ export function resolvePostDropCta(input: {
     return { kind: 'open' };
   }
 
-  // Creator / primary Drop: Mint while supply left; else Drop.
+  // Creator / primary Drop: Mint while supply left and the ask is known.
+  // No price yet — Drop opens the page. A blank Mint is not an ask.
   if (embed.status === 'drop' && (remaining == null || remaining > 0)) {
+    const hasAsk = Boolean(embed.usdE6?.trim() || embed.priceNear?.trim());
+    if (!hasAsk) return { kind: 'open' };
     return { kind: 'mint' };
   }
 

@@ -6,6 +6,7 @@ import {
   LauncherMineRail,
   LauncherMineRailSkeleton,
 } from '@/components/launcher-home';
+import { PageDrawerSectionEmpty } from '@/components/portfolio/page-drawer-section-empty';
 import type { AppView } from '@/features/scarces/apps-data';
 import { appPath } from '@/lib/app-routes';
 
@@ -18,11 +19,7 @@ export const PAGE_DRAWER_HUBS_PEEK = 24;
  */
 export function PageDrawerHubsPanel({ hubs }: { hubs: AppView[] }) {
   if (hubs.length === 0) {
-    return (
-      <div className="page-drawer-section is-vault">
-        <p className="page-drawer-section-empty">No hubs yet.</p>
-      </div>
-    );
+    return <PageDrawerSectionEmpty primary="No hubs yet." />;
   }
 
   return (

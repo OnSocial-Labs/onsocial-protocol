@@ -66,7 +66,6 @@ export interface PublicPageConfig {
    */
   linkImages?: Record<string, string>;
   tagline?: string;
-  customCss?: string;
   /** Active mood broadcast — stored in `page/main.mood`. */
   mood?: {
     id?: string;
@@ -120,29 +119,8 @@ function stripTrailingSlash(url: string): string {
   return url.replace(/\/$/, '');
 }
 
-const PUBLIC_PAGE_BASE_DOMAIN =
-  ACTIVE_NEAR_NETWORK === 'mainnet' ? 'onsocial.id' : 'testnet.onsocial.id';
-
-function shortcutSubdomain(accountId: string): string | null {
-  const subdomain = accountId.replace(/\.testnet$|\.near$/, '');
-  if (!subdomain || subdomain.includes('.')) {
-    return null;
-  }
-
-  return subdomain;
-}
-
 export function getActiveNearNetwork(): NearNetwork {
   return ACTIVE_NEAR_NETWORK;
-}
-
-export function getShortcutProfileUrl(accountId: string): string | null {
-  const subdomain = shortcutSubdomain(accountId);
-  if (!subdomain) {
-    return null;
-  }
-
-  return `https://${subdomain}.${PUBLIC_PAGE_BASE_DOMAIN}`;
 }
 
 export function resolvePageAvatarMode(
@@ -241,7 +219,7 @@ async function fetchPublicPageDataFromGateway(
   }
 
   if (response.status === 429 || response.status >= 502) {
-    return null;
+    throw new Error(`Gateway returned ${response.status} for ${accountId}`);
   }
 
   if (!response.ok) {

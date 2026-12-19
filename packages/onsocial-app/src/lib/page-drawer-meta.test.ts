@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   formatCompactCount,
   formatDaoRoleLabel,
-  formatPageDrawerCredentialsLine,
   formatPageDrawerJoinedDateTimeLabel,
   formatPageDrawerJoinedFullLabel,
   formatPageDrawerJoinedLabel,
@@ -46,20 +45,6 @@ describe('formatCompactCount', () => {
   it('keeps small counts exact and compacts thousands', () => {
     expect(formatCompactCount(18)).toBe('18');
     expect(formatCompactCount(1540)).toBe('1.5K');
-  });
-});
-
-describe('formatPageDrawerCredentialsLine', () => {
-  it('joins dao roles only', () => {
-    expect(
-      formatPageDrawerCredentialsLine({
-        daoRoleLabels: ['Guardian', 'Council'],
-      })
-    ).toBe('Guardian · Council');
-  });
-
-  it('returns null when no roles', () => {
-    expect(formatPageDrawerCredentialsLine({ daoRoleLabels: [] })).toBeNull();
   });
 });
 

@@ -102,18 +102,29 @@ vi.mock('@onsocial/ui', async () => {
       footer,
       onClose,
       closeAriaLabel,
+      verb,
+      personName,
+      handle,
     }: {
       open: boolean;
       children: ReactNode;
       footer?: ReactNode;
       onClose: () => void;
       closeAriaLabel: string;
+      verb?: string;
+      personName?: string;
+      handle?: string;
     }) =>
       open ? (
-        <div role="dialog" aria-label="Message">
+        <div
+          role="dialog"
+          aria-label={personName ? `${verb ?? 'Message'} ${personName}` : 'Message'}
+        >
           <button type="button" onClick={onClose}>
             {closeAriaLabel}
           </button>
+          {personName ? <span>{personName}</span> : null}
+          {handle ? <span>{`@${handle}`}</span> : null}
           {children}
           {footer}
         </div>
@@ -226,6 +237,7 @@ describe('DmComposeSheet', () => {
         .disabled
     ).toBe(true);
     expect(screen.getByText('Bob')).toBeTruthy();
+    expect(screen.getByText(`@${BOB}`)).toBeTruthy();
   });
 
   it('asks before discarding a draft', async () => {

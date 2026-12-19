@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ProtocolMotionArrow } from '@onsocial/ui';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
+import { PageDrawerSectionEmpty } from '@/components/portfolio/page-drawer-section-empty';
 import { CollectiblesHoldingRowMenu } from '@/features/collectibles/collectibles-holding-row-menu';
 import { CollectiblesLibrarySkeleton } from '@/features/collectibles/collectibles-library-skeleton';
 import { CollectiblesVaultLibrary } from '@/features/collectibles/collectibles-vault-library';
@@ -195,11 +196,7 @@ export function PageDrawerCollectionList({
     state.items.length === 0 &&
     initialHoldings.length === 0
   ) {
-    return (
-      <div className="page-drawer-section is-vault">
-        <p className="page-drawer-section-empty">Nothing held yet.</p>
-      </div>
-    );
+    return <PageDrawerSectionEmpty primary="Nothing held yet." />;
   }
 
   return (
@@ -212,56 +209,56 @@ export function PageDrawerCollectionList({
           <CollectiblesLibrarySkeleton />
         ) : (
           <OsPageBodyAppear>
-        {previewRows > 0 ? (
-          <CollectiblesVaultLibrary
-            embedded
-            groups={library.groups}
-            ownedByToken={ownedByToken}
-            creatorFaces={creatorFaces}
-            showCreatorHeadings={library.groups.length > 1}
-            renderOwnerMenu={
-              isSelf
-                ? (owned) => (
-                    <CollectiblesHoldingRowMenu
-                      item={owned}
-                      onList={() => {
-                        setSellItem(owned);
-                        setSellOpen(true);
-                      }}
-                      onTransfer={() => {
+            {previewRows > 0 ? (
+              <CollectiblesVaultLibrary
+                embedded
+                groups={library.groups}
+                ownedByToken={ownedByToken}
+                creatorFaces={creatorFaces}
+                showCreatorHeadings={library.groups.length > 1}
+                renderOwnerMenu={
+                  isSelf
+                    ? (owned) => (
+                        <CollectiblesHoldingRowMenu
+                          item={owned}
+                          onList={() => {
+                            setSellItem(owned);
+                            setSellOpen(true);
+                          }}
+                          onTransfer={() => {
+                            setTransferItem(owned);
+                            setTransferOpen(true);
+                          }}
+                          onDelisted={refreshOwned}
+                        />
+                      )
+                    : undefined
+                }
+                onTransferEdition={
+                  isSelf
+                    ? (owned) => {
                         setTransferItem(owned);
                         setTransferOpen(true);
-                      }}
-                      onDelisted={refreshOwned}
-                    />
-                  )
-                : undefined
-            }
-            onTransferEdition={
-              isSelf
-                ? (owned) => {
-                    setTransferItem(owned);
-                    setTransferOpen(true);
-                  }
-                : undefined
-            }
-            onSellEdition={
-              isSelf
-                ? (owned) => {
-                    setSellItem(owned);
-                    setSellOpen(true);
-                  }
-                : undefined
-            }
-            onEditionListOpenChange={setEditionListOpen}
-          />
-        ) : null}
-        {showSeeAll ? (
-          <OsRowAction href={seeAllHref}>
-            {seeAllCopy.action} · {seeAllCopy.count}
-            <ProtocolMotionArrow className="os-row-action-arrow" />
-          </OsRowAction>
-        ) : null}
+                      }
+                    : undefined
+                }
+                onSellEdition={
+                  isSelf
+                    ? (owned) => {
+                        setSellItem(owned);
+                        setSellOpen(true);
+                      }
+                    : undefined
+                }
+                onEditionListOpenChange={setEditionListOpen}
+              />
+            ) : null}
+            {showSeeAll ? (
+              <OsRowAction href={seeAllHref}>
+                {seeAllCopy.action} · {seeAllCopy.count}
+                <ProtocolMotionArrow className="os-row-action-arrow" />
+              </OsRowAction>
+            ) : null}
           </OsPageBodyAppear>
         )}
       </section>

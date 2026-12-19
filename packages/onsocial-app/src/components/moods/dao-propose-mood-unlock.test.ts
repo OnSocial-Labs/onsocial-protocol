@@ -20,6 +20,8 @@ describe('DAO Propose mood premium unlock', () => {
       '(!unlocked && !isAccountOwner && !proposeOnly)'
     );
     expect(moodSheet).toContain('Paid moods spend treasury SOCIAL');
+    expect(moodSheet).toContain("'Close propose mood'");
+    expect(moodSheet).toContain("'Close moods'");
   });
 
   it('gates Propose unlock on treasury balance and batches two proposals', () => {
@@ -35,9 +37,7 @@ describe('DAO Propose mood premium unlock', () => {
     expect(applyMood).toContain('fetchWalletSocialBalanceYocto');
     expect(applyMood).toContain('submitProtocolProposals');
     expect(applyMood).toContain('canProposeCall');
-    expect(applyMood).toContain(
-      'isDao ? canProposeCall : canPropose'
-    );
+    expect(applyMood).toContain('isDao ? canProposeCall : canPropose');
   });
 
   it('returns council cancel to Moods and owner cancel to Customize', () => {

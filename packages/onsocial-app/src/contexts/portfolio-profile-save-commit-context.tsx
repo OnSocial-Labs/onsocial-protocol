@@ -13,7 +13,6 @@ import type { ProfileEditorSaveResult } from '@/hooks/use-app-profile-editor';
 import type { ResolvedPageHero } from '@/lib/page-data';
 import {
   mergePortfolioProfileWithSaveCommit,
-  portfolioProfileSaveCommitActivates,
   portfolioProfileSaveCommitCaughtUp,
   type PortfolioProfileSaveCommitFields,
   type PortfolioProfileSsrShellFields,
@@ -141,18 +140,6 @@ export function usePortfolioProfileSaveCommitForFace<
     () => mergePortfolioProfileWithSaveCommit(shell, commit),
     [commit, shell]
   );
-}
-
-export function usePortfolioProfileActivated(
-  accountId: string,
-  ssrActivated: boolean
-): boolean {
-  const context = usePortfolioProfileSaveCommitOptional();
-  const commit = context?.readCommit(accountId) ?? null;
-  if (ssrActivated) {
-    return true;
-  }
-  return commit ? portfolioProfileSaveCommitActivates(commit) : false;
 }
 
 export function usePortfolioProfileSaveCommitBannerMedia(

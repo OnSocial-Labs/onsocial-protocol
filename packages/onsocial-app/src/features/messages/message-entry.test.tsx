@@ -1,13 +1,21 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { OfferRecord } from '@onsocial/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PortfolioIdentityGestures } from '@/components/portfolio/portfolio-identity-gestures';
 import { PortfolioOffersSheet } from '@/components/portfolio/portfolio-offer-sheet';
 import { PersonPeekGestures } from '@/components/profile/person-peek-gestures';
 import { messagesPath } from '@/lib/app-routes';
+import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 
 const BOB = 'bob.testnet';
 
@@ -22,7 +30,12 @@ const blocks = vi.hoisted(() => ({
   viewerMuting: false,
 }));
 
+const reach = vi.hoisted(() => ({
+  value: 'ready' as 'unknown' | 'ready' | 'unreachable',
+}));
+
 const push = vi.hoisted(() => vi.fn());
+const connect = vi.hoisted(() => vi.fn(async () => undefined));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -38,8 +51,12 @@ vi.mock('@/contexts/app-wallet-context', () => ({
     accountId: wallet.accountId,
     isConnected: wallet.isConnected,
     isLoading: wallet.isLoading,
-    connect: vi.fn(),
+    connect,
   }),
+}));
+
+vi.mock('@/hooks/use-peer-messaging-reach', () => ({
+  usePeerMessagingReach: () => reach.value,
 }));
 
 vi.mock('@/contexts/app-transaction-feedback-context', () => ({
@@ -142,19 +159,51 @@ const relationship = {
 afterEach(() => {
   cleanup();
   push.mockReset();
+  connect.mockReset();
+  connect.mockImplementation(async () => undefined);
   wallet.accountId = null;
   wallet.isConnected = false;
   wallet.isLoading = false;
   blocks.eitherWay = false;
   blocks.viewerMuting = false;
+  reach.value = 'ready';
+  window.localStorage.removeItem(APP_WALLET_ACCOUNT_KEY);
 });
 
 describe('Message entry points keep the peer', () => {
-  it('sends a logged-out profile Message to that peer', () => {
+  it('omits Message on a logged-out profile', () => {
     render(<PortfolioIdentityGestures pageAccountId={BOB} profileName="Bob" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Message' }));
-    expect(push).toHaveBeenCalledWith(messagesPath({ peer: BOB }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Message Bob' })).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('omits Message while the wallet connector is still starting and storage is empty', () => {
+    wallet.isLoading = true;
+    window.localStorage.removeItem(APP_WALLET_ACCOUNT_KEY);
+    render(<PortfolioIdentityGestures pageAccountId={BOB} profileName="Bob" />);
+    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+  });
+
+  it('omits Message in the first HTML while storage is unsettled', () => {
+    wallet.isLoading = true;
+    const html = renderToStaticMarkup(
+      <PortfolioIdentityGestures pageAccountId={BOB} profileName="Bob" />
+    );
+    expect(html).not.toContain('Message');
+    expect(html).not.toContain('portfolio-identity-gesture-shimmer');
+  });
+
+  it('paints Message in the first HTML when the cookie names a visitor', () => {
+    wallet.isLoading = true;
+    const html = renderToStaticMarkup(
+      <PortfolioIdentityGestures
+        pageAccountId={BOB}
+        profileName="Bob"
+        walletHintAccountId="alice.testnet"
+      />
+    );
+    expect(html).toContain('Message');
   });
 
   it('opens the compose sheet for a connected profile Message', () => {
@@ -166,7 +215,23 @@ describe('Message entry points keep the peer', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('sends a logged-out peek Message to that peer', () => {
+  it('keeps Message on a thin connected page with no profile name', () => {
+    wallet.accountId = 'alice.testnet';
+    wallet.isConnected = true;
+    render(<PortfolioIdentityGestures pageAccountId={BOB} />);
+    expect(screen.getByRole('button', { name: /Message / })).toBeTruthy();
+  });
+
+  it('hides Message after the indexer reports no live peer device', () => {
+    wallet.accountId = 'alice.testnet';
+    wallet.isConnected = true;
+    reach.value = 'unreachable';
+    render(<PortfolioIdentityGestures pageAccountId={BOB} profileName="Bob" />);
+    expect(screen.queryByRole('button', { name: 'Message Bob' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Support Bob' })).toBeTruthy();
+  });
+
+  it('omits Message on a logged-out peek', () => {
     render(
       <PersonPeekGestures
         pageAccountId={BOB}
@@ -174,8 +239,21 @@ describe('Message entry points keep the peer', () => {
         relationship={relationship}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Message' }));
-    expect(push).toHaveBeenCalledWith(messagesPath({ peer: BOB }));
+    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('paints peek gestures from stored account while the connector loads', () => {
+    wallet.isLoading = true;
+    window.localStorage.setItem(APP_WALLET_ACCOUNT_KEY, 'alice.testnet');
+    render(
+      <PersonPeekGestures
+        pageAccountId={BOB}
+        profileName="Bob"
+        relationship={relationship}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Message Bob' })).toBeTruthy();
   });
 
   it('opens the compose sheet for a connected peek Message', () => {
@@ -268,7 +346,40 @@ describe('Message entry points keep the peer', () => {
     expect(screen.queryByText(`Message ${BOB}`)).toBeNull();
   });
 
-  it('sends a logged-out offer Message to that peer', () => {
+  it('signs in on a logged-out offer, then opens compose', async () => {
+    connect.mockImplementation(async () => {
+      wallet.accountId = 'alice.testnet';
+      wallet.isConnected = true;
+      window.localStorage.setItem(APP_WALLET_ACCOUNT_KEY, 'alice.testnet');
+    });
+    const { rerender } = render(
+      <PortfolioOffersSheet
+        open
+        onClose={vi.fn()}
+        offers={[offer]}
+        profileName="Bob"
+        pageAccountId={BOB}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Message' }));
+    expect(connect).toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    rerender(
+      <PortfolioOffersSheet
+        open
+        onClose={vi.fn()}
+        offers={[offer]}
+        profileName="Bob"
+        pageAccountId={BOB}
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByText(`Message ${BOB}`)).toBeTruthy();
+    });
+    expect(push).not.toHaveBeenCalledWith(messagesPath({ peer: BOB }));
+  });
+
+  it('leaves a logged-out offer open when Sign in is cancelled', async () => {
     render(
       <PortfolioOffersSheet
         open
@@ -279,7 +390,11 @@ describe('Message entry points keep the peer', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Message' }));
-    expect(push).toHaveBeenCalledWith(messagesPath({ peer: BOB }));
+    await waitFor(() => {
+      expect(connect).toHaveBeenCalled();
+    });
+    expect(screen.getByRole('button', { name: 'Message' })).toBeTruthy();
     expect(screen.queryByText(`Message ${BOB}`)).toBeNull();
+    expect(push).not.toHaveBeenCalled();
   });
 });

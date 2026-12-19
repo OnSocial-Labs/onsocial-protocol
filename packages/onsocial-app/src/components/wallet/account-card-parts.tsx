@@ -177,10 +177,7 @@ export function AccountWalletZone({
     balanceYocto === 0n &&
     !balanceError;
   const partialClaimHint =
-    !rewardsLoading &&
-    !balanceError &&
-    claimableYocto > 0n &&
-    !canClaim
+    !rewardsLoading && !balanceError && claimableYocto > 0n && !canClaim
       ? remainingToClaimYocto > 0n
         ? `${formatSocialCompact(remainingToClaimYocto)} more to collect`
         : `${formatClaimRatioLabel(claimableYocto)} toward Collect`
@@ -280,7 +277,10 @@ export function AccountWalletZone({
         />
       ) : null}
 
-      <AppSocialHelpCard open={helpOpen && enabled} onClose={() => setHelpOpen(false)} />
+      <AppSocialHelpCard
+        open={helpOpen && enabled}
+        onClose={() => setHelpOpen(false)}
+      />
     </section>
   );
 }
@@ -482,7 +482,6 @@ export function AccountActionList({
       ? [
           {
             label: 'Customize page',
-            hint: 'Mood, layout, song',
             onClick: onCustomize,
           },
         ]

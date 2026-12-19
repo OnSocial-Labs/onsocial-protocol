@@ -36,7 +36,9 @@ test.describe('account drawer navigation', () => {
     await expect(accountMenu).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
   });
 
-  test('closing Customize returns to the open wallet sheet', async ({ page }) => {
+  test('closing Customize returns to the open wallet sheet', async ({
+    page,
+  }) => {
     const walletPanel = await openWalletFromDock(page);
     await openAccountMenu(page);
     const customize = await openCustomizeFromMenu(page);
@@ -123,6 +125,26 @@ test.describe('account drawer navigation', () => {
     await expect(accountMenu).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(editor).toBeHidden();
     await expect(accountMenu).not.toHaveAttribute('data-stack-covered', 'true');
+    await expect(walletPanelLocator(page)).toBeVisible();
+  });
+
+  test('App access opens from Account and close returns to the menu', async ({
+    page,
+  }) => {
+    await openWalletFromDock(page);
+    const accountMenu = await openAccountMenu(page);
+    await accountMenu.getByRole('button', { name: /App access/ }).click();
+
+    const access = page.getByRole('dialog', { name: 'App access' });
+    await expect(access).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(access.getByText('Session key')).toBeVisible();
+    await expect(
+      access.getByRole('button', { name: 'Close app access' })
+    ).toBeVisible();
+
+    await access.getByRole('button', { name: 'Close app access' }).click();
+    await expect(access).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(accountMenu).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(walletPanelLocator(page)).toBeVisible();
   });
 });

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { MarketListSkeleton } from '@/features/market/market-list-skeleton';
 import { PageDrawerCreatedRail } from '@/components/portfolio/page-drawer-peeks';
+import { PageDrawerSectionEmpty } from '@/components/portfolio/page-drawer-section-empty';
 import { PortfolioDropRow } from '@/components/portfolio/portfolio-drop-row';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import {
@@ -98,9 +99,7 @@ export function PageDrawerWorksCatalog({
   const hasCreated = createdPeeks.length > 0;
 
   if (!hasCatalog && !hasCreated) {
-    return (
-      <p className="page-drawer-section-empty">No scarces published yet.</p>
-    );
+    return <PageDrawerSectionEmpty primary="No scarces published yet." />;
   }
 
   return (

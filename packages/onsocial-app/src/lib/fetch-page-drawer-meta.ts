@@ -263,8 +263,7 @@ export async function fetchDaoRoleLabels(accountId: string): Promise<string[]> {
 async function fetchScarceMintCount(accountId: string): Promise<number> {
   try {
     const os = createServerOnSocialClient();
-    const mints = await os.query.scarces.mintsBy(accountId, { limit: 100 });
-    return mints.length;
+    return await os.query.scarces.mintCountBy(accountId);
   } catch {
     return 0;
   }

@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { ProtocolMotionArrow } from '@onsocial/ui';
 import { EndorseToggle } from '@/components/ui/endorse-toggle';
 import { StandingToggle } from '@/components/ui/standing-toggle';
@@ -12,14 +11,14 @@ import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
 import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
 import { ProfileSupportSheet } from '@/components/portfolio/profile-support-sheet';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
-import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useDaoPageCapability } from '@/hooks/use-dao-page-capability';
+import { usePeerMessagingReach } from '@/hooks/use-peer-messaging-reach';
 import { useViewerMute } from '@/hooks/use-viewer-mute';
 import { useViewerRelationship } from '@/hooks/use-viewer-relationship';
 import { useViewerEndorsement } from '@/hooks/use-viewer-endorsement';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import { accountIdsEqual } from '@/lib/account-match';
-import { messagesPath } from '@/lib/app-routes';
 import { displayName } from '@/lib/profile-display';
 import type { ResolvedMood } from '@/lib/moods/types';
 import {
@@ -44,6 +43,8 @@ interface PortfolioIdentityGesturesProps {
   isDao?: boolean;
   /** SSR incoming stand count — live-adjusted in gesture row for DAO faces. */
   incomingStandingCount?: number;
+  /** Cookie wallet hint for first HTML — not auth. */
+  walletHintAccountId?: string | null;
 }
 
 /**
@@ -63,20 +64,16 @@ export function PortfolioIdentityGestures({
   mood = null,
   isDao = false,
   incomingStandingCount = 0,
+  walletHintAccountId = null,
 }: PortfolioIdentityGesturesProps) {
-  const { accountId: viewerAccountId, isConnected, isLoading } = useAppWallet();
+  const knownAccount = useKnownWalletAccount(walletHintAccountId);
   const daoCapability = useDaoPageCapability(pageAccountId, isDao);
   const canProposeCall = Boolean(daoCapability.eligibility?.canProposeCall);
 
   const isSelf =
-    Boolean(viewerAccountId) &&
-    accountIdsEqual(viewerAccountId!, pageAccountId);
+    Boolean(knownAccount) && accountIdsEqual(knownAccount!, pageAccountId);
 
-  if (isLoading) {
-    return <GestureSlotHold />;
-  }
-
-  if (!isConnected || !viewerAccountId) {
+  if (!knownAccount) {
     if (isDao && incomingStandingCount > 0) {
       return (
         <div className="portfolio-identity-gestures">
@@ -87,8 +84,7 @@ export function PortfolioIdentityGestures({
         </div>
       );
     }
-    if (isDao) return null;
-    return <PortfolioIdentityLoggedOutMessage pageAccountId={pageAccountId} />;
+    return null;
   }
 
   if (isDao) {
@@ -143,7 +139,7 @@ function PortfolioIdentityGesturesVisitor({
   incomingStandingCount = 0,
 }: PortfolioIdentityGesturesProps) {
   const { setTxResult } = useAppTransactionFeedback();
-  const { viewerStanding, theyStandWithViewer, viewerEndorsed, isLoading } =
+  const { viewerStanding, theyStandWithViewer, viewerEndorsed } =
     useViewerRelationship(pageAccountId);
   const { updateStanding, isStandingPendingForTarget } =
     useViewerStanding(pageAccountId);
@@ -152,6 +148,8 @@ function PortfolioIdentityGesturesVisitor({
   const [supportOpen, setSupportOpen] = useState(false);
   const [endorseOpen, setEndorseOpen] = useState(false);
   const [messageOpen, setMessageOpen] = useState(false);
+  const peerReach = usePeerMessagingReach(pageAccountId, !isDao);
+  const showMessage = !isDao && peerReach !== 'unreachable';
 
   const pending = isStandingPendingForTarget(pageAccountId);
   const endorsePending = isEndorsePendingForTarget(pageAccountId);
@@ -203,121 +201,113 @@ function PortfolioIdentityGesturesVisitor({
 
   return (
     <div className="portfolio-identity-gestures">
-      {isLoading ? (
-        <GestureSlotHold bare />
-      ) : (
-        <div
-          className="portfolio-identity-gesture-row"
-          role="group"
-          aria-label="Social gestures"
+      <div
+        className="portfolio-identity-gesture-row"
+        role="group"
+        aria-label="Social gestures"
+      >
+        <button
+          type="button"
+          className={`portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--stand group${standButton.standButtonClassSuffix}`}
+          disabled={pending}
+          onClick={standButton.onClick}
+          onBlur={standButton.onBlur}
+          aria-label={standButton.standAriaLabel}
         >
-          <button
-            type="button"
-            className={`portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--stand group${standButton.standButtonClassSuffix}`}
-            disabled={pending || blockEitherWay}
-            onClick={standButton.onClick}
-            onBlur={standButton.onBlur}
-            aria-label={standButton.standAriaLabel}
-          >
-            <StandingToggle
-              active={viewerStanding}
-              pending={pending}
-              armedStepBack={standButton.armedStepBack}
-            />
-          </button>
+          <StandingToggle
+            active={viewerStanding}
+            pending={pending}
+            armedStepBack={standButton.armedStepBack}
+          />
+        </button>
 
-          {isDao ? (
-            <PortfolioDaoGestureStandingCount
-              accountId={pageAccountId}
-              baseCount={incomingStandingCount}
-            />
-          ) : null}
+        {isDao ? (
+          <PortfolioDaoGestureStandingCount
+            accountId={pageAccountId}
+            baseCount={incomingStandingCount}
+          />
+        ) : null}
 
-          {!isDao ? (
-            <>
-              <span className="portfolio-identity-gesture-sep" aria-hidden>
-                ·
-              </span>
-
-              <button
-                type="button"
-                className={`portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--endorse group${
-                  viewerEndorsed ? ' is-endorsed' : ''
-                }`}
-                disabled={endorsePending || blockEitherWay}
-                onClick={() => {
-                  if (blockEitherWay) {
-                    setTxResult({
-                      type: 'error',
-                      msg: 'Endorsement is unavailable while a block is in place.',
-                    });
-                    return;
-                  }
-                  setEndorseOpen(true);
-                }}
-                aria-label={
-                  viewerEndorsed
-                    ? `Edit endorsement for ${label}`
-                    : `Endorse ${label}`
-                }
-              >
-                <EndorseToggle
-                  active={viewerEndorsed}
-                  pending={endorsePending}
-                />
-              </button>
-            </>
-          ) : null}
-
-          <span className="portfolio-identity-gesture-sep" aria-hidden>
-            ·
-          </span>
-
-          <button
-            type="button"
-            className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--support group"
-            onClick={() => setSupportOpen(true)}
-            aria-label={`Support ${label}`}
-          >
-            <span className="signal-group signal-group-reputation" aria-hidden>
-              <ProtocolMotionArrow className="signal-metric-arrow" />
+        {!isDao ? (
+          <>
+            <span className="portfolio-identity-gesture-sep" aria-hidden>
+              ·
             </span>
-            Support
-          </button>
 
-          {!isDao ? (
-            <>
-              <span className="portfolio-identity-gesture-sep" aria-hidden>
-                ·
-              </span>
-
-              <button
-                type="button"
-                className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--message group"
-                disabled={messagingBlocked}
-                onClick={() => {
-                  if (messagingBlocked) return;
-                  setMessageOpen(true);
-                }}
-                aria-label={
-                  viewerMuted
-                    ? `Unmute to message ${label}`
-                    : blockEitherWay
-                      ? `Messaging unavailable for ${label}`
-                      : `Message ${label}`
+            <button
+              type="button"
+              className={`portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--endorse group${
+                viewerEndorsed ? ' is-endorsed' : ''
+              }`}
+              disabled={endorsePending}
+              onClick={() => {
+                if (blockEitherWay) {
+                  setTxResult({
+                    type: 'error',
+                    msg: 'Endorsement is unavailable while a block is in place.',
+                  });
+                  return;
                 }
-              >
-                Message
-              </button>
-            </>
-          ) : null}
-        </div>
-      )}
+                setEndorseOpen(true);
+              }}
+              aria-label={
+                viewerEndorsed
+                  ? `Edit endorsement for ${label}`
+                  : `Endorse ${label}`
+              }
+            >
+              <EndorseToggle active={viewerEndorsed} pending={endorsePending} />
+            </button>
+          </>
+        ) : null}
+
+        <span className="portfolio-identity-gesture-sep" aria-hidden>
+          ·
+        </span>
+
+        <button
+          type="button"
+          className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--support group"
+          onClick={() => setSupportOpen(true)}
+          aria-label={`Support ${label}`}
+        >
+          <span className="signal-group signal-group-reputation" aria-hidden>
+            <ProtocolMotionArrow className="signal-metric-arrow" />
+          </span>
+          Support
+        </button>
+
+        {showMessage ? (
+          <>
+            <span className="portfolio-identity-gesture-sep" aria-hidden>
+              ·
+            </span>
+
+            <button
+              type="button"
+              className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--message group"
+              disabled={messagingBlocked}
+              onClick={() => {
+                if (messagingBlocked) return;
+                setMessageOpen(true);
+              }}
+              aria-label={
+                viewerMuted
+                  ? `Unmute to message ${label}`
+                  : blockEitherWay
+                    ? `Messaging unavailable for ${label}`
+                    : `Message ${label}`
+              }
+            >
+              Message
+            </button>
+          </>
+        ) : null}
+      </div>
       <ProfileSupportSheet
         open={supportOpen}
         pageAccountId={pageAccountId}
         profileName={profileName}
-        avatarUrl={avatarUrl}
         mood={mood}
         onOpenChange={setSupportOpen}
       />
@@ -335,34 +325,11 @@ function PortfolioIdentityGesturesVisitor({
             open={messageOpen}
             pageAccountId={pageAccountId}
             profileName={profileName}
-            avatarUrl={avatarUrl}
             mood={mood}
             onOpenChange={setMessageOpen}
           />
         </>
       ) : null}
-    </div>
-  );
-}
-
-/** Logged-out face — Message opens that person's thread; footer owns Connect. */
-function PortfolioIdentityLoggedOutMessage({
-  pageAccountId,
-}: {
-  pageAccountId: string;
-}) {
-  const router = useRouter();
-
-  return (
-    <div className="portfolio-identity-gestures">
-      <button
-        type="button"
-        className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--message group"
-        onClick={() => router.push(messagesPath({ peer: pageAccountId }))}
-        aria-label="Message"
-      >
-        Message
-      </button>
     </div>
   );
 }

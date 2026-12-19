@@ -19,6 +19,11 @@ export const emptyCopy = {
   someResultsDidntLoad: "Some results didn't load.",
   /** Cold / missing post thread or quotes root. */
   postNotFound: 'Post not found yet.',
+  /** Profile drawer — first page of a tab failed. */
+  couldntLoadPosts: "Couldn't load posts.",
+  couldntLoadReplies: "Couldn't load replies.",
+  couldntLoadReposts: "Couldn't load reposts.",
+  couldntLoadMedia: "Couldn't load media.",
   /** Cold thread load failure (personal or guild). */
   couldntLoadPost: "Couldn't load this post.",
   /** Quotes / reposts reach page failure. */

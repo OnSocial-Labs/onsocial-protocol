@@ -78,6 +78,7 @@ import {
 } from '@/features/messages/messages-inbox-search';
 import { MessagesPrivateInfoTrigger } from '@/features/messages/messages-private-info-drawer';
 import { emptyCopy } from '@/lib/empty-copy';
+import { displayName, fallbackLabel } from '@/lib/profile-display';
 import {
   isProfileSearchQuery,
   normalizeProfileSearchQuery,
@@ -1003,7 +1004,12 @@ export function MessagesPanel({
           </div>
         ) : blocked === 'auth' ? (
           <DmEmptyCopy
-            primary="Sign in to read your messages."
+            primary={
+              peerQuery
+                ? `Sign in to message ${displayName(peerQuery)}.`
+                : 'Sign in to read your messages.'
+            }
+            secondary={peerQuery ? `@${fallbackLabel(peerQuery)}` : undefined}
             action={
               <OsEmptyAction onClick={() => void connect()}>
                 Sign in

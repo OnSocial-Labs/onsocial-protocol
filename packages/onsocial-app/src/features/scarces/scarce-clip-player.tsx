@@ -308,6 +308,8 @@ export function ScarceClipPlayer({
         sessionId,
         isAudio,
       });
+  const playbackFault =
+    persistMode && nowPlaying?.playbackFault ? nowPlaying.playbackFault : null;
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const durationByUrlRef = useRef<Map<string, number>>(new Map());
   const scrubbingRef = useRef(false);
@@ -1359,6 +1361,9 @@ export function ScarceClipPlayer({
                     chromeVisible ? ' is-visible' : ''
                   }`}
                 >
+                  {playbackFault ? (
+                    <p className="now-playing-drawer-sub">{playbackFault}</p>
+                  ) : null}
                   <div className="scarce-clip-cover-transport">
                     <button
                       type="button"
@@ -1382,9 +1387,11 @@ export function ScarceClipPlayer({
                       aria-label={
                         playDisabled
                           ? 'Unavailable offline'
-                          : playing
-                            ? 'Pause'
-                            : 'Play'
+                          : playbackFault && !playing
+                            ? playbackFault
+                            : playing
+                              ? 'Pause'
+                              : 'Play'
                       }
                       disabled={playDisabled}
                       onClick={(event) => {
@@ -2188,6 +2195,7 @@ export function ScarceClipPlayer({
               active.title?.trim() || persist?.title?.trim() || 'Track'
             }
             playing={playing}
+            playbackFault={playbackFault}
             hasLyrics={hasLyrics}
             lyricsOpen={lyricsOpen}
             lyrics={activeLyrics}

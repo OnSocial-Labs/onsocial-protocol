@@ -4,6 +4,8 @@ import { useEffect } from 'react';
 import { usePortfolioDrawerDataHydrate } from '@/contexts/portfolio-drawer-data-context';
 import { usePortfolioShelfHydrate } from '@/contexts/portfolio-shelf-context';
 import { usePortfolioPostPeeksHydrate } from '@/contexts/portfolio-post-peeks-context';
+import { usePortfolioPostsSeedHydrate } from '@/contexts/portfolio-posts-seed-context';
+import type { PortfolioPostsSeedResult } from '@/lib/load-portfolio-posts-seed';
 import type {
   ProfileCreatedPeek,
   ProfilePostPeek,
@@ -19,6 +21,8 @@ export function PortfolioDeferredShelfHydrator({
   createdPeeks,
   storeShelf,
   holdings,
+  holdingsKnown,
+  postsSeed,
   guilds,
   drawerMeta,
 }: {
@@ -26,26 +30,49 @@ export function PortfolioDeferredShelfHydrator({
   createdPeeks: ProfileCreatedPeek[];
   storeShelf: ProfileStoreShelf;
   holdings: PortfolioHoldingPeek[];
+  holdingsKnown: boolean;
+  postsSeed: PortfolioPostsSeedResult;
   guilds: ProfileGuildSummary[];
   drawerMeta: PageDrawerMeta;
 }) {
   const hydratePosts = usePortfolioPostPeeksHydrate();
+  const hydratePostsSeed = usePortfolioPostsSeedHydrate();
   const hydrateShelf = usePortfolioShelfHydrate();
   const hydrateDrawerData = usePortfolioDrawerDataHydrate();
 
   useEffect(() => {
     hydratePosts(postPeeks);
-    hydrateShelf({ createdPeeks, storeShelf, holdings });
+    hydratePostsSeed(
+      postsSeed.known
+        ? {
+            status: 'ready',
+            accountId: postsSeed.accountId,
+            posts: postsSeed.posts,
+            hasMore: postsSeed.hasMore,
+            nextBeforeBlockHeight: postsSeed.nextBeforeBlockHeight,
+            nextBeforeEventKey: postsSeed.nextBeforeEventKey,
+          }
+        : { status: 'error', accountId: postsSeed.accountId }
+    );
+    hydrateShelf({
+      createdPeeks,
+      storeShelf,
+      holdings,
+      holdingsState: holdingsKnown ? 'ready' : 'error',
+    });
     hydrateDrawerData({ drawerMeta, guilds });
   }, [
     createdPeeks,
     drawerMeta,
     guilds,
     holdings,
+    holdingsKnown,
     hydrateDrawerData,
     hydratePosts,
+    hydratePostsSeed,
     hydrateShelf,
     postPeeks,
+    postsSeed,
     storeShelf,
   ]);
 

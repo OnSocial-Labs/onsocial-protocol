@@ -12,7 +12,7 @@ One public face, not a Portal action dashboard. DAO tools: `app-dao-face.mdc`. T
 
 Avatar, name, **full** NEAR account id as the handle, full bio. One face in the OS screen: `--portfolio-content-width: 100%` on phone and desktop card — sm+ only frames the `36rem` card (border / radius / center), it does not invent a second face column. Display name size tracks that column (`cqi`), not the viewport. Prefer one line; wrap only when the string still overflows (full name, `text-wrap: balance`), never ellipsis. Signature / Terminal / Broadsheet name clamps use the same column `cqi`. Optional `profile/kind` (`person` | `org` | `dao`) on the same `profile/` object. Omit / person is the default, not required. Unknown renderers ignore it. Omit / person → round avatar, no kind mark. Org → squircle + location line (`BuildingTreeIcon` + “Organization”), and that icon only when `kind` is `org`. Dao → square-ish crest (`1rem`) + quiet “DAO” eyebrow. `kind: 'org'` is not a Sputnik DAO — protocol tools stay heuristic / catalog.
 
-Signals (standing · solidarity · endorsements · reputation) are browse metrics. Hide the row when every count is zero. The compact fallback (`N standing · N posts`) also omits zeros. Face keeps link **icons**. Dock is connect / account / summon. Dock arrows match Stand (`0.55rem`), not the larger face signal clamp.
+Signals (standing · solidarity · endorsements · reputation) are browse metrics. Hide the row when every count is zero. Hide each zero count on the row; the caption names only the groups that painted. The compact fallback (`N standing · N posts`) also omits zeros. Face keeps link **icons**. Dock is connect / account / summon. Dock arrows match Stand (`0.55rem`), not the larger face signal clamp. Owner setup stays on Account **Edit profile**, Account **App access**, the page drawer, and Stand. The public face does not carry a getting-started checklist.
 
 **Summon dock.** Scroll-down tucks the grip (`is-scroll-hidden`); scroll-up or near the top brings it back. Hug sheets without `keepDock` also tuck via CSS while open. After the **last** tucking sheet closes, restore the grip via `usePortfolioDockRevealAfterSheetClosed` on sheet `onClosed` (`schedulePortfolioDockRevealIfClear` — do not reveal on every DOM mutation; page drawer uses `keepDock` and its feed must still scroll-hide the dock).
 
@@ -23,13 +23,13 @@ Quiet text, `·` separators, colored arrows, no border, no pills (not Portal’s
 - **Stand** / Standing / Step back — `--signal-standing` — inline toggle (ledger + dots; Step back on hover).
 - **Endorse** — `--signal-endorse` — `EndorseComposeSheet` (topic · note · media).
 - **Support** — `--signal-reputation` — `ProfileSupportSheet`.
-- **Message** — no arrow — connected visitors open `DmComposeSheet`; logged-out visitors open `messagesPath({ peer })`. Person pages only (footer owns Connect).
+- **Message** — no arrow — connected visitors open `DmComposeSheet`. Signed-out person and org faces omit Message. Person pages only (dock owns Connect). Offer Message stays on the sheet: a signed-out tap Signs in there, then opens compose.
 
-Disconnected person: full face + **Message**; dock owns Connect. Connected visitor: Stand · Endorse · Support · Message under the bio. Owner: no visitor gestures; unclaimed target balance > 0 shows **gift · amount · Collect** in that slot. DAO states: `app-dao-face.mdc`.
+Disconnected person: full face on the first HTML as soon as this browser has no stored account. The gesture row is empty. Do not hold the face for the wallet connector or an unsettled storage hint. Dock owns Connect. Connected visitor: Stand · Endorse · Support · Message under the bio, including a page with no name, bio, avatar, or Joined date. After that row has painted, hide Message when the indexer shows that person has no live messaging device. First paint does not look up devices. Owner: no visitor gestures. **Boost** and **Messages** paint as soon as this is your page. **Listings**, **gift · amount**, **sales**, and **Rally** join that row when those reads are known and above zero. Gift opens the collect sheet for the shared pot. DAO states: `app-dao-face.mdc`.
 
 Standing signal → standing overlay. Endorse signal → endorsements list. Face, drawer, or post **Endorse** → compose sheet. Endorsement-row **Support** → spend sheet (`trackTransaction`). Face Support and the drawer Stand · Support whisper → `ProfileSupportSheet` (amount + `trackTransaction`). Stack: amount → presets left / available right → outcome → CTA. Outcome is **live only** from `get_action_config` (never a hardcoded %). A valid amount morphs that line (`0.99 to them · 0.01 protocol boost`). Loading: `Loading split…`. Failure: soft error + Retry. Gated until live and active. Say **protocol boost**, not treasury.
 
-Owner Collect (`PortfolioOwnerSupportCollect`) claims the shared `get_target_balance` pot (profile support, endorsement support, boost-post author share) via `claim_target_balance` + `trackTransaction`. Owner-only. Hide at zero. Not in the account sheet.
+Owner gift (`PortfolioOwnerPayoutMarks` + `PortfolioSupportCollectInfoSheet`) claims the shared `get_target_balance` pot (profile support, endorsement support, boost-post author share) via `claim_target_balance` + `trackTransaction`. Owner-only. Hide the gift at zero. Not in the account sheet. Boost and Messages stay on the row at zero.
 
 ## Gesture sheets
 
@@ -55,7 +55,7 @@ Face, wash, drawer: **page** `effectiveMood` on `portfolio-os-layer`. Summon doc
 
 `@/lib/moods/resolve` (`resolvePortfolioMood`, `resolvePortfolioMoodForPreview`, `portfolioMoodShellStyle`). Live face: `PortfolioShellRoot` + `PortfolioMoodPreviewProvider`. Page-owner sheets use those hooks, not a hard-coded accent.
 
-Washes match on picker cards, the live shell, home, and create-post: `--mood-bg-preset-mix` 25% dark / 30% light (light is higher so subtler presets still read); text and muted mixes 18% / 18%. Title takes the accent (Gold keeps foil); tagline stays muted. Row type stays compact — not the face name scale or ornaments.
+Washes match on picker cards, the live shell, home, and create-post: `--mood-bg-preset-mix` 25% dark / 30% light (light is higher so subtler presets still read); text and muted mixes 18% / 18%. Title takes the accent (Gold and Holographic keep foil); tagline stays muted. Row type stays compact — not the face name scale or ornaments.
 
 `--mood-ink` (`--mood-accent-chrome`) is chrome only, not verbs or selected chips. Ink remap (viewer on OS screens, host on the face): row hover `--os-surface-row-hover` / `--os-surface-fill-hover`.
 

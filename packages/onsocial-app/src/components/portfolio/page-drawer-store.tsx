@@ -9,6 +9,7 @@ import { useFeedWindow } from '@/features/home/use-feed-window';
 import { CATALOG_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
+import { PageDrawerSectionEmpty } from '@/components/portfolio/page-drawer-section-empty';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { OsLoadMore } from '@/lib/os-load-more';
@@ -675,9 +676,7 @@ export function PageDrawerStoreList({
               onRetry={() => setRetryKey((value) => value + 1)}
             />
           ) : isEmpty ? (
-            <p className="page-drawer-section-empty">
-              Nothing for sale right now.
-            </p>
+            <PageDrawerSectionEmpty primary="Nothing for sale right now." />
           ) : null}
         </OsPageBodyAppear>
       ) : null}

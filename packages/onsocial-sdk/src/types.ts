@@ -1066,8 +1066,6 @@ export interface PageConfig {
   linkImages?: Record<string, string>;
   /** Custom tagline (overrides bio on page). */
   tagline?: string;
-  /** Custom CSS URL (premium feature). */
-  customCss?: string;
   /** Active mood — id, timestamp, optional note. */
   mood?: PageMoodConfig;
   /** Premium mood unlock receipts — keyed by mood id. */

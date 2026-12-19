@@ -20,25 +20,21 @@ import { accountIdsEqual } from '@/lib/account-match';
 interface AppAccountSheetContextValue {
   open: boolean;
   pageAccountId?: string;
-  /** Bumps when the face asks to open Edit profile directly. */
-  editorRequest: number;
-  /** Bumps when a surface asks to open App access directly. */
-  accessRequest: number;
   openAccountSheet: (options?: { pageAccountId?: string }) => void;
-  openProfileEditor: (options?: { pageAccountId?: string }) => void;
-  openAppAccess: (options?: { pageAccountId?: string }) => void;
   closeAccountSheet: () => void;
+  closeAccountSheetForPreview: () => void;
+  restoreAccountSheetAfterPreview: () => void;
+  clearAccountSheetPreviewRestore: () => void;
 }
 
 const AppAccountSheetContext = createContext<AppAccountSheetContextValue>({
   open: false,
   pageAccountId: undefined,
-  editorRequest: 0,
-  accessRequest: 0,
   openAccountSheet: () => {},
-  openProfileEditor: () => {},
-  openAppAccess: () => {},
   closeAccountSheet: () => {},
+  closeAccountSheetForPreview: () => {},
+  restoreAccountSheetAfterPreview: () => {},
+  clearAccountSheetPreviewRestore: () => {},
 });
 
 export function useAppAccountSheet() {
@@ -81,8 +77,7 @@ export function WalletSheetDeepLink() {
 
 export function AppAccountSheetHost() {
   const { accountId } = useAppWallet();
-  const { open, pageAccountId, editorRequest, accessRequest, closeAccountSheet } =
-    useAppAccountSheet();
+  const { open, pageAccountId, closeAccountSheet } = useAppAccountSheet();
 
   if (!accountId) {
     return null;
@@ -93,8 +88,6 @@ export function AppAccountSheetHost() {
       open={open}
       onClose={closeAccountSheet}
       pageAccountId={pageAccountId}
-      editorRequest={editorRequest}
-      accessRequest={accessRequest}
     />
   );
 }
@@ -104,8 +97,9 @@ export function AppAccountSheetProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [pageAccountId, setPageAccountId] = useState<string | undefined>();
-  const [editorRequest, setEditorRequest] = useState(0);
-  const [accessRequest, setAccessRequest] = useState(0);
+  const restoreAfterPreviewRef = useRef(false);
+  const restorePageAccountIdRef = useRef<string | undefined>(undefined);
+  const previewDismissRef = useRef(false);
 
   const resolvePageAccountId = useCallback(
     (explicit?: string) => {
@@ -116,10 +110,7 @@ export function AppAccountSheetProvider({ children }: { children: ReactNode }) {
         return undefined;
       }
       const routeAccountId = accountIdFromPath(pathname);
-      if (
-        routeAccountId &&
-        accountIdsEqual(routeAccountId, accountId)
-      ) {
+      if (routeAccountId && accountIdsEqual(routeAccountId, accountId)) {
         return routeAccountId;
       }
       return undefined;
@@ -129,32 +120,41 @@ export function AppAccountSheetProvider({ children }: { children: ReactNode }) {
 
   const openAccountSheet = useCallback(
     (options?: { pageAccountId?: string }) => {
+      restoreAfterPreviewRef.current = false;
+      previewDismissRef.current = false;
       setPageAccountId(resolvePageAccountId(options?.pageAccountId));
-      setOpen(true);
-    },
-    [resolvePageAccountId]
-  );
-
-  const openProfileEditor = useCallback(
-    (options?: { pageAccountId?: string }) => {
-      setPageAccountId(resolvePageAccountId(options?.pageAccountId));
-      setEditorRequest((current) => current + 1);
-      setOpen(true);
-    },
-    [resolvePageAccountId]
-  );
-
-  const openAppAccess = useCallback(
-    (options?: { pageAccountId?: string }) => {
-      setPageAccountId(resolvePageAccountId(options?.pageAccountId));
-      setAccessRequest((current) => current + 1);
       setOpen(true);
     },
     [resolvePageAccountId]
   );
 
   const closeAccountSheet = useCallback(() => {
+    // Wallet onClosed fires after a preview dismiss — keep the restore flag.
+    if (!previewDismissRef.current) {
+      restoreAfterPreviewRef.current = false;
+    }
+    previewDismissRef.current = false;
     setOpen(false);
+  }, []);
+
+  const closeAccountSheetForPreview = useCallback(() => {
+    if (open) {
+      restoreAfterPreviewRef.current = true;
+      restorePageAccountIdRef.current = pageAccountId;
+      previewDismissRef.current = true;
+    }
+    setOpen(false);
+  }, [open, pageAccountId]);
+
+  const restoreAccountSheetAfterPreview = useCallback(() => {
+    if (!restoreAfterPreviewRef.current) return;
+    restoreAfterPreviewRef.current = false;
+    setPageAccountId(restorePageAccountIdRef.current);
+    setOpen(true);
+  }, []);
+
+  const clearAccountSheetPreviewRestore = useCallback(() => {
+    restoreAfterPreviewRef.current = false;
   }, []);
 
   return (
@@ -162,12 +162,11 @@ export function AppAccountSheetProvider({ children }: { children: ReactNode }) {
       value={{
         open,
         pageAccountId,
-        editorRequest,
-        accessRequest,
         openAccountSheet,
-        openProfileEditor,
-        openAppAccess,
         closeAccountSheet,
+        closeAccountSheetForPreview,
+        restoreAccountSheetAfterPreview,
+        clearAccountSheetPreviewRestore,
       }}
     >
       {children}

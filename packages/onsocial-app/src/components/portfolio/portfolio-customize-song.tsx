@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { txToastSuccess } from '@/lib/transaction-toast-copy';
-import { loadPortfolioSongChoices } from '@/lib/pinned-song-catalog';
+import { useMemo } from 'react';
+import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
+import { useResolvedPinnedSong } from '@/hooks/use-portfolio-pin-choices';
 import type { PinnedSongChoice } from '@/lib/pinned-song-choices';
 import {
   PortfolioCustomizePin,
@@ -13,61 +13,58 @@ function songByline(entry: PinnedSongChoice): string | null {
   return entry.creatorId ? `@${entry.creatorId}` : null;
 }
 
+function songPinChoice(entry: PinnedSongChoice): CustomizePinChoice {
+  return {
+    id: entry.id,
+    title: entry.title,
+    source: entry.source,
+    byline: songByline(entry),
+    search: [
+      entry.creatorId,
+      ...(entry.tracks ?? []).map((track) => track.title),
+    ]
+      .filter(Boolean)
+      .join(' '),
+    mediaUrl: entry.mediaUrl ?? null,
+    ...(entry.tracks ? { tracks: entry.tracks } : {}),
+  };
+}
+
 export function PortfolioCustomizeSong({
   accountId,
   songId,
   songStart = null,
+  choices,
+  ready,
   disabled,
-  note,
+  applyFailed,
   onSave,
 }: {
   accountId: string;
   songId: string | null;
   songStart?: number | null;
+  choices: readonly PinnedSongChoice[];
+  ready: boolean;
   disabled: boolean;
-  note?: string | null;
+  applyFailed: () => boolean;
   onSave: (
     songId: string | null,
     songStart?: number | null
   ) => Promise<string | null>;
 }) {
-  const [choices, setChoices] = useState<PinnedSongChoice[]>([]);
-  const [ready, setReady] = useState(false);
+  const resolved = useResolvedPinnedSong(accountId, songId);
 
-  useEffect(() => {
-    let cancelled = false;
-    void loadPortfolioSongChoices(accountId)
-      .then((next) => {
-        if (cancelled) return;
-        setChoices(next);
-        setReady(true);
-      })
-      .catch(() => {
-        if (!cancelled) setReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [accountId]);
-
-  const pins = useMemo<CustomizePinChoice[]>(
-    () =>
-      choices.map((entry) => ({
-        id: entry.id,
-        title: entry.title,
-        source: entry.source,
-        byline: songByline(entry),
-        search: [
-          entry.creatorId,
-          ...(entry.tracks ?? []).map((track) => track.title),
-        ]
-          .filter(Boolean)
-          .join(' '),
-        mediaUrl: entry.mediaUrl ?? null,
-        ...(entry.tracks ? { tracks: entry.tracks } : {}),
-      })),
-    [choices]
-  );
+  const pins = useMemo<CustomizePinChoice[]>(() => {
+    const mapped = choices.map(songPinChoice);
+    if (
+      resolved.eligible &&
+      resolved.choice &&
+      !mapped.some((entry) => entry.id === resolved.choice?.id)
+    ) {
+      return [songPinChoice(resolved.choice), ...mapped];
+    }
+    return mapped;
+  }, [choices, resolved.choice, resolved.eligible]);
 
   return (
     <PortfolioCustomizePin
@@ -78,10 +75,12 @@ export function PortfolioCustomizeSong({
       pinnedId={songId}
       pinnedStart={songStart}
       savedMessage={txToastSuccess.songSaved}
+      failedMessage={txToastError.songSaveFailed}
       choices={pins}
       ready={ready}
+      pinEligible={songId ? resolved.eligible : false}
       disabled={disabled}
-      note={note}
+      applyFailed={applyFailed}
       onSave={onSave}
     />
   );

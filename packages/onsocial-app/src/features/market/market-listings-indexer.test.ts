@@ -38,6 +38,7 @@ import {
   fetchLiveListingsForCreator,
   fetchMarketListings,
   fetchOwnedScarcesAll,
+  fetchOwnedScarcesForCollection,
   fetchOwnedScarcesPage,
   invalidateLiveListingsCache,
 } from '@/features/market/market-listings';
@@ -321,6 +322,47 @@ describe('indexer-first market listings', () => {
     });
     expect(page.items[0]?.mediaUrl).toBeTruthy();
     expect(page.hasMore).toBe(false);
+  });
+
+  it('fetchOwnedScarcesForCollection asks ownedBy for that drop only', async () => {
+    ownedBy.mockResolvedValue({
+      items: [
+        {
+          tokenId: 'drop-1:2',
+          ownerId: 'bob.near',
+          burned: false,
+          collectionId: 'drop-1',
+          appId: null,
+          mintedBlockTimestamp: 1,
+          updatedBlockTimestamp: 2,
+        },
+        {
+          tokenId: 'drop-1:1',
+          ownerId: 'bob.near',
+          burned: false,
+          collectionId: 'drop-1',
+          appId: null,
+          mintedBlockTimestamp: 1,
+          updatedBlockTimestamp: 1,
+        },
+      ],
+      nextOffset: undefined,
+    });
+    collectionsCurrentByIds.mockResolvedValue([]);
+    activeListings.mockResolvedValue([]);
+
+    const editions = await fetchOwnedScarcesForCollection('bob.near', 'drop-1');
+
+    expect(ownedBy).toHaveBeenCalledTimes(1);
+    expect(ownedBy).toHaveBeenCalledWith('bob.near', {
+      limit: 24,
+      offset: 0,
+      collectionId: 'drop-1',
+    });
+    expect(editions.map((item) => item.tokenId)).toEqual([
+      'drop-1:1',
+      'drop-1:2',
+    ]);
   });
 
   it('fetchOwnedScarcesPage falls back to RPC when ownedBy fails', async () => {

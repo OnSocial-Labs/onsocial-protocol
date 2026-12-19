@@ -25,7 +25,6 @@ interface ProfileSupportSheetProps {
   open: boolean;
   pageAccountId: string;
   profileName?: string | null;
-  avatarUrl?: string | null;
   /** Page owner mood when already known (portfolio). Otherwise fetched. */
   mood?: ResolvedMood | null;
   onOpenChange: (open: boolean) => void;
@@ -33,14 +32,13 @@ interface ProfileSupportSheetProps {
 }
 
 /**
- * Dedicated money sheet for profile Support. Header is the verb only, same
- * slot as Buy and Sell. The recipient face sits on the first body row.
+ * Dedicated money sheet for profile Support. Header is verb + person, then
+ * quiet @ + full id — same family as Endorse and Message.
  */
 export function ProfileSupportSheet({
   open,
   pageAccountId,
   profileName = null,
-  avatarUrl = null,
   mood = null,
   onOpenChange,
   zIndex = SHEET_Z.gesture,
@@ -104,6 +102,8 @@ export function ProfileSupportSheet({
       onClose={requestClose}
       onClosed={handleSheetClosed}
       verb="Support"
+      personName={name}
+      handle={pageAccountId}
       titleLabel={`Support ${name}`}
       signal="reputation"
       closeAriaLabel="Close support"
@@ -131,7 +131,6 @@ export function ProfileSupportSheet({
         formId={formId}
         pageAccountId={pageAccountId}
         profileName={profileName}
-        avatarUrl={avatarUrl}
         onFooterStateChange={handleFooterStateChange}
         onSuccess={requestClose}
       />

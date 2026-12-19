@@ -11,14 +11,9 @@ import {
   SheetHeader,
   type GlassSheetPresentation,
 } from '@onsocial/ui';
-import {
-  MOOD_CONNECT_CTA,
-  moodConnectHint,
-} from '@/components/moods/mood-connect-voice';
 import { useApplyMood } from '@/hooks/use-apply-mood';
 import { useUnlockPremiumMood } from '@/hooks/use-unlock-premium-mood';
 import { usePortfolioMoodPreview } from '@/contexts/portfolio-mood-preview-context';
-import { accountIdsEqual } from '@/lib/account-match';
 import {
   moodSheetPanelStyle,
   moodSheetRowInlineStyle,
@@ -62,16 +57,12 @@ export function MoodSheet({
 }: MoodSheetProps) {
   const { setPreviewMood, registerMoodSheetClose, unregisterMoodSheetClose } =
     usePortfolioMoodPreview();
-  const {
-    connect,
-    isApplying,
-    isOwner,
-    isAccountOwner,
-    needsConnect,
-    walletAccountId,
-  } = useApplyMood(pageAccountId, { isDao });
+  const { isApplying, isOwner, isAccountOwner } = useApplyMood(pageAccountId, {
+    isDao,
+  });
   const { isUnlocking } = useUnlockPremiumMood(pageAccountId);
   const proposeOnly = isDao && isOwner && !isAccountOwner;
+  const closeLabel = proposeOnly ? 'Close propose mood' : 'Close moods';
 
   useEffect(() => {
     if (!open) {
@@ -161,7 +152,7 @@ export function MoodSheet({
       presentation={presentation}
       zIndex={zIndex}
       ariaLabelledBy="mood-sheet-title"
-      backdropLabel="Close moods"
+      backdropLabel={closeLabel}
       panelClassName="mood-sheet-panel os-sheet-cap-standard"
       bodyClassName="mood-sheet-body os-hug-sheet-body"
       header={
@@ -169,41 +160,13 @@ export function MoodSheet({
           titleId="mood-sheet-title"
           title={proposeOnly ? 'Propose mood' : 'Moods'}
           subtitle={
-            proposeOnly
-              ? 'Preview, then propose. Paid moods spend treasury SOCIAL.'
-              : undefined
+            proposeOnly ? 'Paid moods spend treasury SOCIAL.' : undefined
           }
           onClose={onClose}
-          closeAriaLabel="Close moods"
+          closeAriaLabel={closeLabel}
         />
       }
     >
-      {needsConnect ? (
-        <div className="mood-sheet-actions">
-          <p className="mood-sheet-copy">{moodConnectHint({ isDao })}</p>
-          <button
-            type="button"
-            className="mood-sheet-primary"
-            onClick={() => void connect()}
-          >
-            {MOOD_CONNECT_CTA}
-          </button>
-        </div>
-      ) : null}
-
-      {!needsConnect &&
-      walletAccountId &&
-      !isOwner &&
-      !accountIdsEqual(walletAccountId, pageAccountId) ? (
-        <div className="mood-sheet-actions">
-          <p className="mood-sheet-copy">
-            {isDao
-              ? `Connected as @${walletAccountId}. You need council propose rights on this DAO.`
-              : `Connected as @${walletAccountId}. Switch to @${pageAccountId} to apply moods here.`}
-          </p>
-        </div>
-      ) : null}
-
       <ul className="mood-sheet-list">
         {PAGE_MOOD_PICKER_SECTIONS.map((section) => (
           <li key={section.title ?? 'protocol'} className="mood-sheet-section">

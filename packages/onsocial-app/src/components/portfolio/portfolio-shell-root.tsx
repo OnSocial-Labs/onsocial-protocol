@@ -24,6 +24,7 @@ import {
 } from '@/contexts/portfolio-profile-save-commit-context';
 import { PageContentDrawerProvider } from '@/contexts/page-content-drawer-context';
 import { PortfolioPostPeeksProvider } from '@/contexts/portfolio-post-peeks-context';
+import { PortfolioPostsSeedProvider } from '@/contexts/portfolio-posts-seed-context';
 import { PortfolioShelfProvider } from '@/contexts/portfolio-shelf-context';
 import { PortfolioFacePreviewBar } from '@/components/portfolio/portfolio-face-preview-bar';
 import { PortfolioMoodPreviewBar } from '@/components/portfolio/portfolio-mood-preview-bar';
@@ -148,6 +149,7 @@ function PortfolioShellPreviewBridge({
 
   return (
     <PortfolioPostPeeksProvider initialPostPeeks={[]}>
+      <PortfolioPostsSeedProvider>
       <PortfolioShelfProvider>
         <PortfolioSongMarkProvider
           collectionId={songId}
@@ -228,6 +230,7 @@ function PortfolioShellPreviewBridge({
           </PortfolioBookMarkProvider>
         </PortfolioSongMarkProvider>
       </PortfolioShelfProvider>
+      </PortfolioPostsSeedProvider>
     </PortfolioPostPeeksProvider>
   );
 }

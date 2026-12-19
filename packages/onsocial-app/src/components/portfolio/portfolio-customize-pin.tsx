@@ -6,11 +6,17 @@ import {
   OsHugSheet,
   OsSheetAction,
   OsSheetActions,
-  OsSheetFooter,
+  ProtocolMotionArrow,
+  osSurfaceRowArrowClassName,
 } from '@onsocial/ui';
 import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { nearExplorerTxHref } from '@/lib/app-config';
+import {
+  customizePinSeatVisible,
+  customizePinSummary,
+} from '@/lib/customize-pin-display';
+import { emptyCopy } from '@/lib/empty-copy';
 import { usePortfolioDockRevealAfterSheetClosed } from '@/hooks/use-portfolio-dock-reveal-after-sheet';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -40,10 +46,12 @@ export function PortfolioCustomizePin({
   pinnedId,
   pinnedStart = null,
   savedMessage,
+  failedMessage,
   choices,
   ready,
+  pinEligible,
   disabled,
-  note,
+  applyFailed,
   onSave,
 }: {
   label: string;
@@ -54,10 +62,13 @@ export function PortfolioCustomizePin({
   /** Opening track, counting from 0. Null starts at the first track. */
   pinnedStart?: number | null;
   savedMessage: string;
+  failedMessage: string;
   choices: readonly CustomizePinChoice[];
   ready: boolean;
+  /** Null while the saved drop is still resolving. */
+  pinEligible: boolean | null;
   disabled: boolean;
-  note?: string | null;
+  applyFailed: () => boolean;
   onSave: (id: string | null, start?: number | null) => Promise<string | null>;
 }) {
   const { setTxResult } = useAppTransactionFeedback();
@@ -76,6 +87,13 @@ export function PortfolioCustomizePin({
 
   const current = choices.find((entry) => entry.id === savedId) ?? null;
   const draft = choices.find((entry) => entry.id === draftId) ?? null;
+  const leftoverClear = Boolean(savedId) && pinEligible === false;
+  const summary = customizePinSummary({
+    noneLabel,
+    pinnedId: leftoverClear ? null : savedId,
+    title: current?.title ?? null,
+    eligible: leftoverClear ? false : pinEligible,
+  });
   const trackCount = draft?.tracks?.length ?? 0;
   const start =
     trackCount > 1
@@ -98,14 +116,25 @@ export function PortfolioCustomizePin({
     choices.some((entry) => entry.source === 'released') &&
     choices.some((entry) => entry.source === 'collected');
   const dirty =
-    draftId !== savedId || (draftId !== null && start !== savedStart);
+    leftoverClear && draftId === null
+      ? true
+      : draftId !== savedId || (draftId !== null && start !== savedStart);
   const revealDockAfterSheet = usePortfolioDockRevealAfterSheetClosed();
+  const typedSearch = query.trim().length > 0;
 
-  if (!ready || (choices.length === 0 && !savedId)) return null;
+  if (
+    !customizePinSeatVisible({
+      pinnedId: savedId,
+      choicesReady: ready,
+      choiceCount: choices.length,
+    })
+  ) {
+    return null;
+  }
 
   function openSheet() {
-    setDraftId(savedId);
-    setDraftStart(savedStart);
+    setDraftId(leftoverClear ? null : savedId);
+    setDraftStart(leftoverClear ? 0 : savedStart);
     setQuery('');
     setOpen(true);
   }
@@ -120,7 +149,12 @@ export function PortfolioCustomizePin({
     setSaving(true);
     try {
       const hash = await onSave(draftId, draftId && start > 0 ? start : null);
-      if (hash === null) return;
+      if (hash === null) {
+        if (applyFailed()) {
+          setTxResult({ type: 'error', msg: failedMessage });
+        }
+        return;
+      }
       setTxResult({
         type: 'success',
         msg: savedMessage,
@@ -134,6 +168,8 @@ export function PortfolioCustomizePin({
     }
   }
 
+  const showPin = Boolean(current) && !leftoverClear && !summary.pending;
+
   return (
     <>
       <Divider variant="section" className="customize-sheet-divider" />
@@ -141,29 +177,32 @@ export function PortfolioCustomizePin({
         <p className="customize-sheet-label">{label}</p>
         <button
           type="button"
-          className="market-listing-row customize-pin-row customize-pin-summary"
+          className="market-listing-row customize-pin-row customize-pin-summary group"
           disabled={disabled}
           onClick={openSheet}
         >
-          {current ? <PinCover mediaUrl={current.mediaUrl} /> : null}
+          {showPin ? <PinCover mediaUrl={current?.mediaUrl} /> : null}
           <span className="market-listing-copy">
             <span
               className={
-                current ? 'market-listing-title' : 'customize-pin-none-label'
+                showPin ? 'market-listing-title' : 'customize-pin-none-label'
               }
             >
-              {current?.title ?? (savedId ? 'Saved' : noneLabel)}
+              {summary.label}
             </span>
-            {current?.byline ? (
+            {showPin && current?.byline ? (
               <span className="customize-song-by">{current.byline}</span>
             ) : null}
-            {current && savedStart > 0 && current.tracks?.[savedStart] ? (
+            {showPin &&
+            current &&
+            savedStart > 0 &&
+            current.tracks?.[savedStart] ? (
               <span className="customize-song-by">
                 Starts with {current.tracks[savedStart].title}
               </span>
             ) : null}
           </span>
-          <span className="os-surface-row-badge">Change</span>
+          <ProtocolMotionArrow className={osSurfaceRowArrowClassName} />
         </button>
       </div>
       <OsHugSheet
@@ -175,27 +214,9 @@ export function PortfolioCustomizePin({
         onClosed={revealDockAfterSheet}
         label={sheetTitle}
         zIndex={SHEET_Z.nested}
-        panelClassName="os-hug-sheet--with-footer os-sheet-cap-standard"
-        footer={
-          <OsSheetFooter>
-            <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-              <OsSheetAction
-                type="button"
-                variant="primary"
-                ready={dirty && !saving}
-                disabled={!dirty || saving || disabled}
-                pending={saving}
-                pendingLabel="Saving…"
-                onClick={() => void handleSave()}
-              >
-                Save
-              </OsSheetAction>
-            </OsSheetActions>
-          </OsSheetFooter>
-        }
+        panelClassName="os-sheet-cap-standard"
       >
         <div className="customize-pin-sheet">
-          {note ? <p className="customize-sheet-error">{note}</p> : null}
           {choices.length > FIND_AFTER ? (
             <input
               className="customize-song-find"
@@ -243,10 +264,23 @@ export function PortfolioCustomizePin({
                   onStart={setDraftStart}
                 />
               </>
-            ) : (
-              <p className="customize-song-empty">Nothing matches.</p>
-            )}
+            ) : typedSearch ? (
+              <p className="customize-song-empty">{emptyCopy.noMatches}</p>
+            ) : null}
           </div>
+          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+            <OsSheetAction
+              type="button"
+              variant="primary"
+              ready={dirty && !saving}
+              disabled={!dirty || saving || disabled}
+              pending={saving}
+              pendingLabel="Saving…"
+              onClick={() => void handleSave()}
+            >
+              Save
+            </OsSheetAction>
+          </OsSheetActions>
         </div>
       </OsHugSheet>
     </>

@@ -99,10 +99,11 @@ describe('portfolioHandleForMood', () => {
     );
   });
 
-  it('shortens implicit handles', () => {
+  it('keeps the full implicit account id on the face', () => {
     const implicit =
       'a6e6fa47cfc1ac9d1b2adac3c66015503b9344f87148e3d88d5ec32d7d4eb513';
-    expect(portfolioHandleForMood(implicit)).toBe('@a6e6fa47cfc1ac…b513');
+    expect(portfolioHandleForMood(implicit)).toBe(`@${implicit}`);
+    expect(portfolioHandleForMood(implicit, 'terminal')).toBe(`~/${implicit}`);
   });
 });
 

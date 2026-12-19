@@ -12,6 +12,7 @@ import {
 } from '@/lib/browser-path';
 import { parseEndorsementsMode } from '@/lib/load-endorsements-page';
 import type { EndorsementsMode } from '@/lib/endorsements-panel-data';
+import { usePortfolioProfileSeed } from '@/contexts/portfolio-profile-seed-context';
 import { accountIdFromPath, panelLabel } from '@/lib/overlay-routes';
 
 /** Settled seat class while the list is still a skeleton (loading + Suspense). */
@@ -52,6 +53,7 @@ export function EndorsementsSheetOpening({
   );
   const pathname = browserPath || routerPath;
   const accountId = accountIdFromPath(pathname) || accountIdProp;
+  const seed = usePortfolioProfileSeed(accountId ?? '');
   const [live, setLive] = useState(false);
   const [initialMode, setInitialMode] = useState<EndorsementsMode>('received');
   useEffect(() => {
@@ -69,7 +71,12 @@ export function EndorsementsSheetOpening({
   return (
     <EndorsementsOverlayFrame ariaTitle={title} title={title}>
       {live ? (
-        <EndorsementsPanel accountId={accountId} initialMode={initialMode} />
+        <EndorsementsPanel
+          accountId={accountId}
+          profileName={seed?.displayName ?? null}
+          avatarUrl={seed?.avatarUrl ?? null}
+          initialMode={initialMode}
+        />
       ) : (
         <EndorsementsPanelSeat />
       )}

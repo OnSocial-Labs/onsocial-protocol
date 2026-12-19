@@ -67,7 +67,10 @@ import {
 import { readE2eWalletAccountId } from '@/lib/e2e-wallet-account';
 import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 import { clearDropHoldHintCookie } from '@/lib/drop-hold-hint';
-import { writeWalletAccountHintCookie } from '@/lib/wallet-account-hint';
+import {
+  WALLET_ACCOUNT_EVENT,
+  writeWalletAccountHintCookie,
+} from '@/lib/wallet-account-hint';
 import { sessionKeyTypeFromPublicKey } from '@onsocial/sdk/advanced';
 import {
   accountPrefersWalletDirectSigning,
@@ -76,8 +79,6 @@ import {
   rememberMlDsaKeyRejected,
   rememberWalletDirectSigning,
 } from '@/lib/wallet-direct-signing';
-
-const WALLET_ACCOUNT_EVENT = 'onsocial:wallet-account';
 
 interface SigningWallet {
   wallet: NearWalletBase;
@@ -90,6 +91,8 @@ interface AppWalletState {
   isLoading: boolean;
   hasSocialSession: boolean;
   isBootstrappingSession: boolean;
+  /** Wallet picker / connect in flight — Connect controls pulse. */
+  isConnecting: boolean;
   /** Session setup card. One toast, shared with transaction feedback. */
   sessionFeedback: TransactionFeedback | null;
 }
@@ -114,6 +117,8 @@ interface AppWalletActions {
   disconnect: () => Promise<void>;
   getSigningWallet: (opts?: {
     reviewAfterPicker?: boolean;
+    /** Stay on the current account. A different wallet throws review and does not switch. */
+    keepPreferredAccount?: boolean;
   }) => Promise<SigningWallet>;
   /**
    * Re-open the connector with options (e.g. addFunctionCallKey) — same
@@ -133,6 +138,7 @@ const defaultWalletState: AppWalletState = {
   isLoading: true,
   hasSocialSession: false,
   isBootstrappingSession: false,
+  isConnecting: false,
   sessionFeedback: null,
 };
 
@@ -345,6 +351,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [hasSocialSession, setHasSocialSession] = useState(false);
   const [isBootstrappingSession, setIsBootstrappingSession] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
   const [sessionFeedback, setSessionFeedback] =
     useState<TransactionFeedback | null>(null);
   const connectorRef = useRef<NearConnector | null>(null);
@@ -816,168 +823,177 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    // Already signed in — resume session instead of reopening the picker.
+    setIsConnecting(true);
     try {
-      const { wallet: connectedWallet, accounts } =
-        await connector.getConnectedWallet();
-      const nextAccountId = pickRestoredAccountId(
-        accounts,
-        resolvedAccountId ?? readStoredWalletAccountId()
-      );
-      if (connectedWallet && nextAccountId) {
-        acceptedWalletRef.current = connectedWallet;
-        setWallet(connectedWallet);
-        setAccountId(nextAccountId);
-        writeStoredWalletAccountId(nextAccountId);
-        await ensureSocialSession(nextAccountId);
-        return;
-      }
-    } catch {
-      // fall through to fresh connect
-    }
-
-    const storedHint = readStoredWalletAccountId();
-    const connectPromise = (async () => {
-      const bundled = await resolveBundledAppConnect(storedHint, false);
-      if (bundled) {
-        setIsBootstrappingSession(true);
-        showSessionPending('wallet');
-      }
-
+      // Already signed in — resume session instead of reopening the picker.
       try {
-        // Always pass this attempt's options. Joiners share the in-flight
-        // promise; openPicker ignores a second options bag on join.
-        const { wallet: connectedWallet, accountId: nextAccountId } =
-          await openPicker(storedHint, bundled?.options ?? {});
-
-        acceptedWalletRef.current = connectedWallet;
-        setWallet(connectedWallet);
-        setAccountId(nextAccountId);
-        writeStoredWalletAccountId(nextAccountId);
-
-        if (bundled && nextAccountId === storedHint) {
-          showSessionPending('confirming');
-          await completeAppSessionAfterConnect(
-            nextAccountId,
-            bundled.pendingSessionKey
-          );
-          const session = await restoreAppSocialSession(nextAccountId);
-          finishSessionFeedback(Boolean(session));
+        const { wallet: connectedWallet, accounts } =
+          await connector.getConnectedWallet();
+        const nextAccountId = pickRestoredAccountId(
+          accounts,
+          resolvedAccountId ?? readStoredWalletAccountId()
+        );
+        if (connectedWallet && nextAccountId) {
+          acceptedWalletRef.current = connectedWallet;
+          setWallet(connectedWallet);
+          setAccountId(nextAccountId);
+          writeStoredWalletAccountId(nextAccountId);
+          await ensureSocialSession(nextAccountId);
           return;
         }
+      } catch {
+        // fall through to fresh connect
+      }
 
-        // Mid-setup account change — drop the gas key for the account we left.
-        if (bundled && storedHint) {
-          clearStoredPendingSessionKey(storedHint);
+      const storedHint = readStoredWalletAccountId();
+      const connectPromise = (async () => {
+        const bundled = await resolveBundledAppConnect(storedHint, false);
+        if (bundled) {
+          setIsBootstrappingSession(true);
+          showSessionPending('wallet');
         }
 
-        await ensureSocialSession(nextAccountId);
-      } catch (error) {
-        let caught = error;
-        if (
-          bundled &&
-          storedHint &&
-          sessionKeyTypeFromPublicKey(bundled.pendingSessionKey.publicKey) ===
-            'ml-dsa-65' &&
-          isMlDsaKeyRejected(caught)
-        ) {
-          rememberMlDsaKeyRejected(storedHint);
-          try {
-            const ed25519Key = await loadOrCreatePendingSessionKey(
-              storedHint,
-              'ed25519'
+        try {
+          // Always pass this attempt's options. Joiners share the in-flight
+          // promise; openPicker ignores a second options bag on join.
+          const { wallet: connectedWallet, accountId: nextAccountId } =
+            await openPicker(storedHint, bundled?.options ?? {});
+
+          acceptedWalletRef.current = connectedWallet;
+          setWallet(connectedWallet);
+          setAccountId(nextAccountId);
+          writeStoredWalletAccountId(nextAccountId);
+
+          if (bundled && nextAccountId === storedHint) {
+            showSessionPending('confirming');
+            await completeAppSessionAfterConnect(
+              nextAccountId,
+              bundled.pendingSessionKey
             );
-            const allowanceYocto =
-              await resolveAppSessionKeyAllowanceYocto(storedHint);
-            const options = appSessionConnectOptions(
-              ed25519Key,
-              allowanceYocto
-            );
-            const { wallet: connectedWallet, accountId: nextAccountId } =
-              await openPicker(storedHint, options ?? {});
-            acceptedWalletRef.current = connectedWallet;
-            setWallet(connectedWallet);
-            setAccountId(nextAccountId);
-            writeStoredWalletAccountId(nextAccountId);
-            if (nextAccountId === storedHint) {
-              showSessionPending('confirming');
-              await completeAppSessionAfterConnect(nextAccountId, ed25519Key);
-              const session = await restoreAppSocialSession(nextAccountId);
-              finishSessionFeedback(Boolean(session));
-            } else {
-              clearStoredPendingSessionKey(storedHint);
-              await ensureSocialSession(nextAccountId);
+            const session = await restoreAppSocialSession(nextAccountId);
+            finishSessionFeedback(Boolean(session));
+            return;
+          }
+
+          // Mid-setup account change — drop the gas key for the account we left.
+          if (bundled && storedHint) {
+            clearStoredPendingSessionKey(storedHint);
+          }
+
+          await ensureSocialSession(nextAccountId);
+        } catch (error) {
+          let caught = error;
+          if (
+            bundled &&
+            storedHint &&
+            sessionKeyTypeFromPublicKey(bundled.pendingSessionKey.publicKey) ===
+              'ml-dsa-65' &&
+            isMlDsaKeyRejected(caught)
+          ) {
+            rememberMlDsaKeyRejected(storedHint);
+            try {
+              const ed25519Key = await loadOrCreatePendingSessionKey(
+                storedHint,
+                'ed25519'
+              );
+              const allowanceYocto =
+                await resolveAppSessionKeyAllowanceYocto(storedHint);
+              const options = appSessionConnectOptions(
+                ed25519Key,
+                allowanceYocto
+              );
+              const { wallet: connectedWallet, accountId: nextAccountId } =
+                await openPicker(storedHint, options ?? {});
+              acceptedWalletRef.current = connectedWallet;
+              setWallet(connectedWallet);
+              setAccountId(nextAccountId);
+              writeStoredWalletAccountId(nextAccountId);
+              if (nextAccountId === storedHint) {
+                showSessionPending('confirming');
+                await completeAppSessionAfterConnect(nextAccountId, ed25519Key);
+                const session = await restoreAppSocialSession(nextAccountId);
+                finishSessionFeedback(Boolean(session));
+              } else {
+                clearStoredPendingSessionKey(storedHint);
+                await ensureSocialSession(nextAccountId);
+              }
+              return;
+            } catch (retryError) {
+              caught = retryError;
+            }
+          }
+          if (
+            bundled &&
+            storedHint &&
+            isEd25519FunctionCallKeyRejected(caught)
+          ) {
+            rememberWalletDirectSigning(storedHint);
+            try {
+              const { wallet: connectedWallet, accountId: nextAccountId } =
+                await openPicker(storedHint, {});
+              acceptedWalletRef.current = connectedWallet;
+              setWallet(connectedWallet);
+              setAccountId(nextAccountId);
+              writeStoredWalletAccountId(nextAccountId);
+              setHasSocialSession(false);
+              clearSessionFeedback();
+              return;
+            } catch (retryError) {
+              caught = retryError;
+            }
+          }
+          if (caught instanceof WalletPickerTimeoutError) {
+            const continued = await finishSessionAfterSignedInConnect();
+            if (!continued) {
+              setSessionFeedback(
+                sessionRecoverFeedback('error', txToastSession.timedOut)
+              );
             }
             return;
-          } catch (retryError) {
-            caught = retryError;
           }
-        }
-        if (bundled && storedHint && isEd25519FunctionCallKeyRejected(caught)) {
-          rememberWalletDirectSigning(storedHint);
-          try {
-            const { wallet: connectedWallet, accountId: nextAccountId } =
-              await openPicker(storedHint, {});
-            acceptedWalletRef.current = connectedWallet;
-            setWallet(connectedWallet);
-            setAccountId(nextAccountId);
-            writeStoredWalletAccountId(nextAccountId);
-            setHasSocialSession(false);
+          if (caught instanceof WalletConnectedReviewError) {
             clearSessionFeedback();
             return;
-          } catch (retryError) {
-            caught = retryError;
           }
-        }
-        if (caught instanceof WalletPickerTimeoutError) {
-          const continued = await finishSessionAfterSignedInConnect();
-          if (!continued) {
-            setSessionFeedback(
-              sessionRecoverFeedback('error', txToastSession.timedOut)
-            );
-          }
-          return;
-        }
-        if (caught instanceof WalletConnectedReviewError) {
-          clearSessionFeedback();
-          return;
-        }
-        if (bundled) {
-          if (isWalletUserCancellation(caught)) {
-            setSessionFeedback(
-              sessionRecoverFeedback('info', txToastSession.canceled)
-            );
-          } else if (
-            !(
-              caught instanceof Error &&
-              caught.message.startsWith('Select a wallet account')
-            )
-          ) {
-            console.warn('OnSocial session bootstrap failed', caught);
-            setSessionFeedback(
-              sessionRecoverFeedback('error', txToastSession.failed)
-            );
-          } else {
+          if (bundled) {
+            if (isWalletUserCancellation(caught)) {
+              setSessionFeedback(
+                sessionRecoverFeedback('info', txToastSession.canceled)
+              );
+            } else if (
+              !(
+                caught instanceof Error &&
+                caught.message.startsWith('Select a wallet account')
+              )
+            ) {
+              console.warn('OnSocial session bootstrap failed', caught);
+              setSessionFeedback(
+                sessionRecoverFeedback('error', txToastSession.failed)
+              );
+            } else {
+              clearSessionFeedback();
+            }
+          } else if (isWalletUserCancellation(caught)) {
             clearSessionFeedback();
           }
-        } else if (isWalletUserCancellation(caught)) {
-          clearSessionFeedback();
+          if (isWalletUserCancellation(caught)) {
+            // Create approve + dismiss: wallet signed in, connect rejected — open AddKey.
+            await finishSessionAfterSignedInConnect();
+            return;
+          }
+          throw caught;
+        } finally {
+          if (bundled) setIsBootstrappingSession(false);
         }
-        if (isWalletUserCancellation(caught)) {
-          // Create approve + dismiss: wallet signed in, connect rejected — open AddKey.
-          await finishSessionAfterSignedInConnect();
-          return;
-        }
-        throw caught;
-      } finally {
-        if (bundled) setIsBootstrappingSession(false);
-      }
-    })().finally(() => {
-      connectPromiseRef.current = null;
-    });
+      })().finally(() => {
+        connectPromiseRef.current = null;
+      });
 
-    connectPromiseRef.current = connectPromise;
-    await connectPromise;
+      connectPromiseRef.current = connectPromise;
+      await connectPromise;
+    } finally {
+      setIsConnecting(false);
+    }
   }, [
     clearSessionFeedback,
     ensureSocialSession,
@@ -1072,7 +1088,10 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const getSigningWallet = useCallback(
-    async (opts?: { reviewAfterPicker?: boolean }): Promise<SigningWallet> => {
+    async (opts?: {
+      reviewAfterPicker?: boolean;
+      keepPreferredAccount?: boolean;
+    }): Promise<SigningWallet> => {
       const e2eAccount = readE2eWalletAccountId();
       if (
         e2eAccount &&
@@ -1104,14 +1123,18 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
           preferredAccountId
         );
         if (connectedWallet && pickedAccountId) {
+          const mismatched = Boolean(
+            preferredAccountId &&
+              !sameWalletAccount(preferredAccountId, pickedAccountId)
+          );
+          if (mismatched && opts?.keepPreferredAccount) {
+            throw new WalletConnectedReviewError(pickedAccountId);
+          }
           acceptedWalletRef.current = connectedWallet;
           setWallet(connectedWallet);
           setAccountId(pickedAccountId);
           writeStoredWalletAccountId(pickedAccountId);
-          if (
-            preferredAccountId &&
-            !sameWalletAccount(preferredAccountId, pickedAccountId)
-          ) {
+          if (mismatched) {
             throw new WalletConnectedReviewError(pickedAccountId);
           }
           return { wallet: connectedWallet, accountId: pickedAccountId };
@@ -1125,14 +1148,17 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
 
       const { wallet: connectedWallet, accountId: pickedAccountId } =
         await openPicker(preferredAccountId);
-      acceptedWalletRef.current = connectedWallet;
-      setWallet(connectedWallet);
-      setAccountId(pickedAccountId);
-      writeStoredWalletAccountId(pickedAccountId);
       const mismatched = Boolean(
         preferredAccountId &&
           !sameWalletAccount(preferredAccountId, pickedAccountId)
       );
+      if (mismatched && opts?.keepPreferredAccount) {
+        throw new WalletConnectedReviewError(pickedAccountId);
+      }
+      acceptedWalletRef.current = connectedWallet;
+      setWallet(connectedWallet);
+      setAccountId(pickedAccountId);
+      writeStoredWalletAccountId(pickedAccountId);
       if (opts?.reviewAfterPicker || mismatched) {
         throw new WalletConnectedReviewError(pickedAccountId);
       }
@@ -1239,11 +1265,13 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       isLoading,
       hasSocialSession,
       isBootstrappingSession,
+      isConnecting,
       sessionFeedback,
     }),
     [
       hasSocialSession,
       isBootstrappingSession,
+      isConnecting,
       isLoading,
       resolvedAccountId,
       sessionFeedback,

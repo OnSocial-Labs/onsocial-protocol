@@ -109,6 +109,7 @@ import {
 } from '@/features/market/market-listings';
 import {
   postScarceKey,
+  scarceEmbedFetchSettled,
   setScarceEmbedOverride,
 } from '@/features/scarces/scarce-embed-ledger';
 import { ScarceBidSheet } from '@/features/scarces/scarce-bid-sheet';
@@ -857,6 +858,9 @@ function PostCardImpl({
     hasDropPaint: Boolean(dropPaint),
     hasCollectionEmbed,
     hasTokenEmbed,
+    fetchSettled: scarceEmbedFetchSettled(
+      postScarceKey(post.accountId, post.postId)
+    ),
     canListScarce,
   });
   const scarceCtaLive = scarceCtaPhase === 'live';
