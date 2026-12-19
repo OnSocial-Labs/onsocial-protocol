@@ -3,7 +3,6 @@ import {
   FIRST_PARTY_METHOD_NAMES,
   generateEd25519Key,
   generateMlDsa65Key,
-  localStorageKeyStore,
   nearConnectAdapter,
   persistSessionFromKey,
   resolveContractId,
@@ -47,6 +46,18 @@ import {
   fundAppSessionIfNeeded,
   resolveAppSessionKeyAllowanceYocto,
 } from '@/lib/welcome-near';
+import { appPasskeyLockSessionStore } from '@/lib/app-passkey-lock-session-store';
+import {
+  appPasskeyLockEnabled,
+  appPasskeyLockUnlocked,
+  openSecretJson,
+  sealSecretJson,
+} from '@/lib/app-passkey-lock';
+import {
+  readLocalItem,
+  removeLocalItem,
+  writeLocalItem,
+} from '@/lib/browser-storage';
 
 export const APP_SOCIAL_SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const FUNCTION_CALL_KEY_ALLOWANCE_YOCTO =
@@ -72,7 +83,7 @@ export function getAppSocialSessionPath(accountId: string): string {
 }
 
 export function getAppSocialSessionStore() {
-  return localStorageKeyStore('onsocial.app.session.');
+  return appPasskeyLockSessionStore();
 }
 
 function appSessionStorageId(accountId: string): string {
@@ -150,54 +161,74 @@ async function hydrateGeneratedSessionKey(
   };
 }
 
-function readStoredPendingSessionKey(
-  accountId: string
+function parsePendingSessionKey(
+  value: unknown
 ): StoredPendingSessionKey | null {
-  try {
-    const raw = window.localStorage.getItem(
-      pendingSessionStorageKey(accountId)
-    );
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredPendingSessionKey>;
-    if (
-      typeof parsed.publicKey === 'string' &&
-      typeof parsed.secretSeedB64u === 'string'
-    ) {
-      return {
-        publicKey: parsed.publicKey,
-        secretSeedB64u: parsed.secretSeedB64u,
-      };
-    }
-  } catch {
-    // ignore corrupt pending key
+  if (!value || typeof value !== 'object') return null;
+  const parsed = value as Partial<StoredPendingSessionKey>;
+  if (
+    typeof parsed.publicKey === 'string' &&
+    typeof parsed.secretSeedB64u === 'string'
+  ) {
+    return {
+      publicKey: parsed.publicKey,
+      secretSeedB64u: parsed.secretSeedB64u,
+    };
   }
   return null;
 }
 
-function writeStoredPendingSessionKey(
+function readStoredPendingSessionKey(
+  accountId: string
+): StoredPendingSessionKey | null {
+  const raw = readLocalItem(pendingSessionStorageKey(accountId));
+  if (!raw) return null;
+  try {
+    return parsePendingSessionKey(JSON.parse(raw) as unknown);
+  } catch {
+    return null;
+  }
+}
+
+async function readStoredPendingSessionKeyAsync(
+  accountId: string
+): Promise<StoredPendingSessionKey | null> {
+  const raw = readLocalItem(pendingSessionStorageKey(accountId));
+  if (!raw) return null;
+  if (appPasskeyLockEnabled()) {
+    if (!appPasskeyLockUnlocked()) return null;
+    return parsePendingSessionKey(await openSecretJson(raw));
+  }
+  return readStoredPendingSessionKey(accountId);
+}
+
+async function writeStoredPendingSessionKey(
   accountId: string,
   key: Pick<GeneratedSessionKey, 'publicKey' | 'secretSeedB64u'>
-): void {
-  try {
-    window.localStorage.setItem(
+): Promise<void> {
+  const payload = {
+    publicKey: key.publicKey,
+    secretSeedB64u: key.secretSeedB64u,
+  } satisfies StoredPendingSessionKey;
+  if (!appPasskeyLockEnabled()) {
+    writeLocalItem(
       pendingSessionStorageKey(accountId),
-      JSON.stringify({
-        publicKey: key.publicKey,
-        secretSeedB64u: key.secretSeedB64u,
-      } satisfies StoredPendingSessionKey)
+      JSON.stringify(payload)
     );
-  } catch {
-    // ignore quota / private mode
+    return;
   }
+  if (!appPasskeyLockUnlocked()) {
+    throw new Error('Passkey lock is locked.');
+  }
+  writeLocalItem(
+    pendingSessionStorageKey(accountId),
+    await sealSecretJson(payload)
+  );
 }
 
 /** Drop a pending gas key when connect lands on a different account. */
 export function clearStoredPendingSessionKey(accountId: string): void {
-  try {
-    window.localStorage.removeItem(pendingSessionStorageKey(accountId));
-  } catch {
-    // ignore
-  }
+  removeLocalItem(pendingSessionStorageKey(accountId));
 }
 
 async function preferredNewSessionKeyType(
@@ -227,7 +258,7 @@ export async function loadOrCreatePendingSessionKey(
   accountId: string,
   keyType: SessionKeyType = 'ed25519'
 ): Promise<GeneratedSessionKey> {
-  const stored = readStoredPendingSessionKey(accountId);
+  const stored = await readStoredPendingSessionKeyAsync(accountId);
   const storedType = stored
     ? sessionKeyTypeFromPublicKey(stored.publicKey)
     : null;
@@ -247,7 +278,7 @@ export async function loadOrCreatePendingSessionKey(
     keyType === 'ml-dsa-65'
       ? await generateMlDsa65Key()
       : await generateEd25519Key();
-  writeStoredPendingSessionKey(accountId, generated);
+  await writeStoredPendingSessionKey(accountId, generated);
   return generated;
 }
 
@@ -664,7 +695,7 @@ async function retryEd25519SessionKey(
 ): Promise<boolean> {
   clearStoredPendingSessionKey(accountId);
   const sessionKey = await generateEd25519Key();
-  writeStoredPendingSessionKey(accountId, sessionKey);
+  await writeStoredPendingSessionKey(accountId, sessionKey);
   const allowanceYocto = await resolveAppSessionKeyAllowanceYocto(accountId);
   const addKeyOptions = appSessionConnectOptions(sessionKey, allowanceYocto);
   if (!addKeyOptions) return false;

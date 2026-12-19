@@ -6,6 +6,21 @@ import {
   ML_DSA_65_SECRET_KEY_BYTES,
   type DmDeviceKeys,
 } from '@onsocial/sdk';
+import {
+  appPasskeyLockEnabled,
+  appPasskeyLockUnlocked,
+  isPasskeyLockEnvelope,
+  openSecretJson,
+  sealSecretJson,
+  type AppPasskeyLockEnvelope,
+} from '@/lib/app-passkey-lock';
+import {
+  browserIndexedDb,
+  listLocalKeys,
+  readLocalItem,
+  removeLocalItem,
+  writeLocalItem,
+} from '@/lib/browser-storage';
 
 export const DM_DEVICE_DB = 'onsocial-dm';
 export const DM_DEVICE_STORE = 'devices';
@@ -20,6 +35,12 @@ interface StoredDmDevice {
   mldsaPublicKey?: string;
   mldsaSecretKey?: string;
 }
+
+type StoredDmDeviceRecord =
+  | StoredDmDevice
+  | (AppPasskeyLockEnvelope & {
+      accountId: string;
+    });
 
 function storageKey(accountId: string): string {
   return `onsocial.dm.device.${accountId.trim().toLowerCase()}`;
@@ -112,28 +133,70 @@ function readPq(
   return { mldsaPublicKey, mldsaSecretKey };
 }
 
-function readLocal(accountId: string): DmDeviceKeys | null {
-  if (typeof localStorage === 'undefined') return null;
+async function decodeStoredDevice(
+  stored: StoredDmDeviceRecord | null
+): Promise<StoredDmDevice | null> {
+  if (!stored) return null;
+  if (isPasskeyLockEnvelope(stored)) {
+    if (!appPasskeyLockUnlocked()) return null;
+    const opened = await openSecretJson(JSON.stringify(stored));
+    if (
+      !opened ||
+      typeof opened !== 'object' ||
+      isPasskeyLockEnvelope(opened)
+    ) {
+      return null;
+    }
+    return opened as StoredDmDevice;
+  }
+  if (appPasskeyLockEnabled() && !appPasskeyLockUnlocked()) return null;
+  return stored;
+}
+
+async function encodeStoredDevice(
+  stored: StoredDmDevice,
+  encrypt = appPasskeyLockEnabled()
+): Promise<StoredDmDeviceRecord> {
+  if (!encrypt) return stored;
+  if (appPasskeyLockEnabled() && !appPasskeyLockUnlocked()) {
+    throw new Error('Passkey lock is locked.');
+  }
+  const envelope = JSON.parse(
+    await sealSecretJson(stored)
+  ) as AppPasskeyLockEnvelope;
+  return { ...envelope, accountId: stored.accountId };
+}
+
+function readLocalRecord(accountId: string): StoredDmDeviceRecord | null {
+  const raw = readLocalItem(storageKey(accountId));
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(storageKey(accountId));
-    if (!raw) return null;
-    return deserializeDmDevice(JSON.parse(raw) as StoredDmDevice);
+    return JSON.parse(raw) as StoredDmDeviceRecord;
   } catch {
     return null;
   }
 }
 
-function writeLocal(accountId: string, device: DmDeviceKeys): void {
-  if (typeof localStorage === 'undefined') {
-    throw new Error('This browser cannot store a messaging device.');
-  }
-  localStorage.setItem(
-    storageKey(accountId),
-    JSON.stringify(serializeDmDevice(accountId, device))
+async function readLocal(accountId: string): Promise<DmDeviceKeys | null> {
+  const stored = await decodeStoredDevice(readLocalRecord(accountId));
+  return stored ? deserializeDmDevice(stored) : null;
+}
+
+async function writeLocal(
+  accountId: string,
+  device: DmDeviceKeys
+): Promise<void> {
+  const encoded = await encodeStoredDevice(
+    serializeDmDevice(accountId, device)
   );
+  writeLocalItem(storageKey(accountId), JSON.stringify(encoded));
 }
 
 function openDb(): Promise<IDBDatabase> {
+  const indexedDB = browserIndexedDb();
+  if (!indexedDB) {
+    return Promise.reject(new Error('Device store failed'));
+  }
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DM_DEVICE_DB, 1);
     request.onupgradeneeded = () => {
@@ -148,25 +211,32 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-async function readIndexed(accountId: string): Promise<DmDeviceKeys | null> {
+async function readIndexedRecord(
+  accountId: string
+): Promise<StoredDmDeviceRecord | null> {
   const db = await openDb();
   try {
-    const stored = await new Promise<StoredDmDevice | undefined>(
+    const stored = await new Promise<StoredDmDeviceRecord | undefined>(
       (resolve, reject) => {
         const tx = db.transaction(DM_DEVICE_STORE, 'readonly');
         const request = tx
           .objectStore(DM_DEVICE_STORE)
           .get(accountId.trim().toLowerCase());
         request.onsuccess = () =>
-          resolve(request.result as StoredDmDevice | undefined);
+          resolve(request.result as StoredDmDeviceRecord | undefined);
         request.onerror = () =>
           reject(request.error ?? new Error('Device store failed'));
       }
     );
-    return stored ? deserializeDmDevice(stored) : null;
+    return stored ?? null;
   } finally {
     db.close();
   }
+}
+
+async function readIndexed(accountId: string): Promise<DmDeviceKeys | null> {
+  const stored = await decodeStoredDevice(await readIndexedRecord(accountId));
+  return stored ? deserializeDmDevice(stored) : null;
 }
 
 async function writeIndexed(
@@ -175,9 +245,42 @@ async function writeIndexed(
 ): Promise<void> {
   const db = await openDb();
   try {
+    const encoded = await encodeStoredDevice(
+      serializeDmDevice(accountId, device)
+    );
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(DM_DEVICE_STORE, 'readwrite');
-      tx.objectStore(DM_DEVICE_STORE).put(serializeDmDevice(accountId, device));
+      tx.objectStore(DM_DEVICE_STORE).put(encoded);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Device store failed'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function listIndexedRecords(): Promise<StoredDmDeviceRecord[]> {
+  const db = await openDb();
+  try {
+    return await new Promise<StoredDmDeviceRecord[]>((resolve, reject) => {
+      const tx = db.transaction(DM_DEVICE_STORE, 'readonly');
+      const request = tx.objectStore(DM_DEVICE_STORE).getAll();
+      request.onsuccess = () =>
+        resolve((request.result as StoredDmDeviceRecord[]) ?? []);
+      request.onerror = () =>
+        reject(request.error ?? new Error('Device store failed'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function putIndexedRecord(record: StoredDmDeviceRecord): Promise<void> {
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(DM_DEVICE_STORE, 'readwrite');
+      tx.objectStore(DM_DEVICE_STORE).put(record);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Device store failed'));
     });
@@ -187,7 +290,37 @@ async function writeIndexed(
 }
 
 function indexedAvailable(): boolean {
-  return typeof indexedDB !== 'undefined';
+  return browserIndexedDb() != null;
+}
+
+/** Re-seal or unwrap every stored device after the lock turns on or off. */
+export async function rewriteDmDevicesForPasskeyLock(
+  encrypt: boolean
+): Promise<void> {
+  if (indexedAvailable()) {
+    const rows = await listIndexedRecords();
+    for (const row of rows) {
+      const plain = await decodeStoredDevice(row);
+      if (!plain) {
+        throw new Error('Passkey lock could not open a stored device.');
+      }
+      await putIndexedRecord(
+        encrypt ? await encodeStoredDevice(plain, true) : plain
+      );
+    }
+  }
+  for (const key of listLocalKeys()) {
+    if (!key.startsWith('onsocial.dm.device.')) continue;
+    const accountId = key.slice('onsocial.dm.device.'.length);
+    const record = readLocalRecord(accountId);
+    if (!record) continue;
+    const stored = await decodeStoredDevice(record);
+    if (!stored) {
+      throw new Error('Passkey lock could not open a stored device.');
+    }
+    const encoded = encrypt ? await encodeStoredDevice(stored, true) : stored;
+    writeLocalItem(storageKey(accountId), JSON.stringify(encoded));
+  }
 }
 
 /** Local device keys. IndexedDB when the browser has it, otherwise localStorage. */
@@ -207,9 +340,7 @@ export async function readDmDevice(
 
 export async function deleteDmDevice(accountId: string): Promise<void> {
   const id = accountId.trim().toLowerCase();
-  if (typeof localStorage !== 'undefined') {
-    localStorage.removeItem(storageKey(id));
-  }
+  removeLocalItem(storageKey(id));
   if (!indexedAvailable()) return;
   const db = await openDb();
   try {
@@ -233,9 +364,9 @@ export async function writeDmDevice(
       await writeIndexed(accountId, device);
       return;
     } catch {
-      writeLocal(accountId, device);
+      await writeLocal(accountId, device);
       return;
     }
   }
-  writeLocal(accountId, device);
+  await writeLocal(accountId, device);
 }

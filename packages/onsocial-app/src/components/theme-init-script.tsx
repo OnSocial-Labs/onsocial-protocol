@@ -9,6 +9,7 @@ import {
   portfolioOwnerScript,
 } from '@/lib/portfolio-owner-mark';
 import { themeInitScript } from '@/lib/theme-init';
+import { appPasskeyLockInitScript } from '@/lib/app-passkey-lock-init';
 
 /** One blocking insertion. A second hook in the root layout splits the stream. */
 export function ThemeInitScript() {
@@ -22,6 +23,10 @@ export function ThemeInitScript() {
       <script
         id="onsocial-theme-init"
         dangerouslySetInnerHTML={{ __html: themeInitScript }}
+      />
+      <script
+        id="onsocial-passkey-lock-init"
+        dangerouslySetInnerHTML={{ __html: appPasskeyLockInitScript }}
       />
       <script
         id="onsocial-gate-return"
