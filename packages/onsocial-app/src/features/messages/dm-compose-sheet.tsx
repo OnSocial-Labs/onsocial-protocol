@@ -8,15 +8,27 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FormEvent,
 } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import type { DmDeviceKeys, DmDeviceRecord } from '@onsocial/sdk';
+import {
+  isDmMediaContentType,
+  type DmDeviceKeys,
+  type DmDeviceRecord,
+} from '@onsocial/sdk';
 import {
   DISCARD_CONFIRM_Z,
   DiscardConfirmSheet,
+  ImageIcon,
+  OsField,
   OsGestureSheet,
+  OsMediaDismiss,
+  OsSheetAction,
+  OsSheetActions,
+  OsSheetFooter,
   PulsingDots,
+  osFieldBorderedClassName,
   useDiscardConfirm,
   useScrollLock,
 } from '@onsocial/ui';
@@ -34,14 +46,18 @@ import {
 } from '@/features/messages/dm-device-gate';
 import { readDmDevice } from '@/features/messages/dm-device-store';
 import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
-import { encodeDmPlaintext } from '@/features/messages/dm-plaintext';
+import {
+  dmMediaAccept,
+  dmMediaSizeError,
+  encodeDmPlaintext,
+} from '@/features/messages/dm-plaintext';
 import { dmWrapPlan, uploadDmAttachment } from '@/features/messages/dm-send';
 import { useDmDevice } from '@/features/messages/use-dm-device';
 import {
-  DmComposer,
   DmEmptyCopy,
   DmRegisterCard,
 } from '@/features/messages/messages-views';
+import { useMobileFieldFocusScroll } from '@/hooks/use-mobile-field-focus-scroll';
 import { usePageOwnerMood } from '@/hooks/use-page-owner-mood';
 import { accountIdsEqual } from '@/lib/account-match';
 import { messagesPath } from '@/lib/app-routes';
@@ -85,6 +101,10 @@ export function DmComposeSheet({
   zIndex?: number;
 }) {
   const titleId = useId();
+  const formId = useId();
+  const mediaInputId = useId();
+  const scrollFieldIntoView = useMobileFieldFocusScroll();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { accountId, connect } = useAppWallet();
   const isSelf = accountId != null && accountIdsEqual(accountId, pageAccountId);
@@ -111,6 +131,9 @@ export function DmComposeSheet({
     setPeerReach('pending');
   }
   const [draftDirty, setDraftDirty] = useState(false);
+  const [text, setText] = useState('');
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const loadGen = useRef(0);
 
   const sheetOpen = open && !closing;
@@ -138,6 +161,9 @@ export function DmComposeSheet({
       setSendError(null);
       setPeerReach('pending');
       setDraftDirty(false);
+      setText('');
+      setMediaFile(null);
+      setPreviewUrl(null);
     }
   }
 
@@ -165,8 +191,23 @@ export function DmComposeSheet({
     setClosing(false);
     onOpenChange(false);
   }, [clearDiscardConfirm, onOpenChange]);
-  const onDraftChange = useCallback((dirty: boolean) => {
-    setDraftDirty(dirty);
+  useEffect(() => {
+    setDraftDirty(Boolean(text.trim() || mediaFile));
+  }, [mediaFile, text]);
+
+  useEffect(() => {
+    if (!mediaFile) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(mediaFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [mediaFile]);
+
+  const clearMedia = useCallback(() => {
+    setMediaFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
   }, []);
 
   const loadDevice = useCallback(async () => {
@@ -264,8 +305,10 @@ export function DmComposeSheet({
     void loadDevice();
   };
 
-  const send = async (input: { text: string; file: File | null }) => {
-    if (!accountId || !device || isSelf || peerReach === 'unreachable') return;
+  const send = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (!accountId || !device || isSelf || peerReach !== 'ready') return;
+    if (!text.trim() && !mediaFile) return;
     setSending(true);
     setSendError(null);
     try {
@@ -280,8 +323,8 @@ export function DmComposeSheet({
         setSendError(targets.error);
         throw new Error(targets.error);
       }
-      const media = input.file
-        ? [await uploadDmAttachment(client, accountId, device, input.file)]
+      const media = mediaFile
+        ? [await uploadDmAttachment(client, accountId, device, mediaFile)]
         : [];
       await client.dm.send({
         senderAccountId: accountId,
@@ -289,7 +332,7 @@ export function DmComposeSheet({
         recipientAccountId: pageAccountId,
         recipientDevices: targets.recipients,
         copyDevices: targets.copies,
-        plaintext: encodeDmPlaintext({ text: input.text, media }),
+        plaintext: encodeDmPlaintext({ text: text.trim(), media }),
       });
       setDraftDirty(false);
       finishClose();
@@ -324,6 +367,12 @@ export function DmComposeSheet({
     chainDevices.find(
       (record) => record.device_id === 'backup' || record.role === 'backup'
     ) ?? null;
+  const composerReady = phase === 'ready' && device && !isSelf;
+  const canSend =
+    Boolean(composerReady) &&
+    peerReach === 'ready' &&
+    Boolean(text.trim() || mediaFile) &&
+    !sending;
 
   return (
     <>
@@ -341,26 +390,27 @@ export function DmComposeSheet({
         moodId={effectiveMood?.id}
         keyboardOpen={keyboardOpen}
         panelStyle={panelStyle}
+        size="tall"
         bodyClassName="profile-support-sheet-body"
         titleId={titleId}
         zIndex={zIndex}
         panelClassName="messages-compose-sheet"
         footer={
-          phase === 'ready' && device && !isSelf ? (
-            <div className="messages-compose-footer">
-              <DmComposer
-                key={formKey}
-                variant="sheet"
-                pending={sending}
-                error={sendError}
-                sendBlockedReason={
-                  peerReach === 'unreachable' ? DM_PEER_NEEDS_DEVICE : null
-                }
-                sendLocked={peerReach === 'pending'}
-                onDraftChange={onDraftChange}
-                onSend={send}
-              />
-            </div>
+          composerReady ? (
+            <OsSheetFooter keyboardOpen={keyboardOpen}>
+              <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+                <OsSheetAction
+                  type="submit"
+                  form={formId}
+                  ready={canSend}
+                  pending={sending}
+                  pendingLabel="Sending"
+                  disabled={!canSend}
+                >
+                  Send
+                </OsSheetAction>
+              </OsSheetActions>
+            </OsSheetFooter>
           ) : undefined
         }
       >
@@ -397,6 +447,109 @@ export function DmComposeSheet({
             error={registerError}
             onRegister={() => void register()}
           />
+        ) : composerReady ? (
+          <form
+            key={formKey}
+            id={formId}
+            className="dm-compose-form"
+            onSubmit={(event) => void send(event)}
+          >
+            <OsField label="Message" htmlFor="dm-compose-text">
+              <textarea
+                id="dm-compose-text"
+                className={osFieldBorderedClassName}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onFocus={scrollFieldIntoView}
+                placeholder="Message"
+                aria-label="Message"
+                rows={5}
+                disabled={sending || discardConfirmOpen}
+              />
+            </OsField>
+            <div className="dm-compose-media">
+              <input
+                ref={fileInputRef}
+                id={mediaInputId}
+                type="file"
+                accept={dmMediaAccept()}
+                className="sr-only"
+                disabled={sending || discardConfirmOpen}
+                onChange={(event) => {
+                  const next = event.target.files?.[0] ?? null;
+                  if (!next) {
+                    setMediaFile(null);
+                    return;
+                  }
+                  if (!isDmMediaContentType(next.type)) {
+                    setSendError('Attach a photo or video.');
+                    setMediaFile(null);
+                    return;
+                  }
+                  const tooLarge = dmMediaSizeError(next.size);
+                  if (tooLarge) {
+                    setSendError(tooLarge);
+                    setMediaFile(null);
+                    return;
+                  }
+                  setSendError(null);
+                  setMediaFile(next);
+                }}
+              />
+              {previewUrl && mediaFile ? (
+                <div className="dm-compose-media-frame">
+                  {mediaFile.type.startsWith('video/') ? (
+                    <video
+                      src={previewUrl}
+                      className="dm-compose-media-el"
+                      controls
+                      playsInline
+                      preload="metadata"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="dm-compose-media-hit"
+                      aria-label="Replace photo or video"
+                      disabled={sending || discardConfirmOpen}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <img
+                        src={previewUrl}
+                        alt=""
+                        className="dm-compose-media-el"
+                      />
+                    </button>
+                  )}
+                  <OsMediaDismiss
+                    label="Remove media"
+                    disabled={sending || discardConfirmOpen}
+                    onClick={clearMedia}
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="os-write-dock-tool"
+                  aria-label="Attach photo or video"
+                  disabled={sending || discardConfirmOpen}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <ImageIcon className="os-write-dock-media-icon" aria-hidden />
+                </button>
+              )}
+            </div>
+            {sendError ? (
+              <p className="dm-compose-error" role="alert">
+                {sendError}
+              </p>
+            ) : null}
+            {peerReach === 'unreachable' ? (
+              <p className="messages-composer-blocked" role="alert">
+                {DM_PEER_NEEDS_DEVICE}
+              </p>
+            ) : null}
+          </form>
         ) : null}
       </OsGestureSheet>
       <DiscardConfirmSheet

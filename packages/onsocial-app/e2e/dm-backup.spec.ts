@@ -170,13 +170,17 @@ function installRpc(page: Page, records: DmDeviceRecord[]) {
 async function still(page: Page, name: string) {
   if (process.env.DM_STILLS !== '1') return;
   const current = page.viewportSize();
+  const dir = process.env.DM_STILLS_DIR;
   for (const width of [390, 1280]) {
     await page.setViewportSize({
       width,
       height: width === 390 ? 844 : 900,
     });
+    await page.waitForTimeout(400);
     await page.screenshot({
-      path: test.info().outputPath(`${name}-${width}.png`),
+      path: dir
+        ? `${dir}/${name}-${width}.png`
+        : test.info().outputPath(`${name}-${width}.png`),
       animations: 'disabled',
     });
   }
@@ -304,19 +308,33 @@ test.describe('DM v1 backup restore and QR transfer', () => {
     ).toBeVisible();
     await still(page, 'backup-section');
     await devices.getByRole('button', { name: /Set up backup/ }).click();
-    await expect(devices.getByText('Set up backup')).toBeVisible();
+    const setup = page.getByRole('dialog', { name: 'Set up backup' });
     await expect(
-      devices.getByRole('button', { name: 'Use recovery words' })
+      setup.getByRole('button', { name: 'Use recovery words' })
     ).toBeVisible();
+    await expect(setup.locator('.messages-backup-title')).toHaveCount(0);
     await still(page, 'backup-setup');
-    await devices.getByRole('button', { name: 'Back' }).click();
+    await setup.getByRole('button', { name: 'Back', exact: true }).click();
     await devices
       .getByRole('button', { name: /Receive on this device/ })
       .click();
+    const receive = page.getByRole('dialog', {
+      name: 'Receive on this device',
+    });
     await expect(
-      devices.getByRole('img', { name: 'History transfer QR' })
+      receive.getByRole('img', { name: 'History transfer QR' })
     ).toBeVisible();
-    await expect(devices.getByText(/Expires in/)).toBeVisible();
+    await expect(receive.getByText(/Expires in/)).toBeVisible();
+    await still(page, 'qr-receive');
+    await receive.getByRole('button', { name: 'Back', exact: true }).click();
+    await devices
+      .getByRole('button', { name: /Transfer history via QR/ })
+      .click();
+    const transfer = page.getByRole('dialog', {
+      name: 'Transfer history via QR',
+    });
+    await expect(transfer.getByLabel('Transfer camera')).toBeVisible();
+    await expect(transfer.getByLabel('Paste a transfer code')).toBeVisible();
     await still(page, 'qr-transfer');
   });
 });
