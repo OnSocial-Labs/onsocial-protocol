@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
   mkdtempSync,
   mkdirSync,
@@ -31,9 +31,14 @@ function commit(cwd: string, message: string) {
   git(cwd, ['commit', '-m', message]);
 }
 
-function ignoreStatus(cwd: string): number {
+function ignoreStatus(cwd: string, env?: NodeJS.Dict<string>): number {
   try {
-    execFileSync('sh', [script], { cwd, stdio: 'pipe' });
+    execFileSync('sh', [script], {
+      cwd,
+      stdio: 'pipe',
+      timeout: 20_000,
+      env: env ? { ...process.env, ...env } : process.env,
+    });
     return 0;
   } catch (error) {
     const status = (error as { status?: number }).status;
@@ -53,6 +58,72 @@ function initRepo(): string {
   writeFileSync(join(cwd, 'packages/onsocial-app/keep.txt'), 'app\n');
   commit(cwd, 'init');
   return cwd;
+}
+
+function dropGit(cwd: string) {
+  rmSync(join(cwd, '.git'), { recursive: true, force: true });
+}
+
+async function listenGithubCommit(files: string[]): Promise<{
+  api: string;
+  close: () => void;
+}> {
+  const child: ChildProcess = spawn(
+    process.execPath,
+    [
+      '-e',
+      `const http = require('node:http');
+const files = JSON.parse(process.argv[1]);
+const server = http.createServer((req, res) => {
+  const url = req.url || '';
+  if (!url.startsWith('/repos/OnSocial-Labs/onsocial-protocol/commits/')) {
+    res.statusCode = 404;
+    res.end('missing');
+    return;
+  }
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify({
+    sha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    parents: [{ sha: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' }],
+    files: files.map((filename) => ({ filename })),
+  }));
+});
+server.listen(0, '127.0.0.1', () => {
+  process.stdout.write(String(server.address().port) + '\\n');
+});`,
+      JSON.stringify(files),
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+  const port = await new Promise<string>((resolve, reject) => {
+    let buf = '';
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      buf += chunk.toString();
+      const line = buf.split('\n')[0];
+      if (line) resolve(line);
+    });
+    child.on('error', reject);
+    child.on('exit', (code) => {
+      if (!buf.trim()) {
+        reject(new Error(`github mock exited ${code}`));
+      }
+    });
+  });
+  return {
+    api: `http://127.0.0.1:${port}`,
+    close: () => {
+      child.kill();
+    },
+  };
+}
+
+function nongitEnv(api: string): NodeJS.Dict<string> {
+  return {
+    VERCEL_GIT_COMMIT_SHA: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    VERCEL_GIT_REPO_OWNER: 'OnSocial-Labs',
+    VERCEL_GIT_REPO_SLUG: 'onsocial-protocol',
+    VERCEL_IGNORE_GITHUB_API: api,
+  };
 }
 
 describe('vercel ignore build', () => {
@@ -112,6 +183,44 @@ describe('vercel ignore build', () => {
     commit(cwd, 'init');
     writeFileSync(join(cwd, 'README.md'), 'again\n');
     commit(cwd, 'docs');
+    expect(ignoreStatus(cwd)).toBe(1);
+  });
+
+  it('skips a non-app commit when .git is missing', async () => {
+    const cwd = initRepo();
+    writeFileSync(join(cwd, 'README.md'), 'docs\n');
+    commit(cwd, 'docs');
+    dropGit(cwd);
+
+    const github = await listenGithubCommit(['README.md']);
+    try {
+      const env = nongitEnv(github.api);
+      expect(ignoreStatus(cwd, env)).toBe(0);
+      expect(ignoreStatus(join(cwd, 'packages/onsocial-app'), env)).toBe(0);
+    } finally {
+      github.close();
+    }
+  });
+
+  it('builds an app commit when .git is missing', async () => {
+    const cwd = initRepo();
+    writeFileSync(join(cwd, 'packages/onsocial-app/src.txt'), 'changed\n');
+    commit(cwd, 'app');
+    dropGit(cwd);
+
+    const github = await listenGithubCommit(['packages/onsocial-app/src.txt']);
+    try {
+      expect(ignoreStatus(cwd, nongitEnv(github.api))).toBe(1);
+    } finally {
+      github.close();
+    }
+  });
+
+  it('builds when .git is missing and the commit cannot be compared', () => {
+    const cwd = initRepo();
+    writeFileSync(join(cwd, 'README.md'), 'docs\n');
+    commit(cwd, 'docs');
+    dropGit(cwd);
     expect(ignoreStatus(cwd)).toBe(1);
   });
 });
