@@ -49873,3 +49873,56 @@ button.portfolio-page-chevron.glass-sheet-icon-action:focus-visible {
   letter-spacing: normal;
   line-height: normal;
 }
+
+.app-passkey-lock-app {
+  display: contents;
+}
+
+.app-passkey-lock-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: max(var(--os-gutter, 0.75rem), env(safe-area-inset-top))
+    max(var(--os-gutter, 0.75rem), env(safe-area-inset-right))
+    max(var(--os-gutter, 0.75rem), env(safe-area-inset-bottom))
+    max(var(--os-gutter, 0.75rem), env(safe-area-inset-left));
+  background: rgb(var(--bg-rgb, 0 0 0));
+  color: rgb(var(--fg-rgb, 255 255 255));
+}
+
+.app-passkey-lock-screen:not([hidden]),
+html[data-app-passkey-locked='1'] .app-passkey-lock-screen {
+  display: flex;
+}
+
+html[data-app-passkey-locked='1'] .app-passkey-lock-app {
+  display: none;
+}
+
+.app-passkey-lock-card {
+  display: flex;
+  width: min(100%, 22rem);
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.app-passkey-lock-title {
+  margin: 0;
+  font-size: var(--os-title-size, 1.05rem);
+  font-weight: 650;
+}
+
+.app-passkey-lock-copy,
+.app-passkey-lock-error {
+  margin: 0;
+  font-size: var(--os-stamp-size, 0.75rem);
+  line-height: 1.35;
+  color: rgb(var(--fg-rgb, 255 255 255) / 0.72);
+}
+
+.app-passkey-lock-error {
+  color: var(--protocol-red, #f07178);
+}

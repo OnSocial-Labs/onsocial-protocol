@@ -31,6 +31,7 @@ import { useAppSocialBalance } from '@/contexts/app-social-balance-context';
 import type { PlatformStorageSummary } from '@/lib/platform-storage-display';
 import { APP_ACCESS_COPY, appAccessMenuHint } from '@/lib/app-access-copy';
 import { storageManageIsHighlighted } from '@/lib/user-storage-display';
+import { useAppPasskeyLockToggle } from '@/hooks/use-app-passkey-lock';
 
 /** Activity meter under the balance — Collect lives in the hero actions. */
 export function AccountClaimMetricRow() {
@@ -177,10 +178,7 @@ export function AccountWalletZone({
     balanceYocto === 0n &&
     !balanceError;
   const partialClaimHint =
-    !rewardsLoading &&
-    !balanceError &&
-    claimableYocto > 0n &&
-    !canClaim
+    !rewardsLoading && !balanceError && claimableYocto > 0n && !canClaim
       ? remainingToClaimYocto > 0n
         ? `${formatSocialCompact(remainingToClaimYocto)} more to collect`
         : `${formatClaimRatioLabel(claimableYocto)} toward Collect`
@@ -280,7 +278,10 @@ export function AccountWalletZone({
         />
       ) : null}
 
-      <AppSocialHelpCard open={helpOpen && enabled} onClose={() => setHelpOpen(false)} />
+      <AppSocialHelpCard
+        open={helpOpen && enabled}
+        onClose={() => setHelpOpen(false)}
+      />
     </section>
   );
 }
@@ -462,6 +463,10 @@ export function AccountActionList({
 
   const showPushToggle =
     pushSupported && pushConfigured && pushPermission !== 'denied';
+  const { enabled: passkeyLockEnabled, setEnabled: setPasskeyLockEnabled } =
+    useAppPasskeyLockToggle();
+  const [passkeyLockBusy, setPasskeyLockBusy] = useState(false);
+  const [passkeyLockHint, setPasskeyLockHint] = useState<string | null>(null);
 
   const rows: AccountMenuRowProps[] = [
     {
@@ -519,61 +524,95 @@ export function AccountActionList({
         ))}
       </nav>
 
-      {showPushToggle || (onToggleSafeMode != null && safeMode != null) ? (
-        <div className="account-action-toggles">
-          {showPushToggle ? (
-            <button
-              type="button"
-              className="account-action-toggle os-disabled-ink"
-              role="switch"
-              aria-checked={pushEnabled}
-              disabled={pushBusy}
-              onClick={() => {
-                if (pushEnabled) {
-                  void disablePush();
-                } else {
-                  void enablePush();
-                }
-              }}
-            >
-              <span className="account-action-toggle-copy">
-                <span className="account-action-toggle-label">Push alerts</span>
-                <span className="account-action-toggle-hint">
-                  {pushBusy
-                    ? 'Updating…'
-                    : pushEnabled
-                      ? 'On for this device'
-                      : 'Off for this device'}
-                </span>
+      <div className="account-action-toggles">
+        {showPushToggle ? (
+          <button
+            type="button"
+            className="account-action-toggle os-disabled-ink"
+            role="switch"
+            aria-checked={pushEnabled}
+            disabled={pushBusy}
+            onClick={() => {
+              if (pushEnabled) {
+                void disablePush();
+              } else {
+                void enablePush();
+              }
+            }}
+          >
+            <span className="account-action-toggle-copy">
+              <span className="account-action-toggle-label">Push alerts</span>
+              <span className="account-action-toggle-hint">
+                {pushBusy
+                  ? 'Updating…'
+                  : pushEnabled
+                    ? 'On for this device'
+                    : 'Off for this device'}
               </span>
-              <span
-                className={`account-safe-mode-switch${pushEnabled ? ' is-on' : ''}`}
-                aria-hidden
-              />
-            </button>
-          ) : null}
-          {onToggleSafeMode != null && safeMode != null ? (
-            <button
-              type="button"
-              className="account-action-toggle os-disabled-ink"
-              role="switch"
-              aria-checked={safeMode}
-              onClick={onToggleSafeMode}
-            >
-              <span className="account-action-toggle-copy">
-                <span className="account-action-toggle-label">Safe mode</span>
-                <span className="account-action-toggle-hint">
-                  Hide sensitive posts until you reveal them
-                </span>
+            </span>
+            <span
+              className={`account-safe-mode-switch${pushEnabled ? ' is-on' : ''}`}
+              aria-hidden
+            />
+          </button>
+        ) : null}
+        {onToggleSafeMode != null && safeMode != null ? (
+          <button
+            type="button"
+            className="account-action-toggle os-disabled-ink"
+            role="switch"
+            aria-checked={safeMode}
+            onClick={onToggleSafeMode}
+          >
+            <span className="account-action-toggle-copy">
+              <span className="account-action-toggle-label">Safe mode</span>
+              <span className="account-action-toggle-hint">
+                Hide sensitive posts until you reveal them
               </span>
-              <span
-                className={`account-safe-mode-switch${safeMode ? ' is-on' : ''}`}
-                aria-hidden
-              />
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+            </span>
+            <span
+              className={`account-safe-mode-switch${safeMode ? ' is-on' : ''}`}
+              aria-hidden
+            />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="account-action-toggle os-disabled-ink"
+          role="switch"
+          aria-checked={passkeyLockEnabled}
+          disabled={passkeyLockBusy}
+          onClick={() => {
+            setPasskeyLockBusy(true);
+            setPasskeyLockHint(null);
+            void setPasskeyLockEnabled(!passkeyLockEnabled).then((result) => {
+              if (!result.ok) {
+                setPasskeyLockHint(result.message ?? null);
+              }
+              setPasskeyLockBusy(false);
+            });
+          }}
+        >
+          <span className="account-action-toggle-copy">
+            <span className="account-action-toggle-label">Passkey lock</span>
+            <span className="account-action-toggle-hint">
+              {passkeyLockBusy
+                ? 'Updating…'
+                : passkeyLockHint
+                  ? passkeyLockHint
+                  : passkeyLockEnabled
+                    ? 'On for this device'
+                    : 'Off for this device'}
+            </span>
+          </span>
+          <span
+            className={`account-safe-mode-switch${
+              passkeyLockEnabled ? ' is-on' : ''
+            }`}
+            aria-hidden
+          />
+        </button>
+      </div>
     </div>
   );
 }

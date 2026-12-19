@@ -1,0 +1,72 @@
+import { expect, test } from '@playwright/test';
+import { seedE2eWallet } from './helpers/collection-page';
+import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
+import {
+  E2E_CHROME_TIMEOUT_MS,
+  dismissNextDevOverlay,
+  expectPortfolioIdentityOrSkip,
+  gotoApp,
+  openAccountMenu,
+  openWalletFromDock,
+} from './helpers';
+
+const LOCK_KEY = 'onsocial.app.passkey-lock';
+
+test.describe('passkey lock', () => {
+  test('wallet drawer shows Passkey lock off by default', async ({ page }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+    await openWalletFromDock(page);
+    const accountMenu = await openAccountMenu(page);
+    const toggle = accountMenu.getByRole('switch', { name: /Passkey lock/i });
+    await expect(toggle).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(toggle).toContainText('Off for this device');
+    await expect(
+      accountMenu.getByRole('switch', { name: /Safe mode/i })
+    ).toBeVisible();
+  });
+
+  test('turning the lock on without a passkey backup leaves it off', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+    await openWalletFromDock(page);
+    const accountMenu = await openAccountMenu(page);
+    const toggle = accountMenu.getByRole('switch', { name: /Passkey lock/i });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(toggle).toContainText('A passkey backup is required.');
+  });
+
+  test('a closed locked app opens on the passkey lock screen', async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      ([key, accountId]) => {
+        window.localStorage.setItem(
+          key,
+          JSON.stringify({
+            enabled: true,
+            accountId,
+            credentialId: 'e2e-passkey-lock',
+          })
+        );
+        window.sessionStorage.removeItem('onsocial.app.passkey-lock.session');
+      },
+      [LOCK_KEY, COLLECTIBLES_VAULT_OWNER] as const
+    );
+    await gotoApp(page, '/home');
+    const lock = page.getByRole('dialog', { name: 'Passkey lock' });
+    await expect(lock).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      lock.getByRole('button', { name: 'Unlock passkey' })
+    ).toBeVisible();
+    await expect(page.locator('.app-passkey-lock-app')).toBeHidden();
+  });
+});

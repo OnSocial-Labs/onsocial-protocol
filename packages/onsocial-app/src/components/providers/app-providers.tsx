@@ -45,6 +45,7 @@ import { PwaProvider } from '@/components/providers/pwa-provider';
 import { markAppHydrated } from '@/lib/e2e-portfolio-ready';
 import { WebPushProvider } from '@/components/providers/web-push-provider';
 import { GlassSheetPortalProvider } from '@onsocial/ui';
+import { AppPasskeyLockGate } from '@/components/app-passkey-lock-gate';
 import { IntentPrefetchHost } from '@/components/providers/intent-prefetch-host';
 import { SingleMediaPlaybackHost } from '@/components/providers/single-media-playback-host';
 
@@ -89,72 +90,74 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       <AppHydratedMarker />
       <IntentPrefetchHost />
       <SingleMediaPlaybackHost />
-      <AppSmoothScrollProvider>
-        <AppWalletProvider>
-          <ScarceEmbedOverrideReset />
-          <AppTransactionFeedbackProvider>
-            <SeasonParticipationGate>
-              <AppSocialBalanceProvider>
-                <ViewerProfileShellProvider>
-                  <ViewerWalletMoodProvider>
-                    <PortfolioProfileSaveCommitProvider>
-                    <AppAccountSheetProvider>
-                      <AppRewardsProvider>
-                        <PortfolioCustomizeProvider>
-                          <ComposeLauncherProvider>
-                            <DockChromeProvider>
-                              <OsFaceLeaveProvider>
-                                <OsPortalHostProvider>
-                                  <OsGlassSheetPortalBridge>
-                                    <BoostSheetProvider>
-                                      <RallySheetProvider>
-                                        {/* Now-playing must wrap the post/drop
+      <AppPasskeyLockGate>
+        <AppSmoothScrollProvider>
+          <AppWalletProvider>
+            <ScarceEmbedOverrideReset />
+            <AppTransactionFeedbackProvider>
+              <SeasonParticipationGate>
+                <AppSocialBalanceProvider>
+                  <ViewerProfileShellProvider>
+                    <ViewerWalletMoodProvider>
+                      <PortfolioProfileSaveCommitProvider>
+                        <AppAccountSheetProvider>
+                          <AppRewardsProvider>
+                            <PortfolioCustomizeProvider>
+                              <ComposeLauncherProvider>
+                                <DockChromeProvider>
+                                  <OsFaceLeaveProvider>
+                                    <OsPortalHostProvider>
+                                      <OsGlassSheetPortalBridge>
+                                        <BoostSheetProvider>
+                                          <RallySheetProvider>
+                                            {/* Now-playing must wrap the post/drop
                                             layer: DropLayerSheet mounts as a
                                             sibling of `children`, so nesting
                                             the host inside left the sheet
                                             without context → local <audio>
                                             that died when the drop closed. */}
-                                        <CollectiblesNowPlayingProvider>
-                                          <PostThreadLayerProvider>
-                                            <PersonPeekHost>
-                                              <NotificationsHost>
-                                                <WebPushProvider>
-                                                  <FeedSessionHost
-                                                    page={children}
-                                                  >
-                                                    <NetworkStandingHandoffHost />
-                                                  </FeedSessionHost>
-                                                  <ViewerMuteBlockHost />
-                                                  <DropComposeHost />
-                                                  <Suspense fallback={null}>
-                                                    <WalletSheetDeepLink />
-                                                    <BoostSheetDeepLink />
-                                                    <RallySheetDeepLink />
-                                                  </Suspense>
-                                                  <AppAccountSheetHost />
-                                                </WebPushProvider>
-                                              </NotificationsHost>
-                                            </PersonPeekHost>
-                                          </PostThreadLayerProvider>
-                                        </CollectiblesNowPlayingProvider>
-                                      </RallySheetProvider>
-                                    </BoostSheetProvider>
-                                  </OsGlassSheetPortalBridge>
-                                </OsPortalHostProvider>
-                              </OsFaceLeaveProvider>
-                            </DockChromeProvider>
-                          </ComposeLauncherProvider>
-                        </PortfolioCustomizeProvider>
-                      </AppRewardsProvider>
-                    </AppAccountSheetProvider>
-                    </PortfolioProfileSaveCommitProvider>
-                  </ViewerWalletMoodProvider>
-                </ViewerProfileShellProvider>
-              </AppSocialBalanceProvider>
-            </SeasonParticipationGate>
-          </AppTransactionFeedbackProvider>
-        </AppWalletProvider>
-      </AppSmoothScrollProvider>
+                                            <CollectiblesNowPlayingProvider>
+                                              <PostThreadLayerProvider>
+                                                <PersonPeekHost>
+                                                  <NotificationsHost>
+                                                    <WebPushProvider>
+                                                      <FeedSessionHost
+                                                        page={children}
+                                                      >
+                                                        <NetworkStandingHandoffHost />
+                                                      </FeedSessionHost>
+                                                      <ViewerMuteBlockHost />
+                                                      <DropComposeHost />
+                                                      <Suspense fallback={null}>
+                                                        <WalletSheetDeepLink />
+                                                        <BoostSheetDeepLink />
+                                                        <RallySheetDeepLink />
+                                                      </Suspense>
+                                                      <AppAccountSheetHost />
+                                                    </WebPushProvider>
+                                                  </NotificationsHost>
+                                                </PersonPeekHost>
+                                              </PostThreadLayerProvider>
+                                            </CollectiblesNowPlayingProvider>
+                                          </RallySheetProvider>
+                                        </BoostSheetProvider>
+                                      </OsGlassSheetPortalBridge>
+                                    </OsPortalHostProvider>
+                                  </OsFaceLeaveProvider>
+                                </DockChromeProvider>
+                              </ComposeLauncherProvider>
+                            </PortfolioCustomizeProvider>
+                          </AppRewardsProvider>
+                        </AppAccountSheetProvider>
+                      </PortfolioProfileSaveCommitProvider>
+                    </ViewerWalletMoodProvider>
+                  </ViewerProfileShellProvider>
+                </AppSocialBalanceProvider>
+              </SeasonParticipationGate>
+            </AppTransactionFeedbackProvider>
+          </AppWalletProvider>
+        </AppSmoothScrollProvider>
+      </AppPasskeyLockGate>
     </PwaProvider>
   );
 }
