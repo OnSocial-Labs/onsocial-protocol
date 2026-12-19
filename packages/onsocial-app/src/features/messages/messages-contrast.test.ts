@@ -166,11 +166,12 @@ function frostFill(
   accent: Rgba,
   accentWeight: number,
   page: Rgba,
-  mode: Mode
+  mode: Mode,
+  outerShare = 1 - accentWeight
 ): Rgba {
   const frostBase = { ...THEME[mode].canvas, a: 0.72 };
   const tint = { ...accent, a: accentWeight };
-  const mixed = mix(frostBase, 1 - accentWeight, tint);
+  const mixed = mix(frostBase, outerShare, tint);
   return opaque(mixed, page);
 }
 
@@ -286,7 +287,13 @@ function resolveBackground(
   if (flattened.includes('rgb(var(--bg-rgb) / 0.72)')) {
     const endorse = endorsePercent(flattened);
     if (endorse !== null) {
-      return frostFill(endorseSignal(moodId, mode), endorse / 100, page, mode);
+      return frostFill(
+        endorseSignal(moodId, mode),
+        endorse / 100,
+        page,
+        mode,
+        0.78
+      );
     }
     return frostFill(moodAccent(moodId, mode), 0.14, page, mode);
   }
@@ -445,7 +452,12 @@ describe('DM message contrast', () => {
     expect(theirs['box-shadow']).toContain('inset 0 1px 0');
     expect(theirs['box-shadow']).not.toContain('--os-chrome-elev-shadow');
     expect(mine.background).toContain('rgb(var(--bg-rgb) / 0.72)');
+    expect(mine.background).toContain('78%');
     expect(mine.background).toContain('16%');
+    expect(mine.background).toContain(
+      'var(--signal-endorse, var(--mood-accent-chrome, var(--mood-accent)))'
+    );
+    expect(mine.background).not.toContain('84%');
     expect(mine.background).not.toContain('var(--glass-surface-solid');
     expect(css).not.toContain(":root[data-theme='light'] .messages-bubble");
     const light = bubbleDecls('light', 'mine').background ?? '';

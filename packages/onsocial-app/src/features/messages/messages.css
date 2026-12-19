@@ -117,7 +117,7 @@
   margin-left: auto;
   background: color-mix(
     in srgb,
-    rgb(var(--bg-rgb) / 0.72) 84%,
+    rgb(var(--bg-rgb) / 0.72) 78%,
     color-mix(
       in srgb,
       var(--signal-endorse, var(--mood-accent-chrome, var(--mood-accent))) 16%,
