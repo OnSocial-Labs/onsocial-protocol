@@ -636,6 +636,13 @@ test.describe('DM v1 messages and devices', () => {
     await gotoApp(page, '/messages');
     await dismissNextDevOverlay(page);
     await expect(page.getByText('Set up this device')).toBeVisible();
+    await expect(
+      page.getByText(
+        /The wallet asks you to sign to set up Messages on this device/
+      )
+    ).toBeVisible();
+    await expect(page.getByText(/NEP-413/)).toHaveCount(0);
+    await expect(page.getByText(/storage allowance/i)).toHaveCount(0);
     await page.getByRole('button', { name: /^You, @/ }).click();
     await page
       .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
@@ -653,6 +660,65 @@ test.describe('DM v1 messages and devices', () => {
     expect(payload).toContain('dm_device/');
     expect(payload).toContain('"mldsa":null');
     expect(payload).not.toMatch(/"dm_device\/[0-9a-f]{64}":null/);
+  });
+
+  test('registers this device with a sponsored wallet delegate when storage is covered', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
+    await installRpc(page, { [ALICE]: [] });
+    await page.route(
+      '**/api/onapi/data/platform-allowance**',
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            current_allowance: 6000,
+            first_write_ns: null,
+            config: { onboarding_bytes: 6000 },
+          }),
+        });
+      }
+    );
+    await page.route('**/api/onapi/relay/delegate**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ txHash: 'e2e-sponsored-delegate' }),
+      });
+    });
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: [], nextCursor: null }),
+      });
+    });
+    await gotoApp(page, '/messages');
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('Set up this device')).toBeVisible();
+    await page.getByRole('button', { name: /^You, @/ }).click();
+    await page
+      .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
+      .click();
+    await page.getByRole('button', { name: /^Devices/ }).click();
+    const devices = page.getByRole('dialog', { name: 'Devices' });
+    await devices.getByRole('button', { name: 'Register this device' }).click();
+    await expect(
+      devices.getByText('This browser · This device', { exact: true })
+    ).toBeVisible({
+      timeout: 30_000,
+    });
+    const calls = await readE2eSignerCalls(page);
+    const payload = JSON.stringify(calls);
+    expect(payload).toContain('dm_device/');
+    expect(payload).toContain('"mldsa":null');
+    expect(calls.every((call) => call.methodName === 'execute')).toBe(true);
+    expect(payload).not.toContain('execute_session');
   });
 
   test('unregistered ?thread= shows device setup, not an empty thread', async ({

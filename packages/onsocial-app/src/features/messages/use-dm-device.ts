@@ -7,7 +7,11 @@ import {
   readDmDevice,
   writeDmDevice,
 } from '@/features/messages/dm-device-store';
-import { dmAcctSigner, dmWalletSigner } from '@/features/messages/dm-wallet';
+import {
+  dmAcctSigner,
+  dmWalletDelegateSigner,
+  dmWalletSigner,
+} from '@/features/messages/dm-wallet';
 
 /** Register or revoke a DM device. Wallet fallback is always attached. */
 export function useDmDevice() {
@@ -25,6 +29,7 @@ export function useDmDevice() {
       device,
       signAcct: dmAcctSigner(wallet, accountId),
       walletSigner: dmWalletSigner(wallet, accountId),
+      walletDelegateSigner: dmWalletDelegateSigner(wallet, accountId),
     });
     await writeDmDevice(accountId, device);
     return { accountId, device, record: result.record };

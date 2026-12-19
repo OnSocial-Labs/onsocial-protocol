@@ -161,6 +161,24 @@ export type WalletBroadcastSigner = (req: {
 }>;
 
 /**
+ * Signs a NEP-366 delegate with the wallet's FullAccess key and returns the
+ * base64 `SignedDelegateAction`. The SDK submits that blob to the relayer.
+ * Leave unset when the wallet cannot sign a delegate.
+ */
+export type WalletDelegateSigner = (req: {
+  receiverId: string;
+  actions: Array<{
+    type: 'FunctionCall';
+    methodName: string;
+    args: Record<string, unknown>;
+    gas: string;
+    deposit: string;
+  }>;
+}) => Promise<{
+  signedDelegate: string;
+}>;
+
+/**
  * Advanced broadcast target for a write.
  *
  * Normal OnSocial apps should leave this unset. The SDK then uses `'gateway'`:

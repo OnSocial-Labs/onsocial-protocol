@@ -140,6 +140,28 @@ export function createE2eMockWallet(accountId: string): NearWalletBase {
       }
       return finishMockSend();
     },
+    async signDelegateActions(params: {
+      delegateActions?: ReadonlyArray<{
+        receiverId?: string;
+        actions?: ReadonlyArray<{
+          type?: string;
+          params?: { methodName?: string; args?: unknown };
+          methodName?: string;
+          args?: unknown;
+        }>;
+      }>;
+    }) {
+      for (const delegate of params.delegateActions ?? []) {
+        const receiverId = String(delegate.receiverId ?? '');
+        for (const call of actionCalls(delegate.actions ?? [])) {
+          recordCall({ ...call, receiverId });
+        }
+      }
+      if (!mockSignerShouldSucceed()) {
+        throw new Error(E2E_MOCK_SIGNER_ERROR);
+      }
+      return { signedDelegateActions: ['ZTJlLW1vY2stZGVsZWdhdGU='] };
+    },
     async signMessage(params: {
       message: string;
       recipient: string;

@@ -203,6 +203,13 @@ describe('MessagesPanel deep links', () => {
   it('shows device setup instead of an empty thread when this device is unregistered', async () => {
     render(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
     expect(await screen.findByText('Set up this device')).toBeTruthy();
+    expect(
+      screen.getByText(
+        /The wallet asks you to sign to set up Messages on this device/
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/NEP-413/)).toBeNull();
+    expect(screen.queryByText(/storage allowance/i)).toBeNull();
     expect(screen.queryByText('No messages yet.')).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
   });

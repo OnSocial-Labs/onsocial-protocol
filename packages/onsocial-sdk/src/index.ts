@@ -893,6 +893,7 @@ export type {
   AuthInfo,
   BroadcastTarget,
   WalletBroadcastSigner,
+  WalletDelegateSigner,
   RelayResponse,
   PrepareResponse,
   UploadResult,

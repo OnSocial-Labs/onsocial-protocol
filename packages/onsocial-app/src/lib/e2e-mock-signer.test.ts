@@ -81,6 +81,36 @@ describe('createE2eMockWallet', () => {
     expect(E2E_MOCK_SIGNER_KEY).toBe('onsocial.e2e.mockSigner');
   });
 
+  it('records a signed delegate then refuses to broadcast', async () => {
+    vi.stubGlobal('window', { __onsocialE2eSignerCalls: [] });
+    const wallet = createE2eMockWallet('visitor.testnet');
+    await expect(
+      wallet.signDelegateActions({
+        delegateActions: [
+          {
+            receiverId: 'core.testnet',
+            actions: [
+              {
+                type: 'FunctionCall',
+                params: {
+                  methodName: 'execute',
+                  args: { e2eVerb: 'set' },
+                },
+              },
+            ],
+          },
+        ],
+      } as never)
+    ).rejects.toThrow(E2E_MOCK_SIGNER_ERROR);
+    expect(window.__onsocialE2eSignerCalls).toEqual([
+      {
+        receiverId: 'core.testnet',
+        methodName: 'execute',
+        args: { e2eVerb: 'set' },
+      },
+    ]);
+  });
+
   it('resolves a fake hash when the success flag is set', async () => {
     vi.stubGlobal('window', {
       __onsocialE2eSignerCalls: [],

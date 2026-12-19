@@ -220,3 +220,5 @@ export {
   type RevokeDmDeviceInput,
   type RevokeDmDeviceResult,
 } from './module.js';
+
+export type { WalletDelegateSigner } from '../../types.js';
