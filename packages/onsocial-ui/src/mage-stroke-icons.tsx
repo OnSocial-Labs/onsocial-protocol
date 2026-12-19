@@ -243,6 +243,55 @@ export function ArrowUpRightIcon(props: MageStrokeIconProps) {
   );
 }
 
+/**
+ * `l-arrow-up-right` — bent reply arrow.
+ * Distinct from {@link ArrowUpRightIcon} (corner ↗ leave / open elsewhere).
+ */
+export function LArrowUpRightIcon(props: MageStrokeIconProps) {
+  return (
+    <MageStrokeSvg {...props}>
+      <path
+        d="m14.68 3.5l5.21 5.21a1.21 1.21 0 0 1 0 1.724l-5.21 5.209"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3.751 20.5v-7.286a3.643 3.643 0 0 1 3.643-3.643h12.847"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </MageStrokeSvg>
+  );
+}
+
+/**
+ * `l-arrow-up-left` — mirror of {@link LArrowUpRightIcon}.
+ */
+export function LArrowUpLeftIcon(props: MageStrokeIconProps) {
+  return (
+    <MageStrokeSvg {...props}>
+      <path
+        d="M9.32 3.5L4.11 8.71a1.214 1.214 0 0 0 0 1.724l5.21 5.209"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M20.249 20.5v-7.286a3.643 3.643 0 0 0-3.643-3.643H3.759"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </MageStrokeSvg>
+  );
+}
+
 export function ArrowLeftIcon(props: MageStrokeIconProps) {
   return (
     <MageStrokeSvg {...props}>

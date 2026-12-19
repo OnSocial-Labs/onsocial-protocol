@@ -138,6 +138,8 @@ export {
 export {
   ArrowLeftIcon,
   ArrowUpRightIcon,
+  LArrowUpLeftIcon,
+  LArrowUpRightIcon,
   DirectionUpRightIcon,
   AlignCenterIcon,
   AlignJustifyIcon,

@@ -5,6 +5,8 @@ import {
   ArrowLeftIcon,
   mageStrokeIconClassName,
   ArrowUpRightIcon,
+  LArrowUpLeftIcon,
+  LArrowUpRightIcon,
   DirectionUpRightIcon,
   AlignCenterIcon,
   AlignJustifyIcon,
@@ -124,7 +126,12 @@ describe('stroke icons', () => {
   it('exports icon components', () => {
     expect(typeof ArrowLeftIcon).toBe('function');
     expect(typeof ArrowUpRightIcon).toBe('function');
+    expect(typeof LArrowUpLeftIcon).toBe('function');
+    expect(typeof LArrowUpRightIcon).toBe('function');
     expect(typeof DirectionUpRightIcon).toBe('function');
+    const reply = renderToStaticMarkup(createElement(LArrowUpRightIcon));
+    expect(reply).toContain('m14.68 3.5');
+    expect(reply).not.toContain('M17.6568 6.34315');
     expect(typeof AlignCenterIcon).toBe('function');
     expect(typeof AlignJustifyIcon).toBe('function');
     expect(typeof AlignLeftIcon).toBe('function');

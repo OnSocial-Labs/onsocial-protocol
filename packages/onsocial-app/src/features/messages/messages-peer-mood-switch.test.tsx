@@ -140,6 +140,7 @@ vi.mock('@/features/messages/dm-gateway-auth', () => ({
           id === ALICE
             ? [liveRecord(DEVICE_ID)]
             : [liveRecord('cd'.repeat(32))],
+        getDevice: async () => null,
         list: async () => ({
           messages: [mailbox(CAROL), mailbox(BOB)],
           nextCursor: null,

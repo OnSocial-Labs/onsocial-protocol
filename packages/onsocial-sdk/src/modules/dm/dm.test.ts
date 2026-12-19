@@ -1012,6 +1012,149 @@ describe('DM v1 device registration', () => {
     expect(lookups).toBe(0);
   });
 
+  it('reads a sender device once for the session', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const record = await signedRecord(accountId, device, wallet);
+    let reads = 0;
+    const { HttpClient } = await import('../../internal/http.js');
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        fullAccessVerifier: async () => 'FullAccess',
+        rpcFetch: (async (url, init) => {
+          reads += 1;
+          return rpcRecordFetch(record)(url, init);
+        }) as typeof fetch,
+      }
+    );
+    await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    const first = reads;
+    expect(first).toBeGreaterThan(0);
+    await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    expect(reads).toBe(first);
+  });
+
+  it('reads a missing device again after it is registered', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const record = await signedRecord(accountId, device, wallet);
+    let registered = false;
+    let reads = 0;
+    const { HttpClient } = await import('../../internal/http.js');
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        fullAccessVerifier: async () => 'FullAccess',
+        rpcFetch: (async (url, init) => {
+          reads += 1;
+          return (registered ? rpcRecordFetch(record) : ABSENT_DEVICE.rpcFetch)(
+            url,
+            init
+          );
+        }) as typeof fetch,
+      }
+    );
+    await expect(mod.getDevice(accountId, device.id)).resolves.toBeNull();
+    const missingReads = reads;
+    expect(missingReads).toBeGreaterThan(0);
+    registered = true;
+    await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    expect(reads).toBeGreaterThan(missingReads);
+  });
+
+  it('reads a device from the chain again after this client registers or revokes it', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const record = await signedRecord(accountId, device, wallet);
+    let reads = 0;
+    const fetch = vi.fn(async (url: string) => {
+      const target = String(url);
+      if (target.includes('/relay/latest-block')) {
+        return jsonResponse({ block_height: 50 });
+      }
+      if (target.includes('/data/platform-allowance')) {
+        return jsonResponse({
+          current_allowance: 0,
+          first_write_ns: null,
+          is_platform_sponsored: false,
+          config: {
+            onboarding_bytes: 6000,
+            daily_refill_bytes: 1000,
+            max_allowance_bytes: 6000,
+          },
+        });
+      }
+      if (target.includes('/relay/delegate')) {
+        return jsonResponse({ txHash: 'device-write' });
+      }
+      return jsonResponse({ error: `unexpected ${target}` }, 500);
+    });
+    const { HttpClient } = await import('../../internal/http.js');
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: fetch as unknown as typeof fetch,
+      }),
+      () => fullAccessSession(accountId),
+      () => undefined,
+      () => undefined,
+      {
+        fullAccessVerifier: async () => 'FullAccess',
+        rpcFetch: (async (url, init) => {
+          reads += 1;
+          return rpcRecordFetch(record)(url, init);
+        }) as typeof fetch,
+      }
+    );
+    await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    const cachedReads = reads;
+    await mod.registerDevice({
+      accountId,
+      device,
+      signAcct: wallet.signAcct,
+    });
+    await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    expect(reads).toBeGreaterThan(cachedReads);
+    const afterRegister = reads;
+    await mod.revokeDevice({
+      accountId,
+      deviceId: device.id,
+    });
+    await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    expect(reads).toBeGreaterThan(afterRegister);
+  });
+
   it('opens a message only with the registered sender key', async () => {
     const alice = generateDmDevice();
     const bob = generateDmDevice();
