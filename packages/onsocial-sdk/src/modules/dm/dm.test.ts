@@ -1012,7 +1012,7 @@ describe('DM v1 device registration', () => {
     expect(lookups).toBe(0);
   });
 
-  it('reads a sender device once for the session', async () => {
+  it('reads a sender device again after the lookup settles', async () => {
     const accountId = 'alice.testnet';
     const device = generateDmDevice();
     const wallet = walletSigner();
@@ -1036,15 +1036,53 @@ describe('DM v1 device registration', () => {
         }) as typeof fetch,
       }
     );
+    const first = mod.getDevice(accountId, device.id);
+    const overlapping = mod.getDevice(accountId, device.id);
+    await expect(first).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    await expect(overlapping).resolves.toMatchObject({
+      device_id: device.id,
+    });
+    const inFlightReads = reads;
+    expect(inFlightReads).toBeGreaterThan(0);
     await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
       device_id: device.id,
     });
-    const first = reads;
-    expect(first).toBeGreaterThan(0);
+    expect(reads).toBe(inFlightReads * 2);
+  });
+
+  it('sees a device revoked outside this client on the next read', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const record = await signedRecord(accountId, device, wallet);
+    let revoked = false;
+    const { HttpClient } = await import('../../internal/http.js');
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => null,
+      () => undefined,
+      () => undefined,
+      {
+        fullAccessVerifier: async () => 'FullAccess',
+        rpcFetch: (async (url, init) => {
+          return (revoked ? ABSENT_DEVICE.rpcFetch : rpcRecordFetch(record))(
+            url,
+            init
+          );
+        }) as typeof fetch,
+      }
+    );
     await expect(mod.getDevice(accountId, device.id)).resolves.toMatchObject({
       device_id: device.id,
     });
-    expect(reads).toBe(first);
+    revoked = true;
+    await expect(mod.getDevice(accountId, device.id)).resolves.toBeNull();
   });
 
   it('reads a missing device again after it is registered', async () => {
