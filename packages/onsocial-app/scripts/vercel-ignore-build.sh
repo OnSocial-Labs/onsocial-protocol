@@ -1,8 +1,15 @@
 #!/bin/sh
 # Vercel ignoreCommand for @onsocial/app.
 # Exit 0 skips the build. Exit 1 builds.
+# A set VERCEL_ENV other than production skips before any file comparison.
+# An unset VERCEL_ENV keeps the production comparison so a missing value
+# cannot skip a production build.
 # A missing parent commit or a comparison failure builds.
 # When .git is absent, compare the Vercel commit through the GitHub API.
+
+if [ -n "${VERCEL_ENV:-}" ] && [ "$VERCEL_ENV" != production ]; then
+  exit 0
+fi
 
 watched_paths='
 packages/onsocial-app

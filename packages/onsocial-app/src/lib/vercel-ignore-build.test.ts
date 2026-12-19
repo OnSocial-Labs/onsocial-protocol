@@ -32,12 +32,16 @@ function commit(cwd: string, message: string) {
 }
 
 function ignoreStatus(cwd: string, env?: NodeJS.Dict<string>): number {
+  const merged: NodeJS.ProcessEnv = { ...process.env, ...env };
+  if (!env || !Object.prototype.hasOwnProperty.call(env, 'VERCEL_ENV')) {
+    delete merged.VERCEL_ENV;
+  }
   try {
     execFileSync('sh', [script], {
       cwd,
       stdio: 'pipe',
       timeout: 20_000,
-      env: env ? { ...process.env, ...env } : process.env,
+      env: merged,
     });
     return 0;
   } catch (error) {
@@ -222,5 +226,60 @@ describe('vercel ignore build', () => {
     commit(cwd, 'docs');
     dropGit(cwd);
     expect(ignoreStatus(cwd)).toBe(1);
+  });
+
+  it('skips a preview even when app files changed', async () => {
+    const cwd = initRepo();
+    writeFileSync(join(cwd, 'packages/onsocial-app/src.txt'), 'changed\n');
+    commit(cwd, 'app');
+    expect(ignoreStatus(cwd, { VERCEL_ENV: 'preview' })).toBe(0);
+
+    dropGit(cwd);
+    const github = await listenGithubCommit(['packages/onsocial-app/src.txt']);
+    try {
+      expect(
+        ignoreStatus(cwd, { ...nongitEnv(github.api), VERCEL_ENV: 'preview' })
+      ).toBe(0);
+    } finally {
+      github.close();
+    }
+  });
+
+  it('keeps the production result from the file comparison', async () => {
+    const cwd = initRepo();
+    writeFileSync(join(cwd, 'packages/onsocial-app/src.txt'), 'changed\n');
+    commit(cwd, 'app');
+    expect(ignoreStatus(cwd, { VERCEL_ENV: 'production' })).toBe(1);
+
+    writeFileSync(join(cwd, 'README.md'), 'docs\n');
+    commit(cwd, 'docs');
+    expect(ignoreStatus(cwd, { VERCEL_ENV: 'production' })).toBe(0);
+
+    dropGit(cwd);
+    const github = await listenGithubCommit(['README.md']);
+    try {
+      expect(
+        ignoreStatus(cwd, {
+          ...nongitEnv(github.api),
+          VERCEL_ENV: 'production',
+        })
+      ).toBe(0);
+    } finally {
+      github.close();
+    }
+
+    const appGithub = await listenGithubCommit([
+      'packages/onsocial-app/src.txt',
+    ]);
+    try {
+      expect(
+        ignoreStatus(cwd, {
+          ...nongitEnv(appGithub.api),
+          VERCEL_ENV: 'production',
+        })
+      ).toBe(1);
+    } finally {
+      appGithub.close();
+    }
   });
 });
