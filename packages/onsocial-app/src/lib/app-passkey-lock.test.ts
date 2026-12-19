@@ -19,13 +19,77 @@ import {
 import { getAppSocialSessionStore } from '@/lib/app-social-session';
 import { resetBrowserStorageMemory } from '@/lib/browser-storage';
 import {
+  DM_DEVICE_DB,
+  DM_DEVICE_STORE,
   readDmDevice,
   rewriteDmDevicesForPasskeyLock,
   writeDmDevice,
 } from '@/features/messages/dm-device-store';
-import { generateDmDevice } from '@onsocial/sdk';
+import { bytesToBase64, generateDmDevice } from '@onsocial/sdk';
 
 const accountId = 'alice.testnet';
+
+function readIndexedDbFactory(): IDBFactory | null {
+  try {
+    return window.indexedDB ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function readIndexedDmDeviceRecord(
+  id: string
+): Promise<Record<string, unknown> | null> {
+  const indexedDB = readIndexedDbFactory();
+  if (!indexedDB) return null;
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(DM_DEVICE_DB, 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () =>
+      reject(request.error ?? new Error('Device store failed'));
+  });
+  try {
+    if (!db.objectStoreNames.contains(DM_DEVICE_STORE)) return null;
+    return await new Promise<Record<string, unknown> | null>(
+      (resolve, reject) => {
+        const tx = db.transaction(DM_DEVICE_STORE, 'readonly');
+        const request = tx
+          .objectStore(DM_DEVICE_STORE)
+          .get(id.trim().toLowerCase());
+        request.onsuccess = () =>
+          resolve((request.result as Record<string, unknown>) ?? null);
+        request.onerror = () =>
+          reject(request.error ?? new Error('Device store failed'));
+      }
+    );
+  } finally {
+    db.close();
+  }
+}
+
+async function readStoredDmDeviceRecord(
+  id: string
+): Promise<Record<string, unknown>> {
+  const indexed = await readIndexedDmDeviceRecord(id);
+  if (indexed) return indexed;
+  const raw = window.localStorage.getItem(
+    `onsocial.dm.device.${id.trim().toLowerCase()}`
+  );
+  expect(raw).toBeTruthy();
+  return JSON.parse(raw ?? '{}') as Record<string, unknown>;
+}
+
+async function clearIndexedDmDevices(): Promise<void> {
+  const indexedDB = readIndexedDbFactory();
+  if (!indexedDB) return;
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(DM_DEVICE_DB);
+    request.onsuccess = () => resolve();
+    request.onerror = () =>
+      reject(request.error ?? new Error('Device store failed'));
+    request.onblocked = () => resolve();
+  });
+}
 
 async function storeSession(): Promise<StoredSession> {
   const key = await generateEd25519Key();
@@ -49,11 +113,12 @@ async function storeSession(): Promise<StoredSession> {
 }
 
 describe('app passkey lock', () => {
-  afterEach(() => {
+  afterEach(async () => {
     resetAppPasskeyLockMemory();
     resetBrowserStorageMemory();
     window.localStorage.clear();
     window.sessionStorage.clear();
+    await clearIndexedDmDevices();
   });
 
   it('stays off until a passkey backup enables it', () => {
@@ -81,14 +146,12 @@ describe('app passkey lock', () => {
     expect(sessionRaw).not.toContain(stored.secretSeedB64u);
     expect(JSON.parse(sessionRaw ?? '{}').osLock).toBe(1);
 
-    const deviceRaw = window.localStorage.getItem(
-      `onsocial.dm.device.${accountId}`
+    const deviceRecord = await readStoredDmDeviceRecord(accountId);
+    expect(deviceRecord).toBeTruthy();
+    expect(JSON.stringify(deviceRecord)).not.toContain(
+      bytesToBase64(device.ed25519SecretKey)
     );
-    if (deviceRaw) {
-      expect(deviceRaw).not.toContain(
-        Buffer.from(device.ed25519SecretKey).toString('base64')
-      );
-    }
+    expect(deviceRecord.osLock).toBe(1);
 
     const opened = await getAppSocialSessionStore().get(
       sessionId(accountId, 'core', `${accountId}/`)
