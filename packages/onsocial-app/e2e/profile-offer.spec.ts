@@ -86,6 +86,7 @@ test('one offer sits on the meta line and opens Message', async ({ page }) => {
 
 test('several offers open a list, then the offer', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await setE2eGraphProfile(page, 'links');
   await stubOffers(page, [ONE_OFFER, SECOND_OFFER]);
 
   await gotoApp(page, `/@${ACCOUNT}`);
