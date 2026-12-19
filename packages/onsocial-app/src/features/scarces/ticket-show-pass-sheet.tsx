@@ -422,11 +422,17 @@ export function TicketShowPassSheet({
             ? await restoreViewerSocialSession(viewer)
             : null;
           const resignKey = resignSession?.key?.publicKey ?? '';
-          const canResignFresh =
-            Boolean(resignSession?.key?.sign) &&
-            Boolean(resignKey) &&
-            !ticketPassLiveMatchesSessionKey(saved.payload, resignKey);
-          if (!canResignFresh) {
+          const sessionCanSign =
+            Boolean(resignSession?.key?.sign) && Boolean(resignKey);
+          const sameKeySignedPass =
+            sessionCanSign &&
+            ticketPassLiveMatchesSessionKey(saved.payload, resignKey);
+          const canResignFresh = sessionCanSign && !sameKeySignedPass;
+          // Same-key presentation miss: keep going so the saved proof can
+          // re-register, then sign a new door code if that register fails.
+          const canReregisterSameKey =
+            door.reason === 'presentation' && sameKeySignedPass;
+          if (!canResignFresh && !canReregisterSameKey) {
             if (!cancelled) {
               const recoveryKind = ticketPassRecoveryKindFromDoorFailure(
                 door.reason
