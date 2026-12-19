@@ -63,6 +63,7 @@ import {
   DmEmptyCopy,
   DmInbox,
   DmRegisterCard,
+  DmThreadClearance,
   DmThreadTimeline,
   type DmInboxRow,
   type DmThreadRow,
@@ -123,6 +124,9 @@ function peerThreadMoodProps(mood: ResolvedMood | null): {
     moodStyle: {
       ...pageContentDrawerPanelStyle(mood.cssVars),
       ...moodSignals,
+      ...(mood.cssVars['--mood-surface']
+        ? ({ '--mood-surface': mood.cssVars['--mood-surface'] } as CSSProperties)
+        : {}),
     },
   };
 }
@@ -1007,6 +1011,7 @@ export function MessagesPanel({
         actions={<MessagesPrivateInfoTrigger />}
       >
         <OsAppChromePage className="messages-panel">
+          <DmThreadClearance />
           <DmThreadComposer
             peerAccountId={peerId}
             disabled={peerReach !== 'ready'}

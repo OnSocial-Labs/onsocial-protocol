@@ -355,8 +355,7 @@ export function DmQrPanel({
   }, [exp]);
   const expired = exp != null && exp <= now;
   return (
-    <div className="messages-backup dm-compose-form">
-      <p className="messages-backup-title">{title}</p>
+    <div className="messages-backup dm-compose-form" aria-label={title}>
       {exp ? (
         <p className="messages-register-note" role="status">
           {expired

@@ -218,22 +218,10 @@ function ruleDecls(selector: string): Record<string, string> {
   return match ? declarations(match.body) : {};
 }
 
-function bubbleDecls(mode: Mode, kind: BubbleKind): Record<string, string> {
+function bubbleDecls(_mode: Mode, kind: BubbleKind): Record<string, string> {
   const merged = { ...ruleDecls('.messages-bubble') };
   if (kind === 'mine') {
     Object.assign(merged, ruleDecls('.messages-bubble.is-mine'));
-  }
-  if (mode === 'light') {
-    Object.assign(
-      merged,
-      ruleDecls(":root[data-theme='light'] .messages-bubble")
-    );
-    if (kind === 'mine') {
-      Object.assign(
-        merged,
-        ruleDecls(":root[data-theme='light'] .messages-bubble.is-mine")
-      );
-    }
   }
   return merged;
 }
@@ -248,10 +236,14 @@ function rawProtocolRed(value: string | undefined): boolean {
 
 function endorsePercent(value: string | undefined): number | null {
   if (!value) return null;
-  const match = value.match(
-    /var\(--signal-endorse\s*,\s*var\(--protocol-gold\)\)\s*([\d.]+)\s*%/
-  );
+  const match = value.match(/--signal-endorse[\s\S]*?([\d.]+)\s*%/);
   return match ? Number(match[1]) : null;
+}
+
+function moodSurface(moodId: PageMoodId): Rgba {
+  const preset = presets.find((item) => item.id === moodId);
+  if (!preset) throw new Error(`missing mood ${moodId}`);
+  return parseColor(preset.theme.surface);
 }
 
 function fgMixPercent(value: string | undefined): number | null {
@@ -271,16 +263,16 @@ function resolveBackground(
   const flattened = value.replace(/\s+/g, ' ');
   const endorse = endorsePercent(flattened);
   if (endorse !== null) {
-    const mixed = mix(
-      endorseSignal(moodId, mode),
-      endorse / 100,
-      theme.surface
-    );
+    const mixed = mix(endorseSignal(moodId, mode), endorse / 100, page);
+    return opaque(mixed, page);
+  }
+  if (flattened.includes('var(--mood-surface')) {
+    const mixed = mix(moodSurface(moodId), 0.72, page);
     return opaque(mixed, page);
   }
   const fgMix = fgMixPercent(flattened);
   if (fgMix !== null) {
-    const mixed = mix(theme.fg, fgMix / 100, theme.surface);
+    const mixed = mix(theme.fg, fgMix / 100, page);
     return opaque(mixed, page);
   }
   if (
@@ -289,7 +281,7 @@ function resolveBackground(
   ) {
     return opaque(theme.surface, page);
   }
-  return opaque(theme.surface, page);
+  return page;
 }
 
 function textInk(
@@ -321,16 +313,6 @@ function bubbleTextContrast(
   const ink = textInk(paint.color, mode, background);
   if (!ink) return 1;
   return contrast(ink, background);
-}
-
-function bubbleFillContrast(
-  moodId: PageMoodId,
-  mode: Mode,
-  kind: BubbleKind
-): number {
-  const paint = bubbleDecls(mode, kind);
-  const background = resolveBackground(paint.background, mode, moodId);
-  return contrast(background, moodBackground(moodId, mode));
 }
 
 function focusRingColor(mode: Mode, adjacent: Rgba): Rgba {
@@ -394,7 +376,7 @@ describe('DM message contrast', () => {
     expect(download['min-height']).toBe('24px');
   });
 
-  it('gives light bubbles a visible fill and 4.5:1 text on every mood', () => {
+  it('keeps light bubble text at 4.5:1 on every mood', () => {
     for (const preset of presets) {
       for (const kind of ['theirs', 'mine'] as const) {
         expect(
@@ -402,8 +384,6 @@ describe('DM message contrast', () => {
           `${preset.id} light ${kind} text`
         ).toBeGreaterThanOrEqual(4.5);
       }
-      const fill = bubbleFillContrast(preset.id, 'light', 'theirs');
-      expect(fill, `${preset.id} light theirs fill`).toBeGreaterThan(1.04);
     }
   });
 
@@ -418,17 +398,23 @@ describe('DM message contrast', () => {
     }
   });
 
-  it('caps mine bubbles at an 8% light and 16% dark endorse tint', () => {
+  it('paints November bubbles with a mood wash and no glass border', () => {
+    const theirs = ruleDecls('.messages-bubble');
+    const mine = ruleDecls('.messages-bubble.is-mine');
+    expect(theirs.border === '0' || theirs.border === undefined).toBe(true);
+    expect(theirs['border-radius']).toBe('1.05rem');
+    expect(theirs.padding).toBe('0.48rem 0.7rem');
+    expect(theirs['max-width']).toBe('78%');
+    expect(theirs.background).toContain('var(--mood-surface');
+    expect(theirs.background).toContain('var(--mood-bg');
+    expect(mine.background).toContain('16%');
+    expect(mine.background).toContain('var(--mood-bg');
+    expect(mine.background).not.toContain('var(--glass-surface-solid');
+    expect(css).not.toContain(":root[data-theme='light'] .messages-bubble");
     const light = bubbleDecls('light', 'mine').background ?? '';
     const dark = bubbleDecls('dark', 'mine').background ?? '';
-    const lightPercent = endorsePercent(light);
-    const darkPercent = endorsePercent(dark);
-    expect(lightPercent).not.toBeNull();
-    expect(darkPercent).not.toBeNull();
-    expect(lightPercent ?? 0).toBeGreaterThan(0);
-    expect(lightPercent ?? 0).toBeLessThanOrEqual(8);
-    expect(darkPercent ?? 0).toBeGreaterThan(0);
-    expect(darkPercent ?? 0).toBeLessThanOrEqual(16);
+    expect(endorsePercent(light)).toBe(16);
+    expect(endorsePercent(dark)).toBe(16);
   });
 
   it('clears 4.5:1 on journal, gold, terminal, and autumn bubbles', () => {
@@ -514,15 +500,17 @@ describe('DM message contrast', () => {
       )
     );
     expect(bubbleFocus?.body ?? '').toMatch(/scroll-margin-bottom\s*:/);
-    expect(bubbleFocus?.body ?? '').toContain('var(--portfolio-dock-clearance');
+    expect((bubbleFocus?.body ?? '').replace(/\s+/g, ' ')).toContain(
+      '--messages-composer-height'
+    );
   });
 
   it('keeps reply rows from stretching edge to edge', () => {
-    expect(ruleDecls('.messages-bubble-row')['max-width']).toBe(
-      'min(85%, 28rem)'
-    );
-    const threadPad = ruleDecls('.messages-thread')['padding-bottom'] ?? '';
-    expect(threadPad).toContain('var(--portfolio-dock-clearance');
+    expect(ruleDecls('.messages-bubble-row')['max-width']).toBe('78%');
+    const threadPad = (
+      ruleDecls('.messages-thread')['padding-bottom'] ?? ''
+    ).replace(/\s+/g, ' ');
+    expect(threadPad).toContain('--messages-composer-height');
   });
 
   it('gives the thread subject a 24px target', () => {

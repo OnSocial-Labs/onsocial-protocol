@@ -659,9 +659,6 @@ function MethodChoice({
   const locked = backupConfigured && !replaceArmed;
   return (
     <div className="messages-backup">
-      <p className="messages-backup-title">
-        {backupConfigured ? 'Change backup method' : 'Set up backup'}
-      </p>
       <p className="messages-register-note">{DM_BACKUP_COVERS_COPY}</p>
       <p className="messages-register-note">{DM_BACKUP_WALLET_COPY}</p>
       {backupConfigured ? (

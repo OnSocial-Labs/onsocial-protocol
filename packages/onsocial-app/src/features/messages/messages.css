@@ -11,7 +11,10 @@
   gap: var(--os-gutter);
   margin: 0;
   padding: 0;
-  padding-bottom: var(--portfolio-dock-clearance, 5.25rem);
+  padding-bottom: var(
+    --messages-composer-height,
+    var(--portfolio-dock-clearance, 5.25rem)
+  );
   list-style: none;
 }
 
@@ -29,7 +32,7 @@
 .messages-bubble-row {
   position: relative;
   display: flex;
-  max-width: min(85%, 28rem);
+  max-width: 78%;
   min-width: 0;
   touch-action: pan-y;
 }
@@ -56,54 +59,41 @@
 }
 
 .messages-bubble {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--os-gutter);
   box-sizing: border-box;
-  max-width: min(85%, 28rem);
-  padding: var(--os-gutter);
-  border: 1px solid rgb(var(--fg-rgb) / 0.16);
-  border-radius: var(--os-write-dock-radius, 1.625rem);
-  background: var(--glass-surface-solid, var(--surface-solid));
+  max-width: 78%;
+  padding: 0.48rem 0.7rem;
+  border: 0;
+  border-radius: 1.05rem;
+  background: color-mix(
+    in srgb,
+    var(--mood-surface, rgb(var(--fg-rgb) / 0.04)) 72%,
+    var(--mood-bg, var(--bg))
+  );
   color: rgb(var(--fg-rgb) / 0.96);
+  font-size: var(--os-identity-name-size, 0.9375rem);
+  line-height: 1.4;
 }
 
 .messages-bubble.is-mine {
   margin-left: auto;
-  border-color: color-mix(
-    in srgb,
-    var(--signal-endorse, var(--protocol-gold)) 28%,
-    transparent
-  );
   background: color-mix(
     in srgb,
-    var(--signal-endorse, var(--protocol-gold)) 16%,
-    var(--glass-surface-solid, var(--surface-solid))
-  );
-}
-
-/* Light theirs needs a fill that is not the page. Mine stays an 8% endorse tint. */
-:root[data-theme='light'] .messages-bubble {
-  border-color: rgb(var(--fg-rgb) / 0.18);
-  background: color-mix(
-    in srgb,
-    rgb(var(--fg-rgb)) 6%,
-    var(--glass-surface-solid, var(--surface-solid))
-  );
-}
-
-:root[data-theme='light'] .messages-bubble.is-mine {
-  background: color-mix(
-    in srgb,
-    var(--signal-endorse, var(--protocol-gold)) 8%,
-    var(--glass-surface-solid, var(--surface-solid))
+    var(--signal-endorse, var(--mood-accent-chrome, var(--mood-accent))) 16%,
+    var(--mood-bg, var(--bg))
   );
 }
 
 .messages-bubble:focus-visible,
 .messages-bubble :focus-visible,
 .messages-media-download:focus-visible {
-  scroll-margin-bottom: var(--portfolio-dock-clearance, 5.25rem);
+  scroll-margin-bottom: var(
+    --messages-composer-height,
+    var(--portfolio-dock-clearance, 5.25rem)
+  );
 }
 
 .messages-bubble-text {

@@ -211,7 +211,18 @@ function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
   );
 }
 
-async function stillThemes(page: Page, name: string) {
+async function scrollThreadToEnd(page: Page) {
+  await page.evaluate(() => {
+    const body = document.querySelector('.os-app-screen-body');
+    if (body) body.scrollTop = body.scrollHeight;
+  });
+}
+
+async function stillThemes(
+  page: Page,
+  name: string,
+  beforeShot?: () => Promise<void>
+) {
   if (process.env.DM_STILLS !== '1') return;
   const dir = process.env.DM_STILLS_DIR;
   if (!dir) return;
@@ -227,6 +238,8 @@ async function stillThemes(page: Page, name: string) {
         height: width === 390 ? 844 : 900,
       });
       await settle(page);
+      if (beforeShot) await beforeShot();
+      await scrollThreadToEnd(page);
       await page.screenshot({
         path: `${dir}/${name}-${theme}-${width}.png`,
         animations: 'disabled',
@@ -261,6 +274,7 @@ async function still(page: Page, name: string) {
       height: width === 390 ? 844 : 900,
     });
     await settle(page);
+    await scrollThreadToEnd(page);
     await page.screenshot({
       path: process.env.DM_STILLS_DIR
         ? `${process.env.DM_STILLS_DIR}/${name}-${width}.png`
@@ -557,7 +571,14 @@ test.describe('DM v1 messages and devices', () => {
     await expect(page.locator('.os-write-dock-reply-name')).toHaveText(
       'See you at the studio.'
     );
-    await stillThemes(page, 'thread-reply-chip');
+    await stillThemes(page, 'thread-reply-chip', async () => {
+      if ((await page.locator('.os-write-dock-reply-name').count()) > 0) return;
+      await origin.hover();
+      await reply.click();
+      await expect(page.locator('.os-write-dock-reply-name')).toHaveText(
+        'See you at the studio.'
+      );
+    });
     await page.locator('.messages-day').click();
     await expect(page.locator('.os-write-dock-reply-name')).toHaveCount(0);
 

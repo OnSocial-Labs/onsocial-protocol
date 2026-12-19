@@ -310,11 +310,9 @@ test.describe('DM v1 backup restore and QR transfer', () => {
     await devices.getByRole('button', { name: /Set up backup/ }).click();
     const setup = page.getByRole('dialog', { name: 'Set up backup' });
     await expect(
-      setup.getByRole('paragraph').filter({ hasText: 'Set up backup' })
-    ).toBeVisible();
-    await expect(
       setup.getByRole('button', { name: 'Use recovery words' })
     ).toBeVisible();
+    await expect(setup.locator('.messages-backup-title')).toHaveCount(0);
     await still(page, 'backup-setup');
     await setup.getByRole('button', { name: 'Back', exact: true }).click();
     await devices

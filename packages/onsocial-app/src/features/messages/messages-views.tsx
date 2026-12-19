@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
 import {
   OsNoticeCard,
   OsSheetAction,
@@ -124,6 +124,68 @@ export function DmInbox({
       ))}
     </OsSurfaceRowList>
   );
+}
+
+/** Keep the last bubble above the shared write dock, including the reply chip. */
+export function DmThreadClearance() {
+  const anchorRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const screen = anchor?.closest<HTMLElement>('.os-app-screen');
+    if (!screen) return;
+    const findDock = () =>
+      document.querySelector<HTMLElement>(
+        '.portfolio-summon-dock .os-write-dock, .os-write-dock'
+      );
+    let observed: HTMLElement | null = null;
+    const observer = new ResizeObserver(() => sync());
+    const sync = () => {
+      const dock = findDock();
+      if (dock !== observed) {
+        if (observed) observer.unobserve(observed);
+        observed = dock;
+        if (dock) observer.observe(dock);
+      }
+      if (!dock) {
+        screen.style.removeProperty('--messages-composer-height');
+        return;
+      }
+      const chip = dock.querySelector<HTMLElement>('.os-write-dock-reply');
+      const top = Math.min(
+        dock.getBoundingClientRect().top,
+        chip?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY
+      );
+      const gapRaw = getComputedStyle(document.documentElement)
+        .getPropertyValue('--os-dock-clearance-gap')
+        .trim();
+      const rootPx = Number.parseFloat(
+        getComputedStyle(document.documentElement).fontSize
+      );
+      const gapPx = gapRaw.endsWith('rem')
+        ? Number.parseFloat(gapRaw) * rootPx
+        : Number.parseFloat(gapRaw) || 0;
+      const height = Math.ceil(window.innerHeight - top + gapPx);
+      screen.style.setProperty('--messages-composer-height', `${height}px`);
+    };
+    sync();
+    const mutations = new MutationObserver(sync);
+    mutations.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+    window.addEventListener('resize', sync);
+    return () => {
+      observer.disconnect();
+      mutations.disconnect();
+      window.removeEventListener('resize', sync);
+      screen.style.removeProperty('--messages-composer-height');
+    };
+  }, []);
+
+  return <div ref={anchorRef} hidden />;
 }
 
 export function DmThreadTimeline({

@@ -316,6 +316,7 @@ describe('MessagesPanel deep links', () => {
     ) as Record<string, string>;
     expect(style['--mood-preset-bg']).toBeTruthy();
     expect(style['--mood-preset-bg-light']).toBeTruthy();
+    expect(style['--mood-surface']).toBeTruthy();
     expect(style['--mood-signal-endorse']).toBeTruthy();
     expect(style['--mood-font-display']).toBeUndefined();
     expect(style['--signal-endorse']).toBeUndefined();
