@@ -169,6 +169,32 @@ describe('app passkey lock', () => {
     expect(readAppPasskeyLockRecord()?.credentialId).toBe('backup-cred');
   });
 
+  it('leaves the lock off when backup lookup throws', async () => {
+    const calls: Array<{ mode: string; credentialId?: string | null }> = [];
+    const result = await enableAppPasskeyLockFromDevice({
+      accountId,
+      passkeyAvailable: true,
+      readBackupCredentialId: async () => {
+        throw new Error('backup lookup failed');
+      },
+      requestPrf: async (input) => {
+        calls.push({ mode: input.mode, credentialId: input.credentialId });
+        return {
+          prf: crypto.getRandomValues(new Uint8Array(32)),
+          credentialId: 'should-not-create',
+        };
+      },
+      rewriteDevices: async () => undefined,
+    });
+    expect(result).toEqual({
+      ok: false,
+      message: 'Passkey lock stayed off.',
+    });
+    expect(calls).toEqual([]);
+    expect(appPasskeyLockEnabled()).toBe(false);
+    expect(readAppPasskeyLockRecord()).toBeNull();
+  });
+
   it('leaves the lock off when the device cannot use a passkey', async () => {
     const requestPrf = async () => {
       throw new Error('requestPrf should not run');

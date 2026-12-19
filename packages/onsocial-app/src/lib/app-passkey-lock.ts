@@ -293,7 +293,7 @@ export async function enableAppPasskeyLockFromDevice(input: {
   try {
     backupCredentialId = (await input.readBackupCredentialId())?.trim() || null;
   } catch {
-    backupCredentialId = null;
+    return { ok: false, message: 'Passkey lock stayed off.' };
   }
   try {
     const prf = backupCredentialId
