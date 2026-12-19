@@ -19,16 +19,11 @@ test.describe('endorse compose voice', () => {
     const sheet = page.getByRole('dialog', { name: /^Endorse / });
     await expect(sheet).toBeVisible({ timeout: 15_000 });
     await expect(sheet.locator('.gesture-sheet-verb')).toHaveText('Endorse');
-    await expect(sheet.locator('.gesture-sheet-person')).toHaveCount(0);
-    await expect(sheet.locator('.gesture-sheet-handle')).toHaveCount(0);
-    const face = sheet.locator('.scarce-buy-party');
-    await expect(face).toBeVisible();
-    await expect(face.locator('.scarce-buy-party-name')).not.toHaveText(
-      'alice.testnet'
-    );
-    await expect(face.locator('.scarce-buy-party-handle')).toHaveText(
+    await expect(sheet.locator('.gesture-sheet-person')).not.toHaveText('');
+    await expect(sheet.locator('.gesture-sheet-handle')).toHaveText(
       '@alice.testnet'
     );
+    await expect(sheet.locator('.scarce-buy-party')).toHaveCount(0);
     await expect(
       sheet.getByText('Connect to put your name behind them.', { exact: true })
     ).toBeVisible();

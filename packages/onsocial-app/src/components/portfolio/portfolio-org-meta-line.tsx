@@ -16,7 +16,7 @@ export function PortfolioOrgMetaLine({
   location,
   initialJobs = [],
   initialOffers = [],
-  avatarUrl = null,
+  offersKnown = false,
   showHiring = true,
   showOffers = true,
   emptyIndustryLabel = 'Organization',
@@ -29,7 +29,8 @@ export function PortfolioOrgMetaLine({
   initialJobs?: JobSearchRow[];
   /** Standing offers already known with the shell. */
   initialOffers?: OfferRecord[];
-  avatarUrl?: string | null;
+  /** Server read succeeded — skip the immediate client refetch. */
+  offersKnown?: boolean;
   showHiring?: boolean;
   showOffers?: boolean;
   /** When null, hide the industry part until they set one (DAO). */
@@ -87,7 +88,7 @@ export function PortfolioOrgMetaLine({
           variant="inline"
           leadingSep={Boolean(industryLabel || locationLabel)}
           initialOffers={initialOffers}
-          avatarUrl={avatarUrl}
+          offersKnown={offersKnown}
         />
       ) : null}
       {showHiring ? (

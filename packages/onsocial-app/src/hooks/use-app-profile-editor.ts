@@ -16,7 +16,7 @@ import {
   fetchPlatformRewardActionProgress,
 } from '@onsocial/sdk';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
-import { creditAppPlatformReward } from '@/lib/app-platform-rewards';
+import { creditAppPlatformSocialReward } from '@/lib/app-platform-rewards';
 import { connectBefore } from '@/lib/connect-continue-voice';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import type { PublicPageConfig, ResolvedPageHero } from '@/lib/page-data';
@@ -447,20 +447,15 @@ export function useAppProfileEditor(
             wait: true,
           });
           txHash = response.txHash ?? null;
-          if (session) {
-            const progress = await fetchPlatformRewardActionProgress(
-              signingAccountId
-            );
-            if (
-              canAttemptPlatformRewardCredit('profile_created', progress)
-            ) {
-              creditAppPlatformReward({
-                accountId: signingAccountId,
-                action: 'profile_created',
-                proof: { txHash: txHash ?? '' },
-                session,
-              });
-            }
+          const progress =
+            await fetchPlatformRewardActionProgress(signingAccountId);
+          if (canAttemptPlatformRewardCredit('profile_created', progress)) {
+            creditAppPlatformSocialReward({
+              accountId: signingAccountId,
+              action: 'profile_created',
+              proof: { txHash: txHash ?? '' },
+              session,
+            });
           }
         }
 

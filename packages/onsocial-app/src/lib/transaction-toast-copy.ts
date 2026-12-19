@@ -380,8 +380,11 @@ export const txToastError = {
   offerRemoveFailed: 'Could not remove offer.',
   profileOnSocialMissing: 'OnSocial account not found on this network.',
   moodSaveFailed: 'Could not save mood.',
+  moodUnlockedSaveNeeded: 'Unlocked. Save to set this look.',
   inkSaveFailed: 'Could not save ink.',
   pageLookSaveFailed: 'Could not save page look.',
+  songSaveFailed: 'Could not save song.',
+  bookSaveFailed: 'Could not save book.',
   storageDepositFailed: 'Could not add storage.',
   storageWithdrawFailed: 'Could not withdraw storage.',
   sharePoolFundFailed: 'Could not fund share pool.',
@@ -501,7 +504,10 @@ export const txToastError = {
   communityAppGrantFailed: 'Could not grant app access.',
   removeAppAccessFailed: 'Could not remove app access.',
   allowAppAccessFailed: 'Could not allow app access.',
-  appAccessStatusCheckFailed: 'Could not check app access. Try again.',
+  renewAppAccessFailed: 'Could not renew app access.',
+  allowAppAccessWalletRejected: 'This wallet cannot add app access.',
+  removeAppAccessKeyUnsupported: 'This key cannot be removed here.',
+  appAccessStatusCheckFailed: 'Could not check app access.',
 } as const;
 
 /** Governance / partners — formal one-liners for DAO act_proposal flows. */

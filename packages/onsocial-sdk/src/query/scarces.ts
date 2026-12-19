@@ -55,6 +55,13 @@ export interface ScarcesEventRow {
   buyerId: string | null;
   sellerId: string | null;
   bidder: string | null;
+  /**
+   * Previous holder. Column `old_owner`, filled from `old_owner` or
+   * `old_owner_id` on transfer. Sparse on other operations.
+   */
+  oldOwner?: string | null;
+  /** Account that submitted the event when the log names a sender. */
+  senderId?: string | null;
   accountId: string | null;
   appId: string | null;
   /** Set on cross-contract listings (external NFTs). */
@@ -342,6 +349,8 @@ const SCARCES_EVENT_FIELDS = `
   buyerId
   sellerId
   bidder
+  oldOwner
+  senderId
   accountId
   appId
   scarceContractId
@@ -642,6 +651,39 @@ export class ScarcesQuery {
       operation: MINT_OPS,
       limit: opts.limit,
     });
+  }
+
+  /**
+   * How many mint events this author has. An aggregate, not a page length,
+   * so a busy creator is not reported as the page cap.
+   */
+  async mintCountBy(author: string): Promise<number> {
+    const id = author.trim();
+    if (!id) return 0;
+    const res = await this._q.graphql<{
+      scarcesEventsAggregate: {
+        aggregate?: { count?: number | null } | null;
+      };
+    }>({
+      query: `query ScarceMintCount($author: String!, $eventType: String!, $operation: String!) {
+        scarcesEventsAggregate(where: {
+          author: {_eq: $author},
+          eventType: {_eq: $eventType},
+          operation: {_eq: $operation}
+        }) {
+          aggregate { count }
+        }
+      }`,
+      variables: {
+        author: id,
+        eventType: SCARCES_EVENT_TYPES.SCARCE,
+        operation: MINT_OPS[0],
+      },
+    });
+    const count = res.data?.scarcesEventsAggregate?.aggregate?.count;
+    return typeof count === 'number' && Number.isFinite(count)
+      ? Math.max(0, Math.floor(count))
+      : 0;
   }
 
   /**

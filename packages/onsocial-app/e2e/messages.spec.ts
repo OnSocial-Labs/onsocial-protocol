@@ -865,6 +865,38 @@ test.describe('DM v1 messages and devices', () => {
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await page.route('**/api/onapi/graph/query', async (route) => {
+      const raw = route.request().postData() ?? '';
+      if (raw.includes('dataUpdates') && raw.includes('dm_device')) {
+        let accountId = BOB;
+        try {
+          const body = JSON.parse(raw) as {
+            variables?: { accountId?: string };
+          };
+          accountId = body.variables?.accountId?.trim() || BOB;
+        } catch {
+          accountId = BOB;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              dataUpdates: [
+                {
+                  path: `${accountId}/dm_device/e2e`,
+                  value: JSON.stringify({ device_id: 'e2e', role: null }),
+                  accountId,
+                  dataId: 'e2e',
+                  blockHeight: 1,
+                  blockTimestamp: '1',
+                  operation: 'set',
+                },
+              ],
+            },
+          }),
+        });
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',

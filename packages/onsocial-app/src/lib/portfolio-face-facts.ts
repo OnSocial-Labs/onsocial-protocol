@@ -2,14 +2,16 @@ import { cache } from 'react';
 import type { JobSearchRow, OfferRecord } from '@onsocial/sdk';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 
-/** Standing offers for the face meta line. Empty when the account has none. */
+/** Standing offers for the face meta line. `known` is false when the read failed. */
 export const loadPortfolioFaceOffers = cache(
-  async (accountId: string): Promise<OfferRecord[]> => {
+  async (
+    accountId: string
+  ): Promise<{ offers: OfferRecord[]; known: boolean }> => {
     try {
       const os = createServerOnSocialClient();
-      return await os.offers.list(accountId);
+      return { offers: await os.offers.list(accountId), known: true };
     } catch {
-      return [];
+      return { offers: [], known: false };
     }
   }
 );

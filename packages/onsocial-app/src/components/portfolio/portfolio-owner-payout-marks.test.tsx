@@ -57,8 +57,12 @@ vi.mock('@/features/rally/rally-sheet-host', () => ({
   }),
 }));
 
+const supportBalance = vi.hoisted(() => ({
+  next: Promise.resolve(0n) as Promise<bigint>,
+}));
+
 vi.mock('@/lib/social-spend-profile', () => ({
-  fetchProfileSupportBalanceYocto: async () => 0n,
+  fetchProfileSupportBalanceYocto: () => supportBalance.next,
 }));
 
 vi.mock('@/lib/scarce-creator-earnings', () => ({
@@ -74,6 +78,7 @@ const ALICE = 'alice.testnet';
 
 beforeEach(() => {
   resetDmReadCursorStore();
+  supportBalance.next = Promise.resolve(0n);
 });
 
 afterEach(() => {
@@ -100,6 +105,16 @@ describe('owner portfolio Messages badge', () => {
       messages.querySelector('.portfolio-payout-mark-amount--unread')
         ?.textContent
     ).toBe('9+');
+  });
+
+  it('shows Boost and Messages before payout amounts resolve', () => {
+    supportBalance.next = new Promise<bigint>(() => {});
+    render(<PortfolioOwnerPayoutMarks accountId={ALICE} />);
+    expect(
+      screen.getByRole('button', { name: 'Boost — lock SOCIAL to grow influence' })
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Messages' })).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Loading payouts' })).toBeNull();
   });
 
   it('leaves the Messages mark unlabeled when nothing is unread', async () => {

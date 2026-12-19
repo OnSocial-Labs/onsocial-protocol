@@ -5,9 +5,14 @@ import { useAppProfileEditor } from '@/hooks/use-app-profile-editor';
 
 const fetchMock = vi.fn();
 const getClient = vi.hoisted(() => vi.fn());
+const creditAppPlatformSocialReward = vi.hoisted(() => vi.fn());
 
 vi.mock('@/hooks/use-app-onsocial-client', () => ({
   useAppOnSocialClient: () => ({ getClient }),
+}));
+
+vi.mock('@/lib/app-platform-rewards', () => ({
+  creditAppPlatformSocialReward,
 }));
 
 const SNAPSHOT = {
@@ -34,6 +39,7 @@ describe('useAppProfileEditor', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     fetchMock.mockReset();
+    creditAppPlatformSocialReward.mockReset();
   });
 
   it('keeps snapshot when disabled until resetEditor()', async () => {
@@ -126,5 +132,12 @@ describe('useAppProfileEditor', () => {
       expect(saved.name).toBe('Ada Prime');
       expect(saved.bio).toBe('Builder on testnet');
     });
+    expect(creditAppPlatformSocialReward).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'alice.testnet',
+        action: 'profile_created',
+        session: null,
+      })
+    );
   });
 });

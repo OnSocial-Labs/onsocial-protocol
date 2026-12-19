@@ -16,7 +16,14 @@ export function ProtocolMembershipMarks({
 }: {
   memberships: ProtocolDaoMemberships | null | undefined;
 }) {
-  if (!memberships) return null;
+  if (!memberships) {
+    return (
+      <span
+        className="protocol-identity-mark-cluster is-pending"
+        aria-hidden
+      />
+    );
+  }
   const { governance, treasury, proposer } = memberships;
   if (!governance && !treasury && !proposer.governance && !proposer.treasury) {
     return null;

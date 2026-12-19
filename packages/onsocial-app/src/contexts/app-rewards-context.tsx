@@ -18,6 +18,7 @@ import {
   APP_REWARD_MIN_CLAIM_YOCTO,
   APP_REWARD_REFRESH_DELAYS_MS,
 } from '@/lib/app-reward-constants';
+import { flushPendingAppPlatformRewards } from '@/lib/app-platform-rewards';
 import {
   APP_REWARD_BURST_AGGREGATE_MS,
   buildBurstFlushSignature,
@@ -31,10 +32,7 @@ import {
   buildAppRewardCreditToast,
 } from '@/lib/app-rewards-toast';
 import { refreshAppSocialBalanceAfterClaim } from '@/lib/app-social-balance-sync';
-import {
-  txToastConfirming,
-  txToastError,
-} from '@/lib/transaction-toast-copy';
+import { txToastConfirming, txToastError } from '@/lib/transaction-toast-copy';
 
 interface RewardsOverview {
   claimable: string;
@@ -88,7 +86,7 @@ export function useAppRewards() {
 }
 
 export function AppRewardsProvider({ children }: { children: ReactNode }) {
-  const { accountId } = useAppWallet();
+  const { accountId, hasSocialSession } = useAppWallet();
   const { open: accountSheetOpen } = useAppAccountSheet();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const [overview, setOverview] = useState<RewardsOverview | null>(null);
@@ -215,6 +213,13 @@ export function AppRewardsProvider({ children }: { children: ReactNode }) {
   }, [refreshRewards]);
 
   useEffect(() => {
+    if (!accountId || !hasSocialSession) return;
+    void flushPendingAppPlatformRewards(accountId).then((flushed) => {
+      if (flushed) void refreshRewards({ silent: true, fresh: true });
+    });
+  }, [accountId, hasSocialSession, refreshRewards]);
+
+  useEffect(() => {
     setCollectPhase('idle');
     setPendingCreditYocto(0n);
     setSheetCreditHint(null);
@@ -261,18 +266,21 @@ export function AppRewardsProvider({ children }: { children: ReactNode }) {
     }, APP_REWARD_TOAST_HOLD_MS);
   }, []);
 
-  const showSheetCreditHint = useCallback((events: PlatformRewardCreditEvent[]) => {
-    const caption = buildAppRewardCreditCaption(events);
-    if (!caption) return;
-    setSheetCreditHint(caption);
-    if (sheetHintTimerRef.current) {
-      clearTimeout(sheetHintTimerRef.current);
-    }
-    sheetHintTimerRef.current = setTimeout(() => {
-      sheetHintTimerRef.current = null;
-      setSheetCreditHint(null);
-    }, APP_REWARD_TOAST_HOLD_MS);
-  }, []);
+  const showSheetCreditHint = useCallback(
+    (events: PlatformRewardCreditEvent[]) => {
+      const caption = buildAppRewardCreditCaption(events);
+      if (!caption) return;
+      setSheetCreditHint(caption);
+      if (sheetHintTimerRef.current) {
+        clearTimeout(sheetHintTimerRef.current);
+      }
+      sheetHintTimerRef.current = setTimeout(() => {
+        sheetHintTimerRef.current = null;
+        setSheetCreditHint(null);
+      }, APP_REWARD_TOAST_HOLD_MS);
+    },
+    []
+  );
 
   const showCreditToast = useCallback(
     (events: PlatformRewardCreditEvent[]) => {
@@ -424,7 +432,8 @@ export function AppRewardsProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const txHash = typeof data.tx_hash === 'string' ? data.tx_hash.trim() : '';
+      const txHash =
+        typeof data.tx_hash === 'string' ? data.tx_hash.trim() : '';
       const collectToast = buildAppRewardCollectToast(claimed, txHash || null);
       if (!collectToast) {
         setCollectPhase('idle');

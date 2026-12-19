@@ -147,7 +147,7 @@ export function useViewerStanding(listAccountId: string) {
           const response = await client.standings.add(targetAccount.accountId, {
             wait: true,
           });
-          if (viewerAccountId && session) {
+          if (viewerAccountId) {
             const proof = { txHash: response.txHash ?? '' };
             creditAppPlatformSocialReward({
               accountId: viewerAccountId,

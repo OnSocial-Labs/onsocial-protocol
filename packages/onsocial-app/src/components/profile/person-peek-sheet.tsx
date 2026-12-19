@@ -7,7 +7,6 @@ import { AccountAvatar } from '@/components/profile/account-avatar';
 import { PersonPeekGestures } from '@/components/profile/person-peek-gestures';
 import { PersonPeekRelationshipWhisper } from '@/components/profile/person-peek-relationship-whisper';
 import { PortfolioOrgKindMark } from '@/components/portfolio/portfolio-org-kind-mark';
-import { useAppWallet } from '@/contexts/app-wallet-context';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
 import {
   peekPostAuthorBio,
@@ -15,13 +14,12 @@ import {
   peekPostAuthorKind,
   usePostAuthorProfiles,
 } from '@/hooks/use-post-author-profiles';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import { accountAvatarShape } from '@/lib/account-avatar-shape';
 import { profileBioFace } from '@/lib/profile-bio-face';
 import { profileAboutBlocks } from '@/lib/profile-bio-rich';
 import { resolvePortfolioAboutIndustryLabel } from '@/lib/portfolio-about-layout';
-import {
-  type PersonPeekTarget,
-} from '@/lib/person-peek-target';
+import { type PersonPeekTarget } from '@/lib/person-peek-target';
 import {
   profileKindFaceLabel,
   profileKindShowsCrafts,
@@ -66,7 +64,7 @@ export function PersonPeekSheet({
 }: PersonPeekSheetProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { accountId: viewerAccountId } = useAppWallet();
+  const viewerAccountId = useKnownWalletAccount();
   const accountId = target?.accountId?.trim() ?? '';
   const sheetOpen = open && Boolean(target && accountId);
   const authorProfiles = usePostAuthorProfiles(
@@ -93,8 +91,7 @@ export function PersonPeekSheet({
     ? profileBioFace(rawBio)
     : '';
   const showFaceBio =
-    Boolean(faceBioText) &&
-    profileAboutBlocks(faceBioText).length > 0;
+    Boolean(faceBioText) && profileAboutBlocks(faceBioText).length > 0;
   const industryLine = profileKindShowsIndustry(displayKind)
     ? resolvePortfolioAboutIndustryLabel({
         kind: displayKind,
@@ -135,13 +132,12 @@ export function PersonPeekSheet({
     onClose();
   }, [onClose]);
 
-  const { cancelPending, navigateThenDeferClose } = useDeferSheetCloseUntilRoute(
-    {
+  const { cancelPending, navigateThenDeferClose } =
+    useDeferSheetCloseUntilRoute({
       sheetOpen,
       pathname,
       onClose: dismissPeek,
-    }
-  );
+    });
 
   const closePeek = useCallback(() => {
     cancelPending();

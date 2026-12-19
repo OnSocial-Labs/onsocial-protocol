@@ -6,16 +6,13 @@ import {
   OsSheetActions,
   osFloatingPanelClassName,
   osSheetFloatingPanelClassName,
-  osSheetFloatingPanelMetaClassName,
 } from '@onsocial/ui';
 import { useApplyPageFace } from '@/hooks/use-apply-page-face';
+import { useAppAccountSheet } from '@/contexts/app-account-sheet-context';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { usePortfolioFacePreview } from '@/contexts/portfolio-face-preview-context';
 import { usePortfolioCustomize } from '@/contexts/portfolio-customize-context';
-import {
-  txToastError,
-  txToastSuccess,
-} from '@/lib/transaction-toast-copy';
+import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
 import { nearExplorerTxHref } from '@/lib/app-config';
 import type {
   PageAvatarMode,
@@ -69,20 +66,6 @@ function previewSummary(input: {
   return parts.join(' · ');
 }
 
-function savedSummary(input: {
-  committedAvatarMode: PageAvatarMode;
-  committedHeroSource: PageHeroSource;
-  includeHero: boolean;
-}): string {
-  const parts: string[] = [AVATAR_LABELS[input.committedAvatarMode]];
-
-  if (input.includeHero && input.committedAvatarMode !== 'cover') {
-    parts.push(HERO_LABELS[input.committedHeroSource]);
-  }
-
-  return parts.join(' · ');
-}
-
 export function PortfolioFacePreviewBar({
   pageAccountId,
   config,
@@ -103,6 +86,8 @@ export function PortfolioFacePreviewBar({
     config
   );
   const customize = usePortfolioCustomize();
+  const { restoreAccountSheetAfterPreview, clearAccountSheetPreviewRestore } =
+    useAppAccountSheet();
   const { setTxResult } = useAppTransactionFeedback();
   const [farewellSnapshot, setFarewellSnapshot] =
     useState<PreviewBarSnapshot | null>(null);
@@ -143,17 +128,15 @@ export function PortfolioFacePreviewBar({
   };
 
   const previewLabel = previewSummary(snapshot);
-  const savedLabel = savedSummary({
-    committedAvatarMode: snapshot.committedAvatarMode,
-    committedHeroSource: snapshot.committedHeroSource,
-    includeHero: snapshot.isPreviewingHeroSource,
-  });
-  const showSavedMeta = savedLabel !== previewLabel;
 
   function handleCancel() {
     discardPreview();
     window.setTimeout(() => {
-      customize?.openCustomize();
+      restoreAccountSheetAfterPreview();
+      // Wallet remounts on the stack; open Customize after it so the hub stays on top.
+      window.setTimeout(() => {
+        customize?.openCustomize();
+      }, 0);
     }, 0);
   }
 
@@ -181,6 +164,7 @@ export function PortfolioFacePreviewBar({
       msg: txToastSuccess.pageLookSaved,
       explorerHref: nearExplorerTxHref(txHash),
     });
+    clearAccountSheetPreviewRestore();
     commitFacePreview({
       avatarMode: snapshot.isPreviewingLayout
         ? snapshot.previewAvatarMode
@@ -203,12 +187,6 @@ export function PortfolioFacePreviewBar({
     >
       <p className="portfolio-face-preview-bar-label">
         <strong>{previewLabel}</strong>
-        {showSavedMeta ? (
-          <span className={osSheetFloatingPanelMetaClassName}>
-            {' '}
-            · {savedLabel}
-          </span>
-        ) : null}
       </p>
       <div className="os-commit-actions">
         {!isApplying ? (

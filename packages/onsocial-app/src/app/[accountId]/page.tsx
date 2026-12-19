@@ -35,6 +35,12 @@ export async function generateMetadata({
     shellPromise,
     fetchPublicPageData(accountId),
   ]);
+  if (!data) {
+    return {
+      title: 'Account not found • OnSocial',
+      description: 'This account does not exist on the current network.',
+    };
+  }
   const daoContext = await loadPortfolioHeroDaoContext(accountId, shell);
   const titleLabel = displayName(
     accountId,

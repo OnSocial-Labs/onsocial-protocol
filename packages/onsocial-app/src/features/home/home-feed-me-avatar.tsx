@@ -1,6 +1,6 @@
 'use client';
 
-import { FingerprintIcon } from '@onsocial/ui';
+import { FingerprintIcon, PulsingDots } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { DOCK_CONNECT_CTA } from '@/components/wallet/dock-connect-voice';
 import { useAppAccountSheet } from '@/contexts/app-account-sheet-context';
@@ -10,7 +10,8 @@ import { fallbackLabel } from '@/lib/profile-display';
 
 /** Home leading control — opens account sheet (same as dock account zone). */
 export function HomeFeedMeAvatar() {
-  const { accountId, isConnected, isLoading, connect } = useAppWallet();
+  const { accountId, isConnected, isLoading, isConnecting, connect } =
+    useAppWallet();
   const { open, openAccountSheet } = useAppAccountSheet();
   const viewerShell = useViewerProfileShellContext();
   const avatarUrl = viewerShell?.avatarUrl ?? null;
@@ -31,9 +32,15 @@ export function HomeFeedMeAvatar() {
         type="button"
         className="home-feed-me-avatar is-connect"
         aria-label={DOCK_CONNECT_CTA}
+        aria-busy={isConnecting || undefined}
+        disabled={isConnecting}
         onClick={() => void connect()}
       >
-        <FingerprintIcon className="app-wallet-connect-glyph" aria-hidden />
+        {isConnecting ? (
+          <PulsingDots size="sm" label={DOCK_CONNECT_CTA} />
+        ) : (
+          <FingerprintIcon className="app-wallet-connect-glyph" aria-hidden />
+        )}
       </button>
     );
   }

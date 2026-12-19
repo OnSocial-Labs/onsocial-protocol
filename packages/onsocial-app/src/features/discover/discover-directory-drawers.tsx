@@ -74,7 +74,6 @@ export function DiscoverDirectoryDrawers({
             bodyLoading={offersBodyLoading}
             profileName={profileName}
             pageAccountId={accountId}
-            avatarUrl={avatarUrl}
             zIndex={SHEET_Z.overlayNested}
           />
           <ProfileJobsEditor
@@ -106,7 +105,6 @@ export function DiscoverDirectoryDrawers({
             bodyLoading={offersBodyLoading}
             profileName={profileName}
             pageAccountId={accountId}
-            avatarUrl={avatarUrl}
           />
           <PortfolioHiringSheet
             open={hiringOpen}

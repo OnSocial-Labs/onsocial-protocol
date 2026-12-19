@@ -6,6 +6,9 @@
 
 export const APP_WALLET_ACCOUNT_HINT_COOKIE = 'os-wallet-account';
 
+/** Same-tab wallet id writes. The `storage` event does not fire in that tab. */
+export const WALLET_ACCOUNT_EVENT = 'onsocial:wallet-account';
+
 const ACCOUNT_ID = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 /** Long-lived like localStorage; cleared on disconnect. */
 const HINT_MAX_AGE_SEC = 60 * 60 * 24 * 400;

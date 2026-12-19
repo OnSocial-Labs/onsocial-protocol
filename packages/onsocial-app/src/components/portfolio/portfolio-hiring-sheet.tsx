@@ -127,7 +127,11 @@ export function PortfolioHiringSheet({
         {bodyLoading ? (
           <PortfolioHiringListSkeleton rows={2} />
         ) : jobs.length === 0 ? (
-          <p className="app-storage-meta">No open roles right now.</p>
+          <div className="standing-panel-empty-state">
+            <p className="standing-panel-empty-primary">
+              No open roles right now.
+            </p>
+          </div>
         ) : (
           <ul className="portfolio-hiring-list">
             {jobs.map((job, index) => {

@@ -8,7 +8,11 @@ import { endorsementsPath } from '@/lib/overlay-routes';
 import { standingPath } from '@/lib/profile-social-standings';
 import { RollingNumber } from '@/components/ui/rolling-number';
 import { formatFaceReputation } from '@/lib/profile-display';
-import type { ProfileSignals } from '@/lib/profile-signals';
+import {
+  portfolioFaceSignalsCaption,
+  visiblePortfolioFaceSignals,
+  type ProfileSignals,
+} from '@/lib/profile-signals';
 
 interface PortfolioSignalsProps {
   accountId: string;
@@ -25,10 +29,6 @@ interface PortfolioSignalsProps {
 
 const metricInnerClass = 'signal-metric-inner';
 const arrowClass = 'signal-metric-arrow';
-
-function signalValueClass(value: number): string {
-  return value === 0 ? 'signal-value is-zero' : 'signal-value';
-}
 
 /**
  * Same digit columns as rolling counts. Decimal / group marks hug like
@@ -90,6 +90,23 @@ export function PortfolioSignals({
     relationshipKnown && viewerStanding && theyStandWithViewer;
   const [reputationOpen, setReputationOpen] = useState(false);
   const [reputationMounted, setReputationMounted] = useState(false);
+  const visible = visiblePortfolioFaceSignals(signals);
+  const standingGroup =
+    visible.standingIn || visible.standingOut || visible.mutual;
+  const endorseGroup = visible.endorseIn || visible.endorseOut;
+  const caption = portfolioFaceSignalsCaption(signals);
+  const captionLabel = [
+    visible.standingIn || visible.standingOut ? 'standing' : null,
+    visible.mutual ? 'solidarity' : null,
+    endorseGroup ? 'endorsements' : null,
+    visible.reputation && signals.reputation
+      ? `reputation${
+          signals.reputation.rank > 0 ? ` rank ${signals.reputation.rank}` : ''
+        }`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   return (
     <>
@@ -100,136 +117,157 @@ export function PortfolioSignals({
         aria-label="Profile signals"
       >
         <div className="portfolio-signals-metrics">
-          <div className="signal-group signal-group-standing">
-            <Link
-              className={metricClassName({
-                highlight:
-                  relationshipKnown && theyStandWithViewer && !sharedSolidarity,
-              })}
-              href={standingPath(accountId, 'incoming')}
-              scroll={false}
-              aria-label={`${signals.standingCount} stand with them`}
-            >
-              <span className={metricInnerClass}>
-                <ProtocolMotionArrow className={arrowClass} />
-                <span className={signalValueClass(signals.standingCount)}>
-                  <RollingNumber
-                    value={signals.standingCount}
-                    rollSignal={countRoll}
-                    grouped
-                    textRest
-                  />
+          {standingGroup ? (
+            <div className="signal-group signal-group-standing">
+              {visible.standingIn ? (
+                <Link
+                  className={metricClassName({
+                    highlight:
+                      relationshipKnown &&
+                      theyStandWithViewer &&
+                      !sharedSolidarity,
+                  })}
+                  href={standingPath(accountId, 'incoming')}
+                  scroll={false}
+                  aria-label={`${signals.standingCount} stand with them`}
+                >
+                  <span className={metricInnerClass}>
+                    <ProtocolMotionArrow className={arrowClass} />
+                    <span className="signal-value">
+                      <RollingNumber
+                        value={signals.standingCount}
+                        rollSignal={countRoll}
+                        grouped
+                        textRest
+                      />
+                    </span>
+                  </span>
+                </Link>
+              ) : null}
+              {visible.standingIn &&
+              (visible.standingOut || visible.mutual) ? (
+                <span className="signal-dot" aria-hidden>
+                  ·
                 </span>
-              </span>
-            </Link>
-            <span className="signal-dot" aria-hidden>
-              ·
-            </span>
-            <Link
-              className={metricClassName()}
-              href={standingPath(accountId, 'outgoing')}
-              scroll={false}
-              aria-label={`they stand with ${signals.standingWithCount}`}
-            >
-              <span className={metricInnerClass}>
-                <span className={signalValueClass(signals.standingWithCount)}>
-                  <RollingNumber
-                    value={signals.standingWithCount}
-                    rollSignal={countRoll}
-                    grouped
-                    textRest
-                  />
+              ) : null}
+              {visible.standingOut ? (
+                <Link
+                  className={metricClassName()}
+                  href={standingPath(accountId, 'outgoing')}
+                  scroll={false}
+                  aria-label={`they stand with ${signals.standingWithCount}`}
+                >
+                  <span className={metricInnerClass}>
+                    <span className="signal-value">
+                      <RollingNumber
+                        value={signals.standingWithCount}
+                        rollSignal={countRoll}
+                        grouped
+                        textRest
+                      />
+                    </span>
+                    <ProtocolMotionArrow className={arrowClass} />
+                  </span>
+                </Link>
+              ) : null}
+              {visible.standingOut && visible.mutual ? (
+                <span className="signal-dot" aria-hidden>
+                  ·
                 </span>
-                <ProtocolMotionArrow className={arrowClass} />
-              </span>
-            </Link>
-            <span className="signal-dot" aria-hidden>
-              ·
-            </span>
-            <Link
-              className={metricClassName({
-                solidarity: true,
-                highlight: sharedSolidarity,
-              })}
-              href={standingPath(accountId, 'mutual')}
-              scroll={false}
-              aria-label={`${signals.mutualStandingCount} solidarity`}
-            >
-              <span className={metricInnerClass}>
-                <ProtocolMotionArrow direction="in" className={arrowClass} />
-                <span className={signalValueClass(signals.mutualStandingCount)}>
-                  <RollingNumber
-                    value={signals.mutualStandingCount}
-                    rollSignal={countRoll}
-                    grouped
-                    textRest
-                  />
-                </span>
-                <ProtocolMotionArrow
-                  className={`${arrowClass} signal-metric-arrow--out`}
-                />
-              </span>
-            </Link>
-          </div>
-
-          <div className="signal-metrics-chunk">
-            <span className="signal-sep" aria-hidden>
-              ·
-            </span>
-            <div className="signal-group signal-group-endorse">
-              <Link
-                className={metricClassName()}
-                href={endorsementsPath(accountId)}
-                scroll={false}
-                aria-label={`${signals.endorsementsReceivedCount} endorsements received`}
-              >
-                <span className={metricInnerClass}>
-                  <ProtocolMotionArrow className={arrowClass} />
-                  <span
-                    className={signalValueClass(
-                      signals.endorsementsReceivedCount
-                    )}
-                  >
-                    <RollingNumber
-                      value={signals.endorsementsReceivedCount}
-                      rollSignal={countRoll}
-                      grouped
-                      textRest
+              ) : null}
+              {visible.mutual ? (
+                <Link
+                  className={metricClassName({
+                    solidarity: true,
+                    highlight: sharedSolidarity,
+                  })}
+                  href={standingPath(accountId, 'mutual')}
+                  scroll={false}
+                  aria-label={`${signals.mutualStandingCount} solidarity`}
+                >
+                  <span className={metricInnerClass}>
+                    <ProtocolMotionArrow direction="in" className={arrowClass} />
+                    <span className="signal-value">
+                      <RollingNumber
+                        value={signals.mutualStandingCount}
+                        rollSignal={countRoll}
+                        grouped
+                        textRest
+                      />
+                    </span>
+                    <ProtocolMotionArrow
+                      className={`${arrowClass} signal-metric-arrow--out`}
                     />
                   </span>
-                </span>
-              </Link>
-              <span className="signal-dot" aria-hidden>
-                ·
-              </span>
-              <Link
-                className={metricClassName()}
-                href={endorsementsPath(accountId, { mode: 'given' })}
-                scroll={false}
-                aria-label={`${signals.endorsementsGivenCount} endorsements given`}
-              >
-                <span className={metricInnerClass}>
-                  <span
-                    className={signalValueClass(signals.endorsementsGivenCount)}
-                  >
-                    <RollingNumber
-                      value={signals.endorsementsGivenCount}
-                      rollSignal={countRoll}
-                      grouped
-                      textRest
-                    />
-                  </span>
-                  <ProtocolMotionArrow className={arrowClass} />
-                </span>
-              </Link>
+                </Link>
+              ) : null}
             </div>
-          </div>
+          ) : null}
 
-          {signals.reputation ? (
+          {endorseGroup ? (
             <div className="signal-metrics-chunk">
-              <span className="signal-sep" aria-hidden>
-                ·
-              </span>
+              {standingGroup ? (
+                <span className="signal-sep" aria-hidden>
+                  ·
+                </span>
+              ) : null}
+              <div className="signal-group signal-group-endorse">
+                {visible.endorseIn ? (
+                  <Link
+                    className={metricClassName()}
+                    href={endorsementsPath(accountId)}
+                    scroll={false}
+                    aria-label={`${signals.endorsementsReceivedCount} endorsements received`}
+                  >
+                    <span className={metricInnerClass}>
+                      <ProtocolMotionArrow className={arrowClass} />
+                      <span className="signal-value">
+                        <RollingNumber
+                          value={signals.endorsementsReceivedCount}
+                          rollSignal={countRoll}
+                          grouped
+                          textRest
+                        />
+                      </span>
+                    </span>
+                  </Link>
+                ) : null}
+                {visible.endorseIn && visible.endorseOut ? (
+                  <span className="signal-dot" aria-hidden>
+                    ·
+                  </span>
+                ) : null}
+                {visible.endorseOut ? (
+                  <Link
+                    className={metricClassName()}
+                    href={endorsementsPath(accountId, { mode: 'given' })}
+                    scroll={false}
+                    aria-label={`${signals.endorsementsGivenCount} endorsements given`}
+                  >
+                    <span className={metricInnerClass}>
+                      <span className="signal-value">
+                        <RollingNumber
+                          value={signals.endorsementsGivenCount}
+                          rollSignal={countRoll}
+                          grouped
+                          textRest
+                        />
+                      </span>
+                      <ProtocolMotionArrow className={arrowClass} />
+                    </span>
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {visible.reputation && signals.reputation ? (
+            <div className="signal-metrics-chunk">
+              {standingGroup || endorseGroup ? (
+                <span className="signal-sep" aria-hidden>
+                  ·
+                </span>
+              ) : null}
               <div className="signal-group signal-group-reputation">
                 <button
                   type="button"
@@ -248,11 +286,7 @@ export function PortfolioSignals({
                 >
                   <span className={metricInnerClass}>
                     <ProtocolMotionArrow className={arrowClass} />
-                    <span
-                      className={signalValueClass(
-                        Math.round(signals.reputation.reputation)
-                      )}
-                    >
+                    <span className="signal-value">
                       <FaceFigures
                         text={formatFaceReputation(
                           signals.reputation.reputation
@@ -269,25 +303,12 @@ export function PortfolioSignals({
         <p
           className="portfolio-signals-caption"
           data-standing-caption=""
-          aria-label={[
-            'standing',
-            'solidarity',
-            'endorsements',
-            signals.reputation
-              ? `reputation${
-                  signals.reputation.rank > 0
-                    ? ` rank ${signals.reputation.rank}`
-                    : ''
-                }`
-              : null,
-          ]
-            .filter(Boolean)
-            .join(', ')}
+          aria-label={captionLabel}
         >
-          {`STANDING·SOLIDARITY·ENDORSEMENTS${
-            signals.reputation ? '·REPUTATION' : ''
-          }`}
-          {signals.reputation && signals.reputation.rank > 0 ? (
+          {caption}
+          {visible.reputation &&
+          signals.reputation &&
+          signals.reputation.rank > 0 ? (
             <span className="portfolio-signals-rank">
               {' '}
               #{signals.reputation.rank}
@@ -295,7 +316,7 @@ export function PortfolioSignals({
           ) : null}
         </p>
       </div>
-      {reputationMounted && signals.reputation ? (
+      {reputationMounted && visible.reputation && signals.reputation ? (
         <ReputationFaceFacts
           open={reputationOpen}
           accountId={accountId}

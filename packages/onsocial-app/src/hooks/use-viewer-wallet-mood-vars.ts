@@ -17,14 +17,37 @@ const DISABLED_SNAPSHOT: PortfolioMoodVarsSnapshot = {
 };
 
 const committedMoodCache = new Map<string, ResolvedMood>();
+const committedMoodInflight = new Map<string, Promise<ResolvedMood>>();
 
 export function invalidateViewerCommittedMoodCache(accountId?: string) {
   if (accountId) {
     committedMoodCache.delete(accountId);
+    committedMoodInflight.delete(accountId);
     return;
   }
 
   committedMoodCache.clear();
+  committedMoodInflight.clear();
+}
+
+/** One chain read shared by every dock caller for this account. */
+function loadViewerCommittedMood(accountId: string): Promise<ResolvedMood> {
+  const cached = committedMoodCache.get(accountId);
+  if (cached) return Promise.resolve(cached);
+  const pending = committedMoodInflight.get(accountId);
+  if (pending) return pending;
+  const request = fetchPageConfigFromBrowserProxy(accountId)
+    .then((config) => resolvePortfolioMood(config))
+    .catch(() => resolvePortfolioMood({}))
+    .then((mood) => {
+      if (committedMoodInflight.get(accountId) === request) {
+        committedMoodCache.set(accountId, mood);
+        committedMoodInflight.delete(accountId);
+      }
+      return mood;
+    });
+  committedMoodInflight.set(accountId, request);
+  return request;
 }
 
 /** Re-seed after a successful mood save so compose / wallet chrome update live. */
@@ -34,6 +57,7 @@ export function seedViewerCommittedMood(
 ) {
   if (!accountId) return;
   committedMoodCache.set(accountId, mood);
+  committedMoodInflight.delete(accountId);
 }
 
 function resolvedMoodToPanelStyle(mood: ResolvedMood): CSSProperties {
@@ -73,24 +97,14 @@ function useViewerCommittedMood(
 
     let cancelled = false;
 
-    const commitMood = (mood: ResolvedMood) => {
-      committedMoodCache.set(walletAccountId, mood);
+    void loadViewerCommittedMood(walletAccountId).then((mood) => {
+      if (cancelled) return;
       setMood(mood);
-      if (!cancelled) {
-        setFetched({
-          accountId: walletAccountId,
-          snapshot: snapshotFromMood(mood),
-        });
-      }
-    };
-
-    void fetchPageConfigFromBrowserProxy(walletAccountId)
-      .then((config) => {
-        commitMood(resolvePortfolioMood(config));
-      })
-      .catch(() => {
-        commitMood(resolvePortfolioMood({}));
+      setFetched({
+        accountId: walletAccountId,
+        snapshot: snapshotFromMood(mood),
       });
+    });
 
     return () => {
       cancelled = true;

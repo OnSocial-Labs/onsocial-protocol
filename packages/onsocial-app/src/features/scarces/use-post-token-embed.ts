@@ -5,6 +5,7 @@ import type { PostRow, PostScarceEmbed } from '@onsocial/sdk';
 import {
   getScarceEmbedOverride,
   getScarceEmbedSeed,
+  markScarceEmbedFetchSettled,
   postScarceKey,
   reconcileScarceEmbedFromApi,
   rememberScarceEmbedFetch,
@@ -174,6 +175,7 @@ export function usePostTokenEmbed(
         setErrorKey((current) => (current === key ? null : current));
       } catch {
         if (cancelled) return;
+        markScarceEmbedFetchSettled(key);
         setErrorKey(key);
       }
     })();

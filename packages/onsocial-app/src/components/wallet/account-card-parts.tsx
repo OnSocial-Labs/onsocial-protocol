@@ -487,7 +487,6 @@ export function AccountActionList({
       ? [
           {
             label: 'Customize page',
-            hint: 'Mood, layout, song',
             onClick: onCustomize,
           },
         ]

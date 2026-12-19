@@ -1201,6 +1201,45 @@ export async function fetchCollectionPreferIndexer(
   return rpc;
 }
 
+/**
+ * Same indexer-first read, but a lookup failure throws.
+ * Null means the drop is missing, not that the read failed.
+ */
+export async function fetchCollectionPreferIndexerOrThrow(
+  collectionId: string
+): Promise<CollectionView | null> {
+  const id = collectionId.trim();
+  if (!id) return null;
+  try {
+    const { createReadOnlyOnSocialClient } = await import(
+      '@/lib/create-readonly-onsocial-client'
+    );
+    const client = createReadOnlyOnSocialClient();
+    const row = await client.query.scarces.collectionCurrent(id);
+    if (row) {
+      const view = collectionCurrentRowToView(row);
+      if (view) {
+        const hydrated = await hydrateWritingManifest(view);
+        rememberCollectionView(hydrated);
+        return hydrated;
+      }
+    }
+  } catch {
+    // Fall through to RPC.
+  }
+  const record = await viewNearContract<LazyCollectionRecord | null>(
+    SCARCES_CONTRACT,
+    'get_collection',
+    { collection_id: id }
+  );
+  if (!record) return null;
+  const view = toCollectionView(record);
+  if (!view) return null;
+  const hydrated = await hydrateWritingManifest(view);
+  rememberCollectionView(hydrated);
+  return hydrated;
+}
+
 /** Listed Writing post that still needs its chapter body. */
 function writingSourceCoords(
   view: CollectionView

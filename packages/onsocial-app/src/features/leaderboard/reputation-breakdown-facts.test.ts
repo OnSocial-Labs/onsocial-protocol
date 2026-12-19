@@ -42,6 +42,7 @@ describe('ReputationBreakdownFacts', () => {
     expect(html).toContain('Creates, sales, fans');
     expect(html).toContain('Factors');
     expect(html).toContain('Activity');
+    expect(html).toContain('All posts');
     expect(html).toContain('Supporters');
     expect(html).toContain('Peers');
     expect(html).not.toContain('Reputation · rank');

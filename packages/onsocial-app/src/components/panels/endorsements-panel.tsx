@@ -52,6 +52,7 @@ import { matchEndorsementFocusItem } from '@/lib/endorsement-focus';
 import { endorsementsPath } from '@/lib/overlay-routes';
 import { formatProfileCount } from '@/lib/profile-social-standings';
 import { PROFILE_SEARCH_MAX_QUERY_LENGTH } from '@/lib/profile-account-search';
+import { usePortfolioProfileSeed } from '@/contexts/portfolio-profile-seed-context';
 import { displayName } from '@/lib/profile-display';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { replaceBrowserUrl } from '@/lib/sync-browser-url-query';
@@ -210,7 +211,11 @@ export function EndorsementsPanel({
 
   const isSelf =
     Boolean(viewerAccountId) && accountIdsEqual(viewerAccountId!, accountId);
-  const label = displayName(accountId, profileName ?? undefined);
+  const seed = usePortfolioProfileSeed(accountId);
+  const label = displayName(
+    accountId,
+    profileName ?? seed?.displayName ?? undefined
+  );
   const emptyState = buildEndorsementEmptyState({
     mode,
     isSelf,
@@ -567,10 +572,7 @@ export function EndorsementsPanel({
       {loading && !listHasRows ? (
         <EndorsementListSkeleton />
       ) : error && !listHasRows ? (
-        <ListLoadError
-          message={error}
-          onRetry={() => void load()}
-        />
+        <ListLoadError message={error} onRetry={() => void load()} />
       ) : (
         <div
           className={`standing-panel-body${

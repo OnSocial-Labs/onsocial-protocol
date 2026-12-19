@@ -162,6 +162,14 @@ export async function creditPlatformReward(
     normalizedTopic,
     onCredited
   );
+
+  if (!response.ok) {
+    throw new Error(
+      data?.error ??
+        data?.detail ??
+        `Reward request failed (${response.status})`
+    );
+  }
 }
 
 export function creditPlatformRewardSafe(

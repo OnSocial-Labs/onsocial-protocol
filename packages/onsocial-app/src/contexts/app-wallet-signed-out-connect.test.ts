@@ -275,7 +275,9 @@ function installBrowser() {
       return id as unknown as number;
     },
     cancelAnimationFrame: (id: number) => {
-      pendingBrowserFrames.delete(id as unknown as ReturnType<typeof setTimeout>);
+      pendingBrowserFrames.delete(
+        id as unknown as ReturnType<typeof setTimeout>
+      );
       globalThis.clearTimeout(id);
     },
     matchMedia: () => ({
@@ -2172,8 +2174,8 @@ function reviewNotice() {
     ...accountSnapshot(),
     review:
       text.includes('Review this account, then confirm.') ||
-      text.includes('Tap Allow access again to continue.') ||
-      text.includes('Tap Renew access again to continue.'),
+      text.includes('Wallet switched. Tap Allow access again.') ||
+      text.includes('Wallet switched. Tap Renew access again.'),
     info: renderer!.root
       .findAll((node) => node.props?.role === 'status')
       .some(

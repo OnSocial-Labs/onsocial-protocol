@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { txToastSuccess } from '@/lib/transaction-toast-copy';
-import { loadPortfolioBookChoices } from '@/lib/pinned-book-catalog';
+import { useMemo } from 'react';
+import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
+import { useResolvedPinnedBook } from '@/hooks/use-portfolio-pin-choices';
 import type { PinnedBookChoice } from '@/lib/pinned-book-choices';
 import {
   PortfolioCustomizePin,
@@ -16,50 +16,47 @@ function bookByline(entry: PinnedBookChoice): string | null {
     : format;
 }
 
+function bookPinChoice(entry: PinnedBookChoice): CustomizePinChoice {
+  return {
+    id: entry.id,
+    title: entry.title,
+    source: entry.source,
+    byline: bookByline(entry),
+    search: entry.creatorId,
+    mediaUrl: entry.mediaUrl ?? null,
+  };
+}
+
 export function PortfolioCustomizeBook({
   accountId,
   bookId,
+  choices,
+  ready,
   disabled,
-  note,
+  applyFailed,
   onSave,
 }: {
   accountId: string;
   bookId: string | null;
+  choices: readonly PinnedBookChoice[];
+  ready: boolean;
   disabled: boolean;
-  note?: string | null;
+  applyFailed: () => boolean;
   onSave: (bookId: string | null) => Promise<string | null>;
 }) {
-  const [choices, setChoices] = useState<PinnedBookChoice[]>([]);
-  const [ready, setReady] = useState(false);
+  const resolved = useResolvedPinnedBook(accountId, bookId);
 
-  useEffect(() => {
-    let cancelled = false;
-    void loadPortfolioBookChoices(accountId)
-      .then((next) => {
-        if (cancelled) return;
-        setChoices(next);
-        setReady(true);
-      })
-      .catch(() => {
-        if (!cancelled) setReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [accountId]);
-
-  const pins = useMemo<CustomizePinChoice[]>(
-    () =>
-      choices.map((entry) => ({
-        id: entry.id,
-        title: entry.title,
-        source: entry.source,
-        byline: bookByline(entry),
-        search: entry.creatorId,
-        mediaUrl: entry.mediaUrl ?? null,
-      })),
-    [choices]
-  );
+  const pins = useMemo<CustomizePinChoice[]>(() => {
+    const mapped = choices.map(bookPinChoice);
+    if (
+      resolved.eligible &&
+      resolved.choice &&
+      !mapped.some((entry) => entry.id === resolved.choice?.id)
+    ) {
+      return [bookPinChoice(resolved.choice), ...mapped];
+    }
+    return mapped;
+  }, [choices, resolved.choice, resolved.eligible]);
 
   return (
     <PortfolioCustomizePin
@@ -69,10 +66,12 @@ export function PortfolioCustomizeBook({
       findLabel="Find a book"
       pinnedId={bookId}
       savedMessage={txToastSuccess.bookSaved}
+      failedMessage={txToastError.bookSaveFailed}
       choices={pins}
       ready={ready}
+      pinEligible={bookId ? resolved.eligible : false}
       disabled={disabled}
-      note={note}
+      applyFailed={applyFailed}
       onSave={onSave}
     />
   );

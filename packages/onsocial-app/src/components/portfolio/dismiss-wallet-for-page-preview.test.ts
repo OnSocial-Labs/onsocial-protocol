@@ -11,7 +11,7 @@ describe('dismiss wallet for page preview', () => {
       join(portfolioDir, 'dismiss-wallet-for-page-preview.tsx'),
       'utf8'
     );
-    expect(source).toContain('closeAccountSheet');
+    expect(source).toContain('closeAccountSheetForPreview');
     expect(source).toContain('isPreviewingFace');
     expect(source).toContain('isPreviewingMood');
   });

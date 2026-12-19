@@ -33,6 +33,7 @@ import {
   requestNotificationsUnreadRefresh,
   useNotificationsUnreadCount,
 } from '@/components/providers/notifications-host';
+import { APP_ACCESS_COPY } from '@/lib/app-access-copy';
 import {
   ensureAppGatewayAuth,
   getCachedAppGatewayAuth,
@@ -95,9 +96,7 @@ export function NotificationsPanel() {
   const authPending = isLoading || isBootstrappingSession;
   const { getClient } = useAppOnSocialClient();
   const activityUnread = useNotificationsUnreadCount();
-  const restoredSessionRef = useRef(
-    peekActivityInboxSession()
-  );
+  const restoredSessionRef = useRef(peekActivityInboxSession());
   const [items, setItems] = useState<Notification[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingInitial, setLoadingInitial] = useState(false);
@@ -733,7 +732,7 @@ export function NotificationsPanel() {
   } else {
     body = (
       <OsAppChromePageStatus>
-        Connect your session to load activity.
+        {APP_ACCESS_COPY.sessionRequired}
       </OsAppChromePageStatus>
     );
   }

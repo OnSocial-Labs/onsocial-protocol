@@ -8,13 +8,16 @@ import {
   OsHugSheet,
   OsSheetAction,
   OsSheetActions,
-  OsSheetFooter,
 } from '@onsocial/ui';
 import { OfferAddedTime } from '@/components/portfolio/offer-added-time';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
 import { useViewerMute } from '@/hooks/use-viewer-mute';
+import {
+  readStoredWalletAccountId,
+  useKnownWalletAccount,
+} from '@/hooks/use-wallet-storage-hint';
 import { accountIdsEqual } from '@/lib/account-match';
 import { messagesPath } from '@/lib/app-routes';
 import {
@@ -63,21 +66,6 @@ function OfferDetailSheet({
       closeAriaLabel="Close offer"
       backdropLabel="Close offer"
       zIndex={zIndex}
-      footer={
-        <OsSheetFooter>
-          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-            <OsSheetAction
-              type="button"
-              variant="primary"
-              ready={!messageDisabled}
-              disabled={messageDisabled}
-              onClick={onMessage}
-            >
-              Message
-            </OsSheetAction>
-          </OsSheetActions>
-        </OsSheetFooter>
-      }
     >
       {description ? (
         <div className="portfolio-hiring-detail-copy">
@@ -109,6 +97,17 @@ function OfferDetailSheet({
           />
         </>
       ) : null}
+      <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+        <OsSheetAction
+          type="button"
+          variant="primary"
+          ready={!messageDisabled}
+          disabled={messageDisabled}
+          onClick={onMessage}
+        >
+          Message
+        </OsSheetAction>
+      </OsSheetActions>
     </OsHugSheet>
   );
 }
@@ -124,7 +123,6 @@ export function PortfolioOffersSheet({
   bodyLoading = false,
   profileName,
   pageAccountId,
-  avatarUrl = null,
   zIndex = SHEET_Z.list,
 }: {
   open: boolean;
@@ -134,13 +132,14 @@ export function PortfolioOffersSheet({
   bodyLoading?: boolean;
   profileName: string;
   pageAccountId: string;
-  avatarUrl?: string | null;
   zIndex?: number;
 }) {
   const router = useRouter();
-  const { accountId, isConnected } = useAppWallet();
+  const { connect } = useAppWallet();
+  const knownAccount = useKnownWalletAccount();
   const { isMuting } = useViewerMute();
-  const isSelf = accountId != null && accountIdsEqual(accountId, pageAccountId);
+  const isSelf =
+    knownAccount != null && accountIdsEqual(knownAccount, pageAccountId);
   const messagingBlocked =
     isBlockEitherWay(pageAccountId) ||
     isMuting(pageAccountId) ||
@@ -175,7 +174,9 @@ export function PortfolioOffersSheet({
         {bodyLoading ? (
           <PortfolioHiringListSkeleton rows={2} />
         ) : offers.length === 0 ? (
-          <p className="app-storage-meta">No offers yet.</p>
+          <div className="standing-panel-empty-state">
+            <p className="standing-panel-empty-primary">No offers yet.</p>
+          </div>
         ) : (
           <ul className="portfolio-hiring-list">
             {offers.map((offer, index) => (
@@ -217,13 +218,25 @@ export function PortfolioOffersSheet({
         messageDisabled={messagingBlocked}
         onMessage={() => {
           if (messagingBlocked) return;
-          if (!isConnected || isSelf) {
-            router.push(
-              isSelf ? messagesPath() : messagesPath({ peer: pageAccountId })
-            );
+          if (isSelf) {
+            router.push(messagesPath());
             return;
           }
-          setMessageOpen(true);
+          if (knownAccount) {
+            setMessageOpen(true);
+            return;
+          }
+          void connect()
+            .then(() => {
+              const id = readStoredWalletAccountId();
+              if (!id) return;
+              if (accountIdsEqual(id, pageAccountId)) {
+                router.push(messagesPath());
+                return;
+              }
+              setMessageOpen(true);
+            })
+            .catch(() => undefined);
         }}
         profileName={profileName}
         offer={selected}
@@ -233,7 +246,6 @@ export function PortfolioOffersSheet({
         open={messageOpen && !isSelf && !messagingBlocked}
         pageAccountId={pageAccountId}
         profileName={profileName}
-        avatarUrl={avatarUrl}
         onOpenChange={setMessageOpen}
         zIndex={detailZ + 2}
       />

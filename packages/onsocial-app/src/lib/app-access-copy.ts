@@ -2,17 +2,15 @@ import type { AppSocialSessionLifecycle } from '@/lib/app-social-session';
 
 /** App access — sheet body, account menu hints, and shared vocabulary. */
 export const APP_ACCESS_COPY = {
-  active: 'Day-to-day OnSocial without a wallet prompt each time.',
-  expired:
-    'Expired on this device. Renew keeps this key, or remove access.',
-  missing:
-    'Allow access adds a session key on this device—post, stand, buy tickets, and more without a wallet prompt each time.',
-  /** Shown under the status hint on the nested sheet only. */
-  walletCaveat:
-    'Allow, renew, or remove still opens your wallet. Some payments can too.',
-  removeWalletHint: 'Your wallet will ask to delete this OnSocial session key.',
-  menuCalm: 'Day-to-day OnSocial without a wallet prompt each time.',
+  active: 'This device can sign for you.',
+  expired: 'Renew this device, or remove access.',
+  missing: 'Allow access so this device can sign for you.',
+  statusCheckFailed: 'Could not check app access.',
+  menuCalm: 'On for this device.',
   menuAttention: 'Allow access so this device can sign for you.',
+  walletSwitchedAllow: 'Wallet switched. Tap Allow access again.',
+  walletSwitchedRenew: 'Wallet switched. Tap Renew access again.',
+  walletSwitchedRemove: 'Wallet switched. Tap Remove access again.',
   /** Wallet connect / session bootstrap success toast. */
   sessionReady: "You're set—no wallet prompt on every action.",
   /** Pending toast while the wallet shows AddKey during connect / Allow access. */
@@ -41,9 +39,7 @@ export function appAccessAttentionNeeded(
   lifecycle: AppSocialSessionLifecycle | null
 ): boolean {
   return (
-    !hasSocialSession ||
-    lifecycle === 'missing' ||
-    lifecycle === 'expired'
+    !hasSocialSession || lifecycle === 'missing' || lifecycle === 'expired'
   );
 }
 

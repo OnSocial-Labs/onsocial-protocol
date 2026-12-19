@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { PageMoodId } from '@onsocial/sdk';
 import {
   OsSheetAction,
   OsSheetActions,
@@ -11,6 +12,7 @@ import { useApplyMood } from '@/hooks/use-apply-mood';
 import { useApplyPageMoodTint } from '@/hooks/use-apply-page-mood-tint';
 import { useDaoTreasurySocialBalance } from '@/hooks/use-dao-treasury-social-balance';
 import { useUnlockPremiumMood } from '@/hooks/use-unlock-premium-mood';
+import { useAppAccountSheet } from '@/contexts/app-account-sheet-context';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { usePortfolioCustomize } from '@/contexts/portfolio-customize-context';
 import { usePortfolioFacePreview } from '@/contexts/portfolio-face-preview-context';
@@ -20,8 +22,9 @@ import {
   daoPageMoodNeedsUnlock,
   daoPageMoodUnlockPriceYocto,
 } from '@/features/protocol/dao-page-mood';
+import { moodPreviewFailMessage } from '@/lib/mood-preview-fail';
 import { PAGE_MOOD_CATALOG as APP_MOOD_CATALOG } from '@/lib/moods/presets';
-import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
+import { txToastSuccess } from '@/lib/transaction-toast-copy';
 import { nearExplorerTxHref } from '@/lib/app-config';
 import type { PublicPageConfig } from '@/lib/page-data';
 
@@ -60,6 +63,8 @@ export function PortfolioMoodPreviewBar({
     requestDaoStake,
   } = usePortfolioMoodPreview();
   const openCustomize = usePortfolioCustomize()?.openCustomize;
+  const { restoreAccountSheetAfterPreview, clearAccountSheetPreviewRestore } =
+    useAppAccountSheet();
   const openStake = onRequestStake ?? requestDaoStake;
   const { isPreviewing: isPreviewingFace } = usePortfolioFacePreview();
   const {
@@ -86,6 +91,8 @@ export function PortfolioMoodPreviewBar({
   const [farewellSnapshot, setFarewellSnapshot] =
     useState<MoodPreviewBarSnapshot | null>(null);
   const [proposeConfirmOpen, setProposeConfirmOpen] = useState(false);
+  const [unlockedMoodId, setUnlockedMoodId] = useState<PageMoodId | null>(null);
+  const [unlockedNeedsSave, setUnlockedNeedsSave] = useState(false);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const proposeOnly = isDao && isOwner && !isAccountOwner;
@@ -98,12 +105,13 @@ export function PortfolioMoodPreviewBar({
   const priceSocial = activePreviewId
     ? APP_MOOD_CATALOG[activePreviewId]?.priceSocial
     : undefined;
-  const needsUnlock =
+  const catalogNeedsUnlock =
     activePreviewId != null &&
     daoPageMoodNeedsUnlock(
       { moodUnlocks: config.moodUnlocks },
       activePreviewId
     );
+  const needsUnlock = catalogNeedsUnlock && unlockedMoodId !== activePreviewId;
 
   const { treasuryYocto, loading: treasuryLoading } =
     useDaoTreasurySocialBalance(
@@ -137,14 +145,16 @@ export function PortfolioMoodPreviewBar({
   );
 
   useEffect(() => {
-    if (!error) return;
+    if (!error && !unlockedNeedsSave) return;
     setTxResult({
       type: 'error',
-      msg: inkPreview
-        ? txToastError.inkSaveFailed
-        : txToastError.moodSaveFailed,
+      msg: moodPreviewFailMessage({
+        error,
+        ink: inkPreview,
+        unlockedNeedsSave,
+      }),
     });
-  }, [error, inkPreview, setTxResult]);
+  }, [error, inkPreview, setTxResult, unlockedNeedsSave]);
 
   if (
     !isOwner ||
@@ -183,6 +193,7 @@ export function PortfolioMoodPreviewBar({
       msg: txToastSuccess.inkSaved,
       explorerHref: nearExplorerTxHref(applyTxHash) ?? null,
     });
+    clearAccountSheetPreviewRestore();
     setFarewellSnapshot({
       previewLabel: `Ink · ${Math.round(hue)}°`,
       kind: 'ink',
@@ -199,19 +210,27 @@ export function PortfolioMoodPreviewBar({
     }
 
     let explorerHref: string | null = null;
+    let paidUnlock = unlockedMoodId === activePreviewId;
 
     if (needsUnlock && isAccountOwner) {
       const unlockTxHash = await unlockMood(activePreviewId);
       if (unlockTxHash === null) {
         return;
       }
+      paidUnlock = true;
+      setUnlockedMoodId(activePreviewId);
       explorerHref = nearExplorerTxHref(unlockTxHash) ?? explorerHref;
     }
 
     const applyTxHash = await applyMood(activePreviewId);
     if (applyTxHash === null) {
+      if (isAccountOwner && paidUnlock) {
+        setUnlockedNeedsSave(true);
+      }
       return;
     }
+    setUnlockedNeedsSave(false);
+    setUnlockedMoodId(null);
     explorerHref = nearExplorerTxHref(applyTxHash) ?? explorerHref;
 
     if (!isAccountOwner) {
@@ -225,6 +244,7 @@ export function PortfolioMoodPreviewBar({
       msg: txToastSuccess.moodSaved,
       explorerHref,
     });
+    clearAccountSheetPreviewRestore();
     setFarewellSnapshot(snapshot);
     dismissTimerRef.current = setTimeout(() => {
       commitMoodPreview(activePreviewId);
@@ -256,13 +276,18 @@ export function PortfolioMoodPreviewBar({
 
   function handleCancel() {
     setProposeConfirmOpen(false);
+    setUnlockedNeedsSave(false);
     discardMoodPreview();
     // Owners: return to Customize hub (matches layout / ink cancel). Council: Moods.
     const returnToCustomize =
       savingInk || (!proposeOnly && Boolean(openCustomize));
     window.setTimeout(() => {
       if (returnToCustomize) {
-        openCustomize?.();
+        restoreAccountSheetAfterPreview();
+        // Wallet remounts on the stack; open Customize after it so the hub stays on top.
+        window.setTimeout(() => {
+          openCustomize?.();
+        }, 0);
         return;
       }
       requestOpenMoodSheet();
@@ -316,7 +341,9 @@ export function PortfolioMoodPreviewBar({
               type="button"
               variant="primary"
               ready={primaryReady}
-              pending={isBusy || (proposeOnly && needsUnlock && treasuryLoading)}
+              pending={
+                isBusy || (proposeOnly && needsUnlock && treasuryLoading)
+              }
               pendingLabel={
                 savingInk
                   ? 'Saving…'
@@ -340,9 +367,7 @@ export function PortfolioMoodPreviewBar({
       {proposeOnly ? (
         <DaoProposeConfirmSheet
           open={proposeConfirmOpen}
-          title={
-            needsUnlock ? 'Propose unlock & mood?' : 'Propose mood?'
-          }
+          title={needsUnlock ? 'Propose unlock & mood?' : 'Propose mood?'}
           body={
             needsUnlock && priceSocial
               ? `Spend ${priceSocial} SOCIAL from the DAO treasury to unlock ${snapshot.previewLabel}, then set it as the page mood. Two proposals.`

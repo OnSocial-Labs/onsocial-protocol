@@ -18,6 +18,7 @@ const harness = vi.hoisted(() => ({
   seek: vi.fn(),
   skip: vi.fn(),
   playing: true,
+  playbackFault: null as string | null,
   activeIndex: 0,
   tracks: [
     {
@@ -60,6 +61,7 @@ vi.mock('@/contexts/collectibles-now-playing-context', () => ({
     stop: harness.stop,
     seek: harness.seek,
     skip: harness.skip,
+    playbackFault: harness.playbackFault,
     getAudio: () => harnessAudio(),
   }),
 }));
@@ -91,6 +93,7 @@ describe('CollectiblesNowPlayingDockChip', () => {
     harness.skip.mockClear();
     harness.pathname.current = '/drops';
     harness.playing = true;
+    harness.playbackFault = null;
     harness.activeIndex = 0;
     harness.tracks = [
       {
@@ -237,6 +240,24 @@ describe('CollectiblesNowPlayingDockChip', () => {
         }) as HTMLButtonElement
       ).disabled
     ).toBe(false);
+  });
+
+  it('shows the retry line when the file cannot play', async () => {
+    harness.playing = false;
+    harness.playbackFault = 'Couldn’t play — tap to retry';
+    render(<CollectiblesNowPlayingDockChip />);
+    expect(
+      screen.getByRole('button', { name: 'Couldn’t play — tap to retry' })
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Couldn’t play — tap to retry' })
+    );
+    await screen.findByRole('dialog');
+    expect(screen.getByText(/Night Drive/)).toBeTruthy();
+    expect(screen.getByText(/Couldn’t play — tap to retry/)).toBeTruthy();
+    expect(
+      screen.getAllByRole('button', { name: 'Couldn’t play — tap to retry' })
+    ).toHaveLength(2);
   });
 
   it('stays off the drop that is already on screen', () => {

@@ -40,6 +40,7 @@ export function ScarceClipListenSheet({
   albumTitle,
   trackTitle,
   playing,
+  playbackFault = null,
   hasLyrics,
   lyricsOpen,
   lyrics,
@@ -83,6 +84,8 @@ export function ScarceClipListenSheet({
   albumTitle: string;
   trackTitle: string;
   playing: boolean;
+  /** Set when the file itself could not be loaded. Play retries. */
+  playbackFault?: string | null;
   hasLyrics: boolean;
   lyricsOpen: boolean;
   lyrics: string;
@@ -169,9 +172,7 @@ export function ScarceClipListenSheet({
       faceOwnerId={faceOwnerId}
       // Never share the cover key — keyless feedEnlarge covers also use
       // faceOwnerId; Listen must claim/release its own seat only.
-      mediaPostKey={
-        faceOwnerId?.trim() ? `listen:${faceOwnerId.trim()}` : null
-      }
+      mediaPostKey={faceOwnerId?.trim() ? `listen:${faceOwnerId.trim()}` : null}
       historySeat={historySeat}
       closeAriaLabel="Back from listen"
       zIndex={faceZ}
@@ -262,6 +263,9 @@ export function ScarceClipListenSheet({
             />
           </div>
 
+          {playbackFault ? (
+            <p className="now-playing-drawer-sub">{playbackFault}</p>
+          ) : null}
           <div className="scarce-clip-transport scarce-clip-listen-transport">
             <button
               type="button"
@@ -281,9 +285,11 @@ export function ScarceClipListenSheet({
               aria-label={
                 playDisabled
                   ? 'Unavailable offline'
-                  : playing
-                    ? 'Pause'
-                    : 'Play'
+                  : playbackFault && !playing
+                    ? playbackFault
+                    : playing
+                      ? 'Pause'
+                      : 'Play'
               }
               disabled={playDisabled}
               onClick={onTogglePlay}

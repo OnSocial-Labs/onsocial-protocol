@@ -9,7 +9,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import {  GlassSheet,
+import {
+  GlassSheet,
   ProtocolMotionArrow,
   SheetCloseButton,
   useScrollLock,
@@ -176,14 +177,21 @@ function PageContentDrawerInner({
   );
 
   /*
-   * Prefer streamed SSR peeks. Client fetch is fallback only — fetching on
-   * drawer open used to insert the Collectibles chip after layout.
+   * The streamed shelf decides the Collectibles tab. A client read is only
+   * the fallback when that stream failed, and it stays indexer-only so a
+   * closed page does not fetch one token at a time.
    */
   useEffect(() => {
-    if (shelf.holdings.length > 0) return;
+    if (shelf.holdingsState === 'pending') return;
+    if (shelf.holdingsState === 'ready') {
+      setOwnedHoldings(shelf.holdings);
+      setHoldingsSettled(true);
+      return;
+    }
     let cancelled = false;
     void fetchOwnedScarcesPage(pageAccountId, {
       pageSize: PAGE_DRAWER_HOLDINGS_PEEK,
+      hydrateTokenMeta: false,
     })
       .then((page) => {
         if (cancelled) return;
@@ -198,9 +206,10 @@ function PageContentDrawerInner({
     return () => {
       cancelled = true;
     };
-  }, [pageAccountId, shelf.holdings]);
+  }, [pageAccountId, shelf.holdings, shelf.holdingsState]);
 
   useEffect(() => {
+    if (!isOpen && !closing) return;
     let cancelled = false;
     void fetchAppsOwnedByAccount(pageAccountId, {
       limit: PAGE_DRAWER_HUBS_PEEK,
@@ -216,13 +225,12 @@ function PageContentDrawerInner({
     return () => {
       cancelled = true;
     };
-  }, [pageAccountId]);
+  }, [closing, isOpen, pageAccountId]);
 
   const ownedHubs =
     ownedHubsSnap?.accountId === pageAccountId ? ownedHubsSnap.apps : [];
   const hubsSettled = ownedHubsSnap?.accountId === pageAccountId;
-  const holdings =
-    shelf.holdings.length > 0 ? shelf.holdings : ownedHoldings;
+  const holdings = shelf.holdings.length > 0 ? shelf.holdings : ownedHoldings;
   const holdingsCount = holdings.length;
   const createdCount = Math.max(
     createdPeeksResolved.length,
@@ -322,7 +330,8 @@ function PageContentDrawerInner({
                   className="page-drawer-rail-tabs"
                 />
               }
-            />          </>
+            />{' '}
+          </>
         }
       >
         <PageDrawerRailPanels

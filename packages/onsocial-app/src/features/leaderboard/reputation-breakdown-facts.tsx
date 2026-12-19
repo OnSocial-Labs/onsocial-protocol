@@ -72,7 +72,7 @@ export function ReputationBreakdownFacts({
   ];
 
   const activity: { label: string; value: number }[] = [
-    { label: 'Posts', value: reputation.totalPosts },
+    { label: 'All posts', value: reputation.totalPosts },
     { label: 'Supporters', value: reputation.paidSupportSpenders },
     { label: 'Peers', value: reputation.uniqueInboundPeers },
     { label: 'Fans', value: reputation.uniqueScarceFans },

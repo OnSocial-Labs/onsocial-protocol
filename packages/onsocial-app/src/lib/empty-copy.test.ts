@@ -12,6 +12,10 @@ describe('emptyCopy', () => {
     expect(emptyCopy.couldntSearch).toBe("Couldn't search.");
     expect(emptyCopy.someResultsDidntLoad).toBe("Some results didn't load.");
     expect(emptyCopy.postNotFound).toBe('Post not found yet.');
+    expect(emptyCopy.couldntLoadPosts).toBe("Couldn't load posts.");
+    expect(emptyCopy.couldntLoadReplies).toBe("Couldn't load replies.");
+    expect(emptyCopy.couldntLoadReposts).toBe("Couldn't load reposts.");
+    expect(emptyCopy.couldntLoadMedia).toBe("Couldn't load media.");
     expect(emptyCopy.couldntLoadPost).toBe("Couldn't load this post.");
     expect(emptyCopy.couldntLoadQuotes).toBe("Couldn't load quotes.");
     expect(emptyCopy.noQuotesYet).toBe('No quotes yet.');
@@ -28,6 +32,10 @@ describe('emptyCopy', () => {
       emptyCopy.couldntSearch,
       emptyCopy.someResultsDidntLoad,
       emptyCopy.postNotFound,
+      emptyCopy.couldntLoadPosts,
+      emptyCopy.couldntLoadReplies,
+      emptyCopy.couldntLoadReposts,
+      emptyCopy.couldntLoadMedia,
       emptyCopy.couldntLoadPost,
       emptyCopy.couldntLoadQuotes,
       emptyCopy.noQuotesYet,

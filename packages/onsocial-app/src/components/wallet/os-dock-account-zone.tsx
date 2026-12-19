@@ -1,6 +1,6 @@
 'use client';
 
-import { FingerprintIcon } from '@onsocial/ui';
+import { FingerprintIcon, PulsingDots } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { DOCK_CONNECT_CTA } from '@/components/wallet/dock-connect-voice';
 import { useAppAccountSheet } from '@/contexts/app-account-sheet-context';
@@ -14,7 +14,8 @@ interface OsDockAccountZoneProps {
 
 /** Left segment of the unified OS dock pill — account sheet or connect. */
 export function OsDockAccountZone({ pageAccountId }: OsDockAccountZoneProps) {
-  const { accountId, isConnected, isLoading, connect } = useAppWallet();
+  const { accountId, isConnected, isLoading, isConnecting, connect } =
+    useAppWallet();
   const { open, openAccountSheet } = useAppAccountSheet();
   const viewerShell = useViewerProfileShellContext();
   const avatarUrl = viewerShell?.avatarUrl ?? null;
@@ -35,11 +36,17 @@ export function OsDockAccountZone({ pageAccountId }: OsDockAccountZoneProps) {
         type="button"
         className="portfolio-summon-account is-connect"
         aria-label={DOCK_CONNECT_CTA}
+        aria-busy={isConnecting || undefined}
+        disabled={isConnecting}
         onClick={() => {
           void connect();
         }}
       >
-        <FingerprintIcon className="app-wallet-connect-glyph" aria-hidden />
+        {isConnecting ? (
+          <PulsingDots size="sm" label={DOCK_CONNECT_CTA} />
+        ) : (
+          <FingerprintIcon className="app-wallet-connect-glyph" aria-hidden />
+        )}
       </button>
     );
   }

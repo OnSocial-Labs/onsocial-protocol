@@ -75,9 +75,12 @@ test('one offer sits on the meta line and opens Message', async ({ page }) => {
   ).toBeVisible();
   await sheet.getByRole('button', { name: 'Message', exact: true }).click();
 
-  await expect(page).toHaveURL(/\/messages\?peer=alice\.testnet$/);
+  await expect(page).toHaveURL(new RegExp(`/@${ACCOUNT}`));
   await expect(
     page.getByText('Sign in to read your messages.', { exact: true })
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('dialog', { name: 'Brand identity' })
   ).toBeVisible();
 });
 

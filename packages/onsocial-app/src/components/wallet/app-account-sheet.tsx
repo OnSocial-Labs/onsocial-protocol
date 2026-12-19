@@ -57,10 +57,6 @@ interface AppAccountSheetProps {
   open: boolean;
   onClose: () => void;
   pageAccountId?: string;
-  /** Increments when the portfolio face opens Edit profile directly. */
-  editorRequest?: number;
-  /** Increments when a surface opens App access directly. */
-  accessRequest?: number;
 }
 
 interface IdentityOverride {
@@ -76,8 +72,6 @@ export function AppAccountSheet({
   open,
   onClose,
   pageAccountId,
-  editorRequest = 0,
-  accessRequest = 0,
 }: AppAccountSheetProps) {
   const {
     accountId,
@@ -92,7 +86,8 @@ export function AppAccountSheet({
   const pathname = usePathname();
   const router = useRouter();
   const patchProfileSeed = usePortfolioProfileSeedPatch();
-  const { commit: commitPortfolioProfileSave } = usePortfolioProfileSaveCommit();
+  const { commit: commitPortfolioProfileSave } =
+    usePortfolioProfileSaveCommit();
   const viewerShell = useViewerProfileShellContext();
   const { safeMode, toggleSafeMode } = useViewerSafeMode();
   const [closing, setClosing] = useState(false);
@@ -173,8 +168,7 @@ export function AppAccountSheet({
   );
   /*
    * Edit profile is a page sheet over the open wallet. The Account menu stays
-   * mounted (and open when the user came from Account or face Edit profile)
-   * so Back / discard lands on Account, not a bare wallet sheet.
+   * mounted so Back / discard lands on Account, not a bare wallet sheet.
    */
   const editorSheetOpen = editorOpen;
   const storageSheetOpen = storageOpen && open;
@@ -244,24 +238,6 @@ export function AppAccountSheet({
     setAccountMenuOpen(false);
     customize?.openCustomize();
   }, [customize]);
-
-  const [appliedEditorRequest, setAppliedEditorRequest] = useState(0);
-  if (editorRequest !== appliedEditorRequest) {
-    setAppliedEditorRequest(editorRequest);
-    if (editorRequest > 0) {
-      setEditorSession((current) => current + 1);
-      setAccountMenuOpen(true);
-      setEditorOpen(true);
-    }
-  }
-
-  const [appliedAccessRequest, setAppliedAccessRequest] = useState(0);
-  if (accessRequest !== appliedAccessRequest) {
-    setAppliedAccessRequest(accessRequest);
-    if (accessRequest > 0) {
-      setAccessOpen(true);
-    }
-  }
 
   const handleEditProfile = useCallback(() => {
     setEditorSession((current) => current + 1);
@@ -335,8 +311,7 @@ export function AppAccountSheet({
       const routePageAccountId = accountIdFromPath(pathname);
       const ownerPortfolioPage =
         (pageAccountId && accountIdsEqual(accountId, pageAccountId)) ||
-        (routePageAccountId &&
-          accountIdsEqual(accountId, routePageAccountId));
+        (routePageAccountId && accountIdsEqual(accountId, routePageAccountId));
       if (ownerPortfolioPage) {
         router.refresh();
       }
@@ -495,6 +470,7 @@ export function AppAccountSheet({
         accountId={accountId}
         pageMoodId={pageMoodId}
         panelStyle={accountPanelStyle}
+        seedLifecycle={accessLifecycle}
         onAccessStatusChange={setAccessLifecycle}
         onClose={() => setAccessOpen(false)}
       />

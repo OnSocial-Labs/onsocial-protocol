@@ -9,7 +9,6 @@ import {
   ShopFillIcon,
   TrophyFillIcon,
 } from '@onsocial/ui';
-import { GestureSlotHold } from '@/components/portfolio/portfolio-gesture-slot-hold';
 import {
   PortfolioListingActionsMark,
   PortfolioListingActionsSheet,
@@ -50,10 +49,8 @@ interface PortfolioOwnerPayoutMarksProps {
 }
 
 /**
- * Owner face — same gesture chrome as Stand / Endorse / Support:
- * animated mark (reputation gift / endorse shop / listing actions) + quiet
- * amount or count; soft wash. Tap opens drawers. Messages uses the
- * launcher bubble + unread count on the same row.
+ * Owner face — Boost and Messages paint immediately. Listings, gift,
+ * sales, and Rally join when those reads are known and above zero.
  */
 export function PortfolioOwnerPayoutMarks({
   accountId,
@@ -184,16 +181,8 @@ export function PortfolioOwnerPayoutMarks({
 
   const showSupport = claimableYocto != null && claimableYocto > 0n;
   const showSales = salesYocto != null && salesYocto !== '0';
-  const showListings = listingActions.length > 0;
-  /** Wait for every mark — paint the row once so amounts don’t shove each other. */
-  const rallyReady =
-    rally.occasion.loaded && (!rally.mark.visible || rally.mark.loaded);
-  const marksReady =
-    claimableYocto != null &&
-    salesYocto != null &&
-    listingsLoaded &&
-    boost.loaded &&
-    rallyReady;
+  const showListings = listingsLoaded && listingActions.length > 0;
+  const showRally = rally.occasion.loaded && rally.mark.visible;
 
   const supportLabel = showSupport
     ? formatSocialCompact(claimableYocto!.toString())
@@ -210,9 +199,6 @@ export function PortfolioOwnerPayoutMarks({
   return (
     <>
       <div className="portfolio-identity-gestures">
-        {!marksReady ? (
-          <GestureSlotHold bare label="Loading payouts" />
-        ) : (
           <div
             className="portfolio-identity-gesture-row"
             role="group"
@@ -310,7 +296,7 @@ export function PortfolioOwnerPayoutMarks({
               ) : null}
             </button>
 
-            {rally.mark.visible ? (
+            {showRally ? (
               <>
                 <span className="portfolio-identity-gesture-sep" aria-hidden>
                   ·
@@ -370,7 +356,6 @@ export function PortfolioOwnerPayoutMarks({
               ) : null}
             </button>
           </div>
-        )}
       </div>
 
       {/* Keep the host up while Buy, Bid, or Offers replaces the list. */}

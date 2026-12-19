@@ -21,6 +21,8 @@ describe('notifications loading contract', () => {
     expect(source).toContain('showAppendPending');
     expect(source).toContain("loadingPresentation === 'append-pending'");
     expect(source).toContain('PulsingDots');
+    expect(source).toContain('APP_ACCESS_COPY.sessionRequired');
+    expect(source).not.toContain('Connect your session to load activity.');
     expect(source).toContain('showRestoredInbox');
     expect(source).toContain('peekActivityInboxSession');
     expect(source).toContain('readActivityInboxSession');

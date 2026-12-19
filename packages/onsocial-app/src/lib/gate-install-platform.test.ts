@@ -98,4 +98,23 @@ describe('gate button contract', () => {
     expect(pill).toContain('content: none');
     expect(pill).not.toContain('backdrop-filter: blur(20px)');
   });
+
+  it('pulses Let’s connect while the wallet picker is working', () => {
+    const connect = readFileSync(
+      join(appSrc, 'components/gate/gate-connect.tsx'),
+      'utf8'
+    );
+    const dock = readFileSync(
+      join(appSrc, 'components/wallet/os-dock-account-zone.tsx'),
+      'utf8'
+    );
+    expect(connect).toContain('PulsingDots');
+    expect(connect).toContain('isConnecting');
+    expect(connect).toContain('gate-connect-label');
+    expect(connect).toContain('is-hidden');
+    const css = readFileSync(join(appSrc, 'app/globals.css'), 'utf8');
+    expect(css).toContain('.gate-connect-label.is-hidden');
+    expect(dock).toContain('PulsingDots');
+    expect(dock).toContain('isConnecting');
+  });
 });

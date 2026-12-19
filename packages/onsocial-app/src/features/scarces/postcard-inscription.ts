@@ -19,6 +19,10 @@ export interface PostcardHistoryRow {
   memo?: string | null;
   id?: string | null;
   extraData?: string | null;
+  /** Typed `old_owner` column. Prefer this over parsing `extraData`. */
+  oldOwner?: string | null;
+  /** Typed `sender_id` column. The previous holder wins when both are set. */
+  senderId?: string | null;
 }
 
 export type PostcardBack =
@@ -86,13 +90,19 @@ function rankAfter(
   return false;
 }
 
-function senderId(row: PostcardHistoryRow): string | null {
+function namedAccount(value: string | null | undefined): string | null {
+  const text = value?.trim();
+  return text ? text : null;
+}
+
+function senderOf(row: PostcardHistoryRow): string | null {
   return (
+    namedAccount(row.oldOwner) ||
+    namedAccount(row.senderId) ||
     extraString(row.extraData, 'old_owner_id') ||
     extraString(row.extraData, 'old_owner') ||
     extraString(row.extraData, 'sender_id') ||
-    row.author?.trim() ||
-    null
+    namedAccount(row.author)
   );
 }
 
@@ -121,7 +131,7 @@ export function postcardBackFromHistory(
   }
   if (!best) return { kind: 'direct' };
   const sentAt = indexerTimestampMs(best.blockTimestamp);
-  const sender = senderId(best);
+  const sender = senderOf(best);
   const memo = memoOf(best);
   if (!memo) {
     return {

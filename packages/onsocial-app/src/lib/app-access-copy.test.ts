@@ -33,18 +33,16 @@ describe('appAccessMenuHint', () => {
 });
 
 describe('APP_ACCESS_COPY', () => {
-  it('uses an umbrella benefit instead of an exhaustive verb list', () => {
-    expect(APP_ACCESS_COPY.active).toMatch(/wallet prompt each time/i);
-    expect(APP_ACCESS_COPY.active).not.toMatch(/post, stand, and collect/i);
-  });
-
-  it('names examples on missing with an and-more guard', () => {
-    expect(APP_ACCESS_COPY.missing).toMatch(/and more/i);
-    expect(APP_ACCESS_COPY.missing).toMatch(/buy tickets/i);
-  });
-
-  it('keeps menu calm aligned with the active sheet line', () => {
-    expect(APP_ACCESS_COPY.menuCalm).toBe(APP_ACCESS_COPY.active);
+  it('keeps sheet lines short and names the real state', () => {
+    expect(APP_ACCESS_COPY.active).toBe('This device can sign for you.');
+    expect(APP_ACCESS_COPY.expired).toBe(
+      'Renew this device, or remove access.'
+    );
+    expect(APP_ACCESS_COPY.missing).toBe(
+      'Allow access so this device can sign for you.'
+    );
+    expect(APP_ACCESS_COPY.menuCalm).toBe('On for this device.');
+    expect(APP_ACCESS_COPY.menuCalm).not.toBe(APP_ACCESS_COPY.active);
   });
 
   it('routes session errors to App access in Account', () => {
@@ -52,9 +50,7 @@ describe('APP_ACCESS_COPY', () => {
     expect(APP_ACCESS_COPY.gatewaySessionRequired).toMatch(
       /App access in Account/i
     );
-    expect(APP_ACCESS_COPY.sessionKeyNotOnChainYet).toMatch(
-      /App access/i
-    );
+    expect(APP_ACCESS_COPY.sessionKeyNotOnChainYet).toMatch(/App access/i);
   });
 
   it('shares the Allow access label with Show pass', () => {

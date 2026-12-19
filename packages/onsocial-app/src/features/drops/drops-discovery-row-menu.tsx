@@ -602,7 +602,6 @@ export function DropsDiscoveryRowMenu({
           open={supportOpen}
           pageAccountId={creatorId}
           profileName={item.creatorDisplayName}
-          avatarUrl={item.creatorAvatarUrl}
           onOpenChange={setSupportOpen}
         />
       ) : null}

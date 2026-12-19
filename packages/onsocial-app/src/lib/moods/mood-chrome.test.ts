@@ -242,6 +242,39 @@ describe('mood chrome map', () => {
     );
   });
 
+  it('keeps holographic foil on the name in light theme and reduced motion', () => {
+    expect(globalsCss).toContain('@keyframes mood-finish-holo-name-glow');
+    expect(globalsCss).toContain(
+      'animation: mood-finish-holo-name-glow 12s linear infinite;'
+    );
+    expect(globalsCss).toContain('var(--holo-name-cyan) 48%,');
+    expect(globalsCss).toContain('var(--holo-name-cyan) 98%,');
+    expect(globalsCss).not.toContain('var(--holo-name-pink) 96%,');
+    expect(globalsCss).not.toContain(
+      'animation: mood-finish-gold-name-glow 12s linear infinite;'
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\][\s\S]*?data-mood='holographic'[\s\S]*?--holo-name-cyan: rgb\(0 92 128\);/
+    );
+    expect(globalsCss).toMatch(
+      /prefers-reduced-motion: reduce[\s\S]*?data-mood='holographic'[\s\S]*?background-clip: text;/
+    );
+    expect(globalsCss).toMatch(
+      /mood-finish-holo-flow 9s ease infinite;[\s\S]*@media \(prefers-reduced-motion: reduce\) \{[\s\S]*\.customize-sheet-panel \.mood-sheet-item\[data-mood='holographic'\]::after \{\s*animation: none;/
+    );
+    expect(globalsCss).toContain(
+      ".portfolio-frame[data-mood='holographic'] .portfolio-page::before"
+    );
+    expect(globalsCss).not.toContain(
+      ".portfolio-frame.app-surface[data-mood='holographic']"
+    );
+    expect(globalsCss).not.toContain('dot glow accents only');
+    expect(globalsCss).toContain('--holo-name-violet');
+    expect(globalsCss).toMatch(
+      /profile-edit-slide\[data-mood='holographic'\][\s\S]*?--holo-name-violet/
+    );
+  });
+
   it('paints face depth doors in mood chrome and hides empty Writing for everyone', () => {
     const aboutLink = globalsCss.match(/\.portfolio-about-link \{[^}]+\}/)?.[0];
     expect(aboutLink).toBeTruthy();
@@ -262,8 +295,9 @@ describe('mood chrome map', () => {
       /html:not\(\[data-portfolio-owner='1'\]\)\s*\.portfolio-writing-slot\[data-articles='false'\]/
     );
     expect(globalsCss).not.toContain('See work');
+    expect(globalsCss).not.toContain('portfolio-owner-getting-started');
     expect(globalsCss).not.toMatch(
-      /:is\(\s*\.portfolio-owner-getting-started-step\.is-next,[\s\S]*?\.portfolio-about-link,/
+      /:is\(\s*\.portfolio-topics-link,[\s\S]*?\.portfolio-about-link,/
     );
   });
 });

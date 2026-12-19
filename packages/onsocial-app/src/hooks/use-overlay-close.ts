@@ -58,6 +58,38 @@ export function overlayDismissShouldReplace(
   return true;
 }
 
+function standingClosePathname(pathname: string): string {
+  return (pathname.split(/[?#]/)[0] ?? pathname).replace(/\/$/, '') || pathname;
+}
+
+/** Face already under Standing — Next treats replace/Link to this href as a no-op. */
+export function standingCloseLandedOnFace(
+  pathname: string,
+  standingAccountId: string
+): boolean {
+  const path = standingClosePathname(pathname);
+  return (
+    accountIdFromPath(path) === standingAccountId &&
+    parseOverlayPanelKey(path) == null
+  );
+}
+
+/**
+ * After a Standing pop: stay if the face is up. Still on the list means the
+ * pop missed, and replace onto that same face does not move the URL. The map
+ * is a real route change, so replace can finish the leave.
+ */
+export function standingCloseSettleAction(
+  pathname: string,
+  standingAccountId: string
+): 'done' | 'back' | 'replace' {
+  if (standingCloseLandedOnFace(pathname, standingAccountId)) return 'done';
+  if (standingCloseLeavesToFace(pathname)) return 'back';
+  return 'replace';
+}
+
+const OVERLAY_POP_SETTLE_MS = 400;
+
 /**
  * Dismiss a portfolio overlay drawer.
  * Pop when this sheet was opened in the tab, so the face underneath is the
@@ -66,7 +98,8 @@ export function overlayDismissShouldReplace(
  * If the pop does not leave the overlay (no entry underneath), replace onto
  * the face — a leftover `/standing/...` URL with the sheet gone blocks the
  * next signal tap. In-sheet view switches still use `replace`.
- * Standing always replaces onto the face.
+ * Standing pops too: replace from the list onto the face already underneath
+ * never updates the address, and the next Standing tap stays on that URL.
  */
 export function useOverlayClose(accountId: string) {
   const router = useRouter();
@@ -80,21 +113,67 @@ export function useOverlayClose(accountId: string) {
     const standingAccountId = standingPath
       ? standingCloseAccountId(standingPath, accountId)
       : null;
+    const face = portfolioPath(standingAccountId ?? accountId);
+    const before = window.location.pathname;
+
+    const replaceFace = () => {
+      router.replace(face, { scroll: false });
+    };
+
+    const settleStandingClose = () => {
+      const action = standingCloseSettleAction(
+        window.location.pathname,
+        standingAccountId ?? accountId
+      );
+      if (action === 'done') return;
+      if (action === 'back') {
+        window.history.back();
+        return;
+      }
+      replaceFace();
+    };
+
     if (standingAccountId) {
-      router.replace(portfolioPath(standingAccountId), { scroll: false });
+      if (!popInApp()) {
+        replaceFace();
+        const timer = window.setTimeout(() => {
+          if (window.location.pathname === before) {
+            window.history.back();
+          }
+        }, OVERLAY_POP_SETTLE_MS);
+        window.addEventListener(
+          'popstate',
+          () => {
+            window.clearTimeout(timer);
+          },
+          { once: true }
+        );
+        return;
+      }
+      const timer = window.setTimeout(
+        settleStandingClose,
+        OVERLAY_POP_SETTLE_MS
+      );
+      window.addEventListener(
+        'popstate',
+        () => {
+          window.clearTimeout(timer);
+          settleStandingClose();
+        },
+        { once: true }
+      );
       return;
     }
-    const face = portfolioPath(accountId);
-    const before = window.location.pathname;
+
     if (!popInApp()) {
-      router.replace(face, { scroll: false });
+      replaceFace();
       return;
     }
     const timer = window.setTimeout(() => {
       if (window.location.pathname === before) {
-        router.replace(face, { scroll: false });
+        replaceFace();
       }
-    }, 400);
+    }, OVERLAY_POP_SETTLE_MS);
     window.addEventListener(
       'popstate',
       () => {

@@ -22,6 +22,10 @@ import {
 } from '@/lib/collectibles-offline';
 import {
   beginPlaybackLoad,
+  gesturePlayableSrc,
+  isBenignPlayRejection,
+  PLAYBACK_UNREACHABLE_COPY,
+  playbackFailureAction,
   playbackLoadIsCurrent,
   shouldApplyPlaybackSrc,
 } from '@/lib/playback-load';
@@ -61,6 +65,8 @@ interface CollectiblesNowPlayingContextValue {
   activeIndex: number;
   playing: boolean;
   engaged: boolean;
+  /** Set only when the file itself cannot be loaded. Tap play to retry. */
+  playbackFault: string | null;
   getAudio: () => HTMLAudioElement;
   /** Register this release when the dock is free or already on it. Does not autoplay, and does not replace a different release. */
   ensureSession: (session: CollectiblesNowPlayingSession) => void;
@@ -112,6 +118,17 @@ export function CollectiblesNowPlayingProvider({
   const [playing, setPlaying] = useState(false);
   /** True after the user has started playback at least once this session. */
   const [engaged, setEngaged] = useState(false);
+  const [playbackFault, setPlaybackFault] = useState<string | null>(null);
+  const attemptRef = useRef<{
+    issued: number;
+    networkUrl: string;
+    /** Source last assigned. `currentSrc` can lag a blob that fails immediately. */
+    assignedSrc: string;
+    fellBack: boolean;
+    waitingForBlob: boolean;
+    faulted: boolean;
+    sawFailure: boolean;
+  } | null>(null);
 
   const resolveSrc = useCallback(async (track: ScarcePlayableMedia) => {
     const preferOffline =
@@ -142,6 +159,23 @@ export function CollectiblesNowPlayingProvider({
     []
   );
 
+  const prefersOfflinePlayback = useCallback(() => {
+    return (
+      Boolean(sessionRef.current?.localOnly) ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    );
+  }, []);
+
+  const noteUnreachable = useCallback(
+    (attempt: NonNullable<(typeof attemptRef)['current']>) => {
+      if (attempt.faulted || !loadIsCurrent(attempt.issued)) return;
+      attempt.faulted = true;
+      setPlaying(false);
+      setPlaybackFault(PLAYBACK_UNREACHABLE_COPY);
+    },
+    [loadIsCurrent]
+  );
+
   const getAudio = useCallback(() => {
     if (!audioRef.current) {
       // Fallback before the host <audio> mounts (should be rare).
@@ -156,6 +190,140 @@ export function CollectiblesNowPlayingProvider({
     audio.muted = false;
     audio.volume = 1;
   }, []);
+
+  /**
+   * `play()` has to run in the tap, before `resolveSrc`. A blob that fails
+   * to decode retries the network URL once. Only that second failure is
+   * the "couldn't play" line.
+   */
+  const failPlayback = useCallback(
+    (audio: HTMLAudioElement, error?: unknown) => {
+      const attempt = attemptRef.current;
+      if (!attempt || attempt.faulted || !loadIsCurrent(attempt.issued)) {
+        return;
+      }
+      if (error && isBenignPlayRejection(error)) {
+        setPlaying(false);
+        return;
+      }
+      if (attempt.waitingForBlob) {
+        attempt.sawFailure = true;
+        return;
+      }
+      const action = playbackFailureAction({
+        failedSrc: attempt.assignedSrc || audio.currentSrc || audio.src || '',
+        networkUrl: attempt.networkUrl,
+        fellBack: attempt.fellBack,
+        mediaErrorCode: audio.error?.code ?? null,
+      });
+      if (action.type === 'ignore') return;
+      if (action.type === 'fallback') {
+        attempt.fellBack = true;
+        attempt.assignedSrc = action.src;
+        audio.src = action.src;
+        audio.load();
+        armAudible(audio);
+        void audio.play().catch((cause: unknown) => {
+          if (!loadIsCurrent(attempt.issued) || attempt.faulted) return;
+          if (isBenignPlayRejection(cause)) {
+            setPlaying(false);
+            return;
+          }
+          noteUnreachable(attempt);
+        });
+        return;
+      }
+      noteUnreachable(attempt);
+    },
+    [armAudible, loadIsCurrent, noteUnreachable]
+  );
+
+  const startTrack = useCallback(
+    (
+      track: ScarcePlayableMedia,
+      opts: {
+        session: CollectiblesNowPlayingSession;
+        replace: boolean;
+        autoplay: boolean;
+        reclaim?: boolean;
+      }
+    ) => {
+      const audio = getAudio();
+      const issued = issueLoad();
+      const networkUrl = track.url;
+      const cid = trackCidFromPlayable(track);
+      const cachedBlob =
+        prefersOfflinePlayback() && cid
+          ? (blobUrlsRef.current.get(cid) ?? null)
+          : null;
+      const waitingForBlob = Boolean(
+        prefersOfflinePlayback() && cid && !cachedBlob
+      );
+      const first = gesturePlayableSrc({
+        networkUrl,
+        cachedBlobUrl: cachedBlob,
+      });
+      const attempt = {
+        issued,
+        networkUrl,
+        assignedSrc: first,
+        fellBack: false,
+        waitingForBlob,
+        faulted: false,
+        sawFailure: false,
+      };
+      attemptRef.current = attempt;
+      if (opts.replace && audio.currentSrc !== first && audio.src !== first) {
+        audio.src = first;
+        audio.load();
+      }
+      if (opts.autoplay) {
+        setPlaybackFault(null);
+        setEngaged(true);
+        armAudible(audio);
+        if (opts.reclaim && typeof document !== 'undefined') {
+          reclaimSpeakersForLauncher(document);
+        }
+        void audio.play().catch((cause: unknown) => {
+          failPlayback(audio, cause);
+        });
+      }
+      if (!waitingForBlob) return;
+      void resolveSrc(track).then((src) => {
+        if (!loadIsCurrent(issued) || sessionRef.current !== opts.session) {
+          return;
+        }
+        attempt.waitingForBlob = false;
+        if (cid && src.startsWith('blob:')) blobUrlsRef.current.set(cid, src);
+        if (src.startsWith('blob:')) attempt.assignedSrc = src;
+        if (
+          src.startsWith('blob:') &&
+          audio.src !== src &&
+          audio.currentSrc !== src
+        ) {
+          audio.src = src;
+          audio.load();
+          if (opts.autoplay) {
+            armAudible(audio);
+            void audio.play().catch((cause: unknown) => {
+              failPlayback(audio, cause);
+            });
+          }
+          return;
+        }
+        if (attempt.sawFailure) failPlayback(audio);
+      });
+    },
+    [
+      armAudible,
+      failPlayback,
+      getAudio,
+      issueLoad,
+      loadIsCurrent,
+      prefersOfflinePlayback,
+      resolveSrc,
+    ]
+  );
 
   // Audible video (a scarce, a post, a message) borrows the dock.
   // Create-drop preview sets data-os-dock-borrow and handles itself.
@@ -305,8 +473,12 @@ export function CollectiblesNowPlayingProvider({
     const onPlay = () => {
       setPlaying(true);
       setEngaged(true);
+      setPlaybackFault(null);
     };
     const onPause = () => setPlaying(false);
+    const onError = () => {
+      failPlayback(audio);
+    };
     const onEnded = () => {
       const current = sessionRef.current;
       const index = activeIndexRef.current;
@@ -334,18 +506,15 @@ export function CollectiblesNowPlayingProvider({
           if (sessionRef.current !== current) return;
           activeIndexRef.current = next;
           setActiveIndex(next);
-          const issued = issueLoad();
-          const src = await resolveSrc(track);
-          if (!loadIsCurrent(issued) || sessionRef.current !== current) return;
-          if (activeIndexRef.current !== next) return;
-          audio.src = src;
-          audio.load();
           persistNowPlayingSession({
             ...current,
             activeIndex: next,
           });
-          armAudible(audio);
-          void audio.play().catch(() => setPlaying(false));
+          startTrack(track, {
+            session: current,
+            replace: true,
+            autoplay: true,
+          });
           return;
         }
         setPlaying(false);
@@ -354,12 +523,14 @@ export function CollectiblesNowPlayingProvider({
     audio.addEventListener('play', onPlay);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('ended', onEnded);
+    audio.addEventListener('error', onError);
     return () => {
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
     };
-  }, [armAudible, getAudio, issueLoad, loadIsCurrent, resolveSrc]);
+  }, [failPlayback, getAudio, startTrack]);
 
   const ensureSession = useCallback(
     (next: CollectiblesNowPlayingSession) => {
@@ -453,26 +624,13 @@ export function CollectiblesNowPlayingProvider({
       const track = live.tracks[startIndex];
       if (!track || !isRenderablePostAudioMime(track.mime)) return;
       if (switching && !audio.paused) audio.pause();
-      const issued = issueLoad();
-      void (async () => {
-        const src = await resolveSrc(track);
-        if (!loadIsCurrent(issued) || sessionRef.current !== live) return;
-        if (
-          shouldApplyPlaybackSrc({
-            mode: 'replace',
-            indexChanged: true,
-            hasSrc: Boolean(audio.src),
-          })
-        ) {
-          audio.src = src;
-          audio.load();
-        }
-        setEngaged(true);
-        armAudible(audio);
-        await audio.play().catch(() => setPlaying(false));
-      })();
+      startTrack(track, {
+        session: live,
+        replace: true,
+        autoplay: true,
+      });
     },
-    [armAudible, getAudio, issueLoad, loadIsCurrent, resolveSrc]
+    [getAudio, startTrack]
   );
 
   const setTrack = useCallback(
@@ -488,60 +646,91 @@ export function CollectiblesNowPlayingProvider({
         setActiveIndex(index);
       }
       persistNowPlayingSession({ ...current, activeIndex: index });
-      const issued = issueLoad();
-      const apply = async () => {
-        const replace = shouldApplyPlaybackSrc({
-          mode: 'if-needed',
-          indexChanged,
-          hasSrc: Boolean(audio.src),
+      const replace = shouldApplyPlaybackSrc({
+        mode: 'if-needed',
+        indexChanged,
+        hasSrc: Boolean(audio.src),
+      });
+      if (!replace) {
+        if (!autoplay) return;
+        setPlaybackFault(null);
+        setEngaged(true);
+        armAudible(audio);
+        void audio.play().catch((cause: unknown) => {
+          failPlayback(audio, cause);
         });
-        if (replace) {
-          const src = await resolveSrc(track);
-          if (!loadIsCurrent(issued) || sessionRef.current !== current) return;
-          audio.src = src;
-          audio.load();
-        } else if (!loadIsCurrent(issued)) {
-          return;
-        }
-        if (autoplay) {
-          setEngaged(true);
-          armAudible(audio);
-          await audio.play().catch(() => setPlaying(false));
-        }
-      };
-      void apply();
+        return;
+      }
+      startTrack(track, {
+        session: current,
+        replace: true,
+        autoplay,
+      });
     },
-    [armAudible, getAudio, issueLoad, loadIsCurrent, resolveSrc]
+    [armAudible, failPlayback, getAudio, startTrack]
   );
 
-  const toggle = useCallback(async () => {
+  const toggle = useCallback((): Promise<void> => {
     const audio = getAudio();
     const current = sessionRef.current;
-    if (!current) return;
+    if (!current) return Promise.resolve();
     if (!audio.paused) {
       audio.pause();
-      return;
+      return Promise.resolve();
     }
+    const track = current.tracks[activeIndexRef.current] ?? current.tracks[0];
     if (!audio.src) {
-      const track = current.tracks[activeIndexRef.current] ?? current.tracks[0];
-      if (!track) return;
+      if (!track) return Promise.resolve();
+      startTrack(track, {
+        session: current,
+        replace: true,
+        autoplay: true,
+        reclaim: true,
+      });
+      return Promise.resolve();
+    }
+    const srcNow = audio.currentSrc || audio.src;
+    if (!attemptRef.current && track) {
       const issued = issueLoad();
-      const src = await resolveSrc(track);
-      if (!loadIsCurrent(issued) || sessionRef.current !== current) return;
-      audio.src = src;
+      attemptRef.current = {
+        issued,
+        networkUrl: track.url,
+        assignedSrc: srcNow,
+        fellBack: !srcNow.startsWith('blob:'),
+        waitingForBlob: false,
+        faulted: false,
+        sawFailure: false,
+      };
+    }
+    const failedBlob =
+      attemptRef.current?.faulted && srcNow.startsWith('blob:');
+    const network = attemptRef.current?.networkUrl || track?.url || '';
+    if (failedBlob && network && !network.startsWith('blob:')) {
+      const issued = issueLoad();
+      attemptRef.current = {
+        issued,
+        networkUrl: network,
+        assignedSrc: network,
+        fellBack: true,
+        waitingForBlob: false,
+        faulted: false,
+        sawFailure: false,
+      };
+      audio.src = network;
       audio.load();
+    } else if (attemptRef.current) {
+      attemptRef.current.faulted = false;
     }
-    try {
-      setEngaged(true);
-      armAudible(audio);
-      // The chip is an ask for this song. Pause or silence whatever else
-      // is audible first, so the two never play together.
-      reclaimSpeakersForLauncher(document);
-      await audio.play();
-    } catch {
-      setPlaying(false);
-    }
-  }, [armAudible, getAudio, issueLoad, loadIsCurrent, resolveSrc]);
+    setPlaybackFault(null);
+    setEngaged(true);
+    armAudible(audio);
+    // The chip is an ask for this song. Pause or silence whatever else
+    // is audible first, so the two never play together.
+    reclaimSpeakersForLauncher(document);
+    return audio.play().catch((cause: unknown) => {
+      failPlayback(audio, cause);
+    });
+  }, [armAudible, failPlayback, getAudio, issueLoad, startTrack]);
 
   const pause = useCallback(() => {
     getAudio().pause();
@@ -558,6 +747,8 @@ export function CollectiblesNowPlayingProvider({
 
   const stop = useCallback(() => {
     const audio = getAudio();
+    attemptRef.current = null;
+    setPlaybackFault(null);
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
@@ -729,6 +920,15 @@ export function CollectiblesNowPlayingProvider({
       armAudible(audio);
       audio.src = src;
       audio.load();
+      attemptRef.current = {
+        issued,
+        networkUrl: track.url,
+        assignedSrc: src,
+        fellBack: false,
+        waitingForBlob: false,
+        faulted: false,
+        sawFailure: false,
+      };
     })();
     return () => {
       cancelled = true;
@@ -741,6 +941,7 @@ export function CollectiblesNowPlayingProvider({
       activeIndex,
       playing,
       engaged,
+      playbackFault,
       getAudio,
       ensureSession,
       playSession,
@@ -756,6 +957,7 @@ export function CollectiblesNowPlayingProvider({
       activeIndex,
       playing,
       engaged,
+      playbackFault,
       getAudio,
       ensureSession,
       playSession,

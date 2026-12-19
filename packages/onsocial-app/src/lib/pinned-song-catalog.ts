@@ -1,19 +1,6 @@
-import {
-  collectionCurrentRowToView,
-  fetchCollectionsByCreatorPage,
-} from '@/features/scarces/collections-data';
-import {
-  heldCollectionId,
-  loadHeldCollectionIds,
-  loadPinnedSongChoices,
-  mergePinnedSongChoices,
-  pinnedSongChoicesFromViews,
-  type PinnedSongCatalogView,
-  type PinnedSongChoice,
-} from '@/lib/pinned-song-choices';
+import { collectionCurrentRowToView } from '@/features/scarces/collections-data';
+import type { PinnedSongCatalogView } from '@/lib/pinned-song-choices';
 
-const HELD_PAGE_SIZE = 100;
-const HELD_MAX_TOKENS = 2000;
 const VIEW_BATCH = 80;
 
 async function readOnlyClient() {
@@ -88,42 +75,4 @@ async function viewsForIds(
     }
   }
   return views;
-}
-
-/** Albums this account published, then audio it holds. */
-export async function loadPortfolioSongChoices(
-  accountId: string
-): Promise<PinnedSongChoice[]> {
-  const account = accountId.trim();
-  if (!account) return [];
-  const client = await readOnlyClient();
-
-  const [released, heldIds] = await Promise.all([
-    loadPinnedSongChoices((offset, limit) =>
-      fetchCollectionsByCreatorPage(account, { offset, limit })
-    ).catch(() => [] as PinnedSongChoice[]),
-    loadHeldCollectionIds(
-      async (offset, limit) => {
-        const page = await client.query.scarces.ownedBy(account, {
-          offset,
-          limit,
-        });
-        return {
-          ids: page.items.map((row) => heldCollectionId(row)),
-          fetched: page.items.length,
-        };
-      },
-      { pageSize: HELD_PAGE_SIZE, max: HELD_MAX_TOKENS }
-    ).catch(() => [] as string[]),
-  ]);
-
-  const releasedIds = new Set(released.map((choice) => choice.id));
-  const held = pinnedSongChoicesFromViews(
-    await viewsForIds(
-      client,
-      heldIds.filter((id) => !releasedIds.has(id))
-    ),
-    'collected'
-  );
-  return mergePinnedSongChoices(released, held);
 }

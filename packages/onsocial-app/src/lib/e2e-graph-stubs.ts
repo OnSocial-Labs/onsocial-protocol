@@ -1567,7 +1567,15 @@ export function resolveE2eGraphStub(opts: {
     return { data: { postsFeed: writingRows } };
   }
   if (writingRows && isPostsCurrentQuery(opts.query)) {
-    return { data: { postsCurrent: writingRows } };
+    const postId =
+      typeof variables.postId === 'string' ? variables.postId.trim() : '';
+    return {
+      data: {
+        postsCurrent: postId
+          ? writingRows.filter((row) => row.postId === postId)
+          : writingRows,
+      },
+    };
   }
   if (writingRows && isScarcesEventsQuery(opts.query)) {
     return { data: { scarcesEvents: [] } };

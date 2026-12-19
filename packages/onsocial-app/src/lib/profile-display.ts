@@ -25,12 +25,15 @@ export function implicitAccountTitle(): string {
   return IMPLICIT_ACCOUNT_TITLE;
 }
 
-/** Handle line as rendered on the portfolio page for a given mood. */
+/**
+ * Handle line on the portfolio face. The full account id, including implicit
+ * hex ids. Other rows keep `fallbackLabel` when a short id is enough.
+ */
 export function portfolioHandleForMood(
   accountId: string,
   moodId?: string | null
 ): string {
-  const handle = fallbackLabel(accountId);
+  const handle = accountId.trim();
 
   if (moodId === 'terminal') {
     return `~/${handle}`;

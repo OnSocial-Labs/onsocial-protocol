@@ -66,6 +66,7 @@ export function PageDrawerRailPanels({
       {feedVisited ? (
         <div hidden={!feedActive}>
           <ProfileFeedClient
+            key={pageAccountId}
             accountId={pageAccountId}
             postCount={postCount}
             tab={feedActive ? tab : keptFeedTab}

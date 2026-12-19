@@ -1,3 +1,4 @@
+import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { resolvePortfolioMood } from '@/lib/moods/resolve';
 import { displayName } from '@/lib/profile-display';
@@ -13,7 +14,6 @@ import {
   loadPortfolioFaceOffers,
 } from '@/lib/portfolio-face-facts';
 import { fetchAuthorArticlePresence } from '@/lib/load-portfolio-writing';
-import { PortfolioOwnerGettingStarted } from '@/components/portfolio/portfolio-owner-getting-started';
 import { PortfolioEssayLeave } from '@/components/portfolio/portfolio-essay-leave';
 import { PortfolioDaoOrgChrome } from '@/components/portfolio/portfolio-dao-org-chrome';
 import { PortfolioDeferredShelf } from '@/components/portfolio/portfolio-deferred-shelf';
@@ -24,6 +24,10 @@ import { PortfolioShellRoot } from '@/components/portfolio/portfolio-shell-root'
 import { PortfolioProfileSeed } from '@/components/portfolio/portfolio-profile-seed';
 import { PortfolioSignalsShell } from '@/components/portfolio/portfolio-signals-shell';
 import { ProtocolFacePairFallback } from '@/components/portfolio/protocol-face-pair';
+import {
+  APP_WALLET_ACCOUNT_HINT_COOKIE,
+  walletAccountHintFromCookie,
+} from '@/lib/wallet-account-hint';
 
 export type PortfolioAccountFaceSearch = {
   avatar?: string | string[];
@@ -53,7 +57,7 @@ export async function PortfolioAccountFace({
   pairActiveAccountId?: string | null;
 }) {
   // Signals and offers share the shell wait so they cannot insert above links.
-  const [data, shell, signals, offers, profileRow, articlePresence] =
+  const [data, shell, signals, offersResult, profileRow, articlePresence] =
     await Promise.all([
       fetchPublicPageData(accountId),
       loadProfileShell(accountId),
@@ -115,6 +119,10 @@ export async function PortfolioAccountFace({
     outgoing: signals?.standingWithCount ?? 0,
     mutual: signals?.mutualStandingCount ?? 0,
   };
+  const jar = await cookies();
+  const walletHintAccountId = walletAccountHintFromCookie(
+    jar.get(APP_WALLET_ACCOUNT_HINT_COOKIE)?.value
+  );
 
   return (
     <>
@@ -124,6 +132,8 @@ export async function PortfolioAccountFace({
         displayName={name}
         avatarUrl={avatarUrl}
         counts={seedCounts}
+        postCount={postCount}
+        activated={Boolean(data.activated)}
       />
       <PortfolioShellRoot
         mood={mood}
@@ -179,22 +189,15 @@ export async function PortfolioAccountFace({
           kindLabel={daoEntity.kindLabel}
           incomingStandingCount={daoIncomingStanding}
           openJobs={openJobs}
-          initialOffers={offers}
+          initialOffers={offersResult.offers}
+          offersKnown={offersResult.known}
           articlePresence={articlePresence}
           pairActiveAccountId={pairActiveAccountId}
+          walletHintAccountId={walletHintAccountId}
         />
 
         {daoEntity.isDao ? null : (
           <PortfolioEndorsementFocusHost accountId={accountId} mood={mood} />
-        )}
-
-        {daoEntity.isDao ? null : (
-          <PortfolioOwnerGettingStarted
-            pageAccountId={accountId}
-            activated={Boolean(data.activated)}
-            postCount={postCount}
-            outgoingStandingCount={seedCounts.outgoing}
-          />
         )}
 
         {daoEntity.isDao ? (

@@ -8,6 +8,8 @@ import {
   useCollectiblesNowPlaying,
   type CollectiblesNowPlayingSession,
 } from '@/contexts/collectibles-now-playing-context';
+import { PLAYBACK_UNREACHABLE_COPY } from '@/lib/playback-load';
+import * as offline from '@/lib/collectibles-offline';
 
 class FakeMetadata {
   constructor(readonly init: MediaMetadataInit) {}
@@ -123,6 +125,11 @@ describe('CollectiblesNowPlayingProvider media session', () => {
     HTMLMediaElement.prototype.play = originalPlay;
     HTMLMediaElement.prototype.pause = originalPause;
     HTMLMediaElement.prototype.load = originalLoad;
+    vi.restoreAllMocks();
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
     vi.unstubAllGlobals();
     localStorage.clear();
   });
@@ -274,5 +281,106 @@ describe('CollectiblesNowPlayingProvider media session', () => {
       read().stop();
     });
     expect(read().session).toBeNull();
+  });
+
+  it('calls play in the tap, before any offline URL lookup', async () => {
+    const read = await mount();
+    const audio = document.querySelector(
+      'audio.collectibles-now-playing-host-audio'
+    ) as HTMLAudioElement;
+    const resolve = vi
+      .spyOn(offline, 'resolvePlayableSrc')
+      .mockImplementation(() => new Promise(() => {}));
+    let playedInTurn = false;
+    HTMLMediaElement.prototype.play = function play() {
+      playedInTurn = true;
+      return Promise.resolve();
+    };
+
+    await act(async () => {
+      read().playSession(album);
+      expect(playedInTurn).toBe(true);
+      expect(audio.src).toContain('one.mp3');
+      expect(resolve).not.toHaveBeenCalled();
+    });
+  });
+
+  it('falls back to the network URL when a cached blob fails', async () => {
+    const read = await mount();
+    const audio = document.querySelector(
+      'audio.collectibles-now-playing-host-audio'
+    ) as HTMLAudioElement;
+    vi.spyOn(offline, 'resolvePlayableSrc').mockResolvedValue(
+      'blob:http://localhost/one'
+    );
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get: () => false,
+    });
+    const srcs: string[] = [];
+    HTMLMediaElement.prototype.play = function play() {
+      srcs.push(this.src);
+      Object.defineProperty(this, 'paused', {
+        configurable: true,
+        get: () => false,
+      });
+      this.dispatchEvent(new Event('play'));
+      return Promise.resolve();
+    };
+
+    await act(async () => {
+      read().playSession({
+        ...album,
+        tracks: [
+          {
+            ...album.tracks[0]!,
+            cid: 'bafkreigdabcdefghijklmnopqrstuvwx',
+          },
+          album.tracks[1]!,
+        ],
+      });
+    });
+    await waitFor(() => {
+      expect(srcs.some((src) => src.startsWith('blob:'))).toBe(true);
+    });
+    expect(srcs[0]).toContain('one.mp3');
+
+    await act(async () => {
+      audio.dispatchEvent(new Event('error'));
+    });
+    await waitFor(() => {
+      expect(audio.src).toContain('one.mp3');
+    });
+    expect(read().playbackFault).toBeNull();
+  });
+
+  it('shows a retry line only when the network file cannot play', async () => {
+    const read = await mount();
+    const audio = document.querySelector(
+      'audio.collectibles-now-playing-host-audio'
+    ) as HTMLAudioElement;
+    await act(async () => {
+      read().playSession(album);
+    });
+    await act(async () => {
+      audio.dispatchEvent(new Event('error'));
+    });
+    await waitFor(() => {
+      expect(read().playbackFault).toBe(PLAYBACK_UNREACHABLE_COPY);
+    });
+  });
+
+  it('stays quiet when the tap is blocked', async () => {
+    const read = await mount();
+    HTMLMediaElement.prototype.play = function play() {
+      return Promise.reject(new DOMException('blocked', 'NotAllowedError'));
+    };
+    await act(async () => {
+      read().playSession(album);
+    });
+    await waitFor(() => {
+      expect(read().playing).toBe(false);
+    });
+    expect(read().playbackFault).toBeNull();
   });
 });

@@ -1,6 +1,13 @@
 'use client';
 
-import { Divider, GlassSheet, pushSheet, SheetHeader } from '@onsocial/ui';
+import {
+  Divider,
+  GlassSheet,
+  ProtocolMotionArrow,
+  osSurfaceRowArrowClassName,
+  pushSheet,
+  SheetHeader,
+} from '@onsocial/ui';
 import {
   useRef,
   useState,
@@ -15,11 +22,6 @@ import {
   resolvePageMoodId,
 } from '@onsocial/sdk';
 import { MoodSheet } from '@/components/moods/mood-sheet';
-import {
-  CUSTOMIZE_CONNECT_CTA,
-  CUSTOMIZE_CONNECT_HINT,
-} from '@/components/portfolio/customize-connect-voice';
-import { accountIdsEqual } from '@/lib/account-match';
 import { moodSheetRowInlineStyle } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
 import { PREMIUM_MOOD_PRESETS as APP_PREMIUM_MOOD_PRESETS } from '@/lib/moods/presets';
@@ -31,6 +33,7 @@ import type {
 import { SHEET_Z } from '@/lib/sheet-z';
 import { usePortfolioFacePreview } from '@/contexts/portfolio-face-preview-context';
 import { useApplyPageFace } from '@/hooks/use-apply-page-face';
+import { usePortfolioPinChoices } from '@/hooks/use-portfolio-pin-choices';
 import { PortfolioCustomizeBook } from '@/components/portfolio/portfolio-customize-book';
 import { PortfolioCustomizeSong } from '@/components/portfolio/portfolio-customize-song';
 import {
@@ -81,16 +84,13 @@ export function PortfolioCustomize({
     effectiveHeroSource,
     isPreviewing: isPreviewingFace,
     isPreviewingHeroSource,
-    isPreviewingLayout,
     setPreviewAvatarMode,
     setPreviewHeroSource,
   } = usePortfolioFacePreview();
   const {
-    connect,
-    error: faceError,
+    applyFailed,
     isApplying: isApplyingFace,
     isOwner: isAccountOwner,
-    needsConnect,
     walletAccountId,
     applyPinnedBook,
     applyPinnedSong,
@@ -106,14 +106,8 @@ export function PortfolioCustomize({
   const canCustomizeFace = isAccountOwner;
 
   const isApplying = isApplyingFace;
-  const error = faceError;
-  const isCoverLayout = effectiveAvatarMode === 'cover';
-  const controlsLocked =
-    needsConnect ||
-    Boolean(
-      walletAccountId && !accountIdsEqual(walletAccountId, pageAccountId)
-    );
-  const controlsDisabled = isApplying || controlsLocked;
+  const controlsDisabled = isApplying;
+  const pinChoices = usePortfolioPinChoices(pageAccountId, canCustomizeFace);
   const {
     effectiveMood,
     isPreviewingMood,
@@ -272,12 +266,9 @@ export function PortfolioCustomize({
   }
 
   const showSignatureHue =
-    effectiveMood.id === 'signature' &&
-    signatureUnlocked &&
-    isAccountOwner &&
-    !needsConnect;
-  const moodPageId =
-    resolvePageMoodId(String(effectiveMood.id)) ?? 'protocol';
+    effectiveMood.id === 'signature' && signatureUnlocked && isAccountOwner;
+  const moodPageId = resolvePageMoodId(String(effectiveMood.id)) ?? 'protocol';
+  const isCoverLayout = effectiveAvatarMode === 'cover';
 
   return (
     <>
@@ -304,48 +295,19 @@ export function PortfolioCustomize({
           />
         }
       >
-        {needsConnect ? (
-          <div className="customize-sheet-actions">
-            <p className="customize-sheet-copy">{CUSTOMIZE_CONNECT_HINT}</p>
-            <button
-              type="button"
-              className="customize-sheet-primary"
-              onClick={connect}
-            >
-              {CUSTOMIZE_CONNECT_CTA}
-            </button>
-          </div>
-        ) : null}
-
-        {!needsConnect &&
-        walletAccountId &&
-        !accountIdsEqual(walletAccountId, pageAccountId) ? (
-          <div className="customize-sheet-actions">
-            <p className="customize-sheet-copy">
-              Connected as @{walletAccountId}. Switch to @{pageAccountId} to
-              customize this page.
-            </p>
-          </div>
-        ) : null}
-
-        {error ? <p className="customize-sheet-error">{error}</p> : null}
-
         <div className="customize-sheet-section">
           <p className="customize-sheet-label">Mood</p>
           <div className="os-surface-row-list">
             <button
               type="button"
               data-mood={moodPageId}
-              className={`mood-sheet-item customize-mood-option is-active is-selectable${
+              className={`mood-sheet-item customize-mood-option is-active is-selectable group${
                 isPreviewingMood ? ' is-previewing' : ''
               }`}
               style={customizeMoodRowStyle}
               disabled={controlsDisabled}
               onClick={openMoodSheet}
             >
-              <span className="os-surface-row-badge">
-                {isPreviewingMood ? 'Previewing' : 'Change'}
-              </span>
               <span className="customize-mood-option-copy">
                 <span className="mood-sheet-item-label">
                   {effectiveMood.label}
@@ -354,6 +316,11 @@ export function PortfolioCustomize({
                   {effectiveMood.tagline}
                 </span>
               </span>
+              {isPreviewingMood ? (
+                <span className="os-surface-row-badge">Previewing</span>
+              ) : (
+                <ProtocolMotionArrow className={osSurfaceRowArrowClassName} />
+              )}
             </button>
           </div>
         </div>
@@ -364,9 +331,6 @@ export function PortfolioCustomize({
             <div className="customize-sheet-section">
               <p className="customize-sheet-label" id="customize-ink-hue-label">
                 Ink hue
-              </p>
-              <p className="customize-sheet-copy customize-sheet-copy--inline">
-                Release to preview on your page. Save when it looks right.
               </p>
               <label className="customize-hue-control">
                 <span className="customize-hue-preview" aria-hidden>
@@ -408,9 +372,6 @@ export function PortfolioCustomize({
         <Divider variant="section" className="customize-sheet-divider" />
         <div className="customize-sheet-section">
           <p className="customize-sheet-label">Layout</p>
-          <p className="customize-sheet-copy customize-sheet-copy--inline">
-            Preview on your page. Save from the bar when it looks right.
-          </p>
           <div
             className="os-segmented-control"
             role="group"
@@ -437,16 +398,9 @@ export function PortfolioCustomize({
         <div className="customize-sheet-section">
           <p className="customize-sheet-label">Hero</p>
           {isCoverLayout ? (
-            <>
-              <p className="customize-sheet-copy customize-sheet-copy--inline">
-                Cover uses your avatar.
-              </p>
-              {isPreviewingLayout && isPreviewingHeroSource ? (
-                <p className="customize-sheet-copy customize-sheet-copy--inline">
-                  Switch to Card to preview Banner, Avatar, or Minimal.
-                </p>
-              ) : null}
-            </>
+            <p className="customize-sheet-copy customize-sheet-copy--inline">
+              Cover uses your avatar.
+            </p>
           ) : (
             <div
               className="os-segmented-control"
@@ -471,28 +425,28 @@ export function PortfolioCustomize({
           )}
         </div>
 
-        {canCustomizeFace ? (
-          <PortfolioCustomizeSong
-            key={pageAccountId}
-            accountId={pageAccountId}
-            songId={readPinnedSongId(config)}
-            songStart={readPinnedSongStart(config)}
-            disabled={controlsDisabled}
-            note={faceError}
-            onSave={(next, start) => applyPinnedSong(next, start)}
-          />
-        ) : null}
+        <PortfolioCustomizeSong
+          key={pageAccountId}
+          accountId={pageAccountId}
+          songId={readPinnedSongId(config)}
+          songStart={readPinnedSongStart(config)}
+          choices={pinChoices.songs}
+          ready={pinChoices.ready}
+          disabled={controlsDisabled}
+          applyFailed={applyFailed}
+          onSave={(next, start) => applyPinnedSong(next, start)}
+        />
 
-        {canCustomizeFace ? (
-          <PortfolioCustomizeBook
-            key={`${pageAccountId}-book`}
-            accountId={pageAccountId}
-            bookId={readPinnedBookId(config)}
-            disabled={controlsDisabled}
-            note={faceError}
-            onSave={(next) => applyPinnedBook(next)}
-          />
-        ) : null}
+        <PortfolioCustomizeBook
+          key={`${pageAccountId}-book`}
+          accountId={pageAccountId}
+          bookId={readPinnedBookId(config)}
+          choices={pinChoices.books}
+          ready={pinChoices.ready}
+          disabled={controlsDisabled}
+          applyFailed={applyFailed}
+          onSave={(next) => applyPinnedBook(next)}
+        />
       </GlassSheet>
 
       <MoodSheet
