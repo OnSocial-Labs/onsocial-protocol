@@ -52,19 +52,63 @@ async function stubPinCatalog(
   opts: { creatorId: string; collectionId: string; title: string }
 ) {
   const row = pinAlbumRow(opts);
+  await page.route('**/api/onapi/data/get-one**', async (route) => {
+    const url = new URL(route.request().url());
+    const accountId = url.searchParams.get('accountId');
+    if (
+      url.searchParams.get('key') !== 'page/main' ||
+      (accountId && accountId !== opts.creatorId)
+    ) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        deleted: false,
+        value: { face: { songId: opts.collectionId } },
+      }),
+    });
+  });
   await page.route('**/api/onapi/graph/query', async (route) => {
     const raw = route.request().postData() ?? '';
     let query = '';
     let collectionId = '';
+    let accountId = opts.creatorId;
     try {
       const body = JSON.parse(raw) as {
         query?: string;
-        variables?: { collectionId?: string };
+        variables?: { collectionId?: string; accountId?: string };
       };
       query = String(body.query ?? '');
       collectionId = String(body.variables?.collectionId ?? '');
+      accountId = String(body.variables?.accountId ?? opts.creatorId);
     } catch {
       query = raw;
+    }
+    if (query.includes('query PageConfig(')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            pagesCurrent: [
+              {
+                accountId,
+                dataId: 'main',
+                value: JSON.stringify({
+                  face: { songId: opts.collectionId },
+                }),
+                blockHeight: 1,
+                blockTimestamp: 1,
+                operation: 'set',
+              },
+            ],
+          },
+        }),
+      });
+      return;
     }
     if (
       query.includes('ScarcesCollectionsCurrent') &&
@@ -331,7 +375,11 @@ test.describe('mood picker', () => {
       .first();
     await expect(songRow).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(songRow).not.toHaveText(/Saved/);
-    await expect(songRow).toHaveText(new RegExp(GREENGHOST_SONG_TITLE));
+    await expect
+      .poll(async () =>
+        (await songRow.innerText()).replace(/\u00a0/g, '').trim()
+      )
+      .toMatch(new RegExp(GREENGHOST_SONG_TITLE));
 
     await songRow.click();
     const songSheet = page.getByRole('dialog', { name: 'Song' });
