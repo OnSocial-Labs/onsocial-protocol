@@ -12,7 +12,11 @@ import {
   openSecretJson,
   sealSecretJson,
 } from '@/lib/app-passkey-lock';
-import { readLocalItem, writeLocalItem } from '@/lib/browser-storage';
+import {
+  readLocalItem,
+  removeLocalItem,
+  writeLocalItem,
+} from '@/lib/browser-storage';
 
 function plaintextSessionStore(): KeyStore {
   try {
@@ -52,6 +56,7 @@ export function appPasskeyLockSessionStore(): KeyStore {
     },
     async delete(id) {
       await inner.delete(id);
+      removeLocalItem(sessionStorageKey(id));
     },
   };
 }

@@ -46,7 +46,7 @@ export function useAppPasskeyLockToggle() {
             return blob?.credentialId?.trim() || null;
           },
           requestPrf: requestPasskeyPrf,
-          rewriteDevices: () => rewriteDmDevicesForPasskeyLock(true),
+          rewriteDevices: (encrypt) => rewriteDmDevicesForPasskeyLock(encrypt),
         });
       }
       try {

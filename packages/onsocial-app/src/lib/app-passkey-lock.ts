@@ -252,7 +252,9 @@ async function rewriteStoredSecrets(encrypt: boolean): Promise<void> {
       writeLocalItem(key, await sealSecretJson(safeParse(raw) ?? raw));
     } else {
       const opened = await openSecretJson(raw);
-      if (opened == null) continue;
+      if (opened == null) {
+        throw new Error('Passkey lock could not open a stored secret.');
+      }
       writeLocalItem(
         key,
         typeof opened === 'string' ? opened : JSON.stringify(opened)
@@ -284,7 +286,7 @@ export async function enableAppPasskeyLockFromDevice(input: {
   passkeyAvailable: boolean;
   readBackupCredentialId: () => Promise<string | null>;
   requestPrf: AppPasskeyLockPrfRequest;
-  rewriteDevices: () => Promise<void>;
+  rewriteDevices: (encrypt: boolean) => Promise<void>;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
   if (!input.passkeyAvailable) {
     return { ok: false, message: APP_PASSKEY_LOCK_UNAVAILABLE };
@@ -310,13 +312,19 @@ export async function enableAppPasskeyLockFromDevice(input: {
       accountId: input.accountId,
       credentialId: prf.credentialId,
       prf: prf.prf,
-      rewriteDevices: input.rewriteDevices,
+      rewriteDevices: () => input.rewriteDevices(true),
+      restoreDevices: () => input.rewriteDevices(false),
     });
     return { ok: true };
   } catch (caught) {
     const message =
       caught instanceof Error ? caught.message : APP_PASSKEY_LOCK_UNAVAILABLE;
-    if (/cannot use a passkey/i.test(message)) {
+    if (
+      /cannot use a passkey/i.test(message) ||
+      /does not support history backup/i.test(message) ||
+      /Unlock the passkey again to show the recovery words/i.test(message) ||
+      /PRF output is too short/i.test(message)
+    ) {
       return { ok: false, message: APP_PASSKEY_LOCK_UNAVAILABLE };
     }
     return { ok: false, message };
@@ -328,16 +336,34 @@ export async function enableAppPasskeyLock(input: {
   credentialId: string;
   prf: Uint8Array;
   rewriteDevices: () => Promise<void>;
+  restoreDevices?: () => Promise<void>;
 }): Promise<void> {
   await rememberPasskeyLockPrf(input.prf);
-  writeLockRecord({
-    enabled: true,
-    accountId: input.accountId.trim().toLowerCase(),
-    credentialId: input.credentialId.trim(),
-  });
-  await rewriteStoredSecrets(true);
-  await input.rewriteDevices();
-  emitLockChange();
+  try {
+    await rewriteStoredSecrets(true);
+    await input.rewriteDevices();
+    writeLockRecord({
+      enabled: true,
+      accountId: input.accountId.trim().toLowerCase(),
+      credentialId: input.credentialId.trim(),
+    });
+    emitLockChange();
+  } catch (error) {
+    try {
+      await rewriteStoredSecrets(false);
+    } catch {
+      // Keep going so a failed enable does not leave the lock marked on.
+    }
+    try {
+      await input.restoreDevices?.();
+    } catch {
+      // Same as above.
+    }
+    removeLocalItem(APP_PASSKEY_LOCK_STORAGE_KEY);
+    clearWrapKey();
+    emitLockChange();
+    throw error;
+  }
 }
 
 export async function disableAppPasskeyLock(input: {

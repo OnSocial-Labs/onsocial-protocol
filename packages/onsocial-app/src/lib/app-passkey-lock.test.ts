@@ -313,4 +313,104 @@ describe('app passkey lock', () => {
     );
     expect(raw).toContain(stored.secretSeedB64u);
   });
+
+  it('keeps the lock record when disable cannot open a stored secret', async () => {
+    await storeSession();
+    const prf = crypto.getRandomValues(new Uint8Array(32));
+    await enableAppPasskeyLock({
+      accountId,
+      credentialId: 'cred-1',
+      prf,
+      rewriteDevices: () => rewriteDmDevicesForPasskeyLock(true),
+      restoreDevices: () => rewriteDmDevicesForPasskeyLock(false),
+    });
+    const sessionKey = `onsocial.app.session.${sessionId(accountId, 'core', `${accountId}/`)}`;
+    const sealed = JSON.parse(
+      window.localStorage.getItem(sessionKey) ?? '{}'
+    ) as {
+      osLock: 1;
+      nonce: string;
+      ciphertext: string;
+    };
+    window.localStorage.setItem(
+      sessionKey,
+      JSON.stringify({ ...sealed, ciphertext: 'AAAA' })
+    );
+    await expect(
+      disableAppPasskeyLock({
+        prf,
+        rewriteDevices: () => rewriteDmDevicesForPasskeyLock(false),
+      })
+    ).rejects.toThrow(/could not open a stored secret/);
+    expect(readAppPasskeyLockRecord()?.credentialId).toBe('cred-1');
+    expect(appPasskeyLockEnabled()).toBe(true);
+  });
+
+  it('leaves the lock off when device rewrite fails during enable', async () => {
+    const stored = await storeSession();
+    const prf = crypto.getRandomValues(new Uint8Array(32));
+    await expect(
+      enableAppPasskeyLock({
+        accountId,
+        credentialId: 'cred-1',
+        prf,
+        rewriteDevices: async () => {
+          throw new Error('device rewrite failed');
+        },
+        restoreDevices: () => rewriteDmDevicesForPasskeyLock(false),
+      })
+    ).rejects.toThrow(/device rewrite failed/);
+    expect(appPasskeyLockEnabled()).toBe(false);
+    expect(readAppPasskeyLockRecord()).toBeNull();
+    const raw = window.localStorage.getItem(
+      `onsocial.app.session.${sessionId(accountId, 'core', `${accountId}/`)}`
+    );
+    expect(raw).toContain(stored.secretSeedB64u);
+  });
+
+  it('maps a missing passkey PRF to the lock unavailable hint', async () => {
+    const result = await enableAppPasskeyLockFromDevice({
+      accountId,
+      passkeyAvailable: true,
+      readBackupCredentialId: async () => null,
+      requestPrf: async () => {
+        throw new Error('This passkey does not support history backup.');
+      },
+      rewriteDevices: async () => undefined,
+    });
+    expect(result).toEqual({
+      ok: false,
+      message: APP_PASSKEY_LOCK_UNAVAILABLE,
+    });
+    expect(appPasskeyLockEnabled()).toBe(false);
+  });
+
+  it('drops a memory-fallback session on delete', async () => {
+    const stored = await storeSession();
+    const prf = crypto.getRandomValues(new Uint8Array(32));
+    await enableAppPasskeyLock({
+      accountId,
+      credentialId: 'cred-1',
+      prf,
+      rewriteDevices: async () => undefined,
+    });
+    const id = sessionId(accountId, 'core', `${accountId}/`);
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('denied');
+      },
+    });
+    try {
+      await getAppSocialSessionStore().set(id, stored);
+      expect(await getAppSocialSessionStore().get(id)).toEqual(
+        expect.objectContaining({ secretSeedB64u: stored.secretSeedB64u })
+      );
+      await getAppSocialSessionStore().delete(id);
+      expect(await getAppSocialSessionStore().get(id)).toBeNull();
+    } finally {
+      if (descriptor) Object.defineProperty(window, 'localStorage', descriptor);
+    }
+  });
 });

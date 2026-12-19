@@ -154,10 +154,11 @@ async function decodeStoredDevice(
 }
 
 async function encodeStoredDevice(
-  stored: StoredDmDevice
+  stored: StoredDmDevice,
+  encrypt = appPasskeyLockEnabled()
 ): Promise<StoredDmDeviceRecord> {
-  if (!appPasskeyLockEnabled()) return stored;
-  if (!appPasskeyLockUnlocked()) {
+  if (!encrypt) return stored;
+  if (appPasskeyLockEnabled() && !appPasskeyLockUnlocked()) {
     throw new Error('Passkey lock is locked.');
   }
   const envelope = JSON.parse(
@@ -297,25 +298,27 @@ export async function rewriteDmDevicesForPasskeyLock(
   encrypt: boolean
 ): Promise<void> {
   if (indexedAvailable()) {
-    try {
-      const rows = await listIndexedRecords();
-      for (const row of rows) {
-        const plain = await decodeStoredDevice(row);
-        if (!plain) continue;
-        await putIndexedRecord(
-          encrypt ? await encodeStoredDevice(plain) : plain
-        );
+    const rows = await listIndexedRecords();
+    for (const row of rows) {
+      const plain = await decodeStoredDevice(row);
+      if (!plain) {
+        throw new Error('Passkey lock could not open a stored device.');
       }
-    } catch {
-      // Fall through to the localStorage copy.
+      await putIndexedRecord(
+        encrypt ? await encodeStoredDevice(plain, true) : plain
+      );
     }
   }
   for (const key of listLocalKeys()) {
     if (!key.startsWith('onsocial.dm.device.')) continue;
     const accountId = key.slice('onsocial.dm.device.'.length);
-    const stored = await decodeStoredDevice(readLocalRecord(accountId));
-    if (!stored) continue;
-    const encoded = encrypt ? await encodeStoredDevice(stored) : stored;
+    const record = readLocalRecord(accountId);
+    if (!record) continue;
+    const stored = await decodeStoredDevice(record);
+    if (!stored) {
+      throw new Error('Passkey lock could not open a stored device.');
+    }
+    const encoded = encrypt ? await encodeStoredDevice(stored, true) : stored;
     writeLocalItem(storageKey(accountId), JSON.stringify(encoded));
   }
 }

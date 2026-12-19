@@ -4,7 +4,6 @@ import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
 import {
   E2E_CHROME_TIMEOUT_MS,
   dismissNextDevOverlay,
-  expectPortfolioIdentityOrSkip,
   gotoApp,
   openAccountMenu,
   openWalletFromDock,
@@ -16,7 +15,12 @@ test.describe('passkey lock', () => {
   test('wallet drawer shows Passkey lock off by default', async ({ page }) => {
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
-    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await expect(
+      page.getByRole('heading', { name: 'Account not found' })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('main').locator('.portfolio-identity').first()
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await dismissNextDevOverlay(page);
     await openWalletFromDock(page);
     const accountMenu = await openAccountMenu(page);
@@ -40,7 +44,12 @@ test.describe('passkey lock', () => {
     });
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
-    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await expect(
+      page.getByRole('heading', { name: 'Account not found' })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('main').locator('.portfolio-identity').first()
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await dismissNextDevOverlay(page);
     await openWalletFromDock(page);
     const accountMenu = await openAccountMenu(page);
