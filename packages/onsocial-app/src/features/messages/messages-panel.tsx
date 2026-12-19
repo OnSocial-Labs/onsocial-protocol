@@ -259,7 +259,9 @@ export function MessagesPanel({
       }
       await Promise.all(
         [...senders.values()].map((message) =>
-          client.dm.getDevice(message.senderAccountId, message.senderDeviceId)
+          client.dm
+            .getDevice(message.senderAccountId, message.senderDeviceId)
+            .catch(() => null)
         )
       );
       const opened = await Promise.all(

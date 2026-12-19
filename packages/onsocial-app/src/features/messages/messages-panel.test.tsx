@@ -62,6 +62,15 @@ const dm = vi.hoisted(() => {
     mood: null as ReturnType<typeof resolvePortfolioMoodForId> | null,
     mailbox: [] as Array<Record<string, unknown>>,
     plaintext: null as string | null,
+    openText: null as
+      | ((message: {
+          id?: string;
+          senderAccountId?: string;
+        }) => Promise<string>)
+      | null,
+    getDevice: null as
+      | ((accountId: string, deviceId: string) => Promise<unknown>)
+      | null,
     people: [] as Array<{
       accountId: string;
       name: string | null;
@@ -72,9 +81,16 @@ const dm = vi.hoisted(() => {
       client: {
         dm: {
           listDevices: async (id: string) => bag.devices[id] ?? [],
-          getDevice: async () => null,
+          getDevice: async (accountId: string, deviceId: string) => {
+            if (bag.getDevice) return bag.getDevice(accountId, deviceId);
+            return null;
+          },
           list: async () => ({ messages: bag.mailbox, nextCursor: null }),
-          openText: async () => {
+          openText: async (message: {
+            id?: string;
+            senderAccountId?: string;
+          }) => {
+            if (bag.openText) return bag.openText(message);
             if (bag.plaintext == null) throw new Error('sealed');
             return bag.plaintext;
           },
@@ -226,6 +242,8 @@ afterEach(() => {
   dm.mood = null;
   dm.mailbox = [];
   dm.plaintext = null;
+  dm.openText = null;
+  dm.getDevice = null;
   dm.people = [];
   dm.lookup = async () => null;
   dm.register.mockReset();
@@ -412,6 +430,56 @@ describe('MessagesPanel deep links', () => {
     expect(
       await screen.findByRole('textbox', { name: 'Message' })
     ).toBeTruthy();
+  });
+
+  it('still shows the other messages when one sender lookup fails', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.getDevice = async (accountId) => {
+      if (accountId === BOB) throw new Error('NEAR RPC failed.');
+      return liveRecord(DEVICE_ID);
+    };
+    dm.openText = async (message) => {
+      if (message.senderAccountId === BOB) throw new Error('sender lookup');
+      return 'Still readable.';
+    };
+    dm.mailbox = [
+      {
+        id: 'm-bob',
+        conversationId: `${ALICE}::${BOB}`,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        senderDeviceId: 'cd'.repeat(32),
+        createdAt: '2026-06-01T12:00:00.000Z',
+        ciphertext: 'c',
+        nonce: 'n',
+        signature: 's',
+        signatureDomain: 'onsocial-dm-v1',
+        wrapHashes: [],
+        wrap: {},
+        acks: [],
+      },
+      {
+        id: 'm-alice',
+        conversationId: `${ALICE}::${BOB}`,
+        senderAccountId: ALICE,
+        recipientAccountId: BOB,
+        senderDeviceId: DEVICE_ID,
+        createdAt: '2026-06-01T12:01:00.000Z',
+        ciphertext: 'c',
+        nonce: 'n',
+        signature: 's',
+        signatureDomain: 'onsocial-dm-v1',
+        wrapHashes: [],
+        wrap: {},
+        acks: [],
+      },
+    ];
+    renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+    expect(await screen.findByText('Still readable.')).toBeTruthy();
+    expect(screen.getByText("Couldn't open this message.")).toBeTruthy();
+    expect(screen.queryByText("Messages didn't load.")).toBeNull();
   });
 
   it('shows a pending bubble, then one retry alert when send fails', async () => {
