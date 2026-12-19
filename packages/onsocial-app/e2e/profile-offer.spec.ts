@@ -92,9 +92,7 @@ test('several offers open a list, then the offer', async ({ page }) => {
   await gotoApp(page, `/@${ACCOUNT}`);
   await waitForPortfolioClientReady(page);
   const identity = page.locator('.portfolio-identity');
-  if (!(await identity.isVisible().catch(() => false))) {
-    test.skip(true, `Portfolio account ${ACCOUNT} not found`);
-  }
+  await expect(identity).toBeVisible();
   await dismissNextDevOverlay(page);
 
   const offer = identity
