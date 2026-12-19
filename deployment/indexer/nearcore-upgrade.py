@@ -172,8 +172,10 @@ def select_testnet_release(releases: list[dict]) -> dict | None:
     chosen: dict | None = None
     for release in releases:
         body = release.get("body") or ""
-        color = re.search(r"CODE_COLOR:\s*(\S+)", body)
-        if not color or "TESTNET" not in color.group(1):
+        # Two-colour lines look like "CODE_COLOR: CODE_RED_MAINNET, CODE_RED_TESTNET".
+        # TESTNET anywhere on that line counts; a mainnet-only line stays excluded.
+        color = re.search(r"CODE_COLOR:[^\n]*", body)
+        if not color or "TESTNET" not in color.group(0):
             continue
         tag = str(release.get("tag_name") or "").strip()
         if version_key(tag)[0] == 0:
@@ -321,13 +323,40 @@ def _self_test() -> None:
                 "DATABASE_UPGRADE: TRUE\n"
             ),
         },
+        {
+            # Two-colour CODE_COLOR: TESTNET is the second token, as on 2.15.2.
+            "tag_name": "2.15.2",
+            "body": (
+                "CODE_COLOR: CODE_RED_MAINNET, CODE_RED_TESTNET\n"
+                "RELEASE_VERSION: 2.15.2\n"
+                "PROTOCOL_UPGRADE: FALSE\n"
+                "DATABASE_UPGRADE: FALSE\n"
+                "SECURITY_UPGRADE: TRUE\n"
+            ),
+        },
+        {
+            "tag_name": "2.16.0",
+            "body": "CODE_COLOR: CODE_GREEN_MAINNET\nPROTOCOL_UPGRADE: TRUE\n",
+        },
     ]
     chosen = select_testnet_release(releases)
     assert chosen is not None
-    assert chosen["tag"] == "2.15.0-rc.1"
-    assert chosen["protocol_upgrade"] is True
-    assert chosen["database_upgrade"] is True
-    assert chosen["security_upgrade"] is False
+    assert chosen["tag"] == "2.15.2"
+    assert chosen["protocol_upgrade"] is False
+    assert chosen["database_upgrade"] is False
+    assert chosen["security_upgrade"] is True
+    # Mainnet-only CODE_COLOR stays excluded even when that tag is newer.
+    assert (
+        select_testnet_release(
+            [
+                {
+                    "tag_name": "2.16.0",
+                    "body": "CODE_COLOR: CODE_GREEN_MAINNET\nPROTOCOL_UPGRADE: TRUE\n",
+                }
+            ]
+        )
+        is None
+    )
     print("self-test ok")
 
 
