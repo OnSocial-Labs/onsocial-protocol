@@ -82,6 +82,123 @@ async function readStoredDmDeviceRecord(
   return JSON.parse(raw ?? '{}') as Record<string, unknown>;
 }
 
+function installMemoryIndexedDb(): void {
+  const databases = new Map<
+    string,
+    {
+      stores: Map<string, { keyPath: string; rows: Map<string, unknown> }>;
+    }
+  >();
+
+  function request<T>(run: () => T) {
+    const req: {
+      result: T | undefined;
+      error: Error | null;
+      onsuccess: ((event: { target: typeof req }) => void) | null;
+      onerror: ((event: { target: typeof req }) => void) | null;
+      onupgradeneeded: ((event: { target: typeof req }) => void) | null;
+    } = {
+      result: undefined,
+      error: null,
+      onsuccess: null,
+      onerror: null,
+      onupgradeneeded: null,
+    };
+    queueMicrotask(() => {
+      try {
+        req.result = run();
+        req.onsuccess?.({ target: req });
+      } catch (error) {
+        req.error = error instanceof Error ? error : new Error('idb');
+        req.onerror?.({ target: req });
+      }
+    });
+    return req;
+  }
+
+  const factory = {
+    open(name: string) {
+      const req = request(() => {
+        let dbState = databases.get(name);
+        const created = !dbState;
+        if (!dbState) {
+          dbState = { stores: new Map() };
+          databases.set(name, dbState);
+        }
+        const db = {
+          objectStoreNames: {
+            contains: (storeName: string) => dbState!.stores.has(storeName),
+          },
+          createObjectStore(storeName: string, opts: { keyPath: string }) {
+            dbState!.stores.set(storeName, {
+              keyPath: opts.keyPath,
+              rows: new Map(),
+            });
+            return {};
+          },
+          close() {},
+          transaction(storeName: string) {
+            const store = dbState!.stores.get(storeName);
+            if (!store) throw new Error('Device store failed');
+            const tx: {
+              oncomplete: (() => void) | null;
+              onerror: (() => void) | null;
+              error: Error | null;
+              objectStore: () => {
+                get: (key: string) => ReturnType<typeof request>;
+                getAll: () => ReturnType<typeof request>;
+                put: (
+                  value: Record<string, unknown>
+                ) => ReturnType<typeof request>;
+                delete: (key: string) => ReturnType<typeof request>;
+              };
+            } = {
+              oncomplete: null,
+              onerror: null,
+              error: null,
+              objectStore: () => ({
+                get: (key: string) =>
+                  request(() => store.rows.get(key) ?? undefined),
+                getAll: () => request(() => [...store.rows.values()]),
+                put: (value: Record<string, unknown>) =>
+                  request(() => {
+                    store.rows.set(String(value[store.keyPath]), value);
+                    queueMicrotask(() => tx.oncomplete?.());
+                    return undefined;
+                  }),
+                delete: (key: string) =>
+                  request(() => {
+                    store.rows.delete(key);
+                    queueMicrotask(() => tx.oncomplete?.());
+                    return undefined;
+                  }),
+              }),
+            };
+            return tx;
+          },
+        };
+        req.result = db as never;
+        if (created) {
+          req.onupgradeneeded?.({ target: req });
+        }
+        return db;
+      });
+      return req;
+    },
+    deleteDatabase(name: string) {
+      return request(() => {
+        databases.delete(name);
+        return undefined;
+      });
+    },
+  };
+
+  Object.defineProperty(window, 'indexedDB', {
+    configurable: true,
+    value: factory,
+  });
+}
+
 async function clearIndexedDmDevices(): Promise<void> {
   const indexedDB = readIndexedDbFactory();
   if (!indexedDB) return;
@@ -438,6 +555,68 @@ describe('app passkey lock', () => {
         sessionId(accountId, 'core', `${accountId}/`)
       )
     ).resolves.toBeNull();
+  });
+
+  it('re-seals an IndexedDB device when disable fails after a plaintext row', async () => {
+    installMemoryIndexedDb();
+    const device = generateDmDevice();
+    await writeDmDevice(accountId, device);
+    const prf = crypto.getRandomValues(new Uint8Array(32));
+    await enableAppPasskeyLock({
+      accountId,
+      credentialId: 'cred-1',
+      prf,
+      rewriteDevices: () => rewriteDmDevicesForPasskeyLock(true),
+      restoreDevices: () => rewriteDmDevicesForPasskeyLock(false),
+    });
+    await expect(
+      disableAppPasskeyLock({
+        prf,
+        rewriteDevices: async () => {
+          await rewriteDmDevicesForPasskeyLock(false);
+          throw new Error('device rewrite failed');
+        },
+        resealDevices: () => rewriteDmDevicesForPasskeyLock(true),
+      })
+    ).rejects.toThrow(/device rewrite failed/);
+    const record = await readIndexedDmDeviceRecord(accountId);
+    expect(record).toBeTruthy();
+    expect(record?.osLock).toBe(1);
+    expect(JSON.stringify(record)).not.toContain(
+      bytesToBase64(device.ed25519SecretKey)
+    );
+    expect(readAppPasskeyLockRecord()?.credentialId).toBe('cred-1');
+    expect(appPasskeyLockEnabled()).toBe(true);
+  });
+
+  it('re-seals an IndexedDB device when enable rollback keeps the lock on', async () => {
+    installMemoryIndexedDb();
+    const device = generateDmDevice();
+    await writeDmDevice(accountId, device);
+    const prf = crypto.getRandomValues(new Uint8Array(32));
+    await expect(
+      enableAppPasskeyLock({
+        accountId,
+        credentialId: 'cred-1',
+        prf,
+        rewriteDevices: async () => {
+          await rewriteDmDevicesForPasskeyLock(true);
+          throw new Error('device rewrite failed');
+        },
+        restoreDevices: async () => {
+          await rewriteDmDevicesForPasskeyLock(false);
+          throw new Error('device restore failed');
+        },
+      })
+    ).rejects.toThrow(/device rewrite failed/);
+    const record = await readIndexedDmDeviceRecord(accountId);
+    expect(record).toBeTruthy();
+    expect(record?.osLock).toBe(1);
+    expect(JSON.stringify(record)).not.toContain(
+      bytesToBase64(device.ed25519SecretKey)
+    );
+    expect(readAppPasskeyLockRecord()?.credentialId).toBe('cred-1');
+    expect(appPasskeyLockEnabled()).toBe(true);
   });
 
   it('maps a missing passkey PRF to the lock unavailable hint', async () => {

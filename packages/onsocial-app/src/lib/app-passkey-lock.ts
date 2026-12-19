@@ -380,6 +380,11 @@ export async function enableAppPasskeyLock(input: {
       } catch {
         // Keep the wrap key so leftover ciphertext can still be opened.
       }
+      try {
+        await input.rewriteDevices();
+      } catch {
+        // Keep the lock record and wrap key even if device re-seal fails.
+      }
       writeLockRecord({
         enabled: true,
         accountId: input.accountId.trim().toLowerCase(),
@@ -398,6 +403,7 @@ export async function enableAppPasskeyLock(input: {
 export async function disableAppPasskeyLock(input: {
   prf?: Uint8Array;
   rewriteDevices: () => Promise<void>;
+  resealDevices?: () => Promise<void>;
 }): Promise<void> {
   if (input.prf) await rememberPasskeyLockPrf(input.prf);
   if (!currentWrapKey()) throw new Error('Passkey lock is locked.');
@@ -409,6 +415,11 @@ export async function disableAppPasskeyLock(input: {
       await rewriteStoredSecrets(true);
     } catch {
       // Keep the lock record and wrap key even if re-sealing fails.
+    }
+    try {
+      await input.resealDevices?.();
+    } catch {
+      // Same as above.
     }
     throw error;
   }

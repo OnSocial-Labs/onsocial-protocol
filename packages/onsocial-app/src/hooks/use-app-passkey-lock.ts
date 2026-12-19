@@ -59,6 +59,7 @@ export function useAppPasskeyLockToggle() {
         await disableAppPasskeyLock({
           prf: prf.prf,
           rewriteDevices: () => rewriteDmDevicesForPasskeyLock(false),
+          resealDevices: () => rewriteDmDevicesForPasskeyLock(true),
         });
         return { ok: true };
       } catch (caught) {
