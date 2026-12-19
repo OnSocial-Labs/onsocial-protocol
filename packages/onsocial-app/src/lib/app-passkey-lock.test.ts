@@ -90,9 +90,9 @@ function installMemoryIndexedDb(): void {
     }
   >();
 
-  function request<T>(run: () => T) {
+  function request(run: () => unknown) {
     const req: {
-      result: T | undefined;
+      result: unknown;
       error: Error | null;
       onsuccess: ((event: { target: typeof req }) => void) | null;
       onerror: ((event: { target: typeof req }) => void) | null;
@@ -177,7 +177,7 @@ function installMemoryIndexedDb(): void {
             return tx;
           },
         };
-        req.result = db as never;
+        req.result = db;
         if (created) {
           req.onupgradeneeded?.({ target: req });
         }
