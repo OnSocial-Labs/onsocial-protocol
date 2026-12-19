@@ -36,6 +36,7 @@ import {
   writePendingPhrase,
 } from '@/features/messages/dm-backup-pending';
 import {
+  DmBackupSheet,
   DmPhraseEntry,
   DmPhraseReveal,
   DmQrPanel,
@@ -437,11 +438,11 @@ export function DmDeviceBackupSteps({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
-  const sendHistory = async () => {
+  const sendHistory = async (raw = paste) => {
     setPending(true);
     setError(null);
     try {
-      const payload = parseQrLink(paste.trim());
+      const payload = parseQrLink(raw.trim());
       if (!payload || !qrLinkLive(payload)) {
         setError('This code expired.');
         return;
@@ -587,7 +588,7 @@ export function DmDeviceBackupSteps({
         paste={{
           value: paste,
           onChange: setPaste,
-          onSubmit: () => void sendHistory(),
+          onSubmit: (raw) => void sendHistory(raw ?? paste),
           pending,
         }}
         onBack={onBack}
@@ -867,38 +868,56 @@ export function DmRestorePanel({
 
   if (step === 'words') {
     return (
-      <DmPhraseEntry
-        pending={pending}
-        error={error}
-        onSubmit={(value) => void restorePhrase(value)}
-        onBack={() => {
+      <DmBackupSheet
+        open
+        title="Recovery words"
+        onClose={() => {
           setStep('choose');
           setError(null);
         }}
-      />
+      >
+        <DmPhraseEntry
+          pending={pending}
+          error={error}
+          onSubmit={(value) => void restorePhrase(value)}
+          onBack={() => {
+            setStep('choose');
+            setError(null);
+          }}
+        />
+      </DmBackupSheet>
     );
   }
   if (step === 'qr') {
     return (
-      <DmQrPanel
+      <DmBackupSheet
+        open
         title="Receive on this device"
-        code={qr?.code ?? null}
-        imageUrl={qr?.imageUrl ?? null}
-        exp={qr?.exp ?? null}
-        error={error}
-        status={receiveStatus}
-        onCopy={
-          qr
-            ? () => {
-                void navigator.clipboard.writeText(qr.code);
-              }
-            : undefined
-        }
-        onBack={() => {
+        onClose={() => {
           stopIntake();
           onRestored();
         }}
-      />
+      >
+        <DmQrPanel
+          title="Receive on this device"
+          code={qr?.code ?? null}
+          imageUrl={qr?.imageUrl ?? null}
+          exp={qr?.exp ?? null}
+          error={error}
+          status={receiveStatus}
+          onCopy={
+            qr
+              ? () => {
+                  void navigator.clipboard.writeText(qr.code);
+                }
+              : undefined
+          }
+          onBack={() => {
+            stopIntake();
+            onRestored();
+          }}
+        />
+      </DmBackupSheet>
     );
   }
   return (

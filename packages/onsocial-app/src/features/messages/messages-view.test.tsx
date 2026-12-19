@@ -1,16 +1,10 @@
 /** @vitest-environment jsdom */
 
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DM_V1_MAX_PLAINTEXT_BYTES, type DmDeviceRecord } from '@onsocial/sdk';
+import { type DmDeviceRecord } from '@onsocial/sdk';
 import { DmDevicesBody } from './dm-devices-sheet';
-import { DmComposer, DmInbox, DmThreadTimeline } from './messages-views';
+import { DmInbox, DmThreadTimeline } from './messages-views';
 import {
   DM_PRIVATE_INFO_DETAIL,
   DM_PRIVATE_INFO_SUMMARY,
@@ -209,319 +203,46 @@ describe('DM inbox, thread, and devices', () => {
     expect(screen.getByText('Old device.')).toBeTruthy();
   });
 
-  it('sends text and rejects a file that is not a photo or video', async () => {
-    const onSend = vi.fn(async () => undefined);
-    const { rerender } = render(
-      <DmComposer pending={false} error={null} onSend={onSend} />
-    );
-    expect(
-      screen.getByRole('button', { name: 'Attach photo or video' })
-    ).toBeTruthy();
-    const input = document.querySelector(
-      'input[type="file"]'
-    ) as HTMLInputElement;
-    expect(input.accept).toContain('image/jpeg');
-    expect(input.accept).toContain('video/mp4');
-    fireEvent.change(input, {
-      target: {
-        files: [new File(['hi'], 'notes.txt', { type: 'text/plain' })],
-      },
-    });
-    expect(screen.getByRole('alert').textContent).toMatch(/photo or video/i);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
-      target: { value: 'hello' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(onSend).toHaveBeenCalledWith({ text: 'hello', file: null });
-
-    rerender(
-      <DmComposer
-        pending={false}
-        error="That message didn't send."
-        onSend={onSend}
+  it('replies from the named control and shows the quoted parent', () => {
+    const onReply = vi.fn();
+    const onJumpQuote = vi.fn();
+    render(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        onReply={onReply}
+        onJumpQuote={onJumpQuote}
+        rows={[
+          {
+            id: 'm1',
+            mine: false,
+            text: 'See you at the studio.',
+            sealed: false,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+          },
+          {
+            id: 'm2',
+            mine: true,
+            text: 'On my way.',
+            sealed: false,
+            at: '2026-01-02T15:05:00.000Z',
+            media: [],
+            replyToMessageId: 'm1',
+          },
+        ]}
       />
     );
-    expect(screen.getByRole('alert').textContent).toMatch(/photo or video/i);
-  });
-
-  it('disables Send up front when the peer has no device', () => {
-    render(
-      <DmComposer
-        pending={false}
-        error={null}
-        sendBlockedReason="They need to register a device before they can read this."
-        onSend={vi.fn(async () => undefined)}
-      />
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Reply to “See you at the studio.”' })
     );
-    const send = screen.getByRole('button', {
-      name: 'Send',
-    }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    expect(screen.getByRole('alert').textContent).toMatch(/register a device/i);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
-      target: { value: 'hello' },
-    });
-    expect(
-      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
-        .disabled
-    ).toBe(true);
-  });
-
-  it('blocks a message over the plaintext cap', () => {
-    render(
-      <DmComposer
-        pending={false}
-        error={null}
-        onSend={vi.fn(async () => undefined)}
-      />
+    expect(onReply).toHaveBeenCalledWith('m1', 'See you at the studio.');
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Show Bob’s message, See you at the studio.',
+      })
     );
-    const box = screen.getByRole('textbox', { name: 'Message' });
-    const value = 'a'.repeat(DM_V1_MAX_PLAINTEXT_BYTES + 1);
-    const setValue = Object.getOwnPropertyDescriptor(
-      window.HTMLTextAreaElement.prototype,
-      'value'
-    )?.set;
-    setValue?.call(box, value);
-    fireEvent.input(box);
-    expect(
-      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
-        .disabled
-    ).toBe(true);
-    expect(screen.getByRole('alert').textContent).toMatch(/64 KB/);
-  });
-
-  it('uses a circular send control and a one-line thread field', () => {
-    render(
-      <DmComposer
-        pending={false}
-        error={null}
-        onSend={vi.fn(async () => undefined)}
-      />
-    );
-    const form = document.querySelector('.messages-composer');
-    expect(form?.className).toContain('messages-composer--thread');
-    const box = screen.getByRole('textbox', { name: 'Message' });
-    expect((box as HTMLTextAreaElement).rows).toBe(1);
-    const send = screen.getByRole('button', { name: 'Send' });
-    expect(send.tagName).toBe('BUTTON');
-    expect((send as HTMLButtonElement).type).toBe('submit');
-    expect(send.querySelector('svg')).toBeTruthy();
-    expect(send.className).toContain('messages-composer-send');
-    expect(send.textContent).toBe('');
-  });
-
-  it('names the send control Sending while a send is in flight', () => {
-    render(
-      <DmComposer pending error={null} onSend={vi.fn(async () => undefined)} />
-    );
-    const send = screen.getByRole('button', {
-      name: 'Sending',
-    }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    expect(send.getAttribute('aria-busy')).toBe('true');
-    expect(send.querySelector('svg')).toBeTruthy();
-  });
-
-  it('grows the thread field to four lines, then resets after send', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      'scrollHeight'
-    );
-    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return (this as HTMLTextAreaElement).value.length > 80 ? 480 : 0;
-      },
-    });
-    try {
-      const onSend = vi.fn(async () => undefined);
-      render(<DmComposer pending={false} error={null} onSend={onSend} />);
-      const box = screen.getByRole('textbox', {
-        name: 'Message',
-      }) as HTMLTextAreaElement;
-      expect(box.style.overflowY).toBe('hidden');
-      const resting = Number.parseFloat(box.style.height);
-      fireEvent.change(box, { target: { value: 'a'.repeat(120) } });
-      expect(box.style.overflowY).toBe('auto');
-      const grown = Number.parseFloat(box.style.height);
-      expect(grown).toBeGreaterThan(resting);
-      expect(grown).toBeLessThan(480);
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-      expect(onSend).toHaveBeenCalledWith({
-        text: 'a'.repeat(120),
-        file: null,
-      });
-      await waitFor(() => {
-        expect(box.value).toBe('');
-      });
-      expect(box.style.overflowY).toBe('hidden');
-      expect(Number.parseFloat(box.style.height)).toBe(resting);
-    } finally {
-      if (descriptor) {
-        Object.defineProperty(
-          HTMLTextAreaElement.prototype,
-          'scrollHeight',
-          descriptor
-        );
-      }
-    }
-  });
-
-  it('opens a sheet composer at three lines and caps it at six', () => {
-    const descriptor = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      'scrollHeight'
-    );
-    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return (this as HTMLTextAreaElement).value.length > 80 ? 480 : 0;
-      },
-    });
-    try {
-      const threadView = render(
-        <DmComposer
-          variant="thread"
-          pending={false}
-          error={null}
-          onSend={vi.fn(async () => undefined)}
-        />
-      );
-      const thread = screen.getByRole('textbox', {
-        name: 'Message',
-      }) as HTMLTextAreaElement;
-      fireEvent.change(thread, { target: { value: 'a'.repeat(120) } });
-      const threadHeight = Number.parseFloat(thread.style.height);
-      threadView.unmount();
-      render(
-        <DmComposer
-          variant="sheet"
-          pending={false}
-          error={null}
-          onSend={vi.fn(async () => undefined)}
-        />
-      );
-      const sheet = screen.getByRole('textbox', {
-        name: 'Message',
-      }) as HTMLTextAreaElement;
-      expect(sheet.rows).toBe(3);
-      expect(document.querySelector('.messages-composer--sheet')).toBeTruthy();
-      expect(sheet.style.overflowY).toBe('hidden');
-      expect(Number.parseFloat(sheet.style.height)).toBeGreaterThan(0);
-      fireEvent.change(sheet, { target: { value: 'a'.repeat(120) } });
-      expect(sheet.style.overflowY).toBe('auto');
-      expect(Number.parseFloat(sheet.style.height)).toBeGreaterThan(
-        threadHeight
-      );
-    } finally {
-      if (descriptor) {
-        Object.defineProperty(
-          HTMLTextAreaElement.prototype,
-          'scrollHeight',
-          descriptor
-        );
-      }
-    }
-  });
-
-  it('previews an image attachment and revokes the blob when it is removed', () => {
-    const created: string[] = [];
-    const revoked: string[] = [];
-    const create = vi.fn((blob: Blob) => {
-      const url = `blob:${(blob as File).name}:${created.length}`;
-      created.push(url);
-      return url;
-    });
-    const revoke = vi.fn((url: string) => {
-      revoked.push(url);
-    });
-    const previousCreate = URL.createObjectURL;
-    const previousRevoke = URL.revokeObjectURL;
-    URL.createObjectURL = create as typeof URL.createObjectURL;
-    URL.revokeObjectURL = revoke as typeof URL.revokeObjectURL;
-    try {
-      const { unmount } = render(
-        <DmComposer
-          pending={false}
-          error={null}
-          onSend={vi.fn(async () => undefined)}
-        />
-      );
-      const input = document.querySelector(
-        'input[type="file"]'
-      ) as HTMLInputElement;
-      const photo = new File(['png'], 'folder/still.png', {
-        type: 'image/png',
-      });
-      fireEvent.change(input, { target: { files: [photo] } });
-      const img = screen.getByRole('img', { name: 'still.png' });
-      expect(img.getAttribute('src')).toBe(created[0]);
-      expect(input.value).toBe('');
-      const preview = img.closest('.messages-attach-preview');
-      const row = document.querySelector('.messages-composer');
-      if (!preview || !row) throw new Error('missing composer preview');
-      expect(
-        preview.parentElement?.classList.contains('messages-composer-block')
-      ).toBe(true);
-      expect(row.contains(preview)).toBe(false);
-      expect(
-        Boolean(
-          preview.compareDocumentPosition(row) &
-            Node.DOCUMENT_POSITION_FOLLOWING
-        )
-      ).toBe(true);
-      fireEvent.click(
-        screen.getByRole('button', { name: 'Remove attachment' })
-      );
-      expect(screen.queryByRole('img', { name: 'still.png' })).toBeNull();
-      expect(revoked).toEqual([created[0]]);
-      expect(input.value).toBe('');
-
-      const next = new File(['png'], 'other.png', { type: 'image/png' });
-      fireEvent.change(input, { target: { files: [next] } });
-      expect(
-        screen.getByRole('img', { name: 'other.png' }).getAttribute('src')
-      ).toBe(created[1]);
-      expect(revoked).toEqual([created[0]]);
-      unmount();
-      expect(revoked).toEqual([created[0], created[1]]);
-    } finally {
-      URL.createObjectURL = previousCreate;
-      URL.revokeObjectURL = previousRevoke;
-    }
-  });
-
-  it('shows a filename chip for video instead of a thumbnail', () => {
-    const create = vi.fn();
-    const previousCreate = URL.createObjectURL;
-    URL.createObjectURL = create as typeof URL.createObjectURL;
-    try {
-      render(
-        <DmComposer
-          pending={false}
-          error={null}
-          onSend={vi.fn(async () => undefined)}
-        />
-      );
-      const input = document.querySelector(
-        'input[type="file"]'
-      ) as HTMLInputElement;
-      fireEvent.change(input, {
-        target: {
-          files: [
-            new File(['mp4'], 'Users/green/clip.mp4', { type: 'video/mp4' }),
-          ],
-        },
-      });
-      expect(screen.getByText('clip.mp4')).toBeTruthy();
-      expect(screen.queryByRole('img')).toBeNull();
-      expect(create).not.toHaveBeenCalled();
-      expect(
-        screen.getByRole('button', { name: 'Remove attachment' })
-      ).toBeTruthy();
-    } finally {
-      URL.createObjectURL = previousCreate;
-    }
+    expect(onJumpQuote).toHaveBeenCalledWith('m1');
+    expect(screen.getByText('On my way.')).toBeTruthy();
   });
 
   it('lists devices, confirms revoke, and offers register', () => {
@@ -672,6 +393,24 @@ describe('DM backup and QR screens', () => {
       screen.getByRole('img', { name: 'History transfer QR' })
     ).toBeTruthy();
     expect(screen.getByText(/Expires in/)).toBeTruthy();
+    render(
+      <DmQrPanel
+        title="Transfer history via QR"
+        code={null}
+        imageUrl={null}
+        exp={null}
+        error={null}
+        paste={{
+          value: '',
+          onChange: vi.fn(),
+          onSubmit: vi.fn(),
+          pending: false,
+        }}
+        onBack={vi.fn()}
+      />
+    );
+    expect(screen.getByLabelText('Transfer camera')).toBeTruthy();
+    expect(screen.getByLabelText('Paste a transfer code')).toBeTruthy();
     render(
       <DmRestoreChoices
         hasBackup

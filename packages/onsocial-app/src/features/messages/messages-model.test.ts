@@ -54,6 +54,27 @@ describe('DM plaintext and inbox grouping', () => {
   it('keeps text plain and round-trips a media envelope', () => {
     expect(encodeDmPlaintext({ text: 'hello', media: [] })).toBe('hello');
     expect(decodeDmPlaintext('hello')).toEqual({ text: 'hello', media: [] });
+    const reply = encodeDmPlaintext({
+      text: 'On my way',
+      media: [],
+      replyToMessageId: 'm1',
+    });
+    expect(decodeDmPlaintext(reply)).toEqual({
+      text: 'On my way',
+      media: [],
+      replyToMessageId: 'm1',
+    });
+    expect(
+      decodeDmPlaintext(
+        JSON.stringify({
+          v: 1,
+          domain: 'onsocial-dm-v1:body',
+          text: 'Older reader still sees this.',
+          media: [],
+          replyToMessageId: 'm1',
+        })
+      ).text
+    ).toBe('Older reader still sees this.');
     const encoded = encodeDmPlaintext({
       text: 'look',
       media: [

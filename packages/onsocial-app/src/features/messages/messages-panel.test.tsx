@@ -12,7 +12,40 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvePortfolioMoodForId } from '@/lib/moods/resolve';
 import { DM_PEER_NEEDS_DEVICE } from './dm-device-gate';
 import { resetDmReadCursorStore } from './dm-read-cursor';
+import { OsWriteDock } from '@/components/os/os-write-dock';
+import {
+  ComposeLauncherProvider,
+  useComposeLauncher,
+} from '@/contexts/compose-launcher-context';
 import { MessagesPanel } from './messages-panel';
+
+function WriteDockHost() {
+  const surface = useComposeLauncher();
+  if (surface?.type !== 'write') return null;
+  return (
+    <OsWriteDock
+      placeholder={surface.entry.placeholder}
+      ariaLabel={surface.entry.ariaLabel}
+      disabled={surface.entry.disabled}
+      pending={surface.entry.pending}
+      error={surface.entry.error}
+      above={surface.entry.above}
+      accept={surface.entry.accept}
+      draftKey={surface.entry.draftKey}
+      onClearReply={surface.entry.onClearReply}
+      onSubmit={surface.entry.onSubmit}
+    />
+  );
+}
+
+function renderPanel(ui: React.ReactElement) {
+  return render(
+    <ComposeLauncherProvider>
+      {ui}
+      <WriteDockHost />
+    </ComposeLauncherProvider>
+  );
+}
 
 const ALICE = 'alice.testnet';
 const BOB = 'bob.testnet';
@@ -201,7 +234,7 @@ afterEach(() => {
 
 describe('MessagesPanel deep links', () => {
   it('shows device setup instead of an empty thread when this device is unregistered', async () => {
-    render(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+    renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
     expect(await screen.findByText('Set up this device')).toBeTruthy();
     expect(
       screen.getByText(
@@ -216,7 +249,7 @@ describe('MessagesPanel deep links', () => {
 
   it('retries device registration from the load error', async () => {
     dm.register.mockRejectedValue(new Error('wallet closed'));
-    render(<MessagesPanel />);
+    renderPanel(<MessagesPanel />);
     fireEvent.click(
       await screen.findByRole('button', { name: 'Register this device' })
     );
@@ -231,18 +264,18 @@ describe('MessagesPanel deep links', () => {
     dm.local = { id: DEVICE_ID } as DmDeviceKeys;
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
     dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
-    render(<MessagesPanel initialPeerId={BOB} />);
+    renderPanel(<MessagesPanel initialPeerId={BOB} />);
     expect(await screen.findByRole('heading', { name: BOB })).toBeTruthy();
     const field = screen.getByRole('textbox', { name: 'Message' });
     expect((field as HTMLTextAreaElement).rows).toBe(1);
-    expect(document.querySelector('.messages-composer--thread')).toBeTruthy();
+    expect(document.querySelector('.os-write-dock')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Messages' })).toBeNull();
   });
 
   it('ignores ?peer= when it is this account', async () => {
     dm.local = { id: DEVICE_ID } as DmDeviceKeys;
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
-    render(<MessagesPanel initialPeerId="Alice.Testnet" />);
+    renderPanel(<MessagesPanel initialPeerId="Alice.Testnet" />);
     expect(await screen.findByText('No messages yet.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Messages' })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
@@ -254,18 +287,16 @@ describe('MessagesPanel deep links', () => {
     dm.devices[BOB] = [
       { device_id: 'backup', role: 'backup' } as DmDeviceRecord,
     ];
-    render(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
-    expect(await screen.findByText(DM_PEER_NEEDS_DEVICE)).toBeTruthy();
-    const send = screen.getByRole('button', {
-      name: 'Send',
-    }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
-      target: { value: 'hello' },
-    });
+    renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
     expect(
-      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
-        .disabled
+      await screen.findByRole('textbox', { name: DM_PEER_NEEDS_DEVICE })
+    ).toBeTruthy();
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: DM_PEER_NEEDS_DEVICE,
+        }) as HTMLTextAreaElement
+      ).disabled
     ).toBe(true);
   });
 
@@ -274,7 +305,7 @@ describe('MessagesPanel deep links', () => {
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
     dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
     dm.mood = resolvePortfolioMoodForId({}, 'journal');
-    const { unmount } = render(
+    const { unmount } = renderPanel(
       <MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />
     );
     await screen.findByRole('heading', { name: BOB });
@@ -290,7 +321,7 @@ describe('MessagesPanel deep links', () => {
     expect(style['--signal-endorse']).toBeUndefined();
     unmount();
 
-    render(<MessagesPanel />);
+    renderPanel(<MessagesPanel />);
     const inbox = await screen.findByTestId('os-app-screen');
     expect(inbox.hasAttribute('data-mood')).toBe(false);
     expect(inbox.hasAttribute('data-mood-style')).toBe(false);
@@ -305,7 +336,7 @@ describe('MessagesPanel deep links', () => {
       id === BOB
         ? { name: 'Ada Lovelace', avatar: 'https://cdn.example/ada.png' }
         : null;
-    render(<MessagesPanel initialPeerId={BOB} />);
+    renderPanel(<MessagesPanel initialPeerId={BOB} />);
     const link = await screen.findByRole('link', { name: /Ada Lovelace/ });
     expect(link.getAttribute('href')).toBe(`/@${BOB}`);
     expect(link.className).toContain('os-chrome-subject');
@@ -345,7 +376,7 @@ describe('MessagesPanel deep links', () => {
       },
     ];
     dm.people = [{ accountId: 'dave.testnet', name: 'Dave', avatar: null }];
-    render(<MessagesPanel />);
+    renderPanel(<MessagesPanel />);
     const row = await screen.findByRole('button', { name: /Ada Lovelace/ });
     expect(row.textContent).toMatch(/unread/i);
     const pip = row.querySelector('.messages-unread-pip');
@@ -385,8 +416,11 @@ describe('MessagesPanel deep links', () => {
     dm.local = { id: DEVICE_ID } as DmDeviceKeys;
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
     dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
-    render(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+    renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
     const field = await screen.findByRole('textbox', { name: 'Message' });
+    await waitFor(() => {
+      expect((field as HTMLTextAreaElement).disabled).toBe(false);
+    });
     fireEvent.change(field, { target: { value: 'hello there' } });
     await waitFor(() => {
       expect(
@@ -419,7 +453,7 @@ describe('MessagesPanel deep links', () => {
     });
     try {
       expect(() => resetDmReadCursorStore()).not.toThrow();
-      render(<MessagesPanel />);
+      renderPanel(<MessagesPanel />);
       expect(
         await screen.findByRole('heading', { name: 'Messages' })
       ).toBeTruthy();

@@ -1,14 +1,18 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import {
   OsField,
+  OsGestureSheet,
   OsSheetAction,
   OsSheetActions,
+  OsSheetFooter,
   OsSurfaceRow,
   OsSurfaceRowList,
-  osFieldSoftClassName,
+  osFieldBorderedClassName,
 } from '@onsocial/ui';
+import { useDmQrScan } from '@/features/messages/use-dm-qr-scan';
+import { SHEET_Z } from '@/lib/sheet-z';
 import {
   DM_BACKUP_COVERS_COPY,
   DM_BACKUP_WALLET_COPY,
@@ -167,7 +171,7 @@ export function DmPhraseEntry({
       <OsField label="12 words" htmlFor={id}>
         <textarea
           id={id}
-          className={osFieldSoftClassName}
+          className={osFieldBorderedClassName}
           value={phrase}
           autoComplete="off"
           spellCheck={false}
@@ -241,7 +245,7 @@ export function DmPhraseReveal({
       {slots.map((slot, index) => (
         <OsField key={slot} label={`Word ${slot + 1}`}>
           <input
-            className={osFieldSoftClassName}
+            className={osFieldBorderedClassName}
             value={answers[index] ?? ''}
             autoComplete="off"
             spellCheck={false}
@@ -277,6 +281,38 @@ export function DmPhraseReveal({
   );
 }
 
+export function DmBackupSheet({
+  open,
+  title,
+  onClose,
+  children,
+  footer,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  return (
+    <OsGestureSheet
+      open={open}
+      onClose={onClose}
+      verb={title}
+      titleLabel={title}
+      signal="message"
+      closeAriaLabel={`Close ${title}`}
+      backdropLabel={`Close ${title}`}
+      size="tall"
+      bodyClassName="profile-support-sheet-body"
+      zIndex={SHEET_Z.nestedConfirm}
+      footer={footer ? <OsSheetFooter>{footer}</OsSheetFooter> : undefined}
+    >
+      {children}
+    </OsGestureSheet>
+  );
+}
+
 export function DmQrPanel({
   title,
   code,
@@ -298,12 +334,20 @@ export function DmQrPanel({
   paste?: {
     value: string;
     onChange: (value: string) => void;
-    onSubmit: () => void;
+    onSubmit: (raw?: string) => void;
     pending: boolean;
   };
   onBack: () => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
+  const scan = useDmQrScan({
+    active: Boolean(paste) && !paste?.pending,
+    onCode: (value) => {
+      if (!paste || paste.pending) return;
+      paste.onChange(value);
+      paste.onSubmit(value);
+    },
+  });
   useEffect(() => {
     if (!exp) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -311,7 +355,7 @@ export function DmQrPanel({
   }, [exp]);
   const expired = exp != null && exp <= now;
   return (
-    <div className="messages-backup">
+    <div className="messages-backup dm-compose-form">
       <p className="messages-backup-title">{title}</p>
       {exp ? (
         <p className="messages-register-note" role="status">
@@ -337,7 +381,7 @@ export function DmQrPanel({
       {code ? (
         <OsField label="Transfer code">
           <textarea
-            className={`${osFieldSoftClassName} messages-transfer-code`}
+            className={`${osFieldBorderedClassName} messages-transfer-code`}
             readOnly
             rows={3}
             value={code}
@@ -353,33 +397,63 @@ export function DmQrPanel({
         </OsSheetActions>
       ) : null}
       {paste ? (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            paste.onSubmit();
-          }}
-        >
-          <OsField label="Paste a transfer code">
-            <textarea
-              className={osFieldSoftClassName}
-              rows={4}
-              value={paste.value}
-              aria-label="Paste a transfer code"
-              onChange={(event) => paste.onChange(event.target.value)}
-            />
-          </OsField>
-          <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-            <OsSheetAction
-              type="submit"
-              variant="primary"
-              ready={paste.value.trim().length > 0}
-              pending={paste.pending}
-              pendingLabel="Sending history"
+        <>
+          <div className="ticket-door-camera-stage">
+            <div
+              className={
+                scan.cameraActive
+                  ? 'ticket-door-camera is-live'
+                  : 'ticket-door-camera-host'
+              }
+              aria-hidden={!scan.cameraActive}
             >
-              Send history
-            </OsSheetAction>
-          </OsSheetActions>
-        </form>
+              <video
+                ref={scan.videoRef}
+                className="ticket-door-video"
+                playsInline
+                muted
+                aria-label="Transfer camera"
+              />
+            </div>
+          </div>
+          {scan.cameraError ? (
+            <p className="messages-register-note" role="status">
+              {scan.cameraError} Paste a transfer code instead.
+            </p>
+          ) : (
+            <p className="messages-register-note">
+              Point the camera at the code on the other device, or paste it
+              below.
+            </p>
+          )}
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              paste.onSubmit();
+            }}
+          >
+            <OsField label="Paste a transfer code">
+              <textarea
+                className={osFieldBorderedClassName}
+                rows={4}
+                value={paste.value}
+                aria-label="Paste a transfer code"
+                onChange={(event) => paste.onChange(event.target.value)}
+              />
+            </OsField>
+            <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+              <OsSheetAction
+                type="submit"
+                variant="primary"
+                ready={paste.value.trim().length > 0}
+                pending={paste.pending}
+                pendingLabel="Sending history"
+              >
+                Send history
+              </OsSheetAction>
+            </OsSheetActions>
+          </form>
+        </>
       ) : null}
       {error ? (
         <p className="messages-backup-error" role="alert">

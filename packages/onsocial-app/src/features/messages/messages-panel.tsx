@@ -52,13 +52,17 @@ import {
 import { dmWrapPlan, uploadDmAttachment } from '@/features/messages/dm-send';
 import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
 import { useDmDevice } from '@/features/messages/use-dm-device';
+import { useFocusWriteDock } from '@/contexts/compose-launcher-context';
 import { usePageOwnerMood } from '@/hooks/use-page-owner-mood';
 import {
-  DmComposer,
+  DmThreadComposer,
+  type DmComposerReply,
+} from '@/features/messages/dm-thread-composer';
+import { normalizeDmReplyToMessageId } from '@/features/messages/dm-reply-gesture';
+import {
   DmEmptyCopy,
   DmInbox,
   DmRegisterCard,
-  DmThreadClearance,
   DmThreadTimeline,
   type DmInboxRow,
   type DmThreadRow,
@@ -96,6 +100,7 @@ interface OutgoingDm {
   contentType: string | null;
   at: string;
   status: 'pending' | 'failed';
+  replyToMessageId?: string;
 }
 
 type OpenedMessage = DmPlaintext | 'sealed';
@@ -161,6 +166,9 @@ export function MessagesPanel({
   const [restored, setRestored] = useState<RestoredHistoryItem[]>([]);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const [peerReach, setPeerReach] = useState<PeerReach>('pending');
+  const [replyDraft, setReplyDraft] = useState<DmComposerReply | null>(null);
+  const [quoteFlashId, setQuoteFlashId] = useState<string | null>(null);
+  const focusWriteDock = useFocusWriteDock();
   const [unreachablePeers, setUnreachablePeers] = useState<
     Record<string, boolean>
   >({});
@@ -188,6 +196,8 @@ export function MessagesPanel({
     setChainDevices([]);
     setRestored([]);
     setPeerReach('pending');
+    setReplyDraft(null);
+    setQuoteFlashId(null);
     setUnreachablePeers({});
     // First sign-in keeps ?thread= / ?peer=. A real account switch drops them.
     if (previous) {
@@ -376,6 +386,8 @@ export function MessagesPanel({
     setThreadId(id);
     setPeerQuery(null);
     setPeerReach('pending');
+    setReplyDraft(null);
+    setQuoteFlashId(null);
     const url = new URL(window.location.href);
     url.searchParams.delete('peer');
     url.searchParams.set('thread', id);
@@ -396,6 +408,8 @@ export function MessagesPanel({
     setThreadId(null);
     setPeerQuery(null);
     setPeerReach('pending');
+    setReplyDraft(null);
+    setQuoteFlashId(null);
     const url = new URL(window.location.href);
     url.searchParams.delete('thread');
     url.searchParams.delete('peer');
@@ -410,6 +424,8 @@ export function MessagesPanel({
       setThreadId(thread);
       setPeerQuery(thread ? null : peer);
       setPeerReach('pending');
+      setReplyDraft(null);
+      setQuoteFlashId(null);
       openedThread.current = Boolean(thread);
     };
     window.addEventListener('popstate', onPop);
@@ -513,7 +529,13 @@ export function MessagesPanel({
         recipientAccountId: peer,
         recipientDevices: targets.recipients,
         copyDevices: targets.copies,
-        plaintext: encodeDmPlaintext({ text: item.text, media }),
+        plaintext: encodeDmPlaintext({
+          text: item.text,
+          media,
+          ...(item.replyToMessageId
+            ? { replyToMessageId: item.replyToMessageId }
+            : {}),
+        }),
       });
       if (loadId.current !== generation) return;
       const wrap =
@@ -542,7 +564,13 @@ export function MessagesPanel({
       setMessages((current) => [...current, optimistic]);
       setOpened((current) => ({
         ...current,
-        [optimistic.id]: { text: item.text, media },
+        [optimistic.id]: {
+          text: item.text,
+          media,
+          ...(item.replyToMessageId
+            ? { replyToMessageId: item.replyToMessageId }
+            : {}),
+        },
       }));
       const attached = media[0];
       if (attached && item.previewUrl) {
@@ -560,12 +588,19 @@ export function MessagesPanel({
     }
   };
 
-  const send = (input: { text: string; file: File | null }) => {
+  const send = (input: {
+    text: string;
+    file: File | null;
+    replyToMessageId?: string;
+  }) => {
     if (!accountId || !device || !activeThreadId) return;
     const peer = dmPeerAccountId(activeThreadId, accountId);
     if (!peer) return;
     const previewUrl = input.file ? URL.createObjectURL(input.file) : null;
     if (previewUrl) urlsRef.current.push(previewUrl);
+    const replyToMessageId = normalizeDmReplyToMessageId(
+      input.replyToMessageId
+    );
     const item: OutgoingDm = {
       id: `local-${crypto.randomUUID()}`,
       threadId: activeThreadId,
@@ -575,6 +610,7 @@ export function MessagesPanel({
       contentType: input.file?.type ?? null,
       at: new Date().toISOString(),
       status: 'pending',
+      ...(replyToMessageId ? { replyToMessageId } : {}),
     };
     setOutgoing((current) => [...current, item]);
     void deliverOutgoing(item);
@@ -746,15 +782,21 @@ export function MessagesPanel({
         ...restored
           .filter((item) => item.conversationId === activeThreadId)
           .filter((item) => !messages.some((message) => message.id === item.id))
-          .map((item) => ({
-            id: item.id,
-            mine: item.senderAccountId === accountId,
-            text: item.text,
-            sealed: false,
-            at: item.createdAt,
-            media: [],
-            ...(item.senderUnverified ? { senderUnverified: true } : {}),
-          })),
+          .map((item) => {
+            const plain = decodeDmPlaintext(item.text);
+            return {
+              id: item.id,
+              mine: item.senderAccountId === accountId,
+              text: plain.text,
+              sealed: false,
+              at: item.createdAt,
+              media: [],
+              ...(plain.replyToMessageId
+                ? { replyToMessageId: plain.replyToMessageId }
+                : {}),
+              ...(item.senderUnverified ? { senderUnverified: true } : {}),
+            };
+          }),
         ...outgoing
           .filter((item) => item.threadId === activeThreadId)
           .map((item) => ({
@@ -775,6 +817,9 @@ export function MessagesPanel({
                   ]
                 : [],
             sendState: item.status,
+            ...(item.replyToMessageId
+              ? { replyToMessageId: item.replyToMessageId }
+              : {}),
           })),
       ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
     : [];
@@ -792,6 +837,19 @@ export function MessagesPanel({
               ? 'register'
               : null;
   const showThread = !blocked && Boolean(activeThreadId && peerId);
+  const beginReply = (messageId: string, preview: string) => {
+    setReplyDraft({ messageId, preview });
+    focusWriteDock();
+  };
+  const jumpToQuotedMessage = (messageId: string) => {
+    const row = document.querySelector(`[data-dm-row-key="${messageId}"]`);
+    const bubble = row?.querySelector('.messages-bubble');
+    if (bubble instanceof HTMLElement) {
+      bubble.scrollIntoView({ block: 'center' });
+      bubble.focus({ preventScroll: true });
+    }
+    setQuoteFlashId(messageId);
+  };
   const peerMood = usePageOwnerMood(peerId, showThread);
   const threadMood = useMemo(() => peerThreadMoodProps(peerMood), [peerMood]);
   const threadReadAt = activeThreadId
@@ -832,6 +890,12 @@ export function MessagesPanel({
     threadLatestAt,
     threadReadAt,
   ]);
+
+  useEffect(() => {
+    if (!quoteFlashId) return undefined;
+    const timer = window.setTimeout(() => setQuoteFlashId(null), 1100);
+    return () => window.clearTimeout(timer);
+  }, [quoteFlashId]);
 
   const peopleQuery = normalizeProfileSearchQuery(inboxQuery);
   const peopleActive =
@@ -941,28 +1005,33 @@ export function MessagesPanel({
           </Link>
         }
         actions={<MessagesPrivateInfoTrigger />}
-        footer={
-          <DmComposer
-            variant="thread"
-            pending={false}
-            error={null}
-            sendBlockedReason={
-              peerReach === 'unreachable' ? DM_PEER_NEEDS_DEVICE : null
-            }
-            sendLocked={peerReach === 'pending'}
-            onSend={send}
-          />
-        }
       >
         <OsAppChromePage className="messages-panel">
-          <DmThreadClearance />
+          <DmThreadComposer
+            peerAccountId={peerId}
+            disabled={peerReach !== 'ready'}
+            disabledReason={
+              peerReach === 'unreachable' ? DM_PEER_NEEDS_DEVICE : null
+            }
+            replyTo={replyDraft}
+            onCancelReply={() => setReplyDraft(null)}
+            onSend={send}
+          />
+          {peerReach === 'unreachable' ? (
+            <p className="messages-composer-blocked" role="alert">
+              {DM_PEER_NEEDS_DEVICE}
+            </p>
+          ) : null}
           {threadRows.length === 0 ? (
             <DmEmptyCopy primary="No messages yet." />
           ) : (
             <DmThreadTimeline
               rows={threadRows}
               peerLabel={peerTitle}
+              quoteFlashId={quoteFlashId}
               onRetry={retryOutgoing}
+              onReply={beginReply}
+              onJumpQuote={jumpToQuotedMessage}
             />
           )}
         </OsAppChromePage>
@@ -1137,7 +1206,7 @@ function restoredRows(
         id: item.conversationId,
         peerAccountId: peer,
         title: profile?.name?.trim() || peer,
-        preview: item.text || 'Encrypted message',
+        preview: dmPreviewLabel(decodeDmPlaintext(item.text)),
         at: item.createdAt,
         avatarUrl: profile?.avatar ?? null,
       },
@@ -1194,6 +1263,9 @@ function threadItems(
         url: mediaUrls[item.id] ?? null,
         failed: mediaFailed[item.id] ?? false,
       })),
+      ...(plain?.replyToMessageId
+        ? { replyToMessageId: plain.replyToMessageId }
+        : {}),
     };
   });
 }

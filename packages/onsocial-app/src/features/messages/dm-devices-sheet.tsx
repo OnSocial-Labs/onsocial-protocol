@@ -22,7 +22,10 @@ import {
   dmRevokeConfirmBody,
   isDmGatewayAuthError,
 } from '@/features/messages/dm-device-gate';
-import { DmBackupSection } from '@/features/messages/dm-backup-views';
+import {
+  DmBackupSection,
+  DmBackupSheet,
+} from '@/features/messages/dm-backup-views';
 import { DmDeviceBackupSteps } from '@/features/messages/dm-backup-panel';
 import { SHEET_Z } from '@/lib/sheet-z';
 import './messages.css';
@@ -271,13 +274,30 @@ export function DmDevicesSheet({
       chrome="plain"
     >
       {backupStep ? (
-        <DmDeviceBackupSteps
-          mode={backupStep}
-          backupConfigured={backupConfigured}
-          onBack={() => setBackupStep(null)}
-          onChanged={() => void load()}
-        />
-      ) : (
+        <DmBackupSheet
+          open
+          title={
+            backupStep === 'transfer'
+              ? 'Transfer history via QR'
+              : backupStep === 'receive'
+                ? 'Receive on this device'
+                : backupStep === 'words'
+                  ? 'Show recovery words'
+                  : backupConfigured
+                    ? 'Change backup method'
+                    : 'Set up backup'
+          }
+          onClose={() => setBackupStep(null)}
+        >
+          <DmDeviceBackupSteps
+            mode={backupStep}
+            backupConfigured={backupConfigured}
+            onBack={() => setBackupStep(null)}
+            onChanged={() => void load()}
+          />
+        </DmBackupSheet>
+      ) : null}
+      {backupStep ? null : (
         <DmDevicesBody
           devices={devices}
           currentDeviceId={currentDeviceId}

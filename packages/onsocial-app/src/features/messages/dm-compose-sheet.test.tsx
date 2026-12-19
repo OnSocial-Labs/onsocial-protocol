@@ -118,7 +118,9 @@ vi.mock('@onsocial/ui', async () => {
       open ? (
         <div
           role="dialog"
-          aria-label={personName ? `${verb ?? 'Message'} ${personName}` : 'Message'}
+          aria-label={
+            personName ? `${verb ?? 'Message'} ${personName}` : 'Message'
+          }
         >
           <button type="button" onClick={onClose}>
             {closeAriaLabel}
@@ -230,8 +232,11 @@ describe('DmComposeSheet', () => {
     render(<Host />);
     expect(await screen.findByText(DM_PEER_NEEDS_DEVICE)).toBeTruthy();
     const field = screen.getByRole('textbox', { name: 'Message' });
-    expect((field as HTMLTextAreaElement).rows).toBe(3);
-    expect(document.querySelector('.messages-composer--sheet')).toBeTruthy();
+    expect((field as HTMLTextAreaElement).rows).toBe(5);
+    expect(document.querySelector('.dm-compose-form')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Attach photo or video' })
+    ).toBeTruthy();
     expect(
       (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
         .disabled

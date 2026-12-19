@@ -18,6 +18,8 @@ export interface DmPlaintextMedia {
 export interface DmPlaintext {
   text: string;
   media: DmPlaintextMedia[];
+  /** Earlier message this one answers. Absent on older payloads. */
+  replyToMessageId?: string;
 }
 
 export function dmMediaAccept(): string {
@@ -43,13 +45,21 @@ export function dmMediaSizeError(size: number): string | null {
   return null;
 }
 
+function replyToMessageIdOf(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const id = value.trim();
+  return id || undefined;
+}
+
 export function encodeDmPlaintext(input: DmPlaintext): string {
-  if (input.media.length === 0) return input.text;
+  const replyToMessageId = replyToMessageIdOf(input.replyToMessageId);
+  if (input.media.length === 0 && !replyToMessageId) return input.text;
   return JSON.stringify({
     v: 1,
     domain: DM_PLAINTEXT_DOMAIN,
     text: input.text,
     media: input.media,
+    ...(replyToMessageId ? { replyToMessageId } : {}),
   });
 }
 
@@ -61,6 +71,7 @@ export function decodeDmPlaintext(raw: string): DmPlaintext {
       domain?: unknown;
       text?: unknown;
       media?: unknown;
+      replyToMessageId?: unknown;
     };
     if (value.v !== 1 || value.domain !== DM_PLAINTEXT_DOMAIN) {
       return { text: raw, media: [] };
@@ -88,9 +99,11 @@ export function decodeDmPlaintext(raw: string): DmPlaintext {
           ];
         })
       : [];
+    const replyToMessageId = replyToMessageIdOf(value.replyToMessageId);
     return {
       text: typeof value.text === 'string' ? value.text : '',
       media,
+      ...(replyToMessageId ? { replyToMessageId } : {}),
     };
   } catch {
     return { text: raw, media: [] };

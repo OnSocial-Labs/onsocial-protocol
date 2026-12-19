@@ -262,7 +262,9 @@ async function still(page: Page, name: string) {
     });
     await settle(page);
     await page.screenshot({
-      path: test.info().outputPath(`${name}-${width}.png`),
+      path: process.env.DM_STILLS_DIR
+        ? `${process.env.DM_STILLS_DIR}/${name}-${width}.png`
+        : test.info().outputPath(`${name}-${width}.png`),
       animations: 'disabled',
     });
   }
@@ -273,7 +275,7 @@ test.describe('DM v1 messages and devices', () => {
   test('shows the inbox, thread, and a sent text and photo', async ({
     page,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const alice = generateDmDevice();
     const bob = generateDmDevice();
     const aliceRecord = signedRecord(ALICE, alice);
@@ -298,6 +300,27 @@ test.describe('DM v1 messages and devices', () => {
     });
     const photo = sealDmMedia(PNG);
     const mediaId = '22'.repeat(16);
+    const replyText = sealDmMessage({
+      id: '44'.repeat(16),
+      sender: bob,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      recipientDevices: [
+        {
+          accountId: ALICE,
+          deviceId: alice.id,
+          ed25519PublicKey: alice.ed25519PublicKey,
+          mlKemPublicKey: alice.mlKemPublicKey,
+        },
+      ],
+      plaintext: JSON.stringify({
+        v: 1,
+        domain: DM_PLAINTEXT_DOMAIN,
+        text: 'On my way.',
+        media: [],
+        replyToMessageId: '11'.repeat(16),
+      }),
+    });
     const mediaText = sealDmMessage({
       id: '33'.repeat(16),
       sender: bob,
@@ -490,14 +513,25 @@ test.describe('DM v1 messages and devices', () => {
       ...earlier,
       mailbox(text, '2026-06-01T12:00:00.000Z'),
       mailbox(mediaText, '2026-06-01T12:01:00.000Z'),
+      mailbox(replyText, '2026-06-01T12:02:00.000Z'),
     ];
     await page.reload();
     await dismissNextDevOverlay(page);
-    await expect(page.getByText('Studio still')).toBeVisible();
+    await expect(page.getByText('On my way.')).toBeVisible();
     await still(page, 'inbox-populated');
-    await page.getByRole('button', { name: /Studio still/ }).click();
+    await page.getByRole('button', { name: /On my way/ }).click();
     await expect(page).toHaveURL(/\/messages\?thread=/);
-    await expect(page.getByText('See you at the studio.')).toBeVisible();
+    await expect(
+      page.locator('.messages-bubble-text').getByText('See you at the studio.')
+    ).toBeVisible();
+    await expect(
+      page.locator('.messages-bubble-text').getByText('On my way.')
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', {
+        name: 'Show Ada Lovelace’s message, See you at the studio.',
+      })
+    ).toBeVisible();
     await expect(page.locator('a.messages-thread-subject')).toHaveAttribute(
       'href',
       `/@${BOB}`
@@ -512,53 +546,52 @@ test.describe('DM v1 messages and devices', () => {
       page.getByRole('link', { name: 'Download photo' })
     ).toBeVisible();
     await still(page, 'thread-text-media');
+    const originId = '11'.repeat(16);
+    const origin = page.locator(`[data-dm-row-key="${originId}"]`);
+    const reply = origin.getByRole('button', {
+      name: 'Reply to “See you at the studio.”',
+    });
+    await origin.hover();
+    await expect(reply).toBeVisible();
+    await reply.click();
+    await expect(page.locator('.os-write-dock-reply-name')).toHaveText(
+      'See you at the studio.'
+    );
+    await stillThemes(page, 'thread-reply-chip');
+    await page.locator('.messages-day').click();
+    await expect(page.locator('.os-write-dock-reply-name')).toHaveCount(0);
 
     await page
       .getByRole('textbox', { name: 'Message' })
       .fill('Line 1\nLine 2\nLine 3\nLine 4');
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.locator('.os-write-dock input[type="file"]').setInputFiles({
       name: 'still.png',
       mimeType: 'image/png',
       buffer: Buffer.from(PNG),
     });
-    const preview = page.getByRole('img', { name: 'still.png' });
+    const preview = page.locator('.os-write-dock-preview-el');
     await expect(preview).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Remove attachment' })
+      page.getByRole('button', { name: 'Remove attached media' })
     ).toBeVisible();
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          Number.parseFloat(
-            document
-              .querySelector<HTMLElement>('.os-app-screen')
-              ?.style.getPropertyValue('--messages-composer-height') || ''
-          )
-        )
-      )
-      .toBeGreaterThan(88);
     const clearance = await page.evaluate(() => {
       const scroller = document.querySelector<HTMLElement>(
         '.os-app-screen-body'
       );
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
       const bubble = document.querySelector<HTMLElement>(
-        '.messages-thread > li:last-child .messages-bubble'
+        '.messages-thread .messages-bubble-row:last-of-type .messages-bubble'
       );
-      const composer = document.querySelector<HTMLElement>(
-        '.messages-composer-block'
-      );
+      const dock = document.querySelector<HTMLElement>('.os-write-dock');
       return {
         bubbleBottom: bubble?.getBoundingClientRect().bottom ?? null,
-        composerTop: composer?.getBoundingClientRect().top ?? null,
+        dockTop: dock?.getBoundingClientRect().top ?? null,
       };
     });
     expect(clearance.bubbleBottom).not.toBeNull();
-    expect(clearance.composerTop).not.toBeNull();
-    expect(clearance.bubbleBottom!).toBeLessThanOrEqual(
-      clearance.composerTop! + 1
-    );
-    await page.locator('.messages-composer').scrollIntoViewIfNeeded();
+    expect(clearance.dockTop).not.toBeNull();
+    expect(clearance.bubbleBottom!).toBeLessThanOrEqual(clearance.dockTop! + 1);
+    await page.locator('.os-write-dock').scrollIntoViewIfNeeded();
     await stillThemes(page, 'thread-composer-attachment');
     await page.getByRole('textbox', { name: 'Message' }).fill('On my way.');
     const send = page.getByRole('button', { name: 'Send' });
@@ -567,8 +600,10 @@ test.describe('DM v1 messages and devices', () => {
     expect(sendBox).not.toBeNull();
     expect(sendBox!.width).toBeGreaterThanOrEqual(40);
     expect(sendBox!.height).toBeGreaterThanOrEqual(40);
-    await send.evaluate((button: HTMLButtonElement) => button.click());
-    await expect(page.getByText('On my way.')).toBeVisible();
+    await send.click();
+    await expect(
+      page.locator('.messages-bubble.is-mine').getByText('On my way.')
+    ).toBeVisible();
     await expect(page.locator('.messages-bubble.is-mine')).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Download photo' })
@@ -780,10 +815,10 @@ test.describe('DM v1 messages and devices', () => {
       'They need to register a device before they can read this.'
     );
     await expect(reason).toBeVisible();
-    const send = page.getByRole('button', { name: 'Send' });
-    await expect(send).toBeDisabled();
-    await page.getByRole('textbox', { name: 'Message' }).fill('hello');
-    await expect(send).toBeDisabled();
+    const field = page.getByRole('textbox', {
+      name: 'They need to register a device before they can read this.',
+    });
+    await expect(field).toBeDisabled();
     await still(page, 'peer-unreachable');
   });
 
@@ -986,8 +1021,12 @@ test.describe('DM v1 messages and devices', () => {
       )
     ).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Send' })).toBeDisabled();
-    await expect(sheet.locator('.messages-composer--sheet')).toBeVisible();
+    await expect(sheet.locator('.dm-compose-form')).toBeVisible();
+    await expect(
+      sheet.getByRole('button', { name: 'Attach photo or video' })
+    ).toBeVisible();
     await expect(sheet.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    await expect(page.locator('.os-gesture-sheet-panel--tall')).toBeVisible();
     await still(page, 'compose-sheet-no-device');
     await stillThemes(page, 'profile-compose-sheet');
   });
@@ -1203,7 +1242,7 @@ test.describe('DM v1 messages and devices', () => {
       .fill('On my way.');
     const send = page.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toBeEnabled();
-    await send.evaluate((button: HTMLButtonElement) => button.click());
+    await send.click();
     const retry = page.getByRole('button', { name: "Couldn't send · Retry" });
     await expect(retry).toBeVisible();
     await expect(page.locator('.messages-bubble [role="alert"]')).toHaveCount(
