@@ -50,7 +50,7 @@ function AppPasskeyLockScreen({ active }: { active: boolean }) {
           Passkey lock
         </h1>
         <p className="app-passkey-lock-copy">
-          Unlock with the backup passkey for this device.
+          Unlock with the passkey for this device.
         </p>
         {error ? (
           <p className="app-passkey-lock-error" role="alert">

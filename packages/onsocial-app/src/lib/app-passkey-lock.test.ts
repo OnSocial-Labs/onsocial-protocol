@@ -9,10 +9,13 @@ import {
 import {
   APP_PASSKEY_LOCK_SESSION_KEY,
   APP_PASSKEY_LOCK_STORAGE_KEY,
+  APP_PASSKEY_LOCK_UNAVAILABLE,
   appPasskeyLockActive,
   appPasskeyLockEnabled,
   disableAppPasskeyLock,
   enableAppPasskeyLock,
+  enableAppPasskeyLockFromDevice,
+  readAppPasskeyLockRecord,
   resetAppPasskeyLockMemory,
   unlockAppPasskeyLock,
 } from '@/lib/app-passkey-lock';
@@ -124,6 +127,65 @@ describe('app passkey lock', () => {
   it('stays off until a passkey backup enables it', () => {
     expect(appPasskeyLockEnabled()).toBe(false);
     expect(appPasskeyLockActive()).toBe(false);
+  });
+
+  it('creates a local lock passkey when no DM backup exists', async () => {
+    const calls: Array<{ mode: string; credentialId?: string | null }> = [];
+    const prf = crypto.getRandomValues(new Uint8Array(32));
+    const result = await enableAppPasskeyLockFromDevice({
+      accountId,
+      passkeyAvailable: true,
+      readBackupCredentialId: async () => null,
+      requestPrf: async (input) => {
+        calls.push({ mode: input.mode, credentialId: input.credentialId });
+        return { prf, credentialId: 'local-lock-cred' };
+      },
+      rewriteDevices: async () => undefined,
+    });
+    expect(result).toEqual({ ok: true });
+    expect(calls).toEqual([{ mode: 'create', credentialId: undefined }]);
+    expect(readAppPasskeyLockRecord()).toEqual({
+      enabled: true,
+      accountId,
+      credentialId: 'local-lock-cred',
+    });
+  });
+
+  it('reuses an existing DM backup passkey', async () => {
+    const calls: Array<{ mode: string; credentialId?: string | null }> = [];
+    const prf = crypto.getRandomValues(new Uint8Array(32));
+    const result = await enableAppPasskeyLockFromDevice({
+      accountId,
+      passkeyAvailable: true,
+      readBackupCredentialId: async () => 'backup-cred',
+      requestPrf: async (input) => {
+        calls.push({ mode: input.mode, credentialId: input.credentialId });
+        return { prf, credentialId: 'backup-cred' };
+      },
+      rewriteDevices: async () => undefined,
+    });
+    expect(result).toEqual({ ok: true });
+    expect(calls).toEqual([{ mode: 'get', credentialId: 'backup-cred' }]);
+    expect(readAppPasskeyLockRecord()?.credentialId).toBe('backup-cred');
+  });
+
+  it('leaves the lock off when the device cannot use a passkey', async () => {
+    const requestPrf = async () => {
+      throw new Error('requestPrf should not run');
+    };
+    const result = await enableAppPasskeyLockFromDevice({
+      accountId,
+      passkeyAvailable: false,
+      readBackupCredentialId: async () => 'backup-cred',
+      requestPrf,
+      rewriteDevices: async () => undefined,
+    });
+    expect(result).toEqual({
+      ok: false,
+      message: APP_PASSKEY_LOCK_UNAVAILABLE,
+    });
+    expect(appPasskeyLockEnabled()).toBe(false);
+    expect(readAppPasskeyLockRecord()).toBeNull();
   });
 
   it('encrypts the session secret and DM device keys at rest', async () => {

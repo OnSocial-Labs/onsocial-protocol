@@ -12,7 +12,8 @@ export const APP_PASSKEY_LOCK_STORAGE_KEY = 'onsocial.app.passkey-lock';
 export const APP_PASSKEY_LOCK_SESSION_KEY = 'onsocial.app.passkey-lock.session';
 export const APP_PASSKEY_LOCK_EVENT = 'onsocial:passkeylockchange';
 export const APP_PASSKEY_LOCK_ATTR = 'data-app-passkey-locked';
-export const APP_PASSKEY_BACKUP_REQUIRED = 'A passkey backup is required.';
+export const APP_PASSKEY_LOCK_UNAVAILABLE =
+  "This device can't lock with a passkey.";
 export const APP_SESSION_STORAGE_PREFIX = 'onsocial.app.session.';
 export const DM_DEVICE_STORAGE_PREFIX = 'onsocial.dm.device.';
 
@@ -270,6 +271,56 @@ function safeParse(raw: string): unknown {
 
 export async function rememberPasskeyLockPrf(prf: Uint8Array): Promise<void> {
   persistWrapKey(await deriveWrapKey(prf));
+}
+
+export type AppPasskeyLockPrfRequest = (input: {
+  accountId: string;
+  mode: 'create' | 'get';
+  credentialId?: string | null;
+}) => Promise<{ prf: Uint8Array; credentialId: string }>;
+
+export async function enableAppPasskeyLockFromDevice(input: {
+  accountId: string;
+  passkeyAvailable: boolean;
+  readBackupCredentialId: () => Promise<string | null>;
+  requestPrf: AppPasskeyLockPrfRequest;
+  rewriteDevices: () => Promise<void>;
+}): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!input.passkeyAvailable) {
+    return { ok: false, message: APP_PASSKEY_LOCK_UNAVAILABLE };
+  }
+  let backupCredentialId: string | null = null;
+  try {
+    backupCredentialId = (await input.readBackupCredentialId())?.trim() || null;
+  } catch {
+    backupCredentialId = null;
+  }
+  try {
+    const prf = backupCredentialId
+      ? await input.requestPrf({
+          accountId: input.accountId,
+          mode: 'get',
+          credentialId: backupCredentialId,
+        })
+      : await input.requestPrf({
+          accountId: input.accountId,
+          mode: 'create',
+        });
+    await enableAppPasskeyLock({
+      accountId: input.accountId,
+      credentialId: prf.credentialId,
+      prf: prf.prf,
+      rewriteDevices: input.rewriteDevices,
+    });
+    return { ok: true };
+  } catch (caught) {
+    const message =
+      caught instanceof Error ? caught.message : APP_PASSKEY_LOCK_UNAVAILABLE;
+    if (/cannot use a passkey/i.test(message)) {
+      return { ok: false, message: APP_PASSKEY_LOCK_UNAVAILABLE };
+    }
+    return { ok: false, message };
+  }
 }
 
 export async function enableAppPasskeyLock(input: {

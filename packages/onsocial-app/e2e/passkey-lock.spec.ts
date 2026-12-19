@@ -29,9 +29,15 @@ test.describe('passkey lock', () => {
     ).toBeVisible();
   });
 
-  test('turning the lock on without a passkey backup leaves it off', async ({
+  test('turning the lock on without a usable passkey leaves it off', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'PublicKeyCredential', {
+        configurable: true,
+        value: undefined,
+      });
+    });
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
     await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
@@ -41,7 +47,9 @@ test.describe('passkey lock', () => {
     const toggle = accountMenu.getByRole('switch', { name: /Passkey lock/i });
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
-    await expect(toggle).toContainText('A passkey backup is required.');
+    await expect(toggle).toContainText(
+      "This device can't lock with a passkey."
+    );
   });
 
   test('a closed locked app opens on the passkey lock screen', async ({
@@ -64,6 +72,9 @@ test.describe('passkey lock', () => {
     await gotoApp(page, '/home');
     const lock = page.getByRole('dialog', { name: 'Passkey lock' });
     await expect(lock).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(lock).toContainText(
+      'Unlock with the passkey for this device.'
+    );
     await expect(
       lock.getByRole('button', { name: 'Unlock passkey' })
     ).toBeVisible();

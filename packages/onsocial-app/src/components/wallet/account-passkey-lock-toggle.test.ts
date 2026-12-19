@@ -22,6 +22,6 @@ describe('Passkey lock chrome', () => {
   it('asks for the existing passkey on the lock screen', () => {
     expect(gateSrc).toContain('Unlock passkey');
     expect(gateSrc).toContain('OsSheetAction');
-    expect(gateSrc).toContain('backup passkey');
+    expect(gateSrc).toContain('Unlock with the passkey for this device.');
   });
 });
