@@ -7,6 +7,11 @@ export const loadPortfolioFaceOffers = cache(
   async (
     accountId: string
   ): Promise<{ offers: OfferRecord[]; known: boolean }> => {
+    // Playwright stubs `/api/offers` in the browser. SSR `/data/keys` is live,
+    // so a successful empty read would skip that stub and hide the meta line.
+    if (process.env.E2E_GRAPH_STUBS === '1') {
+      return { offers: [], known: false };
+    }
     try {
       const os = createServerOnSocialClient();
       return { offers: await os.offers.list(accountId), known: true };
