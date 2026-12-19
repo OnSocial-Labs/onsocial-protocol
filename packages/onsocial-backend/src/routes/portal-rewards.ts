@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import nacl from 'tweetnacl';
 import { config } from '../config/index.js';
 import type { PoolClient } from 'pg';
@@ -36,6 +37,10 @@ const ACCOUNT_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const AUTH_MAX_AGE_MS = 10 * 60 * 1000;
 const BASE58_ALPHABET =
   '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const ML_DSA_65_PREFIX = 'ml-dsa-65:';
+const ML_DSA_65_HASH_PREFIX = 'ml-dsa-65-hash:';
+const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+const ML_DSA_65_SIGNATURE_BYTES = 3309;
 
 function normalizeAccountId(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -143,6 +148,44 @@ async function verifyRewardAuth({
   const publicKey = typeof auth?.public_key === 'string' ? auth.public_key : '';
   const signature = typeof auth?.signature === 'string' ? auth.signature : '';
   const message = typeof auth?.message === 'string' ? auth.message : '';
+
+  if (publicKey.startsWith(ML_DSA_65_HASH_PREFIX)) {
+    return false;
+  }
+
+  if (publicKey.startsWith(ML_DSA_65_PREFIX)) {
+    const keyBytes = decodeBase58(publicKey.slice(ML_DSA_65_PREFIX.length));
+    const signatureBytes = Buffer.from(signature, 'base64');
+    if (
+      !keyBytes ||
+      keyBytes.length !== ML_DSA_65_PUBLIC_KEY_BYTES ||
+      signatureBytes.length !== ML_DSA_65_SIGNATURE_BYTES ||
+      !signedMessageMatchesRequest({
+        accountId,
+        action,
+        message,
+        targetAccountId,
+        topic,
+      })
+    ) {
+      return false;
+    }
+
+    let isSigned = false;
+    try {
+      isSigned = ml_dsa65.verify(
+        signatureBytes,
+        new TextEncoder().encode(message),
+        keyBytes
+      );
+    } catch {
+      isSigned = false;
+    }
+    if (!isSigned) return false;
+
+    return accessKeyExists(accountId, publicKey);
+  }
+
   const keyBytes = publicKeyBytes(publicKey);
   const signatureBytes = Buffer.from(signature, 'base64');
 

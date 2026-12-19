@@ -325,6 +325,9 @@ importers:
 
   packages/onsocial-backend:
     dependencies:
+      '@noble/post-quantum':
+        specifier: 0.7.1
+        version: 0.7.1
       '@onsocial/rpc':
         specifier: workspace:*
         version: link:../onsocial-rpc
