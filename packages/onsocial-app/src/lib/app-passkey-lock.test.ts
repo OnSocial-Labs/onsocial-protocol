@@ -368,6 +368,78 @@ describe('app passkey lock', () => {
     expect(raw).toContain(stored.secretSeedB64u);
   });
 
+  it('re-seals session secrets when disable fails after unwrapping', async () => {
+    const stored = await storeSession();
+    const prf = crypto.getRandomValues(new Uint8Array(32));
+    await enableAppPasskeyLock({
+      accountId,
+      credentialId: 'cred-1',
+      prf,
+      rewriteDevices: () => rewriteDmDevicesForPasskeyLock(true),
+      restoreDevices: () => rewriteDmDevicesForPasskeyLock(false),
+    });
+    await expect(
+      disableAppPasskeyLock({
+        prf,
+        rewriteDevices: async () => {
+          throw new Error('device rewrite failed');
+        },
+      })
+    ).rejects.toThrow(/device rewrite failed/);
+    const raw = window.localStorage.getItem(
+      `onsocial.app.session.${sessionId(accountId, 'core', `${accountId}/`)}`
+    );
+    expect(raw).toBeTruthy();
+    expect(raw).not.toContain(stored.secretSeedB64u);
+    expect(JSON.parse(raw ?? '{}').osLock).toBe(1);
+    expect(readAppPasskeyLockRecord()?.credentialId).toBe('cred-1');
+    expect(appPasskeyLockEnabled()).toBe(true);
+    expect(
+      window.sessionStorage.getItem(APP_PASSKEY_LOCK_SESSION_KEY)
+    ).toBeTruthy();
+  });
+
+  it('keeps the lock on when enable rollback fails', async () => {
+    const stored = await storeSession();
+    const prf = crypto.getRandomValues(new Uint8Array(32));
+    await expect(
+      enableAppPasskeyLock({
+        accountId,
+        credentialId: 'cred-1',
+        prf,
+        rewriteDevices: async () => {
+          throw new Error('device rewrite failed');
+        },
+        restoreDevices: async () => {
+          throw new Error('device restore failed');
+        },
+      })
+    ).rejects.toThrow(/device rewrite failed/);
+    const raw = window.localStorage.getItem(
+      `onsocial.app.session.${sessionId(accountId, 'core', `${accountId}/`)}`
+    );
+    expect(raw).toBeTruthy();
+    expect(raw).not.toContain(stored.secretSeedB64u);
+    expect(JSON.parse(raw ?? '{}').osLock).toBe(1);
+    expect(readAppPasskeyLockRecord()?.credentialId).toBe('cred-1');
+    expect(appPasskeyLockEnabled()).toBe(true);
+    expect(
+      window.sessionStorage.getItem(APP_PASSKEY_LOCK_SESSION_KEY)
+    ).toBeTruthy();
+    const opened = await getAppSocialSessionStore().get(
+      sessionId(accountId, 'core', `${accountId}/`)
+    );
+    expect(opened?.secretSeedB64u).toBe(stored.secretSeedB64u);
+    resetAppPasskeyLockMemory();
+    window.sessionStorage.removeItem(APP_PASSKEY_LOCK_SESSION_KEY);
+    expect(appPasskeyLockActive()).toBe(true);
+    await expect(
+      getAppSocialSessionStore().get(
+        sessionId(accountId, 'core', `${accountId}/`)
+      )
+    ).resolves.toBeNull();
+  });
+
   it('maps a missing passkey PRF to the lock unavailable hint', async () => {
     const result = await enableAppPasskeyLockFromDevice({
       accountId,

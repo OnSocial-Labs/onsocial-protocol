@@ -271,6 +271,20 @@ function safeParse(raw: string): unknown {
   }
 }
 
+function storedSecretsRemainSealed(): boolean {
+  for (const key of listLocalKeys()) {
+    if (
+      !key.startsWith(APP_SESSION_STORAGE_PREFIX) &&
+      !key.startsWith(DM_DEVICE_STORAGE_PREFIX)
+    ) {
+      continue;
+    }
+    const raw = readLocalItem(key);
+    if (raw && isPasskeyLockEnvelope(safeParse(raw))) return true;
+  }
+  return false;
+}
+
 export async function rememberPasskeyLockPrf(prf: Uint8Array): Promise<void> {
   persistWrapKey(await deriveWrapKey(prf));
 }
@@ -349,15 +363,30 @@ export async function enableAppPasskeyLock(input: {
     });
     emitLockChange();
   } catch (error) {
+    let restored = true;
     try {
       await rewriteStoredSecrets(false);
     } catch {
-      // Keep going so a failed enable does not leave the lock marked on.
+      restored = false;
     }
     try {
       await input.restoreDevices?.();
     } catch {
-      // Same as above.
+      restored = false;
+    }
+    if (!restored || storedSecretsRemainSealed()) {
+      try {
+        await rewriteStoredSecrets(true);
+      } catch {
+        // Keep the wrap key so leftover ciphertext can still be opened.
+      }
+      writeLockRecord({
+        enabled: true,
+        accountId: input.accountId.trim().toLowerCase(),
+        credentialId: input.credentialId.trim(),
+      });
+      emitLockChange();
+      throw error;
     }
     removeLocalItem(APP_PASSKEY_LOCK_STORAGE_KEY);
     clearWrapKey();
@@ -372,8 +401,17 @@ export async function disableAppPasskeyLock(input: {
 }): Promise<void> {
   if (input.prf) await rememberPasskeyLockPrf(input.prf);
   if (!currentWrapKey()) throw new Error('Passkey lock is locked.');
-  await rewriteStoredSecrets(false);
-  await input.rewriteDevices();
+  try {
+    await rewriteStoredSecrets(false);
+    await input.rewriteDevices();
+  } catch (error) {
+    try {
+      await rewriteStoredSecrets(true);
+    } catch {
+      // Keep the lock record and wrap key even if re-sealing fails.
+    }
+    throw error;
+  }
   removeLocalItem(APP_PASSKEY_LOCK_STORAGE_KEY);
   clearWrapKey();
   emitLockChange();
