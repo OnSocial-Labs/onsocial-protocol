@@ -275,7 +275,7 @@ test.describe('DM v1 messages and devices', () => {
   test('shows the inbox, thread, and a sent text and photo', async ({
     page,
   }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(120_000);
     const alice = generateDmDevice();
     const bob = generateDmDevice();
     const aliceRecord = signedRecord(ALICE, alice);
