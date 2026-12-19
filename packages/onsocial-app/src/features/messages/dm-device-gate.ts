@@ -16,7 +16,7 @@ export const DM_PEER_NEEDS_DEVICE =
 
 /** Shown before the wallet signs a device registration. */
 export const DM_REGISTER_DEVICE_COPY =
-  'Registering signs a NEAR account message (NEP-413). If the storage allowance is used up, the wallet opens a deposit of about 0.025–0.03 NEAR. Unused deposit is refunded.';
+  'The wallet asks you to sign to set up Messages on this device. If the account cannot cover the setup, the wallet asks you to approve a small deposit, and unused deposit is refunded.';
 
 /** Shown before a backup or restore step opens the wallet. */
 export const DM_BACKUP_WALLET_COPY =

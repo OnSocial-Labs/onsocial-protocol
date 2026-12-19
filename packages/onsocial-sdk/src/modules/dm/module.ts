@@ -17,6 +17,7 @@ import type {
   PlatformAllowanceInfo,
   RelayResponse,
   WalletBroadcastSigner,
+  WalletDelegateSigner,
 } from '../../types.js';
 import { base64ToBytes, bytesToBase64, bytesToUtf8 } from './bytes.js';
 import {
@@ -133,6 +134,8 @@ export interface RegisterBackupDeviceInput {
   storageQuote?: StorageQuote;
   callbackUrl?: string;
   walletSigner?: WalletBroadcastSigner;
+  /** FullAccess NEP-366 signer used when the session key cannot call `execute`. */
+  walletDelegateSigner?: WalletDelegateSigner;
 }
 
 export interface DmBackupBlobRecord {
@@ -154,6 +157,8 @@ export interface RegisterDmDeviceInput {
   /** NEP-413 callback URL included in the account-signature hash. */
   callbackUrl?: string;
   walletSigner?: WalletBroadcastSigner;
+  /** FullAccess NEP-366 signer used when the session key cannot call `execute`. */
+  walletDelegateSigner?: WalletDelegateSigner;
 }
 
 export interface DmDeviceRegistrationResult {
@@ -311,9 +316,11 @@ export function dmDeviceAuthHeaders(input: {
  *
  * Device records are written on chain at `dm_device/<id>` through a
  * 1-yoctoNEAR FullAccess NEP-366 delegate to `core.execute` while the
- * record still fits in the platform onboarding allowance. When that
- * allowance is exhausted or no FullAccess delegate signer is attached,
- * registration falls back to a user-paid wallet transaction.
+ * record still fits in the platform onboarding allowance. The session
+ * key signs that delegate when it can call `execute`. An `execute_session`
+ * key cannot, so the wallet signs the FullAccess delegate when it can.
+ * When that allowance is exhausted or no FullAccess delegate signer is
+ * available, registration falls back to a user-paid wallet transaction.
  */
 export class DmModule {
   constructor(
@@ -399,6 +406,7 @@ export class DmModule {
       allowanceBytes: input.allowanceBytes,
       storageQuote: input.storageQuote,
       walletSigner: input.walletSigner,
+      walletDelegateSigner: input.walletDelegateSigner,
       label: 'dm.registerDevice',
     });
     return { ...written, record };
@@ -470,6 +478,7 @@ export class DmModule {
       allowanceBytes: input.allowanceBytes,
       storageQuote: input.storageQuote,
       walletSigner: input.walletSigner,
+      walletDelegateSigner: input.walletDelegateSigner,
       label: 'dm.registerBackupDevice',
     });
     return { ...written, record };
@@ -1097,6 +1106,7 @@ export class DmModule {
     allowanceBytes?: number;
     storageQuote?: StorageQuote;
     walletSigner?: WalletBroadcastSigner;
+    walletDelegateSigner?: WalletDelegateSigner;
     label: string;
   }): Promise<{
     path: DmRegistrationPath;
@@ -1140,6 +1150,28 @@ export class DmModule {
       }
     }
 
+    const sponsorshipCovers =
+      allowanceBytes > 0 && input.storageBytes <= allowanceBytes;
+    if (sponsorshipCovers && input.walletDelegateSigner) {
+      try {
+        const relay = await this.submitWalletDelegate(
+          input.action,
+          input.walletDelegateSigner
+        );
+        return {
+          path: 'delegate',
+          relay,
+          storageBytes: input.storageBytes,
+          allowanceBytes,
+        };
+      } catch (error) {
+        if (!shouldFallbackDeviceRegistration(error)) throw error;
+        if (error instanceof RelayExecutionError) {
+          allowanceBytes = 0;
+        }
+      }
+    }
+
     if (!walletSigner) {
       throw new DmRegistrationError(
         'DM device registration needs a FullAccess delegate signer or a wallet signer.'
@@ -1167,6 +1199,38 @@ export class DmModule {
     };
   }
 
+  /**
+   * Wallet-signed FullAccess `core.execute` delegate. The inner method is
+   * `execute`, never `execute_session`, so the session key does not write
+   * `dm_device` or `dm_device_pq`.
+   */
+  private async submitWalletDelegate(
+    action: ReturnType<typeof buildCoreSetAction>,
+    signer: WalletDelegateSigner
+  ): Promise<RelayResponse> {
+    const signed = await signer({
+      receiverId: resolveContractId(this.http.network, 'core'),
+      actions: [
+        {
+          type: 'FunctionCall',
+          methodName: 'execute',
+          args: { request: { action } },
+          gas: WALLET_DELEGATE_GAS_YOCTO,
+          deposit: DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO.toString(),
+        },
+      ],
+    });
+    const signedDelegate = signed.signedDelegate.trim();
+    if (!signedDelegate) {
+      throw new DmRegistrationError(
+        'Wallet did not return a signed Messages delegate.'
+      );
+    }
+    return this.http.post<RelayResponse>('/relay/delegate?wait=true', {
+      signed_delegate: signedDelegate,
+    });
+  }
+
   private submit(
     session: Session | null,
     action: ReturnType<typeof buildCoreSetAction>,
@@ -1191,6 +1255,9 @@ export class DmModule {
     );
   }
 }
+
+/** Matches the session delegate inner FunctionCall gas (100 TGas). */
+const WALLET_DELEGATE_GAS_YOCTO = '100000000000000';
 
 function assertCallbackUrl(callbackUrl: string | undefined): void {
   if (callbackUrl && callbackUrl.length > DM_ACCT_CALLBACK_URL_WRITE_MAX) {

@@ -595,8 +595,13 @@ describe('DM inbox, thread, and devices', () => {
       />
     );
     expect(screen.getByText('No devices yet.')).toBeTruthy();
-    expect(screen.getByText(/NEP-413/)).toBeTruthy();
-    expect(screen.getByText(/0\.025–0\.03 NEAR/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /The wallet asks you to sign to set up Messages on this device/
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/NEP-413/)).toBeNull();
+    expect(screen.queryByText(/storage allowance/i)).toBeNull();
     fireEvent.click(
       screen.getByRole('button', { name: 'Register this device' })
     );

@@ -60,7 +60,11 @@ import {
   requestPasskeyPrf,
 } from '@/features/messages/dm-passkey';
 import { useDmDevice } from '@/features/messages/use-dm-device';
-import { dmAcctSigner, dmWalletSigner } from '@/features/messages/dm-wallet';
+import {
+  dmAcctSigner,
+  dmWalletDelegateSigner,
+  dmWalletSigner,
+} from '@/features/messages/dm-wallet';
 
 type SetupStep = 'choose' | 'words' | 'qr';
 
@@ -274,6 +278,7 @@ export function DmDeviceBackupSteps({
         device,
         signAcct: dmAcctSigner(wallet, accountId),
         walletSigner: dmWalletSigner(wallet, accountId),
+        walletDelegateSigner: dmWalletDelegateSigner(wallet, accountId),
       });
       const local = await readDmDevice(accountId);
       if (local) {
@@ -318,6 +323,7 @@ export function DmDeviceBackupSteps({
             device,
             signAcct: dmAcctSigner(wallet, accountId),
             walletSigner: dmWalletSigner(wallet, accountId),
+            walletDelegateSigner: dmWalletDelegateSigner(wallet, accountId),
           }),
         putBackupBlob: () =>
           client.dm.putBackupBlob({

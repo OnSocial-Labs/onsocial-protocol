@@ -88,6 +88,21 @@ function fullAccessSession(accountId: string): Session {
   });
 }
 
+function executeSession(accountId: string): Session {
+  const keys = ed25519.keygen();
+  return new Session({
+    network: 'testnet',
+    accountId,
+    contract: 'core',
+    canAttachDeposit: false,
+    methodNames: ['execute_session'],
+    key: {
+      publicKey: `ed25519:${base58Encode(keys.publicKey)}`,
+      sign: async (message) => ed25519.sign(message, keys.secretKey),
+    },
+  });
+}
+
 const ZERO_BALANCE_QUOTE: StorageQuote = {
   byteCostYocto: NEAR_STORAGE_BYTE_COST_YOCTO,
   balanceYocto: 0n,
@@ -702,6 +717,213 @@ describe('DM v1 device registration', () => {
       actions: Array<{ deposit: string }>;
     };
     expect(lastCall.actions[0]?.deposit).toBe(chainFailureDeposit);
+  });
+
+  it('asks the wallet for a FullAccess delegate when execute_session cannot write and sponsorship covers storage', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    let delegateBody = '';
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/relay/delegate')) {
+        delegateBody = String(init?.body);
+        return jsonResponse({ txHash: 'wallet-delegated' });
+      }
+      return jsonResponse({ error: `unexpected ${target}` }, 500);
+    });
+    const walletSignerFn = vi.fn(async () => ({ txHash: 'should-not-run' }));
+    const walletDelegateSigner = vi.fn(
+      async (req: {
+        receiverId: string;
+        actions: Array<{
+          methodName: string;
+          deposit: string;
+          args: { request: { action: { data: Record<string, unknown> } } };
+        }>;
+      }) => {
+        expect(req.receiverId).toBe('core.onsocial.testnet');
+        expect(req.actions[0]?.methodName).toBe('execute');
+        expect(req.actions[0]?.deposit).toBe('1');
+        expect(
+          Object.keys(req.actions[0]?.args.request.action.data ?? {})
+        ).toContain(`dm_device/${device.id}`);
+        return { signedDelegate: 'd2FsbGV0LWRlbGVnYXRl' };
+      }
+    );
+    const mod = new DmModule(
+      new (await import('../../internal/http.js')).HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: fetch as unknown as typeof fetch,
+      }),
+      () => executeSession(accountId),
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
+    );
+    const result = await mod.registerDevice({
+      accountId,
+      device,
+      signAcct: wallet.signAcct,
+      allowanceBytes: 6000,
+      storageQuote: ZERO_BALANCE_QUOTE,
+      walletSigner: walletSignerFn,
+      walletDelegateSigner,
+    });
+    expect(result.path).toBe('delegate');
+    expect(result.relay.txHash).toBe('wallet-delegated');
+    expect(walletDelegateSigner).toHaveBeenCalledOnce();
+    expect(walletSignerFn).not.toHaveBeenCalled();
+    expect(
+      fetch.mock.calls.some((call) =>
+        String(call[0]).includes('/relay/latest-block')
+      )
+    ).toBe(false);
+    expect(JSON.parse(delegateBody)).toEqual({
+      signed_delegate: 'd2FsbGV0LWRlbGVnYXRl',
+    });
+  });
+
+  it('keeps the wallet deposit when sponsorship covers storage but the wallet cannot sign a delegate', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const signer = vi.fn(async () => ({ txHash: 'wallet-deposit' }));
+    const fetch = vi.fn(async () => jsonResponse({ txHash: 'nope' }));
+    const mod = new DmModule(
+      new (await import('../../internal/http.js')).HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: fetch as unknown as typeof fetch,
+      }),
+      () => executeSession(accountId),
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
+    );
+    const result = await mod.registerDevice({
+      accountId,
+      device,
+      signAcct: wallet.signAcct,
+      allowanceBytes: 6000,
+      storageQuote: ZERO_BALANCE_QUOTE,
+      walletSigner: signer,
+    });
+    expect(result.path).toBe('wallet');
+    expect(signer).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the wallet deposit when sponsorship does not cover storage even if the wallet can sign a delegate', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const signer = vi.fn(async () => ({ txHash: 'paid-by-wallet' }));
+    const walletDelegateSigner = vi.fn(async () => ({
+      signedDelegate: 'should-not-sign',
+    }));
+    const fetch = vi.fn(async () => jsonResponse({ txHash: 'nope' }));
+    const mod = new DmModule(
+      new (await import('../../internal/http.js')).HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: fetch as unknown as typeof fetch,
+      }),
+      () => executeSession(accountId),
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
+    );
+    const result = await mod.registerDevice({
+      accountId,
+      device,
+      signAcct: wallet.signAcct,
+      allowanceBytes: 0,
+      storageQuote: ZERO_BALANCE_QUOTE,
+      walletSigner: signer,
+      walletDelegateSigner,
+    });
+    expect(result.path).toBe('wallet');
+    expect(walletDelegateSigner).not.toHaveBeenCalled();
+    expect(signer).toHaveBeenCalledOnce();
+  });
+
+  it('does not open a wallet deposit when the user rejects the sponsored delegate signature', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const signer = vi.fn(async () => ({ txHash: 'should-not-run' }));
+    const walletDelegateSigner = vi.fn(async () => {
+      throw new Error('User rejected the delegate');
+    });
+    const mod = new DmModule(
+      new (await import('../../internal/http.js')).HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn() as unknown as typeof fetch,
+      }),
+      () => executeSession(accountId),
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
+    );
+    await expect(
+      mod.registerDevice({
+        accountId,
+        device,
+        signAcct: wallet.signAcct,
+        allowanceBytes: 6000,
+        storageQuote: ZERO_BALANCE_QUOTE,
+        walletSigner: signer,
+        walletDelegateSigner,
+      })
+    ).rejects.toThrow(/rejected the delegate/i);
+    expect(signer).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a wallet deposit when the sponsored wallet delegate is rejected on chain', async () => {
+    const accountId = 'alice.testnet';
+    const device = generateDmDevice();
+    const wallet = walletSigner();
+    const signer = vi.fn(async () => ({ txHash: 'wallet-after-delegate' }));
+    const walletDelegateSigner = vi.fn(async () => ({
+      signedDelegate: 'd2FsbGV0LWRlbGVnYXRl',
+    }));
+    const { HttpClient } = await import('../../internal/http.js');
+    const mod = new DmModule(
+      new HttpClient({
+        network: 'testnet',
+        gatewayUrl: 'https://gateway.test',
+        fetch: vi.fn(async (url: string) => {
+          if (String(url).includes('/relay/delegate')) {
+            return jsonResponse({
+              success: false,
+              status: 'failure',
+              error: 'Smart contract panicked: storage allowance exhausted',
+              tx_hash: 'reverted-on-chain',
+            });
+          }
+          return jsonResponse({ error: 'unexpected' }, 500);
+        }) as unknown as typeof fetch,
+      }),
+      () => executeSession(accountId),
+      () => undefined,
+      () => undefined,
+      ABSENT_DEVICE
+    );
+    const paid = await mod.registerDevice({
+      accountId,
+      device,
+      signAcct: wallet.signAcct,
+      allowanceBytes: 6000,
+      storageQuote: ZERO_BALANCE_QUOTE,
+      walletSigner: signer,
+      walletDelegateSigner,
+    });
+    expect(walletDelegateSigner).toHaveBeenCalledOnce();
+    expect(paid.path).toBe('wallet');
+    expect(paid.relay.txHash).toBe('wallet-after-delegate');
   });
 
   it('rejects a forged account signature and a key that is not FullAccess', async () => {
