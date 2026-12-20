@@ -101,6 +101,7 @@ describe('parseE2eGraphCookie', () => {
     expect(parseE2eGraphCookie('market=live-first')).toEqual({
       market: 'live-first',
     });
+    expect(parseE2eGraphCookie('market=dollar')).toEqual({ market: 'dollar' });
     expect(serializeE2eGraphCookie({ catalog: 'empty', market: 'shop' })).toBe(
       'catalog=empty&market=shop'
     );
@@ -368,6 +369,18 @@ describe('resolveE2eGraphStub', () => {
         cookieValue: 'market=live-first',
       })?.data.scarcesActiveListings
     ).toHaveLength(2);
+    expect(
+      resolveE2eGraphStub({
+        query: 'query ScarcesActiveListings($limit: Int!) { x }',
+        cookieValue: 'market=dollar',
+      })?.data.scarcesActiveListings
+    ).toEqual([
+      expect.objectContaining({
+        title: 'The Secret Life of Cats',
+        usdE6: '1000000',
+        price: '1',
+      }),
+    ]);
   });
 
   it('returns Night Drive for ScarcesCollectionCurrent when opted in', () => {

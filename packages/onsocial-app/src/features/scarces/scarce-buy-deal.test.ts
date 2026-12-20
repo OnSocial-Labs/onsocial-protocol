@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatScarceBuyNearAsk,
   formatScarceBuyPrice,
   scarceBuyCommitActionLabel,
   scarceBuyDealParts,
+  scarceBuyDisplayDollarLabel,
   scarceBuyPriceLine,
   scarceBuySupplyPart,
 } from './scarce-buy-deal';
@@ -42,6 +44,48 @@ describe('scarceBuySupplyPart', () => {
   });
 });
 
+describe('formatScarceBuyNearAsk', () => {
+  it('shortens dust NEAR and hides a true zero', () => {
+    expect(formatScarceBuyNearAsk('0.000000000000000000000001')).toBe(
+      '<0.0001 NEAR'
+    );
+    expect(formatScarceBuyNearAsk('1.5')).toBe('1.5 NEAR');
+    expect(formatScarceBuyNearAsk('0')).toBe('');
+  });
+});
+
+describe('scarceBuyDisplayDollarLabel', () => {
+  it('keeps indexed dollars while pending, after a failed lookup, and after a sticker miss', () => {
+    expect(
+      scarceBuyDisplayDollarLabel({
+        lookupSettled: false,
+        knownDollarLabel: '$1',
+      })
+    ).toBe('$1');
+    expect(
+      scarceBuyDisplayDollarLabel({
+        liveDollarLabel: '$1',
+        lookupSettled: true,
+        knownDollarLabel: '$2',
+      })
+    ).toBe('$1');
+    expect(
+      scarceBuyDisplayDollarLabel({
+        lookupSettled: true,
+        lookupFailed: true,
+        knownDollarLabel: '$1',
+      })
+    ).toBe('$1');
+    expect(
+      scarceBuyDisplayDollarLabel({
+        lookupSettled: true,
+        lookupFailed: false,
+        knownDollarLabel: '$1',
+      })
+    ).toBe('$1');
+  });
+});
+
 describe('scarceBuyPriceLine', () => {
   it('prefers a dollar sticker over the NEAR ask', () => {
     expect(scarceBuyPriceLine({ priceLabel: '$5', priceNear: '1.06' })).toBe(
@@ -72,12 +116,12 @@ describe('scarceBuyCommitActionLabel', () => {
   });
 
   it('speaks a paid NEAR ask and stays verb-only when free', () => {
-    expect(
-      scarceBuyCommitActionLabel({ verb: 'Mint', priceNear: '2.5' })
-    ).toBe('Mint · 2.5 NEAR');
-    expect(
-      scarceBuyCommitActionLabel({ verb: 'Mint', priceNear: '0' })
-    ).toBe('Mint');
+    expect(scarceBuyCommitActionLabel({ verb: 'Mint', priceNear: '2.5' })).toBe(
+      'Mint · 2.5 NEAR'
+    );
+    expect(scarceBuyCommitActionLabel({ verb: 'Mint', priceNear: '0' })).toBe(
+      'Mint'
+    );
   });
 });
 

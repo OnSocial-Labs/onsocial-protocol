@@ -11,6 +11,17 @@
   min-width: 0;
 }
 
+/* Buy sheet only — bid sheet keeps the shared deal-row wrap. */
+.scarce-buy-form .scarce-buy-deal-row {
+  flex-wrap: wrap;
+}
+
+.scarce-buy-form .scarce-buy-deal-row .scarce-buy-price {
+  min-width: max-content;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .scarce-buy-ask-note {
   margin: 0.35rem 0 0;
   font-size: 0.72rem;

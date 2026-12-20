@@ -93,6 +93,9 @@ export function dollarNearEstimateLabel(
   const total = unitYocto * BigInt(Math.max(1, quantity));
   const near = yoctoToNear(total.toString());
   const amount = Number(near);
+  if (Number.isFinite(amount) && amount > 0 && amount < 0.0001) {
+    return '<0.0001 NEAR now';
+  }
   const spoken =
     Number.isFinite(amount) && amount >= 0.0001
       ? amount.toLocaleString('en-US', { maximumFractionDigits: 4 })

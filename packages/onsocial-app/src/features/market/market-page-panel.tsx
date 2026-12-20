@@ -21,11 +21,7 @@ import {
 } from '@/lib/catalog-place-memory';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import {
-  MultiplyIcon,
-  PulsingDots,
-  StarMovingFillIcon,
-} from '@onsocial/ui';
+import { MultiplyIcon, PulsingDots, StarMovingFillIcon } from '@onsocial/ui';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -499,7 +495,10 @@ function MarketPagePanelInner({
   useLayoutEffect(() => {
     const locationQ =
       new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
-    if (locationQ === urlQuery.q.trim() && locationQ !== pushedSearchRef.current) {
+    if (
+      locationQ === urlQuery.q.trim() &&
+      locationQ !== pushedSearchRef.current
+    ) {
       pushedSearchRef.current = locationQ;
       replaceListingSearch(locationQ);
     }
@@ -1691,6 +1690,7 @@ function MarketPagePanelInner({
           tokenId: item.tokenId,
           status: 'listed',
           priceNear: item.priceNear,
+          ...(item.usdE6?.trim() ? { usdE6: item.usdE6.trim() } : {}),
           title: item.title,
           ...(item.description ? { description: item.description } : {}),
           mediaUrl: item.mediaUrl,
@@ -1718,6 +1718,7 @@ function MarketPagePanelInner({
         listingId: item.listingId,
         status: 'lazy_listing',
         priceNear: item.priceNear,
+        ...(item.usdE6?.trim() ? { usdE6: item.usdE6.trim() } : {}),
         title: item.title,
         ...(item.description ? { description: item.description } : {}),
         mediaUrl: item.mediaUrl,

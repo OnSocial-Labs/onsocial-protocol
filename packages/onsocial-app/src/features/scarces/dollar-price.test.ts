@@ -84,6 +84,7 @@ describe('dollarNearEstimateLabel', () => {
     expect(dollarNearEstimateLabel((ONE_NEAR * 125n) / 10n, 2)).toBe(
       '25 NEAR now'
     );
+    expect(dollarNearEstimateLabel(1n)).toBe('<0.0001 NEAR now');
   });
 });
 

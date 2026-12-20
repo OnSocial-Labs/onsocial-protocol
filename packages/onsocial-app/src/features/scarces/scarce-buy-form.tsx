@@ -39,9 +39,11 @@ import {
 import { ScarceBuyFactsMeta } from '@/features/scarces/scarce-buy-facts-meta';
 
 import {
+  formatScarceBuyNearAsk,
   formatScarceBuyPrice,
   scarceBuyCommitActionLabel,
   scarceBuyDealParts,
+  scarceBuyDisplayDollarLabel,
   scarceBuyPriceLine,
 } from '@/features/scarces/scarce-buy-deal';
 import { supplyUnitForMediumKind } from '@/features/scarces/drop-templates';
@@ -88,6 +90,7 @@ import {
   buyerMaxNear,
   dollarBuyPricePending,
   dollarNearEstimateLabel,
+  dollarStickerLabel,
   fetchDollarOracle,
   fetchDollarSticker,
   fetchNearUsdQuote,
@@ -160,6 +163,8 @@ interface ScarceBuyFormProps {
     collectionId?: string;
     status: PostScarceEmbed['status'];
     priceNear?: string;
+    /** Indexed dollar sticker in millionths. Empty when the ask is NEAR. */
+    usdE6?: string;
     title?: string;
     description?: string;
     mediaUrl?: string | null;
@@ -274,7 +279,11 @@ export function ScarceBuyForm({
   );
   const [dollarOracle, setDollarOracle] = useState<DollarOracle | null>(null);
   const [dollarUnitYocto, setDollarUnitYocto] = useState<bigint | null>(null);
+  const [knownDollarUnitYocto, setKnownDollarUnitYocto] = useState<
+    bigint | null
+  >(null);
   const [dollarLookupSettled, setDollarLookupSettled] = useState(false);
+  const [dollarLookupFailed, setDollarLookupFailed] = useState(false);
   const [dollarQuoteSettled, setDollarQuoteSettled] = useState(false);
   const [payAssetId, setPayAssetId] = useState('near');
   const [payTokens, setPayTokens] = useState<DollarPayToken[]>([]);
@@ -586,10 +595,12 @@ export function ScarceBuyForm({
     if (!dollarScope || !dollarId) {
       setDollarSticker(null);
       setDollarOracle(null);
+      setDollarLookupFailed(false);
       setDollarLookupSettled(true);
       return;
     }
     let cancelled = false;
+    setDollarLookupFailed(false);
     setDollarLookupSettled(false);
     void (async () => {
       try {
@@ -598,17 +609,20 @@ export function ScarceBuyForm({
         if (!sticker) {
           setDollarSticker(null);
           setDollarOracle(null);
+          setDollarLookupFailed(false);
           return;
         }
         const oracle = await fetchDollarOracle();
         if (cancelled) return;
         setDollarSticker(sticker);
         setDollarOracle(oracle);
+        setDollarLookupFailed(false);
       } catch {
         // A missing view (contract not upgraded yet) leaves the NEAR purchase open.
         if (cancelled) return;
         setDollarSticker(null);
         setDollarOracle(null);
+        setDollarLookupFailed(true);
       } finally {
         if (!cancelled) setDollarLookupSettled(true);
       }
@@ -642,6 +656,31 @@ export function ScarceBuyForm({
       cancelled = true;
     };
   }, [dollarSticker, dollarOracle]);
+
+  const knownUsdE6Raw = listing?.usdE6?.trim() || embed?.usdE6?.trim() || '';
+  useEffect(() => {
+    if (dollarSticker || !/^\d+$/.test(knownUsdE6Raw)) {
+      setKnownDollarUnitYocto(null);
+      return;
+    }
+    const usdE6 = BigInt(knownUsdE6Raw);
+    if (usdE6 <= 0n) {
+      setKnownDollarUnitYocto(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchNearUsdQuote()
+      .then((quote) => {
+        if (cancelled) return;
+        setKnownDollarUnitYocto(yoctoForUsd(usdE6, quote.price, quote.expo));
+      })
+      .catch(() => {
+        if (!cancelled) setKnownDollarUnitYocto(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dollarSticker, knownUsdE6Raw]);
 
   useEffect(() => {
     if (!dollarSticker || ACTIVE_NEAR_NETWORK !== 'mainnet') {
@@ -719,14 +758,34 @@ export function ScarceBuyForm({
   const unitDollarLabel = dollarSticker
     ? formatUsdE6(dollarSticker.usdE6, 1)
     : null;
+  const knownDollarLabel = scarceBuyDisplayDollarLabel({
+    liveDollarLabel: unitDollarLabel,
+    lookupSettled: dollarLookupSettled,
+    lookupFailed: dollarLookupFailed,
+    knownDollarLabel:
+      dollarStickerLabel(listing?.usdE6) ?? dollarStickerLabel(embed?.usdE6),
+  });
   const dollarNearLabel =
     dollarUnitYocto != null
       ? dollarNearEstimateLabel(dollarUnitYocto, mintQty)
       : null;
-  const unitAskLabel = scarceBuyPriceLine({
-    priceLabel: unitDollarLabel,
-    priceNear: isDropBuy || isMarketBuy ? priceNear : undefined,
-  });
+  const knownDollarNearLabel =
+    !dollarSticker && knownDollarUnitYocto != null
+      ? dollarNearEstimateLabel(knownDollarUnitYocto, mintQty)
+      : null;
+  const nearAskPriceNear = isDropBuy || isMarketBuy ? priceNear : undefined;
+  const showSettledNearAsk =
+    Boolean(dollarScope && dollarId) &&
+    dollarLookupSettled &&
+    !dollarLookupFailed &&
+    !dollarSticker;
+  const unitAskLabel = knownDollarLabel
+    ? knownDollarLabel
+    : showSettledNearAsk
+      ? formatScarceBuyNearAsk(nearAskPriceNear)
+      : scarceBuyPriceLine({
+          priceNear: nearAskPriceNear,
+        });
   const nearDepositYocto = ((): bigint | null => {
     if (dollarSticker) {
       if (!dollarOracle || dollarUnitYocto == null) return null;
@@ -1461,7 +1520,7 @@ export function ScarceBuyForm({
     <>
       <form
         id={formId}
-        className="profile-support-form"
+        className="profile-support-form scarce-buy-form"
         onSubmit={(event) => {
           event.preventDefault();
           void handleSubmit();
@@ -1586,6 +1645,8 @@ export function ScarceBuyForm({
                     : (dollarNearLabel ??
                       'Price stays in dollars. You pay the NEAR it is worth right now.')}
                 </p>
+              ) : knownDollarNearLabel ? (
+                <p className="profile-support-hint">{knownDollarNearLabel}</p>
               ) : null}
               {afford.hint ? (
                 <p className="profile-support-hint">{afford.hint}</p>
