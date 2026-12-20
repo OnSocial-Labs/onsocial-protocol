@@ -5519,11 +5519,12 @@ a.os-surface-row,
     --portfolio-avatar-ring: var(--mood-bg, var(--bg));
     --mood-transition-duration: 450ms;
     --mood-transition-ease: cubic-bezier(0.4, 0, 0.2, 1);
-    /* Identity tiers — derived from --mood-muted; voice moods set typography only. */
+    /* Identity tiers — derived from --mood-muted; voice moods set typography only.
+       Mix muted with plain fg: WebKit crashes when this mixes two computed mood colors. */
     --portfolio-meta-color: color-mix(
       in srgb,
-      var(--mood-text, rgb(var(--fg-rgb))) 25%,
-      var(--mood-muted, hsl(var(--muted-foreground)))
+      var(--mood-muted, hsl(var(--muted-foreground))) 75%,
+      rgb(var(--fg-rgb))
     );
     --portfolio-signal-dot-color: color-mix(
       in srgb,

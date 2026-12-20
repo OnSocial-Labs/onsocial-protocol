@@ -402,7 +402,7 @@ describe('mood chrome map', () => {
 
   it('raises shared handle and caption contrast with mood text', () => {
     expect(globalsCss).toMatch(
-      /--portfolio-meta-color: color-mix\(\s*in srgb,\s*var\(--mood-text, rgb\(var\(--fg-rgb\)\)\) 25%,\s*var\(--mood-muted, hsl\(var\(--muted-foreground\)\)\)\s*\);/
+      /--portfolio-meta-color: color-mix\(\s*in srgb,\s*var\(--mood-muted, hsl\(var\(--muted-foreground\)\)\) 75%,\s*rgb\(var\(--fg-rgb\)\)\s*\);/
     );
   });
 
