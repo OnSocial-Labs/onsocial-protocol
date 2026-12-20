@@ -257,7 +257,9 @@ test.describe('DAO manage shell', () => {
     await stubDaoCouncilPropose(page);
     await stubProposeChainReads(page, { boostStatus: 502 });
     await gotoApp(page, daoPath);
-    await expectPortfolioIdentityOrSkip(page, DAO_ACCOUNT);
+    await expect(
+      page.getByRole('main').locator('.portfolio-identity').first()
+    ).toBeVisible({ timeout: 30_000 });
     await waitForPortfolioClientReady(page);
 
     await page.getByRole('button', { name: 'Manage' }).click();
