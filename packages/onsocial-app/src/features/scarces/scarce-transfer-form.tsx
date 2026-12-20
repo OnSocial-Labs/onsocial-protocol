@@ -11,11 +11,10 @@ import { useAppWallet } from '@/contexts/app-wallet-context';
 import {
   heldCopySuccessLine,
   heldEditionDrawerLine,
+  heldEditionLabel,
 } from '@/features/collectibles/held-editions';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import {
-  collectionIdFromTokenId,
-  fetchOwnedScarcesForCollection,
   fetchScarceListingMeta,
   type OwnedScarceItem,
   type ScarcePlayableMedia,
@@ -32,12 +31,14 @@ import {
   scarceSendPlanHint,
   scarceSendPlanRecipients,
   scarceSendSuccessMessage,
+  scarceTransferAllowsNote,
   scarceTransferClipSession,
   transferableSendCopies,
   type ScarceSendPlan,
 } from '@/features/scarces/scarce-transfer';
 import { alignSheetFieldToBodyTop } from '@/features/scarces/sheet-field-scroll';
 import { pollTransferOwner } from '@/features/scarces/transfer-index-confirm';
+import { OsChipAction } from '@/lib/os-chip-action';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
 import {
   nearAccountStatusClass,
@@ -73,7 +74,11 @@ interface ScarceTransferFormProps {
   /** Sheet is clamped to the visual viewport. Park To at the top of the body. */
   keyboardOpen?: boolean;
   onSuccess?: (detail: ScarceTransferSuccessDetail) => void;
+  onConfirmed?: (detail: ScarceTransferSuccessDetail) => void;
   onFooterStateChange?: (state: CommerceSheetFooterState | null) => void;
+  /** Open generation. A late result from an earlier open must not close a newer one. */
+  session?: number;
+  onCloseRequest?: (session: number) => void;
 }
 
 interface SendRow {
@@ -105,17 +110,7 @@ function planEntries(
   }));
 }
 
-function sameCopyIds(
-  left: readonly OwnedScarceItem[],
-  right: readonly OwnedScarceItem[]
-) {
-  return (
-    left.length === right.length &&
-    left.every((item, index) => item.tokenId === right[index]?.tokenId)
-  );
-}
-
-/** Send one or more owned copies. One note can cover every recipient. */
+/** Send one or more owned copies. A postcard can carry a note for its recipient. */
 export function ScarceTransferForm({
   item,
   copies = null,
@@ -123,7 +118,10 @@ export function ScarceTransferForm({
   ownerAccountId = null,
   keyboardOpen = false,
   onSuccess,
+  onConfirmed,
   onFooterStateChange,
+  session = 0,
+  onCloseRequest,
 }: ScarceTransferFormProps) {
   const { accountId: viewerAccountId, getSigningWallet } = useAppWallet();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
@@ -132,13 +130,11 @@ export function ScarceTransferForm({
   ]);
   const [sharedNote, setSharedNote] = useState('');
   const [activeKey, setActiveKey] = useState(() => rows[0]?.key ?? '');
-  const seeded = transferableSendCopies(item, copies);
-  const copyKey = seeded.map((copy) => copy.tokenId).join('\n');
-  const [fetched, setFetched] = useState<{
-    key: string;
-    copies: OwnedScarceItem[];
-  } | null>(null);
-  const pool = fetched?.key === copyKey ? fetched.copies : seeded;
+  // Copies known when this opening starts. Later lookups must not add controls.
+  const [pool] = useState(() => transferableSendCopies(item, copies));
+  const [notesAllowed] = useState(() =>
+    scarceTransferAllowsNote(item, transferableSendCopies(item, copies))
+  );
   const [pending, setPending] = useState(false);
   const [hydratedPlayable, setHydratedPlayable] =
     useState<ScarcePlayableMedia | null>(null);
@@ -146,6 +142,9 @@ export function ScarceTransferForm({
     ScarcePlayableMedia[] | null
   >(null);
   const labelRefs = useRef(new Map<string, HTMLLabelElement>());
+  const [openedWithMedia] = useState(() =>
+    Boolean(item.playable || item.mediaUrl?.trim())
+  );
 
   const ownerId =
     ownerAccountId?.trim() ||
@@ -153,43 +152,23 @@ export function ScarceTransferForm({
     viewerAccountId?.trim() ||
     null;
 
-  useEffect(() => {
-    const collectionId =
-      item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
-    if (!ownerId || !collectionId) return;
-    let cancelled = false;
-    void fetchOwnedScarcesForCollection(ownerId, collectionId).then(
-      (editions) => {
-        if (cancelled) return;
-        const next = transferableSendCopies(item, [
-          ...(copies ?? []),
-          ...editions,
-        ]);
-        setFetched((prev) =>
-          prev && prev.key === copyKey && sameCopyIds(prev.copies, next)
-            ? prev
-            : { key: copyKey, copies: next }
-        );
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [copies, copyKey, item, ownerId]);
-
   const shownRows =
     pool.length > 0 && rows.length > pool.length
       ? rows.slice(0, pool.length)
       : rows;
   const planResult = buildScarceSendPlan({
     copies: pool,
-    recipients: scarceSendPlanRecipients(shownRows),
-    sharedNote,
+    recipients: notesAllowed
+      ? scarceSendPlanRecipients(shownRows)
+      : shownRows.map((row) => ({ accountId: row.accountId })),
+    sharedNote: notesAllowed && shownRows.length <= 1 ? sharedNote : '',
     ownerId,
   });
-  const accountStatuses = useNearAccountStatusMap(
-    shownRows.map((row) => row.accountId)
-  );
+  const {
+    statuses: accountStatuses,
+    failed: accountCheckFailed,
+    retry: retryAccountCheck,
+  } = useNearAccountStatusMap(shownRows.map((row) => row.accountId));
   const allFound =
     shownRows.length > 0 &&
     accountStatuses.every((status) => status === 'found');
@@ -246,6 +225,7 @@ export function ScarceTransferForm({
     canSubmit,
     pending,
     disabled: pending || !canSubmit,
+    primaryVariant: 'danger',
   };
   useSyncCommerceSheetFooter(footerState, onFooterStateChange);
 
@@ -261,7 +241,13 @@ export function ScarceTransferForm({
   function addRow() {
     if (pending || shownRows.length >= cap) return;
     const key = nextSendRowKey();
-    setRows((prev) => [...prev, { key, accountId: '', note: '' }]);
+    setRows((prev) => {
+      const next = [...prev, { key, accountId: '', note: '' }];
+      if (prev.length === 1 && next[0]) {
+        next[0] = { ...next[0], note: sharedNote };
+      }
+      return next;
+    });
     setActiveKey(key);
   }
 
@@ -269,10 +255,11 @@ export function ScarceTransferForm({
     if (pending) return;
     const next = rows.filter((row) => row.key !== key);
     if (next.length === rows.length || next.length < 1) return;
-    const remaining =
-      next.length === 1 ? next.map((row) => ({ ...row, note: '' })) : next;
-    setRows(remaining);
-    if (activeKey === key) setActiveKey(remaining[0]?.key ?? '');
+    if (next.length === 1 && next[0]) {
+      setSharedNote(next[0].note);
+    }
+    setRows(next);
+    if (activeKey === key) setActiveKey(next[0]?.key ?? '');
   }
 
   async function handleSubmit() {
@@ -310,8 +297,15 @@ export function ScarceTransferForm({
         failureMessage: txToastError.transferScarceFailed,
       });
       if (!confirmed || !first) return;
+      const detail: ScarceTransferSuccessDetail = {
+        tokenId: first.tokenId,
+        receiverId: first.receiverId,
+        sent: entries,
+      };
+      onConfirmed?.(detail);
+      onCloseRequest?.(session);
       const reader = createReadOnlyOnSocialClient();
-      await Promise.all(
+      void Promise.all(
         entries.map((entry) =>
           pollTransferOwner({
             receiverId: entry.receiverId,
@@ -323,20 +317,16 @@ export function ScarceTransferForm({
             },
           })
         )
-      );
-      onSuccess?.({
-        tokenId: first.tokenId,
-        receiverId: first.receiverId,
-        sent: entries,
-      });
+      )
+        .catch(() => undefined)
+        .then(() => {
+          onSuccess?.(detail);
+        });
     } catch (cause) {
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.transferScarceFailed,
+        msg: txToastError.transferScarceFailed,
       });
     } finally {
       setPending(false);
@@ -346,7 +336,7 @@ export function ScarceTransferForm({
   const title = item.title?.trim() || 'Scarce';
   const copyMark = heldEditionDrawerLine(item.tokenId, item.mediumKind);
   const mediaUrl = item.mediaUrl?.trim() || null;
-  const playable = item.playable ?? hydratedPlayable;
+  const playable = item.playable ?? (openedWithMedia ? hydratedPlayable : null);
   const playables = item.playables ?? hydratedPlayables ?? undefined;
   const clipSession = scarceTransferClipSession(item);
   const assigned = pool.slice(0, shownRows.length);
@@ -368,6 +358,9 @@ export function ScarceTransferForm({
     planHint ?? '',
     !searchActive && missingRow
       ? `No NEAR account found for ${fallbackLabel(missingId)}.`
+      : '',
+    !searchActive && accountCheckFailed.some(Boolean)
+      ? 'Could not check this account.'
       : '',
   ].filter(Boolean);
   const excludeAccountIds = [
@@ -422,6 +415,7 @@ export function ScarceTransferForm({
             index={index}
             formId={formId}
             many={shownRows.length > 1}
+            notesAllowed={notesAllowed}
             pending={pending}
             ownerId={ownerId}
             labelRef={(node) => {
@@ -433,6 +427,14 @@ export function ScarceTransferForm({
             onNoteChange={(note) => updateRow(row.key, { note })}
             onRemove={() => removeRow(row.key)}
             status={accountStatuses[index] ?? 'idle'}
+            copyLabel={
+              shownRows.length > 1 && assigned[index]
+                ? heldEditionLabel(
+                    assigned[index]!.tokenId,
+                    assigned[index]!.mediumKind ?? item.mediumKind
+                  )
+                : null
+            }
             searchOpen={searchActive && activeRow?.key === row.key}
             excludeAccountIds={excludeAccountIds}
             onPick={(accountId) => updateRow(row.key, { accountId })}
@@ -453,33 +455,35 @@ export function ScarceTransferForm({
 
       {cap > 1 ? (
         <p className="profile-support-hint">
-          {shownRows.length} of {cap}
+          {shownRows.length} of {cap} copies
         </p>
       ) : null}
 
-      <label
-        className="guild-field scarce-transfer-recipient"
-        htmlFor={`${formId}-note`}
-      >
-        <span>Note</span>
-        <textarea
-          id={`${formId}-note`}
-          value={sharedNote}
-          maxLength={SCARCE_SEND_NOTE_MAX}
-          rows={3}
-          disabled={pending}
-          placeholder="Optional"
-          onChange={(event) => setSharedNote(event.target.value)}
-        />
-        <small>
-          {shownRows.length > 1
-            ? 'Same for everyone. A row can use its own.'
-            : 'Optional'}
-        </small>
-      </label>
+      {notesAllowed && shownRows.length <= 1 ? (
+        <label
+          className="guild-field scarce-transfer-recipient"
+          htmlFor={`${formId}-note`}
+        >
+          <span>Note</span>
+          <textarea
+            id={`${formId}-note`}
+            value={sharedNote}
+            maxLength={SCARCE_SEND_NOTE_MAX}
+            rows={3}
+            disabled={pending}
+            placeholder="Optional"
+            onChange={(event) => setSharedNote(event.target.value)}
+          />
+        </label>
+      ) : null}
 
       {hintParts.length > 0 ? (
         <p className="profile-support-hint">{hintParts.join(' ')}</p>
+      ) : null}
+      {!searchActive && accountCheckFailed.some(Boolean) ? (
+        <OsChipAction onClick={retryAccountCheck} disabled={pending}>
+          Try again
+        </OsChipAction>
       ) : null}
     </form>
   );
@@ -490,6 +494,7 @@ function ScarceSendRecipientRow({
   index,
   formId,
   many,
+  notesAllowed,
   pending,
   ownerId,
   labelRef,
@@ -498,6 +503,7 @@ function ScarceSendRecipientRow({
   onNoteChange,
   onRemove,
   status,
+  copyLabel,
   searchOpen,
   excludeAccountIds,
   onPick,
@@ -506,6 +512,7 @@ function ScarceSendRecipientRow({
   index: number;
   formId: string;
   many: boolean;
+  notesAllowed: boolean;
   pending: boolean;
   ownerId: string | null;
   labelRef: (node: HTMLLabelElement | null) => void;
@@ -514,6 +521,7 @@ function ScarceSendRecipientRow({
   onNoteChange: (note: string) => void;
   onRemove: () => void;
   status: NearAccountStatus;
+  copyLabel: string | null;
   searchOpen: boolean;
   excludeAccountIds: string[];
   onPick: (accountId: string) => void;
@@ -530,7 +538,10 @@ function ScarceSendRecipientRow({
         htmlFor={`${formId}-to-${row.key}`}
         onFocus={onFocus}
       >
-        <span>{many ? `To ${index + 1}` : 'To'}</span>
+        <span>
+          {many ? `To ${index + 1}` : 'To'}
+          {copyLabel ? ` · ${copyLabel}` : ''}
+        </span>
         <NearAccountField
           id={`${formId}-to-${row.key}`}
           value={row.accountId}
@@ -542,18 +553,19 @@ function ScarceSendRecipientRow({
           aria-invalid={isSelf || status === 'invalid' || status === 'missing'}
         />
       </label>
-      {many ? (
+      {many && notesAllowed ? (
         <label
           className="guild-field scarce-transfer-recipient"
           htmlFor={`${formId}-note-${row.key}`}
         >
-          <span className="sr-only">{`Note for recipient ${index + 1}`}</span>
-          <input
+          <span>Note</span>
+          <textarea
             id={`${formId}-note-${row.key}`}
             value={row.note}
             maxLength={SCARCE_SEND_NOTE_MAX}
+            rows={3}
             disabled={pending}
-            placeholder="Same note"
+            placeholder="Optional"
             aria-label={`Note for recipient ${index + 1}`}
             onChange={(event) => onNoteChange(event.target.value)}
             onFocus={onFocus}

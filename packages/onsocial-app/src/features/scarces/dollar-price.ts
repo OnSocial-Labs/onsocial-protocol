@@ -197,12 +197,30 @@ export function usdToOraclePrice(priceUsd: string): NearUsdQuote {
  * Indicative NEAR/USD for the buyer stop. The contract's oracle is
  * authoritative; this quote only sizes `max_near` and the NEAR estimate.
  */
-export async function fetchNearUsdQuote(): Promise<NearUsdQuote> {
+const NEAR_USD_QUOTE_TTL_MS = 15_000;
+let nearUsdQuoteCache: { at: number; quote: Promise<NearUsdQuote> } | null =
+  null;
+
+async function requestNearUsdQuote(): Promise<NearUsdQuote> {
   const response = await fetch('/api/onapi/intents/near-usd');
   if (!response.ok) throw new Error('NEAR price is unavailable');
   const body = (await response.json()) as { priceUsd?: string };
   if (!body.priceUsd) throw new Error('NEAR price is unavailable');
   return usdToOraclePrice(body.priceUsd);
+}
+
+/** Shares one request across callers that ask within the same short window. */
+export function fetchNearUsdQuote(): Promise<NearUsdQuote> {
+  const now = Date.now();
+  if (nearUsdQuoteCache && now - nearUsdQuoteCache.at < NEAR_USD_QUOTE_TTL_MS) {
+    return nearUsdQuoteCache.quote;
+  }
+  const quote = requestNearUsdQuote().catch((cause: unknown) => {
+    nearUsdQuoteCache = null;
+    throw cause;
+  });
+  nearUsdQuoteCache = { at: now, quote };
+  return quote;
 }
 
 export function dollarPurchaseDeposit(maxNear: bigint): string {

@@ -274,6 +274,7 @@ export function ScarceBuyForm({
   const [confirmDelist, setConfirmDelist] = useState(false);
   const confirmTimerRef = useRef<number | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [sessionHint, setSessionHint] = useState<string | null>(null);
   const [dollarSticker, setDollarSticker] = useState<DollarSticker | null>(
     null
   );
@@ -971,26 +972,19 @@ export function ScarceBuyForm({
       });
     } catch (cause) {
       if (cause instanceof WalletConnectedReviewError) {
-        setTxResult({
-          type: 'info',
-          ...walletMismatchInfoMessage(
-            cause.accountId,
-            ownManageKind === 'delist' ? 'Delist' : 'Cancel listing'
-          ),
-        });
+        const notice = walletMismatchInfoMessage(
+          cause.accountId,
+          ownManageKind === 'delist' ? 'Delist' : 'Cancel listing'
+        );
+        setSessionHint(`${notice.title}. ${notice.msg}`);
         return;
       }
       if (isWalletUserCancellation(cause)) return;
-      setFieldError(
-        cause instanceof Error
-          ? cause.message
-          : txToastError.cancelScarceListingFailed
-      );
       setTxResult({
         type: 'error',
         msg:
-          cause instanceof Error
-            ? cause.message
+          ownManageKind === 'delist'
+            ? txToastError.delistScarceListingFailed
             : txToastError.cancelScarceListingFailed,
       });
     } finally {
@@ -1099,7 +1093,13 @@ export function ScarceBuyForm({
     title,
     kind: isPrimaryMint ? 'mint' : 'resale',
     askNear: dollarSticker ? null : (priceNear ?? null),
-    mintPriceNear: isPrimaryMint ? (priceNear ?? null) : mintPriceNear,
+    askLabel: knownDollarLabel,
+    mintPriceNear:
+      isPrimaryMint && dollarSticker
+        ? null
+        : isPrimaryMint
+          ? (priceNear ?? null)
+          : mintPriceNear,
     mintedAtMs,
     listedAtMs: listing?.listedAtMs ?? null,
     copies: copies ?? null,
@@ -1121,7 +1121,15 @@ export function ScarceBuyForm({
     eventEndsAtPreviousMs: hydratedEvent?.eventEndsAtPreviousMs ?? null,
     place: hydratedEvent?.place ?? null,
     accessEndsAtMs: hydratedEvent?.accessEndsAtMs ?? null,
-    description: resolvedDescription ?? hydratedEvent?.description ?? null,
+    description:
+      resolveScarceBodyText({
+        title,
+        description: resolvedDescription ?? hydratedEvent?.description,
+        post,
+      }) ??
+      resolvedDescription ??
+      hydratedEvent?.description ??
+      null,
   };
 
   function markListingGone() {
@@ -1280,6 +1288,7 @@ export function ScarceBuyForm({
 
   async function handleSubmit() {
     setFieldError(null);
+    setSessionHint(null);
 
     if (isOwnListing) {
       setFieldError('You can’t buy your own listing.');
@@ -1298,7 +1307,7 @@ export function ScarceBuyForm({
     if (dollarPricePending) return;
 
     if (dollarSticker && !dollarOracle) {
-      setFieldError('Dollar checkout opens when the price oracle is set.');
+      setFieldError('Dollar checkout isn’t available right now.');
       return;
     }
 
@@ -1403,42 +1412,89 @@ export function ScarceBuyForm({
         if (!confirmed) return;
       }
 
-      if (isDropBuy && collectionId) {
-        const reader = createReadOnlyOnSocialClient();
-        const confirmedSupply = await pollDropRemaining({
-          beforeRemaining: remaining,
-          quantity: mintQty,
-          readShell: () => reader.query.scarces.collectionCurrent(collectionId),
-        });
-        const nextRemaining = confirmedSupply.remaining;
-        const closed = mintSupplyClosed(confirmedSupply);
-        if (closed) forgetDrop(collectionId);
-        if (post) {
+      const syncSupplyAfterMint = async () => {
+        if (isDropBuy && collectionId) {
+          const reader = createReadOnlyOnSocialClient();
+          const confirmedSupply = await pollDropRemaining({
+            beforeRemaining: remaining,
+            quantity: mintQty,
+            readShell: () =>
+              reader.query.scarces.collectionCurrent(collectionId),
+          });
+          const nextRemaining = confirmedSupply.remaining;
+          const closed = mintSupplyClosed(confirmedSupply);
+          if (closed) forgetDrop(collectionId);
+          if (post) {
+            const key = postScarceKey(post.accountId, post.postId);
+            const shell = confirmedSupply.shell;
+            if (!closed && nextRemaining != null) {
+              setScarceEmbedOverride(key, {
+                status: 'drop',
+                collectionId,
+                ...(priceNear ? { priceNear } : {}),
+                ...(shell?.totalSupply != null
+                  ? { copies: shell.totalSupply }
+                  : copies != null
+                    ? { copies }
+                    : {}),
+                remaining: nextRemaining,
+                events: [],
+              });
+            } else {
+              setScarceEmbedOverride(key, {
+                status: 'sold',
+                collectionId,
+                ...(priceNear ? { priceNear } : {}),
+                events: [],
+              });
+            }
+          }
+        } else if (isLazyBuy && listingId && post) {
+          const face = await pollLazyListing({
+            beforeRemaining: remaining,
+            quantity: 1,
+            readListing: () =>
+              findLiveListingForPost(
+                post.accountId,
+                post.accountId,
+                post.postId
+              ),
+          });
           const key = postScarceKey(post.accountId, post.postId);
-          const shell = confirmedSupply.shell;
-          if (!closed && nextRemaining != null) {
+          const stillListed =
+            face.remaining != null
+              ? face.remaining > 0
+              : Boolean(face.listingId);
+          if (stillListed) {
             setScarceEmbedOverride(key, {
-              status: 'drop',
-              collectionId,
-              ...(priceNear ? { priceNear } : {}),
-              ...(shell?.totalSupply != null
-                ? { copies: shell.totalSupply }
-                : copies != null
-                  ? { copies }
-                  : {}),
-              remaining: nextRemaining,
+              status: 'lazy_listing',
+              listingId: face.listingId ?? listingId,
+              ...(priceNear || face.priceNear
+                ? { priceNear: face.priceNear || priceNear }
+                : {}),
+              ...(face.copies != null ? { copies: face.copies } : {}),
+              ...(face.remaining != null ? { remaining: face.remaining } : {}),
               events: [],
             });
           } else {
+            forgetMarketListing({ tokenId, listingId });
             setScarceEmbedOverride(key, {
               status: 'sold',
-              collectionId,
+              ...(listingId ? { listingId } : {}),
+              ...(tokenId ? { tokenId } : {}),
               ...(priceNear ? { priceNear } : {}),
               events: [],
             });
           }
+        } else if (isLazyBuy && listingId) {
+          const quoted = await fetchLazyListingPriceYocto(listingId).catch(
+            () => undefined
+          );
+          if (quoted === null) forgetMarketListing({ tokenId, listingId });
         }
-      } else if (isMarketBuy) {
+      };
+
+      if (isMarketBuy) {
         forgetMarketListing({ tokenId, listingId });
         if (post) {
           setScarceEmbedOverride(postScarceKey(post.accountId, post.postId), {
@@ -1449,52 +1505,19 @@ export function ScarceBuyForm({
             events: [],
           });
         }
-      } else if (isLazyBuy && listingId && post) {
-        const face = await pollLazyListing({
-          beforeRemaining: remaining,
-          quantity: 1,
-          readListing: () =>
-            findLiveListingForPost(post.accountId, post.accountId, post.postId),
-        });
-        const key = postScarceKey(post.accountId, post.postId);
-        const stillListed =
-          face.remaining != null ? face.remaining > 0 : Boolean(face.listingId);
-        if (stillListed) {
-          setScarceEmbedOverride(key, {
-            status: 'lazy_listing',
-            listingId: face.listingId ?? listingId,
-            ...(priceNear || face.priceNear
-              ? { priceNear: face.priceNear || priceNear }
-              : {}),
-            ...(face.copies != null ? { copies: face.copies } : {}),
-            ...(face.remaining != null ? { remaining: face.remaining } : {}),
-            events: [],
-          });
-        } else {
-          forgetMarketListing({ tokenId, listingId });
-          setScarceEmbedOverride(key, {
-            status: 'sold',
-            ...(listingId ? { listingId } : {}),
-            ...(tokenId ? { tokenId } : {}),
-            ...(priceNear ? { priceNear } : {}),
-            events: [],
-          });
-        }
-      } else if (isLazyBuy && listingId) {
-        const quoted = await fetchLazyListingPriceYocto(listingId).catch(
-          () => undefined
-        );
-        if (quoted === null) forgetMarketListing({ tokenId, listingId });
       }
 
+      // Supply catches up after the drawer closes; the confirmed purchase does not wait on the index.
+      void syncSupplyAfterMint().catch(() => undefined);
       forgetCollectiblesPlace(accountId);
       onSuccess?.({ listingId, tokenId });
     } catch (cause) {
       if (cause instanceof WalletConnectedReviewError) {
-        setTxResult({
-          type: 'info',
-          ...walletMismatchInfoMessage(cause.accountId, connectedPrimaryLabel),
-        });
+        const notice = walletMismatchInfoMessage(
+          cause.accountId,
+          connectedPrimaryLabel
+        );
+        setSessionHint(`${notice.title}. ${notice.msg}`);
         return;
       }
       if (isWalletUserCancellation(cause)) return;
@@ -1504,12 +1527,9 @@ export function ScarceBuyForm({
       }
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : isPrimaryMint
-              ? txToastError.mintCollectionFailed
-              : txToastError.buyScarceFailed,
+        msg: isPrimaryMint
+          ? txToastError.mintCollectionFailed
+          : txToastError.buyScarceFailed,
       });
     } finally {
       setPending(false);
@@ -1575,6 +1595,7 @@ export function ScarceBuyForm({
                 listing?.postHref
               )}
               descriptionPending={descriptionPending}
+              onReadMore={() => setFactsOpen(true)}
               event={
                 hydratedEvent
                   ? {
@@ -1641,9 +1662,9 @@ export function ScarceBuyForm({
               {dollarSticker ? (
                 <p className="profile-support-hint">
                   {!dollarOracle
-                    ? 'Dollar checkout opens when the price oracle is set.'
+                    ? 'Dollar checkout isn’t available right now.'
                     : (dollarNearLabel ??
-                      'Price stays in dollars. You pay the NEAR it is worth right now.')}
+                      'You pay in NEAR at the current dollar price.')}
                 </p>
               ) : knownDollarNearLabel ? (
                 <p className="profile-support-hint">{knownDollarNearLabel}</p>
@@ -1683,6 +1704,11 @@ export function ScarceBuyForm({
 
         {status !== 'lazy_listing' ? <ScarceTraits tokenId={tokenId} /> : null}
 
+        {sessionHint ? (
+          <p className="profile-support-hint" role="status">
+            {sessionHint}
+          </p>
+        ) : null}
         {fieldError ? (
           <p className="profile-support-error" role="alert">
             {fieldError}
@@ -1690,7 +1716,7 @@ export function ScarceBuyForm({
         ) : isOwnListing || isBuyable || !isConnected ? null : (
           <p className="profile-support-hint">
             {status === 'lazy_listing' || status === 'listed'
-              ? 'Listing isn’t ready yet…'
+              ? 'Listing isn’t ready yet. Try again in a moment.'
               : 'This scarce isn’t for sale.'}
           </p>
         )}

@@ -877,6 +877,617 @@ test.describe('mood picker after save', () => {
     expect(colors.editor).not.toBe('rgba(17, 19, 24, 0.42)');
   });
 
+  test('Noir Edit profile handle matches the face meta color and light signals stay readable', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphProfile(page, 'links');
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const frame = page.locator('.portfolio-frame').first();
+    await frame.evaluate((el) => el.setAttribute('data-mood', 'noir'));
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    const signals = await frame.evaluate((el) => {
+      const read = (name: string) =>
+        getComputedStyle(el).getPropertyValue(name).trim();
+      return {
+        standing: read('--signal-standing'),
+        source: read('--mood-signal-standing'),
+      };
+    });
+    expect(signals.standing).not.toBe(signals.source);
+    expect(signals.standing).toContain('50%');
+
+    const icon = frame
+      .locator('.portfolio-link > .portfolio-link-icon')
+      .first();
+    if ((await icon.count()) > 0) {
+      const iconColor = await icon.evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+      expect(iconColor).toBe('rgb(75, 85, 100)');
+    }
+
+    await expect(frame.locator('.portfolio-name').first()).toHaveCSS(
+      'filter',
+      'grayscale(1)'
+    );
+
+    const openPage = page.getByRole('button', { name: 'Open page' });
+    if ((await openPage.count()) > 0) {
+      await openPage.click();
+      const drawer = page.locator('.page-drawer-panel');
+      await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      await expect
+        .poll(async () =>
+          drawer.locator('.page-drawer-name').evaluate((el) => {
+            el.closest('.page-drawer-panel')?.setAttribute('data-mood', 'noir');
+            return getComputedStyle(el).filter;
+          })
+        )
+        .toBe('grayscale(1)');
+      const postName = drawer.locator('.post-identity-name').first();
+      if ((await postName.count()) > 0) {
+        await expect(postName).toHaveCSS('filter', 'grayscale(1)');
+      }
+      const postBody = drawer.locator('.post-card-body').first();
+      if ((await postBody.count()) > 0) {
+        await expect(postBody).toHaveCSS('filter', 'grayscale(1)');
+      }
+      const drawerMark = drawer.locator('.protocol-identity-mark').first();
+      const faceMark = frame
+        .locator(
+          '.portfolio-identity .portfolio-handle-marks .protocol-identity-mark'
+        )
+        .first();
+      if ((await drawerMark.count()) > 0 && (await faceMark.count()) > 0) {
+        await expect
+          .poll(async () =>
+            drawerMark.evaluate((el) => {
+              el.style.transition = 'none';
+              return getComputedStyle(el).color;
+            })
+          )
+          .toBe(
+            await faceMark.evaluate((el) => {
+              el.style.transition = 'none';
+              return getComputedStyle(el).color;
+            })
+          );
+      }
+      await drawer.getByRole('button', { name: 'Close page' }).click();
+      await expect(drawer).toBeHidden();
+    }
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'noir'));
+    const handle = editor.locator('.account-editor-handle');
+    await expect(handle).toBeVisible();
+    const colors = await handle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+      };
+    });
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(17, 19, 24, 0.42)');
+
+    const person = editor.getByRole('radio', { name: 'Person' });
+    if ((await person.count()) > 0 && (await person.isChecked())) {
+      const chipColor = await person.evaluate(
+        (el) => getComputedStyle(el).color
+      );
+      expect(chipColor).not.toBe('rgba(131, 221, 191, 0.95)');
+    }
+  });
+
+  test('Creative Edit profile handle matches the face meta color and light signals stay readable', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphProfile(page, 'links');
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const frame = page.locator('.portfolio-frame').first();
+    await frame.evaluate((el) => el.setAttribute('data-mood', 'creative'));
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    const signals = await frame.evaluate((el) => {
+      const read = (name: string) =>
+        getComputedStyle(el).getPropertyValue(name).trim();
+      return {
+        standing: read('--signal-standing'),
+        source: read('--mood-signal-standing'),
+      };
+    });
+    expect(signals.standing).not.toBe(signals.source);
+    expect(signals.standing).toContain('50%');
+
+    const arrow = frame
+      .locator('.portfolio-signals .signal-metric-arrow')
+      .first();
+    if ((await arrow.count()) > 0) {
+      await expect(arrow).toHaveCSS('opacity', '1');
+    }
+
+    const roleIcon = frame
+      .locator(
+        '.portfolio-identity .portfolio-handle-marks .protocol-identity-mark'
+      )
+      .first();
+    if ((await roleIcon.count()) > 0) {
+      const roleColor = await roleIcon.evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+      expect(roleColor).toMatch(/0\.5\)/);
+    }
+
+    const openPage = page.getByRole('button', { name: 'Open page' });
+    if ((await openPage.count()) > 0) {
+      await openPage.click();
+      const drawer = page.locator('.page-drawer-panel');
+      await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      await drawer.evaluate((el) => el.setAttribute('data-mood', 'creative'));
+      const handle = drawer.locator('.post-identity-handle').first();
+      if ((await handle.count()) > 0) {
+        await expect
+          .poll(async () =>
+            handle.evaluate((el) => el.scrollWidth - el.clientWidth)
+          )
+          .toBeLessThanOrEqual(1);
+        const handleColor = await handle.evaluate((el) => {
+          el.style.transition = 'none';
+          return getComputedStyle(el).color;
+        });
+        expect(handleColor).toMatch(/0\.68\)/);
+      }
+      const image = drawer.locator('img').first();
+      if ((await image.count()) > 0) {
+        const filter = await image.evaluate(
+          (el) => getComputedStyle(el).filter
+        );
+        expect(filter).not.toContain('grayscale');
+      }
+      await drawer.getByRole('button', { name: 'Close page' }).click();
+      await expect(drawer).toBeHidden();
+    }
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'creative'));
+    const editorHandle = editor.locator('.account-editor-handle');
+    await expect(editorHandle).toBeVisible();
+    const colors = await editorHandle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+      };
+    });
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(17, 19, 24, 0.42)');
+
+    const basedIn = editor
+      .locator('.account-editor-org-meta-placeholder')
+      .first();
+    if ((await basedIn.count()) > 0) {
+      const placeholderColor = await basedIn.evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+      expect(placeholderColor).toMatch(/0\.68\)/);
+    }
+  });
+
+  test('Celebration Edit profile handle matches the face meta color and light signals stay readable', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphProfile(page, 'links');
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const frame = page.locator('.portfolio-frame').first();
+    await frame.evaluate((el) => el.setAttribute('data-mood', 'celebration'));
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    const signals = await frame.evaluate((el) => {
+      const read = (name: string) =>
+        getComputedStyle(el).getPropertyValue(name).trim();
+      return {
+        standing: read('--signal-standing'),
+        source: read('--mood-signal-standing'),
+      };
+    });
+    expect(signals.standing).not.toBe(signals.source);
+    expect(signals.standing).toContain('50%');
+
+    const arrow = frame
+      .locator('.portfolio-signals .signal-metric-arrow')
+      .first();
+    if ((await arrow.count()) > 0) {
+      await expect(arrow).toHaveCSS('opacity', '1');
+    }
+
+    const roleIcon = frame
+      .locator(
+        '.portfolio-identity .portfolio-handle-marks .protocol-identity-mark'
+      )
+      .first();
+    if ((await roleIcon.count()) > 0) {
+      const roleColor = await roleIcon.evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+      expect(roleColor).toMatch(/0\.5\)/);
+    }
+
+    const openPage = page.getByRole('button', { name: 'Open page' });
+    if ((await openPage.count()) > 0) {
+      await openPage.click();
+      const drawer = page.locator('.page-drawer-panel');
+      await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      await drawer.evaluate((el) =>
+        el.setAttribute('data-mood', 'celebration')
+      );
+      const handle = drawer.locator('.post-identity-handle').first();
+      if ((await handle.count()) > 0) {
+        await expect
+          .poll(async () =>
+            handle.evaluate((el) => el.scrollWidth - el.clientWidth)
+          )
+          .toBeLessThanOrEqual(1);
+        const handleColor = await handle.evaluate((el) => {
+          el.style.transition = 'none';
+          return getComputedStyle(el).color;
+        });
+        expect(handleColor).toMatch(/0\.68\)/);
+      }
+      const poll = drawer.locator('.post-poll-footer').first();
+      if ((await poll.count()) > 0) {
+        const pollColor = await poll.evaluate((el) => {
+          el.style.transition = 'none';
+          return getComputedStyle(el).color;
+        });
+        expect(pollColor).toMatch(/0\.68\)/);
+      }
+      const image = drawer.locator('img').first();
+      if ((await image.count()) > 0) {
+        const filter = await image.evaluate(
+          (el) => getComputedStyle(el).filter
+        );
+        expect(filter).not.toContain('grayscale');
+      }
+      await drawer.getByRole('button', { name: 'Close page' }).click();
+      await expect(drawer).toBeHidden();
+    }
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'celebration'));
+    const editorHandle = editor.locator('.account-editor-handle');
+    await expect(editorHandle).toBeVisible();
+    const colors = await editorHandle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+      };
+    });
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(17, 19, 24, 0.42)');
+
+    const basedIn = editor
+      .locator('.account-editor-org-meta-placeholder')
+      .first();
+    if ((await basedIn.count()) > 0) {
+      const placeholderColor = await basedIn.evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+      expect(placeholderColor).toMatch(/0\.68\)/);
+    }
+  });
+
+  test('Build Edit profile handle matches the face meta color and light signals stay readable', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphProfile(page, 'links');
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const frame = page.locator('.portfolio-frame').first();
+    await frame.evaluate((el) => el.setAttribute('data-mood', 'build'));
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    const signals = await frame.evaluate((el) => {
+      const read = (name: string) =>
+        getComputedStyle(el).getPropertyValue(name).trim();
+      return {
+        standing: read('--signal-standing'),
+        source: read('--mood-signal-standing'),
+      };
+    });
+    expect(signals.standing).not.toBe(signals.source);
+    expect(signals.standing).toContain('50%');
+
+    const arrow = frame
+      .locator('.portfolio-signals .signal-metric-arrow')
+      .first();
+    if ((await arrow.count()) > 0) {
+      await expect(arrow).toHaveCSS('opacity', '1');
+    }
+
+    const roleIcon = frame
+      .locator(
+        '.portfolio-identity .portfolio-handle-marks .protocol-identity-mark'
+      )
+      .first();
+    if ((await roleIcon.count()) > 0) {
+      const roleColor = await roleIcon.evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+      expect(roleColor).toMatch(/0\.5\)/);
+    }
+
+    const linkIcon = frame
+      .locator('.portfolio-link > .portfolio-link-icon')
+      .first();
+    if ((await linkIcon.count()) > 0) {
+      const linkColors = await linkIcon.evaluate((el) => {
+        el.style.transition = 'none';
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--mood-preset-accent-light, rgb(0 124 79))';
+        el.appendChild(probe);
+        const accent = getComputedStyle(probe).color;
+        probe.remove();
+        return { icon: getComputedStyle(el).color, accent };
+      });
+      expect(linkColors.icon).toBe(linkColors.accent);
+    }
+
+    const openPage = page.getByRole('button', { name: 'Open page' });
+    if ((await openPage.count()) > 0) {
+      await openPage.click();
+      const drawer = page.locator('.page-drawer-panel');
+      await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      await drawer.evaluate((el) => el.setAttribute('data-mood', 'build'));
+      const handle = drawer.locator('.post-identity-handle').first();
+      if ((await handle.count()) > 0) {
+        await expect
+          .poll(async () =>
+            handle.evaluate((el) => el.scrollWidth - el.clientWidth)
+          )
+          .toBeLessThanOrEqual(1);
+        const handleColor = await handle.evaluate((el) => {
+          el.style.transition = 'none';
+          return getComputedStyle(el).color;
+        });
+        expect(handleColor).toMatch(/0\.68\)/);
+      }
+      const poll = drawer.locator('.post-poll-footer').first();
+      if ((await poll.count()) > 0) {
+        const pollColor = await poll.evaluate((el) => {
+          el.style.transition = 'none';
+          return getComputedStyle(el).color;
+        });
+        expect(pollColor).toMatch(/0\.68\)/);
+      }
+      const image = drawer.locator('img').first();
+      if ((await image.count()) > 0) {
+        const filter = await image.evaluate(
+          (el) => getComputedStyle(el).filter
+        );
+        expect(filter).not.toContain('grayscale');
+      }
+      await drawer.getByRole('button', { name: 'Close page' }).click();
+      await expect(drawer).toBeHidden();
+    }
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'build'));
+    const editorHandle = editor.locator('.account-editor-handle');
+    await expect(editorHandle).toBeVisible();
+    const colors = await editorHandle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+      };
+    });
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(17, 19, 24, 0.42)');
+
+    const basedIn = editor
+      .locator('.account-editor-org-meta-placeholder')
+      .first();
+    if ((await basedIn.count()) > 0) {
+      const placeholderColor = await basedIn.evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+      expect(placeholderColor).toMatch(/0\.68\)/);
+    }
+  });
+
+  test('Journal Edit profile handle matches the face meta color and light signals stay readable', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphProfile(page, 'links');
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const frame = page.locator('.portfolio-frame').first();
+    await frame.evaluate((el) => el.setAttribute('data-mood', 'journal'));
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    const signals = await frame.evaluate((el) => {
+      const read = (name: string) =>
+        getComputedStyle(el).getPropertyValue(name).trim();
+      return {
+        standing: read('--signal-standing'),
+        source: read('--mood-signal-standing'),
+      };
+    });
+    expect(signals.standing).not.toBe(signals.source);
+    expect(signals.standing).toContain('50%');
+
+    const arrow = frame
+      .locator('.portfolio-signals .signal-metric-arrow')
+      .first();
+    if ((await arrow.count()) > 0) {
+      await expect(arrow).toHaveCSS('opacity', '1');
+    }
+
+    const roleIcon = frame
+      .locator(
+        '.portfolio-identity .portfolio-handle-marks .protocol-identity-mark'
+      )
+      .first();
+    if ((await roleIcon.count()) > 0) {
+      const roleColor = await roleIcon.evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+      expect(roleColor).toMatch(/0\.5\)/);
+    }
+
+    const openPage = page.getByRole('button', { name: 'Open page' });
+    if ((await openPage.count()) > 0) {
+      await openPage.click();
+      const drawer = page.locator('.page-drawer-panel');
+      await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      await drawer.evaluate((el) => el.setAttribute('data-mood', 'journal'));
+      const handle = drawer.locator('.post-identity-handle').first();
+      if ((await handle.count()) > 0) {
+        await expect
+          .poll(async () =>
+            handle.evaluate((el) => el.scrollWidth - el.clientWidth)
+          )
+          .toBeLessThanOrEqual(1);
+        const handleColor = await handle.evaluate((el) => {
+          el.style.transition = 'none';
+          return getComputedStyle(el).color;
+        });
+        expect(handleColor).toMatch(/0\.68\)/);
+      }
+      const poll = drawer.locator('.post-poll-footer').first();
+      if ((await poll.count()) > 0) {
+        const pollColor = await poll.evaluate((el) => {
+          el.style.transition = 'none';
+          return getComputedStyle(el).color;
+        });
+        expect(pollColor).toMatch(/0\.68\)/);
+      }
+      const image = drawer.locator('img').first();
+      if ((await image.count()) > 0) {
+        const filter = await image.evaluate(
+          (el) => getComputedStyle(el).filter
+        );
+        expect(filter).not.toContain('grayscale');
+      }
+      await drawer.getByRole('button', { name: 'Close page' }).click();
+      await expect(drawer).toBeHidden();
+    }
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'journal'));
+    const editorHandle = editor.locator('.account-editor-handle');
+    await expect(editorHandle).toBeVisible();
+    const colors = await editorHandle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+      };
+    });
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(17, 19, 24, 0.42)');
+
+    const basedIn = editor
+      .locator('.account-editor-org-meta-placeholder')
+      .first();
+    if ((await basedIn.count()) > 0) {
+      const placeholderColor = await basedIn.evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+      expect(placeholderColor).toMatch(/0\.68\)/);
+    }
+  });
+
   test('Business Edit profile handle matches the face meta color and light signals stay readable', async ({
     page,
   }) => {
@@ -1356,7 +1967,9 @@ test.describe('mood picker after save', () => {
     const sheet = parseCssColor(measured.sheetBg || 'rgb(255, 255, 255)');
     const row = compositeCss(
       parseCssColor(measured.rowBg || 'rgba(0, 0, 0, 0)'),
-      sheet.a < 1 ? compositeCss(sheet, { r: 255, g: 255, b: 255, a: 1 }) : sheet
+      sheet.a < 1
+        ? compositeCss(sheet, { r: 255, g: 255, b: 255, a: 1 })
+        : sheet
     );
     const ink = compositeCss(parseCssColor(measured.color), row);
     expect(cssContrast(ink, row)).toBeGreaterThanOrEqual(4.5);

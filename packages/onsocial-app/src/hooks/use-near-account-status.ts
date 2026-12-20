@@ -130,11 +130,15 @@ function statusFromPhase(
  * One debounced probe per row. Status lives with the caller so a submit
  * in that render already sees a settled lip.
  */
-export function useNearAccountStatusMap(
-  accountIds: readonly string[]
-): NearAccountStatus[] {
+export function useNearAccountStatusMap(accountIds: readonly string[]): {
+  statuses: NearAccountStatus[];
+  failed: boolean[];
+  retry: () => void;
+} {
   const key = accountIds.map((id) => id.trim()).join('\n');
   const [phases, setPhases] = useState<Record<string, Phase>>({});
+  const [failedIds, setFailedIds] = useState<Record<string, true>>({});
+  const [retryTick, setRetryTick] = useState(0);
   const probesRef = useRef(new Map<string, () => void>());
   const settledRef = useRef(new Set<string>());
 
@@ -182,6 +186,12 @@ export function useNearAccountStatusMap(
           .then((exists) => {
             if (cancelled) return;
             settledRef.current.add(trimmed);
+            setFailedIds((prev) => {
+              if (!(trimmed in prev)) return prev;
+              const next = { ...prev };
+              delete next[trimmed];
+              return next;
+            });
             setPhases((prev) => ({
               ...prev,
               [trimmed]: {
@@ -194,6 +204,9 @@ export function useNearAccountStatusMap(
           .catch(() => {
             if (cancelled) return;
             probesRef.current.delete(trimmed);
+            setFailedIds((prev) =>
+              prev[trimmed] ? prev : { ...prev, [trimmed]: true }
+            );
             setPhases((prev) => {
               if (!(trimmed in prev)) return prev;
               const next = { ...prev };
@@ -207,7 +220,12 @@ export function useNearAccountStatusMap(
         window.clearTimeout(timer);
       });
     }
-  }, [key]);
+  }, [key, retryTick]);
+
+  const retry = () => {
+    setFailedIds({});
+    setRetryTick((tick) => tick + 1);
+  };
 
   useEffect(() => {
     const probes = probesRef.current;
@@ -217,15 +235,19 @@ export function useNearAccountStatusMap(
     };
   }, []);
 
-  return accountIds.map((accountId) => {
-    const trimmed = accountId.trim();
-    return statusFromPhase(
-      phases[trimmed],
-      trimmed,
-      normalizeNearAccountId(trimmed),
-      isNearAccountInputReady(trimmed)
-    );
-  });
+  return {
+    statuses: accountIds.map((accountId) => {
+      const trimmed = accountId.trim();
+      return statusFromPhase(
+        phases[trimmed],
+        trimmed,
+        normalizeNearAccountId(trimmed),
+        isNearAccountInputReady(trimmed)
+      );
+    }),
+    failed: accountIds.map((accountId) => Boolean(failedIds[accountId.trim()])),
+    retry,
+  };
 }
 
 /**

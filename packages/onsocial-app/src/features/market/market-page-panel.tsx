@@ -158,6 +158,7 @@ import { ScarceOffersSheet } from '@/features/scarces/scarce-offers-sheet';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
 import { ScarceSellSheet } from '@/features/scarces/scarce-sell-sheet';
 import { ScarceTransferSheet } from '@/features/scarces/scarce-transfer-sheet';
+import { useScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
 import { fetchCollectionsByCreatorPage } from '@/features/scarces/collections-data';
 import { normalizeDropFacetMedium } from '@/features/scarces/drop-facets';
@@ -1424,6 +1425,12 @@ function MarketPagePanelInner({
   // Yours paints the vault first page only — never drip catalog-listed rows
   // in first (that was the couple-then-rest jump).
   const owned = ownedState.items;
+  const marketTransferCopies = useScarceTransferCopies({
+    items: owned,
+    ownerAccountId: viewerAccountId,
+    supplied: owned,
+    suppliedComplete: ownedState.loaded && !ownedState.hasMore,
+  });
   const catalogListedOwned = useMemo(
     () => ownedListedItemsFromViewerListings(listings, viewerAccountId),
     [listings, viewerAccountId]
@@ -2935,6 +2942,7 @@ function MarketPagePanelInner({
       <ScarceTransferSheet
         open={transferItem != null}
         item={transferItem}
+        copies={marketTransferCopies(transferItem)}
         ownerAccountId={viewerAccountId}
         onOpenChange={(open) => {
           if (!open) setTransferItem(null);

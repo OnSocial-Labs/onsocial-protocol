@@ -58,7 +58,7 @@ describe('app loading matrix', () => {
 
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(routes).size).toBe(routes.length);
-    expect(APP_LOADING_MATRIX).toHaveLength(32);
+    expect(APP_LOADING_MATRIX).toHaveLength(33);
     expect(APP_LOADING_MATRIX[0]).toMatchObject({ id: 'gate', route: '/' });
     expect(
       APP_LOADING_MATRIX.every((page) => families.includes(page.family))

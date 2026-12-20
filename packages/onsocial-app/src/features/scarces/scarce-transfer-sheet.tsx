@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import type { OwnedScarceItem } from '@/features/market/market-listings';
 import {
@@ -13,16 +13,19 @@ import {
   ScarceTransferForm,
   type ScarceTransferSuccessDetail,
 } from '@/features/scarces/scarce-transfer-form';
+import { refreshScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 interface ScarceTransferSheetProps {
   open: boolean;
   item: OwnedScarceItem | null;
-  /** Sibling copies of this drop. The form also loads any the caller missed. */
+  /** Sibling copies of this drop, when the caller already has them. */
   copies?: readonly OwnedScarceItem[] | null;
   ownerAccountId?: string | null;
   onOpenChange: (open: boolean) => void;
   onTransferred?: (detail: ScarceTransferSuccessDetail) => void;
+  /** Chain confirmed. Runs before the drawer finishes closing. */
+  onConfirmed?: (detail: ScarceTransferSuccessDetail) => void;
   /** Above a reader or listen shell. Page surfaces stay on the gesture band. */
   zIndex?: number;
 }
@@ -34,6 +37,7 @@ const TRANSFER_FOOTER_SEED: CommerceSheetFooterState = {
   canSubmit: false,
   pending: false,
   disabled: true,
+  primaryVariant: 'danger',
 };
 
 /** Owner sheet: send one or more copies, one recipient each. */
@@ -44,6 +48,7 @@ export function ScarceTransferSheet({
   ownerAccountId = null,
   onOpenChange,
   onTransferred,
+  onConfirmed,
   zIndex = SHEET_Z.gesture,
 }: ScarceTransferSheetProps) {
   const titleId = useId();
@@ -54,13 +59,22 @@ export function ScarceTransferSheet({
   const [footerState, setFooterState] =
     useState<CommerceSheetFooterState>(TRANSFER_FOOTER_SEED);
   const sheetOpen = open && !closing && item != null;
+  const openRef = useRef(open);
+  const [session, setSession] = useState(0);
+  const sessionRef = useRef(session);
+  useEffect(() => {
+    openRef.current = open;
+    sessionRef.current = session;
+  }, [open, session]);
   useScrollLock(open || closing);
   const { panelStyle, keyboardOpen, moodId } =
     useCommerceSheetKeyboard(sheetOpen);
 
   if (open !== wasOpen) {
     setWasOpen(open);
+    setSession((value) => value + 1);
     if (open) {
+      setClosing(false);
       setFormKey((key) => key + 1);
       setFooterState(TRANSFER_FOOTER_SEED);
     }
@@ -120,9 +134,18 @@ export function ScarceTransferSheet({
           ownerAccountId={ownerAccountId}
           keyboardOpen={keyboardOpen}
           onFooterStateChange={handleFooterStateChange}
+          session={session}
+          onCloseRequest={(session) => {
+            if (session === sessionRef.current && openRef.current) {
+              requestClose();
+            }
+          }}
+          onConfirmed={(detail) => {
+            onConfirmed?.(detail);
+          }}
           onSuccess={(detail) => {
+            refreshScarceTransferCopies();
             onTransferred?.(detail);
-            requestClose();
           }}
         />
       ) : null}

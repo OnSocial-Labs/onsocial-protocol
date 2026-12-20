@@ -3,18 +3,18 @@ import { compareHasuraInt, indexerTimestampMs } from '@onsocial/sdk';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import {
   auctionExpiresAtMs,
-  fetchScarceTokenMeta,
   formatMarketRelativePhrase,
   formatMarketRelativeTime,
   resolveScarceMediaUrl,
   resolveTokenDisplayTitle,
 } from '@/features/market/market-listings';
+import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { fetchOfferSummariesByTokenIds } from '@/features/scarces/scarce-offers';
-import { fetchScarceAuctionView } from '@/features/scarces/scarce-auction';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
 import { accountIdsEqual } from '@/lib/account-match';
 import { yoctoToNear } from '@/lib/app-near-rpc';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import type { ScarcesActiveListingRow, ScarcesEventRow } from '@onsocial/sdk';
 import {
   txToastConfirming,
   txToastError,
@@ -40,6 +40,8 @@ export interface ListingActionItem {
   listingId?: string;
   sellerId: string;
   priceNear: string | null;
+  /** Indexed dollar sticker in millionths. Empty when the ask is in NEAR. */
+  usdE6?: string | null;
   bidCount: number;
   expiresAtNs: string | number | null;
   /** Listed time (ms) from indexer `listedBlockTimestamp`. */
@@ -54,6 +56,8 @@ export interface ListingActionItem {
 
 export interface ListingActionsPage {
   items: ListingActionItem[];
+  /** A listing, bid, or offer read failed. `items` may be incomplete. */
+  failed?: boolean;
 }
 
 function listedAtMsFromRow(
@@ -88,7 +92,7 @@ function listingActionPhrase(item: ListingActionItem): string {
   return '';
 }
 
-/** @deprecated Prefer {@link listingActionAgeLabel}. */
+/** Row time with its verb: `Listed Nov 7, 2026` or `Ended 5m ago`. */
 export function listingActionTimeLabel(item: ListingActionItem): string {
   const phrase = listingActionPhrase(item);
   if (!phrase) {
@@ -136,7 +140,10 @@ export function listingActionRowMeta(item: ListingActionItem): string {
   ) {
     bits.push(item.bidCount === 1 ? '1 bid' : `${item.bidCount} bids`);
   }
-  if (item.priceNear) {
+  const usdLabel = dollarStickerLabel(item.usdE6);
+  if (usdLabel) {
+    bits.push(usdLabel);
+  } else if (item.priceNear) {
     bits.push(`${item.priceNear} NEAR`);
   }
   if (listingActionHasOffers(item) && item.highestOfferNear) {
@@ -177,27 +184,14 @@ export function listingActionOpensBuySheet(kind: ListingActionKind): boolean {
 }
 
 /**
- * Destructive manage CTAs.
- * Market Yours: two-press on the row.
- * Time Listings: hug confirm — Discard (danger) + primary, same as Propose.
+ * Destructive manage actions.
+ * Seller listings use the Manage menu and the shared confirmation.
+ * Lazy listings confirm with Cancel listing, then Cancel.
  */
 export function listingActionNeedsConfirm(kind: ListingActionKind): boolean {
   return (
     kind === 'delist' || kind === 'cancel_auction' || kind === 'cancel_lazy'
   );
-}
-
-/** Second-press label while armed (`Delist?` / `Cancel?`). */
-export function listingActionConfirmLabel(kind: ListingActionKind): string {
-  switch (kind) {
-    case 'delist':
-      return 'Delist?';
-    case 'cancel_auction':
-    case 'cancel_lazy':
-      return 'Cancel?';
-    default:
-      return listingActionPrimaryLabel(kind);
-  }
 }
 
 function listingEnded(
@@ -234,10 +228,57 @@ function displayTitle(
   return resolveTokenDisplayTitle(raw, tokenId?.trim() || '');
 }
 
+const LISTING_PAGE_SIZE = 80;
+const TOKEN_BATCH_SIZE = 100;
+
+async function readAllPages<T>(
+  read: (offset: number, limit: number) => Promise<T[]>
+): Promise<{ rows: T[]; failed: boolean }> {
+  const rows: T[] = [];
+  let offset = 0;
+  try {
+    for (;;) {
+      const page = await read(offset, LISTING_PAGE_SIZE);
+      rows.push(...page);
+      if (page.length < LISTING_PAGE_SIZE) break;
+      offset += page.length;
+    }
+    return { rows, failed: false };
+  } catch {
+    return { rows, failed: true };
+  }
+}
+
+function chunks<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+
+function eventOrder(event: ScarcesEventRow): [number, string] {
+  return [Number(event.blockHeight) || 0, event.id ?? ''];
+}
+
+function isLaterEvent(
+  next: ScarcesEventRow,
+  current: ScarcesEventRow
+): boolean {
+  const [nextHeight, nextId] = eventOrder(next);
+  const [currentHeight, currentId] = eventOrder(current);
+  if (nextHeight !== currentHeight) return nextHeight > currentHeight;
+  return nextId > currentId;
+}
+
+function usdFromRow(row: ScarcesActiveListingRow): string | null {
+  return row.kind === 'auction' ? null : row.usdE6?.trim() || null;
+}
+
 /**
  * Listings the viewer can settle, cancel, or delist — portfolio claim drawer
- * and action-needed pill. Seller path is indexer-first; buyer settle verifies
- * highest-bidder via RPC and hydrates title/media from the token.
+ * and action-needed pill. Seller listings, buyer bids, and auction winners
+ * all come from the indexer.
  */
 export async function fetchListingActions(
   accountId: string,
@@ -247,20 +288,25 @@ export async function fetchListingActions(
   if (!viewer) return { items: [] };
   const nowMs = opts.nowMs ?? Date.now();
   const client = createReadOnlyOnSocialClient();
+  let failed = false;
 
-  const [sellerRows, bidEvents] = await Promise.all([
-    client.query.scarces
-      .activeListings({ sellerId: viewer, limit: 80 })
-      .catch(() => []),
-    client.query.scarces
-      .events({
+  const [sellerPage, bidPage] = await Promise.all([
+    readAllPages((offset, limit) =>
+      client.query.scarces.activeListings({ sellerId: viewer, limit, offset })
+    ),
+    readAllPages((offset, limit) =>
+      client.query.scarces.events({
         eventType: 'SCARCE_UPDATE',
         operation: 'auction_bid',
         author: viewer,
-        limit: 60,
+        limit,
+        offset,
       })
-      .catch(() => []),
+    ),
   ]);
+  failed = sellerPage.failed || bidPage.failed;
+  const sellerRows = sellerPage.rows;
+  const bidEvents = bidPage.rows;
 
   const byId = new Map<string, ListingActionItem>();
 
@@ -280,6 +326,7 @@ export async function fetchListingActions(
         : null;
     const ended = listingEnded(expiresAtNs, nowMs);
     const priceNear = priceNearFromYocto(row.price ?? row.highestBid);
+    const usdE6 = usdFromRow(row);
     const listedAtMs = listedAtMsFromRow(row.listedBlockTimestamp);
     const sourcePostPath = row.sourcePostPath?.trim() || undefined;
 
@@ -330,6 +377,7 @@ export async function fetchListingActions(
         tokenId,
         sellerId,
         priceNear,
+        usdE6,
         bidCount: 0,
         expiresAtNs,
         listedAtMs,
@@ -354,6 +402,7 @@ export async function fetchListingActions(
         listingId,
         sellerId,
         priceNear,
+        usdE6,
         bidCount: 0,
         expiresAtNs,
         listedAtMs,
@@ -363,60 +412,105 @@ export async function fetchListingActions(
     }
   }
 
-  // Buyer collect — unique tokens we bid on, still live, clock ended, we won.
-  const candidateTokenIds: string[] = [];
-  const seenTokens = new Set<string>();
-  for (const event of bidEvents) {
-    const tokenId = event.tokenId?.trim();
-    if (!tokenId || seenTokens.has(tokenId)) continue;
-    seenTokens.add(tokenId);
-    candidateTokenIds.push(tokenId);
-    if (candidateTokenIds.length >= 24) break;
-  }
+  // Buyer collect — tokens we bid on that are still unsettled, ended, and
+  // whose latest indexed bid is ours. Settled and cancelled auctions leave
+  // `scarces_active_listings`.
+  const candidateTokenIds = [
+    ...new Set(
+      bidEvents
+        .map((event) => event.tokenId?.trim())
+        .filter((tokenId): tokenId is string => Boolean(tokenId))
+    ),
+  ];
 
   if (candidateTokenIds.length > 0) {
-    const views = await Promise.all(
-      candidateTokenIds.map((tokenId) => fetchScarceAuctionView(tokenId))
-    );
-    const wins: ListingActionItem[] = [];
-    for (let i = 0; i < candidateTokenIds.length; i += 1) {
-      const tokenId = candidateTokenIds[i]!;
-      const view = views[i];
-      if (!view?.isEnded || !view.highestBidder) continue;
-      if (!accountIdsEqual(view.highestBidder, viewer)) continue;
-      // Seller complete_sale already covers own auctions.
-      if (accountIdsEqual(view.sellerId, viewer)) continue;
-      const id = `collect_win:${tokenId}`;
-      if (byId.has(id) || byId.has(`complete_sale:${tokenId}`)) continue;
-      const item: ListingActionItem = {
-        id,
-        kind: 'collect_win',
-        title: displayTitle(null, tokenId),
-        tokenId,
-        sellerId: view.sellerId,
-        priceNear: priceNearFromYocto(view.highestBidYocto),
-        bidCount: view.bidCount,
-        expiresAtNs: view.expiresAtNs,
-        ended: true,
-        reserveMet: view.reserveMet,
-      };
-      byId.set(id, item);
-      wins.push(item);
+    const auctionRows: ScarcesActiveListingRow[] = [];
+    const auctionBids: ScarcesEventRow[] = [];
+    for (const tokenIds of chunks(candidateTokenIds, TOKEN_BATCH_SIZE)) {
+      const [listings, bids] = await Promise.all([
+        readAllPages((offset, limit) =>
+          client.query.scarces.activeListings({
+            tokenIds,
+            kind: 'auction',
+            limit,
+            offset,
+          })
+        ),
+        readAllPages((offset, limit) =>
+          client.query.scarces.events({
+            eventType: 'SCARCE_UPDATE',
+            operation: 'auction_bid',
+            tokenIds,
+            limit,
+            offset,
+          })
+        ),
+      ]);
+      if (listings.failed || bids.failed) failed = true;
+      auctionRows.push(...listings.rows);
+      auctionBids.push(...bids.rows);
     }
 
-    // Token RPC hydrate — catalog alone often leaves title as "Scarce".
-    await Promise.all(
-      wins.map(async (item) => {
-        if (!item.tokenId) return;
-        const meta = await fetchScarceTokenMeta(item.tokenId);
-        if (!meta) return;
-        if (meta.title) {
-          item.title = resolveTokenDisplayTitle(meta.title, item.tokenId);
-        }
-        if (meta.mediaUrl) item.mediaUrl = meta.mediaUrl;
-        if (meta.sourcePostPath) item.sourcePostPath = meta.sourcePostPath;
-      })
-    );
+    const listingByToken = new Map<string, ScarcesActiveListingRow>();
+    for (const row of auctionRows) {
+      const tokenId = row.tokenId?.trim();
+      if (tokenId) listingByToken.set(tokenId, row);
+    }
+    const latestBidByToken = new Map<string, ScarcesEventRow>();
+    for (const event of auctionBids) {
+      const tokenId = event.tokenId?.trim();
+      if (!tokenId) continue;
+      const current = latestBidByToken.get(tokenId);
+      if (!current || isLaterEvent(event, current)) {
+        latestBidByToken.set(tokenId, event);
+      }
+    }
+
+    for (const tokenId of candidateTokenIds) {
+      const row = listingByToken.get(tokenId);
+      const latestBid = latestBidByToken.get(tokenId);
+      if (!row || !latestBid) continue;
+      const expiresAtNs =
+        row.expiresAt != null && compareHasuraInt(row.expiresAt, 0) > 0
+          ? row.expiresAt
+          : null;
+      if (!listingEnded(expiresAtNs, nowMs)) continue;
+      const highestBidder = latestBid.bidder?.trim() || latestBid.author.trim();
+      if (!accountIdsEqual(highestBidder, viewer)) continue;
+      const sellerId = row.sellerId?.trim() || '';
+      // Seller complete_sale already covers own auctions.
+      if (accountIdsEqual(sellerId, viewer)) continue;
+      const id = `collect_win:${tokenId}`;
+      if (byId.has(id) || byId.has(`complete_sale:${tokenId}`)) continue;
+      const bidCount =
+        row.bidCount != null && Number.isFinite(row.bidCount)
+          ? Math.max(0, Math.floor(row.bidCount))
+          : 0;
+      const highestBid = row.highestBid ?? latestBid.bidAmount;
+      const reserve = row.reservePrice?.trim();
+      const reserveMet =
+        reserve &&
+        /^\d+$/.test(reserve) &&
+        highestBid &&
+        /^\d+$/.test(highestBid)
+          ? BigInt(highestBid) >= BigInt(reserve)
+          : undefined;
+      const sourcePostPath = row.sourcePostPath?.trim() || undefined;
+      byId.set(id, {
+        id,
+        kind: 'collect_win',
+        title: displayTitle(row.title, tokenId),
+        mediaUrl: resolveScarceMediaUrl(row.media),
+        tokenId,
+        sellerId,
+        priceNear: priceNearFromYocto(highestBid),
+        bidCount,
+        expiresAtNs,
+        ended: true,
+        ...(reserveMet === undefined ? {} : { reserveMet }),
+        ...(sourcePostPath ? { sourcePostPath } : {}),
+      });
+    }
   }
 
   const nativeTokenIds = [
@@ -432,6 +526,7 @@ export async function fetchListingActions(
   ];
   if (nativeTokenIds.length > 0) {
     const summaries = await fetchOfferSummariesByTokenIds(nativeTokenIds);
+    if (!summaries) failed = true;
     if (summaries) {
       for (const item of byId.values()) {
         const tokenId = item.tokenId?.trim();
@@ -458,7 +553,7 @@ export async function fetchListingActions(
       a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
   );
 
-  return { items };
+  return failed ? { items, failed: true } : { items };
 }
 
 /** Short primary CTA — section / header carry the rest of the meaning. */
@@ -487,73 +582,6 @@ export function listingActionPendingLabel(kind: ListingActionKind): string {
       return 'Canceling…';
     case 'delist':
       return 'Delisting…';
-  }
-}
-
-/** Title + body for the Time Listings confirm drawer. */
-export function listingManageConfirmCopy(item: ListingActionItem): {
-  title: string;
-  body: string;
-  confirmLabel: string;
-  discardLabel: string;
-  pendingLabel: string;
-} {
-  const name = item.title.trim() || 'this scarce';
-  const discardLabel = 'Discard';
-  switch (item.kind) {
-    case 'delist':
-      return {
-        title: `Delist ${name}?`,
-        body: listingActionHasOffers(item)
-          ? 'This takes it off the market. Open offers stay — you can still accept them.'
-          : 'This takes it off the market. You can list it again anytime.',
-        confirmLabel: 'Delist',
-        discardLabel,
-        pendingLabel: listingActionPendingLabel(item.kind),
-      };
-    case 'cancel_lazy':
-      return {
-        title: `Cancel ${name}?`,
-        body: 'This takes the edition off the market. You can list it again anytime.',
-        confirmLabel: 'Cancel listing',
-        discardLabel,
-        pendingLabel: listingActionPendingLabel(item.kind),
-      };
-    case 'cancel_auction':
-      return {
-        title: `Cancel ${name}?`,
-        body:
-          item.bidCount > 0
-            ? 'Bids will be returned. This takes it off the market.'
-            : 'This takes the auction off the market.',
-        confirmLabel: 'Cancel auction',
-        discardLabel,
-        pendingLabel: listingActionPendingLabel(item.kind),
-      };
-    default:
-      return {
-        title: `${listingActionPrimaryLabel(item.kind)} ${name}?`,
-        body: '',
-        confirmLabel: listingActionPrimaryLabel(item.kind),
-        discardLabel,
-        pendingLabel: listingActionPendingLabel(item.kind),
-      };
-  }
-}
-
-/** Quiet status word — prefer section titles in the drawer. */
-export function listingActionEyebrow(kind: ListingActionKind): string {
-  switch (kind) {
-    case 'collect_win':
-      return 'You won';
-    case 'complete_sale':
-      return 'Sale ended';
-    case 'cancel_auction':
-      return 'Auction';
-    case 'delist':
-      return 'Fixed';
-    case 'cancel_lazy':
-      return 'Edition';
   }
 }
 
@@ -604,8 +632,8 @@ export async function executeListingAction(opts: {
       if (!item.tokenId) return false;
       response = await client.scarces.market.delist(item.tokenId);
       submittedMessage = txToastConfirming.cancelingScarceListing;
-      successMessage = txToastSuccess.scarceListingCanceled;
-      failureMessage = txToastError.cancelScarceListingFailed;
+      successMessage = txToastSuccess.scarceListingDelisted;
+      failureMessage = txToastError.delistScarceListingFailed;
       break;
     }
     case 'cancel_lazy': {

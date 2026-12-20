@@ -37,6 +37,7 @@ import {
 } from '@/features/market/market-listings';
 import { CollectiblesPlaySkeleton } from '@/features/collectibles/collectibles-play-skeleton';
 import { scarceRowPartyLead } from '@/lib/scarce-row-kind';
+import { useScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
 import { useDropPlaceOpen } from '@/features/scarces/drop-place-open';
 import { OsRowAction } from '@/lib/os-row-action';
 import { socialTimeProps } from '@/lib/post-display';
@@ -425,6 +426,16 @@ export function CollectiblesPlayPanel({
       cancelled = true;
     };
   }, [copiesKey, viewerAccountId, collectionId]);
+  const playTransferItems = useMemo(
+    () => (sellItem ? [sellItem] : []),
+    [sellItem]
+  );
+  const playTransferCopies = useScarceTransferCopies({
+    items: playTransferItems,
+    ownerAccountId: viewerAccountId,
+    supplied: copiesForPlay,
+    suppliedComplete: copiesForPlay != null && copiesForPlay.length > 0,
+  });
   const dropIsLive =
     view != null && deriveCollectionStatus(view, nowMs) === 'live';
   const screenTitle = view?.title?.trim() || 'Player';
@@ -506,212 +517,225 @@ export function CollectiblesPlayPanel({
 
         {status !== 'loading' ? (
           <OsPageBodyAppear>
-        {status === 'error' || !view ? (
-            <div className="market-page-empty">
-              <p className="market-page-empty-copy">
-                Couldn’t open this collectible.
-              </p>
-              <OsEmptyAction href={vaultBackHref}>
-                Back to Collectibles
-              </OsEmptyAction>
-            </div>
-        ) : null}
-
-        {status === 'ready' && view ? (
-          <div className="collectibles-play-body">
-            {hasPlayables ? (
-              <ScarceClipPlayer
-                key={playables[0]!.url}
-                clip={playables[0]!}
-                tracks={playables}
-                poster={editionCoverUrl(view, faceEditionToken || null)}
-                layout="cover"
-                persist={{
-                  collectionId: view.collectionId,
-                  title: view.title,
-                  creatorId: view.creatorId,
-                  seriesId: view.seriesId,
-                  seriesTitle: view.seriesTitle,
-                  audioFormat: view.audioFormat,
-                  facets: view.facets,
-                }}
-                creatorId={offlinePlayback ? null : view.creatorId}
-                canKeepOffline={
-                  offlinePlayback
-                    ? true
-                    : isSelf
-                      ? true
-                      : !isConnected
-                        ? false
-                        : !ownershipKey || ownedByKey?.key !== ownershipKey
-                          ? null
-                          : ownedItem != null
-                }
-              />
-            ) : (
+            {status === 'error' || !view ? (
               <div className="market-page-empty">
                 <p className="market-page-empty-copy">
-                  This drop has no playable tracks yet.
+                  Couldn’t open this collectible.
                 </p>
+                <OsEmptyAction href={vaultBackHref}>
+                  Back to Collectibles
+                </OsEmptyAction>
               </div>
-            )}
+            ) : null}
 
-            <div className="collectibles-play-title-row collection-title-row">
-              <div className="collectibles-play-title-block">
-                <h1 className="collectibles-play-title" ref={heroTitleRef}>
-                  {view.title}
-                </h1>
-              </div>
-              <div className="drops-discovery-head-trail">
-                {editionMark ? (
-                  <span className="collection-edition-trail">{editionMark}</span>
-                ) : null}
-                {sellItem || isListed || ownershipPending ? (
-                  <div
-                    className={`collection-product-manage${
-                      ownershipPending && !sellItem && !isListed
-                        ? ' is-ownership-pending'
-                        : ''
-                    }`}
-                  >
-                    {sellItem ? (
-                      <CollectiblesHoldingRowMenu
-                        item={
-                          view?.burnable === true
-                            ? { ...sellItem, burnable: true }
-                            : view?.burnable === false
-                              ? { ...sellItem, burnable: false }
-                              : sellItem
-                        }
-                        onList={() => {
-                          setActionItem(null);
-                          setSellOpen(true);
-                        }}
-                        onTransfer={() => {
-                          if (playTransferOpen(copiesForPlay) === 'picker') {
-                            setEditionPickerOpen(true);
-                            return;
-                          }
-                          setActionItem(null);
-                          setTransferOpen(true);
-                        }}
-                        onDelisted={() => {
-                          if (
-                            !ownershipKey ||
-                            !viewerAccountId ||
-                            !collectionId
-                          )
-                            return;
-                          void (async () => {
-                            const next = tokenIdParam
-                              ? await fetchOwnedScarceByTokenId(
-                                  viewerAccountId,
-                                  tokenIdParam
-                                )
-                              : await fetchOwnedScarceForCollection(
-                                  viewerAccountId,
-                                  collectionId
-                                );
-                            setOwnedByKey({ key: ownershipKey, item: next });
-                          })();
-                        }}
-                      />
-                    ) : isListed ? (
-                      <span className="collectibles-play-listed">Listed</span>
+            {status === 'ready' && view ? (
+              <div className="collectibles-play-body">
+                {hasPlayables ? (
+                  <ScarceClipPlayer
+                    key={playables[0]!.url}
+                    clip={playables[0]!}
+                    tracks={playables}
+                    poster={editionCoverUrl(view, faceEditionToken || null)}
+                    layout="cover"
+                    persist={{
+                      collectionId: view.collectionId,
+                      title: view.title,
+                      creatorId: view.creatorId,
+                      seriesId: view.seriesId,
+                      seriesTitle: view.seriesTitle,
+                      audioFormat: view.audioFormat,
+                      facets: view.facets,
+                    }}
+                    creatorId={offlinePlayback ? null : view.creatorId}
+                    canKeepOffline={
+                      offlinePlayback
+                        ? true
+                        : isSelf
+                          ? true
+                          : !isConnected
+                            ? false
+                            : !ownershipKey || ownedByKey?.key !== ownershipKey
+                              ? null
+                              : ownedItem != null
+                    }
+                  />
+                ) : (
+                  <div className="market-page-empty">
+                    <p className="market-page-empty-copy">
+                      This drop has no playable tracks yet.
+                    </p>
+                  </div>
+                )}
+
+                <div className="collectibles-play-title-row collection-title-row">
+                  <div className="collectibles-play-title-block">
+                    <h1 className="collectibles-play-title" ref={heroTitleRef}>
+                      {view.title}
+                    </h1>
+                  </div>
+                  <div className="drops-discovery-head-trail">
+                    {editionMark ? (
+                      <span className="collection-edition-trail">
+                        {editionMark}
+                      </span>
+                    ) : null}
+                    {sellItem || isListed || ownershipPending ? (
+                      <div
+                        className={`collection-product-manage${
+                          ownershipPending && !sellItem && !isListed
+                            ? ' is-ownership-pending'
+                            : ''
+                        }`}
+                      >
+                        {sellItem ? (
+                          <CollectiblesHoldingRowMenu
+                            item={
+                              view?.burnable === true
+                                ? { ...sellItem, burnable: true }
+                                : view?.burnable === false
+                                  ? { ...sellItem, burnable: false }
+                                  : sellItem
+                            }
+                            onList={() => {
+                              setActionItem(null);
+                              setSellOpen(true);
+                            }}
+                            onTransfer={() => {
+                              if (
+                                playTransferOpen(copiesForPlay) === 'picker'
+                              ) {
+                                setEditionPickerOpen(true);
+                                return;
+                              }
+                              setActionItem(null);
+                              setTransferOpen(true);
+                            }}
+                            onDelisted={() => {
+                              if (
+                                !ownershipKey ||
+                                !viewerAccountId ||
+                                !collectionId
+                              )
+                                return;
+                              void (async () => {
+                                const next = tokenIdParam
+                                  ? await fetchOwnedScarceByTokenId(
+                                      viewerAccountId,
+                                      tokenIdParam
+                                    )
+                                  : await fetchOwnedScarceForCollection(
+                                      viewerAccountId,
+                                      collectionId
+                                    );
+                                setOwnedByKey({
+                                  key: ownershipKey,
+                                  item: next,
+                                });
+                              })();
+                            }}
+                          />
+                        ) : isListed ? (
+                          <span className="collectibles-play-listed">
+                            Listed
+                          </span>
+                        ) : null}
+                      </div>
                     ) : null}
                   </div>
-                ) : null}
-              </div>
-            </div>
+                </div>
 
-            {offlinePlayback ? null : (
-              <div className="collectibles-play-creator collection-meta">
-                <Link
-                  href={portfolioPath(view.creatorId)}
-                  scroll={false}
-                  className="collection-meta-avatar-link"
-                  tabIndex={-1}
-                  aria-hidden
-                >
-                  <AccountAvatar
-                    accountId={view.creatorId}
-                    src={creatorAvatarUrl}
-                    fallbackInitial={creatorNameLine}
-                    size="sm"
-                    className="collection-meta-avatar"
-                  />
-                </Link>
-                <div className="collection-meta-copy">
-                  <span className="drops-discovery-lead">{creatorPartyLead}</span>
-                  <Link
-                    href={portfolioPath(view.creatorId)}
-                    scroll={false}
-                    className="collection-meta-creator-name"
-                  >
-                    {creatorNameLine}
-                  </Link>
-                  <div className="collection-meta-sub">
+                {offlinePlayback ? null : (
+                  <div className="collectibles-play-creator collection-meta">
                     <Link
                       href={portfolioPath(view.creatorId)}
                       scroll={false}
-                      className="collection-meta-handle"
+                      className="collection-meta-avatar-link"
+                      tabIndex={-1}
+                      aria-hidden
                     >
-                      @{fallbackLabel(view.creatorId)}
+                      <AccountAvatar
+                        accountId={view.creatorId}
+                        src={creatorAvatarUrl}
+                        fallbackInitial={creatorNameLine}
+                        size="sm"
+                        className="collection-meta-avatar"
+                      />
                     </Link>
-                    {releasedRel ? (
-                      <>
+                    <div className="collection-meta-copy">
+                      <span className="drops-discovery-lead">
+                        {creatorPartyLead}
+                      </span>
+                      <Link
+                        href={portfolioPath(view.creatorId)}
+                        scroll={false}
+                        className="collection-meta-creator-name"
+                      >
+                        {creatorNameLine}
+                      </Link>
+                      <div className="collection-meta-sub">
+                        <Link
+                          href={portfolioPath(view.creatorId)}
+                          scroll={false}
+                          className="collection-meta-handle"
+                        >
+                          @{fallbackLabel(view.creatorId)}
+                        </Link>
+                        {releasedRel ? (
+                          <>
+                            <span className="collection-meta-sep" aria-hidden>
+                              ·
+                            </span>
+                            <time
+                              className="collection-meta-time"
+                              {...(view
+                                ? socialTimeProps(view.createdAtMs)
+                                : {})}
+                            >
+                              {releasedRel}
+                            </time>
+                          </>
+                        ) : null}
                         <span className="collection-meta-sep" aria-hidden>
                           ·
                         </span>
-                        <time
-                          className="collection-meta-time"
-                          {...(view ? socialTimeProps(view.createdAtMs) : {})}
+                        <button
+                          type="button"
+                          className="guild-hero-facts-button collectibles-play-facts"
+                          aria-label="Drop facts"
+                          onClick={() => {
+                            setNowMs(Date.now());
+                            setFactsOpen(true);
+                          }}
                         >
-                          {releasedRel}
-                        </time>
-                      </>
-                    ) : null}
-                    <span className="collection-meta-sep" aria-hidden>
-                      ·
-                    </span>
-                    <button
-                      type="button"
-                      className="guild-hero-facts-button collectibles-play-facts"
-                      aria-label="Drop facts"
-                      onClick={() => {
-                        setNowMs(Date.now());
-                        setFactsOpen(true);
-                      }}
-                    >
-                      <InformationCircleIcon
-                        className="guild-hero-facts-icon"
-                        aria-hidden
-                      />
-                    </button>
+                          <InformationCircleIcon
+                            className="guild-hero-facts-icon"
+                            aria-hidden
+                          />
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            )}
+                )}
 
-            {showCreatorGestures ? (
-              <div className="collectibles-play-gestures">
-                <PortfolioIdentityGestures
-                  pageAccountId={view.creatorId}
-                  profileName={creatorDisplayName}
-                  avatarUrl={creatorAvatarUrl}
-                />
+                {showCreatorGestures ? (
+                  <div className="collectibles-play-gestures">
+                    <PortfolioIdentityGestures
+                      pageAccountId={view.creatorId}
+                      profileName={creatorDisplayName}
+                      avatarUrl={creatorAvatarUrl}
+                    />
+                  </div>
+                ) : null}
+
+                {aboutTeaserText ? (
+                  <CollectionAboutTeaser
+                    text={aboutTeaserText}
+                    hasMore={aboutHasMore}
+                    onReadMore={() => setAboutOpen(true)}
+                  />
+                ) : null}
               </div>
             ) : null}
-
-            {aboutTeaserText ? (
-              <CollectionAboutTeaser
-                text={aboutTeaserText}
-                hasMore={aboutHasMore}
-                onReadMore={() => setAboutOpen(true)}
-              />
-            ) : null}
-          </div>
-        ) : null}
           </OsPageBodyAppear>
         ) : null}
       </div>
@@ -757,8 +781,8 @@ export function CollectiblesPlayPanel({
         ownerAccountId={viewerAccountId}
         zIndex={sheetZIndexOverCopyList(editionPickerOpen)}
         onOpenChange={setTransferOpen}
+        copies={playTransferCopies(actionItem ?? sellItem)}
         onTransferred={() => {
-          setTransferOpen(false);
           if (!ownershipKey || !viewerAccountId || !collectionId) return;
           void (async () => {
             const item = tokenIdParam

@@ -117,6 +117,7 @@ import { ScarceBuySheet } from '@/features/scarces/scarce-buy-sheet';
 import { ScarceListSheet } from '@/features/scarces/scarce-list-sheet';
 import { ScarceSellSheet } from '@/features/scarces/scarce-sell-sheet';
 import { ScarceTransferSheet } from '@/features/scarces/scarce-transfer-sheet';
+import { useScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
 import { ownedScarceCanTransfer } from '@/features/scarces/scarce-transfer';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
 import { postLayerOverlayZ } from '@/lib/sheet-z';
@@ -673,6 +674,14 @@ function PostCardImpl({
     isConnected &&
     ownedScarceItem != null &&
     ownedScarceItem.listingKind != null;
+  const postTransferItems = useMemo(
+    () => (ownedScarceItem && canTransferScarce ? [ownedScarceItem] : []),
+    [canTransferScarce, ownedScarceItem]
+  );
+  const postTransferCopies = useScarceTransferCopies({
+    items: postTransferItems,
+    ownerAccountId: viewerAccountId,
+  });
 
   const refreshOwnedScarce = useCallback(() => {
     if (!ownershipKey || !viewerAccountId) return;
@@ -2015,13 +2024,13 @@ function PostCardImpl({
         <ScarceTransferSheet
           open={transferScarceOpen && ownedScarceItem != null}
           item={ownedScarceItem}
+          copies={postTransferCopies(ownedScarceItem)}
           ownerAccountId={viewerAccountId}
           onOpenChange={(next) => {
             setTransferScarceOpen(next);
             if (!next) transferScarceSheet.onClosed();
           }}
           onTransferred={() => {
-            setTransferScarceOpen(false);
             retryScarceEmbed();
             refreshOwnedScarce();
           }}

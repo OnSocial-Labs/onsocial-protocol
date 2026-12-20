@@ -110,6 +110,9 @@ interface CollectiblesHoldingRowMenuProps {
   onDelisted?: () => void;
   /** Hide when this menu is already open on Market. */
   showOpenInMarket?: boolean;
+  /** Primary edition listing with no token id. The menu offers Cancel listing. */
+  lazyListing?: boolean;
+  onCancelListing?: () => void;
 }
 
 /** Owner-only overflow — list, delist, open Market Yours. */
@@ -119,6 +122,8 @@ export function CollectiblesHoldingRowMenu({
   onTransfer,
   onDelisted,
   showOpenInMarket = true,
+  lazyListing = false,
+  onCancelListing,
 }: CollectiblesHoldingRowMenuProps) {
   const { getSigningWallet } = useAppWalletActions();
   const openHeldEditions = useHeldEditionPicker();
@@ -170,7 +175,7 @@ export function CollectiblesHoldingRowMenu({
     if (!open) return;
     const collectionId =
       item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
-    if (!collectionId) {
+    if (!collectionId || lazyListing) {
       setBurnable(false);
       return;
     }
@@ -181,7 +186,7 @@ export function CollectiblesHoldingRowMenu({
     return () => {
       cancelled = true;
     };
-  }, [item.burnable, item.collectionId, item.tokenId, open]);
+  }, [item.burnable, item.collectionId, item.tokenId, lazyListing, open]);
 
   const handleDelist = useCallback(async () => {
     if (pending || !listed || auctionHasBids) return;
@@ -196,8 +201,14 @@ export function CollectiblesHoldingRowMenu({
       const confirmed = await trackTransaction({
         txHashes: collectRelayTxHashes(response),
         submittedMessage: txToastConfirming.cancelingScarceListing,
-        successMessage: txToastSuccess.scarceListingCanceled,
-        failureMessage: txToastError.cancelScarceListingFailed,
+        successMessage:
+          item.listingKind === 'auction'
+            ? txToastSuccess.scarceListingCanceled
+            : txToastSuccess.scarceListingDelisted,
+        failureMessage:
+          item.listingKind === 'auction'
+            ? txToastError.cancelScarceListingFailed
+            : txToastError.delistScarceListingFailed,
       });
       if (!confirmed) return;
       close();
@@ -209,7 +220,9 @@ export function CollectiblesHoldingRowMenu({
         msg:
           cause instanceof Error
             ? cause.message
-            : txToastError.cancelScarceListingFailed,
+            : item.listingKind === 'auction'
+              ? txToastError.cancelScarceListingFailed
+              : txToastError.delistScarceListingFailed,
       });
     } finally {
       setPending(false);
@@ -454,6 +467,24 @@ export function CollectiblesHoldingRowMenu({
       });
     }
 
+    if (lazyListing) {
+      return [
+        {
+          id: 'cancel-lazy',
+          section: 'Manage',
+          label: 'Cancel listing',
+          description: 'Remove from Market',
+          destructive: true,
+          disabled: pending,
+          leading: <TrashIcon className="os-action-drawer-icon" aria-hidden />,
+          onSelect: () => {
+            close();
+            onCancelListing?.();
+          },
+        },
+      ];
+    }
+
     return list;
   }, [
     auction,
@@ -464,7 +495,9 @@ export function CollectiblesHoldingRowMenu({
     canBurn,
     close,
     item,
+    lazyListing,
     listed,
+    onCancelListing,
     onList,
     onTransfer,
     openHeldEditions,
@@ -497,7 +530,7 @@ export function CollectiblesHoldingRowMenu({
         open={open}
         onClose={() => setOpen(false)}
         label={title}
-        copy="Your holding"
+        copy={lazyListing ? 'Your listing' : 'Your holding'}
         listAriaLabel={`Manage ${title}`}
         closeAriaLabel="Close"
         items={items}
@@ -602,12 +635,14 @@ export function CollectiblesHoldingRowMenu({
           </OsActionDrawerConfirm>
         ) : undefined}
       </ActionDrawer>
-      <ScarceTokenHistorySheet
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        tokenId={item.tokenId}
-        title={title}
-      />
+      {lazyListing ? null : (
+        <ScarceTokenHistorySheet
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          tokenId={item.tokenId}
+          title={title}
+        />
+      )}
     </div>
   );
 }

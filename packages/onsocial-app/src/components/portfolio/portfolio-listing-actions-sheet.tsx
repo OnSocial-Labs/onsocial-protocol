@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -14,16 +15,19 @@ import {
   OsIconAction,
   OsSheetAction,
   OsSheetActions,
-  OsSheetFooter,
+  OsActionDrawerConfirm,
   SheetCloseButton,
   ShopFillIcon,
   replaceSheet,
   TimeFillIcon,
-  osActionDrawerConfirmBodyClassName,
-  osActionDrawerConfirmClassName,
   osIconActionGlyphClassName,
   useScrollLock,
 } from '@onsocial/ui';
+import { ActionDrawer } from '@/components/ui/action-drawer';
+import { CollectiblesHoldingRowMenu } from '@/features/collectibles/collectibles-holding-row-menu';
+import { OsEmptyAction } from '@/lib/os-empty-action';
+import { ScarceTransferSheet } from '@/features/scarces/scarce-transfer-sheet';
+import { useScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
 import { ProfileSocialListSkeleton } from '@/components/panels/profile-social-list-row';
 import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -45,7 +49,6 @@ import {
   listingActionRowMeta,
   listingActionSectionTitle,
   listingActionTimeLabel,
-  listingManageConfirmCopy,
   type ListingActionItem,
   type ListingActionKind,
 } from '@/features/scarces/listing-actions';
@@ -76,6 +79,8 @@ interface PortfolioListingActionsSheetProps {
   /** Face-mark fetch — paint immediately; skip refetch while fresh. */
   initialItems?: ListingActionItem[];
   initialFetchedAt?: number;
+  /** Face-mark fetch failed, so the seed may be incomplete. */
+  initialFailed?: boolean;
   /** Called after a successful action so the pill can refresh. */
   onActionsChanged?: () => void;
 }
@@ -116,6 +121,7 @@ function buyListingFromAction(
       mediaUrl: item.mediaUrl,
       creatorId: item.sellerId,
       ...(item.priceNear ? { priceNear: item.priceNear } : {}),
+      ...(item.usdE6 ? { usdE6: item.usdE6 } : {}),
       ...(collectionId ? { collectionId } : {}),
       ...(item.sourcePostPath ? { sourcePostPath: item.sourcePostPath } : {}),
       ...(postHref ? { postHref } : {}),
@@ -134,6 +140,7 @@ function buyListingFromAction(
       mediaUrl: item.mediaUrl,
       creatorId: item.sellerId,
       ...(item.priceNear ? { priceNear: item.priceNear } : {}),
+      ...(item.usdE6 ? { usdE6: item.usdE6 } : {}),
       ...(item.sourcePostPath ? { sourcePostPath: item.sourcePostPath } : {}),
       ...(postHref ? { postHref } : {}),
       ...(item.listedAtMs != null && item.listedAtMs > 0
@@ -143,6 +150,31 @@ function buyListingFromAction(
   }
 
   return null;
+}
+
+function ownedScarceFromManage(
+  item: ListingActionItem
+): OwnedScarceItem | null {
+  const tokenId = item.tokenId?.trim();
+  if (!tokenId || (item.kind !== 'delist' && item.kind !== 'cancel_auction')) {
+    return null;
+  }
+  const collectionId = collectionIdFromTokenId(tokenId);
+  const postHref = postHrefFromSourcePath(item.sourcePostPath);
+  return {
+    tokenId,
+    title: item.title,
+    ownerId: item.sellerId,
+    listingKind: item.kind === 'cancel_auction' ? 'auction' : 'fixed',
+    ...(item.mediaUrl ? { mediaUrl: item.mediaUrl } : {}),
+    ...(collectionId ? { collectionId } : {}),
+    ...(item.priceNear ? { listedPriceNear: item.priceNear } : {}),
+    ...(item.usdE6 ? { listedUsdE6: item.usdE6 } : {}),
+    ...(item.bidCount ? { bidCount: item.bidCount } : {}),
+    ...(item.expiresAtNs != null ? { expiresAtNs: item.expiresAtNs } : {}),
+    ...(item.sourcePostPath ? { sourcePostPath: item.sourcePostPath } : {}),
+    ...(postHref ? { postHref } : {}),
+  };
 }
 
 function ownedScarceFromAction(
@@ -174,6 +206,8 @@ function ActionRow({
   onOpenDetail,
   onOpenOffers,
   onOpenConfirm,
+  onTransfer,
+  onManaged,
 }: {
   item: ListingActionItem;
   pending: boolean;
@@ -181,7 +215,10 @@ function ActionRow({
   onOpenDetail: (item: ListingActionItem) => void;
   onOpenOffers: (item: ListingActionItem) => void;
   onOpenConfirm: (item: ListingActionItem) => void;
+  onTransfer: (item: OwnedScarceItem) => void;
+  onManaged: () => void;
 }) {
+  const manageItem = ownedScarceFromManage(item);
   const meta = listingActionRowMeta(item);
   const time = listingActionTimeLabel(item);
   const showOffers = listingActionHasOffers(item);
@@ -269,32 +306,56 @@ function ActionRow({
             </OsSheetAction>
           </OsSheetActions>
         ) : null}
-        <OsSheetActions
-          layout="row-compact"
-          tone="frosted-primary"
-          size="sm"
-          borderless
-          className="market-listing-action portfolio-listing-action-cta"
-        >
-          <OsSheetAction
-            type="button"
-            variant={showOffers ? 'ghost' : 'primary'}
-            ready={!pending}
-            pending={pending}
-            pendingLabel={listingActionPendingLabel(item.kind)}
-            disabled={pending}
-            aria-label={
-              pending
-                ? listingActionPendingLabel(item.kind)
-                : listingActionPrimaryLabel(item.kind)
-            }
-            onClick={() =>
-              opensConfirm ? onOpenConfirm(item) : onAction(item)
-            }
+        {manageItem ? (
+          <CollectiblesHoldingRowMenu
+            item={manageItem}
+            showOpenInMarket={false}
+            onList={() => undefined}
+            onTransfer={() => onTransfer(manageItem)}
+            onDelisted={onManaged}
+          />
+        ) : item.kind === 'cancel_lazy' ? (
+          <CollectiblesHoldingRowMenu
+            item={{
+              tokenId: '',
+              title: item.title,
+              ownerId: item.sellerId,
+              listingKind: 'fixed',
+              ...(item.mediaUrl ? { mediaUrl: item.mediaUrl } : {}),
+            }}
+            lazyListing
+            showOpenInMarket={false}
+            onList={() => undefined}
+            onCancelListing={() => onOpenConfirm(item)}
+          />
+        ) : (
+          <OsSheetActions
+            layout="row-compact"
+            tone="frosted-primary"
+            size="sm"
+            borderless
+            className="market-listing-action portfolio-listing-action-cta"
           >
-            {listingActionPrimaryLabel(item.kind)}
-          </OsSheetAction>
-        </OsSheetActions>
+            <OsSheetAction
+              type="button"
+              variant={showOffers ? 'ghost' : 'primary'}
+              ready={!pending}
+              pending={pending}
+              pendingLabel={listingActionPendingLabel(item.kind)}
+              disabled={pending}
+              aria-label={
+                pending
+                  ? listingActionPendingLabel(item.kind)
+                  : listingActionPrimaryLabel(item.kind)
+              }
+              onClick={() =>
+                opensConfirm ? onOpenConfirm(item) : onAction(item)
+              }
+            >
+              {listingActionPrimaryLabel(item.kind)}
+            </OsSheetAction>
+          </OsSheetActions>
+        )}
       </div>
     </div>
   );
@@ -354,6 +415,7 @@ export function PortfolioListingActionsSheet({
   onOpenChange,
   initialItems,
   initialFetchedAt = 0,
+  initialFailed = false,
   onActionsChanged,
 }: PortfolioListingActionsSheetProps) {
   const { getSigningWallet } = useAppWalletActions();
@@ -372,10 +434,31 @@ export function PortfolioListingActionsSheet({
     null
   );
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const itemsRef = useRef<ListingActionItem[] | null>(null);
+  const completedHandoffRef = useRef(false);
   const [bidListing, setBidListing] = useState<ScarceBidListing | null>(null);
   const [buyListing, setBuyListing] = useState<ScarceBuyListing | null>(null);
   const [offersItem, setOffersItem] = useState<OwnedScarceItem | null>(null);
+  const [transferItem, setTransferItem] = useState<OwnedScarceItem | null>(
+    null
+  );
+  const [transferActionId, setTransferActionId] = useState<string | null>(null);
   const [focusActionId, setFocusActionId] = useState<string | null>(null);
+  const listingTransferItems = useMemo(
+    () =>
+      open || transferItem
+        ? (items ?? []).flatMap((item) => {
+            const owned = ownedScarceFromManage(item);
+            return owned ? [owned] : [];
+          })
+        : [],
+    [items, open, transferItem]
+  );
+  const listingTransferCopies = useScarceTransferCopies({
+    items: listingTransferItems,
+    ownerAccountId: accountId,
+  });
   const sheetOpen = open && !closing;
   useScrollLock(open || closing);
   const moodPreview = usePortfolioMoodPreviewOptional();
@@ -394,6 +477,7 @@ export function PortfolioListingActionsSheet({
       cacheRef.current?.accountId === accountId ? cacheRef.current : null;
     const warm = seed ?? cached?.items ?? null;
     const warmAt = seed ? initialFetchedAt : (cached?.fetchedAt ?? 0);
+    itemsRef.current = warm;
     if (warm) {
       setItems(warm);
       if (seed) {
@@ -406,7 +490,8 @@ export function PortfolioListingActionsSheet({
     } else {
       setItems(null);
     }
-    setLoadError(null);
+    setLoadError(initialFailed && seed ? 'Couldn’t load listings.' : null);
+    completedHandoffRef.current = false;
     setBidListing(null);
     setBuyListing(null);
     setOffersItem(null);
@@ -416,6 +501,8 @@ export function PortfolioListingActionsSheet({
     const fresh =
       warm != null &&
       warmAt > 0 &&
+      !(seed && initialFailed) &&
+      reloadKey === 0 &&
       Date.now() - warmAt < LISTINGS_SEED_FRESH_MS;
     if (fresh) {
       return;
@@ -424,7 +511,17 @@ export function PortfolioListingActionsSheet({
     void fetchListingActions(accountId).then(
       (page) => {
         if (cancelled) return;
+        if (page.failed) {
+          setLoadError('Couldn’t load listings.');
+          if (page.items.length > 0 || !itemsRef.current?.length) {
+            setItems(page.items);
+            itemsRef.current = page.items;
+          }
+          return;
+        }
+        setLoadError(null);
         setItems(page.items);
+        itemsRef.current = page.items;
         cacheRef.current = {
           accountId,
           items: page.items,
@@ -433,9 +530,10 @@ export function PortfolioListingActionsSheet({
       },
       () => {
         if (cancelled) return;
-        if (!warm) {
-          setLoadError('Couldn’t load listing actions.');
+        setLoadError('Couldn’t load listings.');
+        if (!itemsRef.current) {
           setItems([]);
+          itemsRef.current = [];
         }
       }
     );
@@ -444,13 +542,19 @@ export function PortfolioListingActionsSheet({
     };
     // initialItems only seeds paint — omit from deps so parent refresh doesn’t remount mid-open.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- open/accountId gate
-  }, [open, accountId]);
+  }, [open, accountId, reloadKey]);
 
   useEffect(() => {
     if (open) return;
     handedOffRef.current = false;
     setHandedOff(false);
+    setReloadKey(0);
   }, [open]);
+
+  const retryLoad = useCallback(() => {
+    setLoadError(null);
+    setReloadKey((key) => key + 1);
+  }, []);
 
   const requestClose = useCallback(() => {
     setConfirmItem(null);
@@ -466,11 +570,22 @@ export function PortfolioListingActionsSheet({
   }, []);
 
   const finishHandoff = useCallback(() => {
+    const completed = completedHandoffRef.current;
+    completedHandoffRef.current = false;
     setBuyListing(null);
     setBidListing(null);
     setOffersItem(null);
     setFocusActionId(null);
-    onOpenChange(false);
+    if (completed && (itemsRef.current?.length ?? 0) === 0) {
+      handedOffRef.current = false;
+      setHandedOff(false);
+      onOpenChange(false);
+      return;
+    }
+    // Return to the Listings list that opened this detail.
+    replaceSheet();
+    handedOffRef.current = false;
+    setHandedOff(false);
   }, [onOpenChange]);
 
   const handleSheetClosed = useCallback(() => {
@@ -481,7 +596,10 @@ export function PortfolioListingActionsSheet({
 
   const removeAction = useCallback(
     (actionId: string) => {
-      const remaining = (items ?? []).filter((row) => row.id !== actionId);
+      const remaining = (itemsRef.current ?? []).filter(
+        (row) => row.id !== actionId
+      );
+      itemsRef.current = remaining;
       setItems(remaining);
       cacheRef.current = {
         accountId,
@@ -491,7 +609,7 @@ export function PortfolioListingActionsSheet({
       onActionsChanged?.();
       if (remaining.length === 0 && !handedOffRef.current) requestClose();
     },
-    [accountId, items, onActionsChanged, requestClose]
+    [accountId, onActionsChanged, requestClose]
   );
 
   const handleOpenDetail = useCallback(
@@ -514,6 +632,7 @@ export function PortfolioListingActionsSheet({
   );
 
   const handleBidSettled = useCallback(() => {
+    completedHandoffRef.current = true;
     const actionId = focusActionId;
     setBidListing(null);
     setFocusActionId(null);
@@ -521,6 +640,7 @@ export function PortfolioListingActionsSheet({
   }, [focusActionId, removeAction]);
 
   const handleBuyManaged = useCallback(() => {
+    completedHandoffRef.current = true;
     const actionId = focusActionId;
     setBuyListing(null);
     setFocusActionId(null);
@@ -539,11 +659,54 @@ export function PortfolioListingActionsSheet({
   );
 
   const handleOfferAccepted = useCallback(() => {
+    completedHandoffRef.current = true;
     const actionId = focusActionId;
     setOffersItem(null);
     setFocusActionId(null);
     if (actionId) removeAction(actionId);
   }, [focusActionId, removeAction]);
+
+  const refreshListings = useCallback(() => {
+    void fetchListingActions(accountId).then(
+      (page) => {
+        if (page.failed) {
+          setLoadError('Couldn’t load listings.');
+          if (page.items.length > 0) {
+            setItems(page.items);
+            itemsRef.current = page.items;
+          }
+          onActionsChanged?.();
+          return;
+        }
+        setLoadError(null);
+        setItems(page.items);
+        itemsRef.current = page.items;
+        cacheRef.current = {
+          accountId,
+          items: page.items,
+          fetchedAt: Date.now(),
+        };
+        onActionsChanged?.();
+        if (page.items.length === 0 && !handedOffRef.current) requestClose();
+      },
+      () => {
+        setLoadError('Couldn’t load listings.');
+        onActionsChanged?.();
+      }
+    );
+  }, [accountId, onActionsChanged, requestClose]);
+
+  const handleOpenTransfer = useCallback(
+    (owned: OwnedScarceItem) => {
+      const row = (itemsRef.current ?? []).find(
+        (item) => item.tokenId === owned.tokenId
+      );
+      setTransferActionId(row?.id ?? null);
+      setTransferItem(owned);
+      beginHandoff();
+    },
+    [beginHandoff]
+  );
 
   const handleOpenConfirm = useCallback((item: ListingActionItem) => {
     setBuyListing(null);
@@ -580,7 +743,9 @@ export function PortfolioListingActionsSheet({
           msg:
             cause instanceof Error
               ? cause.message
-              : txToastError.cancelScarceListingFailed,
+              : item.kind === 'delist'
+                ? txToastError.delistScarceListingFailed
+                : txToastError.cancelScarceListingFailed,
         });
       } finally {
         setPendingId(null);
@@ -590,14 +755,6 @@ export function PortfolioListingActionsSheet({
   );
 
   const sections = items ? groupItems(items) : [];
-  const confirmCopy = confirmItem
-    ? listingManageConfirmCopy(confirmItem)
-    : null;
-  // Count lives on the face mark (the clickable control). Don't repeat
-  // "N need attention" as inert header copy — reads like a dead button.
-  const subtitle =
-    items != null && items.length === 0 ? 'Nothing pending' : undefined;
-
   return (
     <>
       {handedOff ? null : (
@@ -606,7 +763,6 @@ export function PortfolioListingActionsSheet({
           onClose={requestClose}
           onClosed={handleSheetClosed}
           label="Listings"
-          {...(subtitle ? { copy: subtitle } : {})}
           closeAriaLabel="Close listing actions"
           backdropLabel="Close listing actions"
           zIndex={SHEET_Z.gesture}
@@ -637,10 +793,14 @@ export function PortfolioListingActionsSheet({
         >
           <section className="portfolio-support-collect-info-block">
             {loadError ? (
-              <p className="portfolio-support-collect-info-empty">
-                {loadError}
-              </p>
-            ) : items == null ? (
+              <div className="portfolio-listing-action-error">
+                <p className="portfolio-support-collect-info-empty">
+                  {loadError}
+                </p>
+                <OsEmptyAction onClick={retryLoad}>Retry</OsEmptyAction>
+              </div>
+            ) : null}
+            {loadError && sections.length === 0 ? null : items == null ? (
               <ProfileSocialListSkeleton count={2} />
             ) : sections.length === 0 ? (
               <p className="portfolio-support-collect-info-empty">
@@ -670,6 +830,8 @@ export function PortfolioListingActionsSheet({
                           onOpenDetail={handleOpenDetail}
                           onOpenOffers={handleOpenOffers}
                           onOpenConfirm={handleOpenConfirm}
+                          onTransfer={handleOpenTransfer}
+                          onManaged={refreshListings}
                         />
                       </div>
                     ))}
@@ -701,6 +863,7 @@ export function PortfolioListingActionsSheet({
             if (!next) finishHandoff();
           }}
           onPurchased={handleBuyManaged}
+          onListingGone={handleBuyManaged}
         />
 
         <ScarceOffersSheet
@@ -712,56 +875,49 @@ export function PortfolioListingActionsSheet({
           }}
           onAccepted={handleOfferAccepted}
         />
+
+        <ScarceTransferSheet
+          open={transferItem != null}
+          item={transferItem}
+          copies={listingTransferCopies(transferItem)}
+          ownerAccountId={accountId}
+          zIndex={SHEET_Z.list}
+          onOpenChange={(next) => {
+            if (!next) {
+              setTransferItem(null);
+              setTransferActionId(null);
+              finishHandoff();
+            }
+          }}
+          onConfirmed={() => {
+            completedHandoffRef.current = true;
+            const actionId = transferActionId;
+            if (actionId) removeAction(actionId);
+          }}
+        />
       </>
 
-      <OsHugSheet
-        open={confirmItem != null && confirmCopy != null}
-        onClose={closeConfirm}
+      <ActionDrawer
+        open={confirmItem?.kind === 'cancel_lazy'}
         stack="auto"
-        chrome="choice"
-        label={confirmCopy?.title ?? 'Confirm'}
-        closeAriaLabel={confirmCopy?.discardLabel ?? 'Discard'}
-        backdropLabel={confirmCopy?.discardLabel ?? 'Discard'}
+        onClose={closeConfirm}
+        label="Cancel listing"
+        copy={confirmItem?.title.trim() || 'Scarce'}
+        closeAriaLabel="Close"
         zIndex={SHEET_Z.nestedConfirm}
-        footer={
-          confirmItem && confirmCopy ? (
-            <OsSheetFooter>
-              <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-                <OsSheetAction
-                  type="button"
-                  variant="danger"
-                  ready={pendingId !== confirmItem.id}
-                  disabled={pendingId === confirmItem.id}
-                  onClick={closeConfirm}
-                >
-                  {confirmCopy.discardLabel}
-                </OsSheetAction>
-                <OsSheetAction
-                  type="button"
-                  variant="primary"
-                  ready={pendingId !== confirmItem.id}
-                  disabled={pendingId === confirmItem.id}
-                  pending={pendingId === confirmItem.id}
-                  pendingLabel={confirmCopy.pendingLabel}
-                  onClick={() => {
-                    void handleAction(confirmItem);
-                  }}
-                >
-                  {confirmCopy.confirmLabel}
-                </OsSheetAction>
-              </OsSheetActions>
-            </OsSheetFooter>
-          ) : undefined
-        }
       >
-        {confirmCopy ? (
-          <div className={osActionDrawerConfirmClassName}>
-            <p className={osActionDrawerConfirmBodyClassName}>
-              {confirmCopy.body}
-            </p>
-          </div>
-        ) : null}
-      </OsHugSheet>
+        <OsActionDrawerConfirm
+          variant="danger"
+          body="This listing comes off Market."
+          confirmLabel="Cancel listing"
+          pending={confirmItem != null && pendingId === confirmItem.id}
+          pendingLabel="Canceling…"
+          onConfirm={() => {
+            if (confirmItem) void handleAction(confirmItem);
+          }}
+          onCancel={closeConfirm}
+        />
+      </ActionDrawer>
     </>
   );
 }
@@ -769,21 +925,25 @@ export function PortfolioListingActionsSheet({
 /** Identity-row mark — Time icon + count when listing actions exist. */
 export function PortfolioListingActionsMark({
   count,
+  failed = false,
   onOpen,
 }: {
   count: number;
+  failed?: boolean;
   onOpen: () => void;
 }) {
-  if (count <= 0) return null;
+  if (count <= 0 && !failed) return null;
   return (
     <button
       type="button"
       className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
       onClick={onOpen}
       aria-label={
-        count === 1
-          ? '1 listing needs attention — open'
-          : `${count} listings need attention — open`
+        count <= 0 && failed
+          ? 'Couldn’t load listings — open'
+          : count === 1
+            ? '1 listing needs attention — open'
+            : `${count} listings need attention — open`
       }
     >
       <span className="signal-group signal-group-endorse" aria-hidden>
@@ -791,7 +951,9 @@ export function PortfolioListingActionsMark({
           <TimeFillIcon className="portfolio-payout-mark-svg" />
         </span>
       </span>
-      <span className="portfolio-payout-mark-amount">{count}</span>
+      {count > 0 ? (
+        <span className="portfolio-payout-mark-amount">{count}</span>
+      ) : null}
     </button>
   );
 }

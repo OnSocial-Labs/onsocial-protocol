@@ -20,6 +20,7 @@ import {
 import { sheetZIndexOverCopyList } from '@/features/collectibles/edition-sheet-stack';
 import { ScarceSellSheet } from '@/features/scarces/scarce-sell-sheet';
 import { ScarceTransferSheet } from '@/features/scarces/scarce-transfer-sheet';
+import { useScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { accountIdsEqual } from '@/lib/account-match';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
@@ -87,6 +88,16 @@ export function PageDrawerCollectionList({
     null
   );
   const [transferOpen, setTransferOpen] = useState(false);
+  const drawerTransferItems = useMemo(
+    () => (isSelf ? state.owned : []),
+    [isSelf, state.owned]
+  );
+  const drawerTransferCopies = useScarceTransferCopies({
+    items: drawerTransferItems,
+    ownerAccountId: viewerAccountId,
+    supplied: state.owned,
+    suppliedComplete: state.status === 'ready' && !state.hasMore,
+  });
   const [creatorFaceLoad, setCreatorFaceLoad] = useState<{
     key: string;
     faces: Map<string, CollectionCreatorFace>;
@@ -288,9 +299,8 @@ export function PageDrawerCollectionList({
           setTransferOpen(open);
           if (!open) setTransferItem(null);
         }}
+        copies={drawerTransferCopies(transferItem)}
         onTransferred={() => {
-          setTransferOpen(false);
-          setTransferItem(null);
           refreshOwned();
         }}
       />

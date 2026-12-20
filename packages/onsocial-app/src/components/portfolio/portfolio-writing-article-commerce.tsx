@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PostRow } from '@onsocial/sdk';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import {
@@ -17,6 +17,7 @@ import { postLayerOverlayZ } from '@/lib/sheet-z';
 import { ScarceSellSheet } from '@/features/scarces/scarce-sell-sheet';
 import { ScarceTransferSheet } from '@/features/scarces/scarce-transfer-sheet';
 import { ownedScarceCanTransfer } from '@/features/scarces/scarce-transfer';
+import { useScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
 import { usePostScarceEmbed } from '@/features/scarces/use-post-scarce-embed';
 import { accountIdsEqual } from '@/lib/account-match';
 
@@ -78,6 +79,15 @@ export function PortfolioWritingArticleCommerce({ post }: { post: PostRow }) {
 
   const owned =
     ownershipKey && ownedState?.key === ownershipKey ? ownedState.item : null;
+  const articleTransferItems = useMemo(
+    () =>
+      isConnected && owned && ownedScarceCanTransfer(owned) ? [owned] : [],
+    [isConnected, owned]
+  );
+  const articleTransferCopies = useScarceTransferCopies({
+    items: articleTransferItems,
+    ownerAccountId: viewerId,
+  });
 
   if (!embed || embed.status === 'none') {
     return null;
@@ -147,6 +157,7 @@ export function PortfolioWritingArticleCommerce({ post }: { post: PostRow }) {
       <ScarceTransferSheet
         open={transferOpen && owned != null}
         item={owned}
+        copies={articleTransferCopies(owned)}
         ownerAccountId={viewerId}
         onOpenChange={setTransferOpen}
         onTransferred={refreshOwned}
