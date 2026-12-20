@@ -8181,7 +8181,6 @@ a.os-surface-row,
           0 14px 36px -22px rgb(17 19 24 / 0.1);
       }
     }
-
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -44931,6 +44930,86 @@ button.collection-cover-play:focus-visible {
  */
 .collection-cover.is-postcard-flip {
   overflow: visible;
+}
+
+/*
+ * Held postcard faces use the collection-page square so the existing
+ * Back / Front toggle and the transfer note stay readable. The shelf
+ * and edition rows stack that square above the settled copy.
+ */
+.collectibles-holding-row.is-held-postcard {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.collectibles-holding-row .market-listing-thumb.is-postcard-flip,
+.held-edition-postcard.is-postcard-flip {
+  position: relative;
+  overflow: visible;
+  aspect-ratio: 1 / 1;
+  width: min(100%, 15rem);
+  height: auto;
+  flex-shrink: 0;
+}
+
+.collectibles-holding-row .market-listing-thumb.is-postcard-flip {
+  align-self: center;
+  pointer-events: none;
+}
+
+.collectibles-holding-row
+  .market-listing-thumb.is-postcard-flip
+  .postcard-flip-toggle,
+.collectibles-holding-row
+  .market-listing-thumb.is-postcard-flip
+  .postcard-flip-sender {
+  pointer-events: auto;
+}
+
+.held-edition-row:has(.held-edition-postcard) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'postcard postcard'
+    'choose aside';
+  align-items: start;
+}
+
+.held-edition-row:has(.held-edition-postcard) .held-edition-postcard {
+  grid-area: postcard;
+}
+
+.held-edition-row:has(.held-edition-postcard) .held-edition-choose {
+  grid-area: choose;
+}
+
+.held-edition-row:has(.held-edition-postcard) .held-edition-aside {
+  grid-area: aside;
+}
+
+.held-edition-postcard.is-postcard-flip {
+  border-radius: 0.45rem;
+  background: rgb(var(--fg-rgb) / 0.08);
+}
+
+.held-edition-postcard.is-postcard-flip .held-edition-cover {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.market-listing-row:has(.market-listing-row-open)
+  > .market-listing-thumb.is-postcard-flip {
+  pointer-events: none;
+}
+
+.market-listing-row:has(.market-listing-row-open)
+  > .market-listing-thumb.is-postcard-flip
+  .postcard-flip-toggle,
+.market-listing-row:has(.market-listing-row-open)
+  > .market-listing-thumb.is-postcard-flip
+  .postcard-flip-sender {
+  pointer-events: auto;
 }
 
 .postcard-flip,
