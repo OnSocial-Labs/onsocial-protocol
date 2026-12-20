@@ -47,7 +47,9 @@ export function useProtocolProposeChainContext(
     void Promise.all([
       fetchProtocolDaoManagedContracts(activeDao),
       fetchProtocolDaoSocialSpendTreasury(activeDao),
-      fetchProtocolDaoBoostInfra(activeDao),
+      // Boost-infra kinds hide when this read is missing; Signal / Transfer /
+      // membership still list from the other chain reads.
+      fetchProtocolDaoBoostInfra(activeDao).catch(() => null),
       fetchProtocolDaoTransferAssets(activeDao),
     ])
       .then(

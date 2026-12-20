@@ -6,6 +6,8 @@ import {
   gotoApp,
   waitForPortfolioClientReady,
 } from './helpers';
+import { seedE2eWallet } from './helpers/collection-page';
+import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
 
 function nearViewResult(value: unknown) {
   const bytes = Array.from(Buffer.from(JSON.stringify(value), 'utf8'));
@@ -14,6 +16,131 @@ function nearViewResult(value: unknown) {
     id: 'onsocial-bff',
     result: { result: bytes },
   };
+}
+
+async function stubDaoCouncilPropose(page: Page) {
+  await page.route('**/api/near/rpc', async (route: Route) => {
+    let method = '';
+    let accountId = '';
+    try {
+      const body = route.request().postDataJSON() as {
+        params?: { method_name?: string; account_id?: string };
+      };
+      method = body.params?.method_name ?? '';
+      accountId = body.params?.account_id ?? '';
+    } catch {
+      await route.continue();
+      return;
+    }
+    if (accountId !== DAO_ACCOUNT) {
+      await route.continue();
+      return;
+    }
+    if (method === 'get_staking_contract') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          nearViewResult('staking-governance.onsocial.testnet')
+        ),
+      });
+      return;
+    }
+    if (method === 'get_policy') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          nearViewResult({
+            roles: [
+              {
+                name: 'council',
+                kind: { Group: [COLLECTIBLES_VAULT_OWNER] },
+                permissions: [
+                  '*:VoteApprove',
+                  '*:VoteReject',
+                  '*:VoteRemove',
+                  '*:AddProposal',
+                ],
+              },
+            ],
+          })
+        ),
+      });
+      return;
+    }
+    await route.continue();
+  });
+}
+
+async function stubProposeChainReads(
+  page: Page,
+  opts?: { boostStatus?: number }
+) {
+  await page.route('**/api/governance/dao/boost-infra**', async (route) => {
+    const status = opts?.boostStatus ?? 200;
+    await route.fulfill({
+      status,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        status === 200
+          ? {
+              context: {
+                contractId: 'boost.onsocial.testnet',
+                infraPoolYocto: '1',
+                ownerId: DAO_ACCOUNT,
+                infraWithdrawAuthority: DAO_ACCOUNT,
+                treasuryDaoAccountId: 'treasury.onsocial.testnet',
+                defaultReceiverId: 'treasury.onsocial.testnet',
+                canWithdrawBoostInfra: true,
+                canSetBoostInfraAuthority: true,
+              },
+            }
+          : {
+              error: 'Boost infra context unavailable',
+              context: null,
+            }
+      ),
+    });
+  });
+  await page.route('**/api/governance/dao/assets**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        assets: [
+          {
+            tokenId: '',
+            symbol: 'NEAR',
+            name: 'NEAR',
+            icon: null,
+            decimals: 24,
+            balanceSmallest: '1',
+          },
+        ],
+      }),
+    });
+  });
+  await page.route(
+    '**/api/governance/dao/managed-contracts**',
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ contracts: [] }),
+      });
+    }
+  );
+  await page.route(
+    '**/api/governance/dao/social-spend-treasury**',
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ context: null }),
+      });
+    }
+  );
 }
 
 /** Settles the Manage stake-path check as a SOCIAL member path. */
@@ -123,6 +250,51 @@ test.describe('DAO manage shell', () => {
     await expect(manageButton).toHaveAttribute('aria-expanded', 'false');
   });
 
+  test('Propose still lists Signal, Transfer, and membership when boost-infra returns 502', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await stubDaoCouncilPropose(page);
+    await stubProposeChainReads(page, { boostStatus: 502 });
+    await gotoApp(page, daoPath);
+    await expect(
+      page.getByRole('main').locator('.portfolio-identity').first()
+    ).toBeVisible({ timeout: 30_000 });
+    await waitForPortfolioClientReady(page);
+
+    await page.getByRole('button', { name: 'Manage' }).click();
+    const manageDialog = page.getByRole('dialog', { name: 'Manage' });
+    await expect(manageDialog).toBeVisible();
+    await manageDialog
+      .getByRole('menuitem', { name: 'Propose Create a governance' })
+      .click();
+
+    const propose = page.getByRole('dialog', { name: 'Propose' });
+    await expect(propose).toBeVisible({ timeout: 30_000 });
+    await expect(
+      propose.getByText(
+        'Could not verify proposal eligibility. Close and try again.'
+      )
+    ).toHaveCount(0);
+    await expect(propose.getByRole('menuitem', { name: /Signal/ })).toBeVisible(
+      {
+        timeout: 30_000,
+      }
+    );
+    await expect(
+      propose.getByRole('menuitem', { name: /Transfer/ })
+    ).toBeVisible();
+    await expect(
+      propose.getByRole('menuitem', { name: /Join role/ })
+    ).toBeVisible();
+    await expect(
+      propose.getByRole('menuitem', { name: /Withdraw boost/ })
+    ).toHaveCount(0);
+    await expect(
+      propose.getByRole('menuitem', { name: /Boost authority/ })
+    ).toHaveCount(0);
+  });
+
   test('visitor Manage hides Propose until the wallet can propose', async ({
     page,
   }) => {
@@ -150,9 +322,7 @@ test.describe('DAO manage shell', () => {
     const info = page.getByRole('dialog', { name: 'Info' });
     await expect(info).toBeVisible({ timeout: 30_000 });
     await expect(info).toHaveAttribute('data-sizing', 'hug');
-    await expect(
-      info.getByText('On-chain policy for this DAO.')
-    ).toBeVisible();
+    await expect(info.getByText('On-chain policy for this DAO.')).toBeVisible();
     await expect(
       info.getByText('Connect a wallet to see your position.')
     ).toBeVisible({ timeout: 30_000 });
