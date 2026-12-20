@@ -3203,6 +3203,31 @@ button.post-media-tile {
   color: var(--mood-row-accent);
 }
 
+:root[data-theme='light']
+  .customize-sheet-panel
+  .customize-mood-option.mood-sheet-item.is-active
+  .mood-sheet-item-label {
+  /* Active row sits on a fg/0.04 wash — blend toward ink to hold 4.5:1. */
+  color: color-mix(
+    in srgb,
+    var(--mood-row-accent-light, var(--mood-row-accent)) 85%,
+    rgb(var(--fg-rgb))
+  );
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme])
+    .customize-sheet-panel
+    .customize-mood-option.mood-sheet-item.is-active
+    .mood-sheet-item-label {
+    color: color-mix(
+      in srgb,
+      var(--mood-row-accent-light, var(--mood-row-accent)) 85%,
+      rgb(var(--fg-rgb))
+    );
+  }
+}
+
 .customize-sheet-panel
   .customize-mood-option.mood-sheet-item.is-active
   .mood-sheet-item-tagline {
