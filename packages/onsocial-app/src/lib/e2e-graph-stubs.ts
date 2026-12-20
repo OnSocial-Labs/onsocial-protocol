@@ -41,8 +41,13 @@ export type E2eGraphDrop = 'default' | 'held' | 'missing';
 export type E2eGraphDrops = 'covers' | 'events' | 'window';
 export type E2eGraphWriting = 'shelf' | 'reader' | 'empty';
 export type E2eGraphArticles = 'list' | 'window';
-/** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. */
-export type E2eGraphProfile = 'banner' | 'links' | 'book' | 'dao-standing';
+/** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. `signature` seeds Signature mood and its unlock. */
+export type E2eGraphProfile =
+  | 'banner'
+  | 'links'
+  | 'book'
+  | 'dao-standing'
+  | 'signature';
 export type E2eDropCollectionId =
   | 'night-drive'
   | 'chapter-one'
@@ -159,7 +164,8 @@ export function parseE2eGraphCookie(
     profile === 'banner' ||
     profile === 'links' ||
     profile === 'book' ||
-    profile === 'dao-standing'
+    profile === 'dao-standing' ||
+    profile === 'signature'
   ) {
     parsed.profile = profile;
   }
@@ -1723,6 +1729,32 @@ export function resolveE2eGraphStub(opts: {
   }
   if (parsed.profile === 'links' && opts.query.includes('query PageConfig(')) {
     return { data: { pagesCurrent: [] } };
+  }
+  if (
+    parsed.profile === 'signature' &&
+    opts.query.includes('query PageConfig(')
+  ) {
+    const id =
+      typeof variables.accountId === 'string' && variables.accountId.trim()
+        ? variables.accountId
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        pagesCurrent: [
+          {
+            accountId: id,
+            dataId: 'main',
+            value: JSON.stringify({
+              mood: { id: 'signature', since: 1 },
+              moodUnlocks: { signature: { since: 1 } },
+            }),
+            blockHeight: 1,
+            blockTimestamp: 1,
+            operation: 'set',
+          },
+        ],
+      },
+    };
   }
   if (
     parsed.profile === 'links' &&

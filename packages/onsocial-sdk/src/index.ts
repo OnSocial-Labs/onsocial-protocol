@@ -584,7 +584,6 @@ export type {
   PremiumPageMoodId,
 } from './modules/pages/moods.js';
 export {
-  PAGE_MOOD_PICKER_STORE_SECTION,
   PAGE_MOOD_PICKER_STORE_SECTIONS,
   PREMIUM_PAGE_MOOD_IDS,
   FINISH_MOOD_PRICE_SOCIAL,

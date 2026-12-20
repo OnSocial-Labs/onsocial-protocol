@@ -595,6 +595,26 @@ describe('resolveE2eGraphStub', () => {
   });
 });
 
+describe('profile=signature page config stub', () => {
+  it('seeds Signature mood and its unlock on PageConfig', () => {
+    expect(parseE2eGraphCookie('profile=signature')).toEqual({
+      profile: 'signature',
+    });
+    const stub = resolveE2eGraphStub({
+      query:
+        'query PageConfig($accountId: String!, $dataId: String!) { pagesCurrent { value } }',
+      variables: { accountId: 'greenghost.onsocial.testnet', dataId: 'main' },
+      cookieValue: 'profile=signature',
+    });
+    const rows = stub?.data.pagesCurrent as Array<{ value: string }>;
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0]?.value ?? '{}')).toEqual({
+      mood: { id: 'signature', since: 1 },
+      moodUnlocks: { signature: { since: 1 } },
+    });
+  });
+});
+
 describe('thread=alpha reply stub', () => {
   it('returns the nested alpha reply for RepliesByPath', () => {
     const stub = resolveE2eGraphStub({

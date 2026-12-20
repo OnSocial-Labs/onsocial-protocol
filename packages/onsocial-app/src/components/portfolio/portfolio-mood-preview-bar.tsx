@@ -168,7 +168,7 @@ export function PortfolioMoodPreviewBar({
     farewellSnapshot ??
     (inkPreview && previewTint
       ? {
-          previewLabel: `Ink · ${Math.round(previewTint.hue)}°`,
+          previewLabel: 'Ink',
           kind: 'ink',
         }
       : {
@@ -195,7 +195,7 @@ export function PortfolioMoodPreviewBar({
     });
     clearAccountSheetPreviewRestore();
     setFarewellSnapshot({
-      previewLabel: `Ink · ${Math.round(hue)}°`,
+      previewLabel: 'Ink',
       kind: 'ink',
     });
     dismissTimerRef.current = setTimeout(() => {

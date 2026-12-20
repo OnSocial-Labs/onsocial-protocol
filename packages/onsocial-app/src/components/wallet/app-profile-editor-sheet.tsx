@@ -87,8 +87,8 @@ import {
 } from '@/lib/profile-bio-face';
 import {
   displayName,
-  fallbackLabel,
   initials,
+  portfolioHandleForMood,
   profileEditorShownName,
 } from '@/lib/profile-display';
 import type { ResolvedPageHero } from '@/lib/page-data';
@@ -116,8 +116,7 @@ import { OS_MOBILE_MAX_WIDTH_PX } from '@/lib/os-mobile-breakpoint';
 import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
 const PROFILE_NAME_MAX = 50;
 const PROFILE_NAME_LIMIT_WARN = 40;
-const PROFILE_EDIT_SCROLL_ROOT =
-  '.profile-edit-slide .os-app-screen-body';
+const PROFILE_EDIT_SCROLL_ROOT = '.profile-edit-slide .os-app-screen-body';
 
 const PROFILE_BANNER_ACCEPT =
   'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm';
@@ -611,7 +610,7 @@ export function AppProfileEditorSheet({
   const faceBioLen = faceBio.replace(/\r\n/g, '\n').length;
   const faceNearLimit = faceBioLen >= FACE_BIO_LIMIT_WARN;
   const submitLabel = snapshot?.hasProfile === false ? 'Create' : 'Save';
-  const handleLabel = fallbackLabel(accountId);
+  const handleLabel = portfolioHandleForMood(accountId, viewerMoodId);
   const avatarInitial = initials(
     displayName(accountId, name.trim() || undefined)
   );
@@ -726,9 +725,9 @@ export function AppProfileEditorSheet({
           displayBannerMedia?.kind === 'image' ? displayBannerMedia.url : null,
         pan: bannerPan,
         removed: bannerRemoved,
-        isVideo: displayBannerMedia?.kind === 'video' || Boolean(
-          bannerFile?.type.startsWith('video/')
-        ),
+        isVideo:
+          displayBannerMedia?.kind === 'video' ||
+          Boolean(bannerFile?.type.startsWith('video/')),
       });
       const preparedPhotos = await prepareProfileAboutPhotosForSave(photos);
       const result = await saveProfile({
@@ -743,10 +742,8 @@ export function AppProfileEditorSheet({
         tags,
         photos: preparedPhotos.photos,
         photoFiles: preparedPhotos.photoFiles,
-        avatar:
-          preparedAvatar === undefined ? avatarFile : preparedAvatar,
-        banner:
-          preparedBanner === undefined ? bannerFile : preparedBanner,
+        avatar: preparedAvatar === undefined ? avatarFile : preparedAvatar,
+        banner: preparedBanner === undefined ? bannerFile : preparedBanner,
         removeAvatar: avatarRemoved,
         removeBanner: bannerRemoved,
         links,
@@ -901,266 +898,267 @@ export function AppProfileEditorSheet({
             Edit profile
           </span>
           <OsPageBodyAppear>
-          {formReady ? (
-            <form
-              id={formId}
-              className="account-editor-form profile-edit-form"
-              onSubmit={(event) => void handleSubmit(event)}
-              onFocusCapture={(event) => {
-                const field = event.target;
-                if (
-                  field instanceof HTMLInputElement ||
-                  field instanceof HTMLTextAreaElement ||
-                  (field instanceof HTMLElement && field.isContentEditable)
-                ) {
-                  scrollMobileFieldIntoView(field);
-                }
-              }}
-            >
-              <div className="account-editor-form-main profile-edit-form-main">
-                <PortfolioFaceEditorHero
-                  ariaLabel="Profile"
-                  banner={
-                    displayBannerMedia?.kind === 'video'
-                      ? {
-                          kind: 'video',
-                          url: displayBannerMedia.url,
-                          poster: displayBannerMedia.poster,
-                        }
-                      : displayBannerMedia?.kind === 'image'
+            {formReady ? (
+              <form
+                id={formId}
+                className="account-editor-form profile-edit-form"
+                onSubmit={(event) => void handleSubmit(event)}
+                onFocusCapture={(event) => {
+                  const field = event.target;
+                  if (
+                    field instanceof HTMLInputElement ||
+                    field instanceof HTMLTextAreaElement ||
+                    (field instanceof HTMLElement && field.isContentEditable)
+                  ) {
+                    scrollMobileFieldIntoView(field);
+                  }
+                }}
+              >
+                <div className="account-editor-form-main profile-edit-form-main">
+                  <PortfolioFaceEditorHero
+                    ariaLabel="Profile"
+                    banner={
+                      displayBannerMedia?.kind === 'video'
                         ? {
-                            kind: 'image',
+                            kind: 'video',
                             url: displayBannerMedia.url,
-                            srcSet: bannerSrcSet ?? undefined,
+                            poster: displayBannerMedia.poster,
                           }
-                        : null
-                  }
-                  bannerPan={bannerPan}
-                  onBannerPanChange={setBannerPan}
-                  onBannerPick={openBannerPicker}
-                  onRemoveBanner={
-                    displayBannerMedia ? handleRemoveBanner : undefined
-                  }
-                  markUrl={displayAvatarUrl}
-                  markSrcSet={avatarSrcSet ?? undefined}
-                  markPan={avatarPan}
-                  onMarkPanChange={setAvatarPan}
-                  onMarkPick={() => avatarInputRef.current?.click()}
-                  onRemoveMark={
-                    displayAvatarUrl ? handleRemoveAvatar : undefined
-                  }
-                  markFallback={avatarInitial}
-                  profileKind={isDaoAccount ? 'dao' : kind}
-                  avatarShape={profileAvatarShapeForFace(kind, isDaoAccount)}
-                  disabled={saving}
-                  identityCopy={
-                    <div className="account-editor-identity-copy">
-                      <div className="account-editor-name-wrap">
-                        <label
-                          htmlFor="profile-editor-name"
-                          className="sr-only"
-                        >
-                          Display name
-                        </label>
-                        <input
-                          ref={nameInputRef}
-                          id="profile-editor-name"
-                          className="account-editor-name"
-                          value={name}
-                          maxLength={PROFILE_NAME_MAX}
-                          autoComplete="name"
-                          placeholder={profileEditorShownName(accountId)}
-                          aria-required="true"
-                          disabled={saving}
-                          onFocus={scrollFieldIntoView}
-                          onChange={(event) => setName(event.target.value)}
-                          onBlur={() => {
-                            const next = normalizeProfileEditorName(name);
-                            if (next !== name) setName(next);
-                          }}
-                        />
-                      </div>
-                      <p className="profile-handle account-editor-handle">
-                        @{handleLabel}
-                      </p>
-                      {isDaoAccount ? null : (
-                        <div
-                          className="account-editor-kind"
-                          role="radiogroup"
-                          aria-label="Account type"
-                        >
-                          {PROFILE_FACE_KIND_OPTIONS.map((option) => (
-                            <button
-                              key={option.value}
-                              type="button"
-                              role="radio"
-                              aria-checked={kind === option.value}
-                              className={`os-surface-chip${
-                                kind === option.value ? ' is-selected' : ''
-                              }`}
-                              disabled={saving}
-                              onClick={() => {
-                                setKind(option.value);
-                              }}
-                            >
-                              {option.label}
-                            </button>
-                          ))}
+                        : displayBannerMedia?.kind === 'image'
+                          ? {
+                              kind: 'image',
+                              url: displayBannerMedia.url,
+                              srcSet: bannerSrcSet ?? undefined,
+                            }
+                          : null
+                    }
+                    bannerPan={bannerPan}
+                    onBannerPanChange={setBannerPan}
+                    onBannerPick={openBannerPicker}
+                    onRemoveBanner={
+                      displayBannerMedia ? handleRemoveBanner : undefined
+                    }
+                    markUrl={displayAvatarUrl}
+                    markSrcSet={avatarSrcSet ?? undefined}
+                    markPan={avatarPan}
+                    onMarkPanChange={setAvatarPan}
+                    onMarkPick={() => avatarInputRef.current?.click()}
+                    onRemoveMark={
+                      displayAvatarUrl ? handleRemoveAvatar : undefined
+                    }
+                    markFallback={avatarInitial}
+                    profileKind={isDaoAccount ? 'dao' : kind}
+                    avatarShape={profileAvatarShapeForFace(kind, isDaoAccount)}
+                    disabled={saving}
+                    identityCopy={
+                      <div className="account-editor-identity-copy">
+                        <div className="account-editor-name-wrap">
+                          <label
+                            htmlFor="profile-editor-name"
+                            className="sr-only"
+                          >
+                            Display name
+                          </label>
+                          <input
+                            ref={nameInputRef}
+                            id="profile-editor-name"
+                            className="account-editor-name"
+                            value={name}
+                            maxLength={PROFILE_NAME_MAX}
+                            autoComplete="name"
+                            placeholder={profileEditorShownName(accountId)}
+                            aria-required="true"
+                            disabled={saving}
+                            onFocus={scrollFieldIntoView}
+                            onChange={(event) => setName(event.target.value)}
+                            onBlur={() => {
+                              const next = normalizeProfileEditorName(name);
+                              if (next !== name) setName(next);
+                            }}
+                          />
                         </div>
-                      )}
-                      {(isDaoAccount || kind === 'org') &&
-                      snapshot?.accountId ? (
-                        <ProfileOrgMetaEditor
-                          accountId={snapshot.accountId}
-                          industry={industry}
-                          onIndustryChange={setIndustry}
-                          location={location}
-                          onLocationChange={setLocation}
-                          disabled={saving}
-                          showHiring={!isDaoAccount}
-                          emptyIndustryLabel={
-                            isDaoAccount ? 'Industry' : 'Organization'
-                          }
-                          industryHint={
-                            isDaoAccount
-                              ? 'Optional. Shown on the face, not in Orgs.'
-                              : 'Optional. Skip to stay Organization.'
-                          }
-                        />
-                      ) : (
-                        <div className="account-editor-location-row">
-                          <ProfileLocationControl
+                        <p className="profile-handle account-editor-handle">
+                          {handleLabel}
+                        </p>
+                        {isDaoAccount ? null : (
+                          <div
+                            className="account-editor-kind"
+                            role="radiogroup"
+                            aria-label="Account type"
+                          >
+                            {PROFILE_FACE_KIND_OPTIONS.map((option) => (
+                              <button
+                                key={option.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={kind === option.value}
+                                className={`os-surface-chip${
+                                  kind === option.value ? ' is-selected' : ''
+                                }`}
+                                disabled={saving}
+                                onClick={() => {
+                                  setKind(option.value);
+                                }}
+                              >
+                                {option.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {(isDaoAccount || kind === 'org') &&
+                        snapshot?.accountId ? (
+                          <ProfileOrgMetaEditor
+                            accountId={snapshot.accountId}
+                            industry={industry}
+                            onIndustryChange={setIndustry}
                             location={location}
                             onLocationChange={setLocation}
                             disabled={saving}
-                            emptyLabel="Based in"
-                            buttonClassName="account-editor-location-field"
+                            showHiring={!isDaoAccount}
+                            emptyIndustryLabel={
+                              isDaoAccount ? 'Industry' : 'Organization'
+                            }
+                            industryHint={
+                              isDaoAccount
+                                ? 'Optional. Shown on the face, not in Orgs.'
+                                : 'Optional. Skip to stay Organization.'
+                            }
                           />
-                          {!isDaoAccount &&
-                          kind === 'person' &&
-                          snapshot?.accountId ? (
-                            <ProfileOffersEditor
-                              accountId={snapshot.accountId}
-                              kind="person"
+                        ) : (
+                          <div className="account-editor-location-row">
+                            <ProfileLocationControl
+                              location={location}
+                              onLocationChange={setLocation}
                               disabled={saving}
-                              inline
+                              emptyLabel="Based in"
+                              buttonClassName="account-editor-location-field"
                             />
-                          ) : null}
-                        </div>
-                      )}
-                      <label htmlFor="profile-editor-bio" className="sr-only">
-                        Bio
-                      </label>
-                      <ProfileFaceBioField
-                        textareaRef={bioRef}
-                        id="profile-editor-bio"
-                        value={faceBio}
-                        maxLength={FACE_BIO_WRAP_CHARS}
-                        placeholder="Bio"
-                        onFocus={scrollFieldIntoView}
-                        onChange={handleFaceBioChange}
-                        onBlur={() => {
-                          const cleaned = faceBio.replace(/[ \t]+$/gm, '');
-                          if (cleaned !== faceBio) setFaceBio(cleaned);
-                        }}
-                      />
-                      {nameNearLimit || faceNearLimit ? (
-                        <p
-                          className="account-editor-limits is-near-limit"
-                          aria-live="polite"
-                        >
-                          {nameNearLimit ? (
-                            <span>
-                              {name.length}/{PROFILE_NAME_MAX}
-                            </span>
-                          ) : null}
-                          {nameNearLimit && faceNearLimit ? (
-                            <span
-                              className="account-editor-limits-sep"
-                              aria-hidden
-                            >
-                              ·
-                            </span>
-                          ) : null}
-                          {faceNearLimit ? (
-                            <span>
-                              {faceBioLen}/{FACE_BIO_WRAP_CHARS}
-                            </span>
-                          ) : null}
-                        </p>
-                      ) : null}
-                    </div>
-                  }
-                />
-
-                <div className="account-editor-form-body">
-                  <ProfileLinksEditor
-                    links={links}
-                    notes={linkNotes}
-                    fieldErrors={linkFieldErrors}
-                    omitWebsite={!isDaoAccount}
-                    websites={isDaoAccount ? undefined : websites}
-                    websiteErrors={websiteErrors}
-                    canAddWebsite={
-                      !isDaoAccount && websites.length < PORTFOLIO_WEBSITE_LIMIT
+                            {!isDaoAccount &&
+                            kind === 'person' &&
+                            snapshot?.accountId ? (
+                              <ProfileOffersEditor
+                                accountId={snapshot.accountId}
+                                kind="person"
+                                disabled={saving}
+                                inline
+                              />
+                            ) : null}
+                          </div>
+                        )}
+                        <label htmlFor="profile-editor-bio" className="sr-only">
+                          Bio
+                        </label>
+                        <ProfileFaceBioField
+                          textareaRef={bioRef}
+                          id="profile-editor-bio"
+                          value={faceBio}
+                          maxLength={FACE_BIO_WRAP_CHARS}
+                          placeholder="Bio"
+                          onFocus={scrollFieldIntoView}
+                          onChange={handleFaceBioChange}
+                          onBlur={() => {
+                            const cleaned = faceBio.replace(/[ \t]+$/gm, '');
+                            if (cleaned !== faceBio) setFaceBio(cleaned);
+                          }}
+                        />
+                        {nameNearLimit || faceNearLimit ? (
+                          <p
+                            className="account-editor-limits is-near-limit"
+                            aria-live="polite"
+                          >
+                            {nameNearLimit ? (
+                              <span>
+                                {name.length}/{PROFILE_NAME_MAX}
+                              </span>
+                            ) : null}
+                            {nameNearLimit && faceNearLimit ? (
+                              <span
+                                className="account-editor-limits-sep"
+                                aria-hidden
+                              >
+                                ·
+                              </span>
+                            ) : null}
+                            {faceNearLimit ? (
+                              <span>
+                                {faceBioLen}/{FACE_BIO_WRAP_CHARS}
+                              </span>
+                            ) : null}
+                          </p>
+                        ) : null}
+                      </div>
                     }
-                    onSaveWebsite={isDaoAccount ? undefined : saveWebsite}
-                    onRemoveWebsite={isDaoAccount ? undefined : removeWebsite}
-                    onUpdateLink={updateLink}
-                    onUpdateNote={updateNote}
-                    onClearFieldError={clearLinkFieldError}
-                    onSetFieldError={setLinkFieldError}
                   />
-                  <OsSurfaceRowList aria-label="About">
-                    <OsSurfaceRow
-                      label="About"
-                      description={aboutDetail || undefined}
-                      disabled={saving}
-                      onClick={() => setAboutOpen(true)}
-                    />
-                  </OsSurfaceRowList>
-                </div>
-              </div>
 
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                className="account-editor-file-input"
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null;
-                  event.target.value = '';
-                  preserveSheetScroll(PROFILE_EDIT_SCROLL_ROOT, () => {
-                    setAvatarFile(file);
-                    setAvatarPan(MEDIA_FRAME_PAN_CENTER);
-                    if (file) setAvatarRemoved(false);
-                  });
-                }}
+                  <div className="account-editor-form-body">
+                    <ProfileLinksEditor
+                      links={links}
+                      notes={linkNotes}
+                      fieldErrors={linkFieldErrors}
+                      omitWebsite={!isDaoAccount}
+                      websites={isDaoAccount ? undefined : websites}
+                      websiteErrors={websiteErrors}
+                      canAddWebsite={
+                        !isDaoAccount &&
+                        websites.length < PORTFOLIO_WEBSITE_LIMIT
+                      }
+                      onSaveWebsite={isDaoAccount ? undefined : saveWebsite}
+                      onRemoveWebsite={isDaoAccount ? undefined : removeWebsite}
+                      onUpdateLink={updateLink}
+                      onUpdateNote={updateNote}
+                      onClearFieldError={clearLinkFieldError}
+                      onSetFieldError={setLinkFieldError}
+                    />
+                    <OsSurfaceRowList aria-label="About">
+                      <OsSurfaceRow
+                        label="About"
+                        description={aboutDetail || undefined}
+                        disabled={saving}
+                        onClick={() => setAboutOpen(true)}
+                      />
+                    </OsSurfaceRowList>
+                  </div>
+                </div>
+
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="account-editor-file-input"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    event.target.value = '';
+                    preserveSheetScroll(PROFILE_EDIT_SCROLL_ROOT, () => {
+                      setAvatarFile(file);
+                      setAvatarPan(MEDIA_FRAME_PAN_CENTER);
+                      if (file) setAvatarRemoved(false);
+                    });
+                  }}
+                />
+                <input
+                  ref={bannerInputRef}
+                  type="file"
+                  accept={PROFILE_BANNER_ACCEPT}
+                  className="account-editor-file-input"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    event.target.value = '';
+                    preserveSheetScroll(PROFILE_EDIT_SCROLL_ROOT, () => {
+                      setBannerFile(file);
+                      setBannerPan(MEDIA_FRAME_PAN_CENTER);
+                      if (file) setBannerRemoved(false);
+                    });
+                  }}
+                />
+              </form>
+            ) : open && (loading || !loadError) ? (
+              <ProfileEditorLoadingSkeleton layout={skeletonLayout} />
+            ) : loadError ? (
+              <ProfileEditorLoadError
+                message={loadError}
+                onRetry={() => void loadProfile()}
               />
-              <input
-                ref={bannerInputRef}
-                type="file"
-                accept={PROFILE_BANNER_ACCEPT}
-                className="account-editor-file-input"
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null;
-                  event.target.value = '';
-                  preserveSheetScroll(PROFILE_EDIT_SCROLL_ROOT, () => {
-                    setBannerFile(file);
-                    setBannerPan(MEDIA_FRAME_PAN_CENTER);
-                    if (file) setBannerRemoved(false);
-                  });
-                }}
-              />
-            </form>
-          ) : open && (loading || !loadError) ? (
-            <ProfileEditorLoadingSkeleton layout={skeletonLayout} />
-          ) : loadError ? (
-            <ProfileEditorLoadError
-              message={loadError}
-              onRetry={() => void loadProfile()}
-            />
-          ) : null}
+            ) : null}
           </OsPageBodyAppear>
         </OsAppScreen>
       </OsPageSheet>

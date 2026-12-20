@@ -23,7 +23,6 @@ import {
 } from '@onsocial/sdk';
 import { MoodSheet } from '@/components/moods/mood-sheet';
 import { moodSheetRowInlineStyle } from '@/lib/moods/resolve';
-import type { ResolvedMood } from '@/lib/moods/types';
 import { PREMIUM_MOOD_PRESETS as APP_PREMIUM_MOOD_PRESETS } from '@/lib/moods/presets';
 import type {
   PageAvatarMode,
@@ -50,7 +49,6 @@ import { usePortfolioMoodPreview } from '@/contexts/portfolio-mood-preview-conte
 interface PortfolioCustomizeProps {
   pageAccountId: string;
   config: PublicPageConfig;
-  mood: ResolvedMood;
   isDao?: boolean;
 }
 
@@ -71,10 +69,21 @@ const HERO_SOURCE_OPTIONS: Array<{
   { id: 'none', label: 'Minimal' },
 ];
 
+const SIGNATURE_HUE_PREVIEW_KEYS = new Set([
+  'Enter',
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+]);
+
 export function PortfolioCustomize({
   pageAccountId,
   config,
-  mood,
   isDao = false,
 }: PortfolioCustomizeProps) {
   const [open, setOpen] = useState(false);
@@ -109,6 +118,7 @@ export function PortfolioCustomize({
   const controlsDisabled = isApplying;
   const pinChoices = usePortfolioPinChoices(pageAccountId, canCustomizeFace);
   const {
+    committedMood,
     effectiveMood,
     isPreviewingMood,
     registerMoodSheetOpen,
@@ -221,7 +231,7 @@ export function PortfolioCustomize({
         open={moodOpen}
         pageAccountId={pageAccountId}
         pageConfig={config}
-        activeMood={mood}
+        activeMood={committedMood}
         isDao={isDao}
         onClose={() => setMoodOpen(false)}
         onSheetClosed={revealDockAfterSheet}
@@ -329,8 +339,11 @@ export function PortfolioCustomize({
           <>
             <Divider variant="section" className="customize-sheet-divider" />
             <div className="customize-sheet-section">
-              <p className="customize-sheet-label" id="customize-ink-hue-label">
-                Ink hue
+              <p
+                className="customize-sheet-label"
+                id="customize-ink-color-label"
+              >
+                Ink color
               </p>
               <label className="customize-hue-control">
                 <span className="customize-hue-preview" aria-hidden>
@@ -349,21 +362,17 @@ export function PortfolioCustomize({
                   step={1}
                   value={draftSignatureHue}
                   disabled={controlsDisabled}
-                  aria-labelledby="customize-ink-hue-label"
-                  aria-valuetext={`${Math.round(draftSignatureHue)} degrees`}
+                  aria-labelledby="customize-ink-color-label"
                   onChange={(event) =>
                     handleSignatureHueInput(Number(event.target.value))
                   }
                   onPointerUp={beginSignatureHuePreview}
                   onKeyUp={(event) => {
-                    if (event.key === 'Enter') {
+                    if (SIGNATURE_HUE_PREVIEW_KEYS.has(event.key)) {
                       beginSignatureHuePreview();
                     }
                   }}
                 />
-                <span className="customize-hue-value">
-                  {Math.round(draftSignatureHue)}°
-                </span>
               </label>
             </div>
           </>
@@ -453,7 +462,7 @@ export function PortfolioCustomize({
         open={moodOpen}
         pageAccountId={pageAccountId}
         pageConfig={config}
-        activeMood={mood}
+        activeMood={committedMood}
         isDao={isDao}
         onClose={() => setMoodOpen(false)}
         onSheetClosed={() => {

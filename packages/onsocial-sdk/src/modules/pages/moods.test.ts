@@ -131,6 +131,9 @@ describe('page moods', () => {
     expect(PAGE_MOOD_PRESETS.noir.label).toBe('Noir');
     expect(PAGE_MOOD_PRESETS.noir.tagline).toContain('quiet grain');
     expect(PAGE_MOOD_PRESETS.journal.tagline).toContain('Longform');
+    expect(PREMIUM_PAGE_MOOD_PRESETS.terminal.tagline).toBe(
+      'Phosphor session — prompt line and mono type.'
+    );
   });
 
   it('resolves premium summer preset and typography', () => {

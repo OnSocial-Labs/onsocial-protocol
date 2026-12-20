@@ -194,6 +194,9 @@ describe('moodPresetPreviewVars', () => {
     expect(mood.cssVars['--mood-preset-accent']).not.toBe(
       'rgb(56 189 248 / 0.95)'
     );
+    expect(mood.cssVars['--mood-preset-accent-light']).not.toBe(
+      'rgb(6 116 165 / 0.95)'
+    );
     expect(mood.cssVars['--mood-preset-muted']).not.toBe(
       'rgb(160 210 230 / 0.48)'
     );

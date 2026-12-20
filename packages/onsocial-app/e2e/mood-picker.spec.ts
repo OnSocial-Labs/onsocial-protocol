@@ -1,18 +1,75 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { seedE2eWallet } from './helpers/collection-page';
 import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
+import {
+  seedE2eMockSigner,
+  stubE2eComposePrepare,
+  stubNearRpcTxFinal,
+} from './helpers/e2e-mock-signer';
 import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
+import { setE2eGraphProfile } from './helpers/e2e-graph';
 import {
   E2E_CHROME_TIMEOUT_MS,
   dismissNextDevOverlay,
   expectPortfolioIdentityOrSkip,
   gotoApp,
   openAccountMenu,
+  openCustomizeFromMenu,
   openCustomizeSheet,
   openMoodSheetFromCustomize,
+  openWalletFromDock,
   waitForPortfolioClientReady,
   walletPanelLocator,
 } from './helpers';
+
+async function clickVisibleClose(page: Page, name: string) {
+  const button = page.getByRole('button', { name, exact: true }).last();
+  if ((await button.count()) === 0 || !(await button.isVisible())) return;
+  await button.click();
+}
+
+/** Close Moods, then Customize, with their close controls. */
+async function closeMoodPickerSheets(page: Page) {
+  const moods = page.getByRole('dialog', { name: /^Moods$/ });
+  if (await moods.isVisible()) {
+    await clickVisibleClose(page, 'Close moods');
+    await expect(moods).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
+  }
+  const customize = page.getByRole('dialog', { name: /^Customize$/ });
+  if (await customize.isVisible()) {
+    await clickVisibleClose(page, 'Close customize');
+    await expect(customize).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
+  }
+}
+
+async function closeOpenWallet(page: Page) {
+  const wallet = walletPanelLocator(page);
+  if (!(await wallet.isVisible())) return;
+  await wallet
+    .getByRole('button', { name: 'Close', exact: true })
+    .first()
+    .click();
+  await expect(wallet).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
+}
+
+/** Reuse Customize only while its panel is open. A closing panel ignores clicks. */
+async function customizeAfterSave(page: Page) {
+  const customize = page.locator(
+    '.glass-sheet-panel.customize-sheet-panel.is-open'
+  );
+  // A mood preview closes the wallet whenever it opens, so wait until save
+  // has dismissed the preview bar.
+  await expect(page.locator('.portfolio-mood-preview-bar')).toBeHidden({
+    timeout: E2E_CHROME_TIMEOUT_MS,
+  });
+  if (await customize.isVisible()) return customize;
+  const wallet = walletPanelLocator(page);
+  if (await wallet.isVisible()) {
+    await openAccountMenu(page);
+    return openCustomizeFromMenu(page);
+  }
+  return openCustomizeSheet(page);
+}
 
 const GREENGHOST_SONG_ID = 'onsocial-music-album-1-2elrg0';
 const GREENGHOST_SONG_TITLE = 'Onsocial music album';
@@ -216,6 +273,88 @@ const BUILT_IN_ROWS = [
   'Build',
   'Journal',
 ] as const;
+
+const FINISH_MOOD_IDS = new Set([
+  'summer',
+  'autumn',
+  'winter',
+  'spring',
+  'gold',
+  'glass',
+  'carbon',
+  'holographic',
+]);
+
+type CssRgba = { r: number; g: number; b: number; a: number };
+
+function parseCssColor(value: string): CssRgba {
+  const hex = value.trim().match(/^#([0-9a-f]{6})$/i);
+  if (hex) {
+    const raw = Number.parseInt(hex[1], 16);
+    return {
+      r: (raw >> 16) & 255,
+      g: (raw >> 8) & 255,
+      b: raw & 255,
+      a: 1,
+    };
+  }
+  const rgb = value
+    .trim()
+    .match(
+      /^rgba?\(\s*([\d.]+)(?:\s*,\s*|\s+)([\d.]+)(?:\s*,\s*|\s+)([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/i
+    );
+  if (rgb) {
+    return {
+      r: Number(rgb[1]),
+      g: Number(rgb[2]),
+      b: Number(rgb[3]),
+      a: rgb[4] === undefined ? 1 : Number(rgb[4]),
+    };
+  }
+  const srgb = value
+    .trim()
+    .match(
+      /^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/i
+    );
+  if (!srgb) {
+    throw new Error(`unparsed color: ${value}`);
+  }
+  return {
+    r: Number(srgb[1]) * 255,
+    g: Number(srgb[2]) * 255,
+    b: Number(srgb[3]) * 255,
+    a: srgb[4] === undefined ? 1 : Number(srgb[4]),
+  };
+}
+
+function compositeCss(fg: CssRgba, bg: CssRgba): CssRgba {
+  const a = fg.a + bg.a * (1 - fg.a);
+  if (a === 0) return { r: 0, g: 0, b: 0, a: 0 };
+  return {
+    r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+    g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+    b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+    a,
+  };
+}
+
+function cssLuminance(color: CssRgba): number {
+  const channel = (value: number) => {
+    const s = value / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return (
+    0.2126 * channel(color.r) +
+    0.7152 * channel(color.g) +
+    0.0722 * channel(color.b)
+  );
+}
+
+function cssContrast(a: CssRgba, b: CssRgba): number {
+  const left = cssLuminance(a);
+  const right = cssLuminance(b);
+  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
+}
 
 test.describe('mood picker', () => {
   test.beforeEach(async ({ page }) => {
@@ -605,5 +744,621 @@ test.describe('mood picker', () => {
     await expect(
       songSheet.getByRole('button', { name: /Onsocial music album #1/i })
     ).toBeVisible();
+  });
+});
+
+test.describe('mood picker after save', () => {
+  test('Customize mood row stays compact, like Moods', async ({ page }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const customizeSheet = await openCustomizeSheet(page);
+    const label = customizeSheet.locator(
+      '.customize-mood-option .mood-sheet-item-label'
+    );
+    await expect(label).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const measured = await label.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const after = getComputedStyle(el, '::after');
+      return {
+        fontSize: Number.parseFloat(cs.fontSize),
+        afterContent: after.content,
+        afterDisplay: after.display,
+      };
+    });
+    expect(measured.fontSize).toBeLessThanOrEqual(14);
+    expect(
+      measured.afterContent === 'none' || measured.afterDisplay === 'none'
+    ).toBe(true);
+  });
+
+  test('Terminal preview keeps the prompt, ~/ handle, and compact picker row', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const customizeSheet = await openCustomizeSheet(page);
+    const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
+    const terminalRow = moodSheet.locator(
+      ".mood-sheet-item[data-mood='terminal']"
+    );
+    await expect(terminalRow).toBeVisible();
+    const rowLabel = terminalRow.locator('.mood-sheet-item-label');
+    const row = await rowLabel.evaluate((el) => ({
+      fontSize: Number.parseFloat(getComputedStyle(el).fontSize),
+      before: getComputedStyle(el, '::before').content,
+    }));
+    expect(row.fontSize).toBeLessThanOrEqual(14);
+    expect(['none', 'normal', '""']).toContain(row.before);
+    await expect(terminalRow).toContainText(
+      'Phosphor session — prompt line and mono type.'
+    );
+
+    await terminalRow.click();
+    const bar = page.locator('.portfolio-mood-preview-bar');
+    await bar.waitFor({ state: 'visible', timeout: E2E_CHROME_TIMEOUT_MS });
+    const frame = page.locator(".portfolio-frame[data-mood='terminal']");
+    await expect(frame).toBeVisible();
+    await expect(frame.locator('.portfolio-handle')).toHaveText(
+      `~/${COLLECTIBLES_VAULT_OWNER}`
+    );
+    const prompt = await frame
+      .locator('.portfolio-name')
+      .evaluate((el) => getComputedStyle(el, '::before').content);
+    expect(prompt).toContain('>');
+
+    await bar.getByRole('button', { name: /Cancel/i }).click();
+    await expect(
+      page.getByRole('dialog', { name: /Customize/i })
+    ).toBeVisible();
+  });
+
+  test('Lead Edit profile handle matches the face meta color and light signals stay readable', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const frame = page.locator('.portfolio-frame').first();
+    await frame.evaluate((el) => el.setAttribute('data-mood', 'lead'));
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    const signals = await frame.evaluate((el) => {
+      const read = (name: string) =>
+        getComputedStyle(el).getPropertyValue(name).trim();
+      return {
+        standing: read('--signal-standing'),
+        source: read('--mood-signal-standing'),
+        value: (() => {
+          const value = el.querySelector(
+            '.signal-group-standing .signal-value'
+          );
+          return value ? getComputedStyle(value).color : null;
+        })(),
+      };
+    });
+    expect(signals.standing).not.toBe(signals.source);
+    expect(signals.standing).toContain('55%');
+    if (signals.value) {
+      expect(signals.value).not.toBe('rgba(149, 170, 184, 0.95)');
+    }
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'lead'));
+    const handle = editor.locator('.account-editor-handle');
+    await expect(handle).toBeVisible();
+    const colors = await handle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+      };
+    });
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(17, 19, 24, 0.42)');
+  });
+
+  test('Business Edit profile handle matches the face meta color and light signals stay readable', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const frame = page.locator('.portfolio-frame').first();
+    await frame.evaluate((el) => el.setAttribute('data-mood', 'business'));
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    const signals = await frame.evaluate((el) => {
+      const read = (name: string) =>
+        getComputedStyle(el).getPropertyValue(name).trim();
+      return {
+        standing: read('--signal-standing'),
+        source: read('--mood-signal-standing'),
+        value: (() => {
+          const value = el.querySelector(
+            '.signal-group-standing .signal-value'
+          );
+          return value ? getComputedStyle(value).color : null;
+        })(),
+      };
+    });
+    expect(signals.standing).not.toBe(signals.source);
+    if (signals.value) {
+      expect(signals.value).not.toBe('rgba(106, 170, 252, 0.95)');
+    }
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'business'));
+    const handle = editor.locator('.account-editor-handle');
+    await expect(handle).toBeVisible();
+    const colors = await handle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+      };
+    });
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(255, 255, 255, 0.42)');
+  });
+
+  test('Glass Edit profile handle matches the face meta color and light link icons match the link', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphProfile(page, 'links');
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const customizeSheet = await openCustomizeSheet(page);
+    const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
+    const glassRow = moodSheet.locator(".mood-sheet-item[data-mood='glass']");
+    await expect(glassRow).toBeVisible();
+    const rowSize = await glassRow
+      .locator('.mood-sheet-item-label')
+      .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+    expect(rowSize).toBeLessThanOrEqual(14);
+    await closeMoodPickerSheets(page);
+    await closeOpenWallet(page);
+
+    const frame = page.locator('.portfolio-frame').first();
+    await frame.evaluate((el) => el.setAttribute('data-mood', 'glass'));
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    const icon = frame
+      .locator('.portfolio-link > .portfolio-link-icon')
+      .first();
+    await expect(icon).toBeVisible();
+    const iconColor = await icon.evaluate((el) => {
+      el.style.transition = 'none';
+      return getComputedStyle(el).color;
+    });
+    const linkColor = await frame
+      .locator('.portfolio-link')
+      .first()
+      .evaluate((el) => {
+        el.style.transition = 'none';
+        return getComputedStyle(el).color;
+      });
+    expect(iconColor).toBe('rgb(75, 85, 100)');
+    expect(iconColor).toBe(linkColor);
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'glass'));
+    const handle = editor.locator('.account-editor-handle');
+    await expect(handle).toBeVisible();
+    const colors = await handle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+        declared: getComputedStyle(el)
+          .getPropertyValue('--portfolio-meta-color')
+          .trim(),
+      };
+    });
+    expect(colors.declared.length).toBeGreaterThan(0);
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(255, 255, 255, 0.42)');
+  });
+
+  test('Carbon Edit profile handle matches the face meta color and picker stays compact', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const customizeSheet = await openCustomizeSheet(page);
+    const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
+    const carbonRow = moodSheet.locator(".mood-sheet-item[data-mood='carbon']");
+    await expect(carbonRow).toBeVisible();
+    const rowSize = await carbonRow
+      .locator('.mood-sheet-item-label')
+      .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+    expect(rowSize).toBeLessThanOrEqual(14);
+    await closeMoodPickerSheets(page);
+
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'carbon'));
+    const handle = editor.locator('.account-editor-handle');
+    await expect(handle).toBeVisible();
+    const colors = await handle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+        declared: getComputedStyle(el)
+          .getPropertyValue('--portfolio-meta-color')
+          .trim(),
+      };
+    });
+    expect(colors.declared.length).toBeGreaterThan(0);
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(255, 255, 255, 0.42)');
+  });
+
+  test('Broadsheet Edit profile handle matches the face handle color and picker stays compact', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const customizeSheet = await openCustomizeSheet(page);
+    const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
+    const broadsheetRow = moodSheet.locator(
+      ".mood-sheet-item[data-mood='broadsheet']"
+    );
+    await expect(broadsheetRow).toBeVisible();
+    const rowSize = await broadsheetRow
+      .locator('.mood-sheet-item-label')
+      .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+    expect(rowSize).toBeLessThanOrEqual(14);
+    await closeMoodPickerSheets(page);
+
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'broadsheet'));
+    const handle = editor.locator('.account-editor-handle');
+    await expect(handle).toBeVisible();
+    const colors = await handle.evaluate((el) => {
+      el.style.transition = 'none';
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--portfolio-meta-color)';
+      el.appendChild(probe);
+      const meta = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        editor: getComputedStyle(el).color,
+        meta,
+        declared: getComputedStyle(el)
+          .getPropertyValue('--portfolio-meta-color')
+          .trim(),
+        transform: getComputedStyle(el).textTransform,
+      };
+    });
+    expect(colors.transform).toBe('uppercase');
+    expect(colors.declared.length).toBeGreaterThan(0);
+    expect(colors.editor).toBe(colors.meta);
+    expect(colors.editor).not.toBe('rgba(255, 255, 255, 0.42)');
+  });
+
+  test('Terminal Edit profile keeps the prompt beside a visible name', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'terminal'));
+    const name = editor.locator('#profile-editor-name');
+    await expect(name).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const measured = await name.evaluate((el) => {
+      const input = el.getBoundingClientRect();
+      const wrap = el.closest('.account-editor-name-wrap');
+      return {
+        width: input.width,
+        left: input.left,
+        wrapLeft: wrap?.getBoundingClientRect().left ?? 0,
+        wrapWidth: wrap?.getBoundingClientRect().width ?? 0,
+        prompt: wrap ? getComputedStyle(wrap, '::before').content : 'none',
+      };
+    });
+    expect(measured.width).toBeGreaterThan(40);
+    expect(measured.prompt).toContain('>');
+    expect(measured.left - measured.wrapLeft).toBeLessThan(40);
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    const shadow = await name.evaluate((el) => getComputedStyle(el).textShadow);
+    expect(shadow).toBe('none');
+  });
+
+  test('Signature Edit profile keeps the display name visible', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    await openWalletFromDock(page);
+    await openAccountMenu(page);
+    const accountMenu = page.getByRole('dialog', { name: 'Account' });
+    await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const slide = editor.locator('.profile-edit-slide');
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'signature'));
+    await expect(slide).toHaveAttribute('data-mood', 'signature');
+    const name = editor.locator('#profile-editor-name');
+    await expect(name).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const width = await name.evaluate((el) => el.getBoundingClientRect().width);
+    expect(width).toBeGreaterThan(40);
+  });
+
+  test('Signature ink color previews from the keyboard without degree copy', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphProfile(page, 'signature');
+    await page.route('**/api/onapi/data/get-one**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get('key') !== 'page/main') {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          deleted: false,
+          value: {
+            mood: { id: 'signature', since: 1 },
+            moodUnlocks: { signature: { since: 1 } },
+          },
+        }),
+      });
+    });
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await waitForPortfolioClientReady(page);
+    await dismissNextDevOverlay(page);
+
+    const customizeSheet = await openCustomizeSheet(page);
+    await expect(
+      customizeSheet.getByText('Ink color', { exact: true })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      customizeSheet.locator(".customize-mood-option[data-mood='signature']")
+    ).toBeVisible();
+
+    await expect(customizeSheet.getByText('Ink hue')).toHaveCount(0);
+    await expect(customizeSheet.locator('.customize-hue-value')).toHaveCount(0);
+    const slider = customizeSheet.locator('.customize-hue-slider');
+    await slider.focus();
+    await slider.press('ArrowRight');
+
+    const bar = page.locator('.portfolio-mood-preview-bar');
+    await bar.waitFor({ state: 'visible', timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(bar.getByText('Ink', { exact: true })).toBeVisible();
+    await expect(bar.getByText(/Ink ·/)).toHaveCount(0);
+    await bar.getByRole('button', { name: /Cancel/i }).click();
+    await expect(
+      page.getByRole('dialog', { name: /Customize/i })
+    ).toBeVisible();
+  });
+
+  test('Customize finish row keeps the swatch above the name', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
+    const customizeSheet = await openCustomizeSheet(page);
+    const row = customizeSheet.locator('.customize-mood-option');
+    await expect(row).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const moodId = await row.getAttribute('data-mood');
+    if (!moodId || !FINISH_MOOD_IDS.has(moodId)) {
+      await row.evaluate((el) => el.setAttribute('data-mood', 'glass'));
+    }
+    await expect(row).toHaveAttribute(
+      'data-mood',
+      /^(summer|autumn|winter|spring|gold|glass|carbon|holographic)$/
+    );
+
+    const measured = await row.evaluate((el) => {
+      const copy = el.querySelector('.customize-mood-option-copy');
+      const rowBox = el.getBoundingClientRect();
+      const copyBox = copy?.getBoundingClientRect();
+      return {
+        paddingTop: Number.parseFloat(getComputedStyle(el).paddingTop),
+        copyTop: copyBox ? copyBox.top - rowBox.top : 0,
+      };
+    });
+    expect(measured.paddingTop).toBeGreaterThanOrEqual(46);
+    expect(measured.copyTop).toBeGreaterThanOrEqual(40);
+  });
+
+  test('Moods Active matches Customize after save without a reload', async ({
+    page,
+  }) => {
+    await seedE2eMockSigner(page, COLLECTIBLES_VAULT_OWNER, { succeed: true });
+    await stubE2eComposePrepare(page);
+    await stubNearRpcTxFinal(page);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await waitForPortfolioClientReady(page);
+    await dismissNextDevOverlay(page);
+
+    const customizeSheet = await openCustomizeSheet(page);
+    const currentLabel = (
+      await customizeSheet
+        .locator('.customize-mood-option .mood-sheet-item-label')
+        .innerText()
+    ).trim();
+    const nextLabel = currentLabel === 'Protocol' ? 'Noir' : 'Protocol';
+    const nextMoodId = nextLabel === 'Protocol' ? 'protocol' : 'noir';
+
+    const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
+    await moodSheet
+      .getByRole('button', { name: new RegExp(`^${nextLabel}`) })
+      .click();
+
+    const bar = page.locator('.portfolio-mood-preview-bar');
+    await bar.waitFor({ state: 'visible', timeout: E2E_CHROME_TIMEOUT_MS });
+    await bar.getByRole('button', { name: /Save/i }).click();
+    await expect(page.getByText('Mood saved.')).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.locator('.portfolio-os-layer')).toHaveAttribute(
+      'data-mood',
+      nextMoodId
+    );
+
+    const savedCustomize = await customizeAfterSave(page);
+    await expect(
+      savedCustomize.locator('.customize-mood-option .mood-sheet-item-label')
+    ).toHaveText(nextLabel);
+
+    const savedMoods = await openMoodSheetFromCustomize(page, savedCustomize);
+    const activeRow = savedMoods.locator(
+      `.mood-sheet-item.is-active[data-mood="${nextMoodId}"]`
+    );
+    await expect(activeRow).toBeVisible();
+    await expect(activeRow.getByText('Active')).toBeVisible();
+    await expect(savedMoods.locator('.mood-sheet-item.is-active')).toHaveCount(
+      1
+    );
+  });
+
+  test('Light-mode Customize Lead label meets 4.5:1', async ({ page }) => {
+    await seedE2eMockSigner(page, COLLECTIBLES_VAULT_OWNER, { succeed: true });
+    await stubE2eComposePrepare(page);
+    await stubNearRpcTxFinal(page);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await waitForPortfolioClientReady(page);
+    await dismissNextDevOverlay(page);
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+
+    let customizeSheet = await openCustomizeSheet(page);
+    if (
+      (await customizeSheet
+        .locator(".customize-mood-option[data-mood='lead']")
+        .count()) === 0
+    ) {
+      const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
+      await moodSheet.locator(".mood-sheet-item[data-mood='lead']").click();
+      const bar = page.locator('.portfolio-mood-preview-bar');
+      await bar.waitFor({ state: 'visible', timeout: E2E_CHROME_TIMEOUT_MS });
+      await bar.getByRole('button', { name: /Save/i }).click();
+      await expect(page.getByText('Mood saved.')).toBeVisible({
+        timeout: 20_000,
+      });
+      customizeSheet = await customizeAfterSave(page);
+    }
+    const leadRow = customizeSheet.locator(
+      ".customize-mood-option[data-mood='lead']"
+    );
+    await expect(leadRow).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const label = leadRow.locator('.mood-sheet-item-label');
+    await expect(label).toHaveText('Lead');
+
+    const measured = await label.evaluate((el) => {
+      const row = el.closest('.customize-mood-option');
+      const sheet = el.closest('.customize-sheet-panel');
+      return {
+        color: getComputedStyle(el).color,
+        rowBg: row ? getComputedStyle(row).backgroundColor : '',
+        sheetBg: sheet ? getComputedStyle(sheet).backgroundColor : '',
+      };
+    });
+    const sheet = parseCssColor(measured.sheetBg || 'rgb(255, 255, 255)');
+    const row = compositeCss(
+      parseCssColor(measured.rowBg || 'rgba(0, 0, 0, 0)'),
+      sheet.a < 1 ? compositeCss(sheet, { r: 255, g: 255, b: 255, a: 1 }) : sheet
+    );
+    const ink = compositeCss(parseCssColor(measured.color), row);
+    expect(cssContrast(ink, row)).toBeGreaterThanOrEqual(4.5);
   });
 });
