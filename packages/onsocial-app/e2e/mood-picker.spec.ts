@@ -1173,36 +1173,32 @@ test.describe('mood picker after save', () => {
   test('Signature ink color previews from the keyboard without degree copy', async ({
     page,
   }) => {
-    await seedE2eMockSigner(page, COLLECTIBLES_VAULT_OWNER, { succeed: true });
-    await stubE2eComposePrepare(page);
-    await stubNearRpcTxFinal(page);
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphProfile(page, 'signature');
+    await page.route('**/api/onapi/data/get-one**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get('key') !== 'page/main') {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          deleted: false,
+          value: {
+            mood: { id: 'signature', since: 1 },
+            moodUnlocks: { signature: { since: 1 } },
+          },
+        }),
+      });
+    });
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
     await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
     await waitForPortfolioClientReady(page);
     await dismissNextDevOverlay(page);
 
-    let customizeSheet = await openCustomizeSheet(page);
-    if (
-      (await customizeSheet.getByText('Ink color', { exact: true }).count()) ===
-      0
-    ) {
-      const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
-      const signatureRow = moodSheet.locator(
-        ".mood-sheet-item[data-mood='signature']"
-      );
-      await expect(signatureRow).toBeVisible();
-      await signatureRow.click();
-      const saveBar = page.locator('.portfolio-mood-preview-bar');
-      await saveBar.waitFor({
-        state: 'visible',
-        timeout: E2E_CHROME_TIMEOUT_MS,
-      });
-      await saveBar.getByRole('button', { name: /Save/i }).click();
-      await expect(page.getByText('Mood saved.')).toBeVisible({
-        timeout: 20_000,
-      });
-      customizeSheet = await customizeAfterSave(page);
-    }
+    const customizeSheet = await openCustomizeSheet(page);
     await expect(
       customizeSheet.getByText('Ink color', { exact: true })
     ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
