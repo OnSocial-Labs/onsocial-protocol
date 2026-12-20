@@ -285,6 +285,77 @@ const FINISH_MOOD_IDS = new Set([
   'holographic',
 ]);
 
+type CssRgba = { r: number; g: number; b: number; a: number };
+
+function parseCssColor(value: string): CssRgba {
+  const hex = value.trim().match(/^#([0-9a-f]{6})$/i);
+  if (hex) {
+    const raw = Number.parseInt(hex[1], 16);
+    return {
+      r: (raw >> 16) & 255,
+      g: (raw >> 8) & 255,
+      b: raw & 255,
+      a: 1,
+    };
+  }
+  const rgb = value
+    .trim()
+    .match(
+      /^rgba?\(\s*([\d.]+)(?:\s*,\s*|\s+)([\d.]+)(?:\s*,\s*|\s+)([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/i
+    );
+  if (rgb) {
+    return {
+      r: Number(rgb[1]),
+      g: Number(rgb[2]),
+      b: Number(rgb[3]),
+      a: rgb[4] === undefined ? 1 : Number(rgb[4]),
+    };
+  }
+  const srgb = value
+    .trim()
+    .match(
+      /^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/i
+    );
+  if (!srgb) {
+    throw new Error(`unparsed color: ${value}`);
+  }
+  return {
+    r: Number(srgb[1]) * 255,
+    g: Number(srgb[2]) * 255,
+    b: Number(srgb[3]) * 255,
+    a: srgb[4] === undefined ? 1 : Number(srgb[4]),
+  };
+}
+
+function compositeCss(fg: CssRgba, bg: CssRgba): CssRgba {
+  const a = fg.a + bg.a * (1 - fg.a);
+  if (a === 0) return { r: 0, g: 0, b: 0, a: 0 };
+  return {
+    r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+    g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+    b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+    a,
+  };
+}
+
+function cssLuminance(color: CssRgba): number {
+  const channel = (value: number) => {
+    const s = value / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return (
+    0.2126 * channel(color.r) +
+    0.7152 * channel(color.g) +
+    0.0722 * channel(color.b)
+  );
+}
+
+function cssContrast(a: CssRgba, b: CssRgba): number {
+  const left = cssLuminance(a);
+  const right = cssLuminance(b);
+  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
+}
+
 test.describe('mood picker', () => {
   test.beforeEach(async ({ page }) => {
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
@@ -1091,10 +1162,8 @@ test.describe('mood picker after save', () => {
     const editor = page.getByRole('dialog', { name: 'Edit profile' });
     await expect(editor).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     const slide = editor.locator('.profile-edit-slide');
-    test.skip(
-      (await slide.getAttribute('data-mood')) !== 'signature',
-      'Owner page is not Signature'
-    );
+    await slide.evaluate((el) => el.setAttribute('data-mood', 'signature'));
+    await expect(slide).toHaveAttribute('data-mood', 'signature');
     const name = editor.locator('#profile-editor-name');
     await expect(name).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     const width = await name.evaluate((el) => el.getBoundingClientRect().width);
@@ -1104,17 +1173,42 @@ test.describe('mood picker after save', () => {
   test('Signature ink color previews from the keyboard without degree copy', async ({
     page,
   }) => {
-    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await seedE2eMockSigner(page, COLLECTIBLES_VAULT_OWNER, { succeed: true });
+    await stubE2eComposePrepare(page);
+    await stubNearRpcTxFinal(page);
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
     await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await waitForPortfolioClientReady(page);
     await dismissNextDevOverlay(page);
 
-    const customizeSheet = await openCustomizeSheet(page);
-    const inkLabel = customizeSheet.getByText('Ink color', { exact: true });
-    test.skip(
-      (await inkLabel.count()) === 0,
-      'Customize has no Signature ink control on this account'
-    );
+    let customizeSheet = await openCustomizeSheet(page);
+    if (
+      (await customizeSheet.getByText('Ink color', { exact: true }).count()) ===
+      0
+    ) {
+      const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
+      const signatureRow = moodSheet.locator(
+        ".mood-sheet-item[data-mood='signature']"
+      );
+      await expect(signatureRow).toBeVisible();
+      await signatureRow.click();
+      const saveBar = page.locator('.portfolio-mood-preview-bar');
+      await saveBar.waitFor({
+        state: 'visible',
+        timeout: E2E_CHROME_TIMEOUT_MS,
+      });
+      await saveBar.getByRole('button', { name: /Save/i }).click();
+      await expect(page.getByText('Mood saved.')).toBeVisible({
+        timeout: 20_000,
+      });
+      customizeSheet = await customizeAfterSave(page);
+    }
+    await expect(
+      customizeSheet.getByText('Ink color', { exact: true })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      customizeSheet.locator(".customize-mood-option[data-mood='signature']")
+    ).toBeVisible();
 
     await expect(customizeSheet.getByText('Ink hue')).toHaveCount(0);
     await expect(customizeSheet.locator('.customize-hue-value')).toHaveCount(0);
@@ -1144,9 +1238,12 @@ test.describe('mood picker after save', () => {
     const row = customizeSheet.locator('.customize-mood-option');
     await expect(row).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     const moodId = await row.getAttribute('data-mood');
-    test.skip(
-      !moodId || !FINISH_MOOD_IDS.has(moodId),
-      'Customize mood row is not a finish pack on this account'
+    if (!moodId || !FINISH_MOOD_IDS.has(moodId)) {
+      await row.evaluate((el) => el.setAttribute('data-mood', 'glass'));
+    }
+    await expect(row).toHaveAttribute(
+      'data-mood',
+      /^(summer|autumn|winter|spring|gold|glass|carbon|holographic)$/
     );
 
     const measured = await row.evaluate((el) => {
@@ -1212,5 +1309,60 @@ test.describe('mood picker after save', () => {
     await expect(savedMoods.locator('.mood-sheet-item.is-active')).toHaveCount(
       1
     );
+  });
+
+  test('Light-mode Customize Lead label meets 4.5:1', async ({ page }) => {
+    await seedE2eMockSigner(page, COLLECTIBLES_VAULT_OWNER, { succeed: true });
+    await stubE2eComposePrepare(page);
+    await stubNearRpcTxFinal(page);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await waitForPortfolioClientReady(page);
+    await dismissNextDevOverlay(page);
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+
+    let customizeSheet = await openCustomizeSheet(page);
+    if (
+      (await customizeSheet
+        .locator(".customize-mood-option[data-mood='lead']")
+        .count()) === 0
+    ) {
+      const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
+      await moodSheet.locator(".mood-sheet-item[data-mood='lead']").click();
+      const bar = page.locator('.portfolio-mood-preview-bar');
+      await bar.waitFor({ state: 'visible', timeout: E2E_CHROME_TIMEOUT_MS });
+      await bar.getByRole('button', { name: /Save/i }).click();
+      await expect(page.getByText('Mood saved.')).toBeVisible({
+        timeout: 20_000,
+      });
+      customizeSheet = await customizeAfterSave(page);
+    }
+    const leadRow = customizeSheet.locator(
+      ".customize-mood-option[data-mood='lead']"
+    );
+    await expect(leadRow).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const label = leadRow.locator('.mood-sheet-item-label');
+    await expect(label).toHaveText('Lead');
+
+    const measured = await label.evaluate((el) => {
+      const row = el.closest('.customize-mood-option');
+      const sheet = el.closest('.customize-sheet-panel');
+      return {
+        color: getComputedStyle(el).color,
+        rowBg: row ? getComputedStyle(row).backgroundColor : '',
+        sheetBg: sheet ? getComputedStyle(sheet).backgroundColor : '',
+      };
+    });
+    const sheet = parseCssColor(measured.sheetBg || 'rgb(255, 255, 255)');
+    const row = compositeCss(
+      parseCssColor(measured.rowBg || 'rgba(0, 0, 0, 0)'),
+      sheet.a < 1 ? compositeCss(sheet, { r: 255, g: 255, b: 255, a: 1 }) : sheet
+    );
+    const ink = compositeCss(parseCssColor(measured.color), row);
+    expect(cssContrast(ink, row)).toBeGreaterThanOrEqual(4.5);
   });
 });

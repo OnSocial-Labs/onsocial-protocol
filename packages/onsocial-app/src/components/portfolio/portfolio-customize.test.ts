@@ -64,6 +64,12 @@ describe('PortfolioCustomize', () => {
     );
   });
 
+  it('paints the light-mode active Customize mood label with the light accent mix', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.customize-sheet-panel\s*\.customize-mood-option\.mood-sheet-item\.is-active\s*\.mood-sheet-item-label \{\s*\/\* Active row sits on a fg\/0\.04 wash — blend toward ink to hold 4\.5:1\. \*\/\s*color: color-mix\(\s*in srgb,\s*var\(--mood-row-accent-light, var\(--mood-row-accent\)\) 85%,\s*rgb\(var\(--fg-rgb\)\)\s*\);/
+    );
+  });
+
   it('keeps finish-row padding above the swatch strip', () => {
     expect(globalsCss).toMatch(
       /Unlayered so finish-row padding-top[\s\S]*padding-top: 2\.95rem;/
