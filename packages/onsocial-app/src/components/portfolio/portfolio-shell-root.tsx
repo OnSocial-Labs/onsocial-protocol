@@ -93,7 +93,6 @@ interface PortfolioShellRootProps {
 }
 
 function PortfolioShellPreviewBridge({
-  mood: committedMood,
   pageAccountId,
   isDao = false,
   profileKind = null,
@@ -106,6 +105,7 @@ function PortfolioShellPreviewBridge({
   children,
 }: Omit<
   PortfolioShellRootProps,
+  | 'mood'
   | 'committedAvatarMode'
   | 'committedHeroSource'
   | 'initialAvatarMode'
@@ -150,86 +150,85 @@ function PortfolioShellPreviewBridge({
   return (
     <PortfolioPostPeeksProvider initialPostPeeks={[]}>
       <PortfolioPostsSeedProvider>
-      <PortfolioShelfProvider>
-        <PortfolioSongMarkProvider
-          collectionId={songId}
-          pageAccountId={pageAccountId}
-          songStart={readPinnedSongStart(previewConfig)}
-        >
-          <PortfolioBookMarkProvider
-            collectionId={bookId}
+        <PortfolioShelfProvider>
+          <PortfolioSongMarkProvider
+            collectionId={songId}
             pageAccountId={pageAccountId}
+            songStart={readPinnedSongStart(previewConfig)}
           >
-            <>
-              <PortfolioShell
-                pageAccountId={pageAccountId}
-                isDao={isDao}
-                profileKind={liveProfileKind}
-                mood={effectiveMood}
-                config={previewConfig}
-                avatarMode={effectiveAvatarMode}
-                avatarMedia={avatarMedia}
-                bannerMedia={liveBannerMedia}
-                isPreviewing={isPreviewing}
-                isPreviewingMood={isPreviewingMood}
-              >
-                {children}
-              </PortfolioShell>
-              <DismissWalletForPagePreview />
-              <ViewerWalletMoodSync
-                pageAccountId={pageAccountId}
-                mood={effectiveMood}
-              />
-              <div
-                className="portfolio-os-layer"
-                data-mood={effectiveMood.id}
-                data-mood-preview={isPreviewingMood ? 'true' : undefined}
-                data-has-banner={hasBanner ? 'true' : undefined}
-                data-mood-only={hasBanner ? undefined : 'true'}
-                style={
-                  portfolioMoodShellStyle(
-                    effectiveMood.cssVars
-                  ) as CSSProperties
-                }
-              >
-                <PortfolioCustomize
+            <PortfolioBookMarkProvider
+              collectionId={bookId}
+              pageAccountId={pageAccountId}
+            >
+              <>
+                <PortfolioShell
                   pageAccountId={pageAccountId}
                   isDao={isDao}
-                  config={config}
-                  mood={committedMood}
-                />
-                <PortfolioPersonalComposer
-                  pageAccountId={pageAccountId}
-                  isDao={isDao}
-                />
-                <PortfolioDrawerScrollTrigger />
-                <PortfolioPageDock pageAccountId={pageAccountId} />
-                <PageContentDrawer
+                  profileKind={liveProfileKind}
+                  mood={effectiveMood}
+                  config={previewConfig}
+                  avatarMode={effectiveAvatarMode}
+                  avatarMedia={avatarMedia}
+                  bannerMedia={liveBannerMedia}
+                  isPreviewing={isPreviewing}
+                  isPreviewingMood={isPreviewingMood}
+                >
+                  {children}
+                </PortfolioShell>
+                <DismissWalletForPagePreview />
+                <ViewerWalletMoodSync
                   pageAccountId={pageAccountId}
                   mood={effectiveMood}
-                  profileName={liveProfileName}
-                  drawerMeta={drawerMeta}
-                  avatarUrl={avatarMedia?.url ?? null}
-                  stats={stats}
                 />
-                <PortfolioFacePreviewBar
-                  pageAccountId={pageAccountId}
-                  config={config}
-                />
-                <PortfolioMoodPreviewBar
-                  pageAccountId={pageAccountId}
-                  config={config}
-                  isDao={isDao}
-                />
-              </div>
-              {/* Suspense owned here — keys on prop-passed elements are ignored. */}
-              {deferredShelf != null ? (
-                <Suspense fallback={null}>{deferredShelf}</Suspense>
-              ) : null}
-            </>
-          </PortfolioBookMarkProvider>
-        </PortfolioSongMarkProvider>
-      </PortfolioShelfProvider>
+                <div
+                  className="portfolio-os-layer"
+                  data-mood={effectiveMood.id}
+                  data-mood-preview={isPreviewingMood ? 'true' : undefined}
+                  data-has-banner={hasBanner ? 'true' : undefined}
+                  data-mood-only={hasBanner ? undefined : 'true'}
+                  style={
+                    portfolioMoodShellStyle(
+                      effectiveMood.cssVars
+                    ) as CSSProperties
+                  }
+                >
+                  <PortfolioCustomize
+                    pageAccountId={pageAccountId}
+                    isDao={isDao}
+                    config={config}
+                  />
+                  <PortfolioPersonalComposer
+                    pageAccountId={pageAccountId}
+                    isDao={isDao}
+                  />
+                  <PortfolioDrawerScrollTrigger />
+                  <PortfolioPageDock pageAccountId={pageAccountId} />
+                  <PageContentDrawer
+                    pageAccountId={pageAccountId}
+                    mood={effectiveMood}
+                    profileName={liveProfileName}
+                    drawerMeta={drawerMeta}
+                    avatarUrl={avatarMedia?.url ?? null}
+                    stats={stats}
+                  />
+                  <PortfolioFacePreviewBar
+                    pageAccountId={pageAccountId}
+                    config={config}
+                  />
+                  <PortfolioMoodPreviewBar
+                    pageAccountId={pageAccountId}
+                    config={config}
+                    isDao={isDao}
+                  />
+                </div>
+                {/* Suspense owned here — keys on prop-passed elements are ignored. */}
+                {deferredShelf != null ? (
+                  <Suspense fallback={null}>{deferredShelf}</Suspense>
+                ) : null}
+              </>
+            </PortfolioBookMarkProvider>
+          </PortfolioSongMarkProvider>
+        </PortfolioShelfProvider>
       </PortfolioPostsSeedProvider>
     </PortfolioPostPeeksProvider>
   );
@@ -309,7 +308,6 @@ export function PortfolioShellRoot({
             {props.isDao ? (
               <DaoFaceEligibilityProvider daoAccountId={pageAccountId}>
                 <PortfolioShellPreviewBridge
-                  mood={liveMood}
                   config={liveConfig}
                   pageAccountId={pageAccountId}
                   {...props}
@@ -317,7 +315,6 @@ export function PortfolioShellRoot({
               </DaoFaceEligibilityProvider>
             ) : (
               <PortfolioShellPreviewBridge
-                mood={liveMood}
                 config={liveConfig}
                 pageAccountId={pageAccountId}
                 {...props}

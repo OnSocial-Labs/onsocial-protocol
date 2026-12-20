@@ -371,11 +371,16 @@ export function mergePageMoodTheme(
   }
 
   const accent = accentFromHue(tintHue, preset.accent);
+  const accentLight = accentFromHue(
+    tintHue,
+    preset.accentLight ?? preset.accent
+  );
   const banners = moodBannerFromAccent(accent);
 
   return {
     ...merged,
     accent,
+    accentLight,
     muted: moodMutedFromAccent(accent),
     surface: moodSurfaceFromAccent(accent),
     banner: banners.banner,
@@ -746,7 +751,7 @@ export const PREMIUM_PAGE_MOOD_PRESETS: Record<
   terminal: {
     id: 'terminal',
     label: 'Terminal',
-    tagline: 'Phosphor session — prompt line, ship logs, on-chain craft.',
+    tagline: 'Phosphor session — prompt line and mono type.',
     theme: {
       background: '#010402',
       backgroundLight: '#f0faf0',

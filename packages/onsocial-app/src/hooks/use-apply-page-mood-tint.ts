@@ -18,11 +18,12 @@ import {
 import { accountIdsEqual } from '@/lib/account-match';
 import { resolvePortfolioMood } from '@/lib/moods/resolve';
 import { fetchPageConfigFromBrowserProxy } from '@/lib/read-page-config';
+import { txToastError } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
 function formatApplyMoodTintError(error: unknown): string {
   if (!(error instanceof Error)) {
-    return 'Could not save ink hue on-chain.';
+    return txToastError.inkSaveFailed;
   }
 
   const message = error.message.trim();
@@ -58,7 +59,7 @@ export function useApplyPageMoodTint(pageAccountId: string) {
 
         if (!accountIdsEqual(signingAccountId, pageAccountId)) {
           throw new Error(
-            `Connect as @${pageAccountId} to update this page's ink hue.`
+            `Connect as @${pageAccountId} to update this page's ink.`
           );
         }
 

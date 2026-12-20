@@ -86,12 +86,6 @@ export const PAGE_MOOD_PICKER_STORE_SECTIONS: ReadonlyArray<{
   { title: 'Voices', ids: ['broadsheet', 'terminal', 'signature'] },
 ];
 
-/** @deprecated Use {@link PAGE_MOOD_PICKER_STORE_SECTIONS}. */
-export const PAGE_MOOD_PICKER_STORE_SECTION = {
-  title: 'Store',
-  ids: PREMIUM_PAGE_MOOD_IDS,
-} as const;
-
 export function isPremiumPageMoodId(value: string): value is PremiumPageMoodId {
   return (PREMIUM_PAGE_MOOD_IDS as readonly string[]).includes(value);
 }

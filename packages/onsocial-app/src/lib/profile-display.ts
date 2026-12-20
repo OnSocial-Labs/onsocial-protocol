@@ -46,25 +46,6 @@ export function portfolioHandleForMood(
   return `@${handle}`;
 }
 
-/** Quiet hint when the live page formats the handle differently. */
-export function portfolioHandleHint(
-  accountId: string,
-  moodId?: string | null
-): string | null {
-  if (!moodId || moodId === 'protocol') {
-    return null;
-  }
-
-  const moodHandle = portfolioHandleForMood(accountId, moodId);
-  const editorHandle = `@${fallbackLabel(accountId)}`;
-
-  if (moodHandle === editorHandle || moodHandle === `@${accountId}`) {
-    return null;
-  }
-
-  return `Shows as ${moodHandle} on your page`;
-}
-
 /**
  * Custom profile name only — empty when it would just repeat the account id.
  * Use for gesture titles (Mint/Buy) when @handle is shown elsewhere.

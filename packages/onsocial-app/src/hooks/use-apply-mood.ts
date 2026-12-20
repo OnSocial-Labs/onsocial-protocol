@@ -34,6 +34,7 @@ import { accountIdsEqual } from '@/lib/account-match';
 import { fetchPageConfigFromBrowserProxy } from '@/lib/read-page-config';
 import { resolvePortfolioMood } from '@/lib/moods/resolve';
 import {
+  txToastError,
   txToastGovError,
   txToastGovPending,
   txToastGovSuccess,
@@ -43,7 +44,7 @@ import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 
 function formatApplyMoodError(error: unknown): string {
   if (!(error instanceof Error)) {
-    return 'Could not apply mood on-chain.';
+    return txToastError.moodSaveFailed;
   }
 
   const message = error.message.trim();
@@ -71,8 +72,11 @@ export function useApplyMood(
   const { getClient } = useAppOnSocialClient();
   const { setMood } = useViewerWalletMoodContext();
   const { trackTransaction } = useAppTransactionFeedback();
-  const { canPropose, eligibility, isLoading: eligibilityLoading } =
-    useDaoPageCapability(pageAccountId, isDao);
+  const {
+    canPropose,
+    eligibility,
+    isLoading: eligibilityLoading,
+  } = useDaoPageCapability(pageAccountId, isDao);
   const [isApplying, setIsApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,8 +86,7 @@ export function useApplyMood(
     accountIdsEqual(accountId!, pageAccountId);
   /** Mood write is Call — DAO needs `call:AddProposal`, not any propose path. */
   const canProposeCall = Boolean(eligibility?.canProposeCall);
-  const isOwner =
-    isAccountOwner || (isDao ? canProposeCall : canPropose);
+  const isOwner = isAccountOwner || (isDao ? canProposeCall : canPropose);
   const needsConnect = !isLoading && !isConnected;
 
   const applyMood = useCallback(
@@ -130,9 +133,8 @@ export function useApplyMood(
         if (daoPageMoodNeedsUnlock(current, moodId)) {
           const amountYocto = daoPageMoodUnlockPriceYocto(moodId);
           const priceSocial = PAGE_MOOD_CATALOG[moodId]?.priceSocial;
-          const treasuryYocto = await fetchWalletSocialBalanceYocto(
-            pageAccountId
-          );
+          const treasuryYocto =
+            await fetchWalletSocialBalanceYocto(pageAccountId);
           if (treasuryYocto < BigInt(amountYocto)) {
             throw new Error(
               priceSocial
@@ -155,8 +157,7 @@ export function useApplyMood(
           const confirmed = await trackTransaction({
             txHashes: batched.txHashes,
             submittedMessage: txToastGovPending.actionSubmitted('Mood unlock'),
-            successMessage:
-              txToastGovSuccess.actionProposed('Mood unlock'),
+            successMessage: txToastGovSuccess.actionProposed('Mood unlock'),
             failureMessage: txToastGovError.actionFailed('Mood unlock'),
           });
           if (!confirmed) return null;
@@ -178,8 +179,7 @@ export function useApplyMood(
         const confirmed = await trackTransaction({
           txHashes: response.txHashes,
           submittedMessage: txToastGovPending.actionSubmitted('Mood'),
-          successMessage:
-            txToastGovSuccess.actionProposed('Mood'),
+          successMessage: txToastGovSuccess.actionProposed('Mood'),
           failureMessage: txToastGovError.actionFailed('Mood'),
         });
         if (!confirmed) return null;

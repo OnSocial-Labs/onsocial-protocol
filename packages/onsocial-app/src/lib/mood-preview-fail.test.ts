@@ -27,7 +27,7 @@ describe('moodPreviewFailMessage', () => {
   it('says the look is unlocked and still needs Save', () => {
     expect(
       moodPreviewFailMessage({
-        error: 'Could not apply mood on-chain.',
+        error: 'Could not save mood.',
         ink: false,
         unlockedNeedsSave: true,
       })

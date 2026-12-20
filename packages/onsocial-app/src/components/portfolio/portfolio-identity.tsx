@@ -220,11 +220,7 @@ export function PortfolioIdentity({
           ) : null}
         </div>
         <p className="portfolio-handle-row">
-          <span
-            className={`portfolio-handle${mood.id === 'terminal' ? ' portfolio-handle--terminal' : ''}`}
-          >
-            {handleLabel}
-          </span>
+          <span className="portfolio-handle">{handleLabel}</span>
           {!isDao ? (
             <span className="portfolio-handle-marks">
               <ProtocolNameTrailing accountId={accountId} isDao={false} />

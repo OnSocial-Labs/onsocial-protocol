@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const globalsCss = readFileSync(join(here, '../../app/globals.css'), 'utf8');
+const profileEditorTs = readFileSync(
+  join(here, '../../components/wallet/app-profile-editor-sheet.tsx'),
+  'utf8'
+);
 const surfaceCss = readFileSync(
   join(here, '../../../../onsocial-ui/os-surface-interactive.css'),
   'utf8'
@@ -115,9 +119,7 @@ describe('mood chrome map', () => {
 
   it('remaps leftover source / provenance greens on mood, not identity facts', () => {
     expect(globalsCss).toContain('.scarce-provenance-original-link,');
-    expect(globalsCss).toContain(
-      '.guild-facts-link.scarce-facts-source-link,'
-    );
+    expect(globalsCss).toContain('.guild-facts-link.scarce-facts-source-link,');
     expect(globalsCss).toContain('.scarce-provenance-more,');
     expect(globalsCss).toMatch(
       /Source \/ provenance greens[\s\S]*?\.scarce-provenance-original-link,[\s\S]*?color: var\(--signal-reputation/
@@ -130,9 +132,7 @@ describe('mood chrome map', () => {
   });
 
   it('paints received Support amounts with reputation, not hard green', () => {
-    expect(globalsCss).toContain(
-      '.portfolio-support-collect-info-amount {'
-    );
+    expect(globalsCss).toContain('.portfolio-support-collect-info-amount {');
     expect(globalsCss).toMatch(
       /\.portfolio-support-collect-info-amount \{[\s\S]*?color: var\(--signal-reputation, var\(--protocol-green\)\);/
     );
@@ -194,12 +194,8 @@ describe('mood chrome map', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-identity-copy \{[\s\S]*?container-type: inline-size;[\s\S]*?container-name: portfolio-identity;/
     );
-    expect(globalsCss).toContain(
-      'font-size: clamp(1.4rem, 6.25cqi, 1.65rem);'
-    );
-    expect(globalsCss).not.toContain(
-      'font-size: clamp(1.5rem, 6vw, 2rem);'
-    );
+    expect(globalsCss).toContain('font-size: clamp(1.4rem, 6.25cqi, 1.65rem);');
+    expect(globalsCss).not.toContain('font-size: clamp(1.5rem, 6vw, 2rem);');
     expect(globalsCss).not.toContain(
       'font-size: clamp(1.75rem, 7vw, 2.35rem);'
     );
@@ -213,8 +209,200 @@ describe('mood chrome map', () => {
     expect(globalsCss).not.toContain(
       '--portfolio-content-width: min(100%, 24rem);'
     );
-    expect(globalsCss).toContain(
-      'min-width: min(100%, max-content);'
+    expect(globalsCss).toContain('min-width: min(100%, max-content);');
+  });
+
+  it('paints Signature handle and bio in mood body sans', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='signature'\] \.portfolio-handle,/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='signature'\] \.portfolio-bio,[\s\S]*?font-family: var\(\s*--mood-font-body,/
+    );
+    expect(globalsCss).not.toContain(
+      ".mood-sheet-item[data-mood='signature'] .mood-sheet-item-label"
+    );
+    expect(globalsCss).not.toContain('rgb(150 175 195)');
+  });
+
+  it('keeps the Signature Edit profile name visible while the wrap hugs', () => {
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='signature'\] \.account-editor-identity-copy,\s*\.profile-edit-slide\[data-mood='terminal'\] \.account-editor-identity-copy \{\s*container-type: inline-size;/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='signature'\] \.account-editor-name-wrap,\s*\.profile-edit-slide\[data-mood='terminal'\] \.account-editor-name-wrap \{[\s\S]*?container-type: normal;/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='signature'\] \.account-editor-name,\s*\.profile-edit-slide\[data-mood='terminal'\] \.account-editor-name \{\s*field-sizing: content;\s*width: auto;/
+    );
+  });
+
+  it('keeps the Terminal prompt beside the Edit profile name and drops light glow', () => {
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='terminal'\]\s*\.account-editor-name-wrap:has\(\.account-editor-name\)::before \{\s*content: '> ';/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='terminal'\] \.account-editor-name-wrap \{[\s\S]*?width: max-content;[\s\S]*?container-type: normal;/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.profile-edit-slide\[data-mood='terminal'\]\s*\.account-editor-name \{\s*text-shadow: none;/
+    );
+    expect(globalsCss).toMatch(
+      /:root:not\(\[data-theme='dark'\]\)\s*\.profile-edit-slide\[data-mood='terminal'\]\s*\.account-editor-name \{\s*text-shadow: none;/
+    );
+  });
+
+  it('keeps Terminal picker rows compact and removes unused Terminal face rules', () => {
+    expect(globalsCss).not.toContain(
+      ".mood-sheet-item[data-mood='terminal'] .mood-sheet-item-label"
+    );
+    expect(globalsCss).not.toContain('portfolio-handle--terminal');
+    expect(globalsCss).not.toContain('rgb(57 255 20 / 0.72)');
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='terminal'\]\s*\.portfolio-link,[\s\S]*?color: var\(--mood-preset-accent-light, var\(--mood-text\)\);/
+    );
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-frame\[data-mood='(?:terminal|broadsheet|signature)'\] \.portfolio-tag/
+    );
+  });
+
+  it('formats the Edit profile handle with the mood handle', () => {
+    expect(profileEditorTs).toContain(
+      'const handleLabel = portfolioHandleForMood(accountId, viewerMoodId);'
+    );
+    expect(profileEditorTs).toMatch(
+      /className="profile-handle account-editor-handle">\s*\{handleLabel\}/
+    );
+  });
+
+  it('paints the Broadsheet Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='broadsheet'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='broadsheet'\] \.account-editor-handle \{[\s\S]*?color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('keeps Broadsheet picker rows compact and removes unused Broadsheet link colors', () => {
+    expect(globalsCss).not.toContain(
+      ".mood-sheet-item[data-mood='broadsheet'] .mood-sheet-item-label"
+    );
+    expect(globalsCss).not.toContain('rgb(161 161 170)');
+    expect(globalsCss).not.toContain('rgb(82 82 91)');
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-frame\[data-mood='broadsheet'\]\s*\.portfolio-link/
+    );
+  });
+
+  it('paints the Carbon Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='carbon'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='carbon'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('keeps Carbon picker rows out of the face name rule and removes unused dark Carbon link colors', () => {
+    expect(globalsCss).not.toContain(
+      ".mood-sheet-item[data-mood='carbon'] .mood-sheet-item-label"
+    );
+    expect(globalsCss).not.toMatch(
+      /\n  \.portfolio-frame\[data-mood='carbon'\] \.portfolio-link \{\s*color: rgb\(186 194 206\);/
+    );
+    expect(globalsCss).not.toMatch(
+      /\n  \.portfolio-frame\[data-mood='carbon'\] \.portfolio-link:hover \{\s*color: rgb\(248 250 252\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='carbon'\]\s*\.portfolio-link \{\s*color: rgb\(75 85 100\);/
+    );
+  });
+
+  it('paints the Lead Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='lead'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='lead'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('darkens light Lead signal colors past the inline face values', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='lead'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='lead'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 55%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+    expect(globalsCss).toMatch(
+      /--os-chip-selected-ink: var\(--signal-reputation\);/
+    );
+  });
+
+  it('raises faint Lead role icons, editor labels, and drawer text', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='lead'\]\s*\.portfolio-identity\s*\.portfolio-handle-marks\s*\.protocol-identity-mark:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.5\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='lead'\] \.account-editor-org-meta-placeholder,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='lead'\] \.post-identity-handle,/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.profile-edit-slide\[data-mood='lead'\]\s*\.account-editor-kind\s*\.os-surface-chip\.is-selected \{\s*color: color-mix\(\s*in srgb,\s*var\(--signal-reputation\) 70%,\s*var\(--mood-light-ink\)\s*\);/
+    );
+  });
+
+  it('paints the Business Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='business'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='business'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('darkens light Business signal colors past the inline face values', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='business'\],\s*:root\[data-theme='light'\] \.portfolio-os-layer\[data-mood='business'\] \{\s*--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+    expect(globalsCss).toMatch(
+      /--signal-reputation: color-mix\(\s*in srgb,\s*var\(--mood-signal-reputation\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+  });
+
+  it('raises the dark Business bio and keeps the light Business bio on muted ink', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='business'\] \.portfolio-bio,\s*\.profile-edit-slide\[data-mood='business'\]\s*\.account-editor-bio-field\s*\.account-editor-bio-backdrop \{\s*color: rgb\(150 160 175\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='business'\]\s*\.portfolio-bio,\s*:root\[data-theme='light'\]\s*\.profile-edit-slide\[data-mood='business'\]\s*\.account-editor-bio-field\s*\.account-editor-bio-backdrop \{\s*color: var\(--mood-muted\);/
+    );
+  });
+
+  it('paints the Glass Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='glass'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='glass'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('paints light Glass link icons with the light Glass link color', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-link\s*> \.portfolio-link-icon,[\s\S]*?color: rgb\(75 85 100\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root:not\(\[data-theme='dark'\]\)\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-link\s*> \.portfolio-link-icon,[\s\S]*?color: rgb\(75 85 100\);/
+    );
+  });
+
+  it('removes unused Glass picker label colors and unused dark Glass link colors', () => {
+    expect(globalsCss).not.toContain(
+      ".mood-sheet-item[data-mood='glass'] .mood-sheet-item-label"
+    );
+    expect(globalsCss).not.toMatch(
+      /\n  \.portfolio-frame\[data-mood='glass'\] \.portfolio-link \{\s*color: rgb\(180 195 215\);/
+    );
+    expect(globalsCss).not.toMatch(
+      /\n  \.portfolio-frame\[data-mood='glass'\] \.portfolio-link:hover \{\s*color: rgb\(230 238 248\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-link \{\s*color: rgb\(75 85 100\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-link:hover \{\s*color: rgb\(17 19 24\);/
+    );
+  });
+
+  it('raises shared handle and caption contrast with mood text', () => {
+    expect(globalsCss).toMatch(
+      /--portfolio-meta-color: color-mix\(\s*in srgb,\s*var\(--mood-text, rgb\(var\(--fg-rgb\)\)\) 25%,\s*var\(--mood-muted, hsl\(var\(--muted-foreground\)\)\)\s*\);/
     );
   });
 

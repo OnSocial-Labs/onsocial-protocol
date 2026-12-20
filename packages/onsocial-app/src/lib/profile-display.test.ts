@@ -7,7 +7,6 @@ import {
   normalizeProfileLinks,
   normalizeProfileTags,
   portfolioHandleForMood,
-  portfolioHandleHint,
   resolveProfileMediaUrl,
 } from './profile-display';
 
@@ -104,15 +103,6 @@ describe('portfolioHandleForMood', () => {
       'a6e6fa47cfc1ac9d1b2adac3c66015503b9344f87148e3d88d5ec32d7d4eb513';
     expect(portfolioHandleForMood(implicit)).toBe(`@${implicit}`);
     expect(portfolioHandleForMood(implicit, 'terminal')).toBe(`~/${implicit}`);
-  });
-});
-
-describe('portfolioHandleHint', () => {
-  it('hints when mood handle differs from the editor default', () => {
-    expect(portfolioHandleHint('alice.testnet', 'terminal')).toBe(
-      'Shows as ~/alice.testnet on your page'
-    );
-    expect(portfolioHandleHint('alice.testnet', 'protocol')).toBeNull();
   });
 });
 

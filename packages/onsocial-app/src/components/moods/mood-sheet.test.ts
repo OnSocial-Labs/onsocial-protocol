@@ -6,6 +6,14 @@ import { describe, expect, it } from 'vitest';
 const here = dirname(fileURLToPath(import.meta.url));
 const moodSheet = readFileSync(join(here, 'mood-sheet.tsx'), 'utf8');
 const presets = readFileSync(join(here, '../../lib/moods/presets.ts'), 'utf8');
+const sdkPremiumMoods = readFileSync(
+  join(here, '../../../../onsocial-sdk/src/modules/pages/premium-moods.ts'),
+  'utf8'
+);
+const sdkIndex = readFileSync(
+  join(here, '../../../../onsocial-sdk/src/index.ts'),
+  'utf8'
+);
 const previewBar = readFileSync(
   join(here, '../portfolio/portfolio-mood-preview-bar.tsx'),
   'utf8'
@@ -32,6 +40,11 @@ describe('Mood sheet copy and dead Connect path', () => {
   it('drops the deprecated store-section re-export', () => {
     expect(presets).not.toContain('PAGE_MOOD_PICKER_STORE_SECTION,');
     expect(presets).toContain('PAGE_MOOD_PICKER_STORE_SECTIONS');
+    expect(sdkPremiumMoods).not.toContain(
+      'export const PAGE_MOOD_PICKER_STORE_SECTION ='
+    );
+    expect(sdkIndex).not.toContain('PAGE_MOOD_PICKER_STORE_SECTION,');
+    expect(sdkIndex).toContain('PAGE_MOOD_PICKER_STORE_SECTIONS,');
   });
 
   it('keeps a paid unlock from charging again if Save still needs a write', () => {

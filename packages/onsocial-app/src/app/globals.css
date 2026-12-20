@@ -3167,6 +3167,26 @@ button.post-media-tile {
       var(--os-motion-ease-soft, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
+/* Unlayered so finish-row padding-top beats the row padding shorthand. */
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item[data-mood='summer'],
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item[data-mood='autumn'],
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item[data-mood='winter'],
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item[data-mood='spring'],
+.customize-sheet-panel .customize-mood-option.mood-sheet-item[data-mood='gold'],
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item[data-mood='glass'],
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item[data-mood='carbon'],
+.customize-sheet-panel
+  .customize-mood-option.mood-sheet-item[data-mood='holographic'] {
+  overflow: hidden;
+  padding-top: 2.95rem;
+}
+
 .customize-sheet-panel .customize-mood-option.mood-sheet-item.is-active {
   border: 0;
   background: rgb(var(--fg-rgb) / 0.04);
@@ -3233,6 +3253,29 @@ button.post-media-tile {
       var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1)),
     color var(--os-motion-chip, 160ms)
       var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
+}
+
+/* Compact row type — Customize reuses mood picker labels outside .mood-sheet-panel. */
+.customize-sheet-panel .customize-mood-option .mood-sheet-item-label {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  position: static;
+  padding: 0;
+  margin: 0;
+  font-size: var(--os-stamp-size, 0.75rem);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: normal;
+  text-shadow: none;
+  text-wrap: unset;
+  animation: none;
+}
+
+.customize-sheet-panel .customize-mood-option .mood-sheet-item-label::before,
+.customize-sheet-panel .customize-mood-option .mood-sheet-item-label::after {
+  content: none !important;
+  display: none !important;
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -5454,8 +5497,8 @@ a.os-surface-row,
     /* Identity tiers — derived from --mood-muted; voice moods set typography only. */
     --portfolio-meta-color: color-mix(
       in srgb,
-      var(--mood-muted, hsl(var(--muted-foreground))) 55%,
-      transparent
+      var(--mood-text, rgb(var(--fg-rgb))) 25%,
+      var(--mood-muted, hsl(var(--muted-foreground)))
     );
     --portfolio-signal-dot-color: color-mix(
       in srgb,
@@ -6203,16 +6246,9 @@ a.os-surface-row,
     color: var(--mood-muted);
   }
 
-  .portfolio-frame[data-mood='glass'] .portfolio-link {
-    color: rgb(180 195 215);
-  }
-
-  .portfolio-frame[data-mood='glass'] .portfolio-link:hover {
-    color: rgb(230 238 248);
-  }
-
-  .mood-sheet-item[data-mood='glass'] .mood-sheet-item-label {
-    color: rgb(248 250 252);
+  .portfolio-frame[data-mood='glass'] .portfolio-handle,
+  .profile-edit-slide[data-mood='glass'] .account-editor-handle {
+    color: var(--portfolio-meta-color);
   }
 
   :root[data-theme='light']
@@ -6223,10 +6259,7 @@ a.os-surface-row,
 
   :root[data-theme='light']
     .portfolio-frame[data-mood='glass']
-    .portfolio-link:hover,
-  :root[data-theme='light']
-    .mood-sheet-item[data-mood='glass']
-    .mood-sheet-item-label {
+    .portfolio-link:hover {
     color: rgb(17 19 24);
   }
 
@@ -6345,10 +6378,7 @@ a.os-surface-row,
 
     :root:not([data-theme])
       .portfolio-frame[data-mood='glass']
-      .portfolio-link:hover,
-    :root:not([data-theme])
-      .mood-sheet-item[data-mood='glass']
-      .mood-sheet-item-label {
+      .portfolio-link:hover {
       color: rgb(17 19 24);
     }
 
@@ -6564,6 +6594,93 @@ a.os-surface-row,
     flex: 1;
     min-height: 100%;
     background: transparent;
+  }
+
+  .portfolio-frame[data-mood='business'] .portfolio-handle,
+  .profile-edit-slide[data-mood='business'] .account-editor-handle {
+    color: var(--portfolio-meta-color);
+  }
+
+  .portfolio-frame[data-mood='business'] .portfolio-bio,
+  .profile-edit-slide[data-mood='business']
+    .account-editor-bio-field
+    .account-editor-bio-backdrop {
+    color: rgb(150 160 175);
+  }
+
+  /*
+   * The face writes --signal-* inline, which beats the shared light-theme
+   * mix. Light Business signals and payout icons use a darker mix so the
+   * numbers stay readable on the pale pinstripe.
+   */
+  :root[data-theme='light'] .portfolio-frame[data-mood='business'],
+  :root[data-theme='light'] .portfolio-os-layer[data-mood='business'] {
+    --signal-standing: color-mix(
+      in srgb,
+      var(--mood-signal-standing) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-solidarity: color-mix(
+      in srgb,
+      var(--mood-signal-solidarity) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-endorse: color-mix(
+      in srgb,
+      var(--mood-signal-endorse) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-reputation: color-mix(
+      in srgb,
+      var(--mood-signal-reputation) 50%,
+      var(--mood-light-ink)
+    ) !important;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme])
+      .portfolio-frame[data-mood='business']
+      .portfolio-bio,
+    :root:not([data-theme])
+      .profile-edit-slide[data-mood='business']
+      .account-editor-bio-field
+      .account-editor-bio-backdrop {
+      color: var(--mood-muted);
+    }
+
+    :root:not([data-theme]) .portfolio-frame[data-mood='business'],
+    :root:not([data-theme]) .portfolio-os-layer[data-mood='business'] {
+      --signal-standing: color-mix(
+        in srgb,
+        var(--mood-signal-standing) 50%,
+        var(--mood-light-ink)
+      ) !important;
+      --signal-solidarity: color-mix(
+        in srgb,
+        var(--mood-signal-solidarity) 50%,
+        var(--mood-light-ink)
+      ) !important;
+      --signal-endorse: color-mix(
+        in srgb,
+        var(--mood-signal-endorse) 50%,
+        var(--mood-light-ink)
+      ) !important;
+      --signal-reputation: color-mix(
+        in srgb,
+        var(--mood-signal-reputation) 50%,
+        var(--mood-light-ink)
+      ) !important;
+    }
+  }
+
+  :root[data-theme='light']
+    .portfolio-frame[data-mood='business']
+    .portfolio-bio,
+  :root[data-theme='light']
+    .profile-edit-slide[data-mood='business']
+    .account-editor-bio-field
+    .account-editor-bio-backdrop {
+    color: var(--mood-muted);
   }
 
   .portfolio-frame[data-mood='business'] .portfolio-page::before {
@@ -7563,23 +7680,19 @@ a.os-surface-row,
   }
 
   .portfolio-frame[data-mood='carbon'] .portfolio-name,
-  .profile-edit-slide[data-mood='carbon'] .account-editor-name,
-  .mood-sheet-item[data-mood='carbon'] .mood-sheet-item-label {
+  .profile-edit-slide[data-mood='carbon'] .account-editor-name {
     color: var(--mood-text);
     text-shadow: none;
+  }
+
+  .portfolio-frame[data-mood='carbon'] .portfolio-handle,
+  .profile-edit-slide[data-mood='carbon'] .account-editor-handle {
+    color: var(--portfolio-meta-color);
   }
 
   .portfolio-frame[data-mood='carbon'] .portfolio-bio,
   .profile-edit-slide[data-mood='carbon'] .account-editor-bio {
     color: var(--mood-muted);
-  }
-
-  .portfolio-frame[data-mood='carbon'] .portfolio-link {
-    color: rgb(186 194 206);
-  }
-
-  .portfolio-frame[data-mood='carbon'] .portfolio-link:hover {
-    color: rgb(248 250 252);
   }
 
   :root[data-theme='light'] .portfolio-frame[data-mood='carbon'] .portfolio-bio,
@@ -7785,8 +7898,7 @@ a.os-surface-row,
   }
 
   .portfolio-frame[data-mood='signature'] .portfolio-name,
-  .profile-edit-slide[data-mood='signature'] .account-editor-name,
-  .mood-sheet-item[data-mood='signature'] .mood-sheet-item-label {
+  .profile-edit-slide[data-mood='signature'] .account-editor-name {
     display: inline-block;
     width: auto;
     max-width: 100%;
@@ -7808,8 +7920,7 @@ a.os-surface-row,
 
   .portfolio-frame[data-mood='signature'] .portfolio-name::after,
   .profile-edit-slide[data-mood='signature']
-    .account-editor-name-wrap:has(.account-editor-name)::after,
-  .mood-sheet-item[data-mood='signature'] .mood-sheet-item-label::after {
+    .account-editor-name-wrap:has(.account-editor-name)::after {
     content: '';
     position: absolute;
     left: 6%;
@@ -7843,18 +7954,6 @@ a.os-surface-row,
     line-height: 1.55;
   }
 
-  .portfolio-frame[data-mood='signature'] .portfolio-link {
-    color: rgb(150 175 195);
-  }
-
-  .portfolio-frame[data-mood='signature'] .portfolio-link:hover {
-    color: rgb(240 250 255);
-  }
-
-  .portfolio-frame[data-mood='signature'] .portfolio-tag {
-    font-family: var(--mood-font-body, var(--app-font-sans));
-  }
-
   .portfolio-summon-dock[data-mood='signature'] .portfolio-summon-grip {
     width: 1.85rem;
     height: 0.22rem;
@@ -7875,35 +7974,11 @@ a.os-surface-row,
     color: var(--mood-muted);
   }
 
-  :root[data-theme='light']
-    .portfolio-frame[data-mood='signature']
-    .portfolio-link {
-    color: rgb(75 85 100);
-  }
-
-  :root[data-theme='light']
-    .portfolio-frame[data-mood='signature']
-    .portfolio-link:hover {
-    color: rgb(17 19 24);
-  }
-
   @media (prefers-color-scheme: light) {
     :root:not([data-theme='dark'])
       .portfolio-frame[data-mood='signature']
       .portfolio-bio {
       color: var(--mood-muted);
-    }
-
-    :root:not([data-theme='dark'])
-      .portfolio-frame[data-mood='signature']
-      .portfolio-link {
-      color: rgb(75 85 100);
-    }
-
-    :root:not([data-theme='dark'])
-      .portfolio-frame[data-mood='signature']
-      .portfolio-link:hover {
-      color: rgb(17 19 24);
     }
   }
 
@@ -7913,8 +7988,7 @@ a.os-surface-row,
    */
 
   .portfolio-frame[data-mood='broadsheet'] .portfolio-name,
-  .profile-edit-slide[data-mood='broadsheet'] .account-editor-name,
-  .mood-sheet-item[data-mood='broadsheet'] .mood-sheet-item-label {
+  .profile-edit-slide[data-mood='broadsheet'] .account-editor-name {
     font-size: clamp(1.45rem, 6.8cqi, 1.8rem);
     line-height: 1.22;
     letter-spacing: 0.03em;
@@ -7936,24 +8010,12 @@ a.os-surface-row,
     font-weight: 400;
     letter-spacing: 0.14em;
     text-transform: uppercase;
+    color: var(--portfolio-meta-color);
   }
 
   .portfolio-frame[data-mood='broadsheet'] .portfolio-bio,
   .profile-edit-slide[data-mood='broadsheet'] .account-editor-bio {
     color: var(--mood-muted);
-  }
-
-  .portfolio-frame[data-mood='broadsheet'] .portfolio-link {
-    color: rgb(161 161 170);
-  }
-
-  .portfolio-frame[data-mood='broadsheet'] .portfolio-link:hover {
-    color: rgb(250 249 247);
-  }
-
-  .portfolio-frame[data-mood='broadsheet'] .portfolio-tag {
-    font-family: var(--mood-font-body, var(--font-erica-type), monospace);
-    border-style: dashed;
   }
 
   .portfolio-summon-dock[data-mood='broadsheet'] .portfolio-summon-grip {
@@ -7974,46 +8036,21 @@ a.os-surface-row,
     color: var(--mood-muted);
   }
 
-  :root[data-theme='light']
-    .portfolio-frame[data-mood='broadsheet']
-    .portfolio-link {
-    color: rgb(82 82 91);
-  }
-
-  :root[data-theme='light']
-    .portfolio-frame[data-mood='broadsheet']
-    .portfolio-link:hover {
-    color: rgb(17 19 24);
-  }
-
   @media (prefers-color-scheme: light) {
     :root:not([data-theme='dark'])
       .portfolio-frame[data-mood='broadsheet']
       .portfolio-bio {
       color: var(--mood-muted);
     }
-
-    :root:not([data-theme='dark'])
-      .portfolio-frame[data-mood='broadsheet']
-      .portfolio-link {
-      color: rgb(82 82 91);
-    }
-
-    :root:not([data-theme='dark'])
-      .portfolio-frame[data-mood='broadsheet']
-      .portfolio-link:hover {
-      color: rgb(17 19 24);
-    }
   }
 
   /*
-   * Terminal — phosphor CRT session: prompt line, ~/path handle, bracket pill.
+   * Terminal — phosphor CRT session: prompt line, ~/path handle.
    * Build keeps protocol green craft; Terminal is the premium SSH moment.
    */
 
   .portfolio-frame[data-mood='terminal'] .portfolio-name,
-  .profile-edit-slide[data-mood='terminal'] .account-editor-name,
-  .mood-sheet-item[data-mood='terminal'] .mood-sheet-item-label {
+  .profile-edit-slide[data-mood='terminal'] .account-editor-name {
     font-size: clamp(1.35rem, 6.2cqi, 1.65rem);
     line-height: 1.2;
     letter-spacing: -0.01em;
@@ -8033,15 +8070,13 @@ a.os-surface-row,
 
   .portfolio-frame[data-mood='terminal'] .portfolio-name::before,
   .profile-edit-slide[data-mood='terminal']
-    .account-editor-name-wrap:has(.account-editor-name)::before,
-  .mood-sheet-item[data-mood='terminal'] .mood-sheet-item-label::before {
+    .account-editor-name-wrap:has(.account-editor-name)::before {
     content: '> ';
     opacity: 0.68;
   }
 
   .portfolio-frame[data-mood='terminal'] .portfolio-handle,
-  .profile-edit-slide[data-mood='terminal'] .account-editor-handle,
-  .portfolio-frame[data-mood='terminal'] .portfolio-handle--terminal {
+  .profile-edit-slide[data-mood='terminal'] .account-editor-handle {
     margin-top: 0.12rem;
     font-size: var(--os-stamp-size, 0.75rem);
     font-family: var(--mood-font-body, var(--font-jetbrains-mono), monospace);
@@ -8055,32 +8090,6 @@ a.os-surface-row,
     color: var(--mood-muted);
   }
 
-  .portfolio-frame[data-mood='terminal'] .portfolio-link {
-    color: rgb(57 255 20 / 0.72);
-  }
-
-  .portfolio-frame[data-mood='terminal'] .portfolio-link:hover {
-    color: rgb(57 255 20 / 0.96);
-  }
-
-  .portfolio-frame[data-mood='terminal'] .portfolio-tag {
-    border-radius: 0;
-    padding-inline: 0.34rem;
-    font-family: var(--mood-font-body, var(--font-jetbrains-mono), monospace);
-  }
-
-  .portfolio-frame[data-mood='terminal'] .portfolio-tag::before {
-    content: '[';
-    margin-right: 0.08rem;
-    opacity: 0.55;
-  }
-
-  .portfolio-frame[data-mood='terminal'] .portfolio-tag::after {
-    content: ']';
-    margin-left: 0.08rem;
-    opacity: 0.55;
-  }
-
   .portfolio-summon-dock[data-mood='terminal'] .portfolio-summon-grip {
     width: 0.52rem;
     height: 0.92rem;
@@ -8091,7 +8100,10 @@ a.os-surface-row,
 
   :root[data-theme='light']
     .portfolio-frame[data-mood='terminal']
-    .portfolio-name {
+    .portfolio-name,
+  :root[data-theme='light']
+    .profile-edit-slide[data-mood='terminal']
+    .account-editor-name {
     text-shadow: none;
   }
 
@@ -8103,20 +8115,23 @@ a.os-surface-row,
 
   :root[data-theme='light']
     .portfolio-frame[data-mood='terminal']
-    .portfolio-link {
-    color: rgb(32 115 42);
-  }
-
+    .portfolio-link,
   :root[data-theme='light']
     .portfolio-frame[data-mood='terminal']
-    .portfolio-link:hover {
-    color: rgb(17 19 24);
+    .portfolio-link:hover,
+  :root[data-theme='light']
+    .portfolio-frame[data-mood='terminal']
+    .portfolio-link:focus-visible {
+    color: var(--mood-preset-accent-light, var(--mood-text));
   }
 
   @media (prefers-color-scheme: light) {
     :root:not([data-theme='dark'])
       .portfolio-frame[data-mood='terminal']
-      .portfolio-name {
+      .portfolio-name,
+    :root:not([data-theme='dark'])
+      .profile-edit-slide[data-mood='terminal']
+      .account-editor-name {
       text-shadow: none;
     }
 
@@ -8128,14 +8143,14 @@ a.os-surface-row,
 
     :root:not([data-theme='dark'])
       .portfolio-frame[data-mood='terminal']
-      .portfolio-link {
-      color: rgb(32 115 42);
-    }
-
+      .portfolio-link,
     :root:not([data-theme='dark'])
       .portfolio-frame[data-mood='terminal']
-      .portfolio-link:hover {
-      color: rgb(17 19 24);
+      .portfolio-link:hover,
+    :root:not([data-theme='dark'])
+      .portfolio-frame[data-mood='terminal']
+      .portfolio-link:focus-visible {
+      color: var(--mood-preset-accent-light, var(--mood-text));
     }
   }
 
@@ -8181,7 +8196,6 @@ a.os-surface-row,
           0 14px 36px -22px rgb(17 19 24 / 0.1);
       }
     }
-
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -12688,7 +12702,11 @@ a.os-surface-row,
   .portfolio-frame[data-mood='broadsheet'] .portfolio-bio,
   .profile-edit-slide[data-mood='broadsheet'] .account-editor-bio,
   .portfolio-frame[data-mood='broadsheet'] .portfolio-handle,
-  .profile-edit-slide[data-mood='broadsheet'] .account-editor-handle {
+  .profile-edit-slide[data-mood='broadsheet'] .account-editor-handle,
+  .portfolio-frame[data-mood='signature'] .portfolio-bio,
+  .profile-edit-slide[data-mood='signature'] .account-editor-bio,
+  .portfolio-frame[data-mood='signature'] .portfolio-handle,
+  .profile-edit-slide[data-mood='signature'] .account-editor-handle {
     font-family: var(
       --mood-font-body,
       var(--font-space-grotesk),
@@ -14062,7 +14080,6 @@ a.os-surface-row,
   .customize-sheet-panel .mood-sheet-item[data-mood='holographic'] {
     position: relative;
     overflow: hidden;
-    padding-top: 2.95rem;
   }
 
   .customize-sheet-panel .mood-sheet-item[data-mood='summer']::before,
@@ -14381,8 +14398,10 @@ a.os-surface-row,
     white-space: nowrap;
     cursor: pointer;
     transition:
-      background 160ms ease,
-      color 160ms ease;
+      background var(--os-motion-chip, 160ms)
+        var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1)),
+      color var(--os-motion-chip, 160ms)
+        var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
   }
 
   .os-segmented-option.is-active {
@@ -14515,7 +14534,7 @@ a.os-surface-row,
 
   .customize-hue-control {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto 1fr;
     align-items: center;
     gap: 0.75rem;
     width: 100%;
@@ -14540,15 +14559,6 @@ a.os-surface-row,
   .customize-hue-slider {
     width: 100%;
     accent-color: var(--mood-accent, rgb(var(--fg-rgb) / 0.72));
-  }
-
-  .customize-hue-value {
-    min-width: 2.75rem;
-    font-size: var(--os-stamp-size, 0.75rem);
-    font-variant-numeric: normal;
-    letter-spacing: 0.04em;
-    color: rgb(var(--fg-rgb) / 0.55);
-    text-align: right;
   }
 
   /* Full-viewport OS glass app surface (Home, Discover, Market, Guilds). */
@@ -35592,12 +35602,32 @@ a.os-surface-row,
     background-color: transparent;
   }
 
-  .profile-edit-slide[data-mood='signature'] .account-editor-name-wrap {
+  /* Wrap hugs the signed name; name cqi still tracks the identity column. */
+  .profile-edit-slide[data-mood='signature'] .account-editor-identity-copy,
+  .profile-edit-slide[data-mood='terminal'] .account-editor-identity-copy {
+    container-type: inline-size;
+  }
+
+  .profile-edit-slide[data-mood='signature'] .account-editor-name-wrap,
+  .profile-edit-slide[data-mood='terminal'] .account-editor-name-wrap {
     display: inline-flex;
     width: max-content;
     max-width: 100%;
     overflow: visible;
+    /* inline-size containment ignores contents, so max-content collapses. */
+    container-type: normal;
+  }
+
+  .profile-edit-slide[data-mood='signature'] .account-editor-name-wrap {
     padding-bottom: 0.38rem;
+  }
+
+  .profile-edit-slide[data-mood='signature'] .account-editor-name,
+  .profile-edit-slide[data-mood='terminal'] .account-editor-name {
+    field-sizing: content;
+    width: auto;
+    min-width: 1ch;
+    max-width: 100%;
   }
 
   .profile-edit-slide .os-app-screen-body,
@@ -49851,4 +49881,218 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
 
 .app-passkey-lock-error {
   color: var(--protocol-red, #f07178);
+}
+
+/* Unlayered: the shared mood link icon color is unlayered and wins over components. */
+:root[data-theme='light']
+  .portfolio-frame[data-mood='terminal']
+  .portfolio-link
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .portfolio-frame[data-mood='terminal']
+  .portfolio-link:hover
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .portfolio-frame[data-mood='terminal']
+  .portfolio-link:focus-visible
+  > .portfolio-link-icon {
+  color: var(--mood-preset-accent-light, var(--mood-text));
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark'])
+    .portfolio-frame[data-mood='terminal']
+    .portfolio-link
+    > .portfolio-link-icon,
+  :root:not([data-theme='dark'])
+    .portfolio-frame[data-mood='terminal']
+    .portfolio-link:hover
+    > .portfolio-link-icon,
+  :root:not([data-theme='dark'])
+    .portfolio-frame[data-mood='terminal']
+    .portfolio-link:focus-visible
+    > .portfolio-link-icon {
+    color: var(--mood-preset-accent-light, var(--mood-text));
+  }
+}
+
+/* Light Glass link icons match the light Glass link color. */
+:root[data-theme='light']
+  .portfolio-frame[data-mood='glass']
+  .portfolio-link
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .portfolio-frame[data-mood='glass']
+  .portfolio-link:hover
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .portfolio-frame[data-mood='glass']
+  .portfolio-link:focus-visible
+  > .portfolio-link-icon {
+  color: rgb(75 85 100);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark'])
+    .portfolio-frame[data-mood='glass']
+    .portfolio-link
+    > .portfolio-link-icon,
+  :root:not([data-theme='dark'])
+    .portfolio-frame[data-mood='glass']
+    .portfolio-link:hover
+    > .portfolio-link-icon,
+  :root:not([data-theme='dark'])
+    .portfolio-frame[data-mood='glass']
+    .portfolio-link:focus-visible
+    > .portfolio-link-icon {
+    color: rgb(75 85 100);
+  }
+}
+
+/*
+ * Lead. Unlayered so these colors beat inline signal values and the
+ * unlayered commerce and selected-chip rules.
+ */
+.portfolio-frame[data-mood='lead'] .portfolio-handle,
+.profile-edit-slide[data-mood='lead'] .account-editor-handle {
+  color: var(--portfolio-meta-color);
+}
+
+:root[data-theme='light'] .portfolio-frame[data-mood='lead'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='lead'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='lead'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='lead'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='lead'] {
+  --signal-standing: color-mix(
+    in srgb,
+    var(--mood-signal-standing) 55%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-solidarity: color-mix(
+    in srgb,
+    var(--mood-signal-solidarity) 55%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-endorse: color-mix(
+    in srgb,
+    var(--mood-signal-endorse) 55%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-reputation: color-mix(
+    in srgb,
+    var(--mood-signal-reputation) 55%,
+    var(--mood-light-ink)
+  ) !important;
+  --os-chip-selected-ink: var(--signal-reputation);
+}
+
+:root[data-theme='light']
+  .portfolio-frame[data-mood='lead']
+  .portfolio-identity
+  .portfolio-handle-marks
+  .protocol-identity-mark:not(:hover):not(:focus-visible) {
+  color: rgb(var(--fg-rgb) / 0.5);
+}
+
+.profile-edit-slide[data-mood='lead']
+  .account-editor-kind
+  .os-surface-chip:not(.is-selected),
+.profile-edit-slide[data-mood='lead'] .account-editor-org-meta-placeholder,
+.profile-edit-slide[data-mood='lead']
+  .account-editor-cover-stage:not(.has-media)
+  .profile-editor-media-size-hint--dock {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.profile-edit-slide[data-mood='lead']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: var(--signal-reputation);
+}
+
+/* The selected chip sits on a tinted fill, so light Lead needs darker ink. */
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='lead']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 70%,
+    var(--mood-light-ink)
+  );
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='lead']
+    .account-editor-kind
+    .os-surface-chip.is-selected {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 70%,
+      var(--mood-light-ink)
+    );
+  }
+}
+
+.page-drawer-panel[data-mood='lead'] .page-drawer-facts,
+.page-drawer-panel[data-mood='lead'] .post-identity-handle,
+.page-drawer-panel[data-mood='lead'] .post-identity-time,
+.page-drawer-panel[data-mood='lead'] .post-card-scarce-cta-main,
+.page-drawer-panel[data-mood='lead'] .post-card-scarce-cta-meta,
+.page-drawer-panel[data-mood='lead']
+  .post-card-scarce-link:not(:hover):not(:focus-visible),
+.page-drawer-panel[data-mood='lead']
+  .post-card-scarce-buy--secondary:not(:hover):not(:focus-visible):not(
+    :disabled
+  )
+  .post-card-scarce-buy-main,
+.page-drawer-panel[data-mood='lead']
+  .post-card-stat:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='lead']
+  .post-card-react:not(.is-active)
+  .post-card-like-count:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='lead']
+  .post-card-react:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='lead']
+  .post-card-amplify:not(.is-active):not(:hover) {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .portfolio-frame[data-mood='lead'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='lead'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='lead'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='lead'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='lead'] {
+    --signal-standing: color-mix(
+      in srgb,
+      var(--mood-signal-standing) 55%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-solidarity: color-mix(
+      in srgb,
+      var(--mood-signal-solidarity) 55%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-endorse: color-mix(
+      in srgb,
+      var(--mood-signal-endorse) 55%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-reputation: color-mix(
+      in srgb,
+      var(--mood-signal-reputation) 55%,
+      var(--mood-light-ink)
+    ) !important;
+    --os-chip-selected-ink: var(--signal-reputation);
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='lead']
+    .portfolio-identity
+    .portfolio-handle-marks
+    .protocol-identity-mark:not(:hover):not(:focus-visible) {
+    color: rgb(var(--fg-rgb) / 0.5);
+  }
 }

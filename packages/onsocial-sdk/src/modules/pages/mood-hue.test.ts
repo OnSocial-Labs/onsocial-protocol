@@ -66,6 +66,10 @@ describe('mood hue', () => {
     );
 
     expect(merged.accent).not.toBe(preset.accent);
+    expect(merged.accentLight).toBe(
+      accentFromHue(300, preset.accentLight ?? preset.accent)
+    );
+    expect(merged.accentLight).not.toBe(preset.accentLight);
     expect(merged.muted).not.toBe(preset.muted);
     expect(merged.banner).toContain('gradient');
     expect(merged.surface).not.toBe(preset.surface);
