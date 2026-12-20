@@ -1350,4 +1350,325 @@ test.describe('DM v1 messages and devices', () => {
     await expect(messages).not.toContainText('12');
     await stillThemes(page, 'portfolio-messages-badge');
   });
+
+  test('keeps the viewer mood until the peer mood loads, then pins a reopened thread to the latest message', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const conversationId = dmConversationId(ALICE, BOB);
+    const notes = Array.from({ length: 16 }, (_, index) => {
+      const sealed = sealDmMessage({
+        id: (index + 20).toString(16).padStart(2, '0').repeat(16),
+        sender: bob,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        recipientDevices: [
+          {
+            accountId: ALICE,
+            deviceId: alice.id,
+            ed25519PublicKey: alice.ed25519PublicKey,
+            mlKemPublicKey: alice.mlKemPublicKey,
+          },
+        ],
+        plaintext:
+          index === 15
+            ? 'Latest studio note.'
+            : `Earlier studio note ${index}.`,
+      });
+      const wrap = sealed.wraps.find(
+        (item) => item.recipientDeviceId === alice.id
+      );
+      if (!wrap) throw new Error('missing wrap');
+      return {
+        id: sealed.id,
+        conversationId,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        senderDeviceId: bob.id,
+        createdAt: `2026-06-01T12:${String(index).padStart(2, '0')}:00.000Z`,
+        ciphertext: sealed.ciphertext,
+        nonce: sealed.nonce,
+        signature: sealed.signature,
+        signatureDomain: sealed.signatureDomain,
+        wrapHashes: sealed.wrapHashes,
+        wrap,
+        acks: [],
+      };
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, bob)],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            profileSearch: [
+              {
+                accountId: BOB,
+                name: 'Ada Lovelace',
+                avatar: null,
+                bio: null,
+              },
+            ],
+            profileKinds: [],
+          },
+        }),
+      });
+    });
+    let releasePeerMood: (() => void) | undefined;
+    const peerMoodGate = new Promise<void>((resolve) => {
+      releasePeerMood = resolve;
+    });
+    await page.route('**/api/onapi/data/get-one**', async (route) => {
+      if (route.request().url().includes(BOB)) {
+        await peerMoodGate;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            deleted: false,
+            value: { mood: { id: 'journal' } },
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ deleted: false, value: null }),
+      });
+    });
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: notes, nextCursor: null }),
+      });
+    });
+
+    await gotoApp(page, '/messages');
+    await dismissNextDevOverlay(page);
+    await page.getByRole('button', { name: /Ada Lovelace/ }).click();
+    await expect(page.getByText('Latest studio note.')).toBeVisible();
+    await expect(page.locator('.os-app-screen[data-mood]')).toBeVisible();
+    await expect(
+      page.locator('.os-app-screen[data-mood="journal"]')
+    ).toHaveCount(0);
+    releasePeerMood?.();
+    await expect(
+      page.locator('.os-app-screen[data-mood="journal"]')
+    ).toBeVisible();
+
+    const frost = await page
+      .locator('.messages-bubble')
+      .first()
+      .evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          filter: style.backdropFilter,
+          radius: style.borderRadius,
+          border: style.borderTopWidth,
+          shadow: style.boxShadow,
+        };
+      });
+    expect(frost.filter).toContain('blur(20px)');
+    expect(frost.radius).toBe('16.8px');
+    expect(frost.border).toBe('0px');
+    expect(frost.shadow).toContain('inset');
+    const day = page.locator('.messages-day');
+    await expect(day).toBeVisible();
+    const dayPaint = await day.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const rule = el.closest('.messages-day-rule');
+      return {
+        radius: style.borderRadius,
+        filter: style.backdropFilter,
+        sticky: rule ? getComputedStyle(rule).position : '',
+        size: style.fontSize,
+      };
+    });
+    expect(dayPaint.radius).toBe('999px');
+    expect(dayPaint.filter).toContain('blur(20px)');
+    expect(dayPaint.sticky).toBe('sticky');
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+    });
+    const reduced = await page
+      .locator('.messages-bubble')
+      .first()
+      .evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          filter: style.backdropFilter,
+          shadow: style.boxShadow,
+        };
+      });
+    expect(reduced.filter === 'none' || reduced.filter === '').toBe(true);
+    expect(reduced.shadow).toContain('inset');
+
+    const latestInView = async () => {
+      const latest = page
+        .locator('.messages-bubble-text')
+        .getByText('Latest studio note.');
+      await expect(latest).toBeVisible();
+      const box = await latest.boundingBox();
+      const viewport = page.viewportSize();
+      expect(box).not.toBeNull();
+      expect(viewport).not.toBeNull();
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height + 1);
+    };
+    await latestInView();
+
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: /Ada Lovelace/ })
+    ).toBeVisible();
+    await page.getByRole('button', { name: /Ada Lovelace/ }).click();
+    await expect(page.getByText('Latest studio note.')).toBeVisible();
+    await latestInView();
+  });
+
+  test('sticks the day pill just below the thread header and keeps it above that day’s first message', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const conversationId = dmConversationId(ALICE, BOB);
+    const notes = Array.from({ length: 18 }, (_, index) => {
+      const sealed = sealDmMessage({
+        id: (index + 40).toString(16).padStart(2, '0').repeat(16),
+        sender: bob,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        recipientDevices: [
+          {
+            accountId: ALICE,
+            deviceId: alice.id,
+            ed25519PublicKey: alice.ed25519PublicKey,
+            mlKemPublicKey: alice.mlKemPublicKey,
+          },
+        ],
+        plaintext:
+          index === 17 ? 'Latest studio note.' : `Studio note ${index + 1}.`,
+      });
+      const wrap = sealed.wraps.find(
+        (item) => item.recipientDeviceId === alice.id
+      );
+      if (!wrap) throw new Error('missing wrap');
+      const day = index < 8 ? '2026-06-01' : '2026-06-02';
+      return {
+        id: sealed.id,
+        conversationId,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        senderDeviceId: bob.id,
+        createdAt: `${day}T12:${String(index).padStart(2, '0')}:00.000Z`,
+        ciphertext: sealed.ciphertext,
+        nonce: sealed.nonce,
+        signature: sealed.signature,
+        signatureDomain: sealed.signatureDomain,
+        wrapHashes: sealed.wrapHashes,
+        wrap,
+        acks: [],
+      };
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, bob)],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            profileSearch: [
+              {
+                accountId: BOB,
+                name: 'Ada Lovelace',
+                avatar: null,
+                bio: null,
+              },
+            ],
+            profileKinds: [],
+          },
+        }),
+      });
+    });
+    await stubPeerPageMood(page, BOB, 'journal');
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: notes, nextCursor: null }),
+      });
+    });
+
+    await gotoApp(
+      page,
+      `/messages?thread=${encodeURIComponent(conversationId)}`
+    );
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('Latest studio note.')).toBeVisible();
+    await expect(
+      page.locator('.messages-day').filter({ hasText: /Jun 2/ })
+    ).toBeVisible();
+
+    const stuck = await page.evaluate(() => {
+      const header = document.querySelector('.os-app-screen-header');
+      const pill = [...document.querySelectorAll('.messages-day')].find((el) =>
+        (el.textContent ?? '').includes('Jun 2')
+      );
+      const first = [
+        ...document.querySelectorAll('.messages-bubble-text'),
+      ].find((el) => el.textContent === 'Studio note 9.');
+      return {
+        headerBottom: header?.getBoundingClientRect().bottom ?? null,
+        pillTop: pill?.getBoundingClientRect().top ?? null,
+        firstTop: first?.getBoundingClientRect().top ?? null,
+      };
+    });
+    expect(stuck.headerBottom).not.toBeNull();
+    expect(stuck.pillTop).not.toBeNull();
+    expect(stuck.pillTop!).toBeGreaterThanOrEqual(stuck.headerBottom! - 1);
+    expect(stuck.pillTop! - stuck.headerBottom!).toBeLessThan(12);
+
+    await page.evaluate(() => {
+      const body = document.querySelector('.os-app-screen-body');
+      if (body) body.scrollTop = 0;
+    });
+    const top = await page.evaluate(() => {
+      const pill = [...document.querySelectorAll('.messages-day')].find((el) =>
+        (el.textContent ?? '').includes('Jun 1')
+      );
+      const first = [
+        ...document.querySelectorAll('.messages-bubble-text'),
+      ].find((el) => el.textContent === 'Studio note 1.');
+      return {
+        pillBottom: pill?.getBoundingClientRect().bottom ?? null,
+        firstTop: first?.getBoundingClientRect().top ?? null,
+      };
+    });
+    expect(top.pillBottom).not.toBeNull();
+    expect(top.firstTop).not.toBeNull();
+    expect(top.pillBottom!).toBeLessThanOrEqual(top.firstTop! + 1);
+  });
 });

@@ -85,7 +85,7 @@ vi.mock('@/components/app/os-app-screen', () => ({
   }) => (
     <section
       data-testid="os-app-screen"
-      {...(moodId !== undefined ? { 'data-mood': moodId ?? '' } : {})}
+      data-mood={moodId === undefined ? 'protocol' : (moodId ?? '')}
     >
       <h1>{title}</h1>
       {leading}
@@ -167,7 +167,7 @@ afterEach(() => {
 });
 
 describe('peer mood does not leak across DM threads', () => {
-  it('keeps peer B blank until their page mood resolves', async () => {
+  it('keeps the viewer mood until peer B mood resolves', async () => {
     render(
       <MessagesPanel initialThreadId={[ALICE, CAROL].sort().join('::')} />
     );
@@ -184,13 +184,11 @@ describe('peer mood does not leak across DM threads', () => {
     expect(
       await screen.findByRole('heading', { name: 'Messages' })
     ).toBeTruthy();
-    expect(screen.getByTestId('os-app-screen').hasAttribute('data-mood')).toBe(
-      false
-    );
+    expect(screenMood()).toBe('protocol');
 
     fireEvent.click(screen.getByRole('button', { name: new RegExp(BOB) }));
     expect(await screen.findByRole('heading', { name: BOB })).toBeTruthy();
-    expect(screenMood()).toBe('');
+    expect(screenMood()).toBe('protocol');
 
     gate.resolvers[BOB]!({ mood: { id: 'gold' } });
     await waitFor(() => {
