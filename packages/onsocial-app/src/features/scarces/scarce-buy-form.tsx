@@ -88,6 +88,7 @@ import {
   buyerMaxNear,
   dollarBuyPricePending,
   dollarNearEstimateLabel,
+  dollarStickerLabel,
   fetchDollarOracle,
   fetchDollarSticker,
   fetchNearUsdQuote,
@@ -160,6 +161,8 @@ interface ScarceBuyFormProps {
     collectionId?: string;
     status: PostScarceEmbed['status'];
     priceNear?: string;
+    /** Indexed dollar sticker in millionths. Empty when the ask is NEAR. */
+    usdE6?: string;
     title?: string;
     description?: string;
     mediaUrl?: string | null;
@@ -719,12 +722,16 @@ export function ScarceBuyForm({
   const unitDollarLabel = dollarSticker
     ? formatUsdE6(dollarSticker.usdE6, 1)
     : null;
+  const knownDollarLabel =
+    unitDollarLabel ??
+    dollarStickerLabel(listing?.usdE6) ??
+    dollarStickerLabel(embed?.usdE6);
   const dollarNearLabel =
     dollarUnitYocto != null
       ? dollarNearEstimateLabel(dollarUnitYocto, mintQty)
       : null;
   const unitAskLabel = scarceBuyPriceLine({
-    priceLabel: unitDollarLabel,
+    priceLabel: knownDollarLabel,
     priceNear: isDropBuy || isMarketBuy ? priceNear : undefined,
   });
   const nearDepositYocto = ((): bigint | null => {

@@ -23,6 +23,8 @@ export interface ScarceBuyListing {
   collectionId?: string;
   status: PostScarceEmbed['status'];
   priceNear?: string;
+  /** Indexed dollar sticker in millionths. Empty when the ask is NEAR. */
+  usdE6?: string;
   title?: string;
   /** NEP-177 description — full post text when minted from a post. */
   description?: string;
