@@ -5,7 +5,7 @@
  *
  * Tests opt in with cookie `onsocial.e2e.graph`
  * (`catalog=night-roads`, `vault=default`, `hub=catalog`, `guild=empty`,
- * `market=shop`, `market=window`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `articles=window`, `guildFeed=alice`, or combined).
+ * `market=shop`, `market=window`, `market=dollar`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `articles=window`, `guildFeed=alice`, or combined).
  * No cookie → live indexer / existing `page.route` only (SSR miss still works).
  */
 
@@ -31,7 +31,12 @@ export type E2eGraphCatalog = 'night-roads' | 'empty';
 export type E2eGraphVault = 'default' | 'many-creators' | 'empty';
 export type E2eGraphHub = 'catalog' | 'empty' | 'held' | 'staff' | 'approval';
 export type E2eGraphGuild = 'empty' | 'missing' | 'member' | 'banned' | 'owner';
-export type E2eGraphMarket = 'shop' | 'shop-empty' | 'live-first' | 'window';
+export type E2eGraphMarket =
+  | 'shop'
+  | 'shop-empty'
+  | 'live-first'
+  | 'window'
+  | 'dollar';
 export type E2eGraphDrop = 'default' | 'held' | 'missing';
 export type E2eGraphDrops = 'covers' | 'events' | 'window';
 export type E2eGraphWriting = 'shelf' | 'reader' | 'empty';
@@ -130,7 +135,8 @@ export function parseE2eGraphCookie(
     market === 'shop' ||
     market === 'shop-empty' ||
     market === 'live-first' ||
-    market === 'window'
+    market === 'window' ||
+    market === 'dollar'
   ) {
     parsed.market = market;
   }
@@ -905,8 +911,49 @@ export function filterE2eActiveListingRows<
   });
 }
 
+/** Signed-out buy-sheet fixture — $1 sticker over a 1 yocto dust ask. */
+export const E2E_DOLLAR_LISTING_TITLE = 'The Secret Life of Cats';
+export const E2E_DOLLAR_LISTING_TOKEN_ID = 'the-secret-life-of-cats-e2e:1';
+
+export function e2eDollarMarketListingRow() {
+  const now = Date.now();
+  return {
+    listingKey: `native:${E2E_DOLLAR_LISTING_TOKEN_ID}`,
+    kind: 'native',
+    listingId: null,
+    tokenId: E2E_DOLLAR_LISTING_TOKEN_ID,
+    sellerId: 'greenghost.onsocial.testnet',
+    creatorId: 'test03.onsocial.testnet',
+    appId: null,
+    price: '1',
+    priceNumeric: '1',
+    usdE6: '1000000',
+    reservePrice: null,
+    buyNowPrice: null,
+    highestBid: null,
+    bidCount: 0,
+    copies: 1,
+    remaining: 1,
+    mintedCount: 1,
+    expiresAt: null,
+    title: E2E_DOLLAR_LISTING_TITLE,
+    media: null,
+    sourcePostPath: null,
+    cardBg: null,
+    extraJson: null,
+    mediumKind: 'writing',
+    audioFormat: null,
+    facets: [],
+    listedBlockHeight: 1,
+    listedBlockTimestamp: now,
+    updatedBlockHeight: 1,
+    updatedBlockTimestamp: now,
+  };
+}
+
 export function e2eMarketListingRows(market: E2eGraphMarket) {
   if (market === 'window') return e2eMarketWindowRows();
+  if (market === 'dollar') return [e2eDollarMarketListingRow()];
   if (market !== 'live-first') return [];
   const now = Date.now();
   return [
