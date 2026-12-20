@@ -11,6 +11,8 @@ import {
 } from '@/features/market/market-listings';
 import { OwnedShowPassSheet } from '@/features/scarces/owned-show-pass-sheet';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
+import { PostcardFlip } from '@/features/scarces/postcard-flip';
+import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
 import {
   appendEach,
   quantityMark,
@@ -47,6 +49,8 @@ interface CollectiblesHoldingRowProps {
   hideCreator?: boolean;
   authorDisplayName?: string | null;
   authorAvatarUrl?: string | null;
+  /** Connected viewer holds this copy, so a lone postcard can flip. */
+  viewerHolds?: boolean;
 }
 
 function formatHoldingPrice(priceNear: string): string {
@@ -139,6 +143,7 @@ export function CollectiblesHoldingRow({
   hideCreator = false,
   authorDisplayName = null,
   authorAvatarUrl = null,
+  viewerHolds = false,
 }: CollectiblesHoldingRowProps) {
   const { accountId: viewerAccountId } = useAppWallet();
   const { openRead } = usePostThreadLayer();
@@ -154,9 +159,7 @@ export function CollectiblesHoldingRow({
   const showThumb = Boolean(item.mediaUrl) && brokenMediaUrl !== item.mediaUrl;
   // Token fallback — missing collectionId must not fall through to ?pass=1.
   const collectionId =
-    item.collectionId?.trim() ||
-    collectionIdFromTokenId(item.tokenId) ||
-    '';
+    item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
   const opensPass = isPassMediumKind(item.mediumKind) && Boolean(collectionId);
   // Warm schedule + status so Show pass opens without late Expired / title.
   useEffect(() => {
@@ -167,13 +170,7 @@ export function CollectiblesHoldingRow({
       seedTitle: item.title,
       seedCover: item.mediaUrl,
     });
-  }, [
-    collectionId,
-    item.mediaUrl,
-    item.title,
-    item.tokenId,
-    opensPass,
-  ]);
+  }, [collectionId, item.mediaUrl, item.title, item.tokenId, opensPass]);
   // Browse the drop — never ?pass=1 or the Collectibles player.
   const dropHref = collectionId ? collectionPath(collectionId) : null;
   const opensDropPage = Boolean(dropHref);
@@ -217,10 +214,26 @@ export function CollectiblesHoldingRow({
     audioFormat: item.audioFormat ?? null,
   });
   const rowHref = opensDropPage ? dropHref : item.href;
+  const heldPostcardToken = heldPostcardFlipToken({
+    mediumKind: item.mediumKind,
+    tokenId: item.tokenId,
+    editionCount,
+    viewerHolds,
+  });
+  const thumbFace = showThumb ? (
+    <CatalogThumbImage
+      src={item.mediaUrl!}
+      onError={() => setBrokenMediaUrl(item.mediaUrl ?? null)}
+    />
+  ) : (
+    <span className="market-listing-thumb-fallback" />
+  );
 
   return (
     <div
-      className="market-listing-row collectibles-holding-row"
+      className={`market-listing-row collectibles-holding-row${
+        heldPostcardToken ? ' is-held-postcard' : ''
+      }`}
       role="listitem"
     >
       {onOpenEditions ? (
@@ -247,16 +260,15 @@ export function CollectiblesHoldingRow({
         />
       ) : null}
       <div
-        className={`market-listing-thumb${showThumb ? ' has-media' : ''}`}
-        aria-hidden
+        className={`market-listing-thumb${showThumb ? ' has-media' : ''}${
+          heldPostcardToken ? ' is-postcard-flip' : ''
+        }`}
+        aria-hidden={heldPostcardToken ? undefined : true}
       >
-        {showThumb ? (
-          <CatalogThumbImage
-            src={item.mediaUrl!}
-            onError={() => setBrokenMediaUrl(item.mediaUrl ?? null)}
-          />
+        {heldPostcardToken ? (
+          <PostcardFlip tokenId={heldPostcardToken}>{thumbFace}</PostcardFlip>
         ) : (
-          <span className="market-listing-thumb-fallback" />
+          thumbFace
         )}
       </div>
       <div className="drops-discovery-body">
@@ -332,8 +344,7 @@ export function CollectiblesHoldingRow({
                     view: {
                       ...seed,
                       creatorId: creatorId ?? seed.creatorId,
-                      sourcePostPath:
-                        item.sourcePostPath?.trim() || undefined,
+                      sourcePostPath: item.sourcePostPath?.trim() || undefined,
                       createdAtMs:
                         item.mintedAtMs != null && item.mintedAtMs > 0
                           ? item.mintedAtMs

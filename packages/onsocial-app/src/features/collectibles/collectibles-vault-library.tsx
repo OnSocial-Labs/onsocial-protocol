@@ -21,6 +21,8 @@ import {
   type CollectionCreatorFace,
 } from '@/features/scarces/collection-creator-face';
 import type { OwnedScarceItem } from '@/features/market/market-listings';
+import { useAppWallet } from '@/contexts/app-wallet-context';
+import { accountIdsEqual } from '@/lib/account-match';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { CATALOG_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { seriesDisplayTitle } from '@/features/scarces/series-page-view';
@@ -343,6 +345,7 @@ export function CollectiblesVaultLibrary({
   /** Keep painted rows visible while the vault revalidates in the background. */
   refreshing?: boolean;
 }) {
+  const { accountId: viewerAccountId } = useAppWallet();
   const showJump =
     !embedded &&
     showCreatorHeadings &&
@@ -461,10 +464,16 @@ export function CollectiblesVaultLibrary({
                         ? creatorFaces?.get(creator.creatorId)
                         : undefined;
                       const grouped = item.editionCount > 1;
+                      const viewerHolds = Boolean(
+                        viewerAccountId &&
+                          owned?.ownerId &&
+                          accountIdsEqual(owned.ownerId, viewerAccountId)
+                      );
                       const row = (
                         <CollectiblesHoldingRow
                           item={item}
                           editionCount={item.editionCount}
+                          viewerHolds={viewerHolds}
                           onOpenEditions={
                             grouped ? () => openPicker(item, 'open') : undefined
                           }

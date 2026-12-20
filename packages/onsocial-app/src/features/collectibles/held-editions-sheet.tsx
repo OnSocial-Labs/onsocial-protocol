@@ -18,6 +18,8 @@ import {
   type ActionDrawerItem,
 } from '@/components/ui/action-drawer';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
+import { useAppWallet } from '@/contexts/app-wallet-context';
+import { accountIdsEqual } from '@/lib/account-match';
 import {
   heldEditionFactRows,
   heldEditionLabel,
@@ -31,11 +33,10 @@ import {
 } from '@/features/market/market-listings';
 import { ScarceTokenHistorySheet } from '@/features/scarces/scarce-token-history-sheet';
 import { ownedScarceCanTransfer } from '@/features/scarces/scarce-transfer';
+import { PostcardFlip } from '@/features/scarces/postcard-flip';
+import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
 import { OsRowAction } from '@/lib/os-row-action';
-import {
-  heldEditionHref,
-  holdingsActionLabel,
-} from '@/lib/portfolio-holdings';
+import { heldEditionHref, holdingsActionLabel } from '@/lib/portfolio-holdings';
 import { socialTimeProps } from '@/lib/post-display';
 import { shareUrl } from '@/lib/share-url';
 import { SHEET_Z } from '@/lib/sheet-z';
@@ -105,10 +106,7 @@ function HeldEditionMenu({
         id: 'transfer',
         label: 'Transfer',
         leading: (
-          <DirectionUpRightIcon
-            className="os-action-drawer-icon"
-            aria-hidden
-          />
+          <DirectionUpRightIcon className="os-action-drawer-icon" aria-hidden />
         ),
         onSelect: () => handoff(onTransfer),
       });
@@ -249,6 +247,8 @@ export function HeldEditionList({
   /** Listed copies swap the row menu for the owner's sale manage menu. */
   renderOwnerMenu?: (item: OwnedScarceItem) => ReactNode;
 }) {
+  const { accountId: viewerAccountId } = useAppWallet();
+
   if (editions.length === 0) {
     return <p className="held-edition-empty">Nothing to choose.</p>;
   }
@@ -279,28 +279,57 @@ export function HeldEditionList({
           ? `, ${listedState.badge === 'Auction' ? 'on auction' : 'listed'}${listedState.ask ? ` at ${listedState.ask}` : ''}`
           : '';
         const chooseName = `${chooseVerb} ${label}${chooseState}`;
-        const face = (
-          <>
-            {showCovers ? <HeldEditionCover src={cover} /> : null}
-            <span className="held-edition-label-block">
-              <span className="held-edition-label-row">
-                <span className="held-edition-label">{label}</span>
-                {listedState ? (
-                  <span className="os-surface-row-badge held-edition-listed-badge">
-                    {listedState.badge}
-                  </span>
-                ) : null}
-              </span>
-              {listedState?.ask ? (
-                <span className="held-edition-listed">{listedState.ask}</span>
+        const viewerHolds = Boolean(
+          viewerAccountId &&
+            item.ownerId &&
+            accountIdsEqual(item.ownerId, viewerAccountId)
+        );
+        const heldPostcardToken =
+          choose === 'open'
+            ? heldPostcardFlipToken({
+                mediumKind: item.mediumKind,
+                tokenId: item.tokenId,
+                viewerHolds,
+              })
+            : '';
+        const coverFace =
+          showCovers || heldPostcardToken ? (
+            <HeldEditionCover src={cover} />
+          ) : null;
+        const labels = (
+          <span className="held-edition-label-block">
+            <span className="held-edition-label-row">
+              <span className="held-edition-label">{label}</span>
+              {listedState ? (
+                <span className="os-surface-row-badge held-edition-listed-badge">
+                  {listedState.badge}
+                </span>
               ) : null}
             </span>
+            {listedState?.ask ? (
+              <span className="held-edition-listed">{listedState.ask}</span>
+            ) : null}
+          </span>
+        );
+        const face = (
+          <>
+            {heldPostcardToken ? null : coverFace}
+            {labels}
           </>
         );
         return (
           <div key={item.tokenId}>
             {index > 0 ? <Divider variant="item" /> : null}
             <div className="held-edition-row">
+              {heldPostcardToken ? (
+                <div className="held-edition-postcard is-postcard-flip">
+                  <PostcardFlip tokenId={heldPostcardToken}>
+                    {coverFace ?? (
+                      <span className="held-edition-cover" aria-hidden />
+                    )}
+                  </PostcardFlip>
+                </div>
+              ) : null}
               {canChoose ? (
                 <button
                   type="button"
