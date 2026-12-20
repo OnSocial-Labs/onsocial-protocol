@@ -469,6 +469,8 @@ export class ScarcesQuery {
       eventType?: string | readonly string[];
       operation?: string | readonly string[];
       tokenId?: string;
+      /** Events for any of these token ids (`tokenId: {_in}`). */
+      tokenIds?: string[];
       collectionId?: string;
       listingId?: string;
       author?: string;
@@ -519,6 +521,12 @@ export class ScarcesQuery {
       }
     }
     if (opts.tokenId) addEq('tokenId', 'tokenId', opts.tokenId, 'String!');
+    const tokenIds = [
+      ...new Set((opts.tokenIds ?? []).map((id) => id.trim()).filter(Boolean)),
+    ];
+    if (tokenIds.length > 0) {
+      addIn('tokenId', 'tokenIds', tokenIds, 'String');
+    }
     if (opts.collectionId)
       addEq('collectionId', 'collectionId', opts.collectionId, 'String!');
     if (opts.listingId)

@@ -41,9 +41,9 @@ import {
   resolveCollectiblesHeldKinds,
 } from '@/lib/collectibles-held-kinds';
 import { sheetZIndexOverCopyList } from '@/features/collectibles/edition-sheet-stack';
-import { transferableSendCopies } from '@/features/scarces/scarce-transfer';
 import { ScarceSellSheet } from '@/features/scarces/scarce-sell-sheet';
 import { ScarceTransferSheet } from '@/features/scarces/scarce-transfer-sheet';
+import { useScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
 import { normalizeDropFacetMedium } from '@/features/scarces/drop-facets';
 import { CollectiblesLibrarySkeleton } from '@/features/collectibles/collectibles-library-skeleton';
 import { COLLECTIBLES_CONNECT_HINT } from '@/features/collectibles/collectibles-vault-voice';
@@ -291,13 +291,16 @@ export function CollectiblesPagePanel({
   const [transferItem, setTransferItem] = useState<OwnedScarceItem | null>(
     null
   );
-  const transferCopies = useMemo(
-    () =>
-      transferItem
-        ? transferableSendCopies(transferItem, holdings.owned)
-        : null,
-    [holdings.owned, transferItem]
+  const collectiblesTransferItems = useMemo(
+    () => (isSelf ? holdings.owned : []),
+    [holdings.owned, isSelf]
   );
+  const collectiblesTransferCopies = useScarceTransferCopies({
+    items: collectiblesTransferItems,
+    ownerAccountId: viewerAccountId,
+    supplied: holdings.owned,
+    suppliedComplete: !holdings.hasMore && !holdings.failed,
+  });
   const [transferOpen, setTransferOpen] = useState(false);
   const scrollRootRef = useRef<HTMLElement | null>(null);
   usePlaceScroll(
@@ -1274,7 +1277,7 @@ export function CollectiblesPagePanel({
           <ScarceTransferSheet
             open={transferOpen && transferItem != null}
             item={transferItem}
-            copies={transferCopies}
+            copies={collectiblesTransferCopies(transferItem)}
             ownerAccountId={viewerAccountId}
             zIndex={sheetZIndexOverCopyList(editionListOpen)}
             onOpenChange={(open) => {
@@ -1282,8 +1285,6 @@ export function CollectiblesPagePanel({
               if (!open) setTransferItem(null);
             }}
             onTransferred={() => {
-              setTransferOpen(false);
-              setTransferItem(null);
               refreshOwned();
             }}
           />

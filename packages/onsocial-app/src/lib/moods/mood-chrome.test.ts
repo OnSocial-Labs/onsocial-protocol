@@ -343,6 +343,255 @@ describe('mood chrome map', () => {
     );
   });
 
+  it('paints the Noir Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='noir'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='noir'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('darkens light Noir signal colors past the inline face values', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='noir'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='noir'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+  });
+
+  it('raises faint Noir links, editor labels, drawer text, and Customize labels', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='noir'\]\s*\.portfolio-identity\s*\.portfolio-handle-marks\s*\.protocol-identity-mark:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.5\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.profile-edit-slide\[data-mood='noir'\]\s*\.portfolio-link-icon \{\s*color: rgb\(75 85 100\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='noir'\] \.account-editor-org-meta-placeholder,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='noir'\] \.post-identity-handle,/
+    );
+    expect(globalsCss).toMatch(
+      /\.mood-sheet-panel\[data-mood='noir'\] \.mood-sheet-section-title \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.68\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='noir'\] :is\(img, video\) \{\s*filter: grayscale\(1\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='noir'\] \.portfolio-page \.portfolio-name,\s*\.portfolio-frame\[data-mood='noir'\] \.page-drawer-panel \.page-drawer-name,\s*\.page-drawer-panel\[data-mood='noir'\] \.page-drawer-name,\s*\.portfolio-frame\[data-mood='noir'\] \.page-drawer-panel \.post-identity-name,\s*\.page-drawer-panel\[data-mood='noir'\] \.post-identity-name,\s*\.portfolio-frame\[data-mood='noir'\] \.page-drawer-panel \.drops-discovery-by,\s*\.page-drawer-panel\[data-mood='noir'\] \.drops-discovery-by \{\s*filter: grayscale\(1\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='noir'\]\s*:is\(\.post-card-body, \.post-card-article-title, \.post-card-quote-inset-body\) \{\s*filter: grayscale\(1\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='noir'\]\s*\.protocol-identity-mark:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.36\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.page-drawer-panel\[data-mood='noir'\]\s*\.protocol-identity-mark:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.5\);/
+    );
+  });
+
+  it('paints the Creative Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='creative'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='creative'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('darkens light Creative signal colors past the inline face values', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='creative'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='creative'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+  });
+
+  it('raises faint Creative arrows, editor labels, drawer text, and Customize labels', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='creative'\] \.portfolio-signals \.signal-metric-arrow \{\s*opacity: 1;\s*\}/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='creative'\]\s*\.portfolio-identity\s*\.portfolio-handle-marks\s*\.protocol-identity-mark:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.5\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='creative'\] \.account-editor-org-meta-placeholder,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='creative'\] \.post-identity-handle,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-joined-facts-panel\[data-mood='creative'\] \.os-sheet-facts-label,/
+    );
+    expect(globalsCss).toMatch(
+      /\.mood-sheet-panel\[data-mood='creative'\] \.mood-sheet-section-title \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.68\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='creative'\]\s*\.post-identity-inline-cluster\s*\.post-identity-handle \{\s*flex: 0 0 auto;\s*min-width: max-content;/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-mood-preview-bar \.os-commit-cancel:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.68\);/
+    );
+  });
+
+  it('paints the Celebration Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='celebration'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='celebration'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('darkens light Celebration signal colors past the inline face values', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='celebration'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='celebration'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+  });
+
+  it('raises faint Celebration arrows, editor labels, drawer text, and Customize labels', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='celebration'\]\s*\.portfolio-signals\s*\.signal-metric-arrow \{\s*opacity: 1;\s*\}/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='celebration'\]\s*\.portfolio-identity\s*\.portfolio-handle-marks\s*\.protocol-identity-mark:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.5\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='celebration'\]\s*\.account-editor-org-meta-placeholder,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='celebration'\] \.post-identity-handle,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-joined-facts-panel\[data-mood='celebration'\] \.os-sheet-facts-label,/
+    );
+    expect(globalsCss).toMatch(
+      /\.mood-sheet-panel\[data-mood='celebration'\] \.mood-sheet-section-title \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.68\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='celebration'\]\s*\.post-identity-inline-cluster\s*\.post-identity-handle \{\s*flex: 0 0 auto;\s*min-width: max-content;/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='celebration'\] \.post-poll-footer \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.68\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.page-drawer-panel\[data-mood='celebration'\]\s*\.post-card-react\.is-active\s*\.post-card-like-count,[\s\S]*?color: #b91c1c;/
+    );
+  });
+
+  it('paints the Build Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='build'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='build'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('darkens light Build signal colors past the inline face values', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='build'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='build'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+  });
+
+  it('raises faint Build arrows, link icons, editor labels, drawer text, and Customize labels', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='build'\]\s*\.portfolio-signals\s*\.signal-metric-arrow \{\s*opacity: 1;\s*\}/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='build'\]\s*\.portfolio-identity\s*\.portfolio-handle-marks\s*\.protocol-identity-mark:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.5\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.profile-edit-slide\[data-mood='build'\]\s*\.portfolio-link \{\s*color: var\(--mood-preset-accent-light, rgb\(0 124 79\)\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='build'\] \.account-editor-org-meta-placeholder,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='build'\] \.post-identity-handle,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-joined-facts-panel\[data-mood='build'\] \.os-sheet-facts-label,/
+    );
+    expect(globalsCss).toMatch(
+      /\.mood-sheet-panel\[data-mood='build'\] \.mood-sheet-section-title \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.68\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='build'\]\s*\.post-identity-inline-cluster\s*\.post-identity-handle \{\s*flex: 0 0 auto;\s*min-width: max-content;/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='build'\] \.post-poll-footer \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.68\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.page-drawer-panel\[data-mood='build'\]\s*\.post-card-react\.is-active\s*\.post-card-like-count,[\s\S]*?color: #b91c1c;/
+    );
+  });
+
+  it('paints the Journal Edit profile handle with the face meta color', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='journal'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='journal'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
+    );
+  });
+
+  it('darkens light signal colors on moods that kept the lighter inline values', () => {
+    for (const mood of [
+      'protocol',
+      'summer',
+      'autumn',
+      'winter',
+      'spring',
+      'gold',
+      'carbon',
+      'holographic',
+      'broadsheet',
+      'signature',
+    ]) {
+      expect(globalsCss).toMatch(
+        new RegExp(
+          `:root\\[data-theme='light'\\] \\.portfolio-frame\\[data-mood='${mood}'\\]`
+        )
+      );
+    }
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='signature'\][\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='terminal'\][\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 48%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-payout-mark-icon--boost,\s*:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-payout-mark-icon--messages \{\s*color: rgb\(62 88 118\);/
+    );
+  });
+
+  it('darkens light Journal signal colors past the inline face values', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='journal'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='journal'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+    );
+  });
+
+  it('raises faint Journal arrows, editor labels, drawer text, and Customize labels', () => {
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood='journal'\]\s*\.portfolio-signals\s*\.signal-metric-arrow \{\s*opacity: 1;\s*\}/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='journal'\]\s*\.portfolio-identity\s*\.portfolio-handle-marks\s*\.protocol-identity-mark:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.5\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='journal'\] \.account-editor-org-meta-placeholder,/
+    );
+    expect(globalsCss).toMatch(
+      /\.profile-edit-slide\[data-mood='journal'\] \.os-surface-row \.mage-stroke-icon,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='journal'\] \.post-identity-handle,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='journal'\] \.page-drawer-joined-arrow,/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-joined-facts-panel\[data-mood='journal'\] \.os-sheet-facts-label,/
+    );
+    expect(globalsCss).toMatch(
+      /\.mood-sheet-panel\[data-mood='journal'\] \.mood-sheet-section-title \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.68\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='journal'\]\s*\.post-identity-inline-cluster\s*\.post-identity-handle \{\s*flex: 0 0 auto;\s*min-width: max-content;/
+    );
+    expect(globalsCss).toMatch(
+      /\.page-drawer-panel\[data-mood='journal'\] \.post-poll-footer \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.68\);/
+    );
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.page-drawer-panel\[data-mood='journal'\]\s*\.post-card-react\.is-active\s*\.post-card-like-count,[\s\S]*?color: #b91c1c;/
+    );
+  });
+
   it('paints the Business Edit profile handle with the face meta color', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-frame\[data-mood='business'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='business'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/

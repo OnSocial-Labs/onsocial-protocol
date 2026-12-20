@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   FireFillIcon,
@@ -66,6 +66,8 @@ export function PortfolioOwnerPayoutMarks({
   const [listingActions, setListingActions] = useState<ListingActionItem[]>([]);
   const [listingsFetchedAt, setListingsFetchedAt] = useState(0);
   const [listingsLoaded, setListingsLoaded] = useState(false);
+  const [listingsFailed, setListingsFailed] = useState(false);
+  const listingActionsRef = useRef<ListingActionItem[]>([]);
   const [collectPending, setCollectPending] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [salesOpen, setSalesOpen] = useState(false);
@@ -106,10 +108,18 @@ export function PortfolioOwnerPayoutMarks({
   const refreshListingActions = useCallback(async () => {
     try {
       const page = await fetchListingActions(accountId);
-      setListingActions(page.items);
+      setListingsFailed(Boolean(page.failed));
+      if (
+        !page.failed ||
+        page.items.length > 0 ||
+        listingActionsRef.current.length === 0
+      ) {
+        listingActionsRef.current = page.items;
+        setListingActions(page.items);
+      }
       setListingsFetchedAt(Date.now());
     } catch {
-      setListingActions([]);
+      setListingsFailed(true);
       setListingsFetchedAt(Date.now());
     } finally {
       setListingsLoaded(true);
@@ -124,6 +134,8 @@ export function PortfolioOwnerPayoutMarks({
     setListingActions([]);
     setListingsFetchedAt(0);
     setListingsLoaded(false);
+    setListingsFailed(false);
+    listingActionsRef.current = [];
     void refreshSupport({ fresh: true });
     void refreshSales();
     void refreshListingActions();
@@ -181,7 +193,8 @@ export function PortfolioOwnerPayoutMarks({
 
   const showSupport = claimableYocto != null && claimableYocto > 0n;
   const showSales = salesYocto != null && salesYocto !== '0';
-  const showListings = listingsLoaded && listingActions.length > 0;
+  const showListings =
+    listingsLoaded && (listingActions.length > 0 || listingsFailed);
   const showRally = rally.occasion.loaded && rally.mark.visible;
 
   const supportLabel = showSupport
@@ -199,163 +212,160 @@ export function PortfolioOwnerPayoutMarks({
   return (
     <>
       <div className="portfolio-identity-gestures">
-          <div
-            className="portfolio-identity-gesture-row"
-            role="group"
-            aria-label="Payouts, listings, and messages"
-          >
-            {showListings ? (
-              <PortfolioListingActionsMark
-                count={listingActions.length}
-                onOpen={() => setListingsOpen(true)}
-              />
-            ) : null}
+        <div
+          className="portfolio-identity-gesture-row"
+          role="group"
+          aria-label="Payouts, listings, and messages"
+        >
+          {showListings ? (
+            <PortfolioListingActionsMark
+              count={listingActions.length}
+              failed={listingsFailed}
+              onOpen={() => setListingsOpen(true)}
+            />
+          ) : null}
 
-            {showListings && (showSupport || showSales) ? (
-              <span className="portfolio-identity-gesture-sep" aria-hidden>
-                ·
-              </span>
-            ) : null}
-
-            {showSupport ? (
-              <button
-                type="button"
-                className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
-                onClick={() => setSupportOpen(true)}
-                aria-label={`${supportLabel} SOCIAL ready to collect`}
-              >
-                <span
-                  className="signal-group signal-group-reputation"
-                  aria-hidden
-                >
-                  <span className="portfolio-payout-mark-icon portfolio-payout-mark-icon--nudge">
-                    <GiftFillIcon className="portfolio-payout-mark-svg" />
-                  </span>
-                </span>
-                <span className="portfolio-payout-mark-amount">
-                  {supportLabel}
-                </span>
-              </button>
-            ) : null}
-
-            {showSupport && showSales ? (
-              <span className="portfolio-identity-gesture-sep" aria-hidden>
-                ·
-              </span>
-            ) : null}
-
-            {showSales ? (
-              <button
-                type="button"
-                className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
-                onClick={() => setSalesOpen(true)}
-                aria-label={`${salesLabel} NEAR from scarce sales`}
-              >
-                <span className="signal-group signal-group-endorse" aria-hidden>
-                  <span className="portfolio-payout-mark-icon portfolio-payout-mark-icon--shop">
-                    <ShopFillIcon className="portfolio-payout-mark-svg" />
-                  </span>
-                </span>
-                <span className="portfolio-payout-mark-amount">
-                  {salesLabel}
-                </span>
-              </button>
-            ) : null}
-
-            {showListings || showSupport || showSales ? (
-              <span className="portfolio-identity-gesture-sep" aria-hidden>
-                ·
-              </span>
-            ) : null}
-
-            <button
-              type="button"
-              className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
-              onClick={() => openBoostSheet()}
-              aria-label={
-                boost.status === 'error'
-                  ? 'Boost'
-                  : boost.hasPosition
-                    ? `${boostLabel} SOCIAL boosting — manage`
-                    : 'Boost — lock SOCIAL to grow influence'
-              }
-            >
-              <span className="signal-group signal-group-standing" aria-hidden>
-                <span
-                  className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--boost${
-                    boostActionable ? ' portfolio-payout-mark-icon--nudge' : ''
-                  }`}
-                >
-                  <FireFillIcon className="portfolio-payout-mark-svg" />
-                </span>
-              </span>
-              {boostLabel ? (
-                <span className="portfolio-payout-mark-amount">
-                  {boostLabel}
-                </span>
-              ) : null}
-            </button>
-
-            {showRally ? (
-              <>
-                <span className="portfolio-identity-gesture-sep" aria-hidden>
-                  ·
-                </span>
-                <button
-                  type="button"
-                  className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
-                  onClick={() => rally.openRallySheet()}
-                  aria-label={rally.mark.ariaLabel}
-                >
-                  <span
-                    className="signal-group signal-group-standing"
-                    aria-hidden
-                  >
-                    <span
-                      className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--rally${
-                        rally.mark.nudge
-                          ? ' portfolio-payout-mark-icon--nudge'
-                          : ''
-                      }`}
-                    >
-                      <TrophyFillIcon className="portfolio-payout-mark-svg" />
-                    </span>
-                  </span>
-                  {rally.mark.label ? (
-                    <span className="portfolio-payout-mark-amount">
-                      {rally.mark.label}
-                    </span>
-                  ) : null}
-                </button>
-              </>
-            ) : null}
-
+          {showListings && (showSupport || showSales) ? (
             <span className="portfolio-identity-gesture-sep" aria-hidden>
               ·
             </span>
+          ) : null}
 
+          {showSupport ? (
             <button
               type="button"
               className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
-              onClick={() => router.push(messagesPath())}
-              aria-label={portfolioMessagesAriaLabel(unreadCount)}
+              onClick={() => setSupportOpen(true)}
+              aria-label={`${supportLabel} SOCIAL ready to collect`}
             >
-              <span className="signal-group signal-group-standing" aria-hidden>
-                <span
-                  className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--messages${
-                    unreadBadge ? ' portfolio-payout-mark-icon--nudge' : ''
-                  }`}
-                >
-                  <MessageFillIcon className="portfolio-payout-mark-svg" />
+              <span
+                className="signal-group signal-group-reputation"
+                aria-hidden
+              >
+                <span className="portfolio-payout-mark-icon portfolio-payout-mark-icon--nudge">
+                  <GiftFillIcon className="portfolio-payout-mark-svg" />
                 </span>
               </span>
-              {unreadBadge ? (
-                <span className="portfolio-payout-mark-amount portfolio-payout-mark-amount--unread">
-                  {unreadBadge}
-                </span>
-              ) : null}
+              <span className="portfolio-payout-mark-amount">
+                {supportLabel}
+              </span>
             </button>
-          </div>
+          ) : null}
+
+          {showSupport && showSales ? (
+            <span className="portfolio-identity-gesture-sep" aria-hidden>
+              ·
+            </span>
+          ) : null}
+
+          {showSales ? (
+            <button
+              type="button"
+              className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
+              onClick={() => setSalesOpen(true)}
+              aria-label={`${salesLabel} NEAR from scarce sales`}
+            >
+              <span className="signal-group signal-group-endorse" aria-hidden>
+                <span className="portfolio-payout-mark-icon portfolio-payout-mark-icon--shop">
+                  <ShopFillIcon className="portfolio-payout-mark-svg" />
+                </span>
+              </span>
+              <span className="portfolio-payout-mark-amount">{salesLabel}</span>
+            </button>
+          ) : null}
+
+          {showListings || showSupport || showSales ? (
+            <span className="portfolio-identity-gesture-sep" aria-hidden>
+              ·
+            </span>
+          ) : null}
+
+          <button
+            type="button"
+            className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
+            onClick={() => openBoostSheet()}
+            aria-label={
+              boost.status === 'error'
+                ? 'Boost'
+                : boost.hasPosition
+                  ? `${boostLabel} SOCIAL boosting — manage`
+                  : 'Boost — lock SOCIAL to grow influence'
+            }
+          >
+            <span className="signal-group signal-group-standing" aria-hidden>
+              <span
+                className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--boost${
+                  boostActionable ? ' portfolio-payout-mark-icon--nudge' : ''
+                }`}
+              >
+                <FireFillIcon className="portfolio-payout-mark-svg" />
+              </span>
+            </span>
+            {boostLabel ? (
+              <span className="portfolio-payout-mark-amount">{boostLabel}</span>
+            ) : null}
+          </button>
+
+          {showRally ? (
+            <>
+              <span className="portfolio-identity-gesture-sep" aria-hidden>
+                ·
+              </span>
+              <button
+                type="button"
+                className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
+                onClick={() => rally.openRallySheet()}
+                aria-label={rally.mark.ariaLabel}
+              >
+                <span
+                  className="signal-group signal-group-standing"
+                  aria-hidden
+                >
+                  <span
+                    className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--rally${
+                      rally.mark.nudge
+                        ? ' portfolio-payout-mark-icon--nudge'
+                        : ''
+                    }`}
+                  >
+                    <TrophyFillIcon className="portfolio-payout-mark-svg" />
+                  </span>
+                </span>
+                {rally.mark.label ? (
+                  <span className="portfolio-payout-mark-amount">
+                    {rally.mark.label}
+                  </span>
+                ) : null}
+              </button>
+            </>
+          ) : null}
+
+          <span className="portfolio-identity-gesture-sep" aria-hidden>
+            ·
+          </span>
+
+          <button
+            type="button"
+            className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
+            onClick={() => router.push(messagesPath())}
+            aria-label={portfolioMessagesAriaLabel(unreadCount)}
+          >
+            <span className="signal-group signal-group-standing" aria-hidden>
+              <span
+                className={`portfolio-payout-mark-icon portfolio-payout-mark-icon--messages${
+                  unreadBadge ? ' portfolio-payout-mark-icon--nudge' : ''
+                }`}
+              >
+                <MessageFillIcon className="portfolio-payout-mark-svg" />
+              </span>
+            </span>
+            {unreadBadge ? (
+              <span className="portfolio-payout-mark-amount portfolio-payout-mark-amount--unread">
+                {unreadBadge}
+              </span>
+            ) : null}
+          </button>
+        </div>
       </div>
 
       {/* Keep the host up while Buy, Bid, or Offers replaces the list. */}
@@ -365,6 +375,7 @@ export function PortfolioOwnerPayoutMarks({
           accountId={accountId}
           initialItems={listingActions}
           initialFetchedAt={listingsFetchedAt}
+          initialFailed={listingsFailed}
           onOpenChange={setListingsOpen}
           onActionsChanged={() => {
             void refreshListingActions();

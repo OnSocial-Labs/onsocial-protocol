@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   listingActionAgeLabel,
-  listingActionConfirmLabel,
-  listingActionEyebrow,
   listingActionHasOffers,
   listingActionNeedsConfirm,
   listingActionOpensBidSheet,
@@ -12,7 +10,6 @@ import {
   listingActionRowMeta,
   listingActionSectionTitle,
   listingActionTimeLabel,
-  listingManageConfirmCopy,
   type ListingActionItem,
 } from '@/features/scarces/listing-actions';
 
@@ -74,33 +71,6 @@ describe('listing action copy', () => {
     expect(listingActionNeedsConfirm('cancel_auction')).toBe(true);
     expect(listingActionNeedsConfirm('cancel_lazy')).toBe(true);
     expect(listingActionNeedsConfirm('collect_win')).toBe(false);
-    expect(listingActionConfirmLabel('delist')).toBe('Delist?');
-    expect(listingActionConfirmLabel('cancel_lazy')).toBe('Cancel?');
-  });
-
-  it('uses a short danger confirm for Time Listings delist', () => {
-    const listed = base({
-      id: 'delist:s:1',
-      kind: 'delist',
-      title: "What's up #OnSocial",
-      tokenId: 's:1',
-    });
-    expect(listingManageConfirmCopy(listed)).toEqual({
-      title: "Delist What's up #OnSocial?",
-      body: 'This takes it off the market. You can list it again anytime.',
-      confirmLabel: 'Delist',
-      discardLabel: 'Discard',
-      pendingLabel: 'Delisting…',
-    });
-    expect(
-      listingManageConfirmCopy({
-        ...listed,
-        offerCount: 2,
-        highestOfferNear: '0.5',
-      }).body
-    ).toBe(
-      'This takes it off the market. Open offers stay — you can still accept them.'
-    );
   });
 
   it('keeps primary CTAs short', () => {
@@ -124,12 +94,6 @@ describe('listing action copy', () => {
       'Sales to complete'
     );
     expect(listingActionSectionTitle('delist')).toBe('');
-  });
-
-  it('eyebrows stay short', () => {
-    expect(listingActionEyebrow('collect_win')).toBe('You won');
-    expect(listingActionEyebrow('complete_sale')).toBe('Sale ended');
-    expect(listingActionEyebrow('delist')).toBe('Fixed');
   });
 
   it('keeps row meta compact without account ids or age', () => {
@@ -159,6 +123,17 @@ describe('listing action copy', () => {
     expect(
       listingActionRowMeta(
         base({
+          id: 'delist:s:usd',
+          kind: 'delist',
+          priceNear: '0',
+          usdE6: '1000000',
+        })
+      )
+    ).toBe('Fixed · $1');
+
+    expect(
+      listingActionRowMeta(
+        base({
           id: 'delist:s:3',
           kind: 'delist',
           tokenId: 's:3',
@@ -181,7 +156,7 @@ describe('listing action copy', () => {
     ).toBe('Fixed · 0.5 NEAR · 2 offers · top 1 NEAR');
   });
 
-  it('formats compact age and legacy Ended / Listed labels', () => {
+  it('formats compact age and Ended / Listed labels', () => {
     const endedMs = Date.now() - 5 * 60_000;
     const win = base({
       id: 'collect_win:s:1',

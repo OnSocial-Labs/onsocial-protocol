@@ -87,10 +87,10 @@ export function ProfileAccountSearchPicks({
           setError(null);
           setResultKey(key);
         })
-        .catch((cause) => {
+        .catch(() => {
           if (controller.signal.aborted) return;
           setProfiles([]);
-          setError(cause instanceof Error ? cause.message : 'Search failed.');
+          setError('Could not search profiles.');
           setResultKey(key);
         });
     }, SEARCH_DEBOUNCE_MS);

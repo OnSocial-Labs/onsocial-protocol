@@ -20,10 +20,41 @@ describe('listing actions handoff', () => {
     expect(sheet).toContain('beginHandoff()');
     expect(sheet).toContain('{handedOff ? null : (');
     expect(sheet).toContain('if (!next) finishHandoff()');
-    expect(sheet).toContain('onOpenChange(false)');
     expect(sheet).toContain('<ScarceBuySheet');
     expect(sheet).toContain('<ScarceBidSheet');
     expect(sheet).toContain('<ScarceOffersSheet');
+  });
+
+  it('returns to the Listings list when the detail closes', () => {
+    expect(sheet).toContain(
+      '// Return to the Listings list that opened this detail.'
+    );
+    expect(sheet).toContain('handedOffRef.current = false;');
+  });
+
+  it('shows a load failure with Retry and drops the duplicate empty subtitle', () => {
+    expect(sheet).toContain('Couldn’t load listings.');
+    expect(sheet).not.toContain('Couldn’t load listing actions.');
+    expect(sheet).not.toContain('Nothing pending');
+    expect(sheet).toContain(
+      '<OsEmptyAction onClick={retryLoad}>Retry</OsEmptyAction>'
+    );
+  });
+
+  it('uses the Manage menu for seller listings', () => {
+    expect(sheet).toContain('<CollectiblesHoldingRowMenu');
+    expect(sheet).toContain('showOpenInMarket={false}');
+    expect(sheet).toContain('onTransfer={() => onTransfer(manageItem)}');
+    expect(sheet).not.toContain('Keep listing');
+  });
+
+  it('confirms a lazy listing with the shared confirmation', () => {
+    expect(sheet).toContain('lazyListing');
+    expect(sheet).toContain('onCancelListing={() => onOpenConfirm(item)}');
+    expect(sheet).toContain('<OsActionDrawerConfirm');
+    expect(sheet).toContain('label="Cancel listing"');
+    expect(sheet).toContain('body="This listing comes off Market."');
+    expect(sheet).toContain('variant="danger"');
   });
 
   it('keeps the host mounted until the replacement sheet closes', () => {

@@ -9535,7 +9535,6 @@ a.os-surface-row,
 
   /* Consolidated focus reset — every element here already shows keyboard focus via a ring, shadow, background, or caret. Do not add a selector unless its focus stays visible without the UA outline. */
 
-  .portfolio-listing-action-hit:not(:disabled):focus-visible,
   button.account-editor-org-meta-part:focus-visible,
   .account-editor-org-meta button.portfolio-org-meta-hiring:focus-visible,
   .account-editor-org-meta button.portfolio-org-meta-offers:focus-visible,
@@ -9553,9 +9552,10 @@ a.os-surface-row,
     outline: none;
   }
 
-  .portfolio-listing-action-hit:not(:disabled):focus-visible
-    .standing-row-name {
-    color: rgb(var(--fg-rgb) / 1);
+  .portfolio-listing-action-hit:not(:disabled):focus-visible {
+    outline: none;
+    border-radius: 0.4rem;
+    box-shadow: var(--os-focus-ring);
   }
 
   .portfolio-listing-action-thumb {
@@ -9593,8 +9593,60 @@ a.os-surface-row,
 
   .portfolio-listing-action-copy .standing-row-name {
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .portfolio-listing-action-error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  /* Listings drawer secondary text in light mode. */
+  :root[data-theme='light']
+    .portfolio-support-collect-info-panel
+    .portfolio-listing-action-row
+    :is(
+      .portfolio-support-collect-info-row-kind,
+      .standing-row-time,
+      .portfolio-listing-action-seller
+    ),
+  :root[data-theme='light']
+    .portfolio-support-collect-info-panel
+    .portfolio-listing-action-section
+    .portfolio-support-collect-info-section-note,
+  :root[data-theme='light']
+    .portfolio-support-collect-info-panel
+    .portfolio-listing-action-error
+    .portfolio-support-collect-info-empty {
+    color: rgb(var(--fg-rgb) / 0.68);
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme])
+      .portfolio-support-collect-info-panel
+      .portfolio-listing-action-row
+      :is(
+        .portfolio-support-collect-info-row-kind,
+        .standing-row-time,
+        .portfolio-listing-action-seller
+      ),
+    :root:not([data-theme])
+      .portfolio-support-collect-info-panel
+      .portfolio-listing-action-section
+      .portfolio-support-collect-info-section-note,
+    :root:not([data-theme])
+      .portfolio-support-collect-info-panel
+      .portfolio-listing-action-error
+      .portfolio-support-collect-info-empty {
+      color: rgb(var(--fg-rgb) / 0.68);
+    }
   }
 
   .portfolio-listing-action-section + .portfolio-listing-action-section {
@@ -28735,23 +28787,23 @@ a.os-surface-row,
     flex-shrink: 0;
   }
 
-  /* Same 1em box as the sep; lift ⓘ — Mage circle ink reads low vs the disc. */
+  /* Drop page facts glyph and hit box. Negative margin keeps the meta line height. */
   .scarce-buy-meta-row .scarce-buy-facts-button.collectibles-play-facts {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1em;
-    height: 1em;
-    margin: 0;
+    width: var(--os-menu-hit-size, 1.35rem);
+    height: var(--os-menu-hit-size, 1.35rem);
+    margin: calc((1em - var(--os-menu-hit-size, 1.35rem)) / 2) 0;
     padding: 0;
     line-height: 0;
-    transform: translateY(-0.1em);
+    transform: none;
   }
 
-  .scarce-buy-meta-row .guild-hero-facts-icon {
+  .scarce-buy-meta-row .scarce-buy-facts-button.collectibles-play-facts .guild-hero-facts-icon {
     display: block;
-    width: 1em;
-    height: 1em;
+    width: var(--os-menu-glyph-size, 1.125rem);
+    height: var(--os-menu-glyph-size, 1.125rem);
   }
 
   .market-page {
@@ -50210,5 +50262,2454 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
     .portfolio-handle-marks
     .protocol-identity-mark:not(:hover):not(:focus-visible) {
     color: rgb(var(--fg-rgb) / 0.5);
+  }
+}
+
+/*
+ * Noir. Unlayered so these colors beat inline signal values and the
+ * unlayered link, engagement, and selected-chip rules.
+ */
+.portfolio-frame[data-mood='noir'] .portfolio-handle,
+.profile-edit-slide[data-mood='noir'] .account-editor-handle {
+  color: var(--portfolio-meta-color);
+}
+
+:root[data-theme='light'] .portfolio-frame[data-mood='noir'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='noir'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='noir'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='noir'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='noir'] {
+  --signal-standing: color-mix(
+    in srgb,
+    var(--mood-signal-standing) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-solidarity: color-mix(
+    in srgb,
+    var(--mood-signal-solidarity) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-endorse: color-mix(
+    in srgb,
+    var(--mood-signal-endorse) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-reputation: color-mix(
+    in srgb,
+    var(--mood-signal-reputation) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --os-chip-selected-ink: var(--signal-reputation);
+}
+
+.portfolio-frame[data-mood='noir'] .portfolio-signals .signal-metric-arrow {
+  opacity: 1;
+}
+
+:root[data-theme='light']
+  .portfolio-frame[data-mood='noir']
+  .portfolio-identity
+  .portfolio-handle-marks
+  .protocol-identity-mark:not(:hover):not(:focus-visible) {
+  color: rgb(var(--fg-rgb) / 0.5);
+}
+
+:root[data-theme='light']
+  .portfolio-frame[data-mood='noir']
+  .portfolio-link
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .portfolio-frame[data-mood='noir']
+  .portfolio-link:hover
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .portfolio-frame[data-mood='noir']
+  .portfolio-link:focus-visible
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='noir']
+  .portfolio-link-icon {
+  color: rgb(75 85 100);
+}
+
+.profile-edit-slide[data-mood='noir']
+  .account-editor-kind
+  .os-surface-chip:not(.is-selected),
+.profile-edit-slide[data-mood='noir'] .account-editor-org-meta-placeholder,
+.profile-edit-slide[data-mood='noir']
+  .account-editor-cover-stage:not(.has-media)
+  .profile-editor-media-size-hint--dock {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.profile-edit-slide[data-mood='noir']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: var(--signal-reputation);
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='noir']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 70%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='noir']
+  button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+/* The title pill is a dark scrim with white ink, so light Noir needs a deeper scrim. */
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='noir']
+  .os-app-screen-heading {
+  background: rgb(0 0 0 / 0.68);
+}
+
+.page-drawer-panel[data-mood='noir'] .page-drawer-facts,
+.page-drawer-panel[data-mood='noir'] .post-identity-handle,
+.page-drawer-panel[data-mood='noir'] .post-identity-time,
+.page-drawer-panel[data-mood='noir'] .post-card-scarce-cta-main,
+.page-drawer-panel[data-mood='noir'] .post-card-scarce-cta-meta,
+.page-drawer-panel[data-mood='noir']
+  .post-card-scarce-link:not(:hover):not(:focus-visible),
+.page-drawer-panel[data-mood='noir']
+  .post-card-scarce-buy--secondary:not(:hover):not(:focus-visible):not(
+    :disabled
+  )
+  .post-card-scarce-buy-main,
+.page-drawer-panel[data-mood='noir']
+  .post-card-stat:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='noir']
+  .post-card-react:not(.is-active)
+  .post-card-like-count:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='noir']
+  .post-card-react:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='noir']
+  .post-card-amplify:not(.is-active):not(:hover) {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.page-drawer-panel[data-mood='noir'] .page-drawer-joined-arrow {
+  color: rgb(var(--fg-rgb) / 0.68);
+  opacity: 1;
+}
+
+.page-drawer-panel[data-mood='noir']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='noir']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='noir']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='noir']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='noir']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='noir']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='noir']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='noir']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='noir']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='noir']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='noir']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='noir']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > svg,
+.page-drawer-panel[data-mood='noir']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='noir']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg {
+  opacity: 0.68;
+}
+
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='noir']
+  .customize-sheet-label,
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='noir']
+  .os-segmented-option:not(.is-active),
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='noir']
+  .customize-pin-none-label,
+.mood-sheet-panel[data-mood='noir'] .mood-sheet-section-title {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+/* Noir keeps pictures grayscale on the face. The page drawer sits outside .portfolio-page. */
+.portfolio-frame[data-mood='noir'] .page-drawer-panel :is(img, video),
+.page-drawer-panel[data-mood='noir'] :is(img, video) {
+  filter: grayscale(1);
+}
+
+/* Noir keeps emoji in display names grayscale, matching the pictures. */
+.portfolio-frame[data-mood='noir'] .portfolio-page .portfolio-name,
+.portfolio-frame[data-mood='noir'] .page-drawer-panel .page-drawer-name,
+.page-drawer-panel[data-mood='noir'] .page-drawer-name,
+.portfolio-frame[data-mood='noir'] .page-drawer-panel .post-identity-name,
+.page-drawer-panel[data-mood='noir'] .post-identity-name,
+.portfolio-frame[data-mood='noir'] .page-drawer-panel .drops-discovery-by,
+.page-drawer-panel[data-mood='noir'] .drops-discovery-by {
+  filter: grayscale(1);
+}
+
+/* Noir keeps emoji in post text grayscale, matching the names. */
+.portfolio-frame[data-mood='noir']
+  .page-drawer-panel
+  :is(.post-card-body, .post-card-article-title, .post-card-quote-inset-body),
+.page-drawer-panel[data-mood='noir']
+  :is(.post-card-body, .post-card-article-title, .post-card-quote-inset-body) {
+  filter: grayscale(1);
+}
+
+/* Noir face role marks are gray at rest. Match them beside names in the page drawer. */
+.portfolio-frame[data-mood='noir']
+  .page-drawer-panel
+  .protocol-identity-mark:not(:hover):not(:focus-visible),
+.page-drawer-panel[data-mood='noir']
+  .protocol-identity-mark:not(:hover):not(:focus-visible) {
+  color: rgb(var(--fg-rgb) / 0.36);
+}
+
+.portfolio-frame[data-mood='noir']
+  .page-drawer-panel
+  .protocol-identity-mark--governance:is(:hover, :focus-visible),
+.page-drawer-panel[data-mood='noir']
+  .protocol-identity-mark--governance:is(:hover, :focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-green, #00ec97) 75%,
+    rgb(var(--fg-rgb))
+  );
+}
+
+.portfolio-frame[data-mood='noir']
+  .page-drawer-panel
+  .protocol-identity-mark--treasury:is(:hover, :focus-visible),
+.page-drawer-panel[data-mood='noir']
+  .protocol-identity-mark--treasury:is(:hover, :focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-blue, #3b82f6) 75%,
+    rgb(var(--fg-rgb))
+  );
+}
+
+.portfolio-frame[data-mood='noir']
+  .page-drawer-panel
+  .protocol-identity-mark--proposer:is(:hover, :focus-visible),
+.page-drawer-panel[data-mood='noir']
+  .protocol-identity-mark--proposer:is(:hover, :focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-purple, #c084fc) 75%,
+    rgb(var(--fg-rgb))
+  );
+}
+
+:root[data-theme='light']
+  .portfolio-frame[data-mood='noir']
+  .page-drawer-panel
+  .protocol-identity-mark:not(:hover):not(:focus-visible),
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='noir']
+  .protocol-identity-mark:not(:hover):not(:focus-visible) {
+  color: rgb(var(--fg-rgb) / 0.5);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .portfolio-frame[data-mood='noir'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='noir'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='noir'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='noir'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='noir'] {
+    --signal-standing: color-mix(
+      in srgb,
+      var(--mood-signal-standing) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-solidarity: color-mix(
+      in srgb,
+      var(--mood-signal-solidarity) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-endorse: color-mix(
+      in srgb,
+      var(--mood-signal-endorse) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-reputation: color-mix(
+      in srgb,
+      var(--mood-signal-reputation) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --os-chip-selected-ink: var(--signal-reputation);
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='noir']
+    .portfolio-identity
+    .portfolio-handle-marks
+    .protocol-identity-mark:not(:hover):not(:focus-visible) {
+    color: rgb(var(--fg-rgb) / 0.5);
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='noir']
+    .portfolio-link
+    > .portfolio-link-icon,
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='noir']
+    .portfolio-link:hover
+    > .portfolio-link-icon,
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='noir']
+    .portfolio-link:focus-visible
+    > .portfolio-link-icon,
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='noir']
+    .portfolio-link-icon {
+    color: rgb(75 85 100);
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='noir']
+    .account-editor-kind
+    .os-surface-chip.is-selected {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 70%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='noir']
+    button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='noir']
+    .os-app-screen-heading {
+    background: rgb(0 0 0 / 0.68);
+  }
+
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='noir']
+    .customize-sheet-label,
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='noir']
+    .os-segmented-option:not(.is-active),
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='noir']
+    .customize-pin-none-label {
+    color: rgb(var(--fg-rgb) / 0.68);
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='noir']
+    .page-drawer-panel
+    .protocol-identity-mark:not(:hover):not(:focus-visible),
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='noir']
+    .protocol-identity-mark:not(:hover):not(:focus-visible) {
+    color: rgb(var(--fg-rgb) / 0.5);
+  }
+}
+
+/*
+ * Creative. Unlayered so these colors beat inline signal values and the
+ * unlayered link, engagement, and selected-chip rules.
+ */
+.portfolio-frame[data-mood='creative'] .portfolio-handle,
+.profile-edit-slide[data-mood='creative'] .account-editor-handle {
+  color: var(--portfolio-meta-color);
+}
+
+:root[data-theme='light'] .portfolio-frame[data-mood='creative'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='creative'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='creative'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='creative'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='creative'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='creative'] {
+  --signal-standing: color-mix(
+    in srgb,
+    var(--mood-signal-standing) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-solidarity: color-mix(
+    in srgb,
+    var(--mood-signal-solidarity) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-endorse: color-mix(
+    in srgb,
+    var(--mood-signal-endorse) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-reputation: color-mix(
+    in srgb,
+    var(--mood-signal-reputation) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --os-chip-selected-ink: var(--signal-reputation);
+}
+
+.portfolio-frame[data-mood='creative'] .portfolio-signals .signal-metric-arrow {
+  opacity: 1;
+}
+
+:root[data-theme='light']
+  .portfolio-frame[data-mood='creative']
+  .portfolio-identity
+  .portfolio-handle-marks
+  .protocol-identity-mark:not(:hover):not(:focus-visible) {
+  color: rgb(var(--fg-rgb) / 0.5);
+}
+
+.profile-edit-slide[data-mood='creative']
+  .account-editor-kind
+  .os-surface-chip:not(.is-selected),
+.profile-edit-slide[data-mood='creative'] .account-editor-org-meta-placeholder,
+.profile-edit-slide[data-mood='creative']
+  .account-editor-cover-stage:not(.has-media)
+  .profile-editor-media-size-hint--dock,
+.profile-edit-slide[data-mood='creative'] .profile-editor-media-size-hint {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.profile-edit-slide[data-mood='creative']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: var(--signal-reputation);
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='creative']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 70%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='creative']
+  button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+.profile-edit-slide[data-mood='creative'] .os-surface-row .mage-stroke-icon,
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='creative']
+  .mage-stroke-icon.shrink-0 {
+  opacity: 0.68;
+}
+
+.page-drawer-panel[data-mood='creative'] .page-drawer-facts,
+.page-drawer-panel[data-mood='creative'] .post-identity-handle,
+.page-drawer-panel[data-mood='creative'] .post-identity-time,
+.page-drawer-panel[data-mood='creative'] .post-card-relation,
+.page-drawer-panel[data-mood='creative'] .post-card-relation-handle,
+.page-drawer-panel[data-mood='creative'] .post-card-repost-line,
+.page-drawer-panel[data-mood='creative'] .post-card-repost-line-icon,
+.page-drawer-panel[data-mood='creative'] .post-card-scarce-cta-main,
+.page-drawer-panel[data-mood='creative'] .post-card-scarce-cta-meta,
+.page-drawer-panel[data-mood='creative']
+  .post-card-scarce-link:not(:hover):not(:focus-visible),
+.page-drawer-panel[data-mood='creative']
+  .post-card-scarce-buy--secondary:not(:hover):not(:focus-visible):not(
+    :disabled
+  )
+  .post-card-scarce-buy-main,
+.page-drawer-panel[data-mood='creative'] .drops-discovery-lead,
+.page-drawer-panel[data-mood='creative'] .drops-discovery-sub,
+.page-drawer-panel[data-mood='creative'] .market-section-title,
+.page-drawer-panel[data-mood='creative'] .market-listing-meta-right,
+.page-drawer-panel[data-mood='creative'] .market-listing-own,
+.page-drawer-panel[data-mood='creative'] .collectibles-library-heading-count,
+.page-drawer-panel[data-mood='creative']
+  [role='tab']:not([aria-selected='true']),
+.page-drawer-panel[data-mood='creative']
+  .post-card-stat:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='creative']
+  .post-card-react:not(.is-active)
+  .post-card-like-count:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='creative']
+  .post-card-react:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='creative']
+  .post-card-amplify:not(.is-active):not(:hover) {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.page-drawer-panel[data-mood='creative'] .page-drawer-joined-arrow,
+.page-drawer-panel[data-mood='creative'] .post-card-menu-icon,
+.page-drawer-panel[data-mood='creative']
+  [role='tab']:not([aria-selected='true'])
+  > .profile-feed-tab-icon {
+  color: rgb(var(--fg-rgb) / 0.68);
+  opacity: 1;
+}
+
+.page-drawer-panel[data-mood='creative']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='creative']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='creative']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='creative']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='creative']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='creative']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='creative']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='creative']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='creative']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='creative']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='creative']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='creative']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > svg,
+.page-drawer-panel[data-mood='creative']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='creative']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg {
+  opacity: 0.68;
+}
+
+.page-joined-facts-panel[data-mood='creative'] .glass-sheet-header-eyebrow,
+.page-joined-facts-panel[data-mood='creative'] .os-sheet-facts-section-title,
+.page-joined-facts-panel[data-mood='creative'] .os-sheet-facts-label,
+.page-joined-facts-panel[data-mood='creative'] .os-sheet-facts-unit {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.page-joined-facts-panel[data-mood='creative']
+  .page-joined-fact-link
+  .mage-stroke-icon {
+  color: rgb(var(--fg-rgb) / 0.68);
+  opacity: 1;
+}
+
+.customize-sheet-panel[data-mood='creative'] .customize-sheet-label,
+.customize-sheet-panel[data-mood='creative'] .customize-pin-none-label,
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='creative']
+  .os-segmented-option:not(.is-active),
+.mood-sheet-panel[data-mood='creative'] .mood-sheet-section-title {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+/* Light Creative keeps each drawer role badge in its protocol color, darkened for contrast. */
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='creative']
+  .protocol-identity-mark--governance:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-green, #00ec97) 45%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='creative']
+  .protocol-identity-mark--treasury:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-blue, #3b82f6) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='creative']
+  .protocol-identity-mark--proposer:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-purple, #c084fc) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='creative']
+  .post-card-amplify.is-active,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='creative']
+  .post-card-amplify.is-active
+  .os-rolling-digit-cell {
+  color: var(--protocol-amber-ink, #b45309);
+}
+
+/* The mood preview bar is shared by every mood preview. */
+.portfolio-mood-preview-bar .os-commit-cancel:not(:hover):not(:focus-visible) {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+/*
+ * Creative drawer posts show the full account id. When the name and id do
+ * not fit on one line, the id moves to the next line and the name stays whole.
+ */
+.page-drawer-panel[data-mood='creative'] .post-card-identity,
+.page-drawer-panel[data-mood='creative']
+  .post-card-identity
+  .post-identity-inline-cluster {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.page-drawer-panel[data-mood='creative']
+  .post-identity-inline-cluster
+  .post-identity-handle {
+  flex: 0 0 auto;
+  min-width: max-content;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.page-drawer-panel[data-mood='creative']
+  .post-identity-inline-cluster
+  > .post-identity-name-cluster {
+  flex: 0 0 auto;
+}
+
+.page-drawer-panel[data-mood='creative']
+  .os-sheet-action__label
+  > .mage-stroke-icon {
+  opacity: 0.68;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .portfolio-frame[data-mood='creative'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='creative'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='creative'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='creative'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='creative'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='creative'] {
+    --signal-standing: color-mix(
+      in srgb,
+      var(--mood-signal-standing) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-solidarity: color-mix(
+      in srgb,
+      var(--mood-signal-solidarity) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-endorse: color-mix(
+      in srgb,
+      var(--mood-signal-endorse) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-reputation: color-mix(
+      in srgb,
+      var(--mood-signal-reputation) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --os-chip-selected-ink: var(--signal-reputation);
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='creative']
+    .portfolio-identity
+    .portfolio-handle-marks
+    .protocol-identity-mark:not(:hover):not(:focus-visible) {
+    color: rgb(var(--fg-rgb) / 0.5);
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='creative']
+    .account-editor-kind
+    .os-surface-chip.is-selected {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 70%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='creative']
+    button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='creative']
+    .os-segmented-option:not(.is-active) {
+    color: rgb(var(--fg-rgb) / 0.68);
+  }
+
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='creative']
+    .mage-stroke-icon.shrink-0 {
+    opacity: 0.68;
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='creative']
+    .protocol-identity-mark--governance:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-green, #00ec97) 45%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='creative']
+    .protocol-identity-mark--treasury:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-blue, #3b82f6) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='creative']
+    .protocol-identity-mark--proposer:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-purple, #c084fc) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='creative']
+    .post-card-amplify.is-active,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='creative']
+    .post-card-amplify.is-active
+    .os-rolling-digit-cell {
+    color: var(--protocol-amber-ink, #b45309);
+  }
+}
+
+/*
+ * Celebration. Unlayered so these colors beat inline signal values and the
+ * unlayered link, engagement, and selected-chip rules.
+ */
+.portfolio-frame[data-mood='celebration'] .portfolio-handle,
+.profile-edit-slide[data-mood='celebration'] .account-editor-handle {
+  color: var(--portfolio-meta-color);
+}
+
+:root[data-theme='light'] .portfolio-frame[data-mood='celebration'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='celebration'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='celebration'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='celebration'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='celebration'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='celebration'] {
+  --signal-standing: color-mix(
+    in srgb,
+    var(--mood-signal-standing) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-solidarity: color-mix(
+    in srgb,
+    var(--mood-signal-solidarity) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-endorse: color-mix(
+    in srgb,
+    var(--mood-signal-endorse) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-reputation: color-mix(
+    in srgb,
+    var(--mood-signal-reputation) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --os-chip-selected-ink: var(--signal-reputation);
+}
+
+.portfolio-frame[data-mood='celebration']
+  .portfolio-signals
+  .signal-metric-arrow {
+  opacity: 1;
+}
+
+:root[data-theme='light']
+  .portfolio-frame[data-mood='celebration']
+  .portfolio-identity
+  .portfolio-handle-marks
+  .protocol-identity-mark:not(:hover):not(:focus-visible) {
+  color: rgb(var(--fg-rgb) / 0.5);
+}
+
+.profile-edit-slide[data-mood='celebration']
+  .account-editor-kind
+  .os-surface-chip:not(.is-selected),
+.profile-edit-slide[data-mood='celebration']
+  .account-editor-org-meta-placeholder,
+.profile-edit-slide[data-mood='celebration']
+  .account-editor-cover-stage:not(.has-media)
+  .profile-editor-media-size-hint--dock,
+.profile-edit-slide[data-mood='celebration'] .profile-editor-media-size-hint {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.profile-edit-slide[data-mood='celebration']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: var(--signal-reputation);
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='celebration']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 70%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='celebration']
+  button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+.profile-edit-slide[data-mood='celebration'] .os-surface-row .mage-stroke-icon,
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='celebration']
+  .mage-stroke-icon.shrink-0 {
+  opacity: 0.68;
+}
+
+.page-drawer-panel[data-mood='celebration'] .page-drawer-facts,
+.page-drawer-panel[data-mood='celebration'] .post-identity-handle,
+.page-drawer-panel[data-mood='celebration'] .post-identity-time,
+.page-drawer-panel[data-mood='celebration'] .post-card-relation,
+.page-drawer-panel[data-mood='celebration'] .post-card-relation-handle,
+.page-drawer-panel[data-mood='celebration'] .post-card-repost-line,
+.page-drawer-panel[data-mood='celebration'] .post-card-repost-line-icon,
+.page-drawer-panel[data-mood='celebration'] .post-card-scarce-cta-main,
+.page-drawer-panel[data-mood='celebration'] .post-card-scarce-cta-meta,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-scarce-link:not(:hover):not(:focus-visible),
+.page-drawer-panel[data-mood='celebration']
+  .post-card-scarce-buy--secondary:not(:hover):not(:focus-visible):not(
+    :disabled
+  )
+  .post-card-scarce-buy-main,
+.page-drawer-panel[data-mood='celebration'] .drops-discovery-lead,
+.page-drawer-panel[data-mood='celebration'] .drops-discovery-sub,
+.page-drawer-panel[data-mood='celebration'] .market-section-title,
+.page-drawer-panel[data-mood='celebration'] .market-listing-meta-right,
+.page-drawer-panel[data-mood='celebration'] .market-listing-own,
+.page-drawer-panel[data-mood='celebration'] .collectibles-library-heading-count,
+.page-drawer-panel[data-mood='celebration']
+  [role='tab']:not([aria-selected='true']),
+.page-drawer-panel[data-mood='celebration']
+  .post-card-stat:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='celebration']
+  .post-card-react:not(.is-active)
+  .post-card-like-count:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='celebration']
+  .post-card-react:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='celebration']
+  .post-card-amplify:not(.is-active):not(:hover) {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.page-drawer-panel[data-mood='celebration'] .page-drawer-joined-arrow,
+.page-drawer-panel[data-mood='celebration'] .post-card-menu-icon,
+.page-drawer-panel[data-mood='celebration']
+  [role='tab']:not([aria-selected='true'])
+  > .profile-feed-tab-icon {
+  color: rgb(var(--fg-rgb) / 0.68);
+  opacity: 1;
+}
+
+.page-drawer-panel[data-mood='celebration']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > svg,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg {
+  opacity: 0.68;
+}
+
+.page-joined-facts-panel[data-mood='celebration'] .glass-sheet-header-eyebrow,
+.page-joined-facts-panel[data-mood='celebration'] .os-sheet-facts-section-title,
+.page-joined-facts-panel[data-mood='celebration'] .os-sheet-facts-label,
+.page-joined-facts-panel[data-mood='celebration'] .os-sheet-facts-unit {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.page-joined-facts-panel[data-mood='celebration']
+  .page-joined-fact-link
+  .mage-stroke-icon {
+  color: rgb(var(--fg-rgb) / 0.68);
+  opacity: 1;
+}
+
+.customize-sheet-panel[data-mood='celebration'] .customize-sheet-label,
+.customize-sheet-panel[data-mood='celebration'] .customize-pin-none-label,
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='celebration']
+  .os-segmented-option:not(.is-active),
+.mood-sheet-panel[data-mood='celebration'] .mood-sheet-section-title {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+/* Light Celebration keeps each drawer role badge in its protocol color, darkened for contrast. */
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='celebration']
+  .protocol-identity-mark--governance:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-green, #00ec97) 45%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='celebration']
+  .protocol-identity-mark--treasury:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-blue, #3b82f6) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='celebration']
+  .protocol-identity-mark--proposer:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-purple, #c084fc) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='celebration']
+  .post-card-amplify.is-active,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='celebration']
+  .post-card-amplify.is-active
+  .os-rolling-digit-cell {
+  color: var(--protocol-amber-ink, #b45309);
+}
+
+/*
+ * Celebration drawer posts show the full account id. When the name and id do
+ * not fit on one line, the id moves to the next line and the name stays whole.
+ */
+.page-drawer-panel[data-mood='celebration'] .post-card-identity,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-identity
+  .post-identity-inline-cluster {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.page-drawer-panel[data-mood='celebration']
+  .post-identity-inline-cluster
+  .post-identity-handle {
+  flex: 0 0 auto;
+  min-width: max-content;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.page-drawer-panel[data-mood='celebration']
+  .post-identity-inline-cluster
+  > .post-identity-name-cluster {
+  flex: 0 0 auto;
+}
+
+.page-drawer-panel[data-mood='celebration']
+  .os-sheet-action__label
+  > .mage-stroke-icon {
+  opacity: 0.68;
+}
+
+.page-drawer-panel[data-mood='celebration'] .post-poll-footer {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+/* Light Celebration keeps the active like red, darkened so the count reaches text contrast. */
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='celebration']
+  .post-card-react.is-active
+  .post-card-react-heart,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='celebration']
+  .post-card-react.is-active
+  .post-card-like-count,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='celebration']
+  .post-card-react.is-active
+  .post-card-like-count
+  .os-rolling-digit-cell {
+  color: #b91c1c;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .portfolio-frame[data-mood='celebration'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='celebration'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='celebration'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='celebration'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='celebration'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='celebration'] {
+    --signal-standing: color-mix(
+      in srgb,
+      var(--mood-signal-standing) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-solidarity: color-mix(
+      in srgb,
+      var(--mood-signal-solidarity) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-endorse: color-mix(
+      in srgb,
+      var(--mood-signal-endorse) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-reputation: color-mix(
+      in srgb,
+      var(--mood-signal-reputation) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --os-chip-selected-ink: var(--signal-reputation);
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='celebration']
+    .portfolio-identity
+    .portfolio-handle-marks
+    .protocol-identity-mark:not(:hover):not(:focus-visible) {
+    color: rgb(var(--fg-rgb) / 0.5);
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='celebration']
+    .account-editor-kind
+    .os-surface-chip.is-selected {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 70%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='celebration']
+    button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='celebration']
+    .os-segmented-option:not(.is-active) {
+    color: rgb(var(--fg-rgb) / 0.68);
+  }
+
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='celebration']
+    .mage-stroke-icon.shrink-0 {
+    opacity: 0.68;
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='celebration']
+    .protocol-identity-mark--governance:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-green, #00ec97) 45%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='celebration']
+    .protocol-identity-mark--treasury:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-blue, #3b82f6) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='celebration']
+    .protocol-identity-mark--proposer:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-purple, #c084fc) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='celebration']
+    .post-card-amplify.is-active,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='celebration']
+    .post-card-amplify.is-active
+    .os-rolling-digit-cell {
+    color: var(--protocol-amber-ink, #b45309);
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='celebration']
+    .post-card-react.is-active
+    .post-card-react-heart,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='celebration']
+    .post-card-react.is-active
+    .post-card-like-count,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='celebration']
+    .post-card-react.is-active
+    .post-card-like-count
+    .os-rolling-digit-cell {
+    color: #b91c1c;
+  }
+}
+
+/*
+ * Build. Unlayered so these colors beat inline signal values and the
+ * unlayered link, engagement, and selected-chip rules.
+ */
+.portfolio-frame[data-mood='build'] .portfolio-handle,
+.profile-edit-slide[data-mood='build'] .account-editor-handle {
+  color: var(--portfolio-meta-color);
+}
+
+:root[data-theme='light'] .portfolio-frame[data-mood='build'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='build'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='build'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='build'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='build'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='build'] {
+  --signal-standing: color-mix(
+    in srgb,
+    var(--mood-signal-standing) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-solidarity: color-mix(
+    in srgb,
+    var(--mood-signal-solidarity) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-endorse: color-mix(
+    in srgb,
+    var(--mood-signal-endorse) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-reputation: color-mix(
+    in srgb,
+    var(--mood-signal-reputation) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --os-chip-selected-ink: var(--signal-reputation);
+}
+
+.portfolio-frame[data-mood='build'] .portfolio-signals .signal-metric-arrow {
+  opacity: 1;
+}
+
+:root[data-theme='light']
+  .portfolio-frame[data-mood='build']
+  .portfolio-identity
+  .portfolio-handle-marks
+  .protocol-identity-mark:not(:hover):not(:focus-visible) {
+  color: rgb(var(--fg-rgb) / 0.5);
+}
+
+.profile-edit-slide[data-mood='build']
+  .account-editor-kind
+  .os-surface-chip:not(.is-selected),
+.profile-edit-slide[data-mood='build'] .account-editor-org-meta-placeholder,
+.profile-edit-slide[data-mood='build']
+  .account-editor-cover-stage:not(.has-media)
+  .profile-editor-media-size-hint--dock,
+.profile-edit-slide[data-mood='build'] .profile-editor-media-size-hint {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.profile-edit-slide[data-mood='build']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: var(--signal-reputation);
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='build']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 70%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='build']
+  button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+.profile-edit-slide[data-mood='build'] .os-surface-row .mage-stroke-icon,
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='build']
+  .mage-stroke-icon.shrink-0 {
+  opacity: 0.68;
+}
+
+.page-drawer-panel[data-mood='build'] .page-drawer-facts,
+.page-drawer-panel[data-mood='build'] .post-identity-handle,
+.page-drawer-panel[data-mood='build'] .post-identity-time,
+.page-drawer-panel[data-mood='build'] .post-card-relation,
+.page-drawer-panel[data-mood='build'] .post-card-relation-handle,
+.page-drawer-panel[data-mood='build'] .post-card-repost-line,
+.page-drawer-panel[data-mood='build'] .post-card-repost-line-icon,
+.page-drawer-panel[data-mood='build'] .post-card-scarce-cta-main,
+.page-drawer-panel[data-mood='build'] .post-card-scarce-cta-meta,
+.page-drawer-panel[data-mood='build']
+  .post-card-scarce-link:not(:hover):not(:focus-visible),
+.page-drawer-panel[data-mood='build']
+  .post-card-scarce-buy--secondary:not(:hover):not(:focus-visible):not(
+    :disabled
+  )
+  .post-card-scarce-buy-main,
+.page-drawer-panel[data-mood='build'] .drops-discovery-lead,
+.page-drawer-panel[data-mood='build'] .drops-discovery-sub,
+.page-drawer-panel[data-mood='build'] .market-section-title,
+.page-drawer-panel[data-mood='build'] .market-listing-meta-right,
+.page-drawer-panel[data-mood='build'] .market-listing-own,
+.page-drawer-panel[data-mood='build'] .collectibles-library-heading-count,
+.page-drawer-panel[data-mood='build'] [role='tab']:not([aria-selected='true']),
+.page-drawer-panel[data-mood='build']
+  .post-card-stat:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='build']
+  .post-card-react:not(.is-active)
+  .post-card-like-count:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='build']
+  .post-card-react:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='build']
+  .post-card-amplify:not(.is-active):not(:hover) {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.page-drawer-panel[data-mood='build'] .page-drawer-joined-arrow,
+.page-drawer-panel[data-mood='build'] .post-card-menu-icon,
+.page-drawer-panel[data-mood='build']
+  [role='tab']:not([aria-selected='true'])
+  > .profile-feed-tab-icon {
+  color: rgb(var(--fg-rgb) / 0.68);
+  opacity: 1;
+}
+
+.page-drawer-panel[data-mood='build']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='build']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='build']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='build']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='build']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='build']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='build']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='build']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='build']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='build']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='build']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='build']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > svg,
+.page-drawer-panel[data-mood='build']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='build']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg {
+  opacity: 0.68;
+}
+
+.page-joined-facts-panel[data-mood='build'] .glass-sheet-header-eyebrow,
+.page-joined-facts-panel[data-mood='build'] .os-sheet-facts-section-title,
+.page-joined-facts-panel[data-mood='build'] .os-sheet-facts-label,
+.page-joined-facts-panel[data-mood='build'] .os-sheet-facts-unit {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.page-joined-facts-panel[data-mood='build']
+  .page-joined-fact-link
+  .mage-stroke-icon {
+  color: rgb(var(--fg-rgb) / 0.68);
+  opacity: 1;
+}
+
+.customize-sheet-panel[data-mood='build'] .customize-sheet-label,
+.customize-sheet-panel[data-mood='build'] .customize-pin-none-label,
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='build']
+  .os-segmented-option:not(.is-active),
+.mood-sheet-panel[data-mood='build'] .mood-sheet-section-title {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+/* Light Build keeps each drawer role badge in its protocol color, darkened for contrast. */
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='build']
+  .protocol-identity-mark--governance:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-green, #00ec97) 45%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='build']
+  .protocol-identity-mark--treasury:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-blue, #3b82f6) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='build']
+  .protocol-identity-mark--proposer:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-purple, #c084fc) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='build']
+  .post-card-amplify.is-active,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='build']
+  .post-card-amplify.is-active
+  .os-rolling-digit-cell {
+  color: var(--protocol-amber-ink, #b45309);
+}
+
+/*
+ * Build drawer posts show the full account id. When the name and id do
+ * not fit on one line, the id moves to the next line and the name stays whole.
+ */
+.page-drawer-panel[data-mood='build'] .post-card-identity,
+.page-drawer-panel[data-mood='build']
+  .post-card-identity
+  .post-identity-inline-cluster {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.page-drawer-panel[data-mood='build']
+  .post-identity-inline-cluster
+  .post-identity-handle {
+  flex: 0 0 auto;
+  min-width: max-content;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.page-drawer-panel[data-mood='build']
+  .post-identity-inline-cluster
+  > .post-identity-name-cluster {
+  flex: 0 0 auto;
+}
+
+.page-drawer-panel[data-mood='build']
+  .os-sheet-action__label
+  > .mage-stroke-icon {
+  opacity: 0.68;
+}
+
+.page-drawer-panel[data-mood='build'] .post-poll-footer {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+/* Light Build keeps the active like red, darkened so the count reaches text contrast. */
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='build']
+  .post-card-react.is-active
+  .post-card-react-heart,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='build']
+  .post-card-react.is-active
+  .post-card-like-count,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='build']
+  .post-card-react.is-active
+  .post-card-like-count
+  .os-rolling-digit-cell {
+  color: #b91c1c;
+}
+
+/* Light Build link icons use the light Build accent so they reach icon contrast. */
+:root[data-theme='light']
+  .portfolio-frame[data-mood='build']
+  .portfolio-link
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .portfolio-frame[data-mood='build']
+  .portfolio-link:hover
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .portfolio-frame[data-mood='build']
+  .portfolio-link:focus-visible
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='build']
+  .portfolio-link
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='build']
+  .portfolio-link:hover
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='build']
+  .portfolio-link:focus-visible
+  > .portfolio-link-icon,
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='build']
+  .portfolio-link {
+  color: var(--mood-preset-accent-light, rgb(0 124 79));
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .portfolio-frame[data-mood='build'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='build'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='build'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='build'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='build'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='build'] {
+    --signal-standing: color-mix(
+      in srgb,
+      var(--mood-signal-standing) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-solidarity: color-mix(
+      in srgb,
+      var(--mood-signal-solidarity) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-endorse: color-mix(
+      in srgb,
+      var(--mood-signal-endorse) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-reputation: color-mix(
+      in srgb,
+      var(--mood-signal-reputation) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --os-chip-selected-ink: var(--signal-reputation);
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='build']
+    .portfolio-identity
+    .portfolio-handle-marks
+    .protocol-identity-mark:not(:hover):not(:focus-visible) {
+    color: rgb(var(--fg-rgb) / 0.5);
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='build']
+    .account-editor-kind
+    .os-surface-chip.is-selected {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 70%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='build']
+    button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='build']
+    .os-segmented-option:not(.is-active) {
+    color: rgb(var(--fg-rgb) / 0.68);
+  }
+
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='build']
+    .mage-stroke-icon.shrink-0 {
+    opacity: 0.68;
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='build']
+    .protocol-identity-mark--governance:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-green, #00ec97) 45%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='build']
+    .protocol-identity-mark--treasury:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-blue, #3b82f6) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='build']
+    .protocol-identity-mark--proposer:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-purple, #c084fc) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='build']
+    .post-card-amplify.is-active,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='build']
+    .post-card-amplify.is-active
+    .os-rolling-digit-cell {
+    color: var(--protocol-amber-ink, #b45309);
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='build']
+    .post-card-react.is-active
+    .post-card-react-heart,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='build']
+    .post-card-react.is-active
+    .post-card-like-count,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='build']
+    .post-card-react.is-active
+    .post-card-like-count
+    .os-rolling-digit-cell {
+    color: #b91c1c;
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='build']
+    .portfolio-link
+    > .portfolio-link-icon,
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='build']
+    .portfolio-link:hover
+    > .portfolio-link-icon,
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='build']
+    .portfolio-link:focus-visible
+    > .portfolio-link-icon,
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='build']
+    .portfolio-link
+    > .portfolio-link-icon,
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='build']
+    .portfolio-link:hover
+    > .portfolio-link-icon,
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='build']
+    .portfolio-link:focus-visible
+    > .portfolio-link-icon,
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='build']
+    .portfolio-link {
+    color: var(--mood-preset-accent-light, rgb(0 124 79));
+  }
+}
+
+/*
+ * Journal. Unlayered so these colors beat inline signal values and the
+ * unlayered link, engagement, and selected-chip rules.
+ */
+.portfolio-frame[data-mood='journal'] .portfolio-handle,
+.profile-edit-slide[data-mood='journal'] .account-editor-handle {
+  color: var(--portfolio-meta-color);
+}
+
+:root[data-theme='light'] .portfolio-frame[data-mood='journal'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='journal'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='journal'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='journal'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='journal'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='journal'] {
+  --signal-standing: color-mix(
+    in srgb,
+    var(--mood-signal-standing) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-solidarity: color-mix(
+    in srgb,
+    var(--mood-signal-solidarity) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-endorse: color-mix(
+    in srgb,
+    var(--mood-signal-endorse) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-reputation: color-mix(
+    in srgb,
+    var(--mood-signal-reputation) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --os-chip-selected-ink: var(--signal-reputation);
+}
+
+.portfolio-frame[data-mood='journal'] .portfolio-signals .signal-metric-arrow {
+  opacity: 1;
+}
+
+:root[data-theme='light']
+  .portfolio-frame[data-mood='journal']
+  .portfolio-identity
+  .portfolio-handle-marks
+  .protocol-identity-mark:not(:hover):not(:focus-visible) {
+  color: rgb(var(--fg-rgb) / 0.5);
+}
+
+.profile-edit-slide[data-mood='journal']
+  .account-editor-kind
+  .os-surface-chip:not(.is-selected),
+.profile-edit-slide[data-mood='journal'] .account-editor-org-meta-placeholder,
+.profile-edit-slide[data-mood='journal']
+  .account-editor-cover-stage:not(.has-media)
+  .profile-editor-media-size-hint--dock,
+.profile-edit-slide[data-mood='journal'] .profile-editor-media-size-hint {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.profile-edit-slide[data-mood='journal']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: var(--signal-reputation);
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='journal']
+  .account-editor-kind
+  .os-surface-chip.is-selected {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 70%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .profile-edit-slide[data-mood='journal']
+  button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--signal-reputation) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+.profile-edit-slide[data-mood='journal'] .os-surface-row .mage-stroke-icon,
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='journal']
+  .mage-stroke-icon.shrink-0 {
+  opacity: 0.68;
+}
+
+.page-drawer-panel[data-mood='journal'] .page-drawer-facts,
+.page-drawer-panel[data-mood='journal'] .post-identity-handle,
+.page-drawer-panel[data-mood='journal'] .post-identity-time,
+.page-drawer-panel[data-mood='journal'] .post-card-relation,
+.page-drawer-panel[data-mood='journal'] .post-card-relation-handle,
+.page-drawer-panel[data-mood='journal'] .post-card-repost-line,
+.page-drawer-panel[data-mood='journal'] .post-card-repost-line-icon,
+.page-drawer-panel[data-mood='journal'] .post-card-scarce-cta-main,
+.page-drawer-panel[data-mood='journal'] .post-card-scarce-cta-meta,
+.page-drawer-panel[data-mood='journal']
+  .post-card-scarce-link:not(:hover):not(:focus-visible),
+.page-drawer-panel[data-mood='journal']
+  .post-card-scarce-buy--secondary:not(:hover):not(:focus-visible):not(
+    :disabled
+  )
+  .post-card-scarce-buy-main,
+.page-drawer-panel[data-mood='journal'] .drops-discovery-lead,
+.page-drawer-panel[data-mood='journal'] .drops-discovery-sub,
+.page-drawer-panel[data-mood='journal'] .market-section-title,
+.page-drawer-panel[data-mood='journal'] .market-listing-meta-right,
+.page-drawer-panel[data-mood='journal'] .market-listing-own,
+.page-drawer-panel[data-mood='journal'] .collectibles-library-heading-count,
+.page-drawer-panel[data-mood='journal']
+  [role='tab']:not([aria-selected='true']),
+.page-drawer-panel[data-mood='journal']
+  .post-card-stat:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='journal']
+  .post-card-react:not(.is-active)
+  .post-card-like-count:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='journal']
+  .post-card-react:not(.is-active):not(:hover),
+.page-drawer-panel[data-mood='journal']
+  .post-card-amplify:not(.is-active):not(:hover) {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.page-drawer-panel[data-mood='journal'] .page-drawer-joined-arrow,
+.page-drawer-panel[data-mood='journal'] .post-card-menu-icon,
+.page-drawer-panel[data-mood='journal']
+  [role='tab']:not([aria-selected='true'])
+  > .profile-feed-tab-icon {
+  color: rgb(var(--fg-rgb) / 0.68);
+  opacity: 1;
+}
+
+.page-drawer-panel[data-mood='journal']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='journal']
+  .post-card-stat:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='journal']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='journal']
+  .post-card-amplify:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='journal']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='journal']
+  .post-card-share:not(.is-copied):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='journal']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='journal']
+  .post-card-save:not(.is-active):not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='journal']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='journal']
+  .post-card-react:not(.is-active):not(:hover):not(:focus-visible)
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg,
+.page-drawer-panel[data-mood='journal']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='journal']
+  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
+    > .post-card-count-slot.is-idle
+  )
+  > svg,
+.page-drawer-panel[data-mood='journal']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > .mage-stroke-icon,
+.page-drawer-panel[data-mood='journal']
+  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
+    .post-card-like-count.is-idle
+  )
+  .post-card-react-heart:not(:hover):not(:focus-visible)
+  > svg {
+  opacity: 0.68;
+}
+
+.page-joined-facts-panel[data-mood='journal'] .glass-sheet-header-eyebrow,
+.page-joined-facts-panel[data-mood='journal'] .os-sheet-facts-section-title,
+.page-joined-facts-panel[data-mood='journal'] .os-sheet-facts-label,
+.page-joined-facts-panel[data-mood='journal'] .os-sheet-facts-unit {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+.page-joined-facts-panel[data-mood='journal']
+  .page-joined-fact-link
+  .mage-stroke-icon {
+  color: rgb(var(--fg-rgb) / 0.68);
+  opacity: 1;
+}
+
+.customize-sheet-panel[data-mood='journal'] .customize-sheet-label,
+.customize-sheet-panel[data-mood='journal'] .customize-pin-none-label,
+:root[data-theme='light']
+  .customize-sheet-panel[data-mood='journal']
+  .os-segmented-option:not(.is-active),
+.mood-sheet-panel[data-mood='journal'] .mood-sheet-section-title {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+/* Light Journal keeps each drawer role badge in its protocol color, darkened for contrast. */
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='journal']
+  .protocol-identity-mark--governance:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-green, #00ec97) 45%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='journal']
+  .protocol-identity-mark--treasury:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-blue, #3b82f6) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='journal']
+  .protocol-identity-mark--proposer:not(:hover):not(:focus-visible) {
+  color: color-mix(
+    in srgb,
+    var(--protocol-purple, #c084fc) 55%,
+    var(--mood-light-ink)
+  );
+}
+
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='journal']
+  .post-card-amplify.is-active,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='journal']
+  .post-card-amplify.is-active
+  .os-rolling-digit-cell {
+  color: var(--protocol-amber-ink, #b45309);
+}
+
+/*
+ * Journal drawer posts show the full account id. When the name and id do
+ * not fit on one line, the id moves to the next line and the name stays whole.
+ */
+.page-drawer-panel[data-mood='journal'] .post-card-identity,
+.page-drawer-panel[data-mood='journal']
+  .post-card-identity
+  .post-identity-inline-cluster {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.page-drawer-panel[data-mood='journal']
+  .post-identity-inline-cluster
+  .post-identity-handle {
+  flex: 0 0 auto;
+  min-width: max-content;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.page-drawer-panel[data-mood='journal']
+  .post-identity-inline-cluster
+  > .post-identity-name-cluster {
+  flex: 0 0 auto;
+}
+
+.page-drawer-panel[data-mood='journal']
+  .os-sheet-action__label
+  > .mage-stroke-icon {
+  opacity: 0.68;
+}
+
+.page-drawer-panel[data-mood='journal'] .post-poll-footer {
+  color: rgb(var(--fg-rgb) / 0.68);
+}
+
+/* Light Journal keeps the active like red, darkened so the count reaches text contrast. */
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='journal']
+  .post-card-react.is-active
+  .post-card-react-heart,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='journal']
+  .post-card-react.is-active
+  .post-card-like-count,
+:root[data-theme='light']
+  .page-drawer-panel[data-mood='journal']
+  .post-card-react.is-active
+  .post-card-like-count
+  .os-rolling-digit-cell {
+  color: #b91c1c;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .portfolio-frame[data-mood='journal'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='journal'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='journal'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='journal'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='journal'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='journal'] {
+    --signal-standing: color-mix(
+      in srgb,
+      var(--mood-signal-standing) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-solidarity: color-mix(
+      in srgb,
+      var(--mood-signal-solidarity) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-endorse: color-mix(
+      in srgb,
+      var(--mood-signal-endorse) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-reputation: color-mix(
+      in srgb,
+      var(--mood-signal-reputation) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --os-chip-selected-ink: var(--signal-reputation);
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='journal']
+    .portfolio-identity
+    .portfolio-handle-marks
+    .protocol-identity-mark:not(:hover):not(:focus-visible) {
+    color: rgb(var(--fg-rgb) / 0.5);
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='journal']
+    .account-editor-kind
+    .os-surface-chip.is-selected {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 70%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .profile-edit-slide[data-mood='journal']
+    button.portfolio-org-meta-offers:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--signal-reputation) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='journal']
+    .os-segmented-option:not(.is-active) {
+    color: rgb(var(--fg-rgb) / 0.68);
+  }
+
+  :root:not([data-theme])
+    .customize-sheet-panel[data-mood='journal']
+    .mage-stroke-icon.shrink-0 {
+    opacity: 0.68;
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='journal']
+    .protocol-identity-mark--governance:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-green, #00ec97) 45%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='journal']
+    .protocol-identity-mark--treasury:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-blue, #3b82f6) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='journal']
+    .protocol-identity-mark--proposer:not(:hover):not(:focus-visible) {
+    color: color-mix(
+      in srgb,
+      var(--protocol-purple, #c084fc) 55%,
+      var(--mood-light-ink)
+    );
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='journal']
+    .post-card-amplify.is-active,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='journal']
+    .post-card-amplify.is-active
+    .os-rolling-digit-cell {
+    color: var(--protocol-amber-ink, #b45309);
+  }
+
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='journal']
+    .post-card-react.is-active
+    .post-card-react-heart,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='journal']
+    .post-card-react.is-active
+    .post-card-like-count,
+  :root:not([data-theme])
+    .page-drawer-panel[data-mood='journal']
+    .post-card-react.is-active
+    .post-card-like-count
+    .os-rolling-digit-cell {
+    color: #b91c1c;
+  }
+}
+
+/*
+ * Light-mode signal colors for moods that still used the lighter inline values.
+ * The face writes --signal-* inline, so these mixes need !important.
+ * Terminal's bright greens need a slightly darker mix to reach text contrast.
+ */
+:root[data-theme='light'] .portfolio-frame[data-mood='protocol'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='protocol'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='protocol'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='protocol'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='protocol'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='protocol'],
+:root[data-theme='light'] .portfolio-frame[data-mood='summer'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='summer'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='summer'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='summer'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='summer'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='summer'],
+:root[data-theme='light'] .portfolio-frame[data-mood='autumn'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='autumn'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='autumn'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='autumn'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='autumn'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='autumn'],
+:root[data-theme='light'] .portfolio-frame[data-mood='winter'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='winter'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='winter'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='winter'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='winter'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='winter'],
+:root[data-theme='light'] .portfolio-frame[data-mood='spring'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='spring'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='spring'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='spring'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='spring'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='spring'],
+:root[data-theme='light'] .portfolio-frame[data-mood='gold'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='gold'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='gold'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='gold'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='gold'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='gold'],
+:root[data-theme='light'] .portfolio-frame[data-mood='carbon'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='carbon'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='carbon'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='carbon'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='carbon'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='carbon'],
+:root[data-theme='light'] .portfolio-frame[data-mood='holographic'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='holographic'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='holographic'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='holographic'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='holographic'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='holographic'],
+:root[data-theme='light'] .portfolio-frame[data-mood='broadsheet'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='broadsheet'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='broadsheet'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='broadsheet'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='broadsheet'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='broadsheet'],
+:root[data-theme='light'] .portfolio-frame[data-mood='signature'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='signature'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='signature'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='signature'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='signature'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='signature'] {
+  --signal-standing: color-mix(
+    in srgb,
+    var(--mood-signal-standing) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-solidarity: color-mix(
+    in srgb,
+    var(--mood-signal-solidarity) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-endorse: color-mix(
+    in srgb,
+    var(--mood-signal-endorse) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-reputation: color-mix(
+    in srgb,
+    var(--mood-signal-reputation) 50%,
+    var(--mood-light-ink)
+  ) !important;
+  --os-chip-selected-ink: var(--signal-reputation);
+}
+
+:root[data-theme='light'] .portfolio-frame[data-mood='terminal'],
+:root[data-theme='light'] .portfolio-os-layer[data-mood='terminal'],
+:root[data-theme='light'] .profile-edit-slide[data-mood='terminal'],
+:root[data-theme='light'] .profile-edit-sheet-panel[data-mood='terminal'],
+:root[data-theme='light'] .page-drawer-panel[data-mood='terminal'],
+:root[data-theme='light'] .page-joined-facts-panel[data-mood='terminal'] {
+  --signal-standing: color-mix(
+    in srgb,
+    var(--mood-signal-standing) 48%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-solidarity: color-mix(
+    in srgb,
+    var(--mood-signal-solidarity) 48%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-endorse: color-mix(
+    in srgb,
+    var(--mood-signal-endorse) 48%,
+    var(--mood-light-ink)
+  ) !important;
+  --signal-reputation: color-mix(
+    in srgb,
+    var(--mood-signal-reputation) 48%,
+    var(--mood-light-ink)
+  ) !important;
+  --os-chip-selected-ink: var(--signal-reputation);
+}
+
+/* Light Glass boost and message icons use the light Glass standing color. */
+:root[data-theme='light']
+  .portfolio-frame[data-mood='glass']
+  .portfolio-payout-mark-icon--boost,
+:root[data-theme='light']
+  .portfolio-frame[data-mood='glass']
+  .portfolio-payout-mark-icon--messages {
+  color: rgb(62 88 118);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .portfolio-frame[data-mood='protocol'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='protocol'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='protocol'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='protocol'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='protocol'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='protocol'],
+  :root:not([data-theme]) .portfolio-frame[data-mood='summer'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='summer'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='summer'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='summer'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='summer'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='summer'],
+  :root:not([data-theme]) .portfolio-frame[data-mood='autumn'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='autumn'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='autumn'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='autumn'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='autumn'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='autumn'],
+  :root:not([data-theme]) .portfolio-frame[data-mood='winter'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='winter'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='winter'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='winter'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='winter'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='winter'],
+  :root:not([data-theme]) .portfolio-frame[data-mood='spring'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='spring'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='spring'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='spring'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='spring'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='spring'],
+  :root:not([data-theme]) .portfolio-frame[data-mood='gold'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='gold'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='gold'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='gold'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='gold'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='gold'],
+  :root:not([data-theme]) .portfolio-frame[data-mood='carbon'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='carbon'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='carbon'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='carbon'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='carbon'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='carbon'],
+  :root:not([data-theme]) .portfolio-frame[data-mood='holographic'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='holographic'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='holographic'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='holographic'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='holographic'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='holographic'],
+  :root:not([data-theme]) .portfolio-frame[data-mood='broadsheet'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='broadsheet'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='broadsheet'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='broadsheet'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='broadsheet'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='broadsheet'],
+  :root:not([data-theme]) .portfolio-frame[data-mood='signature'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='signature'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='signature'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='signature'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='signature'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='signature'] {
+    --signal-standing: color-mix(
+      in srgb,
+      var(--mood-signal-standing) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-solidarity: color-mix(
+      in srgb,
+      var(--mood-signal-solidarity) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-endorse: color-mix(
+      in srgb,
+      var(--mood-signal-endorse) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-reputation: color-mix(
+      in srgb,
+      var(--mood-signal-reputation) 50%,
+      var(--mood-light-ink)
+    ) !important;
+    --os-chip-selected-ink: var(--signal-reputation);
+  }
+
+  :root:not([data-theme]) .portfolio-frame[data-mood='terminal'],
+  :root:not([data-theme]) .portfolio-os-layer[data-mood='terminal'],
+  :root:not([data-theme]) .profile-edit-slide[data-mood='terminal'],
+  :root:not([data-theme]) .profile-edit-sheet-panel[data-mood='terminal'],
+  :root:not([data-theme]) .page-drawer-panel[data-mood='terminal'],
+  :root:not([data-theme]) .page-joined-facts-panel[data-mood='terminal'] {
+    --signal-standing: color-mix(
+      in srgb,
+      var(--mood-signal-standing) 48%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-solidarity: color-mix(
+      in srgb,
+      var(--mood-signal-solidarity) 48%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-endorse: color-mix(
+      in srgb,
+      var(--mood-signal-endorse) 48%,
+      var(--mood-light-ink)
+    ) !important;
+    --signal-reputation: color-mix(
+      in srgb,
+      var(--mood-signal-reputation) 48%,
+      var(--mood-light-ink)
+    ) !important;
+    --os-chip-selected-ink: var(--signal-reputation);
+  }
+
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='glass']
+    .portfolio-payout-mark-icon--boost,
+  :root:not([data-theme])
+    .portfolio-frame[data-mood='glass']
+    .portfolio-payout-mark-icon--messages {
+    color: rgb(62 88 118);
   }
 }

@@ -10,8 +10,8 @@ import {
   ownedScarceCanTransfer,
   scarceSendPlanHint,
   scarceSendSuccessMessage,
+  scarceTransferAllowsNote,
   scarceTransferClipSession,
-  scarceTransferReady,
   transferableSendCopies,
 } from '@/features/scarces/scarce-transfer';
 
@@ -137,32 +137,35 @@ describe('scarceTransferClipSession', () => {
   });
 });
 
-describe('scarceTransferReady', () => {
-  it('waits until the account lip is green', () => {
+describe('scarceTransferAllowsNote', () => {
+  it('allows a note on a postcard', () => {
+    expect(scarceTransferAllowsNote(owned({ tokenId: 'card:1' }))).toBe(true);
     expect(
-      scarceTransferReady({
-        status: 'checking',
-        receiverId: 'alice.testnet',
-        ownerId: 'bob.testnet',
-      })
-    ).toBe(false);
-    expect(
-      scarceTransferReady({
-        status: 'found',
-        receiverId: 'alice.testnet',
-        ownerId: 'bob.testnet',
-      })
+      scarceTransferAllowsNote(
+        owned({ tokenId: 'card:1', mediumKind: 'Postcard' })
+      )
     ).toBe(true);
   });
 
-  it('refuses sending the scarce to its owner', () => {
+  it('leaves the note off other kinds', () => {
     expect(
-      scarceTransferReady({
-        status: 'found',
-        receiverId: 'Bob.Testnet',
-        ownerId: 'bob.testnet',
-      })
+      scarceTransferAllowsNote(
+        owned({ tokenId: 'night-drive:1', mediumKind: 'audio' })
+      )
     ).toBe(false);
+    expect(
+      scarceTransferAllowsNote(
+        owned({ tokenId: 'night-drive:1', mediumKind: null })
+      )
+    ).toBe(false);
+  });
+
+  it('uses a sibling copy when the opened copy has no medium', () => {
+    expect(
+      scarceTransferAllowsNote(owned({ tokenId: 'card:1', mediumKind: null }), [
+        owned({ tokenId: 'card:1', mediumKind: 'postcard' }),
+      ])
+    ).toBe(true);
   });
 });
 
@@ -250,7 +253,7 @@ describe('buildScarceSendPlan', () => {
         mode: 'batch',
         transfers: [
           { token_id: 'card:1', receiver_id: 'bob.near', memo: 'For Bob' },
-          { token_id: 'card:2', receiver_id: 'cara.near', memo: 'Shared' },
+          { token_id: 'card:2', receiver_id: 'cara.near' },
         ],
       },
     });
@@ -295,7 +298,7 @@ describe('buildScarceSendPlan', () => {
     );
   });
 
-  it('uses the shared note after a personal row note is no longer on screen', () => {
+  it('uses the single note for one recipient and each recipient note for several', () => {
     const leftover = scarceSendPlanRecipients([
       { accountId: 'bob.near', note: 'Just for Bob' },
     ]);
@@ -333,7 +336,7 @@ describe('buildScarceSendPlan', () => {
         mode: 'batch',
         transfers: [
           { receiver_id: 'bob.near', memo: 'Just for Bob' },
-          { receiver_id: 'cara.near', memo: 'For everyone' },
+          { receiver_id: 'cara.near' },
         ],
       },
     });

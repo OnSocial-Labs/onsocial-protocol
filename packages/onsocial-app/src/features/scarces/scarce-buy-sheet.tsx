@@ -16,6 +16,8 @@ import {
   type ScarceBuySuccessDetail,
 } from '@/features/scarces/scarce-buy-form';
 import { isPrimaryMintStatus } from '@/features/scarces/post-drop-cta';
+import { useAppWallet } from '@/contexts/app-wallet-context';
+import { accountIdsEqual } from '@/lib/account-match';
 
 export interface ScarceBuyListing {
   listingId?: string;
@@ -165,16 +167,27 @@ export function ScarceBuySheet({
     [onMakeOffer]
   );
 
+  const { accountId: viewerAccountId } = useAppWallet();
   const commerceStatus = listing?.status ?? embed?.status;
   const isMint = isPrimaryMintStatus(commerceStatus);
-  const closeLabel = isMint ? 'Close mint scarce' : 'Close buy scarce';
+  const ownListing =
+    Boolean(viewerAccountId) &&
+    Boolean(sellerId) &&
+    accountIdsEqual(viewerAccountId!, sellerId) &&
+    (commerceStatus === 'listed' || commerceStatus === 'lazy_listing');
+  const closeLabel = ownListing
+    ? 'Close listing'
+    : isMint
+      ? 'Close mint scarce'
+      : 'Close buy scarce';
+  const verb = ownListing ? 'Listing' : isMint ? 'Mint' : 'Buy';
 
   return (
     <OsGestureSheet
       open={sheetOpen}
       onClose={requestClose}
       onClosed={handleSheetClosed}
-      verb={isMint ? 'Mint' : 'Buy'}
+      verb={verb}
       signal="reputation"
       closeAriaLabel={closeLabel}
       backdropLabel={closeLabel}

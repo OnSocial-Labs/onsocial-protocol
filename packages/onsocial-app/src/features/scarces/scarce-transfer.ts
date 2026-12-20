@@ -4,7 +4,6 @@ import {
   type OwnedScarceItem,
 } from '@/features/market/market-listings';
 import { scarcePlaybackSessionId } from '@/features/scarces/scarce-playback-session';
-import type { NearAccountStatus } from '@/hooks/use-near-account-status';
 import { accountIdsEqual } from '@/lib/account-match';
 import { normalizeNearAccountId } from '@/lib/app-near-account';
 import { displayName } from '@/lib/profile-display';
@@ -81,20 +80,9 @@ export function ownedScarceCanTransfer(
   return true;
 }
 
-export function scarceTransferReady(input: {
-  status: NearAccountStatus;
-  receiverId: string;
-  ownerId: string | null;
-}): boolean {
-  const receiver = normalizeNearAccountId(input.receiverId);
-  if (!receiver || input.status !== 'found') return false;
-  if (input.ownerId && accountIdsEqual(receiver, input.ownerId)) return false;
-  return true;
-}
-
 export interface ScarceSendRecipientInput {
   accountId: string;
-  /** Personal note. Empty uses the shared note. */
+  /** Note for this recipient when several recipients are on the sheet. */
   note?: string;
 }
 
@@ -165,21 +153,31 @@ export function transferableSendCopies(
   return ordered.slice(0, SCARCE_BATCH_TRANSFER_MAX);
 }
 
+/** Notes belong to postcards, which the recipient can read by flipping the card. */
+export function scarceTransferAllowsNote(
+  item: Pick<OwnedScarceItem, 'mediumKind'>,
+  copies: readonly Pick<OwnedScarceItem, 'mediumKind'>[] = []
+): boolean {
+  const own = item.mediumKind?.trim();
+  const kind =
+    own ||
+    copies.find((copy) => copy.mediumKind?.trim())?.mediumKind?.trim() ||
+    '';
+  return kind.toLowerCase() === 'postcard';
+}
+
 export function cleanScarceSendNote(value: string | undefined): string {
   return (value ?? '').trim().slice(0, SCARCE_SEND_NOTE_MAX);
 }
 
-function memoFor(
-  personal: string | undefined,
-  shared: string | undefined
-): string | undefined {
-  const text = cleanScarceSendNote(personal) || cleanScarceSendNote(shared);
+function memoFor(value: string | undefined): string | undefined {
+  const text = cleanScarceSendNote(value);
   return text || undefined;
 }
 
 /**
- * A personal note only applies while more than one recipient is on the sheet.
- * One recipient always uses the shared note, even if a row note is left over.
+ * A recipient note applies while more than one recipient is on the sheet.
+ * One recipient uses the single note field.
  */
 export function scarceSendPlanRecipients(
   rows: readonly ScarceSendRecipientInput[]
@@ -243,7 +241,9 @@ export function buildScarceSendPlan(input: {
       return { ok: false, reason: 'Each recipient once.' };
     }
     seenAccounts.add(key);
-    const memo = memoFor(row.note, input.sharedNote);
+    const memo = memoFor(
+      rows.length > 1 ? row.note : input.sharedNote || row.note
+    );
     entries.push({
       tokenId: tokenIds[index]!,
       receiverId: accountId,

@@ -45,6 +45,11 @@ export interface ScarceProvenanceCopyProps {
    * so the price row stays put when the sentence arrives.
    */
   descriptionPending?: boolean;
+  /**
+   * Opens the caller's facts sheet instead of the About sheet, so the full
+   * description has one nested home.
+   */
+  onReadMore?: () => void;
 }
 
 /** Full post body for scarce sheets — cover stays on the art above. */
@@ -132,6 +137,7 @@ export function ScarceProvenanceCopy({
   event = null,
   aboutZIndex = SCARCE_Z.nestedOverCommerce,
   descriptionPending = false,
+  onReadMore,
 }: ScarceProvenanceCopyProps) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const resolvedTitle = title?.trim() || null;
@@ -145,9 +151,7 @@ export function ScarceProvenanceCopy({
       event?.place?.trim()
   );
   const hasAccess = Boolean(
-    event?.accessEndsAtMs != null &&
-      event.accessEndsAtMs > 0 &&
-      !hasEvent
+    event?.accessEndsAtMs != null && event.accessEndsAtMs > 0 && !hasEvent
   );
   const hasMoreStory = hasEvent || hasAccess;
   const teaserText =
@@ -179,7 +183,7 @@ export function ScarceProvenanceCopy({
           <CollectionAboutTeaser
             text={teaserText}
             hasMore={hasMoreStory}
-            onReadMore={() => setAboutOpen(true)}
+            onReadMore={onReadMore ?? (() => setAboutOpen(true))}
           />
         ) : holdStoryLine ? (
           <div className="collection-about-teaser" aria-hidden>
@@ -204,7 +208,7 @@ export function ScarceProvenanceCopy({
           </p>
         ) : null}
       </div>
-      {teaserText ? (
+      {teaserText && !onReadMore ? (
         <ScarceAboutSheet
           open={aboutOpen}
           onClose={() => setAboutOpen(false)}

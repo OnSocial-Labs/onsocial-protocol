@@ -1173,12 +1173,29 @@ export async function fetchCollection(
   }
 }
 
+const collectionReadsInFlight = new Map<
+  string,
+  Promise<CollectionView | null>
+>();
+
 /** Indexer-first shell; RPC fallback when the catalog row is missing/thin. */
-export async function fetchCollectionPreferIndexer(
+export function fetchCollectionPreferIndexer(
   collectionId: string
 ): Promise<CollectionView | null> {
   const id = collectionId.trim();
-  if (!id) return null;
+  if (!id) return Promise.resolve(null);
+  const pending = collectionReadsInFlight.get(id);
+  if (pending) return pending;
+  const read = readCollectionPreferIndexer(id).finally(() => {
+    collectionReadsInFlight.delete(id);
+  });
+  collectionReadsInFlight.set(id, read);
+  return read;
+}
+
+async function readCollectionPreferIndexer(
+  id: string
+): Promise<CollectionView | null> {
   try {
     const { createReadOnlyOnSocialClient } = await import(
       '@/lib/create-readonly-onsocial-client'

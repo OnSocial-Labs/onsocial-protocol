@@ -9,7 +9,6 @@ import {
   useScrollLock,
 } from '@onsocial/ui';
 import { SheetFactCopy, SheetFactRow, SheetFactSection } from '@onsocial/ui';
-import { formatMarketRelativeTime } from '@/features/market/market-listings';
 import { supplyUnitForMediumKind } from '@/features/scarces/drop-templates';
 import { marketMediumLabel } from '@/features/market/market-medium';
 import {
@@ -50,6 +49,8 @@ export interface ScarceListingFacts {
   /** Primary mint vs secondary resale / auction. */
   kind: 'mint' | 'resale' | 'auction';
   askNear?: string | null;
+  /** Current ask already formatted, such as a dollar sticker `$1`. Wins over `askNear`. */
+  askLabel?: string | null;
   mintPriceNear?: string | null;
   mintedAtMs?: number | null;
   listedAtMs?: number | null;
@@ -165,23 +166,15 @@ export function ScarceListingFactsSheet({
     facts.postHref?.trim() ||
     postHrefFromSourcePath(facts.sourcePostPath ?? undefined);
   const medium = marketMediumLabel(facts.mediumKind);
-  const ask = formatNear(facts.askNear);
+  const ask = facts.askLabel?.trim() || formatNear(facts.askNear);
   const mintAsk = formatNear(facts.mintPriceNear);
   const mintedAbs =
     facts.mintedAtMs && facts.mintedAtMs > 0
       ? formatPageDrawerJoinedFullLabel(facts.mintedAtMs)
       : null;
-  const mintedRel =
-    facts.mintedAtMs && facts.mintedAtMs > 0
-      ? formatMarketRelativeTime(facts.mintedAtMs)
-      : null;
   const listedAbs =
     facts.listedAtMs && facts.listedAtMs > 0
       ? formatPageDrawerJoinedFullLabel(facts.listedAtMs)
-      : null;
-  const listedRel =
-    facts.listedAtMs && facts.listedAtMs > 0
-      ? formatMarketRelativeTime(facts.listedAtMs)
       : null;
   const supplyUnit = supplyUnitForMediumKind(facts.mediumKind);
   const supplyLabel =
@@ -316,7 +309,6 @@ export function ScarceListingFactsSheet({
         ) : null}
 
         <SheetFactSection title="Listing">
-          <SheetFactRow label="Kind" value={kindLabel(facts.kind)} />
           {ask ? (
             <SheetFactRow
               label={
@@ -411,10 +403,7 @@ export function ScarceListingFactsSheet({
             <Divider variant="detail" />
             <SheetFactSection title="Provenance">
               {mintedAbs ? (
-                <SheetFactRow
-                  label="Minted"
-                  value={mintedRel ? `${mintedAbs} · ${mintedRel}` : mintedAbs}
-                />
+                <SheetFactRow label="Minted" value={mintedAbs} />
               ) : facts.mintLoading ? (
                 <SheetFactRow
                   label="Minted"
@@ -427,10 +416,7 @@ export function ScarceListingFactsSheet({
                 />
               ) : null}
               {listedAbs ? (
-                <SheetFactRow
-                  label="Listed"
-                  value={listedRel ? `${listedAbs} · ${listedRel}` : listedAbs}
-                />
+                <SheetFactRow label="Listed" value={listedAbs} />
               ) : null}
               {sourceHref ? (
                 <SheetFactRow
@@ -517,7 +503,7 @@ export function ScarceListingFactsSheet({
                 rel="noopener noreferrer"
               >
                 <span className="guild-facts-link-label">
-                  View on Nearblocks
+                  Contract on Nearblocks
                 </span>
                 <ProtocolMotionArrow className="guild-facts-link-arrow" />
               </a>
@@ -525,7 +511,7 @@ export function ScarceListingFactsSheet({
           />
           {tokenHref ? (
             <SheetFactRow
-              label="Token"
+              label="Explorer"
               value={
                 <a
                   href={tokenHref}
@@ -534,7 +520,7 @@ export function ScarceListingFactsSheet({
                   rel="noopener noreferrer"
                 >
                   <span className="guild-facts-link-label">
-                    View on Nearblocks
+                    Token on Nearblocks
                   </span>
                   <ProtocolMotionArrow className="guild-facts-link-arrow" />
                 </a>
