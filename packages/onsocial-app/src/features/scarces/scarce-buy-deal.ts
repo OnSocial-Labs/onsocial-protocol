@@ -29,6 +29,22 @@ export function scarceBuySupplyPart(opts: {
 }
 
 /**
+ * Price-line dollars. The live sticker wins. The indexed listing or embed
+ * sticker paints only while that lookup is still pending. After a settled
+ * miss or failure, the line falls through to the NEAR ask checkout charges.
+ */
+export function scarceBuyDisplayDollarLabel(opts: {
+  liveDollarLabel?: string | null;
+  lookupSettled: boolean;
+  knownDollarLabel?: string | null;
+}): string | null {
+  const live = opts.liveDollarLabel?.trim() || '';
+  if (live) return live;
+  if (opts.lookupSettled) return null;
+  return opts.knownDollarLabel?.trim() || null;
+}
+
+/**
  * Spoken ask for the price line. Dollars win when the sticker is set.
  * A zero NEAR ask stays blank so a dollar sticker can arrive without
  * flashing `0 NEAR`.

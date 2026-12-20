@@ -3,7 +3,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
-import { scarceBuyPriceLine } from '@/features/scarces/scarce-buy-deal';
+import {
+  scarceBuyDisplayDollarLabel,
+  scarceBuyPriceLine,
+} from '@/features/scarces/scarce-buy-deal';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appSrc = join(here, '../..');
@@ -28,6 +31,53 @@ describe('signed-out market buy sheet known dollar price', () => {
     ).toBe('$1');
   });
 
+  it('keeps the known dollar price only while the live lookup is pending', () => {
+    expect(
+      scarceBuyDisplayDollarLabel({
+        liveDollarLabel: null,
+        lookupSettled: false,
+        knownDollarLabel: '$1',
+      })
+    ).toBe('$1');
+    expect(
+      scarceBuyDisplayDollarLabel({
+        liveDollarLabel: '$1',
+        lookupSettled: true,
+        knownDollarLabel: '$2',
+      })
+    ).toBe('$1');
+    expect(
+      scarceBuyDisplayDollarLabel({
+        liveDollarLabel: null,
+        lookupSettled: true,
+        knownDollarLabel: '$1',
+      })
+    ).toBeNull();
+  });
+
+  it('shows the NEAR checkout ask after a settled lookup finds no sticker', () => {
+    expect(
+      scarceBuyPriceLine({
+        priceLabel: scarceBuyDisplayDollarLabel({
+          liveDollarLabel: null,
+          lookupSettled: true,
+          knownDollarLabel: '$1',
+        }),
+        priceNear: '0.000000000000000000000001',
+      })
+    ).toBe('');
+    expect(
+      scarceBuyPriceLine({
+        priceLabel: scarceBuyDisplayDollarLabel({
+          liveDollarLabel: null,
+          lookupSettled: true,
+          knownDollarLabel: '$1',
+        }),
+        priceNear: '1.5',
+      })
+    ).toBe('1.5 NEAR');
+  });
+
   it('carries the listing usdE6 onto the buy sheet', () => {
     const listing = src('features/scarces/scarce-buy-sheet.tsx');
     expect(listing).toContain('usdE6?: string');
@@ -43,6 +93,8 @@ describe('signed-out market buy sheet known dollar price', () => {
   it('paints the known dollar price on the existing price line', () => {
     const form = src('features/scarces/scarce-buy-form.tsx');
     expect(form).toContain('dollarStickerLabel(listing?.usdE6)');
+    expect(form).toContain('scarceBuyDisplayDollarLabel');
+    expect(form).toContain('lookupSettled: dollarLookupSettled');
     expect(form).toContain('priceLabel: knownDollarLabel');
     expect(form).toContain('className="scarce-buy-price">{unitAskLabel}');
     expect(form).toContain(

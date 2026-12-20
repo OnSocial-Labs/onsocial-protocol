@@ -42,6 +42,7 @@ import {
   formatScarceBuyPrice,
   scarceBuyCommitActionLabel,
   scarceBuyDealParts,
+  scarceBuyDisplayDollarLabel,
   scarceBuyPriceLine,
 } from '@/features/scarces/scarce-buy-deal';
 import { supplyUnitForMediumKind } from '@/features/scarces/drop-templates';
@@ -722,10 +723,12 @@ export function ScarceBuyForm({
   const unitDollarLabel = dollarSticker
     ? formatUsdE6(dollarSticker.usdE6, 1)
     : null;
-  const knownDollarLabel =
-    unitDollarLabel ??
-    dollarStickerLabel(listing?.usdE6) ??
-    dollarStickerLabel(embed?.usdE6);
+  const knownDollarLabel = scarceBuyDisplayDollarLabel({
+    liveDollarLabel: unitDollarLabel,
+    lookupSettled: dollarLookupSettled,
+    knownDollarLabel:
+      dollarStickerLabel(listing?.usdE6) ?? dollarStickerLabel(embed?.usdE6),
+  });
   const dollarNearLabel =
     dollarUnitYocto != null
       ? dollarNearEstimateLabel(dollarUnitYocto, mintQty)
