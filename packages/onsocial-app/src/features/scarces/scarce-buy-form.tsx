@@ -279,6 +279,9 @@ export function ScarceBuyForm({
   );
   const [dollarOracle, setDollarOracle] = useState<DollarOracle | null>(null);
   const [dollarUnitYocto, setDollarUnitYocto] = useState<bigint | null>(null);
+  const [knownDollarUnitYocto, setKnownDollarUnitYocto] = useState<
+    bigint | null
+  >(null);
   const [dollarLookupSettled, setDollarLookupSettled] = useState(false);
   const [dollarLookupFailed, setDollarLookupFailed] = useState(false);
   const [dollarQuoteSettled, setDollarQuoteSettled] = useState(false);
@@ -654,6 +657,31 @@ export function ScarceBuyForm({
     };
   }, [dollarSticker, dollarOracle]);
 
+  const knownUsdE6Raw = listing?.usdE6?.trim() || embed?.usdE6?.trim() || '';
+  useEffect(() => {
+    if (dollarSticker || !/^\d+$/.test(knownUsdE6Raw)) {
+      setKnownDollarUnitYocto(null);
+      return;
+    }
+    const usdE6 = BigInt(knownUsdE6Raw);
+    if (usdE6 <= 0n) {
+      setKnownDollarUnitYocto(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchNearUsdQuote()
+      .then((quote) => {
+        if (cancelled) return;
+        setKnownDollarUnitYocto(yoctoForUsd(usdE6, quote.price, quote.expo));
+      })
+      .catch(() => {
+        if (!cancelled) setKnownDollarUnitYocto(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dollarSticker, knownUsdE6Raw]);
+
   useEffect(() => {
     if (!dollarSticker || ACTIVE_NEAR_NETWORK !== 'mainnet') {
       setPayTokens([]);
@@ -740,6 +768,10 @@ export function ScarceBuyForm({
   const dollarNearLabel =
     dollarUnitYocto != null
       ? dollarNearEstimateLabel(dollarUnitYocto, mintQty)
+      : null;
+  const knownDollarNearLabel =
+    !dollarSticker && knownDollarUnitYocto != null
+      ? dollarNearEstimateLabel(knownDollarUnitYocto, mintQty)
       : null;
   const nearAskPriceNear = isDropBuy || isMarketBuy ? priceNear : undefined;
   const showSettledNearAsk =
@@ -1613,6 +1645,8 @@ export function ScarceBuyForm({
                     : (dollarNearLabel ??
                       'Price stays in dollars. You pay the NEAR it is worth right now.')}
                 </p>
+              ) : knownDollarNearLabel ? (
+                <p className="profile-support-hint">{knownDollarNearLabel}</p>
               ) : null}
               {afford.hint ? (
                 <p className="profile-support-hint">{afford.hint}</p>

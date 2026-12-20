@@ -45,9 +45,9 @@ describe('scarceBuySupplyPart', () => {
 });
 
 describe('formatScarceBuyNearAsk', () => {
-  it('keeps dust NEAR decimals and hides a true zero', () => {
+  it('shortens dust NEAR and hides a true zero', () => {
     expect(formatScarceBuyNearAsk('0.000000000000000000000001')).toBe(
-      '0.000000000000000000000001 NEAR'
+      '<0.0001 NEAR'
     );
     expect(formatScarceBuyNearAsk('1.5')).toBe('1.5 NEAR');
     expect(formatScarceBuyNearAsk('0')).toBe('');
@@ -55,7 +55,7 @@ describe('formatScarceBuyNearAsk', () => {
 });
 
 describe('scarceBuyDisplayDollarLabel', () => {
-  it('keeps indexed dollars while pending or after a failed lookup', () => {
+  it('keeps indexed dollars while pending, after a failed lookup, and after a sticker miss', () => {
     expect(
       scarceBuyDisplayDollarLabel({
         lookupSettled: false,
@@ -82,7 +82,7 @@ describe('scarceBuyDisplayDollarLabel', () => {
         lookupFailed: false,
         knownDollarLabel: '$1',
       })
-    ).toBeNull();
+    ).toBe('$1');
   });
 });
 

@@ -31,7 +31,7 @@ function priceLine(opts: {
     knownDollarLabel: opts.knownDollarLabel,
   });
   if (dollars) return dollars;
-  if (opts.lookupSettled && !opts.lookupFailed) {
+  if (opts.lookupSettled && !opts.lookupFailed && !opts.knownDollarLabel) {
     return formatScarceBuyNearAsk(opts.priceNear);
   }
   return scarceBuyPriceLine({ priceNear: opts.priceNear });
@@ -85,7 +85,7 @@ describe('signed-out market buy sheet known dollar price', () => {
     ).toBe('$1');
   });
 
-  it('shows the NEAR ask with decimals after a successful lookup finds no sticker', () => {
+  it('keeps the known $1 after a successful lookup finds no sticker', () => {
     expect(
       priceLine({
         lookupSettled: true,
@@ -93,7 +93,7 @@ describe('signed-out market buy sheet known dollar price', () => {
         knownDollarLabel: '$1',
         priceNear: DUST_NEAR,
       })
-    ).toBe(`${DUST_NEAR} NEAR`);
+    ).toBe('$1');
     expect(
       priceLine({
         lookupSettled: true,
@@ -101,15 +101,25 @@ describe('signed-out market buy sheet known dollar price', () => {
         knownDollarLabel: '$1',
         priceNear: '1.5',
       })
-    ).toBe('1.5 NEAR');
+    ).toBe('$1');
+    expect(
+      scarceBuyDisplayDollarLabel({
+        lookupSettled: true,
+        lookupFailed: false,
+        knownDollarLabel: '$1',
+      })
+    ).toBe('$1');
+  });
+
+  it('still speaks a never-dollar NEAR ask after a successful lookup finds no sticker', () => {
     expect(
       priceLine({
         lookupSettled: true,
         lookupFailed: false,
-        knownDollarLabel: '$1',
-        priceNear: '0',
+        knownDollarLabel: null,
+        priceNear: '1.5',
       })
-    ).toBe('');
+    ).toBe('1.5 NEAR');
   });
 
   it('carries the listing usdE6 onto the buy sheet', () => {
@@ -129,7 +139,8 @@ describe('signed-out market buy sheet known dollar price', () => {
     expect(form).toContain('dollarStickerLabel(listing?.usdE6)');
     expect(form).toContain('scarceBuyDisplayDollarLabel');
     expect(form).toContain('lookupFailed: dollarLookupFailed');
-    expect(form).toContain('formatScarceBuyNearAsk');
+    expect(form).toContain('dollarNearEstimateLabel');
+    expect(form).toContain('className="profile-support-hint"');
     expect(form).toContain('className="profile-support-form scarce-buy-form"');
     expect(form).toContain('className="scarce-buy-price">{unitAskLabel}');
     const dealCss = src('features/scarces/scarce-buy-deal.css');

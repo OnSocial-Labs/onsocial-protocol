@@ -8,11 +8,18 @@ import { setE2eGraphMarket } from './helpers/e2e-graph';
 import { expectMarketChrome } from './helpers/market';
 import { dismissNextDevOverlay } from './helpers/navigation';
 
-const DUST_NEAR_ASK = '0.000000000000000000000001 NEAR';
+const KNOWN_DOLLAR_PRICE = '$1';
 
 async function stubDollarMarketListing(page: Page): Promise<void> {
   // SSR reads the cookie fixture. page.route covers a later client refetch.
   await setE2eGraphMarket(page, 'dollar');
+  await page.route('**/api/onapi/intents/near-usd', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ priceUsd: '4.00' }),
+    });
+  });
   await page.route('**/api/onapi/graph/query', async (route) => {
     const raw = route.request().postData() ?? '';
     let query = '';
@@ -146,7 +153,7 @@ test.describe('signed-out market buy sheet price', () => {
     await expect(sheet.locator('.scarce-buy-price')).toHaveText('$1');
   });
 
-  test('shows the NEAR ask with decimals after a successful lookup finds no sticker', async ({
+  test('keeps the known $1 after a successful lookup finds no sticker', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -168,8 +175,11 @@ test.describe('signed-out market buy sheet price', () => {
 
     const sheet = await openSignedOutBuySheet(page);
     const price = sheet.locator('.scarce-buy-price');
-    await expect(price).toHaveText(DUST_NEAR_ASK);
-    await expect(price).not.toHaveText('$1');
+    await expect(price).toHaveText(KNOWN_DOLLAR_PRICE);
+    await expect(price).not.toHaveText(/NEAR/);
+    await expect(
+      sheet.locator('.profile-support-hint', { hasText: 'NEAR now' })
+    ).toBeVisible();
     const box = await price.boundingBox();
     expect(box).toBeTruthy();
     expect(box!.height).toBeLessThan(28);
