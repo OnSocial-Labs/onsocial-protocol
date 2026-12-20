@@ -166,6 +166,8 @@ export function PortfolioBoostSheet({
   );
   /** Disables sibling controls while any boost tx is in flight. */
   const [txBusy, setTxBusy] = useState(false);
+  /** Same-turn lock — state is still the previous render on a second click. */
+  const txLockRef = useRef(false);
   /** Portal-style +amount chip after a confirmed collect. */
   const [claimCelebration, setClaimCelebration] =
     useState<BoostClaimCelebration | null>(null);
@@ -458,7 +460,8 @@ export function PortfolioBoostSheet({
     freezeClaimable?: boolean;
     onConfirmed?: () => void | Promise<void>;
   }) {
-    if (signingAction || txBusy) return;
+    if (txLockRef.current || signingAction || txBusy) return;
+    txLockRef.current = true;
     setFieldError(null);
     setSigningAction(input.action);
     setTxBusy(true);
@@ -521,6 +524,7 @@ export function PortfolioBoostSheet({
         });
       }
     } finally {
+      txLockRef.current = false;
       setSigningAction(null);
       setTxBusy(false);
     }
