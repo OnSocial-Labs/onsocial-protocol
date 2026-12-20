@@ -3,6 +3,7 @@ import type { PostRow } from '@onsocial/sdk';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
 import {
+  captureThreadSessionGeneration,
   clearGuildThreadSessionCache,
   clearThreadSessionCache,
   invalidateThreadSession,
@@ -83,6 +84,22 @@ describe('thread-session-cache', () => {
     invalidateThreadSession('alice.near/post/x');
     expect(readThreadSession('alice.near/post/x')).toBeNull();
     expect(readThreadSession('alice.near/post/y')?.root.postId).toBe('y');
+  });
+
+  it('ignores a write that started before clear', () => {
+    const started = captureThreadSessionGeneration('alice.near/post/x');
+    clearThreadSessionCache();
+    writeThreadSession('alice.near/post/x', data('x'), started);
+    expect(readThreadSession('alice.near/post/x')).toBeNull();
+    writeThreadSession('alice.near/post/x', data('fresh'));
+    expect(readThreadSession('alice.near/post/x')?.root.postId).toBe('fresh');
+  });
+
+  it('ignores a write that started before invalidate', () => {
+    const started = captureThreadSessionGeneration('alice.near/post/x');
+    invalidateThreadSession('alice.near/post/x');
+    writeThreadSession('alice.near/post/x', data('x'), started);
+    expect(readThreadSession('alice.near/post/x')).toBeNull();
   });
 });
 

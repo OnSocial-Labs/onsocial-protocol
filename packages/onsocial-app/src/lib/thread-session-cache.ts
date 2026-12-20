@@ -20,8 +20,31 @@ export interface GuildThreadSessionSnapshot extends GuildPostPageData {
  */
 export const THREAD_SESSION_CACHE_MAX = 15;
 
+export type ThreadSessionGeneration = {
+  cache: number;
+  path: number;
+};
+
 function createThreadSessionCache<TData>() {
   const cache = new Map<string, TData & { fetchedAt: number }>();
+  /** Bumped by clear so a late write cannot refill the module cache. */
+  let cacheGeneration = 0;
+  /** Bumped by invalidate so a late write cannot restore that path. */
+  const pathGenerations = new Map<string, number>();
+
+  function pathGeneration(path: string): number {
+    return pathGenerations.get(path) ?? 0;
+  }
+
+  function isCurrent(
+    path: string,
+    started: ThreadSessionGeneration | undefined
+  ): boolean {
+    if (!started) return true;
+    return (
+      started.cache === cacheGeneration && started.path === pathGeneration(path)
+    );
+  }
 
   return {
     read(rootPath: string): (TData & { fetchedAt: number }) | null {
@@ -34,7 +57,17 @@ function createThreadSessionCache<TData>() {
       return hit;
     },
 
-    write(rootPath: string, data: TData): void {
+    capture(rootPath: string): ThreadSessionGeneration {
+      const path = rootPath.trim();
+      return { cache: cacheGeneration, path: pathGeneration(path) };
+    },
+
+    write(
+      rootPath: string,
+      data: TData,
+      started?: ThreadSessionGeneration
+    ): void {
+      if (!isCurrent(rootPath.trim(), started)) return;
       cache.delete(rootPath);
       cache.set(rootPath, { ...data, fetchedAt: Date.now() });
       while (cache.size > THREAD_SESSION_CACHE_MAX) {
@@ -45,11 +78,15 @@ function createThreadSessionCache<TData>() {
     },
 
     invalidate(rootPath: string): void {
-      cache.delete(rootPath.trim());
+      const path = rootPath.trim();
+      pathGenerations.set(path, pathGeneration(path) + 1);
+      cache.delete(path);
     },
 
     /** Test hook — module state must not leak between specs. */
     clear(): void {
+      cacheGeneration += 1;
+      pathGenerations.clear();
       cache.clear();
     },
   };
@@ -64,11 +101,18 @@ export function readThreadSession(
   return personalCache.read(rootPath);
 }
 
+export function captureThreadSessionGeneration(
+  rootPath: string
+): ThreadSessionGeneration {
+  return personalCache.capture(rootPath);
+}
+
 export function writeThreadSession(
   rootPath: string,
-  data: PersonalPostPageData
+  data: PersonalPostPageData,
+  started?: ThreadSessionGeneration
 ): void {
-  personalCache.write(rootPath, data);
+  personalCache.write(rootPath, data, started);
 }
 
 export function invalidateThreadSession(rootPath: string): void {

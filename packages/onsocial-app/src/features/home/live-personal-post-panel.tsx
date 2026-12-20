@@ -145,6 +145,7 @@ import {
   type PersonalPostPageData,
 } from '@/lib/load-personal-post-page';
 import {
+  captureThreadSessionGeneration,
   readThreadSession,
   writeThreadSession,
 } from '@/lib/thread-session-cache';
@@ -552,7 +553,8 @@ export function LivePersonalPostPanel({
     postId: conversation.root?.postId,
     hasParent,
     ancestorsReady,
-    loadReady: loadState === 'ready' || loadState === 'missing' || loadState === 'error',
+    loadReady:
+      loadState === 'ready' || loadState === 'missing' || loadState === 'error',
     hasRoot: rootReadyForPaint,
     // Stable pin — ancestor soft-fill must not re-trigger land.
     pinKey: conversation.root?.postId ?? '',
@@ -774,6 +776,7 @@ export function LivePersonalPostPanel({
   const refresh = useCallback(
     async (options: { background?: boolean } = {}) => {
       const requestId = ++refreshRequestIdRef.current;
+      const sessionGeneration = captureThreadSessionGeneration(rootPath);
       if (!options.background) {
         setLoadState('loading');
         setError(null);
@@ -844,10 +847,7 @@ export function LivePersonalPostPanel({
                   ),
                 }));
                 setReplyTree((current) =>
-                  mergePaintedReplyTreeWithFirstPage(
-                    current,
-                    merged.replyTree
-                  )
+                  mergePaintedReplyTreeWithFirstPage(current, merged.replyTree)
                 );
               }
               setHasMoreReplies(first.hasMore);
@@ -889,7 +889,8 @@ export function LivePersonalPostPanel({
                     },
                     localRepliesRef.current,
                     rootPath
-                  )
+                  ),
+                  sessionGeneration
                 );
               }
             }
@@ -1047,7 +1048,8 @@ export function LivePersonalPostPanel({
                         },
                         localRepliesRef.current,
                         rootPath
-                      )
+                      ),
+                      sessionGeneration
                     );
                   }
                   return next;
@@ -1072,7 +1074,8 @@ export function LivePersonalPostPanel({
                       },
                       localRepliesRef.current,
                       rootPath
-                    )
+                    ),
+                    sessionGeneration
                   );
                 }
               }
@@ -1173,13 +1176,9 @@ export function LivePersonalPostPanel({
   ]);
 
   const scheduleReconcile = useCallback(() => {
-    armThreadReconcile(
-      reconcileTimersRef.current,
-      RECONCILE_DELAYS_MS,
-      () => {
-        void refresh({ background: true });
-      }
-    );
+    armThreadReconcile(reconcileTimersRef.current, RECONCILE_DELAYS_MS, () => {
+      void refresh({ background: true });
+    });
   }, [refresh]);
 
   const loadMoreReplies = useCallback(() => {
@@ -1634,10 +1633,7 @@ export function LivePersonalPostPanel({
           setCiteNote('error');
           return;
         }
-        if (
-          result.status === 'unreachable' ||
-          result.status === 'missing'
-        ) {
+        if (result.status === 'unreachable' || result.status === 'missing') {
           // Full-thread Catch me up can cite a reply outside this sheet —
           // open that reply (same as a deep link).
           const href = appendThreadFocusReply(
