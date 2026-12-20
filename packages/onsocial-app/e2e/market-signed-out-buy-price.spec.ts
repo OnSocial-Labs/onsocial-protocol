@@ -5,6 +5,7 @@ import { dismissNextDevOverlay } from './helpers/navigation';
 
 const DOLLAR_LISTING_TITLE = 'The Secret Life of Cats';
 const DOLLAR_TOKEN_ID = 'the-secret-life-of-cats-e2e:1';
+const DUST_NEAR_ASK = '0.000000000000000000000001 NEAR';
 
 function dollarListingRow() {
   const now = Date.now();
@@ -150,7 +151,33 @@ test.describe('signed-out market buy sheet price', () => {
     await expect(sheet.locator('.scarce-buy-price')).toHaveText('$1');
   });
 
-  test('drops the indexed dollar price after the lookup settles with no sticker', async ({
+  test('keeps the known $1 after the live lookup fails', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubDollarMarketListing(page);
+
+    await page.route('**/api/near/rpc', async (route) => {
+      const body = route.request().postDataJSON() as {
+        params?: { request_type?: string; method_name?: string };
+      };
+      if (
+        body.params?.request_type === 'call_function' &&
+        body.params?.method_name === 'get_dollar_price'
+      ) {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'lookup failed' }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    const sheet = await openSignedOutBuySheet(page);
+    await expect(sheet.locator('.scarce-buy-price')).toHaveText('$1');
+  });
+
+  test('shows the NEAR ask with decimals after a successful lookup finds no sticker', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -171,7 +198,7 @@ test.describe('signed-out market buy sheet price', () => {
     });
 
     const sheet = await openSignedOutBuySheet(page);
-    await expect(sheet.locator('.scarce-buy-price')).toHaveCount(0);
-    await expect(sheet.getByText('$1')).toHaveCount(0);
+    await expect(sheet.locator('.scarce-buy-price')).toHaveText(DUST_NEAR_ASK);
+    await expect(sheet.locator('.scarce-buy-price')).not.toHaveText('$1');
   });
 });

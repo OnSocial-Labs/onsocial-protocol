@@ -13,6 +13,25 @@ export function formatScarceBuyPrice(
   return `${n.toLocaleString('en-US', { maximumFractionDigits: 4 })} NEAR`;
 }
 
+/**
+ * NEAR ask for the buy price line after a successful lookup finds no dollar
+ * sticker. Amounts under 0.0001 keep the full decimal string so a dust ask
+ * does not round to `0 NEAR`. A true zero stays blank.
+ */
+export function formatScarceBuyNearAsk(
+  priceNear: string | null | undefined
+): string {
+  if (!priceNear?.trim()) return '';
+  const raw = priceNear.trim();
+  const amount = Number.parseFloat(raw);
+  if (!Number.isFinite(amount) || amount <= 0) return '';
+  const spoken =
+    amount >= 0.0001
+      ? amount.toLocaleString('en-US', { maximumFractionDigits: 4 })
+      : raw;
+  return `${spoken} NEAR`;
+}
+
 export function scarceBuySupplyPart(opts: {
   copies?: number | null;
   remaining?: number | null;
@@ -30,17 +49,18 @@ export function scarceBuySupplyPart(opts: {
 
 /**
  * Price-line dollars. The live sticker wins. The indexed listing or embed
- * sticker paints only while that lookup is still pending. After a settled
- * miss or failure, the line falls through to the NEAR ask checkout charges.
+ * sticker paints while that lookup is pending, and again if the lookup
+ * fails. A successful lookup with no sticker falls through to the NEAR ask.
  */
 export function scarceBuyDisplayDollarLabel(opts: {
   liveDollarLabel?: string | null;
   lookupSettled: boolean;
+  lookupFailed?: boolean;
   knownDollarLabel?: string | null;
 }): string | null {
   const live = opts.liveDollarLabel?.trim() || '';
   if (live) return live;
-  if (opts.lookupSettled) return null;
+  if (opts.lookupSettled && !opts.lookupFailed) return null;
   return opts.knownDollarLabel?.trim() || null;
 }
 

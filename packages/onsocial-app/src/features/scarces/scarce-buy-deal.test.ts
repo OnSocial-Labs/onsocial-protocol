@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatScarceBuyNearAsk,
   formatScarceBuyPrice,
   scarceBuyCommitActionLabel,
   scarceBuyDealParts,
@@ -43,8 +44,18 @@ describe('scarceBuySupplyPart', () => {
   });
 });
 
+describe('formatScarceBuyNearAsk', () => {
+  it('keeps dust NEAR decimals and hides a true zero', () => {
+    expect(formatScarceBuyNearAsk('0.000000000000000000000001')).toBe(
+      '0.000000000000000000000001 NEAR'
+    );
+    expect(formatScarceBuyNearAsk('1.5')).toBe('1.5 NEAR');
+    expect(formatScarceBuyNearAsk('0')).toBe('');
+  });
+});
+
 describe('scarceBuyDisplayDollarLabel', () => {
-  it('keeps indexed dollars only while the lookup is pending', () => {
+  it('keeps indexed dollars while pending or after a failed lookup', () => {
     expect(
       scarceBuyDisplayDollarLabel({
         lookupSettled: false,
@@ -61,6 +72,14 @@ describe('scarceBuyDisplayDollarLabel', () => {
     expect(
       scarceBuyDisplayDollarLabel({
         lookupSettled: true,
+        lookupFailed: true,
+        knownDollarLabel: '$1',
+      })
+    ).toBe('$1');
+    expect(
+      scarceBuyDisplayDollarLabel({
+        lookupSettled: true,
+        lookupFailed: false,
         knownDollarLabel: '$1',
       })
     ).toBeNull();

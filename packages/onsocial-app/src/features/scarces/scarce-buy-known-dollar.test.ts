@@ -4,15 +4,37 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import {
+  formatScarceBuyNearAsk,
   scarceBuyDisplayDollarLabel,
   scarceBuyPriceLine,
 } from '@/features/scarces/scarce-buy-deal';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appSrc = join(here, '../..');
+const DUST_NEAR = '0.000000000000000000000001';
 
 function src(rel: string): string {
   return readFileSync(join(appSrc, rel), 'utf8');
+}
+
+function priceLine(opts: {
+  liveDollarLabel?: string | null;
+  lookupSettled: boolean;
+  lookupFailed?: boolean;
+  knownDollarLabel?: string | null;
+  priceNear?: string | null;
+}): string {
+  const dollars = scarceBuyDisplayDollarLabel({
+    liveDollarLabel: opts.liveDollarLabel,
+    lookupSettled: opts.lookupSettled,
+    lookupFailed: opts.lookupFailed,
+    knownDollarLabel: opts.knownDollarLabel,
+  });
+  if (dollars) return dollars;
+  if (opts.lookupSettled && !opts.lookupFailed) {
+    return formatScarceBuyNearAsk(opts.priceNear);
+  }
+  return scarceBuyPriceLine({ priceNear: opts.priceNear });
 }
 
 describe('signed-out market buy sheet known dollar price', () => {
@@ -26,56 +48,68 @@ describe('signed-out market buy sheet known dollar price', () => {
     expect(
       scarceBuyPriceLine({
         priceLabel: dollarStickerLabel('1000000'),
-        priceNear: '0.000000000000000000000001',
+        priceNear: DUST_NEAR,
       })
     ).toBe('$1');
   });
 
-  it('keeps the known dollar price only while the live lookup is pending', () => {
+  it('keeps the known $1 while the lookup is pending', () => {
     expect(
-      scarceBuyDisplayDollarLabel({
-        liveDollarLabel: null,
+      priceLine({
         lookupSettled: false,
         knownDollarLabel: '$1',
+        priceNear: DUST_NEAR,
       })
     ).toBe('$1');
+  });
+
+  it('keeps the live sticker first when it loads', () => {
     expect(
-      scarceBuyDisplayDollarLabel({
+      priceLine({
         liveDollarLabel: '$1',
         lookupSettled: true,
         knownDollarLabel: '$2',
+        priceNear: DUST_NEAR,
       })
     ).toBe('$1');
-    expect(
-      scarceBuyDisplayDollarLabel({
-        liveDollarLabel: null,
-        lookupSettled: true,
-        knownDollarLabel: '$1',
-      })
-    ).toBeNull();
   });
 
-  it('shows the NEAR checkout ask after a settled lookup finds no sticker', () => {
+  it('keeps the known $1 when the live lookup fails', () => {
     expect(
-      scarceBuyPriceLine({
-        priceLabel: scarceBuyDisplayDollarLabel({
-          liveDollarLabel: null,
-          lookupSettled: true,
-          knownDollarLabel: '$1',
-        }),
-        priceNear: '0.000000000000000000000001',
+      priceLine({
+        lookupSettled: true,
+        lookupFailed: true,
+        knownDollarLabel: '$1',
+        priceNear: DUST_NEAR,
       })
-    ).toBe('');
+    ).toBe('$1');
+  });
+
+  it('shows the NEAR ask with decimals after a successful lookup finds no sticker', () => {
     expect(
-      scarceBuyPriceLine({
-        priceLabel: scarceBuyDisplayDollarLabel({
-          liveDollarLabel: null,
-          lookupSettled: true,
-          knownDollarLabel: '$1',
-        }),
+      priceLine({
+        lookupSettled: true,
+        lookupFailed: false,
+        knownDollarLabel: '$1',
+        priceNear: DUST_NEAR,
+      })
+    ).toBe(`${DUST_NEAR} NEAR`);
+    expect(
+      priceLine({
+        lookupSettled: true,
+        lookupFailed: false,
+        knownDollarLabel: '$1',
         priceNear: '1.5',
       })
     ).toBe('1.5 NEAR');
+    expect(
+      priceLine({
+        lookupSettled: true,
+        lookupFailed: false,
+        knownDollarLabel: '$1',
+        priceNear: '0',
+      })
+    ).toBe('');
   });
 
   it('carries the listing usdE6 onto the buy sheet', () => {
@@ -94,8 +128,8 @@ describe('signed-out market buy sheet known dollar price', () => {
     const form = src('features/scarces/scarce-buy-form.tsx');
     expect(form).toContain('dollarStickerLabel(listing?.usdE6)');
     expect(form).toContain('scarceBuyDisplayDollarLabel');
-    expect(form).toContain('lookupSettled: dollarLookupSettled');
-    expect(form).toContain('priceLabel: knownDollarLabel');
+    expect(form).toContain('lookupFailed: dollarLookupFailed');
+    expect(form).toContain('formatScarceBuyNearAsk');
     expect(form).toContain('className="scarce-buy-price">{unitAskLabel}');
     expect(form).toContain(
       "const primaryLabelWithPrice = isConnected ? connectedPrimaryLabel : 'Connect'"
