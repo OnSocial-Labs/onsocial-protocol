@@ -362,23 +362,6 @@ export function CollectiblesHoldingRowMenu({
 
   const items = useMemo<ActionDrawerItem[]>(() => {
     const noun = heldEditionNoun(item.mediumKind).toLowerCase();
-    if (lazyListing) {
-      return [
-        {
-          id: 'cancel-lazy',
-          section: 'Manage',
-          label: 'Cancel listing',
-          description: 'Remove from Market',
-          destructive: true,
-          disabled: pending,
-          leading: <TrashIcon className="os-action-drawer-icon" aria-hidden />,
-          onSelect: () => {
-            close();
-            onCancelListing?.();
-          },
-        },
-      ];
-    }
     const list: ActionDrawerItem[] = [
       {
         id: 'history',
@@ -482,6 +465,24 @@ export function CollectiblesHoldingRowMenu({
         href: APP_MARKET_PATH,
         onSelect: close,
       });
+    }
+
+    if (lazyListing) {
+      return [
+        {
+          id: 'cancel-lazy',
+          section: 'Manage',
+          label: 'Cancel listing',
+          description: 'Remove from Market',
+          destructive: true,
+          disabled: pending,
+          leading: <TrashIcon className="os-action-drawer-icon" aria-hidden />,
+          onSelect: () => {
+            close();
+            onCancelListing?.();
+          },
+        },
+      ];
     }
 
     return list;
