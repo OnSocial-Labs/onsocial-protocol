@@ -3,6 +3,7 @@ import { seedE2eWallet } from './helpers/collection-page';
 import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
 import {
   seedE2eMockSigner,
+  stubE2eComposePrepare,
   stubNearRpcTxFinal,
 } from './helpers/e2e-mock-signer';
 import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
@@ -18,6 +19,17 @@ import {
   waitForPortfolioClientReady,
   walletPanelLocator,
 } from './helpers';
+
+/** Escape from Moods and Customize leaves the wallet sheet open and tucks the dock. */
+async function closeOpenWallet(page: Page) {
+  const wallet = walletPanelLocator(page);
+  if (!(await wallet.isVisible())) return;
+  await wallet
+    .getByRole('button', { name: 'Close', exact: true })
+    .first()
+    .click();
+  await expect(wallet).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
+}
 
 const GREENGHOST_SONG_ID = 'onsocial-music-album-1-2elrg0';
 const GREENGHOST_SONG_TITLE = 'Onsocial music album';
@@ -654,6 +666,11 @@ test.describe('mood picker after save', () => {
   test('Terminal preview keeps the prompt, ~/ handle, and compact picker row', async ({
     page,
   }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
     const customizeSheet = await openCustomizeSheet(page);
     const moodSheet = await openMoodSheetFromCustomize(page, customizeSheet);
     const terminalRow = moodSheet.locator(
@@ -825,6 +842,7 @@ test.describe('mood picker after save', () => {
     expect(rowSize).toBeLessThanOrEqual(14);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
+    await closeOpenWallet(page);
 
     const frame = page.locator('.portfolio-frame').first();
     await frame.evaluate((el) => el.setAttribute('data-mood', 'glass'));
@@ -898,7 +916,6 @@ test.describe('mood picker after save', () => {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
-    await openWalletFromDock(page);
     await openAccountMenu(page);
     const accountMenu = page.getByRole('dialog', { name: 'Account' });
     await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
@@ -949,7 +966,6 @@ test.describe('mood picker after save', () => {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
-    await openWalletFromDock(page);
     await openAccountMenu(page);
     const accountMenu = page.getByRole('dialog', { name: 'Account' });
     await accountMenu.getByRole('button', { name: /Edit profile/ }).click();
@@ -984,6 +1000,11 @@ test.describe('mood picker after save', () => {
   test('Terminal Edit profile keeps the prompt beside a visible name', async ({
     page,
   }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+
     await openWalletFromDock(page);
     await openAccountMenu(page);
     const accountMenu = page.getByRole('dialog', { name: 'Account' });
@@ -1107,6 +1128,7 @@ test.describe('mood picker after save', () => {
     page,
   }) => {
     await seedE2eMockSigner(page, COLLECTIBLES_VAULT_OWNER, { succeed: true });
+    await stubE2eComposePrepare(page);
     await stubNearRpcTxFinal(page);
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
     await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
