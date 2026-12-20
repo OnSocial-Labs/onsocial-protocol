@@ -215,6 +215,63 @@ describe('thread first page', () => {
     await startThreadFirstPage('alice.near/post/root');
     expect(repliesByPath).toHaveBeenCalledTimes(3);
   });
+
+  it('refetches after a stale first page settles past clear', async () => {
+    let release: (rows: PostRow[]) => void = () => {};
+    repliesByPath.mockImplementationOnce(
+      () =>
+        new Promise<PostRow[]>((resolve) => {
+          release = resolve;
+        })
+    );
+    const stale = startThreadFirstPage('alice.near/post/root');
+    clearThreadFirstPageCache();
+    repliesByPath.mockResolvedValue([reply('fresh')]);
+    release([reply('stale')]);
+    await stale;
+    const next = await startThreadFirstPage('alice.near/post/root');
+    expect(repliesByPath).toHaveBeenCalledTimes(2);
+    expect(next.replies[0]?.postId).toBe('fresh');
+  });
+
+  it('refetches after a stale first page settles past invalidate', async () => {
+    let release: (rows: PostRow[]) => void = () => {};
+    repliesByPath.mockImplementationOnce(
+      () =>
+        new Promise<PostRow[]>((resolve) => {
+          release = resolve;
+        })
+    );
+    const stale = startThreadFirstPage('alice.near/post/root');
+    invalidateThreadFirstPage('alice.near/post/root');
+    repliesByPath.mockResolvedValue([reply('fresh')]);
+    release([reply('stale')]);
+    await stale;
+    const next = await startThreadFirstPage('alice.near/post/root');
+    expect(repliesByPath).toHaveBeenCalledTimes(2);
+    expect(next.replies[0]?.postId).toBe('fresh');
+  });
+
+  it('does not reuse a stale in-flight first page after clear', async () => {
+    let releaseStale: (rows: PostRow[]) => void = () => {};
+    repliesByPath.mockImplementationOnce(
+      () =>
+        new Promise<PostRow[]>((resolve) => {
+          releaseStale = resolve;
+        })
+    );
+    const stale = startThreadFirstPage('alice.near/post/root');
+    clearThreadFirstPageCache();
+    repliesByPath.mockResolvedValue([reply('fresh')]);
+    const next = startThreadFirstPage('alice.near/post/root');
+    expect(repliesByPath).toHaveBeenCalledTimes(2);
+    releaseStale([reply('stale')]);
+    await stale;
+    await expect(next).resolves.toEqual({
+      replies: [expect.objectContaining({ postId: 'fresh' })],
+      hasMore: false,
+    });
+  });
 });
 
 describe('replyLoadMoreCursor', () => {

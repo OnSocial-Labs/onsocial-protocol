@@ -96,11 +96,8 @@ export function mergePaintedReplyTreeWithFirstPage(
   if (painted.length === 0) return firstPage;
   if (firstPage.length === 0) return painted;
   const seen = new Set(painted.map((node) => postKey(node.post)));
-  const additions = firstPage.filter(
-    (node) => !seen.has(postKey(node.post))
-  );
-  const base =
-    additions.length === 0 ? painted : [...painted, ...additions];
+  const additions = firstPage.filter((node) => !seen.has(postKey(node.post)));
+  const base = additions.length === 0 ? painted : [...painted, ...additions];
   return enrichPaintedReplyTree(base, firstPage);
 }
 
@@ -252,6 +249,28 @@ export function reposterLoadMoreCursor(
 
 const inflight = new Map<string, Promise<ThreadFirstPage>>();
 const settled = new Map<string, ThreadFirstPage>();
+/** Bumped by clear so a late settle cannot refill the module cache. */
+let cacheGeneration = 0;
+/** Bumped by invalidate so a late settle cannot restore that path. */
+const pathGenerations = new Map<string, number>();
+const inflightGenerations = new Map<string, { cache: number; path: number }>();
+
+function pathGeneration(path: string): number {
+  return pathGenerations.get(path) ?? 0;
+}
+
+function requestGeneration(path: string): { cache: number; path: number } {
+  return { cache: cacheGeneration, path: pathGeneration(path) };
+}
+
+function isCurrentGeneration(
+  path: string,
+  started: { cache: number; path: number }
+): boolean {
+  return (
+    started.cache === cacheGeneration && started.path === pathGeneration(path)
+  );
+}
 
 function rememberSettled(rootPath: string, page: ThreadFirstPage): void {
   settled.delete(rootPath);
@@ -287,16 +306,30 @@ export function startThreadFirstPage(
   const cached = settled.get(path);
   if (cached) return Promise.resolve(cached);
   const existing = inflight.get(path);
-  if (existing) return existing;
+  const existingGeneration = inflightGenerations.get(path);
+  if (
+    existing &&
+    existingGeneration &&
+    isCurrentGeneration(path, existingGeneration)
+  ) {
+    return existing;
+  }
+  const started = requestGeneration(path);
   const promise = fetchThreadFirstPage(path)
     .then((page) => {
-      rememberSettled(path, page);
+      if (isCurrentGeneration(path, started)) {
+        rememberSettled(path, page);
+      }
       return page;
     })
     .finally(() => {
-      if (inflight.get(path) === promise) inflight.delete(path);
+      if (inflight.get(path) === promise) {
+        inflight.delete(path);
+        inflightGenerations.delete(path);
+      }
     });
   inflight.set(path, promise);
+  inflightGenerations.set(path, started);
   return promise;
 }
 
@@ -382,8 +415,10 @@ export function scheduleThreadIdle(
 export function invalidateThreadFirstPage(rootPath: string): void {
   const path = rootPath.trim();
   if (!path) return;
+  pathGenerations.set(path, pathGeneration(path) + 1);
   settled.delete(path);
   inflight.delete(path);
+  inflightGenerations.delete(path);
 }
 
 /**
@@ -401,6 +436,9 @@ export function invalidateThreadOpenCaches(rootPath: string): void {
 
 /** Test hook — module state must not leak between specs. */
 export function clearThreadFirstPageCache(): void {
+  cacheGeneration += 1;
   inflight.clear();
   settled.clear();
+  pathGenerations.clear();
+  inflightGenerations.clear();
 }
