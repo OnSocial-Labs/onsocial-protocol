@@ -7,6 +7,7 @@ import {
   stubNearRpcTxFinal,
 } from './helpers/e2e-mock-signer';
 import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
+import { setE2eGraphProfile } from './helpers/e2e-graph';
 import {
   E2E_CHROME_TIMEOUT_MS,
   dismissNextDevOverlay,
@@ -60,6 +61,11 @@ async function customizeAfterSave(page: Page) {
     await openAccountMenu(page);
     return openCustomizeFromMenu(page);
   }
+  // A mood preview closes the wallet whenever it opens, so wait until save
+  // has dismissed the preview bar before reopening the dock.
+  await expect(page.locator('.portfolio-mood-preview-bar')).toBeHidden({
+    timeout: E2E_CHROME_TIMEOUT_MS,
+  });
   return openCustomizeSheet(page);
 }
 
@@ -860,6 +866,7 @@ test.describe('mood picker after save', () => {
     page,
   }) => {
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await setE2eGraphProfile(page, 'links');
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
     await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
     await dismissNextDevOverlay(page);
