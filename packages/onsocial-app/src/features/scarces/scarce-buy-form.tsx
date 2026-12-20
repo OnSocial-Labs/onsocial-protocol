@@ -1488,7 +1488,7 @@ export function ScarceBuyForm({
     <>
       <form
         id={formId}
-        className="profile-support-form"
+        className="profile-support-form scarce-buy-form"
         onSubmit={(event) => {
           event.preventDefault();
           void handleSubmit();

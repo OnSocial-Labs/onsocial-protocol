@@ -198,7 +198,11 @@ test.describe('signed-out market buy sheet price', () => {
     });
 
     const sheet = await openSignedOutBuySheet(page);
-    await expect(sheet.locator('.scarce-buy-price')).toHaveText(DUST_NEAR_ASK);
-    await expect(sheet.locator('.scarce-buy-price')).not.toHaveText('$1');
+    const price = sheet.locator('.scarce-buy-price');
+    await expect(price).toHaveText(DUST_NEAR_ASK);
+    await expect(price).not.toHaveText('$1');
+    const box = await price.boundingBox();
+    expect(box).toBeTruthy();
+    expect(box!.height).toBeLessThan(28);
   });
 });

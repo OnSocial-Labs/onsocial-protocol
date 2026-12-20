@@ -28582,6 +28582,16 @@ a.os-surface-row,
     min-width: 0;
   }
 
+  .scarce-buy-form .scarce-buy-deal-row {
+    flex-wrap: wrap;
+  }
+
+  .scarce-buy-form .scarce-buy-deal-row .scarce-buy-price {
+    min-width: max-content;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
   .scarce-buy-price-block .scarce-buy-deal-row .scarce-buy-meta-row {
     margin: 0 0 0 auto;
     width: auto;
