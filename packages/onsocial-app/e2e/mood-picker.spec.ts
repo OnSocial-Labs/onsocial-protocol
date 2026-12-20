@@ -13,6 +13,7 @@ import {
   expectPortfolioIdentityOrSkip,
   gotoApp,
   openAccountMenu,
+  openCustomizeFromMenu,
   openCustomizeSheet,
   openMoodSheetFromCustomize,
   openWalletFromDock,
@@ -20,7 +21,26 @@ import {
   walletPanelLocator,
 } from './helpers';
 
-/** Escape from Moods and Customize leaves the wallet sheet open and tucks the dock. */
+async function clickVisibleClose(page: Page, name: string) {
+  const button = page.getByRole('button', { name, exact: true }).last();
+  if ((await button.count()) === 0 || !(await button.isVisible())) return;
+  await button.click();
+}
+
+/** Close Moods, then Customize, with their close controls. */
+async function closeMoodPickerSheets(page: Page) {
+  const moods = page.getByRole('dialog', { name: /^Moods$/ });
+  if (await moods.isVisible()) {
+    await clickVisibleClose(page, 'Close moods');
+    await expect(moods).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
+  }
+  const customize = page.getByRole('dialog', { name: /^Customize$/ });
+  if (await customize.isVisible()) {
+    await clickVisibleClose(page, 'Close customize');
+    await expect(customize).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
+  }
+}
+
 async function closeOpenWallet(page: Page) {
   const wallet = walletPanelLocator(page);
   if (!(await wallet.isVisible())) return;
@@ -29,6 +49,18 @@ async function closeOpenWallet(page: Page) {
     .first()
     .click();
   await expect(wallet).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
+}
+
+/** Reuse Customize when the save flow left it open. */
+async function customizeAfterSave(page: Page) {
+  const customize = page.getByRole('dialog', { name: /^Customize$/ });
+  if (await customize.isVisible()) return customize;
+  const wallet = walletPanelLocator(page);
+  if (await wallet.isVisible()) {
+    await openAccountMenu(page);
+    return openCustomizeFromMenu(page);
+  }
+  return openCustomizeSheet(page);
 }
 
 const GREENGHOST_SONG_ID = 'onsocial-music-album-1-2elrg0';
@@ -840,8 +872,7 @@ test.describe('mood picker after save', () => {
       .locator('.mood-sheet-item-label')
       .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
     expect(rowSize).toBeLessThanOrEqual(14);
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    await closeMoodPickerSheets(page);
     await closeOpenWallet(page);
 
     const frame = page.locator('.portfolio-frame').first();
@@ -913,8 +944,7 @@ test.describe('mood picker after save', () => {
       .locator('.mood-sheet-item-label')
       .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
     expect(rowSize).toBeLessThanOrEqual(14);
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    await closeMoodPickerSheets(page);
 
     await openAccountMenu(page);
     const accountMenu = page.getByRole('dialog', { name: 'Account' });
@@ -963,8 +993,7 @@ test.describe('mood picker after save', () => {
       .locator('.mood-sheet-item-label')
       .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
     expect(rowSize).toBeLessThanOrEqual(14);
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    await closeMoodPickerSheets(page);
 
     await openAccountMenu(page);
     const accountMenu = page.getByRole('dialog', { name: 'Account' });
@@ -1160,7 +1189,7 @@ test.describe('mood picker after save', () => {
       nextMoodId
     );
 
-    const savedCustomize = await openCustomizeSheet(page);
+    const savedCustomize = await customizeAfterSave(page);
     await expect(
       savedCustomize.locator('.customize-mood-option .mood-sheet-item-label')
     ).toHaveText(nextLabel);
