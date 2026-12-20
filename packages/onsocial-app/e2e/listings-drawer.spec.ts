@@ -135,9 +135,9 @@ test.describe('Listings drawer', () => {
         name: `Open listing ${E2E_DOLLAR_LISTING_TITLE}`,
       })
       .click();
-    const buy = page.getByRole('dialog', { name: 'Buy' });
+    const buy = page.getByRole('dialog', { name: 'Listing' });
     await expect(buy).toBeVisible();
-    await buy.getByRole('button', { name: 'Close buy scarce' }).last().click();
+    await buy.getByRole('button', { name: 'Close listing' }).last().click();
     await expect(listings).toBeVisible();
     await expect(listings.getByText('Fixed · $1')).toBeVisible();
   });

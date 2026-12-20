@@ -923,11 +923,14 @@ test.describe('mood picker after save', () => {
       await openPage.click();
       const drawer = page.locator('.page-drawer-panel');
       await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
-      await drawer.evaluate((el) => el.setAttribute('data-mood', 'noir'));
-      await expect(drawer.locator('.page-drawer-name')).toHaveCSS(
-        'filter',
-        'grayscale(1)'
-      );
+      await expect
+        .poll(async () =>
+          drawer.locator('.page-drawer-name').evaluate((el) => {
+            el.closest('.page-drawer-panel')?.setAttribute('data-mood', 'noir');
+            return getComputedStyle(el).filter;
+          })
+        )
+        .toBe('grayscale(1)');
       const postName = drawer.locator('.post-identity-name').first();
       if ((await postName.count()) > 0) {
         await expect(postName).toHaveCSS('filter', 'grayscale(1)');
@@ -957,7 +960,7 @@ test.describe('mood picker after save', () => {
             })
           );
       }
-      await page.getByRole('button', { name: 'Close page' }).first().click();
+      await drawer.getByRole('button', { name: 'Close page' }).click();
       await expect(drawer).toBeHidden();
     }
 
@@ -1066,7 +1069,7 @@ test.describe('mood picker after save', () => {
         );
         expect(filter).not.toContain('grayscale');
       }
-      await page.getByRole('button', { name: 'Close page' }).first().click();
+      await drawer.getByRole('button', { name: 'Close page' }).click();
       await expect(drawer).toBeHidden();
     }
 
@@ -1188,7 +1191,7 @@ test.describe('mood picker after save', () => {
         );
         expect(filter).not.toContain('grayscale');
       }
-      await page.getByRole('button', { name: 'Close page' }).first().click();
+      await drawer.getByRole('button', { name: 'Close page' }).click();
       await expect(drawer).toBeHidden();
     }
 
@@ -1324,7 +1327,7 @@ test.describe('mood picker after save', () => {
         );
         expect(filter).not.toContain('grayscale');
       }
-      await page.getByRole('button', { name: 'Close page' }).first().click();
+      await drawer.getByRole('button', { name: 'Close page' }).click();
       await expect(drawer).toBeHidden();
     }
 
@@ -1444,7 +1447,7 @@ test.describe('mood picker after save', () => {
         );
         expect(filter).not.toContain('grayscale');
       }
-      await page.getByRole('button', { name: 'Close page' }).first().click();
+      await drawer.getByRole('button', { name: 'Close page' }).click();
       await expect(drawer).toBeHidden();
     }
 
