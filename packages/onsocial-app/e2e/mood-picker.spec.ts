@@ -52,20 +52,22 @@ async function closeOpenWallet(page: Page) {
   await expect(wallet).toBeHidden({ timeout: E2E_CHROME_TIMEOUT_MS });
 }
 
-/** Reuse Customize when the save flow left it open. */
+/** Reuse Customize only while its panel is open. A closing panel ignores clicks. */
 async function customizeAfterSave(page: Page) {
-  const customize = page.getByRole('dialog', { name: /^Customize$/ });
+  const customize = page.locator(
+    '.glass-sheet-panel.customize-sheet-panel.is-open'
+  );
+  // A mood preview closes the wallet whenever it opens, so wait until save
+  // has dismissed the preview bar.
+  await expect(page.locator('.portfolio-mood-preview-bar')).toBeHidden({
+    timeout: E2E_CHROME_TIMEOUT_MS,
+  });
   if (await customize.isVisible()) return customize;
   const wallet = walletPanelLocator(page);
   if (await wallet.isVisible()) {
     await openAccountMenu(page);
     return openCustomizeFromMenu(page);
   }
-  // A mood preview closes the wallet whenever it opens, so wait until save
-  // has dismissed the preview bar before reopening the dock.
-  await expect(page.locator('.portfolio-mood-preview-bar')).toBeHidden({
-    timeout: E2E_CHROME_TIMEOUT_MS,
-  });
   return openCustomizeSheet(page);
 }
 
