@@ -22,8 +22,19 @@ const vercelJson = join(
 
 const dirs: string[] = [];
 
+/**
+ * Environment without GIT_*. A pre-push hook in a linked worktree exports an
+ * absolute GIT_DIR, which would send these scratch repos' commits into the
+ * real checkout.
+ */
+function scratchEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
+  );
+}
+
 function git(cwd: string, args: string[]) {
-  execFileSync('git', args, { cwd, stdio: 'pipe' });
+  execFileSync('git', args, { cwd, stdio: 'pipe', env: scratchEnv() });
 }
 
 function commit(cwd: string, message: string) {
@@ -32,7 +43,7 @@ function commit(cwd: string, message: string) {
 }
 
 function ignoreStatus(cwd: string, env?: NodeJS.Dict<string>): number {
-  const merged: NodeJS.ProcessEnv = { ...process.env, ...env };
+  const merged: NodeJS.ProcessEnv = { ...scratchEnv(), ...env };
   if (!env || !Object.prototype.hasOwnProperty.call(env, 'VERCEL_ENV')) {
     delete merged.VERCEL_ENV;
   }
