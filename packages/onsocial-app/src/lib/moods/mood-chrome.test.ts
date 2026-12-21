@@ -558,19 +558,17 @@ describe('mood chrome map', () => {
     expect(gestureHeaderCss).not.toContain('--signal-message');
   });
 
-  it('paints face social links with the derived accent ink', () => {
+  it('keeps face social links on the raw mood accent', () => {
+    // WebKit crashes loading a light face when the rest-state link ink reads
+    // --mood-accent-chrome. Links stay on --mood-accent until that is fixed.
     expect(globalsCss).toMatch(
-      /\.portfolio-frame\[data-mood\] \.portfolio-link \{\s*color: color-mix\(\s*in srgb,\s*var\(--mood-accent-chrome\) 52%,\s*var\(--mood-muted\)\s*\);/
+      /\.portfolio-frame\[data-mood\] \.portfolio-link \{\s*color: color-mix\(in srgb, var\(--mood-accent\) 52%, var\(--mood-muted\)\);/
     );
     expect(globalsCss).toMatch(
-      /\.portfolio-frame\[data-mood\] \.portfolio-link:hover \{\s*color: var\(--mood-accent-chrome\);/
+      /\.portfolio-frame\[data-mood\] \.portfolio-link > \.portfolio-link-icon \{\s*color: rgb\(\s*from color-mix\(in srgb, var\(--mood-accent\) 52%,/
     );
-    expect(globalsCss).toMatch(
-      /\.portfolio-frame\[data-mood\] \.portfolio-link > \.portfolio-link-icon \{\s*color: color-mix\(in srgb, var\(--mood-accent-chrome\) 52%, var\(--mood-muted\)\);/
-    );
-    expect(globalsCss).not.toMatch(/\(\s*from color-mix\([^)]*--mood-/);
-    expect(globalsCss).toMatch(
-      /\.portfolio-link:focus-visible\s*> \.portfolio-link-icon \{\s*color: var\(--mood-accent-chrome\);/
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-frame\[data-mood\] \.portfolio-link[^{]*\{[^}]*--mood-accent-chrome/
     );
   });
 

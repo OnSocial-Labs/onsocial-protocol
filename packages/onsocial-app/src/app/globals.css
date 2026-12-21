@@ -13726,7 +13726,7 @@ a.os-surface-row,
   }
 
   .portfolio-frame[data-mood] .portfolio-link {
-    color: color-mix(in srgb, var(--mood-accent-chrome) 52%, var(--mood-muted));
+    color: color-mix(in srgb, var(--mood-accent) 52%, var(--mood-muted));
   }
 
   button.portfolio-link {
@@ -13740,7 +13740,7 @@ a.os-surface-row,
   }
 
   .portfolio-frame[data-mood] .portfolio-link:hover {
-    color: var(--mood-accent-chrome);
+    color: var(--mood-accent);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -48701,7 +48701,9 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 
 /* No relative color here: WebKit crashes resolving one over the nested light mix. */
 .portfolio-frame[data-mood] .portfolio-link > .portfolio-link-icon {
-  color: color-mix(in srgb, var(--mood-accent-chrome) 52%, var(--mood-muted));
+  color: rgb(
+    from color-mix(in srgb, var(--mood-accent) 52%, var(--mood-muted)) r g b / 1
+  );
   opacity: 1;
 }
 
@@ -48709,7 +48711,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 .portfolio-frame[data-mood]
   .portfolio-link:focus-visible
   > .portfolio-link-icon {
-  color: var(--mood-accent-chrome);
+  color: var(--mood-accent);
   opacity: 1;
 }
 

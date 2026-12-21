@@ -2017,38 +2017,6 @@ test.describe('mood light signals', () => {
     }
   });
 
-  test('light face social links use the derived accent ink', async ({
-    page,
-  }) => {
-    await setE2eGraphProfile(page, 'links');
-    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
-    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
-    await dismissNextDevOverlay(page);
-
-    const frame = page.locator('.portfolio-frame[data-mood]').first();
-    await frame.evaluate((el) => {
-      el.setAttribute('data-mood', 'summer');
-      (el as HTMLElement).style.setProperty(
-        '--mood-accent',
-        'rgb(255 186 78 / 0.95)'
-      );
-    });
-    await page.evaluate(() =>
-      document.documentElement.setAttribute('data-theme', 'light')
-    );
-    const link = frame.locator('.portfolio-link').first();
-    const icon = link.locator('.portfolio-link-icon');
-    await expect(icon).toBeVisible();
-
-    const rest = await icon.evaluate(readLinkIconInk);
-    expect(rest.icon).not.toBe(rest.raw);
-
-    await link.hover();
-    const hover = await icon.evaluate(readLinkIconInk);
-    expect(hover.icon).toBe(hover.chrome);
-    expect(hover.icon).not.toBe(hover.raw);
-  });
-
   test('light desktop face card edge sits on the page, not the card fill', async ({
     page,
   }) => {
@@ -2103,24 +2071,6 @@ function readLightSignals(el: Element) {
 
 /** Light accent ink tone in globals.css (`--mood-light-tone`). */
 const LIGHT_ACCENT_TONE = /\b50%/;
-
-function readLinkIconInk(el: Element) {
-  (el as HTMLElement).style.transition = 'none';
-  const frame = el.closest('.portfolio-frame') ?? document.body;
-  const probe = (color: string) => {
-    const span = document.createElement('span');
-    span.style.color = color;
-    frame.append(span);
-    const value = getComputedStyle(span).color;
-    span.remove();
-    return value;
-  };
-  return {
-    icon: getComputedStyle(el).color,
-    raw: probe('var(--mood-accent)'),
-    chrome: probe('var(--mood-accent-chrome)'),
-  };
-}
 
 function readLightAccentChrome(el: Element) {
   return {
