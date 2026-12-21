@@ -64,8 +64,10 @@ test('composer first avatar matches the Post page gap', async ({ page }) => {
 
   await gotoApp(page, '/@alice.testnet/posts/night');
   await dismissNextDevOverlay(page);
+  // Nested cards inside the root mount late with their own header avatar.
   await page
     .locator('.guild-thread-root .post-card-header .post-card-avatar')
+    .first()
     .waitFor({
       state: 'visible',
     });
@@ -127,8 +129,7 @@ test('composer first avatar matches the Post page gap', async ({ page }) => {
     const avatarBox = avatar.getBoundingClientRect();
     const railBox = rail.getBoundingClientRect();
     const strokeTop =
-      railBox.top +
-      Number.parseFloat(getComputedStyle(rail, '::after').top);
+      railBox.top + Number.parseFloat(getComputedStyle(rail, '::after').top);
     return {
       secondPad: Number.parseFloat(getComputedStyle(second).paddingTop),
       expectedSecondPad: 0.42 * font,
