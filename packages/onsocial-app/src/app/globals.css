@@ -48699,11 +48699,9 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   opacity: 0.92;
 }
 
+/* No relative color here: WebKit crashes resolving one over the nested light mix. */
 .portfolio-frame[data-mood] .portfolio-link > .portfolio-link-icon {
-  color: rgb(
-    from color-mix(in srgb, var(--mood-accent-chrome) 52%, var(--mood-muted)) r
-      g b / 1
-  );
+  color: color-mix(in srgb, var(--mood-accent-chrome) 52%, var(--mood-muted));
   opacity: 1;
 }
 

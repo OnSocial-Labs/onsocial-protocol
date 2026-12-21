@@ -566,8 +566,9 @@ describe('mood chrome map', () => {
       /\.portfolio-frame\[data-mood\] \.portfolio-link:hover \{\s*color: var\(--mood-accent-chrome\);/
     );
     expect(globalsCss).toMatch(
-      /\.portfolio-frame\[data-mood\] \.portfolio-link > \.portfolio-link-icon \{\s*color: rgb\(\s*from color-mix\(in srgb, var\(--mood-accent-chrome\) 52%,/
+      /\.portfolio-frame\[data-mood\] \.portfolio-link > \.portfolio-link-icon \{\s*color: color-mix\(in srgb, var\(--mood-accent-chrome\) 52%, var\(--mood-muted\)\);/
     );
+    expect(globalsCss).not.toMatch(/\(\s*from color-mix\([^)]*--mood-/);
     expect(globalsCss).toMatch(
       /\.portfolio-link:focus-visible\s*> \.portfolio-link-icon \{\s*color: var\(--mood-accent-chrome\);/
     );
