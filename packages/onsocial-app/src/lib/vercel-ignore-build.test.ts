@@ -30,7 +30,7 @@ const dirs: string[] = [];
 function scratchEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
-  );
+  ) as NodeJS.ProcessEnv;
 }
 
 function git(cwd: string, args: string[]) {
