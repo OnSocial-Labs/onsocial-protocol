@@ -13,10 +13,6 @@ export function accountSheetPageMoodPanel(
   // Real mood color for washes — not chrome (chrome is lightened and reads white).
   const moodAccent =
     vars?.['--mood-preset-accent'] ?? vars?.['--mood-accent'] ?? null;
-  const chromeAccent =
-    vars?.['--mood-accent-chrome'] ??
-    moodAccent ??
-    'var(--mood-accent-chrome, rgb(var(--fg-rgb) / 0.55))';
 
   return {
     panelClassSuffix: ' account-sheet-panel--page-mood',
@@ -27,7 +23,9 @@ export function accountSheetPageMoodPanel(
             '--mood-preset-accent': moodAccent,
           }
         : null),
-      '--glass-sheet-accent': chromeAccent,
+      // Resolved on each panel, so the `[data-mood]` remap picks the theme ink.
+      '--glass-sheet-accent':
+        'var(--mood-accent-chrome, rgb(var(--fg-rgb) / 0.55))',
     } as CSSProperties,
   };
 }

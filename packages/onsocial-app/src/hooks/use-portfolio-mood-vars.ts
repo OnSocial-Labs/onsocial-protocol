@@ -13,7 +13,6 @@ const MOOD_CSS_VARS = [
   '--mood-text',
   '--mood-muted',
   '--mood-accent',
-  '--mood-accent-chrome',
   '--mood-preset-bg',
   '--mood-preset-bg-light',
   '--mood-preset-accent',
@@ -26,15 +25,15 @@ const MOOD_CSS_VARS = [
   '--mood-body-leading',
   '--mood-body-tracking',
   '--glass-card-glint',
-  /* Bio tokens (# / @ / $ / links) — same signal hues as the live portfolio. */
+  /*
+   * Mood hues only. The target's `[data-mood]` remap derives `--signal-*` and
+   * `--mood-accent-chrome` per theme; a copied computed value would pin the
+   * theme it was read in.
+   */
   '--mood-signal-standing',
   '--mood-signal-solidarity',
   '--mood-signal-endorse',
   '--mood-signal-reputation',
-  '--signal-standing',
-  '--signal-solidarity',
-  '--signal-endorse',
-  '--signal-reputation',
 ] as const;
 
 export type PortfolioMoodVarsSnapshot = {
@@ -161,7 +160,13 @@ function subscribePortfolioMood(onStoreChange: () => void) {
   observer.observe(document.documentElement, {
     subtree: true,
     attributes: true,
-    attributeFilter: ['data-mood', 'data-page-account', 'style', 'class'],
+    attributeFilter: [
+      'data-mood',
+      'data-page-account',
+      'data-theme',
+      'style',
+      'class',
+    ],
     childList: true,
   });
 

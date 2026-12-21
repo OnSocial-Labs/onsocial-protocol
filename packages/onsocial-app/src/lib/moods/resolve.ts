@@ -130,7 +130,11 @@ export function moodSheetRowInlineStyle(
   };
 }
 
-/** Mood thread for page content drawer — ambient wash + accent for grip. */
+/**
+ * Mood thread for page content drawer — ambient wash + accent for grip.
+ * Never write `--mood-accent-chrome` inline: the `[data-mood]` remap derives
+ * it per theme, and inline would beat the light mix.
+ */
 export function pageContentDrawerPanelStyle(
   cssVars: Record<string, string>
 ): Record<string, string> {
@@ -146,7 +150,6 @@ export function pageContentDrawerPanelStyle(
   if (accent) {
     style['--mood-accent'] = accent;
     style['--mood-preset-accent'] = accent;
-    style['--mood-accent-chrome'] = accent;
   }
 
   if (accentLight) {
@@ -162,35 +165,26 @@ export function pageContentDrawerPanelStyle(
 }
 
 const PORTAL_SIGNAL_RUNTIME = [
-  ['--mood-signal-standing', '--signal-standing', '--signal-standing-rgb'],
-  [
-    '--mood-signal-solidarity',
-    '--signal-solidarity',
-    '--signal-solidarity-rgb',
-  ],
-  ['--mood-signal-endorse', '--signal-endorse', '--signal-endorse-rgb'],
-  [
-    '--mood-signal-reputation',
-    '--signal-reputation',
-    '--signal-reputation-rgb',
-  ],
+  ['--mood-signal-standing', '--signal-standing-rgb'],
+  ['--mood-signal-solidarity', '--signal-solidarity-rgb'],
+  ['--mood-signal-endorse', '--signal-endorse-rgb'],
+  ['--mood-signal-reputation', '--signal-reputation-rgb'],
 ] as const;
 
 /**
- * Portaled sheets need concrete signal hues + rgb() companions.
- * `--mood-signal-*` stay for CSS remap; `--signal-*` / `--signal-*-rgb`
- * cover leftover `rgb(var(--signal-*-rgb))` borders.
+ * Portaled sheets need concrete mood hues + rgb() companions for
+ * `rgb(var(--signal-*-rgb))` borders. Never write `--signal-*` inline:
+ * the `[data-mood]` remap derives it per theme, and inline would beat it.
  */
 export function portalMoodSignalStyle(
   cssVars: Record<string, string>
 ): Record<string, string> {
   const style: Record<string, string> = {};
 
-  for (const [moodKey, signalKey, rgbKey] of PORTAL_SIGNAL_RUNTIME) {
+  for (const [moodKey, rgbKey] of PORTAL_SIGNAL_RUNTIME) {
     const value = cssVars[moodKey];
     if (!value) continue;
     style[moodKey] = value;
-    style[signalKey] = value;
     const rgb = cssColorToSpaceSeparatedRgb(value);
     if (rgb) style[rgbKey] = rgb;
   }

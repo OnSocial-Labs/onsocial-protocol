@@ -332,7 +332,7 @@ describe('moodPresetPreviewVars', () => {
     expect(leadShell['--mood-banner-active']).toContain('gradient');
   });
 
-  it('portal signal style stamps concrete hues and reputation rgb', () => {
+  it('portal signal style passes mood hues and reputation rgb, not theme signals', () => {
     const mood = resolvePortfolioMood({ mood: { id: 'creative' } });
     const signals = portalMoodSignalStyle(mood.cssVars);
     const support = supportSheetPanelStyle(mood.cssVars);
@@ -340,10 +340,11 @@ describe('moodPresetPreviewVars', () => {
     const reputation = mood.cssVars['--mood-signal-reputation'];
 
     expect(reputation).toMatch(/^rgb\(/);
-    expect(signals['--signal-reputation']).toBe(reputation);
+    expect(signals['--mood-signal-reputation']).toBe(reputation);
+    expect(signals['--signal-reputation']).toBeUndefined();
     expect(signals['--signal-reputation-rgb']).toMatch(/^\d+ \d+ \d+$/);
     expect(support).toEqual(signals);
-    expect(shell['--signal-reputation']).toBe(reputation);
+    expect(shell['--signal-reputation']).toBeUndefined();
     expect(shell['--signal-reputation-rgb']).toBe(
       signals['--signal-reputation-rgb']
     );
@@ -380,16 +381,18 @@ describe('moodDrawerThreadVars', () => {
 });
 
 describe('pageContentDrawerPanelStyle', () => {
-  it('threads ambient vars and concrete accent chrome for the grip', () => {
+  it('threads ambient vars and the accent, not theme accent chrome', () => {
     const mood = resolvePortfolioMood({ mood: { id: 'terminal' } });
     const panel = pageContentDrawerPanelStyle(mood.cssVars);
 
     expect(panel['--mood-preset-bg']).toBeTruthy();
+    expect(panel['--mood-accent']).toBe(mood.cssVars['--mood-preset-accent']);
     expect(panel['--mood-preset-accent']).toBe(
       mood.cssVars['--mood-preset-accent']
     );
-    expect(panel['--mood-accent-chrome']).toBe(
-      mood.cssVars['--mood-preset-accent']
+    expect(panel['--mood-preset-accent-light']).toBe(
+      mood.cssVars['--mood-preset-accent-light']
     );
+    expect(panel).not.toHaveProperty('--mood-accent-chrome');
   });
 });

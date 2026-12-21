@@ -34,6 +34,18 @@ const listingFactsTs = readFileSync(
   'utf8'
 );
 const resolveTs = readFileSync(join(here, 'resolve.ts'), 'utf8');
+const customizeTs = readFileSync(
+  join(here, '../../components/portfolio/portfolio-customize.tsx'),
+  'utf8'
+);
+const accountSheetMoodTs = readFileSync(
+  join(here, '../account-sheet-page-mood.ts'),
+  'utf8'
+);
+const moodVarsTs = readFileSync(
+  join(here, '../../hooks/use-portfolio-mood-vars.ts'),
+  'utf8'
+);
 
 describe('mood chrome map', () => {
   it('defines --mood-ink for identity chrome, not row hover tint', () => {
@@ -143,7 +155,7 @@ describe('mood chrome map', () => {
 
   it('remaps chips on [data-mood]; commerce sheets pass moodId', () => {
     expect(globalsCss).toMatch(
-      /\.glass-sheet-panel\[data-mood\],\s*\n\s*\.os-page-sheet-panel\[data-mood\] \{\s*[\s\S]*?--os-chip-selected-ink: var\(--signal-reputation\);/
+      /\.glass-sheet-panel\[data-mood\],\s*\n\s*\.os-page-sheet-panel\[data-mood\],\s*\.portfolio-summon-dock\[data-mood\] \{\s*[\s\S]*?--os-chip-selected-ink: var\(--signal-reputation\);/
     );
     expect(globalsCss).not.toContain('os-gesture-sheet-panel--commerce');
     expect(gestureHeaderCss).not.toContain('os-gesture-sheet-panel--commerce');
@@ -248,7 +260,7 @@ describe('mood chrome map', () => {
       /:root\[data-theme='light'\]\s*\.profile-edit-slide\[data-mood='terminal'\]\s*\.account-editor-name \{\s*text-shadow: none;/
     );
     expect(globalsCss).toMatch(
-      /:root:not\(\[data-theme='dark'\]\)\s*\.profile-edit-slide\[data-mood='terminal'\]\s*\.account-editor-name \{\s*text-shadow: none;/
+      /:root:not\(\[data-theme\]\)\s*\.profile-edit-slide\[data-mood='terminal'\]\s*\.account-editor-name \{\s*text-shadow: none;/
     );
   });
 
@@ -319,15 +331,6 @@ describe('mood chrome map', () => {
     );
   });
 
-  it('darkens light Lead signal colors past the inline face values', () => {
-    expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='lead'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='lead'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 55%,\s*var\(--mood-light-ink\)\s*\) !important;/
-    );
-    expect(globalsCss).toMatch(
-      /--os-chip-selected-ink: var\(--signal-reputation\);/
-    );
-  });
-
   it('raises faint Lead role icons, editor labels, and drawer text', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-frame\[data-mood='lead'\]\s*\.portfolio-identity\s*\.portfolio-handle-marks\s*\.protocol-identity-mark:not\(:hover\):not\(:focus-visible\) \{\s*color: rgb\(var\(--fg-rgb\) \/ 0\.5\);/
@@ -346,12 +349,6 @@ describe('mood chrome map', () => {
   it('paints the Noir Edit profile handle with the face meta color', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-frame\[data-mood='noir'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='noir'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
-    );
-  });
-
-  it('darkens light Noir signal colors past the inline face values', () => {
-    expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='noir'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='noir'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
     );
   });
 
@@ -394,12 +391,6 @@ describe('mood chrome map', () => {
     );
   });
 
-  it('darkens light Creative signal colors past the inline face values', () => {
-    expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='creative'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='creative'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
-    );
-  });
-
   it('raises faint Creative arrows, editor labels, drawer text, and Customize labels', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-frame\[data-mood='creative'\] \.portfolio-signals \.signal-metric-arrow \{\s*opacity: 1;\s*\}/
@@ -430,12 +421,6 @@ describe('mood chrome map', () => {
   it('paints the Celebration Edit profile handle with the face meta color', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-frame\[data-mood='celebration'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='celebration'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
-    );
-  });
-
-  it('darkens light Celebration signal colors past the inline face values', () => {
-    expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='celebration'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='celebration'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
     );
   });
 
@@ -472,12 +457,6 @@ describe('mood chrome map', () => {
   it('paints the Build Edit profile handle with the face meta color', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-frame\[data-mood='build'\] \.portfolio-handle,\s*\.profile-edit-slide\[data-mood='build'\] \.account-editor-handle \{\s*color: var\(--portfolio-meta-color\);/
-    );
-  });
-
-  it('darkens light Build signal colors past the inline face values', () => {
-    expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='build'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='build'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
     );
   });
 
@@ -520,39 +499,92 @@ describe('mood chrome map', () => {
     );
   });
 
-  it('darkens light signal colors on moods that kept the lighter inline values', () => {
-    for (const mood of [
-      'protocol',
-      'summer',
-      'autumn',
-      'winter',
-      'spring',
-      'gold',
-      'carbon',
-      'holographic',
-      'broadsheet',
-      'signature',
-    ]) {
-      expect(globalsCss).toMatch(
+  it('derives light signal and accent colors on every mood surface, dock included', () => {
+    expect(globalsCss).toMatch(
+      /\.os-page-sheet-panel\[data-mood\],\s*\.portfolio-summon-dock\[data-mood\] \{\s*--mood-accent-chrome: var\(--mood-accent\);/
+    );
+    const lightRemap =
+      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood\],\s*:root\[data-theme='light'\] \.portfolio-os-layer\[data-mood\],\s*:root\[data-theme='light'\] \.os-app-screen\.os-app-screen--mood,\s*:root\[data-theme='light'\] \.glass-sheet-panel\[data-mood\],\s*:root\[data-theme='light'\] \.os-page-sheet-panel\[data-mood\],\s*:root\[data-theme='light'\] \.portfolio-summon-dock\[data-mood\] \{[\s\S]*?\n  \}/;
+    const block = globalsCss.match(lightRemap)?.[0] ?? '';
+    expect(block).toMatch(
+      /--mood-accent-chrome: color-mix\(\s*in srgb,\s*var\(--mood-accent\) var\(--mood-light-tone\),\s*var\(--mood-light-ink\)\s*\);/
+    );
+    for (const key of ['standing', 'solidarity', 'endorse', 'reputation']) {
+      expect(block).toMatch(
         new RegExp(
-          `:root\\[data-theme='light'\\] \\.portfolio-frame\\[data-mood='${mood}'\\]`
+          `--signal-${key}: color-mix\\(\\s*in srgb,\\s*var\\(--mood-signal-${key}\\) var\\(--mood-signal-light-tone\\),\\s*var\\(--mood-light-ink\\)\\s*\\);`
         )
       );
     }
+    expect(globalsCss).toContain('--mood-signal-light-tone: 50%;');
+    expect(globalsCss).toContain('--mood-light-tone: 50%;');
     expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='signature'\][\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+      /\[data-mood='terminal'\] \{\s*--mood-signal-light-tone: 48%;\s*\}/
     );
     expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='terminal'\][\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 48%,\s*var\(--mood-light-ink\)\s*\) !important;/
+      /\[data-mood='lead'\] \{\s*--mood-signal-light-tone: 55%;\s*\}/
     );
-    expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-payout-mark-icon--boost,\s*:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-payout-mark-icon--messages \{\s*color: rgb\(62 88 118\);/
+    expect(globalsCss).not.toMatch(
+      /--signal-[a-z]+: color-mix\([^;]*!important/
     );
   });
 
-  it('darkens light Journal signal colors past the inline face values', () => {
+  it('never writes theme signals inline, so the light remap can win', () => {
+    expect(resolveTs).not.toMatch(
+      /'--signal-(?:standing|solidarity|endorse|reputation)'/
+    );
+    expect(gestureHeaderCss).toMatch(
+      /\.glass-sheet-panel\.os-gesture-sheet-panel:not\(\[data-mood\]\) \{\s*--signal-reputation:/
+    );
+    expect(gestureHeaderCss).not.toMatch(
+      /\.glass-sheet-panel\.os-gesture-sheet-panel \{[^}]*--signal-(?:standing|solidarity|endorse|reputation):/
+    );
+  });
+
+  it('never writes accent chrome inline, so the light remap can win', () => {
+    expect(resolveTs).not.toMatch(/style\['--mood-accent-chrome'\]/);
+    expect(customizeTs).not.toContain("'--mood-accent-chrome'");
+    expect(customizeTs).not.toContain("'--glass-sheet-accent'");
+    expect(accountSheetMoodTs).toContain(
+      "'var(--mood-accent-chrome, rgb(var(--fg-rgb) / 0.55))'"
+    );
+    expect(moodVarsTs).not.toMatch(/^\s*'--mood-accent-chrome',/m);
+  });
+
+  it('paints the Message verb with emphasis ink from one home', () => {
+    expect(gestureHeaderCss).toMatch(
+      /\.gesture-sheet-verb--message \{\s*color: var\(--os-surface-emphasis,/
+    );
+    expect(gestureHeaderCss).not.toContain('--signal-message');
+  });
+
+  it('keeps face social links on the raw mood accent', () => {
+    // WebKit crashes loading a light face when the rest-state link ink reads
+    // --mood-accent-chrome. Links stay on --mood-accent until that is fixed.
     expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='journal'\],[\s\S]*?:root\[data-theme='light'\] \.profile-edit-slide\[data-mood='journal'\],[\s\S]*?--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
+      /\.portfolio-frame\[data-mood\] \.portfolio-link \{\s*color: color-mix\(in srgb, var\(--mood-accent\) 52%, var\(--mood-muted\)\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood\] \.portfolio-link > \.portfolio-link-icon \{\s*color: rgb\(\s*from color-mix\(in srgb, var\(--mood-accent\) 52%,/
+    );
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-frame\[data-mood\] \.portfolio-link[^{]*\{[^}]*--mood-accent-chrome/
+    );
+  });
+
+  it('paints the phone card edge over the page, not the card fill', () => {
+    expect(globalsCss).toMatch(
+      /\.os-app-screen\.app-surface:not\(\.os-slide-over\),\s*\.portfolio-frame\.app-surface\[data-mood\] \{[^}]*border: 1px solid[^}]*background-clip: padding-box;/
+    );
+    const cardEdges = globalsCss.match(
+      /border: 1px solid\s*color-mix\(\s*in srgb,\s*var\(--mood-preset-bg, var\(--mood-bg, var\(--bg\)\)\) 26%/g
+    );
+    expect(cardEdges).toHaveLength(1);
+  });
+
+  it('keeps light Glass payout icons on the light Glass standing color', () => {
+    expect(globalsCss).toMatch(
+      /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-payout-mark-icon--boost,\s*:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-payout-mark-icon--messages \{\s*color: rgb\(62 88 118\);/
     );
   });
 
@@ -598,15 +630,6 @@ describe('mood chrome map', () => {
     );
   });
 
-  it('darkens light Business signal colors past the inline face values', () => {
-    expect(globalsCss).toMatch(
-      /:root\[data-theme='light'\] \.portfolio-frame\[data-mood='business'\],\s*:root\[data-theme='light'\] \.portfolio-os-layer\[data-mood='business'\] \{\s*--signal-standing: color-mix\(\s*in srgb,\s*var\(--mood-signal-standing\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
-    );
-    expect(globalsCss).toMatch(
-      /--signal-reputation: color-mix\(\s*in srgb,\s*var\(--mood-signal-reputation\) 50%,\s*var\(--mood-light-ink\)\s*\) !important;/
-    );
-  });
-
   it('raises the dark Business bio and keeps the light Business bio on muted ink', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-frame\[data-mood='business'\] \.portfolio-bio,\s*\.profile-edit-slide\[data-mood='business'\]\s*\.account-editor-bio-field\s*\.account-editor-bio-backdrop \{\s*color: rgb\(150 160 175\);/
@@ -627,7 +650,7 @@ describe('mood chrome map', () => {
       /:root\[data-theme='light'\]\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-link\s*> \.portfolio-link-icon,[\s\S]*?color: rgb\(75 85 100\);/
     );
     expect(globalsCss).toMatch(
-      /:root:not\(\[data-theme='dark'\]\)\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-link\s*> \.portfolio-link-icon,[\s\S]*?color: rgb\(75 85 100\);/
+      /:root:not\(\[data-theme\]\)\s*\.portfolio-frame\[data-mood='glass'\]\s*\.portfolio-link\s*> \.portfolio-link-icon,[\s\S]*?color: rgb\(75 85 100\);/
     );
   });
 

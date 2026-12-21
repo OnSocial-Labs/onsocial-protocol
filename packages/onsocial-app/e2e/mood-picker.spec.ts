@@ -9,6 +9,10 @@ import {
 import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
 import { setE2eGraphProfile } from './helpers/e2e-graph';
 import {
+  expectSignedVisitorGestures,
+  openSignedVisitorProfile,
+} from './helpers/signed-journey-chrome';
+import {
   E2E_CHROME_TIMEOUT_MS,
   dismissNextDevOverlay,
   expectPortfolioIdentityOrSkip,
@@ -1975,3 +1979,102 @@ test.describe('mood picker after save', () => {
     expect(cssContrast(ink, row)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+test.describe('mood light signals', () => {
+  test('light Home signals mix toward ink like the face', async ({ page }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+
+    const screen = page.locator('.os-app-screen.os-app-screen--mood').first();
+    await expect(screen).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const signals = await screen.evaluate(readLightSignals);
+    expect(signals.inline).toBe('');
+    expect(signals.reputation).not.toBe(signals.source);
+    expect(signals.reputation).toMatch(LIGHT_SIGNAL_TONE);
+  });
+
+  test('light Home and dock accent ink mixes toward ink like the face', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+
+    const screen = page.locator('.os-app-screen.os-app-screen--mood').first();
+    const dock = page.locator('.portfolio-summon-dock[data-mood]').first();
+    for (const surface of [screen, dock]) {
+      await expect(surface).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      const chrome = await surface.evaluate(readLightAccentChrome);
+      expect(chrome.inline).toBe('');
+      expect(chrome.value).toMatch(LIGHT_ACCENT_TONE);
+    }
+  });
+
+  test('light desktop face card edge sits on the page, not the card fill', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
+    await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
+    await dismissNextDevOverlay(page);
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+
+    const frame = page.locator('.portfolio-frame.app-surface[data-mood]');
+    await expect(frame).toHaveCSS('border-top-width', '1px');
+    await expect(frame).toHaveCSS('background-clip', 'padding-box');
+  });
+
+  test('light Support sheet signals mix toward ink like the face', async ({
+    page,
+  }) => {
+    const { target } = await openSignedVisitorProfile(page);
+    await expectSignedVisitorGestures(page, target);
+    await dismissNextDevOverlay(page);
+    await page.evaluate(() =>
+      document.documentElement.setAttribute('data-theme', 'light')
+    );
+    await page.locator('.portfolio-identity-gesture--support').click();
+
+    const panel = page.locator('.glass-sheet-panel.os-gesture-sheet-panel', {
+      has: page.getByRole('textbox', { name: 'Amount in SOCIAL' }),
+    });
+    await expect(panel).toHaveAttribute('data-mood', /.+/, {
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    const signals = await panel.evaluate(readLightSignals);
+    expect(signals.inline).toBe('');
+    expect(signals.reputation).not.toBe(signals.source);
+    expect(signals.reputation).toMatch(LIGHT_SIGNAL_TONE);
+  });
+});
+
+/** Per-mood light signal tones in globals.css (`--mood-signal-light-tone`). */
+const LIGHT_SIGNAL_TONE = /\b(?:48|50|55)%/;
+
+function readLightSignals(el: Element) {
+  const computed = getComputedStyle(el);
+  return {
+    inline: (el as HTMLElement).style.getPropertyValue('--signal-reputation'),
+    reputation: computed.getPropertyValue('--signal-reputation').trim(),
+    source: computed.getPropertyValue('--mood-signal-reputation').trim(),
+  };
+}
+
+/** Light accent ink tone in globals.css (`--mood-light-tone`). */
+const LIGHT_ACCENT_TONE = /\b50%/;
+
+function readLightAccentChrome(el: Element) {
+  return {
+    inline: (el as HTMLElement).style.getPropertyValue('--mood-accent-chrome'),
+    value: getComputedStyle(el).getPropertyValue('--mood-accent-chrome').trim(),
+  };
+}
