@@ -224,10 +224,6 @@
   color: var(--os-surface-muted-strong);
 }
 
-.os-gesture-sheet-panel .gesture-sheet-verb--message {
-  color: var(--os-surface-emphasis);
-}
-
 .dm-compose-form,
 .dm-compose-media {
   display: grid;

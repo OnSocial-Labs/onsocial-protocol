@@ -152,19 +152,12 @@ export function PortfolioCustomize({
   const { moodId: portfolioMoodId, style: portfolioMoodStyle } =
     usePortfolioMoodVars(pageAccountId, walletAccountId ?? '', false);
   const moodAccent =
-    effectiveMood.cssVars['--mood-accent-chrome'] ??
     effectiveMood.cssVars['--mood-preset-accent'] ??
     effectiveMood.cssVars['--mood-accent'];
   const customizePanelStyle = {
     ...effectiveMood.cssVars,
     ...portfolioMoodStyle,
-    ...(moodAccent
-      ? {
-          '--glass-sheet-accent': moodAccent,
-          '--mood-accent': moodAccent,
-          '--mood-accent-chrome': moodAccent,
-        }
-      : {}),
+    ...(moodAccent ? { '--mood-accent': moodAccent } : {}),
   } as CSSProperties;
   const customizeMoodRowStyle = moodSheetRowInlineStyle(
     {},

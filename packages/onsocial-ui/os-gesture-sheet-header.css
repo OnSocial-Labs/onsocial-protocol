@@ -12,15 +12,22 @@
  * `.profile-support-sheet-*` as app-owned classes.
  */
 
-/* Shared gesture panel — signal defaults when opened outside mood face. */
+/* Shared gesture panel. */
 .glass-sheet-panel.os-gesture-sheet-panel {
   --glass-header-scrim-height: min(5rem, 24%);
   --glass-sheet-body-opacity: 0.64;
+}
+
+/*
+ * Signal defaults outside a mood. A mood panel takes the app `[data-mood]`
+ * remap, which is layered and mixes toward ink in light theme; this rule is
+ * unlayered and would beat it.
+ */
+.glass-sheet-panel.os-gesture-sheet-panel:not([data-mood]) {
   --signal-reputation: var(--mood-signal-reputation, var(--protocol-green));
   --signal-standing: var(--mood-signal-standing, #5ecf9a);
   --signal-endorse: var(--mood-signal-endorse, #dab872);
   --signal-solidarity: var(--mood-signal-solidarity, #38bdf8);
-  --signal-message: var(--mood-signal-message, #7eb8d4);
 }
 
 .glass-sheet-panel.os-gesture-sheet-panel--tall {
@@ -88,11 +95,7 @@
 }
 
 .gesture-sheet-verb--message {
-  color: color-mix(
-    in srgb,
-    var(--signal-message, var(--mood-signal-message, #7eb8d4)) 88%,
-    rgb(var(--fg-rgb) / 0.55)
-  );
+  color: var(--os-surface-emphasis, rgb(var(--fg-rgb) / 0.88));
 }
 
 .gesture-sheet-person {
