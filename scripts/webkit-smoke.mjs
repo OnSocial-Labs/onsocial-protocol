@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * WebKit smoke: load a phone-width profile face (light and dark) in WebKit and
- * fail if the renderer crashes. Runs WebKit in the Playwright Docker image, so
- * the laptop needs no system libraries and no sudo.
+ * WebKit smoke: load the main screens at phone width, light and dark, in
+ * WebKit and fail if the renderer crashes. Runs WebKit in the Playwright Docker
+ * image, so the laptop needs no system libraries and no sudo.
  *
  * Why: a CSS change once crashed WebKit on light profile faces. Only the 30
- * minute App CI Playwright job caught it. This takes seconds.
+ * minute App CI Playwright job caught it. This takes under a minute.
  *
  * Needs a built app (`next build`) and Docker. Anything missing is a skip
  * (exit 0). Only a WebKit crash exits 1.
@@ -21,39 +21,68 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = resolve(root, 'packages/onsocial-app');
 const PORT = process.env.WEBKIT_SMOKE_PORT ?? '3097';
-const FACE_PATH = '/@alice.testnet';
-const GRAPH_COOKIE = { name: 'onsocial.e2e.graph', value: 'profile=links' };
+/**
+ * Screens to load. `graph` is the `onsocial.e2e.graph` stub cookie
+ * (src/lib/e2e-graph-stubs.ts) so each screen paints real rows offline.
+ * `expect` is a selector that proves the screen rendered; missing is reported
+ * but never fails the push.
+ */
+const SCREENS = [
+  { name: 'home', path: '/home' },
+  {
+    name: 'face',
+    path: '/@alice.testnet',
+    graph: 'profile=links',
+    expect: '.portfolio-frame',
+  },
+  {
+    name: 'group',
+    path: '/groups/audit-guild',
+    graph: 'guild=member&guildFeed=alice',
+  },
+  { name: 'market', path: '/market', graph: 'market=live-first' },
+  { name: 'drops', path: '/drops', graph: 'drops=covers' },
+  { name: 'notifications', path: '/notifications' },
+  { name: 'messages', path: '/messages' },
+];
 
-/** Runs inside the container. Prints one `RESULT theme status` line per theme. */
+/** Runs inside the container. Prints one `RESULT screen theme status` line per load. */
 const CONTAINER_SCRIPT = `
 const { webkit } = require('/repo/packages/onsocial-app/node_modules/@playwright/test');
 (async () => {
   const base = process.env.SMOKE_URL;
+  const screens = JSON.parse(process.env.SMOKE_SCREENS);
   const browser = await webkit.launch();
   let crashed = false;
   for (const theme of ['light', 'dark']) {
-    const context = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-      isMobile: true,
-      hasTouch: true,
-    });
-    await context.addCookies([{ ...JSON.parse(process.env.SMOKE_COOKIE), url: base }]);
-    await context.addInitScript((t) => {
-      try { localStorage.setItem('onsocial.theme', t); } catch {}
-    }, theme);
-    const page = await context.newPage();
-    let status = 'ok';
-    page.on('crash', () => { status = 'crash'; });
-    try {
-      await page.goto(base + process.env.SMOKE_PATH, { waitUntil: 'domcontentloaded', timeout: 45000 });
-      await page.waitForTimeout(3000);
-      if (status === 'ok' && !(await page.locator('.portfolio-frame').count())) status = 'no-face';
-    } catch (error) {
-      status = /crash/i.test(String(error)) || status === 'crash' ? 'crash' : 'error: ' + String(error).split('\\n')[0];
+    for (const screen of screens) {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      if (screen.graph) {
+        await context.addCookies([{ name: 'onsocial.e2e.graph', value: screen.graph, url: base }]);
+      }
+      await context.addInitScript((t) => {
+        try { localStorage.setItem('onsocial.theme', t); } catch {}
+      }, theme);
+      const page = await context.newPage();
+      let status = 'ok';
+      page.on('crash', () => { status = 'crash'; });
+      try {
+        await page.goto(base + screen.path, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        await page.waitForTimeout(2500);
+        if (status === 'ok' && screen.expect && !(await page.locator(screen.expect).count())) {
+          status = 'not-rendered';
+        }
+      } catch (error) {
+        status = /crash/i.test(String(error)) || status === 'crash' ? 'crash' : 'error: ' + String(error).split('\\n')[0];
+      }
+      if (status === 'crash') crashed = true;
+      console.log('RESULT ' + screen.name + ' ' + theme + ' ' + status);
+      await context.close().catch(() => {});
     }
-    if (status === 'crash') crashed = true;
-    console.log('RESULT ' + theme + ' ' + status);
-    await context.close();
   }
   await browser.close();
   process.exit(crashed ? 3 : 0);
@@ -145,9 +174,7 @@ async function main() {
         '-e',
         `SMOKE_URL=${base}`,
         '-e',
-        `SMOKE_PATH=${FACE_PATH}`,
-        '-e',
-        `SMOKE_COOKIE=${JSON.stringify(GRAPH_COOKIE)}`,
+        `SMOKE_SCREENS=${JSON.stringify(SCREENS)}`,
         `mcr.microsoft.com/playwright:v${version}-noble`,
         'node',
         '-e',
@@ -167,10 +194,14 @@ async function main() {
     .filter((line) => line.startsWith('RESULT '));
   for (const line of results) console.log(`WebKit ${line.slice(7)}`);
 
-  if (code === 3 || results.some((line) => line.endsWith(' crash'))) {
+  const crashes = results
+    .filter((line) => line.endsWith(' crash'))
+    .map((line) => line.split(' ').slice(1, 3).join(' '));
+  if (code === 3 || crashes.length) {
     console.error(
-      `\nWebKit crashed loading ${FACE_PATH}. Bisect the CSS you changed; ` +
-        'a rest-state color that reads a nested var() is a known trigger.'
+      `\nWebKit crashed on: ${crashes.join(', ') || 'unknown screen'}. ` +
+        'Bisect what you changed for that screen; a rest-state color that ' +
+        'reads a nested var() is a known trigger.'
     );
     process.exit(1);
   }

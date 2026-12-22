@@ -9,9 +9,13 @@ import {
 } from './pre-push-check.mjs';
 
 describe('webkitSmokePathsChanged', () => {
-  it('matches styles and mood/face code', () => {
+  it('matches any app or UI source', () => {
     assert.equal(
       webkitSmokePathsChanged(['packages/onsocial-app/src/app/globals.css']),
+      true
+    );
+    assert.equal(
+      webkitSmokePathsChanged(['packages/onsocial-app/src/lib/format.ts']),
       true
     );
     assert.equal(
@@ -21,23 +25,27 @@ describe('webkitSmokePathsChanged', () => {
       true
     );
     assert.equal(
-      webkitSmokePathsChanged([
-        'packages/onsocial-app/src/lib/moods/resolve.ts',
-      ]),
-      true
-    );
-    assert.equal(
-      webkitSmokePathsChanged([
-        'packages/onsocial-app/src/components/portfolio/portfolio-customize.tsx',
-      ]),
+      webkitSmokePathsChanged(['packages/onsocial-ui/src/glass-sheet.tsx']),
       true
     );
     assert.equal(webkitSmokePathsChanged(['scripts/webkit-smoke.mjs']), true);
   });
 
-  it('ignores unrelated changes', () => {
+  it('ignores tests, specs and unrelated changes', () => {
     assert.equal(
-      webkitSmokePathsChanged(['packages/onsocial-app/src/lib/format.ts']),
+      webkitSmokePathsChanged([
+        'packages/onsocial-app/src/lib/moods/mood-chrome.test.ts',
+      ]),
+      false
+    );
+    assert.equal(
+      webkitSmokePathsChanged([
+        'packages/onsocial-app/e2e/mood-picker.spec.ts',
+      ]),
+      false
+    );
+    assert.equal(
+      webkitSmokePathsChanged(['packages/onsocial-ui/README.md']),
       false
     );
     assert.equal(

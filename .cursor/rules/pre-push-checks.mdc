@@ -12,7 +12,7 @@ alwaysApply: true
 
 ## WebKit smoke (automatic)
 
-When a push changes CSS (`packages/onsocial-app|ui/**/*.css`), `src/lib/moods/`, or `src/components/portfolio/`, `check:push` also runs `scripts/webkit-smoke.mjs`: a phone-width profile face, light and dark, in WebKit inside the Playwright Docker image. It takes seconds, needs no sudo, and fails only if the page **crashes**. No Docker or no build is a skip, never a failure. `PRE_PUSH_WEBKIT=0` turns it off; it steps aside when full Playwright runs (`PRE_PUSH_E2E=1` or a cloud agent). Run it by hand with `pnpm smoke:webkit` after `pnpm --filter @onsocial/app build`.
+When a push changes app or UI source (`packages/onsocial-app/src|public/**`, `packages/onsocial-ui/src/**` or its CSS; not `*.test.*`), `check:push` also runs `scripts/webkit-smoke.mjs`. It loads the main screens (home, profile face, group, market, drops, notifications, messages) at phone width, light and dark, in WebKit inside the Playwright Docker image, on e2e graph stubs. It takes under a minute, needs no sudo, and fails only if a page **crashes**. A screen that did not render is reported, not failed. Add a screen to `SCREENS` in the script when a new main surface ships. No Docker or no build is a skip, never a failure. `PRE_PUSH_WEBKIT=0` turns it off; it steps aside when full Playwright runs (`PRE_PUSH_E2E=1` or a cloud agent). Run it by hand with `pnpm smoke:webkit` after `pnpm --filter @onsocial/app build`.
 
 It exists because a light-theme face rule once crashed WebKit and only the 30 minute CI job found it.
 

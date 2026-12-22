@@ -8,8 +8,8 @@
  * Cloud agents (CURSOR_AGENT=1) also run App Playwright when App CI paths
  * change — same gap this morning’s main red: husky/check:push is not e2e.
  * Laptop husky stays lint/unit/build. Opt in with PRE_PUSH_E2E=1; skip with 0.
- * When CSS or mood/face files change, it also runs a seconds-long WebKit smoke
- * (scripts/webkit-smoke.mjs, Docker). It skips without Docker; PRE_PUSH_WEBKIT=0
+ * When app or UI source changes, it also loads the main screens in WebKit
+ * (scripts/webkit-smoke.mjs, Docker, under a minute). It skips without Docker; PRE_PUSH_WEBKIT=0
  * turns it off.
  * Invoked by .husky/pre-push and `pnpm check:push`.
  */
@@ -272,22 +272,23 @@ export function shouldRunAppPlaywright(env = process.env) {
 }
 
 /**
- * Styles and mood/face code that can crash a browser engine. A bad light-theme
- * face rule once crashed WebKit and only the 30 minute CI job saw it.
+ * Anything that ships to the browser from the app or UI package. A bad
+ * light-theme face rule once crashed WebKit and only the 30 minute CI job saw it.
  */
 export function webkitSmokePathsChanged(changedFiles) {
-  return changedFiles.some(
-    (file) =>
-      /^packages\/onsocial-(app|ui)\/.*\.css$/.test(file) ||
-      file.startsWith('packages/onsocial-app/src/lib/moods/') ||
-      file.startsWith('packages/onsocial-app/src/components/portfolio/') ||
-      file === 'scripts/webkit-smoke.mjs'
+  return (
+    changedFiles.some(
+      (file) =>
+        (/^packages\/onsocial-app\/(src|public)\//.test(file) ||
+          /^packages\/onsocial-ui\/(src\/|[^/]+\.css$)/.test(file)) &&
+        !/\.test\.[cm]?[jt]sx?$/.test(file)
+    ) || changedFiles.includes('scripts/webkit-smoke.mjs')
   );
 }
 
 /**
- * Seconds-long WebKit smoke. Automatic on a laptop push when relevant files
- * change. PRE_PUSH_WEBKIT=0 skips it. Off when full Playwright already runs.
+ * Under-a-minute WebKit smoke. Automatic on a laptop push when app or UI
+ * source changes. PRE_PUSH_WEBKIT=0 skips it. Off when full Playwright already runs.
  */
 export function shouldRunWebkitSmoke(env = process.env) {
   if (envFlagOff(env.PRE_PUSH_WEBKIT)) return false;
