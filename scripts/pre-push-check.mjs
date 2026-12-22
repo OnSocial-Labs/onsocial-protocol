@@ -8,6 +8,9 @@
  * Cloud agents (CURSOR_AGENT=1) also run App Playwright when App CI paths
  * change — same gap this morning’s main red: husky/check:push is not e2e.
  * Laptop husky stays lint/unit/build. Opt in with PRE_PUSH_E2E=1; skip with 0.
+ * When app or UI source changes, it also loads the main screens in WebKit
+ * (scripts/webkit-smoke.mjs, Docker, under a minute). It skips without Docker; PRE_PUSH_WEBKIT=0
+ * turns it off.
  * Invoked by .husky/pre-push and `pnpm check:push`.
  */
 import { execSync } from 'node:child_process';
@@ -268,6 +271,40 @@ export function shouldRunAppPlaywright(env = process.env) {
   return env.CURSOR_AGENT === '1';
 }
 
+/**
+ * Anything that ships to the browser from the app or UI package. A bad
+ * light-theme face rule once crashed WebKit and only the 30 minute CI job saw it.
+ */
+export function webkitSmokePathsChanged(changedFiles) {
+  return (
+    changedFiles.some(
+      (file) =>
+        (/^packages\/onsocial-app\/(src|public)\//.test(file) ||
+          /^packages\/onsocial-ui\/(src\/|[^/]+\.css$)/.test(file)) &&
+        !/\.test\.[cm]?[jt]sx?$/.test(file)
+    ) || changedFiles.includes('scripts/webkit-smoke.mjs')
+  );
+}
+
+/**
+ * Under-a-minute WebKit smoke. Automatic on a laptop push when app or UI
+ * source changes. PRE_PUSH_WEBKIT=0 skips it. Off when full Playwright already runs.
+ */
+export function shouldRunWebkitSmoke(env = process.env) {
+  if (envFlagOff(env.PRE_PUSH_WEBKIT)) return false;
+  return !shouldRunAppPlaywright(env);
+}
+
+function runWebkitSmoke(appBuiltThisRun) {
+  console.log('\n=== WebKit smoke (main screens, light + dark) ===');
+  if (!appBuiltThisRun) {
+    // Only ui or styles changed upstream of app: rebuild so the smoke sees them.
+    run('pnpm --filter @onsocial/app run build:deps');
+    run('pnpm --filter @onsocial/app exec next build');
+  }
+  run('node scripts/webkit-smoke.mjs');
+}
+
 function runPrePushGateSelfTest() {
   console.log('\n=== scripts/pre-push-check (helpers) ===');
   run('node --test scripts/pre-push-check.test.mjs');
@@ -323,6 +360,8 @@ function main() {
   const checkSubstreamsSink = substreamsSinkChanged(changedFiles);
   const checkAppPlaywright = appCiPlaywrightPathsChanged(changedFiles);
   const checkPrePushGate = prePushGateChanged(changedFiles);
+  const checkWebkitSmoke =
+    webkitSmokePathsChanged(changedFiles) && shouldRunWebkitSmoke();
 
   console.log(`Pre-push checks (diff base: ${diffBase})`);
 
@@ -336,6 +375,7 @@ function main() {
     !checkSubstreamsSql &&
     !checkSubstreamsSink &&
     !checkAppPlaywright &&
+    !checkWebkitSmoke &&
     !checkPrePushGate
   ) {
     console.log(
@@ -397,6 +437,14 @@ function main() {
   }
   if (checkSubstreamsSink) {
     runSubstreamsSinkValidation();
+  }
+
+  if (checkWebkitSmoke) {
+    runWebkitSmoke(
+      affected.some(
+        (pkg) => pkg.name === '@onsocial/app' && pkg.reason !== 'dependency'
+      )
+    );
   }
 
   if (checkAppPlaywright) {
