@@ -296,7 +296,7 @@ export function shouldRunWebkitSmoke(env = process.env) {
 }
 
 function runWebkitSmoke(appBuiltThisRun) {
-  console.log('\n=== WebKit smoke (profile face, light + dark) ===');
+  console.log('\n=== WebKit smoke (main screens, light + dark) ===');
   if (!appBuiltThisRun) {
     // Only ui or styles changed upstream of app: rebuild so the smoke sees them.
     run('pnpm --filter @onsocial/app run build:deps');
