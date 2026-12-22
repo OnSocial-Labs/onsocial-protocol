@@ -4,7 +4,75 @@ import {
   appCiPlaywrightPathsChanged,
   prePushGateChanged,
   shouldRunAppPlaywright,
+  shouldRunWebkitSmoke,
+  webkitSmokePathsChanged,
 } from './pre-push-check.mjs';
+
+describe('webkitSmokePathsChanged', () => {
+  it('matches styles and mood/face code', () => {
+    assert.equal(
+      webkitSmokePathsChanged(['packages/onsocial-app/src/app/globals.css']),
+      true
+    );
+    assert.equal(
+      webkitSmokePathsChanged([
+        'packages/onsocial-ui/os-gesture-sheet-header.css',
+      ]),
+      true
+    );
+    assert.equal(
+      webkitSmokePathsChanged([
+        'packages/onsocial-app/src/lib/moods/resolve.ts',
+      ]),
+      true
+    );
+    assert.equal(
+      webkitSmokePathsChanged([
+        'packages/onsocial-app/src/components/portfolio/portfolio-customize.tsx',
+      ]),
+      true
+    );
+    assert.equal(webkitSmokePathsChanged(['scripts/webkit-smoke.mjs']), true);
+  });
+
+  it('ignores unrelated changes', () => {
+    assert.equal(
+      webkitSmokePathsChanged(['packages/onsocial-app/src/lib/format.ts']),
+      false
+    );
+    assert.equal(
+      webkitSmokePathsChanged(['Resources/mainnet-golive.md']),
+      false
+    );
+    assert.equal(
+      webkitSmokePathsChanged(['packages/onsocial-gateway/src/index.css']),
+      false
+    );
+  });
+});
+
+describe('shouldRunWebkitSmoke', () => {
+  it('is automatic on a laptop push', () => {
+    assert.equal(shouldRunWebkitSmoke({}), true);
+    assert.equal(shouldRunWebkitSmoke({ HUSKY: '1' }), true);
+  });
+
+  it('can be switched off', () => {
+    assert.equal(shouldRunWebkitSmoke({ PRE_PUSH_WEBKIT: '0' }), false);
+  });
+
+  it('steps aside when full Playwright runs', () => {
+    assert.equal(shouldRunWebkitSmoke({ PRE_PUSH_E2E: '1' }), false);
+    assert.equal(shouldRunWebkitSmoke({ CURSOR_AGENT: '1' }), false);
+  });
+
+  it('still runs for a cloud agent that skips Playwright', () => {
+    assert.equal(
+      shouldRunWebkitSmoke({ CURSOR_AGENT: '1', PRE_PUSH_E2E: '0' }),
+      true
+    );
+  });
+});
 
 describe('appCiPlaywrightPathsChanged', () => {
   it('matches OnSocial App CI path filters', () => {
@@ -49,10 +117,7 @@ describe('appCiPlaywrightPathsChanged', () => {
 describe('prePushGateChanged', () => {
   it('only watches the gate script and its tests', () => {
     assert.equal(prePushGateChanged(['scripts/pre-push-check.mjs']), true);
-    assert.equal(
-      prePushGateChanged(['scripts/pre-push-check.test.mjs']),
-      true
-    );
+    assert.equal(prePushGateChanged(['scripts/pre-push-check.test.mjs']), true);
     assert.equal(prePushGateChanged(['scripts/check-deps.js']), false);
   });
 });
