@@ -249,7 +249,7 @@ export function DaosExplorePanel({
   }
 
   if (!peeks || peeks.length === 0) {
-    return <LauncherHomeEmpty>Nothing open right now.</LauncherHomeEmpty>;
+    return <LauncherHomeEmpty>No proposals yet.</LauncherHomeEmpty>;
   }
 
   // No See all: there is no multi-DAO proposals inbox; Discover DAOs is catalog find.
