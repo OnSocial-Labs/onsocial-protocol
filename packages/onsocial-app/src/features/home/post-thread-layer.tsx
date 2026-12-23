@@ -1069,6 +1069,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const [routerSearch, setRouterSearch] = useState('');
   const [hopStartSearch, setHopStartSearch] = useState('');
   const hopPopRef = useRef(false);
+  const [hopPopped, setHopPopped] = useState(false);
   const sawProfileHopRef = useRef(false);
   const onRouterSearch = useCallback((search: string) => {
     setRouterSearch((current) => (current === search ? current : search));
@@ -1104,7 +1105,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     closingIdRef.current = closingId;
     underlayPathRef.current = underlayPath;
     profileHopRef.current = profileHop;
-  }, [closingId, profileHop, stack, underlayPath]);
+    hopPopRef.current = hopPopped;
+    sawProfileHopRef.current = sawProfileHop;
+  }, [closingId, hopPopped, profileHop, sawProfileHop, stack, underlayPath]);
 
   // Clear sticky injects from older builds that hid parked trail cover.
   useLayoutEffect(() => {
@@ -1131,17 +1134,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     profileHop,
     search: routerSearch,
     hopStartSearch,
-    popped: hopPopRef.current,
+    popped: hopPopped,
     timedOut: false,
   });
   if (hopPhase.landed && !sawProfileHop) {
-    hopPopRef.current = false;
+    if (hopPopped) setHopPopped(false);
     setSawProfileHop(true);
   }
-  sawProfileHopRef.current = hopPhase.landed || sawProfileHop;
   if (hopClear) {
-    hopPopRef.current = false;
-    profileHopRef.current = null;
+    if (hopPopped) setHopPopped(false);
     setProfileHop(null);
     setSawProfileHop(false);
     setHopStartSearch('');
@@ -1168,6 +1169,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return;
     const onPop = () => {
       hopPopRef.current = true;
+      setHopPopped(true);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -1178,6 +1180,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => {
       if (!profileHopRef.current || sawProfileHopRef.current) return;
       hopPopRef.current = false;
+      setHopPopped(false);
       profileHopRef.current = null;
       setProfileHop(null);
       setSawProfileHop(false);
@@ -1255,7 +1258,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     closingIdRef.current = top.id;
     setClosingId(top.id);
     return true;
-  }, []);
+  }, [setClosingId]);
 
   /*
    * Reply dock for the live sheet. A normal post stays under the constant
@@ -1346,7 +1349,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     }
     setPlaceHistoryTop(null, 0);
     return true;
-  }, [beginCloseTop]);
+  }, [beginCloseTop, setStack]);
 
   const publishClosingHistory = useCallback(
     (canonical: string, depth: number) => {
@@ -1397,7 +1400,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     underlayPathRef.current = null;
     setUnderlayPath(null);
     if (typeof window !== 'undefined') setPlaceHistoryTop(null, 0);
-  }, []);
+  }, [
+    setClosingId,
+    setProfileHop,
+    setSawProfileHop,
+    setStack,
+    setUnderlayPath,
+  ]);
 
   const openPostThread = useCallback(
     ({
@@ -1760,7 +1769,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       });
       return true;
     },
-    [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
+    [publishClosingHistory, releaseParkedHop, stampUnderlay]
   );
 
   const openRead = useCallback(
@@ -1871,7 +1880,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       pushPlaceLayer(placeHref);
       return true;
     },
-    [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
+    [publishClosingHistory, releaseParkedHop, stampUnderlay]
   );
 
   const feedReadOpen = useCallback((key: string) => {
@@ -2472,6 +2481,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       });
       if (!leaveIsUnderlay) {
         hopPopRef.current = false;
+        setHopPopped(false);
         setHopStartSearch(routerSearch);
         profileHopRef.current = hop;
         setProfileHop(hop);
@@ -2547,6 +2557,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Relabeling the Read's own entry leaves a Back that does nothing.
       if (!writing) {
         hopPopRef.current = false;
+        setHopPopped(false);
         setHopStartSearch(routerSearch);
         profileHopRef.current = hop;
         setProfileHop(hop);

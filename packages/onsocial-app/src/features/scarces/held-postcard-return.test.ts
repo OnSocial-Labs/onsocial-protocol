@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  heldPostcardReturnFaceFor,
+  readHeldPostcardReturnRecord,
   rememberHeldPostcardReturn,
   takeHeldPostcardReturn,
 } from './held-postcard-return';
@@ -63,5 +65,19 @@ describe('held postcard return', () => {
     setPath('/@alice.near/collectibles');
     expect(takeHeldPostcardReturn('postcard-note:1')).toEqual({ face: 'back' });
     expect(takeHeldPostcardReturn('postcard-note:1')).toBeNull();
+  });
+
+  it('reads the saved side without consuming it', () => {
+    rememberHeldPostcardReturn('postcard-note:1', 'back');
+    const record = readHeldPostcardReturnRecord();
+    expect(heldPostcardReturnFaceFor(record, 'postcard-note:1')).toBe('back');
+    expect(heldPostcardReturnFaceFor(record, 'postcard-note:1')).toBe('back');
+    expect(takeHeldPostcardReturn('postcard-note:1')).toEqual({ face: 'back' });
+    expect(
+      heldPostcardReturnFaceFor(
+        readHeldPostcardReturnRecord(),
+        'postcard-note:1'
+      )
+    ).toBeNull();
   });
 });

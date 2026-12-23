@@ -123,7 +123,11 @@ import {
 import { DropArtOverlay } from '@/features/scarces/drop-artwork-preview';
 import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
 import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
-import { takeHeldPostcardReturn } from '@/features/scarces/held-postcard-return';
+import {
+  heldPostcardReturnFaceFor,
+  takeHeldPostcardReturn,
+} from '@/features/scarces/held-postcard-return';
+import { useHeldPostcardReturnRecord } from '@/features/scarces/use-held-postcard-return';
 import { CollectionFactsSheet } from '@/features/scarces/collection-facts-sheet';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { VariationSetPeek } from '@/features/scarces/variation-set-peek';
@@ -1255,27 +1259,33 @@ export function CollectionPagePanel({
   });
   // Stay above the catalog early returns so this hook runs on every render.
   // Wait until the drop face can mount the card before consuming the return.
-  useEffect(() => {
-    if (!view) return;
-    if (catalogShell === 'skeleton' && !seededHotOpen) return;
-    const kind = (view.kind ?? initial?.kind ?? '').trim().toLowerCase();
-    const token =
-      kind === 'postcard' && holdsEdition === true
-        ? faceEditionToken.trim()
-        : '';
-    if (!token) return;
-    const resume = takeHeldPostcardReturn(token);
-    if (!resume) return;
-    setPostcardResumeFace(resume.face);
+  const postcardReturnRecord = useHeldPostcardReturnRecord();
+  const postcardReturnReady =
+    view != null && !(catalogShell === 'skeleton' && !seededHotOpen);
+  const postcardReturnKind = (view?.kind ?? initial?.kind ?? '')
+    .trim()
+    .toLowerCase();
+  const postcardReturnToken =
+    postcardReturnReady &&
+    postcardReturnKind === 'postcard' &&
+    holdsEdition === true
+      ? faceEditionToken.trim()
+      : '';
+  const postcardReturnFace = heldPostcardReturnFaceFor(
+    postcardReturnRecord,
+    postcardReturnToken
+  );
+  if (
+    postcardReturnFace &&
+    (!postcardFaceOpen || postcardResumeFace !== postcardReturnFace)
+  ) {
+    setPostcardResumeFace(postcardReturnFace);
     setPostcardFaceOpen(true);
-  }, [
-    catalogShell,
-    faceEditionToken,
-    holdsEdition,
-    initial?.kind,
-    seededHotOpen,
-    view,
-  ]);
+  }
+  useLayoutEffect(() => {
+    if (!postcardReturnFace || !postcardReturnToken) return;
+    takeHeldPostcardReturn(postcardReturnToken);
+  }, [postcardReturnFace, postcardReturnToken]);
   const dockFallbackHref = view
     ? collectionDropBackHref({
         useFirst: collectionUseFirst(

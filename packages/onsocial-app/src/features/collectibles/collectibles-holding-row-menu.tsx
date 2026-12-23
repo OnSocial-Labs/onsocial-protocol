@@ -138,9 +138,15 @@ export function CollectiblesHoldingRowMenu({
   const [priceInput, setPriceInput] = useState('');
   const [priceUnit, setPriceUnit] = useState<ScarcePriceUnit>('near');
   const [priceDirty, setPriceDirty] = useState(false);
-  const [burnable, setBurnable] = useState<boolean | null>(
-    typeof item.burnable === 'boolean' ? item.burnable : null
-  );
+  const [fetchedBurnable, setFetchedBurnable] = useState<boolean | null>(null);
+  const burnableCollectionId =
+    item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
+  const burnable =
+    typeof item.burnable === 'boolean'
+      ? item.burnable
+      : open && (!burnableCollectionId || lazyListing)
+        ? false
+        : fetchedBurnable;
 
   const title = item.title.trim() || 'Scarce';
   const listed = item.listingKind != null;
@@ -169,25 +175,17 @@ export function CollectiblesHoldingRowMenu({
   }, []);
 
   useEffect(() => {
-    if (typeof item.burnable === 'boolean') {
-      setBurnable(item.burnable);
-      return;
-    }
+    if (typeof item.burnable === 'boolean') return;
     if (!open) return;
-    const collectionId =
-      item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
-    if (!collectionId || lazyListing) {
-      setBurnable(false);
-      return;
-    }
+    if (!burnableCollectionId || lazyListing) return;
     let cancelled = false;
-    void fetchCollection(collectionId).then((view) => {
-      if (!cancelled) setBurnable(view?.burnable === true);
+    void fetchCollection(burnableCollectionId).then((view) => {
+      if (!cancelled) setFetchedBurnable(view?.burnable === true);
     });
     return () => {
       cancelled = true;
     };
-  }, [item.burnable, item.collectionId, item.tokenId, lazyListing, open]);
+  }, [burnableCollectionId, item.burnable, lazyListing, open]);
 
   const handleDelist = useCallback(async () => {
     if (pending || !listed || auctionHasBids) return;

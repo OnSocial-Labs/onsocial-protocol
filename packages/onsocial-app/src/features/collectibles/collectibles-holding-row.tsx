@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { DiscoveryPartyStack } from '@/components/discovery/discovery-party-stack';
 import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -14,7 +14,11 @@ import { OwnedShowPassSheet } from '@/features/scarces/owned-show-pass-sheet';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
 import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
 import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
-import { takeHeldPostcardReturn } from '@/features/scarces/held-postcard-return';
+import {
+  heldPostcardReturnFaceFor,
+  takeHeldPostcardReturn,
+} from '@/features/scarces/held-postcard-return';
+import { useHeldPostcardReturnRecord } from '@/features/scarces/use-held-postcard-return';
 import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
 import {
   appendEach,
@@ -193,14 +197,22 @@ export function CollectiblesHoldingRow({
     if (!heldPostcardToken) return;
     void prefetchPostcardBack(heldPostcardToken);
   }, [heldPostcardToken]);
-  useEffect(() => {
-    if (!heldPostcardToken) return;
-    const resume = takeHeldPostcardReturn(heldPostcardToken);
-    if (!resume) return;
-    setPostcardResumeFace(resume.face);
+  const postcardReturnFace = heldPostcardReturnFaceFor(
+    useHeldPostcardReturnRecord(),
+    heldPostcardToken
+  );
+  if (
+    postcardReturnFace &&
+    (!postcardOpen || postcardResumeFace !== postcardReturnFace)
+  ) {
+    setPostcardResumeFace(postcardReturnFace);
     setPostcardMounted(true);
     setPostcardOpen(true);
-  }, [heldPostcardToken]);
+  }
+  useLayoutEffect(() => {
+    if (!heldPostcardToken || !postcardReturnFace) return;
+    takeHeldPostcardReturn(heldPostcardToken);
+  }, [heldPostcardToken, postcardReturnFace]);
   // Browse the drop — never ?pass=1 or the Collectibles player.
   const dropHref = collectionId ? collectionPath(collectionId) : null;
   const opensDropPage = Boolean(dropHref);
