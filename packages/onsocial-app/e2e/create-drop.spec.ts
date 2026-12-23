@@ -778,11 +778,14 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'Location:', exact: false })
     ).toHaveCount(0);
 
+    // A kind switch closes More; the place it holds carries over.
     await clickKindTab(page, 'Custom');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Place: Brooklyn Studio' })
     ).toBeVisible();
     await clickKindTab(page, 'Postcard');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Place: Brooklyn Studio' })
     ).toBeVisible();

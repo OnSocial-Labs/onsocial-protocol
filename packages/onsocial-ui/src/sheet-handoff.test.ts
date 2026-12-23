@@ -8,6 +8,7 @@ import {
   releaseHandoffProvider,
   resetHandoffFocusState,
   resolveHandoffPresentation,
+  sheetFocusAlreadyInside,
   sheetHandoffFocusActive,
   stashHandoffRestoreTarget,
 } from './sheet-handoff.js';
@@ -105,6 +106,24 @@ describe('sheet handoff focus', () => {
     noteHandoffProvider(Symbol('handoff'), true);
     stashHandoffRestoreTarget(opener);
     expect(readHandoffRestoreTarget(() => false)).toBeNull();
+  });
+});
+
+describe('sheetFocusAlreadyInside', () => {
+  const cell = { id: 'cell' } as HTMLElement;
+  const outside = { id: 'row' } as HTMLElement;
+  const panel = {
+    contains: (node: unknown) => node === cell || node === panel,
+  } as unknown as HTMLElement;
+
+  it('keeps a control tapped before the trap armed', () => {
+    expect(sheetFocusAlreadyInside(cell, panel)).toBe(true);
+  });
+
+  it('still moves focus in from the opener, the panel, or nothing', () => {
+    expect(sheetFocusAlreadyInside(outside, panel)).toBe(false);
+    expect(sheetFocusAlreadyInside(panel, panel)).toBe(false);
+    expect(sheetFocusAlreadyInside(null, panel)).toBe(false);
   });
 });
 

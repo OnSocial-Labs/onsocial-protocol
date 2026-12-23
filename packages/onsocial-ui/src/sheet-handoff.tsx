@@ -85,6 +85,21 @@ export function decideSheetFocusCapture(
 }
 
 /**
+ * A tap inside the sheet can land before its trap arms (hug settle, enter
+ * frames). That control keeps focus — arming must not pull it to the header.
+ */
+export function sheetFocusAlreadyInside(
+  activeElement: HTMLElement | null,
+  panel: HTMLElement
+): boolean {
+  return (
+    activeElement != null &&
+    activeElement !== panel &&
+    panel.contains(activeElement)
+  );
+}
+
+/**
  * A field marked after open (form behind a load, input that enables late)
  * takes focus only while focus still sits where the open put it.
  */

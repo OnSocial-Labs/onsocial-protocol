@@ -32,6 +32,7 @@ import {
   canTakeLateSheetFocus,
   decideSheetFocusRelease,
   readHandoffRestoreTarget,
+  sheetFocusAlreadyInside,
   sheetHandoffFocusActive,
   stashHandoffRestoreTarget,
 } from './sheet-handoff.js';
@@ -610,16 +611,25 @@ export function useSheetFocusTrap(
 
     let initialTarget: HTMLElement = panel;
     let autoFocusTarget: HTMLElement | undefined;
+    const activeElement =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const keepInside =
+      !resuming && sheetFocusAlreadyInside(activeElement, panel);
     if (resuming) {
       initialTarget = resume;
+    } else if (keepInside) {
+      // The opener is not known here; returning focus into this panel on
+      // close would land on a node that is leaving.
+      restoreFocusRef.current = sheetHandoffFocusActive()
+        ? readHandoffRestoreTarget()
+        : null;
+      initialTarget = activeElement!;
     } else {
       const handed = sheetHandoffFocusActive()
         ? readHandoffRestoreTarget()
         : null;
-      const activeElement =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
       restoreFocusRef.current = decideSheetFocusCapture(handed, activeElement);
 
       const focusables = getFocusableElements(panel);
@@ -643,7 +653,7 @@ export function useSheetFocusTrap(
       lateFocus?.disconnect();
       lateFocus = null;
     };
-    if (!autoFocusTarget && !resuming) {
+    if (!autoFocusTarget && !resuming && !keepInside) {
       lateFocus = new MutationObserver(() => {
         if (!panel.querySelector('[autofocus]')) return;
         const late = getFocusableElements(panel).find((element) =>
