@@ -192,10 +192,13 @@ async function openHeldPostcardVault(page: Page): Promise<void> {
   });
 }
 
-async function expectSquareFlip(page: Page, root: ReturnType<Page['locator']>) {
+async function expectPostcardFlip(
+  page: Page,
+  root: ReturnType<Page['locator']>
+) {
   const box = await root.boundingBox();
   expect(box).toBeTruthy();
-  expect(Math.abs(box!.width - box!.height)).toBeLessThan(1.5);
+  expect(Math.abs(box!.width - box!.height * 1.5)).toBeLessThan(2);
 }
 
 test.describe('held postcard flip', () => {
@@ -207,7 +210,7 @@ test.describe('held postcard flip', () => {
     });
     const face = shelf.locator('.market-listing-thumb.is-postcard-flip');
     await expect(face).toBeVisible();
-    await expectSquareFlip(page, face);
+    await expectPostcardFlip(page, face);
 
     const audio = page.locator('.collectibles-holding-row').filter({
       hasText: 'Night Drive',
@@ -249,7 +252,7 @@ test.describe('held postcard flip', () => {
     });
     const face = copy.locator('.held-edition-postcard.is-postcard-flip');
     await expect(face).toBeVisible();
-    await expectSquareFlip(page, face);
+    await expectPostcardFlip(page, face);
 
     const flip = copy.getByRole('button', { name: 'Show postcard back' });
     await flip.click();

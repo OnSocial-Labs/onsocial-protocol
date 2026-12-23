@@ -20,6 +20,7 @@ import {
   type CollectionCreatorFace,
 } from '@/features/scarces/collection-creator-face';
 import { ScarceBuyCover } from '@/features/scarces/scarce-buy-cover';
+import { collectionCoverPostcard } from '@/features/scarces/collection-page-view';
 import { ScarcePartyLine } from '@/features/scarces/scarce-party-line';
 import {
   fetchOffersForToken,
@@ -266,7 +267,11 @@ export function ScarceOffersSheet({
       {sheetOpen && item ? (
         <div className="profile-support-form">
           {item.mediaUrl ? (
-            <ScarceBuyCover src={item.mediaUrl} label={item.title} />
+            <ScarceBuyCover
+              src={item.mediaUrl}
+              label={item.title}
+              postcard={collectionCoverPostcard(item.mediumKind)}
+            />
           ) : null}
 
           <div className="scarce-buy-summary">

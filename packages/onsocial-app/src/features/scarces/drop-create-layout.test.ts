@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DROP_CREATE_SECTION_ORDER,
   dropCreateAttachAction,
+  dropCreateAttachMissing,
+  dropCreateAudioAttachKind,
   dropCreateMediumExtra,
   dropCreateAttachHint,
   dropCreateDescriptionOpen,
-  dropCreateDescriptionPlaceholder,
-  dropCreateDescriptionToggle,
-  dropCreateBookPdfPlacement,
   dropCreateDealDraftDirty,
+  dropCreateHasUnsavedFiles,
+  dropCreateFileCap,
+  dropCreateStorageDepositNear,
+  dropCreateUnitCount,
   dropCreatePriceFields,
   dropCreatePriceSummary,
   dropCreateDesignDraftDirty,
@@ -16,6 +18,9 @@ import {
   dropCreateMoreToggle,
   dropCreateRoyaltyDraftDirty,
   dropCreateDealShowsSupplyField,
+  dropCreateSupplyInput,
+  dropCreatePriceInput,
+  DROP_CREATE_PRICE_MAX_WHOLE_DIGITS,
   dropCreateSetDealCount,
   dropCreateSetDealLabel,
   dropCreatePiecePickerClass,
@@ -24,38 +29,34 @@ import {
   dropCreateExtraRowLabel,
   dropCreateFacetsSummary,
   dropCreateOptionalSummary,
+  dropCreatePlaceShown,
   dropCreatePlaceSummary,
-  DROP_CREATE_CHECK_INS_HINT,
   DROP_CREATE_PASS_CHECK_INS_HINT,
   dropCreateCheckInsCount,
-  dropCreateCheckInsHint,
+  dropCreateCheckInsSuffix,
   dropCreatePassCheckInsSummary,
   dropCreateDraftMaxRedeems,
-  dropCreateMaxRedeemsAfterKind,
   dropCreateMaxRedeemsPayload,
-  dropCreateMaxRedeemsValid,
   dropCreatePassMaxRedeemsCommit,
   dropCreateRenewalsChoice,
-  dropCreateRenewalsHint,
-  dropCreateRenewalsSummary,
+  dropCreateRenewalsApply,
   dropCreateRightsFromTemplate,
   dropCreateDiscardSeed,
+  dropCreateLinkSetsAside,
   dropCreateSeed,
+  dropCreateSetAsideLabel,
   dropCreateRoyaltySummary,
   dropCreatePerWalletInput,
   dropCreatePerWalletSummary,
   dropSetReorderIntent,
-  dropSetSourcePath,
-  dropSetSourceSwitchIsNoop,
   dropCreateAllowlistNeedsSaleOpen,
   dropCreateSaleWindowSummary,
   dropCreateSaleCloseDisplay,
   dropCreateSaleCloseShown,
   dropCreateSaleReviewSummary,
   dropCreateSaleCloseEmptyLabel,
-  DROP_CREATE_COUPON_EARLIER_CLOSE_HINT,
+  dropCreateAccessEarlierCloseHint,
   DROP_CREATE_EARLIER_SALE_CLOSE_HINT,
-  DROP_CREATE_MEMBERSHIP_EARLIER_CLOSE_HINT,
   dropCreateAccessSaleWindow,
   dropCreateEarlierSaleCloseStays,
   dropCreateTicketSaleWindow,
@@ -64,8 +65,11 @@ import {
   dropRightsFacts,
   dropCreateRoyaltyOpen,
   dropCreateScreenTitle,
+  dropCreateImageCapBytes,
+  DROP_POSTCARD_SOURCE_MAX_BYTES,
 } from '@/features/scarces/drop-create-layout';
 import { DEFAULT_ROYALTY_BPS } from '@/features/scarces/scarce-royalty';
+import { POST_IMAGE_MAX_BYTES } from '@/lib/post-media';
 
 describe('dropCreateScreenTitle', () => {
   it('keeps New drop unless the studio is open', () => {
@@ -74,40 +78,11 @@ describe('dropCreateScreenTitle', () => {
   });
 });
 
-describe('DROP_CREATE_SECTION_ORDER', () => {
-  it('puts the work before the name, then the deal, then description', () => {
-    expect(DROP_CREATE_SECTION_ORDER).toEqual([
-      'work',
-      'title',
-      'deal',
-      'description',
-    ]);
-  });
-});
-
 describe('dropCreateDescriptionOpen', () => {
-  it('waits until the maker asks or a draft already has copy', () => {
+  it('opens only for a draft that already has copy', () => {
     expect(dropCreateDescriptionOpen('')).toBe(false);
     expect(dropCreateDescriptionOpen('  ')).toBe(false);
     expect(dropCreateDescriptionOpen('Fans get the print.')).toBe(true);
-    expect(dropCreateDescriptionOpen('', true)).toBe(true);
-  });
-});
-
-describe('dropCreateDescriptionToggle', () => {
-  it('stays Description — the chevron opens and closes', () => {
-    expect(dropCreateDescriptionToggle()).toBe('Description');
-  });
-});
-
-describe('dropCreateDescriptionPlaceholder', () => {
-  it('says where the line shows, and where a manuscript goes', () => {
-    expect(dropCreateDescriptionPlaceholder(false)).toBe(
-      'Shown on the drop page.'
-    );
-    expect(dropCreateDescriptionPlaceholder(true)).toBe(
-      'Shown on the drop page. The manuscript uploads separately.'
-    );
   });
 });
 
@@ -123,6 +98,21 @@ describe('dropCreatePiecePickerClass', () => {
       'drop-cover-picker drop-studio-launch'
     );
   });
+
+  it('lets a postcard photo be larger since the 3:2 crop is what uploads', () => {
+    expect(dropCreateImageCapBytes('postcard')).toBe(
+      DROP_POSTCARD_SOURCE_MAX_BYTES
+    );
+    expect(dropCreateFileCap(DROP_POSTCARD_SOURCE_MAX_BYTES)).toBe('20 MB');
+    expect(dropCreateImageCapBytes('art')).toBe(POST_IMAGE_MAX_BYTES);
+    expect(dropCreateImageCapBytes('audio')).toBe(POST_IMAGE_MAX_BYTES);
+  });
+
+  it('marks the postcard piece so the well is 3:2', () => {
+    expect(dropCreatePiecePickerClass('postcard')).toBe(
+      'drop-cover-picker drop-create-piece is-postcard'
+    );
+  });
 });
 
 describe('dropCreateAttachAction', () => {
@@ -132,6 +122,21 @@ describe('dropCreateAttachAction', () => {
     expect(dropCreateAttachAction('file')).toBe('Add file');
     expect(dropCreateAttachAction('files')).toBe('Add files');
     expect(dropCreateAttachAction('pdf')).toBe('Add PDF');
+  });
+
+  it('marks the same noun as required after Review', () => {
+    expect(dropCreateAttachMissing('tracks')).toBe('Tracks required');
+    expect(dropCreateAttachMissing('track')).toBe('Track required');
+    expect(dropCreateAttachMissing('episodes')).toBe('Episodes required');
+    expect(dropCreateAttachMissing('file')).toBe('File required');
+    expect(dropCreateAttachMissing('files')).toBe('Files required');
+  });
+
+  it('picks the audio noun from the release format', () => {
+    expect(dropCreateAudioAttachKind('single')).toBe('track');
+    expect(dropCreateAudioAttachKind('album')).toBe('tracks');
+    expect(dropCreateAudioAttachKind('podcast')).toBe('episodes');
+    expect(dropCreateAudioAttachKind('audiobook')).toBe('chapters');
   });
 });
 
@@ -143,11 +148,13 @@ describe('dropCreateAttachHint', () => {
     expect(dropCreateAttachHint('album', { maxTracks: 30 })).toBe(
       '2–30 tracks · MP3, M4A, WAV, or similar · ≤20 MB each'
     );
-    expect(dropCreateAttachHint('issue')).toBe(
-      '.md for the reader · PDF ok · ≤500 KB text / 20 MB PDF'
-    );
+    expect(dropCreateAttachHint('issue')).toBe('Markdown, text, or PDF.');
     expect(dropCreateAttachHint('book', { maxChapters: 100 })).toBe(
       '2–100 chapters · .md for reading · ≤500 KB each'
+    );
+    expect(dropCreateAttachHint('podcast')).toBe('1–30 episodes · ≤20 MB each');
+    expect(dropCreateAttachHint('audiobook')).toBe(
+      '1–30 chapters · ≤20 MB each'
     );
     for (const hint of [
       dropCreateAttachHint('single'),
@@ -159,9 +166,122 @@ describe('dropCreateAttachHint', () => {
   });
 });
 
-describe('dropCreateBookPdfPlacement', () => {
-  it('parks the optional PDF in More, not on the first screen', () => {
-    expect(dropCreateBookPdfPlacement()).toBe('more');
+describe('dropCreateHasUnsavedFiles', () => {
+  const none = {
+    image: false,
+    trackCount: 0,
+    chapterCount: 0,
+    bookPdf: false,
+    variationCount: 0,
+    pinnedMusic: false,
+    pinnedClip: false,
+    pinnedWriting: false,
+    pinnedLargeSet: false,
+  };
+
+  it('warns for picked files a refresh would lose', () => {
+    expect(dropCreateHasUnsavedFiles(none)).toBe(false);
+    expect(dropCreateHasUnsavedFiles({ ...none, image: true })).toBe(true);
+    expect(dropCreateHasUnsavedFiles({ ...none, trackCount: 2 })).toBe(true);
+    expect(dropCreateHasUnsavedFiles({ ...none, bookPdf: true })).toBe(true);
+    expect(dropCreateHasUnsavedFiles({ ...none, variationCount: 40 })).toBe(
+      true
+    );
+  });
+
+  it('stays quiet once the upload resumes from its pin', () => {
+    expect(
+      dropCreateHasUnsavedFiles({
+        ...none,
+        trackCount: 3,
+        pinnedMusic: true,
+      })
+    ).toBe(false);
+    expect(
+      dropCreateHasUnsavedFiles({
+        ...none,
+        chapterCount: 4,
+        bookPdf: true,
+        pinnedWriting: true,
+      })
+    ).toBe(false);
+    expect(
+      dropCreateHasUnsavedFiles({
+        ...none,
+        variationCount: 400,
+        pinnedLargeSet: true,
+      })
+    ).toBe(false);
+    expect(
+      dropCreateHasUnsavedFiles({ ...none, trackCount: 1, pinnedClip: true })
+    ).toBe(false);
+  });
+
+  it('warns for a cover picked after the upload resumed', () => {
+    expect(
+      dropCreateHasUnsavedFiles({ ...none, image: true, pinnedMusic: true })
+    ).toBe(true);
+    expect(
+      dropCreateHasUnsavedFiles({ ...none, image: true, pinnedWriting: true })
+    ).toBe(true);
+  });
+});
+
+describe('dropCreateFileCap', () => {
+  it('names binary upload caps the way pickers measure them', () => {
+    expect(dropCreateFileCap(5 * 1024 * 1024)).toBe('5 MB');
+    expect(dropCreateFileCap(20 * 1024 * 1024)).toBe('20 MB');
+    expect(dropCreateFileCap(500 * 1024)).toBe('500 KB');
+  });
+});
+
+describe('dropCreateUnitCount', () => {
+  it('uses the singular unit at one', () => {
+    expect(dropCreateUnitCount(1, 'editions', 'edition')).toBe('1 edition');
+    expect(dropCreateUnitCount(1, 'copies', 'copy')).toBe('1 copy');
+    expect(dropCreateUnitCount(1000, 'tickets', 'ticket')).toBe(
+      '1,000 tickets'
+    );
+  });
+});
+
+describe('dropCreateStorageDepositNear', () => {
+  it('never drops below the 0.05 NEAR floor for a small drop', () => {
+    expect(
+      dropCreateStorageDepositNear({
+        metadataBytes: 800,
+        collectionId: 'genesis-prints-a1b2c3',
+        allowlist: [],
+      })
+    ).toBe('0.05');
+  });
+
+  it('covers the bytes a large drop writes, rounded up to a cent', () => {
+    // 30,000 metadata + 21 id + 1,024 overhead = 31,045 bytes = 0.31045 NEAR.
+    expect(
+      dropCreateStorageDepositNear({
+        metadataBytes: 30_000,
+        collectionId: 'genesis-prints-a1b2c3',
+        allowlist: [],
+      })
+    ).toBe('0.32');
+  });
+
+  it('adds each allowlist entry', () => {
+    const allowlist = Array.from({ length: 50 }, (_, index) => ({
+      account_id: `fan-${index}.testnet`,
+    }));
+    const without = dropCreateStorageDepositNear({
+      metadataBytes: 4_000,
+      collectionId: 'genesis-prints-a1b2c3',
+      allowlist: [],
+    });
+    const withList = dropCreateStorageDepositNear({
+      metadataBytes: 4_000,
+      collectionId: 'genesis-prints-a1b2c3',
+      allowlist,
+    });
+    expect(Number(withList)).toBeGreaterThan(Number(without));
   });
 });
 
@@ -332,67 +452,20 @@ describe('dropCreateExtraRowLabel', () => {
   });
 });
 
-describe('dropSetSourceSwitchIsNoop', () => {
-  it('treats cid as the Generate path so radios do not thrash', () => {
-    expect(dropSetSourceSwitchIsNoop('upload', 'upload')).toBe(true);
-    expect(dropSetSourceSwitchIsNoop('upload', 'generate')).toBe(false);
-    expect(dropSetSourceSwitchIsNoop('generate', 'generate')).toBe(true);
-    expect(dropSetSourceSwitchIsNoop('cid', 'generate')).toBe(true);
-    expect(dropSetSourceSwitchIsNoop('cid', 'upload')).toBe(false);
-    expect(dropSetSourcePath('cid')).toBe('generate');
-  });
-});
-
-describe('dropCreateRenewalsHint', () => {
-  it('explains postpone for tickets and expiry for other kinds', () => {
-    expect(dropCreateRenewalsHint(true)).toBe(
-      'Yes lets you move the event end to a later time.'
-    );
-    expect(dropCreateRenewalsHint(false)).toBe(
-      'Yes lets you extend the end date.'
-    );
-  });
-});
-
 describe('dropCreateExtraHint', () => {
   it('is one line in the drawer, not a question', () => {
-    expect(dropCreateExtraHint('event')).toBe('');
-    expect(dropCreateExtraHint('facets')).toBe('');
-    expect(dropCreateExtraHint('access')).toMatch(/offer ends/);
+    expect(dropCreateExtraHint('access')).toMatch(/^Access and sales end/);
     expect(dropCreateExtraHint('renewals', { isTicket: true })).toBe(
-      dropCreateRenewalsHint(true)
+      'Yes lets you move the event end to a later time.'
     );
-    expect(dropCreateExtraHint('saleRules')).toBe('When collectors can mint.');
-    expect(dropCreateExtraHint('saleRules', { isTicket: true })).toBe(
-      'Opens now. Closes at the event end unless you set an earlier close.'
-    );
-    expect(dropCreateExtraHint('saleRules', { accessAnchored: true })).toBe(
-      'Opens now. Closes when access ends unless you set an earlier close.'
-    );
-    expect(dropCreateExtraHint('perWallet')).toBe('Up to the edition count.');
-    expect(dropCreateExtraHint('perWallet', { unitSingular: 'ticket' })).toBe(
-      'Up to the ticket count.'
-    );
-    expect(dropCreateExtraHint('perWallet', { unitSingular: 'copy' })).toBe(
-      'Up to the copy count.'
-    );
-    expect(dropCreateExtraHint('perWallet', { unitSingular: 'coupon' })).toBe(
-      'Up to the coupon count.'
-    );
-    expect(dropCreateExtraHint('perWallet', { unitSingular: 'pass' })).toBe(
-      'Up to the pass count.'
-    );
+    expect(dropCreateExtraHint('saleRules')).toBeNull();
+    expect(dropCreateExtraHint('saleRules', { isTicket: true })).toBeNull();
+    expect(dropCreateExtraHint('perWallet')).toBeNull();
     expect(dropCreateExtraHint('transferable')).toBe(
-      'Yes lets them transfer and resell. No keeps the edition with them.'
+      'No turns off resale and royalty.'
     );
-    expect(
-      dropCreateExtraHint('transferable', { unitSingular: 'ticket' })
-    ).toBe('Yes lets them transfer and resell. No keeps the ticket with them.');
     expect(dropCreateExtraHint('burnable')).toBe(
-      'Yes lets the holder destroy their edition. Gone for good, no refund.'
-    );
-    expect(dropCreateExtraHint('burnable', { unitSingular: 'ticket' })).toBe(
-      'Yes lets the holder destroy their ticket. Gone for good, no refund.'
+      'Holders can destroy theirs, with no refund.'
     );
     expect(dropCreateExtraHint('series')).toBe(
       'Group later drops under one name.'
@@ -400,17 +473,24 @@ describe('dropCreateExtraHint', () => {
     expect(dropCreateExtraHint('place', { isTicket: true })).toBe(
       'Where it happens — city, venue, or room.'
     );
-    expect(dropCreateExtraHint('place', { isTicket: false })).toBe(
-      'Optional — city, venue, or where fans meet in person.'
+    expect(dropCreateExtraHint('place', { templateId: 'coupon' })).toBe(
+      'Where to redeem.'
     );
+    expect(dropCreateExtraHint('place', { templateId: 'membership' })).toBe(
+      'Where members use it.'
+    );
+    expect(dropCreateExtraHint('place', { templateId: 'postcard' })).toBe(
+      "Where it's from."
+    );
+    expect(dropCreateExtraHint('place')).toBeNull();
     expect(dropCreateExtraHint('renewals')).toBe(
-      'Yes lets you extend the end date.'
+      'Yes lets you move the access end later.'
+    );
+    expect(dropCreateExtraHint('access')).toBe(
+      'Access and sales end on this date.'
     );
     expect(dropCreateExtraHint('checkIns')).toBe(
       DROP_CREATE_PASS_CHECK_INS_HINT
-    );
-    expect(dropCreateExtraHint('checkIns', { pass: false })).toBe(
-      DROP_CREATE_CHECK_INS_HINT
     );
   });
 });
@@ -421,16 +501,13 @@ describe('pass check-ins', () => {
     expect(dropCreatePassMaxRedeemsCommit('0')).toBe('1');
     expect(dropCreatePassMaxRedeemsCommit('4')).toBe('4');
     expect(dropCreatePassMaxRedeemsCommit('0008')).toBe('8');
-    expect(DROP_CREATE_CHECK_INS_HINT).toMatch(/Blank or 0 blocks every scan/);
-    expect(DROP_CREATE_CHECK_INS_HINT).not.toMatch(/No limit/);
-    expect(DROP_CREATE_PASS_CHECK_INS_HINT).toMatch(/At least 1/);
-    expect(DROP_CREATE_PASS_CHECK_INS_HINT).not.toMatch(/blocks every scan/);
-    expect(dropCreateCheckInsHint(true)).toBe(DROP_CREATE_PASS_CHECK_INS_HINT);
-    expect(dropCreateCheckInsHint(false)).toBe(DROP_CREATE_CHECK_INS_HINT);
-    expect(dropCreatePassCheckInsSummary('')).toBe('1 scan');
-    expect(dropCreatePassCheckInsSummary('0')).toBe('1 scan');
-    expect(dropCreatePassCheckInsSummary('1')).toBe('1 scan');
-    expect(dropCreatePassCheckInsSummary('4')).toBe('4 scans');
+    expect(DROP_CREATE_PASS_CHECK_INS_HINT).toBe('At least 1.');
+    expect(dropCreatePassCheckInsSummary('')).toBe('1 check-in');
+    expect(dropCreatePassCheckInsSummary('0')).toBe('1 check-in');
+    expect(dropCreatePassCheckInsSummary('1')).toBe('1 check-in');
+    expect(dropCreatePassCheckInsSummary('4')).toBe('4 check-ins');
+    expect(dropCreateCheckInsSuffix('ticket')).toBe('per ticket');
+    expect(dropCreateCheckInsSuffix('')).toBe('per edition');
   });
 
   it('always sends at least 1 for a pass and omits a blank non-pass', () => {
@@ -440,11 +517,9 @@ describe('pass check-ins', () => {
     expect(dropCreateMaxRedeemsPayload('', false)).toBeNull();
     expect(dropCreateMaxRedeemsPayload('0', false)).toBeNull();
     expect(dropCreateMaxRedeemsPayload('3', false)).toBe(3);
-    expect(dropCreateMaxRedeemsValid('', false)).toBe(true);
-    expect(dropCreateMaxRedeemsValid('2', false)).toBe(true);
     expect(dropCreateCheckInsCount('')).toBeNull();
-    expect(dropCreateCheckInsCount('1')).toBe('1 scan');
-    expect(dropCreateCheckInsCount('4')).toBe('4 scans');
+    expect(dropCreateCheckInsCount('1')).toBe('1 check-in');
+    expect(dropCreateCheckInsCount('4')).toBe('4 check-ins');
   });
 
   it('fills a pass deep link and clamps a blank pass draft', () => {
@@ -463,6 +538,23 @@ describe('pass check-ins', () => {
     });
     expect(dropCreateSeed('').templateId).toBe('art');
     expect(dropCreateSeed('nope').maxRedeems).toBe('');
+  });
+
+  it('a link to another kind holds saved work behind Resume', () => {
+    expect(dropCreateLinkSetsAside('membership', 'art')).toBe(true);
+    expect(dropCreateLinkSetsAside('membership', 'membership')).toBe(false);
+    expect(dropCreateLinkSetsAside('', 'art')).toBe(false);
+    expect(dropCreateLinkSetsAside('nope', 'art')).toBe(false);
+    expect(dropCreateLinkSetsAside('membership', null)).toBe(false);
+    expect(dropCreateSetAsideLabel('art')).toBe(
+      'You have an unfinished art drop.'
+    );
+    expect(dropCreateSetAsideLabel('ticket')).toBe(
+      'You have an unfinished ticket drop.'
+    );
+  });
+
+  it('discard returns to the link seed', () => {
     expect(dropCreateDiscardSeed('ticket', 'Night Roads')).toMatchObject({
       templateId: 'ticket',
       renewable: true,
@@ -486,8 +578,6 @@ describe('pass check-ins', () => {
 
   it('does not carry a previous scan count or rights onto custom', () => {
     const custom = { id: 'custom', kind: 'custom', presets: null };
-    expect(dropCreateMaxRedeemsAfterKind('1', custom)).toBe('');
-    expect(dropCreateMaxRedeemsAfterKind('4', custom)).toBe('');
     expect(dropCreateRightsFromTemplate(custom)).toEqual({
       transferable: true,
       renewable: false,
@@ -499,8 +589,13 @@ describe('pass check-ins', () => {
       kind: 'ticket',
       presets: { transferable: true, renewable: true, maxRedeems: '1' },
     };
-    expect(dropCreateMaxRedeemsAfterKind('', ticket)).toBe('1');
-    expect(dropCreateMaxRedeemsAfterKind('8', ticket)).toBe('1');
+    expect(dropCreateRightsFromTemplate(ticket).maxRedeems).toBe('1');
+    const coupon = {
+      id: 'coupon',
+      kind: 'coupon',
+      presets: { transferable: true, renewable: false, maxRedeems: '0' },
+    };
+    expect(dropCreateRightsFromTemplate(coupon).maxRedeems).toBe('1');
   });
 });
 
@@ -510,6 +605,9 @@ describe('dropCreate summaries', () => {
     expect(dropCreateOptionalSummary('Ink Studies')).toBe('Ink Studies');
     expect(dropCreatePlaceSummary('', true)).toBe('Required');
     expect(dropCreatePlaceSummary('Lisbon', true)).toBe('Lisbon');
+    expect(dropCreatePlaceShown('ETH Denver')).toBe('ETH Denver');
+    expect(dropCreatePlaceShown('  Neartopia   Hall ')).toBe('Neartopia Hall');
+    expect(dropCreatePlaceShown('!!!')).toBeNull();
     expect(dropCreatePlaceSummary('')).toBe('None');
     expect(dropCreateFacetsSummary([])).toBe('None');
     expect(dropCreateFacetsSummary(['generative'])).toBe('generative');
@@ -521,35 +619,23 @@ describe('dropCreate summaries', () => {
     expect(dropCreateAllowlistSummary(0)).toBe('None');
     expect(dropCreateAllowlistSummary(0, false)).toBe('Connect');
     expect(dropCreateAllowlistSummary(2)).toBe('2 accounts');
-    expect(dropCreateRenewalsSummary({ on: true, isTicket: true })).toBe('Yes');
-    expect(dropCreateRenewalsSummary({ on: false })).toBe('No');
+    const renewals = { isTicket: false, requiresAccessEnd: false };
+    expect(dropCreateRenewalsApply({ ...renewals, accessEnds: '' })).toBe(
+      false
+    );
     expect(
-      dropCreateRenewalsSummary({
-        on: true,
+      dropCreateRenewalsApply({ ...renewals, accessEnds: '2026-09-08T12:00' })
+    ).toBe(true);
+    expect(
+      dropCreateRenewalsApply({ ...renewals, isTicket: true, accessEnds: '' })
+    ).toBe(true);
+    expect(
+      dropCreateRenewalsApply({
+        ...renewals,
         requiresAccessEnd: true,
+        accessEnds: '',
       })
-    ).toBe('Yes');
-    expect(
-      dropCreateRenewalsSummary({
-        on: true,
-        requiresAccessEnd: true,
-        accessEndsLabel: '8 Sep',
-      })
-    ).toBe('Yes');
-    expect(
-      dropCreateRenewalsSummary({
-        on: true,
-        accessEndsLabel: '8 Sep',
-      })
-    ).toBe('Yes · 8 Sep');
-    expect(
-      dropCreateRenewalsSummary({
-        on: true,
-        maxRedeems: '1',
-        accessEndsLabel: '8 Sep',
-      })
-    ).toBe('Yes · 1 scan · 8 Sep');
-    expect(dropCreateRenewalsSummary({ on: false, maxRedeems: '' })).toBe('No');
+    ).toBe(true);
     expect(dropCreateSaleWindowSummary('Now', 'No end')).toBe('Now · No end');
     expect(dropCreateAllowlistNeedsSaleOpen(0, '')).toBe(false);
     expect(dropCreateAllowlistNeedsSaleOpen(2, '')).toBe(true);
@@ -601,15 +687,18 @@ describe('dropCreate summaries', () => {
     expect(
       dropCreateEarlierSaleCloseStays(eventEndsMs - 60_000, eventEndsMs)
     ).toBe(true);
-    expect(DROP_CREATE_EARLIER_SALE_CLOSE_HINT).toMatch(/postponed/);
-    expect(DROP_CREATE_COUPON_EARLIER_CLOSE_HINT).toBe(
-      'Selling stops here. Coupons already sold stay valid until access ends.'
+    expect(DROP_CREATE_EARLIER_SALE_CLOSE_HINT).toBe(
+      "Selling stops here; postponing won't move it."
     );
-    expect(DROP_CREATE_MEMBERSHIP_EARLIER_CLOSE_HINT).toBe(
-      'Selling stops here. Passes already sold stay valid until access ends.'
+    expect(dropCreateAccessEarlierCloseHint('coupons')).toBe(
+      'Selling stops here; sold coupons last until access ends.'
     );
-    expect(DROP_CREATE_COUPON_EARLIER_CLOSE_HINT).not.toMatch(/postponed/i);
-    expect(DROP_CREATE_MEMBERSHIP_EARLIER_CLOSE_HINT).not.toMatch(/postponed/i);
+    expect(dropCreateAccessEarlierCloseHint('passes')).toBe(
+      'Selling stops here; sold passes last until access ends.'
+    );
+    expect(dropCreateAccessEarlierCloseHint('')).toBe(
+      'Selling stops here; sold editions last until access ends.'
+    );
     expect(
       dropCreateAccessSaleWindow({
         saleOpensMs: afterEvent,
@@ -702,7 +791,7 @@ describe('dropCreate summaries', () => {
         endTimeLabel: '',
         eventEndsLabel: '',
       })
-    ).toBe('Now → No end');
+    ).toBe(dropCreateSaleWindowSummary('Now', 'No end'));
     expect(
       dropCreateSaleReviewSummary({
         opensLabel: 'Now',
@@ -710,7 +799,7 @@ describe('dropCreate summaries', () => {
         endTimeLabel: 'Sep 24, 2026, 9:54 PM',
         eventEndsLabel: '',
       })
-    ).toBe('Now → Sep 24, 2026, 9:54 PM');
+    ).toBe('Now · Sep 24, 2026, 9:54 PM');
     expect(
       dropCreateSaleReviewSummary({
         opensLabel: 'Now',
@@ -718,7 +807,7 @@ describe('dropCreate summaries', () => {
         endTimeLabel: '',
         eventEndsLabel: 'Sep 25, 2026, 9:54 PM',
       })
-    ).toBe('Now → Sep 25, 2026, 9:54 PM');
+    ).toBe('Now · Sep 25, 2026, 9:54 PM');
     expect(
       dropCreateSaleReviewSummary({
         opensLabel: 'Now',
@@ -726,7 +815,7 @@ describe('dropCreate summaries', () => {
         endTimeLabel: '',
         eventEndsLabel: '',
       })
-    ).toBe('Now → Event end');
+    ).toBe('Now · Event end');
     expect(
       dropCreateSaleReviewSummary({
         opensLabel: 'Now',
@@ -736,7 +825,7 @@ describe('dropCreate summaries', () => {
         accessAnchored: true,
         accessEndsLabel: 'Sep 30, 2026, 9:54 PM',
       })
-    ).toBe('Now → Sep 30, 2026, 9:54 PM');
+    ).toBe('Now · Sep 30, 2026, 9:54 PM');
     expect(
       dropCreateSaleReviewSummary({
         opensLabel: 'Now',
@@ -746,10 +835,19 @@ describe('dropCreate summaries', () => {
         accessAnchored: true,
         accessEndsLabel: '',
       })
-    ).toBe('Now → Access end');
-    expect(dropCreatePerWalletSummary('', 'editions')).toBe('No limit');
-    expect(dropCreatePerWalletSummary('0', 'editions')).toBe('No limit');
-    expect(dropCreatePerWalletSummary('2', 'editions')).toBe('2 editions');
+    ).toBe('Now · Access end');
+    expect(dropCreatePerWalletSummary('', 'editions', 'edition')).toBe(
+      'No limit'
+    );
+    expect(dropCreatePerWalletSummary('0', 'editions', 'edition')).toBe(
+      'No limit'
+    );
+    expect(dropCreatePerWalletSummary('1', 'editions', 'edition')).toBe(
+      '1 edition'
+    );
+    expect(dropCreatePerWalletSummary('2', 'editions', 'edition')).toBe(
+      '2 editions'
+    );
     expect(dropCreatePerWalletInput('0', 10)).toBe('');
     expect(dropCreatePerWalletInput('3', 10)).toBe('3');
     expect(dropCreatePerWalletInput('50', 10)).toBe('10');
@@ -798,20 +896,13 @@ describe('dropCreate summaries', () => {
 });
 
 describe('dropCreateRoyaltyOpen', () => {
-  it('waits on the default 10% until the maker asks or changes it', () => {
+  it('waits on the default 10% until the maker changes it', () => {
     expect(
       dropCreateRoyaltyOpen({
         royaltyBps: DEFAULT_ROYALTY_BPS,
         isCustomRoyalty: false,
       })
     ).toBe(false);
-    expect(
-      dropCreateRoyaltyOpen({
-        royaltyBps: DEFAULT_ROYALTY_BPS,
-        isCustomRoyalty: false,
-        forcedOpen: true,
-      })
-    ).toBe(true);
     expect(
       dropCreateRoyaltyOpen({
         royaltyBps: 0,
@@ -886,6 +977,29 @@ describe('dropCreateSetDealLabel', () => {
   it('names one piece and many pieces', () => {
     expect(dropCreateSetDealLabel(1)).toEqual({ value: '1', unit: 'piece' });
     expect(dropCreateSetDealLabel(5).unit).toBe('pieces');
+  });
+});
+
+describe('dropCreateSupplyInput', () => {
+  it('keeps digits and clamps to the cap as typed', () => {
+    expect(dropCreateSupplyInput('', 10_000)).toBe('');
+    expect(dropCreateSupplyInput('1a2', 10_000)).toBe('12');
+    expect(dropCreateSupplyInput('10000', 10_000)).toBe('10000');
+    expect(dropCreateSupplyInput('99999', 10_000)).toBe('10000');
+    expect(dropCreateSupplyInput('0', 10_000)).toBe('');
+    expect(dropCreateSupplyInput('007', 10_000)).toBe('7');
+  });
+});
+
+describe('dropCreatePriceInput', () => {
+  it('refuses whole digits past the cap and keeps decimals', () => {
+    expect(dropCreatePriceInput('')).toBe('');
+    expect(dropCreatePriceInput('1.25')).toBe('1.25');
+    expect(dropCreatePriceInput('99999999999999999')).toBe(
+      '9'.repeat(DROP_CREATE_PRICE_MAX_WHOLE_DIGITS)
+    );
+    expect(dropCreatePriceInput('1234567890.5')).toBe('123456789.5');
+    expect(dropCreatePriceInput('12.')).toBe('12.');
   });
 });
 

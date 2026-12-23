@@ -21,6 +21,7 @@ import {
 } from '@/hooks/use-near-account-status';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { accountIdsEqual } from '@/lib/account-match';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import {
   nearAccountPlaceholder,
   normalizeNearAccountId,
@@ -47,6 +48,7 @@ export function ProfileAccountMultiAddField({
   onAdd,
   fieldLabel,
   id: idProp,
+  initialFocus = false,
 }: {
   /** When false (sheet closed), clear the type-in. */
   active?: boolean;
@@ -64,6 +66,8 @@ export function ProfileAccountMultiAddField({
   ) => boolean | void;
   fieldLabel?: string;
   id?: string;
+  /** The sheet exists to add accounts — caret here on open. */
+  initialFocus?: boolean;
 }) {
   const reactId = useId();
   const fieldId = idProp ?? `profile-multi-add-${reactId}`;
@@ -78,8 +82,7 @@ export function ProfileAccountMultiAddField({
     accountIdsEqual(id, normalized)
   );
   /** Already on the list or blocked — taken lip; no extra hint line. */
-  const takenLip =
-    isBlocked || (isExcluded && accountStatus === 'found');
+  const takenLip = isBlocked || (isExcluded && accountStatus === 'found');
   const statusClass = takenLip
     ? 'is-taken'
     : nearAccountStatusClass(accountStatus);
@@ -143,6 +146,7 @@ export function ProfileAccountMultiAddField({
         )}
         <NearAccountField
           id={fieldId}
+          inputRef={initialFocus ? markSheetInitialField : undefined}
           value={value}
           onValueChange={setValue}
           disabled={disabled || atCap}
@@ -157,9 +161,7 @@ export function ProfileAccountMultiAddField({
         />
       </label>
 
-      {atCap ? (
-        <p className="guild-add-member-hint">List is full.</p>
-      ) : null}
+      {atCap ? <p className="guild-add-member-hint">List is full.</p> : null}
 
       {canAddFound ? (
         <div className="collection-allowlist-section">

@@ -4,6 +4,7 @@
  */
 
 import type { ScarcePlayableMedia } from '@/features/market/market-listings';
+import { trackLyricsText } from '@/features/scarces/use-track-lyrics';
 import { collectiblesPlayPath } from '@/lib/app-routes';
 import { cidFromMediaRef } from '@/lib/media-download';
 import type { PortfolioHoldingPeek } from '@/lib/portfolio-holdings';
@@ -18,7 +19,9 @@ export interface OfflineTrackMeta {
   mime: string;
   url: string;
   title?: string;
+  /** Text kept at download time so lyrics open offline. */
   lyrics?: string;
+  lyricsCid?: string;
 }
 
 export interface OfflineAlbumStamp {
@@ -79,10 +82,14 @@ export function playableToOfflineMeta(
     url: track.url,
     ...(track.title?.trim() ? { title: track.title.trim() } : {}),
     ...(track.lyrics?.trim() ? { lyrics: track.lyrics } : {}),
+    ...(track.lyricsCid ? { lyricsCid: track.lyricsCid } : {}),
   };
 }
 
-function pickStampField<T>(next: T | null | undefined, prev: T | null | undefined): T | undefined {
+function pickStampField<T>(
+  next: T | null | undefined,
+  prev: T | null | undefined
+): T | undefined {
   if (next != null && next !== '') return next;
   if (prev != null && prev !== '') return prev;
   return undefined;
@@ -93,7 +100,8 @@ export function mergeTrackIntoManifest(
   album: OfflineAlbumStamp,
   track: OfflineTrackMeta
 ): OfflineAlbumManifest {
-  const tracks = current?.tracks.filter((entry) => entry.cid !== track.cid) ?? [];
+  const tracks =
+    current?.tracks.filter((entry) => entry.cid !== track.cid) ?? [];
   tracks.push(track);
   const creatorId = pickStampField(album.creatorId, current?.creatorId);
   const seriesId = pickStampField(album.seriesId, current?.seriesId);
@@ -223,11 +231,18 @@ export async function rememberCachedTrack(opts: {
   audioFormat?: 'single' | 'album' | 'podcast' | 'audiobook' | null;
   facets?: string[];
 }): Promise<void> {
-  const meta = playableToOfflineMeta(opts.track);
+  const lyrics = await trackLyricsText(opts.track).catch(() => undefined);
+  const meta = playableToOfflineMeta(
+    lyrics ? { ...opts.track, lyrics } : opts.track
+  );
   if (!meta) {
     throw new Error('Could not keep this offline.');
   }
-  await cacheTrackBlob(meta.cid, meta.mime || opts.blob.type || opts.track.mime, opts.blob);
+  await cacheTrackBlob(
+    meta.cid,
+    meta.mime || opts.blob.type || opts.track.mime,
+    opts.blob
+  );
   const index = await readIndex();
   const merged = mergeTrackIntoManifest(
     index.albums[opts.collectionId] ?? null,
@@ -264,7 +279,9 @@ export async function removeTrack(cid: string): Promise<void> {
   await writeIndex(index);
 }
 
-export async function removeAlbumTracks(cids: readonly string[]): Promise<void> {
+export async function removeAlbumTracks(
+  cids: readonly string[]
+): Promise<void> {
   for (const cid of cids) {
     await removeTrack(cid);
   }
@@ -297,6 +314,7 @@ export function playablesFromOfflineAlbum(
     cid: track.cid,
     ...(track.title ? { title: track.title } : {}),
     ...(track.lyrics ? { lyrics: track.lyrics } : {}),
+    ...(track.lyricsCid ? { lyricsCid: track.lyricsCid } : {}),
   }));
 }
 
@@ -315,7 +333,9 @@ export function offlineAlbumToHoldingPeek(
       ? { seriesTitle: album.seriesTitle.trim() }
       : {}),
     ...(album.audioFormat ? { audioFormat: album.audioFormat } : {}),
-    ...(album.facets && album.facets.length > 0 ? { facets: album.facets } : {}),
+    ...(album.facets && album.facets.length > 0
+      ? { facets: album.facets }
+      : {}),
     href: collectiblesPlayPath(album.collectionId),
     actionLabel: 'Play',
     kindLabel: 'Downloaded',
@@ -330,7 +350,8 @@ export async function blobUrlForTrack(cid: string): Promise<string | null> {
     const file = await handle.getFile();
     const index = await readIndex();
     const mime = index.tracks[cid]?.mime;
-    const blob = mime && file.type !== mime ? new Blob([file], { type: mime }) : file;
+    const blob =
+      mime && file.type !== mime ? new Blob([file], { type: mime }) : file;
     return URL.createObjectURL(blob);
   } catch {
     return null;

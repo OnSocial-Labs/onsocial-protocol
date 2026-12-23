@@ -37,6 +37,7 @@ Portfolio and wallet mood live in `app-portfolio-face.mdc`. These shells only:
 
 - **Leading ‹** (`SheetBackButton` / `OsHeaderBack`) — overlay and place leave (Standing, Endorsements, Network, Discover overlay, Proposals detail, Edit/Create/Read, Messages thread, Drop). Beside the title or name. Trailing icons stay tools only.
 - **Trailing ×** (`SheetCloseButton`) — drawer / hug / choice / gesture dismiss only (page drawer, Manage, Support/Endorse forms). Never both glyphs on one header.
+- **× on a form draft keeps the pick.** A drawer that feeds a form not yet sent (create drop, list form) closes the same way as Done: X, backdrop, drag, and Escape keep what was picked (settings rows, allowlist, royalty split). A pick that can't be kept (a split that doesn't add up) asks `DiscardConfirmSheet` first. Only a picker whose button names the action (`Set opens`, `Set time`) cancels on ×. A drawer that saves on chain saves only through its button.
 - **Dock Back only** — search index places (`leading={null}`): Writing, Discover index, Messages inbox, Proposals list. Never pair with a painted leading ‹ on the same screen.
 - **keepDock / face underlay** — when header ‹ owns leave, keep a **hidden** dock Back claim (`dockBack` + `dockBackHidden`, or `useHiddenDockLeave`) so face/underlay Back cannot leak (Proposals detail, Standing overlay, Leaderboard sheet). Full-route places with no underlay (Messages thread) can set `dockBack={false}` instead.
 
@@ -47,6 +48,20 @@ When a drawer (or any nested overlay) sits on top of a sheet or another overlay,
 Place stack history: each opened post, quotes, drop, or Read screen **pushes** one native history entry, including the first open from home. Browser Back, dock Back, and header Back each close only the top screen. Native history only — App Router push would remount and kill the feed underlay. A Read opened from a drop keeps the slide-over and stays on that drop. Back closes only the reader. Drop from that reader returns to the drop. While a place screen is open on Home or Writing, that column is covered and stays mounted. A feed Read is that place screen: the stack paints the feed reader, the URL stays `/home`, and Back closes only the reader. A Writing-shelf Read is the same stack: the URL stays on Writing, and Back closes only the reader onto the covered list. A profile or post link from that reader steps off every open screen, then opens that page with the reader parked underneath. Back returns to the reader and restores one history entry per open screen, so the next Back closes only the reader. Writing from a feed reader loads the shelf, and Back returns to the feed. Reloading `/home` with a Read open steps over that extra history entry. Discover More articles is the same screen: the URL stays on `/discover?q=…`, Back closes the list onto the search, and a Read opened from that list steps back onto it. Reloading `/discover?q=` with that flag steps or strips the same way a feed Read does. Media faces (video, photo, play-audio, listen) are the same class of occupying screen on that writer: one native push while the face is open; one Back closes the top face onto the feed (never `about:blank`). A place layer above a face still closes first; the face keeps its entry underneath until it closes.
 
 Summon dock auto-hide follows the top screen's scroller. A covered screen's scroll does not tuck it. Opening or closing the top screen shows the dock again.
+
+## Drawer open focus
+
+- A drawer whose job is **one typed value** opens with the caret in that field: `markSheetInitialField` on the input (Series, Place, Per wallet, Check-ins, Location, Craft / Industry write-in, Add token, Add member, Door / Redeem staff, Transfer hub, Send, Change price, Recovery words, Bid). A secondary toggle beside it is fine (Content labels). A field behind a load is marked the same way; the sheet focuses it when it mounts or enables, unless the person already tapped or moved focus.
+- Multi-field forms, Yes/No and choice sheets, pickers, amount sheets with preset chips, and lists with a search box open on the header control — no keyboard over the content. A form may focus its first field on desktop only (Edit profile).
+- Composer, write dock, and New message focus their body.
+- `OsSlideOverScreen` uses the same trap as sheets (`useSheetFocusTrap`): open focus on × unless a field is marked, Tab stays inside, focus returns to the opener on close.
+- Never React `autoFocus` inside a sheet: it focuses before the trap and the trap moves focus to ×. `GlassSheet` reads the HTML `autofocus` attribute once per open.
+
+## Listen: lyrics and the song list
+
+- Listen (`ScarceClipListenSheet`) is the one home for lyrics and the song list. Views on that one screen: cover, **Lyrics**, and **Tracks** / **Episodes** / **Chapters** (`audioPartsTitle`). Tracks shows only when the release has more than one part. Lyrics or the list take the cover's place and its height (`--scarce-listen-cover-dvh`). The cover steps down into a now-playing row, and the transport does not move. Lyrics use large type, sit on the canvas with no box, and fade at the top and bottom edges. Tapping the open view's chip returns to the cover. There is no "Hide lyrics" label.
+- Never paint lyrics or the song list in a drawer, a hug, or an inline box. The drop page, the play page, and the mini-player drawer show **Lyrics** / **Tracks** chips that open Listen at that view (`onOpenListen` / `listenStartView`). The mini-player closes its drawer first; Back from Listen returns to the page.
+- One song-list render (`trackList` in `ScarceClipPlayer`) feeds both the drop page and Listen. Do not fork its rows.
 
 ## Motion
 
@@ -73,6 +88,10 @@ Owned by `app-loading-contract.mdc` (+ `app-loading-contract.ts`, `app-loading-m
 - Pagination: keyset only for feed lists (`HomeFeedPageCursor.beforeBlockHeight` / `beforeEventHeat` / `beforeEventKey` — Recent, Pulse, and Hot Global/Circle heat). Incomplete edges end the walk — never page a keyset feed by `nextOffset` / list length.
 - Async load, refresh, and append results commit only if `isCurrentLoadingRequest(loadId)`. Realtime subscribe handlers patch or reload directly without that gate.
 - Lists a user can leave and return to use `useListScrollRestore`. Don't set `history.scrollRestoration`.
+
+## Create drafts
+
+A link that names a kind (`/drops/create?template=…`) opens that kind. Saved work of another kind is not painted; the kind line offers it ("You have an unfinished … drop. Resume") and storage keeps it, pin included, until the creator types. A kind tap alone is not new work. A link to the draft's own kind, or no kind, paints the draft as before.
 
 ## Code and done means
 

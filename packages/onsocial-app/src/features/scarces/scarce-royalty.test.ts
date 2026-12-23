@@ -3,6 +3,7 @@ import {
   buildRoyaltyMap,
   defaultRoyaltyShares,
   equalizeRoyaltyShares,
+  hubRoyaltyMergeError,
   scarceRoyaltyHint,
   setRoyaltySharePercent,
   validateRoyaltyShares,
@@ -107,5 +108,41 @@ describe('scarceRoyaltyHint', () => {
     ).toBe(
       'You keep first sales after the 2% marketplace fee. A hub commission may also apply. 10% on resales · split 2 accounts.'
     );
+    expect(
+      scarceRoyaltyHint({
+        royaltyBps: 1000,
+        isSplit: false,
+        splitCount: 1,
+        hubRoyaltyBps: 500,
+      })
+    ).toBe(
+      'You keep first sales after the 2% marketplace fee. You earn 10% on resales. The hub adds 5%.'
+    );
+  });
+});
+
+describe('hubRoyaltyMergeError', () => {
+  it('passes when the hub adds nothing or the merged map fits', () => {
+    expect(hubRoyaltyMergeError(null, { 'alice.near': 4000 })).toBeNull();
+    expect(
+      hubRoyaltyMergeError({ 'hub.near': 500 }, { 'alice.near': 4500 })
+    ).toBeNull();
+    expect(hubRoyaltyMergeError({ 'hub.near': 500 }, undefined)).toBeNull();
+  });
+
+  it('blocks a merged total over 50%', () => {
+    expect(
+      hubRoyaltyMergeError({ 'hub.near': 500 }, { 'alice.near': 4600 })
+    ).toBe('The hub adds 5%. Keep the total at 50% or less.');
+  });
+
+  it('blocks more than 10 merged recipients', () => {
+    const creator = Object.fromEntries(
+      Array.from({ length: 10 }, (_, index) => [`fan-${index}.near`, 100])
+    );
+    expect(hubRoyaltyMergeError({ 'hub.near': 100 }, creator)).toBe(
+      "With the hub, that's 11 recipients. Keep it to 10."
+    );
+    expect(hubRoyaltyMergeError({ 'fan-0.near': 100 }, creator)).toBeNull();
   });
 });

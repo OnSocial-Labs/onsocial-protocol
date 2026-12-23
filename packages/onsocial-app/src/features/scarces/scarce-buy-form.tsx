@@ -17,8 +17,6 @@ import {
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import {
   collectionIdFromTokenId,
-  fetchScarceListingMeta,
-  fetchScarceMintSummary,
   formatMarketRelativePhrase,
   findLiveListingForPost,
   type ScarcePlayableMedia,
@@ -63,6 +61,7 @@ import {
 } from '@/features/scarces/scarce-embed-ledger';
 import { ScarceCommerceSummary } from '@/features/scarces/scarce-commerce-summary';
 import { ScarceBuyCover } from '@/features/scarces/scarce-buy-cover';
+import { collectionCoverPostcard } from '@/features/scarces/collection-page-view';
 import { ScarceClipPlayer } from '@/features/scarces/scarce-clip-player';
 import { scarcePlaybackSessionId } from '@/features/scarces/scarce-playback-session';
 import { ScarcePartyLine } from '@/features/scarces/scarce-party-line';
@@ -76,8 +75,12 @@ import {
   isScarceOriginalSelf,
   resolveScarceBodyText,
 } from '@/features/scarces/scarce-provenance-copy';
-import { fetchCollectionPreferIndexer } from '@/features/scarces/collections-data';
-import { fetchScarceRoyaltyMap } from '@/features/scarces/scarce-royalty-fetch';
+import {
+  useScarceCollectionHydrate,
+  useScarceListingStory,
+  useScarceMintSummary,
+  useScarceRoyalty,
+} from '@/features/scarces/use-scarce-commerce-hydrate';
 import { ScarceTraits } from '@/features/scarces/scarce-traits';
 import {
   createAppScarcesWalletClient,
@@ -120,6 +123,7 @@ import {
   repriceDrop,
   repriceMarketListing,
 } from '@/lib/catalog-trade';
+import { useKeyedLoad } from '@/hooks/use-keyed-load';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { useWalletNearBalance } from '@/hooks/use-wallet-near-balance';
 import { accountIdsEqual } from '@/lib/account-match';
@@ -199,6 +203,8 @@ interface ScarceBuyFormProps {
   onFooterStateChange?: (state: CommerceSheetFooterState | null) => void;
 }
 
+const NO_PAY_TOKENS: DollarPayToken[] = [];
+
 function scalePriceNear(
   priceNear: string | undefined,
   quantity: number
@@ -271,76 +277,17 @@ export function ScarceBuyForm({
   } = useAppWallet();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const [pending, setPending] = useState(false);
-  const [confirmDelist, setConfirmDelist] = useState(false);
+  /** Listing the Delist / Cancel tap armed — a new listing reads unarmed. */
+  const [confirmDelistFor, setConfirmDelistFor] = useState<string | null>(null);
   const confirmTimerRef = useRef<number | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [sessionHint, setSessionHint] = useState<string | null>(null);
-  const [dollarSticker, setDollarSticker] = useState<DollarSticker | null>(
-    null
-  );
-  const [dollarOracle, setDollarOracle] = useState<DollarOracle | null>(null);
-  const [dollarUnitYocto, setDollarUnitYocto] = useState<bigint | null>(null);
-  const [knownDollarUnitYocto, setKnownDollarUnitYocto] = useState<
-    bigint | null
-  >(null);
-  const [dollarLookupSettled, setDollarLookupSettled] = useState(false);
-  const [dollarLookupFailed, setDollarLookupFailed] = useState(false);
-  const [dollarQuoteSettled, setDollarQuoteSettled] = useState(false);
   const [payAssetId, setPayAssetId] = useState('near');
-  const [payTokens, setPayTokens] = useState<DollarPayToken[]>([]);
-  const [tokenFunding, setTokenFunding] = useState<{
-    assetId: string;
-    amountIn: bigint | null;
-    balance: bigint | null;
-  } | null>(null);
-  const [quantity, setQuantity] = useState(1);
-  const [hydratedDescription, setHydratedDescription] = useState<string | null>(
-    null
-  );
-  const [hydratedMediaUrl, setHydratedMediaUrl] = useState<string | null>(null);
-  const [hydratedSourcePostPath, setHydratedSourcePostPath] = useState<
-    string | null
-  >(null);
-  const [hydratedPlayable, setHydratedPlayable] =
-    useState<ScarcePlayableMedia | null>(null);
-  const [hydratedPlayables, setHydratedPlayables] = useState<
-    ScarcePlayableMedia[] | null
-  >(null);
-  /** False until catalog story hydrate finishes — holds the teaser line. */
-  const [storySettled, setStorySettled] = useState(() =>
-    Boolean(listing?.description?.trim() || post)
-  );
-  const [mintSettled, setMintSettled] = useState(() => {
-    const id = listing?.tokenId?.trim() || embed?.tokenId?.trim();
-    const initialStatus = listing?.status ?? embed?.status;
-    return !id || initialStatus === 'lazy_listing' || initialStatus === 'drop';
-  });
-  const [royaltySettled, setRoyaltySettled] = useState(false);
-  const [mintedAtMs, setMintedAtMs] = useState<number | null>(null);
-  const [mintPriceNear, setMintPriceNear] = useState<string | null>(null);
-  const [royalty, setRoyalty] = useState<Record<string, number> | null>(null);
+  const [quantityInput, setQuantity] = useState(1);
   const [factsOpen, setFactsOpen] = useState(false);
-  const [hydratedArtistId, setHydratedArtistId] = useState<string | null>(null);
-  const [artistHydrateSettled, setArtistHydrateSettled] = useState(false);
-  const [hydratedEvent, setHydratedEvent] = useState<{
-    eventStartsAtMs: number | null;
-    eventEndsAtMs: number | null;
-    eventStartsAtPreviousMs: number | null;
-    eventEndsAtPreviousMs: number | null;
-    place: string | null;
-    accessEndsAtMs: number | null;
-    kind: string | null;
-    description: string | null;
-  } | null>(null);
   const [quotedPriceNear, setQuotedPriceNear] = useState<string | null>(null);
   const [quotedRemaining, setQuotedRemaining] = useState<number | null>(null);
   const [askNote, setAskNote] = useState<string | null>(null);
-  const [openOfferNear, setOpenOfferNear] = useState<string | null>(
-    () => listing?.viewerOfferNear?.trim() || null
-  );
-  const [offerReady, setOfferReady] = useState(() =>
-    Boolean(listing?.viewerOfferNear?.trim())
-  );
 
   const status = listing?.status ?? embed?.status ?? 'none';
   const listingId = listing?.listingId ?? embed?.listingId;
@@ -361,8 +308,22 @@ export function ScarceBuyForm({
     listing?.mediumKind?.trim() || embed?.mediumKind?.trim() || null;
   const supplyUnit = supplyUnitForMediumKind(mediumKind).unit;
   const title = listing?.title?.trim() || titleFromPost(post) || 'Scarce';
+  const story = useScarceListingStory({
+    listingId,
+    tokenId,
+    known: {
+      description: listing?.description,
+      mediaUrl: listing?.mediaUrl?.trim() || embed?.mediaUrl,
+      sourcePostPath: listing?.sourcePostPath,
+      playable: listing?.playable,
+      playables: listing?.playables,
+    },
+  });
+  /** False until catalog story hydrate finishes — holds the teaser line. */
+  const storySettled =
+    Boolean(listing?.description?.trim() || post) || story.settled;
   const resolvedDescription =
-    listing?.description?.trim() || hydratedDescription || null;
+    listing?.description?.trim() || story.description || null;
   const descriptionPending =
     !storySettled &&
     !resolveScarceBodyText({
@@ -373,16 +334,15 @@ export function ScarceBuyForm({
   const resolvedMediaUrl =
     listing?.mediaUrl?.trim() ||
     embed?.mediaUrl?.trim() ||
-    hydratedMediaUrl ||
+    story.mediaUrl ||
     null;
   const resolvedSourcePostPath =
     listing?.sourcePostPath?.trim() ||
-    hydratedSourcePostPath ||
+    story.sourcePostPath ||
     parseDropPaintSnapshot(post?.value ?? '')?.sourcePostPath?.trim() ||
     null;
-  const resolvedPlayable = listing?.playable ?? hydratedPlayable;
-  const resolvedPlayables =
-    listing?.playables ?? hydratedPlayables ?? undefined;
+  const resolvedPlayable = listing?.playable ?? story.playable;
+  const resolvedPlayables = listing?.playables ?? story.playables ?? undefined;
   const sellerId =
     listing?.creatorId ?? embed?.creatorId ?? post?.accountId ?? null;
   const artistFromListing = listing?.artistId?.trim() || undefined;
@@ -390,6 +350,11 @@ export function ScarceBuyForm({
   const artistFromPost =
     authorFromSourcePostPath(resolvedSourcePostPath) || undefined;
   const knownArtistId = artistFromListing || artistFromPost || null;
+  const {
+    artistId: hydratedArtistId,
+    artistSettled: artistHydrateSettled,
+    event: hydratedEvent,
+  } = useScarceCollectionHydrate(collectionId, !knownArtistId);
   const parties = resolveScarcePartyIds({
     sellerId,
     knownArtistId,
@@ -407,164 +372,16 @@ export function ScarceBuyForm({
     ? (artistFace[artistId]?.avatarUrl ?? null)
     : null;
 
-  useEffect(() => {
-    const id = collectionId?.trim();
-    const needArtist = !artistFromListing && !artistFromPost;
-    if (!id) {
-      setHydratedArtistId(null);
-      setHydratedEvent(null);
-      setArtistHydrateSettled(true);
-      return;
-    }
-    if (needArtist) setArtistHydrateSettled(false);
-    else setArtistHydrateSettled(true);
-    let cancelled = false;
-    void (async () => {
-      try {
-        const view = await fetchCollectionPreferIndexer(id);
-        if (cancelled) return;
-        if (needArtist) {
-          setHydratedArtistId(view?.creatorId?.trim() || null);
-        }
-        setHydratedEvent(
-          view
-            ? {
-                eventStartsAtMs: view.eventStartsAtMs,
-                eventEndsAtMs: view.eventEndsAtMs,
-                eventStartsAtPreviousMs: view.eventStartsAtPreviousMs,
-                eventEndsAtPreviousMs: view.eventEndsAtPreviousMs,
-                place: view.place,
-                accessEndsAtMs: view.accessEndsAtMs,
-                kind: view.kind,
-                description: view.description?.trim() || null,
-              }
-            : null
-        );
-      } catch {
-        if (!cancelled) {
-          if (needArtist) setHydratedArtistId(null);
-          setHydratedEvent(null);
-        }
-      } finally {
-        if (!cancelled && needArtist) setArtistHydrateSettled(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [artistFromListing, artistFromPost, collectionId]);
-
-  useEffect(() => {
-    if (artistFromListing || artistFromPost) {
-      setHydratedArtistId(null);
-    }
-  }, [artistFromListing, artistFromPost]);
-
-  useEffect(() => {
-    const needsDescription = !listing?.description?.trim();
-    const needsMedia = !listing?.mediaUrl?.trim() && !embed?.mediaUrl?.trim();
-    const needsSource = !listing?.sourcePostPath?.trim();
-    const needsPlayable = !listing?.playable;
-    const needsPlayables = !listing?.playables?.length;
-    if (
-      !needsDescription &&
-      !needsMedia &&
-      !needsSource &&
-      !needsPlayable &&
-      !needsPlayables
-    ) {
-      setHydratedDescription(null);
-      setHydratedMediaUrl(null);
-      setHydratedSourcePostPath(null);
-      setHydratedPlayable(null);
-      setHydratedPlayables(null);
-      setStorySettled(true);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const meta = await fetchScarceListingMeta({ listingId, tokenId });
-        if (cancelled || !meta) return;
-        if (needsDescription && meta.description) {
-          setHydratedDescription(meta.description);
-        }
-        if (needsMedia && meta.mediaUrl) {
-          setHydratedMediaUrl(meta.mediaUrl);
-        }
-        if (needsSource && meta.sourcePostPath) {
-          setHydratedSourcePostPath(meta.sourcePostPath);
-        }
-        if (needsPlayable && meta.playable) {
-          setHydratedPlayable(meta.playable);
-        }
-        if (needsPlayables && meta.playables?.length) {
-          setHydratedPlayables(meta.playables);
-        }
-      } finally {
-        if (!cancelled) setStorySettled(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [
+  const mint = useScarceMintSummary(
+    status === 'lazy_listing' || status === 'drop' ? null : (tokenId ?? null)
+  );
+  const { mintedAtMs, mintPriceNear } = mint;
+  const mintSettled = mint.settled;
+  const { royalty, settled: royaltySettled } = useScarceRoyalty({
+    collectionId,
     listingId,
     tokenId,
-    listing?.description,
-    listing?.mediaUrl,
-    listing?.sourcePostPath,
-    listing?.playable,
-    listing?.playables,
-    embed?.mediaUrl,
-  ]);
-
-  useEffect(() => {
-    const id = tokenId?.trim();
-    if (!id || status === 'lazy_listing' || status === 'drop') {
-      setMintedAtMs(null);
-      setMintPriceNear(null);
-      setMintSettled(true);
-      return;
-    }
-    let cancelled = false;
-    setMintSettled(false);
-    void (async () => {
-      try {
-        const summary = await fetchScarceMintSummary(id);
-        if (cancelled) return;
-        setMintedAtMs(summary.mintedAtMs);
-        setMintPriceNear(summary.mintPriceNear);
-      } finally {
-        if (!cancelled) setMintSettled(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [tokenId, status]);
-
-  useEffect(() => {
-    setRoyalty(null);
-    setRoyaltySettled(false);
-    let cancelled = false;
-    void (async () => {
-      try {
-        const map = await fetchScarceRoyaltyMap({
-          collectionId,
-          listingId,
-          tokenId,
-        });
-        if (cancelled) return;
-        setRoyalty(map);
-      } finally {
-        if (!cancelled) setRoyaltySettled(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [collectionId, listingId, tokenId]);
+  });
 
   const isOwnListing =
     Boolean(viewerAccountId) &&
@@ -592,139 +409,77 @@ export function ScarceBuyForm({
         ? collectionId
         : null;
 
-  useEffect(() => {
-    if (!dollarScope || !dollarId) {
-      setDollarSticker(null);
-      setDollarOracle(null);
-      setDollarLookupFailed(false);
-      setDollarLookupSettled(true);
-      return;
-    }
-    let cancelled = false;
-    setDollarLookupFailed(false);
-    setDollarLookupSettled(false);
-    void (async () => {
+  const dollarKey =
+    dollarScope && dollarId ? `${dollarScope}:${dollarId}` : null;
+  const dollarLookup = useKeyedLoad(
+    dollarKey,
+    async (): Promise<{
+      sticker: DollarSticker | null;
+      oracle: DollarOracle | null;
+      failed: boolean;
+    }> => {
       try {
-        const sticker = await fetchDollarSticker(dollarScope, dollarId);
-        if (cancelled) return;
-        if (!sticker) {
-          setDollarSticker(null);
-          setDollarOracle(null);
-          setDollarLookupFailed(false);
-          return;
-        }
+        const sticker = await fetchDollarSticker(dollarScope!, dollarId!);
+        if (!sticker) return { sticker: null, oracle: null, failed: false };
         const oracle = await fetchDollarOracle();
-        if (cancelled) return;
-        setDollarSticker(sticker);
-        setDollarOracle(oracle);
-        setDollarLookupFailed(false);
+        return { sticker, oracle, failed: false };
       } catch {
         // A missing view (contract not upgraded yet) leaves the NEAR purchase open.
-        if (cancelled) return;
-        setDollarSticker(null);
-        setDollarOracle(null);
-        setDollarLookupFailed(true);
-      } finally {
-        if (!cancelled) setDollarLookupSettled(true);
+        return { sticker: null, oracle: null, failed: true };
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [dollarScope, dollarId]);
-
-  useEffect(() => {
-    if (!dollarSticker || !dollarOracle) {
-      setDollarUnitYocto(null);
-      return;
     }
-    let cancelled = false;
-    setDollarQuoteSettled(false);
-    void fetchNearUsdQuote()
-      .then((quote) => {
-        if (cancelled) return;
-        setDollarUnitYocto(
-          yoctoForUsd(dollarSticker.usdE6, quote.price, quote.expo)
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setDollarUnitYocto(null);
-      })
-      .finally(() => {
-        if (!cancelled) setDollarQuoteSettled(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dollarSticker, dollarOracle]);
+  );
+  const dollarSticker = dollarLookup.value?.sticker ?? null;
+  const dollarOracle = dollarLookup.value?.oracle ?? null;
+  const dollarLookupFailed = dollarLookup.value?.failed ?? false;
+  const dollarLookupSettled = dollarLookup.settled;
+
+  const dollarQuote = useKeyedLoad(
+    dollarSticker && dollarOracle
+      ? `${dollarKey}|${dollarSticker.usdE6}`
+      : null,
+    async () => {
+      const quote = await fetchNearUsdQuote();
+      return yoctoForUsd(dollarSticker!.usdE6, quote.price, quote.expo);
+    }
+  );
+  const dollarUnitYocto = dollarQuote.value ?? null;
+  const dollarQuoteSettled = dollarQuote.settled;
 
   const knownUsdE6Raw = listing?.usdE6?.trim() || embed?.usdE6?.trim() || '';
-  useEffect(() => {
-    if (dollarSticker || !/^\d+$/.test(knownUsdE6Raw)) {
-      setKnownDollarUnitYocto(null);
-      return;
-    }
-    const usdE6 = BigInt(knownUsdE6Raw);
-    if (usdE6 <= 0n) {
-      setKnownDollarUnitYocto(null);
-      return;
-    }
-    let cancelled = false;
-    void fetchNearUsdQuote()
-      .then((quote) => {
-        if (cancelled) return;
-        setKnownDollarUnitYocto(yoctoForUsd(usdE6, quote.price, quote.expo));
-      })
-      .catch(() => {
-        if (!cancelled) setKnownDollarUnitYocto(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dollarSticker, knownUsdE6Raw]);
+  const knownUsdE6 =
+    !dollarSticker && /^\d+$/.test(knownUsdE6Raw) && BigInt(knownUsdE6Raw) > 0n
+      ? knownUsdE6Raw
+      : null;
+  const knownDollarUnitYocto =
+    useKeyedLoad(knownUsdE6, async (usdE6) => {
+      const quote = await fetchNearUsdQuote();
+      return yoctoForUsd(BigInt(usdE6), quote.price, quote.expo);
+    }).value ?? null;
 
-  useEffect(() => {
-    if (!dollarSticker || ACTIVE_NEAR_NETWORK !== 'mainnet') {
-      setPayTokens([]);
-      return;
-    }
-    let cancelled = false;
-    void fetch('/api/onapi/intents/tokens')
-      .then((response) => (response.ok ? response.json() : []))
-      .then((body: unknown) => {
-        if (!cancelled) setPayTokens(nearChainPayTokens(body));
-      })
-      .catch(() => {
-        if (!cancelled) setPayTokens([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dollarSticker]);
+  const payTokens =
+    useKeyedLoad(
+      dollarSticker && ACTIVE_NEAR_NETWORK === 'mainnet' ? dollarKey : null,
+      async () => {
+        const response = await fetch('/api/onapi/intents/tokens');
+        return nearChainPayTokens(response.ok ? await response.json() : []);
+      }
+    ).value ?? NO_PAY_TOKENS;
 
-  useEffect(() => {
-    if (!viewerAccountId || !tokenId || !isMarketBuy || isOwnListing) {
-      setOpenOfferNear(listing?.viewerOfferNear?.trim() || null);
-      setOfferReady(true);
-      return;
-    }
-    let cancelled = false;
-    if (!listing?.viewerOfferNear?.trim()) setOfferReady(false);
-    void fetchOfferFromBuyer(tokenId, viewerAccountId).then((offer) => {
-      if (cancelled) return;
-      setOpenOfferNear(offer?.amountNear?.trim() || null);
-      setOfferReady(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    viewerAccountId,
-    tokenId,
-    isMarketBuy,
-    isOwnListing,
-    listing?.viewerOfferNear,
-  ]);
+  const seededOfferNear = listing?.viewerOfferNear?.trim() || null;
+  const offerKey =
+    viewerAccountId && tokenId && isMarketBuy && !isOwnListing
+      ? `${viewerAccountId}|${tokenId}`
+      : null;
+  const offerLookup = useKeyedLoad(offerKey, async () => {
+    const offer = await fetchOfferFromBuyer(tokenId!, viewerAccountId!);
+    return offer?.amountNear?.trim() || null;
+  });
+  const openOfferNear =
+    offerKey && offerLookup.value !== undefined
+      ? offerLookup.value
+      : seededOfferNear;
+  const offerReady = offerLookup.settled || Boolean(seededOfferNear);
   const isBuyable = !isOwnListing && (isLazyBuy || isDropBuy || isMarketBuy);
   /** Own fixed / lazy listing — Delist or Cancel in the footer (not primary drops). */
   const canManageOwnListing = isOwnListing && (isMarketBuy || isLazyBuy);
@@ -740,9 +495,7 @@ export function ScarceBuyForm({
     remaining: isDropBuy ? remaining : null,
   });
   const showMintQty = isDropBuy && maxQuantity > 1;
-  useEffect(() => {
-    setQuantity((q) => Math.min(Math.max(1, q), maxQuantity));
-  }, [maxQuantity]);
+  const quantity = Math.min(Math.max(1, quantityInput), maxQuantity);
   const mintQty = showMintQty ? quantity : 1;
   const totalPriceNear = scalePriceNear(priceNear, mintQty);
   const isPaidMint =
@@ -816,8 +569,33 @@ export function ScarceBuyForm({
       : payTokens.length > 1
         ? 'another coin'
         : null;
+  const fundingKey =
+    payWithToken &&
+    selectedPayToken &&
+    viewerAccountId &&
+    nearDepositYocto != null &&
+    nearDepositYocto > 0n
+      ? `${selectedPayToken.assetId}|${nearDepositYocto}|${viewerAccountId}`
+      : null;
   const liveTokenFunding =
-    tokenFunding && tokenFunding.assetId === payAssetId ? tokenFunding : null;
+    useKeyedLoad(fundingKey, async () => {
+      const token = selectedPayToken!;
+      try {
+        const [amountIn, balance] = await Promise.all([
+          quoteDryTokenAmountIn({
+            originAsset: token.assetId,
+            amountOutYocto: nearDepositYocto!.toString(),
+            recipient: viewerAccountId!,
+          }),
+          viewNearContract<unknown>(token.contractId, 'ft_balance_of', {
+            account_id: viewerAccountId,
+          }).then(normalizeFtBalanceYocto),
+        ]);
+        return { amountIn: BigInt(amountIn), balance };
+      } catch {
+        return { amountIn: null, balance: null };
+      }
+    }).value ?? null;
   const afford =
     isConnected && isBuyable && !isOwnListing
       ? scarceBuyAfford({
@@ -832,49 +610,6 @@ export function ScarceBuyForm({
         })
       : { blocked: false, hint: null };
 
-  useEffect(() => {
-    if (
-      !payWithToken ||
-      !selectedPayToken ||
-      !viewerAccountId ||
-      nearDepositYocto == null ||
-      nearDepositYocto <= 0n
-    ) {
-      setTokenFunding(null);
-      return;
-    }
-    const assetId = selectedPayToken.assetId;
-    const contractId = selectedPayToken.contractId;
-    let cancelled = false;
-    setTokenFunding(null);
-    void (async () => {
-      try {
-        const [amountIn, balance] = await Promise.all([
-          quoteDryTokenAmountIn({
-            originAsset: assetId,
-            amountOutYocto: nearDepositYocto.toString(),
-            recipient: viewerAccountId,
-          }),
-          viewNearContract<unknown>(contractId, 'ft_balance_of', {
-            account_id: viewerAccountId,
-          }).then(normalizeFtBalanceYocto),
-        ]);
-        if (cancelled) return;
-        setTokenFunding({
-          assetId,
-          amountIn: BigInt(amountIn),
-          balance,
-        });
-      } catch {
-        if (!cancelled) {
-          setTokenFunding({ assetId, amountIn: null, balance: null });
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [nearDepositYocto, payWithToken, selectedPayToken, viewerAccountId]);
   // CTA uses the same currency as the price line — dollars win; never
   // `Mint · 0 NEAR` when the ask is a small dollar sticker.
   const showCommitPrice = unitDollarLabel
@@ -908,12 +643,15 @@ export function ScarceBuyForm({
     !dollarCheckoutBlocked &&
     !afford.blocked;
 
+  const delistKey = `${listingId ?? ''}|${tokenId ?? ''}|${status}`;
+  const confirmDelist = confirmDelistFor === delistKey;
+
   const clearDelistConfirm = useCallback(() => {
     if (confirmTimerRef.current != null) {
       window.clearTimeout(confirmTimerRef.current);
       confirmTimerRef.current = null;
     }
-    setConfirmDelist(false);
+    setConfirmDelistFor(null);
   }, []);
 
   useEffect(() => {
@@ -924,17 +662,14 @@ export function ScarceBuyForm({
     };
   }, []);
 
-  useEffect(() => {
-    clearDelistConfirm();
-  }, [clearDelistConfirm, listingId, tokenId, status]);
-
   const handleManageOwnListing = useCallback(async () => {
     if (!canManageOwnListing || !ownManageKind || pending) return;
     if (!confirmDelist) {
-      setConfirmDelist(true);
+      clearDelistConfirm();
+      setConfirmDelistFor(delistKey);
       confirmTimerRef.current = window.setTimeout(() => {
         confirmTimerRef.current = null;
-        setConfirmDelist(false);
+        setConfirmDelistFor(null);
       }, 4_000);
       return;
     }
@@ -994,6 +729,7 @@ export function ScarceBuyForm({
     canManageOwnListing,
     clearDelistConfirm,
     confirmDelist,
+    delistKey,
     getSigningWallet,
     listingId,
     onSuccess,
@@ -1120,6 +856,7 @@ export function ScarceBuyForm({
     eventStartsAtPreviousMs: hydratedEvent?.eventStartsAtPreviousMs ?? null,
     eventEndsAtPreviousMs: hydratedEvent?.eventEndsAtPreviousMs ?? null,
     place: hydratedEvent?.place ?? null,
+    placeName: hydratedEvent?.placeName ?? null,
     accessEndsAtMs: hydratedEvent?.accessEndsAtMs ?? null,
     description:
       resolveScarceBodyText({
@@ -1235,12 +972,11 @@ export function ScarceBuyForm({
       try {
         const fresh = await fetchDollarSticker(dollarScope, dollarId);
         if (!fresh || fresh.usdE6 !== dollarSticker.usdE6) {
-          if (!fresh) {
-            setDollarSticker(null);
-            setDollarOracle(null);
-          } else {
-            setDollarSticker(fresh);
-          }
+          dollarLookup.replace(
+            fresh
+              ? { sticker: fresh, oracle: dollarOracle, failed: false }
+              : { sticker: null, oracle: null, failed: false }
+          );
           if (ask.status === 'price') {
             holdNewAsk(ask.priceNear, ask.remaining);
             return { proceed: false };
@@ -1556,6 +1292,7 @@ export function ScarceBuyForm({
               : {})}
             poster={resolvedMediaUrl}
             commerce
+            postcard={collectionCoverPostcard(mediumKind)}
             {...(playbackSessionId
               ? {
                   persist: {
@@ -1567,7 +1304,11 @@ export function ScarceBuyForm({
               : {})}
           />
         ) : resolvedMediaUrl ? (
-          <ScarceBuyCover src={resolvedMediaUrl} label={title} />
+          <ScarceBuyCover
+            src={resolvedMediaUrl}
+            label={title}
+            postcard={collectionCoverPostcard(mediumKind)}
+          />
         ) : post ? (
           <ScarcePostPreview
             post={post}
@@ -1606,6 +1347,7 @@ export function ScarceBuyForm({
                       eventEndsAtPreviousMs:
                         hydratedEvent.eventEndsAtPreviousMs,
                       place: hydratedEvent.place,
+                      placeName: hydratedEvent.placeName,
                       accessEndsAtMs: hydratedEvent.accessEndsAtMs,
                       kind: hydratedEvent.kind,
                     }

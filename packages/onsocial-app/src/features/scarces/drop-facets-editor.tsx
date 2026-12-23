@@ -14,8 +14,6 @@ interface DropFacetsEditorProps {
   facets: string[];
   onChange: (facets: string[]) => void;
   disabled?: boolean;
-  /** Accessible name for the chip group. */
-  label?: string;
 }
 
 /**
@@ -27,8 +25,8 @@ export function DropFacetsEditor({
   facets,
   onChange,
   disabled = false,
-  label = dropFacetFieldLabel(medium),
 }: DropFacetsEditorProps) {
+  const label = dropFacetFieldLabel(medium);
   const suggestions = dropFacetSuggestionsForMedium(medium);
   const selected = normalizeDropFacets(facets, medium);
   const atMax = selected.length >= DROP_MAX_FACETS;
@@ -74,7 +72,7 @@ export function DropFacetsEditor({
           {atMax ? ` · max ${DROP_MAX_FACETS}` : ''}
         </small>
       ) : (
-        <small>Up to {DROP_MAX_FACETS} — helps people find this drop.</small>
+        <small>Pick up to {DROP_MAX_FACETS}.</small>
       )}
     </div>
   );

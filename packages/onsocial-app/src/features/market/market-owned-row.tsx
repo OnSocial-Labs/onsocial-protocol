@@ -173,9 +173,7 @@ export function MarketOwnedRow({
   const showThumb = Boolean(item.mediaUrl) && brokenMediaUrl !== item.mediaUrl;
   // Token fallback — missing collectionId must not fall through to ?pass=1.
   const passCollectionId =
-    item.collectionId?.trim() ||
-    collectionIdFromTokenId(item.tokenId) ||
-    '';
+    item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
   const opensPass =
     isPassMediumKind(item.mediumKind) && Boolean(passCollectionId);
   useEffect(() => {
@@ -183,16 +181,8 @@ export function MarketOwnedRow({
     void prefetchShowPass({
       collectionId: passCollectionId,
       tokenId: item.tokenId,
-      seedTitle: item.title,
-      seedCover: item.mediaUrl,
     });
-  }, [
-    item.mediaUrl,
-    item.title,
-    item.tokenId,
-    opensPass,
-    passCollectionId,
-  ]);
+  }, [item.tokenId, opensPass, passCollectionId]);
   // Browse the drop — never ?pass=1 or the Collectibles player.
   const dropHref = passCollectionId ? collectionPath(passCollectionId) : null;
   const opensDropPage = Boolean(dropHref);

@@ -87,6 +87,8 @@ export interface AppView {
   creatorAccess: CreatorAccess;
   moderators: string[];
   approvedCreators: string[];
+  /** Resale royalty the contract adds to every drop in this hub. Chain reads only. */
+  defaultRoyalty?: Record<string, number>;
   metadataRaw: string | null;
   /** Indexer `updated_block_timestamp` (ns → ms). */
   updatedAtMs?: number;
@@ -125,9 +127,13 @@ function asRecord(value: unknown): AppPoolRecord | null {
   return value && typeof value === 'object' ? (value as AppPoolRecord) : null;
 }
 
-function parseCreatorAccess(value: string | null | undefined): CreatorAccess {
+/** Mirrors the contract's `effective_creator_access`: legacy `curated` on an open pool is invite-only. */
+function parseCreatorAccess(
+  value: string | null | undefined,
+  curated = false
+): CreatorAccess {
   if (value === 'approval' || value === 'invite_only') return value;
-  return 'open';
+  return curated ? 'invite_only' : 'open';
 }
 
 function parseMetadata(raw: string | null | undefined): AppMetadata {
@@ -171,11 +177,17 @@ function toAppView(
     category: categories[0] ?? null,
     primarySaleBps: bps,
     commissionPct: bpsToPct(bps),
-    creatorAccess: parseCreatorAccess(record.creator_access),
+    creatorAccess: parseCreatorAccess(
+      record.creator_access,
+      record.curated === true
+    ),
     moderators: Array.isArray(record.moderators) ? record.moderators : [],
     approvedCreators: Array.isArray(record.approved_creators)
       ? record.approved_creators
       : [],
+    ...(record.default_royalty && Object.keys(record.default_royalty).length > 0
+      ? { defaultRoyalty: record.default_royalty }
+      : {}),
     metadataRaw: record.metadata ?? null,
   };
 }
@@ -337,16 +349,21 @@ export function appVolumeNearLabel(
 }
 
 /** One app record from the contract, or null when missing. */
-export async function fetchApp(appId: string): Promise<AppView | null> {
+/** Chain hub pool. Null when no hub has this id; throws when the chain can't be read. */
+export async function fetchAppOrThrow(appId: string): Promise<AppView | null> {
   const id = appId.trim();
   if (!id) return null;
+  const record = await viewNearContract<AppPoolRecord | null>(
+    SCARCES_CONTRACT,
+    'get_app_pool',
+    { app_id: id }
+  );
+  return toAppView(id, asRecord(record));
+}
+
+export async function fetchApp(appId: string): Promise<AppView | null> {
   try {
-    const record = await viewNearContract<AppPoolRecord | null>(
-      SCARCES_CONTRACT,
-      'get_app_pool',
-      { app_id: id }
-    );
-    return toAppView(id, asRecord(record));
+    return await fetchAppOrThrow(appId);
   } catch {
     return null;
   }

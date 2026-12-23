@@ -2,7 +2,6 @@
 
 import {
   useCallback,
-  useId,
   type CSSProperties,
   type ReactNode,
   type RefObject,
@@ -28,7 +27,11 @@ import { ClipProgressTrack } from '@/features/home/feed-media-progress';
 import { ScarceClipShareButton } from '@/features/scarces/scarce-clip-share-button';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
 import { useOsDropSheetOpen } from '@/hooks/use-os-drop-sheet-open';
+import { OsChipAction } from '@/lib/os-chip-action';
 import { postLayerOverlayZ } from '@/lib/sheet-z';
+
+/** Listen's one screen: the cover, or lyrics / the song list in its place. */
+export type ListenView = 'cover' | 'lyrics' | 'tracks';
 
 /**
  * Listen enlarge — shared media-face jacket + frost footer; transport in body.
@@ -41,9 +44,12 @@ export function ScarceClipListenSheet({
   trackTitle,
   playing,
   playbackFault = null,
-  hasLyrics,
-  lyricsOpen,
+  view,
+  viewId,
   lyrics,
+  tracks,
+  tracksLabel,
+  onViewChange,
   canPrev,
   canNext,
   playDisabled,
@@ -64,7 +70,6 @@ export function ScarceClipListenSheet({
   onToggleSave = null,
   onTogglePlay,
   onSkip,
-  onLyricsOpenChange,
   onScrubStart,
   onPreview,
   onCommit,
@@ -86,9 +91,16 @@ export function ScarceClipListenSheet({
   playing: boolean;
   /** Set when the file itself could not be loaded. Play retries. */
   playbackFault?: string | null;
-  hasLyrics: boolean;
-  lyricsOpen: boolean;
-  lyrics: string;
+  view: ListenView;
+  /** Id the open view renders with — its chip controls it. */
+  viewId: string;
+  /** Null when the track has no lyrics. */
+  lyrics: ReactNode | null;
+  /** Null for a single-part release. */
+  tracks: ReactNode | null;
+  /** "Tracks" / "Episodes" / "Chapters". */
+  tracksLabel: string;
+  onViewChange: (view: ListenView) => void;
   canPrev: boolean;
   canNext: boolean;
   playDisabled: boolean;
@@ -110,7 +122,6 @@ export function ScarceClipListenSheet({
   onToggleSave?: (() => void) | null;
   onTogglePlay: () => void;
   onSkip: (delta: -1 | 1) => void;
-  onLyricsOpenChange: (open: boolean) => void;
   onScrubStart: () => void;
   onPreview: (time: number) => void;
   onCommit: (time: number) => void;
@@ -134,7 +145,8 @@ export function ScarceClipListenSheet({
 }) {
   const faceZ = postLayerOverlayZ(usePostLayerOwnerZ()).face;
   const dropSheetOpen = useOsDropSheetOpen();
-  const lyricsId = useId();
+  const showLyrics = view === 'lyrics' && lyrics != null;
+  const showTracks = view === 'tracks' && tracks != null;
   const showLove = Boolean(onToggleLove);
   const showShare = Boolean(shareTitle?.trim());
   const showSave = Boolean(onToggleSave);
@@ -204,7 +216,11 @@ export function ScarceClipListenSheet({
         />
       }
     >
-      <div className={`scarce-clip-listen${lyricsOpen ? ' is-lyrics' : ''}`}>
+      <div
+        className={`scarce-clip-listen${
+          showLyrics || showTracks ? ' is-view' : ''
+        }`}
+      >
         <div className="scarce-clip-listen-art">
           {cover ? (
             <IpfsImg
@@ -226,10 +242,11 @@ export function ScarceClipListenSheet({
           ) : null}
         </div>
 
-        {hasLyrics && lyricsOpen ? (
-          <pre id={lyricsId} className="scarce-clip-listen-lyrics">
-            {lyrics}
-          </pre>
+        {showLyrics ? lyrics : null}
+        {showTracks ? (
+          <div id={viewId} className="scarce-clip-listen-tracks" tabIndex={-1}>
+            {tracks}
+          </div>
         ) : null}
 
         <div className="scarce-clip-listen-controls">
@@ -398,18 +415,29 @@ export function ScarceClipListenSheet({
             </div>
           ) : null}
 
-          {hasLyrics ? (
-            <button
-              type="button"
-              className={`scarce-clip-lyrics-toggle${
-                lyricsOpen ? ' is-open' : ''
-              }`}
-              aria-expanded={lyricsOpen}
-              aria-controls={lyricsId}
-              onClick={() => onLyricsOpenChange(!lyricsOpen)}
-            >
-              {lyricsOpen ? 'Hide lyrics' : 'Lyrics'}
-            </button>
+          {lyrics != null || tracks != null ? (
+            <div className="scarce-clip-listen-views">
+              {lyrics != null ? (
+                <OsChipAction
+                  active={showLyrics}
+                  aria-expanded={showLyrics}
+                  aria-controls={viewId}
+                  onClick={() => onViewChange(showLyrics ? 'cover' : 'lyrics')}
+                >
+                  Lyrics
+                </OsChipAction>
+              ) : null}
+              {tracks != null ? (
+                <OsChipAction
+                  active={showTracks}
+                  aria-expanded={showTracks}
+                  aria-controls={viewId}
+                  onClick={() => onViewChange(showTracks ? 'cover' : 'tracks')}
+                >
+                  {tracksLabel}
+                </OsChipAction>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>

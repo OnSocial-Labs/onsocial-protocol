@@ -11,7 +11,8 @@ export interface InfoDrawerProps {
   open: boolean;
   onClose: () => void;
   title: string;
-  summary: string;
+  /** Omit when the screen behind the drawer already shows this line. */
+  summary?: string;
   detail: string;
   zIndex?: number;
   gotItLabel?: string;
@@ -72,7 +73,7 @@ export function InfoDrawer({
         </OsSheetFooter>
       }
     >
-      <p className="os-info-drawer-summary">{summary}</p>
+      {summary ? <p className="os-info-drawer-summary">{summary}</p> : null}
       <p className="os-info-drawer-detail">{detail}</p>
     </OsHugSheet>
   );

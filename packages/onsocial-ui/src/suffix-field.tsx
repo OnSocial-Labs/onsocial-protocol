@@ -9,6 +9,7 @@ import type {
 import { Divider } from './divider.js';
 import {
   OsFieldPlainValue,
+  focusPlainFieldInput,
   osAffixChromeClassName,
   type OsAffixChrome,
 } from './os-field.js';
@@ -95,6 +96,7 @@ export function SuffixField({
         osAffixChromeClassName(chrome),
         className
       )}
+      onClick={plain ? focusPlainFieldInput : undefined}
     >
       {plain ? <OsFieldPlainValue>{input}</OsFieldPlainValue> : input}
       {suffix != null ? (

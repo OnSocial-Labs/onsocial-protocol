@@ -1,10 +1,11 @@
 'use client';
 
-import type { FocusEventHandler, ReactNode } from 'react';
+import type { FocusEventHandler, ReactNode, Ref } from 'react';
 import { Divider } from './divider.js';
 import { finalizeAmountInput, normalizeAmountInput } from './amount-input.js';
 import {
   OsFieldPlainValue,
+  focusPlainFieldInput,
   osAffixChromeClassName,
   type OsAffixChrome,
 } from './os-field.js';
@@ -41,6 +42,7 @@ export function AmountField({
   onFocus,
   className,
   inputClassName,
+  inputRef,
   trailing,
   display,
 }: {
@@ -60,6 +62,7 @@ export function AmountField({
   onFocus?: FocusEventHandler<HTMLInputElement>;
   className?: string;
   inputClassName?: string;
+  inputRef?: Ref<HTMLInputElement>;
   /** Replaces the default unit span (swap token picker, etc.). */
   trailing?: ReactNode;
   /** Read-only content instead of an input (swap receive / estimating). */
@@ -99,6 +102,7 @@ export function AmountField({
 
   const input = (
     <input
+      ref={inputRef}
       id={id}
       type="text"
       inputMode="decimal"
@@ -128,6 +132,7 @@ export function AmountField({
         className
       )}
       aria-label={display != null ? ariaLabel : undefined}
+      onClick={plain && display == null ? focusPlainFieldInput : undefined}
     >
       {display != null ? (
         display

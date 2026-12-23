@@ -23,9 +23,9 @@ export function isMediaFramePanCentered(
   return nearly(pan.x, 50) && nearly(pan.y, 50);
 }
 
-export function mediaFramePanStyle(
-  pan: MediaFramePan | null | undefined
-): { objectPosition: string } {
+export function mediaFramePanStyle(pan: MediaFramePan | null | undefined): {
+  objectPosition: string;
+} {
   const next = pan ? clampMediaFramePan(pan) : MEDIA_FRAME_PAN_CENTER;
   return { objectPosition: `${next.x}% ${next.y}%` };
 }
@@ -49,11 +49,31 @@ export function panMediaFrameByDelta(
   const scale = Math.max(frameW / imageW, frameH / imageH);
   const extraX = Math.max(0, imageW * scale - frameW);
   const extraY = Math.max(0, imageH * scale - frameH);
-  const nextX =
-    extraX < 1 ? 50 : pan.x - (dxPx / extraX) * 100;
-  const nextY =
-    extraY < 1 ? 50 : pan.y - (dyPx / extraY) * 100;
+  const nextX = extraX < 1 ? 50 : pan.x - (dxPx / extraX) * 100;
+  const nextY = extraY < 1 ? 50 : pan.y - (dyPx / extraY) * 100;
   return clampMediaFramePan({ x: nextX, y: nextY });
+}
+
+/** Arrow key → drag delta: a tenth of the frame, same direction as a finger drag. */
+export function mediaFramePanKeyDelta(
+  key: string,
+  frameW: number,
+  frameH: number
+): { dx: number; dy: number } | null {
+  const stepX = frameW / 10;
+  const stepY = frameH / 10;
+  switch (key) {
+    case 'ArrowLeft':
+      return { dx: -stepX, dy: 0 };
+    case 'ArrowRight':
+      return { dx: stepX, dy: 0 };
+    case 'ArrowUp':
+      return { dx: 0, dy: -stepY };
+    case 'ArrowDown':
+      return { dx: 0, dy: stepY };
+    default:
+      return null;
+  }
 }
 
 /** Source rect inside the image that fills `frameW`×`frameH` at `pan`. */

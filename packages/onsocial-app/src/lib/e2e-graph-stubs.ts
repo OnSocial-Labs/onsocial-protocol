@@ -1090,6 +1090,9 @@ function e2eMarketWindowRows() {
   return [...ended, ...live];
 }
 
+/** Track Two's pinned lyrics; e2e routes `/api/ipfs/<cid>` to an LRC body. */
+export const E2E_TRACK_TWO_LYRICS_CID = 'bafkreie2etracktwolyricsaaaaaaaaa';
+
 function dropExtra(kind: 'audio' | 'writing' | 'art' | 'ticket' | 'postcard') {
   if (kind === 'postcard') {
     return {
@@ -1117,6 +1120,7 @@ function dropExtra(kind: 'audio' | 'writing' | 'art' | 'ticket' | 'postcard') {
           cid: 'bafytracktwoaaaaaaaaaaaaaaaaaaaa',
           mime: 'audio/mpeg',
           title: 'Two',
+          lyricsCid: E2E_TRACK_TWO_LYRICS_CID,
         },
       ],
     };
@@ -1180,7 +1184,9 @@ export function e2eDropCollectionRow(
     extra:
       kind === 'coupon'
         ? { kind: 'coupon' }
-        : dropExtra(kind as 'audio' | 'writing' | 'art' | 'ticket' | 'postcard'),
+        : dropExtra(
+            kind as 'audio' | 'writing' | 'art' | 'ticket' | 'postcard'
+          ),
     remaining: ended ? 0 : 8,
     endTime: ended ? FIXTURE_ENDED_AT : null,
     maxRedeems: passDrop ? 1 : null,

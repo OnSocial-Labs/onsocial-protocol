@@ -29,6 +29,7 @@ import { ChevronLeftIcon, MultiplyIcon } from './mage-stroke-icons.js';
 import { resolveSheetMood, useMoodTheme } from './mood-theme.js';
 import {
   decideSheetFocusCapture,
+  canTakeLateSheetFocus,
   decideSheetFocusRelease,
   readHandoffRestoreTarget,
   sheetHandoffFocusActive,
@@ -574,11 +575,23 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
-function useSheetFocusTrap(
+/**
+ * Open focus, Tab trap, and focus return for the top overlay. Sheets and
+ * slide-over screens share it: `[autofocus]`, else the first focusable
+ * (header ×), else the panel.
+ */
+export function useSheetFocusTrap(
   enabled: boolean,
-  panelRef: React.RefObject<HTMLDivElement | null>
+  panelRef: React.RefObject<HTMLDivElement | null>,
+  /** Still open under another overlay — keep the opener, resume on return. */
+  covered = false
 ) {
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const resumeFocusRef = useRef<HTMLElement | null>(null);
+  const coveredRef = useRef(covered);
+  useLayoutEffect(() => {
+    coveredRef.current = covered;
+  }, [covered]);
 
   useEffect(() => {
     if (!enabled) {
@@ -590,29 +603,72 @@ function useSheetFocusTrap(
       return;
     }
 
-    const handed = sheetHandoffFocusActive()
-      ? readHandoffRestoreTarget()
-      : null;
-    const activeElement =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    restoreFocusRef.current = decideSheetFocusCapture(handed, activeElement);
+    const resume = resumeFocusRef.current;
+    resumeFocusRef.current = null;
+    const resuming = resume != null && panel.contains(resume);
 
-    const focusables = getFocusableElements(panel);
-    const autoFocusTarget = focusables.find((element) =>
-      element.hasAttribute('autofocus')
-    );
-    // Skip chrome search (and similar) so opening a page sheet does not
-    // land focus in the nav field.
-    const preferredTarget = focusables.find(
-      (element) => !element.closest('[data-sheet-initial-focus-skip]')
-    );
-    const initialTarget = autoFocusTarget ?? preferredTarget ?? panel;
+    let initialTarget: HTMLElement = panel;
+    let autoFocusTarget: HTMLElement | undefined;
+    if (resuming) {
+      initialTarget = resume;
+    } else {
+      const handed = sheetHandoffFocusActive()
+        ? readHandoffRestoreTarget()
+        : null;
+      const activeElement =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      restoreFocusRef.current = decideSheetFocusCapture(handed, activeElement);
+
+      const focusables = getFocusableElements(panel);
+      autoFocusTarget = focusables.find((element) =>
+        element.hasAttribute('autofocus')
+      );
+      // Skip chrome search (and similar) so opening a page sheet does not
+      // land focus in the nav field.
+      const preferredTarget = focusables.find(
+        (element) => !element.closest('[data-sheet-initial-focus-skip]')
+      );
+      initialTarget = autoFocusTarget ?? preferredTarget ?? panel;
+    }
     if (initialTarget === panel) {
       panel.tabIndex = -1;
     }
     initialTarget.focus({ preventScroll: true });
+
+    let lateFocus: MutationObserver | null = null;
+    const stopLateFocus = () => {
+      lateFocus?.disconnect();
+      lateFocus = null;
+    };
+    if (!autoFocusTarget && !resuming) {
+      lateFocus = new MutationObserver(() => {
+        if (!panel.querySelector('[autofocus]')) return;
+        const late = getFocusableElements(panel).find((element) =>
+          element.hasAttribute('autofocus')
+        );
+        if (!late) return;
+        stopLateFocus();
+        if (
+          canTakeLateSheetFocus({
+            active: document.activeElement,
+            openTarget: initialTarget,
+            panel,
+            body: document.body,
+          })
+        ) {
+          late.focus({ preventScroll: true });
+        }
+      });
+      lateFocus.observe(panel, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['autofocus', 'disabled'],
+      });
+      panel.addEventListener('pointerdown', stopLateFocus);
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') {
@@ -645,14 +701,25 @@ function useSheetFocusTrap(
 
     panel.addEventListener('keydown', handleKeyDown);
     return () => {
+      stopLateFocus();
+      panel.removeEventListener('pointerdown', stopLateFocus);
       panel.removeEventListener('keydown', handleKeyDown);
       if (panel.tabIndex === -1) {
         panel.removeAttribute('tabindex');
       }
 
+      const covered = coveredRef.current;
+      if (covered && panel.isConnected) {
+        const active = document.activeElement;
+        resumeFocusRef.current =
+          active instanceof HTMLElement && panel.contains(active)
+            ? active
+            : null;
+      }
       const decision = decideSheetFocusRelease({
         handoffActive: sheetHandoffFocusActive(),
         panelConnected: panel.isConnected,
+        covered,
         restoreTarget: restoreFocusRef.current,
       });
       if (decision.stashTarget) stashHandoffRestoreTarget(decision.stashTarget);
@@ -1752,9 +1819,11 @@ export function GlassSheet({
   const overlay = useOverlayStackZ(overlayActive, overlayFloor, keepDock);
   const overlayTop = overlayActive && overlay.top && !parkedPlace;
 
+  const trapReady = panelIsOpen && portalTarget != null && !band;
   useSheetFocusTrap(
-    overlayTop && panelIsOpen && portalTarget != null && !band,
-    panelRef
+    overlayTop && trapReady,
+    panelRef,
+    overlayActive && !overlay.top && trapReady
   );
 
   useLayoutEffect(() => {

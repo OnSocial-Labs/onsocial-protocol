@@ -11,9 +11,7 @@ function src(rel: string) {
 
 describe('profile account multi-add', () => {
   it('uses the transfer NearAccountField + picks primitive', () => {
-    const field = src(
-      'components/profile/profile-account-multi-add-field.tsx'
-    );
+    const field = src('components/profile/profile-account-multi-add-field.tsx');
     expect(field).toContain('NearAccountField');
     expect(field).toContain('ProfileAccountSearchPicks');
     expect(field).toContain('useNearAccountStatus');
@@ -37,18 +35,16 @@ describe('profile account multi-add', () => {
     expect(src('features/scarces/collection-allowlist-manager.tsx')).toContain(
       'label="Add many"'
     );
-    expect(src('features/scarces/scarce-royalty-split-sheet.tsx')).not.toContain(
-      'Add many'
-    );
+    expect(
+      src('features/scarces/scarce-royalty-split-sheet.tsx')
+    ).not.toContain('Add many');
     expect(
       src('features/scarces/collection-door-staff-manager.tsx')
     ).not.toContain('Add many');
   });
 
   it('uses create disclosures for add-many and guild folds', () => {
-    const allowlist = src(
-      'features/scarces/collection-allowlist-manager.tsx'
-    );
+    const allowlist = src('features/scarces/collection-allowlist-manager.tsx');
     expect(allowlist).toContain('CreateDisclosure');
     expect(allowlist).toContain('CreateRevealPanel');
     expect(allowlist).toContain('label="Add many"');
@@ -59,9 +55,9 @@ describe('profile account multi-add', () => {
   });
 
   it('avoids product-name defaults on profile picks', () => {
-    expect(src('components/profile/profile-account-search-picks.tsx')).toContain(
-      "listAriaLabel = 'Matching profiles'"
-    );
+    expect(
+      src('components/profile/profile-account-search-picks.tsx')
+    ).toContain("listAriaLabel = 'Matching profiles'");
     expect(
       src('components/profile/profile-account-search-picks.tsx')
     ).not.toContain("listAriaLabel = 'OnSocial profiles'");
@@ -80,19 +76,17 @@ describe('profile account multi-add', () => {
   });
 
   it('verifies allowlist paste with the same account probe as the field', () => {
-    const allowlist = src(
-      'features/scarces/collection-allowlist-manager.tsx'
-    );
+    const allowlist = src('features/scarces/collection-allowlist-manager.tsx');
     expect(allowlist).toContain('probeNearAccountExists');
     expect(allowlist).not.toContain('viewAccount');
   });
 
   it('uses add-many voice in allowlist notes', () => {
-    const allowlist = src(
-      'features/scarces/collection-allowlist-manager.tsx'
-    );
-    expect(allowlist).toContain("setNote('Undone.')");
-    expect(allowlist).toContain("setNote('Add accounts first.')");
+    const allowlist = src('features/scarces/collection-allowlist-manager.tsx');
+    expect(allowlist).toContain("setPasteNote('No accounts in that text.')");
+    expect(allowlist).not.toContain('Undone.');
+    expect(allowlist).not.toContain('Added 1 account.');
+    expect(allowlist).not.toContain('for removal.');
     expect(allowlist).not.toContain('Paste undone');
     expect(allowlist).not.toContain('Search, pick guild members');
   });

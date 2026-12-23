@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  canTakeLateSheetFocus,
   decideSheetFocusCapture,
   decideSheetFocusRelease,
   noteHandoffProvider,
@@ -69,6 +70,17 @@ describe('sheet handoff focus', () => {
     ).toEqual({ focusTarget: opener, stashTarget: null });
   });
 
+  it('leaves focus in a sheet another sheet covers', () => {
+    expect(
+      decideSheetFocusRelease({
+        handoffActive: false,
+        panelConnected: true,
+        covered: true,
+        restoreTarget: opener,
+      })
+    ).toEqual({ focusTarget: null, stashTarget: null });
+  });
+
   it('drops a stashed opener once the replace is over', () => {
     const id = Symbol('handoff');
     noteHandoffProvider(id, true);
@@ -93,5 +105,24 @@ describe('sheet handoff focus', () => {
     noteHandoffProvider(Symbol('handoff'), true);
     stashHandoffRestoreTarget(opener);
     expect(readHandoffRestoreTarget(() => false)).toBeNull();
+  });
+});
+
+describe('canTakeLateSheetFocus', () => {
+  const close = { id: 'close' } as HTMLElement;
+  const panel = { id: 'panel' } as HTMLElement;
+  const body = { id: 'body' } as unknown as Element;
+  const late = (active: Element | null) =>
+    canTakeLateSheetFocus({ active, openTarget: close, panel, body });
+
+  it('takes focus while it still sits where the open put it', () => {
+    expect(late(close)).toBe(true);
+    expect(late(panel)).toBe(true);
+    expect(late(body)).toBe(true);
+    expect(late(null)).toBe(true);
+  });
+
+  it('leaves focus the person moved', () => {
+    expect(late({ id: 'chip' } as HTMLElement)).toBe(false);
   });
 });

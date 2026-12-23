@@ -4,25 +4,31 @@ import type {
   StorageProvider,
   UploadedJson,
   UploadedMedia,
+  UploadOptions,
 } from './provider.js';
 
 function makeProvider(opts: { uploadDelayMs?: number } = {}) {
-  const upload = vi.fn(async (file: Blob | File): Promise<UploadedMedia> => {
-    if (opts.uploadDelayMs) {
-      // Later files finish first so order bugs would scramble results.
+  const upload = vi.fn(
+    async (
+      file: Blob | File,
+      _opts?: UploadOptions
+    ): Promise<UploadedMedia> => {
+      if (opts.uploadDelayMs) {
+        // Later files finish first so order bugs would scramble results.
+        const name = file instanceof File ? file.name : 'blob';
+        const delay =
+          opts.uploadDelayMs +
+          (name.startsWith('a') ? 30 : name.startsWith('b') ? 5 : 15);
+        await new Promise((r) => setTimeout(r, delay));
+      }
       const name = file instanceof File ? file.name : 'blob';
-      const delay =
-        opts.uploadDelayMs +
-        (name.startsWith('a') ? 30 : name.startsWith('b') ? 5 : 15);
-      await new Promise((r) => setTimeout(r, delay));
+      return {
+        cid: `bafy-${name}`,
+        size: file.size ?? 100,
+        mime: file.type || 'application/octet-stream',
+      };
     }
-    const name = file instanceof File ? file.name : 'blob';
-    return {
-      cid: `bafy-${name}`,
-      size: file.size ?? 100,
-      mime: file.type || 'application/octet-stream',
-    };
-  });
+  );
   const uploadJson = vi.fn(
     async (): Promise<UploadedJson> => ({
       cid: 'bafyJson',
@@ -82,6 +88,28 @@ describe('StorageModule.uploadMany', () => {
     const mod = new StorageModule({} as never, provider);
     await mod.uploadMany([file('a'), file('b')], { concurrency: 10 });
     expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes the signal through and starts no file after abort', async () => {
+    const { provider, upload } = makeProvider();
+    const mod = new StorageModule({} as never, provider);
+    const controller = new AbortController();
+    const onProgress = vi.fn(() => controller.abort());
+    const onUploaded = vi.fn();
+    await expect(
+      mod.uploadMany([file('a'), file('b'), file('c')], {
+        concurrency: 1,
+        onProgress,
+        onUploaded,
+        signal: controller.signal,
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(onUploaded).toHaveBeenCalledWith(
+      expect.objectContaining({ cid: 'bafy-a' }),
+      0
+    );
+    expect(upload.mock.calls[0]?.[1]).toEqual({ signal: controller.signal });
   });
 
   it('defaults concurrency to 4 when omitted', async () => {

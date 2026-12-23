@@ -83,6 +83,27 @@ describe('Show pass ahead', () => {
     expect(panel).toContain('prefetchShowPass');
   });
 
+  it('caches the drop only, never one edition’s art or name', () => {
+    expect(aheadSrc).not.toMatch(/seed(Title|Cover)/);
+    expect(aheadSrc).toContain('cover: view.mediaUrl?.trim() || null,');
+    expect(aheadSrc).toContain('variationMediaTemplate:');
+    for (const caller of [
+      owned,
+      sheet,
+      panel,
+      holding,
+      readFileSync(join(here, '../market/market-owned-row.tsx'), 'utf8'),
+      readFileSync(
+        join(here, '../collectibles/held-edition-follow.tsx'),
+        'utf8'
+      ),
+    ]) {
+      expect(caller).not.toMatch(/seed(Title|Cover):/);
+    }
+    expect(owned).toContain('cover={cover?.trim() || dropCover}');
+    expect(owned).toContain("title={title.trim() || facts?.title || ''}");
+  });
+
   it('keeps only 48 schedule + status entries (collection-view LRU band)', async () => {
     const {
       clearShowPassAhead,

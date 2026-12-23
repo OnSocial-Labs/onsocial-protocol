@@ -39,8 +39,21 @@ export function trackTitleFromFile(file: File): string {
   return base || 'Track';
 }
 
-/** Create-drop release format under the Audio medium (`extra.audioFormat`). */
-export type MusicReleaseFormat = 'single' | 'album' | 'podcast' | 'audiobook';
+/** Create-drop release formats under the Audio medium (`extra.audioFormat`). */
+export const MUSIC_RELEASE_FORMATS = [
+  'single',
+  'album',
+  'podcast',
+  'audiobook',
+] as const;
+
+export type MusicReleaseFormat = (typeof MUSIC_RELEASE_FORMATS)[number];
+
+export function isMusicReleaseFormat(
+  value: unknown
+): value is MusicReleaseFormat {
+  return MUSIC_RELEASE_FORMATS.includes(value as MusicReleaseFormat);
+}
 
 export type AudioPartKind = 'track' | 'episode' | 'chapter';
 
@@ -66,6 +79,20 @@ export function audioPartNoun(
   if (kind === 'episode') return count === 1 ? 'episode' : 'episodes';
   if (kind === 'chapter') return count === 1 ? 'chapter' : 'chapters';
   return count === 1 ? 'track' : 'tracks';
+}
+
+/** "Track" / "Episode" / "Chapter" — leads a label ("Track actions"). */
+export function audioPartTitle(format: MusicReleaseFormat): string {
+  return capitalize(audioPartNoun(format, 1));
+}
+
+/** "Tracks" / "Episodes" / "Chapters" — names the whole song list. */
+export function audioPartsTitle(format: MusicReleaseFormat): string {
+  return capitalize(audioPartNoun(format, 2));
+}
+
+function capitalize(noun: string): string {
+  return noun.charAt(0).toUpperCase() + noun.slice(1);
 }
 
 /** Field label above the file list (Track / Episodes / Chapters). */
@@ -123,7 +150,7 @@ export function musicTracksInvalidMessage(format: MusicReleaseFormat): string {
   return `Add 2–${DROP_AUDIO_MAX_TRACKS} tracks for an album.`;
 }
 
-/** Trim and clamp lyrics for `extra.playable[].lyrics`; empty → undefined. */
+/** Trim and clamp a track's lyrics before they are pinned; empty → undefined. */
 export function normalizeTrackLyrics(
   raw: string | null | undefined,
   maxChars = DROP_LYRICS_MAX_CHARS
@@ -139,18 +166,19 @@ export interface ScarcePlayableRef {
   cid: string;
   mime: string;
   title?: string;
-  lyrics?: string;
+  /** Pinned lyrics text file — see `track-lyrics.ts`. */
+  lyricsCid?: string;
 }
 
 /**
- * Pair `uploadMany` results with the same-index track files / lyrics.
+ * Pair `uploadMany` results with the same-index track files / lyrics files.
  * Create UI order is `trackFiles` top→bottom; that order is what pins
  * into `extra.playable`.
  */
 export function playableFromPinnedFiles(
   files: File[],
   uploaded: ReadonlyArray<{ cid: string }>,
-  lyrics: ReadonlyArray<string | null | undefined> = []
+  lyrics: ReadonlyArray<{ cid: string } | null | undefined> = []
 ): ScarcePlayableRef[] {
   const count = Math.min(files.length, uploaded.length);
   const playable: ScarcePlayableRef[] = [];
@@ -159,12 +187,12 @@ export function playableFromPinnedFiles(
     const cid = uploaded[index]!.cid.trim();
     if (!cid) continue;
     const title = trackTitleFromFile(file);
-    const line = normalizeTrackLyrics(lyrics[index]);
+    const lyricsCid = lyrics[index]?.cid.trim();
     playable.push({
       cid,
       mime: file.type || 'audio/mpeg',
       ...(title ? { title } : {}),
-      ...(line ? { lyrics: line } : {}),
+      ...(lyricsCid ? { lyricsCid } : {}),
     });
   }
   return playable;

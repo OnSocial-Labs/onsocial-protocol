@@ -52,6 +52,7 @@ import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-
 import { runListedCopyTransfer } from '@/features/collectibles/edition-sheet-stack';
 import { useHeldEditionPicker } from '@/features/collectibles/collectibles-vault-library';
 import { APP_MARKET_PATH } from '@/lib/app-routes';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import {
   txToastConfirming,
   txToastError,
@@ -614,6 +615,7 @@ export function CollectiblesHoldingRowMenu({
               </button>
             </div>
             <AmountField
+              inputRef={markSheetInitialField}
               value={priceInput}
               onValueChange={(raw) => {
                 setPriceDirty(true);

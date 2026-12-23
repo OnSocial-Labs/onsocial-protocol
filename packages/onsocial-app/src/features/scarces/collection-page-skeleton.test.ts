@@ -44,18 +44,20 @@ describe('CollectionPageSkeleton', () => {
     expect(html).toContain('has-fans-seat');
   });
 
-  it('keeps a postcard clip square with the love shimmer and no track list', () => {
+  it('keeps a postcard clip 3:2 with the love shimmer and no track list', () => {
     const shape = collectionPageSkeletonShape({
       kind: 'postcard',
       playables: [{}],
       mediaUrl: 'ipfs://cover',
     });
     expect(shape.isAudio).toBe(false);
-    expect(shape.isSquare).toBe(true);
+    expect(shape.isSquare).toBe(false);
+    expect(shape.isPostcard).toBe(true);
     const html = renderToStaticMarkup(
       createElement<CollectionPageSkeletonProps>(CollectionPageSkeleton, shape)
     );
-    expect(html).toContain('is-square');
+    expect(html).toContain('is-postcard');
+    expect(html).not.toContain('is-square');
     expect(html).toContain('collection-skeleton-icon');
     expect(html).toContain('collection-activity-seat');
     expect(html).not.toContain('collection-skeleton-track-list');

@@ -51,6 +51,7 @@ function drop(
     eventEndsAtPreviousMs: null,
     eventStartsAtPreviousMs: null,
     place: null,
+    placeName: null,
     accessEndsAtMs: null,
     royalty: null,
     ...rest,

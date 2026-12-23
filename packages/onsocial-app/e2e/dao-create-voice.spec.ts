@@ -30,7 +30,9 @@ test.describe('dao create voice', () => {
     ).toHaveCount(0);
     await expect(page.getByText('You get')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Advanced' })).toHaveCount(0);
-    await expect(page.getByText('Default policy', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Default policy', { exact: true })
+    ).toBeVisible();
     await expect(page.getByText('Propose', { exact: true })).toBeVisible();
     await expect(page.getByText('Anyone', { exact: true })).toBeVisible();
     await expect(
@@ -111,7 +113,9 @@ test.describe('dao create voice', () => {
       page.getByText('You start as council · ~6 NEAR', { exact: true })
     ).toBeVisible();
 
-    await expect(page.getByText('Default policy', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Default policy', { exact: true })
+    ).toBeVisible();
     await expect(page.getByText('50% majority', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Add links', exact: true }).click();
     await expect(
@@ -235,6 +239,25 @@ test.describe('dao create voice', () => {
       .click();
     await page.waitForURL(/\/daos\/?$/, { timeout: 15_000 });
     await expect(page.getByRole('heading', { name: 'DAOs' })).toBeVisible();
+  });
+
+  test('asks before a refresh once something is typed', async ({ page }) => {
+    await gotoApp(page, '/daos/create');
+    await expect(
+      page.getByRole('heading', { name: 'Create DAO' })
+    ).toBeVisible();
+    const unloadBlocked = () =>
+      page.evaluate(() => {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+    expect(await unloadBlocked()).toBe(false);
+    await dismissNextDevOverlay(page);
+    await page.locator('#dao-create-name').fill('Builders');
+    await expect.poll(unloadBlocked).toBe(true);
+    await page.locator('#dao-create-name').fill('');
+    await expect.poll(unloadBlocked).toBe(false);
   });
 
   test('tracks field focus so the footer stays over the keyboard', async ({

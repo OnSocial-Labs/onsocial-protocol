@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { THEME_MANIFEST, type Palette } from '@onsocial/text-card';
+import { ChevronLeftIcon, ChevronRightIcon } from '@onsocial/ui';
 import { DropArtOverlay } from '@/features/scarces/drop-artwork-preview';
 import { ScarceChoiceField } from '@/features/scarces/scarce-choice-field';
 import {
@@ -41,6 +42,9 @@ export type DropCoverCollageSelection = {
   blob: Blob | null;
   previewUrl: string | null;
 };
+
+/** Typing a printed title redraws the canvas after a pause, not per key. */
+const TITLE_REDRAW_DELAY_MS = 250;
 
 type ChromeDraft = {
   style: CollageStyle;
@@ -219,17 +223,41 @@ export function DropCoverCollagePicker({
   );
 
   const imageKey = images.map((img) => `${img.seat}:${img.src}`).join('|');
+  const printedTitle = value.showTitle ? title : '';
+  const lastDrawRef = useRef<{
+    seats: string;
+    title: string;
+    showTitle: boolean;
+  } | null>(null);
   useEffect(() => {
-    void renderCommitted({
-      style: value.style,
+    const seats = `${imageKey}#${coverSeat}#${uniqueCount}`;
+    const last = lastDrawRef.current;
+    lastDrawRef.current = {
+      seats,
+      title: printedTitle,
       showTitle: value.showTitle,
-      showLabel: value.showLabel,
-      paper: value.paper,
-      font: value.font,
-    });
-    // Seats / cover / title only — chips/arrows call renderCommitted directly.
+    };
+    const sameSeats = last != null && last.seats === seats;
+    // The title chip already redrew.
+    if (sameSeats && last.showTitle !== value.showTitle) return;
+    const titleOnly = sameSeats && last.title !== printedTitle;
+    const draw = () =>
+      void renderCommitted({
+        style: value.style,
+        showTitle: value.showTitle,
+        showLabel: value.showLabel,
+        paper: value.paper,
+        font: value.font,
+      });
+    if (!titleOnly) {
+      draw();
+      return;
+    }
+    const timer = window.setTimeout(draw, TITLE_REDRAW_DELAY_MS);
+    return () => window.clearTimeout(timer);
+    // Seats / cover / printed title only — chips/arrows call renderCommitted directly.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional
-  }, [imageKey, coverSeat, uniqueCount, title]);
+  }, [imageKey, coverSeat, uniqueCount, printedTitle]);
 
   const cycle = useCallback(
     (delta: 1 | -1) => {
@@ -302,7 +330,7 @@ export function DropCoverCollagePicker({
           disabled={disabled || rendering}
           onClick={() => cycle(-1)}
         >
-          ‹
+          <ChevronLeftIcon className="drop-cal-nav-icon" aria-hidden />
         </button>
         {/* Art-card packaging face — larger than the set strip seats. */}
         <div className="drop-cover-seat-grid drop-collage-thumb-grid">
@@ -335,11 +363,15 @@ export function DropCoverCollagePicker({
           disabled={disabled || rendering}
           onClick={() => cycle(1)}
         >
-          ›
+          <ChevronRightIcon className="drop-cal-nav-icon" aria-hidden />
         </button>
       </div>
 
-      {error ? <small className="drop-collage-error">{error}</small> : null}
+      {error ? (
+        <p className="profile-support-error" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       {value.previewUrl ? (
         <DropArtOverlay

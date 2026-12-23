@@ -32,6 +32,11 @@ describe('about craft prompt', () => {
     expect(prompt).toContain('hasCrafts: existing.length > 0');
   });
 
+  it('does not take focus when the About sheet opens', () => {
+    expect(prompt).toContain('data-sheet-initial-focus-skip=""');
+    expect(prompt).not.toContain('markSheetInitialField');
+  });
+
   it('sits at the top of the About panel', () => {
     expect(panel).toContain('<PortfolioAboutCraftPrompt');
     expect(panel.indexOf('<PortfolioAboutCraftPrompt')).toBeLessThan(

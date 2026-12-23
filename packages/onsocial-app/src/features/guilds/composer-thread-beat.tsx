@@ -496,7 +496,7 @@ export function ComposerThreadBeat({
                 maxLength={64}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="Lisbon, ETH Denver…"
+                placeholder="City or venue"
                 aria-label="Place"
                 onChange={(event) =>
                   onPatch({ placeDraft: event.target.value })

@@ -3,6 +3,7 @@
 import {
   Fragment,
   useEffect,
+  useId,
   useRef,
   useState,
   type DragEvent as ReactDragEvent,
@@ -15,12 +16,14 @@ import {
   osFieldBorderedClassName,
 } from '@onsocial/ui';
 import { useCollectiblesNowPlayingOptional } from '@/contexts/collectibles-now-playing-context';
+import { OsChipAction } from '@/lib/os-chip-action';
 import {
   DROP_LYRICS_MAX_CHARS,
   trackTitleFromFile,
 } from '@/features/scarces/drop-audio';
 import { nextDockHoldForPreview } from '@/features/scarces/drop-preview-dock';
 import { reorderByInsert } from '@/features/scarces/drop-track-order';
+import { parseSyncedLyrics } from '@/features/scarces/track-lyrics';
 
 interface DropTrackPreviewListProps {
   files: File[];
@@ -75,7 +78,11 @@ export function DropTrackPreviewList({
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   /** Gap to insert into while dragging (0…files.length), or null. */
   const [insertAt, setInsertAt] = useState<number | null>(null);
-  const [lyricsOpen, setLyricsOpen] = useState<Set<number>>(() => new Set());
+  /** Keyed by file so an open editor stays on its track through remove / reorder. */
+  const [lyricsOpen, setLyricsOpen] = useState<ReadonlySet<File>>(
+    () => new Set()
+  );
+  const lyricsIdBase = useId();
   const canSort = sortable && files.length > 1 && Boolean(onReorder);
 
   // Blob URLs keyed by file identity — survive reorder without remounting.
@@ -240,15 +247,14 @@ export function DropTrackPreviewList({
     if (nextFiles === files) return;
     const currentLyrics = files.map((_, i) => lyricsAt(lyrics, i));
     const nextLyrics = reorderByInsert(currentLyrics, from, gap);
-    setLyricsOpen(new Set());
     onReorder(nextFiles, nextLyrics);
   }
 
-  function toggleLyricsEditor(index: number) {
+  function toggleLyricsEditor(file: File) {
     setLyricsOpen((prev) => {
       const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
+      if (next.has(file)) next.delete(file);
+      else next.add(file);
       return next;
     });
   }
@@ -280,7 +286,8 @@ export function DropTrackPreviewList({
           const isDragging = dragFrom === index;
           const draft = lyricsAt(lyrics, index);
           const hasLyrics = Boolean(draft.trim());
-          const editorOpen = lyricsOpen.has(index);
+          const editorOpen = lyricsOpen.has(file);
+          const editorId = `${lyricsIdBase}-${index}`;
           return (
             <Fragment key={key}>
               {showLineAt === index ? (
@@ -330,18 +337,16 @@ export function DropTrackPreviewList({
                     {index + 1}. {title}
                   </span>
                   {onLyricsChange ? (
-                    <button
-                      type="button"
-                      className={`drop-track-lyrics-toggle os-disabled-ink${
-                        hasLyrics ? ' has-lyrics' : ''
-                      }${editorOpen ? ' is-open' : ''}`}
+                    <OsChipAction
+                      className="drop-track-lyrics-toggle"
                       disabled={disabled}
+                      active={editorOpen}
                       aria-expanded={editorOpen}
-                      aria-controls={`drop-track-lyrics-${index}`}
-                      onClick={() => toggleLyricsEditor(index)}
+                      aria-controls={editorId}
+                      onClick={() => toggleLyricsEditor(file)}
                     >
                       {hasLyrics ? 'Lyrics' : 'Add lyrics'}
-                    </button>
+                    </OsChipAction>
                   ) : null}
                   <OsFieldRemove
                     variant="danger"
@@ -352,29 +357,24 @@ export function DropTrackPreviewList({
                   />
                 </div>
                 {onLyricsChange && editorOpen ? (
-                  <div
-                    id={`drop-track-lyrics-${index}`}
-                    className="drop-track-lyrics-editor"
-                  >
-                    <label
-                      className="sr-only"
-                      htmlFor={`drop-track-lyrics-input-${index}`}
-                    >
+                  <div id={editorId} className="drop-track-lyrics-editor">
+                    <label className="sr-only" htmlFor={`${editorId}-input`}>
                       Lyrics for {title}
                     </label>
                     <textarea
-                      id={`drop-track-lyrics-input-${index}`}
+                      id={`${editorId}-input`}
                       className={`${osFieldBorderedClassName} drop-track-lyrics-input`}
                       rows={5}
                       maxLength={DROP_LYRICS_MAX_CHARS}
                       disabled={disabled}
-                      placeholder="Optional lyrics for this track…"
+                      placeholder="Lyrics, or timed: [00:12] First line"
                       value={draft}
                       onChange={(event) =>
                         onLyricsChange(index, event.target.value)
                       }
                     />
                     <p className="drop-track-lyrics-meta">
+                      {parseSyncedLyrics(draft) ? 'Timed · ' : ''}
                       {draft.length.toLocaleString()} /{' '}
                       {DROP_LYRICS_MAX_CHARS.toLocaleString()}
                     </p>

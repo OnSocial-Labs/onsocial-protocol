@@ -21,15 +21,12 @@ import {
 } from '@/features/scarces/drop-facets';
 import { dropRightsFacts } from '@/features/scarces/drop-create-layout';
 import {
-  collectionHasTicketEvent,
   eventHintLive,
   postponeWasValue,
   ticketEventScheduleFacts,
+  dropShowsEvent,
 } from '@/features/scarces/ticket-event-facts';
-import {
-  accessEndsScheduleFacts,
-  collectionShouldShowAccessEnds,
-} from '@/features/scarces/access-ends-facts';
+import { dropAccessStory } from '@/features/scarces/access-ends-facts';
 import {
   formatFutureRelativeTime,
   formatMarketRelativePhrase,
@@ -144,10 +141,8 @@ export function CollectionFactsSheet({
     previousEndsAtMs: view.eventEndsAtPreviousMs,
     previousStartsAtMs: view.eventStartsAtPreviousMs,
   });
-  const showEvent = collectionHasTicketEvent(view) && !event.empty;
-  const access = accessEndsScheduleFacts(view.accessEndsAtMs, nowMs);
-  const showAccess =
-    collectionShouldShowAccessEnds(view, nowMs) && !access.empty;
+  const showEvent = dropShowsEvent(view, nowMs);
+  const access = dropAccessStory(view, nowMs);
   const facetsLabel = dropFacetsLabel(view.facets);
   const createdLabel =
     view.createdAtMs > 0
@@ -230,9 +225,12 @@ export function CollectionFactsSheet({
           </>
         ) : null}
 
-        {showAccess ? (
+        {access.show ? (
           <>
-            <SheetFactSection title="Access">
+            <SheetFactSection title={access.title}>
+              {access.place ? (
+                <SheetFactRow label="Place" value={access.place} />
+              ) : null}
               {access.ends ? (
                 <SheetFactRow label={access.endsLabel} value={access.ends} />
               ) : null}

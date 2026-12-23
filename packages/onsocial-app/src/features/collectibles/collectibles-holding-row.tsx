@@ -167,10 +167,8 @@ export function CollectiblesHoldingRow({
     void prefetchShowPass({
       collectionId,
       tokenId: item.tokenId,
-      seedTitle: item.title,
-      seedCover: item.mediaUrl,
     });
-  }, [collectionId, item.mediaUrl, item.title, item.tokenId, opensPass]);
+  }, [collectionId, item.tokenId, opensPass]);
   // Browse the drop — never ?pass=1 or the Collectibles player.
   const dropHref = collectionId ? collectionPath(collectionId) : null;
   const opensDropPage = Boolean(dropHref);

@@ -72,6 +72,8 @@ export function commerceFooterStatesEqual(
     a.primaryType !== b.primaryType ||
     a.primaryVariant !== b.primaryVariant ||
     a.leadingKey !== b.leadingKey ||
+    Boolean(a.onPrimaryClick) !== Boolean(b.onPrimaryClick) ||
+    Boolean(a.onPrimaryBlur) !== Boolean(b.onPrimaryBlur) ||
     Boolean(a.primaryLoading) !== Boolean(b.primaryLoading) ||
     Boolean(a.secondaryLoading) !== Boolean(b.secondaryLoading)
   ) {
@@ -89,6 +91,29 @@ export function commerceFooterStatesEqual(
   );
 }
 
+/**
+ * Footer the parent holds. Its callbacks call through `latest`, so a click
+ * runs the form's current handler even when an equal state was not resent.
+ */
+function commerceFooterRelay(
+  state: CommerceSheetFooterState,
+  latest: { current: CommerceSheetFooterState | null }
+): CommerceSheetFooterState {
+  const secondary = state.secondary;
+  return {
+    ...state,
+    onPrimaryClick: state.onPrimaryClick
+      ? () => latest.current?.onPrimaryClick?.()
+      : undefined,
+    onPrimaryBlur: state.onPrimaryBlur
+      ? () => latest.current?.onPrimaryBlur?.()
+      : undefined,
+    secondary: secondary
+      ? { ...secondary, onClick: () => latest.current?.secondary?.onClick() }
+      : secondary,
+  };
+}
+
 /** Sync form action state into the parent GlassSheet footer. */
 export function useSyncCommerceSheetFooter(
   state: CommerceSheetFooterState | null,
@@ -98,13 +123,10 @@ export function useSyncCommerceSheetFooter(
 
   useLayoutEffect(() => {
     if (!onChange) return;
-    if (commerceFooterStatesEqual(publishedRef.current, state)) {
-      // Keep latest callbacks even when labels match.
-      publishedRef.current = state;
-      return;
-    }
+    const unchanged = commerceFooterStatesEqual(publishedRef.current, state);
     publishedRef.current = state;
-    onChange(state);
+    if (unchanged) return;
+    onChange(state ? commerceFooterRelay(state, publishedRef) : null);
   }, [onChange, state]);
 
   // Clear only on unmount — nulling on every state change re-renders the

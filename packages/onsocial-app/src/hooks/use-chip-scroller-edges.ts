@@ -1,19 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState, type Ref } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 export type ChipScrollerEdges = {
   start: boolean;
   end: boolean;
 };
-
-export function assignDomRef<T>(ref: Ref<T> | undefined, value: T | null) {
-  if (typeof ref === 'function') {
-    ref(value);
-    return;
-  }
-  if (ref) ref.current = value;
-}
 
 /** Horizontal chip rails hide the scrollbar, so overflow needs an edge fade. */
 export function chipScrollerEdges(el: {
@@ -27,6 +19,22 @@ export function chipScrollerEdges(el: {
     start: el.scrollLeft > 1,
     end: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
   };
+}
+
+/**
+ * `scrollLeft` that centres a chip the scroller cuts off, or null when the
+ * chip is already in full view. Rects are viewport boxes.
+ */
+export function chipRevealScrollLeft(
+  scroller: { left: number; right: number; scrollLeft: number },
+  chip: { left: number; right: number }
+): number | null {
+  if (chip.left >= scroller.left - 1 && chip.right <= scroller.right + 1) {
+    return null;
+  }
+  const view = scroller.right - scroller.left;
+  const chipCenter = chip.left - scroller.left + (chip.right - chip.left) / 2;
+  return Math.max(0, Math.round(scroller.scrollLeft + chipCenter - view / 2));
 }
 
 /**

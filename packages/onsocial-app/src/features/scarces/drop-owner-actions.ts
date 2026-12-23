@@ -9,6 +9,8 @@ import {
   refundPoolDepositYocto,
 } from '@/features/scarces/drop-refund';
 
+const NS_PER_MS = 1_000_000;
+
 /** Pause minting on a live / upcoming drop. */
 export function canPauseDrop(
   status: CollectionStatus | null | undefined
@@ -74,6 +76,32 @@ export function canExtendTicketEntry(input: {
   if (end != null && Number.isFinite(end) && end > 0 && now >= end)
     return false;
   return true;
+}
+
+/**
+ * Coupons, memberships, and custom drops move their access end later when
+ * renewable. They need an end still ahead — setting one where there was
+ * none would shorten access, not extend it.
+ */
+export function canExtendAccessEnd(input: {
+  kind?: string | null;
+  renewable?: boolean | null;
+  status?: CollectionStatus | null;
+  accessEndsAtMs?: number | null;
+  nowMs?: number;
+}): boolean {
+  if (
+    input.kind !== 'coupon' &&
+    input.kind !== 'membership' &&
+    input.kind !== 'custom'
+  ) {
+    return false;
+  }
+  if (!input.renewable) return false;
+  if (input.status === 'cancelled') return false;
+  const end = input.accessEndsAtMs;
+  if (end == null || !Number.isFinite(end) || end <= 0) return false;
+  return (input.nowMs ?? Date.now()) < end;
 }
 
 export async function pauseDropCollection(
@@ -148,10 +176,10 @@ export async function claimDropTokenRefund(
 }
 
 /**
- * Postpone ticket entry with one wallet confirmation.
- * The contract stores the new end on the collection (door + Facts) and
- * on the mint template (tickets bought after this). `newExpiresAtMs` is
- * wall-clock ms.
+ * Postpone ticket entry, or extend an access end, with one wallet
+ * confirmation. The contract stores the new end on the collection (door +
+ * Facts) and on the mint template (passes bought after this).
+ * `newExpiresAtMs` is wall-clock ms.
  */
 export async function extendTicketEntryAccess(
   accountId: string,
@@ -162,11 +190,15 @@ export async function extendTicketEntryAccess(
     newStartsAtMs?: number | null;
     /** When set, a changed open must be strictly later (postpone, not pull in). */
     currentStartsAtMs?: number | null;
+    /** Move an earlier sale close to the new end in the same confirmation. */
+    moveSaleClose?: boolean;
+    /** Current sale open in ms — the sale-close move keeps it. */
+    saleOpensAtMs?: number | null;
   }
 ): Promise<{ responses: RelayResponse[]; eventEndsAtMs: number }> {
   const eventEndsAtMs = Math.floor(input.newExpiresAtMs);
   if (!Number.isFinite(eventEndsAtMs) || eventEndsAtMs <= Date.now()) {
-    throw new Error('New entry end must be in the future.');
+    throw new Error('New end must be in the future.');
   }
   const eventStartsAtMs =
     input.newStartsAtMs != null ? Math.floor(input.newStartsAtMs) : undefined;
@@ -188,6 +220,26 @@ export async function extendTicketEntryAccess(
   }
 
   const client = createAppScarcesWalletClient(accountId, wallet);
+  if (input.moveSaleClose) {
+    const saleOpensAtMs =
+      input.saleOpensAtMs != null && Number.isFinite(input.saleOpensAtMs)
+        ? Math.floor(input.saleOpensAtMs)
+        : null;
+    if (saleOpensAtMs != null && saleOpensAtMs >= eventEndsAtMs) {
+      throw new Error('New end must be after the sale opens.');
+    }
+    const response = await client.scarces.collections.postponeWithSale(
+      input.collectionId,
+      {
+        expiresAtMs: eventEndsAtMs,
+        startsAtMs: eventStartsAtMs,
+        saleStartTime:
+          saleOpensAtMs != null ? saleOpensAtMs * NS_PER_MS : undefined,
+        saleEndTime: eventEndsAtMs * NS_PER_MS,
+      }
+    );
+    return { responses: [response], eventEndsAtMs };
+  }
   const response = await client.scarces.collections.updateTemplateExpiry(
     input.collectionId,
     eventEndsAtMs,

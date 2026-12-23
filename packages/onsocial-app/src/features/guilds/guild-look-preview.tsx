@@ -66,6 +66,7 @@ export function GuildLookPreview({
             sizes={bannerSrcSet ? APP_COLUMN_HERO_SIZES : undefined}
             pan={bannerPan}
             onPanChange={onBannerPanChange}
+            ariaLabel={GUILD_CREATE_CHANGE_BANNER}
             onTap={openBannerPicker}
             disabled={disabled}
             className="account-editor-banner-backdrop guild-look-preview-banner-hit"
@@ -170,6 +171,7 @@ export function GuildBadgeWell({
           sizes={badgeSrcSet ? EDITOR_MARK_SIZES : undefined}
           pan={badgePan}
           onPanChange={onBadgePanChange}
+          ariaLabel={GUILD_CREATE_CHANGE_BADGE}
           onTap={openBadgePicker}
           disabled={disabled}
           className="guild-look-preview-badge-hit"

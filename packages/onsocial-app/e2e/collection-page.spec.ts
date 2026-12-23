@@ -212,6 +212,13 @@ test.describe('collection drop page', () => {
     await expect(page.locator('.drops-discovery-lead')).toHaveText(
       'Postcard by'
     );
+    const cover = collectionPageRoot(page).locator(
+      '.collection-cover.is-postcard'
+    );
+    await expect(cover).not.toHaveClass(/\bis-square\b/);
+    const coverBox = await cover.boundingBox();
+    expect(coverBox).toBeTruthy();
+    expect(coverBox!.width / coverBox!.height).toBeCloseTo(1.5, 1);
     await expect(page.locator('.collection-tracks')).toHaveCount(0);
     await expect(page.getByText('1 track')).toHaveCount(0);
     await expect(

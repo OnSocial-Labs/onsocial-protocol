@@ -28,6 +28,8 @@ export type { BatchTransferEntry } from './tokens.js';
 export {
   buildCreateCollectionAction,
   buildUpdateCollectionPriceAction,
+  collectionMetadataBytes,
+  MAX_COLLECTION_METADATA_BYTES,
   withCollectionProvenance,
   buildMintFromCollectionAction,
   buildPurchaseFromCollectionAction,

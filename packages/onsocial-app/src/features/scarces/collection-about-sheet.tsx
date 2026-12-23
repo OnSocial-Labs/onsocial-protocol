@@ -10,14 +10,12 @@ import {
 } from '@onsocial/ui';
 import { SheetFactCopy, SheetFactRow, SheetFactSection } from '@onsocial/ui';
 import type { CollectionView } from '@/features/scarces/collections-data';
-import {
-  accessEndsScheduleFacts,
-  collectionShouldShowAccessEnds,
-} from '@/features/scarces/access-ends-facts';
+import { dropAccessStory } from '@/features/scarces/access-ends-facts';
 import {
   eventHintLive,
   postponeWasValue,
   ticketEventScheduleFacts,
+  dropShowsEvent,
 } from '@/features/scarces/ticket-event-facts';
 import { formatMarketRelativeTime } from '@/features/market/market-listings';
 import { seriesPagePath } from '@/lib/app-routes';
@@ -126,11 +124,9 @@ export function CollectionAboutSheet({
     previousEndsAtMs: view.eventEndsAtPreviousMs,
     previousStartsAtMs: view.eventStartsAtPreviousMs,
   });
-  const showEvent = !event.empty;
-  const access = accessEndsScheduleFacts(view.accessEndsAtMs, nowMs);
-  const showAccess =
-    collectionShouldShowAccessEnds(view, nowMs) && !access.empty;
-  const showStory = showEvent || showAccess;
+  const showEvent = dropShowsEvent(view, nowMs);
+  const access = dropAccessStory(view, nowMs);
+  const showStory = showEvent || access.show;
 
   return (
     <OsHugSheet
@@ -182,10 +178,13 @@ export function CollectionAboutSheet({
           </>
         ) : null}
 
-        {showAccess ? (
+        {access.show ? (
           <>
             {description || showEvent ? <Divider variant="detail" /> : null}
-            <SheetFactSection title="Access">
+            <SheetFactSection title={access.title}>
+              {access.place ? (
+                <SheetFactRow label="Place" value={access.place} />
+              ) : null}
               {access.ends ? (
                 <SheetFactRow label={access.endsLabel} value={access.ends} />
               ) : null}

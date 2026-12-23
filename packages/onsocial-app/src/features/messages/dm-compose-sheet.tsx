@@ -61,6 +61,7 @@ import { useMobileFieldFocusScroll } from '@/hooks/use-mobile-field-focus-scroll
 import { usePageOwnerMood } from '@/hooks/use-page-owner-mood';
 import { accountIdsEqual } from '@/lib/account-match';
 import { messagesPath } from '@/lib/app-routes';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import { supportSheetPanelStyle } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
 import { displayName } from '@/lib/profile-display';
@@ -457,6 +458,7 @@ export function DmComposeSheet({
             <OsField label="Message" htmlFor="dm-compose-text">
               <textarea
                 id="dm-compose-text"
+                ref={markSheetInitialField}
                 className={osFieldBorderedClassName}
                 value={text}
                 onChange={(event) => setText(event.target.value)}

@@ -1,10 +1,17 @@
 'use client';
 
-import type { ReactNode, Ref } from 'react';
 import {
-  assignDomRef,
+  useCallback,
+  useEffect,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import {
+  chipRevealScrollLeft,
   useChipScrollerEdges,
 } from '@/hooks/use-chip-scroller-edges';
+import { prefersReducedMotion } from '@/lib/app-smooth-scroll';
 
 export type OsChipRailItem<TId extends string | null = string> = {
   id: TId;
@@ -17,7 +24,6 @@ type OsChipRailBase = {
   ariaLabel: string;
   className?: string;
   scrollerClassName?: string;
-  scrollerRef?: Ref<HTMLDivElement>;
   /**
    * `chrome` (default) — transparent idle, fill on active, horizontal scroll.
    * `browse` — wrapping green-ink chips (Discover guild topics / hub categories).
@@ -75,6 +81,37 @@ function itemKey<TId extends string | null>(
   return String(item.id);
 }
 
+/**
+ * Tabs keep one Tab stop; arrows, Home, and End move focus. Enter or Space
+ * selects, so moving never swaps the panel under a keyboard user.
+ */
+function moveTabFocus(event: KeyboardEvent<HTMLDivElement>): void {
+  const { key } = event;
+  if (
+    key !== 'ArrowLeft' &&
+    key !== 'ArrowRight' &&
+    key !== 'Home' &&
+    key !== 'End'
+  ) {
+    return;
+  }
+  const tabs = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+      '[role="tab"]:not(:disabled)'
+    )
+  );
+  const index = tabs.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+  event.preventDefault();
+  const next =
+    key === 'Home'
+      ? 0
+      : key === 'End'
+        ? tabs.length - 1
+        : (index + (key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+  tabs[next]?.focus();
+}
+
 function joinClassNames(
   ...parts: Array<string | undefined | false>
 ): string | undefined {
@@ -100,18 +137,40 @@ export function OsChipRail<TId extends string | null = string>(
     ariaLabel,
     className,
     scrollerClassName,
-    scrollerRef,
     variant = 'chrome',
     disabled = false,
     items,
   } = props;
   const selection = props.selection ?? 'single';
   const { setScrollerNode, edges } = useChipScrollerEdges(variant === 'chrome');
+  const scrollerNodeRef = useRef<HTMLDivElement | null>(null);
+  const revealedOnceRef = useRef(false);
+  const activeValue = 'value' in props ? props.value : null;
 
-  const setScroller = (node: HTMLDivElement | null) => {
-    setScrollerNode(node);
-    assignDomRef(scrollerRef, node);
-  };
+  const setScroller = useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollerNodeRef.current = node;
+      setScrollerNode(node);
+    },
+    [setScrollerNode]
+  );
+
+  // A deep link or restored draft can select a chip past the edge.
+  useEffect(() => {
+    const scroller = scrollerNodeRef.current;
+    if (variant !== 'chrome' || !scroller) return;
+    const chip = scroller.querySelector<HTMLElement>(':scope > .is-active');
+    if (!chip) return;
+    const box = scroller.getBoundingClientRect();
+    const left = chipRevealScrollLeft(
+      { left: box.left, right: box.right, scrollLeft: scroller.scrollLeft },
+      chip.getBoundingClientRect()
+    );
+    const smooth = revealedOnceRef.current && !prefersReducedMotion();
+    revealedOnceRef.current = true;
+    if (left == null) return;
+    scroller.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' });
+  }, [activeValue, variant]);
 
   const rootRole =
     selection === 'multi'
@@ -119,6 +178,12 @@ export function OsChipRail<TId extends string | null = string>(
       : selection === 'option'
         ? 'listbox'
         : 'tablist';
+  const tabStopId =
+    selection === 'single'
+      ? items.some((item) => item.id === activeValue)
+        ? activeValue
+        : items[0]?.id
+      : undefined;
 
   return (
     <div
@@ -129,6 +194,7 @@ export function OsChipRail<TId extends string | null = string>(
       )}
       role={rootRole}
       aria-label={ariaLabel}
+      onKeyDown={selection === 'single' ? moveTabFocus : undefined}
     >
       <div
         className={joinClassNames(
@@ -202,6 +268,7 @@ export function OsChipRail<TId extends string | null = string>(
               id={tabId}
               aria-controls={controls}
               aria-selected={selected}
+              tabIndex={item.id === tabStopId ? 0 : -1}
               className={selected ? 'is-active' : undefined}
               disabled={disabled}
               onClick={() => {

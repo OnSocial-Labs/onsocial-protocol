@@ -20,7 +20,6 @@ describe('os load more', () => {
       'features/market/market-page-panel.tsx',
       'features/collectibles/collectibles-page-panel.tsx',
       'components/portfolio/page-drawer-store.tsx',
-      'features/protocol/dao-discover-sheet.tsx',
       // Personal/guild thread retries via shared reply footer.
       'features/home/thread-reply-load-more-footer.tsx',
       'features/home/post-quotes-panel.tsx',
@@ -89,7 +88,6 @@ describe('os load more', () => {
       'features/collectibles/collectibles-page-panel.tsx',
       'components/portfolio/page-drawer-store.tsx',
       'features/protocol/dao-workspace-panel.tsx',
-      'features/protocol/dao-discover-sheet.tsx',
     ] as const;
     for (const file of sites) {
       const source = readFileSync(join(appSrc, file), 'utf8');

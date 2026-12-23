@@ -1,5 +1,5 @@
 /**
- * Access-end schedule for coupons / memberships (NEP-177 expires_at).
+ * Access-end schedule for coupons / memberships / custom (NEP-177 expires_at).
  * Tickets use Event instead — skip Access when Event is already shown.
  */
 
@@ -9,7 +9,8 @@ import {
   formatMarketRelativePhrase,
 } from '@/features/market/market-listings';
 import { formatPageDrawerJoinedFullLabel } from '@/lib/page-drawer-meta';
-import { ticketEventScheduleFacts } from '@/features/scarces/ticket-event-facts';
+import { dropShowsEvent } from '@/features/scarces/ticket-event-facts';
+import { ticketEventPlaceLabel } from '@/features/scarces/ticket-event-meta';
 
 export function accessEndsScheduleFacts(
   accessEndsAtMs: number | null | undefined,
@@ -46,16 +47,42 @@ export function accessEndsScheduleFacts(
   };
 }
 
-/** Show Access block when expiry is set and Event story is not already covering it. */
-export function collectionShouldShowAccessEnds(
+export type DropAccessStory = {
+  show: boolean;
+  /** `Where` when only a place is set. */
+  title: 'Access' | 'Where';
+  place: string | null;
+  ends: string | null;
+  endsLabel: 'Ends' | 'Ended';
+  next: string | null;
+};
+
+/** Access block when Event is not already telling the story. */
+export function dropAccessStory(
   view: Pick<
     CollectionView,
-    'accessEndsAtMs' | 'eventStartsAtMs' | 'eventEndsAtMs' | 'place' | 'kind'
-  >,
+    | 'accessEndsAtMs'
+    | 'eventStartsAtMs'
+    | 'eventEndsAtMs'
+    | 'place'
+    | 'placeName'
+  > & { kind?: string | null },
   nowMs: number
-): boolean {
-  if (view.accessEndsAtMs == null || view.accessEndsAtMs <= 0) return false;
-  const event = ticketEventScheduleFacts(view, nowMs);
-  if (!event.empty) return false;
-  return true;
+): DropAccessStory {
+  const eventShown = dropShowsEvent(view, nowMs);
+  const access = accessEndsScheduleFacts(
+    eventShown ? null : view.accessEndsAtMs,
+    nowMs
+  );
+  const place = eventShown
+    ? null
+    : ticketEventPlaceLabel(view.place, view.placeName);
+  return {
+    show: Boolean(place) || !access.empty,
+    title: access.empty ? 'Where' : 'Access',
+    place,
+    ends: access.ends,
+    endsLabel: access.endsLabel,
+    next: access.next,
+  };
 }

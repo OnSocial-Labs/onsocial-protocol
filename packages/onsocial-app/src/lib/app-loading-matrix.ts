@@ -108,8 +108,8 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
   {
     id: 'drops-create',
     route: '/drops/create',
-    family: 'glass-list',
-    cold: 'SSR CreateDropPanel form from page searchParams (no route loading stub)',
+    family: 'private',
+    cold: 'SSR CreateDropPanel form from page searchParams, with the saved draft when its cookie matches the wallet hint (no route loading stub)',
     refreshing: 'n/a',
     appending: 'n/a',
     empty: 'n/a',
@@ -205,6 +205,21 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     implementationFiles: ['features/guilds/live-guilds-index-panel.tsx'],
   },
   {
+    id: 'guilds-create',
+    route: '/groups/create',
+    family: 'private',
+    cold: 'SSR GuildCreatePanel blank form (no route loading stub); typed work is guarded on refresh, not saved',
+    refreshing: 'n/a',
+    appending: 'n/a',
+    empty: 'n/a',
+    error: 'Inline form error + transaction toast',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'app/(app)/groups/create/page.tsx',
+      'features/guilds/guild-create-panel.tsx',
+    ],
+  },
+  {
     id: 'daos-index',
     route: '/daos',
     family: 'glass-list',
@@ -217,6 +232,21 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     implementationFiles: [
       'app/(app)/daos/page.tsx',
       'features/protocol/daos-index-panel.tsx',
+    ],
+  },
+  {
+    id: 'daos-create',
+    route: '/daos/create',
+    family: 'private',
+    cold: 'SSR DaoCreatePanel blank form (no route loading stub); typed work is guarded on refresh, not saved',
+    refreshing: 'n/a',
+    appending: 'n/a',
+    empty: 'n/a',
+    error: 'Inline form error + transaction toast',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'app/(app)/daos/create/page.tsx',
+      'features/protocol/dao-create-panel.tsx',
     ],
   },
   {

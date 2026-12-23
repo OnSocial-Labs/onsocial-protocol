@@ -7,9 +7,9 @@
 const SUFFIX_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 
 /** Readable stem stays within the 64-character collection ID limit. */
-export const DROP_ID_STEM_MAX = 32;
-export const DROP_ID_STEM_MIN = 3;
-export const DROP_ID_FALLBACK_STEM = 'drop';
+const DROP_ID_STEM_MAX = 32;
+const DROP_ID_STEM_MIN = 3;
+const DROP_ID_FALLBACK_STEM = 'drop';
 
 /** Cryptographic short suffix — stable for the life of the create form. */
 export function randomDropIdSuffix(length = 6): string {
@@ -24,6 +24,11 @@ export function randomDropIdSuffix(length = 6): string {
 
 export function buildCollectionId(slug: string, suffix: string): string {
   return `${slug}-${suffix}`;
+}
+
+/** Scarces refuses a create whose ID another drop took first. */
+export function isDropIdTakenError(message: string): boolean {
+  return /collection id already exists/i.test(message);
 }
 
 /** Fold accents and a few letters that do not decompose, then slug. */

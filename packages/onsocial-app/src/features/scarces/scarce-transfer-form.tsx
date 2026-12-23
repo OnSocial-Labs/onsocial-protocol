@@ -24,6 +24,7 @@ import {
   type CommerceSheetFooterState,
 } from '@/features/scarces/commerce-sheet-footer';
 import { ScarceBuyCover } from '@/features/scarces/scarce-buy-cover';
+import { collectionCoverPostcard } from '@/features/scarces/collection-page-view';
 import { ScarceClipPlayer } from '@/features/scarces/scarce-clip-player';
 import {
   SCARCE_SEND_NOTE_MAX,
@@ -47,6 +48,7 @@ import {
 } from '@/hooks/use-near-account-status';
 import { accountIdsEqual } from '@/lib/account-match';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import {
   nearAccountPlaceholder,
   normalizeNearAccountId,
@@ -387,6 +389,7 @@ export function ScarceTransferForm({
           {...(playables?.length ? { tracks: playables } : {})}
           poster={mediaUrl}
           commerce
+          postcard={collectionCoverPostcard(item.mediumKind)}
           {...(clipSession
             ? {
                 persist: clipSession,
@@ -395,7 +398,11 @@ export function ScarceTransferForm({
             : {})}
         />
       ) : mediaUrl ? (
-        <ScarceBuyCover src={mediaUrl} label={title} />
+        <ScarceBuyCover
+          src={mediaUrl}
+          label={title}
+          postcard={collectionCoverPostcard(item.mediumKind)}
+        />
       ) : null}
 
       <div className="scarce-buy-summary">
@@ -544,6 +551,7 @@ function ScarceSendRecipientRow({
         </span>
         <NearAccountField
           id={`${formId}-to-${row.key}`}
+          inputRef={index === 0 ? markSheetInitialField : undefined}
           value={row.accountId}
           onValueChange={onAccountChange}
           disabled={pending}

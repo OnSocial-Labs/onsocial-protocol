@@ -7,6 +7,7 @@
 
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -15,6 +16,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
   OsMediaDismiss,
   OsPageSheet,
   OsSheetAction,
@@ -29,6 +32,8 @@ import {
   dropSetReorderIntent,
 } from '@/features/scarces/drop-create-layout';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
+import { MediaFramePanSurface } from '@/components/media/media-frame-pan-surface';
+import type { MediaFramePan } from '@/lib/media-frame-pan';
 import {
   OVERLAY_ART_SIZES,
   SCARCE_OVERLAY_WIDTHS,
@@ -179,7 +184,7 @@ export function DropArtOverlay({
                   aria-label="Previous"
                   onClick={onPrev}
                 >
-                  ‹
+                  <ChevronLeftIcon className="drop-cal-nav-icon" aria-hidden />
                 </button>
               ) : (
                 <span className="drop-art-overlay-nav-spacer" aria-hidden />
@@ -191,7 +196,7 @@ export function DropArtOverlay({
                   aria-label="Next"
                   onClick={onNext}
                 >
-                  ›
+                  <ChevronRightIcon className="drop-cal-nav-icon" aria-hidden />
                 </button>
               ) : (
                 <span className="drop-art-overlay-nav-spacer" aria-hidden />
@@ -312,7 +317,8 @@ export function DropSeatTile({
     return () => document.removeEventListener('touchmove', stopScroll);
   }, [isDragging]);
 
-  useEffect(() => () => stopListening(), []);
+  const stopListeningOnUnmount = useEffectEvent(stopListening);
+  useEffect(() => () => stopListeningOnUnmount(), []);
 
   function onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
     if (!reorderable || disabled || event.button !== 0) return;
@@ -481,29 +487,48 @@ interface DropArtworkPreviewProps {
   /** Accessible name for the stage + dialog. */
   label?: string;
   disabled?: boolean;
+  /** Postcard: 3:2 well, drag frames the crop that gets minted. */
+  frame?: {
+    pan: MediaFramePan;
+    onPanChange: (pan: MediaFramePan) => void;
+  };
 }
 
-/** Same 1×1 well as empty — tap to zoom. */
+/** Same well as empty — tap to zoom. A postcard frame also drags. */
 export function DropArtworkPreview({
   src,
   label = 'Artwork preview',
   disabled,
+  frame,
 }: DropArtworkPreviewProps) {
   const [zoomOpen, setZoomOpen] = useState(false);
 
   return (
     <>
-      <button
-        type="button"
-        className={`${dropCreatePiecePickerClass()} has-media`}
-        aria-label={label}
-        aria-haspopup="dialog"
-        aria-expanded={zoomOpen}
-        disabled={disabled}
-        onClick={() => setZoomOpen(true)}
-      >
-        <img src={src} alt="" />
-      </button>
+      {frame ? (
+        <div className={`${dropCreatePiecePickerClass('postcard')} has-media`}>
+          <MediaFramePanSurface
+            src={src}
+            pan={frame.pan}
+            onPanChange={frame.onPanChange}
+            ariaLabel={`${label} · drag to frame`}
+            onTap={() => setZoomOpen(true)}
+            disabled={disabled}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={`${dropCreatePiecePickerClass()} has-media`}
+          aria-label={label}
+          aria-haspopup="dialog"
+          aria-expanded={zoomOpen}
+          disabled={disabled}
+          onClick={() => setZoomOpen(true)}
+        >
+          <img src={src} alt="" />
+        </button>
+      )}
       <DropArtOverlay
         open={zoomOpen}
         src={src}

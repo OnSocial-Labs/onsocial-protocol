@@ -16,6 +16,7 @@
 }
 
 .create-disclosure {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.28rem;
@@ -35,10 +36,21 @@
   cursor: pointer;
 }
 
+/* 24px tap area around the one-line label, no layout change. */
+.create-disclosure::after {
+  content: '';
+  position: absolute;
+  inset: -0.25rem -0.25rem;
+}
+
 .create-disclosure:hover,
 .create-disclosure:focus-visible {
   color: rgb(var(--fg-rgb) / 0.72);
   outline: none;
+}
+
+.create-disclosure:focus-visible {
+  box-shadow: var(--os-focus-ring);
 }
 
 .create-disclosure-chevron {
@@ -49,7 +61,7 @@
   color: inherit;
   transform-origin: 50% 50%;
   transform-box: fill-box;
-  transition: transform 160ms ease;
+  transition: transform var(--os-motion-chip) var(--os-motion-ease-standard);
 }
 
 .create-disclosure.is-open .create-disclosure-chevron {

@@ -99,6 +99,7 @@ function writingView(overrides: Partial<CollectionView> = {}): CollectionView {
     eventEndsAtPreviousMs: null,
     eventStartsAtPreviousMs: null,
     place: null,
+    placeName: null,
     accessEndsAtMs: null,
     royalty: null,
     sourcePostPath: 'alice.near/post/ch1',

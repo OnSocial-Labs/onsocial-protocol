@@ -118,12 +118,12 @@ export class GatewayProvider implements StorageProvider {
 
   async upload(
     file: Blob | File,
-    _opts?: UploadOptions
+    opts?: UploadOptions
   ): Promise<UploadedMedia> {
     const probed = probeFile(file);
     const form = new FormData();
     const name =
-      _opts?.filename ??
+      opts?.filename ??
       (typeof File !== 'undefined' && file instanceof File && file.name
         ? file.name
         : defaultUploadFilename(probed.mime));
@@ -132,7 +132,7 @@ export class GatewayProvider implements StorageProvider {
       cid: string;
       size?: number | string;
       mime?: string;
-    }>('POST', '/storage/upload', form);
+    }>('POST', '/storage/upload', form, undefined, opts?.signal);
     const size =
       typeof res.size === 'string'
         ? Number(res.size)
@@ -146,12 +146,12 @@ export class GatewayProvider implements StorageProvider {
     };
   }
 
-  async uploadJson(data: unknown): Promise<UploadedJson> {
+  async uploadJson(data: unknown, opts?: UploadOptions): Promise<UploadedJson> {
     const res = await this._http.post<{
       cid: string;
       size?: number | string;
       mime?: string;
-    }>('/storage/upload-json', data);
+    }>('/storage/upload-json', data, undefined, opts?.signal);
     const bytes =
       typeof res.size === 'string'
         ? Number(res.size)
@@ -247,10 +247,13 @@ export class LighthouseProvider implements StorageProvider {
     };
   }
 
-  async uploadJson(data: unknown): Promise<UploadedJson> {
+  async uploadJson(data: unknown, opts?: UploadOptions): Promise<UploadedJson> {
     const body = JSON.stringify(data);
     const blob = new Blob([body], { type: 'application/json' });
-    const uploaded = await this.upload(blob, { filename: 'metadata.json' });
+    const uploaded = await this.upload(blob, {
+      filename: 'metadata.json',
+      signal: opts?.signal,
+    });
     return { ...uploaded, mime: 'application/json' };
   }
 

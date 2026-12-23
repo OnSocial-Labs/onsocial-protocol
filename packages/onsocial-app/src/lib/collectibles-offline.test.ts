@@ -27,7 +27,10 @@ describe('mergeTrackIntoManifest', () => {
       url: '/a2',
       title: 'One (remaster)',
     });
-    expect(replaced.tracks.map((track) => track.cid)).toEqual(['bafk2', 'bafk1']);
+    expect(replaced.tracks.map((track) => track.cid)).toEqual([
+      'bafk2',
+      'bafk1',
+    ]);
     expect(replaced.tracks[1]?.title).toBe('One (remaster)');
   });
 });
@@ -99,7 +102,7 @@ describe('offline album library helpers', () => {
 });
 
 describe('playableToOfflineMeta', () => {
-  it('keeps cid mime title and lyrics', () => {
+  it('keeps cid mime title, lyrics text, and the lyrics file', () => {
     expect(
       playableToOfflineMeta({
         url: 'https://cdn.onsocial.id/ipfs/bafkreigdabcdefghijklmnopqrstuvwx',
@@ -107,6 +110,7 @@ describe('playableToOfflineMeta', () => {
         cid: 'bafkreigdabcdefghijklmnopqrstuvwx',
         title: 'Night',
         lyrics: 'go',
+        lyricsCid: 'bafkreilyricsaaaaaaaaaaaaaaaaaaaa',
       })
     ).toEqual({
       cid: 'bafkreigdabcdefghijklmnopqrstuvwx',
@@ -114,6 +118,7 @@ describe('playableToOfflineMeta', () => {
       url: 'https://cdn.onsocial.id/ipfs/bafkreigdabcdefghijklmnopqrstuvwx',
       title: 'Night',
       lyrics: 'go',
+      lyricsCid: 'bafkreilyricsaaaaaaaaaaaaaaaaaaaa',
     });
   });
 });

@@ -70,10 +70,13 @@ export function postponeCloseBound(
   );
 }
 
+export type ExtendVoice = 'entry' | 'access';
+
 /** Current window, in the same clock as the drop page. */
 export function postponeNowLine(
   currentStartsAtMs: number | null | undefined,
-  currentEndsAtMs: number | null | undefined
+  currentEndsAtMs: number | null | undefined,
+  voice: ExtendVoice = 'entry'
 ): string | null {
   const start =
     currentStartsAtMs != null &&
@@ -91,7 +94,9 @@ export function postponeNowLine(
     const range = eventClockRange(start, end);
     return range ? `Now ${range}.` : null;
   }
-  if (end != null) return `Now closes ${eventClockLabel(end)}.`;
+  if (end != null) {
+    return `Now ${voice === 'access' ? 'ends' : 'closes'} ${eventClockLabel(end)}.`;
+  }
   if (start != null) return `Now opens ${eventClockLabel(start)}.`;
   return null;
 }
@@ -116,9 +121,9 @@ export function postponeOpenEmptyLabel(
   return label ? `Keep ${label}` : 'Keep current';
 }
 
-/** Empty doors-close cell — postpone requires a later end. */
-export function postponeCloseEmptyLabel(): string {
-  return 'Choose a later close';
+/** Empty end cell — extending requires a later end. */
+export function postponeCloseEmptyLabel(voice: ExtendVoice = 'entry'): string {
+  return voice === 'access' ? 'Choose a later end' : 'Choose a later close';
 }
 
 /** Start can move only while the original start is still ahead. */
@@ -162,31 +167,70 @@ export function postponeStartOk({
   return true;
 }
 
-/** What the owner reads before they confirm a new entry end. */
+/**
+ * A ticket sale close on an earlier minute than doors close. Postpone leaves
+ * it where it is unless the owner moves it too.
+ */
+export function postponeSaleCloseMovable(
+  eventEndsAtMs: number | null | undefined,
+  saleClosesAtMs: number | null | undefined,
+  voice: ExtendVoice = 'entry'
+): boolean {
+  if (voice !== 'entry') return false;
+  if (
+    saleClosesAtMs == null ||
+    !Number.isFinite(saleClosesAtMs) ||
+    saleClosesAtMs <= 0
+  ) {
+    return false;
+  }
+  return !saleCloseMatchesEventEnd(saleClosesAtMs, eventEndsAtMs);
+}
+
+/** Sale closes cell. */
+export function postponeSaleCloseLabel(
+  saleClosesAtMs: number,
+  moveSaleClose: boolean
+): string {
+  return moveSaleClose
+    ? 'With doors close'
+    : `Keep ${eventClockLabel(saleClosesAtMs)}`;
+}
+
+/** What the owner reads before they confirm a new end. `unit` is plural. */
 export function postponeEntryLead(
   eventEndsAtMs: number | null | undefined,
-  saleClosesAtMs: number | null | undefined
+  saleClosesAtMs: number | null | undefined,
+  voice: ExtendVoice = 'entry',
+  unit = 'passes',
+  moveSaleClose = false
 ): string {
+  const sold = `${unit.charAt(0).toUpperCase()}${unit.slice(1)} already sold stay valid`;
+  const until = voice === 'access' ? 'the new end' : 'the new doors close';
   // A missing close is still capped by the door. Tickets store the event
   // end as that close; either way buying stops at the end being set.
   if (
+    moveSaleClose ||
     saleClosesAtMs == null ||
     !Number.isFinite(saleClosesAtMs) ||
     saleClosesAtMs <= 0 ||
     saleCloseMatchesEventEnd(saleClosesAtMs, eventEndsAtMs)
   ) {
-    return 'The sale runs until the new doors close. Passes already sold stay valid.';
+    return `The sale runs until ${until}. ${sold}.`;
   }
-  return `Passes already sold stay valid until the new doors close. The sale still ends ${eventClockLabel(saleClosesAtMs)}.`;
+  return `${sold} until ${until}. The sale still ends ${eventClockLabel(saleClosesAtMs)}.`;
 }
 
 /**
- * Owner rain-day panel — pick a new entry / redeem end, then confirm.
+ * Owner rain-day panel — pick a new entry / access end, then confirm.
+ * `access` has no doors open; the end is the only clock.
  */
 export function DropExtendEntryPanel({
   currentEndsAtMs,
   currentStartsAtMs = null,
   saleClosesAtMs = null,
+  voice = 'entry',
+  unit = 'passes',
   pending,
   onConfirm,
 }: {
@@ -194,10 +238,14 @@ export function DropExtendEntryPanel({
   currentStartsAtMs?: number | null;
   /** Sale `end_time` in ms. Empty when the sale has no close. */
   saleClosesAtMs?: number | null;
+  voice?: ExtendVoice;
+  /** Plural, e.g. `coupons`. */
+  unit?: string;
   pending: boolean;
   onConfirm: (input: {
     newExpiresAtMs: number;
     newStartsAtMs?: number;
+    moveSaleClose?: boolean;
   }) => void;
 }) {
   const [nowMs] = useState(() => Date.now());
@@ -210,11 +258,19 @@ export function DropExtendEntryPanel({
     currentStartsAtMs != null
       ? toDatetimeLocalValue(new Date(currentStartsAtMs))
       : '';
-  const canMoveStart = postponeStartOpen(currentStartsAtMs, nowMs);
+  const access = voice === 'access';
+  const canMoveStart = !access && postponeStartOpen(currentStartsAtMs, nowMs);
   const [draft, setDraft] = useState('');
   const [startDraft, setStartDraft] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [startPickerOpen, setStartPickerOpen] = useState(false);
+  const saleCloseMovable = postponeSaleCloseMovable(
+    currentEndsAtMs,
+    saleClosesAtMs,
+    voice
+  );
+  const [moveSaleClose, setMoveSaleClose] = useState(false);
+  const movesSaleClose = saleCloseMovable && moveSaleClose;
 
   const endsMs = draft ? localDateTimeToMs(draft) : undefined;
   const startsMs = startDraft ? localDateTimeToMs(startDraft) : undefined;
@@ -231,12 +287,23 @@ export function DropExtendEntryPanel({
     endsMs != null && endsMs > nowMs && laterThanCurrent && startOk && !pending;
   const openMin = postponeOpenBound(currentOpenLocal, floor);
   const closeMin = postponeCloseBound(currentLocal, startDraft, floor);
-  const nowLine = postponeNowLine(currentStartsAtMs, currentEndsAtMs);
+  const nowLine = postponeNowLine(
+    access ? null : currentStartsAtMs,
+    currentEndsAtMs,
+    voice
+  );
+  const endTitle = access ? 'Access ends' : 'Doors close';
 
   return (
     <div className={osActionDrawerConfirmClassName}>
       <p className={osActionDrawerConfirmBodyClassName}>
-        {postponeEntryLead(currentEndsAtMs, saleClosesAtMs)}
+        {postponeEntryLead(
+          currentEndsAtMs,
+          saleClosesAtMs,
+          voice,
+          unit,
+          movesSaleClose
+        )}
       </p>
       {nowLine ? (
         <p className={osActionDrawerConfirmBodyClassName}>{nowLine}</p>
@@ -265,29 +332,50 @@ export function DropExtendEntryPanel({
           disabled={pending}
           onClick={() => setPickerOpen(true)}
         >
-          <span className="drop-schedule-cell-label">Doors close</span>
+          <span className="drop-schedule-cell-label">
+            {access ? 'Ends' : 'Doors close'}
+          </span>
           <span className="drop-schedule-cell-value">
-            {draft ? postponeDraftLabel(draft) : postponeCloseEmptyLabel()}
+            {draft ? postponeDraftLabel(draft) : postponeCloseEmptyLabel(voice)}
           </span>
         </button>
       </div>
+      {saleCloseMovable && saleClosesAtMs != null ? (
+        <div
+          className={`drop-schedule-cell${moveSaleClose ? ' has-value' : ''}`}
+        >
+          <button
+            type="button"
+            className="drop-schedule-cell-main"
+            aria-pressed={moveSaleClose}
+            disabled={pending}
+            onClick={() => setMoveSaleClose((on) => !on)}
+          >
+            <span className="drop-schedule-cell-label">Sale closes</span>
+            <span className="drop-schedule-cell-value">
+              {postponeSaleCloseLabel(saleClosesAtMs, moveSaleClose)}
+            </span>
+          </button>
+        </div>
+      ) : null}
       <OsSheetActions layout="stack" tone="frosted-primary" borderless>
         <OsSheetAction
           type="button"
           variant="primary"
           ready={canConfirm}
           pending={pending}
-          pendingLabel="Postponing…"
+          pendingLabel={access ? 'Extending…' : 'Postponing…'}
           disabled={!canConfirm}
           onClick={() => {
             if (endsMs == null) return;
             onConfirm({
               newExpiresAtMs: endsMs,
               ...(startsMs != null ? { newStartsAtMs: startsMs } : {}),
+              ...(movesSaleClose ? { moveSaleClose: true } : {}),
             });
           }}
         >
-          Postpone
+          {access ? 'Extend' : 'Postpone'}
         </OsSheetAction>
       </OsSheetActions>
       {canMoveStart ? (
@@ -311,15 +399,17 @@ export function DropExtendEntryPanel({
       ) : null}
       <DropSaleWindowSheet
         open={pickerOpen}
-        field="eventEnds"
+        field={access ? 'access' : 'eventEnds'}
         value={draft}
         minValue={closeMin}
         allowClear={false}
-        title="Doors close"
+        title={endTitle}
         minError={
           startDraft && startDraft === closeMin
             ? 'Must be later than doors open.'
-            : 'Must be later than the current close.'
+            : access
+              ? 'Must be later than the current end.'
+              : 'Must be later than the current close.'
         }
         zIndex={SHEET_Z.nestedConfirm}
         onClose={() => setPickerOpen(false)}

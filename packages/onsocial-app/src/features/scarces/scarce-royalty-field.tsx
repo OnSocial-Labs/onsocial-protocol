@@ -3,7 +3,6 @@
 import { useCallback, useState } from 'react';
 import { AmountField } from '@onsocial/ui';
 import {
-  DEFAULT_ROYALTY_BPS,
   MAX_ROYALTY_BPS,
   ROYALTY_PRESETS,
   formatRoyaltyPercent,
@@ -27,6 +26,7 @@ export function ScarceRoyaltyField({
   customRoyaltyInput,
   pending = false,
   hubCommission = false,
+  hubRoyaltyBps,
   primaryAccountId,
   shares,
   onSharesChange,
@@ -42,6 +42,8 @@ export function ScarceRoyaltyField({
   pending?: boolean;
   /** First sale may also pay a hub commission. */
   hubCommission?: boolean;
+  /** Resale cut the hub adds on top. */
+  hubRoyaltyBps?: number;
   /** Wallet that owns the default 100% share (signer / post author). */
   primaryAccountId?: string;
   shares?: RoyaltySplitShare[];
@@ -66,12 +68,16 @@ export function ScarceRoyaltyField({
     resolvedRoyaltyBps > 0 &&
     !royaltySplitIsDefault(activeShares, primaryAccountId ?? '');
 
-  const defaultHint = scarceRoyaltyHint({
-    royaltyBps: resolvedRoyaltyBps,
-    isSplit,
-    splitCount: activeShares.length,
-    hubCommission,
-  });
+  const customIncomplete = isCustomRoyalty && customRoyaltyBps == null;
+  const defaultHint = customIncomplete
+    ? null
+    : scarceRoyaltyHint({
+        royaltyBps: resolvedRoyaltyBps,
+        isSplit,
+        splitCount: activeShares.length,
+        hubCommission,
+        hubRoyaltyBps,
+      });
 
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitClosing, setSplitClosing] = useState(false);
@@ -155,6 +161,7 @@ export function ScarceRoyaltyField({
                 ? ' is-selected'
                 : ''
             }`}
+            aria-pressed={!isCustomRoyalty && royaltyBps === preset.bps}
             disabled={pending}
             onClick={() => selectPreset(preset.bps)}
           >
@@ -164,11 +171,12 @@ export function ScarceRoyaltyField({
         <button
           type="button"
           className={`os-surface-chip${isCustomRoyalty ? ' is-selected' : ''}`}
+          aria-pressed={isCustomRoyalty}
           disabled={pending}
           onClick={() => onCustomToggle(true)}
         >
-          {isCustomRoyalty && customRoyaltyInput
-            ? `Custom · ${customRoyaltyInput}%`
+          {isCustomRoyalty && customRoyaltyBps != null
+            ? `Custom · ${formatRoyaltyPercent(customRoyaltyBps)}%`
             : 'Custom'}
         </button>
       </div>
@@ -176,6 +184,7 @@ export function ScarceRoyaltyField({
         <AmountField
           value={customRoyaltyInput}
           onValueChange={applyCustomRoyaltyInput}
+          maxDecimals={1}
           placeholder="0–50"
           aria-label="Custom resale royalty percentage from 0 to 50"
           unit="%"
@@ -202,7 +211,11 @@ export function ScarceRoyaltyField({
         </div>
       ) : null}
 
-      <p className="profile-support-hint scarce-royalty-hint">{defaultHint}</p>
+      {defaultHint ? (
+        <p className="profile-support-hint scarce-royalty-hint">
+          {defaultHint}
+        </p>
+      ) : null}
 
       {canShowSplit &&
       primaryAccountId &&
@@ -227,6 +240,3 @@ export function ScarceRoyaltyField({
     </div>
   );
 }
-
-export { DEFAULT_ROYALTY_BPS, parseCustomRoyaltyBps };
-export type { RoyaltySplitShare };

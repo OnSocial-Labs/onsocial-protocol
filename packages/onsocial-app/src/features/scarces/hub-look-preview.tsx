@@ -94,6 +94,7 @@ export function HubLookPreview({
               sizes={bannerSrcSet ? APP_COLUMN_HERO_SIZES : undefined}
               pan={bannerPan}
               onPanChange={onBannerPanChange}
+              ariaLabel={HUB_CREATE_CHANGE_BANNER}
               onTap={openBannerPicker}
               disabled={disabled}
               className="account-editor-banner-backdrop hub-look-preview-banner-hit"
@@ -162,6 +163,7 @@ export function HubLookPreview({
               sizes={logoSrcSet ? EDITOR_MARK_SIZES : undefined}
               pan={logoPan}
               onPanChange={onLogoPanChange}
+              ariaLabel={HUB_CREATE_CHANGE_LOGO}
               onTap={openLogoPicker}
               disabled={disabled}
               className="hub-look-preview-logo-hit"
@@ -171,7 +173,9 @@ export function HubLookPreview({
             <button
               type="button"
               className="profile-editor-media-backdrop hub-look-preview-logo-hit"
-              aria-label={logoUrl ? HUB_CREATE_CHANGE_LOGO : HUB_CREATE_ADD_LOGO}
+              aria-label={
+                logoUrl ? HUB_CREATE_CHANGE_LOGO : HUB_CREATE_ADD_LOGO
+              }
               disabled={disabled}
               onClick={openLogoPicker}
             >

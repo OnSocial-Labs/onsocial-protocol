@@ -157,7 +157,7 @@ export function ScarceProvenanceCopy({
   const teaserText =
     body ||
     (hasEvent
-      ? ticketEventPlaceLabel(event?.place) || 'Event details'
+      ? ticketEventPlaceLabel(event?.place, event?.placeName) || 'Event details'
       : hasAccess
         ? 'Access details'
         : null);

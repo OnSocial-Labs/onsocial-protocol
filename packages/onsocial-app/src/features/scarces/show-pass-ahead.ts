@@ -5,10 +5,15 @@ import {
   type TicketTokenStatus,
 } from '@/features/scarces/ticket-token-status';
 
-/** Drop schedule already loaded for Show pass — title, when, place. */
+/**
+ * Drop schedule already loaded for Show pass — title, when, place.
+ * Drop-level only: keyed by drop, so it never holds one edition's art or name.
+ */
 export type ShowPassScheduleAhead = {
   title: string;
   cover: string | null;
+  isVariations: boolean;
+  variationMediaTemplate: string | null;
   eventEndsAtMs: number | null;
   when: string | null;
   place: string | null;
@@ -58,7 +63,9 @@ export function peekShowPassSchedule(
 }
 
 /** Token status already loaded for this edition, if the card finished early. */
-export function peekShowPassStatus(tokenId: string): ShowPassStatusAhead | null {
+export function peekShowPassStatus(
+  tokenId: string
+): ShowPassStatusAhead | null {
   const id = tokenId.trim();
   if (!id) return null;
   return statusSettled.get(id) ?? null;
@@ -73,8 +80,6 @@ export function peekShowPassStatus(tokenId: string): ShowPassStatusAhead | null 
 export function prefetchShowPass(opts: {
   collectionId: string;
   tokenId: string;
-  seedTitle?: string | null;
-  seedCover?: string | null;
   revalidateStatus?: boolean;
 }): Promise<ShowPassAhead> {
   const collectionId = opts.collectionId.trim();
@@ -89,12 +94,7 @@ export function prefetchShowPass(opts: {
 
   const revalidate = Boolean(opts.revalidateStatus);
   return Promise.all([
-    loadSchedule(
-      collectionId,
-      opts.seedTitle ?? null,
-      opts.seedCover ?? null,
-      revalidate
-    ),
+    loadSchedule(collectionId, revalidate),
     loadStatus(tokenId, revalidate),
   ]).then(([schedule, statusAhead]) => ({
     schedule,
@@ -134,8 +134,6 @@ export function clearShowPassAhead(): void {
 
 async function loadSchedule(
   collectionId: string,
-  seedTitle: string | null,
-  seedCover: string | null,
   revalidate: boolean
 ): Promise<ShowPassScheduleAhead | null> {
   if (!revalidate) {
@@ -150,8 +148,10 @@ async function loadSchedule(
       if (!view) return null;
       const facts = ticketEventScheduleFacts(view, Date.now());
       const ahead: ShowPassScheduleAhead = {
-        title: view.title.trim() || seedTitle?.trim() || 'Pass',
-        cover: view.mediaUrl ?? (seedCover?.trim() || null),
+        title: view.title.trim(),
+        cover: view.mediaUrl?.trim() || null,
+        isVariations: view.isVariations,
+        variationMediaTemplate: view.variationMediaTemplate?.trim() || null,
         eventEndsAtMs: view.eventEndsAtMs,
         when: facts.when,
         place: facts.place,

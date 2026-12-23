@@ -49,7 +49,9 @@ describe('GatewayProvider', () => {
     expect(http.requestForm).toHaveBeenCalledWith(
       'POST',
       '/storage/upload',
-      expect.any(FormData)
+      expect.any(FormData),
+      undefined,
+      undefined
     );
     const form = vi.mocked(http.requestForm).mock.calls[0]?.[2] as FormData;
     const uploaded = form.get('file') as File;
@@ -114,9 +116,24 @@ describe('GatewayProvider', () => {
     const out = await gw.uploadJson({ hello: 'world' });
     expect(out.cid).toBe('bafyJ');
     expect(out.mime).toBe('application/json');
-    expect(http.post).toHaveBeenCalledWith('/storage/upload-json', {
-      hello: 'world',
-    });
+    expect(http.post).toHaveBeenCalledWith(
+      '/storage/upload-json',
+      { hello: 'world' },
+      undefined,
+      undefined
+    );
+  });
+
+  it('hands the abort signal to the gateway request', async () => {
+    const http = mockHttp();
+    const gw = new GatewayProvider(http);
+    const controller = new AbortController();
+    await gw.upload(new Blob(['x']), { signal: controller.signal });
+    await gw.uploadJson({ a: 1 }, { signal: controller.signal });
+    expect(vi.mocked(http.requestForm).mock.calls[0]?.[4]).toBe(
+      controller.signal
+    );
+    expect(vi.mocked(http.post).mock.calls[0]?.[3]).toBe(controller.signal);
   });
 
   it('returns the OnSocial CDN URL for the configured network', () => {

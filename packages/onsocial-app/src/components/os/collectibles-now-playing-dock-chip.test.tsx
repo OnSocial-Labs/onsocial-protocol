@@ -33,7 +33,13 @@ const harness = vi.hoisted(() => ({
       title: 'Two',
       artist: 'Alice',
     },
-  ] as { url: string; mime: string; title: string; artist?: string }[],
+  ] as {
+    url: string;
+    mime: string;
+    title: string;
+    artist?: string;
+    lyrics?: string;
+  }[],
 }));
 
 vi.mock('next/navigation', () => ({
@@ -64,6 +70,24 @@ vi.mock('@/contexts/collectibles-now-playing-context', () => ({
     playbackFault: harness.playbackFault,
     getAudio: () => harnessAudio(),
   }),
+}));
+
+vi.mock('@/features/scarces/scarce-clip-player', () => ({
+  ScarceClipPlayer: (props: {
+    listenStartView?: string;
+    persist?: { collectionId: string };
+    onListenClose?: () => void;
+  }) => (
+    <div
+      data-testid="listen"
+      data-view={props.listenStartView}
+      data-collection={props.persist?.collectionId}
+    >
+      <button type="button" onClick={props.onListenClose}>
+        Back from listen
+      </button>
+    </div>
+  ),
 }));
 
 let audio: HTMLAudioElement;
@@ -258,6 +282,61 @@ describe('CollectiblesNowPlayingDockChip', () => {
     expect(
       screen.getAllByRole('button', { name: 'Couldn’t play — tap to retry' })
     ).toHaveLength(2);
+  });
+
+  it('Lyrics closes the drawer and opens Listen on the lyrics view', async () => {
+    harness.tracks = [
+      {
+        url: 'https://example.com/one.mp3',
+        mime: 'audio/mpeg',
+        title: 'One',
+        lyrics: '[00:02.00]first light\n[00:06.00]second wind',
+      },
+    ];
+    render(<CollectiblesNowPlayingDockChip />);
+    const chip = screen.getByRole('button', {
+      name: /Now playing One, playing/,
+    });
+    fireEvent.click(chip);
+    await screen.findByRole('dialog');
+    expect(screen.queryByRole('list', { name: 'Lyrics' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lyrics' }));
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
+    const listen = screen.getByTestId('listen');
+    expect(listen.dataset.view).toBe('lyrics');
+    expect(listen.dataset.collection).toBe('night-drive');
+    expect(screen.queryByRole('button', { name: 'Tracks' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back from listen' }));
+    expect(screen.queryByTestId('listen')).toBeNull();
+    expect(document.activeElement).toBe(chip);
+  });
+
+  it('Tracks opens Listen on the song list', async () => {
+    render(<CollectiblesNowPlayingDockChip />);
+    fireEvent.click(
+      screen.getByRole('button', { name: /Now playing One, playing/ })
+    );
+    await screen.findByRole('dialog');
+    expect(screen.queryByRole('button', { name: 'Lyrics' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Tracks' }));
+    expect(screen.getByTestId('listen').dataset.view).toBe('tracks');
+  });
+
+  it('has no view chips for a single track without lyrics', async () => {
+    harness.tracks = [
+      {
+        url: 'https://example.com/note.mp3',
+        mime: 'audio/mpeg',
+        title: 'Note',
+      },
+    ];
+    render(<CollectiblesNowPlayingDockChip />);
+    fireEvent.click(screen.getByRole('button', { name: /Now playing Note/ }));
+    await screen.findByRole('dialog');
+    expect(screen.queryByRole('button', { name: 'Lyrics' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tracks' })).toBeNull();
   });
 
   it('stays off the drop that is already on screen', () => {

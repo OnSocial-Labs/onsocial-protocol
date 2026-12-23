@@ -8,11 +8,35 @@
     transparent
   );
   opacity: var(--os-field-plain-rule-rest, 0.4);
-  transition: opacity 160ms ease;
+  transition: opacity var(--os-motion-chip) var(--os-motion-ease-standard);
 }
 
 .drop-create-title:focus-within > .drop-create-field-rule {
   opacity: var(--os-field-plain-rule-focus, 1);
+}
+
+/* Beats the plain-field ink and placeholder in os-amount-field.css. */
+.drop-create-deal-lead.is-missing .os-suffix-field-input,
+.drop-create-deal-lead.is-missing .os-suffix-field-input::placeholder {
+  color: var(--signal-error, var(--protocol-red));
+}
+
+/* Missing after Review: the rule goes solid and thicker, so it reads without colour. */
+.drop-create-title.is-missing > .drop-create-field-rule,
+.drop-create-deal-lead.is-missing .os-field-plain-rule {
+  height: 2px;
+  opacity: 1;
+  background-image: linear-gradient(
+    to right,
+    transparent,
+    var(--signal-error, var(--protocol-red)),
+    transparent
+  );
+}
+
+/* One rhythm inside a section; the reveal body repeats it so open and closed match. */
+.drop-create-form {
+  --drop-create-section-gap: 0.5rem;
 }
 
 /* Unlayered so it beats the leftover contents rule in layered globals.
@@ -21,7 +45,7 @@
 .drop-create-advanced {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--drop-create-section-gap);
 }
 
 /* The reveal clip is always mounted. Gap lives inside it so a closed section sits flush. */
@@ -34,16 +58,13 @@
 .drop-create-advanced-reveal .create-reveal-body {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding-top: 0.5rem;
+  gap: var(--drop-create-section-gap);
+  padding-top: var(--drop-create-section-gap);
 }
 
-.drop-create-sale-row.is-required .drop-create-extra-row-value {
-  color: rgb(var(--fg-rgb) / 0.92);
-}
-
-.drop-create-sale-row.is-required .drop-create-advanced-hint {
-  margin: -0.2rem 0 0.45rem;
+/* Unlayered so the refusal beats the quiet lede ink. */
+.drop-kind-lede.is-blocked {
+  color: var(--signal-error, var(--protocol-red));
 }
 
 .drop-create-sale-open-hint {
@@ -99,14 +120,13 @@
 /* Lifted piece follows the finger. The empty well is the landing slot. */
 .drop-set-drag-ghost {
   position: fixed;
-  z-index: 80;
   left: 0;
   top: 0;
   margin: 0;
   overflow: hidden;
   border-radius: 0.75rem;
   pointer-events: none;
-  box-shadow: 0 14px 32px rgb(0 0 0 / 0.42);
+  box-shadow: var(--os-chrome-elev-shadow-hover);
   transform: translate3d(-100vw, -100vw, 0);
 }
 

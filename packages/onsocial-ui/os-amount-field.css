@@ -189,6 +189,7 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  cursor: text;
 }
 
 .os-field-plain-value {
@@ -253,7 +254,8 @@
     transparent
   );
   opacity: var(--os-field-plain-rule-rest, 0.4);
-  transition: opacity 160ms ease;
+  transition: opacity var(--os-motion-chip, 160ms)
+    var(--os-motion-ease-standard, ease);
 }
 
 .os-field-plain-value:focus-within > .os-field-plain-rule {

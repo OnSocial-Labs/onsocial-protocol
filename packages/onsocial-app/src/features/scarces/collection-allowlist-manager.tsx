@@ -16,12 +16,13 @@ import {
   MultiplyIcon,
   OsFieldRemove,
   OsHugSheet,
+  OsSheetAction,
+  OsSheetActions,
   UserPlusIcon,
   osFieldBorderedClassName,
   useScrollLock,
 } from '@onsocial/ui';
 import type { AllowlistEntry } from '@onsocial/sdk';
-import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import {
   CreateDisclosure,
   CreateRevealPanel,
@@ -42,6 +43,7 @@ import {
   allowlistCapStepperMax,
   allowlistPasteHint,
   allowlistPastePlaceholder,
+  allowlistPasteSkipNotes,
   clampAllowlistAllocation,
   isImplicitNearAccountId,
   parseAllowlistPaste,
@@ -64,6 +66,7 @@ import { isWalletUserCancellation } from '@/lib/wallet-errors';
 export const ALLOWLIST_SAVE_MAX = 100;
 const REMOVE_CONFIRM_MS = 4_000;
 const PASTE_PLACEHOLDER = allowlistPastePlaceholder();
+const NO_MEMBERS: MemberRow[] = [];
 
 export type { AllowlistEntry };
 
@@ -201,12 +204,16 @@ function CollectionAllowlistSheet({
   const [closing, setClosing] = useState(false);
   const [guilds, setGuilds] = useState<GuildOption[]>([]);
   const [selectedGuildId, setSelectedGuildId] = useState<string | null>(null);
-  const [members, setMembers] = useState<MemberRow[]>([]);
-  const [membersLoading, setMembersLoading] = useState(false);
+  /** Members of the picked guild, keyed so a switch never shows the last list. */
+  const [memberLoad, setMemberLoad] = useState<{
+    guildId: string;
+    rows: MemberRow[];
+    failed?: boolean;
+  } | null>(null);
   /** accountId → mint cap (`0` = remove from chain allowlist). */
   const [allocations, setAllocations] = useState<Record<string, number>>({});
   const [openedDraft, setOpenedDraft] = useState<Record<string, number>>({});
-  const [faces, setFaces] = useState<Record<string, SelectedFace>>({});
+  const [storedFaces, setFaces] = useState<Record<string, SelectedFace>>({});
   const [guildOpen, setGuildOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -222,14 +229,60 @@ function CollectionAllowlistSheet({
   const [listCaps, setListCaps] = useState<Record<string, number>>({});
   const [pending, setPending] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const initialEntriesRef = useRef(initialEntries);
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
   const sheetOpen = open && !closing;
   useScrollLock(open || closing);
   const isDraft = typeof onApply === 'function';
 
-  useEffect(() => {
-    initialEntriesRef.current = initialEntries;
-  }, [initialEntries]);
+  const [seenOpen, setSeenOpen] = useState(false);
+  if (open !== seenOpen) {
+    setSeenOpen(open);
+    if (open) {
+      const nextAlloc: Record<string, number> = {};
+      const nextFaces: Record<string, SelectedFace> = {};
+      for (const entry of initialEntries ?? []) {
+        const id = entry.account_id.trim().toLowerCase();
+        if (!id) continue;
+        const allocation =
+          Number.isSafeInteger(entry.allocation) && entry.allocation > 0
+            ? entry.allocation
+            : 1;
+        nextAlloc[id] = allocation;
+        nextFaces[id] = {
+          accountId: id,
+          name: fallbackLabel(id),
+          avatarUrl: null,
+        };
+      }
+      setAllocations(nextAlloc);
+      setOpenedDraft({ ...nextAlloc });
+      setFaces(nextFaces);
+    } else {
+      setClosing(false);
+      setSelectedGuildId(null);
+      setMemberLoad(null);
+      setAllocations({});
+      setOpenedDraft({});
+      setFaces({});
+      setGuildOpen(false);
+      setPasteOpen(false);
+      setPasteText('');
+      setPasteBusy(false);
+      setUndoAllocations(null);
+      setEditingAccountId(null);
+      setConfirmingRemove(false);
+      setNote(null);
+      setPasteNote(null);
+      setRecentAccounts([]);
+      setListCaps({});
+    }
+  }
+
+  const [seenEditingId, setSeenEditingId] = useState(editingAccountId);
+  if (editingAccountId !== seenEditingId) {
+    setSeenEditingId(editingAccountId);
+    setConfirmingRemove(false);
+  }
 
   const clearConfirmRemove = useCallback(() => {
     if (confirmRemoveTimerRef.current != null) {
@@ -263,59 +316,10 @@ function CollectionAllowlistSheet({
     return () => {
       if (confirmRemoveTimerRef.current != null) {
         window.clearTimeout(confirmRemoveTimerRef.current);
+        confirmRemoveTimerRef.current = null;
       }
     };
-  }, []);
-
-  useEffect(() => {
-    if (!open) {
-      setClosing(false);
-      setSelectedGuildId(null);
-      setMembers([]);
-      setAllocations({});
-      setOpenedDraft({});
-      setFaces({});
-      setGuildOpen(false);
-      setPasteOpen(false);
-      setPasteText('');
-      setPasteBusy(false);
-      setUndoAllocations(null);
-      setEditingAccountId(null);
-      clearConfirmRemove();
-      setNote(null);
-      setMembersLoading(false);
-      setRecentAccounts([]);
-      setListCaps({});
-      return;
-    }
-
-    const seed = initialEntriesRef.current;
-    const nextAlloc: Record<string, number> = {};
-    const nextFaces: Record<string, SelectedFace> = {};
-    if (seed && seed.length > 0) {
-      for (const entry of seed) {
-        const id = entry.account_id.trim().toLowerCase();
-        if (!id) continue;
-        const allocation =
-          Number.isSafeInteger(entry.allocation) && entry.allocation > 0
-            ? entry.allocation
-            : 1;
-        nextAlloc[id] = allocation;
-        nextFaces[id] = {
-          accountId: id,
-          name: fallbackLabel(id),
-          avatarUrl: null,
-        };
-      }
-    }
-    setAllocations(nextAlloc);
-    setOpenedDraft({ ...nextAlloc });
-    setFaces(nextFaces);
-  }, [clearConfirmRemove, open]);
-
-  useEffect(() => {
-    clearConfirmRemove();
-  }, [clearConfirmRemove, editingAccountId]);
+  }, [editingAccountId]);
 
   useEffect(() => {
     if (!open) return;
@@ -341,8 +345,6 @@ function CollectionAllowlistSheet({
 
     const liveCollectionId = collectionId?.trim();
     if (!liveCollectionId) {
-      setRecentAccounts([]);
-      setListCaps({});
       return () => {
         cancelled = true;
       };
@@ -373,35 +375,36 @@ function CollectionAllowlistSheet({
     };
   }, [open, creatorId, collectionId]);
 
+  const members =
+    open && selectedGuildId && memberLoad?.guildId === selectedGuildId
+      ? memberLoad.rows
+      : NO_MEMBERS;
+  const membersLoading =
+    Boolean(open && selectedGuildId) && memberLoad?.guildId !== selectedGuildId;
+  const membersFailed =
+    memberLoad?.guildId === selectedGuildId && memberLoad.failed === true;
+
   useEffect(() => {
-    if (!open || !selectedGuildId) {
-      setMembers([]);
-      setMembersLoading(false);
-      return;
-    }
+    if (!open || !selectedGuildId) return;
     let cancelled = false;
-    setMembersLoading(true);
     const client = createReadOnlyOnSocialClient();
     void client.query.groups
       .membersOf(selectedGuildId, { limit: 200 })
       .then((page) => {
         if (cancelled) return;
-        setMembers(
-          page.items
+        setMemberLoad({
+          guildId: selectedGuildId,
+          rows: page.items
             .map((row) => ({ memberId: row.memberId.trim() }))
             .filter(
               (row) => row.memberId && !accountIdsEqual(row.memberId, creatorId)
-            )
-        );
+            ),
+        });
       })
       .catch(() => {
         if (!cancelled) {
-          setMembers([]);
-          setNote('Could not load guild members.');
+          setMemberLoad({ guildId: selectedGuildId, rows: [], failed: true });
         }
-      })
-      .finally(() => {
-        if (!cancelled) setMembersLoading(false);
       });
     return () => {
       cancelled = true;
@@ -419,30 +422,26 @@ function CollectionAllowlistSheet({
   );
   const profiles = usePostAuthorProfiles(profileIds);
 
-  useEffect(() => {
-    setFaces((current) => {
-      let changed = false;
-      const next = { ...current };
-      for (const id of profileIds) {
-        const profile = profiles[id];
-        if (!profile) continue;
-        const key = id.toLowerCase();
-        const name = displayName(id, profile.displayName || undefined);
-        const avatarUrl = profile.avatarUrl ?? null;
-        const prev = next[key];
-        if (
-          prev &&
-          prev.name === name &&
-          (prev.avatarUrl ?? null) === avatarUrl
-        ) {
-          continue;
-        }
-        next[key] = { accountId: key, name, avatarUrl };
-        changed = true;
+  const faces = useMemo(() => {
+    const next = { ...storedFaces };
+    for (const id of profileIds) {
+      const profile = profiles[id];
+      if (!profile) continue;
+      const key = id.toLowerCase();
+      const name = displayName(id, profile.displayName || undefined);
+      const avatarUrl = profile.avatarUrl ?? null;
+      const prev = next[key];
+      if (
+        prev &&
+        prev.name === name &&
+        (prev.avatarUrl ?? null) === avatarUrl
+      ) {
+        continue;
       }
-      return changed ? next : current;
-    });
-  }, [profileIds, profiles]);
+      next[key] = { accountId: key, name, avatarUrl };
+    }
+    return next;
+  }, [profileIds, profiles, storedFaces]);
 
   const requestClose = useCallback(() => {
     if (pending || pasteBusy) return;
@@ -551,7 +550,6 @@ function CollectionAllowlistSheet({
   const stageRemoveFromList = useCallback(
     (accountId: string) => {
       upsertAccount(accountId, 0);
-      setNote(`Staged @${fallbackLabel(accountId)} for removal.`);
     },
     [upsertAccount]
   );
@@ -653,18 +651,21 @@ function CollectionAllowlistSheet({
   }, [memberIds, profiles, rememberFace]);
 
   const clearSelected = useCallback(() => {
+    const cleared = Object.keys(allocations).length;
+    if (cleared === 0) return;
+    setUndoAllocations(allocations);
     setAllocations({});
-    setFaces({});
     setEditingAccountId(null);
-    setUndoAllocations(null);
-    setNote(null);
-  }, []);
+    setNote(
+      cleared === 1 ? 'Cleared 1 account.' : `Cleared ${cleared} accounts.`
+    );
+  }, [allocations]);
 
-  const undoPaste = useCallback(() => {
+  const undoAllocationChange = useCallback(() => {
     if (!undoAllocations) return;
     setAllocations(undoAllocations);
     setUndoAllocations(null);
-    setNote('Undone.');
+    setNote(null);
   }, [undoAllocations]);
 
   const commitPasteText = useCallback(
@@ -676,7 +677,7 @@ function CollectionAllowlistSheet({
         parsed.wrongNetwork.length === 0
       ) {
         if (!remainder.trim()) {
-          setNote('Add an account to continue.');
+          setPasteNote('No accounts in that text.');
         }
         setPasteText(remainder);
         return;
@@ -731,42 +732,20 @@ function CollectionAllowlistSheet({
           }
         }
 
-        const parts: string[] = [];
-        if (added > 0) {
-          parts.push(
-            added === 1 ? 'Added 1 account.' : `Added ${added} accounts.`
-          );
-        }
-        if (parsed.wrongNetwork.length > 0) {
-          parts.push(
-            parsed.wrongNetwork.length === 1
-              ? 'Blocked 1 wrong-network account.'
-              : `Blocked ${parsed.wrongNetwork.length} wrong-network accounts.`
-          );
-        }
-        if (missing.length > 0) {
-          parts.push(
-            missing.length === 1
-              ? 'Skipped 1 account not found on NEAR.'
-              : `Skipped ${missing.length} accounts not found on NEAR.`
-          );
-        }
-        if (parsed.invalid.length > 0) {
-          parts.push(
-            parsed.invalid.length === 1
-              ? 'Skipped 1 invalid line.'
-              : `Skipped ${parsed.invalid.length} invalid lines.`
-          );
-        }
+        const parts = allowlistPasteSkipNotes({
+          invalid: parsed.invalid,
+          wrongNetwork: parsed.wrongNetwork,
+          missing,
+        });
         if (skippedCap > 0) {
-          parts.push(`Cap is ${ALLOWLIST_SAVE_MAX} per save.`);
+          parts.push(`Up to ${ALLOWLIST_SAVE_MAX} accounts per save.`);
         }
-        if (parts.length === 0) {
+        if (added === 0 && parts.length === 0) {
           parts.push('Nothing new to add.');
         }
 
         setPasteText(remainder);
-        setNote(parts.join(' '));
+        setPasteNote(parts.length > 0 ? parts.join(' ') : null);
       } finally {
         setPasteBusy(false);
       }
@@ -820,19 +799,9 @@ function CollectionAllowlistSheet({
   }, [allocations, selectedIds]);
 
   const handleSave = useCallback(async () => {
-    if (mergedEntries.length > ALLOWLIST_SAVE_MAX) {
-      setNote(`Save up to ${ALLOWLIST_SAVE_MAX} accounts at a time.`);
-      return;
-    }
-
     if (isDraft) {
       onApply?.(allowlistDraftEntries(mergedEntries));
       requestClose();
-      return;
-    }
-
-    if (mergedEntries.length === 0) {
-      setNote('Add accounts first.');
       return;
     }
 
@@ -899,6 +868,15 @@ function CollectionAllowlistSheet({
     : isDirty
       ? stagedCount <= ALLOWLIST_SAVE_MAX && !pending && !pasteBusy
       : !pending && !pasteBusy;
+  // On a form draft, closing keeps the picks like Done. An on-chain list
+  // only saves through its button.
+  const closeFromChrome = useCallback(() => {
+    if (isDraft && isDirty && canPrimary) {
+      void handleSave();
+      return;
+    }
+    requestClose();
+  }, [isDraft, isDirty, canPrimary, handleSave, requestClose]);
   const headerPhase = isDraft
     ? 'Can mint before Opens'
     : earlyAccessActive
@@ -961,7 +939,7 @@ function CollectionAllowlistSheet({
     <>
       <OsHugSheet
         open={sheetOpen}
-        onClose={requestClose}
+        onClose={closeFromChrome}
         onClosed={handleClosed}
         chrome="choice"
         stack="auto"
@@ -982,9 +960,9 @@ function CollectionAllowlistSheet({
                     {' '}
                     <button
                       type="button"
-                      className="collection-allowlist-text-btn os-disabled-ink"
+                      className="os-text-action os-disabled-ink"
                       disabled={pending || pasteBusy}
-                      onClick={undoPaste}
+                      onClick={undoAllocationChange}
                     >
                       Undo
                     </button>
@@ -1039,7 +1017,7 @@ function CollectionAllowlistSheet({
                 </p>
                 <button
                   type="button"
-                  className="collection-allowlist-text-btn os-disabled-ink"
+                  className="os-text-action os-disabled-ink"
                   disabled={pending || pasteBusy}
                   onClick={clearSelected}
                 >
@@ -1205,7 +1183,7 @@ function CollectionAllowlistSheet({
                         {members.length > 0 ? (
                           <button
                             type="button"
-                            className="collection-allowlist-text-btn os-disabled-ink"
+                            className="os-text-action os-disabled-ink"
                             disabled={pending || pasteBusy}
                             onClick={selectAllVisible}
                           >
@@ -1216,6 +1194,10 @@ function CollectionAllowlistSheet({
                       {membersLoading ? (
                         <p className="guild-add-member-hint">
                           Loading members…
+                        </p>
+                      ) : membersFailed ? (
+                        <p className="profile-support-error" role="alert">
+                          Could not load guild members.
                         </p>
                       ) : members.length === 0 ? (
                         <p className="guild-add-member-hint">
@@ -1288,6 +1270,8 @@ function CollectionAllowlistSheet({
                   <label htmlFor={pasteId}>
                     <textarea
                       id={pasteId}
+                      aria-label="Accounts to add"
+                      aria-describedby={`${pasteId}-hint`}
                       className={osFieldBorderedClassName}
                       value={pasteText}
                       onChange={(event) =>
@@ -1300,9 +1284,13 @@ function CollectionAllowlistSheet({
                       disabled={pending || pasteBusy}
                     />
                   </label>
-                  <small>{allowlistPasteHint()}</small>
+                  <small id={`${pasteId}-hint`}>{allowlistPasteHint()}</small>
                   {pasteBusy ? (
                     <p className="guild-add-member-hint">Checking accounts…</p>
+                  ) : pasteNote ? (
+                    <p className="profile-support-error" role="alert">
+                      {pasteNote}
+                    </p>
                   ) : null}
                 </div>
               </CreateRevealPanel>

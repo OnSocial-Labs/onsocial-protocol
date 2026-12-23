@@ -736,6 +736,66 @@ describe('ScarcesModule.collections — management helpers', () => {
     });
   });
 
+  it('postponeWithSale signs both moves in one wallet confirmation', async () => {
+    const http = makeHttp();
+    const { getter } = makeSessionGetter();
+    const signer = vi.fn(async () => ({ txHash: 'postpone-sale' }));
+    const mod = new ScarcesModule(
+      asHttp(http),
+      getter,
+      undefined,
+      undefined,
+      () => ({ kind: 'wallet', signer })
+    );
+    await mod.collections.postponeWithSale('col1', {
+      expiresAtMs: 1_800_000_000_000,
+      startsAtMs: 1_799_000_000_000,
+      saleStartTime: 1_700_000_000_000_000_000,
+      saleEndTime: 1_800_000_000_000_000_000,
+    });
+    expect(
+      prepareBodyFor(http.post, 'update-collection-template-expiry')
+    ).toEqual({
+      collectionId: 'col1',
+      expiresAtMs: 1_800_000_000_000,
+      startsAtMs: 1_799_000_000_000,
+    });
+    expect(prepareBodyFor(http.post, 'update-collection-timing')).toEqual({
+      collectionId: 'col1',
+      startTime: 1_700_000_000_000_000_000,
+      endTime: 1_800_000_000_000_000_000,
+    });
+    expect(signer).toHaveBeenCalledTimes(1);
+    const tx = signer.mock.calls[0]![0] as {
+      actions: Array<{ gas: string; deposit: string }>;
+    };
+    expect(tx.actions).toHaveLength(2);
+    const totalGas = tx.actions.reduce((sum, a) => sum + BigInt(a.gas), 0n);
+    expect(totalGas <= 300_000_000_000_000n).toBe(true);
+    expect(tx.actions.every((a) => a.deposit === '1')).toBe(true);
+  });
+
+  it('postponeWithSale leaves a missing sale open unset', async () => {
+    const http = makeHttp();
+    const { getter } = makeSessionGetter();
+    const signer = vi.fn(async () => ({ txHash: 'postpone-sale' }));
+    const mod = new ScarcesModule(
+      asHttp(http),
+      getter,
+      undefined,
+      undefined,
+      () => ({ kind: 'wallet', signer })
+    );
+    await mod.collections.postponeWithSale('col1', {
+      expiresAtMs: 1_800_000_000_000,
+      saleEndTime: 1_800_000_000_000_000_000,
+    });
+    expect(prepareBodyFor(http.post, 'update-collection-timing')).toEqual({
+      collectionId: 'col1',
+      endTime: 1_800_000_000_000_000_000,
+    });
+  });
+
   it('setAppMetadata', async () => {
     const http = makeHttp();
     const { getter } = makeSessionGetter();

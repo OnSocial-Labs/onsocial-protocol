@@ -20,6 +20,7 @@ import {
   SheetFactSection,
   osFieldBorderedClassName,
   useDiscardConfirm,
+  useUnloadGuard,
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import {
@@ -201,16 +202,20 @@ export function DaoCreatePanel() {
   const [linksOpen, setLinksOpen] = useState(false);
   const [purposeOpen, setPurposeOpen] = useState(false);
   const [publishSocial, setPublishSocial] = useState(false);
-  const [face, setFace] = useState('');
+  const [faceInput, setFaceInput] = useState('');
   const [faceTouched, setFaceTouched] = useState(false);
+  // Face follows the purpose until the user edits it.
+  const face = faceTouched ? faceInput : seedDaoFaceFromPurpose(purpose);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string | null>(null);
-  const [crestPan, setCrestPan] =
-    useState<MediaFramePan>(MEDIA_FRAME_PAN_CENTER);
-  const [coverPan, setCoverPan] =
-    useState<MediaFramePan>(MEDIA_FRAME_PAN_CENTER);
+  const [crestPan, setCrestPan] = useState<MediaFramePan>(
+    MEDIA_FRAME_PAN_CENTER
+  );
+  const [coverPan, setCoverPan] = useState<MediaFramePan>(
+    MEDIA_FRAME_PAN_CENTER
+  );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formFieldFocused, setFormFieldFocused] = useState(false);
@@ -222,8 +227,10 @@ export function DaoCreatePanel() {
   const crestInputRef = useRef<HTMLInputElement>(null);
   const avatarPreviewRef = useRef<string | null>(null);
   const bannerPreviewRef = useRef<string | null>(null);
-  avatarPreviewRef.current = avatarPreview;
-  bannerPreviewRef.current = bannerPreview;
+  useEffect(() => {
+    avatarPreviewRef.current = avatarPreview;
+    bannerPreviewRef.current = bannerPreview;
+  }, [avatarPreview, bannerPreview]);
   const openBannerPicker = () => bannerInputRef.current?.click();
   const openCrestPicker = () => crestInputRef.current?.click();
 
@@ -242,12 +249,6 @@ export function DaoCreatePanel() {
         URL.revokeObjectURL(bannerPreviewRef.current);
     };
   }, []);
-
-  // Keep Face synced to purpose until the user edits Face.
-  useEffect(() => {
-    if (!publishSocial || faceTouched) return;
-    setFace(seedDaoFaceFromPurpose(purpose));
-  }, [publishSocial, faceTouched, purpose]);
 
   const leaveToDaos = useCallback(() => {
     router.push(APP_DAOS_PATH);
@@ -269,6 +270,7 @@ export function DaoCreatePanel() {
       pending,
       onClose: leaveToDaos,
     });
+  useUnloadGuard(dirty && !pending);
 
   const handleDockBack = useCallback(() => {
     if (requestCloseOrConfirm()) {
@@ -589,9 +591,7 @@ export function DaoCreatePanel() {
       >
         <PortfolioFaceEditorHero
           ariaLabel="DAO look"
-          banner={
-            bannerPreview ? { kind: 'image', url: bannerPreview } : null
-          }
+          banner={bannerPreview ? { kind: 'image', url: bannerPreview } : null}
           bannerPan={coverPan}
           onBannerPanChange={setCoverPan}
           onBannerPick={openBannerPicker}
@@ -681,10 +681,7 @@ export function DaoCreatePanel() {
           disabled={pending || discardConfirmOpen}
           onClick={() => setPurposeOpen((open) => !open)}
         />
-        <CreateRevealPanel
-          open={purposeOpen}
-          id={fieldId('purpose-panel')}
-        >
+        <CreateRevealPanel open={purposeOpen} id={fieldId('purpose-panel')}>
           <label className="guild-field" htmlFor={fieldId('purpose')}>
             <span>Purpose</span>
             <textarea
@@ -749,7 +746,7 @@ export function DaoCreatePanel() {
               onFocus={scrollFieldIntoView}
               onChange={(event) => {
                 setFaceTouched(true);
-                setFace(clampFaceEditorInput(event.target.value));
+                setFaceInput(clampFaceEditorInput(event.target.value));
                 setError(null);
               }}
               className={osFieldBorderedClassName}
@@ -773,16 +770,15 @@ export function DaoCreatePanel() {
           open={linksOpen}
           label={daoCreateLinksToggle({
             open: linksOpen,
-            hasText: Object.values(links).some((value) => value.trim().length > 0),
+            hasText: Object.values(links).some(
+              (value) => value.trim().length > 0
+            ),
           })}
           controlsId={fieldId('links-panel')}
           disabled={pending || discardConfirmOpen}
           onClick={() => setLinksOpen((open) => !open)}
         />
-        <CreateRevealPanel
-          open={linksOpen}
-          id={fieldId('links-panel')}
-        >
+        <CreateRevealPanel open={linksOpen} id={fieldId('links-panel')}>
           <ProfileLinksEditor
             links={links}
             fieldErrors={linkErrors}

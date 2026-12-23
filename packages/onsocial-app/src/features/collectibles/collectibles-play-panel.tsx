@@ -27,7 +27,10 @@ import {
 } from '@/features/scarces/collections-data';
 import { heldEditionMark } from '@/features/collectibles/held-editions';
 import { HeldEditionsSheet } from '@/features/collectibles/held-editions-sheet';
-import { peekOwnedTokenForCollection } from '@/features/scarces/collection-page-view';
+import {
+  collectionCoverPostcard,
+  peekOwnedTokenForCollection,
+} from '@/features/scarces/collection-page-view';
 import {
   fetchOwnedScarceByTokenId,
   fetchOwnedScarceForCollection,
@@ -132,6 +135,7 @@ function collectionViewFromOfflineAlbum(
     eventEndsAtPreviousMs: null,
     eventStartsAtPreviousMs: null,
     place: null,
+    placeName: null,
     accessEndsAtMs: null,
     royalty: null,
   };
@@ -537,6 +541,7 @@ export function CollectiblesPlayPanel({
                     tracks={playables}
                     poster={editionCoverUrl(view, faceEditionToken || null)}
                     layout="cover"
+                    postcard={collectionCoverPostcard(view.kind)}
                     persist={{
                       collectionId: view.collectionId,
                       title: view.title,

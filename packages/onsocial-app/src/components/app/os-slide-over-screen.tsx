@@ -32,6 +32,7 @@ import {
   OsIconAction,
   useOverlayStackZ,
   useScrollLock,
+  useSheetFocusTrap,
   useSheetStackEntry,
 } from '@onsocial/ui';
 import { useRegisterDockScrollRoot } from '@/contexts/dock-chrome-context';
@@ -266,6 +267,12 @@ export function OsSlideOverScreen({
     if (root.style.visibility === 'hidden') return;
     root.inert = false;
   }, [mounted, overlay.top, parked, renderOpen, yielded]);
+
+  useSheetFocusTrap(
+    overlayActive && overlay.top && layerOpen && entered,
+    slideRootRef,
+    overlayActive && !overlay.top && layerOpen && entered
+  );
 
   const onCloseRef = useRef(onClose);
   const onClosedRef = useRef(onClosed);
