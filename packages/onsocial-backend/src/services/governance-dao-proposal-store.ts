@@ -250,7 +250,7 @@ export async function loadRecentDaoProposalSnapshots(
 }
 
 /**
- * Multi-DAO snapshot read for Home peeks — open first, then newest submission.
+ * Multi-DAO snapshot read for Home peeks — newest submission first.
  * Slim columns (no policy_snapshot). Does not sync; callers may kick sync.
  */
 export async function loadDaoProposalSnapshotsForDaos(
@@ -295,13 +295,7 @@ export async function loadDaoProposalSnapshotsForDaos(
             updated_at
        FROM governance_dao_proposal_snapshots
       WHERE dao_account_id = ANY($1::text[])
-      ORDER BY
-        CASE
-          WHEN lower(status) IN ('inprogress', 'open') THEN 0
-          ELSE 1
-        END ASC,
-        submission_time DESC,
-        proposal_id DESC
+      ORDER BY submission_time DESC, proposal_id DESC
       LIMIT $2`,
     [ids, safeLimit]
   );
