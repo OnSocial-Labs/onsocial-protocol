@@ -423,6 +423,31 @@ function mediaFaceAlreadyOpen(): boolean {
   );
 }
 
+function overlayPaintZ(el: HTMLElement): number {
+  const raw = el.style.zIndex || getComputedStyle(el).zIndex;
+  const z = Number.parseFloat(raw);
+  return Number.isFinite(z) ? z : 0;
+}
+
+/**
+ * A painted slide-over above this sheet owns Escape. Glass sheets and
+ * media faces share one overlay stack; the sheet list alone cannot see the face.
+ */
+export function slideOverCoversGlassSheet(root: HTMLElement): boolean {
+  const sheetZ = overlayPaintZ(root);
+  const faces = Array.from(
+    root.ownerDocument.querySelectorAll<HTMLElement>(
+      '[data-os-slide-over="true"]:not(.is-closing):not(.is-yielded)'
+    )
+  );
+  for (const face of faces) {
+    const style = getComputedStyle(face);
+    if (style.visibility === 'hidden' || style.display === 'none') continue;
+    if (overlayPaintZ(face) > sheetZ) return true;
+  }
+  return false;
+}
+
 /** Highest visible glass sheet — nested Escape should not dismiss the parent. */
 export function isTopmostVisibleGlassSheet(root: HTMLElement): boolean {
   if (root.classList.contains('post-thread-sheet-parked')) return false;
@@ -573,7 +598,8 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   ).filter(
     (element) =>
       !element.hasAttribute('disabled') &&
-      element.getAttribute('aria-hidden') !== 'true'
+      element.getAttribute('aria-hidden') !== 'true' &&
+      !element.closest('[inert], [aria-hidden="true"]')
   );
 }
 
@@ -809,10 +835,11 @@ function useSheetGesture(
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       const root =
         panelRef.current?.closest<HTMLElement>('.glass-sheet-root') ?? null;
       if (!root || !isTopmostVisibleGlassSheet(root)) return;
+      if (slideOverCoversGlassSheet(root)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       onClose();

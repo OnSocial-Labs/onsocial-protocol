@@ -25,6 +25,7 @@ export function DiscoveryPartyStack({
   avatarUrl,
   lead = 'by',
   link = true,
+  handle: showHandle = true,
 }: {
   accountId: string;
   displayName?: string | null;
@@ -33,6 +34,8 @@ export function DiscoveryPartyStack({
   lead?: string | false;
   /** Portfolio link. Off when the row itself is the only hit target. */
   link?: boolean;
+  /** Full id under the name. Off for a one-line signature. */
+  handle?: boolean;
 }) {
   const needsFaceFetch = avatarUrl === undefined;
   const profiles = usePostAuthorProfiles(needsFaceFetch ? [accountId] : []);
@@ -48,7 +51,8 @@ export function DiscoveryPartyStack({
     profileDisplayName ?? profile?.displayName
   );
   const leadText = lead || null;
-  const className = `drops-discovery-party${leadText ? ' drops-discovery-party--lead' : ''}`;
+  const className = `drops-discovery-party${leadText ? ' drops-discovery-party--lead' : ''}${showHandle ? '' : ' drops-discovery-party--name'}`;
+  const spoken = `${name} @${handle}`;
   const face = (
     <>
       <AccountAvatar
@@ -65,17 +69,28 @@ export function DiscoveryPartyStack({
           <span className="drops-discovery-lead">{leadText}</span>
         ) : null}
         <span className="drops-discovery-by">{name}</span>
-        <span className="drops-discovery-sub">@{handle}</span>
+        {showHandle ? (
+          <span className="drops-discovery-sub">@{handle}</span>
+        ) : null}
       </span>
     </>
   );
 
   if (!link) {
-    return <span className={className}>{face}</span>;
+    return (
+      <span className={className} aria-label={showHandle ? undefined : spoken}>
+        {face}
+      </span>
+    );
   }
 
   return (
-    <Link href={href} scroll={false} className={className}>
+    <Link
+      href={href}
+      scroll={false}
+      className={className}
+      aria-label={showHandle ? undefined : spoken}
+    >
       {face}
     </Link>
   );

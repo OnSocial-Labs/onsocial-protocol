@@ -15,6 +15,7 @@ import {
   hugEnterNeedsArming,
   hugEnterShouldArm,
   isTopmostVisibleGlassSheet,
+  slideOverCoversGlassSheet,
   nextHugEnterStableSample,
   resolveGlassPortalNode,
   latchGlassPortalTarget,
@@ -591,5 +592,21 @@ describe('isTopmostVisibleGlassSheet', () => {
     expect(isTopmostVisibleGlassSheet(under)).toBe(true);
     under.remove();
     leaving.remove();
+  });
+
+  it('leaves Escape to a slide-over painted above the sheet', () => {
+    const under = sheetRoot(50);
+    const face = document.createElement('div');
+    face.setAttribute('data-os-slide-over', 'true');
+    face.style.zIndex = '110';
+    document.body.append(face);
+    expect(slideOverCoversGlassSheet(under)).toBe(true);
+    face.classList.add('is-yielded');
+    expect(slideOverCoversGlassSheet(under)).toBe(false);
+    face.classList.remove('is-yielded');
+    under.style.zIndex = '130';
+    expect(slideOverCoversGlassSheet(under)).toBe(false);
+    face.remove();
+    under.remove();
   });
 });

@@ -261,27 +261,35 @@ test.describe('collection drop page', () => {
     });
     await gotoApp(page, '/collection/postcard-note');
     await expectCollectionPageSettled(page);
+    await expect(
+      page.getByRole('button', { name: 'Show postcard back' })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Play audio', exact: true })
+    ).toBeVisible();
 
-    const flip = page.locator('button.postcard-flip-toggle');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const face = page.locator('.held-postcard-face');
+    await expect(face).toBeVisible();
+    const flip = face.getByRole('button', { name: 'Show postcard back' });
     await expect(flip).toBeVisible();
-    await expect(flip).toHaveAccessibleName('Show postcard back');
     await expect(flip).toHaveAttribute('aria-pressed', 'false');
-    const motion = await page
+    await expect(face.locator('button.postcard-flip-toggle')).toHaveCount(0);
+    const motion = await face
       .locator('.postcard-flip-inner')
       .evaluate((el) => getComputedStyle(el).transitionDuration);
     expect(motion === '0s' || motion === '0ms').toBe(true);
 
-    await expect(
-      page.getByRole('button', { name: 'Play audio', exact: true })
-    ).toBeVisible();
     await flip.click();
-    await expect(flip).toHaveAccessibleName('Show postcard front');
-    await expect(flip).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.postcard-flip')).toHaveAttribute(
+    const front = face.getByRole('button', { name: 'Show postcard front' });
+    await expect(front).toBeVisible();
+    await expect(front).toBeFocused();
+    await expect(front).toHaveAttribute('aria-pressed', 'true');
+    await expect(face.locator('.postcard-flip')).toHaveAttribute(
       'data-face',
       'back'
     );
-    const note = page.locator('.postcard-flip-note');
+    const note = face.locator('.postcard-flip-note');
     await expect(note).toHaveText('Wish you were here');
     const family = await note.evaluate((el) => getComputedStyle(el).fontFamily);
     const token = await page.evaluate(() =>
@@ -293,21 +301,40 @@ test.describe('collection drop page', () => {
     expect(family.replaceAll('"', '').toLowerCase()).toContain(
       token.replaceAll('"', '').split(',')[0]!.trim().toLowerCase()
     );
-    await expect(page.locator('.postcard-flip-sender')).toHaveAttribute(
-      'href',
-      /@maya\.near/
-    );
-    await expect(page.locator('.postcard-flip-when')).toHaveAttribute(
+    await expect(
+      face.locator('.postcard-flip-meta a.drops-discovery-party')
+    ).toHaveAttribute('href', /@maya\.near/);
+    await expect(
+      face.locator('.postcard-flip-meta .drops-discovery-sub')
+    ).toHaveCount(0);
+    await expect(
+      face.locator('.postcard-flip-meta a.drops-discovery-party')
+    ).toHaveAttribute('aria-label', /@maya\.near/);
+    await expect(face.locator('.postcard-flip-when')).toHaveAttribute(
       'dateTime',
       /^2024-07-03/
     );
-    await expect(page.locator('.postcard-flip-when')).toContainText('2024');
-
-    await page.getByRole('button', { name: 'Show postcard front' }).click();
-    await expect(page.locator('.postcard-flip')).toHaveAttribute(
+    await expect(face.locator('.postcard-flip-when')).toHaveText('Jul 3, 2024');
+    await expect(face.locator('.postcard-flip-when')).not.toContainText('PM');
+    await face.getByRole('button', { name: 'Show postcard front' }).click();
+    await expect(face.locator('.postcard-flip')).toHaveAttribute(
       'data-face',
       'front'
     );
+    await face.getByRole('button', { name: 'Show postcard back' }).click();
+    await face.locator('.postcard-flip-meta a.drops-discovery-party').click();
+    await expect(page).toHaveURL(/@maya\.near/);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(/\/collection\/postcard-note/);
+    await expect(page.locator('.held-postcard-face')).toBeVisible();
+    await expect(
+      page.locator('.held-postcard-face .postcard-flip')
+    ).toHaveAttribute('data-face', 'back');
+    await page
+      .locator('.held-postcard-face')
+      .getByRole('button', { name: 'Back from postcard' })
+      .click();
+    await expect(page.locator('.held-postcard-face')).toHaveCount(0);
     await page.getByRole('button', { name: 'Play audio', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Back from listen' })
@@ -325,11 +352,16 @@ test.describe('collection drop page', () => {
     });
     await gotoApp(page, '/collection/postcard-note');
     await expectCollectionPageSettled(page);
-    await page.getByRole('button', { name: 'Show postcard back' }).click();
-    await expect(page.locator('.postcard-flip-note')).toHaveText(
-      'Collected directly. No note came with it.'
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const face = page.locator('.held-postcard-face');
+    await expect(face).toBeVisible();
+    await face.getByRole('button', { name: 'Show postcard back' }).click();
+    await expect(face.locator('.postcard-flip-note')).toHaveText(
+      'Collected with no note.'
     );
-    await expect(page.locator('.postcard-flip-sender')).toHaveCount(0);
+    await expect(
+      face.locator('.postcard-flip-meta a.drops-discovery-party')
+    ).toHaveCount(0);
   });
 
   test.describe('visitor writing at 390', () => {

@@ -387,7 +387,9 @@ export function CollectiblesHoldingRowMenu({
           ? `Choose which ${noun} to send`
           : listed
             ? 'Send it on. This comes off sale.'
-            : 'Send this scarce to another account',
+            : (item.mediumKind ?? '').trim().toLowerCase() === 'postcard'
+              ? 'Send this card to another account'
+              : 'Send this scarce to another account',
         leading: (
           <DirectionUpRightIcon className="os-action-drawer-icon" aria-hidden />
         ),

@@ -602,6 +602,23 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     ],
   },
   {
+    id: 'held-postcard',
+    route: 'held-postcard-face',
+    family: 'immersive-detail',
+    cold: 'Peek postcard-back-ahead note on tap; face paints the held cover and flip on that commit',
+    refreshing: 'n/a — note fills the reserved back face',
+    appending: 'n/a',
+    empty: 'n/a',
+    error: 'Back face: Couldn’t load the note. Try again.',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'features/scarces/held-postcard-face.tsx',
+      'features/scarces/postcard-flip.tsx',
+      'features/scarces/postcard-back-ahead.ts',
+      'features/scarces/held-postcard-return.ts',
+    ],
+  },
+  {
     id: 'scarce-transfer',
     route: 'scarce-transfer-sheet',
     family: 'private',

@@ -50,6 +50,7 @@ import { accountIdsEqual } from '@/lib/account-match';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import {
+  getNearAccountInputError,
   nearAccountPlaceholder,
   normalizeNearAccountId,
 } from '@/lib/app-near-account';
@@ -138,6 +139,7 @@ export function ScarceTransferForm({
     scarceTransferAllowsNote(item, transferableSendCopies(item, copies))
   );
   const [pending, setPending] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [hydratedPlayable, setHydratedPlayable] =
     useState<ScarcePlayableMedia | null>(null);
   const [hydratedPlayables, setHydratedPlayables] = useState<
@@ -226,7 +228,7 @@ export function ScarceTransferForm({
     primaryPendingLabel: 'Transferring…',
     canSubmit,
     pending,
-    disabled: pending || !canSubmit,
+    disabled: pending,
     primaryVariant: 'danger',
   };
   useSyncCommerceSheetFooter(footerState, onFooterStateChange);
@@ -265,7 +267,28 @@ export function ScarceTransferForm({
   }
 
   async function handleSubmit() {
-    if (!canSubmit || !planResult.ok) return;
+    if (pending) return;
+    if (!canSubmit || !planResult.ok) {
+      setAttempted(true);
+      const firstBad = shownRows.findIndex((row, index) => {
+        const id = normalizeNearAccountId(row.accountId);
+        if (!id) return true;
+        if (ownerId && accountIdsEqual(id, ownerId)) return true;
+        const status = accountStatuses[index] ?? 'idle';
+        return status !== 'found';
+      });
+      const key = shownRows[firstBad >= 0 ? firstBad : 0]?.key;
+      const field = key ? labelRefs.current.get(key) : null;
+      const input = field?.querySelector('input');
+      input?.focus();
+      field?.scrollIntoView({
+        block: 'nearest',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'auto'
+          : 'smooth',
+      });
+      return;
+    }
     const plan = planResult.plan;
     setPending(true);
     try {
@@ -343,14 +366,11 @@ export function ScarceTransferForm({
   const clipSession = scarceTransferClipSession(item);
   const assigned = pool.slice(0, shownRows.length);
   const listed = assigned.some((copy) => copy.listingKind != null);
-  const planHint = planResult.ok ? null : scarceSendPlanHint(planResult.reason);
-  const missingIndex = accountStatuses.findIndex(
-    (status) => status === 'missing'
-  );
-  const missingRow = missingIndex >= 0 ? shownRows[missingIndex] : undefined;
-  const missingId = missingRow
-    ? normalizeNearAccountId(missingRow.accountId)
-    : '';
+  const planHint = planResult.ok
+    ? null
+    : planResult.reason === 'Choose another account.'
+      ? null
+      : scarceSendPlanHint(planResult.reason);
   const hintParts = [
     !searchActive && listed
       ? shownRows.length > 1
@@ -358,9 +378,6 @@ export function ScarceTransferForm({
         : 'This comes off sale.'
       : '',
     planHint ?? '',
-    !searchActive && missingRow
-      ? `No NEAR account found for ${fallbackLabel(missingId)}.`
-      : '',
     !searchActive && accountCheckFailed.some(Boolean)
       ? 'Could not check this account.'
       : '',
@@ -430,7 +447,10 @@ export function ScarceTransferForm({
               else labelRefs.current.delete(row.key);
             }}
             onFocus={() => setActiveKey(row.key)}
-            onAccountChange={(accountId) => updateRow(row.key, { accountId })}
+            onAccountChange={(accountId) => {
+              setAttempted(false);
+              updateRow(row.key, { accountId });
+            }}
             onNoteChange={(note) => updateRow(row.key, { note })}
             onRemove={() => removeRow(row.key)}
             status={accountStatuses[index] ?? 'idle'}
@@ -444,7 +464,11 @@ export function ScarceTransferForm({
             }
             searchOpen={searchActive && activeRow?.key === row.key}
             excludeAccountIds={excludeAccountIds}
-            onPick={(accountId) => updateRow(row.key, { accountId })}
+            attempted={attempted}
+            onPick={(accountId) => {
+              setAttempted(false);
+              updateRow(row.key, { accountId });
+            }}
           />
         ))}
       </div>
@@ -513,6 +537,7 @@ function ScarceSendRecipientRow({
   copyLabel,
   searchOpen,
   excludeAccountIds,
+  attempted,
   onPick,
 }: {
   row: SendRow;
@@ -531,10 +556,25 @@ function ScarceSendRecipientRow({
   copyLabel: string | null;
   searchOpen: boolean;
   excludeAccountIds: string[];
+  attempted: boolean;
   onPick: (accountId: string) => void;
 }) {
   const normalized = normalizeNearAccountId(row.accountId);
   const isSelf = Boolean(ownerId && accountIdsEqual(normalized, ownerId));
+  const empty = !normalized;
+  const formatError = empty ? '' : getNearAccountInputError(row.accountId);
+  const fieldError = !attempted
+    ? ''
+    : empty
+      ? ''
+      : isSelf
+        ? 'Choose another account.'
+        : formatError
+          ? formatError
+          : status === 'missing'
+            ? `No NEAR account found for ${fallbackLabel(normalized)}.`
+            : '';
+  const markMissing = attempted && empty;
   const statusClass = isSelf ? 'is-taken' : nearAccountStatusClass(status);
 
   return (
@@ -546,7 +586,7 @@ function ScarceSendRecipientRow({
         onFocus={onFocus}
       >
         <span>
-          {many ? `To ${index + 1}` : 'To'}
+          {markMissing ? 'Required' : many ? `To ${index + 1}` : 'To'}
           {copyLabel ? ` · ${copyLabel}` : ''}
         </span>
         <NearAccountField
@@ -558,9 +598,20 @@ function ScarceSendRecipientRow({
           placeholder={nearAccountPlaceholder()}
           status={isSelf ? 'found' : status}
           statusClass={statusClass}
-          aria-invalid={isSelf || status === 'invalid' || status === 'missing'}
+          aria-invalid={
+            markMissing ||
+            isSelf ||
+            status === 'invalid' ||
+            status === 'missing' ||
+            Boolean(fieldError)
+          }
         />
       </label>
+      {fieldError ? (
+        <p className="profile-support-error" role="alert">
+          {fieldError}
+        </p>
+      ) : null}
       {many && notesAllowed ? (
         <label
           className="guild-field scarce-transfer-recipient"

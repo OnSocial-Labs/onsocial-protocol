@@ -15,6 +15,9 @@ function Sheet({ armed }: { armed: boolean }) {
     <div ref={panelRef}>
       <button type="button">Close</button>
       <button type="button">Opens</button>
+      <div inert>
+        <button type="button">Hidden</button>
+      </div>
     </div>
   );
 }
@@ -51,5 +54,16 @@ describe('useSheetFocusTrap', () => {
     button('Opens').focus();
     act(() => view.render(<Sheet armed />));
     expect(document.activeElement).toBe(button('Opens'));
+  });
+
+  it('wraps Tab from the last visible control past an inert side', () => {
+    act(() => view.render(<Sheet armed />));
+    button('Opens').focus();
+    act(() => {
+      button('Opens').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })
+      );
+    });
+    expect(document.activeElement).toBe(button('Close'));
   });
 });

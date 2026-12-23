@@ -5167,9 +5167,11 @@ describe('QueryModule', () => {
       );
       expect(body.variables).toMatchObject({
         collectionId: 'genesis',
+        tokenPrefix: 'genesis:%',
         limit: 5,
       });
-      expect(body.query).toMatch(/collectionId: \{_eq: \$collectionId\}/);
+      expect(body.query).toMatch(/collectionId: \{ _eq: \$collectionId \}/);
+      expect(body.query).toMatch(/tokenId: \{ _like: \$tokenPrefix \}/);
     });
 
     it('recentMints applies SCARCE_UPDATE + mint ops filter', async () => {

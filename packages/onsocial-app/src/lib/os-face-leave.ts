@@ -119,3 +119,22 @@ export function reduceOsFaceLeaveHop(
 
   return { lastHref: current, stack: state.stack, popping: false };
 }
+
+/**
+ * A vault screen is also a face path, so opening another person keeps the
+ * older origin. The postcard sender tap names the screen that still holds
+ * the card, and Back from that person returns there.
+ */
+export function reduceOsFaceLeaveRememberOrigin(
+  state: OsFaceLeaveState,
+  rawHref: string
+): OsFaceLeaveState {
+  const origin = normalizeOsLeaveHref(rawHref);
+  if (!origin) return state;
+  const stack = [...state.stack.filter((href) => href !== origin), origin];
+  return {
+    ...state,
+    stack: stack.slice(-OS_FACE_LEAVE_STACK_MAX),
+    popping: false,
+  };
+}

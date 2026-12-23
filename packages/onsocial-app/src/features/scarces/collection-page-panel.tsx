@@ -121,7 +121,9 @@ import {
   CollectionTracksSkeleton,
 } from '@/features/scarces/collection-page-skeleton';
 import { DropArtOverlay } from '@/features/scarces/drop-artwork-preview';
-import { PostcardFlip } from '@/features/scarces/postcard-flip';
+import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
+import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
+import { takeHeldPostcardReturn } from '@/features/scarces/held-postcard-return';
 import { CollectionFactsSheet } from '@/features/scarces/collection-facts-sheet';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { VariationSetPeek } from '@/features/scarces/variation-set-peek';
@@ -588,6 +590,10 @@ export function CollectionPagePanel({
   };
   const [showPassOpen, setShowPassOpen] = useState(false);
   const [showPassTokenId, setShowPassTokenId] = useState<string | null>(null);
+  const [postcardFaceOpen, setPostcardFaceOpen] = useState(false);
+  const [postcardResumeFace, setPostcardResumeFace] = useState<
+    'front' | 'back'
+  >('front');
   const [doorScansOpen, setDoorScansOpen] = useState(false);
   const [mediaOverlayOpen, setMediaOverlayOpen] = useState(false);
   /** Viewer is creator or door staff for redeem. */
@@ -726,6 +732,16 @@ export function CollectionPagePanel({
       tokenId,
     });
   }, [softFillArmed, collectionId, holdsEdition, ownedPassTokenId, view?.kind]);
+
+  // Warm the transfer note so the held postcard face paints it on open.
+  useEffect(() => {
+    if (!softFillArmed) return;
+    if ((view?.kind ?? '').trim().toLowerCase() !== 'postcard') return;
+    if (holdsEdition !== true) return;
+    const tokenId = faceEditionToken.trim();
+    if (!tokenId) return;
+    void prefetchPostcardBack(tokenId);
+  }, [softFillArmed, view?.kind, holdsEdition, faceEditionToken]);
 
   useEffect(() => {
     if (!softFillArmed) return;
@@ -1451,6 +1467,13 @@ export function CollectionPagePanel({
     mediumKind === 'postcard' && holdsEdition === true
       ? faceEditionToken.trim()
       : '';
+  useEffect(() => {
+    if (!heldPostcardToken) return;
+    const resume = takeHeldPostcardReturn(heldPostcardToken);
+    if (!resume) return;
+    setPostcardResumeFace(resume.face);
+    setPostcardFaceOpen(true);
+  }, [heldPostcardToken]);
   const catalogFacePending = collectionViewNeedsCatalogSoftFill(view);
   const mediumBodyPending = collectionMediumBodyPending({
     softFillPeek: softFillPeek && catalogFacePending,
@@ -1563,7 +1586,14 @@ export function CollectionPagePanel({
           type="button"
           className="scarce-clip-cover-expand collection-cover-read-expand collection-cover-read-hit"
           aria-label="View full cover"
-          onClick={() => setMediaOverlayOpen(true)}
+          onClick={() => {
+            // Holder: the larger picture is the postcard face with the flip.
+            if (heldPostcardToken) {
+              setPostcardFaceOpen(true);
+            } else {
+              setMediaOverlayOpen(true);
+            }
+          }}
         />
       ) : null}
       {showCoverPlay ? (
@@ -1596,20 +1626,12 @@ export function CollectionPagePanel({
               isTextCardCover ? ' is-card' : ''
             }${
               immersive ? ' is-immersive' : ''
-            }${coverExpand ? ' has-read' : ''}${
-              heldPostcardToken ? ' is-postcard-flip' : ''
-            }`}
+            }${coverExpand ? ' has-read' : ''}`}
             {...(view.cardBg && !coverSrc
               ? { style: { background: view.cardBg } }
               : {})}
           >
-            {heldPostcardToken ? (
-              <PostcardFlip tokenId={heldPostcardToken}>
-                {coverFace}
-              </PostcardFlip>
-            ) : (
-              coverFace
-            )}
+            {coverFace}
           </div>
         </CollectionDropEnter>
 
@@ -1817,6 +1839,13 @@ export function CollectionPagePanel({
                       label={passActionLabel}
                       onOpen={openOwnedPass}
                     />
+                  ) : heldPostcardToken ? (
+                    <OsRowAction
+                      className="collectibles-holding-action"
+                      onClick={() => setPostcardFaceOpen(true)}
+                    >
+                      {passActionLabel}
+                    </OsRowAction>
                   ) : opensWritingReader ? (
                     <OsRowAction
                       className="collectibles-holding-action"
@@ -2407,6 +2436,21 @@ export function CollectionPagePanel({
               whenLabel={aboutEvent.when}
               placeLabel={aboutEvent.place}
               voice={staffVoice}
+            />
+          ) : null}
+
+          {heldPostcardToken ? (
+            <HeldPostcardFace
+              open={postcardFaceOpen}
+              onClose={() => {
+                setPostcardFaceOpen(false);
+                setPostcardResumeFace('front');
+              }}
+              resumeFace={postcardResumeFace}
+              title={view.title}
+              cover={coverSrc}
+              collectionId={view.collectionId}
+              tokenId={heldPostcardToken}
             />
           ) : null}
 

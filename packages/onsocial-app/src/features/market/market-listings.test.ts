@@ -5,6 +5,7 @@ import {
   formatMarketRelativePhrase,
   formatMarketRelativeTime,
   formatMarketVerbStamp,
+  heldShelfStamp,
   hasUnresolvedTitleTemplate,
   isPrimaryThoughtListing,
   mergeOwnedYoursItems,
@@ -67,6 +68,26 @@ describe('formatMarketVerbStamp', () => {
     );
     expect(formatMarketVerbStamp('Sold', now - 30_000, now)).toBe('Sold now');
     expect(formatMarketVerbStamp('Minted', 0, now)).toBe('');
+    expect(formatMarketVerbStamp('Received', now - 7 * 3_600_000, now)).toBe(
+      'Received 7h'
+    );
+  });
+});
+
+describe('heldShelfStamp', () => {
+  it('says Received when this holder got the copy after mint', () => {
+    expect(heldShelfStamp({ mintedAtMs: 100, heldAtMs: 200 })).toEqual({
+      verb: 'Received',
+      atMs: 200,
+    });
+    expect(heldShelfStamp({ mintedAtMs: 100, heldAtMs: 100 })).toEqual({
+      verb: 'Minted',
+      atMs: 100,
+    });
+    expect(heldShelfStamp({ mintedAtMs: 100 })).toEqual({
+      verb: 'Minted',
+      atMs: 100,
+    });
   });
 });
 

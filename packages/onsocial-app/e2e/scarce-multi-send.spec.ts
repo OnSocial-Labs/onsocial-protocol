@@ -26,6 +26,13 @@ test('multi-copy send accepts a second recipient and leaves the note to postcard
   await send.getByRole('button', { name: /^Send #1/ }).click();
 
   const transfer = page.getByRole('dialog', { name: 'Transfer' });
+  const sendNow = transfer.getByRole('button', {
+    name: 'Transfer',
+    exact: true,
+  });
+  await expect(sendNow).toBeEnabled();
+  await sendNow.click();
+  await expect(transfer.getByText('Required', { exact: true })).toBeVisible();
   await expect(transfer.locator('textarea')).toHaveCount(0);
   await expect(transfer.getByText('1 of 2 copies')).toBeVisible();
   await transfer.getByRole('button', { name: 'Add recipient' }).click();

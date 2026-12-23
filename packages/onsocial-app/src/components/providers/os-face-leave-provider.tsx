@@ -19,6 +19,7 @@ import {
   peekOsFaceLeaveHref,
   reduceOsFaceLeaveConsume,
   reduceOsFaceLeaveHop,
+  reduceOsFaceLeaveRememberOrigin,
   type OsFaceLeaveState,
 } from '@/lib/os-face-leave';
 import {
@@ -34,6 +35,7 @@ export type OsFaceLeaveContextValue = {
 
 type OsFaceLeaveInternalValue = OsFaceLeaveContextValue & {
   trackHref: (href: string) => void;
+  rememberOrigin: (href: string) => void;
   noteArrival: (href: string) => void;
   /** True once, and arms the face stack so the return is not a new origin. */
   beginPop: () => boolean;
@@ -73,6 +75,17 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
       : loadOsFaceLeaveState();
     sessionLoadedRef.current = true;
     const next = reduceOsFaceLeaveHop(base, href);
+    stateRef.current = next;
+    persistOsFaceLeaveState(next);
+    setState(next);
+  }, []);
+
+  const rememberOrigin = useCallback((href: string) => {
+    const base = sessionLoadedRef.current
+      ? stateRef.current
+      : loadOsFaceLeaveState();
+    sessionLoadedRef.current = true;
+    const next = reduceOsFaceLeaveRememberOrigin(base, href);
     stateRef.current = next;
     persistOsFaceLeaveState(next);
     setState(next);
@@ -129,6 +142,7 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
       leaveHref: peekOsFaceLeaveHref(state),
       consumeLeave,
       trackHref,
+      rememberOrigin,
       noteArrival,
       beginPop,
       previousInAppHref,
@@ -140,6 +154,7 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
       inAppHrefs,
       noteArrival,
       previousInAppHref,
+      rememberOrigin,
       state,
       trackHref,
     ]
@@ -226,4 +241,15 @@ export function useOsFaceLeave(): OsFaceLeaveContextValue {
   const value = useContext(OsFaceLeaveContext);
   if (!value) return FALLBACK_LEAVE;
   return { leaveHref: value.leaveHref, consumeLeave: value.consumeLeave };
+}
+
+/** Name the screen Back should reopen after this tap leaves for a person. */
+export function useRememberOsFaceLeaveOrigin(): (href: string) => void {
+  const rememberOrigin = useContext(OsFaceLeaveContext)?.rememberOrigin;
+  return useCallback(
+    (href: string) => {
+      rememberOrigin?.(href);
+    },
+    [rememberOrigin]
+  );
 }

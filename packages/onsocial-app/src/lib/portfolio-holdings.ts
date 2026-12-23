@@ -58,6 +58,8 @@ export interface PortfolioHoldingPeek {
   kindLabel: string;
   /** Mint time (ms or indexer ns) when the owned row carried one. */
   mintedAtMs?: number | null;
+  /** When this holder received the copy. */
+  heldAtMs?: number | null;
   /** Resale listing state when this token is on Market. */
   listingKind?: 'fixed' | 'auction' | null;
   listedPriceNear?: string | null;
@@ -194,6 +196,9 @@ export function toPortfolioHoldingPeek(
     ...(item.mintedAtMs != null && item.mintedAtMs > 0
       ? { mintedAtMs: item.mintedAtMs }
       : {}),
+    ...(item.heldAtMs != null && item.heldAtMs > 0
+      ? { heldAtMs: item.heldAtMs }
+      : {}),
   };
 }
 
@@ -284,9 +289,7 @@ export function heldEditionBrowseHref(
     return collectionPath(collectionId, { tokenId: item.tokenId });
   }
   return (
-    item.postHref?.trim() ||
-    postHrefFromSourcePath(item.sourcePostPath) ||
-    null
+    item.postHref?.trim() || postHrefFromSourcePath(item.sourcePostPath) || null
   );
 }
 
@@ -358,8 +361,11 @@ export function ownedScarceFromPeek(
     mediumKind: peek.mediumKind,
     ...(peek.sourcePostPath ? { sourcePostPath: peek.sourcePostPath } : {}),
     ...(peek.mintedAtMs != null ? { mintedAtMs: peek.mintedAtMs } : {}),
+    ...(peek.heldAtMs != null ? { heldAtMs: peek.heldAtMs } : {}),
     ...(peek.listedPriceNear ? { listedPriceNear: peek.listedPriceNear } : {}),
-    ...(peek.listedUsdE6?.trim() ? { listedUsdE6: peek.listedUsdE6.trim() } : {}),
+    ...(peek.listedUsdE6?.trim()
+      ? { listedUsdE6: peek.listedUsdE6.trim() }
+      : {}),
   };
 }
 
@@ -421,6 +427,7 @@ export function groupHoldingsForRail(
       const oldestMint = oldestHeldMintedAtMs(existing.editions);
       if (oldestMint != null) existing.mintedAtMs = oldestMint;
       else delete existing.mintedAtMs;
+      delete existing.heldAtMs;
       if (!existing.listedPriceNear?.trim() && item.listedPriceNear?.trim()) {
         existing.listingKind = item.listingKind ?? null;
         existing.listedPriceNear = item.listedPriceNear;

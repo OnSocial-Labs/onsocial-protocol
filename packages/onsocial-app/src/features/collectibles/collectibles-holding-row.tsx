@@ -8,10 +8,13 @@ import { useAppWallet } from '@/contexts/app-wallet-context';
 import {
   collectionIdFromTokenId,
   formatMarketVerbStamp,
+  heldShelfStamp,
 } from '@/features/market/market-listings';
 import { OwnedShowPassSheet } from '@/features/scarces/owned-show-pass-sheet';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
-import { PostcardFlip } from '@/features/scarces/postcard-flip';
+import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
+import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
+import { takeHeldPostcardReturn } from '@/features/scarces/held-postcard-return';
 import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
 import {
   appendEach,
@@ -148,19 +151,35 @@ export function CollectiblesHoldingRow({
   const { accountId: viewerAccountId } = useAppWallet();
   const { openRead } = usePostThreadLayer();
   const creatorId = item.creatorId?.trim() || null;
-  const mintedRel =
-    item.mintedAtMs != null && item.mintedAtMs > 0
-      ? formatMarketVerbStamp('Minted', item.mintedAtMs)
-      : '';
+  // A folded row is several copies. Oldest mint stays the stamp; each
+  // copy in the editions list says when this holder got that one.
+  const shelfStamp = heldShelfStamp(
+    editionCount > 1 ? { mintedAtMs: item.mintedAtMs } : item
+  );
+  const mintedRel = shelfStamp
+    ? formatMarketVerbStamp(shelfStamp.verb, shelfStamp.atMs)
+    : '';
   const [brokenMediaUrl, setBrokenMediaUrl] = useState<string | null>(null);
   const [passOpen, setPassOpen] = useState(false);
   const [passMounted, setPassMounted] = useState(false);
+  const [postcardOpen, setPostcardOpen] = useState(false);
+  const [postcardMounted, setPostcardMounted] = useState(false);
+  const [postcardResumeFace, setPostcardResumeFace] = useState<
+    'front' | 'back'
+  >('front');
   const openDrop = useDropPlaceOpen();
   const showThumb = Boolean(item.mediaUrl) && brokenMediaUrl !== item.mediaUrl;
   // Token fallback — missing collectionId must not fall through to ?pass=1.
   const collectionId =
     item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
   const opensPass = isPassMediumKind(item.mediumKind) && Boolean(collectionId);
+  /** Lone held postcard — Open opens the postcard face with the flip. */
+  const heldPostcardToken = heldPostcardFlipToken({
+    mediumKind: item.mediumKind,
+    tokenId: item.tokenId,
+    editionCount,
+    viewerHolds,
+  });
   // Warm schedule + status so Show pass opens without late Expired / title.
   useEffect(() => {
     if (!opensPass || !collectionId) return;
@@ -169,6 +188,19 @@ export function CollectiblesHoldingRow({
       tokenId: item.tokenId,
     });
   }, [collectionId, item.tokenId, opensPass]);
+  // Warm the transfer note so the postcard face paints it on open.
+  useEffect(() => {
+    if (!heldPostcardToken) return;
+    void prefetchPostcardBack(heldPostcardToken);
+  }, [heldPostcardToken]);
+  useEffect(() => {
+    if (!heldPostcardToken) return;
+    const resume = takeHeldPostcardReturn(heldPostcardToken);
+    if (!resume) return;
+    setPostcardResumeFace(resume.face);
+    setPostcardMounted(true);
+    setPostcardOpen(true);
+  }, [heldPostcardToken]);
   // Browse the drop — never ?pass=1 or the Collectibles player.
   const dropHref = collectionId ? collectionPath(collectionId) : null;
   const opensDropPage = Boolean(dropHref);
@@ -212,12 +244,6 @@ export function CollectiblesHoldingRow({
     audioFormat: item.audioFormat ?? null,
   });
   const rowHref = opensDropPage ? dropHref : item.href;
-  const heldPostcardToken = heldPostcardFlipToken({
-    mediumKind: item.mediumKind,
-    tokenId: item.tokenId,
-    editionCount,
-    viewerHolds,
-  });
   const thumbFace = showThumb ? (
     <CatalogThumbImage
       src={item.mediaUrl!}
@@ -229,9 +255,7 @@ export function CollectiblesHoldingRow({
 
   return (
     <div
-      className={`market-listing-row collectibles-holding-row${
-        heldPostcardToken ? ' is-held-postcard' : ''
-      }`}
+      className="market-listing-row collectibles-holding-row"
       role="listitem"
     >
       {onOpenEditions ? (
@@ -258,16 +282,10 @@ export function CollectiblesHoldingRow({
         />
       ) : null}
       <div
-        className={`market-listing-thumb${showThumb ? ' has-media' : ''}${
-          heldPostcardToken ? ' is-postcard-flip' : ''
-        }`}
-        aria-hidden={heldPostcardToken ? undefined : true}
+        className={`market-listing-thumb${showThumb ? ' has-media' : ''}`}
+        aria-hidden
       >
-        {heldPostcardToken ? (
-          <PostcardFlip tokenId={heldPostcardToken}>{thumbFace}</PostcardFlip>
-        ) : (
-          thumbFace
-        )}
+        {thumbFace}
       </div>
       <div className="drops-discovery-body">
         <div className="drops-discovery-top">
@@ -276,10 +294,10 @@ export function CollectiblesHoldingRow({
           </div>
           <div className="market-listing-action-col drops-discovery-action-col collectibles-holding-action-col">
             <div className="drops-discovery-head-trail">
-              {mintedRel && item.mintedAtMs != null ? (
+              {mintedRel && shelfStamp ? (
                 <time
                   className="market-listing-meta-right"
-                  {...socialTimeProps(item.mintedAtMs)}
+                  {...socialTimeProps(shelfStamp.atMs)}
                 >
                   {mintedRel}
                 </time>
@@ -357,6 +375,17 @@ export function CollectiblesHoldingRow({
               >
                 {item.actionLabel}
               </OsRowAction>
+            ) : heldPostcardToken ? (
+              <OsRowAction
+                className="collectibles-holding-action"
+                aria-label={`${item.actionLabel} ${item.title}`}
+                onClick={() => {
+                  setPostcardMounted(true);
+                  setPostcardOpen(true);
+                }}
+              >
+                {item.actionLabel}
+              </OsRowAction>
             ) : playHref ? (
               <OsRowAction
                 href={playHref}
@@ -399,6 +428,20 @@ export function CollectiblesHoldingRow({
           cover={item.mediaUrl}
           collectionId={collectionId}
           tokenId={item.tokenId}
+        />
+      ) : null}
+      {heldPostcardToken && postcardMounted ? (
+        <HeldPostcardFace
+          open={postcardOpen}
+          onClose={() => {
+            setPostcardOpen(false);
+            setPostcardResumeFace('front');
+          }}
+          resumeFace={postcardResumeFace}
+          title={item.title}
+          cover={item.mediaUrl}
+          collectionId={collectionId || null}
+          tokenId={heldPostcardToken}
         />
       ) : null}
     </div>

@@ -32,7 +32,8 @@ export function activityBatchUniform(
   const prices = extra?.prices;
   if (Array.isArray(prices) && prices.length > 1) {
     const list = prices.filter(
-      (price): price is string => typeof price === 'string' && /^\d+$/.test(price)
+      (price): price is string =>
+        typeof price === 'string' && /^\d+$/.test(price)
     );
     if (list.length > 1) return list.every((price) => price === list[0]);
   }
@@ -54,6 +55,9 @@ const OPERATION_LABEL: Record<string, string> = {
   resume: 'Resumed',
   quick_mint: 'Minted',
   transfer: 'Transferred',
+  price_update: 'Price changed',
+  update_price: 'Price changed',
+  price_updated: 'Price changed',
 };
 
 /** A single mint, buy, or transfer can name its seat. A batch stays a count. */
