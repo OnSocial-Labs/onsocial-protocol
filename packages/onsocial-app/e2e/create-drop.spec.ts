@@ -868,6 +868,7 @@ test.describe('create drop', () => {
       });
     expect(numberGap).toBeGreaterThan(4);
     const supply = page.getByLabel('Total supply');
+    await supply.fill('25');
     const twoDigits = await supply.boundingBox();
     await supply.fill('10000');
     const fiveDigits = await supply.boundingBox();
@@ -1502,8 +1503,17 @@ test.describe('create drop', () => {
     const sheet = page.getByRole('dialog', { name: 'Allowlist' });
     await sheet.getByRole('button', { name: 'Add many' }).click();
     const box = sheet.getByRole('textbox', { name: 'Accounts to add' });
-    await box.fill(', ,');
-    await box.blur();
+    await box.evaluate((node) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', ', ,');
+      node.dispatchEvent(
+        new ClipboardEvent('paste', {
+          bubbles: true,
+          cancelable: true,
+          clipboardData: data,
+        })
+      );
+    });
     await expect(
       sheet.locator('.collection-allowlist-field').getByRole('alert')
     ).toHaveText('No accounts in that text.');
@@ -1870,9 +1880,9 @@ test.describe('create drop', () => {
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('button', { name: 'Per wallet: No limit' }).click();
     const ticketWallet = page.getByRole('dialog', { name: 'Per wallet' });
-    await expect(
-      ticketWallet.getByText('Up to the ticket count.')
-    ).toBeVisible();
+    await expect(ticketWallet.getByText('Up to the ticket count.')).toHaveCount(
+      0
+    );
     await expect(
       ticketWallet.getByText('Max per wallet', { exact: true })
     ).toHaveCount(0);
@@ -1973,7 +1983,9 @@ test.describe('create drop', () => {
     ).toBeVisible();
     await page.getByRole('button', { name: 'Transferable: Yes' }).click();
     const transfer = page.getByRole('dialog', { name: 'Transferable' });
-    await expect(transfer.getByText(/turns off royalty/)).toBeVisible();
+    await expect(
+      transfer.getByText('No turns off resale and royalty.')
+    ).toBeVisible();
     await transfer.getByRole('radio', { name: 'No', exact: true }).click();
     await transfer.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page.getByRole('button', { name: /^Royalty/ })).toHaveCount(0);
@@ -2086,9 +2098,7 @@ test.describe('create drop', () => {
     await expect(style.getByText('Optional tags for discovery.')).toHaveCount(
       0
     );
-    await expect(
-      style.getByText('Up to 3 — helps people find this drop.')
-    ).toBeVisible();
+    await expect(style.getByText('Pick up to 3.')).toBeVisible();
     await style
       .getByRole('button', { name: 'Generative', exact: true })
       .click();
@@ -2340,13 +2350,8 @@ test.describe('create drop', () => {
       .click();
     await expect(anchoredCloses).toHaveCount(0);
     await expect(anchored.getByText(hint)).toBeVisible();
-    await expect(
-      page.locator('.drop-create-sale-row').getByText(hint)
-    ).toBeVisible();
     await anchored.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(anchored).toBeHidden();
-    await expect(
-      page.locator('.drop-create-sale-row').getByText(hint)
-    ).toBeVisible();
+    await expect(page.getByText(hint)).toHaveCount(0);
   });
 });

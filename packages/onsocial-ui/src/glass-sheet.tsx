@@ -425,9 +425,10 @@ function mediaFaceAlreadyOpen(): boolean {
 /** Highest visible glass sheet — nested Escape should not dismiss the parent. */
 export function isTopmostVisibleGlassSheet(root: HTMLElement): boolean {
   if (root.classList.contains('post-thread-sheet-parked')) return false;
+  // An opening sheet owns Escape before its enter frame paints `is-visible`.
   const roots = Array.from(
     root.ownerDocument.querySelectorAll<HTMLElement>(
-      '.glass-sheet-root.is-visible:not(.post-thread-sheet-parked)'
+      '.glass-sheet-root:not([data-sheet-leaving]):not(.post-thread-sheet-parked)'
     )
   );
   if (roots.length === 0) return true;

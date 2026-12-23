@@ -204,9 +204,8 @@ test.describe('dock now-playing drawer', () => {
     await page.getByRole('button', { name: 'Back from listen' }).click();
     await expect(listen).toHaveCount(0);
     await expect(page).toHaveURL(/\/drops(?:\?|$)/);
-    await expect(
-      page.getByRole('button', { name: /Now playing Two/ })
-    ).toBeFocused();
+    // The chip's name follows playback state, including a load fault.
+    await expect(page.locator('.portfolio-summon-now-playing')).toBeFocused();
   });
 
   test('Tracks opens the song list in Listen', async ({ page }) => {

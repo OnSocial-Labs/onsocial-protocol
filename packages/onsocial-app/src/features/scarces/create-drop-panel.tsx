@@ -1514,7 +1514,6 @@ export function CreateDropPanel({
       } else {
         setEventStarts('');
         setEventEnds('');
-        setPlaceDraft('');
       }
       // Required event and access fields sit on the page. More stays closed.
       setShowAdvanced(false);

@@ -14,6 +14,7 @@ import {
   sheetPresenceNeedsSwapReveal,
   hugEnterNeedsArming,
   hugEnterShouldArm,
+  isTopmostVisibleGlassSheet,
   nextHugEnterStableSample,
   resolveGlassPortalNode,
   latchGlassPortalTarget,
@@ -562,5 +563,33 @@ describe('latchGlassPortalTarget', () => {
         resolved: next,
       })
     ).toBeNull();
+  });
+});
+
+describe('isTopmostVisibleGlassSheet', () => {
+  function sheetRoot(z: number, className = 'is-visible'): HTMLElement {
+    const root = document.createElement('div');
+    root.className = `glass-sheet-root ${className}`.trim();
+    root.style.zIndex = String(z);
+    document.body.append(root);
+    return root;
+  }
+
+  it('hands Escape to a sheet still entering above the open one', () => {
+    const under = sheetRoot(60);
+    const entering = sheetRoot(61, '');
+    expect(isTopmostVisibleGlassSheet(entering)).toBe(true);
+    expect(isTopmostVisibleGlassSheet(under)).toBe(false);
+    under.remove();
+    entering.remove();
+  });
+
+  it('skips a sheet that is leaving', () => {
+    const under = sheetRoot(60);
+    const leaving = sheetRoot(61);
+    leaving.setAttribute('data-sheet-leaving', 'true');
+    expect(isTopmostVisibleGlassSheet(under)).toBe(true);
+    under.remove();
+    leaving.remove();
   });
 });
