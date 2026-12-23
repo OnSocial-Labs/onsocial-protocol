@@ -8,6 +8,8 @@ interface OsHeaderBackProps {
   fallbackHref: string;
   ariaLabel?: string;
   onBack?: () => void;
+  /** Leaving mid-write (e.g. publishing) would drop the work in flight. */
+  disabled?: boolean;
 }
 
 /**
@@ -18,12 +20,14 @@ export function OsHeaderBack({
   fallbackHref,
   ariaLabel = 'Back',
   onBack,
+  disabled = false,
 }: OsHeaderBackProps) {
   const router = useRouter();
 
   return (
     <OsIconAction
       ariaLabel={ariaLabel}
+      disabled={disabled}
       onClick={() => {
         const leave = resolveOsLeave({ onBack, fallbackHref });
         if (leave.kind === 'callback') {

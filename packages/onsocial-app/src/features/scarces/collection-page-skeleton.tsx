@@ -12,8 +12,10 @@ export const COLLECTION_MINT_HINT_SIZER =
  */
 export interface CollectionPageSkeletonProps {
   isAudio?: boolean;
-  /** Inset 1×1 cover. Art and Postcard are square without album chrome. */
+  /** Inset 1×1 cover. Art is square without album chrome. */
   isSquare?: boolean;
+  /** Inset 3:2 cover. */
+  isPostcard?: boolean;
   isImmersive?: boolean;
   /** `?t=` is on the URL — reserve the edition line under the title. */
   hasEdition?: boolean;
@@ -22,6 +24,7 @@ export interface CollectionPageSkeletonProps {
 export function CollectionPageSkeleton({
   isAudio = false,
   isSquare = false,
+  isPostcard = false,
   isImmersive = true,
   hasEdition = false,
 }: CollectionPageSkeletonProps = {}) {
@@ -37,7 +40,9 @@ export function CollectionPageSkeleton({
         <div
           className={`collection-cover has-media${
             isImmersive ? ' is-immersive' : ''
-          }${isSquare || isAudio ? ' is-square' : ''}`}
+          }${isSquare || isAudio ? ' is-square' : ''}${
+            isPostcard ? ' is-postcard' : ''
+          }`}
         >
           <div className="standing-row-shimmer collection-skeleton-cover" />
         </div>

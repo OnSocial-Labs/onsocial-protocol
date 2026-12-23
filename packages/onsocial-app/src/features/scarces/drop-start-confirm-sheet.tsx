@@ -27,8 +27,12 @@ interface DropStartConfirmSheetProps {
   rows: readonly DropStartSummaryRow[];
   /** Quiet note under the summary (e.g. media uploads first). */
   note?: string | null;
+  /** Why Publish cannot go yet (e.g. not enough NEAR). Holds the button. */
+  blockedReason?: string | null;
   uploadLabel?: string;
   onClose: () => void;
+  /** Abort the uploads in flight; finished files stay pinned. */
+  onCancelUpload: () => void;
   onConfirm: () => void;
 }
 
@@ -50,15 +54,15 @@ export function dropStartConfirmCopy(
   }
   if (phase === 'ready') {
     return {
-      title: 'Ready to start',
-      status: 'Media ready — confirm in your wallet to start.',
+      title: 'Ready to publish',
+      status: null,
       primaryLabel: 'Confirm in wallet',
     };
   }
   if (phase === 'listing') {
     return {
       title: 'Confirm in wallet',
-      status: 'Approve in your wallet…',
+      status: null,
       primaryLabel: 'Confirm in wallet',
     };
   }
@@ -69,15 +73,18 @@ export function DropStartConfirmSheet({
   phase,
   rows,
   note = null,
+  blockedReason = null,
   uploadLabel = 'Uploading…',
   onClose,
+  onCancelUpload,
   onConfirm,
 }: DropStartConfirmSheetProps) {
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   const sheetOpen = open && !closing;
   useScrollLock(open || closing);
-  const closeLocked = phase === 'uploading' || phase === 'listing';
+  const uploading = phase === 'uploading';
+  const closeLocked = phase === 'listing';
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -86,8 +93,9 @@ export function DropStartConfirmSheet({
 
   const requestClose = useCallback(() => {
     if (closeLocked) return;
+    if (uploading) onCancelUpload();
     setClosing(true);
-  }, [closeLocked]);
+  }, [closeLocked, uploading, onCancelUpload]);
 
   const handleClosed = useCallback(() => {
     setClosing(false);
@@ -99,9 +107,10 @@ export function DropStartConfirmSheet({
     uploadLabel
   );
 
-  const primaryPending = phase === 'uploading' || phase === 'listing';
-  const primaryReady = phase === 'review' || phase === 'ready';
+  const primaryPending = uploading || phase === 'listing';
   const showRows = phase === 'review' || phase === 'ready';
+  const blocked = showRows && Boolean(blockedReason);
+  const primaryReady = showRows && !blocked;
 
   return (
     <OsHugSheet
@@ -110,8 +119,8 @@ export function DropStartConfirmSheet({
       onClosed={handleClosed}
       chrome="choice"
       label={title}
-      closeAriaLabel="Close"
-      backdropLabel="Close"
+      closeAriaLabel="Close drop summary"
+      backdropLabel="Close drop summary"
       showClose={!closeLocked}
       zIndex={SHEET_Z.nestedConfirm}
       bodyClassName="drop-start-confirm-body"
@@ -124,18 +133,27 @@ export function DropStartConfirmSheet({
               ready={primaryReady}
               pending={primaryPending}
               pendingLabel={primaryLabel}
-              disabled={primaryPending}
+              disabled={primaryPending || blocked}
               onClick={onConfirm}
             >
               {primaryLabel}
             </OsSheetAction>
+            {uploading ? (
+              <OsSheetAction
+                type="button"
+                variant="ghost"
+                onClick={onCancelUpload}
+              >
+                Cancel upload
+              </OsSheetAction>
+            ) : null}
           </OsSheetActions>
         </OsSheetFooter>
       }
     >
       {status ? <p className="drop-start-confirm-summary">{status}</p> : null}
       {showRows ? (
-        <section className="drop-start-confirm-rows" aria-label="Drop summary">
+        <section className="drop-start-confirm-rows">
           {rows.map((row) => (
             <div key={row.label} className="drop-start-confirm-row">
               <span className="drop-start-confirm-label">{row.label}</span>
@@ -146,6 +164,11 @@ export function DropStartConfirmSheet({
       ) : null}
       {note && showRows ? (
         <p className="drop-start-confirm-note">{note}</p>
+      ) : null}
+      {blocked ? (
+        <p className="profile-support-error" role="alert">
+          {blockedReason}
+        </p>
       ) : null}
     </OsHugSheet>
   );

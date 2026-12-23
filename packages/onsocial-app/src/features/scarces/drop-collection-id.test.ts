@@ -2,9 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCollectionId,
   dropIdStemFromTitle,
+  isDropIdTakenError,
   randomDropIdSuffix,
   slugifyDropStem,
 } from './drop-collection-id';
+
+describe('isDropIdTakenError', () => {
+  it('spots the contract clash in a wallet or chain message', () => {
+    expect(
+      isDropIdTakenError(
+        'Smart contract panicked: InvalidState: Collection ID already exists'
+      )
+    ).toBe(true);
+    expect(isDropIdTakenError('Not enough storage deposit')).toBe(false);
+  });
+});
 
 describe('buildCollectionId', () => {
   it('joins slug and suffix', () => {

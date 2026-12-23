@@ -1,10 +1,37 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+const viewNearContract = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/app-near-rpc', () => ({ viewNearContract }));
+
 import {
   canCreateInApp,
   creatorAccessLabel,
   creatorAccessShort,
+  fetchAppOrThrow,
   type AppView,
 } from '@/features/scarces/apps-data';
+
+describe('hub creator access from chain', () => {
+  it('reads a legacy curated pool as invite-only, like the contract', async () => {
+    viewNearContract.mockResolvedValueOnce({
+      owner_id: 'owner.testnet',
+      curated: true,
+      creator_access: 'open',
+    });
+    const hub = await fetchAppOrThrow('legacy');
+    expect(hub?.creatorAccess).toBe('invite_only');
+    expect(canCreateInApp(hub!, 'visitor.testnet')).toBe(false);
+  });
+
+  it('keeps an explicit access mode over the legacy flag', async () => {
+    viewNearContract.mockResolvedValueOnce({
+      owner_id: 'owner.testnet',
+      curated: true,
+      creator_access: 'approval',
+    });
+    expect((await fetchAppOrThrow('hub'))?.creatorAccess).toBe('approval');
+  });
+});
 
 describe('hub creator access voice', () => {
   it('names the three doors as who can drop', () => {

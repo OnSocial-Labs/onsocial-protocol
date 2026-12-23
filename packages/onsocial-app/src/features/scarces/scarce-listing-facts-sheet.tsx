@@ -20,11 +20,9 @@ import {
   eventHintLive,
   postponeWasValue,
   ticketEventScheduleFacts,
+  dropShowsEvent,
 } from '@/features/scarces/ticket-event-facts';
-import {
-  accessEndsScheduleFacts,
-  collectionShouldShowAccessEnds,
-} from '@/features/scarces/access-ends-facts';
+import { dropAccessStory } from '@/features/scarces/access-ends-facts';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
 import { DropPlaceLink } from '@/features/scarces/drop-place-open';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
@@ -79,6 +77,7 @@ export interface ScarceListingFacts {
   eventStartsAtPreviousMs?: number | null;
   eventEndsAtPreviousMs?: number | null;
   place?: string | null;
+  placeName?: string | null;
   /** NEP-177 expires_at — coupons / memberships. */
   accessEndsAtMs?: number | null;
   description?: string | null;
@@ -215,24 +214,22 @@ export function ScarceListingFactsSheet({
       eventStartsAtMs: facts.eventStartsAtMs ?? null,
       eventEndsAtMs: facts.eventEndsAtMs ?? null,
       place: facts.place ?? null,
+      placeName: facts.placeName ?? null,
     },
     nowMs
   );
-  const access = accessEndsScheduleFacts(facts.accessEndsAtMs, nowMs);
-  const showAccess =
-    collectionShouldShowAccessEnds(
-      {
-        accessEndsAtMs: facts.accessEndsAtMs ?? null,
-        eventStartsAtMs: facts.eventStartsAtMs ?? null,
-        eventEndsAtMs: facts.eventEndsAtMs ?? null,
-        place: facts.place ?? null,
-        kind: facts.mediumKind ?? null,
-      },
-      nowMs
-    ) && !access.empty;
+  const story = {
+    accessEndsAtMs: facts.accessEndsAtMs ?? null,
+    eventStartsAtMs: facts.eventStartsAtMs ?? null,
+    eventEndsAtMs: facts.eventEndsAtMs ?? null,
+    place: facts.place ?? null,
+    placeName: facts.placeName ?? null,
+    kind: facts.mediumKind ?? null,
+  };
+  const access = dropAccessStory(story, nowMs);
   const description = facts.description?.trim() || '';
-  const showEvent = !event.empty;
-  const showStoryHeader = showEvent || showAccess || Boolean(description);
+  const showEvent = dropShowsEvent(story, nowMs);
+  const showStoryHeader = showEvent || access.show || Boolean(description);
 
   return (
     <OsHugSheet
@@ -288,10 +285,13 @@ export function ScarceListingFactsSheet({
                 </SheetFactSection>
               </>
             ) : null}
-            {showAccess ? (
+            {access.show ? (
               <>
                 {description || showEvent ? <Divider variant="detail" /> : null}
-                <SheetFactSection title="Access">
+                <SheetFactSection title={access.title}>
+                  {access.place ? (
+                    <SheetFactRow label="Place" value={access.place} />
+                  ) : null}
                   {access.ends ? (
                     <SheetFactRow
                       label={access.endsLabel}

@@ -102,6 +102,79 @@ describe('OsSlideOverScreen close', () => {
   });
 });
 
+describe('OsSlideOverScreen focus', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent() {
+        return false;
+      },
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('lands on Close when it opens and returns focus to the opener', async () => {
+    function Host() {
+      const [open, setOpen] = useState(false);
+      const slideProps = {
+        open,
+        viewport: true as const,
+        title: 'Fans',
+        closeAriaLabel: 'Close fans',
+        onClose: () => setOpen(false),
+        children: createElement('button', { type: 'button' }, 'Row'),
+      };
+      return createElement(
+        'div',
+        null,
+        createElement(
+          'button',
+          { type: 'button', onClick: () => setOpen(true) },
+          'Open'
+        ),
+        createElement(OsSlideOverScreen, slideProps)
+      );
+    }
+
+    const view = render(createElement(Host));
+    const opener = view.getByRole('button', { name: 'Open' });
+    opener.focus();
+    fireEvent.click(opener);
+
+    await vi.waitFor(() => {
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(
+        'Close fans'
+      );
+    });
+
+    fireEvent.click(view.getByRole('button', { name: 'Close fans' }));
+    await vi.waitFor(
+      () => {
+        expect(document.querySelector('.os-slide-over')).toBeNull();
+        expect(document.activeElement).toBe(opener);
+      },
+      { timeout: 900, interval: 20 }
+    );
+  });
+});
+
 describe('OsSlideOverScreen card chrome grid', () => {
   it('puts the hairline 1px back on every card-hosted slide-over header', () => {
     expect(globalsCss).toContain(

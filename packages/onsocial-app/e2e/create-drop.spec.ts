@@ -5,6 +5,7 @@ import {
   gotoApp,
   setLookPreviewFile,
 } from './helpers';
+import { seedE2eWallet } from './helpers/collection-page';
 
 /**
  * New drop maker chrome. Does not submit a drop (no wallet).
@@ -13,6 +14,10 @@ const COVER_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64'
 );
+
+/** The single cover / artwork picker, not the set or audio inputs. */
+const COVER_INPUT =
+  'input.scarce-cover-file-input[accept="image/jpeg,image/png,image/webp"]:not([multiple])';
 
 async function clickKindTab(page: Page, name: string): Promise<void> {
   await page.evaluate((label) => {
@@ -38,6 +43,61 @@ async function openCreateDrop(
   );
 }
 
+/** A saved Tickets draft in the shape `drop-form-draft.ts` stores. */
+function ticketDraft(
+  accountId: string,
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    accountId,
+    savedAt: Date.now(),
+    templateId: 'ticket',
+    title: 'Neartopia Night',
+    idSuffix: 'ab12',
+    description: '',
+    seriesName: '',
+    supplyInput: '200',
+    priceInput: '1',
+    startTime: '',
+    endTime: '',
+    eventStarts: '',
+    eventEnds: '',
+    placeDraft: '',
+    accessEnds: '',
+    maxPerWallet: '',
+    royaltyBps: 1000,
+    isCustomRoyalty: false,
+    customRoyaltyInput: '',
+    royaltyShares: [],
+    transferable: true,
+    burnable: false,
+    renewable: true,
+    maxRedeemsInput: '1',
+    draftAllowlist: [],
+    artMode: 'single',
+    musicFormat: 'single',
+    writingFormat: 'issue',
+    facets: [],
+    variationSource: 'upload',
+    variationsCid: '',
+    variationsExt: 'png',
+    coverSeatInput: '1',
+    traitsCid: '',
+    randomAssign: true,
+    showAdvanced: false,
+    ...overrides,
+  };
+}
+
+/** True when the page asks before a refresh or tab close. */
+async function unloadBlocked(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+}
+
 /** Ready create forms in the streamed document (not busy stubs). */
 function readyDropCreateForms(html: string): string[] {
   const tags = html.match(/<[^/!][^>]*>/g) ?? [];
@@ -60,7 +120,11 @@ function busyDropCreateShells(html: string): number {
 test.describe('create drop', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      window.localStorage.removeItem('onsocial.drop-form-draft.v1');
+      for (const key of Object.keys(window.localStorage)) {
+        if (key.startsWith('onsocial.drop-form-draft.')) {
+          window.localStorage.removeItem(key);
+        }
+      }
       window.localStorage.removeItem('onsocial.drop-pin-draft.v2');
       window.localStorage.removeItem('onsocial.drop-pin-draft.v1');
     });
@@ -85,6 +149,300 @@ test.describe('create drop', () => {
       'data-drop-create-ready',
       ''
     );
+  });
+
+  test('hard load paints the saved draft for the hinted account', async ({
+    request,
+  }) => {
+    const accountId = 'painter.testnet';
+    const draft = ticketDraft(accountId);
+    const cookie = (hint: string) =>
+      `os-wallet-account=${hint}; os-drop-form-draft=${encodeURIComponent(
+        JSON.stringify(draft)
+      )}`;
+
+    const own = await request.get('/drops/create', {
+      headers: { cookie: cookie(accountId) },
+    });
+    expect(own.ok()).toBe(true);
+    const ownHtml = await own.text();
+    expect(ownHtml).toContain('value="Neartopia Night"');
+    expect(ownHtml).toContain('Event entry for your show.');
+
+    const other = await request.get('/drops/create', {
+      headers: { cookie: cookie('someone-else.testnet') },
+    });
+    expect(await other.text()).not.toContain('Neartopia Night');
+  });
+
+  test('a link to another kind paints that kind and offers the draft', async ({
+    request,
+  }) => {
+    const accountId = 'painter.testnet';
+    const response = await request.get('/drops/create?template=membership', {
+      headers: {
+        cookie: `os-wallet-account=${accountId}; os-drop-form-draft=${encodeURIComponent(
+          JSON.stringify(ticketDraft(accountId))
+        )}`,
+      },
+    });
+    expect(response.ok()).toBe(true);
+    const html = await response.text();
+    expect(html).not.toContain('value="Neartopia Night"');
+    expect(html).toContain('You have an unfinished ticket drop.');
+  });
+
+  test('saved work of another kind waits behind Resume until new work', async ({
+    page,
+  }) => {
+    const accountId = 'creator.testnet';
+    const key = `onsocial.drop-form-draft.v2:${accountId}`;
+    await seedE2eWallet(page, accountId);
+    await page.addInitScript(
+      ([k, value]) => window.localStorage.setItem(k, value),
+      [key, JSON.stringify(ticketDraft(accountId))] as const
+    );
+    const storedTitle = () =>
+      page.evaluate((k) => {
+        const raw = window.localStorage.getItem(k);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as {
+          title?: string;
+          draft?: { title?: string };
+        };
+        return parsed.draft?.title ?? parsed.title ?? null;
+      }, key);
+
+    await openCreateDrop(page, '/drops/create?template=membership');
+    const lede = page.locator('.drop-kind-lede');
+    await expect(
+      page.getByRole('tab', { name: 'Memberships', selected: true })
+    ).toBeVisible();
+    await expect(lede).toContainText('You have an unfinished ticket drop.');
+    await expect(page.locator('#drop-create-title')).toHaveValue('');
+
+    await clickKindTab(page, 'Coupons');
+    await expect(lede).toContainText('You have an unfinished ticket drop.');
+    await page.waitForTimeout(600);
+    expect(await storedTitle()).toBe('Neartopia Night');
+
+    await lede.getByRole('button', { name: 'Resume' }).click();
+    await expect(
+      page.getByRole('tab', { name: 'Tickets', selected: true })
+    ).toBeVisible();
+    await expect(page.locator('#drop-create-title')).toHaveValue(
+      'Neartopia Night'
+    );
+    await expect(lede).not.toContainText('unfinished');
+  });
+
+  test('typing on a linked kind replaces the held draft', async ({ page }) => {
+    const accountId = 'creator.testnet';
+    const key = `onsocial.drop-form-draft.v2:${accountId}`;
+    await seedE2eWallet(page, accountId);
+    await page.addInitScript(
+      ([k, value]) => window.localStorage.setItem(k, value),
+      [key, JSON.stringify(ticketDraft(accountId))] as const
+    );
+    await openCreateDrop(page, '/drops/create?template=membership');
+    const lede = page.locator('.drop-kind-lede');
+    await expect(lede).toContainText('You have an unfinished ticket drop.');
+    await page.locator('#drop-create-title').fill('Season Two Pass');
+    await expect(lede).toHaveText('Passes that stay with the member.');
+    await expect
+      .poll(() =>
+        page.evaluate((k) => {
+          const raw = window.localStorage.getItem(k);
+          const parsed = raw
+            ? (JSON.parse(raw) as {
+                templateId?: string;
+                draft?: { templateId?: string };
+              })
+            : null;
+          return parsed?.draft?.templateId ?? parsed?.templateId ?? null;
+        }, key)
+      )
+      .toBe('membership');
+  });
+
+  test('Review names the event and place the way the ticket page does', async ({
+    page,
+  }) => {
+    const accountId = 'creator.testnet';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const day = new Date(Date.now() + 3 * 86_400_000);
+    const date = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+    await seedE2eWallet(page, accountId);
+    await page.addInitScript(
+      ([key, value]) => window.localStorage.setItem(key, value),
+      [
+        `onsocial.drop-form-draft.v2:${accountId}`,
+        JSON.stringify(
+          ticketDraft(accountId, {
+            eventStarts: `${date}T19:00`,
+            eventEnds: `${date}T23:00`,
+            placeDraft: 'Neartopia Hall',
+          })
+        ),
+      ] as const
+    );
+    await openCreateDrop(page);
+    await expect(page.locator('#drop-create-title')).toHaveValue(
+      'Neartopia Night'
+    );
+    await setLookPreviewFile(
+      page,
+      COVER_INPUT,
+      { name: 'cover.png', mimeType: 'image/png', buffer: COVER_PNG },
+      page.getByRole('button', { name: 'Cover preview' })
+    );
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    const summary = page.getByRole('dialog', { name: 'Drop summary' });
+    await expect(summary).toBeVisible();
+    await expect(
+      summary.getByText(
+        /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2} · 7:00\sPM – 11:00\sPM$/
+      )
+    ).toBeVisible();
+    await expect(summary).not.toContainText('→');
+    await expect(
+      summary.getByText('Neartopia Hall', { exact: true })
+    ).toBeVisible();
+    await expect(
+      summary.getByText('Neartopia hall', { exact: true })
+    ).toHaveCount(0);
+    await expect(
+      summary.getByText('0.05 NEAR · unused stays as credit', { exact: true })
+    ).toBeVisible();
+    await expect(summary.getByText('unused comes back')).toHaveCount(0);
+  });
+
+  test('Cancel upload stops the pin and returns to the summary', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, 'creator.testnet');
+    let uploads = 0;
+    // Held open so the sheet stays in its uploading phase.
+    await page.route('**/api/onapi/storage/upload', () => {
+      uploads += 1;
+    });
+    await openCreateDrop(page);
+    await setLookPreviewFile(
+      page,
+      COVER_INPUT,
+      { name: 'art.png', mimeType: 'image/png', buffer: COVER_PNG },
+      page.locator('.drop-create-piece.has-media')
+    );
+    await page.locator('input.drop-clip-file-input').setInputFiles({
+      name: 'clip.mp3',
+      mimeType: 'audio/mpeg',
+      buffer: Buffer.from('ID3'),
+    });
+    await page.locator('#drop-create-title').fill('Night Clip');
+    await page.getByRole('textbox', { name: 'Total supply' }).fill('5');
+    await page
+      .getByRole('textbox', { name: 'Price per edition in NEAR' })
+      .fill('1');
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Drop summary' })
+      .getByRole('button', { name: 'Publish', exact: true })
+      .click();
+
+    const uploading = page.getByRole('dialog', { name: 'Uploading' });
+    await expect(uploading).toBeVisible();
+    await expect.poll(() => uploads).toBeGreaterThan(0);
+    await uploading.getByRole('button', { name: 'Cancel upload' }).click();
+
+    const summary = page.getByRole('dialog', { name: 'Drop summary' });
+    await expect(summary).toBeVisible();
+    await expect(
+      summary.getByRole('button', { name: 'Publish', exact: true })
+    ).toBeEnabled();
+    await expect(page.getByText('Could not upload your files.')).toHaveCount(0);
+  });
+
+  test('a hub that has not let this creator in says so on open', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, 'creator.testnet');
+    await page.route('**/api/near/rpc', async (route) => {
+      const body = route.request().postDataJSON() as {
+        params?: { request_type?: string; method_name?: string };
+      };
+      if (
+        body.params?.request_type !== 'call_function' ||
+        body.params.method_name !== 'get_app_pool'
+      ) {
+        await route.fallback();
+        return;
+      }
+      const pool = {
+        owner_id: 'curator.testnet',
+        creator_access: 'invite_only',
+        approved_creators: [],
+        moderators: [],
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 'onsocial-bff',
+          result: {
+            result: Array.from(Buffer.from(JSON.stringify(pool), 'utf8')),
+          },
+        }),
+      });
+    });
+    await openCreateDrop(page, '/drops/create?app=closed-hub');
+    const refusal = page.locator('.drop-kind-lede.is-blocked');
+    await expect(refusal).toHaveText(
+      'This hub takes drops from approved creators only.'
+    );
+    await setLookPreviewFile(
+      page,
+      COVER_INPUT,
+      { name: 'art.png', mimeType: 'image/png', buffer: COVER_PNG },
+      page.locator('.drop-create-piece.has-media')
+    );
+    await page.locator('#drop-create-title').fill('Hub Piece');
+    await page.getByRole('textbox', { name: 'Total supply' }).fill('5');
+    await page
+      .getByRole('textbox', { name: 'Price per edition in NEAR' })
+      .fill('1');
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+
+    await expect(refusal).toBeFocused();
+    await expect(page.locator('.app-tx-toast-row')).toHaveCount(0);
+    await expect(
+      page.getByRole('dialog', { name: 'Drop summary' })
+    ).toHaveCount(0);
+  });
+
+  test('signed in, asks before a refresh only once files are picked', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, 'creator.testnet');
+    await openCreateDrop(page);
+    await page.locator('#drop-create-title').fill('Builders');
+    expect(await unloadBlocked(page)).toBe(false);
+    await setLookPreviewFile(
+      page,
+      COVER_INPUT,
+      { name: 'art.png', mimeType: 'image/png', buffer: COVER_PNG },
+      page.locator('.drop-create-piece.has-media')
+    );
+    await expect.poll(() => unloadBlocked(page)).toBe(true);
+  });
+
+  test('signed out, asks before a refresh once anything is typed', async ({
+    page,
+  }) => {
+    await openCreateDrop(page);
+    expect(await unloadBlocked(page)).toBe(false);
+    await page.locator('#drop-create-title').fill('Builders');
+    await expect.poll(() => unloadBlocked(page)).toBe(true);
   });
 
   /**
@@ -190,7 +548,117 @@ test.describe('create drop', () => {
     ).toHaveCount(0);
   });
 
-  test('dirty header Back asks before leaving', async ({ page }) => {
+  test('the kind tabs label the form as their panel', async ({ page }) => {
+    await openCreateDrop(page);
+    const art = page.getByRole('tab', { name: 'Art', exact: true });
+    await expect(art).toHaveAttribute('aria-controls', 'drop-create-form');
+    await expect(
+      page.getByRole('tabpanel', { name: 'Art', exact: true })
+    ).toBeVisible();
+    await clickKindTab(page, 'Tickets');
+    await expect(
+      page.getByRole('tabpanel', { name: 'Tickets', exact: true })
+    ).toBeVisible();
+  });
+
+  test('closing a settings drawer keeps the pick; a Set picker cancels', async ({
+    page,
+  }) => {
+    await openCreateDrop(page);
+    await page.getByRole('button', { name: 'Transferable: Yes' }).click();
+    const transferable = page.getByRole('dialog', { name: 'Transferable' });
+    await transferable.getByRole('radio', { name: 'No' }).click();
+    await transferable.getByRole('button', { name: 'Close' }).click();
+    await expect(transferable).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Transferable: No' })
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: /^Sale:/ }).click();
+    const sale = page.getByRole('dialog', { name: 'Sale' });
+    await sale.getByRole('button', { name: /^Opens/ }).click();
+    const opens = page.getByRole('dialog', { name: 'Opens' });
+    await opens
+      .locator(
+        '.drop-cal-day:not(.is-disabled):not(.is-today):not(.is-outside)'
+      )
+      .first()
+      .click();
+    await opens.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(opens).toHaveCount(0);
+    await expect(sale.getByRole('button', { name: 'Opens Now' })).toBeVisible();
+  });
+
+  test('signed in, Back keeps the draft unless Discard', async ({ page }) => {
+    const accountId = 'creator.testnet';
+    const key = `onsocial.drop-form-draft.v2:${accountId}`;
+    const storedTitle = () =>
+      page.evaluate((k) => {
+        const raw = window.localStorage.getItem(k);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as {
+          title?: string;
+          draft?: { title?: string };
+        };
+        return parsed.draft?.title ?? parsed.title ?? null;
+      }, key);
+    await seedE2eWallet(page, accountId);
+    await openCreateDrop(page);
+    await page.locator('#drop-create-title').fill('Builders');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    const keep = page.getByRole('dialog', { name: 'Keep this draft?' });
+    await expect(keep).toBeVisible();
+    await expect(
+      keep.getByText('Pick up where you left off next time.')
+    ).toBeVisible();
+    await expect(
+      page.getByRole('dialog', { name: 'Discard draft?' })
+    ).toHaveCount(0);
+
+    await keep.getByRole('button', { name: 'Keep editing' }).first().click();
+    await expect(keep).toHaveCount(0);
+    await expect(page).toHaveURL(/\/drops\/create\/?$/);
+
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await keep
+      .locator('.os-sheet-action--primary')
+      .filter({ hasText: 'Keep draft' })
+      .click();
+    await page.waitForURL(/\/drops(?:\?|$)/, { timeout: 15_000 });
+    expect(await storedTitle()).toBe('Builders');
+
+    await page.goBack();
+    await expect(page.locator('#drop-create-title')).toHaveValue('Builders');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await keep
+      .locator('.os-sheet-action--danger')
+      .filter({ hasText: 'Discard' })
+      .click();
+    await page.waitForURL(/\/drops(?:\?|$)/, { timeout: 15_000 });
+    await expect.poll(storedTitle).toBeNull();
+  });
+
+  test('signed in, Back names picked files that will not keep', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, 'creator.testnet');
+    await openCreateDrop(page);
+    await page.locator(COVER_INPUT).setInputFiles({
+      name: 'cover.png',
+      mimeType: 'image/png',
+      buffer: COVER_PNG,
+    });
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Keep this draft?' })
+        .getByText(
+          'Text and settings stay. Picked files don’t — add them again next time.'
+        )
+    ).toBeVisible();
+  });
+
+  test('signed out, dirty Back asks to discard', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoApp(page, '/home');
     await openCreateDrop(page);
@@ -284,11 +752,23 @@ test.describe('create drop', () => {
     await page.waitForURL(/\/drops(?:\?|$)/, { timeout: 15_000 });
   });
 
-  test('art drop sets optional place from More', async ({ page }) => {
-    await openCreateDrop(page, '/drops/create?template=art');
+  test('every kind can set a place, tickets name it Location', async ({
+    page,
+  }) => {
+    for (const kind of ['Art', 'Postcard', 'Writing', 'Audio', 'Memberships']) {
+      await openCreateDrop(page);
+      await clickKindTab(page, kind);
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await expect(
+        page.getByRole('button', { name: 'Place: None' })
+      ).toBeVisible();
+    }
+
+    await openCreateDrop(page, '/drops/create?template=coupon');
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('button', { name: 'Place: None' }).click();
     const place = page.getByRole('dialog', { name: 'Place' });
+    await expect(place.getByText('Where to redeem.')).toBeVisible();
     await place.getByRole('textbox', { name: 'Place' }).fill('Brooklyn Studio');
     await place.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(
@@ -297,6 +777,22 @@ test.describe('create drop', () => {
     await expect(
       page.getByRole('button', { name: 'Location:', exact: false })
     ).toHaveCount(0);
+
+    // A kind switch closes More; the place it holds carries over.
+    await clickKindTab(page, 'Custom');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Place: Brooklyn Studio' })
+    ).toBeVisible();
+    await clickKindTab(page, 'Postcard');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Place: Brooklyn Studio' })
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Place: Brooklyn Studio' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Place' }).getByText("Where it's from.")
+    ).toBeVisible();
   });
 
   test('a ticket location asks before leaving', async ({ page }) => {
@@ -375,6 +871,7 @@ test.describe('create drop', () => {
       });
     expect(numberGap).toBeGreaterThan(4);
     const supply = page.getByLabel('Total supply');
+    await supply.fill('25');
     const twoDigits = await supply.boundingBox();
     await supply.fill('10000');
     const fiveDigits = await supply.boundingBox();
@@ -410,9 +907,8 @@ test.describe('create drop', () => {
       /\bis-open\b/
     );
     await expect(page.locator('#drop-create-description')).toBeVisible();
-    await expect(page.locator('#drop-create-description')).toHaveAttribute(
-      'placeholder',
-      'Shown on the drop page.'
+    await expect(page.locator('#drop-create-description')).not.toHaveAttribute(
+      'placeholder'
     );
     await expect(
       page.getByRole('button', { name: 'About Description' })
@@ -475,6 +971,157 @@ test.describe('create drop', () => {
     await expect(page.locator('.drop-cover-seat-grid')).toHaveCount(0);
   });
 
+  test('keeps the postcard well 3:2 and frames the picked photo', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openCreateDrop(page, '/drops/create?template=postcard');
+    const empty = page.locator('.drop-create-piece.is-postcard');
+    await expect(empty).toBeVisible();
+    const emptyBox = await empty.boundingBox();
+    expect(emptyBox).toBeTruthy();
+    expect(emptyBox!.width / emptyBox!.height).toBeCloseTo(1.5, 1);
+
+    await setLookPreviewFile(
+      page,
+      'input.scarce-cover-file-input',
+      {
+        name: 'postcard.png',
+        mimeType: 'image/png',
+        buffer: COVER_PNG,
+      },
+      page.locator('.drop-create-piece.is-postcard.has-media')
+    );
+    const filled = page.locator('.drop-create-piece.is-postcard.has-media');
+    const filledBox = await filled.boundingBox();
+    expect(filledBox).toBeTruthy();
+    expect(filledBox!.width / filledBox!.height).toBeCloseTo(1.5, 1);
+    expect(filledBox!.width).toBeCloseTo(emptyBox!.width, 1);
+    const frame = filled.getByRole('button', {
+      name: 'Artwork preview · drag to frame',
+    });
+    await expect(frame).toBeVisible();
+
+    await frame.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect
+      .poll(() =>
+        frame
+          .locator('img')
+          .evaluate((img) => getComputedStyle(img).objectPosition)
+      )
+      .not.toBe('50% 50%');
+
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.drop-art-page-sheet-panel')).toBeVisible();
+  });
+
+  test('a rejected artwork file says why under the artwork', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openCreateDrop(page);
+    const work = page.locator('[data-drop-create-section="work"]');
+    await expect(work.locator('.drop-create-piece')).toBeVisible();
+
+    await page.locator('input.scarce-cover-file-input').setInputFiles({
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('not an image'),
+    });
+
+    const alert = work.locator('[data-drop-create-error]');
+    await expect(alert).toHaveText('Use a JPG, PNG, or WebP image.');
+    await expect(alert).toHaveAttribute('role', 'alert');
+    await expect(alert).toBeInViewport();
+    await expect(page.locator('[data-drop-create-error]')).toHaveCount(1);
+    await expect(page.locator('.guild-form-error')).toHaveCount(0);
+    await expect(page.locator('.drop-create-piece.has-media')).toHaveCount(0);
+  });
+
+  test('a picker opened from the Sale sheet hands focus back', async ({
+    page,
+  }) => {
+    await openCreateDrop(page);
+    const saleRow = page.getByRole('button', { name: /^Sale:/ });
+    await saleRow.focus();
+    await page.keyboard.press('Enter');
+    const sale = page.getByRole('dialog', { name: 'Sale' });
+    const opens = sale.getByRole('button', { name: /^Opens/ });
+    await opens.focus();
+    await page.keyboard.press('Enter');
+    const picker = page.getByRole('dialog', { name: 'Opens' });
+    await expect(picker).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+    await expect(opens).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(sale).toBeHidden();
+    await expect(saleRow).toBeFocused();
+  });
+
+  test('a tap that does not focus still hands focus back to its own cell', async ({
+    page,
+  }) => {
+    await openCreateDrop(page);
+    // Safari taps do not focus buttons; a dispatched click behaves the same.
+    await page.getByRole('button', { name: /^Sale:/ }).dispatchEvent('click');
+    const sale = page.getByRole('dialog', { name: 'Sale' });
+    const opens = sale.getByRole('button', { name: /^Opens/ });
+    const closes = sale.getByRole('button', { name: /^Closes/ });
+
+    await opens.dispatchEvent('click');
+    const opensPicker = page.getByRole('dialog', { name: 'Opens' });
+    await expect(opensPicker).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(opensPicker).toBeHidden();
+    await expect(opens).toBeFocused();
+
+    await closes.dispatchEvent('click');
+    const closesPicker = page.getByRole('dialog', { name: 'Closes' });
+    await expect(closesPicker).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(closesPicker).toBeHidden();
+    await expect(closes).toBeFocused();
+  });
+
+  test('turning resale off keeps focus on Transferable', async ({ page }) => {
+    await openCreateDrop(page);
+    const transferable = page.getByRole('button', { name: /^Transferable:/ });
+    await transferable.click();
+    const sheet = page.getByRole('dialog', { name: 'Transferable' });
+    await sheet.getByRole('radio', { name: 'No' }).click();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await expect(page.getByRole('button', { name: /^Royalty:/ })).toHaveCount(
+      0
+    );
+    await expect(
+      page.getByRole('button', { name: /^Transferable: No/ })
+    ).toBeFocused();
+  });
+
+  test('the layer studio takes focus, caps pieces, and Escape returns', async ({
+    page,
+  }) => {
+    await openCreateDrop(page);
+    await page.getByRole('radio', { name: 'Set of variations' }).click();
+    await page.getByRole('radio', { name: 'Generate layers' }).click();
+    const launch = page.getByRole('button', { name: /^Design your set/ });
+    await launch.click();
+
+    const studio = page.getByRole('region', { name: 'Layer studio' });
+    await expect(studio).toBeFocused();
+    const pieces = studio.getByRole('textbox', { name: 'Pieces to generate' });
+    await pieces.fill('99999');
+    await expect(pieces).toHaveValue('10000');
+
+    await page.keyboard.press('Escape');
+    await expect(studio).toBeHidden();
+    await expect(launch).toBeFocused();
+  });
+
   test('taps artwork to open the OsPageSheet overlay', async ({ page }) => {
     await openCreateDrop(page);
     await setLookPreviewFile(
@@ -516,6 +1163,47 @@ test.describe('create drop', () => {
 
     await page.getByRole('button', { name: 'Close preview' }).click();
     await expect(overlay).toHaveCount(0);
+  });
+
+  test('lyrics stay on their track and mark timed LRC', async ({ page }) => {
+    await openCreateDrop(page);
+    await page.getByRole('tab', { name: 'Audio', exact: true }).click();
+    await page.getByRole('radio', { name: 'Album' }).click();
+    await page
+      .locator('[data-drop-create-attach="audio"] input[type="file"]')
+      .setInputFiles(
+        ['first', 'second', 'third'].map((name) => ({
+          name: `${name}.mp3`,
+          mimeType: 'audio/mpeg',
+          buffer: Buffer.from('ID3'),
+        }))
+      );
+    await expect(
+      page.getByRole('group', { name: 'Track actions' })
+    ).toBeVisible();
+
+    const row = (title: string) =>
+      page
+        .locator('.drop-track-list-row')
+        .filter({ has: page.getByRole('button', { name: `Remove ${title}` }) });
+    await row('second').getByRole('button', { name: 'Add lyrics' }).click();
+    const editor = page.getByRole('textbox', { name: 'Lyrics for second' });
+    await expect(editor).toHaveAttribute(
+      'placeholder',
+      'Lyrics, or timed: [00:12] First line'
+    );
+    await editor.fill('[00:01.00]hello\n[00:04.00]again');
+    await expect(row('second').locator('.drop-track-lyrics-meta')).toHaveText(
+      'Timed · 31 / 8,000'
+    );
+
+    await page.getByRole('button', { name: 'Remove first' }).click();
+    await expect(
+      page.getByRole('textbox', { name: 'Lyrics for second' })
+    ).toHaveValue('[00:01.00]hello\n[00:04.00]again');
+    await expect(
+      page.getByRole('textbox', { name: 'Lyrics for third' })
+    ).toHaveCount(0);
   });
 
   test('names Audio and Writing attach on the piece', async ({ page }) => {
@@ -564,7 +1252,7 @@ test.describe('create drop', () => {
       page.locator(
         '[data-drop-create-attach="writing"] .drop-create-attach-hint'
       )
-    ).toHaveText('.md for the reader · PDF ok · ≤500 KB text / 20 MB PDF');
+    ).toHaveText('Markdown, text, or PDF.');
     await expect(
       page.getByRole('group', { name: 'Issue file actions' })
     ).toHaveCount(0);
@@ -604,6 +1292,53 @@ test.describe('create drop', () => {
     ).toHaveCount(0);
   });
 
+  test('Description takes focus once its fold has opened', async ({ page }) => {
+    await openCreateDrop(page);
+    await page
+      .getByRole('button', { name: 'Description', exact: true })
+      .click();
+    await expect(
+      page.getByRole('textbox', { name: 'Description', exact: true })
+    ).toBeFocused();
+  });
+
+  test('a tap anywhere on the supply · price line types', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openCreateDrop(page);
+    await page.getByText('editions', { exact: true }).click();
+    await expect(
+      page.getByRole('textbox', { name: 'Total supply' })
+    ).toBeFocused();
+    const line = await page.locator('.drop-create-deal-line').boundingBox();
+    await page.mouse.click(
+      line!.x + line!.width - 4,
+      line!.y + line!.height / 2
+    );
+    await expect(
+      page.getByRole('textbox', { name: 'Price per edition in NEAR' })
+    ).toBeFocused();
+  });
+
+  test('a deep-linked kind past the rail edge scrolls into view', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openCreateDrop(page, '/drops/create?template=membership');
+    const tab = page.getByRole('tab', { name: 'Memberships', exact: true });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect
+      .poll(() =>
+        tab.evaluate((el) => {
+          const scroller = el.parentElement!.getBoundingClientRect();
+          const chip = el.getBoundingClientRect();
+          return (
+            chip.left >= scroller.left - 1 && chip.right <= scroller.right + 1
+          );
+        })
+      )
+      .toBe(true);
+  });
+
   test('postcard and art offer one optional audio clip', async ({ page }) => {
     await openCreateDrop(page, '/drops/create?template=postcard');
     await expect(
@@ -623,9 +1358,8 @@ test.describe('create drop', () => {
     await expect(clip.locator('.drop-create-attach-action')).toHaveText(
       'Add audio'
     );
-    await expect(clip.locator('.drop-create-attach-hint')).toHaveText(
-      'MP3, M4A, WAV, or similar · ≤20 MB'
-    );
+    // The action names itself. The size limit shows in the error when broken.
+    await expect(clip.locator('.drop-create-attach-hint')).toHaveCount(0);
     await expect(page.locator('[data-drop-create-attach="audio"]')).toHaveCount(
       0
     );
@@ -655,6 +1389,10 @@ test.describe('create drop', () => {
       await expect(
         page.getByRole('radiogroup', { name: 'Release format' })
       ).toHaveCount(0);
+      // Sets belong on Art and Custom only.
+      await expect(
+        page.getByRole('radiogroup', { name: 'Artwork mode' })
+      ).toHaveCount(kind === 'Custom' ? 1 : 0);
     }
   });
 
@@ -699,8 +1437,17 @@ test.describe('create drop', () => {
     await expect(
       page.getByRole('button', { name: 'Burnable: No' })
     ).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Access ends' })).toHaveCount(
+      0
+    );
+    await expect(page.getByRole('button', { name: /^Renewable/ })).toHaveCount(
+      0
+    );
+    await expect(page.getByRole('button', { name: /^Check-ins/ })).toHaveCount(
+      0
+    );
     await expect(
-      page.getByRole('button', { name: 'Renewable: No' })
+      page.getByRole('button', { name: 'Place: None' })
     ).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Allowlist: Connect' })
@@ -723,6 +1470,58 @@ test.describe('create drop', () => {
     await expect(page.getByRole('dialog', { name: 'Drop ID' })).toHaveCount(0);
   });
 
+  test('the allowlist names what it skipped and Clear can be undone', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, 'creator.testnet');
+    await openCreateDrop(page);
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('button', { name: 'Allowlist: None' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Allowlist' });
+    await sheet.getByRole('button', { name: 'Add many' }).click();
+    const box = sheet.getByRole('textbox', { name: 'Accounts to add' });
+    await box.fill('nope!! 5');
+    await box.blur();
+    await expect(sheet.getByRole('alert')).toHaveText(
+      'Skipped “nope!!” — not a NEAR account. Skipped “5” — a cap goes after an account.'
+    );
+
+    await box.fill(`${'ab'.repeat(32)} `);
+    await expect(sheet.getByText('Selected · 1')).toBeVisible();
+    await sheet.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(sheet.getByText('Selected · 1')).toHaveCount(0);
+    await expect(sheet.getByRole('alert')).toContainText('Cleared 1 account.');
+    await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(sheet.getByText('Selected · 1')).toBeVisible();
+    await expect(sheet.getByText('Cleared 1 account.')).toHaveCount(0);
+  });
+
+  test('allowlist text with no accounts says so at the paste field', async ({
+    page,
+  }) => {
+    await seedE2eWallet(page, 'creator.testnet');
+    await openCreateDrop(page);
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('button', { name: 'Allowlist: None' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Allowlist' });
+    await sheet.getByRole('button', { name: 'Add many' }).click();
+    const box = sheet.getByRole('textbox', { name: 'Accounts to add' });
+    await box.evaluate((node) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', ', ,');
+      node.dispatchEvent(
+        new ClipboardEvent('paste', {
+          bubbles: true,
+          cancelable: true,
+          clipboardData: data,
+        })
+      );
+    });
+    await expect(
+      sheet.locator('.collection-allowlist-field').getByRole('alert')
+    ).toHaveText('No accounts in that text.');
+  });
+
   test('Sale sheet is the window, not per wallet or transferable', async ({
     page,
   }) => {
@@ -731,7 +1530,7 @@ test.describe('create drop', () => {
 
     await page.getByRole('button', { name: 'Sale: Now · No end' }).click();
     const sale = page.getByRole('dialog', { name: 'Sale' });
-    await expect(sale.getByText('When collectors can mint.')).toBeVisible();
+    await expect(sale.getByText('When collectors can mint.')).toHaveCount(0);
     await expect(sale.getByText('Opens', { exact: true })).toBeVisible();
     await expect(sale.getByText('Closes', { exact: true })).toBeVisible();
     await expect(sale.getByText('Max per wallet', { exact: true })).toHaveCount(
@@ -740,27 +1539,35 @@ test.describe('create drop', () => {
     await expect(
       sale.getByRole('radiogroup', { name: 'Transferable' })
     ).toHaveCount(0);
+    await sale.getByRole('button', { name: 'Opens Now' }).click();
+    const opens = page.getByRole('dialog', { name: 'Opens' });
+    await expect(
+      opens.getByRole('button', { name: 'Now', exact: true })
+    ).toBeVisible();
+    await expect(
+      opens.getByRole('button', { name: 'Clear', exact: true })
+    ).toHaveCount(0);
+    await opens.getByRole('button', { name: 'Now', exact: true }).click();
+    await expect(opens).toHaveCount(0);
     await sale.getByRole('button', { name: 'Done', exact: true }).click();
 
     await page.getByRole('button', { name: 'Per wallet: No limit' }).click();
     const perWallet = page.getByRole('dialog', { name: 'Per wallet' });
-    await expect(perWallet.getByText('Up to the edition count.')).toBeVisible();
+    await expect(perWallet.getByText('Up to the edition count.')).toHaveCount(
+      0
+    );
     await expect(
       perWallet.getByText('Max per wallet', { exact: true })
     ).toHaveCount(0);
     await expect(perWallet.getByLabel('Max editions per wallet')).toBeVisible();
-    await expect(
-      perWallet.getByLabel('Max editions per wallet')
-    ).toBeFocused();
+    await expect(perWallet.getByLabel('Max editions per wallet')).toBeFocused();
     await expect(perWallet.getByText('Opens', { exact: true })).toHaveCount(0);
     await perWallet.getByRole('button', { name: 'Done', exact: true }).click();
 
     await page.getByRole('button', { name: 'Transferable: Yes' }).click();
     const transferable = page.getByRole('dialog', { name: 'Transferable' });
     await expect(
-      transferable.getByText(
-        'Yes lets them transfer and resell. No keeps the edition with them.'
-      )
+      transferable.getByText('No turns off resale and royalty.')
     ).toBeVisible();
     await expect(
       transferable.getByRole('radiogroup', { name: 'Transferable' })
@@ -786,9 +1593,7 @@ test.describe('create drop', () => {
     await page.getByRole('button', { name: 'Burnable: No' }).click();
     const destroy = page.getByRole('dialog', { name: 'Burnable' });
     await expect(
-      destroy.getByText(
-        'Yes lets the holder destroy their edition. Gone for good, no refund.'
-      )
+      destroy.getByText('Holders can destroy theirs, with no refund.')
     ).toBeVisible();
     await expect(
       destroy.getByRole('radiogroup', { name: 'Burnable' })
@@ -797,6 +1602,16 @@ test.describe('create drop', () => {
       destroy.getByRole('radio', { name: 'No', exact: true })
     ).toBeChecked();
     await destroy.getByRole('radio', { name: 'Yes', exact: true }).click();
+    // Arrow keys move the choice like a native radio group.
+    await destroy.getByRole('radio', { name: 'Yes', exact: true }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(
+      destroy.getByRole('radio', { name: 'No', exact: true })
+    ).toBeChecked();
+    await page.keyboard.press('ArrowRight');
+    await expect(
+      destroy.getByRole('radio', { name: 'Yes', exact: true })
+    ).toBeFocused();
     await destroy.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Burnable: Yes' })
@@ -809,7 +1624,7 @@ test.describe('create drop', () => {
     await openCreateDrop(page);
     await page.getByRole('tab', { name: 'Tickets', exact: true }).click();
     await expect(page.locator('.drop-kind-lede')).toHaveText(
-      'Event entry — one redeem per ticket.'
+      'Event entry for your show.'
     );
     await expect(
       page.getByRole('button', { name: 'More', exact: true })
@@ -819,14 +1634,12 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'Postponeable: Yes' })
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
     await expect(
       page.getByText('Yes lets you move the event end to a later time.')
     ).toHaveCount(0);
-    await expect(
-      page.getByText('How many scans each one allows. At least 1.')
-    ).toHaveCount(0);
+    await expect(page.getByText('At least 1.', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Postponeable: Yes' }).click();
     const postpone = page.getByRole('dialog', { name: 'Postponeable' });
     await expect(
@@ -858,13 +1671,14 @@ test.describe('create drop', () => {
     await postponeAgain
       .getByRole('button', { name: 'Done', exact: true })
       .click();
-    await page.getByRole('button', { name: 'Check-ins: 1 scan' }).click();
+    await page.getByRole('button', { name: 'Check-ins: 1 check-in' }).click();
     const checksSheet = page.getByRole('dialog', { name: 'Check-ins' });
     const checks = checksSheet.getByRole('textbox', { name: 'Check-ins' });
     await expect(checks).toHaveValue('1');
     await expect(
-      checksSheet.getByText('How many scans each one allows. At least 1.')
+      checksSheet.getByText('At least 1.', { exact: true })
     ).toBeVisible();
+    await expect(checksSheet.getByText('per ticket')).toBeVisible();
     await expect(checksSheet.getByPlaceholder('No limit')).toHaveCount(0);
     await checksSheet
       .getByRole('button', { name: 'Done', exact: true })
@@ -874,7 +1688,7 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'Postponeable: Yes' })
     ).toHaveCount(1);
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toHaveCount(1);
     await expect(page.getByText('Starts', { exact: true })).toBeVisible();
     await expect(page.getByText('Ends', { exact: true })).toBeVisible();
@@ -952,14 +1766,14 @@ test.describe('create drop', () => {
     const access = page.getByRole('group', { name: 'Access ends' });
     await expect(access).toBeVisible();
     await expect(
-      access.getByText('When the offer ends — not the sale.')
+      access.getByText('Access and sales end on this date.')
     ).toBeVisible();
     await expect(access.getByText('Required', { exact: true })).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Renewable: Yes', exact: true })
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
     const accessBox = await access.boundingBox();
     const renewalsBox = await page
@@ -974,7 +1788,7 @@ test.describe('create drop', () => {
       renewable.getByRole('radio', { name: 'Yes', exact: true })
     ).toBeChecked();
     await expect(
-      renewable.getByText('Yes lets you extend the end date.')
+      renewable.getByText('Yes lets you move the access end later.')
     ).toBeVisible();
     await expect(
       renewable.getByRole('textbox', { name: 'Check-ins' })
@@ -1001,19 +1815,31 @@ test.describe('create drop', () => {
     await expect(
       page.getByRole('button', { name: 'Transferable: No' })
     ).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Access ends' })).toHaveCount(
+    await expect(page.getByRole('button', { name: /^Royalty/ })).toHaveCount(0);
+    const membershipAccess = page.getByRole('group', { name: 'Access ends' });
+    await expect(membershipAccess).toBeVisible();
+    await expect(
+      membershipAccess.getByText('No end', { exact: true })
+    ).toBeVisible();
+    await expect(
+      membershipAccess.getByText('Access and sales end on this date.')
+    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Renewable/ })).toHaveCount(
       0
     );
     await expect(
-      page.getByRole('button', { name: 'Renewable: Yes' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
+    await expect(page.getByText('At least 1.', { exact: true })).toHaveCount(0);
+    await membershipAccess.getByRole('button', { name: /^Ends/ }).click();
+    const membershipEnds = page.getByRole('dialog', { name: 'Access ends' });
+    await membershipEnds
+      .getByRole('button', { name: '30 days', exact: true })
+      .click();
+    await expect(membershipEnds).toHaveCount(0);
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      membershipAccess.getByText('Access and sales end on this date.')
     ).toBeVisible();
-    await expect(
-      page.getByText('How many scans each one allows. At least 1.')
-    ).toHaveCount(0);
-    await expect(page.getByText('Access ends', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Renewable: Yes' }).click();
     const membership = page.getByRole('dialog', { name: 'Renewable' });
     await expect(
@@ -1021,26 +1847,23 @@ test.describe('create drop', () => {
     ).toHaveCount(0);
     await expect(
       membership.getByText('Access ends', { exact: true })
-    ).toBeVisible();
-    await expect(
-      membership.getByText('When the offer ends — not the sale.')
-    ).toBeVisible();
-    await membership.getByRole('radio', { name: 'No', exact: true }).click();
-    await expect(
-      membership.getByText('Access ends', { exact: true })
     ).toHaveCount(0);
-    await membership.getByRole('radio', { name: 'Yes', exact: true }).click();
-    await expect(
-      membership.getByText('Access ends', { exact: true })
-    ).toBeVisible();
+    // No keeps the end date; it only stops it moving later.
+    await membership.getByRole('radio', { name: 'No', exact: true }).click();
     await membership.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Renewable: No' })
+    ).toBeVisible();
+    await expect(
+      membershipAccess.getByText('No end', { exact: true })
+    ).toHaveCount(0);
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Tier: None' })
     ).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Renewable: Yes' })
-    ).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Renewable/ })).toHaveCount(
+      1
+    );
   });
 
   test('a template link applies pass presets, including check-ins', async ({
@@ -1054,15 +1877,15 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'Postponeable: Yes' })
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
     await expect(page.getByPlaceholder('No limit')).toHaveCount(0);
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('button', { name: 'Per wallet: No limit' }).click();
     const ticketWallet = page.getByRole('dialog', { name: 'Per wallet' });
-    await expect(
-      ticketWallet.getByText('Up to the ticket count.')
-    ).toBeVisible();
+    await expect(ticketWallet.getByText('Up to the ticket count.')).toHaveCount(
+      0
+    );
     await expect(
       ticketWallet.getByText('Max per wallet', { exact: true })
     ).toHaveCount(0);
@@ -1081,7 +1904,7 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'Renewable: Yes', exact: true })
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
 
     await openCreateDrop(page, '/drops/create?template=membership');
@@ -1089,10 +1912,10 @@ test.describe('create drop', () => {
       page.getByRole('tab', { name: 'Memberships', exact: true })
     ).toHaveAttribute('aria-selected', 'true');
     await expect(
-      page.getByRole('button', { name: 'Renewable: Yes' })
+      page.getByRole('group', { name: 'Access ends' })
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
   });
 
@@ -1100,7 +1923,7 @@ test.describe('create drop', () => {
     page,
   }) => {
     await openCreateDrop(page, '/drops/create?template=ticket');
-    await page.getByRole('button', { name: 'Check-ins: 1 scan' }).click();
+    await page.getByRole('button', { name: 'Check-ins: 1 check-in' }).click();
     const checksSheet = page.getByRole('dialog', { name: 'Check-ins' });
     const checks = checksSheet.getByRole('textbox', { name: 'Check-ins' });
     await checks.fill('0');
@@ -1116,12 +1939,12 @@ test.describe('create drop', () => {
       .getByRole('button', { name: 'Done', exact: true })
       .click();
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 4 scans' })
+      page.getByRole('button', { name: 'Check-ins: 4 check-ins' })
     ).toBeVisible();
     await page.getByRole('textbox', { name: 'Title' }).fill('Night');
     await page.getByRole('tab', { name: 'Tickets', exact: true }).click();
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(
       'Night'
@@ -1129,47 +1952,53 @@ test.describe('create drop', () => {
 
     await clickKindTab(page, 'Coupons');
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
     await clickKindTab(page, 'Memberships');
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
   });
 
-  test('art keeps optional check-ins in the renewals sheet', async ({
+  test('only pass kinds scan, and only timed kinds end', async ({ page }) => {
+    for (const kind of ['Art', 'Postcard', 'Writing', 'Audio']) {
+      await openCreateDrop(page);
+      await clickKindTab(page, kind);
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await expect(
+        page.getByRole('button', { name: /^Check-ins/ })
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole('group', { name: 'Access ends' })
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: /^Renewable/ })
+      ).toHaveCount(0);
+    }
+  });
+
+  test('a royalty row only shows while the drop can resell', async ({
     page,
   }) => {
     await openCreateDrop(page);
-    await page.getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('button', { name: 'Renewable: No' }).click();
-    const renewals = page.getByRole('dialog', { name: 'Renewable' });
     await expect(
-      renewals.getByText('Yes lets you extend the end date.')
+      page.getByRole('button', { name: 'Royalty: 10%' })
     ).toBeVisible();
-    const checks = renewals.getByRole('textbox', { name: 'Check-ins' });
-    await expect(checks).toHaveValue('');
+    await page.getByRole('button', { name: 'Transferable: Yes' }).click();
+    const transfer = page.getByRole('dialog', { name: 'Transferable' });
     await expect(
-      renewals.getByText(
-        'How many scans each one allows. Blank or 0 blocks every scan.'
-      )
+      transfer.getByText('No turns off resale and royalty.')
     ).toBeVisible();
-    await expect(renewals.getByPlaceholder('No limit')).toHaveCount(0);
-    await checks.fill('0');
-    await checks.blur();
-    await expect(checks).toHaveValue('');
-    await checks.fill('3');
-    await renewals.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(
-      page.getByRole('button', { name: 'Renewable: No · 3 scans' })
-    ).toBeVisible();
+    await transfer.getByRole('radio', { name: 'No', exact: true }).click();
+    await transfer.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Royalty/ })).toHaveCount(0);
   });
 
   test('switching from tickets to custom does not keep the scan count', async ({
     page,
   }) => {
     await openCreateDrop(page, '/drops/create?template=ticket');
-    await page.getByRole('button', { name: 'Check-ins: 1 scan' }).click();
+    await page.getByRole('button', { name: 'Check-ins: 1 check-in' }).click();
     const checksSheet = page.getByRole('dialog', { name: 'Check-ins' });
     const checks = checksSheet.getByRole('textbox', { name: 'Check-ins' });
     await checks.fill('4');
@@ -1178,7 +2007,7 @@ test.describe('create drop', () => {
       .getByRole('button', { name: 'Done', exact: true })
       .click();
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 4 scans' })
+      page.getByRole('button', { name: 'Check-ins: 4 check-ins' })
     ).toBeVisible();
     await page.getByRole('textbox', { name: 'Title' }).fill('Studio');
     await clickKindTab(page, 'Custom');
@@ -1186,30 +2015,36 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'Transferable: Yes' })
     ).toBeVisible();
     await page.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Check-ins/ })).toHaveCount(
+      0
+    );
+    const access = page.getByRole('group', { name: 'Access ends' });
+    await expect(access.getByText('No end', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Renewable/ })).toHaveCount(
+      0
+    );
+    await access.getByRole('button', { name: /^Ends/ }).click();
+    const accessEnds = page.getByRole('dialog', { name: 'Access ends' });
+    await accessEnds
+      .getByRole('button', { name: '30 days', exact: true })
+      .click();
+    await expect(accessEnds).toHaveCount(0);
+    await page.getByRole('button', { name: /^Renewable/ }).click();
+    const renewable = page.getByRole('dialog', { name: 'Renewable' });
     await expect(
-      page.getByRole('button', { name: 'Renewable: No' })
+      renewable.getByText('Yes lets you move the access end later.')
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Renewable: No' }).click();
-    const renewals = page.getByRole('dialog', { name: 'Renewable' });
-    const cleared = renewals.getByRole('textbox', { name: 'Check-ins' });
-    await expect(cleared).toHaveValue('');
-    await cleared.fill('2');
-    await cleared.blur();
-    await expect(cleared).toHaveValue('2');
-    await renewals.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(
-      page.getByRole('button', { name: 'Renewable: No · 2 scans' })
-    ).toBeVisible();
-    await clickKindTab(page, 'Custom');
-    await expect(
-      page.getByRole('button', { name: 'Renewable: No · 2 scans' })
-    ).toBeVisible();
+    await renewable.getByRole('button', { name: 'Done', exact: true }).click();
+    await access.getByRole('button', { name: 'Clear access end' }).click();
+    await expect(page.getByRole('button', { name: /^Renewable/ })).toHaveCount(
+      0
+    );
     await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(
       'Studio'
     );
     await clickKindTab(page, 'Tickets');
     await expect(
-      page.getByRole('button', { name: 'Check-ins: 1 scan' })
+      page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Postponeable: Yes' })
@@ -1266,9 +2101,7 @@ test.describe('create drop', () => {
     await expect(style.getByText('Optional tags for discovery.')).toHaveCount(
       0
     );
-    await expect(
-      style.getByText('Up to 3 — helps people find this drop.')
-    ).toBeVisible();
+    await expect(style.getByText('Pick up to 3.')).toBeVisible();
     await style
       .getByRole('button', { name: 'Generative', exact: true })
       .click();
@@ -1302,8 +2135,11 @@ test.describe('create drop', () => {
     await event.getByRole('button', { name: /^Ends/ }).click();
     const ends = page.getByRole('dialog', { name: 'Event ends' });
     await expect(
-      ends.getByRole('button', { name: 'Clear', exact: true })
+      ends.getByRole('button', { name: '24h', exact: true })
     ).toBeVisible();
+    await expect(
+      ends.getByRole('button', { name: 'Clear', exact: true })
+    ).toHaveCount(0);
     await expect(
       ends.getByRole('button', { name: 'No end', exact: true })
     ).toHaveCount(0);
@@ -1312,11 +2148,8 @@ test.describe('create drop', () => {
 
     await page.getByRole('button', { name: 'Sale: Now · Event end' }).click();
     const sale = page.getByRole('dialog', { name: 'Sale' });
-    await expect(
-      sale.getByText(
-        'Opens now. Closes at the event end unless you set an earlier close.'
-      )
-    ).toBeVisible();
+    await expect(sale.getByText('When collectors can mint.')).toHaveCount(0);
+    await expect(sale.getByText(/^Opens now\./)).toHaveCount(0);
     await expect(sale.getByText('Event end', { exact: true })).toBeVisible();
     await expect(sale.getByText('No end', { exact: true })).toHaveCount(0);
     await sale.getByText('Event end', { exact: true }).click();
@@ -1336,11 +2169,10 @@ test.describe('create drop', () => {
     ).toBeVisible();
   });
 
-  test('an earlier ticket close stays if the event is postponed', async ({
+  test('an earlier ticket close says postponing will not move it', async ({
     page,
   }) => {
-    const hint =
-      'This close stays if the event is postponed. Selling stops here.';
+    const hint = "Selling stops here; postponing won't move it.";
     await openCreateDrop(page);
     await clickKindTab(page, 'Tickets');
     await page.getByRole('button', { name: 'More', exact: true }).click();
@@ -1364,14 +2196,9 @@ test.describe('create drop', () => {
     await closes.getByRole('button', { name: '24h', exact: true }).click();
     await expect(closes).toHaveCount(0);
     await expect(sale.getByText(hint)).toBeVisible();
-    await expect(
-      page.locator('.drop-create-sale-row').getByText(hint)
-    ).toBeVisible();
     await sale.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(sale).toBeHidden();
-    await expect(
-      page.locator('.drop-create-sale-row').getByText(hint)
-    ).toBeVisible();
+    await expect(page.getByText(hint)).toHaveCount(0);
   });
 
   test('a coupon sale with no close is the access end', async ({ page }) => {
@@ -1383,11 +2210,8 @@ test.describe('create drop', () => {
 
     await page.getByRole('button', { name: 'Sale: Now · Access end' }).click();
     const sale = page.getByRole('dialog', { name: 'Sale' });
-    await expect(
-      sale.getByText(
-        'Opens now. Closes when access ends unless you set an earlier close.'
-      )
-    ).toBeVisible();
+    await expect(sale.getByText('When collectors can mint.')).toHaveCount(0);
+    await expect(sale.getByText(/^Opens now\./)).toHaveCount(0);
     await expect(sale.getByText('Access end', { exact: true })).toBeVisible();
     await expect(sale.getByText('No end', { exact: true })).toHaveCount(0);
     await sale.getByText('Access end', { exact: true }).click();
@@ -1409,11 +2233,28 @@ test.describe('create drop', () => {
       .click();
     const accessEnds = page.getByRole('dialog', { name: 'Access ends' });
     await expect(
-      accessEnds.getByRole('button', { name: 'Clear', exact: true })
+      accessEnds.getByRole('button', { name: '30 days', exact: true })
     ).toBeVisible();
+    await expect(
+      accessEnds.getByRole('button', { name: 'Clear', exact: true })
+    ).toHaveCount(0);
     await expect(
       accessEnds.getByRole('button', { name: 'No end', exact: true })
     ).toHaveCount(0);
+    const todayLabel = await page.evaluate(() =>
+      new Date().toLocaleDateString(undefined, {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    );
+    await expect(
+      accessEnds.getByRole('gridcell', { name: todayLabel, exact: true })
+    ).toHaveAttribute('aria-current', 'date');
+    await expect(
+      accessEnds.getByRole('button', { name: 'Previous month' })
+    ).toBeDisabled();
     await accessEnds
       .getByRole('button', { name: 'Close', exact: true })
       .click();
@@ -1426,8 +2267,7 @@ test.describe('create drop', () => {
   test('an earlier coupon close stops selling before access ends', async ({
     page,
   }) => {
-    const hint =
-      'Selling stops here. Coupons already sold stay valid until access ends.';
+    const hint = 'Selling stops here; sold coupons last until access ends.';
     await openCreateDrop(page);
     await clickKindTab(page, 'Coupons');
     await expect(page.getByText(hint)).toHaveCount(0);
@@ -1450,21 +2290,15 @@ test.describe('create drop', () => {
     await closes.getByRole('button', { name: '24h', exact: true }).click();
     await expect(closes).toHaveCount(0);
     await expect(sale.getByText(hint)).toBeVisible();
-    await expect(
-      page.locator('.drop-create-sale-row').getByText(hint)
-    ).toBeVisible();
     await sale.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(sale).toBeHidden();
-    await expect(
-      page.locator('.drop-create-sale-row').getByText(hint)
-    ).toBeVisible();
+    await expect(page.getByText(hint)).toHaveCount(0);
   });
 
   test('a membership sale stays open until an access end is set', async ({
     page,
   }) => {
-    const hint =
-      'Selling stops here. Passes already sold stay valid until access ends.';
+    const hint = 'Selling stops here; sold passes last until access ends.';
     await openCreateDrop(page);
     await clickKindTab(page, 'Memberships');
     await expect(
@@ -1472,7 +2306,7 @@ test.describe('create drop', () => {
     ).toBeVisible();
     await page.getByRole('button', { name: 'Sale: Now · No end' }).click();
     const sale = page.getByRole('dialog', { name: 'Sale' });
-    await expect(sale.getByText('When collectors can mint.')).toBeVisible();
+    await expect(sale.getByText('When collectors can mint.')).toHaveCount(0);
     await expect(sale.getByText('No end', { exact: true })).toBeVisible();
     await sale.getByText('No end', { exact: true }).click();
     const closes = page.getByRole('dialog', { name: 'Closes' });
@@ -1484,9 +2318,10 @@ test.describe('create drop', () => {
     await sale.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(sale).toBeHidden();
 
-    await page.getByRole('button', { name: 'Renewable: Yes' }).click();
-    const renewable = page.getByRole('dialog', { name: 'Renewable' });
-    await renewable.getByRole('button', { name: /^Access ends/ }).click();
+    await page
+      .getByRole('group', { name: 'Access ends' })
+      .getByRole('button', { name: /^Ends/ })
+      .click();
     const accessEnds = page.getByRole('dialog', { name: 'Access ends' });
     await expect(
       accessEnds.getByRole('button', { name: 'No end', exact: true })
@@ -1498,16 +2333,13 @@ test.describe('create drop', () => {
       .getByRole('button', { name: '30 days', exact: true })
       .click();
     await expect(accessEnds).toHaveCount(0);
-    await renewable.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(renewable).toBeHidden();
 
     await page.getByRole('button', { name: /^Sale:/ }).click();
     const anchored = page.getByRole('dialog', { name: 'Sale' });
-    await expect(
-      anchored.getByText(
-        'Opens now. Closes when access ends unless you set an earlier close.'
-      )
-    ).toBeVisible();
+    await expect(anchored.getByText('When collectors can mint.')).toHaveCount(
+      0
+    );
+    await expect(anchored.getByText(/^Opens now\./)).toHaveCount(0);
     await expect(
       anchored.getByText('Access end', { exact: true })
     ).toBeVisible();
@@ -1521,13 +2353,8 @@ test.describe('create drop', () => {
       .click();
     await expect(anchoredCloses).toHaveCount(0);
     await expect(anchored.getByText(hint)).toBeVisible();
-    await expect(
-      page.locator('.drop-create-sale-row').getByText(hint)
-    ).toBeVisible();
     await anchored.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(anchored).toBeHidden();
-    await expect(
-      page.locator('.drop-create-sale-row').getByText(hint)
-    ).toBeVisible();
+    await expect(page.getByText(hint)).toHaveCount(0);
   });
 });

@@ -16,9 +16,10 @@ import {
   useSyncCommerceSheetFooter,
   type CommerceSheetFooterState,
 } from '@/features/scarces/commerce-sheet-footer';
-import { fetchCollectionPreferIndexer } from '@/features/scarces/collections-data';
+import { useScarceCollectionHydrate } from '@/features/scarces/use-scarce-commerce-hydrate';
 import { ScarceCommerceSummary } from '@/features/scarces/scarce-commerce-summary';
 import { ScarceBuyCover } from '@/features/scarces/scarce-buy-cover';
+import { collectionCoverPostcard } from '@/features/scarces/collection-page-view';
 import { ScarceClipPlayer } from '@/features/scarces/scarce-clip-player';
 import { scarcePlaybackSessionId } from '@/features/scarces/scarce-playback-session';
 import { ScarcePartyLine } from '@/features/scarces/scarce-party-line';
@@ -100,9 +101,7 @@ export function ScarceSellForm({
     listedUsdE6: item.listedUsdE6,
   });
   const [quoteUnit, setQuoteUnit] = useState<'near' | 'usd'>(listSeed.unit);
-  const [amountInput, setAmountInput] = useState(
-    listSeed.amount.trim() || '1'
-  );
+  const [amountInput, setAmountInput] = useState(listSeed.amount.trim() || '1');
   const [incrementInput, setIncrementInput] = useState('0.1');
   const [buyNowInput, setBuyNowInput] = useState('');
   const [durationNs, setDurationNs] = useState<number>(24 * NS_PER_HOUR);
@@ -118,17 +117,6 @@ export function ScarceSellForm({
     item.postHref?.trim() ||
     postHrefFromSourcePath(item.sourcePostPath) ||
     null;
-  const [hydratedArtistId, setHydratedArtistId] = useState<string | null>(null);
-  const [artistHydrateSettled, setArtistHydrateSettled] = useState(false);
-  const [hydratedEvent, setHydratedEvent] = useState<{
-    eventStartsAtMs: number | null;
-    eventEndsAtMs: number | null;
-    eventStartsAtPreviousMs: number | null;
-    eventEndsAtPreviousMs: number | null;
-    place: string | null;
-    accessEndsAtMs: number | null;
-    kind: string | null;
-  } | null>(null);
   const [hydratedPlayable, setHydratedPlayable] =
     useState<ScarcePlayableMedia | null>(null);
   const [hydratedPlayables, setHydratedPlayables] = useState<
@@ -142,55 +130,11 @@ export function ScarceSellForm({
     tokenId: item.tokenId,
   });
 
-  useEffect(() => {
-    const id = collectionId?.trim();
-    const needArtist = !authorFromPost;
-    if (!id) {
-      setHydratedArtistId(null);
-      setHydratedEvent(null);
-      setArtistHydrateSettled(true);
-      return;
-    }
-    if (needArtist) setArtistHydrateSettled(false);
-    else setArtistHydrateSettled(true);
-    let cancelled = false;
-    void (async () => {
-      try {
-        const view = await fetchCollectionPreferIndexer(id);
-        if (cancelled) return;
-        if (needArtist) {
-          setHydratedArtistId(view?.creatorId?.trim() || null);
-        }
-        setHydratedEvent(
-          view
-            ? {
-                eventStartsAtMs: view.eventStartsAtMs,
-                eventEndsAtMs: view.eventEndsAtMs,
-                eventStartsAtPreviousMs: view.eventStartsAtPreviousMs,
-                eventEndsAtPreviousMs: view.eventEndsAtPreviousMs,
-                place: view.place,
-                accessEndsAtMs: view.accessEndsAtMs,
-                kind: view.kind,
-              }
-            : null
-        );
-      } catch {
-        if (!cancelled) {
-          if (needArtist) setHydratedArtistId(null);
-          setHydratedEvent(null);
-        }
-      } finally {
-        if (!cancelled && needArtist) setArtistHydrateSettled(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [authorFromPost, collectionId]);
-
-  useEffect(() => {
-    if (authorFromPost) setHydratedArtistId(null);
-  }, [authorFromPost]);
+  const {
+    artistId: hydratedArtistId,
+    artistSettled: artistHydrateSettled,
+    event: hydratedEvent,
+  } = useScarceCollectionHydrate(collectionId, !authorFromPost);
 
   const parties = resolveScarcePartyIds({
     sellerId,
@@ -433,6 +377,7 @@ export function ScarceSellForm({
           {...(resolvedPlayables?.length ? { tracks: resolvedPlayables } : {})}
           poster={mediaUrl}
           commerce
+          postcard={collectionCoverPostcard(item.mediumKind)}
           {...(playbackSessionId
             ? {
                 persist: {
@@ -444,7 +389,11 @@ export function ScarceSellForm({
             : {})}
         />
       ) : mediaUrl ? (
-        <ScarceBuyCover src={mediaUrl} label={title} />
+        <ScarceBuyCover
+          src={mediaUrl}
+          label={title}
+          postcard={collectionCoverPostcard(item.mediumKind)}
+        />
       ) : null}
 
       <ScarceCommerceSummary
@@ -465,6 +414,7 @@ export function ScarceSellForm({
                       hydratedEvent.eventStartsAtPreviousMs,
                     eventEndsAtPreviousMs: hydratedEvent.eventEndsAtPreviousMs,
                     place: hydratedEvent.place,
+                    placeName: hydratedEvent.placeName,
                     accessEndsAtMs: hydratedEvent.accessEndsAtMs,
                     kind: hydratedEvent.kind,
                   }
@@ -561,7 +511,7 @@ export function ScarceSellForm({
       />
       {mode === 'fixed' && priceUnit === 'usd' ? (
         <p className="profile-support-hint">
-          The dollar amount stays put. Buyers pay the NEAR it is worth.
+          Buyers pay the NEAR value when they buy.
         </p>
       ) : null}
 

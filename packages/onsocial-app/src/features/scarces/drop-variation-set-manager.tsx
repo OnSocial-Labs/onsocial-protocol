@@ -11,12 +11,8 @@ import { ChevronLeftIcon } from '@onsocial/ui';
 import { OsSlideOverScreen } from '@/components/app/os-slide-over-screen';
 import { DropSeatTile } from '@/features/scarces/drop-artwork-preview';
 import { reorderByInsert } from '@/features/scarces/drop-track-order';
-import {
-  VARIATION_SET_STRIP_LIMIT,
-  variationSetStripIndexes,
-} from '@/features/scarces/drop-variation-set-strip';
-
-export { VARIATION_SET_STRIP_LIMIT, variationSetStripIndexes };
+import { SHEET_Z } from '@/lib/sheet-z';
+import { variationSetStripIndexes } from '@/features/scarces/drop-variation-set-strip';
 
 /** Undo a FLIP translate so hit-testing uses the landing slot, not the slide. */
 function layoutShift(el: HTMLElement): { x: number; y: number } {
@@ -266,7 +262,8 @@ export function DropVariationSetManager({
       if (flipGen.current !== gen) return;
       tiles.forEach((el) => {
         if (!el.style.transform) return;
-        el.style.transition = 'transform 180ms ease';
+        el.style.transition =
+          'transform var(--os-motion-chip, 160ms) var(--os-motion-ease-standard, ease)';
         el.style.transform = '';
       });
     });
@@ -359,7 +356,10 @@ export function DropVariationSetManager({
         className="drop-variation-set-slide"
         footer={
           <div className="drop-variation-set-footer">
-            <span className="drop-variation-set-footer-status" aria-live="polite">
+            <span
+              className="drop-variation-set-footer-status"
+              aria-live="polite"
+            >
               {pieceLabel}
             </span>
             <div
@@ -423,7 +423,11 @@ export function DropVariationSetManager({
             <div
               ref={ghostRef}
               className="drop-set-drag-ghost"
-              style={{ width: ghostSize.w, height: ghostSize.h }}
+              style={{
+                width: ghostSize.w,
+                height: ghostSize.h,
+                zIndex: SHEET_Z.shell,
+              }}
               aria-hidden
             >
               <img src={previews[dragFrom]} alt="" draggable={false} />

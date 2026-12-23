@@ -3,7 +3,32 @@ import {
   saleWindowClearLabel,
   saleWindowClearSelected,
   saleWindowExceedsMax,
+  saleWindowFirstOpenQuarter,
+  saleWindowNextQuarterHour,
 } from '@/features/scarces/drop-sale-window-sheet';
+
+describe('saleWindowNextQuarterHour', () => {
+  it('starts an empty picker on the next quarter hour after now', () => {
+    expect(saleWindowNextQuarterHour(new Date(2026, 11, 22, 20, 16, 40))).toBe(
+      '2026-12-22T20:30'
+    );
+    expect(saleWindowNextQuarterHour(new Date(2026, 11, 22, 20, 15, 0))).toBe(
+      '2026-12-22T20:30'
+    );
+    expect(saleWindowNextQuarterHour(new Date(2026, 11, 22, 23, 50))).toBe(
+      '2026-12-23T00:00'
+    );
+  });
+});
+
+describe('saleWindowFirstOpenQuarter', () => {
+  it('lands on the next quarter hour after the blocked times', () => {
+    expect(saleWindowFirstOpenQuarter((time) => time <= '14:07')).toBe('14:15');
+    expect(saleWindowFirstOpenQuarter((time) => time <= '14:15')).toBe('14:30');
+    expect(saleWindowFirstOpenQuarter(() => false)).toBe('00:00');
+    expect(saleWindowFirstOpenQuarter(() => true)).toBeNull();
+  });
+});
 
 describe('saleWindowClearSelected', () => {
   it('highlights Clear only while an empty window is still the choice', () => {
@@ -17,10 +42,10 @@ describe('saleWindowClearSelected', () => {
 });
 
 describe('saleWindowClearLabel', () => {
-  it('clears a required event end and keeps No end for an open-ended sale', () => {
+  it('speaks the row words: a sale opens Now, a window has No end', () => {
     expect(saleWindowClearLabel('eventEnds')).toBe('Clear');
     expect(saleWindowClearLabel('eventStarts')).toBe('Clear');
-    expect(saleWindowClearLabel('opens')).toBe('Clear');
+    expect(saleWindowClearLabel('opens')).toBe('Now');
     expect(saleWindowClearLabel('closes')).toBe('No end');
     expect(saleWindowClearLabel('access')).toBe('No end');
   });

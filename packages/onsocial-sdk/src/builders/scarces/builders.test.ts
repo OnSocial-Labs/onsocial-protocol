@@ -10,6 +10,8 @@ import {
   buildCancelOfferAction,
   buildCreateCollectionAction,
   buildUpdateCollectionPriceAction,
+  collectionMetadataBytes,
+  MAX_COLLECTION_METADATA_BYTES,
   withCollectionProvenance,
   buildCreateLazyListingAction,
   buildDelistNativeScarceAction,
@@ -277,6 +279,32 @@ describe('scarces builders — collections', () => {
         description: 'x'.repeat(1_000),
       })
     ).not.toThrow();
+  });
+
+  it('measures the bytes the create builder rejects on', () => {
+    const lyrics = 'la la\n'.repeat(1_400);
+    const opts = {
+      collectionId: 'album',
+      totalSupply: 10,
+      title: 'Album',
+      extra: {
+        playable: [1, 2, 3].map((n) => ({
+          cid: `bafy${n}`,
+          mime: 'audio/mpeg',
+          lyrics,
+        })),
+      },
+      metadata: { series: { id: 'tour', title: 'Tour' } },
+    };
+    const sizes = collectionMetadataBytes(opts);
+    expect(sizes.template).toBeGreaterThan(MAX_COLLECTION_METADATA_BYTES);
+    expect(sizes.collection).toBe(JSON.stringify(opts.metadata).length);
+    expect(() => buildCreateCollectionAction(opts)).toThrow(/too large/);
+    const small = { ...opts, extra: undefined, metadata: undefined };
+    expect(collectionMetadataBytes(small)).toEqual({
+      template: buildCreateCollectionAction(small).metadata_template.length,
+      collection: 0,
+    });
   });
 
   it('mint_from_collection includes optional receiver', () => {

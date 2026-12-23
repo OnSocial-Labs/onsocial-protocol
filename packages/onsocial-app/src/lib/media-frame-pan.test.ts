@@ -3,9 +3,47 @@ import {
   MEDIA_FRAME_PAN_CENTER,
   isMediaFramePanCentered,
   mediaFrameCoverSourceRect,
+  mediaFramePanKeyDelta,
   mediaFramePanStyle,
   panMediaFrameByDelta,
 } from '@/lib/media-frame-pan';
+
+describe('mediaFramePanKeyDelta', () => {
+  it('steps a tenth of the frame like a finger drag', () => {
+    expect(mediaFramePanKeyDelta('ArrowRight', 300, 200)).toEqual({
+      dx: 30,
+      dy: 0,
+    });
+    expect(mediaFramePanKeyDelta('ArrowLeft', 300, 200)).toEqual({
+      dx: -30,
+      dy: 0,
+    });
+    expect(mediaFramePanKeyDelta('ArrowDown', 300, 200)).toEqual({
+      dx: 0,
+      dy: 20,
+    });
+    expect(mediaFramePanKeyDelta('ArrowUp', 300, 200)).toEqual({
+      dx: 0,
+      dy: -20,
+    });
+    expect(mediaFramePanKeyDelta('Enter', 300, 200)).toBeNull();
+  });
+
+  it('moves a tall photo toward its top on ArrowDown', () => {
+    const delta = mediaFramePanKeyDelta('ArrowDown', 300, 200)!;
+    const next = panMediaFrameByDelta(
+      MEDIA_FRAME_PAN_CENTER,
+      delta.dx,
+      delta.dy,
+      300,
+      200,
+      600,
+      900
+    );
+    expect(next.x).toBe(50);
+    expect(next.y).toBeLessThan(50);
+  });
+});
 
 describe('mediaFrameCoverSourceRect', () => {
   it('centers a wide image in a square frame', () => {
@@ -17,24 +55,15 @@ describe('mediaFrameCoverSourceRect', () => {
   });
 
   it('shifts left when pan x is 0', () => {
-    const rect = mediaFrameCoverSourceRect(
-      200,
-      100,
-      100,
-      100,
-      { x: 0, y: 50 }
-    );
+    const rect = mediaFrameCoverSourceRect(200, 100, 100, 100, { x: 0, y: 50 });
     expect(rect.sx).toBeCloseTo(0);
   });
 
   it('shifts right when pan x is 100', () => {
-    const rect = mediaFrameCoverSourceRect(
-      200,
-      100,
-      100,
-      100,
-      { x: 100, y: 50 }
-    );
+    const rect = mediaFrameCoverSourceRect(200, 100, 100, 100, {
+      x: 100,
+      y: 50,
+    });
     expect(rect.sx).toBeCloseTo(100);
   });
 });

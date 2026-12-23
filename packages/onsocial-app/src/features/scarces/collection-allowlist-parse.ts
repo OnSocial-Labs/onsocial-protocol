@@ -32,6 +32,54 @@ export function allowlistPasteHint(): string {
   return 'Separate accounts with spaces. A number after an account sets its cap.';
 }
 
+/**
+ * Why pasted text was left out, naming the first offender so the maker can
+ * find it. Stray numbers have no account to cap.
+ */
+export function allowlistPasteSkipNotes({
+  invalid,
+  wrongNetwork,
+  missing,
+}: {
+  invalid: readonly string[];
+  wrongNetwork: readonly string[];
+  missing: readonly string[];
+}): string[] {
+  const notes: string[] = [];
+  if (wrongNetwork.length > 0) {
+    const reason = `this app is on ${ACTIVE_NEAR_NETWORK}`;
+    notes.push(
+      wrongNetwork.length === 1
+        ? `Blocked “${wrongNetwork[0]}” — ${reason}.`
+        : `Blocked ${wrongNetwork.length} accounts like “${wrongNetwork[0]}” — ${reason}.`
+    );
+  }
+  if (missing.length > 0) {
+    notes.push(
+      missing.length === 1
+        ? `Skipped “${missing[0]}” — not found on NEAR.`
+        : `Skipped ${missing.length} accounts not found on NEAR, like “${missing[0]}”.`
+    );
+  }
+  const strayCaps = invalid.filter(isAllocationToken);
+  const notAccounts = invalid.filter((token) => !isAllocationToken(token));
+  if (notAccounts.length > 0) {
+    notes.push(
+      notAccounts.length === 1
+        ? `Skipped “${notAccounts[0]}” — not a NEAR account.`
+        : `Skipped ${notAccounts.length} entries that aren't NEAR accounts, like “${notAccounts[0]}”.`
+    );
+  }
+  if (strayCaps.length > 0) {
+    notes.push(
+      strayCaps.length === 1
+        ? `Skipped “${strayCaps[0]}” — a cap goes after an account.`
+        : `Skipped ${strayCaps.length} caps with no account before them.`
+    );
+  }
+  return notes;
+}
+
 /** Complete named account or full implicit id — safe to commit on a delimiter. */
 export function isAllowlistTypeInTokenReady(token: string): boolean {
   const id = token.trim().toLowerCase();

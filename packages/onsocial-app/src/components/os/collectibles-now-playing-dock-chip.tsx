@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   DirectionUpRightIcon,
@@ -25,6 +32,11 @@ import {
   APP_COLLECTION_PATH,
   collectionPath,
 } from '@/lib/app-routes';
+import { trackHasLyrics } from '@/features/scarces/track-lyrics';
+import { OsChipAction } from '@/lib/os-chip-action';
+import { ScarceClipPlayer } from '@/features/scarces/scarce-clip-player';
+import type { ListenView } from '@/features/scarces/scarce-clip-listen-sheet';
+import { audioPartsTitle } from '@/features/scarces/drop-audio';
 import {
   nowPlayingAudioQueue,
   nowPlayingHasNeighbor,
@@ -39,8 +51,15 @@ export function CollectiblesNowPlayingDockChip() {
   const pathname = usePathname();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [listenView, setListenView] = useState<ListenView | null>(null);
+  /** The drawer chip that opened Listen is gone by then; focus returns here. */
+  const chipRef = useRef<HTMLButtonElement | null>(null);
 
   const close = useCallback(() => setMenuOpen(false), []);
+  const openListen = (view: ListenView) => {
+    setMenuOpen(false);
+    setListenView(view);
+  };
 
   const jumpToDrop = useCallback(() => {
     const collectionId = np?.session?.collectionId;
@@ -72,6 +91,7 @@ export function CollectiblesNowPlayingDockChip() {
   const tracks = session?.tracks ?? [];
   const showQueue = nowPlayingAudioQueue(tracks);
   const canNext = nowPlayingHasNeighbor(tracks, activeIndex, 1);
+  const hasLyrics = trackHasLyrics(track);
 
   const menuItems: ActionDrawerItem[] = useMemo(
     () => [
@@ -106,16 +126,41 @@ export function CollectiblesNowPlayingDockChip() {
   );
   const visible = Boolean(session && engaged && !onPlaySurface && !onThisDrop);
 
-  if (!visible || !session || !np) return null;
+  if (!session || !np) return null;
+
+  /* Listen outlives the chip: it stays up if the dock chip hides under it. */
+  const listen =
+    listenView && session.tracks[0] ? (
+      <ScarceClipPlayer
+        key={`dock-listen-${session.collectionId}`}
+        clip={session.tracks[0]}
+        tracks={session.tracks}
+        poster={cover}
+        layout="cover"
+        showTransport
+        showTracks={false}
+        immersiveListen
+        listenStartView={listenView}
+        onListenClose={() => {
+          setListenView(null);
+          chipRef.current?.focus({ preventScroll: true });
+        }}
+        persist={{ collectionId: session.collectionId, title: session.title }}
+      />
+    ) : null;
+
+  if (!visible) return listen;
 
   return (
     <>
+      {listen}
       <Divider
         orientation="vertical"
         variant="detail"
         className="portfolio-summon-divider"
       />
       <button
+        ref={chipRef}
         type="button"
         className={`portfolio-summon-now-playing${cover ? ' has-media' : ''}`}
         aria-label={
@@ -172,6 +217,22 @@ export function CollectiblesNowPlayingDockChip() {
           }}
           onSeek={np.seek}
           onSkip={np.skip}
+          views={
+            hasLyrics || showQueue ? (
+              <div className="scarce-clip-listen-views">
+                {hasLyrics ? (
+                  <OsChipAction onClick={() => openListen('lyrics')}>
+                    Lyrics
+                  </OsChipAction>
+                ) : null}
+                {showQueue ? (
+                  <OsChipAction onClick={() => openListen('tracks')}>
+                    {audioPartsTitle('album')}
+                  </OsChipAction>
+                ) : null}
+              </div>
+            ) : null
+          }
         />
       </ActionDrawer>
     </>
@@ -203,6 +264,7 @@ function NowPlayingDrawerControls({
   onToggle,
   onSeek,
   onSkip,
+  views,
 }: {
   trackKey: string;
   trackTitle: string;
@@ -214,6 +276,8 @@ function NowPlayingDrawerControls({
   onToggle: () => void;
   onSeek: (seconds: number) => void;
   onSkip: (delta: -1 | 1) => void;
+  /** Lyrics / Tracks chips — each opens full-screen Listen at that view. */
+  views: ReactNode;
 }) {
   const railRef = useRef<HTMLDivElement | null>(null);
   const scrubRef = useRef<HTMLInputElement | null>(null);
@@ -354,6 +418,7 @@ function NowPlayingDrawerControls({
           </button>
         ) : null}
       </div>
+      {views}
     </div>
   );
 }

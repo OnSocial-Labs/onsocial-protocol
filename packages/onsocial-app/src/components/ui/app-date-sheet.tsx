@@ -23,109 +23,22 @@ import {
   OsSheetFooter,
   useScrollLock,
 } from '@onsocial/ui';
+import {
+  addDays,
+  addMonths,
+  buildMonthWeeks,
+  calendarDayLabel,
+  calendarMonthNav,
+  localeWeekStart,
+  monthLabel,
+  parseDateString,
+  toDateString,
+  todayDateString,
+  weekdayLabels,
+} from '@/lib/calendar-day';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 const YEAR_WINDOW = 6;
-
-function pad(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function todayDateString(now = new Date()): string {
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-function parseDateString(date: string): Date {
-  return new Date(
-    Number(date.slice(0, 4)),
-    Number(date.slice(5, 7)) - 1,
-    Number(date.slice(8, 10))
-  );
-}
-
-function toDateString(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function addDays(date: string, days: number): string {
-  const next = parseDateString(date);
-  next.setDate(next.getDate() + days);
-  return toDateString(next);
-}
-
-function addMonths(date: string, months: number): string {
-  const base = parseDateString(date);
-  const day = base.getDate();
-  const target = new Date(base.getFullYear(), base.getMonth() + months, 1);
-  const daysInTarget = new Date(
-    target.getFullYear(),
-    target.getMonth() + 1,
-    0
-  ).getDate();
-  target.setDate(Math.min(day, daysInTarget));
-  return toDateString(target);
-}
-
-function monthLabel(year: number, month: number): string {
-  return new Date(year, month, 1).toLocaleString(undefined, {
-    month: 'long',
-    year: 'numeric',
-  });
-}
-
-function localeWeekStart(): number {
-  try {
-    const locale = new Intl.Locale(navigator.language) as Intl.Locale & {
-      weekInfo?: { firstDay?: number };
-      getWeekInfo?: () => { firstDay?: number };
-    };
-    const info = locale.weekInfo ?? locale.getWeekInfo?.();
-    if (info?.firstDay) return info.firstDay % 7;
-  } catch {
-    // Older engines — fall through.
-  }
-  return 0;
-}
-
-function weekdayLabels(weekStart: number): string[] {
-  const format = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
-  return Array.from({ length: 7 }, (_, i) =>
-    format.format(new Date(2021, 7, 1 + ((weekStart + i) % 7)))
-  );
-}
-
-interface CalCell {
-  date: string;
-  day: number;
-  inMonth: boolean;
-}
-
-function buildMonthWeeks(
-  year: number,
-  month: number,
-  weekStart: number
-): CalCell[][] {
-  const firstWeekday = (new Date(year, month, 1).getDay() - weekStart + 7) % 7;
-  const start = new Date(year, month, 1 - firstWeekday);
-  const weeks: CalCell[][] = [];
-  for (let week = 0; week < 6; week += 1) {
-    const row: CalCell[] = [];
-    for (let col = 0; col < 7; col += 1) {
-      const cell = new Date(
-        start.getFullYear(),
-        start.getMonth(),
-        start.getDate() + week * 7 + col
-      );
-      row.push({
-        date: toDateString(cell),
-        day: cell.getDate(),
-        inMonth: cell.getMonth() === month,
-      });
-    }
-    weeks.push(row);
-  }
-  return weeks;
-}
 
 function yearOptions(centerYear: number, minYear: number): number[] {
   const start = Math.max(minYear, centerYear - Math.floor(YEAR_WINDOW / 2));
@@ -190,20 +103,21 @@ export function AppDateSheet({
   const sheetOpen = open && !closing;
   useScrollLock(open || closing);
 
-  useEffect(() => {
-    if (!open) {
+  // Re-seed on the open edge only — not when Apply writes `value` back into
+  // the parent (that would clear `closing` and force a second tap).
+  const [seenOpen, setSeenOpen] = useState(open);
+  if (open !== seenOpen) {
+    setSeenOpen(open);
+    if (open) {
+      setDraftDate(seedDate);
+      setViewYear(Number(seedDate.slice(0, 4)));
+      setViewMonth(Number(seedDate.slice(5, 7)) - 1);
+      setFocusDate(seedDate);
+      setPickerOpen(false);
+    } else {
       setClosing(false);
-      return;
     }
-    // Re-seed only when the sheet opens — not when Apply writes `value`
-    // back into the parent (that would clear `closing` and force a second tap).
-    setDraftDate(seedDate);
-    setViewYear(Number(seedDate.slice(0, 4)));
-    setViewMonth(Number(seedDate.slice(5, 7)) - 1);
-    setFocusDate(seedDate);
-    setPickerOpen(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- open edge only
-  }, [open]);
+  }
 
   useEffect(() => {
     const target = pendingFocusRef.current;
@@ -219,6 +133,7 @@ export function AppDateSheet({
   const weekStart = localeWeekStart();
   const weekdays = weekdayLabels(weekStart);
   const weeks = buildMonthWeeks(viewYear, viewMonth, weekStart);
+  const monthNav = calendarMonthNav({ viewYear, viewMonth, minDay: minDate });
   const draftInvalid = !draftDate || draftDate < minDate;
   const actionLabel = confirmLabel ?? `Set ${label.toLowerCase()}`;
 
@@ -241,7 +156,7 @@ export function AppDateSheet({
     setPickerOpen(false);
   };
 
-  const firstOfMonth = `${viewYear}-${pad(viewMonth + 1)}-01`;
+  const firstOfMonth = toDateString(new Date(viewYear, viewMonth, 1));
   const dateInView = (date: string) =>
     weeks.some((week) => week.some((cell) => cell.date === date));
   const gridFocusDate = dateInView(focusDate)
@@ -365,6 +280,7 @@ export function AppDateSheet({
               type="button"
               className="drop-cal-nav-btn"
               aria-label="Previous month"
+              disabled={monthNav.prevDisabled}
               onClick={() => shiftMonth(-1)}
             >
               <ChevronLeftIcon className="drop-cal-nav-icon" aria-hidden />
@@ -495,6 +411,8 @@ export function AppDateSheet({
                           data-date={cell.date}
                           type="button"
                           role="gridcell"
+                          aria-label={calendarDayLabel(cell.date)}
+                          aria-current={isToday ? 'date' : undefined}
                           aria-selected={selected}
                           aria-disabled={blocked || undefined}
                           tabIndex={cell.date === gridFocusDate ? 0 : -1}

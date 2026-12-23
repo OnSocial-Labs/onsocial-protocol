@@ -36,6 +36,8 @@ import {
 } from './_media.js';
 import { ONE_YOCTO_NEAR, scarcesRelayOptions } from './_relay.js';
 
+const POSTPONE_WITH_SALE_GAS_PER_CALL = '150000000000000';
+
 /** Allowlist entry as accepted by the scarces contract. */
 export interface AllowlistEntry {
   account_id: string;
@@ -343,6 +345,7 @@ export class ScarcesCollectionsApi {
   async uploadVariationSet(opts: {
     imagesZip: Blob | File;
     traitsZip?: Blob | File;
+    signal?: AbortSignal;
   }): Promise<VariationSetUpload> {
     const form = new FormData();
     form.append('images', opts.imagesZip, 'images.zip');
@@ -350,7 +353,9 @@ export class ScarcesCollectionsApi {
     return this._http.requestForm<VariationSetUpload>(
       'POST',
       '/compose/upload/variation-set',
-      form
+      form,
+      undefined,
+      opts.signal
     );
   }
 
@@ -696,34 +701,52 @@ export class ScarcesCollectionsApi {
   }
 
   /**
-   * One wallet confirmation: move the mint template expiry and stamp the
-   * drop metadata. Two separate signs leave the second popup unopened.
+   * One wallet confirmation: postpone, then move the sale close to
+   * `saleEndTime` (ns). The timing action replaces both sale clocks, so
+   * `saleStartTime` must be the current open (omit when there is none).
+   * Two separate signs leave the second popup unopened.
    */
-  async postponeEntry(
+  async postponeWithSale(
     collectionId: string,
-    expiresAtMs: number,
-    metadata: string
+    opts: {
+      expiresAtMs: number;
+      startsAtMs?: number;
+      saleStartTime?: number;
+      saleEndTime: number;
+    }
   ): Promise<RelayResponse> {
+    const timing = {
+      startTime: opts.saleStartTime,
+      endTime: opts.saleEndTime,
+    };
     const broadcast = this._getBroadcast?.();
     if (typeof broadcast !== 'object' || broadcast.kind !== 'wallet') {
-      await this.updateTemplateExpiry(collectionId, expiresAtMs);
-      return this.setMetadata(collectionId, metadata);
+      await this.updateTemplateExpiry(
+        collectionId,
+        opts.expiresAtMs,
+        opts.startsAtMs
+      );
+      return this.updateTiming(collectionId, timing);
     }
 
-    const [expiry, meta] = await Promise.all([
+    const [expiry, sale] = await Promise.all([
       prepareCompose(
         this._http,
         SCARCES_VERBS.UPDATE_COLLECTION_TEMPLATE_EXPIRY,
-        { collectionId, expiresAtMs }
+        {
+          collectionId,
+          expiresAtMs: opts.expiresAtMs,
+          ...(opts.startsAtMs != null ? { startsAtMs: opts.startsAtMs } : {}),
+        }
       ),
-      prepareCompose(this._http, SCARCES_VERBS.SET_COLLECTION_METADATA, {
+      prepareCompose(this._http, SCARCES_VERBS.UPDATE_COLLECTION_TIMING, {
         collectionId,
-        metadata,
+        ...timing,
       }),
     ]);
     const expiryTarget = expiry.target_account || this._scarcesContract;
-    const metaTarget = meta.target_account || this._scarcesContract;
-    if (expiryTarget !== metaTarget) {
+    const saleTarget = sale.target_account || this._scarcesContract;
+    if (expiryTarget !== saleTarget) {
       throw new Error('Postpone actions must target the same contract');
     }
 
@@ -735,12 +758,13 @@ export class ScarcesCollectionsApi {
           depositYocto: ONE_YOCTO_NEAR,
         },
         {
-          action: meta.action,
-          targetContract: metaTarget,
+          action: sale.action,
+          targetContract: saleTarget,
           depositYocto: ONE_YOCTO_NEAR,
         },
       ],
-      broadcast
+      // Two calls at the 300 TGas default would pass the per-tx prepaid cap.
+      { ...broadcast, gas: POSTPONE_WITH_SALE_GAS_PER_CALL }
     );
   }
 

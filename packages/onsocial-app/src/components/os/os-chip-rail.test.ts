@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, within } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OsChipRail } from '@/components/os/os-chip-rail';
 
@@ -124,5 +124,63 @@ describe('OsChipRail', () => {
     );
     fireEvent.click(view.getByRole('tab', { name: 'Tickets' }));
     expect(onValueChange).toHaveBeenCalledWith('ticket');
+  });
+
+  it('keeps one Tab stop and moves focus with arrows without selecting', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    const onValueChange = vi.fn();
+    const view = render(
+      createElement(OsChipRail, {
+        ariaLabel: 'Kind',
+        value: 'ticket',
+        onValueChange,
+        items: [
+          { id: 'art', label: 'Art' },
+          { id: 'ticket', label: 'Tickets' },
+          { id: 'audio', label: 'Audio' },
+        ],
+      })
+    );
+    const rail = within(view.container);
+    const art = rail.getByRole('tab', { name: 'Art' });
+    const tickets = rail.getByRole('tab', { name: 'Tickets' });
+    const audio = rail.getByRole('tab', { name: 'Audio' });
+    expect([art, tickets, audio].map((tab) => tab.tabIndex)).toEqual([
+      -1, 0, -1,
+    ]);
+
+    tickets.focus();
+    fireEvent.keyDown(tickets, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(audio);
+    fireEvent.keyDown(audio, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(art);
+    fireEvent.keyDown(art, { key: 'End' });
+    expect(document.activeElement).toBe(audio);
+    fireEvent.keyDown(audio, { key: 'Home' });
+    expect(document.activeElement).toBe(art);
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('puts the Tab stop on the first tab when nothing is selected', () => {
+    const html = renderToStaticMarkup(
+      createElement(OsChipRail, {
+        ariaLabel: 'Kind',
+        value: 'gone',
+        onValueChange: () => undefined,
+        items: [
+          { id: 'art', label: 'Art' },
+          { id: 'ticket', label: 'Tickets' },
+        ],
+      })
+    );
+    expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+    expect(html).toMatch(/tabindex="0"[^>]*>Art</);
   });
 });

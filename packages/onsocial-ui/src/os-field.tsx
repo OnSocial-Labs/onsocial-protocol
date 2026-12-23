@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { cn } from './cn.js';
 import { Divider } from './divider.js';
 
@@ -29,6 +29,20 @@ export function osAffixChromeClassName(chrome: OsAffixChrome): string {
   if (chrome === 'plain') return osFieldPlainClassName;
   if (chrome === 'soft') return osFieldSoftClassName;
   return osFieldBorderedClassName;
+}
+
+/**
+ * Plain inputs hug their digits, so an empty one is a sliver. A tap anywhere
+ * on the shell lands in the input with the caret at the end.
+ */
+export function focusPlainFieldInput(event: MouseEvent<HTMLElement>) {
+  const target = event.target as Element;
+  if (target.closest('input, button, a, select, textarea')) return;
+  const input = event.currentTarget.querySelector('input');
+  if (!input || input.disabled) return;
+  input.focus();
+  const end = input.value.length;
+  input.setSelectionRange(end, end);
 }
 
 /** Digits plus the detail rule. The unit stays a sibling on the affix shell. */

@@ -1940,6 +1940,15 @@ button.market-listing-title-link {
   gap: 0.65rem;
 }
 
+/* Lyrics / Tracks view: the cover steps aside into a now-playing row. */
+.scarce-listen-slide .scarce-clip-listen.is-view .scarce-clip-listen-art {
+  flex: 0 0 auto;
+  flex-direction: row;
+  justify-content: flex-start;
+  width: min(100%, 26rem);
+  margin-inline: auto;
+}
+
 /*
  * Immersive screen chrome — one disc-in-slot family (drop, guild, hub, play,
  * article). Hit stays --os-nav-band; frost lives on ::before. Unlayered so
@@ -3994,6 +4003,8 @@ a.os-surface-row,
     --os-avatar-feed: 2.5rem;
     /* Person peek hero — between feed and portfolio face (--portfolio-avatar-size). */
     --os-avatar-peek: 3.75rem;
+    /* Postcard 3:2 width — create tile, drop cover, and held flip share it. */
+    --os-postcard-width: min(100%, 20rem);
     --os-post-body-size: 1rem;
     --os-post-body-leading: 1.5;
     --os-article-title-size: 1.125rem;
@@ -15938,6 +15949,11 @@ a.os-surface-row,
     text-decoration: none;
   }
 
+  .discover-tab-bar button.is-active:focus-visible,
+  .discover-tab-bar button:focus-visible {
+    box-shadow: var(--os-focus-ring);
+  }
+
   /*
    * Browse variant — wrapping reputation chips for Discover community tabs
    * (guild topics / hub categories). Same chip system as trending, tinted recipe.
@@ -26680,8 +26696,6 @@ a.os-surface-row,
     background: rgb(var(--fg-rgb) / 0.1);
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
-    font-size: 1.35rem;
-    line-height: 1;
     transform: none;
     cursor: pointer;
   }
@@ -27303,6 +27317,10 @@ a.os-surface-row,
     border-radius: 0.75rem;
   }
 
+  .scarce-buy-media.is-postcard img {
+    aspect-ratio: 3 / 2;
+  }
+
   button.scarce-buy-media--zoom {
     display: block;
     padding: 0;
@@ -27494,6 +27512,10 @@ a.os-surface-row,
   .scarce-clip-player-shell .scarce-clip-player {
     margin: 0;
     width: 100%;
+  }
+
+  .scarce-clip-player.is-postcard .scarce-clip-player-cover {
+    aspect-ratio: 3 / 2;
   }
 
   /* Mint / Buy / Bid — same footprint as .scarce-buy-media; keep cover centered
@@ -28058,51 +28080,60 @@ a.os-surface-row,
   }
 
   .scarce-clip-lyrics {
+    margin-top: 0.55rem;
+  }
+
+  .scarce-clip-listen-lyrics.is-status {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 0.4rem;
-    margin-top: 0.55rem;
-    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    white-space: normal;
   }
 
-  .scarce-clip-lyrics-toggle {
-    border: 0;
-    border-radius: 9999px;
-    background: rgb(var(--fg-rgb) / 0.06);
-    padding: 0.32rem 0.7rem;
-    color: rgb(var(--fg-rgb) / 0.72);
-    font: inherit;
-    font-size: var(--os-control-label-sm-size, var(--os-stamp-size, 0.75rem));
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background 160ms ease,
-      color 160ms ease;
-  }
-
-  .scarce-clip-lyrics-toggle:hover,
-  .scarce-clip-lyrics-toggle:focus-visible,
-  .scarce-clip-lyrics-toggle.is-open {
-    background: rgb(var(--fg-rgb) / 0.1);
-    color: rgb(var(--fg-rgb) / 0.9);
+  .scarce-clip-listen-lyrics:focus-visible,
+  .scarce-clip-listen-tracks:focus-visible {
     outline: none;
+    box-shadow: var(--os-focus-ring);
   }
 
-  .scarce-clip-lyrics-body {
+  .scarce-lyrics-status {
     margin: 0;
+    color: var(--os-surface-muted);
+  }
+
+  /* Timed (LRC) lyrics: the sung line is bright and kept in view. */
+  .scarce-lyrics-lines {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    list-style: none;
+  }
+
+  .scarce-lyrics-line-seek {
+    display: block;
     width: 100%;
-    max-height: 14rem;
-    overflow: auto;
-    border-radius: 0.75rem;
-    background: rgb(var(--fg-rgb) / 0.04);
-    padding: 0.7rem 0.8rem;
-    color: rgb(var(--fg-rgb) / 0.82);
+    border: 0;
+    background: transparent;
+    padding: 0.1rem 0;
+    color: var(--os-surface-muted);
     font: inherit;
-    font-size: var(--os-identity-meta-size, 0.875rem);
-    line-height: 1.5;
-    white-space: pre-wrap;
-    word-break: break-word;
+    font-weight: 600;
+    text-align: inherit;
+    cursor: pointer;
+    transition: color var(--os-motion-chip) var(--os-motion-ease-standard);
+  }
+
+  .scarce-lyrics-line.is-active .scarce-lyrics-line-seek {
+    color: rgb(var(--fg-rgb) / 0.95);
+  }
+
+  @media (hover: hover) {
+    .scarce-lyrics-line:not(.is-active) .scarce-lyrics-line-seek:hover {
+      color: rgb(var(--fg-rgb) / 0.7);
+    }
   }
 
   /*
@@ -28137,10 +28168,6 @@ a.os-surface-row,
     /* Yield leftover column to art so transport stays on-screen. */
     flex: 1 1 auto;
     min-height: 0;
-  }
-
-  .scarce-clip-listen.is-lyrics .scarce-clip-listen-art {
-    flex: 0 0 auto;
   }
 
   /*
@@ -28218,9 +28245,15 @@ a.os-surface-row,
     flex-shrink: 0;
   }
 
-  .scarce-clip-listen.is-lyrics .scarce-clip-listen-cover {
-    width: min(100%, 8.5rem);
-    max-height: 8.5rem;
+  .scarce-clip-listen.is-view .scarce-clip-listen-cover {
+    width: var(--os-avatar-feed, 2.5rem);
+    max-height: var(--os-avatar-feed, 2.5rem);
+    border-radius: 0.4rem;
+  }
+
+  .scarce-clip-listen.is-view .scarce-clip-listen-album {
+    min-width: 0;
+    text-align: start;
   }
 
   .scarce-clip-listen-cover--empty {
@@ -28342,22 +28375,55 @@ a.os-surface-row,
     outline: none;
   }
 
-  .scarce-clip-listen-lyrics {
-    margin: 0;
-    flex: 1 1 auto;
-    min-height: 6rem;
-    max-height: min(38dvh, 18rem);
+  /*
+   * Lyrics and the song list take the cover's place: the cover's height,
+   * growing into the art's leftover column, so the transport does not move.
+   * No box: the column scrolls under a fade.
+   */
+  .scarce-clip-listen-lyrics,
+  .scarce-clip-listen-tracks {
+    flex: 1 1 var(--scarce-listen-cover-dvh);
+    min-height: 0;
+    width: min(100%, 26rem);
+    margin: 0 auto;
     overflow: auto;
-    border-radius: 0.85rem;
-    background: rgb(var(--fg-rgb) / 0.04);
-    padding: 0.85rem 0.95rem;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding-block: 1.5rem;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 1.5rem,
+      #000 calc(100% - 1.5rem),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 1.5rem,
+      #000 calc(100% - 1.5rem),
+      transparent
+    );
+  }
+
+  /* Display type — lyrics read across the room, like the cover they replace. */
+  .scarce-clip-listen-lyrics {
     color: rgb(var(--fg-rgb) / 0.86);
     font: inherit;
-    font-size: var(--os-identity-meta-size, 0.875rem);
-    line-height: 1.55;
+    font-size: clamp(1.35rem, 6.2vw, 1.65rem);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.3;
     white-space: pre-wrap;
     word-break: break-word;
-    text-align: center;
+  }
+
+  .scarce-clip-listen-lyrics .scarce-lyrics-lines {
+    gap: 0.6rem;
+  }
+
+  .scarce-clip-listen-tracks .scarce-clip-track-list {
+    margin-top: 0;
   }
 
   .scarce-clip-listen-controls {
@@ -28453,15 +28519,11 @@ a.os-surface-row,
     margin-bottom: 0.85rem;
   }
 
-  .scarce-clip-listen-controls .scarce-clip-lyrics-toggle {
-    margin-top: 0.1rem;
-    color: var(--os-surface-muted);
-  }
-
-  .scarce-clip-listen-controls .scarce-clip-lyrics-toggle:hover,
-  .scarce-clip-listen-controls .scarce-clip-lyrics-toggle:focus-visible,
-  .scarce-clip-listen-controls .scarce-clip-lyrics-toggle.is-open {
-    color: var(--os-surface-emphasis);
+  .scarce-clip-listen-views {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.35rem;
   }
 
   .scarce-bid-history {
@@ -29823,6 +29885,12 @@ a.os-surface-row,
   .collection-cover.is-square:not(.is-immersive) {
     aspect-ratio: 1 / 1;
     max-width: min(100%, 15rem);
+    margin-inline: auto;
+  }
+
+  .collection-cover.is-postcard:not(.is-immersive) {
+    aspect-ratio: 3 / 2;
+    max-width: var(--os-postcard-width);
     margin-inline: auto;
   }
 
@@ -32403,25 +32471,6 @@ a.os-surface-row,
     gap: 0.4rem;
   }
 
-  .collection-allowlist-toggle {
-    align-self: flex-start;
-    border: 0;
-    background: transparent;
-    padding: 0;
-    font: inherit;
-    font-size: var(--os-control-label-compact-size, 0.8125rem);
-    font-weight: 600;
-    color: var(--os-surface-muted-strong);
-    text-decoration: none;
-    cursor: pointer;
-  }
-
-  .collection-allowlist-toggle:hover,
-  .collection-allowlist-toggle:focus-visible {
-    color: var(--os-surface-emphasis);
-    outline: none;
-  }
-
   .collection-allowlist-sheet {
     display: flex;
     flex-direction: column;
@@ -32433,14 +32482,6 @@ a.os-surface-row,
     flex-direction: column;
     gap: 0.65rem;
     padding-top: 0.15rem;
-  }
-
-  .collection-allowlist-search {
-    width: 100%;
-  }
-
-  .collection-allowlist-member.is-selected {
-    background: rgb(var(--fg-rgb) / 0.08);
   }
 
   /*
@@ -32600,7 +32641,8 @@ a.os-surface-row,
     gap: 0.75rem;
   }
 
-  .collection-allowlist-text-btn {
+  /* Inline text action beside copy — Undo, Remove, Resume. */
+  .os-text-action {
     border: 0;
     background: transparent;
     padding: 0;
@@ -32612,14 +32654,10 @@ a.os-surface-row,
     cursor: pointer;
   }
 
-  .collection-allowlist-text-btn:hover,
-  .collection-allowlist-text-btn:focus-visible {
+  .os-text-action:hover,
+  .os-text-action:focus-visible {
     color: var(--os-surface-emphasis);
     outline: none;
-  }
-
-  .collection-allowlist-member {
-    width: 100%;
   }
 
   .collection-allowlist-field {
@@ -33396,30 +33434,6 @@ a.os-surface-row,
 
   .drop-track-lyrics-toggle {
     flex-shrink: 0;
-    border: 0;
-    border-radius: 9999px;
-    background: transparent;
-    padding: 0.28rem 0.55rem;
-    color: var(--os-surface-muted);
-    font: inherit;
-    font-size: var(--os-stamp-size, 0.75rem);
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      color 160ms ease,
-      background 160ms ease;
-  }
-
-  .drop-track-lyrics-toggle:hover:not(:disabled),
-  .drop-track-lyrics-toggle:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.88);
-    background: rgb(var(--fg-rgb) / 0.06);
-    outline: none;
-  }
-
-  .drop-track-lyrics-toggle.has-lyrics,
-  .drop-track-lyrics-toggle.is-open {
-    color: rgb(var(--fg-rgb) / 0.82);
   }
 
   .drop-track-lyrics-editor {
@@ -35227,14 +35241,9 @@ a.os-surface-row,
     padding-bottom: 0.35rem;
   }
 
-  .scarce-listen-slide.feed-photo-slide--thread
-    .scarce-clip-listen.is-lyrics
-    .scarce-clip-listen-art {
-    flex: 1 1 auto;
-  }
-
   .scarce-listen-slide.feed-photo-slide--thread .scarce-clip-listen-lyrics,
-  .scarce-listen-slide.feed-photo-slide--thread .scarce-clip-lyrics-toggle {
+  .scarce-listen-slide.feed-photo-slide--thread .scarce-clip-listen-tracks,
+  .scarce-listen-slide.feed-photo-slide--thread .scarce-clip-listen-views {
     display: none;
   }
 
@@ -35893,7 +35902,7 @@ a.os-surface-row,
     overflow: hidden;
     background: rgb(var(--fg-rgb) / 0.04);
     cursor: pointer;
-    transition: border-color 160ms ease;
+    transition: border-color var(--os-motion-chip, 160ms) ease;
   }
 
   /* Inset only — paint / hit-slop live on shared `.os-media-dismiss`. */
@@ -35981,8 +35990,6 @@ a.os-surface-row,
     background: rgb(var(--fg-rgb) / 0.1);
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
-    font-size: 1.25rem;
-    line-height: 1;
     cursor: pointer;
   }
 
@@ -36156,10 +36163,6 @@ a.os-surface-row,
     display: none;
   }
 
-  .drop-collage-error {
-    color: var(--signal-danger, #b42318);
-  }
-
   .drop-collage-overlay-controls {
     display: flex;
     flex-direction: column;
@@ -36320,7 +36323,10 @@ a.os-surface-row,
 
   .drop-schedule-cell-clear {
     position: relative;
+    display: inline-flex;
     flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
     width: 1.85rem;
     height: 1.85rem;
     margin-right: 0.35rem;
@@ -36332,6 +36338,12 @@ a.os-surface-row,
     font-size: var(--os-identity-meta-size, 0.875rem);
     line-height: 1;
     cursor: pointer;
+  }
+
+  /* Same size the old text glyph had — the icon follows the button font. */
+  .drop-schedule-cell-clear-icon {
+    width: 1em;
+    height: 1em;
   }
 
   /* Invisible hit-area expansion — keeps the compact chrome, ~44px target. */
@@ -36419,7 +36431,7 @@ a.os-surface-row,
     height: 0.9rem;
     flex-shrink: 0;
     opacity: 0.7;
-    transition: transform 140ms ease;
+    transition: transform var(--os-motion-chip, 160ms) ease;
   }
 
   .drop-cal-month-btn.is-open .drop-cal-month-chevron {
@@ -36945,7 +36957,7 @@ a.os-surface-row,
     background: transparent;
     cursor: pointer;
     overflow: hidden;
-    transition: border-color 160ms ease;
+    transition: border-color var(--os-motion-chip, 160ms) ease;
   }
 
   .gen-trait-tile-hit img {
@@ -37065,16 +37077,6 @@ a.os-surface-row,
     background: rgb(var(--fg-rgb) / 0.04);
   }
 
-  .drop-generated-note {
-    margin: 0;
-    padding: 0.5rem 0.75rem;
-    border-radius: 0.75rem;
-    background: rgb(var(--signal-reputation-rgb, 0 236 151) / 0.1);
-    border: 1px solid rgb(var(--signal-reputation-rgb, 0 236 151) / 0.25);
-    font-size: var(--os-identity-meta-size, 0.875rem);
-    color: var(--os-surface-emphasis);
-  }
-
   .collection-set-peek {
     display: flex;
     flex-direction: column;
@@ -37140,6 +37142,10 @@ a.os-surface-row,
     background: rgb(var(--fg-rgb) / 0.1);
     color: var(--os-surface-emphasis);
     outline: none;
+  }
+
+  .app-access-option:focus-visible:not(:disabled) {
+    box-shadow: var(--os-focus-ring);
   }
 
   .app-access-option.is-selected {
@@ -37885,6 +37891,37 @@ a.os-surface-row,
     margin-inline: auto;
   }
 
+  /* Postcard — 3:2 like the drop page cover. Drag frames the minted crop. */
+  .drop-create-form .drop-cover-picker.drop-create-piece.is-postcard {
+    aspect-ratio: 3 / 2;
+    width: var(--os-postcard-width);
+    max-width: var(--os-postcard-width);
+  }
+
+  .drop-create-form .drop-create-piece.is-postcard > .media-frame-pan-surface {
+    position: absolute;
+    inset: 0;
+    cursor: grab;
+  }
+
+  .drop-create-form
+    .drop-create-piece.is-postcard
+    > .media-frame-pan-surface.is-dragging {
+    cursor: grabbing;
+  }
+
+  .drop-create-form
+    .drop-create-piece.is-postcard
+    .media-frame-pan-surface
+    > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    object-fit: cover;
+  }
+
   .drop-create-form .drop-cover-picker.drop-create-piece:hover:not(:disabled),
   .drop-create-form .drop-cover-picker.drop-create-piece:focus-visible {
     border-color: transparent;
@@ -37924,7 +37961,7 @@ a.os-surface-row,
 
   .drop-create-field-rule {
     opacity: var(--os-field-plain-rule-rest, 0.45);
-    transition: opacity 160ms ease;
+    transition: opacity var(--os-motion-chip, 160ms) ease;
   }
 
   .drop-create-title:focus-within > .drop-create-field-rule {
@@ -37959,7 +37996,35 @@ a.os-surface-row,
   }
 
   .drop-create-attach-action {
+    position: relative;
     align-self: flex-start;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    font-size: var(--os-control-label-compact-size, 0.8125rem);
+    font-weight: 600;
+    color: var(--os-surface-muted-strong);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .drop-create-attach-action:hover,
+  .drop-create-attach-action:focus-visible {
+    color: var(--os-surface-emphasis);
+    outline: none;
+  }
+
+  .drop-create-attach-action:focus-visible {
+    border-radius: 2px;
+    box-shadow: var(--os-focus-ring);
+  }
+
+  /* 24px tap area around the one-line action, no layout change. */
+  .drop-create-attach-action::after {
+    content: '';
+    position: absolute;
+    inset: -0.25rem -0.25rem;
   }
 
   .drop-create-attach-hint,
@@ -37968,55 +38033,6 @@ a.os-surface-row,
     font-size: var(--os-stamp-size, 0.75rem);
     line-height: 1.45;
     color: rgb(var(--fg-rgb) / 0.48);
-  }
-
-  /* Drop ID / Series wait like Add a description — not labeled form rows. */
-  .drop-create-advanced-extra {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.35rem;
-  }
-
-  .drop-create-advanced-toggle {
-    align-self: flex-start;
-  }
-
-  .drop-create-advanced-field {
-    display: block;
-    min-width: 0;
-  }
-
-  .drop-create-form .drop-create-advanced-input {
-    width: 100%;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    padding: 0.05rem 0 0.35rem;
-    font-size: 1.05rem;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    line-height: 1.3;
-    color: inherit;
-  }
-
-  .drop-create-form .drop-create-advanced-input::placeholder {
-    color: rgb(var(--fg-rgb) / 0.32);
-    font-weight: 600;
-  }
-
-  .drop-create-form .drop-create-advanced-input:focus {
-    outline: none;
-    box-shadow: inset 0 -1px 0 rgb(var(--fg-rgb) / 0.22);
-  }
-
-  .drop-create-sale-rules,
-  .drop-create-renewals {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.65rem;
   }
 
   .drop-create-extra-list {
@@ -38081,6 +38097,36 @@ a.os-surface-row,
     text-align: right;
   }
 
+  /* Required and still empty after a Review tap: the field's own word turns red. */
+  .drop-create-form
+    .drop-create-extra-row.is-missing
+    .drop-create-extra-row-value,
+  .drop-create-form .drop-schedule-cell.is-missing .drop-schedule-cell-value,
+  .drop-create-form
+    .drop-create-title.is-missing
+    .drop-create-title-input::placeholder,
+  .drop-create-form
+    .drop-create-piece.is-missing
+    .drop-cover-placeholder
+    strong,
+  .drop-create-form .drop-create-attach-action.is-missing {
+    color: var(--signal-error, var(--protocol-red));
+  }
+
+  /* Review moves focus here so keyboards land on the problem; the line is not a control. */
+  .drop-create-form [data-drop-create-error]:focus {
+    outline: none;
+  }
+
+  .drop-create-form .drop-cover-picker.drop-create-piece.is-missing {
+    box-shadow: inset 0 0 0 1px
+      color-mix(
+        in srgb,
+        var(--signal-error, var(--protocol-red)) 55%,
+        transparent
+      );
+  }
+
   .drop-create-extra-sheet-body {
     display: flex;
     flex-direction: column;
@@ -38091,19 +38137,18 @@ a.os-surface-row,
     width: 100%;
   }
 
-  .drop-create-extra-sheet-hint {
-    margin: 0;
-    font-size: var(--os-identity-meta-size, 0.875rem);
-    line-height: 1.45;
-    color: rgb(var(--fg-rgb) / 0.56);
-  }
-
   /* Kind one-liner under the tabs — updates on pick; detail stays in header ?. */
   .drop-kind-lede {
     margin: 0;
     font-size: var(--os-identity-meta-size, 0.875rem);
     line-height: 1.35;
     color: rgb(var(--fg-rgb) / 0.62);
+  }
+
+  /* Resume sits inside the sentence, so it reads at the sentence's size. */
+  .drop-kind-lede .os-text-action {
+    font-size: inherit;
+    color: var(--os-surface-emphasis);
   }
 
   /* Keep focused inputs clear of the sticky chrome and the on-screen
@@ -43636,6 +43681,11 @@ a.os-surface-row,
   }
 }
 
+/* Price owns the rest of the line, so a tap after NEAR / USD still types. */
+.drop-create-form .drop-create-deal-line > .os-amount-field.os-field-plain {
+  flex: 1 1 auto;
+}
+
 /* NEAR / USD sit in the unit slot. Unlayered so the quiet word stays a choice. */
 .drop-create-form .drop-create-deal-line .drop-create-price-unit {
   display: inline-flex;
@@ -43645,6 +43695,7 @@ a.os-surface-row,
 }
 
 .drop-create-form .drop-create-deal-line .drop-create-price-unit button {
+  position: relative;
   border: 0;
   background: transparent;
   padding: 0;
@@ -43655,6 +43706,13 @@ a.os-surface-row,
   letter-spacing: -0.02em;
   color: rgb(var(--fg-rgb) / 0.32);
   cursor: pointer;
+}
+
+/* 24px tap height; sideways only half the 0.45rem gap so NEAR and USD never overlap. */
+.drop-create-form .drop-create-deal-line .drop-create-price-unit button::after {
+  content: '';
+  position: absolute;
+  inset: -0.25rem -0.2rem;
 }
 
 .drop-create-form
@@ -44979,9 +45037,9 @@ button.collection-cover-play:focus-visible {
 }
 
 /*
- * Held postcard faces use the collection-page square so the existing
- * Back / Front toggle and the transfer note stay readable. The shelf
- * and edition rows stack that square above the settled copy.
+ * Held postcard faces use the drop page's 3:2 postcard so the Back /
+ * Front toggle and the transfer note stay readable. The shelf and
+ * edition rows stack that card above the settled copy.
  */
 .collectibles-holding-row.is-held-postcard {
   flex-direction: column;
@@ -44992,8 +45050,8 @@ button.collection-cover-play:focus-visible {
 .held-edition-postcard.is-postcard-flip {
   position: relative;
   overflow: visible;
-  aspect-ratio: 1 / 1;
-  width: min(100%, 15rem);
+  aspect-ratio: 3 / 2;
+  width: var(--os-postcard-width);
   height: auto;
   flex-shrink: 0;
 }
@@ -45137,7 +45195,7 @@ button.collection-cover-play:focus-visible {
   gap: 0.35rem 0.75rem;
   margin: 0;
   padding-top: 0.55rem;
-  /* Clear the Front button on the square cover. */
+  /* Clear the Front button on the card. */
   padding-right: calc(2.75rem + 0.85rem);
   border-top: 1px dashed rgb(42 36 28 / 0.28);
   font-size: var(--os-stamp-size, 0.75rem);
@@ -47281,6 +47339,20 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   height: 100%;
 }
 
+/* Keyboard frame — drawn over the photo, which fills the surface. */
+.media-frame-pan-surface:focus-visible {
+  outline: none;
+}
+
+.media-frame-pan-surface:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px rgb(var(--signal-reputation-rgb, 0 236 151) / 0.7);
+  pointer-events: none;
+}
+
 .hub-look-preview-banner > .media-frame-pan-surface {
   position: absolute;
   inset: 0;
@@ -47551,12 +47623,6 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 .dao-directory-list {
   display: flex;
   flex-direction: column;
-}
-
-.dao-discover-sheet {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
 }
 
 .dao-discover-status {
@@ -48699,7 +48765,6 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   opacity: 0.92;
 }
 
-/* No relative color here: WebKit crashes resolving one over the nested light mix. */
 .portfolio-frame[data-mood] .portfolio-link > .portfolio-link-icon {
   color: rgb(
     from color-mix(in srgb, var(--mood-accent) 52%, var(--mood-muted)) r g b / 1

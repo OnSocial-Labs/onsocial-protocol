@@ -180,7 +180,10 @@ export function eventHintLive(hint: string | null | undefined): boolean {
 }
 
 export function ticketEventScheduleFacts(
-  view: Pick<CollectionView, 'eventStartsAtMs' | 'eventEndsAtMs' | 'place'>,
+  view: Pick<
+    CollectionView,
+    'eventStartsAtMs' | 'eventEndsAtMs' | 'place' | 'placeName'
+  >,
   nowMs: number
 ): {
   place: string | null;
@@ -192,7 +195,7 @@ export function ticketEventScheduleFacts(
   next: string | null;
   empty: boolean;
 } {
-  const place = ticketEventPlaceLabel(view.place);
+  const place = ticketEventPlaceLabel(view.place, view.placeName);
   const startMs = eventInstant(view.eventStartsAtMs);
   const endMs = eventInstant(view.eventEndsAtMs);
   const now = eventInstant(nowMs) ?? nowMs;
@@ -218,16 +221,19 @@ export function ticketEventScheduleFacts(
   };
 }
 
-export function collectionHasTicketEvent(
+/**
+ * Event block: tickets, or older rows with no kind that carry event times.
+ * Other kinds keep their Place in the Access block.
+ */
+export function dropShowsEvent(
   view: Pick<
     CollectionView,
-    'kind' | 'eventStartsAtMs' | 'eventEndsAtMs' | 'place'
-  >
+    'eventStartsAtMs' | 'eventEndsAtMs' | 'place' | 'placeName'
+  > & {
+    kind?: string | null;
+  },
+  nowMs: number
 ): boolean {
-  if (view.kind === 'ticket') return true;
-  return (
-    view.eventStartsAtMs != null ||
-    view.eventEndsAtMs != null ||
-    Boolean(view.place?.trim())
-  );
+  if (view.kind && view.kind !== 'ticket') return false;
+  return !ticketEventScheduleFacts(view, nowMs).empty;
 }

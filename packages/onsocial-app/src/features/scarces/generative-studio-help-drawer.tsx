@@ -5,7 +5,7 @@ import { InfoDrawer } from '@onsocial/ui';
 export const STUDIO_HELP_TITLE = 'Design your set';
 
 const STUDIO_HELP_SUMMARY =
-  'Bring PNG or WebP layers — stack, generate, start the drop.';
+  'Bring PNG or WebP layers — stack, generate, then publish.';
 
 /**
  * Process + control glosses. One line each for the switches creators

@@ -58,7 +58,18 @@ import { FeedAudioEnlarge } from '@/features/home/feed-audio-enlarge';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
 import { postLayerOverlayZ } from '@/lib/sheet-z';
 import { ClipProgressTrack } from '@/features/home/feed-media-progress';
-import { ScarceClipListenSheet } from '@/features/scarces/scarce-clip-listen-sheet';
+import {
+  ScarceClipListenSheet,
+  type ListenView,
+} from '@/features/scarces/scarce-clip-listen-sheet';
+import { audioPartsTitle } from '@/features/scarces/drop-audio';
+import {
+  createPlayheadClock,
+  ScarceLyricsView,
+} from '@/features/scarces/scarce-lyrics-view';
+import { trackHasLyrics } from '@/features/scarces/track-lyrics';
+import { OsChipAction } from '@/lib/os-chip-action';
+import { useTrackLyrics } from '@/features/scarces/use-track-lyrics';
 import { ScarceClipShareButton } from '@/features/scarces/scarce-clip-share-button';
 import { ScarceFansSheet } from '@/features/scarces/scarce-fans-sheet';
 import { ScarceTrackOptionsMenu } from '@/features/scarces/scarce-track-options-menu';
@@ -163,6 +174,13 @@ interface ScarceClipPlayerProps {
    * (post-origin enlarge). Closing listen calls `onListenClose`.
    */
   immersiveListen?: boolean;
+  /** View Listen opens on — the Lyrics / Tracks chips that launched it. */
+  listenStartView?: ListenView;
+  /**
+   * Tracks layout has no Listen of its own. The host opens its cover
+   * Listen at this view (the drop page's cover player).
+   */
+  onOpenListen?: (view: ListenView) => void;
   /**
    * Feed post: cover enlarge first (same face as video). The listen sheet
    * opens from that face. Back from the player returns to the cover.
@@ -198,6 +216,8 @@ interface ScarceClipPlayerProps {
    * Play on from the paused place and take the speakers back.
    */
   coverPlayNonce?: number;
+  /** Postcard voice note — the compact cover keeps the 3:2 card. */
+  postcard?: boolean;
 }
 
 function useBrowserOnline(): boolean {
@@ -252,6 +272,8 @@ export function ScarceClipPlayer({
   showDownloads = true,
   showAlbumFans = true,
   immersiveListen = false,
+  listenStartView = 'cover',
+  onOpenListen,
   feedEnlarge = false,
   faceOpen = true,
   peekIdentity = null,
@@ -268,6 +290,7 @@ export function ScarceClipPlayer({
   threadPostId = null,
   threadRoot = null,
   coverPlayNonce = 0,
+  postcard = false,
 }: ScarceClipPlayerProps) {
   const nowPlaying = useCollectiblesNowPlayingOptional();
   const { setTxResult } = useAppTransactionFeedback();
@@ -358,7 +381,7 @@ export function ScarceClipPlayer({
   const [started, setStarted] = useState(false);
   /** Bump to autoplay after a track change (tap or natural advance). */
   const [autoplayNonce, setAutoplayNonce] = useState(0);
-  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [listenView, setListenView] = useState<ListenView>(listenStartView);
   const [listenOpen, setListenOpen] = useState(immersiveListen && !feedEnlarge);
   const [chromeVisible, setChromeVisible] = useState(true);
   const chromeHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -371,9 +394,14 @@ export function ScarceClipPlayer({
   const fansSheet = useSheetMounted(fansOpen);
   const { accountId: viewerAccountId } = useAppWallet();
   const tracksOnly = layout === 'tracks' && isAudio;
+  const hasListen = !tracksOnly && isAudio;
   const coverChrome = isAudio && !tracksOnly;
-  const activeLyrics = active.lyrics?.trim() || '';
-  const hasLyrics = Boolean(activeLyrics);
+  const hasLyrics = trackHasLyrics(active);
+  const lyrics = useTrackLyrics(hasLyrics ? active : null);
+  const [lyricsClock] = useState(createPlayheadClock);
+  /** `paintProgress` reads refs only, so the clock rides one too. */
+  const lyricsClockRef = useRef(lyricsClock);
+  const listenViewId = useId();
   /** Keep the scrubber mounted for audio — hiding it on track change causes flicker. */
   const showProgress = isAudio;
 
@@ -384,8 +412,7 @@ export function ScarceClipPlayer({
     }
   }
 
-  function pokeChrome(holdMs = 2600) {
-    setChromeVisible(true);
+  function armChromeHide(holdMs = 2600) {
     clearChromeHideTimer();
     if (scrubbingRef.current) return;
     // Stay visible while paused / not started — hide only during playback.
@@ -398,31 +425,42 @@ export function ScarceClipPlayer({
     }, holdMs);
   }
 
+  function pokeChrome(holdMs = 2600) {
+    setChromeVisible(true);
+    armChromeHide(holdMs);
+  }
+
   useEffect(() => {
     return () => clearChromeHideTimer();
   }, []);
+
+  // Every play / pause / scrub edge shows the controls; the timer re-hides.
+  const chromeEdge = `${coverChrome}:${scrubbing}:${playing}`;
+  const [chromeEdgeSeen, setChromeEdgeSeen] = useState(chromeEdge);
+  if (chromeEdgeSeen !== chromeEdge) {
+    setChromeEdgeSeen(chromeEdge);
+    if (coverChrome) setChromeVisible(true);
+  }
 
   useEffect(() => {
     if (!coverChrome) return;
     if (scrubbing) {
       clearChromeHideTimer();
-      setChromeVisible(true);
       return;
     }
-    pokeChrome();
+    armChromeHide();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- scrubbing edge only
   }, [coverChrome, scrubbing]);
 
-  // Keep ref in sync before chrome logic so pokeChrome sees the latest state.
+  // Keep ref in sync before chrome logic so armChromeHide sees the latest state.
   useEffect(() => {
     playingRef.current = playing;
     if (!coverChrome) return;
     if (!playing) {
       clearChromeHideTimer();
-      setChromeVisible(true);
       return;
     }
-    pokeChrome();
+    armChromeHide();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- playing edge only
   }, [coverChrome, playing]);
 
@@ -435,10 +473,12 @@ export function ScarceClipPlayer({
     paintProgress(currentTimeRef.current, durationRef.current);
   }, [listenOpen]);
 
-  useEffect(() => {
-    if (feedEnlarge) return;
-    if (immersiveListen) setListenOpen(true);
-  }, [feedEnlarge, immersiveListen]);
+  const wantsListen = immersiveListen && !feedEnlarge;
+  const [listenWanted, setListenWanted] = useState(wantsListen);
+  if (listenWanted !== wantsListen) {
+    setListenWanted(wantsListen);
+    if (wantsListen) setListenOpen(true);
+  }
 
   // Same open as video. This post plays on its own element and pauses the
   // launcher, even when the post is the same album. Closing stops only this post.
@@ -701,13 +741,18 @@ export function ScarceClipPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- playlistKey
   }, [playlistKey]);
 
+  // Feed enlarge must update src when a cold open later gets a URL —
+  // otherwise the controlled <audio src={localSrc}> stays empty.
+  const networkSrc = persistMode ? null : active.url;
+  const [srcForUrl, setSrcForUrl] = useState(networkSrc);
+  if (srcForUrl !== networkSrc) {
+    setSrcForUrl(networkSrc);
+    if (networkSrc != null) setLocalSrc(networkSrc);
+  }
+
   useEffect(() => {
     if (persistMode) return;
     let cancelled = false;
-    const network = active.url;
-    // Feed enlarge must update src when a cold open later gets a URL —
-    // otherwise the controlled <audio src={localSrc}> stays empty.
-    setLocalSrc(network);
     if (feedEnlarge) {
       return () => {
         cancelled = true;
@@ -770,8 +815,9 @@ export function ScarceClipPlayer({
     audio.addEventListener('loadedmetadata', onLoaded);
     audio.addEventListener('durationchange', onLoaded);
 
-    // Hydrate from live session (e.g. returning from View drop).
-    if (hostActiveIndex != null) setActiveIndex(hostActiveIndex);
+    // Hydrate from live session (e.g. returning from View drop). The track
+    // index follows the host during render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one read of the shared element on subscribe; its events keep it current
     setPlaying(Boolean(hostPlaying));
     setStarted(hostHasSession);
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -794,19 +840,24 @@ export function ScarceClipPlayer({
   }, [persistMode, getAudio, persist?.collectionId]);
 
   // Keep track highlight in sync when the host advances on `ended`.
-  useEffect(() => {
-    if (!persistMode || hostActiveIndex == null) return;
-    if (hostActiveIndex === activeIndex) return;
+  if (
+    persistMode &&
+    hostActiveIndex != null &&
+    hostActiveIndex !== activeIndex
+  ) {
     setActiveIndex(hostActiveIndex);
-    setLyricsOpen(false);
-  }, [persistMode, hostActiveIndex, activeIndex]);
+  }
 
   // Keep play glyph in sync with the host while this surface is mounted.
-  useEffect(() => {
-    if (!persistMode || hostPlaying == null) return;
-    setPlaying(hostPlaying);
-    if (hostPlaying) setStarted(true);
-  }, [persistMode, hostPlaying]);
+  const hostPlayKey = `${persistMode}:${hostPlaying}`;
+  const [hostPlaySeen, setHostPlaySeen] = useState(hostPlayKey);
+  if (hostPlaySeen !== hostPlayKey) {
+    setHostPlaySeen(hostPlayKey);
+    if (persistMode && hostPlaying != null) {
+      setPlaying(hostPlaying);
+      if (hostPlaying) setStarted(true);
+    }
+  }
 
   function clampTime(next: number): number {
     if (!Number.isFinite(next)) return 0;
@@ -822,6 +873,7 @@ export function ScarceClipPlayer({
   function paintProgress(time: number, total = durationRef.current) {
     const p = total > 0 ? Math.min(1, Math.max(0, time / total)) : 0;
     currentTimeRef.current = time;
+    lyricsClockRef.current.emit(time);
     const stamped = p.toFixed(4);
     const label = formatClipTime(time);
     for (const rail of [
@@ -1079,7 +1131,6 @@ export function ScarceClipPlayer({
     setActiveIndex(index);
     setStarted(true);
     setPlaying(true);
-    setLyricsOpen(false);
     const nextDuration = cached ?? duration;
     if (cached != null) {
       durationRef.current = cached;
@@ -1191,6 +1242,189 @@ export function ScarceClipPlayer({
     });
   }
 
+  const openListen = (view: ListenView) => {
+    if (!hasListen) {
+      onOpenListen?.(view);
+      return;
+    }
+    setListenView(view);
+    setListenOpen(true);
+  };
+
+  /** One song list: the drop page and Listen's Tracks view. */
+  const trackList = (
+    <ol className="scarce-clip-track-list" aria-label="Tracks">
+      {playlist.map((track, index) => {
+        const label = track.title?.trim() || `Track ${index + 1}`;
+        const isActive = index === activeIndex;
+        const isPlaying = isActive && playing;
+        const cid = trackCidFromPlayable(track);
+        const trackCached = Boolean(cid && cachedCids.has(cid));
+        const loved = loves.viewerLoves(track);
+        const loveCount = loves.loveCountFor(track);
+        const lovePending = loves.isLovePending(track);
+        return (
+          <li
+            key={`${track.url}-${index}`}
+            className={`scarce-clip-track${isActive ? ' is-active' : ''}${
+              isPlaying ? ' is-playing' : ''
+            }`}
+          >
+            <button
+              type="button"
+              className={`scarce-clip-track-play${
+                isPlaying ? ' is-playing' : ''
+              }`}
+              aria-label={
+                restrictToCached && !trackCached
+                  ? `${label} unavailable offline`
+                  : isPlaying
+                    ? `Pause ${label}`
+                    : `Play ${label}`
+              }
+              disabled={restrictToCached && !trackCached}
+              onClick={() => {
+                selectTrack(index);
+              }}
+            >
+              {isPlaying ? (
+                <PauseFillIcon className="scarce-clip-track-play-icon scarce-clip-track-play-icon--pause" />
+              ) : (
+                <PlayFillIcon className="scarce-clip-track-play-icon scarce-clip-track-play-icon--play" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="scarce-clip-track-title"
+              aria-current={isActive ? 'true' : undefined}
+              onClick={() => {
+                selectTrack(index);
+              }}
+            >
+              {index + 1}. {label}
+            </button>
+            {persist?.collectionId && creatorId && cid ? (
+              <button
+                type="button"
+                className={`scarce-clip-track-love os-confirm-icon${
+                  loved ? ' is-loved' : ''
+                }${lovePending ? ' is-pending' : ''}`}
+                aria-label={
+                  lovePending
+                    ? `Confirming love for ${label}`
+                    : loved
+                      ? `Unlove ${label}`
+                      : `Love ${label}`
+                }
+                aria-pressed={loved}
+                aria-busy={lovePending}
+                disabled={lovePending}
+                onClick={() => {
+                  void loves.toggleLove(track);
+                }}
+              >
+                {loved ? (
+                  <HeartFillIcon
+                    className="scarce-clip-track-love-icon"
+                    aria-hidden
+                  />
+                ) : (
+                  <HeartIcon
+                    className="scarce-clip-track-love-icon"
+                    aria-hidden
+                  />
+                )}
+                <span
+                  className="scarce-clip-track-love-count"
+                  aria-hidden={loveCount <= 0}
+                >
+                  {loveCount > 0 ? loveCount : ''}
+                </span>
+              </button>
+            ) : null}
+            {showDownloads ? (
+              <ScarceTrackOptionsMenu
+                label={label}
+                index={index}
+                cached={offlineAllowed && trackCached}
+                canKeepOffline={offlineAllowed}
+                offlineUnknown={offlineUnknown}
+                downloadLock={downloadLock}
+                onLockChange={(busy) =>
+                  setDownloadLock(busy ? `menu-${index}` : null)
+                }
+                onSave={async (onProgress) => {
+                  try {
+                    await downloadIpfsMedia({
+                      cid: track.cid,
+                      url: track.url,
+                      mime: track.mime,
+                      title: track.title,
+                      fallbackName: `track-${index + 1}`,
+                      onProgress,
+                      exportFile: true,
+                    });
+                  } catch (cause) {
+                    reportOfflineError(cause, txToastError.offlineCacheFailed);
+                    throw cause;
+                  }
+                }}
+                onDownload={async (onProgress) => {
+                  try {
+                    await downloadIpfsMedia({
+                      cid: track.cid,
+                      url: track.url,
+                      mime: track.mime,
+                      title: track.title,
+                      fallbackName: `track-${index + 1}`,
+                      onProgress,
+                      cacheOffline: Boolean(persist?.collectionId),
+                      exportFile: false,
+                      onOfflineCache: async ({
+                        cid: cachedCid,
+                        mime,
+                        blob,
+                      }) => {
+                        await cacheOfflineBytes({
+                          cid: cachedCid,
+                          mime,
+                          blob,
+                          track,
+                        });
+                      },
+                    });
+                  } catch (cause) {
+                    reportOfflineError(cause, txToastError.offlineCacheFailed);
+                    throw cause;
+                  }
+                }}
+                onRemove={
+                  offlineAllowed && cid
+                    ? async () => {
+                        try {
+                          await removeTrack(cid);
+                          setCachedCids((current) => {
+                            const next = new Set(current);
+                            next.delete(cid);
+                            return next;
+                          });
+                        } catch (cause) {
+                          reportOfflineError(
+                            cause,
+                            txToastError.offlineRemoveFailed
+                          );
+                        }
+                      }
+                    : undefined
+                }
+              />
+            ) : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+
   const audioMediaProps = {
     preload: 'metadata' as const,
     onEnded,
@@ -1300,6 +1534,7 @@ export function ScarceClipPlayer({
                 ? 'scarce-clip-player--audio'
                 : 'scarce-clip-player--video',
               playing ? 'is-playing' : '',
+              postcard && isAudio ? 'is-postcard' : '',
               coverChrome && chromeVisible ? ' is-chrome' : '',
               coverChrome && !chromeVisible ? ' is-chrome-hidden' : '',
             ]
@@ -1320,10 +1555,7 @@ export function ScarceClipPlayer({
                   }
                   onClick={() => {
                     // Paused / idle — chrome stays up; cover tap does not hide it.
-                    if (!playingRef.current) {
-                      setChromeVisible(true);
-                      return;
-                    }
+                    if (!playingRef.current) return;
                     if (chromeVisible) {
                       clearChromeHideTimer();
                       setChromeVisible(false);
@@ -1835,182 +2067,7 @@ export function ScarceClipPlayer({
                 ) : null}
               </div>
             ) : null}
-            <ol className="scarce-clip-track-list" aria-label="Tracks">
-              {playlist.map((track, index) => {
-                const label = track.title?.trim() || `Track ${index + 1}`;
-                const isActive = index === activeIndex;
-                const isPlaying = isActive && playing;
-                const cid = trackCidFromPlayable(track);
-                const trackCached = Boolean(cid && cachedCids.has(cid));
-                const loved = loves.viewerLoves(track);
-                const loveCount = loves.loveCountFor(track);
-                const lovePending = loves.isLovePending(track);
-                return (
-                  <li
-                    key={`${track.url}-${index}`}
-                    className={`scarce-clip-track${isActive ? ' is-active' : ''}${
-                      isPlaying ? ' is-playing' : ''
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      className={`scarce-clip-track-play${
-                        isPlaying ? ' is-playing' : ''
-                      }`}
-                      aria-label={
-                        restrictToCached && !trackCached
-                          ? `${label} unavailable offline`
-                          : isPlaying
-                            ? `Pause ${label}`
-                            : `Play ${label}`
-                      }
-                      disabled={restrictToCached && !trackCached}
-                      onClick={() => {
-                        selectTrack(index);
-                      }}
-                    >
-                      {isPlaying ? (
-                        <PauseFillIcon className="scarce-clip-track-play-icon scarce-clip-track-play-icon--pause" />
-                      ) : (
-                        <PlayFillIcon className="scarce-clip-track-play-icon scarce-clip-track-play-icon--play" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="scarce-clip-track-title"
-                      aria-current={isActive ? 'true' : undefined}
-                      onClick={() => {
-                        selectTrack(index);
-                      }}
-                    >
-                      {index + 1}. {label}
-                    </button>
-                    {persist?.collectionId && creatorId && cid ? (
-                      <button
-                        type="button"
-                        className={`scarce-clip-track-love os-confirm-icon${
-                          loved ? ' is-loved' : ''
-                        }${lovePending ? ' is-pending' : ''}`}
-                        aria-label={
-                          lovePending
-                            ? `Confirming love for ${label}`
-                            : loved
-                              ? `Unlove ${label}`
-                              : `Love ${label}`
-                        }
-                        aria-pressed={loved}
-                        aria-busy={lovePending}
-                        disabled={lovePending}
-                        onClick={() => {
-                          void loves.toggleLove(track);
-                        }}
-                      >
-                        {loved ? (
-                          <HeartFillIcon
-                            className="scarce-clip-track-love-icon"
-                            aria-hidden
-                          />
-                        ) : (
-                          <HeartIcon
-                            className="scarce-clip-track-love-icon"
-                            aria-hidden
-                          />
-                        )}
-                        <span
-                          className="scarce-clip-track-love-count"
-                          aria-hidden={loveCount <= 0}
-                        >
-                          {loveCount > 0 ? loveCount : ''}
-                        </span>
-                      </button>
-                    ) : null}
-                    {showDownloads ? (
-                      <ScarceTrackOptionsMenu
-                        label={label}
-                        index={index}
-                        cached={offlineAllowed && trackCached}
-                        canKeepOffline={offlineAllowed}
-                        offlineUnknown={offlineUnknown}
-                        downloadLock={downloadLock}
-                        onLockChange={(busy) =>
-                          setDownloadLock(busy ? `menu-${index}` : null)
-                        }
-                        onSave={async (onProgress) => {
-                          try {
-                            await downloadIpfsMedia({
-                              cid: track.cid,
-                              url: track.url,
-                              mime: track.mime,
-                              title: track.title,
-                              fallbackName: `track-${index + 1}`,
-                              onProgress,
-                              exportFile: true,
-                            });
-                          } catch (cause) {
-                            reportOfflineError(
-                              cause,
-                              txToastError.offlineCacheFailed
-                            );
-                            throw cause;
-                          }
-                        }}
-                        onDownload={async (onProgress) => {
-                          try {
-                            await downloadIpfsMedia({
-                              cid: track.cid,
-                              url: track.url,
-                              mime: track.mime,
-                              title: track.title,
-                              fallbackName: `track-${index + 1}`,
-                              onProgress,
-                              cacheOffline: Boolean(persist?.collectionId),
-                              exportFile: false,
-                              onOfflineCache: async ({
-                                cid: cachedCid,
-                                mime,
-                                blob,
-                              }) => {
-                                await cacheOfflineBytes({
-                                  cid: cachedCid,
-                                  mime,
-                                  blob,
-                                  track,
-                                });
-                              },
-                            });
-                          } catch (cause) {
-                            reportOfflineError(
-                              cause,
-                              txToastError.offlineCacheFailed
-                            );
-                            throw cause;
-                          }
-                        }}
-                        onRemove={
-                          offlineAllowed && cid
-                            ? async () => {
-                                try {
-                                  await removeTrack(cid);
-                                  setCachedCids((current) => {
-                                    const next = new Set(current);
-                                    next.delete(cid);
-                                    return next;
-                                  });
-                                } catch (cause) {
-                                  reportOfflineError(
-                                    cause,
-                                    txToastError.offlineRemoveFailed
-                                  );
-                                }
-                              }
-                            : undefined
-                        }
-                      />
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ol>
+            {trackList}
           </>
         ) : null}
 
@@ -2160,33 +2217,21 @@ export function ScarceClipPlayer({
           </div>
         ) : null}
 
-        {hasLyrics && !listenOpen && !commerce ? (
-          <div className="scarce-clip-lyrics">
-            <button
-              type="button"
-              className={`scarce-clip-lyrics-toggle${lyricsOpen ? ' is-open' : ''}`}
-              aria-expanded={lyricsOpen}
-              aria-controls="scarce-clip-lyrics-panel"
-              onClick={() => setLyricsOpen((open) => !open)}
-            >
-              {lyricsOpen ? 'Hide lyrics' : 'Lyrics'}
-            </button>
-            {lyricsOpen ? (
-              <pre
-                id="scarce-clip-lyrics-panel"
-                className="scarce-clip-lyrics-body"
-              >
-                {activeLyrics}
-              </pre>
-            ) : null}
-          </div>
+        {hasLyrics && !commerce && (hasListen || onOpenListen) ? (
+          <OsChipAction
+            className="scarce-clip-lyrics"
+            onClick={() => openListen('lyrics')}
+          >
+            Lyrics
+          </OsChipAction>
         ) : null}
 
-        {!tracksOnly && isAudio ? (
+        {hasListen ? (
           <ScarceClipListenSheet
             open={listenOpen}
             onClose={() => {
               setListenOpen(false);
+              setListenView('cover');
               if (!feedEnlarge) onListenClose?.();
             }}
             cover={cover}
@@ -2196,9 +2241,23 @@ export function ScarceClipPlayer({
             }
             playing={playing}
             playbackFault={playbackFault}
-            hasLyrics={hasLyrics}
-            lyricsOpen={lyricsOpen}
-            lyrics={activeLyrics}
+            view={listenView}
+            viewId={listenViewId}
+            onViewChange={setListenView}
+            lyrics={
+              hasLyrics ? (
+                <ScarceLyricsView
+                  id={listenViewId}
+                  className="scarce-clip-listen-lyrics"
+                  state={lyrics.state}
+                  onRetry={lyrics.retry}
+                  clock={lyricsClock}
+                  onSeek={commitScrub}
+                />
+              ) : null
+            }
+            tracks={playlist.length > 1 ? trackList : null}
+            tracksLabel={audioPartsTitle(persist?.audioFormat ?? 'album')}
             canPrev={!playDisabled}
             canNext={!playDisabled && canSelectIndex(activeIndex + 1)}
             playDisabled={playDisabled}
@@ -2244,7 +2303,6 @@ export function ScarceClipPlayer({
               if (delta < 0) skipPrevious();
               else skipNext();
             }}
-            onLyricsOpenChange={setLyricsOpen}
             onScrubStart={() => beginScrub()}
             onPreview={(time) => previewScrub(time)}
             onCommit={(time) => commitScrub(time)}

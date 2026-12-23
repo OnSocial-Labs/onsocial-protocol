@@ -169,7 +169,8 @@ export class HttpClient {
     path: string,
     body?: unknown,
     retried = false,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    signal?: AbortSignal
   ): Promise<T> {
     // Auto-wait: compose writes inherently broadcast a transaction. Without
     // ?wait=true the relayer returns a tx_hash before the inner action runs,
@@ -212,6 +213,7 @@ export class HttpClient {
       method,
       headers,
       body: resolved !== undefined ? JSON.stringify(resolved) : undefined,
+      signal,
     });
 
     if (!res.ok) {
@@ -224,7 +226,14 @@ export class HttpClient {
       ) {
         const refreshed = await this._onUnauthorized();
         if (refreshed) {
-          return this.request<T>(method, path, body, true, extraHeaders);
+          return this.request<T>(
+            method,
+            path,
+            body,
+            true,
+            extraHeaders,
+            signal
+          );
         }
       }
       const err: ApiError = await res.json().catch(() => ({
@@ -242,7 +251,8 @@ export class HttpClient {
     method: string,
     path: string,
     form: FormData,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    signal?: AbortSignal
   ): Promise<T> {
     // Auto-wait for compose POSTs (see request() for rationale).
     const effectivePath =
@@ -270,7 +280,12 @@ export class HttpClient {
       form.append('actor_id', this._actorId);
     }
 
-    const res = await this._fetch(url, { method, headers, body: form });
+    const res = await this._fetch(url, {
+      method,
+      headers,
+      body: form,
+      signal,
+    });
 
     if (!res.ok) {
       const err: ApiError = await res.json().catch(() => ({
@@ -292,9 +307,10 @@ export class HttpClient {
   post<T>(
     path: string,
     body?: unknown,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    signal?: AbortSignal
   ): Promise<T> {
-    return this.request<T>('POST', path, body, false, extraHeaders);
+    return this.request<T>('POST', path, body, false, extraHeaders, signal);
   }
 
   /** Binary GET. Used by the DM media download. */

@@ -113,6 +113,19 @@ export function useDiscardConfirm({
   };
 }
 
+/**
+ * Refresh or tab close would lose this work. The browser asks in its own
+ * words; in-app Back stays with `useDiscardConfirm`.
+ */
+export function useUnloadGuard(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [active]);
+}
+
 /** Above edit-profile / DAO edit slide-overs (90) and other OS sheets. */
 export const DISCARD_CONFIRM_Z = 96;
 
@@ -124,6 +137,13 @@ export interface DiscardConfirmSheetProps {
   body?: string;
   discardLabel?: string;
   keepEditingLabel?: string;
+  /**
+   * Close and backdrop, when the primary pill does more than stay
+   * (e.g. Keep draft leaves). Defaults to `onKeepEditing`.
+   */
+  onDismiss?: () => void;
+  /** Close and backdrop label. Defaults to `keepEditingLabel`. */
+  dismissLabel?: string;
   /** Wallet / chain wait — danger pill shows pulsing dots, close blocked. */
   pending?: boolean;
   pendingLabel?: string;
@@ -144,6 +164,8 @@ export function DiscardConfirmSheet({
   body = 'Edits won’t be saved.',
   discardLabel = 'Discard',
   keepEditingLabel = 'Keep editing',
+  onDismiss = onKeepEditing,
+  dismissLabel = keepEditingLabel,
   pending = false,
   pendingLabel = 'Removing…',
   zIndex = DISCARD_CONFIRM_Z,
@@ -153,13 +175,13 @@ export function DiscardConfirmSheet({
     <OsHugSheet
       open={open}
       onClose={() => {
-        if (!pending) onKeepEditing();
+        if (!pending) onDismiss();
       }}
       chrome="choice"
       label={title}
       {...(titleId ? { titleId } : {})}
-      closeAriaLabel={keepEditingLabel}
-      backdropLabel={keepEditingLabel}
+      closeAriaLabel={dismissLabel}
+      backdropLabel={dismissLabel}
       zIndex={zIndex}
       footer={
         <OsSheetFooter>

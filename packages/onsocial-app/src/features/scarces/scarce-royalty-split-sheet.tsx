@@ -3,9 +3,11 @@
 import { useCallback, useId, useMemo, useState } from 'react';
 import {
   CollectionQtyStepper,
+  DiscardConfirmSheet,
   MultiplyIcon,
   OsFieldRemove,
   OsHugSheet,
+  useDiscardConfirm,
 } from '@onsocial/ui';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
@@ -167,13 +169,36 @@ export function ScarceRoyaltySplitSheet({
     onClose();
   }, [canSave, draft, onClose, onSharesChange]);
 
+  const dirty =
+    draft.length !== shares.length ||
+    draft.some(
+      (share, index) =>
+        !accountIdsEqual(share.accountId, shares[index]!.accountId) ||
+        share.percent !== shares[index]!.percent
+    );
+  // Closing keeps a split that adds up, like Done; one that doesn't asks first.
+  const { discardConfirmOpen, requestCloseOrConfirm, keepEditing, discard } =
+    useDiscardConfirm({
+      open,
+      dirty: dirty && !canSave,
+      pending,
+      onClose,
+    });
+  const closeFromChrome = useCallback(() => {
+    if (dirty && canSave) {
+      handleSave();
+      return;
+    }
+    if (requestCloseOrConfirm()) onClose();
+  }, [dirty, canSave, handleSave, requestCloseOrConfirm, onClose]);
+
   const totalLabel = formatRoyaltyPercent(totalBps);
 
   return (
     <>
       <OsHugSheet
         open={open}
-        onClose={onClose}
+        onClose={closeFromChrome}
         onClosed={onClosed}
         chrome="choice"
         label="Royalty split"
@@ -219,7 +244,7 @@ export function ScarceRoyaltySplitSheet({
                 {draft.length > 1 ? (
                   <button
                     type="button"
-                    className="collection-allowlist-text-btn os-disabled-ink"
+                    className="os-text-action os-disabled-ink"
                     disabled={pending}
                     onClick={() =>
                       setDraft(
@@ -386,6 +411,12 @@ export function ScarceRoyaltySplitSheet({
           </div>
         ) : null}
       </OsHugSheet>
+
+      <DiscardConfirmSheet
+        open={discardConfirmOpen}
+        onDiscard={discard}
+        onKeepEditing={keepEditing}
+      />
     </>
   );
 }

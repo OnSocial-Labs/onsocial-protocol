@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MARKET_MEDIUM_FILTERS } from '@/features/market/market-medium';
 import {
   DROP_TEMPLATES,
+  dropTemplateAllowsAccessEnd,
   dropTemplateAllowsOptionalAudio,
   dropTemplateFromQuery,
   supplyUnitForMediumKind,
@@ -68,10 +69,14 @@ describe('DROP_TEMPLATES', () => {
     expect(ticket?.requiresAccessEnd).toBeUndefined();
   });
 
-  it('keeps More closed so required event and access fields stay on the page', () => {
-    for (const template of DROP_TEMPLATES) {
-      expect(template.openAdvanced).toBe(false);
-    }
+  it('audio and ticket taglines say what the kind is for', () => {
+    const audio = DROP_TEMPLATES.find((t) => t.id === 'audio');
+    const ticket = DROP_TEMPLATES.find((t) => t.id === 'ticket');
+    expect(audio?.tagline).toBe(
+      'Music, podcasts, or audiobooks fans can play.'
+    );
+    expect(ticket?.tagline).toBe('Event entry for your show.');
+    expect(ticket?.tagline.toLowerCase()).not.toContain('redeem');
   });
 
   it('coupon example names the access date apart from the sale', () => {
@@ -164,5 +169,16 @@ describe('supplyUnitForMediumKind', () => {
       unit: 'cards',
       unitSingular: 'card',
     });
+  });
+});
+
+describe('kind rules', () => {
+  const byId = (id: string) => DROP_TEMPLATES.find((entry) => entry.id === id)!;
+
+  it('only coupons, memberships, and custom take an access end', () => {
+    expect(
+      DROP_TEMPLATES.filter(dropTemplateAllowsAccessEnd).map((t) => t.id)
+    ).toEqual(['coupon', 'membership', 'custom']);
+    expect(dropTemplateAllowsAccessEnd(byId('art'))).toBe(false);
   });
 });

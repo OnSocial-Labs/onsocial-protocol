@@ -124,7 +124,7 @@ export function eventRowWhenAt(
 }
 
 export function eventRowPlace(item: DropDiscoveryItem): string | null {
-  return ticketEventPlaceLabel(item.view?.place);
+  return ticketEventPlaceLabel(item.view?.place, item.view?.placeName);
 }
 
 /**

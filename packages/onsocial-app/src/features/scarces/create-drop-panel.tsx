@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,20 +16,21 @@ import { useDropPlaceOpen } from '@/features/scarces/drop-place-open';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
 import './drop-create-spacing.css';
 import {
+  AmountField,
   DiscardConfirmSheet,
-  ChevronLeftIcon,
+  Divider,
+  InfoDrawer,
   OsSheetAction,
   OsSheetActions,
   OsIconAction,
   OsAppChromeToolbarRail,
   QuestionMarkCircleFillIcon,
+  SuffixField,
   osFieldBorderedClassName,
+  useUnloadGuard,
 } from '@onsocial/ui';
-import { InfoDrawer } from '@onsocial/ui';
-import { AmountField } from '@onsocial/ui';
-import { Divider } from '@onsocial/ui';
-import { SuffixField } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { OsHeaderBack } from '@/components/app/os-header-back';
 import {
   CreateDisclosure,
   CreateRevealPanel,
@@ -44,6 +46,8 @@ import {
   useVisualViewportSheetMetrics,
 } from '@/hooks/use-visual-viewport-sheet';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { useWalletNearBalance } from '@/hooks/use-wallet-near-balance';
+import { scarceBuyAfford } from '@/features/scarces/scarce-buy-afford';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
 import { createAppOnSocialClient } from '@/lib/create-app-onsocial-client';
@@ -62,6 +66,7 @@ import {
 import {
   buildCollectionId,
   dropIdStemFromTitle,
+  isDropIdTakenError,
   randomDropIdSuffix,
   slugifyDropStem,
 } from '@/features/scarces/drop-collection-id';
@@ -74,18 +79,24 @@ import {
 import {
   DROP_AUDIO_MAX_BYTES,
   DROP_AUDIO_MAX_TRACKS,
+  MUSIC_RELEASE_FORMATS,
   audioPartNoun,
+  audioPartTitle,
   audioReleaseFormatLabel,
   isDropAudioMime,
   isMultiTrackAudioFormat,
   musicTracksInvalidMessage,
   musicTracksValid,
+  normalizeTrackLyrics,
   playableFromPinnedFiles,
   sha256BlobBase64,
   type MusicReleaseFormat,
+  type ScarcePlayableRef,
 } from '@/features/scarces/drop-audio';
 import { DropTrackPreviewList } from '@/features/scarces/drop-track-preview-list';
+import { trackLyricsFiles } from '@/features/scarces/track-lyrics';
 import {
+  DROP_WRITING_MAX_BYTES,
   DROP_WRITING_MAX_CHAPTERS,
   DROP_WRITING_PDF_MAX_BYTES,
   bookPdfRefFromPinnedFile,
@@ -111,13 +122,18 @@ import {
 } from '@/features/scarces/drop-facets';
 import {
   DROP_TEMPLATES,
+  dropTemplateAllowsAccessEnd,
   dropTemplateAllowsOptionalAudio,
-  dropTemplateFromQuery,
   type DropTemplate,
   type DropTemplateId,
 } from '@/features/scarces/drop-templates';
 import { buildVariationSetZip } from '@/features/scarces/variation-set-zip';
-import type { GenerativeLayerSpec } from '@onsocial/sdk';
+import {
+  collectionMetadataBytes,
+  MAX_COLLECTION_METADATA_BYTES,
+  withCollectionProvenance,
+  type GenerativeLayerSpec,
+} from '@onsocial/sdk';
 import {
   GenerativeDropBuilder,
   GenerativePollPaused,
@@ -130,33 +146,53 @@ import {
   type GenerativeRarity,
 } from '@/features/scarces/generative-set';
 import { GenerativeStudioHelpDrawer } from '@/features/scarces/generative-studio-help-drawer';
+import { canCreateInApp, fetchAppOrThrow } from '@/features/scarces/apps-data';
 import {
   clearDropPinDraft,
   clearDropPinDraftIfKind,
   clipPinFingerprint,
+  dropPinDraftTemplateId,
+  dropPinSyncStep,
   largeSetPinFingerprint,
   loadDropPinDraft,
   musicPinFingerprint,
+  pinFileOnce,
+  pinFilesOnce,
+  pinOptionalFilesOnce,
   saveDropPinDraft,
   writingPinFingerprint,
+  type DropFilePinCache,
+  type DropPinDraft,
+  type DropPinDraftKind,
+  type PinnedClipDraft,
+  type PinnedLargeSetDraft,
+  type PinnedMusicDraft,
+  type PinnedWritingDraft,
 } from '@/features/scarces/drop-pin-draft';
 import {
   clearDropFormDraft,
   loadDropFormDraft,
+  paintedDraftRest,
   saveDropFormDraft,
+  type DropArtMode,
+  type DropFormDraft,
+  type DropVariationExt,
+  type DropVariationSource,
 } from '@/features/scarces/drop-form-draft';
 import {
   dropCreateAllowlistSummary,
   dropCreateAttachAction,
   dropCreateAttachHint,
+  dropCreateAttachMissing,
+  dropCreateAudioAttachKind,
   dropCreateDescriptionOpen,
-  dropCreateDescriptionPlaceholder,
-  dropCreateDescriptionToggle,
-  dropCreateBookPdfPlacement,
   dropCreateDealDraftDirty,
+  dropCreateHasUnsavedFiles,
   dropCreateDealShowsSupplyField,
+  dropCreateSupplyInput,
   dropCreatePriceDecimals,
   dropCreatePriceFields,
+  dropCreatePriceInput,
   dropCreatePriceSummary,
   type DropPriceUnit,
   dropCreateDesignDraftDirty,
@@ -168,19 +204,26 @@ import {
   dropCreateExtraRowLabel,
   dropCreateFacetsSummary,
   dropCreateOptionalSummary,
+  dropCreatePlaceShown,
   dropCreatePlaceSummary,
   dropCreateExtraHint,
+  dropCreateFileCap,
   dropCreatePerWalletInput,
   dropCreatePerWalletSummary,
+  dropCreateImageCapBytes,
   dropCreatePiecePickerClass,
+  dropCreateStorageDepositNear,
+  dropCreateUnitCount,
+  dropCreateRenewalsApply,
   dropCreateRenewalsChoice,
-  dropCreateRenewalsSummary,
   dropCreateRoyaltySummary,
   DROP_CREATE_ALLOWLIST_OPEN_HINT,
-  DROP_CREATE_COUPON_EARLIER_CLOSE_HINT,
   DROP_CREATE_EARLIER_SALE_CLOSE_HINT,
-  DROP_CREATE_MEMBERSHIP_EARLIER_CLOSE_HINT,
+  DROP_CREATE_HUB_CLOSED,
+  DROP_CREATE_HUB_MISSING,
+  DROP_CREATE_HUB_UNREACHABLE,
   DROP_CREATE_OPENS_REQUIRED,
+  dropCreateAccessEarlierCloseHint,
   dropCreateAccessSaleWindow,
   dropCreateEarlierSaleCloseStays,
   dropCreateAllowlistNeedsSaleOpen,
@@ -193,28 +236,28 @@ import {
   dropCreateScreenTitle,
   dropCreateTransferableSummary,
   dropCreateBurnableSummary,
-  dropSetSourceSwitchIsNoop,
-  DROP_CREATE_CHECK_INS_HINT,
   DROP_CREATE_CHECK_INS_LABEL,
   DROP_CREATE_DEFAULT_BURNABLE,
   dropCreateCheckInsCount,
+  dropCreateCheckInsSuffix,
   dropCreatePassCheckInsSummary,
   dropCreateDraftMaxRedeems,
-  dropCreateMaxRedeemsAfterKind,
   dropCreateMaxRedeemsDraft,
   dropCreateMaxRedeemsPayload,
-  dropCreateMaxRedeemsValid,
   dropCreatePassMaxRedeemsCommit,
   dropCreateRightsFromTemplate,
   dropCreateDiscardSeed,
+  dropCreateLinkSetsAside,
   dropCreateSeed,
+  dropCreateSetAsideLabel,
   type DropCreateExtraSheetId,
-  type DropSetSourceChoice,
 } from '@/features/scarces/drop-create-layout';
 import {
   DropCreateChoice,
   DropCreateExtraList,
   DropCreateExtraRow,
+  DropCreateOptions,
+  DropScheduleCell,
 } from '@/features/scarces/drop-create-extra-row';
 import { DropCreateExtraSheet } from '@/features/scarces/drop-create-extra-sheet';
 import {
@@ -227,18 +270,23 @@ import {
   formatScheduleLabel,
   localDateTimeToMs,
   localDateTimeToNs,
+  saleWindowPastError,
   type SaleWindowField,
 } from '@/features/scarces/drop-sale-window-sheet';
 import { ticketEventExtraFields } from '@/features/scarces/ticket-event-meta';
+import { eventScheduleLine } from '@/features/scarces/ticket-event-facts';
 import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
 import { SHEET_Z } from '@/lib/sheet-z';
+import { prefersReducedMotion } from '@/lib/app-smooth-scroll';
 import { normalizePlaceSlug } from '@/lib/post-place';
 import {
   buildRoyaltyMap,
   DEFAULT_ROYALTY_BPS,
   defaultRoyaltyShares,
   formatRoyaltyPercent,
+  hubRoyaltyMergeError,
   parseCustomRoyaltyBps,
+  totalRoyaltyBps,
   validateRoyaltyShares,
   type RoyaltySplitShare,
 } from '@/features/scarces/scarce-royalty';
@@ -248,16 +296,24 @@ import { nearToYocto } from '@/lib/app-near-rpc';
 import { collectionPath, dropCreateBackHref } from '@/lib/app-routes';
 import { DROP_STUDIO_PAGE_CLASS } from '@/lib/os-chrome-page';
 import { DROP_CREATE_FORM_CLASS } from '@/lib/os-create-page';
+import { OsChipAction } from '@/lib/os-chip-action';
 import { isPostImageMime, POST_IMAGE_MAX_BYTES } from '@/lib/post-media';
-import { STORAGE_DEPOSIT_PRESETS_NEAR } from '@/lib/user-storage-display';
 import {
-  txToastConfirming,
-  txToastError,
-  txToastSuccess,
-} from '@/lib/transaction-toast-copy';
-import { isWalletUserCancellation } from '@/lib/wallet-errors';
+  MEDIA_FRAME_PAN_CENTER,
+  type MediaFramePan,
+} from '@/lib/media-frame-pan';
+import {
+  COVER_JPEG_POSTCARD,
+  prepareCoverJpeg,
+} from '@/lib/prepare-cover-jpeg';
+import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
+import {
+  formatTxActionError,
+  isWalletUserCancellation,
+} from '@/lib/wallet-errors';
 
 const MIN_SUPPLY = 1;
+/** Below the contract's 100,000 on purpose — the same ceiling as a variation set. */
 const MAX_SUPPLY = 10_000;
 const MIN_VARIATIONS = 2;
 /**
@@ -272,23 +328,190 @@ const MAX_SET_PIECES = 10_000;
 const MAX_SET_TOTAL_BYTES = 400 * 1024 * 1024;
 /** Object URLs created for a large set — enough to preview, not the DOM. */
 const LARGE_SET_PREVIEW_LIMIT = 24;
+const DROP_TITLE_MIN = 2;
 const MAX_TITLE = 80;
-/** Attached on create so scarces can fund storage; unused NEAR is refunded. */
-const CREATE_STORAGE_BUFFER_NEAR = STORAGE_DEPOSIT_PRESETS_NEAR[0];
 const MAX_DESCRIPTION = 1000;
 
-/** One shared artwork minted N times, or one artwork per token. */
-type DropArtMode = 'single' | 'variations';
+const MUSIC_FORMAT_OPTIONS = MUSIC_RELEASE_FORMATS.map((value) => ({
+  value,
+  label: audioReleaseFormatLabel(value),
+}));
 
-/** Variation art source: direct upload, a pre-pinned IPFS directory, or the in-app generator. */
-type VariationSource = 'upload' | 'cid' | 'generate';
+const WRITING_FORMAT_OPTIONS: ReadonlyArray<{
+  value: WritingReleaseFormat;
+  label: string;
+}> = [
+  { value: 'issue', label: 'Issue' },
+  { value: 'book', label: 'Book' },
+];
 
-/** Seat-file extension inside a pinned variation directory. */
-type VariationExt = 'png' | 'jpg' | 'webp' | 'gif';
+const ART_MODE_OPTIONS: ReadonlyArray<{ value: DropArtMode; label: string }> = [
+  { value: 'single', label: 'One artwork' },
+  { value: 'variations', label: 'Set of variations' },
+];
+
+const SET_SOURCE_OPTIONS: ReadonlyArray<{
+  value: DropVariationSource;
+  label: string;
+}> = [
+  { value: 'upload', label: 'Upload images' },
+  { value: 'generate', label: 'Generate layers' },
+];
+
+const MINT_ORDER_OPTIONS = [
+  { value: 'random', label: 'Random' },
+  { value: 'order', label: 'In order' },
+] as const;
+
+/** A form mistake, shown at the section that fixes it. */
+type DropCreateFieldError = {
+  field:
+    | 'media'
+    | 'bookPdf'
+    | 'title'
+    | 'description'
+    | 'event'
+    | 'access'
+    | 'royalty'
+    | 'sale';
+  message: string;
+};
 
 /** Loose CID shape check — base58 / base32 CIDs are ≥32 alphanumerics. */
 function looksLikeCid(value: string): boolean {
   return /^[A-Za-z0-9]{32,}$/.test(value);
+}
+
+/**
+ * A finished upload and the files it was made from. `cover` is the picked
+ * cover it carries; a resumed pin has none on screen.
+ */
+type HeldPin<T> = { pinned: T; fingerprint: string; cover?: File };
+
+/** Hub link lookup. Unknown when the chain could not be read. */
+type HubCheck =
+  | { status: 'missing' }
+  | { status: 'unknown' }
+  | {
+      status: 'found';
+      allowed: boolean | null;
+      royalty: Record<string, number> | null;
+    };
+
+/** Line that replaces the kind tagline when the hub refuses this creator. */
+function hubBlockedLine(hub: HubCheck): string | null {
+  if (hub.status === 'missing') return DROP_CREATE_HUB_MISSING;
+  if (hub.status === 'found' && hub.allowed === false) {
+    return DROP_CREATE_HUB_CLOSED;
+  }
+  return null;
+}
+
+/** A pin counts until the files on screen stop matching it. No files is a resumed pin. */
+function heldPinFor<T>(
+  held: HeldPin<T> | null,
+  print: string | null
+): T | null {
+  if (!held) return null;
+  return print == null || print === held.fingerprint ? held.pinned : null;
+}
+
+/** Saved draft as screen values — the server's first frame and the client restore. */
+function draftScreen(draft: DropFormDraft, seriesQuery: string) {
+  const storedCid = draft.variationsCid.trim();
+  const setReady = looksLikeCid(storedCid);
+  const dropsStaleCid = draft.variationSource === 'generate' && !setReady;
+  return {
+    ...draft,
+    seriesName: draft.seriesName.trim()
+      ? draft.seriesName
+      : seriesQuery.slice(0, 48),
+    priceInput: dropCreatePriceInput(draft.priceInput),
+    priceUnit: draft.priceUnit === 'usd' ? 'usd' : ('near' as DropPriceUnit),
+    descriptionOpen: dropCreateDescriptionOpen(draft.description),
+    maxRedeemsInput: dropCreateDraftMaxRedeems(
+      draft.templateId,
+      draft.maxRedeemsInput
+    ),
+    variationsCid: dropsStaleCid ? '' : draft.variationsCid,
+    traitsCid: dropsStaleCid ? '' : draft.traitsCid,
+    generatedRarity: setReady ? (draft.generativeRarity ?? null) : null,
+  };
+}
+
+/** Stand-ins at real CID / hash length, so a size check before upload counts the published bytes. */
+const PLACEHOLDER_CID = `b${'a'.repeat(58)}`;
+const PLACEHOLDER_HASH = `${'A'.repeat(43)}=`;
+
+/** Token `extra` for create — the same object Review measures and publish sends. */
+function dropCreateExtra(input: {
+  kind: string | null;
+  audioFormat: MusicReleaseFormat | null;
+  playable: ReadonlyArray<ScarcePlayableRef> | null | undefined;
+  writing: {
+    writingFormat: WritingReleaseFormat;
+    writingManifest: string;
+    chapterCount: number;
+  } | null;
+  isTicket: boolean;
+  eventStartsMs: number | undefined;
+  eventEndsMs: number | undefined;
+  place: string;
+  facets: string[];
+  facetMedium: ReturnType<typeof normalizeDropFacetMedium>;
+}): Record<string, unknown> {
+  return {
+    ...dropCreateMediumExtra({
+      kind: input.kind,
+      audioFormat: input.audioFormat,
+      playable: input.playable,
+    }),
+    ...(input.writing ?? {}),
+    ...ticketEventExtraFields(
+      input.isTicket
+        ? {
+            eventStartsAtMs: input.eventStartsMs,
+            eventEndsAtMs: input.eventEndsMs,
+            place: input.place,
+          }
+        : { place: input.place }
+    ),
+    ...dropFacetsExtraFields(input.facets, input.facetMedium),
+  };
+}
+
+/** Collection `metadata` for create — the same object Review measures and publish sends. */
+function dropCollectionMetadata(input: {
+  seriesName: string;
+  /** Set cover seat, or null when the drop is not a set. */
+  coverSeat: number | null;
+  coverUrl: string | null;
+  collage: DropCoverCollageSelection;
+}): Record<string, unknown> | null {
+  const series = input.seriesName.trim();
+  const cover =
+    input.coverSeat != null
+      ? {
+          seat: input.coverSeat,
+          ...(input.coverUrl ? { url: input.coverUrl } : {}),
+          ...(input.collage.blob
+            ? {
+                style: input.collage.style,
+                label: input.collage.showLabel,
+                showTitle: input.collage.showTitle,
+                paper: input.collage.paper,
+                font: input.collage.font,
+              }
+            : {}),
+        }
+      : null;
+  if (!series && !cover) return null;
+  return {
+    ...(series
+      ? { series: { id: slugifyDropStem(series), title: series } }
+      : {}),
+    ...(cover ? { cover } : {}),
+  };
 }
 
 function fieldId(name: string) {
@@ -316,10 +539,16 @@ export function CreateDropPanel({
   app = '',
   series = '',
   template: templateProp = '',
+  initialDraft = null,
+  signedInHint = true,
 }: {
   app?: string;
   series?: string;
   template?: string;
+  /** Saved draft the server already painted for the hinted account. */
+  initialDraft?: DropFormDraft | null;
+  /** The wallet hint cookie names an account, so the first frame says Review. */
+  signedInHint?: boolean;
 } = {}) {
   const router = useRouter();
   const openDrop = useDropPlaceOpen();
@@ -330,36 +559,84 @@ export function CreateDropPanel({
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const templateQuery = templateProp.trim();
   const [seed] = useState(() => dropCreateSeed(templateQuery));
-  const [templateId, setTemplateId] = useState<DropTemplateId>(seed.templateId);
-  const [title, setTitle] = useState('');
+  const linkSetsAsidePainted = dropCreateLinkSetsAside(
+    templateQuery,
+    initialDraft?.templateId
+  );
+  const [painted] = useState(() =>
+    initialDraft && !linkSetsAsidePainted
+      ? draftScreen(initialDraft, seriesQuery)
+      : null
+  );
+  /** Cleared once the wallet confirms (or rejects) the painted account. */
+  const paintedDraftRef = useRef(linkSetsAsidePainted ? null : initialDraft);
+  /** Saved work a link to another kind held back; Resume brings it in. */
+  const [setAside, setSetAside] = useState<{
+    form: DropFormDraft | null;
+    pin: DropPinDraft | null;
+  } | null>(() =>
+    linkSetsAsidePainted && initialDraft
+      ? { form: initialDraft, pin: null }
+      : null
+  );
+  const [templateId, setTemplateId] = useState<DropTemplateId>(
+    painted?.templateId ?? seed.templateId
+  );
+  const [title, setTitle] = useState(painted?.title ?? '');
   /** Fixed for this form session — keeps the generated drop ID stable. */
-  const [idSuffix, setIdSuffix] = useState(() => randomDropIdSuffix());
-  const [description, setDescription] = useState('');
-  const [supplyInput, setSupplyInput] = useState('');
-  const [priceInput, setPriceInput] = useState('');
-  const [priceUnit, setPriceUnit] = useState<DropPriceUnit>('near');
-  const [startTime, setStartTime] = useState('');
-  const [endTime, setEndTime] = useState('');
-  const [eventStarts, setEventStarts] = useState('');
-  const [eventEnds, setEventEnds] = useState('');
-  const [placeDraft, setPlaceDraft] = useState('');
-  const [accessEnds, setAccessEnds] = useState('');
+  const [idSuffix, setIdSuffix] = useState(
+    () => painted?.idSuffix ?? randomDropIdSuffix()
+  );
+  const [description, setDescription] = useState(painted?.description ?? '');
+  const [supplyInput, setSupplyInput] = useState(painted?.supplyInput ?? '');
+  const [priceInput, setPriceInput] = useState(painted?.priceInput ?? '');
+  const [priceUnit, setPriceUnit] = useState<DropPriceUnit>(
+    painted?.priceUnit ?? 'near'
+  );
+  const [startTime, setStartTime] = useState(painted?.startTime ?? '');
+  const [endTime, setEndTime] = useState(painted?.endTime ?? '');
+  const [eventStarts, setEventStarts] = useState(painted?.eventStarts ?? '');
+  const [eventEnds, setEventEnds] = useState(painted?.eventEnds ?? '');
+  const [placeDraft, setPlaceDraft] = useState(painted?.placeDraft ?? '');
+  const [accessEndsInput, setAccessEnds] = useState(painted?.accessEnds ?? '');
   const [scheduleField, setScheduleField] = useState<SaleWindowField | null>(
     null
   );
-  const [maxPerWallet, setMaxPerWallet] = useState('');
-  const [royaltyBps, setRoyaltyBps] = useState(DEFAULT_ROYALTY_BPS);
-  const [isCustomRoyalty, setIsCustomRoyalty] = useState(false);
-  const [customRoyaltyInput, setCustomRoyaltyInput] = useState('');
-  const [royaltyShares, setRoyaltyShares] = useState<RoyaltySplitShare[]>([]);
-  const [transferable, setTransferable] = useState(seed.transferable);
-  const [burnable, setBurnable] = useState(DROP_CREATE_DEFAULT_BURNABLE);
-  const [renewable, setRenewable] = useState(seed.renewable);
-  const [maxRedeemsInput, setMaxRedeemsInput] = useState(seed.maxRedeems);
-  const [draftAllowlist, setDraftAllowlist] = useState<AllowlistEntry[]>([]);
+  const [maxPerWallet, setMaxPerWallet] = useState(painted?.maxPerWallet ?? '');
+  const [royaltyBps, setRoyaltyBps] = useState(
+    painted?.royaltyBps ?? DEFAULT_ROYALTY_BPS
+  );
+  const [isCustomRoyalty, setIsCustomRoyalty] = useState(
+    painted?.isCustomRoyalty ?? false
+  );
+  const [customRoyaltyInput, setCustomRoyaltyInput] = useState(
+    painted?.customRoyaltyInput ?? ''
+  );
+  const [royaltyShares, setRoyaltyShares] = useState<RoyaltySplitShare[]>(
+    painted?.royaltyShares ?? []
+  );
+  const [transferable, setTransferable] = useState(
+    painted?.transferable ?? seed.transferable
+  );
+  const [burnable, setBurnable] = useState(
+    painted?.burnable ?? DROP_CREATE_DEFAULT_BURNABLE
+  );
+  const [renewable, setRenewable] = useState(
+    painted?.renewable ?? seed.renewable
+  );
+  const [maxRedeemsInput, setMaxRedeemsInput] = useState(
+    painted?.maxRedeemsInput ?? seed.maxRedeems
+  );
+  const [draftAllowlist, setDraftAllowlist] = useState<AllowlistEntry[]>(
+    painted?.draftAllowlist ?? []
+  );
   const [allowlistSheetOpen, setAllowlistSheetOpen] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [descriptionOpen, setDescriptionOpen] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(
+    painted?.showAdvanced ?? false
+  );
+  const [descriptionOpen, setDescriptionOpen] = useState(
+    painted?.descriptionOpen ?? false
+  );
   const [extraSheet, setExtraSheet] = useState<DropCreateExtraSheetId | null>(
     null
   );
@@ -369,39 +646,69 @@ export function CreateDropPanel({
     setExtraSheetOpenSeq((seq) => seq + 1);
     setExtraSheet(id);
   }, []);
-  const [createReady, setCreateReady] = useState(false);
+  /** Set on the DOM once the client owns the form — no render for a test hook. */
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const markFormReady = useCallback((form: HTMLFormElement | null) => {
+    formRef.current = form;
+    form?.setAttribute('data-drop-create-ready', '');
+  }, []);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const [discardDraftOpen, setDiscardDraftOpen] = useState(false);
-  const [leaveAfterDiscard, setLeaveAfterDiscard] = useState(false);
-  const [artMode, setArtMode] = useState<DropArtMode>('single');
-  const [musicFormat, setMusicFormat] = useState<MusicReleaseFormat>('single');
+  /** Hub default royalty the contract adds on publish. */
+  const [hubRoyalty, setHubRoyalty] = useState<Record<string, number> | null>(
+    null
+  );
+  /** The hub link refuses this drop before anything is filled in. */
+  const [hubBlocked, setHubBlocked] = useState<string | null>(null);
+  /** Storage NEAR Review sized for this drop. */
+  const [depositNear, setDepositNear] = useState<string | null>(null);
+  const [artMode, setArtMode] = useState<DropArtMode>(
+    painted?.artMode ?? 'single'
+  );
+  const [musicFormat, setMusicFormat] = useState<MusicReleaseFormat>(
+    painted?.musicFormat ?? 'single'
+  );
   const [trackFiles, setTrackFiles] = useState<File[]>([]);
   /** Parallel to `trackFiles` — optional lyrics draft per track. */
   const [trackLyrics, setTrackLyrics] = useState<string[]>([]);
-  const [writingFormat, setWritingFormat] =
-    useState<WritingReleaseFormat>('issue');
-  const [facets, setFacets] = useState<string[]>([]);
+  const [writingFormat, setWritingFormat] = useState<WritingReleaseFormat>(
+    painted?.writingFormat ?? 'issue'
+  );
+  const [facets, setFacets] = useState<string[]>(painted?.facets ?? []);
   const [chapterFiles, setChapterFiles] = useState<File[]>([]);
   const [bookPdfFile, setBookPdfFile] = useState<File | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [postcardPan, setPostcardPan] = useState<MediaFramePan>(
+    MEDIA_FRAME_PAN_CENTER
+  );
+  /** 3:2 crop baked at review — the file the wallet step mints. */
+  const postcardImageRef = useRef<File | null>(null);
   const [variationFiles, setVariationFiles] = useState<File[]>([]);
   const [variationPreviews, setVariationPreviews] = useState<string[]>([]);
-  const [variationSource, setVariationSource] =
-    useState<VariationSource>('upload');
-  const [variationsCid, setVariationsCid] = useState('');
-  const [variationsExt, setVariationsExt] = useState<VariationExt>('png');
+  const [variationSource, setVariationSource] = useState<DropVariationSource>(
+    painted?.variationSource ?? 'upload'
+  );
+  const [variationsCid, setVariationsCid] = useState(
+    painted?.variationsCid ?? ''
+  );
+  const [variationsExt, setVariationsExt] = useState<DropVariationExt>(
+    painted?.variationsExt ?? 'png'
+  );
   /** 1-based piece number shown as the drop's cover in the market. */
-  const [coverSeatInput, setCoverSeatInput] = useState('1');
+  const [coverSeatInput, setCoverSeatInput] = useState(
+    painted?.coverSeatInput ?? '1'
+  );
   const [collage, setCollage] = useState<DropCoverCollageSelection>(() =>
     emptyCollageSelection()
   );
-  const [traitsCid, setTraitsCid] = useState('');
-  const [randomAssign, setRandomAssign] = useState(true);
-  const [generatedNote, setGeneratedNote] = useState<string | null>(null);
+  const [traitsCid, setTraitsCid] = useState(painted?.traitsCid ?? '');
+  const [randomAssign, setRandomAssign] = useState(
+    painted?.randomAssign ?? true
+  );
   const [generatedPreviews, setGeneratedPreviews] = useState<string[]>([]);
   const [generatedRarity, setGeneratedRarity] =
-    useState<GenerativeRarity | null>(null);
+    useState<GenerativeRarity | null>(painted?.generatedRarity ?? null);
   /** Server generate job — persisted so a refresh can resume polling. */
   const [generateJobId, setGenerateJobId] = useState<string | null>(null);
   /** Full-screen layer studio step — the builder stays mounted underneath. */
@@ -409,61 +716,56 @@ export function CreateDropPanel({
   const [studioHelpOpen, setStudioHelpOpen] = useState(false);
   const [design, setDesign] = useState<BuilderDesignSummary | null>(null);
   const builderRef = useRef<GenerativeBuilderHandle>(null);
-  const [seriesName, setSeriesName] = useState(() => seriesQuery.slice(0, 48));
+  const studioPageRef = useRef<HTMLDivElement>(null);
+  const studioOpenerRef = useRef<HTMLElement | null>(null);
+  const studioWasOpenRef = useRef(studioOpen);
+  const [seriesName, setSeriesName] = useState(
+    () => painted?.seriesName ?? seriesQuery.slice(0, 48)
+  );
   const [pending, setPending] = useState(false);
-  /** Upload pins first (album tracks); wallet sign stays a separate label. */
-  const [pendingLabel, setPendingLabel] = useState('Publishing…');
+  /** What the busy Review button and the uploading sheet say right now. */
+  const [progressLabel, setProgressLabel] = useState('');
   /**
    * Heavy pins finished — next submit only opens the wallet. A second click
    * keeps the user gesture so the approve sheet actually pops.
    */
-  const [pinnedMusic, setPinnedMusic] = useState<{
-    playable: Array<{
-      cid: string;
-      mime: string;
-      title?: string;
-      lyrics?: string;
-    }>;
-    coverCid: string;
-    coverHash: string;
-  } | null>(null);
+  const [heldMusic, setHeldMusic] = useState<HeldPin<PinnedMusicDraft> | null>(
+    null
+  );
   /** Optional clip on Art / Postcard. Does not change `kind` or `audioFormat`. */
-  const [pinnedClip, setPinnedClip] = useState<Array<{
-    cid: string;
-    mime: string;
-    title?: string;
-    lyrics?: string;
-  }> | null>(null);
-  const [pinnedWriting, setPinnedWriting] = useState<{
-    writingManifestCid: string;
-    writingFormat: WritingReleaseFormat;
-    chapterCount: number;
-    coverCid: string;
-    coverHash: string;
-    hasBookPdf?: boolean;
-  } | null>(null);
-  const [pinnedLargeSet, setPinnedLargeSet] = useState<{
-    cid: string;
-    ext: string;
-    pieceCount: number;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [heldClip, setHeldClip] = useState<HeldPin<
+    PinnedClipDraft['playable']
+  > | null>(null);
+  const [heldWriting, setHeldWriting] =
+    useState<HeldPin<PinnedWritingDraft> | null>(null);
+  const [heldLargeSet, setHeldLargeSet] =
+    useState<HeldPin<PinnedLargeSetDraft> | null>(null);
+  const [error, setError] = useState<DropCreateFieldError | null>(null);
+  /** Kind a Review tap was made on; missing fields mark red only then. */
+  const [reviewTriedKind, setReviewTriedKind] = useState<string | null>(null);
+  const [reviewAttempt, setReviewAttempt] = useState(0);
+  const lastReviewAttemptRef = useRef(0);
+  const clearErrorFor = useCallback(
+    (...fields: DropCreateFieldError['field'][]) => {
+      setError((prev) => (prev && fields.includes(prev.field) ? null : prev));
+    },
+    []
+  );
   const [helpOpen, setHelpOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmPhase, setConfirmPhase] =
     useState<DropStartConfirmPhase>('review');
-  const [uploadLabel, setUploadLabel] = useState('Uploading…');
   const pinHydratedRef = useRef(false);
   const formHydratedRef = useRef(false);
-  const draftRestoredRef = useRef(false);
   const skipFormSaveRef = useRef(true);
-  const seriesQueryAppliedRef = useRef(false);
+  /** Debounced draft write still waiting; Keep draft runs it before leaving. */
+  const pendingFormSaveRef = useRef<(() => void) | null>(null);
+  /** Last committed `hasDiscardableDraft`, so the draft restore never overwrites typing. */
+  const formDirtyRef = useRef(false);
   const prevAccountIdRef = useRef<string | null | undefined>(undefined);
   const startInFlightRef = useRef(false);
-  const skipMusicPinInvalidate = useRef(true);
-  const skipClipPinInvalidate = useRef(true);
-  const skipWritingPinInvalidate = useRef(true);
-  const skipLargePinInvalidate = useRef(true);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const filePinCacheRef = useRef<DropFilePinCache>(new WeakMap());
   const imageInputRef = useRef<HTMLInputElement>(null);
   const tracksInputRef = useRef<HTMLInputElement>(null);
   const chaptersInputRef = useRef<HTMLInputElement>(null);
@@ -471,14 +773,6 @@ export function CreateDropPanel({
   const variationsInputRef = useRef<HTMLInputElement>(null);
   /** Replace wipes the set; append adds to the end (same format). */
   const variationPickModeRef = useRef<'replace' | 'append'>('replace');
-  const variationFilesRef = useRef(variationFiles);
-  variationFilesRef.current = variationFiles;
-  const variationSourceRef = useRef(variationSource);
-  variationSourceRef.current = variationSource;
-  const artModeRef = useRef(artMode);
-  artModeRef.current = artMode;
-  const errorRef = useRef<HTMLParagraphElement>(null);
-  const saleRowRef = useRef<HTMLDivElement>(null);
   const scrollRootRef = useRef<HTMLElement | null>(null);
   const toolbarHidden = useDockAutoHide(false, scrollRootRef);
   useRegisterImmersiveChromeQuiet(true);
@@ -519,10 +813,10 @@ export function CreateDropPanel({
   );
 
   const clearPins = useCallback(() => {
-    setPinnedMusic(null);
-    setPinnedClip(null);
-    setPinnedWriting(null);
-    setPinnedLargeSet(null);
+    setHeldMusic(null);
+    setHeldClip(null);
+    setHeldWriting(null);
+    setHeldLargeSet(null);
     setGenerateJobId(null);
     clearDropPinDraft();
   }, []);
@@ -534,7 +828,7 @@ export function CreateDropPanel({
       prev.forEach((url) => URL.revokeObjectURL(url));
       return [];
     });
-    setPinnedLargeSet(null);
+    setHeldLargeSet(null);
     clearDropPinDraftIfKind(accountId, 'large-set');
     setCoverSeatInput('1');
     setCollage(emptyCollageSelection());
@@ -547,7 +841,6 @@ export function CreateDropPanel({
     setVariationsCid('');
     setTraitsCid('');
     setVariationsExt('png');
-    setGeneratedNote(null);
     setGeneratedRarity(null);
     setGeneratedPreviews((prev) => {
       prev.forEach((url) => URL.revokeObjectURL(url));
@@ -570,16 +863,17 @@ export function CreateDropPanel({
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
+    setPostcardPan(MEDIA_FRAME_PAN_CENTER);
   }, []);
 
   /**
    * Upload ↔ Generate radio — clear the inactive path. No-op when the
-   * choice already matches (pinned CID counts as Generate).
+   * choice already matches.
    */
   const selectVariationSource = useCallback(
-    (next: DropSetSourceChoice) => {
-      const current = variationSourceRef.current;
-      if (dropSetSourceSwitchIsNoop(current, next)) return;
+    (next: DropVariationSource) => {
+      if (variationSource === next) return;
+      clearErrorFor('media');
       if (next === 'generate') {
         clearUploadSetMedia();
         setVariationSource('generate');
@@ -588,13 +882,14 @@ export function CreateDropPanel({
       clearGenerateSetMedia();
       setVariationSource('upload');
     },
-    [clearGenerateSetMedia, clearUploadSetMedia]
+    [variationSource, clearErrorFor, clearGenerateSetMedia, clearUploadSetMedia]
   );
 
   /** One artwork ↔ Set — silent clear of the inactive path. */
   const selectArtMode = useCallback(
     (next: DropArtMode) => {
-      if (artModeRef.current === next) return;
+      if (artMode === next) return;
+      clearErrorFor('media');
       if (next === 'single') {
         clearUploadSetMedia();
         clearGenerateSetMedia();
@@ -606,15 +901,20 @@ export function CreateDropPanel({
       setSupplyInput('');
       setArtMode('variations');
     },
-    [clearGenerateSetMedia, clearSingleArtMedia, clearUploadSetMedia]
+    [
+      artMode,
+      clearErrorFor,
+      clearGenerateSetMedia,
+      clearSingleArtMedia,
+      clearUploadSetMedia,
+    ]
   );
 
-  const resetCreateForm = useCallback(() => {
+  /** Back to the link's seed on screen. Storage is the caller's call. */
+  const resetFormFields = useCallback(() => {
     const seed = dropCreateDiscardSeed(templateQuery, seriesQuery);
-    clearPins();
-    clearDropFormDraft();
-    skipFormSaveRef.current = true;
     setTemplateId(seed.templateId);
+    setReviewTriedKind(null);
     setTitle('');
     setIdSuffix(randomDropIdSuffix());
     setDescription('');
@@ -653,6 +953,7 @@ export function CreateDropPanel({
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
+    setPostcardPan(MEDIA_FRAME_PAN_CENTER);
     setVariationFiles([]);
     setVariationPreviews((prev) => {
       prev.forEach((url) => URL.revokeObjectURL(url));
@@ -665,7 +966,6 @@ export function CreateDropPanel({
     setCollage(emptyCollageSelection());
     setTraitsCid('');
     setRandomAssign(true);
-    setGeneratedNote(null);
     setGeneratedPreviews((prev) => {
       prev.forEach((url) => URL.revokeObjectURL(url));
       return [];
@@ -678,107 +978,287 @@ export function CreateDropPanel({
     setSeriesName(seed.seriesName);
     setError(null);
     setDiscardDraftOpen(false);
+    setSetAside(null);
+  }, [seriesQuery, templateQuery]);
+
+  const resetCreateForm = useCallback(() => {
+    clearPins();
+    if (accountId) clearDropFormDraft(accountId);
+    skipFormSaveRef.current = true;
+    resetFormFields();
     window.setTimeout(() => {
       skipFormSaveRef.current = false;
     }, 0);
-  }, [clearPins, seriesQuery, templateQuery]);
+  }, [accountId, clearPins, resetFormFields]);
 
-  // Invalidate pins if the creator changes files after prepare — keep when
-  // the local fingerprint still matches the saved draft for this account.
+  // A pin counts only while the files on screen are the files it was made from.
+  const musicPrint = useMemo(
+    () =>
+      trackFiles.length > 0 && imageFile
+        ? musicPinFingerprint({
+            format: musicFormat,
+            tracks: trackFiles,
+            lyrics: trackLyrics,
+            cover: imageFile,
+          })
+        : null,
+    [trackFiles, trackLyrics, imageFile, musicFormat]
+  );
+  const clipPrint = useMemo(
+    () =>
+      dropTemplateAllowsOptionalAudio(templateId) && trackFiles[0]
+        ? clipPinFingerprint(trackFiles[0])
+        : null,
+    [templateId, trackFiles]
+  );
+  const writingPrint = useMemo(
+    () =>
+      chapterFiles.length > 0 && imageFile
+        ? writingPinFingerprint({
+            format: writingFormat,
+            chapters: chapterFiles,
+            cover: imageFile,
+            bookPdf: bookPdfFile,
+          })
+        : null,
+    [chapterFiles, bookPdfFile, imageFile, writingFormat]
+  );
+  const largeSetPrint = useMemo(
+    () =>
+      variationFiles.length > 0 ? largeSetPinFingerprint(variationFiles) : null,
+    [variationFiles]
+  );
+  const pinnedMusic = heldPinFor(heldMusic, musicPrint);
+  const pinnedClip = heldPinFor(heldClip, clipPrint);
+  const pinnedWriting = heldPinFor(heldWriting, writingPrint);
+  const pinnedLargeSet = heldPinFor(heldLargeSet, largeSetPrint);
+
+  // The stored pin follows the files on screen: a live pin is written back
+  // when the slot is empty, a matching stored pin resumes, a stale one goes.
   useEffect(() => {
-    if (skipMusicPinInvalidate.current) {
-      skipMusicPinInvalidate.current = false;
-      return;
-    }
-    if (trackFiles.length === 0 || !imageFile) return;
-    if (accountId) {
-      const fingerprint = musicPinFingerprint({
-        format: musicFormat,
-        tracks: trackFiles,
-        lyrics: trackLyrics,
-        cover: imageFile,
+    if (!accountId) return;
+    let stored = loadDropPinDraft(accountId);
+    const savedAt = Date.now();
+    const step = (
+      kind: DropPinDraftKind,
+      held: HeldPin<unknown> | null,
+      print: string | null
+    ) => {
+      const next = dropPinSyncStep(
+        kind,
+        held?.fingerprint ?? null,
+        print,
+        stored
+      );
+      if (next !== 'clear') return next;
+      clearDropPinDraft();
+      stored = null;
+      return null;
+    };
+
+    const music = step('music', heldMusic, musicPrint);
+    if (music === 'save' && heldMusic) {
+      saveDropPinDraft({
+        kind: 'music',
+        templateId: 'audio',
+        musicFormat,
+        accountId,
+        fingerprint: heldMusic.fingerprint,
+        savedAt,
+        pinned: heldMusic.pinned,
       });
-      const draft = loadDropPinDraft(accountId);
-      if (draft?.kind === 'music' && draft.fingerprint === fingerprint) {
-        setPinnedMusic(draft.pinned);
-        return;
-      }
+    } else if (music === 'revive' && stored?.kind === 'music') {
+      // Local storage lives outside React; this is the sync.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setHeldMusic({ pinned: stored.pinned, fingerprint: stored.fingerprint });
     }
-    setPinnedMusic(null);
-    clearDropPinDraftIfKind(accountId, 'music');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trackFiles, trackLyrics, imageFile, musicFormat]);
 
-  useEffect(() => {
-    if (skipClipPinInvalidate.current) {
-      skipClipPinInvalidate.current = false;
-      return;
-    }
-    if (!dropTemplateAllowsOptionalAudio(templateId)) return;
-    const file = trackFiles[0];
-    if (!file) return;
-    if (accountId) {
-      const fingerprint = clipPinFingerprint(file);
-      const draft = loadDropPinDraft(accountId);
-      if (draft?.kind === 'clip' && draft.fingerprint === fingerprint) {
-        setPinnedClip(draft.pinned.playable);
-        return;
-      }
-    }
-    setPinnedClip(null);
-    clearDropPinDraftIfKind(accountId, 'clip');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trackFiles, accountId, templateId]);
-
-  useEffect(() => {
-    if (skipWritingPinInvalidate.current) {
-      skipWritingPinInvalidate.current = false;
-      return;
-    }
-    if (chapterFiles.length === 0 || !imageFile) return;
-    if (accountId) {
-      const fingerprint = writingPinFingerprint({
-        format: writingFormat,
-        chapters: chapterFiles,
-        cover: imageFile,
-        bookPdf: bookPdfFile,
+    const clip = step('clip', heldClip, clipPrint);
+    if (clip === 'save' && heldClip) {
+      saveDropPinDraft({
+        kind: 'clip',
+        templateId,
+        accountId,
+        fingerprint: heldClip.fingerprint,
+        savedAt,
+        pinned: { playable: heldClip.pinned },
       });
-      const draft = loadDropPinDraft(accountId);
-      if (draft?.kind === 'writing' && draft.fingerprint === fingerprint) {
-        setPinnedWriting(draft.pinned);
-        return;
-      }
+    } else if (clip === 'revive' && stored?.kind === 'clip') {
+      setHeldClip({
+        pinned: stored.pinned.playable,
+        fingerprint: stored.fingerprint,
+      });
     }
-    setPinnedWriting(null);
-    clearDropPinDraftIfKind(accountId, 'writing');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chapterFiles, bookPdfFile, imageFile, writingFormat]);
 
-  useEffect(() => {
-    if (skipLargePinInvalidate.current) {
-      skipLargePinInvalidate.current = false;
-      return;
+    const writing = step('writing', heldWriting, writingPrint);
+    if (writing === 'save' && heldWriting) {
+      saveDropPinDraft({
+        kind: 'writing',
+        templateId: 'writing',
+        writingFormat,
+        accountId,
+        fingerprint: heldWriting.fingerprint,
+        savedAt,
+        pinned: heldWriting.pinned,
+      });
+    } else if (writing === 'revive' && stored?.kind === 'writing') {
+      setHeldWriting({
+        pinned: stored.pinned,
+        fingerprint: stored.fingerprint,
+      });
     }
-    if (variationFiles.length === 0) return;
-    if (accountId) {
-      const fingerprint = largeSetPinFingerprint(variationFiles);
-      const draft = loadDropPinDraft(accountId);
-      if (draft?.kind === 'large-set' && draft.fingerprint === fingerprint) {
-        setPinnedLargeSet(draft.pinned);
-        return;
+
+    const largeSet = step('large-set', heldLargeSet, largeSetPrint);
+    if (largeSet === 'save' && heldLargeSet) {
+      saveDropPinDraft({
+        kind: 'large-set',
+        templateId,
+        accountId,
+        fingerprint: heldLargeSet.fingerprint,
+        savedAt,
+        pinned: heldLargeSet.pinned,
+      });
+    } else if (largeSet === 'revive' && stored?.kind === 'large-set') {
+      setHeldLargeSet({
+        pinned: stored.pinned,
+        fingerprint: stored.fingerprint,
+      });
+    }
+  }, [
+    accountId,
+    templateId,
+    musicFormat,
+    writingFormat,
+    heldMusic,
+    musicPrint,
+    heldClip,
+    clipPrint,
+    heldWriting,
+    writingPrint,
+    heldLargeSet,
+    largeSetPrint,
+  ]);
+
+  /** Puts saved fields and a stored pin back on screen. */
+  const restoreSavedWork = useCallback(
+    (
+      formDraft: DropFormDraft | null,
+      pinDraft: DropPinDraft | null,
+      formTemplate: string | undefined
+    ) => {
+      if (formDraft) {
+        const screen = draftScreen(formDraft, seriesQuery);
+        setTemplateId(screen.templateId);
+        setTitle(screen.title);
+        setIdSuffix(screen.idSuffix);
+        setDescription(screen.description);
+        setDescriptionOpen(screen.descriptionOpen);
+        setSeriesName(screen.seriesName);
+        setSupplyInput(screen.supplyInput);
+        setPriceInput(screen.priceInput);
+        setPriceUnit(screen.priceUnit);
+        setStartTime(screen.startTime);
+        setEndTime(screen.endTime);
+        setEventStarts(screen.eventStarts);
+        setEventEnds(screen.eventEnds);
+        setPlaceDraft(screen.placeDraft);
+        setAccessEnds(screen.accessEnds);
+        setMaxPerWallet(screen.maxPerWallet);
+        setRoyaltyBps(screen.royaltyBps);
+        setIsCustomRoyalty(screen.isCustomRoyalty);
+        setCustomRoyaltyInput(screen.customRoyaltyInput);
+        setRoyaltyShares(screen.royaltyShares);
+        setTransferable(screen.transferable);
+        setBurnable(screen.burnable);
+        setRenewable(screen.renewable);
+        setMaxRedeemsInput(screen.maxRedeemsInput);
+        setDraftAllowlist(screen.draftAllowlist);
+        setArtMode(screen.artMode);
+        setMusicFormat(screen.musicFormat);
+        setWritingFormat(screen.writingFormat);
+        setFacets(screen.facets);
+        setVariationsExt(screen.variationsExt);
+        setCoverSeatInput(screen.coverSeatInput);
+        setRandomAssign(screen.randomAssign);
+        setShowAdvanced(screen.showAdvanced);
+        setVariationSource(screen.variationSource);
+        setVariationsCid(screen.variationsCid);
+        setTraitsCid(screen.traitsCid);
+        setGeneratedRarity(screen.generatedRarity);
       }
-    }
-    setPinnedLargeSet(null);
-    clearDropPinDraftIfKind(accountId, 'large-set');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variationFiles]);
+
+      if (!pinDraft) return;
+      const pinTemplate = dropPinDraftTemplateId(pinDraft);
+      if (pinDraft.kind === 'music') {
+        if (!formTemplate || formTemplate === 'audio') {
+          setTemplateId(pinTemplate);
+          setMusicFormat(pinDraft.musicFormat);
+          setHeldMusic({
+            pinned: pinDraft.pinned,
+            fingerprint: pinDraft.fingerprint,
+          });
+        }
+      } else if (pinDraft.kind === 'clip') {
+        if (!formTemplate || formTemplate === pinTemplate) {
+          setTemplateId(pinTemplate);
+          if (pinDraft.pinned.playable.length > 0) {
+            setHeldClip({
+              pinned: pinDraft.pinned.playable,
+              fingerprint: pinDraft.fingerprint,
+            });
+          }
+        }
+      } else if (pinDraft.kind === 'writing') {
+        if (!formTemplate || formTemplate === 'writing') {
+          setTemplateId(pinTemplate);
+          setWritingFormat(
+            pinDraft.pinned.writingFormat || pinDraft.writingFormat
+          );
+          setHeldWriting({
+            pinned: pinDraft.pinned,
+            fingerprint: pinDraft.fingerprint,
+          });
+        }
+      } else if (
+        !formTemplate ||
+        formTemplate === 'art' ||
+        formTemplate === 'custom'
+      ) {
+        setTemplateId(pinTemplate);
+        setArtMode('variations');
+        if (pinDraft.kind === 'generate-job') {
+          setVariationSource('generate');
+          setGenerateJobId(pinDraft.jobId);
+          setStudioOpen(true);
+        } else {
+          setVariationSource('upload');
+          setHeldLargeSet({
+            pinned: pinDraft.pinned,
+            fingerprint: pinDraft.fingerprint,
+          });
+          setSupplyInput(String(pinDraft.pinned.pieceCount));
+        }
+      }
+    },
+    [seriesQuery]
+  );
 
   // Resume form fields + successful pins after refresh (same account, unexpired).
   useEffect(() => {
     const prev = prevAccountIdRef.current;
     prevAccountIdRef.current = accountId;
+    // Every pass that reaches an account re-arms saves: a re-run (Strict Mode,
+    // same account) cancels the previous pass's timer before it fires.
+    const allowSavesNextTick = () => {
+      const t = window.setTimeout(() => {
+        skipFormSaveRef.current = false;
+      }, 0);
+      return () => window.clearTimeout(t);
+    };
 
     if (!accountId) {
+      // Wallet account and local storage live outside React; this is the sync.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       clearPins();
       pinHydratedRef.current = false;
       formHydratedRef.current = false;
@@ -786,170 +1266,108 @@ export function CreateDropPanel({
       return;
     }
 
-    if (prev && prev !== accountId) {
-      clearPins();
+    // Another account's work stays in its own draft — never carry it over.
+    const switched = Boolean(prev && prev !== accountId);
+    if (switched) {
+      setHeldMusic(null);
+      setHeldClip(null);
+      setHeldWriting(null);
+      setHeldLargeSet(null);
+      setGenerateJobId(null);
+      resetFormFields();
       pinHydratedRef.current = false;
       formHydratedRef.current = false;
       skipFormSaveRef.current = true;
     }
 
-    if (formHydratedRef.current && pinHydratedRef.current) return;
+    // The server painted this account's draft — keep it, still resume pins.
+    const painted = paintedDraftRef.current;
+    paintedDraftRef.current = null;
+    const paintedHere = painted?.accountId === accountId;
+    const paintedElsewhere = Boolean(painted && !paintedHere);
+    if (paintedElsewhere) resetFormFields();
+
+    if (formHydratedRef.current && pinHydratedRef.current) {
+      return allowSavesNextTick();
+    }
 
     skipFormSaveRef.current = true;
-    const formDraft = loadDropFormDraft(accountId);
-    if (!formHydratedRef.current) {
-      formHydratedRef.current = true;
-      if (formDraft) {
-        draftRestoredRef.current = true;
-        setTemplateId(formDraft.templateId);
-        setTitle(formDraft.title);
-        setIdSuffix(formDraft.idSuffix);
-        setDescription(formDraft.description);
-        setDescriptionOpen(dropCreateDescriptionOpen(formDraft.description));
-        setSeriesName(formDraft.seriesName);
-        setSupplyInput(formDraft.supplyInput);
-        setPriceInput(formDraft.priceInput);
-        setPriceUnit(formDraft.priceUnit === 'usd' ? 'usd' : 'near');
-        setStartTime(formDraft.startTime);
-        setEndTime(formDraft.endTime);
-        setEventStarts(formDraft.eventStarts);
-        setEventEnds(formDraft.eventEnds);
-        setPlaceDraft(formDraft.placeDraft);
-        setAccessEnds(formDraft.accessEnds);
-        setMaxPerWallet(formDraft.maxPerWallet);
-        setRoyaltyBps(formDraft.royaltyBps);
-        setIsCustomRoyalty(formDraft.isCustomRoyalty);
-        setCustomRoyaltyInput(formDraft.customRoyaltyInput);
-        setRoyaltyShares(formDraft.royaltyShares);
-        setTransferable(formDraft.transferable);
-        setBurnable(formDraft.burnable);
-        setRenewable(formDraft.renewable);
-        setMaxRedeemsInput(
-          dropCreateDraftMaxRedeems(
-            formDraft.templateId,
-            formDraft.maxRedeemsInput
-          )
-        );
-        setDraftAllowlist(formDraft.draftAllowlist);
-        setArtMode(formDraft.artMode);
-        setMusicFormat(formDraft.musicFormat);
-        setWritingFormat(formDraft.writingFormat);
-        setFacets(formDraft.facets);
-        setVariationsExt(formDraft.variationsExt);
-        setCoverSeatInput(formDraft.coverSeatInput);
-        setRandomAssign(formDraft.randomAssign);
-        setShowAdvanced(formDraft.showAdvanced);
-        const storedCid = formDraft.variationsCid.trim();
-        // `cid` was a leaked source flip after generate — restore as generate.
-        const source =
-          formDraft.variationSource === 'cid'
-            ? 'generate'
-            : formDraft.variationSource;
-        if (source === 'generate' && !looksLikeCid(storedCid)) {
-          setVariationSource('generate');
-          setVariationsCid('');
-          setTraitsCid('');
-        } else {
-          setVariationSource(source);
-          setVariationsCid(formDraft.variationsCid);
-          setTraitsCid(formDraft.traitsCid);
-          if (looksLikeCid(storedCid)) {
-            const count = formDraft.supplyInput.trim();
-            setGeneratedNote(
-              count
-                ? `Set pinned — ${count} pieces ready to mint.`
-                : 'Set pinned — ready to mint.'
-            );
-            if (formDraft.generativeRarity) {
-              setGeneratedRarity(formDraft.generativeRarity);
-            }
-          }
-        }
+    // Work typed before the account was known stays on screen and saves.
+    // A reset above has not rendered yet, so the last frame's typing is gone.
+    const keepScreen =
+      !switched && !paintedElsewhere && !paintedHere && formDirtyRef.current;
+    const formDraft = paintedHere
+      ? painted
+      : keepScreen
+        ? null
+        : loadDropFormDraft(accountId);
+    const restoreForm =
+      !formHydratedRef.current && formDraft && !paintedHere ? formDraft : null;
+    const pinDraft =
+      pinHydratedRef.current || keepScreen ? null : loadDropPinDraft(accountId);
+    if (!formHydratedRef.current && painted && paintedHere) {
+      // The fold stays as painted, so a description that rode in storage
+      // fills in without moving the form.
+      const rest = paintedDraftRest(painted);
+      if (rest) {
+        setDraftAllowlist(rest.draftAllowlist);
+        setRoyaltyShares(rest.royaltyShares);
+        setDescription(rest.description);
       }
     }
+    formHydratedRef.current = true;
+    pinHydratedRef.current = true;
 
-    if (!pinHydratedRef.current) {
-      pinHydratedRef.current = true;
-      const draft = loadDropPinDraft(accountId);
-      if (draft) {
-        const formTemplate = formDraft?.templateId;
-        if (draft.kind === 'music') {
-          if (!formTemplate || formTemplate === 'audio') {
-            setTemplateId('audio');
-            setMusicFormat(draft.musicFormat);
-            setPinnedMusic(draft.pinned);
-          }
-        } else if (draft.kind === 'clip') {
-          const clipTemplate =
-            draft.templateId === 'postcard' ? 'postcard' : 'art';
-          if (!formTemplate || formTemplate === clipTemplate) {
-            setTemplateId(clipTemplate);
-            if (draft.pinned.playable.length > 0) {
-              setPinnedClip(draft.pinned.playable);
-            }
-          }
-        } else if (draft.kind === 'writing') {
-          if (!formTemplate || formTemplate === 'writing') {
-            setTemplateId('writing');
-            setWritingFormat(draft.pinned.writingFormat || draft.writingFormat);
-            setPinnedWriting(draft.pinned);
-          }
-        } else if (draft.kind === 'generate-job') {
-          if (
-            !formTemplate ||
-            formTemplate === 'art' ||
-            formTemplate === 'custom'
-          ) {
-            setTemplateId(draft.templateId === 'custom' ? 'custom' : 'art');
-            setArtMode('variations');
-            setVariationSource('generate');
-            setGenerateJobId(draft.jobId);
-            setStudioOpen(true);
-          }
-        } else if (draft.kind === 'large-set') {
-          if (
-            !formTemplate ||
-            formTemplate === 'art' ||
-            formTemplate === 'custom'
-          ) {
-            setTemplateId(draft.templateId === 'custom' ? 'custom' : 'art');
-            setArtMode('variations');
-            setVariationSource('upload');
-            setPinnedLargeSet(draft.pinned);
-            setSupplyInput(String(draft.pinned.pieceCount));
-          }
-        }
-      }
+    const savedKind =
+      restoreForm?.templateId ??
+      (pinDraft && !paintedHere ? dropPinDraftTemplateId(pinDraft) : null);
+    if (!paintedHere && dropCreateLinkSetsAside(templateQuery, savedKind)) {
+      setSetAside({ form: restoreForm, pin: pinDraft });
+    } else {
+      restoreSavedWork(restoreForm, pinDraft, formDraft?.templateId);
     }
 
-    // Allow saves after hydrate settles.
-    const t = window.setTimeout(() => {
-      skipFormSaveRef.current = false;
-    }, 0);
-    return () => window.clearTimeout(t);
-  }, [accountId, clearPins]);
+    return allowSavesNextTick();
+  }, [accountId, clearPins, resetFormFields, restoreSavedWork, templateQuery]);
 
-  // Optional `?series=` prefill when nothing else set the series field.
+  // The hint cookie outlived the session: no account, so nothing to resume.
   useEffect(() => {
-    if (seriesQueryAppliedRef.current) return;
-    if (!seriesQuery) return;
-    seriesQueryAppliedRef.current = true;
-    setSeriesName((prev) => (prev.trim() ? prev : seriesQuery.slice(0, 48)));
-  }, [seriesQuery]);
+    if (isLoading || accountId) return;
+    // Wallet account and local storage live outside React; this is the sync.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSetAside(null);
+    if (!paintedDraftRef.current) return;
+    paintedDraftRef.current = null;
+    resetFormFields();
+  }, [isLoading, accountId, resetFormFields]);
 
-  const template =
-    DROP_TEMPLATES.find((entry) => entry.id === templateId) ??
-    DROP_TEMPLATES[0];
+  const template = useMemo(
+    () =>
+      DROP_TEMPLATES.find((entry) => entry.id === templateId) ??
+      DROP_TEMPLATES[0],
+    [templateId]
+  );
+  // A value typed under another kind stays in the draft but never publishes
+  // on a kind that has no access end or place.
+  const accessEnds = dropTemplateAllowsAccessEnd(template)
+    ? accessEndsInput
+    : '';
 
   // Persist non-file form state so refresh restores title / pricing / Advanced.
   useEffect(() => {
     if (!accountId || skipFormSaveRef.current) return;
-    const handle = window.setTimeout(() => {
+    const save = () => {
+      pendingFormSaveRef.current = null;
+      // A kind tap alone is not new work; held-back work stays saved.
+      if (setAside && !formDirtyRef.current) return;
+      if (setAside) {
+        if (setAside.pin) clearDropPinDraft();
+        setSetAside(null);
+      }
       saveDropFormDraft({
         accountId,
         templateId,
         title,
-        slug: '',
         idSuffix,
         description,
         seriesName,
@@ -961,7 +1379,7 @@ export function CreateDropPanel({
         eventStarts,
         eventEnds,
         placeDraft,
-        accessEnds,
+        accessEnds: accessEndsInput,
         maxPerWallet,
         royaltyBps,
         isCustomRoyalty,
@@ -985,8 +1403,15 @@ export function CreateDropPanel({
         showAdvanced,
         ...(generatedRarity ? { generativeRarity: generatedRarity } : {}),
       });
-    }, 400);
-    return () => window.clearTimeout(handle);
+    };
+    pendingFormSaveRef.current = save;
+    const handle = window.setTimeout(save, 400);
+    return () => {
+      window.clearTimeout(handle);
+      if (pendingFormSaveRef.current === save) {
+        pendingFormSaveRef.current = null;
+      }
+    };
   }, [
     accountId,
     templateId,
@@ -1002,7 +1427,7 @@ export function CreateDropPanel({
     eventStarts,
     eventEnds,
     placeDraft,
-    accessEnds,
+    accessEndsInput,
     maxPerWallet,
     royaltyBps,
     isCustomRoyalty,
@@ -1025,39 +1450,51 @@ export function CreateDropPanel({
     randomAssign,
     showAdvanced,
     generatedRarity,
+    setAside,
   ]);
 
-  // The submit action lives in the header, so bring failures into view.
+  // Review lives in the header; bring the field that needs fixing into view.
   useEffect(() => {
-    if (error) {
-      errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const reviewed = reviewAttempt !== lastReviewAttemptRef.current;
+    lastReviewAttemptRef.current = reviewAttempt;
+    if (!reviewed && !error) return;
+    const target = formRef.current?.querySelector<HTMLElement>(
+      reviewed
+        ? '[data-drop-create-error], [data-drop-create-missing]'
+        : '[data-drop-create-error]'
+    );
+    if (!target) return;
+    if (reviewed) {
+      const focusTarget = target.matches('button, input, [tabindex]')
+        ? target
+        : (target.querySelector<HTMLElement>('button, input') ?? target);
+      focusTarget.focus({ preventScroll: true });
     }
-  }, [error]);
-
-  const templateIdRef = useRef(templateId);
-  templateIdRef.current = templateId;
+    target.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'nearest',
+    });
+  }, [error, reviewAttempt]);
 
   const applyTemplatePresets = useCallback((next: DropTemplate) => {
     const rights = dropCreateRightsFromTemplate(next);
     setTransferable(rights.transferable);
     setRenewable(rights.renewable);
-    setMaxRedeemsInput((current) =>
-      dropCreateMaxRedeemsAfterKind(current, next)
-    );
-    if (!rights.renewable) setAccessEnds('');
+    setMaxRedeemsInput(rights.maxRedeems);
   }, []);
 
   const applyTemplate = useCallback(
     (next: DropTemplate) => {
       // Re-tap restores this kind's rights and leaves the work on the page.
       // Custom has no presets, so a re-tap does not wipe what they typed.
-      if (templateIdRef.current === next.id) {
+      if (templateId === next.id) {
         if (!next.presets) return;
         applyTemplatePresets(next);
         if (next.id === 'ticket') setAccessEnds('');
         return;
       }
-      clearPins();
+      // Held-back work keeps its stored pin; nothing is pinned on screen.
+      if (!setAside) clearPins();
       clearUploadSetMedia();
       clearGenerateSetMedia();
       clearSingleArtMedia();
@@ -1077,7 +1514,6 @@ export function CreateDropPanel({
       } else {
         setEventStarts('');
         setEventEnds('');
-        setPlaceDraft('');
       }
       // Required event and access fields sit on the page. More stays closed.
       setShowAdvanced(false);
@@ -1085,9 +1521,6 @@ export function CreateDropPanel({
       setStudioOpen(false);
       if (next.id === 'audio') {
         setMusicFormat('single');
-      }
-      if (next.id === 'postcard') {
-        setArtMode('single');
       }
       if (next.id === 'writing') {
         setWritingFormat('issue');
@@ -1099,6 +1532,8 @@ export function CreateDropPanel({
       setError(null);
     },
     [
+      templateId,
+      setAside,
       applyTemplatePresets,
       clearGenerateSetMedia,
       clearPins,
@@ -1107,46 +1542,58 @@ export function CreateDropPanel({
     ]
   );
 
-  // `?template=` applies the same rights as tapping the chip, once.
-  // A restored draft wins. Later chip edits are not reset when callbacks change.
-  const templateQueryAppliedRef = useRef(false);
-  useEffect(() => {
-    if (templateQueryAppliedRef.current || draftRestoredRef.current) return;
-    templateQueryAppliedRef.current = true;
-    const next = dropTemplateFromQuery(templateQuery);
-    if (!next) return;
-    if (templateIdRef.current === next.id) {
-      if (next.presets) applyTemplatePresets(next);
-      return;
+  const resumeSetAside = () => {
+    if (!setAside) return;
+    const { form, pin } = setAside;
+    if (!form && pin) {
+      const entry = DROP_TEMPLATES.find(
+        (t) => t.id === dropPinDraftTemplateId(pin)
+      );
+      if (entry) applyTemplate(entry);
     }
-    applyTemplate(next);
-  }, [templateQuery, applyTemplate, applyTemplatePresets]);
+    // A cookie-painted draft may leave lists and the description in storage.
+    const rest = form ? paintedDraftRest(form) : null;
+    setSetAside(null);
+    restoreSavedWork(
+      form && rest ? { ...form, ...rest } : form,
+      pin,
+      form?.templateId
+    );
+  };
 
   const isAudio = templateId === 'audio';
-  const isPostcard = templateId === 'postcard';
   const allowsOptionalClip = dropTemplateAllowsOptionalAudio(templateId);
   const isWriting = templateId === 'writing';
   const isTicket = templateId === 'ticket';
+  const isPostcard = templateId === 'postcard';
   const isCoupon = templateId === 'coupon';
-  const isMembership = templateId === 'membership';
   const isPassKind = isPassMediumKind(template.kind ?? templateId);
+  // The contract refuses mints after expires_at, so a set access end also
+  // closes the sale.
   const accessSaleAnchored =
-    isCoupon || (isMembership && accessEnds.trim().length > 0);
+    isCoupon || (!isTicket && accessEnds.trim().length > 0);
+  const renewalsApply = dropCreateRenewalsApply({
+    isTicket,
+    requiresAccessEnd: Boolean(template.requiresAccessEnd),
+    accessEnds,
+  });
+  const isCustom = templateId === 'custom';
+  /** Coupons and Memberships show the end on the page. Custom keeps it in More. */
+  const accessEndsOnPage =
+    Boolean(template.requiresAccessEnd) || templateId === 'membership';
   const createFacetMedium = isAudio
     ? ('audio' as const)
     : isWriting
       ? ('writing' as const)
       : normalizeDropFacetMedium(template.kind ?? templateId);
-  const isVariations =
-    !isAudio && !isWriting && !isPostcard && artMode === 'variations';
-  const isPinnedSet = isVariations && variationSource === 'cid';
+  const allowsSets = templateId === 'art' || templateId === 'custom';
+  const isVariations = allowsSets && artMode === 'variations';
   const isGeneratedSet = isVariations && variationSource === 'generate';
   const pinnedCidValid = looksLikeCid(variationsCid.trim());
-  const traitsCidValid = !traitsCid.trim() || looksLikeCid(traitsCid.trim());
-  /** Generated (or any traits-backed) directory set ready to start. */
+  /** Generated (or any traits-backed) directory set ready to publish. */
   const generatedSetReady =
     isGeneratedSet && pinnedCidValid && looksLikeCid(traitsCid.trim());
-  const usePinnedCids = isPinnedSet || generatedSetReady;
+  const usePinnedCids = generatedSetReady;
   /** Upload too big to attach directly — zipped and pinned at submit. */
   const isLargeUpload =
     isVariations &&
@@ -1178,11 +1625,9 @@ export function CreateDropPanel({
       : Number.isSafeInteger(editionSupply) &&
         editionSupply >= (usePinnedCids ? MIN_VARIATIONS : MIN_SUPPLY) &&
         editionSupply <= MAX_SUPPLY;
-  const maxRedeems = dropCreateMaxRedeemsPayload(maxRedeemsInput, isPassKind);
-  const maxRedeemsValid = dropCreateMaxRedeemsValid(
-    maxRedeemsInput,
-    isPassKind
-  );
+  const maxRedeems = isPassKind
+    ? dropCreateMaxRedeemsPayload(maxRedeemsInput, true)
+    : null;
   const perWalletInput = dropCreatePerWalletInput(
     maxPerWallet,
     supplyValid ? supply : null
@@ -1194,81 +1639,73 @@ export function CreateDropPanel({
       coverSeat >= 1 &&
       (!supplyValid || coverSeat <= supply));
 
-  const [collageImages, setCollageImages] = useState<CollageSeatImage[]>([]);
+  const collageCoverSeat = coverSeatValid ? coverSeat : 1;
+  const [fileCollageImages, setFileCollageImages] = useState<
+    CollageSeatImage[]
+  >([]);
 
   useEffect(() => {
-    if (!isVariations) {
-      setCollageImages([]);
-      return;
-    }
-
+    if (!isVariations || variationFiles.length === 0) return;
     const ephemeral: string[] = [];
-    const takeFileUrl = (seat: number, file: File): string => {
-      if (seat <= variationPreviews.length && variationPreviews[seat - 1]) {
-        return variationPreviews[seat - 1]!;
-      }
-      const url = URL.createObjectURL(file);
-      ephemeral.push(url);
-      return url;
-    };
-
-    if (variationFiles.length > 0) {
-      const seats = sampleCollageSeats(
-        Array.from({ length: variationFiles.length }, (_, i) => i + 1),
-        coverSeatValid ? coverSeat : 1,
-        16
-      );
-      setCollageImages(
-        seats.flatMap((seat) => {
-          const file = variationFiles[seat - 1];
-          return file ? [{ seat, src: takeFileUrl(seat, file) }] : [];
-        })
-      );
-    } else if (generatedPreviews.length > 0) {
-      const seats = sampleCollageSeats(
-        Array.from({ length: generatedPreviews.length }, (_, i) => i + 1),
-        coverSeatValid ? coverSeat : 1,
-        16
-      );
-      setCollageImages(
-        seats.flatMap((seat) => {
-          const src = generatedPreviews[seat - 1];
-          return src ? [{ seat, src }] : [];
-        })
-      );
-    } else if (pinnedCidValid && supplyValid) {
-      const cid = variationsCid.trim();
-      const ext = variationsExt;
-      const seats = sampleCollageSeats(
-        Array.from({ length: Math.min(supply, 64) }, (_, i) => i + 1),
-        coverSeatValid ? coverSeat : 1,
-        16
-      );
-      setCollageImages(
-        seats.map((seat) => ({
-          seat,
-          src: collageFetchUrl(`ipfs://${cid}/${seat}.${ext}`),
-        }))
-      );
-    } else {
-      setCollageImages([]);
-    }
-
+    const seats = sampleCollageSeats(
+      Array.from({ length: variationFiles.length }, (_, i) => i + 1),
+      collageCoverSeat,
+      16
+    );
+    // Seats past the previews need their own blob URLs, revoked on cleanup.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFileCollageImages(
+      seats.flatMap((seat) => {
+        const file = variationFiles[seat - 1];
+        if (!file) return [];
+        const preview = variationPreviews[seat - 1];
+        if (preview) return [{ seat, src: preview }];
+        const url = URL.createObjectURL(file);
+        ephemeral.push(url);
+        return [{ seat, src: url }];
+      })
+    );
     return () => {
       for (const url of ephemeral) URL.revokeObjectURL(url);
     };
+  }, [isVariations, variationFiles, variationPreviews, collageCoverSeat]);
+
+  const collageImages = useMemo((): CollageSeatImage[] => {
+    if (!isVariations) return [];
+    if (variationFiles.length > 0) return fileCollageImages;
+    if (generatedPreviews.length > 0) {
+      return sampleCollageSeats(
+        Array.from({ length: generatedPreviews.length }, (_, i) => i + 1),
+        collageCoverSeat,
+        16
+      ).flatMap((seat) => {
+        const src = generatedPreviews[seat - 1];
+        return src ? [{ seat, src }] : [];
+      });
+    }
+    if (pinnedCidValid && supplyValid) {
+      const cid = variationsCid.trim();
+      return sampleCollageSeats(
+        Array.from({ length: Math.min(supply, 64) }, (_, i) => i + 1),
+        collageCoverSeat,
+        16
+      ).map((seat) => ({
+        seat,
+        src: collageFetchUrl(`ipfs://${cid}/${seat}.${variationsExt}`),
+      }));
+    }
+    return [];
   }, [
     isVariations,
-    variationFiles,
-    variationPreviews,
+    variationFiles.length,
+    fileCollageImages,
     generatedPreviews,
     pinnedCidValid,
     supplyValid,
     variationsCid,
     variationsExt,
     supply,
-    coverSeat,
-    coverSeatValid,
+    collageCoverSeat,
   ]);
 
   const collageReady =
@@ -1291,54 +1728,98 @@ export function CreateDropPanel({
   const canSubmit =
     isConnected &&
     !pending &&
-    title.trim().length >= 2 &&
+    title.trim().length >= DROP_TITLE_MIN &&
     derivedSlug.length >= 3 &&
     supplyValid &&
-    maxRedeemsValid &&
-    traitsCidValid &&
     coverSeatValid &&
     collageReady &&
     tracksReady &&
     chaptersReady &&
-    resolvedRoyaltyBps != null &&
+    (!transferable || resolvedRoyaltyBps != null) &&
     (!template.requiresEventEnd || eventEnds.trim().length > 0) &&
     (!template.requiresAccessEnd || accessEnds.trim().length > 0) &&
+    (!isTicket || Boolean(normalizePlaceSlug(placeDraft))) &&
     (isVariations
       ? usePinnedCids
         ? pinnedCidValid
         : variationFiles.length >= MIN_VARIATIONS || pinnedLargeSet != null
       : imageFile != null || pinnedMusic != null || pinnedWriting != null);
+  const missing =
+    reviewTriedKind === templateId
+      ? {
+          art:
+            !isVariations &&
+            imageFile == null &&
+            pinnedMusic == null &&
+            pinnedWriting == null,
+          title: !title.trim(),
+          supply:
+            dropCreateDealShowsSupplyField({ isGeneratedSet, isVariations }) &&
+            !supplyValid,
+          eventEnds: Boolean(template.requiresEventEnd) && !eventEnds.trim(),
+          location: isTicket && !normalizePlaceSlug(placeDraft),
+          accessEnds: Boolean(template.requiresAccessEnd) && !accessEnds.trim(),
+          royalty: transferable && resolvedRoyaltyBps == null,
+          writing: isWriting && !pinnedWriting && chapterFiles.length === 0,
+          tracks: isAudio && !pinnedMusic && trackFiles.length === 0,
+          saleOpens: dropCreateAllowlistNeedsSaleOpen(
+            draftAllowlist.length,
+            startTime
+          ),
+          set:
+            isVariations &&
+            variationSource === 'upload' &&
+            variationFiles.length === 0 &&
+            pinnedLargeSet == null,
+        }
+      : null;
+  const audioAttachKind = dropCreateAudioAttachKind(musicFormat);
+  const writingAttachKind = writingFormat === 'issue' ? 'file' : 'files';
 
-  const onImageChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0] ?? null;
-    event.target.value = '';
-    if (!file) return;
-    if (!isPostImageMime(file.type)) {
-      setError('Use a JPG, PNG, or WebP image.');
-      return;
-    }
-    if (file.size > POST_IMAGE_MAX_BYTES) {
-      setError('Image must be 5 MB or smaller.');
-      return;
-    }
-    setError(null);
-    setImageFile(file);
-    setImagePreview((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return URL.createObjectURL(file);
-    });
-  }, []);
+  const imageCapBytes = dropCreateImageCapBytes(templateId);
+  const onImageChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0] ?? null;
+      event.target.value = '';
+      if (!file) return;
+      if (!isPostImageMime(file.type)) {
+        setError({ field: 'media', message: 'Use a JPG, PNG, or WebP image.' });
+        return;
+      }
+      if (file.size > imageCapBytes) {
+        setError({
+          field: 'media',
+          message: `Image must be ${dropCreateFileCap(imageCapBytes)} or smaller.`,
+        });
+        return;
+      }
+      setError(null);
+      setImageFile(file);
+      setImagePreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(file);
+      });
+      setPostcardPan(MEDIA_FRAME_PAN_CENTER);
+    },
+    [imageCapBytes]
+  );
 
   const onClipChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0] ?? null;
     event.target.value = '';
     if (!picked) return;
     if (!isDropAudioMime(picked.type)) {
-      setError('Use MP3, M4A, WAV, or another audio file.');
+      setError({
+        field: 'media',
+        message: 'Use MP3, M4A, WAV, or another audio file.',
+      });
       return;
     }
     if (picked.size > DROP_AUDIO_MAX_BYTES) {
-      setError('Audio must be 20 MB or smaller.');
+      setError({
+        field: 'media',
+        message: `Audio must be ${dropCreateFileCap(DROP_AUDIO_MAX_BYTES)} or smaller.`,
+      });
       return;
     }
     setError(null);
@@ -1349,7 +1830,7 @@ export function CreateDropPanel({
   const clearOptionalClip = useCallback(() => {
     setTrackFiles([]);
     setTrackLyrics([]);
-    setPinnedClip(null);
+    setHeldClip(null);
     setError(null);
     clearDropPinDraftIfKind(accountId, 'clip');
   }, [accountId]);
@@ -1361,11 +1842,17 @@ export function CreateDropPanel({
       if (picked.length === 0) return;
       for (const file of picked) {
         if (!isDropAudioMime(file.type)) {
-          setError('Use MP3, M4A, WAV, or another audio file.');
+          setError({
+            field: 'media',
+            message: 'Use MP3, M4A, WAV, or another audio file.',
+          });
           return;
         }
         if (file.size > DROP_AUDIO_MAX_BYTES) {
-          setError('Each track must be 20 MB or smaller.');
+          setError({
+            field: 'media',
+            message: `Each track must be ${dropCreateFileCap(DROP_AUDIO_MAX_BYTES)} or smaller.`,
+          });
           return;
         }
       }
@@ -1398,14 +1885,18 @@ export function CreateDropPanel({
     setTrackLyrics(nextLyrics);
   }, []);
 
-  const setTrackLyricsAt = useCallback((index: number, value: string) => {
-    setTrackLyrics((prev) => {
-      const next = prev.slice();
-      while (next.length <= index) next.push('');
-      next[index] = value;
-      return next;
-    });
-  }, []);
+  const setTrackLyricsAt = useCallback(
+    (index: number, value: string) => {
+      setTrackLyrics((prev) => {
+        const next = prev.slice();
+        while (next.length <= index) next.push('');
+        next[index] = value;
+        return next;
+      });
+      clearErrorFor('media');
+    },
+    [clearErrorFor]
+  );
 
   const setMusicReleaseFormat = useCallback((format: MusicReleaseFormat) => {
     setMusicFormat(format);
@@ -1427,24 +1918,30 @@ export function CreateDropPanel({
             writingFormat === 'book' &&
             isWritingPdfMime(file.type, file.name)
           ) {
-            setError(
-              'Books use Markdown chapters — add a whole-book PDF below.'
-            );
+            setShowAdvanced(true);
+            setError({
+              field: 'media',
+              message:
+                'Books use Markdown chapters. Add a whole-book PDF under More.',
+            });
           } else {
-            setError(
-              writingFormat === 'book'
-                ? 'Use Markdown (.md) or plain text (.txt) for chapters.'
-                : 'Use Markdown (.md), plain text (.txt), or PDF (.pdf).'
-            );
+            setError({
+              field: 'media',
+              message:
+                writingFormat === 'book'
+                  ? 'Use Markdown (.md) or plain text (.txt) for chapters.'
+                  : 'Use Markdown (.md), plain text (.txt), or PDF (.pdf).',
+            });
           }
           return;
         }
         if (file.size > dropWritingMaxBytes(file)) {
-          setError(
-            isWritingPdfMime(file.type, file.name)
-              ? `Each PDF must be ${Math.round(DROP_WRITING_PDF_MAX_BYTES / (1024 * 1024))} MB or smaller.`
-              : 'Each Markdown / text chapter must be 500 KB or smaller.'
-          );
+          setError({
+            field: 'media',
+            message: isWritingPdfMime(file.type, file.name)
+              ? `Each PDF must be ${dropCreateFileCap(DROP_WRITING_PDF_MAX_BYTES)} or smaller.`
+              : `Each Markdown / text chapter must be ${dropCreateFileCap(DROP_WRITING_MAX_BYTES)} or smaller.`,
+          });
           return;
         }
       }
@@ -1465,13 +1962,17 @@ export function CreateDropPanel({
       event.target.value = '';
       if (!file) return;
       if (!isWritingPdfMime(file.type, file.name)) {
-        setError('Whole-book file must be a PDF (.pdf).');
+        setError({
+          field: 'bookPdf',
+          message: 'Whole-book file must be a PDF (.pdf).',
+        });
         return;
       }
       if (file.size > DROP_WRITING_PDF_MAX_BYTES) {
-        setError(
-          `Book PDF must be ${Math.round(DROP_WRITING_PDF_MAX_BYTES / (1024 * 1024))} MB or smaller.`
-        );
+        setError({
+          field: 'bookPdf',
+          message: `Book PDF must be ${dropCreateFileCap(DROP_WRITING_PDF_MAX_BYTES)} or smaller.`,
+        });
         return;
       }
       setError(null);
@@ -1532,23 +2033,16 @@ export function CreateDropPanel({
 
       const mode = variationPickModeRef.current;
       variationPickModeRef.current = 'replace';
-      const existing = variationFilesRef.current;
-      const next = mode === 'append' ? [...existing, ...picked] : picked;
+      const next = mode === 'append' ? [...variationFiles, ...picked] : picked;
 
       if (next.length < MIN_VARIATIONS || next.length > MAX_SET_PIECES) {
-        setTxResult({
-          type: 'error',
-          msg:
+        const range = `${MIN_VARIATIONS}–${MAX_SET_PIECES.toLocaleString()}`;
+        setError({
+          field: 'media',
+          message:
             mode === 'append'
-              ? txToastError.variationSetSize(
-                  MIN_VARIATIONS,
-                  MAX_SET_PIECES.toLocaleString(),
-                  next.length.toLocaleString()
-                )
-              : txToastError.variationSetPickRange(
-                  MIN_VARIATIONS,
-                  MAX_SET_PIECES.toLocaleString()
-                ),
+              ? `Sets hold ${range} images — this would be ${next.length.toLocaleString()}.`
+              : `Add ${range} images — one per piece.`,
         });
         return;
       }
@@ -1557,31 +2051,32 @@ export function CreateDropPanel({
       let totalBytes = 0;
       for (const file of next) {
         if (!isPostImageMime(file.type)) {
-          setTxResult({ type: 'error', msg: txToastError.variationImageType });
+          setError({
+            field: 'media',
+            message: 'Use JPG, PNG, or WebP images.',
+          });
           return;
         }
         if (file.type !== format) {
-          setTxResult({
-            type: 'error',
-            msg: txToastError.variationFormatMismatch,
+          setError({
+            field: 'media',
+            message: 'All set images must share one format.',
           });
           return;
         }
         if (file.size > POST_IMAGE_MAX_BYTES) {
-          setTxResult({
-            type: 'error',
-            msg: txToastError.variationImageTooLarge,
+          setError({
+            field: 'media',
+            message: `Each image must be ${dropCreateFileCap(POST_IMAGE_MAX_BYTES)} or smaller.`,
           });
           return;
         }
         totalBytes += file.size;
       }
       if (totalBytes > MAX_SET_TOTAL_BYTES) {
-        setTxResult({
-          type: 'error',
-          msg: txToastError.variationSetTooLarge(
-            Math.floor(MAX_SET_TOTAL_BYTES / (1024 * 1024))
-          ),
+        setError({
+          field: 'media',
+          message: `The whole set must stay under ${Math.floor(MAX_SET_TOTAL_BYTES / (1024 * 1024))} MB — try smaller files.`,
         });
         return;
       }
@@ -1596,14 +2091,13 @@ export function CreateDropPanel({
           : '1';
       });
     },
-    [setTxResult, syncVariationPreviews]
+    [variationFiles, syncVariationPreviews]
   );
 
   const removeVariationAt = useCallback(
     (index: number) => {
-      const existing = variationFilesRef.current;
-      if (index < 0 || index >= existing.length) return;
-      const next = existing.filter((_, i) => i !== index);
+      if (index < 0 || index >= variationFiles.length) return;
+      const next = variationFiles.filter((_, i) => i !== index);
       setVariationFiles(next);
       syncVariationPreviews(next);
       setCoverSeatInput((prev) => {
@@ -1618,13 +2112,13 @@ export function CreateDropPanel({
       });
       setError(null);
     },
-    [syncVariationPreviews]
+    [variationFiles, syncVariationPreviews]
   );
 
   /** Drag reorder — Cover seat follows the same file identity. */
   const reorderVariations = useCallback(
     (from: number, insertAt: number) => {
-      const existing = variationFilesRef.current;
+      const existing = variationFiles;
       const coverIdx = (() => {
         const seat = Number.parseInt(coverSeatInput, 10);
         return Number.isSafeInteger(seat) &&
@@ -1644,7 +2138,7 @@ export function CreateDropPanel({
       }
       setError(null);
     },
-    [coverSeatInput, syncVariationPreviews]
+    [variationFiles, coverSeatInput, syncVariationPreviews]
   );
 
   const uploadVariationArchives = useCallback(
@@ -1716,9 +2210,6 @@ export function CreateDropPanel({
       setRandomAssign(true);
       setFacets((prev) => ensureGenerativeFacet(prev));
       setGeneratedRarity(result.rarity ?? null);
-      setGeneratedNote(
-        `Set generated and pinned — ${result.count} pieces ready to mint.`
-      );
       setGeneratedPreviews((prev) => {
         prev.forEach((url) => URL.revokeObjectURL(url));
         return result.previews;
@@ -1740,28 +2231,25 @@ export function CreateDropPanel({
   const pinResumeLabel = useMemo(() => {
     if (isAudio && pinnedMusic) {
       const n = pinnedMusic.playable.length;
-      return `Pinned · ${n} ${n === 1 ? 'track' : 'tracks'} · ready to sign`;
+      return `${n} ${n === 1 ? 'track' : 'tracks'} uploaded`;
     }
     if (allowsOptionalClip && pinnedClip && pinnedClip.length > 0) {
-      return 'Pinned · audio · ready to sign';
+      return 'Audio uploaded';
     }
     if (isWriting && pinnedWriting) {
       const n = pinnedWriting.chapterCount;
-      const unit =
-        pinnedWriting.writingFormat === 'book'
-          ? n === 1
-            ? 'chapter'
-            : 'chapters'
-          : 'manuscript';
-      return n > 0 && pinnedWriting.writingFormat === 'book'
-        ? `Pinned · ${n} ${unit} · ready to sign`
-        : 'Pinned · manuscript · ready to sign';
+      const parts =
+        pinnedWriting.writingFormat === 'book' && n > 0
+          ? [`${n} ${n === 1 ? 'chapter' : 'chapters'}`]
+          : ['Manuscript'];
+      if (pinnedWriting.hasBookPdf) parts.push('PDF');
+      return `${parts.join(' · ')} uploaded`;
     }
     if (isVariations && pinnedLargeSet) {
       const n = pinnedLargeSet.pieceCount;
-      return `Pinned · ${n} ${n === 1 ? 'piece' : 'pieces'} · ready to sign`;
+      return `${n} ${n === 1 ? 'piece' : 'pieces'} uploaded`;
     }
-    return 'Media ready · confirm in wallet to start';
+    return 'Uploaded';
   }, [
     isAudio,
     allowsOptionalClip,
@@ -1807,6 +2295,28 @@ export function CreateDropPanel({
       maxRedeemsInput,
       template,
     });
+  useEffect(() => {
+    formDirtyRef.current = hasDiscardableDraft;
+  }, [hasDiscardableDraft]);
+  const hasUnsavedFiles = dropCreateHasUnsavedFiles({
+    image:
+      imageFile != null &&
+      imageFile !== heldMusic?.cover &&
+      imageFile !== heldWriting?.cover,
+    trackCount: trackFiles.length,
+    chapterCount: chapterFiles.length,
+    bookPdf: bookPdfFile != null,
+    variationCount: variationFiles.length,
+    pinnedMusic: pinnedMusic != null,
+    pinnedClip: pinnedClip != null,
+    pinnedWriting: pinnedWriting != null,
+    pinnedLargeSet: pinnedLargeSet != null,
+  });
+
+  // Signed in, text survives a refresh in the draft; picked files do not.
+  // Signed out, nothing is saved. Publishing may leave for the wallet.
+  const signedOutDraft = !isLoading && !accountId && hasDiscardableDraft;
+  useUnloadGuard((hasUnsavedFiles || signedOutDraft) && !pending);
 
   const leaveToParent = useCallback(() => {
     router.push(dropCreateBackHref(appId));
@@ -1815,7 +2325,6 @@ export function CreateDropPanel({
   const handleDockBack = useCallback(() => {
     if (pending) return;
     if (hasDiscardableDraft) {
-      setLeaveAfterDiscard(true);
       setDiscardDraftOpen(true);
       return;
     }
@@ -1823,13 +2332,13 @@ export function CreateDropPanel({
   }, [pending, hasDiscardableDraft, leaveToParent]);
 
   const handleDiscardDraft = useCallback(() => {
-    const shouldLeave = leaveAfterDiscard;
     resetCreateForm();
-    setLeaveAfterDiscard(false);
-    if (shouldLeave) leaveToParent();
-  }, [leaveAfterDiscard, resetCreateForm, leaveToParent]);
+    leaveToParent();
+  }, [resetCreateForm, leaveToParent]);
 
   const startSummaryRows = useMemo((): DropStartSummaryRow[] => {
+    // Only the open sheet reads these. Closing always runs in a phase without rows.
+    if (!confirmOpen) return [];
     const kindParts = [template.label];
     if (isAudio) {
       kindParts.push(audioReleaseFormatLabel(musicFormat));
@@ -1872,24 +2381,26 @@ export function CreateDropPanel({
     }
 
     const royaltyValue =
-      resolvedRoyaltyBps == null
-        ? '—'
-        : resolvedRoyaltyBps <= 0
-          ? 'None'
-          : `${formatRoyaltyPercent(resolvedRoyaltyBps)}%${
-              resolvedRoyaltyShares.length > 1
-                ? ` · ${resolvedRoyaltyShares.length} recipients`
-                : ''
-            }`;
+      resolvedRoyaltyBps == null || resolvedRoyaltyBps <= 0
+        ? 'None'
+        : `${formatRoyaltyPercent(resolvedRoyaltyBps)}%${
+            resolvedRoyaltyShares.length > 1
+              ? ` · ${resolvedRoyaltyShares.length} recipients`
+              : ''
+          }`;
 
     const rows: DropStartSummaryRow[] = [
       { label: 'Kind', value: kindParts.join(' · ') },
-      { label: 'Title', value: title.trim() || '—' },
+      { label: 'Title', value: title.trim() },
+      { label: 'Drop ID', value: collectionId },
       {
-        label: 'Drop ID',
-        value: collectionId || derivedSlug || '—',
+        label: 'Supply',
+        value: dropCreateUnitCount(
+          supply,
+          template.unit,
+          template.unitSingular
+        ),
       },
-      { label: 'Supply', value: `${supply} ${template.unit}` },
       { label: 'Price', value: dropCreatePriceSummary(price, priceUnit) },
       {
         label: dropCreateExtraRowLabel('transferable'),
@@ -1899,11 +2410,15 @@ export function CreateDropPanel({
         label: dropCreateExtraRowLabel('burnable'),
         value: dropCreateBurnableSummary(burnable),
       },
-      {
-        label: dropCreateExtraRowLabel('renewals', { isTicket }),
-        value: dropCreateRenewalsChoice(renewable),
-      },
-      { label: 'Royalty', value: royaltyValue },
+      ...(renewalsApply
+        ? [
+            {
+              label: dropCreateExtraRowLabel('renewals', { isTicket }),
+              value: dropCreateRenewalsChoice(renewable),
+            },
+          ]
+        : []),
+      ...(transferable ? [{ label: 'Royalty', value: royaltyValue }] : []),
       {
         label: 'Sale',
         value: dropCreateSaleReviewSummary({
@@ -1917,19 +2432,20 @@ export function CreateDropPanel({
       },
     ];
 
-    if (isTicket && (eventStarts || eventEnds)) {
-      rows.push({
-        label: 'Event',
-        value: `${eventStarts ? formatScheduleLabel(eventStarts) : '—'} → ${
-          eventEnds ? formatScheduleLabel(eventEnds) : '—'
-        }`,
-      });
+    const eventWhen = isTicket
+      ? eventScheduleLine(
+          localDateTimeToMs(eventStarts),
+          localDateTimeToMs(eventEnds)
+        )
+      : null;
+    if (eventWhen) {
+      rows.push({ label: 'Event', value: eventWhen });
     }
-    const placeSlug = normalizePlaceSlug(placeDraft);
-    if (placeSlug) {
+    const placeShown = dropCreatePlaceShown(placeDraft);
+    if (placeShown) {
       rows.push({
         label: dropCreateExtraRowLabel('place', { isTicket }),
-        value: placeDraft.trim(),
+        value: placeShown,
       });
     }
 
@@ -1941,11 +2457,7 @@ export function CreateDropPanel({
       rows.push({ label: 'Series', value: trimmedSeries });
     }
     // Tickets stamp expires_at from Event ends — skip duplicate Access ends row.
-    if (
-      !isTicket &&
-      (renewable || template.requiresAccessEnd) &&
-      accessEnds.trim()
-    ) {
+    if (!isTicket && accessEnds.trim()) {
       rows.push({
         label: 'Access ends',
         value: formatScheduleLabel(accessEnds),
@@ -1962,13 +2474,17 @@ export function CreateDropPanel({
     if (Number.isSafeInteger(perWallet) && perWallet > 0) {
       rows.push({
         label: dropCreateExtraRowLabel('perWallet'),
-        value: `${perWallet} ${template.unit}`,
+        value: dropCreateUnitCount(
+          perWallet,
+          template.unit,
+          template.unitSingular
+        ),
       });
     }
     if (draftAllowlist.length > 0) {
       rows.push({
         label: 'Allowlist',
-        value: `${draftAllowlist.length} accounts`,
+        value: dropCreateAllowlistSummary(draftAllowlist.length),
       });
     }
     const facetLabel = dropFacetsLabel(
@@ -1980,10 +2496,20 @@ export function CreateDropPanel({
         value: facetLabel,
       });
     }
+    if (depositNear) {
+      rows.push({
+        label: 'Storage',
+        value: `${depositNear} NEAR · unused stays as credit`,
+      });
+    }
     return rows;
   }, [
+    confirmOpen,
+    depositNear,
     template.label,
     template.unit,
+    template.unitSingular,
+    renewalsApply,
     isAudio,
     allowsOptionalClip,
     pinnedClip,
@@ -2000,7 +2526,6 @@ export function CreateDropPanel({
     supply,
     title,
     collectionId,
-    derivedSlug,
     appId,
     price,
     priceUnit,
@@ -2018,13 +2543,53 @@ export function CreateDropPanel({
     accessSaleAnchored,
     seriesName,
     accessEnds,
-    maxRedeemsInput,
     maxRedeems,
     perWalletInput,
     draftAllowlist.length,
     facets,
     createFacetMedium,
   ]);
+
+  // Hub link: the contract refuses a missing hub, creators the hub hasn't
+  // let in, and royalties its own cut pushes past the cap. Ask once
+  // (prefetched on open) so Review stops before uploads and the wallet.
+  const hubCheckRef = useRef<{
+    key: string;
+    result: Promise<HubCheck>;
+  } | null>(null);
+  const checkHub = useCallback((): Promise<HubCheck> | null => {
+    if (!appId) return null;
+    const creator = accountId?.trim() || null;
+    const key = `${appId}\n${creator ?? ''}`;
+    if (hubCheckRef.current?.key !== key) {
+      hubCheckRef.current = {
+        key,
+        result: fetchAppOrThrow(appId).then(
+          (hub): HubCheck =>
+            hub
+              ? {
+                  status: 'found',
+                  allowed: creator ? canCreateInApp(hub, creator) : null,
+                  royalty: hub.defaultRoyalty ?? null,
+                }
+              : { status: 'missing' },
+          (): HubCheck => ({ status: 'unknown' })
+        ),
+      };
+    }
+    return hubCheckRef.current.result;
+  }, [appId, accountId]);
+  useEffect(() => {
+    let live = true;
+    void checkHub()?.then((hub) => {
+      if (!live) return;
+      setHubRoyalty(hub.status === 'found' ? hub.royalty : null);
+      setHubBlocked(hubBlockedLine(hub));
+    });
+    return () => {
+      live = false;
+    };
+  }, [checkHub]);
 
   const openStartConfirm = useCallback(async () => {
     setError(null);
@@ -2033,20 +2598,15 @@ export function CreateDropPanel({
       await connect();
       return;
     }
-    if (
-      isVariations &&
-      (isGeneratedSet || (isPinnedSet && !pinnedCidValid)) &&
-      !generatedSetReady
-    ) {
+    setReviewTriedKind(templateId);
+    setReviewAttempt((n) => n + 1);
+    if (isVariations && isGeneratedSet && !generatedSetReady) {
       setVariationSource('generate');
       if (!pinnedCidValid) {
         setVariationsCid('');
         setTraitsCid('');
       }
       setStudioOpen(true);
-      setError(
-        'Finish generating your set in the studio — then start the drop.'
-      );
       return;
     }
     if (
@@ -2055,25 +2615,24 @@ export function CreateDropPanel({
       variationFiles.length < MIN_VARIATIONS &&
       !pinnedLargeSet
     ) {
-      setError(
-        `Add ${MIN_VARIATIONS}–${MAX_SET_PIECES.toLocaleString()} images — one per piece.`
-      );
+      if (variationFiles.length === 0) return;
+      setError({
+        field: 'media',
+        message: `Add ${MIN_VARIATIONS}–${MAX_SET_PIECES.toLocaleString()} images — one per piece.`,
+      });
       return;
     }
-    if (!isVariations && !imageFile && !pinnedMusic && !pinnedWriting) {
-      setError(
-        isAudio || isWriting
-          ? 'Add cover art for the release.'
-          : 'Add artwork for the drop.'
-      );
-      return;
-    }
+    if (!isVariations && !imageFile && !pinnedMusic && !pinnedWriting) return;
     if (
       isAudio &&
       !pinnedMusic &&
       !musicTracksValid(musicFormat, trackFiles.length)
     ) {
-      setError(musicTracksInvalidMessage(musicFormat));
+      if (trackFiles.length === 0) return;
+      setError({
+        field: 'media',
+        message: musicTracksInvalidMessage(musicFormat),
+      });
       return;
     }
     if (
@@ -2081,61 +2640,58 @@ export function CreateDropPanel({
       !pinnedWriting &&
       !writingChaptersValid(writingFormat, chapterFiles.length)
     ) {
-      setError(
-        writingFormat === 'issue'
-          ? 'Add a file for this issue.'
-          : `Add 2–${DROP_WRITING_MAX_CHAPTERS} chapters for a book.`
-      );
+      if (chapterFiles.length === 0) return;
+      setError({
+        field: 'media',
+        message: `Add 2–${DROP_WRITING_MAX_CHAPTERS} chapters for a book.`,
+      });
       return;
     }
-    if (!traitsCidValid) {
-      setError(
-        'That traits folder link doesn’t look valid. Generate layers to pin it automatically.'
-      );
+    if (!title.trim()) return;
+    if (title.trim().length < DROP_TITLE_MIN) {
+      setError({
+        field: 'title',
+        message: `Use at least ${DROP_TITLE_MIN} characters.`,
+      });
       return;
     }
     if (!supplyValid) {
-      setError(
-        isVariations && !usePinnedCids
-          ? `Variation sets are ${MIN_VARIATIONS}–${MAX_SET_PIECES.toLocaleString()} pieces.`
-          : usePinnedCids
-            ? `Supply must be between ${MIN_VARIATIONS} and ${MAX_SUPPLY}.`
-            : `Supply must be between ${MIN_SUPPLY} and ${MAX_SUPPLY}.`
-      );
+      if (dropCreateDealShowsSupplyField({ isGeneratedSet, isVariations })) {
+        return;
+      }
+      setError({
+        field: 'media',
+        message: usePinnedCids
+          ? `Supply must be between ${MIN_VARIATIONS} and ${MAX_SUPPLY}.`
+          : `Variation sets are ${MIN_VARIATIONS}–${MAX_SET_PIECES.toLocaleString()} pieces.`,
+      });
       return;
     }
-    const committed = isPassKind
-      ? dropCreatePassMaxRedeemsCommit(maxRedeemsInput)
-      : dropCreateMaxRedeemsDraft(maxRedeemsInput);
-    if (committed !== maxRedeemsInput) setMaxRedeemsInput(committed);
-    if (!maxRedeemsValid) {
-      setError('Check-ins must be a whole number of at least 1.');
-      return;
+    if (isPassKind) {
+      const committed = dropCreatePassMaxRedeemsCommit(maxRedeemsInput);
+      if (committed !== maxRedeemsInput) setMaxRedeemsInput(committed);
     }
     if (!coverSeatValid) {
-      setError(`Cover piece must be between 1 and ${supply}.`);
+      setError({
+        field: 'media',
+        message: `Cover piece must be between 1 and ${supply}.`,
+      });
       return;
     }
     if (isVariations && collageImages.length > 0 && !collage.blob) {
-      setError('Wait for the drop cover collage to finish, then try again.');
+      setError({
+        field: 'media',
+        message: 'Wait for the cover collage to finish.',
+      });
       return;
     }
-    if (!canSubmit) {
-      setError('Add a title, cover art, and supply to start the drop.');
-      return;
-    }
-    if (template.requiresEventEnd && !eventEnds) {
-      setError('Set when the event ends — tickets need an event window.');
-      return;
-    }
-    if (isTicket && !normalizePlaceSlug(placeDraft)) {
-      setError('Add a location — tickets need a where.');
-      return;
-    }
+    if (template.requiresEventEnd && !eventEnds) return;
+    if (isTicket && !normalizePlaceSlug(placeDraft)) return;
     if (template.requiresAccessEnd && !accessEnds) {
-      setError(`Set when access ends — ${template.unit} need an expiry date.`);
+      if (!accessEndsOnPage) setShowAdvanced(true);
       return;
     }
+    if (transferable && resolvedRoyaltyBps == null) return;
 
     const startNs = localDateTimeToNs(startTime);
     const endNs = localDateTimeToNs(endTime);
@@ -2144,32 +2700,35 @@ export function CreateDropPanel({
       : undefined;
     const eventEndsMs = eventEnds ? localDateTimeToMs(eventEnds) : undefined;
     // Tickets: Event ends is the single end date (also stamps expires_at).
-    // Coupons keep their expiry even when renewals are toggled off.
+    // Renewable only decides whether this end can move later.
     const expiresAtMs = isTicket
       ? eventEndsMs
-      : (renewable || template.requiresAccessEnd) && accessEnds
+      : accessEnds
         ? localDateTimeToMs(accessEnds)
         : undefined;
     const nowNs = BigInt(Date.now()) * 1_000_000n;
     const nowMs = Date.now();
     if (startNs && BigInt(startNs) <= nowNs) {
-      setError('The open time must be in the future. Clear it for Now.');
+      setError({ field: 'sale', message: saleWindowPastError('opens') });
       return;
     }
     if (endNs && BigInt(endNs) <= nowNs) {
-      setError('The close time must be in the future.');
+      setError({ field: 'sale', message: saleWindowPastError('closes') });
       return;
     }
     if (startNs && endNs && BigInt(endNs) <= BigInt(startNs)) {
-      setError('The close time must be after the open time.');
+      setError({
+        field: 'sale',
+        message: 'The close time must be after the open time.',
+      });
       return;
     }
     if (eventStartsMs != null && eventStartsMs <= nowMs) {
-      setError('Event start must be in the future.');
+      setError({ field: 'event', message: saleWindowPastError('eventStarts') });
       return;
     }
     if (eventEndsMs != null && eventEndsMs <= nowMs) {
-      setError('Event end must be in the future.');
+      setError({ field: 'event', message: saleWindowPastError('eventEnds') });
       return;
     }
     if (
@@ -2177,7 +2736,10 @@ export function CreateDropPanel({
       eventEndsMs != null &&
       eventEndsMs <= eventStartsMs
     ) {
-      setError('Event end must be after event start.');
+      setError({
+        field: 'event',
+        message: 'Event end must be after event start.',
+      });
       return;
     }
     if (isTicket && eventEndsMs != null) {
@@ -2191,7 +2753,7 @@ export function CreateDropPanel({
         eventEndsMs,
       });
       if (ticketSale.error) {
-        setError(ticketSale.error);
+        setError({ field: 'sale', message: ticketSale.error });
         return;
       }
     }
@@ -2208,42 +2770,101 @@ export function CreateDropPanel({
           : null,
       });
       if (accessSale.error) {
-        setError(accessSale.error);
+        setError({ field: 'sale', message: accessSale.error });
         return;
       }
     }
     if (expiresAtMs != null && expiresAtMs <= nowMs) {
+      if (!isTicket && !accessEndsOnPage) setShowAdvanced(true);
       setError(
         isTicket
-          ? 'Event end must be in the future.'
-          : 'Access end must be in the future.'
+          ? { field: 'event', message: saleWindowPastError('eventEnds') }
+          : { field: 'access', message: saleWindowPastError('access') }
       );
       return;
     }
-    if (resolvedRoyaltyBps == null) {
-      setError('Enter a royalty between 0 and 50%.');
-      return;
-    }
-    if (resolvedRoyaltyBps > 0) {
+    if (transferable && resolvedRoyaltyBps != null && resolvedRoyaltyBps > 0) {
       const shareError = validateRoyaltyShares(resolvedRoyaltyShares);
       if (shareError) {
-        setError(shareError);
+        setError({ field: 'royalty', message: shareError });
         return;
       }
     }
-    if (dropCreateAllowlistNeedsSaleOpen(draftAllowlist.length, startTime)) {
-      setError(null);
-      openExtraSheet('saleRules');
-      setScheduleField('opens');
-      saleRowRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
+    const estimatedMetadata = dropCollectionMetadata({
+      seriesName,
+      coverSeat: isVariations ? (coverSeatValid ? coverSeat : 1) : null,
+      coverUrl: collage.blob
+        ? (resolveScarceMediaUrl(PLACEHOLDER_CID) ?? null)
+        : null,
+      collage,
+    });
+    const metadataBytes = collectionMetadataBytes(
+      withCollectionProvenance(
+        {
+          collectionId,
+          totalSupply: supply,
+          title: title.trim(),
+          ...(description.trim() ? { description: description.trim() } : {}),
+          mediaCid: PLACEHOLDER_CID,
+          mediaHash: PLACEHOLDER_HASH,
+          mediaUrl: resolveScarceMediaUrl(PLACEHOLDER_CID) ?? undefined,
+          ...(expiresAtMs != null ? { expiresAtMs } : {}),
+          extra: dropCreateExtra({
+            kind: template.kind,
+            audioFormat: isAudio ? musicFormat : null,
+            playable: isAudio
+              ? (pinnedMusic?.playable ??
+                playableFromPinnedFiles(
+                  trackFiles,
+                  trackFiles.map(() => ({ cid: PLACEHOLDER_CID })),
+                  trackFiles.map((_, index) =>
+                    normalizeTrackLyrics(trackLyrics[index])
+                      ? { cid: PLACEHOLDER_CID }
+                      : null
+                  )
+                ))
+              : null,
+            writing: isWriting
+              ? {
+                  writingFormat,
+                  writingManifest: PLACEHOLDER_CID,
+                  chapterCount:
+                    chapterFiles.length || pinnedWriting?.chapterCount || 0,
+                }
+              : null,
+            isTicket,
+            eventStartsMs,
+            eventEndsMs,
+            place: placeDraft,
+            facets,
+            facetMedium: createFacetMedium,
+          }),
+          ...(estimatedMetadata ? { metadata: estimatedMetadata } : {}),
+        },
+        accountId
+      )
+    );
+    if (
+      metadataBytes.template > MAX_COLLECTION_METADATA_BYTES ||
+      metadataBytes.collection > MAX_COLLECTION_METADATA_BYTES
+    ) {
+      const trackListOverflow = isAudio && !description.trim();
+      if (!trackListOverflow) setDescriptionOpen(true);
+      setError(
+        trackListOverflow
+          ? {
+              field: 'media',
+              message: 'Too many tracks to publish. Remove a track.',
+            }
+          : {
+              field: 'description',
+              message: 'Too long to publish. Shorten the description.',
+            }
+      );
       return;
     }
-
-    if (!collectionId) {
-      setError('Add a title to build a drop ID.');
+    if (!canSubmit) return;
+    if (dropCreateAllowlistNeedsSaleOpen(draftAllowlist.length, startTime)) {
       return;
     }
 
@@ -2252,14 +2873,71 @@ export function CreateDropPanel({
       await connect();
       return;
     }
+    let hub = await checkHub();
+    if (hub?.status === 'unknown') {
+      hubCheckRef.current = null;
+      hub = await checkHub();
+    }
+    if (hub && hub.status !== 'found') hubCheckRef.current = null;
+    // The contract still checks the hub; an unread hub would fail in the wallet.
+    const blocked = hub
+      ? hub.status === 'unknown'
+        ? DROP_CREATE_HUB_UNREACHABLE
+        : hubBlockedLine(hub)
+      : null;
+    setHubBlocked(blocked);
+    if (blocked) {
+      hubCheckRef.current = null;
+      setReviewAttempt((n) => n + 1);
+      return;
+    }
+    if (hub?.status === 'found') {
+      const hubRoyaltyError =
+        transferable && resolvedRoyaltyBps != null && resolvedRoyaltyBps > 0
+          ? hubRoyaltyMergeError(
+              hub.royalty,
+              buildRoyaltyMap(resolvedRoyaltyBps, resolvedRoyaltyShares)
+            )
+          : null;
+      if (hubRoyaltyError) {
+        setError({ field: 'royalty', message: hubRoyaltyError });
+        return;
+      }
+    }
 
+    postcardImageRef.current = null;
+    if (isPostcard && imageFile) {
+      try {
+        postcardImageRef.current = await prepareCoverJpeg(
+          imageFile,
+          COVER_JPEG_POSTCARD,
+          postcardPan,
+          'postcard.jpg'
+        );
+      } catch {
+        setError({ field: 'media', message: 'Could not read that image.' });
+        return;
+      }
+    }
+
+    setDepositNear(
+      dropCreateStorageDepositNear({
+        metadataBytes: metadataBytes.template + metadataBytes.collection,
+        collectionId,
+        allowlist: draftAllowlist,
+      })
+    );
     setConfirmPhase(needsWalletConfirm ? 'ready' : 'review');
     setConfirmOpen(true);
   }, [
+    isPostcard,
+    postcardPan,
+    checkHub,
+    draftAllowlist,
     isConnected,
     connect,
+    templateId,
     isVariations,
-    isPinnedSet,
     isGeneratedSet,
     generatedSetReady,
     usePinnedCids,
@@ -2272,14 +2950,13 @@ export function CreateDropPanel({
     isAudio,
     isWriting,
     musicFormat,
-    trackFiles.length,
     writingFormat,
     chapterFiles.length,
-    traitsCidValid,
     supplyValid,
-    maxRedeemsValid,
+    title,
     isPassKind,
     maxRedeemsInput,
+    coverSeat,
     coverSeatValid,
     supply,
     canSubmit,
@@ -2292,19 +2969,38 @@ export function CreateDropPanel({
     placeDraft,
     isTicket,
     accessSaleAnchored,
-    renewable,
+    accessEndsOnPage,
     accessEnds,
     startTime,
+    transferable,
     resolvedRoyaltyBps,
     resolvedRoyaltyShares,
-    draftAllowlist.length,
-    collectionId,
     accountId,
     needsWalletConfirm,
+    seriesName,
+    collectionId,
+    description,
+    trackFiles,
+    trackLyrics,
+    facets,
+    createFacetMedium,
   ]);
 
+  const walletNear = useWalletNearBalance(accountId, confirmOpen);
+  const publishAfford = scarceBuyAfford({
+    depositYocto: depositNear ? BigInt(nearToYocto(depositNear)) : null,
+    nearBalanceYocto: walletNear.balanceYocto,
+    payWithToken: false,
+    tokenAmountIn: null,
+    tokenBalance: null,
+    tokenSymbol: null,
+    tokenDecimals: 0,
+    otherPayLabel: null,
+  });
+  const publishBlocked = publishAfford.blocked;
+
   const executeStartDrop = useCallback(async () => {
-    if (startInFlightRef.current) return;
+    if (startInFlightRef.current || publishBlocked) return;
     startInFlightRef.current = true;
     try {
       const uploaderAccountId = accountId?.trim();
@@ -2312,11 +3008,7 @@ export function CreateDropPanel({
         await connect();
         return;
       }
-      if (!collectionId) {
-        setError('Add a title to build a drop ID.');
-        setConfirmPhase('review');
-        return;
-      }
+      if (!collectionId || !depositNear) return;
 
       // Ignore cross-kind leftover pins — only the active template may use them.
       const musicPin = isAudio ? pinnedMusic : null;
@@ -2334,224 +3026,264 @@ export function CreateDropPanel({
         largePin != null;
 
       // Phase 1 — pin heavy media without touching the wallet. Sheet stays open;
-      // wallet approve is a separate confirm once phase is ready.
-      if (isAudio && !musicPin) {
-        const trackLabel =
-          trackFiles.length > 1 ? 'Uploading tracks…' : 'Uploading track…';
+      // wallet approve is a separate confirm once phase is ready. Cancel aborts
+      // the requests; files that already landed stay in the pin cache.
+      const pinMedia = async (
+        firstLabel: string,
+        pin: (
+          uploadClient: ReturnType<typeof createAppOnSocialClient>,
+          signal: AbortSignal
+        ) => Promise<void>
+      ) => {
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
         setConfirmPhase('uploading');
-        setUploadLabel(trackLabel);
+        setProgressLabel(firstLabel);
         setPending(true);
-        setPendingLabel(trackLabel);
         try {
-          const uploadClient = createAppOnSocialClient(uploaderAccountId);
-          const uploaded = await uploadClient.storage.uploadMany(trackFiles);
-          const playable = playableFromPinnedFiles(
-            trackFiles,
-            uploaded,
-            trackLyrics
+          await pin(
+            createAppOnSocialClient(uploaderAccountId),
+            controller.signal
           );
-          setUploadLabel('Uploading cover…');
-          setPendingLabel('Uploading cover…');
-          const cover = await uploadClient.storage.upload(imageFile!);
-          const coverHash = await sha256BlobBase64(imageFile!);
-          const pinned = {
-            playable,
-            coverCid: cover.cid,
-            coverHash,
-          };
-          setPinnedMusic(pinned);
-          if (imageFile) {
+          setConfirmPhase(controller.signal.aborted ? 'review' : 'ready');
+        } catch (cause) {
+          setConfirmPhase('review');
+          if (controller.signal.aborted) return;
+          setError(null);
+          setTxResult({
+            type: 'error',
+            msg: formatTxActionError(cause, txToastError.dropUploadFailed),
+          });
+        } finally {
+          uploadAbortRef.current = null;
+          setPending(false);
+          setProgressLabel('');
+        }
+      };
+      const pinCache = filePinCacheRef.current;
+
+      if (isAudio && !musicPin) {
+        await pinMedia(
+          trackFiles.length > 1 ? 'Uploading tracks…' : 'Uploading track…',
+          async (uploadClient, signal) => {
+            const uploaded = await pinFilesOnce(
+              uploadClient.storage,
+              pinCache,
+              trackFiles,
+              signal
+            );
+            const lyricsUploaded = await pinOptionalFilesOnce(
+              uploadClient.storage,
+              pinCache,
+              trackLyricsFiles(trackLyrics, trackFiles.length),
+              signal
+            );
+            const playable = playableFromPinnedFiles(
+              trackFiles,
+              uploaded,
+              lyricsUploaded
+            );
+            setProgressLabel('Uploading cover…');
+            const cover = await pinFileOnce(
+              uploadClient.storage,
+              pinCache,
+              imageFile!,
+              signal
+            );
+            const coverHash = await sha256BlobBase64(imageFile!);
+            const pinned = {
+              playable,
+              coverCid: cover.cid,
+              coverHash,
+            };
+            const fingerprint = musicPinFingerprint({
+              format: musicFormat,
+              tracks: trackFiles,
+              lyrics: trackLyrics,
+              cover: imageFile!,
+            });
+            setHeldMusic({ pinned, fingerprint, cover: imageFile! });
             saveDropPinDraft({
               kind: 'music',
               templateId: 'audio',
               musicFormat,
               accountId: uploaderAccountId,
-              fingerprint: musicPinFingerprint({
-                format: musicFormat,
-                tracks: trackFiles,
-                lyrics: trackLyrics,
-                cover: imageFile,
-              }),
+              fingerprint,
               savedAt: Date.now(),
               pinned,
             });
           }
-          setConfirmPhase('ready');
-          setUploadLabel('Uploading…');
-        } catch (cause) {
-          setConfirmPhase('review');
-          setError(null);
-          setTxResult({
-            type: 'error',
-            msg:
-              cause instanceof Error
-                ? cause.message
-                : txToastError.createCollectionFailed,
-          });
-        } finally {
-          setPending(false);
-          setPendingLabel('Publishing…');
-        }
+        );
         return;
       }
 
       if (allowsOptionalClip && trackFiles.length > 0 && !clipPin) {
-        setConfirmPhase('uploading');
-        setUploadLabel('Uploading audio…');
-        setPending(true);
-        setPendingLabel('Uploading audio…');
-        try {
-          const uploadClient = createAppOnSocialClient(uploaderAccountId);
+        await pinMedia('Uploading audio…', async (uploadClient, signal) => {
           const clipFile = trackFiles[0]!;
-          const uploaded = await uploadClient.storage.uploadMany([clipFile]);
+          const uploaded = await pinFilesOnce(
+            uploadClient.storage,
+            pinCache,
+            [clipFile],
+            signal
+          );
           const playable = playableFromPinnedFiles([clipFile], uploaded);
-          setPinnedClip(playable);
+          const fingerprint = clipPinFingerprint(clipFile);
+          setHeldClip({ pinned: playable, fingerprint });
           saveDropPinDraft({
             kind: 'clip',
             templateId,
             accountId: uploaderAccountId,
-            fingerprint: clipPinFingerprint(clipFile),
+            fingerprint,
             savedAt: Date.now(),
             pinned: { playable },
           });
-          setConfirmPhase('ready');
-          setUploadLabel('Uploading…');
-        } catch (cause) {
-          setConfirmPhase('review');
-          setError(null);
-          setTxResult({
-            type: 'error',
-            msg:
-              cause instanceof Error
-                ? cause.message
-                : txToastError.createCollectionFailed,
-          });
-        } finally {
-          setPending(false);
-          setPendingLabel('Publishing…');
-        }
+        });
         return;
       }
 
       if (isWriting && !writingPin) {
-        const chapterLabel =
+        await pinMedia(
           chapterFiles.length > 1
             ? 'Uploading chapters…'
-            : 'Uploading manuscript…';
-        setConfirmPhase('uploading');
-        setUploadLabel(chapterLabel);
-        setPending(true);
-        setPendingLabel(chapterLabel);
-        try {
-          const uploadClient = createAppOnSocialClient(uploaderAccountId);
-          const uploaded = await uploadClient.storage.uploadMany(chapterFiles);
-          const chapters = chaptersFromPinnedFiles(chapterFiles, uploaded);
-          let bookPdf: ReturnType<typeof bookPdfRefFromPinnedFile> | undefined;
-          if (bookPdfFile && writingFormat === 'book') {
-            setUploadLabel('Uploading book PDF…');
-            setPendingLabel('Uploading book PDF…');
-            const pdfPinned = await uploadClient.storage.upload(bookPdfFile);
-            bookPdf = bookPdfRefFromPinnedFile(bookPdfFile, pdfPinned);
-          }
-          setUploadLabel('Uploading manifesto…');
-          setPendingLabel('Uploading manifesto…');
-          const manifesto = buildWritingManifest({
-            title: title.trim() || undefined,
-            chapters,
-            ...(bookPdf ? { bookPdf } : {}),
-          });
-          const manifestoPinned =
-            await uploadClient.storage.uploadJson(manifesto);
-          setUploadLabel('Uploading cover…');
-          setPendingLabel('Uploading cover…');
-          const cover = await uploadClient.storage.upload(imageFile!);
-          const coverHash = await sha256BlobBase64(imageFile!);
-          const pinned = {
-            writingManifestCid: manifestoPinned.cid,
-            writingFormat,
-            chapterCount: chapters.length,
-            coverCid: cover.cid,
-            coverHash,
-            hasBookPdf: Boolean(bookPdf),
-          };
-          setPinnedWriting(pinned);
-          if (imageFile) {
+            : 'Uploading manuscript…',
+          async (uploadClient, signal) => {
+            const uploaded = await pinFilesOnce(
+              uploadClient.storage,
+              pinCache,
+              chapterFiles,
+              signal
+            );
+            const chapters = chaptersFromPinnedFiles(chapterFiles, uploaded);
+            let bookPdf:
+              | ReturnType<typeof bookPdfRefFromPinnedFile>
+              | undefined;
+            if (bookPdfFile && writingFormat === 'book') {
+              setProgressLabel('Uploading book PDF…');
+              const pdfPinned = await pinFileOnce(
+                uploadClient.storage,
+                pinCache,
+                bookPdfFile,
+                signal
+              );
+              bookPdf = bookPdfRefFromPinnedFile(bookPdfFile, pdfPinned);
+            }
+            setProgressLabel('Uploading text…');
+            const manifesto = buildWritingManifest({
+              title: title.trim() || undefined,
+              chapters,
+              ...(bookPdf ? { bookPdf } : {}),
+            });
+            const manifestoPinned = await uploadClient.storage.uploadJson(
+              manifesto,
+              { signal }
+            );
+            setProgressLabel('Uploading cover…');
+            const cover = await pinFileOnce(
+              uploadClient.storage,
+              pinCache,
+              imageFile!,
+              signal
+            );
+            const coverHash = await sha256BlobBase64(imageFile!);
+            const pinned = {
+              writingManifestCid: manifestoPinned.cid,
+              writingFormat,
+              chapterCount: chapters.length,
+              coverCid: cover.cid,
+              coverHash,
+              hasBookPdf: Boolean(bookPdf),
+            };
+            const fingerprint = writingPinFingerprint({
+              format: writingFormat,
+              chapters: chapterFiles,
+              cover: imageFile!,
+              bookPdf: bookPdfFile,
+            });
+            setHeldWriting({ pinned, fingerprint, cover: imageFile! });
             saveDropPinDraft({
               kind: 'writing',
               templateId: 'writing',
               writingFormat,
               accountId: uploaderAccountId,
-              fingerprint: writingPinFingerprint({
-                format: writingFormat,
-                chapters: chapterFiles,
-                cover: imageFile,
-                bookPdf: bookPdfFile,
-              }),
+              fingerprint,
               savedAt: Date.now(),
               pinned,
             });
           }
-          setConfirmPhase('ready');
-          setUploadLabel('Uploading…');
-        } catch (cause) {
-          setConfirmPhase('review');
-          setError(null);
-          setTxResult({
-            type: 'error',
-            msg:
-              cause instanceof Error
-                ? cause.message
-                : txToastError.createCollectionFailed,
-          });
-        } finally {
-          setPending(false);
-          setPendingLabel('Publishing…');
-        }
+        );
+        return;
+      }
+
+      // A resumed pin carries the cover from before the refresh. A cover
+      // picked since then uploads alone and replaces it.
+      const resumedCoverPin = musicPin
+        ? heldMusic
+        : writingPin
+          ? heldWriting
+          : null;
+      if (imageFile && resumedCoverPin && resumedCoverPin.cover !== imageFile) {
+        await pinMedia('Uploading cover…', async (uploadClient, signal) => {
+          const cover = await pinFileOnce(
+            uploadClient.storage,
+            pinCache,
+            imageFile,
+            signal
+          );
+          const coverHash = await sha256BlobBase64(imageFile);
+          const savedAt = Date.now();
+          if (musicPin && heldMusic) {
+            const pinned = { ...musicPin, coverCid: cover.cid, coverHash };
+            setHeldMusic({ ...heldMusic, pinned, cover: imageFile });
+            saveDropPinDraft({
+              kind: 'music',
+              templateId: 'audio',
+              musicFormat,
+              accountId: uploaderAccountId,
+              fingerprint: heldMusic.fingerprint,
+              savedAt,
+              pinned,
+            });
+          } else if (writingPin && heldWriting) {
+            const pinned = { ...writingPin, coverCid: cover.cid, coverHash };
+            setHeldWriting({ ...heldWriting, pinned, cover: imageFile });
+            saveDropPinDraft({
+              kind: 'writing',
+              templateId: 'writing',
+              writingFormat: writingPin.writingFormat,
+              accountId: uploaderAccountId,
+              fingerprint: heldWriting.fingerprint,
+              savedAt,
+              pinned,
+            });
+          }
+        });
         return;
       }
 
       if (isLargeUpload && !largePin) {
-        setConfirmPhase('uploading');
-        setUploadLabel('Uploading set…');
-        setPending(true);
-        setPendingLabel('Uploading set…');
-        try {
-          const uploadClient = createAppOnSocialClient(uploaderAccountId);
+        await pinMedia('Uploading set…', async (uploadClient, signal) => {
           const { imagesZip } = await buildVariationSetZip(variationFiles);
           const uploaded =
             await uploadClient.scarces.collections.uploadVariationSet({
               imagesZip,
+              signal,
             });
           const pinned = {
             cid: uploaded.variations.cid,
             ext: uploaded.variations.ext,
             pieceCount: variationFiles.length,
           };
-          setPinnedLargeSet(pinned);
+          const fingerprint = largeSetPinFingerprint(variationFiles);
+          setHeldLargeSet({ pinned, fingerprint });
           saveDropPinDraft({
             kind: 'large-set',
             templateId,
             accountId: uploaderAccountId,
-            fingerprint: largeSetPinFingerprint(variationFiles),
+            fingerprint,
             savedAt: Date.now(),
             pinned,
           });
-          setConfirmPhase('ready');
-          setUploadLabel('Uploading…');
-        } catch (cause) {
-          setConfirmPhase('review');
-          setError(null);
-          setTxResult({
-            type: 'error',
-            msg:
-              cause instanceof Error
-                ? cause.message
-                : txToastError.createCollectionFailed,
-          });
-        } finally {
-          setPending(false);
-          setPendingLabel('Publishing…');
-        }
+        });
         return;
       }
 
@@ -2577,29 +3309,34 @@ export function CreateDropPanel({
           : localDateTimeToNs(endTime);
       const expiresAtMs = isTicket
         ? eventEndsMs
-        : (renewable || template.requiresAccessEnd) && accessEnds
+        : accessEnds
           ? localDateTimeToMs(accessEnds)
           : undefined;
       const perWallet = Number.parseInt(perWalletInput, 10);
 
-      const trimmedSeries = seriesName.trim();
-
-      // Phase 2 — pins ready (or light path); open wallet + sign immediately.
-      setConfirmPhase('listing');
+      // Phase 2 — pins ready (or light path); a set cover uploads, then the
+      // wallet opens.
+      const uploadsCover = isVariations && collage.blob != null;
+      const coverAbort = uploadsCover ? new AbortController() : null;
+      uploadAbortRef.current = coverAbort;
+      setConfirmPhase(uploadsCover ? 'uploading' : 'listing');
       setPending(true);
-      setPendingLabel('Confirm in wallet…');
+      setProgressLabel(
+        uploadsCover ? 'Uploading cover…' : 'Confirm in wallet…'
+      );
       try {
         const { accountId: signerId, wallet } = await getSigningWallet();
         const client = createAppScarcesWalletClient(signerId, wallet);
 
         let collageCoverUrl: string | null = null;
-        if (isVariations && collage.blob) {
-          setPendingLabel('Uploading cover…');
+        if (coverAbort && collage.blob) {
           try {
             const coverFile = new File([collage.blob], 'drop-cover.png', {
               type: 'image/png',
             });
-            const pinnedCover = await client.storage.upload(coverFile);
+            const pinnedCover = await client.storage.upload(coverFile, {
+              signal: coverAbort.signal,
+            });
             collageCoverUrl =
               resolveScarceMediaUrl(pinnedCover.cid) ??
               (pinnedCover.cid ? `ipfs://${pinnedCover.cid}` : null);
@@ -2607,56 +3344,37 @@ export function CreateDropPanel({
               throw new Error('Cover upload returned no CID.');
             }
           } catch (cause) {
-            setError(null);
-            setTxResult({
-              type: 'error',
-              msg:
-                cause instanceof Error
-                  ? cause.message
-                  : 'Could not upload the drop cover. Try again.',
-            });
-            setPending(false);
-            setPendingLabel('Publishing…');
+            if (!coverAbort.signal.aborted) {
+              setError(null);
+              setTxResult({
+                type: 'error',
+                msg: formatTxActionError(
+                  cause,
+                  txToastError.dropCoverUploadFailed
+                ),
+              });
+            }
+            setConfirmPhase(hasMatchingPin ? 'ready' : 'review');
+            return;
+          } finally {
+            uploadAbortRef.current = null;
+          }
+          if (coverAbort.signal.aborted) {
             setConfirmPhase(hasMatchingPin ? 'ready' : 'review');
             return;
           }
-          setPendingLabel('Confirm in wallet…');
+          setConfirmPhase('listing');
+          setProgressLabel('Confirm in wallet…');
         }
 
-        const coverMeta =
-          isVariations &&
-          (collageCoverUrl ||
-            (Number.isSafeInteger(coverSeat) && coverSeat >= 1))
-            ? {
-                cover: {
-                  seat: coverSeatValid ? coverSeat : 1,
-                  ...(collageCoverUrl ? { url: collageCoverUrl } : {}),
-                  ...(collage.blob
-                    ? {
-                        style: collage.style,
-                        label: collage.showLabel,
-                        showTitle: collage.showTitle,
-                        paper: collage.paper,
-                        font: collage.font,
-                      }
-                    : {}),
-                },
-              }
-            : null;
-        const collectionMetadata =
-          trimmedSeries || coverMeta
-            ? {
-                ...(trimmedSeries
-                  ? {
-                      series: {
-                        id: slugifyDropStem(trimmedSeries),
-                        title: trimmedSeries,
-                      },
-                    }
-                  : {}),
-                ...(coverMeta ?? {}),
-              }
-            : null;
+        const collectionMetadata = dropCollectionMetadata({
+          seriesName,
+          coverSeat: isVariations ? (coverSeatValid ? coverSeat : 1) : null,
+          coverUrl: collageCoverUrl,
+          collage,
+        });
+
+        const singleImage = isPostcard ? postcardImageRef.current : imageFile;
 
         const response = await client.scarces.collections.create(
           {
@@ -2687,7 +3405,7 @@ export function CreateDropPanel({
                       mediaCid: writingPin.coverCid,
                       mediaHash: writingPin.coverHash,
                     }
-                  : { image: imageFile! }),
+                  : { image: singleImage! }),
             ...(usePinnedCids && traitsCid.trim()
               ? { referenceCid: traitsCid.trim() }
               : {}),
@@ -2695,30 +3413,25 @@ export function CreateDropPanel({
             transferable,
             burnable,
             renewable,
-            extra: {
-              ...dropCreateMediumExtra({
-                kind: template.kind,
-                audioFormat: isAudio ? musicFormat : null,
-                playable: isAudio ? musicPin?.playable : clipPin,
-              }),
-              ...(isWriting && writingPin
-                ? {
-                    writingFormat: writingPin.writingFormat,
-                    writingManifest: writingPin.writingManifestCid,
-                    chapterCount: writingPin.chapterCount,
-                  }
-                : {}),
-              ...ticketEventExtraFields(
-                isTicket
+            extra: dropCreateExtra({
+              kind: template.kind,
+              audioFormat: isAudio ? musicFormat : null,
+              playable: isAudio ? musicPin?.playable : clipPin,
+              writing:
+                isWriting && writingPin
                   ? {
-                      eventStartsAtMs: eventStartsMs,
-                      eventEndsAtMs: eventEndsMs,
-                      place: placeDraft,
+                      writingFormat: writingPin.writingFormat,
+                      writingManifest: writingPin.writingManifestCid,
+                      chapterCount: writingPin.chapterCount,
                     }
-                  : { place: placeDraft }
-              ),
-              ...dropFacetsExtraFields(facets, createFacetMedium),
-            },
+                  : null,
+              isTicket,
+              eventStartsMs,
+              eventEndsMs,
+              place: placeDraft,
+              facets,
+              facetMedium: createFacetMedium,
+            }),
             ...(collectionMetadata ? { metadata: collectionMetadata } : {}),
             ...dropCreatePriceFields(price, priceUnit),
             ...(description.trim() ? { description: description.trim() } : {}),
@@ -2729,7 +3442,9 @@ export function CreateDropPanel({
               ? { maxPerWallet: perWallet }
               : {}),
             ...(maxRedeems != null ? { maxRedeems } : {}),
-            ...(resolvedRoyaltyBps != null && resolvedRoyaltyBps > 0
+            ...(transferable &&
+            resolvedRoyaltyBps != null &&
+            resolvedRoyaltyBps > 0
               ? (() => {
                   const royalty = buildRoyaltyMap(
                     resolvedRoyaltyBps,
@@ -2741,27 +3456,34 @@ export function CreateDropPanel({
             ...(appId ? { appId } : {}),
           },
           {
-            depositYocto: nearToYocto(CREATE_STORAGE_BUFFER_NEAR),
+            depositYocto: nearToYocto(depositNear),
             ...(draftAllowlist.length > 0 ? { allowlist: draftAllowlist } : {}),
           }
         );
+        let idTaken = false;
         const confirmed = await trackTransaction({
           txHashes: collectRelayTxHashes(response),
-          submittedMessage: txToastConfirming.creatingCollection,
           successMessage: txToastSuccess.collectionCreated,
           failureMessage: txToastError.createCollectionFailed,
+          onFailure: (message) => {
+            idTaken = isDropIdTakenError(message);
+          },
         });
         if (!confirmed) {
+          if (idTaken) {
+            setIdSuffix(randomDropIdSuffix());
+            setTxResult({ type: 'error', msg: txToastError.dropIdTaken });
+          }
           setConfirmPhase(hasMatchingPin ? 'ready' : 'review');
           return;
         }
 
         clearDropPinDraft();
-        clearDropFormDraft();
-        setPinnedMusic(null);
-        setPinnedClip(null);
-        setPinnedWriting(null);
-        setPinnedLargeSet(null);
+        clearDropFormDraft(uploaderAccountId);
+        setHeldMusic(null);
+        setHeldClip(null);
+        setHeldWriting(null);
+        setHeldLargeSet(null);
         setConfirmOpen(false);
         openDrop({
           href: collectionPath(collectionId),
@@ -2778,17 +3500,21 @@ export function CreateDropPanel({
           return;
         }
         setError(null);
+        const idTaken = isDropIdTakenError(
+          cause instanceof Error ? cause.message : String(cause)
+        );
+        if (idTaken) setIdSuffix(randomDropIdSuffix());
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : txToastError.createCollectionFailed,
+          msg: idTaken
+            ? txToastError.dropIdTaken
+            : formatTxActionError(cause, txToastError.createCollectionFailed),
         });
         setConfirmPhase(hasMatchingPin ? 'ready' : 'review');
       } finally {
+        uploadAbortRef.current = null;
         setPending(false);
-        setPendingLabel('Publishing…');
+        setProgressLabel('');
       }
     } finally {
       startInFlightRef.current = false;
@@ -2804,6 +3530,7 @@ export function CreateDropPanel({
     trackFiles,
     trackLyrics,
     imageFile,
+    isPostcard,
     musicFormat,
     isWriting,
     pinnedWriting,
@@ -2832,10 +3559,8 @@ export function CreateDropPanel({
     coverSeat,
     coverSeatValid,
     collage,
-    collageImages.length,
     getSigningWallet,
     supply,
-    isPinnedSet,
     usePinnedCids,
     variationsCid,
     variationsExt,
@@ -2844,6 +3569,7 @@ export function CreateDropPanel({
     transferable,
     burnable,
     template,
+    createFacetMedium,
     price,
     priceUnit,
     description,
@@ -2854,8 +3580,11 @@ export function CreateDropPanel({
     trackTransaction,
     setTxResult,
     draftAllowlist,
-    router,
     resetCreateForm,
+    depositNear,
+    heldMusic,
+    heldWriting,
+    publishBlocked,
   ]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -2863,15 +3592,17 @@ export function CreateDropPanel({
     void openStartConfirm();
   };
 
-  const descriptionShown = descriptionOpen;
   const facetRowLabel = createFacetMedium
     ? dropFacetFieldLabel(createFacetMedium)
     : 'Style';
-  const royaltyRowValue = dropCreateRoyaltySummary({
-    percentLabel: `${formatRoyaltyPercent(resolvedRoyaltyBps ?? royaltyBps)}%`,
-    isNone: (resolvedRoyaltyBps ?? royaltyBps) <= 0,
-    splitCount: resolvedRoyaltyShares.length,
-  });
+  const royaltyRowValue =
+    resolvedRoyaltyBps == null
+      ? 'Required'
+      : dropCreateRoyaltySummary({
+          percentLabel: `${formatRoyaltyPercent(resolvedRoyaltyBps)}%`,
+          isNone: resolvedRoyaltyBps <= 0,
+          splitCount: resolvedRoyaltyShares.length,
+        });
   const allowlistNeedsOpen = dropCreateAllowlistNeedsSaleOpen(
     draftAllowlist.length,
     startTime
@@ -2888,9 +3619,7 @@ export function CreateDropPanel({
   );
   const earlierSaleCloseHint = isTicket
     ? DROP_CREATE_EARLIER_SALE_CLOSE_HINT
-    : isCoupon
-      ? DROP_CREATE_COUPON_EARLIER_CLOSE_HINT
-      : DROP_CREATE_MEMBERSHIP_EARLIER_CLOSE_HINT;
+    : dropCreateAccessEarlierCloseHint(template.unit);
   const saleRowValue = allowlistNeedsOpen
     ? DROP_CREATE_OPENS_REQUIRED
     : dropCreateSaleWindowSummary(
@@ -2905,10 +3634,63 @@ export function CreateDropPanel({
       );
   const perWalletRowValue = dropCreatePerWalletSummary(
     perWalletInput,
-    template.unit
+    template.unit,
+    template.unitSingular
   );
   const transferableRowValue = dropCreateTransferableSummary(transferable);
   const burnableRowValue = dropCreateBurnableSummary(burnable);
+  const fieldError = (field: DropCreateFieldError['field']) =>
+    error?.field === field ? (
+      <p
+        className="profile-support-error"
+        role="alert"
+        tabIndex={-1}
+        data-drop-create-error=""
+      >
+        {error.message}
+      </p>
+    ) : null;
+  const accessEndsGroup = (
+    <div
+      className="drop-create-extra-event"
+      role="group"
+      aria-label="Access ends"
+    >
+      <span className="drop-create-extra-row-label">Access ends</span>
+      <DropScheduleCell
+        label="Ends"
+        value={accessEnds ? formatScheduleLabel(accessEnds) : ''}
+        empty={template.requiresAccessEnd ? 'Required' : 'No end'}
+        clearLabel="Clear access end"
+        disabled={pending}
+        missing={missing?.accessEnds}
+        onOpen={() => setScheduleField('access')}
+        onClear={() => setAccessEnds('')}
+      />
+      {template.requiresAccessEnd || accessEnds ? (
+        <p className="drop-create-advanced-hint">
+          {dropCreateExtraHint('access')}
+        </p>
+      ) : null}
+      {fieldError('access')}
+    </div>
+  );
+  const renewalsRow = renewalsApply ? (
+    <DropCreateExtraRow
+      label={dropCreateExtraRowLabel('renewals', { isTicket })}
+      value={dropCreateRenewalsChoice(renewable)}
+      disabled={pending}
+      onClick={() => openExtraSheet('renewals')}
+    />
+  ) : null;
+  const checkInsRow = (
+    <DropCreateExtraRow
+      label={DROP_CREATE_CHECK_INS_LABEL}
+      value={dropCreatePassCheckInsSummary(maxRedeemsInput)}
+      disabled={pending}
+      onClick={() => openExtraSheet('checkIns')}
+    />
+  );
   const dealShowsSupply = dropCreateDealShowsSupplyField({
     isGeneratedSet,
     isVariations,
@@ -2921,22 +3703,37 @@ export function CreateDropPanel({
   });
   const setDealLabel =
     setDealCount == null ? null : dropCreateSetDealLabel(setDealCount);
-  const bookPdfInMore = dropCreateBookPdfPlacement() === 'more';
+  const imageIsCover = isAudio || isWriting || isPassKind;
+
+  // Layout phase: the opener still holds focus before the form hides.
+  useLayoutEffect(() => {
+    if (studioOpen === studioWasOpenRef.current) return;
+    studioWasOpenRef.current = studioOpen;
+    if (studioOpen) {
+      const active = document.activeElement;
+      studioOpenerRef.current =
+        active instanceof HTMLElement && active !== document.body
+          ? active
+          : null;
+      // The region, not its first field — a text field would raise the
+      // phone keyboard on every open.
+      studioPageRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const opener = studioOpenerRef.current;
+    studioOpenerRef.current = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  }, [studioOpen]);
 
   useEffect(() => {
-    setCreateReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (perWalletInput !== maxPerWallet) setMaxPerWallet(perWalletInput);
-  }, [perWalletInput, maxPerWallet]);
-
-  // Focus after the reveal settles so the keyboard does not yank the layout.
-  useEffect(() => {
-    if (!descriptionOpen) return;
-    const timer = window.setTimeout(() => descriptionRef.current?.focus(), 360);
-    return () => window.clearTimeout(timer);
-  }, [descriptionOpen]);
+    if (!studioOpen || studioHelpOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setStudioOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [studioOpen, studioHelpOpen]);
 
   return (
     <OsAppScreen
@@ -3002,21 +3799,17 @@ export function CreateDropPanel({
               <OsSheetAction
                 type="button"
                 variant="primary"
-                ready={canSubmit || needsWalletConfirm}
+                ready={!hubBlocked && (canSubmit || needsWalletConfirm)}
                 pending={pending}
-                pendingLabel={pendingLabel}
-                disabled={
-                  pending || (isConnected && !canSubmit && !needsWalletConfirm)
-                }
+                pendingLabel={progressLabel}
+                disabled={pending}
                 onClick={() => {
                   void openStartConfirm();
                 }}
               >
-                {!isConnected && !isLoading
+                {!isConnected && !(isLoading && signedInHint)
                   ? 'Connect'
-                  : needsWalletConfirm
-                    ? 'Continue'
-                    : 'Review'}
+                  : 'Review'}
               </OsSheetAction>
             </OsSheetActions>
           </>
@@ -3038,6 +3831,8 @@ export function CreateDropPanel({
               value={templateId}
               disabled={pending}
               reselect
+              tabIdFor={(id) => fieldId(`kind-${id}`)}
+              ariaControls={fieldId('form')}
               onValueChange={(id) => {
                 const entry = DROP_TEMPLATES.find((t) => t.id === id);
                 if (entry) applyTemplate(entry);
@@ -3047,26 +3842,28 @@ export function CreateDropPanel({
         )
       }
       leading={
-        <OsIconAction
-          ariaLabel="Back"
+        <OsHeaderBack
+          fallbackHref={dropCreateBackHref(appId)}
           disabled={pending && !studioOpen}
-          onClick={() => {
+          onBack={() => {
             if (studioOpen) {
               setStudioOpen(false);
               return;
             }
             handleDockBack();
           }}
-        >
-          <ChevronLeftIcon className="glass-sheet-close-icon" aria-hidden />
-        </OsIconAction>
+        />
       }
     >
       {/* The studio is hidden (not unmounted) when closed so uploaded layers
           and an in-flight server render survive stepping back to the form. */}
       {isGeneratedSet || generateJobId ? (
         <div
+          ref={studioPageRef}
           className={DROP_STUDIO_PAGE_CLASS}
+          role="region"
+          aria-label="Layer studio"
+          tabIndex={-1}
           style={studioOpen ? undefined : { display: 'none' }}
         >
           <GenerativeDropBuilder
@@ -3085,18 +3882,44 @@ export function CreateDropPanel({
       ) : null}
       <form
         id={fieldId('form')}
+        role="tabpanel"
+        aria-labelledby={fieldId(`kind-${templateId}`)}
         className={DROP_CREATE_FORM_CLASS}
         data-drop-create-back={dropCreateBackHref(appId)}
         data-drop-create-series={seriesName.trim() || undefined}
-        data-drop-create-ready={createReady ? '' : undefined}
+        ref={markFormReady}
         data-keyboard={formKeyboardOpen ? 'open' : undefined}
         style={studioOpen ? { display: 'none' } : undefined}
         onFocusCapture={handleFormFocusCapture}
         onBlurCapture={handleFormBlurCapture}
         onSubmit={handleSubmit}
       >
-        <p className="drop-kind-lede" aria-live="polite">
-          {template.tagline}
+        <p
+          className={`drop-kind-lede${hubBlocked ? ' is-blocked' : ''}`}
+          aria-live="polite"
+          tabIndex={hubBlocked ? -1 : undefined}
+          data-drop-create-error={hubBlocked ? '' : undefined}
+        >
+          {hubBlocked ? (
+            hubBlocked
+          ) : setAside && !hasDiscardableDraft ? (
+            <>
+              {dropCreateSetAsideLabel(
+                setAside.form?.templateId ??
+                  (setAside.pin ? dropPinDraftTemplateId(setAside.pin) : '')
+              )}{' '}
+              <button
+                type="button"
+                className="os-text-action os-disabled-ink"
+                disabled={pending}
+                onClick={resumeSetAside}
+              >
+                Resume
+              </button>
+            </>
+          ) : (
+            template.tagline
+          )}
         </p>
         {needsWalletConfirm ? (
           <div className="drop-pin-resume" role="status">
@@ -3108,160 +3931,46 @@ export function CreateDropPanel({
           <div className="drop-create-section" data-drop-create-section="work">
             {isAudio ? (
               <div className="drop-create-mode">
-                <div
-                  className="app-access-options"
-                  role="radiogroup"
-                  aria-label="Release format"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={musicFormat === 'single'}
-                    className={`app-access-option os-disabled-ink${
-                      musicFormat === 'single' ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => setMusicReleaseFormat('single')}
-                  >
-                    Single
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={musicFormat === 'album'}
-                    className={`app-access-option os-disabled-ink${
-                      musicFormat === 'album' ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => setMusicReleaseFormat('album')}
-                  >
-                    Album
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={musicFormat === 'podcast'}
-                    className={`app-access-option os-disabled-ink${
-                      musicFormat === 'podcast' ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => setMusicReleaseFormat('podcast')}
-                  >
-                    Podcast
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={musicFormat === 'audiobook'}
-                    className={`app-access-option os-disabled-ink${
-                      musicFormat === 'audiobook' ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => setMusicReleaseFormat('audiobook')}
-                  >
-                    Audiobook
-                  </button>
-                </div>
+                <DropCreateOptions
+                  label="Release format"
+                  value={musicFormat}
+                  options={MUSIC_FORMAT_OPTIONS}
+                  disabled={pending}
+                  onChange={setMusicReleaseFormat}
+                />
               </div>
             ) : isWriting ? (
               <div className="drop-create-mode">
-                <div
-                  className="app-access-options"
-                  role="radiogroup"
-                  aria-label="Writing format"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={writingFormat === 'issue'}
-                    className={`app-access-option os-disabled-ink${
-                      writingFormat === 'issue' ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => setWritingReleaseFormat('issue')}
-                  >
-                    Issue
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={writingFormat === 'book'}
-                    className={`app-access-option os-disabled-ink${
-                      writingFormat === 'book' ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => setWritingReleaseFormat('book')}
-                  >
-                    Book
-                  </button>
-                </div>
+                <DropCreateOptions
+                  label="Writing format"
+                  value={writingFormat}
+                  options={WRITING_FORMAT_OPTIONS}
+                  disabled={pending}
+                  onChange={setWritingReleaseFormat}
+                />
               </div>
-            ) : isPostcard ? null : (
+            ) : allowsSets ? (
               <div className="drop-create-mode">
-                <div
-                  className="app-access-options drop-create-artwork-line"
-                  role="radiogroup"
-                  aria-label="Artwork mode"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={!isVariations}
-                    className={`app-access-option os-disabled-ink${
-                      !isVariations ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => selectArtMode('single')}
-                  >
-                    One artwork
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={isVariations}
-                    className={`app-access-option os-disabled-ink${
-                      isVariations ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => selectArtMode('variations')}
-                  >
-                    Set of variations
-                  </button>
-                </div>
+                <DropCreateOptions
+                  label="Artwork mode"
+                  className="drop-create-artwork-line"
+                  value={artMode}
+                  options={ART_MODE_OPTIONS}
+                  disabled={pending}
+                  onChange={selectArtMode}
+                />
                 {isVariations ? (
-                  <div
-                    className="app-access-options drop-create-set-source"
-                    role="radiogroup"
-                    aria-label="How the set is made"
-                  >
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={variationSource === 'upload'}
-                      className={`app-access-option os-disabled-ink${
-                        variationSource === 'upload' ? ' is-selected' : ''
-                      }`}
-                      disabled={pending}
-                      onClick={() => selectVariationSource('upload')}
-                    >
-                      Upload images
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={isGeneratedSet || isPinnedSet}
-                      className={`app-access-option os-disabled-ink${
-                        isGeneratedSet || isPinnedSet ? ' is-selected' : ''
-                      }`}
-                      disabled={pending}
-                      onClick={() => selectVariationSource('generate')}
-                    >
-                      Generate layers
-                    </button>
-                  </div>
+                  <DropCreateOptions
+                    label="How the set is made"
+                    className="drop-create-set-source"
+                    value={variationSource}
+                    options={SET_SOURCE_OPTIONS}
+                    disabled={pending}
+                    onChange={selectVariationSource}
+                  />
                 ) : null}
               </div>
-            )}
+            ) : null}
 
             {isGeneratedSet && !generatedSetReady ? (
               <button
@@ -3278,13 +3987,13 @@ export function CreateDropPanel({
                         ? 'Continue designing'
                         : 'Design your set'}
                   </strong>
-                  <small>
-                    {design?.working
-                      ? 'Open the studio to watch progress.'
-                      : design && design.traits > 0
+                  {design?.working ? null : (
+                    <small>
+                      {design && design.traits > 0
                         ? `${design.layers} ${design.layers === 1 ? 'layer' : 'layers'} · ${design.traits} trait ${design.traits === 1 ? 'image' : 'images'} so far`
-                        : 'Bring PNG or WebP layers — stack, generate, start the drop.'}
-                  </small>
+                        : 'PNG or WebP layers'}
+                    </small>
+                  )}
                 </span>
               </button>
             ) : null}
@@ -3293,36 +4002,37 @@ export function CreateDropPanel({
               variationFiles.length === 0 ? (
                 pinnedLargeSet ? (
                   <div className="guild-field">
-                    <p className="drop-pin-resume-detail">
-                      {pinnedLargeSet.pieceCount} pieces pinned · ready to sign
-                    </p>
                     <div
                       className="app-storage-presets"
                       role="group"
                       aria-label="Set actions"
                     >
-                      <button
-                        type="button"
-                        className="os-surface-chip"
+                      <OsChipAction
                         disabled={pending}
                         onClick={() => openVariationPicker('replace')}
                       >
                         Replace set
-                      </button>
+                      </OsChipAction>
                     </div>
                   </div>
                 ) : (
                   <button
                     type="button"
-                    className={dropCreatePiecePickerClass()}
+                    className={`${dropCreatePiecePickerClass()}${
+                      missing?.set ? ' is-missing' : ''
+                    }`}
                     onClick={() => openVariationPicker('replace')}
                     disabled={pending}
+                    data-drop-create-missing={missing?.set ? '' : undefined}
                   >
                     <span className="drop-cover-placeholder">
-                      <strong>Add your set</strong>
+                      <strong>
+                        {missing?.set ? 'Set required' : 'Add your set'}
+                      </strong>
                       <small>
                         {MIN_VARIATIONS}–{MAX_SET_PIECES.toLocaleString()}{' '}
-                        images · same format · ≤5 MB each
+                        images · same format · ≤
+                        {dropCreateFileCap(POST_IMAGE_MAX_BYTES)} each
                       </small>
                     </span>
                   </button>
@@ -3344,7 +4054,7 @@ export function CreateDropPanel({
               )
             ) : null}
 
-            {isGeneratedSet && generatedSetReady && generatedNote ? (
+            {isGeneratedSet && generatedSetReady ? (
               <>
                 {generatedPreviews.length > 0 ? (
                   <div
@@ -3360,7 +4070,6 @@ export function CreateDropPanel({
                     ))}
                   </div>
                 ) : null}
-                <p className="drop-generated-note">{generatedNote}</p>
                 {generatedRarity ? (
                   <ul className="collection-set-peek-rarity">
                     {formatGenerativeRarityLines(generatedRarity).map(
@@ -3375,17 +4084,13 @@ export function CreateDropPanel({
                   role="group"
                   aria-label="Set actions"
                 >
-                  <button
-                    type="button"
-                    className="os-surface-chip"
+                  <OsChipAction
                     disabled={pending}
                     onClick={() => setStudioOpen(true)}
                   >
                     Continue designing
-                  </button>
-                  <button
-                    type="button"
-                    className="os-surface-chip"
+                  </OsChipAction>
+                  <OsChipAction
                     disabled={pending}
                     onClick={() => {
                       clearGenerateSetMedia();
@@ -3394,32 +4099,34 @@ export function CreateDropPanel({
                     }}
                   >
                     Replace set
-                  </button>
+                  </OsChipAction>
                 </div>
               </>
             ) : null}
 
             {/*
               Cover seat: upload strip / manage sets Cover. Number field
-              only when there is no strip (pinned CID or generated set).
+              only when there is no strip (generated set).
             */}
-            {isPinnedSet || generatedSetReady ? (
+            {generatedSetReady ? (
               <label className="guild-field" htmlFor={fieldId('cover-seat')}>
                 <span>Cover piece</span>
                 <SuffixField
                   id={fieldId('cover-seat')}
                   value={coverSeatInput}
                   onValueChange={(value) =>
-                    setCoverSeatInput(value.replace(/[^\d]/g, ''))
+                    setCoverSeatInput(
+                      dropCreateSupplyInput(
+                        value,
+                        supplyValid ? supply : MAX_SET_PIECES
+                      )
+                    )
                   }
                   placeholder="1"
                   aria-label="Cover piece number"
                   suffix={supplyValid ? `of ${supply}` : 'piece #'}
                   disabled={pending}
                 />
-                <small>
-                  Shown on the cover. Each mint keeps its own artwork.
-                </small>
               </label>
             ) : null}
 
@@ -3441,41 +4148,13 @@ export function CreateDropPanel({
             (variationFiles.length > 0 || pinnedLargeSet != null) ? (
               <div className="guild-field">
                 <span>Mint order</span>
-                <div
-                  className="app-access-options"
-                  role="radiogroup"
-                  aria-label="Mint order"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={randomAssign}
-                    className={`app-access-option os-disabled-ink${
-                      randomAssign ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => setRandomAssign(true)}
-                  >
-                    Random
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={!randomAssign}
-                    className={`app-access-option os-disabled-ink${
-                      !randomAssign ? ' is-selected' : ''
-                    }`}
-                    disabled={pending}
-                    onClick={() => setRandomAssign(false)}
-                  >
-                    In order
-                  </button>
-                </div>
-                <small>
-                  {randomAssign
-                    ? 'Each collector draws a random piece — rare pieces can’t be sniped by timing.'
-                    : 'Collectors receive the next piece in order (piece 1 first).'}
-                </small>
+                <DropCreateOptions
+                  label="Mint order"
+                  value={randomAssign ? 'random' : 'order'}
+                  options={MINT_ORDER_OPTIONS}
+                  disabled={pending}
+                  onChange={(next) => setRandomAssign(next === 'random')}
+                />
               </div>
             ) : null}
 
@@ -3484,64 +4163,72 @@ export function CreateDropPanel({
                 <div className="guild-field">
                   <DropArtworkPreview
                     src={imagePreview}
-                    label={
-                      isAudio || isWriting ? 'Cover preview' : 'Artwork preview'
-                    }
+                    label={imageIsCover ? 'Cover preview' : 'Artwork preview'}
                     disabled={pending}
+                    {...(isPostcard
+                      ? {
+                          frame: {
+                            pan: postcardPan,
+                            onPanChange: setPostcardPan,
+                          },
+                        }
+                      : {})}
                   />
                   <div
                     className="app-storage-presets"
                     role="group"
                     aria-label={
-                      isAudio || isWriting ? 'Cover actions' : 'Artwork actions'
+                      imageIsCover ? 'Cover actions' : 'Artwork actions'
                     }
                   >
-                    <button
-                      type="button"
-                      className="os-surface-chip"
+                    <OsChipAction
                       disabled={pending}
                       onClick={() => imageInputRef.current?.click()}
                     >
                       Replace
-                    </button>
+                    </OsChipAction>
                   </div>
                 </div>
               ) : pinnedMusic || pinnedWriting ? (
                 <div className="guild-field">
-                  <p className="drop-pin-resume-detail">
-                    Cover pinned · re-add only if you need to replace it
-                  </p>
                   <div
                     className="app-storage-presets"
                     role="group"
                     aria-label={
-                      isAudio || isWriting ? 'Cover actions' : 'Artwork actions'
+                      imageIsCover ? 'Cover actions' : 'Artwork actions'
                     }
                   >
-                    <button
-                      type="button"
-                      className="os-surface-chip"
+                    <OsChipAction
                       disabled={pending}
                       onClick={() => imageInputRef.current?.click()}
                     >
                       Replace cover
-                    </button>
+                    </OsChipAction>
                   </div>
                 </div>
               ) : (
                 <button
                   type="button"
-                  className={dropCreatePiecePickerClass()}
+                  className={`${dropCreatePiecePickerClass(
+                    isPostcard ? 'postcard' : 'piece'
+                  )}${missing?.art ? ' is-missing' : ''}`}
                   onClick={() => imageInputRef.current?.click()}
                   disabled={pending}
+                  data-drop-create-missing={missing?.art ? '' : undefined}
                 >
                   <span className="drop-cover-placeholder">
                     <strong>
-                      {isAudio || isWriting || isTicket
-                        ? 'Add cover'
-                        : 'Add artwork'}
+                      {missing?.art
+                        ? imageIsCover
+                          ? 'Cover required'
+                          : 'Artwork required'
+                        : imageIsCover
+                          ? 'Add cover'
+                          : 'Add artwork'}
                     </strong>
-                    <small>JPG, PNG, or WebP · ≤5 MB</small>
+                    <small>
+                      JPG, PNG, or WebP · ≤{dropCreateFileCap(imageCapBytes)}
+                    </small>
                   </span>
                 </button>
               )
@@ -3573,29 +4260,22 @@ export function CreateDropPanel({
                     onReorder={reorderTracks}
                     onLyricsChange={setTrackLyricsAt}
                   />
-                ) : pinnedMusic ? (
-                  <p className="drop-pin-resume-detail">
-                    {pinnedMusic.playable.length}{' '}
-                    {audioPartNoun(musicFormat, pinnedMusic.playable.length)}{' '}
-                    pinned · ready to sign
-                  </p>
-                ) : (
+                ) : pinnedMusic ? null : (
                   <>
                     <button
                       type="button"
-                      className="collection-allowlist-toggle drop-create-attach-action"
+                      className={`drop-create-attach-action${
+                        missing?.tracks ? ' is-missing' : ''
+                      }`}
                       disabled={pending}
+                      data-drop-create-missing={
+                        missing?.tracks ? '' : undefined
+                      }
                       onClick={() => tracksInputRef.current?.click()}
                     >
-                      {dropCreateAttachAction(
-                        musicFormat === 'single'
-                          ? 'track'
-                          : musicFormat === 'podcast'
-                            ? 'episodes'
-                            : musicFormat === 'audiobook'
-                              ? 'chapters'
-                              : 'tracks'
-                      )}
+                      {missing?.tracks
+                        ? dropCreateAttachMissing(audioAttachKind)
+                        : dropCreateAttachAction(audioAttachKind)}
                     </button>
                     <p className="drop-create-attach-hint">
                       {dropCreateAttachHint(musicFormat, {
@@ -3608,38 +4288,24 @@ export function CreateDropPanel({
                   <div
                     className="app-storage-presets"
                     role="group"
-                    aria-label={`${audioPartNoun(musicFormat, 2)} actions`}
+                    aria-label={`${audioPartTitle(musicFormat)} actions`}
                   >
-                    <button
-                      type="button"
-                      className="os-surface-chip"
+                    <OsChipAction
                       disabled={
                         pending ||
-                        (!isMultiTrackAudioFormat(musicFormat) &&
-                          trackFiles.length >= 1) ||
                         (isMultiTrackAudioFormat(musicFormat) &&
                           trackFiles.length >= DROP_AUDIO_MAX_TRACKS)
                       }
                       onClick={() => tracksInputRef.current?.click()}
                     >
                       {trackFiles.length === 0
-                        ? dropCreateAttachAction(
-                            musicFormat === 'single'
-                              ? 'track'
-                              : musicFormat === 'podcast'
-                                ? 'episodes'
-                                : musicFormat === 'audiobook'
-                                  ? 'chapters'
-                                  : 'tracks'
-                          )
+                        ? dropCreateAttachAction(audioAttachKind)
                         : musicFormat === 'single'
                           ? 'Replace track'
                           : 'Add more'}
-                    </button>
+                    </OsChipAction>
                     {trackFiles.length > 0 ? (
-                      <button
-                        type="button"
-                        className="os-surface-chip"
+                      <OsChipAction
                         disabled={pending}
                         onClick={() => {
                           setTrackFiles([]);
@@ -3648,7 +4314,7 @@ export function CreateDropPanel({
                         }}
                       >
                         Clear
-                      </button>
+                      </OsChipAction>
                     ) : null}
                   </div>
                 ) : null}
@@ -3679,23 +4345,16 @@ export function CreateDropPanel({
                       clearOptionalClip();
                     }}
                   />
-                ) : pinnedClip && pinnedClip.length > 0 ? (
-                  <p className="drop-pin-resume-detail">
-                    Audio pinned · ready to sign
-                  </p>
-                ) : (
+                ) : pinnedClip && pinnedClip.length > 0 ? null : (
                   <>
                     <button
                       type="button"
-                      className="collection-allowlist-toggle drop-create-attach-action"
+                      className="drop-create-attach-action"
                       disabled={pending}
                       onClick={() => tracksInputRef.current?.click()}
                     >
                       {dropCreateAttachAction('audio')}
                     </button>
-                    <p className="drop-create-attach-hint">
-                      {dropCreateAttachHint('single')}
-                    </p>
                   </>
                 )}
                 {trackFiles.length > 0 ||
@@ -3705,22 +4364,18 @@ export function CreateDropPanel({
                     role="group"
                     aria-label="Audio actions"
                   >
-                    <button
-                      type="button"
-                      className="os-surface-chip"
+                    <OsChipAction
                       disabled={pending}
                       onClick={() => tracksInputRef.current?.click()}
                     >
                       {trackFiles.length === 0 ? 'Add audio' : 'Replace audio'}
-                    </button>
-                    <button
-                      type="button"
-                      className="os-surface-chip"
+                    </OsChipAction>
+                    <OsChipAction
                       disabled={pending}
                       onClick={clearOptionalClip}
                     >
                       Clear
-                    </button>
+                    </OsChipAction>
                   </div>
                 ) : null}
                 <input
@@ -3748,27 +4403,22 @@ export function CreateDropPanel({
                     onRemove={removeChapterAt}
                     onReorder={reorderChapters}
                   />
-                ) : pinnedWriting ? (
-                  <p className="drop-pin-resume-detail">
-                    {pinnedWriting.writingFormat === 'book'
-                      ? `${pinnedWriting.chapterCount} ${
-                          pinnedWriting.chapterCount === 1
-                            ? 'chapter'
-                            : 'chapters'
-                        } pinned · ready to sign`
-                      : 'Manuscript pinned · ready to sign'}
-                  </p>
-                ) : (
+                ) : pinnedWriting ? null : (
                   <>
                     <button
                       type="button"
-                      className="collection-allowlist-toggle drop-create-attach-action"
+                      className={`drop-create-attach-action${
+                        missing?.writing ? ' is-missing' : ''
+                      }`}
                       disabled={pending}
+                      data-drop-create-missing={
+                        missing?.writing ? '' : undefined
+                      }
                       onClick={() => chaptersInputRef.current?.click()}
                     >
-                      {dropCreateAttachAction(
-                        writingFormat === 'issue' ? 'file' : 'files'
-                      )}
+                      {missing?.writing
+                        ? dropCreateAttachMissing(writingAttachKind)
+                        : dropCreateAttachAction(writingAttachKind)}
                     </button>
                     <p className="drop-create-attach-hint">
                       {dropCreateAttachHint(
@@ -3788,30 +4438,22 @@ export function CreateDropPanel({
                         : 'Chapter actions'
                     }
                   >
-                    <button
-                      type="button"
-                      className="os-surface-chip"
+                    <OsChipAction
                       disabled={
                         pending ||
-                        (writingFormat === 'issue' &&
-                          chapterFiles.length >= 1) ||
                         (writingFormat === 'book' &&
                           chapterFiles.length >= DROP_WRITING_MAX_CHAPTERS)
                       }
                       onClick={() => chaptersInputRef.current?.click()}
                     >
                       {chapterFiles.length === 0
-                        ? dropCreateAttachAction(
-                            writingFormat === 'issue' ? 'file' : 'files'
-                          )
+                        ? dropCreateAttachAction(writingAttachKind)
                         : writingFormat === 'issue'
                           ? 'Replace file'
                           : 'Add more'}
-                    </button>
+                    </OsChipAction>
                     {chapterFiles.length > 0 ? (
-                      <button
-                        type="button"
-                        className="os-surface-chip"
+                      <OsChipAction
                         disabled={pending}
                         onClick={() => {
                           setChapterFiles([]);
@@ -3819,7 +4461,7 @@ export function CreateDropPanel({
                         }}
                       >
                         Clear
-                      </button>
+                      </OsChipAction>
                     ) : null}
                   </div>
                 ) : null}
@@ -3853,39 +4495,55 @@ export function CreateDropPanel({
                 onChange={onVariationsChange}
               />
             ) : null}
+            {fieldError('media')}
           </div>
 
           <div className="drop-create-section" data-drop-create-section="title">
-            <label className="drop-create-title" htmlFor={fieldId('title')}>
+            <label
+              className={`drop-create-title${missing?.title ? ' is-missing' : ''}`}
+              htmlFor={fieldId('title')}
+              data-drop-create-missing={missing?.title ? '' : undefined}
+            >
               <span className="sr-only">Title</span>
               <input
                 id={fieldId('title')}
                 value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Title"
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  clearErrorFor('title');
+                }}
+                placeholder={missing?.title ? 'Title required' : 'Title'}
                 maxLength={MAX_TITLE}
+                aria-invalid={missing?.title || undefined}
                 className="drop-create-title-input"
               />
               <Divider variant="detail" className="drop-create-field-rule" />
             </label>
+            {fieldError('title')}
           </div>
         </div>
 
         <div className="drop-create-deal" data-drop-create-section="deal">
           <div className="drop-create-deal-line">
             {dealShowsSupply ? (
-              <div className="drop-create-deal-lead">
+              <div
+                className={`drop-create-deal-lead${
+                  missing?.supply ? ' is-missing' : ''
+                }`}
+                data-drop-create-missing={missing?.supply ? '' : undefined}
+              >
                 <span className="sr-only">Supply</span>
                 <SuffixField
                   value={supplyInput}
                   onValueChange={(value) =>
-                    setSupplyInput(value.replace(/[^\d]/g, ''))
+                    setSupplyInput(dropCreateSupplyInput(value, MAX_SUPPLY))
                   }
-                  placeholder="0"
+                  placeholder={missing?.supply ? 'Required' : 'Supply'}
                   aria-label="Total supply"
                   suffix={template.unit}
                   chrome="plain"
                   disabled={pending}
+                  invalid={missing?.supply}
                 />
                 <span className="drop-create-deal-sep" aria-hidden>
                   ·
@@ -3909,9 +4567,11 @@ export function CreateDropPanel({
             <span className="sr-only">Price per {template.unitSingular}</span>
             <AmountField
               value={priceInput}
-              onValueChange={setPriceInput}
+              onValueChange={(value) =>
+                setPriceInput(dropCreatePriceInput(value))
+              }
               maxDecimals={priceDecimals}
-              placeholder="0"
+              placeholder="Free"
               aria-label={
                 priceUnit === 'usd'
                   ? `Price per ${template.unitSingular} in dollars`
@@ -3966,7 +4626,7 @@ export function CreateDropPanel({
           </div>
           {priceUnit === 'usd' ? (
             <p className="profile-support-hint">
-              The dollar amount stays put. Buyers pay the NEAR it is worth.
+              Buyers pay the NEAR value at mint.
             </p>
           ) : null}
         </div>
@@ -3977,24 +4637,27 @@ export function CreateDropPanel({
         >
           <CreateDisclosure
             className="drop-create-description-toggle"
-            open={descriptionShown}
-            label={dropCreateDescriptionToggle()}
+            open={descriptionOpen}
+            label="Description"
             controlsId={fieldId('description-panel')}
             disabled={pending}
             onClick={() => setDescriptionOpen((open) => !open)}
           />
           <CreateRevealPanel
-            open={descriptionShown}
+            open={descriptionOpen}
             id={fieldId('description-panel')}
             className="drop-create-description-reveal"
+            onOpened={() => descriptionRef.current?.focus()}
           >
             <div className="guild-field">
               <textarea
                 id={fieldId('description')}
                 ref={descriptionRef}
                 value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder={dropCreateDescriptionPlaceholder(isWriting)}
+                onChange={(event) => {
+                  setDescription(event.target.value);
+                  clearErrorFor('description');
+                }}
                 aria-label="Description"
                 maxLength={MAX_DESCRIPTION}
                 className={osFieldBorderedClassName}
@@ -4002,6 +4665,7 @@ export function CreateDropPanel({
               <small>
                 {description.length}/{MAX_DESCRIPTION}
               </small>
+              {fieldError('description')}
             </div>
           </CreateRevealPanel>
         </div>
@@ -4016,161 +4680,63 @@ export function CreateDropPanel({
               >
                 <span className="drop-create-extra-row-label">Event</span>
                 <div className="drop-schedule-pair">
-                  <div
-                    className={`drop-schedule-cell${
-                      eventStarts ? ' has-value' : ''
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      className="drop-schedule-cell-main"
-                      disabled={pending}
-                      onClick={() => setScheduleField('eventStarts')}
-                    >
-                      <span className="drop-schedule-cell-label">Starts</span>
-                      <span className="drop-schedule-cell-value">
-                        {eventStarts
-                          ? formatScheduleLabel(eventStarts)
-                          : 'Optional'}
-                      </span>
-                    </button>
-                    {eventStarts ? (
-                      <button
-                        type="button"
-                        className="drop-schedule-cell-clear"
-                        disabled={pending}
-                        aria-label="Clear event start"
-                        onClick={() => setEventStarts('')}
-                      >
-                        ✕
-                      </button>
-                    ) : null}
-                  </div>
-                  <div
-                    className={`drop-schedule-cell${
-                      eventEnds ? ' has-value' : ''
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      className="drop-schedule-cell-main"
-                      disabled={pending}
-                      onClick={() => setScheduleField('eventEnds')}
-                    >
-                      <span className="drop-schedule-cell-label">Ends</span>
-                      <span className="drop-schedule-cell-value">
-                        {eventEnds
-                          ? formatScheduleLabel(eventEnds)
-                          : 'Required'}
-                      </span>
-                    </button>
-                    {eventEnds ? (
-                      <button
-                        type="button"
-                        className="drop-schedule-cell-clear"
-                        disabled={pending}
-                        aria-label="Clear event end"
-                        onClick={() => setEventEnds('')}
-                      >
-                        ✕
-                      </button>
-                    ) : null}
-                  </div>
+                  <DropScheduleCell
+                    label="Starts"
+                    value={eventStarts ? formatScheduleLabel(eventStarts) : ''}
+                    empty={'Optional'}
+                    clearLabel="Clear event start"
+                    disabled={pending}
+                    onOpen={() => setScheduleField('eventStarts')}
+                    onClear={() => setEventStarts('')}
+                  />
+                  <DropScheduleCell
+                    label="Ends"
+                    value={eventEnds ? formatScheduleLabel(eventEnds) : ''}
+                    empty={'Required'}
+                    clearLabel="Clear event end"
+                    disabled={pending}
+                    missing={missing?.eventEnds}
+                    onOpen={() => setScheduleField('eventEnds')}
+                    onClear={() => setEventEnds('')}
+                  />
                 </div>
                 <DropCreateExtraRow
                   label={dropCreateExtraRowLabel('place', { isTicket: true })}
                   value={dropCreatePlaceSummary(placeDraft, true)}
                   disabled={pending}
+                  missing={missing?.location}
                   onClick={() => openExtraSheet('place')}
                 />
+                {fieldError('event')}
               </div>
             ) : null}
-            {template.requiresAccessEnd ? (
-              <div
-                className="drop-create-extra-event"
-                role="group"
-                aria-label="Access ends"
-              >
-                <span className="drop-create-extra-row-label">Access ends</span>
-                <div
-                  className={`drop-schedule-cell${
-                    accessEnds ? ' has-value' : ''
-                  }`}
-                >
-                  <button
-                    type="button"
-                    className="drop-schedule-cell-main"
-                    disabled={pending}
-                    onClick={() => setScheduleField('access')}
-                  >
-                    <span className="drop-schedule-cell-label">Ends</span>
-                    <span className="drop-schedule-cell-value">
-                      {accessEnds
-                        ? formatScheduleLabel(accessEnds)
-                        : 'Required'}
-                    </span>
-                  </button>
-                  {accessEnds ? (
-                    <button
-                      type="button"
-                      className="drop-schedule-cell-clear"
-                      disabled={pending}
-                      aria-label="Clear access end"
-                      onClick={() => setAccessEnds('')}
-                    >
-                      ✕
-                    </button>
-                  ) : null}
-                </div>
-                <p className="drop-create-advanced-hint">
-                  {dropCreateExtraHint('access')}
-                </p>
-              </div>
+            {accessEndsOnPage ? accessEndsGroup : null}
+            {isPassKind ? renewalsRow : null}
+            {isPassKind ? checkInsRow : null}
+            {transferable ? (
+              <>
+                <DropCreateExtraRow
+                  label={dropCreateExtraRowLabel('royalty')}
+                  value={royaltyRowValue}
+                  disabled={pending}
+                  missing={missing?.royalty}
+                  onClick={() => {
+                    clearErrorFor('royalty');
+                    openExtraSheet('royalty');
+                  }}
+                />
+                {fieldError('royalty')}
+              </>
             ) : null}
-            {isPassKind ? (
-              <DropCreateExtraRow
-                label={dropCreateExtraRowLabel('renewals', { isTicket })}
-                value={dropCreateRenewalsChoice(renewable)}
-                disabled={pending}
-                onClick={() => openExtraSheet('renewals')}
-              />
-            ) : null}
-            {isPassKind ? (
-              <DropCreateExtraRow
-                label={DROP_CREATE_CHECK_INS_LABEL}
-                value={dropCreatePassCheckInsSummary(maxRedeemsInput)}
-                disabled={pending}
-                onClick={() => openExtraSheet('checkIns')}
-              />
-            ) : null}
-            <DropCreateExtraRow
-              label={dropCreateExtraRowLabel('royalty')}
-              value={royaltyRowValue}
-              disabled={pending}
-              onClick={() => openExtraSheet('royalty')}
-            />
-            <div
-              ref={saleRowRef}
-              className={`drop-create-sale-row${
-                allowlistNeedsOpen ? ' is-required' : ''
-              }`}
-            >
+            <div className="drop-create-sale-row">
               <DropCreateExtraRow
                 label={dropCreateExtraRowLabel('saleRules')}
                 value={saleRowValue}
                 disabled={pending}
+                missing={missing?.saleOpens}
                 onClick={() => openExtraSheet('saleRules')}
               />
-              {allowlistNeedsOpen ? (
-                <p className="drop-create-advanced-hint">
-                  {DROP_CREATE_ALLOWLIST_OPEN_HINT}
-                </p>
-              ) : null}
-              {earlierSaleCloseStays ? (
-                <p className="drop-create-advanced-hint">
-                  {earlierSaleCloseHint}
-                </p>
-              ) : null}
+              {fieldError('sale')}
             </div>
             <DropCreateExtraRow
               label={dropCreateExtraRowLabel('transferable')}
@@ -4194,29 +4760,26 @@ export function CreateDropPanel({
             id={fieldId('advanced-panel')}
             className="drop-create-advanced-reveal"
           >
-            {isWriting && writingFormat === 'book' && bookPdfInMore ? (
+            {isWriting && writingFormat === 'book' ? (
               <div
                 className="drop-create-attach"
                 data-drop-create-attach="book-pdf"
               >
                 {bookPdfFile ? (
                   <p className="drop-create-attach-hint">{bookPdfFile.name}</p>
-                ) : pinnedWriting?.hasBookPdf ? (
-                  <p className="drop-pin-resume-detail">
-                    PDF pinned · ready to sign
-                  </p>
-                ) : (
+                ) : pinnedWriting?.hasBookPdf ? null : (
                   <>
                     <button
                       type="button"
-                      className="collection-allowlist-toggle drop-create-attach-action"
+                      className="drop-create-attach-action"
                       disabled={pending}
                       onClick={() => bookPdfInputRef.current?.click()}
                     >
                       {dropCreateAttachAction('pdf')}
                     </button>
                     <p className="drop-create-attach-hint">
-                      Optional · holders download the full book · ≤20 MB
+                      Optional · holders download the full book · ≤
+                      {dropCreateFileCap(DROP_WRITING_PDF_MAX_BYTES)}
                     </p>
                   </>
                 )}
@@ -4226,18 +4789,14 @@ export function CreateDropPanel({
                     role="group"
                     aria-label="Book PDF actions"
                   >
-                    <button
-                      type="button"
-                      className="os-surface-chip"
+                    <OsChipAction
                       disabled={pending}
                       onClick={() => bookPdfInputRef.current?.click()}
                     >
                       {bookPdfFile ? 'Replace' : dropCreateAttachAction('pdf')}
-                    </button>
+                    </OsChipAction>
                     {bookPdfFile ? (
-                      <button
-                        type="button"
-                        className="os-surface-chip"
+                      <OsChipAction
                         disabled={pending}
                         onClick={() => {
                           setBookPdfFile(null);
@@ -4245,7 +4804,7 @@ export function CreateDropPanel({
                         }}
                       >
                         Clear
-                      </button>
+                      </OsChipAction>
                     ) : null}
                   </div>
                 ) : null}
@@ -4259,6 +4818,7 @@ export function CreateDropPanel({
                   disabled={pending}
                   onChange={onBookPdfChange}
                 />
+                {fieldError('bookPdf')}
               </div>
             ) : null}
             <DropCreateExtraList>
@@ -4298,22 +4858,8 @@ export function CreateDropPanel({
                 disabled={pending}
                 onClick={() => openExtraSheet('burnable')}
               />
-              {!isPassKind ? (
-                <DropCreateExtraRow
-                  label={dropCreateExtraRowLabel('renewals', {
-                    isTicket: false,
-                  })}
-                  value={dropCreateRenewalsSummary({
-                    on: renewable,
-                    accessEndsLabel: accessEnds
-                      ? formatScheduleLabel(accessEnds)
-                      : '',
-                    maxRedeems: maxRedeemsInput,
-                  })}
-                  disabled={pending}
-                  onClick={() => openExtraSheet('renewals')}
-                />
-              ) : null}
+              {isCustom ? accessEndsGroup : null}
+              {isCustom ? renewalsRow : null}
               <DropCreateExtraRow
                 label={dropCreateExtraRowLabel('allowlist')}
                 value={dropCreateAllowlistSummary(
@@ -4332,34 +4878,46 @@ export function CreateDropPanel({
             </DropCreateExtraList>
           </CreateRevealPanel>
         </div>
-
-        {error ? (
-          <p ref={errorRef} className="guild-form-error">
-            {error}
-          </p>
-        ) : null}
       </form>
 
       <InfoDrawer
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         title={template.helpTitle}
-        summary={template.tagline}
         detail={template.hint}
       />
 
-      <DiscardConfirmSheet
-        open={discardDraftOpen}
-        onDiscard={handleDiscardDraft}
-        onKeepEditing={() => {
-          setLeaveAfterDiscard(false);
-          setDiscardDraftOpen(false);
-        }}
-        title="Discard draft?"
-        body="Clears this drop form and any pinned media for it."
-        discardLabel="Discard draft"
-        keepEditingLabel="Keep editing"
-      />
+      {accountId ? (
+        <DiscardConfirmSheet
+          open={discardDraftOpen}
+          onDiscard={handleDiscardDraft}
+          onKeepEditing={() => {
+            pendingFormSaveRef.current?.();
+            setDiscardDraftOpen(false);
+            leaveToParent();
+          }}
+          onDismiss={() => setDiscardDraftOpen(false)}
+          title="Keep this draft?"
+          body={
+            hasUnsavedFiles
+              ? 'Text and settings stay. Picked files don’t — add them again next time.'
+              : 'Pick up where you left off next time.'
+          }
+          discardLabel="Discard"
+          keepEditingLabel="Keep draft"
+          dismissLabel="Keep editing"
+        />
+      ) : (
+        <DiscardConfirmSheet
+          open={discardDraftOpen}
+          onDiscard={handleDiscardDraft}
+          onKeepEditing={() => setDiscardDraftOpen(false)}
+          title="Discard draft?"
+          body="This form isn't saved."
+          discardLabel="Discard draft"
+          keepEditingLabel="Keep editing"
+        />
+      )}
 
       <GenerativeStudioHelpDrawer
         open={studioHelpOpen}
@@ -4378,23 +4936,14 @@ export function CreateDropPanel({
             : ''
         }
         hint={
-          extraSheet &&
-          extraSheet !== 'royalty' &&
-          extraSheet !== 'renewals' &&
-          extraSheet !== 'facets'
-            ? dropCreateExtraHint(extraSheet, {
-                isTicket,
-                accessAnchored: accessSaleAnchored,
-                pass: isPassKind,
-                unitSingular: template.unitSingular,
-              })
+          extraSheet && extraSheet !== 'royalty' && extraSheet !== 'facets'
+            ? (dropCreateExtraHint(extraSheet, { isTicket, templateId }) ??
+              undefined)
             : undefined
         }
         onDone={() => {
-          if (extraSheet === 'checkIns' && isPassKind) {
-            setMaxRedeemsInput((current) =>
-              dropCreatePassMaxRedeemsCommit(current)
-            );
+          if (extraSheet === 'checkIns') {
+            setMaxRedeemsInput(dropCreatePassMaxRedeemsCommit);
           }
           setExtraSheet(null);
         }}
@@ -4406,7 +4955,6 @@ export function CreateDropPanel({
               ref={markSheetInitialField}
               value={seriesName}
               onChange={(event) => setSeriesName(event.target.value)}
-              placeholder="Ink Studies"
               maxLength={48}
               disabled={pending}
               autoComplete="off"
@@ -4438,93 +4986,43 @@ export function CreateDropPanel({
             splitZIndex={SHEET_Z.nested}
             hideLabel
             hubCommission={Boolean(appId)}
+            hubRoyaltyBps={totalRoyaltyBps(hubRoyalty)}
           />
         ) : null}
         {extraSheet === 'saleRules' ? (
-          <>
-            {allowlistNeedsOpen ? (
-              <p className="drop-create-advanced-hint drop-create-sale-open-hint">
-                {DROP_CREATE_ALLOWLIST_OPEN_HINT}
-              </p>
-            ) : null}
-            <div
-              className="drop-schedule-pair"
-              role="group"
-              aria-label="Sale window"
-            >
-              <div
-                className={`drop-schedule-cell${startTime ? ' has-value' : ''}`}
-              >
-                <button
-                  type="button"
-                  className="drop-schedule-cell-main"
-                  disabled={pending}
-                  onClick={() => setScheduleField('opens')}
-                >
-                  <span className="drop-schedule-cell-label">Opens</span>
-                  <span className="drop-schedule-cell-value">
-                    {startTime
-                      ? formatScheduleLabel(startTime)
-                      : allowlistNeedsOpen
-                        ? 'Required'
-                        : 'Now'}
-                  </span>
-                </button>
-                {startTime ? (
-                  <button
-                    type="button"
-                    className="drop-schedule-cell-clear"
-                    disabled={pending}
-                    aria-label="Clear open time"
-                    onClick={() => setStartTime('')}
-                  >
-                    ✕
-                  </button>
-                ) : null}
-              </div>
-              <div>
-                <div
-                  className={`drop-schedule-cell${endTime ? ' has-value' : ''}`}
-                >
-                  <button
-                    type="button"
-                    className="drop-schedule-cell-main"
-                    disabled={pending}
-                    onClick={() => setScheduleField('closes')}
-                  >
-                    <span className="drop-schedule-cell-label">Closes</span>
-                    <span className="drop-schedule-cell-value">
-                      {endTime
-                        ? formatScheduleLabel(endTime)
-                        : dropCreateSaleCloseEmptyLabel(
-                            isTicket
-                              ? 'event'
-                              : accessSaleAnchored
-                                ? 'access'
-                                : 'none'
-                          )}
-                    </span>
-                  </button>
-                  {endTime ? (
-                    <button
-                      type="button"
-                      className="drop-schedule-cell-clear"
-                      disabled={pending}
-                      aria-label="Clear close time"
-                      onClick={() => setEndTime('')}
-                    >
-                      ✕
-                    </button>
-                  ) : null}
-                </div>
-                {earlierSaleCloseStays ? (
-                  <p className="drop-create-advanced-hint drop-create-sale-open-hint">
-                    {earlierSaleCloseHint}
-                  </p>
-                ) : null}
-              </div>
+          <div
+            className="drop-schedule-pair"
+            role="group"
+            aria-label="Sale window"
+          >
+            <DropScheduleCell
+              label="Opens"
+              value={startTime ? formatScheduleLabel(startTime) : ''}
+              empty={allowlistNeedsOpen ? 'Required' : 'Now'}
+              clearLabel="Clear open time"
+              disabled={pending}
+              onOpen={() => setScheduleField('opens')}
+              onClear={() => setStartTime('')}
+            />
+            <div>
+              <DropScheduleCell
+                label="Closes"
+                value={endTime ? formatScheduleLabel(endTime) : ''}
+                empty={dropCreateSaleCloseEmptyLabel(
+                  isTicket ? 'event' : accessSaleAnchored ? 'access' : 'none'
+                )}
+                clearLabel="Clear close time"
+                disabled={pending}
+                onOpen={() => setScheduleField('closes')}
+                onClear={() => setEndTime('')}
+              />
+              {earlierSaleCloseStays ? (
+                <p className="drop-create-advanced-hint drop-create-sale-open-hint">
+                  {earlierSaleCloseHint}
+                </p>
+              ) : null}
             </div>
-          </>
+          </div>
         ) : null}
         {extraSheet === 'perWallet' ? (
           <label className="guild-field" htmlFor={fieldId('per-wallet')}>
@@ -4545,64 +5043,20 @@ export function CreateDropPanel({
           </label>
         ) : null}
         {extraSheet === 'transferable' ? (
-          <div
-            className="app-access-options"
-            role="radiogroup"
-            aria-label="Transferable"
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={transferable}
-              className={`app-access-option os-disabled-ink${
-                transferable ? ' is-selected' : ''
-              }`}
-              disabled={pending}
-              onClick={() => setTransferable(true)}
-            >
-              Yes
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={!transferable}
-              className={`app-access-option os-disabled-ink${
-                !transferable ? ' is-selected' : ''
-              }`}
-              disabled={pending}
-              onClick={() => setTransferable(false)}
-            >
-              No
-            </button>
-          </div>
+          <DropCreateChoice
+            label="Transferable"
+            on={transferable}
+            disabled={pending}
+            onChange={setTransferable}
+          />
         ) : null}
         {extraSheet === 'burnable' ? (
-          <div
-            className="app-access-options"
-            role="radiogroup"
-            aria-label="Burnable"
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={!burnable}
-              className={`app-access-option os-disabled-ink${!burnable ? ' is-selected' : ''}`}
-              disabled={pending}
-              onClick={() => setBurnable(false)}
-            >
-              No
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={burnable}
-              className={`app-access-option os-disabled-ink${burnable ? ' is-selected' : ''}`}
-              disabled={pending}
-              onClick={() => setBurnable(true)}
-            >
-              Yes
-            </button>
-          </div>
+          <DropCreateChoice
+            label="Burnable"
+            on={burnable}
+            disabled={pending}
+            onChange={setBurnable}
+          />
         ) : null}
         {extraSheet === 'place' ? (
           <label className="guild-field" htmlFor={fieldId('place')}>
@@ -4613,93 +5067,23 @@ export function CreateDropPanel({
               value={placeDraft}
               disabled={pending}
               maxLength={64}
-              placeholder="Lisbon, ETH Denver…"
+              placeholder="City or venue"
               autoComplete="off"
               aria-label={isTicket ? 'Location' : 'Place'}
-              onChange={(event) => setPlaceDraft(event.target.value)}
+              onChange={(event) => {
+                setPlaceDraft(event.target.value);
+                clearErrorFor('event');
+              }}
             />
           </label>
         ) : null}
         {extraSheet === 'renewals' ? (
-          <div className="drop-create-renewals">
-            <div className="guild-field">
-              <DropCreateChoice
-                label={dropCreateExtraRowLabel('renewals', { isTicket })}
-                on={renewable}
-                disabled={pending}
-                onChange={(next) => {
-                  setRenewable(next);
-                  if (!next && !template.requiresAccessEnd) setAccessEnds('');
-                }}
-              />
-              <p className="os-choice-sheet-hint">
-                {dropCreateExtraHint('renewals', { isTicket })}
-              </p>
-            </div>
-            {renewable && !template.requiresAccessEnd && !isTicket ? (
-              <div className="guild-field">
-                <span>Access ends (optional)</span>
-                <div
-                  className={`drop-schedule-cell${
-                    accessEnds ? ' has-value' : ''
-                  }`}
-                >
-                  <button
-                    type="button"
-                    className="drop-schedule-cell-main"
-                    disabled={pending}
-                    onClick={() => setScheduleField('access')}
-                  >
-                    <span className="drop-schedule-cell-label">
-                      Access ends
-                    </span>
-                    <span className="drop-schedule-cell-value">
-                      {accessEnds ? formatScheduleLabel(accessEnds) : 'No end'}
-                    </span>
-                  </button>
-                  {accessEnds ? (
-                    <button
-                      type="button"
-                      className="drop-schedule-cell-clear"
-                      disabled={pending}
-                      aria-label="Clear access end"
-                      onClick={() => setAccessEnds('')}
-                    >
-                      ✕
-                    </button>
-                  ) : null}
-                </div>
-                <p className="os-choice-sheet-hint">
-                  {dropCreateExtraHint('access')}
-                </p>
-              </div>
-            ) : null}
-            {isPassKind ? null : (
-              <div className="guild-field">
-                <label htmlFor={fieldId('max-redeems')}>
-                  {DROP_CREATE_CHECK_INS_LABEL}
-                </label>
-                <SuffixField
-                  id={fieldId('max-redeems')}
-                  value={maxRedeemsInput}
-                  onValueChange={(value) =>
-                    setMaxRedeemsInput(value.replace(/\D/g, ''))
-                  }
-                  onBlur={() =>
-                    setMaxRedeemsInput((current) =>
-                      dropCreateMaxRedeemsDraft(current)
-                    )
-                  }
-                  aria-label={DROP_CREATE_CHECK_INS_LABEL}
-                  suffix="scans"
-                  disabled={pending}
-                />
-                <p className="os-choice-sheet-hint">
-                  {DROP_CREATE_CHECK_INS_HINT}
-                </p>
-              </div>
-            )}
-          </div>
+          <DropCreateChoice
+            label={dropCreateExtraRowLabel('renewals', { isTicket })}
+            on={renewable}
+            disabled={pending}
+            onChange={setRenewable}
+          />
         ) : null}
         {extraSheet === 'checkIns' ? (
           <label className="guild-field" htmlFor={fieldId('check-ins')}>
@@ -4710,14 +5094,10 @@ export function CreateDropPanel({
               onValueChange={(value) =>
                 setMaxRedeemsInput(dropCreateMaxRedeemsDraft(value))
               }
-              onBlur={() =>
-                setMaxRedeemsInput((current) =>
-                  dropCreatePassMaxRedeemsCommit(current)
-                )
-              }
+              onBlur={() => setMaxRedeemsInput(dropCreatePassMaxRedeemsCommit)}
               placeholder="1"
               aria-label={DROP_CREATE_CHECK_INS_LABEL}
-              suffix="scans"
+              suffix={dropCreateCheckInsSuffix(template.unitSingular)}
               disabled={pending}
             />
           </label>
@@ -4743,14 +5123,19 @@ export function CreateDropPanel({
                   ? eventEnds
                   : startTime
         }
+        allowClear={
+          !(
+            scheduleField === 'eventEnds' ||
+            (scheduleField === 'access' && template.requiresAccessEnd) ||
+            (scheduleField === 'opens' && draftAllowlist.length > 0)
+          )
+        }
         clearLabel={
           scheduleField === 'closes' && isTicket
             ? 'Event end'
             : scheduleField === 'closes' && accessSaleAnchored
               ? 'Access end'
-              : scheduleField === 'access' && template.requiresAccessEnd
-                ? 'Clear'
-                : undefined
+              : undefined
         }
         minValue={
           scheduleField === 'closes' && startTime
@@ -4788,6 +5173,7 @@ export function CreateDropPanel({
         }
         onClose={() => setScheduleField(null)}
         onChange={(next) => {
+          clearErrorFor('event', 'sale', 'access');
           if (scheduleField === 'closes') setEndTime(next);
           else if (scheduleField === 'access') setAccessEnds(next);
           else if (scheduleField === 'eventStarts') setEventStarts(next);
@@ -4801,18 +5187,18 @@ export function CreateDropPanel({
         phase={confirmPhase}
         rows={startSummaryRows}
         note={
-          needsWalletConfirm
-            ? 'Media is already uploaded.'
-            : isAudio || isWriting || isLargeUpload
-              ? 'Media uploads first, then you confirm in your wallet.'
-              : null
+          !needsWalletConfirm &&
+          (isAudio ||
+            isWriting ||
+            isLargeUpload ||
+            (allowsOptionalClip && trackFiles.length > 0))
+            ? 'Files upload first, then your wallet opens.'
+            : null
         }
-        uploadLabel={uploadLabel}
-        onClose={() => {
-          if (confirmPhase === 'uploading' || confirmPhase === 'listing')
-            return;
-          setConfirmOpen(false);
-        }}
+        blockedReason={publishAfford.hint}
+        uploadLabel={progressLabel}
+        onClose={() => setConfirmOpen(false)}
+        onCancelUpload={() => uploadAbortRef.current?.abort()}
         onConfirm={() => {
           void executeStartDrop();
         }}

@@ -6,6 +6,8 @@ import {
   postponeNowLine,
   postponeOpenBound,
   postponeOpenEmptyLabel,
+  postponeSaleCloseLabel,
+  postponeSaleCloseMovable,
   postponeStartOk,
   postponeStartOpen,
   saleCloseMatchesEventEnd,
@@ -57,18 +59,20 @@ describe('postpone drums', () => {
 
   it('names the current open and asks for a later close when empty', () => {
     const start = new Date(2026, 9, 24, 7, 30).getTime();
-    expect(postponeOpenEmptyLabel(start)).toBe(`Keep ${eventClockLabel(start)}`);
+    expect(postponeOpenEmptyLabel(start)).toBe(
+      `Keep ${eventClockLabel(start)}`
+    );
     expect(postponeOpenEmptyLabel(null)).toBe('Keep current');
     expect(postponeCloseEmptyLabel()).toBe('Choose a later close');
   });
 
   it('floors a changed open at the current open, not only now', () => {
-    expect(
-      postponeOpenBound('2026-12-14T07:30', '2026-12-11T21:28')
-    ).toBe('2026-12-14T07:30');
-    expect(
-      postponeOpenBound('2026-12-14T07:30', '2026-12-15T09:00')
-    ).toBe('2026-12-15T09:00');
+    expect(postponeOpenBound('2026-12-14T07:30', '2026-12-11T21:28')).toBe(
+      '2026-12-14T07:30'
+    );
+    expect(postponeOpenBound('2026-12-14T07:30', '2026-12-15T09:00')).toBe(
+      '2026-12-15T09:00'
+    );
   });
 
   it('rejects a doors open earlier than the current open', () => {
@@ -136,12 +140,58 @@ describe('postpone entry lead', () => {
     );
   });
 
+  it('offers to move only an earlier ticket sale close', () => {
+    const saleMs = EVENT_END_MS - 86_400_000;
+    expect(postponeSaleCloseMovable(EVENT_END_MS, saleMs)).toBe(true);
+    expect(postponeSaleCloseMovable(EVENT_END_MS, EVENT_END_MS - 20_000)).toBe(
+      false
+    );
+    expect(postponeSaleCloseMovable(EVENT_END_MS, null)).toBe(false);
+    expect(postponeSaleCloseMovable(EVENT_END_MS, saleMs, 'access')).toBe(
+      false
+    );
+  });
+
+  it('names the kept close, or the move, in the Sale closes cell', () => {
+    const saleMs = EVENT_END_MS - 86_400_000;
+    expect(postponeSaleCloseLabel(saleMs, false)).toBe(
+      `Keep ${eventClockLabel(saleMs)}`
+    );
+    expect(postponeSaleCloseLabel(saleMs, true)).toBe('With doors close');
+  });
+
+  it('says the sale follows once the earlier close moves too', () => {
+    const saleMs = EVENT_END_MS - 86_400_000;
+    expect(
+      postponeEntryLead(EVENT_END_MS, saleMs, 'entry', 'tickets', true)
+    ).toBe(
+      'The sale runs until the new doors close. Tickets already sold stay valid.'
+    );
+  });
+
   it('stops a sale with no close at the new event end', () => {
     expect(postponeEntryLead(EVENT_END_MS, null)).toBe(
       'The sale runs until the new doors close. Passes already sold stay valid.'
     );
     expect(postponeEntryLead(EVENT_END_MS, undefined)).toBe(
       'The sale runs until the new doors close. Passes already sold stay valid.'
+    );
+  });
+});
+
+describe('extend access voice', () => {
+  it('speaks of the access end, not doors', () => {
+    const end = new Date(2026, 9, 24, 21, 45).getTime();
+    expect(postponeNowLine(null, end, 'access')).toBe(
+      `Now ends ${eventClockLabel(end)}.`
+    );
+    expect(postponeCloseEmptyLabel('access')).toBe('Choose a later end');
+    expect(
+      postponeEntryLead(EVENT_END_MS, EVENT_END_MS, 'access', 'coupons')
+    ).toBe('The sale runs until the new end. Coupons already sold stay valid.');
+    const saleMs = EVENT_END_MS - 60_000;
+    expect(postponeEntryLead(EVENT_END_MS, saleMs, 'access', 'passes')).toBe(
+      `Passes already sold stay valid until the new end. The sale still ends ${eventClockLabel(saleMs)}.`
     );
   });
 });

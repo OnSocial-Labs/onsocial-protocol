@@ -23,7 +23,20 @@ import {
   OsSheetActions,
   useScrollLock,
 } from '@onsocial/ui';
+import {
+  addDays,
+  addMonths,
+  buildMonthWeeks,
+  calendarDayLabel,
+  calendarMonthNav,
+  localeWeekStart,
+  monthLabel,
+  parseDateString,
+  todayDateString,
+  weekdayLabels,
+} from '@/lib/calendar-day';
 import { SHEET_Z } from '@/lib/sheet-z';
+import { focusOpener } from '@/features/scarces/drop-create-extra-row';
 
 export type SaleWindowField =
   | 'opens'
@@ -31,6 +44,22 @@ export type SaleWindowField =
   | 'access'
   | 'eventStarts'
   | 'eventEnds';
+
+/** One past-time line for the drum and the Review check. */
+export function saleWindowPastError(field: SaleWindowField): string {
+  switch (field) {
+    case 'access':
+      return 'Access end must be in the future.';
+    case 'closes':
+      return 'Close time must be in the future.';
+    case 'eventEnds':
+      return 'Event end must be in the future.';
+    case 'eventStarts':
+      return 'Event start must be in the future.';
+    case 'opens':
+      return 'Open time must be in the future.';
+  }
+}
 
 const YEAR_WINDOW = 6;
 /** Visible drum rows — keep in sync with `.drop-time-drum` CSS. */
@@ -140,11 +169,6 @@ function joinLocal(date: string, time: string): string {
   return `${date}T${time}`;
 }
 
-/** Local calendar day as YYYY-MM-DD. */
-function todayDateString(): string {
-  return toDatetimeLocalValue(new Date()).slice(0, 10);
-}
-
 function isPastCalendarDay(date: string): boolean {
   return date < todayDateString();
 }
@@ -153,68 +177,6 @@ function isPastCalendarDay(date: string): boolean {
 function isPastDateTime(date: string, time: string): boolean {
   const ms = new Date(joinLocal(date, time)).getTime();
   return !Number.isFinite(ms) || ms <= Date.now();
-}
-
-function parseDateString(date: string): Date {
-  return new Date(
-    Number(date.slice(0, 4)),
-    Number(date.slice(5, 7)) - 1,
-    Number(date.slice(8, 10))
-  );
-}
-
-function toDateString(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function addDays(date: string, days: number): string {
-  const next = parseDateString(date);
-  next.setDate(next.getDate() + days);
-  return toDateString(next);
-}
-
-function addMonths(date: string, months: number): string {
-  const base = parseDateString(date);
-  const day = base.getDate();
-  const target = new Date(base.getFullYear(), base.getMonth() + months, 1);
-  const daysInTarget = new Date(
-    target.getFullYear(),
-    target.getMonth() + 1,
-    0
-  ).getDate();
-  target.setDate(Math.min(day, daysInTarget));
-  return toDateString(target);
-}
-
-function monthLabel(year: number, month: number): string {
-  return new Date(year, month, 1).toLocaleString(undefined, {
-    month: 'long',
-    year: 'numeric',
-  });
-}
-
-/** First day of week for the user's locale: 0 = Sunday … 6 = Saturday. */
-function localeWeekStart(): number {
-  try {
-    const locale = new Intl.Locale(navigator.language) as Intl.Locale & {
-      weekInfo?: { firstDay?: number };
-      getWeekInfo?: () => { firstDay?: number };
-    };
-    const info = locale.weekInfo ?? locale.getWeekInfo?.();
-    // Intl weekInfo uses 1 = Monday … 7 = Sunday.
-    if (info?.firstDay) return info.firstDay % 7;
-  } catch {
-    // Older engines without Intl.Locale weekInfo — fall through.
-  }
-  return 0;
-}
-
-function weekdayLabels(weekStart: number): string[] {
-  const format = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
-  // Aug 1 2021 was a Sunday — offset from it to render each weekday name.
-  return Array.from({ length: 7 }, (_, i) =>
-    format.format(new Date(2021, 7, 1 + ((weekStart + i) % 7)))
-  );
 }
 
 function formatTimeChip(time: string): string {
@@ -264,6 +226,17 @@ function nearestOpenMinute(
     if (distance === 0) continue;
     const down = (start - distance + 60) % 60;
     if (!minuteBlocked[down]) return down;
+  }
+  return null;
+}
+
+/** First open quarter hour on a day; on today that is the next one after now. */
+export function saleWindowFirstOpenQuarter(
+  isBlocked: (time: string) => boolean
+): string | null {
+  for (let slot = 0; slot < 96; slot += 1) {
+    const time = joinTime(Math.floor(slot / 4), (slot % 4) * 15);
+    if (!isBlocked(time)) return time;
   }
   return null;
 }
@@ -319,46 +292,11 @@ function readDrumIndex(list: HTMLElement): number {
   return Math.max(0, Math.round(list.scrollTop / itemH));
 }
 
-interface CalCell {
-  date: string;
-  day: number;
-  /** False for leading/trailing days from the adjacent month (muted). */
-  inMonth: boolean;
-}
-
-function buildMonthWeeks(
-  year: number,
-  month: number,
-  weekStart: number
-): CalCell[][] {
-  const firstWeekday = (new Date(year, month, 1).getDay() - weekStart + 7) % 7;
-  // Anchor on the first visible cell (may be in the previous month).
-  const start = new Date(year, month, 1 - firstWeekday);
-  const weeks: CalCell[][] = [];
-  // Always 6 weeks so height stays stable across months.
-  for (let week = 0; week < 6; week += 1) {
-    const row: CalCell[] = [];
-    for (let col = 0; col < 7; col += 1) {
-      const cell = new Date(
-        start.getFullYear(),
-        start.getMonth(),
-        start.getDate() + week * 7 + col
-      );
-      row.push({
-        date: toDateString(cell),
-        day: cell.getDate(),
-        inMonth: cell.getMonth() === month,
-      });
-    }
-    weeks.push(row);
-  }
-  return weeks;
-}
-
-/** Chip for an empty schedule. Event end is required, so it clears rather than meaning no end. */
+/** Chip for an empty schedule, in the row's words: a sale opens Now, windows have No end. */
 export function saleWindowClearLabel(
   field: SaleWindowField
-): 'Clear' | 'No end' {
+): 'Clear' | 'No end' | 'Now' {
+  if (field === 'opens') return 'Now';
   return field === 'closes' || field === 'access' ? 'No end' : 'Clear';
 }
 
@@ -388,8 +326,16 @@ export function saleWindowClearSelected(
   return allowClear && initialValue.trim() === '' && !picked;
 }
 
-function initialDraft(_field: SaleWindowField, value: string) {
-  let next = splitLocal(value || toDatetimeLocalValue(new Date()));
+/** An empty picker starts on the next quarter hour, not the current minute. */
+export function saleWindowNextQuarterHour(now = new Date()): string {
+  const next = new Date(now);
+  next.setSeconds(0, 0);
+  next.setMinutes(Math.floor(now.getMinutes() / 15) * 15 + 15);
+  return toDatetimeLocalValue(next);
+}
+
+function initialDraft(value: string) {
+  let next = splitLocal(value || saleWindowNextQuarterHour());
   // Any set schedule time must be in the future — clamp past days to today.
   if (isPastCalendarDay(next.date)) {
     next = { date: todayDateString(), time: next.time };
@@ -709,7 +655,7 @@ function DropSaleWindowDraftBody({
   maxInclusive = false,
   zIndex = SHEET_Z.list,
 }: DraftBodyProps) {
-  const seed = initialDraft(field, initialValue);
+  const seed = initialDraft(initialValue);
   const [draftDate, setDraftDate] = useState(seed.date);
   const [draftTime, setDraftTime] = useState(seed.time);
   const [pickedSchedule, setPickedSchedule] = useState(false);
@@ -790,6 +736,13 @@ function DropSaleWindowDraftBody({
     });
 
   const today = todayDateString();
+  const minDay = minValue?.trim().slice(0, 10);
+  const monthNav = calendarMonthNav({
+    viewYear,
+    viewMonth,
+    minDay: minDay && minDay > today ? minDay : today,
+    maxDay: maxValue?.trim().slice(0, 10) || undefined,
+  });
 
   const isDayBlocked = useCallback(
     (date: string): boolean => {
@@ -801,15 +754,19 @@ function DropSaleWindowDraftBody({
     [minValue, maxValue]
   );
 
-  const timeBlocked = useCallback(
-    (time: string) => {
-      if (isPastDateTime(draftDate, time)) return true;
-      const joined = joinLocal(draftDate, time);
+  const slotBlocked = useCallback(
+    (date: string, time: string) => {
+      if (isPastDateTime(date, time)) return true;
+      const joined = joinLocal(date, time);
       if (minValue && joined <= minValue) return true;
       if (saleWindowExceedsMax(joined, maxValue, maxInclusive)) return true;
       return false;
     },
-    [draftDate, minValue, maxValue, maxInclusive]
+    [minValue, maxValue, maxInclusive]
+  );
+  const timeBlocked = useCallback(
+    (time: string) => slotBlocked(draftDate, time),
+    [slotBlocked, draftDate]
   );
 
   const draft = joinLocal(draftDate, draftTime);
@@ -818,29 +775,23 @@ function DropSaleWindowDraftBody({
   const aboveMax =
     !keepingClear && saleWindowExceedsMax(draft, maxValue, maxInclusive);
   const draftInvalid = pastInvalid || belowMin || aboveMax;
-  const pastError =
-    field === 'access'
-      ? 'Access end must be in the future.'
-      : field === 'closes'
-        ? 'Close time must be in the future.'
-        : field === 'eventEnds'
-          ? 'Event end must be in the future.'
-          : field === 'eventStarts'
-            ? 'Event start must be in the future.'
-            : 'Open time must be in the future. Use Now to start immediately.';
-  const draftError = belowMin
-    ? (minError ??
-      (field === 'eventEnds'
-        ? 'Must be after the event start.'
-        : 'Must be after the open time.'))
-    : aboveMax
-      ? (maxError ??
-        (field === 'eventStarts'
-          ? 'Must be before the event end.'
-          : 'Must be before the close time.'))
-      : pastInvalid
-        ? pastError
-        : null;
+  // A required date opens empty on the current minute; wait for a pick.
+  const untouchedRequired = !initialValue.trim() && !pickedSchedule;
+  const draftError = untouchedRequired
+    ? null
+    : belowMin
+      ? (minError ??
+        (field === 'eventEnds'
+          ? 'Must be after the event start.'
+          : 'Must be after the open time.'))
+      : aboveMax
+        ? (maxError ??
+          (field === 'eventStarts'
+            ? 'Must be before the event end.'
+            : 'Must be before the close time.'))
+        : pastInvalid
+          ? saleWindowPastError(field)
+          : null;
 
   const closeTimeSheet = useCallback(() => {
     if (timeSheetClosing) return;
@@ -997,6 +948,7 @@ function DropSaleWindowDraftBody({
                 type="button"
                 className="drop-cal-nav-btn"
                 aria-label="Previous month"
+                disabled={monthNav.prevDisabled}
                 onClick={() => shiftMonth(-1)}
               >
                 <ChevronLeftIcon className="drop-cal-nav-icon" aria-hidden />
@@ -1020,6 +972,7 @@ function DropSaleWindowDraftBody({
                 type="button"
                 className="drop-cal-nav-btn"
                 aria-label="Next month"
+                disabled={monthNav.nextDisabled}
                 onClick={() => shiftMonth(1)}
               >
                 <ChevronRightIcon className="drop-cal-nav-icon" aria-hidden />
@@ -1138,6 +1091,8 @@ function DropSaleWindowDraftBody({
                             data-date={cell.date}
                             type="button"
                             role="gridcell"
+                            aria-label={calendarDayLabel(cell.date)}
+                            aria-current={isToday ? 'date' : undefined}
                             aria-selected={selected}
                             aria-disabled={blocked || undefined}
                             tabIndex={cell.date === gridFocusDate ? 0 : -1}
@@ -1150,6 +1105,12 @@ function DropSaleWindowDraftBody({
                               if (blocked) return;
                               setPickedSchedule(true);
                               setDraftDate(cell.date);
+                              if (slotBlocked(cell.date, draftTime)) {
+                                const open = saleWindowFirstOpenQuarter(
+                                  (time) => slotBlocked(cell.date, time)
+                                );
+                                if (open) setDraftTime(open);
+                              }
                               setFocusDate(cell.date);
                               // Jump the header into the month you tapped.
                               if (!cell.inMonth) {
@@ -1179,7 +1140,8 @@ function DropSaleWindowDraftBody({
               aria-haspopup="dialog"
               aria-expanded={timeSheetActive}
               aria-label={`Time: ${formatTimeChip(draftTime)} local`}
-              onClick={() => {
+              onClick={(event) => {
+                focusOpener(event);
                 setTimeSheetSession((id) => id + 1);
                 setTimeSheetOpen(true);
               }}
@@ -1193,7 +1155,11 @@ function DropSaleWindowDraftBody({
                 aria-hidden
               />
             </button>
-            {draftError ? <small>{draftError}</small> : null}
+            {draftError ? (
+              <p className="profile-support-error" role="alert">
+                {draftError}
+              </p>
+            ) : null}
           </div>
         </div>
       </OsHugSheet>

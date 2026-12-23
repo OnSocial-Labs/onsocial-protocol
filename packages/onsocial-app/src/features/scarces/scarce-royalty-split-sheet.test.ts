@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { createElement, type ReactNode } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RoyaltySplitShare } from '@/features/scarces/scarce-royalty';
 
@@ -24,19 +30,33 @@ vi.mock('@onsocial/ui', async () => {
       label,
       children,
       footer,
+      onClose,
     }: {
       open: boolean;
       label: string;
       children?: ReactNode;
       footer?: ReactNode;
+      onClose: () => void;
     }) =>
       open
         ? createElement(
             'section',
             { role: 'dialog', 'aria-label': label },
+            createElement(
+              'button',
+              { type: 'button', 'aria-label': 'Close', onClick: onClose },
+              '×'
+            ),
             children,
             footer ?? null
           )
+        : null,
+    DiscardConfirmSheet: ({ open }: { open: boolean }) =>
+      open
+        ? createElement('section', {
+            role: 'dialog',
+            'aria-label': 'Discard changes?',
+          })
         : null,
   };
 });
@@ -47,18 +67,64 @@ afterEach(() => {
   cleanup();
 });
 
-function renderSplit(shares: RoyaltySplitShare[]) {
+function renderSplit(
+  shares: RoyaltySplitShare[],
+  handlers: {
+    onClose?: () => void;
+    onSharesChange?: (next: RoyaltySplitShare[]) => void;
+  } = {}
+) {
   render(
     createElement(ScarceRoyaltySplitSheet, {
       open: true,
-      onClose: () => {},
+      onClose: handlers.onClose ?? (() => {}),
       totalBps: 1000,
       primaryAccountId: 'alice.testnet',
       shares,
-      onSharesChange: () => {},
+      onSharesChange: handlers.onSharesChange ?? (() => {}),
     })
   );
 }
+
+describe('ScarceRoyaltySplitSheet close', () => {
+  it('keeps an edited split when closed, like Done', () => {
+    const onClose = vi.fn();
+    const onSharesChange = vi.fn();
+    renderSplit(
+      [
+        { accountId: 'alice.testnet', percent: 50 },
+        { accountId: 'bob.testnet', percent: 50 },
+      ],
+      { onClose, onSharesChange }
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Edit @alice.testnet, 50%' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Increase share' }));
+    const split = screen.getByRole('dialog', { name: 'Royalty split' });
+    fireEvent.click(within(split).getByRole('button', { name: 'Close' }));
+
+    expect(onSharesChange).toHaveBeenCalledWith([
+      { accountId: 'alice.testnet', percent: 51 },
+      { accountId: 'bob.testnet', percent: 49 },
+    ]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('just closes when nothing changed', () => {
+    const onClose = vi.fn();
+    const onSharesChange = vi.fn();
+    renderSplit([{ accountId: 'alice.testnet', percent: 100 }], {
+      onClose,
+      onSharesChange,
+    });
+    const split = screen.getByRole('dialog', { name: 'Royalty split' });
+    fireEvent.click(within(split).getByRole('button', { name: 'Close' }));
+
+    expect(onSharesChange).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
 
 function shareInput(): HTMLInputElement {
   return screen.getByRole('textbox', {

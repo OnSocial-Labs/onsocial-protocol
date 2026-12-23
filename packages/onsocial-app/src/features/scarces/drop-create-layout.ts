@@ -5,48 +5,45 @@ import {
   type DropTemplateId,
 } from '@/features/scarces/drop-templates';
 import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
-
-/** Maker-page field order: the work, then the name, then the deal, then description. */
-export const DROP_CREATE_SECTION_ORDER = [
-  'work',
-  'title',
-  'deal',
-  'description',
-] as const;
-
-export type DropCreateSection = (typeof DROP_CREATE_SECTION_ORDER)[number];
+import {
+  ticketEventPlaceLabel,
+  ticketEventPlaceName,
+} from '@/features/scarces/ticket-event-meta';
+import { normalizePlaceSlug } from '@/lib/post-place';
+import { POST_IMAGE_MAX_BYTES } from '@/lib/post-media';
+import {
+  DROP_AUDIO_MAX_BYTES,
+  DROP_AUDIO_MAX_TRACKS,
+} from '@/features/scarces/drop-audio';
+import {
+  DROP_WRITING_MAX_BYTES,
+  DROP_WRITING_MAX_CHAPTERS,
+} from '@/features/scarces/drop-writing';
 
 export function dropCreateScreenTitle(studioOpen: boolean): string {
   return studioOpen ? 'Design your set' : 'New drop';
 }
 
 /** Description waits — open only when the maker asks, or when a draft already has one. */
-export function dropCreateDescriptionOpen(
-  description: string,
-  forcedOpen = false
-): boolean {
-  return forcedOpen || Boolean(description.trim());
+export function dropCreateDescriptionOpen(description: string): boolean {
+  return Boolean(description.trim());
 }
 
-/** Disclosure stays Description. The chevron is the open and close. */
-export function dropCreateDescriptionToggle(): 'Description' {
-  return 'Description';
-}
-
-/** Placeholder in the open field. Writing adds where the manuscript goes. */
-export function dropCreateDescriptionPlaceholder(isWriting: boolean): string {
-  return isWriting
-    ? 'Shown on the drop page. The manuscript uploads separately.'
-    : 'Shown on the drop page.';
-}
-
-/** Empty artwork/cover sits on the piece. Studio stay a launch card. */
+/** Empty artwork/cover sits on the piece. Studio stay a launch card. Postcard is 3:2. */
 export function dropCreatePiecePickerClass(
-  kind: 'piece' | 'studio' = 'piece'
+  kind: 'piece' | 'studio' | 'postcard' = 'piece'
 ): string {
-  return kind === 'studio'
-    ? 'drop-cover-picker drop-studio-launch'
+  if (kind === 'studio') return 'drop-cover-picker drop-studio-launch';
+  return kind === 'postcard'
+    ? 'drop-cover-picker drop-create-piece is-postcard'
     : 'drop-cover-picker drop-create-piece';
+}
+
+/** Digits only, no leading zero, capped at `max` — supply cannot be typed as 0 or past the limit. */
+export function dropCreateSupplyInput(raw: string, max: number): string {
+  const digits = raw.replace(/\D/g, '').replace(/^0+/, '');
+  if (!digits) return '';
+  return Number(digits) > max ? String(max) : digits;
 }
 
 /** Supply is a typed field on the deal line — not a studio/set note. */
@@ -91,7 +88,7 @@ export function dropCreateSetDealLabel(count: number): {
 }
 
 /** Empty track / writing files sit on the piece — same voice as Add a description. */
-export type DropCreateAttachAction =
+type DropCreateAttachAction =
   | 'track'
   | 'tracks'
   | 'episode'
@@ -128,8 +125,26 @@ export function dropCreateAttachAction(kind: DropCreateAttachAction): string {
   }
 }
 
+/** The empty attach action after Review, in its own words. */
+export function dropCreateAttachMissing(
+  kind: Exclude<DropCreateAttachAction, 'pdf' | 'audio'>
+): string {
+  const noun = dropCreateAttachAction(kind).slice('Add '.length);
+  return `${noun[0]!.toUpperCase()}${noun.slice(1)} required`;
+}
+
+/** Audio attach noun for a release format. */
+export function dropCreateAudioAttachKind(
+  format: string
+): 'track' | 'tracks' | 'episodes' | 'chapters' {
+  if (format === 'single') return 'track';
+  if (format === 'podcast') return 'episodes';
+  if (format === 'audiobook') return 'chapters';
+  return 'tracks';
+}
+
 /** Empty attach line — the file you are about to add. Preview and reorder live on the list. */
-export type DropCreateAttachHintKind =
+type DropCreateAttachHintKind =
   | 'single'
   | 'album'
   | 'podcast'
@@ -137,29 +152,70 @@ export type DropCreateAttachHintKind =
   | 'issue'
   | 'book';
 
+/** Upload caps are binary (`20 * 1024 * 1024`): "20 MB", "500 KB". */
+export function dropCreateFileCap(bytes: number): string {
+  const mib = 1024 * 1024;
+  return bytes >= mib
+    ? `${Math.round(bytes / mib)} MB`
+    : `${Math.round(bytes / 1024)} KB`;
+}
+
+/** Postcard photo before the 3:2 crop — the minted JPEG stays well under the post cap. */
+export const DROP_POSTCARD_SOURCE_MAX_BYTES = 20 * 1024 * 1024;
+
+/** Largest single artwork / cover file the picker accepts for this template. */
+export function dropCreateImageCapBytes(templateId: string): number {
+  return templateId === 'postcard'
+    ? DROP_POSTCARD_SOURCE_MAX_BYTES
+    : POST_IMAGE_MAX_BYTES;
+}
+
 export function dropCreateAttachHint(
   kind: DropCreateAttachHintKind,
   limits: { maxTracks?: number; maxChapters?: number } = {}
 ): string {
+  const track = dropCreateFileCap(DROP_AUDIO_MAX_BYTES);
+  const maxTracks = limits.maxTracks ?? DROP_AUDIO_MAX_TRACKS;
   switch (kind) {
     case 'single':
-      return 'MP3, M4A, WAV, or similar · ≤20 MB';
+      return `MP3, M4A, WAV, or similar · ≤${track}`;
     case 'album':
-      return `2–${limits.maxTracks ?? 30} tracks · MP3, M4A, WAV, or similar · ≤20 MB each`;
+      return `2–${maxTracks} tracks · MP3, M4A, WAV, or similar · ≤${track} each`;
     case 'podcast':
-      return `Split long shows into episodes · 1–${limits.maxTracks ?? 30} · ≤20 MB each (~20–25 min)`;
+      return `1–${maxTracks} episodes · ≤${track} each`;
     case 'audiobook':
-      return `Split by chapter · 1–${limits.maxTracks ?? 30} · ≤20 MB each (~20–25 min)`;
+      return `1–${maxTracks} chapters · ≤${track} each`;
     case 'issue':
-      return '.md for the reader · PDF ok · ≤500 KB text / 20 MB PDF';
+      return 'Markdown, text, or PDF.';
     case 'book':
-      return `2–${limits.maxChapters ?? 100} chapters · .md for reading · ≤500 KB each`;
+      return `2–${limits.maxChapters ?? DROP_WRITING_MAX_CHAPTERS} chapters · .md for reading · ≤${dropCreateFileCap(DROP_WRITING_MAX_BYTES)} each`;
   }
 }
 
-/** Optional whole-book PDF waits in More. Chapters stay on the piece. */
-export function dropCreateBookPdfPlacement(): 'more' {
-  return 'more';
+/**
+ * Picked files that a refresh would lose. Uploaded pins resume, so a file
+ * already covered by its pin does not count.
+ */
+export function dropCreateHasUnsavedFiles(input: {
+  /** A cover picked this session that no pin covers yet. */
+  image: boolean;
+  trackCount: number;
+  chapterCount: number;
+  bookPdf: boolean;
+  variationCount: number;
+  pinnedMusic: boolean;
+  pinnedClip: boolean;
+  pinnedWriting: boolean;
+  pinnedLargeSet: boolean;
+}): boolean {
+  if (input.image) return true;
+  if (input.trackCount > 0 && !input.pinnedMusic && !input.pinnedClip) {
+    return true;
+  }
+  if ((input.chapterCount > 0 || input.bookPdf) && !input.pinnedWriting) {
+    return true;
+  }
+  return input.variationCount > 0 && !input.pinnedLargeSet;
 }
 
 /** Collapsed extras. Royalty, sale, and transfer stay on the page. */
@@ -172,6 +228,16 @@ export type DropPriceUnit = 'near' | 'usd';
 /** NEAR keeps five decimals. A dollar sticker is cents. */
 export function dropCreatePriceDecimals(unit: DropPriceUnit): number {
   return unit === 'usd' ? 2 : 5;
+}
+
+/** Whole-number digits a price may have — under a billion NEAR. */
+export const DROP_CREATE_PRICE_MAX_WHOLE_DIGITS = 9;
+
+/** Typed price with extra whole digits refused. Decimals are the field's job. */
+export function dropCreatePriceInput(value: string): string {
+  const [whole = '', ...rest] = value.split('.');
+  const capped = whole.slice(0, DROP_CREATE_PRICE_MAX_WHOLE_DIGITS);
+  return rest.length > 0 ? `${capped}.${rest.join('')}` : capped;
 }
 
 /** Review line. Empty is free in either unit. */
@@ -320,94 +386,84 @@ export function dropCreateExtraRowLabel(
 }
 
 /** Pass check-ins stay at least 1. Blank or 0 snaps back on blur. */
-export const DROP_CREATE_PASS_CHECK_INS_HINT =
-  'How many scans each one allows. At least 1.';
+export const DROP_CREATE_PASS_CHECK_INS_HINT = 'At least 1.';
 
-export function dropCreateCheckInsHint(pass: boolean): string {
-  return pass ? DROP_CREATE_PASS_CHECK_INS_HINT : DROP_CREATE_CHECK_INS_HINT;
-}
-
-/** Closed pass row. Blank and 0 still read as the committed 1 scan. */
+/** Closed pass row. Blank and 0 still read as the committed 1 check-in. */
 export function dropCreatePassCheckInsSummary(raw: string): string {
   return (
-    dropCreateCheckInsCount(dropCreatePassMaxRedeemsCommit(raw)) ?? '1 scan'
+    dropCreateCheckInsCount(dropCreatePassMaxRedeemsCommit(raw)) ?? '1 check-in'
   );
 }
 
-/** One quiet line in the extra drawer — not a second InfoDrawer. */
+/** Check-in field suffix — names what one count belongs to. */
+export function dropCreateCheckInsSuffix(unitSingular: string): string {
+  return `per ${unitSingular.trim() || 'edition'}`;
+}
+
+/**
+ * Renewable only means something once there is an end to move: the event
+ * end, a required access end, or an access end the creator set.
+ */
+export function dropCreateRenewalsApply(opts: {
+  isTicket: boolean;
+  requiresAccessEnd: boolean;
+  accessEnds: string;
+}): boolean {
+  return (
+    opts.isTicket || opts.requiresAccessEnd || opts.accessEnds.trim() !== ''
+  );
+}
+
+/** One quiet line in the extra drawer — not a second InfoDrawer. Null when the controls already say it. */
 export function dropCreateExtraHint(
-  kind: DropCreateExtraSheetId | 'event' | 'access',
+  kind: Exclude<DropCreateExtraSheetId, 'facets' | 'royalty'> | 'access',
   opts: {
     isTicket?: boolean;
-    accessAnchored?: boolean;
-    pass?: boolean;
-    unitSingular?: string;
+    /** Kind id — the Place hint names what a place means for it. */
+    templateId?: string;
   } = {}
-): string {
+): string | null {
   switch (kind) {
     case 'series':
       return 'Group later drops under one name.';
-    case 'facets':
-      return '';
-    case 'royalty':
-      return '';
     case 'saleRules':
-      if (opts.isTicket) {
-        return 'Opens now. Closes at the event end unless you set an earlier close.';
-      }
-      if (opts.accessAnchored) {
-        return 'Opens now. Closes when access ends unless you set an earlier close.';
-      }
-      return 'When collectors can mint.';
     case 'perWallet':
-      return `Up to the ${opts.unitSingular?.trim() || 'edition'} count.`;
+      return null;
     case 'transferable':
-      return `Yes lets them transfer and resell. No keeps the ${opts.unitSingular?.trim() || 'edition'} with them.`;
+      return 'No turns off resale and royalty.';
     case 'renewals':
       return opts.isTicket
         ? 'Yes lets you move the event end to a later time.'
-        : 'Yes lets you extend the end date.';
+        : 'Yes lets you move the access end later.';
     case 'checkIns':
-      return dropCreateCheckInsHint(opts.pass !== false);
+      return DROP_CREATE_PASS_CHECK_INS_HINT;
     case 'place':
-      return opts.isTicket
-        ? 'Where it happens — city, venue, or room.'
-        : 'Optional — city, venue, or where fans meet in person.';
-    case 'event':
-      return '';
+      if (opts.isTicket) return 'Where it happens — city, venue, or room.';
+      if (opts.templateId === 'coupon') return 'Where to redeem.';
+      if (opts.templateId === 'membership') return 'Where members use it.';
+      if (opts.templateId === 'postcard') return "Where it's from.";
+      return null;
     case 'access':
-      return 'When the offer ends — not the sale.';
+      return 'Access and sales end on this date.';
     case 'burnable':
-      return `Yes lets the holder destroy their ${opts.unitSingular?.trim() || 'edition'}. Gone for good, no refund.`;
+      return 'Holders can destroy theirs, with no refund.';
   }
-}
-
-/** Radio choice — pinned CID counts as the Generate path. */
-export type DropSetSourceChoice = 'upload' | 'generate';
-
-export function dropSetSourcePath(
-  source: 'upload' | 'generate' | 'cid'
-): DropSetSourceChoice {
-  return source === 'upload' ? 'upload' : 'generate';
-}
-
-/** True when the set-source radio already matches the live source. */
-export function dropSetSourceSwitchIsNoop(
-  current: 'upload' | 'generate' | 'cid',
-  next: DropSetSourceChoice
-): boolean {
-  return dropSetSourcePath(current) === next;
-}
-
-export function dropCreateRenewalsHint(isTicket: boolean): string {
-  return dropCreateExtraHint('renewals', { isTicket });
 }
 
 export function dropCreateOptionalSummary(value: string): string {
   return value.trim() || 'None';
 }
 
-/** Ticket location is required. Other places stay optional. */
+/** The place as the published drop names it. Null when it would not publish. */
+export function dropCreatePlaceShown(value: string): string | null {
+  const slug = normalizePlaceSlug(value);
+  return ticketEventPlaceLabel(slug, ticketEventPlaceName(value, slug));
+}
+
+/**
+ * Ticket location is required. Other places stay optional.
+ * The row echoes what they typed; Review shows the published name.
+ */
 export function dropCreatePlaceSummary(
   value: string,
   isTicket = false
@@ -435,13 +491,9 @@ export function dropCreateAllowlistSummary(
 }
 
 /** Contract `max_redeems` is `Option<u32>`. There is no unlimited value. */
-export const DROP_CREATE_MAX_REDEEMS = 4_294_967_295;
+const DROP_CREATE_MAX_REDEEMS = 4_294_967_295;
 
 export const DROP_CREATE_CHECK_INS_LABEL = 'Check-ins';
-
-/** Blank and 0 are not “no limit” — the contract rejects every scan. */
-export const DROP_CREATE_CHECK_INS_HINT =
-  'How many scans each one allows. Blank or 0 blocks every scan.';
 
 /** Digits only. Leading zeros drop, so a typed 0 becomes blank. */
 export function dropCreateMaxRedeemsDraft(raw: string): string {
@@ -455,18 +507,6 @@ export function dropCreatePassMaxRedeemsCommit(raw: string): string {
   if (!Number.isSafeInteger(count) || count < 1) return '1';
   if (count > DROP_CREATE_MAX_REDEEMS) return String(DROP_CREATE_MAX_REDEEMS);
   return String(count);
-}
-
-export function dropCreateMaxRedeemsValid(raw: string, pass: boolean): boolean {
-  if (pass) return true;
-  const digits = dropCreateMaxRedeemsDraft(raw);
-  if (!digits) return true;
-  const count = Number.parseInt(digits, 10);
-  return (
-    Number.isSafeInteger(count) &&
-    count >= 1 &&
-    count <= DROP_CREATE_MAX_REDEEMS
-  );
 }
 
 /** `null` omits the field, so the drop cannot be scanned. Pass kinds never omit. */
@@ -488,11 +528,11 @@ export function dropCreateMaxRedeemsPayload(
   return count;
 }
 
-/** Closed-row scan count. Blank and 0 stay unnamed. */
+/** Closed-row check-in count. Blank and 0 stay unnamed. */
 export function dropCreateCheckInsCount(raw: string): string | null {
   const count = dropCreateMaxRedeemsPayload(raw, false);
   if (count == null) return null;
-  return count === 1 ? '1 scan' : `${count} scans`;
+  return count === 1 ? '1 check-in' : `${count} check-ins`;
 }
 
 /**
@@ -534,27 +574,6 @@ export function dropCreateRightsFromTemplate(template: {
   };
 }
 
-/**
- * Scan count after a kind change.
- * Custom has no presets, so the previous count is cleared.
- * Kinds with presets replace it, and pass presets commit at least 1.
- * The previous count is an input only so a caller cannot merge it back in.
- */
-export function dropCreateMaxRedeemsAfterKind(
-  _current: string,
-  next: {
-    id: string;
-    kind: string | null;
-    presets: {
-      transferable: boolean;
-      renewable: boolean;
-      maxRedeems: string;
-    } | null;
-  }
-): string {
-  return dropCreateRightsFromTemplate(next).maxRedeems;
-}
-
 /** First paint for `/drops/create`, including `?template=`. */
 export function dropCreateSeed(templateQuery: string): {
   templateId: DropTemplateId;
@@ -567,6 +586,25 @@ export function dropCreateSeed(templateQuery: string): {
     templateId: template.id,
     ...dropCreateRightsFromTemplate(template),
   };
+}
+
+/**
+ * A link to one kind opens that kind. Saved work of another kind waits behind
+ * Resume, untouched until the creator types.
+ */
+export function dropCreateLinkSetsAside(
+  templateQuery: string,
+  savedTemplateId: string | null | undefined
+): boolean {
+  const linked = dropTemplateFromQuery(templateQuery);
+  return Boolean(linked && savedTemplateId && savedTemplateId !== linked.id);
+}
+
+export function dropCreateSetAsideLabel(savedTemplateId: string): string {
+  const saved =
+    DROP_TEMPLATES.find((entry) => entry.id === savedTemplateId) ??
+    DROP_TEMPLATES[0]!;
+  return `You have an unfinished ${saved.helpTitle.toLowerCase()}.`;
 }
 
 /** Discard returns to the link’s kind, rights, and series. */
@@ -586,32 +624,6 @@ export function dropCreateDiscardSeed(
   };
 }
 
-/**
- * Non-pass renewals row. Yes or No, a scan count when one is set, and an
- * optional access end. Pass kinds do not use this row.
- */
-export function dropCreateRenewalsSummary({
-  on,
-  isTicket = false,
-  accessEndsLabel = '',
-  requiresAccessEnd = false,
-  maxRedeems = '',
-}: {
-  on: boolean;
-  isTicket?: boolean;
-  accessEndsLabel?: string;
-  requiresAccessEnd?: boolean;
-  /** Carried scan cap. Blank stays off the row. */
-  maxRedeems?: string;
-}): string {
-  const choice = dropCreateRenewalsChoice(on);
-  if (isTicket || requiresAccessEnd) return choice;
-  const end = accessEndsLabel.trim();
-  return [choice, dropCreateCheckInsCount(maxRedeems), end || null]
-    .filter((part): part is string => Boolean(part))
-    .join(' · ');
-}
-
 export function dropCreateSaleWindowSummary(
   opensLabel: string,
   closesLabel: string
@@ -626,6 +638,12 @@ export function dropCreateAllowlistNeedsSaleOpen(
 ): boolean {
   return allowlistCount > 0 && !startTime.trim();
 }
+
+export const DROP_CREATE_HUB_MISSING = 'This hub no longer exists.';
+export const DROP_CREATE_HUB_CLOSED =
+  'This hub takes drops from approved creators only.';
+export const DROP_CREATE_HUB_UNREACHABLE =
+  'Could not reach this hub. Try Review again.';
 
 export const DROP_CREATE_OPENS_REQUIRED = 'Opens required';
 export const DROP_CREATE_ALLOWLIST_OPEN_HINT =
@@ -684,13 +702,12 @@ export function dropCreateAccessSaleWindow(input: {
 const SALE_CLOSE_MINUTE_MS = 60_000;
 
 export const DROP_CREATE_EARLIER_SALE_CLOSE_HINT =
-  'This close stays if the event is postponed. Selling stops here.';
+  "Selling stops here; postponing won't move it.";
 
-export const DROP_CREATE_COUPON_EARLIER_CLOSE_HINT =
-  'Selling stops here. Coupons already sold stay valid until access ends.';
-
-export const DROP_CREATE_MEMBERSHIP_EARLIER_CLOSE_HINT =
-  'Selling stops here. Passes already sold stay valid until access ends.';
+/** Earlier close on any drop whose sale is anchored to its access end. */
+export function dropCreateAccessEarlierCloseHint(unit: string): string {
+  return `Selling stops here; sold ${unit.trim() || 'editions'} last until access ends.`;
+}
 
 /**
  * A ticket close on an earlier minute does not move when the event is postponed.
@@ -781,7 +798,10 @@ export function dropCreateSaleReviewSummary(input: {
   accessAnchored?: boolean;
   accessEndsLabel?: string;
 }): string {
-  return `${input.opensLabel} → ${dropCreateSaleCloseShown(input)}`;
+  return dropCreateSaleWindowSummary(
+    input.opensLabel,
+    dropCreateSaleCloseShown(input)
+  );
 }
 
 /**
@@ -807,7 +827,7 @@ export function dropCreatePerWalletInput(
 }
 
 /** How far a finger moves before the piece lifts. A shorter move stays a tap. */
-export const DROP_SET_REORDER_SLOP_PX = 8;
+const DROP_SET_REORDER_SLOP_PX = 8;
 /** Still press lifts the piece in place, then a move reorders it. */
 export const DROP_SET_REORDER_HOLD_MS = 180;
 
@@ -828,12 +848,62 @@ export function dropSetReorderIntent(
   return 'wait';
 }
 
+/** "1 edition", "3 editions". */
+export function dropCreateUnitCount(
+  count: number,
+  unit: string,
+  unitSingular: string
+): string {
+  return `${count.toLocaleString()} ${count === 1 ? unitSingular : unit}`;
+}
+
 export function dropCreatePerWalletSummary(
   maxPerWallet: string,
-  unit: string
+  unit: string,
+  unitSingular: string
 ): string {
   const count = dropCreatePerWalletInput(maxPerWallet, null);
-  return count ? `${count} ${unit}` : 'No limit';
+  return count
+    ? dropCreateUnitCount(Number(count), unit, unitSingular)
+    : 'No limit';
+}
+
+/** Scarces storage price: 10^19 yocto a byte, so 100,000 bytes a NEAR. */
+const DROP_CREATE_BYTES_PER_NEAR = 100_000;
+/**
+ * Record fields, map keys, and indexes the metadata count leaves out.
+ * Measured ~285 bytes plus the id again, ~510 on a creator's first drop;
+ * the rest covers up to ten royalty recipients and a hub id.
+ */
+const DROP_CREATE_STORAGE_OVERHEAD_BYTES = 1_024;
+/** One allowlist entry beyond its two ids (measured 49 with the key). */
+const DROP_CREATE_ALLOWLIST_ENTRY_BYTES = 64;
+const DROP_CREATE_MIN_STORAGE_CENTS = 5;
+
+/**
+ * NEAR to attach on create. Covers the bytes the drop writes, rounded up to
+ * a cent; whatever the platform or a hub pays instead stays as storage credit.
+ */
+export function dropCreateStorageDepositNear(input: {
+  metadataBytes: number;
+  collectionId: string;
+  allowlist: ReadonlyArray<{ account_id: string }>;
+}): string {
+  const allowlistBytes = input.allowlist.reduce(
+    (sum, entry) =>
+      sum +
+      entry.account_id.length +
+      input.collectionId.length +
+      DROP_CREATE_ALLOWLIST_ENTRY_BYTES,
+    0
+  );
+  const bytes =
+    input.metadataBytes +
+    input.collectionId.length +
+    allowlistBytes +
+    DROP_CREATE_STORAGE_OVERHEAD_BYTES;
+  const cents = Math.ceil((bytes * 100) / DROP_CREATE_BYTES_PER_NEAR);
+  return (Math.max(cents, DROP_CREATE_MIN_STORAGE_CENTS) / 100).toFixed(2);
 }
 
 export function dropCreateTransferableSummary(transferable: boolean): string {
@@ -878,7 +948,7 @@ export function dropCreateMediumExtra(opts: {
     cid: string;
     mime: string;
     title?: string;
-    lyrics?: string;
+    lyricsCid?: string;
   }> | null;
 }): Record<string, unknown> {
   const extra: Record<string, unknown> = {};
@@ -911,17 +981,10 @@ export function dropCreateRoyaltyOpen({
   royaltyBps,
   isCustomRoyalty,
   isSplit = false,
-  forcedOpen = false,
 }: {
   royaltyBps: number;
   isCustomRoyalty: boolean;
   isSplit?: boolean;
-  forcedOpen?: boolean;
 }): boolean {
-  return (
-    forcedOpen ||
-    isCustomRoyalty ||
-    isSplit ||
-    royaltyBps !== DEFAULT_ROYALTY_BPS
-  );
+  return isCustomRoyalty || isSplit || royaltyBps !== DEFAULT_ROYALTY_BPS;
 }

@@ -32,10 +32,12 @@ import {
   collectionOwnerManageTrigger,
 } from '@/features/scarces/collection-owner-manage-gates';
 import { DropExtendEntryPanel } from '@/features/scarces/drop-extend-entry-panel';
+import { supplyUnitForMediumKind } from '@/features/scarces/drop-templates';
 import type { PassStaffVoice } from '@/features/scarces/ticket-pass-payload';
 import {
   canCancelDrop,
   canDeleteDrop,
+  canExtendAccessEnd,
   canExtendTicketEntry,
   canPauseDrop,
   canResumeDrop,
@@ -82,7 +84,9 @@ export function CollectionOwnerManageMenu({
   renewable = false,
   eventEndsAtMs = null,
   eventStartsAtMs = null,
+  accessEndsAtMs = null,
   saleClosesAtMs = null,
+  saleOpensAtMs = null,
   doorStaff = null,
   allowlist = null,
   owner = false,
@@ -101,8 +105,12 @@ export function CollectionOwnerManageMenu({
   renewable?: boolean;
   eventEndsAtMs?: number | null;
   eventStartsAtMs?: number | null;
+  /** Coupons / memberships / custom: the end Extend access moves. */
+  accessEndsAtMs?: number | null;
   /** Sale close in ms. Empty when the sale has no end. */
   saleClosesAtMs?: number | null;
+  /** Sale open in ms. Kept when Postpone also moves the sale close. */
+  saleOpensAtMs?: number | null;
   /** Pass drops: Door staff / Redeem staff opens from this drawer. */
   doorStaff?: { creatorId: string; voice: PassStaffVoice } | null;
   /** Upcoming owner: allowlist sheet opens from this drawer. */
@@ -142,20 +150,28 @@ export function CollectionOwnerManageMenu({
   const showResume = canResumeDrop(status);
   const showDelete = canDeleteDrop(minted, status);
   const showCancel = canCancelDrop(status);
-  const showExtend = canExtendTicketEntry({
+  const extendAccess = canExtendAccessEnd({
     kind,
     renewable,
     status,
-    eventEndsAtMs,
+    accessEndsAtMs,
   });
+  const showExtend =
+    extendAccess ||
+    canExtendTicketEntry({
+      kind,
+      renewable,
+      status,
+      eventEndsAtMs,
+    });
+  const extendLabel = extendAccess ? 'Extend access' : 'Postpone entry';
   const showWithdraw = canWithdrawUnclaimedRefunds({
     cancelled: status === 'cancelled',
     refundDeadlineMs,
     refundPoolYocto,
   });
   const showAllowlist =
-    allowlist != null &&
-    collectionOwnerAllowlistInManage({ owner, status });
+    allowlist != null && collectionOwnerAllowlistInManage({ owner, status });
   const manageTrigger = collectionOwnerManageTrigger(owner);
 
   useEffect(() => {
@@ -365,7 +381,11 @@ export function CollectionOwnerManageMenu({
   ]);
 
   const runExtend = useCallback(
-    async (input: { newExpiresAtMs: number; newStartsAtMs?: number }) => {
+    async (input: {
+      newExpiresAtMs: number;
+      newStartsAtMs?: number;
+      moveSaleClose?: boolean;
+    }) => {
       if (!isConnected || ownerPending) return;
       setOwnerPending(true);
       try {
@@ -373,14 +393,22 @@ export function CollectionOwnerManageMenu({
         const { responses } = await extendTicketEntryAccess(signerId, wallet, {
           collectionId,
           newExpiresAtMs: input.newExpiresAtMs,
-          newStartsAtMs: input.newStartsAtMs,
-          currentStartsAtMs: eventStartsAtMs,
+          newStartsAtMs: extendAccess ? undefined : input.newStartsAtMs,
+          currentStartsAtMs: extendAccess ? null : eventStartsAtMs,
+          moveSaleClose: !extendAccess && input.moveSaleClose === true,
+          saleOpensAtMs,
         });
         const confirmed = await trackTransaction({
           txHashes: responses.flatMap((r) => collectRelayTxHashes(r)),
-          submittedMessage: txToastConfirming.extendingTicketEntry,
-          successMessage: txToastSuccess.ticketEntryExtended,
-          failureMessage: txToastError.extendTicketEntryFailed,
+          submittedMessage: extendAccess
+            ? txToastConfirming.extendingAccess
+            : txToastConfirming.extendingTicketEntry,
+          successMessage: extendAccess
+            ? txToastSuccess.accessExtended
+            : txToastSuccess.ticketEntryExtended,
+          failureMessage: extendAccess
+            ? txToastError.extendAccessFailed
+            : txToastError.extendTicketEntryFailed,
         });
         if (confirmed) {
           setExtendOpen(false);
@@ -393,7 +421,9 @@ export function CollectionOwnerManageMenu({
           msg:
             error instanceof Error
               ? error.message
-              : txToastError.extendTicketEntryFailed,
+              : extendAccess
+                ? txToastError.extendAccessFailed
+                : txToastError.extendTicketEntryFailed,
         });
       } finally {
         setOwnerPending(false);
@@ -402,10 +432,12 @@ export function CollectionOwnerManageMenu({
     [
       collectionId,
       eventStartsAtMs,
+      extendAccess,
       getSigningWallet,
       isConnected,
       onManaged,
       ownerPending,
+      saleOpensAtMs,
       setTxResult,
       trackTransaction,
     ]
@@ -435,9 +467,11 @@ export function CollectionOwnerManageMenu({
     if (owner && showExtend) {
       list.push({
         id: 'extend',
-        section: 'Event',
-        label: 'Postpone entry',
-        description: 'Extend when tickets can still be admitted',
+        section: extendAccess ? 'Access' : 'Event',
+        label: extendLabel,
+        description: extendAccess
+          ? 'Move the access end later'
+          : 'Extend when tickets can still be admitted',
         disabled: ownerPending,
         leading: <TimeIcon className="os-action-drawer-icon" aria-hidden />,
         onSelect: () => {
@@ -573,6 +607,8 @@ export function CollectionOwnerManageMenu({
     allowlist?.hasList,
     close,
     doorStaff,
+    extendAccess,
+    extendLabel,
     onOpenFacts,
     owner,
     ownerPending,
@@ -721,17 +757,19 @@ export function CollectionOwnerManageMenu({
           onClose={() => setExtendOpen(false)}
           chrome="choice"
           stack="auto"
-          label="Postpone entry"
+          label={extendLabel}
           copy={dropTitle}
-          closeAriaLabel="Close postpone"
-          backdropLabel="Close postpone"
+          closeAriaLabel={`Close ${extendLabel.toLowerCase()}`}
+          backdropLabel={`Close ${extendLabel.toLowerCase()}`}
           zIndex={SHEET_Z.list}
           panelClassName="os-sheet-cap-standard"
         >
           <DropExtendEntryPanel
-            currentEndsAtMs={eventEndsAtMs}
-            currentStartsAtMs={eventStartsAtMs}
+            currentEndsAtMs={extendAccess ? accessEndsAtMs : eventEndsAtMs}
+            currentStartsAtMs={extendAccess ? null : eventStartsAtMs}
             saleClosesAtMs={saleClosesAtMs}
+            voice={extendAccess ? 'access' : 'entry'}
+            unit={supplyUnitForMediumKind(kind).unit}
             pending={ownerPending}
             onConfirm={(input) => {
               void runExtend(input);

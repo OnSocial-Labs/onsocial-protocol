@@ -53,14 +53,18 @@ export function collectionCoverIsAudio(opts: {
   return mediumKind === 'audio' || mediumKind === 'music';
 }
 
-/** Art and Postcard match create-drop: inset 1×1. Audio is also square. */
+/** Art matches create-drop: inset 1×1. Audio is also square. */
 export function collectionCoverSquare(opts: {
   kind?: string | null;
   isAudio: boolean;
 }): boolean {
   if (opts.isAudio) return true;
-  const kind = (opts.kind ?? '').trim().toLowerCase();
-  return kind === 'art' || kind === 'postcard';
+  return (opts.kind ?? '').trim().toLowerCase() === 'art';
+}
+
+/** Postcard matches create-drop: inset 3:2 landscape. */
+export function collectionCoverPostcard(kind?: string | null): boolean {
+  return (kind ?? '').trim().toLowerCase() === 'postcard';
 }
 
 /** Play on the Art / Postcard cover when a clip is attached. Audio uses the track list. */
@@ -113,8 +117,20 @@ export function collectionPageSkeletonShape(
     mediaUrl?: string | null;
     cardBg?: string | null;
   } | null
-): { isAudio: boolean; isSquare: boolean; isImmersive: boolean } {
-  if (!seed) return { isAudio: false, isSquare: false, isImmersive: true };
+): {
+  isAudio: boolean;
+  isSquare: boolean;
+  isPostcard: boolean;
+  isImmersive: boolean;
+} {
+  if (!seed) {
+    return {
+      isAudio: false,
+      isSquare: false,
+      isPostcard: false,
+      isImmersive: true,
+    };
+  }
   const isAudio = collectionCoverIsAudio({
     kind: seed.kind,
     playablesLength: seed.playables?.length ?? 0,
@@ -122,6 +138,7 @@ export function collectionPageSkeletonShape(
   return {
     isAudio,
     isSquare: collectionCoverSquare({ kind: seed.kind, isAudio }),
+    isPostcard: !isAudio && collectionCoverPostcard(seed.kind),
     isImmersive: collectionCoverImmersive({
       hasMedia: Boolean(seed.mediaUrl || seed.cardBg),
       kind: seed.kind,
@@ -428,6 +445,7 @@ function collectionViewPlaceholder(input: {
     eventEndsAtPreviousMs: null,
     eventStartsAtPreviousMs: null,
     place: null,
+    placeName: null,
     accessEndsAtMs: null,
     royalty: null,
   };

@@ -38,6 +38,7 @@ export function PortfolioFaceEditorHero({
   onMarkPick,
   onRemoveMark,
   markAddLabel = 'Add photo',
+  markChangeLabel = 'Change photo',
   markRemoveLabel = 'Remove photo',
   markFallback,
   profileKind,
@@ -61,6 +62,7 @@ export function PortfolioFaceEditorHero({
   onMarkPick: () => void;
   onRemoveMark?: () => void;
   markAddLabel?: string;
+  markChangeLabel?: string;
   markRemoveLabel?: string;
   markFallback: ReactNode;
   profileKind: ProfileKind;
@@ -115,6 +117,7 @@ export function PortfolioFaceEditorHero({
                 sizes={banner.srcSet ? APP_COLUMN_HERO_SIZES : undefined}
                 pan={bannerPan}
                 onPanChange={onBannerPanChange}
+                ariaLabel={bannerChangeLabel}
                 onTap={onBannerPick}
                 disabled={disabled}
                 className="account-editor-banner-backdrop"
@@ -171,6 +174,7 @@ export function PortfolioFaceEditorHero({
                     sizes={markSrcSet ? EDITOR_MARK_SIZES : undefined}
                     pan={markPan}
                     onPanChange={onMarkPanChange}
+                    ariaLabel={markChangeLabel}
                     onTap={onMarkPick}
                     disabled={disabled}
                     className="account-editor-avatar-backdrop"

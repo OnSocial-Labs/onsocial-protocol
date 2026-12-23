@@ -95,6 +95,7 @@ export function PortfolioAboutCraftPrompt({
     <div
       className="portfolio-about-craft-prompt"
       data-testid="about-craft-prompt"
+      data-sheet-initial-focus-skip=""
     >
       <label
         className="portfolio-about-craft-prompt-field"

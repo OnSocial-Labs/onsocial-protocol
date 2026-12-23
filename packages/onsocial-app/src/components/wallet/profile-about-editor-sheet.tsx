@@ -441,6 +441,7 @@ export function ProfileAboutEditorSheet({
                       src={print.url}
                       pan={print.pan ?? MEDIA_FRAME_PAN_CENTER}
                       onPanChange={(next) => setPhotoPan(0, next)}
+                      ariaLabel="Change print"
                       onTap={() => openFilePicker(0)}
                       disabled={disabled}
                       className="profile-about-edit-pan"
@@ -589,6 +590,7 @@ export function ProfileAboutEditorSheet({
                               src={still.url}
                               pan={still.pan ?? MEDIA_FRAME_PAN_CENTER}
                               onPanChange={(next) => setPhotoPan(index, next)}
+                              ariaLabel={`Change film ${filmIndex + 1}`}
                               onTap={() => openFilePicker(index)}
                               disabled={disabled}
                               className="profile-about-edit-pan"

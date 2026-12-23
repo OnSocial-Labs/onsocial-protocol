@@ -92,8 +92,10 @@ export function CollectionDoorStaffManager({
   const [rosterReady, setRosterReady] = useState(false);
   const draftRef = useRef(draft);
   const savedRef = useRef(saved);
-  draftRef.current = draft;
-  savedRef.current = saved;
+  useEffect(() => {
+    draftRef.current = draft;
+    savedRef.current = saved;
+  }, [draft, saved]);
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -110,22 +112,6 @@ export function CollectionDoorStaffManager({
   const isCreator =
     Boolean(accountId) && accountIdsEqual(accountId!, creatorId);
 
-  const refresh = useCallback(async () => {
-    const roster = await fetchCollectionRedeemers(collectionId);
-    if (!roster) {
-      setLoadError('Could not load door staff.');
-      // Keep last-known saved/draft — never clear into an empty replace.
-      setRosterReady(false);
-      return;
-    }
-    setLoadError(null);
-    const wasDirty =
-      sortedAccountKey(draftRef.current) !== sortedAccountKey(savedRef.current);
-    setSaved(roster.redeemers);
-    if (!wasDirty) setDraft(roster.redeemers);
-    setRosterReady(true);
-  }, [collectionId]);
-
   useEffect(() => {
     if (!isCreator) return;
     void fetchCollectionRedeemers(collectionId).then((roster) => {
@@ -136,8 +122,27 @@ export function CollectionDoorStaffManager({
 
   useEffect(() => {
     if (!sheetOpen) return;
-    void refresh();
-  }, [refresh, sheetOpen]);
+    let live = true;
+    void fetchCollectionRedeemers(collectionId).then((roster) => {
+      if (!live) return;
+      if (!roster) {
+        setLoadError('Could not load door staff.');
+        // Keep last-known saved/draft — never clear into an empty replace.
+        setRosterReady(false);
+        return;
+      }
+      setLoadError(null);
+      const wasDirty =
+        sortedAccountKey(draftRef.current) !==
+        sortedAccountKey(savedRef.current);
+      setSaved(roster.redeemers);
+      if (!wasDirty) setDraft(roster.redeemers);
+      setRosterReady(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [collectionId, sheetOpen]);
 
   const profileIds = useMemo(
     () => Array.from(new Set([...saved, ...draft])),
@@ -311,6 +316,7 @@ export function CollectionDoorStaffManager({
           viewerAccountId={accountId ?? null}
           disabled={pending}
           atCap={atCap}
+          initialFocus
           onAdd={addToDraft}
         />
 
@@ -329,7 +335,7 @@ export function CollectionDoorStaffManager({
               {draft.length > 0 ? (
                 <button
                   type="button"
-                  className="collection-allowlist-text-btn os-disabled-ink"
+                  className="os-text-action os-disabled-ink"
                   disabled={pending}
                   onClick={() => setDraft([])}
                 >

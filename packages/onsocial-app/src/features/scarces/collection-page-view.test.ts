@@ -15,6 +15,7 @@ import {
   collectionCoverIsAudio,
   collectionCoverShowsPlay,
   collectionCoverIsTextCard,
+  collectionCoverPostcard,
   collectionCoverSquare,
   collectionOpensWritingReader,
   collectionChildLeaveHref,
@@ -79,8 +80,12 @@ describe('collection page view', () => {
   it('keeps Art as an inset square, not a 16/10 bleed', () => {
     expect(collectionCoverSquare({ kind: 'art', isAudio: false })).toBe(true);
     expect(collectionCoverSquare({ kind: 'postcard', isAudio: false })).toBe(
-      true
+      false
     );
+    expect(collectionCoverPostcard('postcard')).toBe(true);
+    expect(collectionCoverPostcard(' Postcard ')).toBe(true);
+    expect(collectionCoverPostcard('art')).toBe(false);
+    expect(collectionCoverPostcard(null)).toBe(false);
     expect(collectionCoverSquare({ kind: 'ticket', isAudio: false })).toBe(
       false
     );
@@ -636,6 +641,7 @@ describe('collection page view', () => {
     expect(collectionPageSkeletonShape(null)).toEqual({
       isAudio: false,
       isSquare: false,
+      isPostcard: false,
       isImmersive: true,
     });
     expect(
@@ -645,27 +651,47 @@ describe('collection page view', () => {
         mediaUrl: 'ipfs://cover',
         cardBg: null,
       })
-    ).toEqual({ isAudio: true, isSquare: true, isImmersive: true });
+    ).toEqual({
+      isAudio: true,
+      isSquare: true,
+      isPostcard: false,
+      isImmersive: true,
+    });
     expect(
       collectionPageSkeletonShape({
         kind: 'art',
         playables: [{}],
         mediaUrl: 'ipfs://cover',
       })
-    ).toEqual({ isAudio: false, isSquare: true, isImmersive: false });
+    ).toEqual({
+      isAudio: false,
+      isSquare: true,
+      isPostcard: false,
+      isImmersive: false,
+    });
     expect(
       collectionPageSkeletonShape({
         kind: 'postcard',
         playables: [{}],
         mediaUrl: 'ipfs://cover',
       })
-    ).toEqual({ isAudio: false, isSquare: true, isImmersive: false });
+    ).toEqual({
+      isAudio: false,
+      isSquare: false,
+      isPostcard: true,
+      isImmersive: false,
+    });
     expect(
       collectionPageSkeletonShape({
         kind: 'audio',
         mediaUrl: 'ipfs://cover',
       })
-    ).toEqual({ isAudio: true, isSquare: true, isImmersive: true });
+    ).toEqual({
+      isAudio: true,
+      isSquare: true,
+      isPostcard: false,
+      isImmersive: true,
+    });
   });
 
   it('reserves sticky Mint while allowlist remaining loads', () => {

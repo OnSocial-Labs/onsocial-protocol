@@ -11,14 +11,12 @@ import {
   SheetFactSection,
   useScrollLock,
 } from '@onsocial/ui';
-import {
-  accessEndsScheduleFacts,
-  collectionShouldShowAccessEnds,
-} from '@/features/scarces/access-ends-facts';
+import { dropAccessStory } from '@/features/scarces/access-ends-facts';
 import {
   eventHintLive,
   postponeWasValue,
   ticketEventScheduleFacts,
+  dropShowsEvent,
 } from '@/features/scarces/ticket-event-facts';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
@@ -29,6 +27,7 @@ export type ScarceAboutEvent = {
   eventStartsAtPreviousMs?: number | null;
   eventEndsAtPreviousMs?: number | null;
   place?: string | null;
+  placeName?: string | null;
   /** NEP-177 expires_at — coupons / memberships. */
   accessEndsAtMs?: number | null;
   kind?: string | null;
@@ -67,6 +66,7 @@ export function ScarceAboutSheet({
       eventStartsAtMs: event?.eventStartsAtMs ?? null,
       eventEndsAtMs: event?.eventEndsAtMs ?? null,
       place: event?.place ?? null,
+      placeName: event?.placeName ?? null,
     },
     nowMs
   );
@@ -74,20 +74,17 @@ export function ScarceAboutSheet({
     previousEndsAtMs: event?.eventEndsAtPreviousMs,
     previousStartsAtMs: event?.eventStartsAtPreviousMs,
   });
-  const showEvent = !schedule.empty;
-  const access = accessEndsScheduleFacts(event?.accessEndsAtMs, nowMs);
-  const showAccess =
-    collectionShouldShowAccessEnds(
-      {
-        accessEndsAtMs: event?.accessEndsAtMs ?? null,
-        eventStartsAtMs: event?.eventStartsAtMs ?? null,
-        eventEndsAtMs: event?.eventEndsAtMs ?? null,
-        place: event?.place ?? null,
-        kind: event?.kind ?? null,
-      },
-      nowMs
-    ) && !access.empty;
-  const showStory = showEvent || showAccess;
+  const story = {
+    accessEndsAtMs: event?.accessEndsAtMs ?? null,
+    eventStartsAtMs: event?.eventStartsAtMs ?? null,
+    eventEndsAtMs: event?.eventEndsAtMs ?? null,
+    place: event?.place ?? null,
+    placeName: event?.placeName ?? null,
+    kind: event?.kind ?? null,
+  };
+  const showEvent = dropShowsEvent(story, nowMs);
+  const access = dropAccessStory(story, nowMs);
+  const showStory = showEvent || access.show;
 
   const requestClose = useCallback(() => {
     if (closing) return;
@@ -152,10 +149,13 @@ export function ScarceAboutSheet({
             </SheetFactSection>
           </>
         ) : null}
-        {showAccess ? (
+        {access.show ? (
           <>
             {trimmed || showEvent ? <Divider variant="detail" /> : null}
-            <SheetFactSection title="Access">
+            <SheetFactSection title={access.title}>
+              {access.place ? (
+                <SheetFactRow label="Place" value={access.place} />
+              ) : null}
               {access.ends ? (
                 <SheetFactRow label={access.endsLabel} value={access.ends} />
               ) : null}

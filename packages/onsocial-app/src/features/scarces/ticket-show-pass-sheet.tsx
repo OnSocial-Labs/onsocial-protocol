@@ -285,8 +285,6 @@ export function TicketShowPassSheet({
       void prefetchShowPass({
         collectionId,
         tokenId: id,
-        seedTitle: title,
-        seedCover: cover,
         revalidateStatus: true,
       }).then((ahead) => {
         if (cancelled) return;
@@ -307,7 +305,7 @@ export function TicketShowPassSheet({
       cancelled = true;
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [collectionId, cover, open, title, tokenId]);
+  }, [collectionId, open, tokenId]);
 
   const ownerId = status?.ownerId?.trim() || '';
   const shouldFetchHolder = open && Boolean(ownerId);

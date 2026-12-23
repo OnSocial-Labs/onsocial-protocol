@@ -1,5 +1,6 @@
 'use client';
 
+import type { Ref } from 'react';
 import { OsAccountField } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import type { NearAccountStatus } from '@/hooks/use-near-account-status';
@@ -23,6 +24,7 @@ export function NearAccountField({
   statusClass,
   readOnly = false,
   'aria-invalid': ariaInvalid,
+  inputRef,
 }: {
   id: string;
   value: string;
@@ -35,6 +37,7 @@ export function NearAccountField({
   statusClass?: string;
   readOnly?: boolean;
   'aria-invalid'?: boolean;
+  inputRef?: Ref<HTMLInputElement>;
 }) {
   const normalized = normalizeNearAccountId(value);
   const found = status === 'found';
@@ -55,6 +58,7 @@ export function NearAccountField({
       placeholder={placeholder}
       statusClass={statusClass}
       aria-invalid={ariaInvalid}
+      inputRef={inputRef}
       leading={
         <AccountAvatar
           accountId={found ? normalized : null}

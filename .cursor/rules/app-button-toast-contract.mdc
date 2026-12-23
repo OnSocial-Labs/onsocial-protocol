@@ -49,6 +49,11 @@ on error:   setTxResult({ type: 'error', msg: txToastError.… });
 
 Do **not** also show an inline red error card for the same save failure — toast owns it. Inline alerts stay for session hints and field validation only.
 
+Field validation is never a toast. In order:
+
+1. **Prevent.** Pickers and inputs refuse what the contract refuses — file `accept`, digits only, caps clamped as typed, schedule pickers with min/max and no past times. Done stays disabled while a sheet's draft is invalid.
+2. **Mark what's missing.** The commit button stays tappable (dim while incomplete, never a dead button). A tap marks every required-but-empty field red on its own word (`Required`, the placeholder, the empty tile). Inputs also get `aria-invalid`; a tile or button cannot carry it, so its label says what is missing (`Cover required`, `File required`). Then it moves focus to the first problem and scrolls it into view (instant under reduced motion). Marks clear as each field fills; a red line clears when its field is edited. Never red on first paint or while typing. A value needed only in some modes (royalty while resellable) is required only then.3. **Say why only when the field can't.** A rejected file, a past time, a range, a too-short value: one quiet red line (`profile-support-error`, `role="alert"`) at that field — not a card at the bottom of the form, and no catch-all "add X, Y, and Z" message.
+
 Never mount a local `TransactionFeedbackToast` — root provider only.
 
 ## Rewards

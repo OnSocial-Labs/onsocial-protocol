@@ -35,6 +35,7 @@ import {
   catalogProfileFace,
   fetchCollectionCreatorFaces,
 } from '@/features/scarces/collection-creator-face';
+import { trackLyricsCid } from '@/features/scarces/track-lyrics';
 
 /**
  * Market data plane (indexer-first, same pattern as feed/standings):
@@ -87,8 +88,10 @@ export interface ScarcePlayableMedia {
   title?: string;
   /** Track artist / performer when present in `extra.playable`. */
   artist?: string;
-  /** Optional plain-text lyrics for this track (`extra.playable[].lyrics`). */
+  /** Lyrics text — inline on older drops, or fetched for offline albums. */
   lyrics?: string;
+  /** Pinned lyrics file (`extra.playable[].lyricsCid`). */
+  lyricsCid?: string;
 }
 
 export interface MarketListingItem {
@@ -642,6 +645,7 @@ function playablesFromExtra(
     const artist = artistRaw?.trim() ? artistRaw : undefined;
     const lyricsRaw = stringField(record, 'lyrics');
     const lyrics = lyricsRaw?.trim() ? lyricsRaw : undefined;
+    const lyricsCid = trackLyricsCid(stringField(record, 'lyricsCid'));
     out.push({
       url,
       mime,
@@ -649,6 +653,7 @@ function playablesFromExtra(
       ...(title ? { title } : {}),
       ...(artist ? { artist } : {}),
       ...(lyrics ? { lyrics } : {}),
+      ...(lyricsCid ? { lyricsCid } : {}),
     });
   }
   return out;

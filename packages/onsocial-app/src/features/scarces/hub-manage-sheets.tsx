@@ -76,6 +76,7 @@ import { usePageKeyboardLift } from '@/hooks/use-page-keyboard-lift';
 import { useVisualViewportSheetMetrics } from '@/hooks/use-visual-viewport-sheet';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { accountIdsEqual } from '@/lib/account-match';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import {
   nearAccountPlaceholder,
   normalizeNearAccountId,
@@ -1095,6 +1096,7 @@ export function HubTransferSheet({
             <span>New owner</span>
             <NearAccountField
               id="hub-transfer-owner"
+              inputRef={markSheetInitialField}
               value={transferTo}
               disabled={pending}
               placeholder={nearAccountPlaceholder()}

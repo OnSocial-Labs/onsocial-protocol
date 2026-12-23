@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   allowlistPasteHint,
   allowlistPastePlaceholder,
+  allowlistPasteSkipNotes,
   clampAllowlistAllocation,
   isAllowlistTypeInTokenReady,
   isImplicitNearAccountId,
@@ -91,6 +92,45 @@ describe('parseAllowlistPaste', () => {
       ]);
       expect(result.wrongNetwork).toEqual(['alice.testnet']);
     }
+  });
+});
+
+describe('allowlistPasteSkipNotes', () => {
+  const other = ACTIVE_NEAR_NETWORK === 'testnet' ? 'bob.near' : 'bob.testnet';
+
+  it('names the one entry it left out and why', () => {
+    expect(
+      allowlistPasteSkipNotes({
+        invalid: ['not-a-wallet!!', '5'],
+        wrongNetwork: [other],
+        missing: ['ghost.testnet'],
+      })
+    ).toEqual([
+      `Blocked “${other}” — this app is on ${ACTIVE_NEAR_NETWORK}.`,
+      'Skipped “ghost.testnet” — not found on NEAR.',
+      'Skipped “not-a-wallet!!” — not a NEAR account.',
+      'Skipped “5” — a cap goes after an account.',
+    ]);
+  });
+
+  it('counts many and shows the first as an example', () => {
+    expect(
+      allowlistPasteSkipNotes({
+        invalid: ['a!', 'b!', '3', '4'],
+        wrongNetwork: [],
+        missing: ['x.testnet', 'y.testnet'],
+      })
+    ).toEqual([
+      'Skipped 2 accounts not found on NEAR, like “x.testnet”.',
+      "Skipped 2 entries that aren't NEAR accounts, like “a!”.",
+      'Skipped 2 caps with no account before them.',
+    ]);
+  });
+
+  it('says nothing when nothing was left out', () => {
+    expect(
+      allowlistPasteSkipNotes({ invalid: [], wrongNetwork: [], missing: [] })
+    ).toEqual([]);
   });
 });
 

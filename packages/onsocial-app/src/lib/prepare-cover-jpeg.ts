@@ -19,6 +19,11 @@ export const COVER_JPEG_BANNER: CoverJpegAspect = { width: 1500, height: 500 };
 export const COVER_JPEG_FILM: CoverJpegAspect = { width: 1200, height: 600 };
 /** About print — larger square for the bookmark. */
 export const COVER_JPEG_PRINT: CoverJpegAspect = { width: 1200, height: 1200 };
+/** Postcard drop — 3:2 landscape, minted as the token media. */
+export const COVER_JPEG_POSTCARD: CoverJpegAspect = {
+  width: 1500,
+  height: 1000,
+};
 
 function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -103,7 +108,9 @@ export async function prepareCoverJpeg(
   const base =
     (typeof source !== 'string' && 'name' in source
       ? source.name.replace(/\.[^.]+$/, '')
-      : null) || fileName.replace(/\.[^.]+$/, '') || 'cover';
+      : null) ||
+    fileName.replace(/\.[^.]+$/, '') ||
+    'cover';
   return new File([out], `${base}.jpg`, {
     type: 'image/jpeg',
     lastModified: Date.now(),

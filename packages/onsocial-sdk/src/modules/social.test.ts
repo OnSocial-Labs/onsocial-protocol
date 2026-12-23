@@ -281,7 +281,9 @@ describe('SocialModule transport (session-bridge)', () => {
     expect(requestForm).toHaveBeenCalledWith(
       'POST',
       '/storage/upload',
-      expect.any(FormData)
+      expect.any(FormData),
+      undefined,
+      undefined
     );
     const body = findPrepBody(post);
     expect(body.path).toBe('profile');
@@ -346,7 +348,9 @@ describe('SocialModule transport (session-bridge)', () => {
     expect(requestForm).toHaveBeenCalledWith(
       'POST',
       '/storage/upload',
-      expect.any(FormData)
+      expect.any(FormData),
+      undefined,
+      undefined
     );
     const body = findPrepBody(post);
     expect(body.path).toBe('post/p1');

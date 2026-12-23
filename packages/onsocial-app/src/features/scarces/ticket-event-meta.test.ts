@@ -3,6 +3,8 @@ import {
   mergeEventEndsIntoCollectionMetadata,
   parseTicketEventFromCollectionMetadata,
   parseTicketEventFromExtra,
+  ticketEventExtraFields,
+  ticketEventPlaceLabel,
 } from './ticket-event-meta';
 import {
   eventListWhenLabel,
@@ -13,7 +15,7 @@ import {
   ticketEventScheduleFacts,
   EVENT_SCHEDULE_UPDATED_LABEL,
 } from './ticket-event-facts';
-import { canExtendTicketEntry } from './drop-owner-actions';
+import { canExtendAccessEnd, canExtendTicketEntry } from './drop-owner-actions';
 
 describe('ticket event metadata', () => {
   it('parses event fields from template extra', () => {
@@ -29,7 +31,43 @@ describe('ticket event metadata', () => {
       eventEndsAtPreviousMs: null,
       eventStartsAtPreviousMs: null,
       place: 'lisbon',
+      placeName: null,
     });
+  });
+
+  it('keeps the typed place name only when it is the same place', () => {
+    const parse = (placeName: unknown) =>
+      parseTicketEventFromExtra({ place: 'eth_denver', placeName });
+    expect(parse('ETH Denver')).toMatchObject({
+      place: 'eth_denver',
+      placeName: 'ETH Denver',
+    });
+    expect(parse('  ETH   Denver ').placeName).toBe('ETH Denver');
+    expect(parse('Berlin').placeName).toBeNull();
+    expect(parse(42).placeName).toBeNull();
+    expect(parse('').placeName).toBeNull();
+    expect(
+      parseTicketEventFromExtra({ placeName: 'ETH Denver' }).placeName
+    ).toBeNull();
+    expect(
+      parseTicketEventFromCollectionMetadata(
+        JSON.stringify({ place: 'eth_denver', placeName: 'ETH Denver' })
+      )
+    ).toEqual({ place: 'eth_denver', placeName: 'ETH Denver' });
+    expect(
+      parseTicketEventFromCollectionMetadata(
+        JSON.stringify({ place: 'eth_denver', placeName: 'Berlin' })
+      )
+    ).toEqual({ place: 'eth_denver' });
+  });
+
+  it('publishes the slug and the typed name together', () => {
+    expect(ticketEventExtraFields({ place: 'ETH Denver' })).toEqual({
+      place: 'eth_denver',
+      placeName: 'ETH Denver',
+    });
+    expect(ticketEventExtraFields({ place: '  ' })).toEqual({});
+    expect(ticketEventExtraFields({ place: null })).toEqual({});
   });
 
   it('facts Previous value is the previous close or window; face chip stays Updated', () => {
@@ -78,10 +116,11 @@ describe('ticket event metadata', () => {
         eventStartsAtMs: null,
         eventEndsAtMs: Date.now() + 86_400_000,
         place: 'lisbon',
+        placeName: 'LISBON',
       },
       Date.now()
     );
-    expect(facts.place).toBeTruthy();
+    expect(facts.place).toBe('LISBON');
     expect(facts.starts).toBeNull();
     expect(facts.ends).toMatch(/\d:\d{2}/);
     expect(facts.ends).not.toMatch(/GMT|\d{4}/);
@@ -97,6 +136,7 @@ describe('ticket event metadata', () => {
         eventStartsAtMs: now - 2 * 86_400_000,
         eventEndsAtMs: now - 86_400_000,
         place: null,
+        placeName: null,
       },
       now
     );
@@ -120,6 +160,34 @@ describe('ticket event metadata', () => {
     expect(over).toContain('1:00');
     expect(over).toContain('–');
     expect(over).not.toContain('·');
+  });
+
+  it('labels a typed place the way the published ticket reads it', () => {
+    const published = ticketEventExtraFields({ place: 'ETH Denver' });
+    expect(published.place).toBe('eth_denver');
+    expect(
+      ticketEventPlaceLabel(
+        published.place as string,
+        published.placeName as string
+      )
+    ).toBe('ETH Denver');
+  });
+
+  it('reads older drops with no stored name from the slug', () => {
+    expect(ticketEventPlaceLabel('neartopia_hall')).toBe('Neartopia hall');
+    expect(ticketEventPlaceLabel('neartopia_hall', null)).toBe(
+      'Neartopia hall'
+    );
+    expect(ticketEventPlaceLabel('eth_denver', 'Berlin')).toBe('Eth denver');
+    expect(ticketEventPlaceLabel(null, 'ETH Denver')).toBeNull();
+  });
+
+  it('names an end-only show without a placeholder start', () => {
+    const end = new Date(2026, 9, 2, 23, 0).getTime();
+    const line = eventScheduleLine(undefined, end);
+    expect(line).toMatch(/^Until Fri, Oct 2 · 11:00/);
+    expect(line).not.toContain('—');
+    expect(eventScheduleLine(undefined, undefined)).toBeNull();
   });
 
   it('keeps a relative hint for a show that is soon or on now', () => {
@@ -243,5 +311,38 @@ describe('canExtendTicketEntry', () => {
         nowMs: now,
       })
     ).toBe(true);
+  });
+});
+
+describe('canExtendAccessEnd', () => {
+  const now = 1_700_000_000_000;
+  const base = {
+    renewable: true,
+    status: 'live' as const,
+    accessEndsAtMs: now + 86_400_000,
+    nowMs: now,
+  };
+
+  it('allows renewable coupons, memberships, and custom with an end ahead', () => {
+    for (const kind of ['coupon', 'membership', 'custom']) {
+      expect(canExtendAccessEnd({ ...base, kind })).toBe(true);
+    }
+    expect(canExtendAccessEnd({ ...base, kind: 'ticket' })).toBe(false);
+    expect(canExtendAccessEnd({ ...base, kind: 'art' })).toBe(false);
+  });
+
+  it('needs renewable, a live drop, and an end still ahead', () => {
+    expect(
+      canExtendAccessEnd({ ...base, kind: 'coupon', renewable: false })
+    ).toBe(false);
+    expect(
+      canExtendAccessEnd({ ...base, kind: 'coupon', status: 'cancelled' })
+    ).toBe(false);
+    expect(
+      canExtendAccessEnd({ ...base, kind: 'coupon', accessEndsAtMs: null })
+    ).toBe(false);
+    expect(
+      canExtendAccessEnd({ ...base, kind: 'coupon', accessEndsAtMs: now })
+    ).toBe(false);
   });
 });

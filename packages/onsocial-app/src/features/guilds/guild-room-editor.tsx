@@ -53,7 +53,6 @@ export interface GuildRoomEditorFieldsProps {
   disabled?: boolean;
   pending?: boolean;
   error?: string | null;
-  autoFocus?: boolean;
   /** Feed plus always creates a visible tab. Settings can hide a room. */
   showFeedTab?: boolean;
   feedTabLocked?: boolean;
@@ -76,7 +75,6 @@ export function GuildRoomEditorFields({
   disabled = false,
   pending = false,
   error = null,
-  autoFocus = false,
   showFeedTab = true,
   feedTabLocked = false,
   choiceZIndex,
@@ -100,7 +98,6 @@ export function GuildRoomEditorFields({
           disabled={busy}
           maxLength={40}
           autoComplete="off"
-          autoFocus={autoFocus}
           placeholder="Shipping Room"
           className={osFieldBorderedClassName}
           onFocus={scrollFieldIntoView}

@@ -5,6 +5,7 @@ import {
   stubCollectionPageGraph,
 } from './helpers/collection-page';
 import { setE2eGraphDrop } from './helpers/e2e-graph';
+import { E2E_TRACK_TWO_LYRICS_CID } from '../src/lib/e2e-graph-stubs';
 
 /**
  * The dock host has no real media in CI. Arm play/pause/duration on that
@@ -67,6 +68,45 @@ async function playAlbumThenLeave(page: Page): Promise<void> {
     page.getByRole('button', { name: /Now playing One/ })
   ).toBeVisible({ timeout: 15_000 });
 }
+
+async function stubTrackTwoLyrics(page: Page): Promise<void> {
+  await page.route(`**/api/ipfs/${E2E_TRACK_TWO_LYRICS_CID}`, (route) =>
+    route.fulfill({
+      contentType: 'text/plain',
+      body: '[00:00.00]opening line\n[00:40.00]later line',
+    })
+  );
+}
+
+/** Listen shows track Two's timed lyrics; a line tap seeks and lights it. */
+async function expectTimedLyricsInListen(page: Page): Promise<void> {
+  const listen = page.locator('.scarce-clip-listen');
+  await expect(listen).toBeVisible();
+  const lines = listen.getByRole('list', { name: 'Lyrics' });
+  await expect(lines.locator('li.is-active')).toHaveText('opening line');
+  await lines.getByRole('button', { name: 'later line' }).click();
+  await expect(lines.locator('li.is-active')).toHaveText('later line');
+  await expect(listen.locator('.scarce-clip-time-elapsed')).toHaveText('0:40');
+}
+
+test.describe('drop page lyrics', () => {
+  test('Lyrics opens Listen on the lyrics view, not an inline box', async ({
+    page,
+  }) => {
+    await stubTrackTwoLyrics(page);
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await armDockAudio(page);
+    await gotoApp(page, '/collection/night-drive');
+    await expectCollectionPageSettled(page);
+    await dismissNextDevOverlay(page);
+    await page.getByRole('button', { name: 'Play Two', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Lyrics', exact: true }).click();
+    await expectTimedLyricsInListen(page);
+    await expect(page.getByRole('list', { name: 'Lyrics' })).toHaveCount(1);
+  });
+});
 
 test.describe('dock now-playing drawer', () => {
   test('one tap opens mini controls and stop closes the drawer', async ({
@@ -136,6 +176,56 @@ test.describe('dock now-playing drawer', () => {
     await expect(page.getByRole('button', { name: /Now playing/ })).toHaveCount(
       0
     );
+  });
+
+  test('Lyrics leaves the drawer for full-screen Listen', async ({ page }) => {
+    await stubTrackTwoLyrics(page);
+    await playAlbumThenLeave(page);
+    await page.getByRole('button', { name: /Now playing One/ }).click();
+    const drawer = page.getByRole('dialog', { name: /Night Drive/ });
+    await expect(drawer.getByRole('button', { name: 'Lyrics' })).toHaveCount(0);
+
+    await drawer
+      .getByRole('button', { name: 'Next track', exact: true })
+      .click();
+    await expect(drawer.getByRole('heading', { name: /^Two/ })).toBeVisible();
+    await drawer.getByRole('button', { name: 'Lyrics', exact: true }).click();
+    await expect(drawer).toBeHidden();
+
+    const listen = page.locator('.scarce-clip-listen');
+    await expectTimedLyricsInListen(page);
+    await expect(
+      listen.getByRole('button', { name: 'Lyrics', exact: true })
+    ).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('button', { name: 'Hide lyrics' })).toHaveCount(
+      0
+    );
+
+    await page.getByRole('button', { name: 'Back from listen' }).click();
+    await expect(listen).toHaveCount(0);
+    await expect(page).toHaveURL(/\/drops(?:\?|$)/);
+    // The chip's name follows playback state, including a load fault.
+    await expect(page.locator('.portfolio-summon-now-playing')).toBeFocused();
+  });
+
+  test('Tracks opens the song list in Listen', async ({ page }) => {
+    await playAlbumThenLeave(page);
+    await page.getByRole('button', { name: /Now playing One/ }).click();
+    const drawer = page.getByRole('dialog', { name: /Night Drive/ });
+    await drawer.getByRole('button', { name: 'Tracks', exact: true }).click();
+    await expect(drawer).toBeHidden();
+
+    const list = page
+      .locator('.scarce-clip-listen-tracks')
+      .getByRole('list', { name: 'Tracks' });
+    await expect(list).toBeVisible();
+    await expect(list.getByRole('listitem')).toHaveCount(2);
+    await expect(
+      page.locator('.scarce-clip-listen').getByRole('button', {
+        name: 'Tracks',
+        exact: true,
+      })
+    ).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('jump to drop leaves the drawer and opens the drop', async ({

@@ -25,6 +25,7 @@ import {
   parseDropFacets,
 } from '@/features/scarces/drop-facets';
 import { rememberCollectionView } from '@/features/scarces/collection-view-cache';
+import { trackLyricsCid } from '@/features/scarces/track-lyrics';
 import { rememberOwnedCollectionHold } from '@/features/scarces/owned-collection-hold-cache';
 import {
   parseTicketEventFromCollectionMetadata,
@@ -167,6 +168,8 @@ export interface CollectionView {
   eventStartsAtPreviousMs: number | null;
   /** Intentional place slug from metadata.extra — tickets. */
   place: string | null;
+  /** The place as typed, when the drop stored it. Labels only. */
+  placeName: string | null;
   /**
    * Shared access end (ms) from NEP-177 `expires_at` on the mint template.
    * Coupons require it; memberships optional; tickets stamp it from Event ends.
@@ -285,6 +288,9 @@ function playablesFromExtraRecord(
       typeof record?.lyrics === 'string' && record.lyrics.trim()
         ? record.lyrics
         : undefined;
+    const lyricsCid = trackLyricsCid(
+      typeof record?.lyricsCid === 'string' ? record.lyricsCid : undefined
+    );
     out.push({
       url,
       mime,
@@ -292,6 +298,7 @@ function playablesFromExtraRecord(
       ...(title ? { title } : {}),
       ...(artist ? { artist } : {}),
       ...(lyrics ? { lyrics } : {}),
+      ...(lyricsCid ? { lyricsCid } : {}),
     });
   }
   return out;
@@ -348,6 +355,7 @@ interface TemplateMeta {
   eventStartsAtMs?: number | null;
   eventEndsAtMs?: number | null;
   place?: string | null;
+  placeName?: string | null;
   /** NEP-177 template `expires_at` (ms). */
   accessEndsAtMs?: number | null;
 }
@@ -578,6 +586,7 @@ function parseTemplate(
     let eventStartsAtMs: number | null | undefined;
     let eventEndsAtMs: number | null | undefined;
     let place: string | null | undefined;
+    let placeName: string | null | undefined;
     const accessEndsAtMs = asPositiveExpiresAtMs(meta.expires_at);
     if (typeof meta.extra === 'string' && meta.extra.trim()) {
       try {
@@ -610,6 +619,7 @@ function parseTemplate(
         eventStartsAtMs = eventMeta.eventStartsAtMs;
         eventEndsAtMs = eventMeta.eventEndsAtMs;
         place = eventMeta.place;
+        placeName = eventMeta.placeName;
       } catch {
         // ignore malformed extra
       }
@@ -636,6 +646,7 @@ function parseTemplate(
       ...(eventStartsAtMs != null ? { eventStartsAtMs } : {}),
       ...(eventEndsAtMs != null ? { eventEndsAtMs } : {}),
       ...(place ? { place } : {}),
+      ...(placeName ? { placeName } : {}),
       ...(accessEndsAtMs != null ? { accessEndsAtMs } : {}),
     };
   } catch {
@@ -765,6 +776,9 @@ export function toCollectionView(
     eventEndsAtPreviousMs: eventOverride.eventEndsAtPreviousMs ?? null,
     eventStartsAtPreviousMs: eventOverride.eventStartsAtPreviousMs ?? null,
     place: eventOverride.place ?? template.place ?? null,
+    placeName: eventOverride.place
+      ? (eventOverride.placeName ?? null)
+      : (template.placeName ?? null),
     accessEndsAtMs: template.accessEndsAtMs ?? null,
     royalty: parseRoyalty(record.royalty),
     ...(template.sourcePostPath

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { editionCoverUrl } from '@/features/scarces/collections-data';
 import { passStaffVoice } from '@/features/scarces/ticket-pass-payload';
 import {
   peekShowPassSchedule,
@@ -15,6 +16,8 @@ type ScheduleState = ShowPassScheduleAhead & { key: string };
  * Show pass over the page that opened it (Collectibles, Market).
  * Closing returns to that page. Prefetch while the holding is on screen;
  * open paints schedule from that cache — the sheet does not wait on it.
+ * Art and name are the held edition's, as the row painted them; the drop's
+ * only fill in when the holding has none, so the first frame never swaps.
  */
 export function OwnedShowPassSheet({
   open,
@@ -35,11 +38,7 @@ export function OwnedShowPassSheet({
   const peeked = peekShowPassSchedule(id);
   const [fetched, setFetched] = useState<ScheduleState | null>(null);
   const facts =
-    fetched?.key === id
-      ? fetched
-      : peeked
-        ? { key: id, ...peeked }
-        : null;
+    fetched?.key === id ? fetched : peeked ? { key: id, ...peeked } : null;
 
   useEffect(() => {
     if (!id || !tokenId.trim()) return;
@@ -47,8 +46,6 @@ export function OwnedShowPassSheet({
     void prefetchShowPass({
       collectionId: id,
       tokenId,
-      seedTitle: title,
-      seedCover: cover,
       revalidateStatus: open,
     }).then((ahead) => {
       if (cancelled || !ahead.schedule) return;
@@ -57,14 +54,26 @@ export function OwnedShowPassSheet({
     return () => {
       cancelled = true;
     };
-  }, [cover, id, open, title, tokenId]);
+  }, [id, open, tokenId]);
+
+  const dropCover = facts
+    ? editionCoverUrl(
+        {
+          collectionId: id,
+          mediaUrl: facts.cover,
+          isVariations: facts.isVariations,
+          variationMediaTemplate: facts.variationMediaTemplate,
+        },
+        tokenId
+      )
+    : null;
 
   return (
     <TicketShowPassSheet
       open={open}
       onClose={onClose}
-      title={facts?.title || title}
-      cover={facts?.cover || cover}
+      title={title.trim() || facts?.title || ''}
+      cover={cover?.trim() || dropCover}
       collectionId={id}
       tokenId={tokenId}
       eventEndsAtMs={facts?.eventEndsAtMs ?? null}

@@ -10,6 +10,8 @@
  * - helpTitle: InfoDrawer title — e.g. "Art drop", "Ticket drop"
  */
 
+import { DROP_AUDIO_MAX_BYTES } from '@/features/scarces/drop-audio';
+
 export type DropTemplateId =
   | 'art'
   | 'postcard'
@@ -52,8 +54,6 @@ export interface DropTemplate {
     renewable: boolean;
     maxRedeems: string;
   } | null;
-  /** More stays closed. Required event and access fields render on the page. */
-  openAdvanced: boolean;
   /** Event end required (tickets) — separate from sale close. */
   requiresEventEnd?: boolean;
   /** Access end required (expiring drops). */
@@ -66,24 +66,22 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     label: 'Art',
     helpTitle: 'Art drop',
     tagline: 'Limited editions fans collect until they sell out.',
-    hint: 'Good for prints, photography, and digital art. One shared image, or a set — upload finished pieces or Generate layers from same-size transparent PNG/WebP. e.g. “Genesis Prints” — 25 at 1 NEAR. Tradable by default. Sale starts now.',
+    hint: 'Good for prints, photography, and digital art. One shared image, or a set — upload finished pieces or Generate layers from same-size transparent PNG/WebP. e.g. “Genesis Prints” — 25 at 1 NEAR. Tradable by default.',
     kind: 'art',
     unit: 'editions',
     unitSingular: 'edition',
     presets: { transferable: true, renewable: false, maxRedeems: '' },
-    openAdvanced: false,
   },
   {
     id: 'postcard',
     label: 'Postcard',
     helpTitle: 'Postcard drop',
     tagline: 'A collectible card — picture first, voice note optional.',
-    hint: 'Good for notes, invites, and keepsakes. One image, plus an optional voice note fans can play. e.g. “Thanks for coming” — 50 cards at 1 NEAR. Tradable by default. Sale starts now.',
+    hint: 'Good for notes, invites, and keepsakes. One image, plus an optional voice note fans can play. e.g. “Thanks for coming” — 50 cards at 1 NEAR. Tradable by default.',
     kind: 'postcard',
     unit: 'cards',
     unitSingular: 'card',
     presets: { transferable: true, renewable: false, maxRedeems: '' },
-    openAdvanced: false,
   },
   {
     id: 'writing',
@@ -95,32 +93,28 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     unit: 'copies',
     unitSingular: 'copy',
     presets: { transferable: true, renewable: false, maxRedeems: '' },
-    openAdvanced: false,
   },
   {
     id: 'audio',
     label: 'Audio',
     helpTitle: 'Audio drop',
-    tagline:
-      'Music, podcast, or audiobook — one cover, shared playable release.',
-    hint: 'Good for singles, albums, podcasts, and audiobooks. Split long shows into episodes or chapters (≤20 MB each). Fans play in the app. Sale starts now.',
+    tagline: 'Music, podcasts, or audiobooks fans can play.',
+    hint: `Good for singles, albums, podcasts, and audiobooks. Split long shows into episodes or chapters (≤${DROP_AUDIO_MAX_BYTES / (1024 * 1024)} MB each). Fans play in the app.`,
     kind: 'audio',
     unit: 'editions',
     unitSingular: 'edition',
     presets: { transferable: true, renewable: false, maxRedeems: '' },
-    openAdvanced: false,
   },
   {
     id: 'ticket',
     label: 'Tickets',
     helpTitle: 'Ticket drop',
-    tagline: 'Event entry — one redeem per ticket.',
+    tagline: 'Event entry for your show.',
     hint: 'Good for shows, meetups, and conferences. e.g. “Neartopia Night” — 200 tickets, event end after doors close. Postpone stays on so you can push the end if the show moves. The sale window is when tickets can be bought.',
     kind: 'ticket',
     unit: 'tickets',
     unitSingular: 'ticket',
     presets: { transferable: true, renewable: true, maxRedeems: '1' },
-    openAdvanced: false,
     requiresEventEnd: true,
   },
   {
@@ -133,34 +127,45 @@ export const DROP_TEMPLATES: DropTemplate[] = [
     unit: 'coupons',
     unitSingular: 'coupon',
     presets: { transferable: true, renewable: true, maxRedeems: '1' },
-    openAdvanced: false,
     requiresAccessEnd: true,
   },
   {
     id: 'membership',
     label: 'Memberships',
     helpTitle: 'Membership drop',
-    tagline: 'Renewable passes that stay with the member.',
-    hint: 'Good for fan clubs, seasons, and creator subscriptions. e.g. “Season Two Pass” — non-transferable, renewable each season.',
+    tagline: 'Passes that stay with the member.',
+    hint: 'Good for fan clubs, seasons, and creator subscriptions. e.g. “Season Two Pass” — non-transferable. Set an end date to renew it each season.',
     kind: 'membership',
     unit: 'passes',
     unitSingular: 'pass',
     presets: { transferable: false, renewable: true, maxRedeems: '1' },
-    openAdvanced: false,
   },
   {
     id: 'custom',
     label: 'Custom',
     helpTitle: 'Custom drop',
     tagline: 'Start from scratch — you set the rules.',
-    hint: 'Good when no preset fits — bundles, experiments, or mixed media. e.g. combine transfer rules, renewals, redeem limits, allowlists, and sale windows yourself. Royalty, sale, and transfer sit on the page.',
+    hint: 'Good when no preset fits — bundles, experiments, or mixed media. Set transfer, expiry, allowlist, and sale window yourself.',
     kind: 'custom',
     unit: 'editions',
     unitSingular: 'edition',
     presets: null,
-    openAdvanced: false,
   },
 ];
+
+/**
+ * Kinds whose editions can expire. Collectors keep art, cards, writing, and
+ * audio, so those never take an access end. Tickets end with the event.
+ */
+export function dropTemplateAllowsAccessEnd(
+  template: Pick<DropTemplate, 'id' | 'requiresAccessEnd'>
+): boolean {
+  return (
+    Boolean(template.requiresAccessEnd) ||
+    template.id === 'membership' ||
+    template.id === 'custom'
+  );
+}
 
 /** Supply noun from medium kind — same vocabulary as create-drop templates. */
 export function supplyUnitForMediumKind(

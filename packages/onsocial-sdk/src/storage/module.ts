@@ -9,12 +9,7 @@
 
 import type { HttpClient } from '../internal/http.js';
 import type { StorageUploadResponse } from '../types.js';
-import {
-  GatewayProvider,
-  type StorageProvider,
-  type UploadedMedia,
-  type UploadedJson,
-} from './provider.js';
+import { GatewayProvider, type StorageProvider } from './provider.js';
 
 export class StorageModule {
   private _provider: StorageProvider;
@@ -33,9 +28,17 @@ export class StorageModule {
    * const { cid } = await os.storage.upload(file);
    * const url = os.storage.url(cid);
    * ```
+   *
+   * Pass `signal` to abort the request (rejects with an `AbortError`).
    */
-  async upload(file: Blob | File): Promise<StorageUploadResponse> {
-    const res = await this._provider.upload(file);
+  async upload(
+    file: Blob | File,
+    opts: { signal?: AbortSignal } = {}
+  ): Promise<StorageUploadResponse> {
+    const res = await this._provider.upload(
+      file,
+      opts.signal ? { signal: opts.signal } : undefined
+    );
     return {
       cid: res.cid,
       size: res.size,
@@ -50,8 +53,14 @@ export class StorageModule {
    * const { cid } = await os.storage.uploadJson({ name: 'My NFT', ... });
    * ```
    */
-  async uploadJson(data: unknown): Promise<StorageUploadResponse> {
-    const res = await this._provider.uploadJson(data);
+  async uploadJson(
+    data: unknown,
+    opts: { signal?: AbortSignal } = {}
+  ): Promise<StorageUploadResponse> {
+    const res = await this._provider.uploadJson(
+      data,
+      opts.signal ? { signal: opts.signal } : undefined
+    );
     return {
       cid: res.cid,
       size: res.size,
@@ -77,12 +86,18 @@ export class StorageModule {
    *   onProgress: (done, total) => setLabel(`${done}/${total}`),
    * });
    * ```
+   *
+   * Pass `signal` to abort: in-flight uploads cancel and no new file starts.
+   * `onUploaded` reports each finished file, so a caller can keep the ones
+   * that landed before an abort.
    */
   async uploadMany(
     files: Array<Blob | File>,
     opts: {
       concurrency?: number;
       onProgress?: (done: number, total: number) => void;
+      onUploaded?: (result: StorageUploadResponse, index: number) => void;
+      signal?: AbortSignal;
     } = {}
   ): Promise<StorageUploadResponse[]> {
     if (files.length === 0) return [];
@@ -94,8 +109,10 @@ export class StorageModule {
 
     const worker = async (): Promise<void> => {
       while (cursor < total) {
+        opts.signal?.throwIfAborted();
         const idx = cursor++;
-        results[idx] = await this.upload(files[idx]);
+        results[idx] = await this.upload(files[idx], { signal: opts.signal });
+        opts.onUploaded?.(results[idx], idx);
         done += 1;
         opts.onProgress?.(done, total);
       }

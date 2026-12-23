@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Divider } from './divider.js';
 import { osFieldBorderedClassName, osFieldSoftClassName } from './os-field.js';
 import { cn } from './cn.js';
@@ -28,6 +28,7 @@ export function OsAccountField({
   readOnly = false,
   className,
   inputClassName,
+  inputRef,
 }: {
   id: string;
   value: string;
@@ -44,6 +45,7 @@ export function OsAccountField({
   readOnly?: boolean;
   className?: string;
   inputClassName?: string;
+  inputRef?: Ref<HTMLInputElement>;
 }) {
   const chromeClass =
     chrome === 'soft' ? osFieldSoftClassName : osFieldBorderedClassName;
@@ -74,6 +76,7 @@ export function OsAccountField({
         />
       ) : null}
       <input
+        ref={inputRef}
         id={id}
         type="text"
         autoComplete="off"

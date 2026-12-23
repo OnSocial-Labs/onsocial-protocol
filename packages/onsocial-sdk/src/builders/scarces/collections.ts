@@ -80,8 +80,8 @@ function assertMetadataSize(json: string, label: string): void {
   }
 }
 
-export function buildCreateCollectionAction(opts: CollectionOptions) {
-  const metadataTemplate = JSON.stringify(
+function collectionMetadataTemplate(opts: CollectionOptions): string {
+  return JSON.stringify(
     buildTokenMetadata({
       title: opts.title,
       ...(opts.description ? { description: opts.description } : {}),
@@ -92,6 +92,24 @@ export function buildCreateCollectionAction(opts: CollectionOptions) {
       ...(opts.extra ? { extra: opts.extra } : {}),
     })
   );
+}
+
+/**
+ * Bytes the contract counts against {@link MAX_COLLECTION_METADATA_BYTES}.
+ * Lets a form refuse an oversized drop before any upload or wallet step.
+ */
+export function collectionMetadataBytes(opts: CollectionOptions): {
+  template: number;
+  collection: number;
+} {
+  return {
+    template: byteLength(collectionMetadataTemplate(opts)),
+    collection: opts.metadata ? byteLength(JSON.stringify(opts.metadata)) : 0,
+  };
+}
+
+export function buildCreateCollectionAction(opts: CollectionOptions) {
+  const metadataTemplate = collectionMetadataTemplate(opts);
   // Preflight the on-chain cap so oversized drops fail before the wallet
   // opens (the contract rejects with the same limit).
   assertMetadataSize(metadataTemplate, 'metadata');

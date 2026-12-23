@@ -3,6 +3,7 @@ import { reorderByInsert } from './drop-track-order';
 import {
   DROP_LYRICS_MAX_CHARS,
   audioPartNoun,
+  audioPartTitle,
   audioPartsFieldLabel,
   audioReleaseFormatLabel,
   isDropAudioMime,
@@ -131,13 +132,17 @@ describe('normalizeTrackLyrics', () => {
 });
 
 describe('playableFromPinnedFiles', () => {
-  it('pins extra.playable in the post-reorder UI order, including lyrics', () => {
+  it('pins extra.playable in the post-reorder UI order, including lyrics files', () => {
     const picked = [
       mp3('01-sunrise.mp3'),
       mp3('02-noon.mp3'),
       mp3('03-dusk.mp3'),
     ];
-    const lyrics = ['dawn verse', 'midday verse', 'night verse'];
+    const lyrics = [
+      { cid: 'bafydawnlyricsaaaaaaaaaaaaaaaaaa' },
+      null,
+      { cid: 'bafynightlyricsaaaaaaaaaaaaaaaaa' },
+    ];
 
     const lastToTop = reorderByInsert(picked, 2, 0);
     const lastToTopLyrics = reorderByInsert(lyrics, 2, 0);
@@ -172,10 +177,19 @@ describe('playableFromPinnedFiles', () => {
       'bafynoontrackaaaaaaaaaaaaaaaaaaa',
       'bafysunrisetrackaaaaaaaaaaaaaaaa',
     ]);
-    expect(playable.map((t) => t.lyrics)).toEqual([
-      'night verse',
-      'midday verse',
-      'dawn verse',
+    expect(playable.map((t) => t.lyricsCid)).toEqual([
+      'bafynightlyricsaaaaaaaaaaaaaaaaa',
+      undefined,
+      'bafydawnlyricsaaaaaaaaaaaaaaaaaa',
     ]);
+    expect(playable[1]).not.toHaveProperty('lyricsCid');
+  });
+});
+
+describe('audioPartTitle', () => {
+  it('names one part for a label', () => {
+    expect(audioPartTitle('album')).toBe('Track');
+    expect(audioPartTitle('podcast')).toBe('Episode');
+    expect(audioPartTitle('audiobook')).toBe('Chapter');
   });
 });

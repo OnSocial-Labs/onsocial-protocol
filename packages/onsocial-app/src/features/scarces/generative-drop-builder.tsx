@@ -24,10 +24,10 @@ import { zipSync } from 'fflate';
 import {
   ChevronDownIcon,
   MultiplyIcon,
+  SuffixField,
   TrashIcon,
   osFieldBorderedClassName,
 } from '@onsocial/ui';
-import { SuffixField } from '@onsocial/ui';
 import type {
   GenerateSetJob,
   GenerativeLayerSpec,
@@ -413,9 +413,7 @@ export function GenerativeDropBuilder({
 
   useEffect(() => {
     let cancelled = false;
-    const ready = layersRef.current.filter(
-      (layer) => layer.traits.length > 0
-    );
+    const ready = layersRef.current.filter((layer) => layer.traits.length > 0);
     if (ready.length === 0 || !stackKey) {
       setStackPreview((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -459,7 +457,9 @@ export function GenerativeDropBuilder({
         const blob = await new Promise<Blob>((resolve, reject) => {
           canvas.toBlob(
             (out) =>
-              out ? resolve(out) : reject(new Error('Could not render preview')),
+              out
+                ? resolve(out)
+                : reject(new Error('Could not render preview')),
             'image/png'
           );
         });
@@ -604,7 +604,7 @@ export function GenerativeDropBuilder({
             kind: 'working',
             label:
               job.state === 'pinning'
-                ? 'Pinning to IPFS…'
+                ? 'Saving set…'
                 : `Rendering ${job.progress.done.toLocaleString()}/${job.progress.total.toLocaleString()} on the server…`,
           });
           await new Promise((resolve) => setTimeout(resolve, REMOTE_POLL_MS));
@@ -674,7 +674,7 @@ export function GenerativeDropBuilder({
       bitmaps.flat().forEach((bitmap) => bitmap.close());
       setPreviews(previewUrls);
 
-      setStatus({ kind: 'working', label: 'Pinning to IPFS…' });
+      setStatus({ kind: 'working', label: 'Saving set…' });
       // PNGs are already compressed — store them; trait JSON compresses well.
       const imagesZip = new Blob([zipSync(artFiles, { level: 0 })], {
         type: 'application/zip',
@@ -685,7 +685,7 @@ export function GenerativeDropBuilder({
 
       const pinned = await upload(imagesZip, traitsZip);
       if (!pinned.reference) {
-        throw new Error('The gateway did not return a traits CID.');
+        throw new Error('Saving the set failed — try again.');
       }
 
       setStatus({ kind: 'done' });
@@ -741,7 +741,7 @@ export function GenerativeDropBuilder({
             kind: 'working',
             label:
               job.state === 'pinning'
-                ? 'Pinning to IPFS…'
+                ? 'Saving set…'
                 : `Rendering ${job.progress.done.toLocaleString()}/${job.progress.total.toLocaleString()} on the server…`,
           });
           await new Promise((resolve) => setTimeout(resolve, REMOTE_POLL_MS));
@@ -841,7 +841,7 @@ export function GenerativeDropBuilder({
                 onChange={(event) =>
                   updateLayer(layer.id, { name: event.target.value })
                 }
-                placeholder={`Layer ${layerIndex + 1} — e.g. Background`}
+                placeholder="Layer name"
                 maxLength={32}
                 aria-label={`Layer ${layerIndex + 1} name`}
                 disabled={working}
@@ -852,7 +852,7 @@ export function GenerativeDropBuilder({
                   className="gen-tool os-disabled-ink"
                   onClick={() => moveLayer(layer.id, -1)}
                   disabled={working || layerIndex === 0}
-                  aria-label="Paint this layer earlier"
+                  aria-label="Move layer up"
                 >
                   <ChevronDownIcon
                     className="gen-tool-icon is-up"
@@ -864,7 +864,7 @@ export function GenerativeDropBuilder({
                   className="gen-tool os-disabled-ink"
                   onClick={() => moveLayer(layer.id, 1)}
                   disabled={working || layerIndex === layers.length - 1}
-                  aria-label="Paint this layer later"
+                  aria-label="Move layer down"
                 >
                   <ChevronDownIcon className="gen-tool-icon" aria-hidden />
                 </button>
@@ -1022,8 +1022,14 @@ export function GenerativeDropBuilder({
         <span>Pieces to generate</span>
         <SuffixField
           value={supplyInput}
-          onValueChange={(value) => setSupplyInput(value.replace(/[^\d]/g, ''))}
-          placeholder="100"
+          onValueChange={(value) => {
+            const digits = value.replace(/\D/g, '').replace(/^0+/, '');
+            setSupplyInput(
+              digits && Number(digits) > MAX_REMOTE_PIECES
+                ? String(MAX_REMOTE_PIECES)
+                : digits
+            );
+          }}
           aria-label="Pieces to generate"
           suffix="pieces"
           disabled={working}
@@ -1032,10 +1038,10 @@ export function GenerativeDropBuilder({
           {possible > 0
             ? supplyValid
               ? isRemoteSet
-                ? `Big set — rendered on the server (a few minutes). Keep this screen open while it runs.`
-                : `${Math.min(possible, MAX_REMOTE_PIECES).toLocaleString()} unique pieces possible with these layers · same pixel size on every image · higher weight = more common · tap a tile to rename`
-              : `Pick ${MIN_PIECES}–${Math.min(possible, MAX_REMOTE_PIECES).toLocaleString()} pieces — that's the most unique combinations these layers allow.`
-            : 'Add trait images to each layer to unlock generating.'}
+                ? 'Renders on the server. Keep this screen open.'
+                : `Up to ${Math.min(possible, MAX_REMOTE_PIECES).toLocaleString()} unique pieces.`
+              : `Pick ${MIN_PIECES}–${Math.min(possible, MAX_REMOTE_PIECES).toLocaleString()} pieces.`
+            : 'Add trait images to start.'}
         </small>
       </div>
 
@@ -1047,7 +1053,11 @@ export function GenerativeDropBuilder({
         </div>
       ) : null}
 
-      {error ? <p className="guild-form-error">{error}</p> : null}
+      {error ? (
+        <p className="profile-support-error" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       {working ? (
         <p className="gen-progress-note" role="status">

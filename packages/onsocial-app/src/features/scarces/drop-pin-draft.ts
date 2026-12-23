@@ -4,6 +4,9 @@
  * Drafts are scoped to account + template so a Writing pin can’t list as Art.
  */
 
+import type { StorageUploadResponse } from '@onsocial/sdk';
+import type { DropTemplateId } from '@/features/scarces/drop-templates';
+
 export type DropPinDraftKind =
   | 'music'
   | 'writing'
@@ -16,7 +19,7 @@ export type PinnedMusicDraft = {
     cid: string;
     mime: string;
     title?: string;
-    lyrics?: string;
+    lyricsCid?: string;
   }>;
   coverCid: string;
   coverHash: string;
@@ -186,6 +189,39 @@ export function loadDropPinDraft(accountId: string): DropPinDraft | null {
   return draft;
 }
 
+/**
+ * Keep the one stored pin in step with the files on screen for `kind`.
+ * `save` writes a live pin back only into an empty slot; `revive` resumes a
+ * stored pin the files match; `clear` drops a stored pin they no longer match.
+ */
+/** The kind a stored pin brings back when it resumes. */
+export function dropPinDraftTemplateId(
+  draft: Pick<DropPinDraft, 'kind' | 'templateId'>
+): DropTemplateId {
+  switch (draft.kind) {
+    case 'music':
+      return 'audio';
+    case 'writing':
+      return 'writing';
+    case 'clip':
+      return draft.templateId === 'postcard' ? 'postcard' : 'art';
+    default:
+      return draft.templateId === 'custom' ? 'custom' : 'art';
+  }
+}
+
+export function dropPinSyncStep(
+  kind: DropPinDraftKind,
+  heldFingerprint: string | null,
+  print: string | null,
+  stored: Pick<DropPinDraft, 'kind' | 'fingerprint'> | null
+): 'save' | 'revive' | 'clear' | null {
+  if (print == null) return null;
+  if (heldFingerprint === print) return stored ? null : 'save';
+  if (stored?.kind !== kind) return null;
+  return stored.fingerprint === print ? 'revive' : 'clear';
+}
+
 export function saveDropPinDraft(draft: DropPinDraft): void {
   writeRaw({ ...draft, savedAt: Date.now() });
 }
@@ -204,4 +240,63 @@ export function clearDropPinDraftIfKind(
   }
   const draft = loadDropPinDraft(accountId);
   if (draft?.kind === kind) clearDropPinDraft();
+}
+
+type PinnedFile = StorageUploadResponse;
+
+type PinStorage = {
+  upload(file: Blob, opts?: { signal?: AbortSignal }): Promise<PinnedFile>;
+  uploadMany(
+    files: Blob[],
+    opts?: {
+      signal?: AbortSignal;
+      onUploaded?: (result: PinnedFile, index: number) => void;
+    }
+  ): Promise<PinnedFile[]>;
+};
+
+/** Files already pinned this session — a cancelled or failed run resumes. */
+export type DropFilePinCache = WeakMap<Blob, PinnedFile>;
+
+export async function pinFileOnce(
+  storage: PinStorage,
+  cache: DropFilePinCache,
+  file: Blob,
+  signal?: AbortSignal
+): Promise<PinnedFile> {
+  const held = cache.get(file);
+  if (held) return held;
+  const pinned = await storage.upload(file, { signal });
+  cache.set(file, pinned);
+  return pinned;
+}
+
+export async function pinFilesOnce(
+  storage: PinStorage,
+  cache: DropFilePinCache,
+  files: readonly Blob[],
+  signal?: AbortSignal
+): Promise<PinnedFile[]> {
+  const missing = files.filter((file) => !cache.has(file));
+  if (missing.length > 0) {
+    const uploaded = await storage.uploadMany(missing, {
+      signal,
+      onUploaded: (result, index) => cache.set(missing[index]!, result),
+    });
+    missing.forEach((file, index) => cache.set(file, uploaded[index]!));
+  }
+  return files.map((file) => cache.get(file)!);
+}
+
+/** Pin the files that exist; a `null` slot stays `null` in the result. */
+export async function pinOptionalFilesOnce(
+  storage: PinStorage,
+  cache: DropFilePinCache,
+  files: ReadonlyArray<Blob | null>,
+  signal?: AbortSignal
+): Promise<Array<PinnedFile | null>> {
+  const present = files.filter((file): file is Blob => file != null);
+  if (present.length === 0) return files.map(() => null);
+  await pinFilesOnce(storage, cache, present, signal);
+  return files.map((file) => (file ? cache.get(file)! : null));
 }

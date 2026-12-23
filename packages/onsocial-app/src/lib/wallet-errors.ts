@@ -48,6 +48,18 @@ export function formatStandingActionError(error: unknown): string {
 }
 
 /**
+ * A toast line for a failed publish: the contract's own reason when it gave
+ * one, a network line for a dropped request, otherwise `fallback`.
+ */
+export function formatTxActionError(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message.trim() : '';
+  if (message === 'Failed to fetch') {
+    return 'Network error — try again in a moment.';
+  }
+  return message.replace(/^Smart contract panicked:\s*/i, '') || fallback;
+}
+
+/**
  * Create-token uses UseGlobalContract. Some wallet executors still reject
  * that action type before the tx hits the chain.
  */

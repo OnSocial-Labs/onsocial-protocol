@@ -72,12 +72,8 @@ describe('drop set cover chrome', () => {
 
 describe('drop create ease polish', () => {
   it('hides Cover piece number when the set strip already sets Cover', () => {
-    expect(createDropTs).toMatch(
-      /\{isPinnedSet \|\| generatedSetReady \? \(/
-    );
-    expect(createDropTs).not.toMatch(
-      /isPinnedSet \|\| generatedSetReady \|\| isLargeUpload/
-    );
+    expect(createDropTs).toMatch(/\{generatedSetReady \? \(/);
+    expect(createDropTs).not.toMatch(/generatedSetReady \|\| isLargeUpload/);
   });
 
   it('clears opposing media on set-source, art-mode, template, and Replace set', () => {
@@ -87,15 +83,13 @@ describe('drop create ease polish', () => {
     expect(createDropTs).toContain('clearGenerateSetMedia');
     expect(createDropTs).toContain('clearSingleArtMedia');
     expect(createDropTs).toContain('withoutGenerativeFacet');
-    expect(createDropTs).toContain("selectVariationSource('upload')");
-    expect(createDropTs).toContain("selectVariationSource('generate')");
-    expect(createDropTs).toContain("selectArtMode('single')");
-    expect(createDropTs).toContain("selectArtMode('variations')");
+    expect(createDropTs).toContain('onChange={selectVariationSource}');
+    expect(createDropTs).toContain('onChange={selectArtMode}');
     expect(createDropTs).toMatch(
       /clearGenerateSetMedia\(\);\s*setVariationSource\('generate'\);\s*setStudioOpen\(true\)/
     );
     expect(createDropTs).toMatch(
-      /if \(templateIdRef\.current === next\.id\) \{\s*if \(!next\.presets\) return;\s*applyTemplatePresets\(next\);[\s\S]*?return;\s*\}\s*clearPins\(\);/
+      /if \(templateId === next\.id\) \{\s*if \(!next\.presets\) return;\s*applyTemplatePresets\(next\);[\s\S]*?return;\s*\}\s*\/\/[^\n]*\n\s*if \(!setAside\) clearPins\(\);/
     );
     expect(createDropTs).toContain('setSupplyInput(');
     expect(createDropTs).not.toMatch(
@@ -113,6 +107,8 @@ describe('drop create ease polish', () => {
     expect(genBuilderTs).toContain('Sample stack · first trait of each layer');
     expect(genBuilderTs).toContain('on the server…');
     expect(genBuilderTs).not.toMatch(/OnSocial/);
-    expect(globalsCss).toMatch(/\.gen-stack-preview img \{[\s\S]*?--drop-cover-card/);
+    expect(globalsCss).toMatch(
+      /\.gen-stack-preview img \{[\s\S]*?--drop-cover-card/
+    );
   });
 });

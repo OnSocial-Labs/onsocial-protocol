@@ -4,6 +4,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -75,6 +76,7 @@ import {
   collectionCoverIsAudio,
   collectionCoverShowsPlay,
   collectionCoverIsTextCard,
+  collectionCoverPostcard,
   collectionCoverSquare,
   collectionDropBackHref,
   collectionOpensWritingReader,
@@ -158,6 +160,7 @@ import { listedArticleReaderHref } from '@/features/scarces/drop-writing';
 import { ScarceBuySheet } from '@/features/scarces/scarce-buy-sheet';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
 import { ScarceClipPlayer } from '@/features/scarces/scarce-clip-player';
+import type { ListenView } from '@/features/scarces/scarce-clip-listen-sheet';
 import {
   isPassMediumKind,
   passStaffVoice,
@@ -578,6 +581,11 @@ export function CollectionPagePanel({
   const [factsOpen, setFactsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [coverListenOpen, setCoverListenOpen] = useState(false);
+  const [coverListenView, setCoverListenView] = useState<ListenView>('cover');
+  const openCoverListen = (listenView: ListenView) => {
+    setCoverListenView(listenView);
+    setCoverListenOpen(true);
+  };
   const [showPassOpen, setShowPassOpen] = useState(false);
   const [showPassTokenId, setShowPassTokenId] = useState<string | null>(null);
   const [doorScansOpen, setDoorScansOpen] = useState(false);
@@ -660,8 +668,10 @@ export function CollectionPagePanel({
   }, [collectionId, initial, refreshKey, softFillArmed]);
 
   // SSR shell often skips client catalog refresh — still hydrate writing chapters.
+  const readView = useEffectEvent(() => view);
   useEffect(() => {
     if (!softFillArmed) return;
+    const view = readView();
     if (!view) return;
     if (view.readables.length > 0 || view.bookPdf) return;
     const kind = (view.kind ?? '').trim().toLowerCase();
@@ -714,18 +724,8 @@ export function CollectionPagePanel({
     void prefetchShowPass({
       collectionId,
       tokenId,
-      seedTitle: view?.title,
-      seedCover: view?.mediaUrl,
     });
-  }, [
-    softFillArmed,
-    collectionId,
-    holdsEdition,
-    ownedPassTokenId,
-    view?.kind,
-    view?.mediaUrl,
-    view?.title,
-  ]);
+  }, [softFillArmed, collectionId, holdsEdition, ownedPassTokenId, view?.kind]);
 
   useEffect(() => {
     if (!softFillArmed) return;
@@ -1269,6 +1269,7 @@ export function CollectionPagePanel({
       hasEdition={Boolean(editionToken)}
       isAudio={skeletonShape.isAudio}
       isSquare={skeletonShape.isSquare}
+      isPostcard={skeletonShape.isPostcard}
       isImmersive={skeletonShape.isImmersive}
     />
   );
@@ -1518,6 +1519,7 @@ export function CollectionPagePanel({
     kind: view.kind,
     isAudio,
   });
+  const isPostcardCover = !isAudio && collectionCoverPostcard(view.kind);
   const immersive = collectionCoverImmersive({
     hasMedia: Boolean(coverSrc || view.cardBg),
     kind: view.kind,
@@ -1569,7 +1571,7 @@ export function CollectionPagePanel({
           type="button"
           className="collection-cover-play"
           aria-label="Play audio"
-          onClick={() => setCoverListenOpen(true)}
+          onClick={() => openCoverListen('cover')}
         >
           <PlayFillIcon aria-hidden />
         </button>
@@ -1590,7 +1592,9 @@ export function CollectionPagePanel({
           <div
             className={`collection-cover${coverSrc ? ' has-media' : ''}${
               isSquareCover ? ' is-square' : ''
-            }${isTextCardCover ? ' is-card' : ''}${
+            }${isPostcardCover ? ' is-postcard' : ''}${
+              isTextCardCover ? ' is-card' : ''
+            }${
               immersive ? ' is-immersive' : ''
             }${coverExpand ? ' has-read' : ''}${
               heldPostcardToken ? ' is-postcard-flip' : ''
@@ -1646,7 +1650,9 @@ export function CollectionPagePanel({
                   renewable={view.renewable}
                   eventEndsAtMs={view.eventEndsAtMs}
                   eventStartsAtMs={view.eventStartsAtMs}
+                  accessEndsAtMs={view.accessEndsAtMs}
                   saleClosesAtMs={view.endTimeMs}
+                  saleOpensAtMs={view.startTimeMs}
                   owner={isOwner}
                   onOpenFacts={() => setFactsOpen(true)}
                   doorStaff={
@@ -1821,7 +1827,7 @@ export function CollectionPagePanel({
                   ) : showCoverPlay ? (
                     <OsRowAction
                       className="collectibles-holding-action"
-                      onClick={() => setCoverListenOpen(true)}
+                      onClick={() => openCoverListen('cover')}
                     >
                       Play
                     </OsRowAction>
@@ -1838,7 +1844,7 @@ export function CollectionPagePanel({
                   ) : hasPlayables && !useFirst ? (
                     <OsRowAction
                       className="collectibles-holding-action"
-                      onClick={() => setCoverListenOpen(true)}
+                      onClick={() => openCoverListen('cover')}
                     >
                       Play
                     </OsRowAction>
@@ -2093,6 +2099,7 @@ export function CollectionPagePanel({
                     tracks={playables}
                     poster={coverSrc}
                     layout="tracks"
+                    onOpenListen={openCoverListen}
                     showTransport={false}
                     showFeedPost={false}
                     showShare={false}
@@ -2364,6 +2371,7 @@ export function CollectionPagePanel({
               showTransport
               showTracks={false}
               immersiveListen
+              listenStartView={coverListenView}
               onListenClose={() => setCoverListenOpen(false)}
               persist={{
                 collectionId: view.collectionId,

@@ -3,12 +3,14 @@
 import {
   useRef,
   useState,
+  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react';
 import { IpfsImg } from '@onsocial/ui';
 import {
   MEDIA_FRAME_PAN_CENTER,
+  mediaFramePanKeyDelta,
   mediaFramePanStyle,
   panMediaFrameByDelta,
   type MediaFramePan,
@@ -20,7 +22,9 @@ type MediaFramePanSurfaceProps = {
   src: string;
   pan: MediaFramePan;
   onPanChange: (pan: MediaFramePan) => void;
-  /** Fired on pointer-up when the gesture did not pan (replace / activate). */
+  /** Names what Enter / tap does (e.g. “Change banner”). Arrow keys frame. */
+  ariaLabel: string;
+  /** Fired on pointer-up when the gesture did not pan, and on Enter / Space. */
   onTap?: () => void;
   disabled?: boolean;
   className?: string;
@@ -32,13 +36,15 @@ type MediaFramePanSurfaceProps = {
 };
 
 /**
- * Cover-frame pan — drag repositions; a quiet tap still reaches `onTap`
- * (replace). Dismiss / reorder chrome must sit outside this surface.
+ * Cover-frame pan — drag or arrow keys reposition; a quiet tap or Enter
+ * still reaches `onTap` (replace). Dismiss / reorder chrome must sit
+ * outside this surface.
  */
 export function MediaFramePanSurface({
   src,
   pan,
   onPanChange,
+  ariaLabel,
   onTap,
   disabled = false,
   className,
@@ -132,9 +138,42 @@ export function MediaFramePanSurface({
     if (!gesture.moved) onTap?.();
   };
 
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || event.target !== event.currentTarget) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      if (!onTap) return;
+      event.preventDefault();
+      onTap();
+      return;
+    }
+    const frame = rootRef.current?.getBoundingClientRect();
+    const img = imgRef.current;
+    if (!frame || !img) return;
+    const delta = mediaFramePanKeyDelta(event.key, frame.width, frame.height);
+    if (!delta) return;
+    event.preventDefault();
+    onPanChange(
+      panMediaFrameByDelta(
+        pan,
+        delta.dx,
+        delta.dy,
+        frame.width,
+        frame.height,
+        img.naturalWidth || img.width,
+        img.naturalHeight || img.height
+      )
+    );
+  };
+
   return (
     <div
       ref={rootRef}
+      role={onTap ? 'button' : 'group'}
+      aria-label={ariaLabel}
+      aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? -1 : 0}
+      onKeyDown={handleKeyDown}
       className={[
         'media-frame-pan-surface',
         dragging ? 'is-dragging' : '',

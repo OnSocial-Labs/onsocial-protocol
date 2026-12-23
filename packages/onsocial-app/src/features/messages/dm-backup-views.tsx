@@ -12,6 +12,7 @@ import {
   osFieldBorderedClassName,
 } from '@onsocial/ui';
 import { useDmQrScan } from '@/features/messages/use-dm-qr-scan';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
   DM_BACKUP_COVERS_COPY,
@@ -171,6 +172,7 @@ export function DmPhraseEntry({
       <OsField label="12 words" htmlFor={id}>
         <textarea
           id={id}
+          ref={markSheetInitialField}
           className={osFieldBorderedClassName}
           value={phrase}
           autoComplete="off"

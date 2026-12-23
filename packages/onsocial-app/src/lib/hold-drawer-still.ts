@@ -6,8 +6,8 @@ import type { PointerEvent } from 'react';
  * Hug-sheet open focus — GlassSheet prefers `[autofocus]` then the first focusable.
  *
  * Use on the **single primary text/number input** when the drawer exists to type
- * one value (Series, Place, Per wallet, Check-ins). Do **not** use on Yes/No
- * choice sheets, schedule pickers, or multi-control sheets (Renewals, Royalty).
+ * one value. Also works on a field that mounts or enables after open, until the
+ * person taps or moves focus. Rule: `app-ux-contract.mdc` → Drawer open focus.
  *
  * React `autoFocus` calls `focus()` and can pan the page; this sets HTML autofocus
  * so the trap can `focus({ preventScroll: true })`.

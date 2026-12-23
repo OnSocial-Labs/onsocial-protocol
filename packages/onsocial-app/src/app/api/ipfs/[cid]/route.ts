@@ -49,9 +49,14 @@ export async function GET(
     .replace(/[^\w\s.-]+/g, '')
     .trim()
     .slice(0, 120);
+  // Pinned files are anyone's upload: opened as a page on our origin they
+  // must not run script or be sniffed into HTML.
   const headers = new Headers({
     'Content-Type': contentType,
     'Cache-Control': 'public, max-age=86400, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy':
+      "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
   });
   if (contentLength) headers.set('Content-Length', contentLength);
   if (wantDownload) {

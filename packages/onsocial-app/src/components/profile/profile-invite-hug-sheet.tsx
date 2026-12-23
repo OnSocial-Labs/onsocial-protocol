@@ -24,6 +24,7 @@ import {
   nearAccountPlaceholder,
   normalizeNearAccountId,
 } from '@/lib/app-near-account';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import { displayName, fallbackLabel } from '@/lib/profile-display';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -185,6 +186,7 @@ export function ProfileInviteHugSheet({
           <span>{fieldLabel}</span>
           <NearAccountField
             id="profile-invite-account"
+            inputRef={markSheetInitialField}
             value={transferTo}
             disabled={pending}
             placeholder={nearAccountPlaceholder()}

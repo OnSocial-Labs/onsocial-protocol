@@ -19,18 +19,47 @@ export function scarceRoyaltyHint(opts: {
   isSplit: boolean;
   splitCount: number;
   hubCommission?: boolean;
+  /** Resale cut the hub adds on top of the maker's. */
+  hubRoyaltyBps?: number;
 }): string {
   const fee = formatRoyaltyPercent(MARKETPLACE_FEE_BPS);
   const first = `You keep first sales after the ${fee}% marketplace fee.${
     opts.hubCommission ? ' A hub commission may also apply.' : ''
   }`;
+  const hub =
+    opts.hubRoyaltyBps && opts.hubRoyaltyBps > 0
+      ? ` The hub adds ${formatRoyaltyPercent(opts.hubRoyaltyBps)}%.`
+      : '';
   if (opts.royaltyBps != null && opts.royaltyBps > 0) {
     if (opts.isSplit) {
-      return `${first} ${formatRoyaltyPercent(opts.royaltyBps)}% on resales · split ${opts.splitCount} accounts.`;
+      return `${first} ${formatRoyaltyPercent(opts.royaltyBps)}% on resales · split ${opts.splitCount} accounts.${hub}`;
     }
-    return `${first} You earn ${formatRoyaltyPercent(opts.royaltyBps)}% on resales.`;
+    return `${first} You earn ${formatRoyaltyPercent(opts.royaltyBps)}% on resales.${hub}`;
   }
-  return `${first} No resale cut.`;
+  return `${first} No resale cut.${hub}`;
+}
+
+/**
+ * The contract adds the hub's royalty to the maker's, then caps the merged
+ * map at 50% and 10 recipients. Null when the merged royalty publishes.
+ */
+export function hubRoyaltyMergeError(
+  hubRoyalty: Record<string, number> | null | undefined,
+  creatorRoyalty: Record<string, number> | null | undefined
+): string | null {
+  const hubBps = totalRoyaltyBps(hubRoyalty);
+  if (hubBps <= 0 || !creatorRoyalty) return null;
+  const recipients = new Set([
+    ...Object.keys(hubRoyalty ?? {}),
+    ...Object.keys(creatorRoyalty),
+  ]);
+  if (hubBps + totalRoyaltyBps(creatorRoyalty) > MAX_ROYALTY_BPS) {
+    return `The hub adds ${formatRoyaltyPercent(hubBps)}%. Keep the total at ${formatRoyaltyPercent(MAX_ROYALTY_BPS)}% or less.`;
+  }
+  if (recipients.size > MAX_ROYALTY_RECIPIENTS) {
+    return `With the hub, that's ${recipients.size} recipients. Keep it to ${MAX_ROYALTY_RECIPIENTS}.`;
+  }
+  return null;
 }
 
 /** One recipient’s share of the total resale cut (percents must sum to 100). */

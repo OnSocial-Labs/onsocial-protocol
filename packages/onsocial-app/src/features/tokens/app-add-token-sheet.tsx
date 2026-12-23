@@ -27,6 +27,7 @@ import {
   sanitizeNearAccountInput,
 } from '@/lib/app-near-account';
 import { viewNearContract } from '@/lib/app-near-rpc';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { tryReadFtTokenMetadata } from '@/lib/token-metadata';
 import {
@@ -204,6 +205,7 @@ export function AppAddTokenSheet({
           >
             <input
               id={fieldId('id')}
+              ref={markSheetInitialField}
               value={contractId}
               onChange={(event) =>
                 setContractId(sanitizeNearAccountInput(event.target.value))

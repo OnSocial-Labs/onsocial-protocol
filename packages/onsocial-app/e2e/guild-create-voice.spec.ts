@@ -40,9 +40,7 @@ test.describe('create guild voice', () => {
     expect(badgeBox!.y).toBeGreaterThan(bannerBox!.y + bannerBox!.height - 4);
     expect(
       Math.abs(
-        badgeBox!.y +
-          badgeBox!.height / 2 -
-          (nameBox!.y + nameBox!.height / 2)
+        badgeBox!.y + badgeBox!.height / 2 - (nameBox!.y + nameBox!.height / 2)
       )
     ).toBeLessThan(16);
     await expect(page.locator('.guild-look-preview-badge-empty')).toHaveText(
@@ -58,7 +56,9 @@ test.describe('create guild voice', () => {
     );
     await expect(page.getByText('Connect wallet')).toHaveCount(0);
     await expect(
-      page.locator('.os-app-screen-actions').getByRole('button', { name: 'Close' })
+      page
+        .locator('.os-app-screen-actions')
+        .getByRole('button', { name: 'Close' })
     ).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: 'Back', exact: true })
@@ -85,8 +85,12 @@ test.describe('create guild voice', () => {
     ).toBeVisible();
 
     await expect(page.getByRole('radio', { name: 'Open' })).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Invite only' })).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Collaborative' })).toBeVisible();
+    await expect(
+      page.getByRole('radio', { name: 'Invite only' })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('radio', { name: 'Collaborative' })
+    ).toBeVisible();
   });
 
   test('previews banner and badge like the guild page', async ({ page }) => {
@@ -110,9 +114,7 @@ test.describe('create guild voice', () => {
     expect(badgeBox!.y).toBeGreaterThan(bannerBox!.y + bannerBox!.height - 4);
     expect(
       Math.abs(
-        badgeBox!.y +
-          badgeBox!.height / 2 -
-          (nameBox!.y + nameBox!.height / 2)
+        badgeBox!.y + badgeBox!.height / 2 - (nameBox!.y + nameBox!.height / 2)
       )
     ).toBeLessThan(16);
     // Live guild face: clamp(7.25rem, 26vw, 10.25rem) — ~116px at 390 wide.
@@ -129,7 +131,9 @@ test.describe('create guild voice', () => {
       page.getByRole('button', { name: 'Remove banner' })
     );
     await banner.hover();
-    await expect(page.getByRole('button', { name: 'Remove banner' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Remove banner' })
+    ).toBeVisible();
 
     await setLookPreviewFile(
       page,
@@ -142,7 +146,9 @@ test.describe('create guild voice', () => {
       page.getByRole('button', { name: 'Remove badge' })
     );
     await badge.hover();
-    await expect(page.getByRole('button', { name: 'Remove badge' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Remove badge' })
+    ).toBeVisible();
 
     await banner.hover();
     await page.getByRole('button', { name: 'Remove banner' }).click();
@@ -192,13 +198,34 @@ test.describe('create guild voice', () => {
     await expect(discard).toHaveCount(0);
     await expect(page).toHaveURL(/\/groups\/create\/?$/);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Discard guild?' })).toBeVisible();
+    await expect(
+      page.getByRole('dialog', { name: 'Discard guild?' })
+    ).toBeVisible();
     await page
       .locator('.os-sheet-action--danger')
       .filter({ hasText: 'Discard' })
       .click();
     await page.waitForURL(/\/groups\/?$/, { timeout: 15_000 });
     await expect(page.getByRole('heading', { name: 'Guilds' })).toBeVisible();
+  });
+
+  test('asks before a refresh once something is typed', async ({ page }) => {
+    await gotoApp(page, '/groups/create');
+    await expect(
+      page.getByRole('heading', { name: 'Create guild' })
+    ).toBeVisible();
+    const unloadBlocked = () =>
+      page.evaluate(() => {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+    expect(await unloadBlocked()).toBe(false);
+    await dismissNextDevOverlay(page);
+    await page.locator('#guild-create-name').fill('Builders');
+    await expect.poll(unloadBlocked).toBe(true);
+    await page.locator('#guild-create-name').fill('');
+    await expect.poll(unloadBlocked).toBe(false);
   });
 
   test('tracks field focus so the footer stays over the keyboard', async ({

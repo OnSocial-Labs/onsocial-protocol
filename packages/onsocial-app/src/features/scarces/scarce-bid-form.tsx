@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import {
   indexerTimestampMs,
   type PostRow,
@@ -17,8 +17,6 @@ import {
 } from '@/features/collectibles/held-editions';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import {
-  fetchScarceListingMeta,
-  fetchScarceMintSummary,
   formatMarketRelativePhrase,
   formatMarketRelativeTime,
   type ScarcePlayableMedia,
@@ -31,7 +29,6 @@ import {
   minBidIncrementNear,
   minNextBidNear,
   minNextBidYocto,
-  type ScarceAuctionView,
 } from '@/features/scarces/scarce-auction';
 import {
   useSyncCommerceSheetFooter,
@@ -49,6 +46,7 @@ import {
 } from '@/features/scarces/scarce-embed-ledger';
 import { ScarceCommerceSummary } from '@/features/scarces/scarce-commerce-summary';
 import { ScarceBuyCover } from '@/features/scarces/scarce-buy-cover';
+import { collectionCoverPostcard } from '@/features/scarces/collection-page-view';
 import { ScarceClipPlayer } from '@/features/scarces/scarce-clip-player';
 import { scarcePlaybackSessionId } from '@/features/scarces/scarce-playback-session';
 import { ScarcePartyLine } from '@/features/scarces/scarce-party-line';
@@ -62,13 +60,19 @@ import {
   isScarceOriginalSelf,
   resolveScarceBodyText,
 } from '@/features/scarces/scarce-provenance-copy';
-import { fetchScarceRoyaltyMap } from '@/features/scarces/scarce-royalty-fetch';
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
-import { fetchCollectionPreferIndexer } from '@/features/scarces/collections-data';
+import {
+  useScarceCollectionHydrate,
+  useScarceListingStory,
+  useScarceMintSummary,
+  useScarceRoyalty,
+} from '@/features/scarces/use-scarce-commerce-hydrate';
+import { useKeyedLoad } from '@/hooks/use-keyed-load';
 import { useMobileFieldFocusScroll } from '@/hooks/use-mobile-field-focus-scroll';
 import { finalizeAmountInput, normalizeAmountInput } from '@/lib/amount-input';
 import { accountIdsEqual } from '@/lib/account-match';
 import { nearToYocto, yoctoToNear } from '@/lib/app-near-rpc';
+import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import {
   parseDropPaintSnapshot,
@@ -84,6 +88,7 @@ import {
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { collectionIdFromTokenId } from '@/features/market/market-listings';
 const NEAR_INPUT_DECIMALS = 4;
+const NO_BID_ROWS: ScarcesEventRow[] = [];
 
 export interface ScarceBidSuccessDetail {
   tokenId: string;
@@ -198,47 +203,10 @@ export function ScarceBidForm({
     null
   );
   const [fieldError, setFieldError] = useState<string | null>(null);
-  const [amountInput, setAmountInput] = useState('');
-  const [auction, setAuction] = useState<ScarceAuctionView | null>(null);
-  const [auctionLoading, setAuctionLoading] = useState(true);
-  const [countdown, setCountdown] = useState<string | null>(null);
-  /** Indexer bids for this token (all auctions), oldest → newest. */
-  const [tokenBidRows, setTokenBidRows] = useState<ScarcesEventRow[]>([]);
-  const [hydratedDescription, setHydratedDescription] = useState<string | null>(
-    null
-  );
-  const [hydratedMediaUrl, setHydratedMediaUrl] = useState<string | null>(null);
-  const [hydratedSourcePostPath, setHydratedSourcePostPath] = useState<
-    string | null
-  >(null);
-  const [hydratedPlayable, setHydratedPlayable] =
-    useState<ScarcePlayableMedia | null>(null);
-  const [hydratedPlayables, setHydratedPlayables] = useState<
-    ScarcePlayableMedia[] | null
-  >(null);
-  const [storySettled, setStorySettled] = useState(() =>
-    Boolean(listing?.description?.trim() || post)
-  );
-  const [mintSettled, setMintSettled] = useState(
-    () => !listing?.tokenId?.trim() && !embed?.tokenId?.trim()
-  );
-  const [royaltySettled, setRoyaltySettled] = useState(false);
-  const [mintedAtMs, setMintedAtMs] = useState<number | null>(null);
-  const [mintPriceNear, setMintPriceNear] = useState<string | null>(null);
-  const [royalty, setRoyalty] = useState<Record<string, number> | null>(null);
+  /** Null until they type — the field follows the live minimum until then. */
+  const [amountDraft, setAmountDraft] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [factsOpen, setFactsOpen] = useState(false);
-  const [hydratedEvent, setHydratedEvent] = useState<{
-    eventStartsAtMs: number | null;
-    eventEndsAtMs: number | null;
-    eventStartsAtPreviousMs: number | null;
-    eventEndsAtPreviousMs: number | null;
-    place: string | null;
-    accessEndsAtMs: number | null;
-    kind: string | null;
-    description: string | null;
-  } | null>(null);
-  const [hydratedArtistId, setHydratedArtistId] = useState<string | null>(null);
-  const [artistHydrateSettled, setArtistHydrateSettled] = useState(false);
 
   const tokenId = listing?.tokenId ?? embed?.tokenId ?? '';
   const mediumKind =
@@ -251,10 +219,40 @@ export function ScarceBidForm({
     collectionId,
     tokenId,
   });
+  const auctionLoad = useKeyedLoad(
+    tokenId.trim() || null,
+    fetchScarceAuctionView
+  );
+  const auction = auctionLoad.value ?? null;
+  const auctionLoading = !auctionLoad.settled;
+  const amountInput =
+    amountDraft ?? (auction && !auction.isEnded ? minNextBidNear(auction) : '');
+  const story = useScarceListingStory({
+    tokenId,
+    known: {
+      description: listing?.description,
+      mediaUrl: listing?.mediaUrl?.trim() || embed?.mediaUrl,
+      sourcePostPath: listing?.sourcePostPath,
+      playable: listing?.playable,
+      playables: listing?.playables,
+    },
+  });
+  const storySettled =
+    Boolean(listing?.description?.trim() || post) || story.settled;
+  const mint = useScarceMintSummary(tokenId || null);
+  const { mintedAtMs, mintPriceNear } = mint;
+  const mintSettled = mint.settled;
+  const { royalty, settled: royaltySettled } = useScarceRoyalty(
+    tokenId.trim() ? { tokenId } : null
+  );
+  const tokenBidRows =
+    useKeyedLoad(tokenId.trim() || null, (id) =>
+      createReadOnlyOnSocialClient().query.scarces.bids(id, { limit: 80 })
+    ).value ?? NO_BID_ROWS;
   const sellerId = listing?.sellerId ?? auction?.sellerId ?? post?.accountId;
   const title = listing?.title?.trim() || titleFromPost(post) || 'Scarce';
   const resolvedDescription =
-    listing?.description?.trim() || hydratedDescription || null;
+    listing?.description?.trim() || story.description || null;
   const descriptionPending =
     !storySettled &&
     !resolveScarceBodyText({
@@ -265,20 +263,24 @@ export function ScarceBidForm({
   const resolvedMediaUrl =
     listing?.mediaUrl?.trim() ||
     embed?.mediaUrl?.trim() ||
-    hydratedMediaUrl ||
+    story.mediaUrl ||
     null;
   const resolvedSourcePostPath =
     listing?.sourcePostPath?.trim() ||
-    hydratedSourcePostPath ||
+    story.sourcePostPath ||
     parseDropPaintSnapshot(post?.value ?? '')?.sourcePostPath?.trim() ||
     null;
-  const resolvedPlayable = listing?.playable ?? hydratedPlayable;
-  const resolvedPlayables =
-    listing?.playables ?? hydratedPlayables ?? undefined;
+  const resolvedPlayable = listing?.playable ?? story.playable;
+  const resolvedPlayables = listing?.playables ?? story.playables ?? undefined;
   const knownArtistId =
     listing?.artistId?.trim() ||
     authorFromSourcePostPath(resolvedSourcePostPath) ||
     null;
+  const {
+    artistId: hydratedArtistId,
+    artistSettled: artistHydrateSettled,
+    event: hydratedEvent,
+  } = useScarceCollectionHydrate(collectionId, !listing?.artistId?.trim());
   const parties = resolveScarcePartyIds({
     sellerId,
     knownArtistId,
@@ -295,7 +297,16 @@ export function ScarceBidForm({
     Boolean(viewerAccountId) &&
     Boolean(auction?.highestBidder) &&
     accountIdsEqual(viewerAccountId!, auction!.highestBidder!);
+  const expiresAtNs = auction?.expiresAtNs ?? null;
+  const countdown = expiresAtNs
+    ? formatAuctionCountdown(expiresAtNs, nowMs)
+    : auction?.isEnded
+      ? 'Ended'
+      : null;
   const ended = Boolean(auction?.isEnded) || countdown === 'Ended';
+  const clockRunning = Boolean(expiresAtNs) && countdown !== 'Ended';
+  /** Clock says ended before the chain does — re-read until it agrees. */
+  const clockFlipped = countdown === 'Ended' && auction?.isEnded === false;
   const buyNow = auction && !ended ? buyNowNear(auction) : null;
 
   // Only this listing’s bids — last `bid_count` events match on-chain state.
@@ -306,220 +317,29 @@ export function ScarceBidForm({
     return [...current].reverse();
   }, [auction?.bidCount, tokenBidRows]);
 
-  async function reloadAuction() {
-    const view = await fetchScarceAuctionView(tokenId);
-    setAuction(view);
-    return view;
-  }
-
   useEffect(() => {
-    const id = collectionId?.trim();
-    const needArtist = !listing?.artistId?.trim();
-    if (!id) {
-      setHydratedArtistId(null);
-      setHydratedEvent(null);
-      setArtistHydrateSettled(true);
-      return;
-    }
-    if (needArtist) setArtistHydrateSettled(false);
-    else setArtistHydrateSettled(true);
-    let cancelled = false;
-    void (async () => {
-      try {
-        const view = await fetchCollectionPreferIndexer(id);
-        if (cancelled) return;
-        if (needArtist) {
-          setHydratedArtistId(view?.creatorId?.trim() || null);
-        }
-        setHydratedEvent(
-          view
-            ? {
-                eventStartsAtMs: view.eventStartsAtMs,
-                eventEndsAtMs: view.eventEndsAtMs,
-                eventStartsAtPreviousMs: view.eventStartsAtPreviousMs,
-                eventEndsAtPreviousMs: view.eventEndsAtPreviousMs,
-                place: view.place,
-                accessEndsAtMs: view.accessEndsAtMs,
-                kind: view.kind,
-                description: view.description?.trim() || null,
-              }
-            : null
-        );
-      } catch {
-        if (!cancelled) {
-          if (needArtist) setHydratedArtistId(null);
-          setHydratedEvent(null);
-        }
-      } finally {
-        if (!cancelled && needArtist) setArtistHydrateSettled(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [collectionId, listing?.artistId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setAuctionLoading(true);
-    void fetchScarceAuctionView(tokenId).then((view) => {
-      if (cancelled) return;
-      setAuction(view);
-      if (view && !view.isEnded) {
-        setAmountInput(minNextBidNear(view));
-      }
-      setAuctionLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [tokenId]);
-
-  useEffect(() => {
-    const needsDescription = !listing?.description?.trim();
-    const needsMedia = !listing?.mediaUrl?.trim() && !embed?.mediaUrl?.trim();
-    const needsSource = !listing?.sourcePostPath?.trim();
-    const needsPlayable = !listing?.playable;
-    const needsPlayables = !listing?.playables?.length;
-    if (
-      !tokenId ||
-      (!needsDescription &&
-        !needsMedia &&
-        !needsSource &&
-        !needsPlayable &&
-        !needsPlayables)
-    ) {
-      setHydratedDescription(null);
-      setHydratedMediaUrl(null);
-      setHydratedSourcePostPath(null);
-      setHydratedPlayable(null);
-      setHydratedPlayables(null);
-      setStorySettled(true);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const meta = await fetchScarceListingMeta({ tokenId });
-        if (cancelled || !meta) return;
-        if (needsDescription && meta.description) {
-          setHydratedDescription(meta.description);
-        }
-        if (needsMedia && meta.mediaUrl) {
-          setHydratedMediaUrl(meta.mediaUrl);
-        }
-        if (needsSource && meta.sourcePostPath) {
-          setHydratedSourcePostPath(meta.sourcePostPath);
-        }
-        if (needsPlayable && meta.playable) {
-          setHydratedPlayable(meta.playable);
-        }
-        if (needsPlayables && meta.playables?.length) {
-          setHydratedPlayables(meta.playables);
-        }
-      } finally {
-        if (!cancelled) setStorySettled(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    tokenId,
-    listing?.description,
-    listing?.mediaUrl,
-    listing?.sourcePostPath,
-    listing?.playable,
-    listing?.playables,
-    embed?.mediaUrl,
-  ]);
-
-  useEffect(() => {
-    const id = tokenId.trim();
-    if (!id) {
-      setMintedAtMs(null);
-      setMintPriceNear(null);
-      setMintSettled(true);
-      return;
-    }
-    let cancelled = false;
-    setMintSettled(false);
-    void (async () => {
-      try {
-        const summary = await fetchScarceMintSummary(id);
-        if (cancelled) return;
-        setMintedAtMs(summary.mintedAtMs);
-        setMintPriceNear(summary.mintPriceNear);
-      } finally {
-        if (!cancelled) setMintSettled(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [tokenId]);
-
-  useEffect(() => {
-    const id = tokenId.trim();
-    setRoyalty(null);
-    if (!id) {
-      setRoyaltySettled(true);
-      return;
-    }
-    setRoyaltySettled(false);
-    let cancelled = false;
-    void (async () => {
-      try {
-        const map = await fetchScarceRoyaltyMap({ tokenId: id });
-        if (cancelled) return;
-        setRoyalty(map);
-      } finally {
-        if (!cancelled) setRoyaltySettled(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [tokenId]);
-
-  useEffect(() => {
-    if (!tokenId) {
-      setTokenBidRows([]);
-      return;
-    }
-    let cancelled = false;
-    const client = createReadOnlyOnSocialClient();
-    void client.query.scarces
-      .bids(tokenId, { limit: 80 })
-      .then((rows) => {
-        if (cancelled) return;
-        setTokenBidRows(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setTokenBidRows([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [tokenId]);
-
-  useEffect(() => {
-    if (!auction?.expiresAtNs) {
-      setCountdown(auction?.isEnded ? 'Ended' : null);
-      return;
-    }
-    const tick = () => {
-      const next = formatAuctionCountdown(auction.expiresAtNs);
-      setCountdown(next);
-      if (next === 'Ended' && !auction.isEnded) {
-        void reloadAuction();
-      }
-    };
-    tick();
-    const timer = window.setInterval(tick, 1000);
+    if (!clockRunning || !expiresAtNs) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs((prev) =>
+        formatAuctionCountdown(expiresAtNs, prev) ===
+        formatAuctionCountdown(expiresAtNs, now)
+          ? prev
+          : now
+      );
+    }, 1000);
     return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when clock flips
-  }, [auction?.expiresAtNs, auction?.isEnded, tokenId]);
+  }, [clockRunning, expiresAtNs]);
+
+  const reloadAuction = useEffectEvent(async () => {
+    auctionLoad.replace(await fetchScarceAuctionView(tokenId));
+  });
+  useEffect(() => {
+    if (!clockFlipped) return;
+    void reloadAuction();
+    const timer = window.setInterval(() => void reloadAuction(), 1000);
+    return () => window.clearInterval(timer);
+  }, [clockFlipped]);
 
   const minNear = auction && !ended ? minNextBidNear(auction) : null;
   const highNear = auction ? currentBidNear(auction) : null;
@@ -568,7 +388,7 @@ export function ScarceBidForm({
     bidMeetsMin;
 
   function applyAmountInput(raw: string) {
-    setAmountInput(normalizeAmountInput(raw, NEAR_INPUT_DECIMALS));
+    setAmountDraft(normalizeAmountInput(raw, NEAR_INPUT_DECIMALS));
     setFieldError(null);
   }
 
@@ -730,7 +550,7 @@ export function ScarceBidForm({
     }
   }
 
-  const footerState = useMemo((): CommerceSheetFooterState | null => {
+  const footerState = ((): CommerceSheetFooterState | null => {
     if (auctionLoading && !isOwnAuction) {
       return {
         visible: true,
@@ -796,23 +616,7 @@ export function ScarceBidForm({
             }
           : null,
     };
-  }, [
-    auction,
-    bidMeetsBuyNow,
-    bidMeetsMin,
-    buyNow,
-    canBid,
-    ended,
-    isConnected,
-    isHighestBidder,
-    isOwnAuction,
-    minMeetsBuyNow,
-    minNear,
-    normalizedAmount,
-    pending,
-    tokenId,
-    auctionLoading,
-  ]);
+  })();
 
   useSyncCommerceSheetFooter(footerState, onFooterStateChange);
 
@@ -838,6 +642,7 @@ export function ScarceBidForm({
     eventStartsAtPreviousMs: hydratedEvent?.eventStartsAtPreviousMs ?? null,
     eventEndsAtPreviousMs: hydratedEvent?.eventEndsAtPreviousMs ?? null,
     place: hydratedEvent?.place ?? null,
+    placeName: hydratedEvent?.placeName ?? null,
     accessEndsAtMs: hydratedEvent?.accessEndsAtMs ?? null,
     description: resolvedDescription ?? hydratedEvent?.description ?? null,
   };
@@ -862,6 +667,7 @@ export function ScarceBidForm({
               : {})}
             poster={resolvedMediaUrl}
             commerce
+            postcard={collectionCoverPostcard(mediumKind)}
             {...(playbackSessionId
               ? {
                   persist: {
@@ -873,7 +679,11 @@ export function ScarceBidForm({
               : {})}
           />
         ) : resolvedMediaUrl ? (
-          <ScarceBuyCover src={resolvedMediaUrl} label={title} />
+          <ScarceBuyCover
+            src={resolvedMediaUrl}
+            label={title}
+            postcard={collectionCoverPostcard(mediumKind)}
+          />
         ) : post ? (
           <ScarcePostPreview
             post={post}
@@ -910,6 +720,7 @@ export function ScarceBidForm({
                       eventEndsAtPreviousMs:
                         hydratedEvent.eventEndsAtPreviousMs,
                       place: hydratedEvent.place,
+                      placeName: hydratedEvent.placeName,
                       accessEndsAtMs: hydratedEvent.accessEndsAtMs,
                       kind: hydratedEvent.kind,
                     }
@@ -1038,6 +849,7 @@ export function ScarceBidForm({
         {!isOwnAuction && auction && !ended ? (
           <>
             <AmountField
+              inputRef={markSheetInitialField}
               value={amountInput}
               onValueChange={applyAmountInput}
               maxDecimals={NEAR_INPUT_DECIMALS}

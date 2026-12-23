@@ -2,9 +2,14 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import {
   clearDropPinDraft,
   clipPinFingerprint,
+  dropPinDraftTemplateId,
+  dropPinSyncStep,
   fileFingerprint,
   loadDropPinDraft,
   musicPinFingerprint,
+  pinFileOnce,
+  pinFilesOnce,
+  pinOptionalFilesOnce,
   saveDropPinDraft,
   DROP_PIN_DRAFT_TTL_MS,
 } from './drop-pin-draft';
@@ -198,5 +203,137 @@ describe('drop-pin-draft', () => {
     }
     clearDropPinDraft();
     expect(loadDropPinDraft('alice.near')).toBeNull();
+  });
+});
+
+describe('dropPinDraftTemplateId', () => {
+  it('names the kind a stored pin resumes', () => {
+    expect(dropPinDraftTemplateId({ kind: 'music', templateId: 'art' })).toBe(
+      'audio'
+    );
+    expect(
+      dropPinDraftTemplateId({ kind: 'writing', templateId: 'writing' })
+    ).toBe('writing');
+    expect(
+      dropPinDraftTemplateId({ kind: 'clip', templateId: 'postcard' })
+    ).toBe('postcard');
+    expect(dropPinDraftTemplateId({ kind: 'clip', templateId: 'art' })).toBe(
+      'art'
+    );
+    expect(
+      dropPinDraftTemplateId({ kind: 'large-set', templateId: 'custom' })
+    ).toBe('custom');
+    expect(
+      dropPinDraftTemplateId({ kind: 'generate-job', templateId: 'art' })
+    ).toBe('art');
+  });
+});
+
+describe('dropPinSyncStep', () => {
+  const music = { kind: 'music' as const, fingerprint: 'a' };
+
+  it('writes a live pin back once its stored copy is gone', () => {
+    expect(dropPinSyncStep('music', 'a', 'a', null)).toBe('save');
+    expect(dropPinSyncStep('music', 'a', 'a', music)).toBeNull();
+  });
+
+  it('never overwrites another pin in the one slot', () => {
+    expect(
+      dropPinSyncStep('clip', 'c', 'c', { kind: 'music', fingerprint: 'a' })
+    ).toBeNull();
+  });
+
+  it('resumes a stored pin the picked files match', () => {
+    expect(dropPinSyncStep('music', null, 'a', music)).toBe('revive');
+    expect(dropPinSyncStep('music', 'old', 'a', music)).toBe('revive');
+  });
+
+  it('clears a stored pin of this kind the files no longer match', () => {
+    expect(dropPinSyncStep('music', null, 'b', music)).toBe('clear');
+    expect(dropPinSyncStep('music', 'a', 'b', music)).toBe('clear');
+  });
+
+  it('leaves the slot alone with no files or another kind stored', () => {
+    expect(dropPinSyncStep('music', 'a', null, music)).toBeNull();
+    expect(dropPinSyncStep('writing', null, 'b', music)).toBeNull();
+  });
+});
+
+describe('pinFilesOnce', () => {
+  const pinned = (name: string) => ({ cid: `bafy-${name}`, size: 1, mime: '' });
+
+  it('keeps files that landed before a cancel and uploads only the rest', async () => {
+    const a = new File(['a'], 'a');
+    const b = new File(['b'], 'b');
+    const cache = new WeakMap();
+    const batches: string[][] = [];
+    let cancel = true;
+    const storage = {
+      upload: vi.fn(),
+      async uploadMany(
+        files: Blob[],
+        opts?: {
+          onUploaded?: (r: ReturnType<typeof pinned>, i: number) => void;
+        }
+      ) {
+        const names = files.map((f) => (f as File).name);
+        batches.push(names);
+        if (cancel) {
+          opts?.onUploaded?.(pinned(names[0]!), 0);
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        return names.map(pinned);
+      },
+    };
+    await expect(pinFilesOnce(storage, cache, [a, b])).rejects.toThrow();
+
+    cancel = false;
+    const out = await pinFilesOnce(storage, cache, [a, b]);
+    expect(batches).toEqual([['a', 'b'], ['b']]);
+    expect(out.map((r) => r.cid)).toEqual(['bafy-a', 'bafy-b']);
+  });
+
+  it('reuses a pinned single file', async () => {
+    const cover = new File(['c'], 'c');
+    const cache = new WeakMap();
+    const storage = {
+      upload: vi.fn(async () => pinned('c')),
+      uploadMany: vi.fn(),
+    };
+    await pinFileOnce(storage, cache, cover);
+    await pinFileOnce(storage, cache, cover);
+    expect(storage.upload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('pinOptionalFilesOnce', () => {
+  const pinned = (name: string) => ({ cid: `bafy-${name}`, size: 1, mime: '' });
+
+  it('pins present files and keeps empty slots in place', async () => {
+    const a = new File(['a'], 'a');
+    const c = new File(['c'], 'c');
+    const storage = {
+      upload: vi.fn(),
+      uploadMany: vi.fn(async (files: Blob[]) =>
+        files.map((f) => pinned((f as File).name))
+      ),
+    };
+    const out = await pinOptionalFilesOnce(storage, new WeakMap(), [
+      a,
+      null,
+      c,
+    ]);
+    expect(out.map((r) => r?.cid ?? null)).toEqual(['bafy-a', null, 'bafy-c']);
+    expect(storage.uploadMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('uploads nothing when every slot is empty', async () => {
+    const storage = { upload: vi.fn(), uploadMany: vi.fn() };
+    const out = await pinOptionalFilesOnce(storage, new WeakMap(), [
+      null,
+      null,
+    ]);
+    expect(out).toEqual([null, null]);
+    expect(storage.uploadMany).not.toHaveBeenCalled();
   });
 });

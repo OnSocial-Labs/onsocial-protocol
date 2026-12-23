@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useRef,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -75,13 +76,48 @@ export function CreateRevealPanel({
   id,
   children,
   className,
+  onOpened,
 }: {
   open: boolean;
   id: string;
   children: ReactNode;
   className?: string;
+  /** After a user open finishes growing — focus here so the keyboard does not jolt the fold. */
+  onOpened?: () => void;
 }) {
   const { hostRef, clipRef, innerRef } = useCreateReveal(open);
+  const onOpenedRef = useRef(onOpened);
+  const wasOpenRef = useRef(open);
+
+  useLayoutEffect(() => {
+    onOpenedRef.current = onOpened;
+  });
+
+  useEffect(() => {
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    const clip = clipRef.current;
+    if (!opening || !clip || !onOpenedRef.current) return;
+    const moving = getComputedStyle(clip)
+      .transitionDuration.split(',')
+      .some((duration) => parseFloat(duration) > 0);
+    if (!moving) {
+      onOpenedRef.current?.();
+      return;
+    }
+    const settle = (event: TransitionEvent) => {
+      if (event.target !== clip) return;
+      disarm();
+      if (event.type === 'transitionend') onOpenedRef.current?.();
+    };
+    const disarm = () => {
+      clip.removeEventListener('transitionend', settle);
+      clip.removeEventListener('transitioncancel', settle);
+    };
+    clip.addEventListener('transitionend', settle);
+    clip.addEventListener('transitioncancel', settle);
+    return disarm;
+  }, [open, clipRef]);
 
   return (
     <div

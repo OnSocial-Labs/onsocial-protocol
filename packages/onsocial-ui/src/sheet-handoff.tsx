@@ -58,12 +58,18 @@ export function readHandoffRestoreTarget(
 /**
  * A sheet replaced while it was still open must not focus its trigger.
  * A sheet that is closing in place (panel still mounted) still does.
+ * A sheet covered by another one stays open: focus stays on the control
+ * that opened the cover, so that sheet can hand it back.
  */
 export function decideSheetFocusRelease(input: {
   handoffActive: boolean;
   panelConnected: boolean;
+  covered?: boolean;
   restoreTarget: HTMLElement | null;
 }): { focusTarget: HTMLElement | null; stashTarget: HTMLElement | null } {
+  if (input.covered && input.panelConnected) {
+    return { focusTarget: null, stashTarget: null };
+  }
   if (input.handoffActive && !input.panelConnected) {
     return { focusTarget: null, stashTarget: input.restoreTarget };
   }
@@ -76,6 +82,40 @@ export function decideSheetFocusCapture(
   activeElement: HTMLElement | null
 ): HTMLElement | null {
   return handed ?? activeElement;
+}
+
+/**
+ * A tap inside the sheet can land before its trap arms (hug settle, enter
+ * frames). That control keeps focus — arming must not pull it to the header.
+ */
+export function sheetFocusAlreadyInside(
+  activeElement: HTMLElement | null,
+  panel: HTMLElement
+): boolean {
+  return (
+    activeElement != null &&
+    activeElement !== panel &&
+    panel.contains(activeElement)
+  );
+}
+
+/**
+ * A field marked after open (form behind a load, input that enables late)
+ * takes focus only while focus still sits where the open put it.
+ */
+export function canTakeLateSheetFocus(input: {
+  active: Element | null;
+  openTarget: HTMLElement;
+  panel: HTMLElement;
+  body: Element | null;
+}): boolean {
+  const { active } = input;
+  return (
+    active === null ||
+    active === input.body ||
+    active === input.openTarget ||
+    active === input.panel
+  );
 }
 
 /**

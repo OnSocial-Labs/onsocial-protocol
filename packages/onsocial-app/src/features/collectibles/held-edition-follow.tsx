@@ -88,8 +88,6 @@ export function HeldEditionFollow({
       void prefetchShowPass({
         collectionId,
         tokenId: item.tokenId,
-        seedTitle: item.title,
-        seedCover: item.mediaUrl,
       });
     }
   }, [editions, open]);
@@ -105,8 +103,6 @@ export function HeldEditionFollow({
         void prefetchShowPass({
           collectionId,
           tokenId: item.tokenId,
-          seedTitle: item.title,
-          seedCover: item.mediaUrl,
         });
       }
       setPass(item);

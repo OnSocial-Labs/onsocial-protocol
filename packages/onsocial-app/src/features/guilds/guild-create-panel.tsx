@@ -16,6 +16,7 @@ import {
   QuestionMarkCircleFillIcon,
   osFieldBorderedClassName,
   useDiscardConfirm,
+  useUnloadGuard,
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import {
@@ -121,9 +122,12 @@ export function GuildCreatePanel() {
   const [badgeFile, setBadgeFile] = useState<File | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string | null>(null);
   const [badgePreview, setBadgePreview] = useState<string | null>(null);
-  const [bannerPan, setBannerPan] =
-    useState<MediaFramePan>(MEDIA_FRAME_PAN_CENTER);
-  const [badgePan, setBadgePan] = useState<MediaFramePan>(MEDIA_FRAME_PAN_CENTER);
+  const [bannerPan, setBannerPan] = useState<MediaFramePan>(
+    MEDIA_FRAME_PAN_CENTER
+  );
+  const [badgePan, setBadgePan] = useState<MediaFramePan>(
+    MEDIA_FRAME_PAN_CENTER
+  );
   const [accessGated, setAccessGated] = useState(false);
   const [memberDriven, setMemberDriven] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
@@ -157,6 +161,7 @@ export function GuildCreatePanel() {
       pending,
       onClose: leaveToGuilds,
     });
+  useUnloadGuard(dirty && !pending);
 
   const handleDockBack = useCallback(() => {
     if (requestCloseOrConfirm()) {
