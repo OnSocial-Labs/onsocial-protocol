@@ -1253,6 +1253,29 @@ export function CollectionPagePanel({
     ),
     viewerAccountId: paintViewerAccountId,
   });
+  // Stay above the catalog early returns so this hook runs on every render.
+  // Wait until the drop face can mount the card before consuming the return.
+  useEffect(() => {
+    if (!view) return;
+    if (catalogShell === 'skeleton' && !seededHotOpen) return;
+    const kind = (view.kind ?? initial?.kind ?? '').trim().toLowerCase();
+    const token =
+      kind === 'postcard' && holdsEdition === true
+        ? faceEditionToken.trim()
+        : '';
+    if (!token) return;
+    const resume = takeHeldPostcardReturn(token);
+    if (!resume) return;
+    setPostcardResumeFace(resume.face);
+    setPostcardFaceOpen(true);
+  }, [
+    catalogShell,
+    faceEditionToken,
+    holdsEdition,
+    initial?.kind,
+    seededHotOpen,
+    view,
+  ]);
   const dockFallbackHref = view
     ? collectionDropBackHref({
         useFirst: collectionUseFirst(
@@ -1467,13 +1490,6 @@ export function CollectionPagePanel({
     mediumKind === 'postcard' && holdsEdition === true
       ? faceEditionToken.trim()
       : '';
-  useEffect(() => {
-    if (!heldPostcardToken) return;
-    const resume = takeHeldPostcardReturn(heldPostcardToken);
-    if (!resume) return;
-    setPostcardResumeFace(resume.face);
-    setPostcardFaceOpen(true);
-  }, [heldPostcardToken]);
   const catalogFacePending = collectionViewNeedsCatalogSoftFill(view);
   const mediumBodyPending = collectionMediumBodyPending({
     softFillPeek: softFillPeek && catalogFacePending,
