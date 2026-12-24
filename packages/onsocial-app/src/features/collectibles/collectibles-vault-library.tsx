@@ -474,6 +474,7 @@ export function CollectiblesVaultLibrary({
                           item={item}
                           editionCount={item.editionCount}
                           viewerHolds={viewerHolds}
+                          isSelf={viewerHolds}
                           onOpenEditions={
                             grouped ? () => openPicker(item, 'open') : undefined
                           }

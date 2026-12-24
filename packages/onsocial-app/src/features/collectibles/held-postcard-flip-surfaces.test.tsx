@@ -47,6 +47,7 @@ vi.mock('@/features/scarces/postcard-back-ahead', () => ({
 interface FaceCall {
   tokenId: string;
   title: string;
+  resumeFace?: 'front' | 'back';
   onPrev?: () => void;
   onNext?: () => void;
   warmTokenIds?: readonly string[];
@@ -63,9 +64,19 @@ vi.mock('@/features/scarces/held-postcard-face', () => ({
         data-testid="postcard-face"
         data-token={props.tokenId}
         data-title={props.title}
+        data-resume={props.resumeFace ?? 'front'}
       />
     ) : null;
   },
+}));
+
+vi.mock('@/features/scarces/scarce-note-sheet', () => ({
+  ScarceNoteSheet: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="note-sheet" /> : null,
+}));
+
+vi.mock('@/features/scarces/scarce-token-history-sheet', () => ({
+  ScarceTokenHistorySheet: () => null,
 }));
 
 vi.mock('@/components/discovery/discovery-party-stack', () => ({
@@ -172,6 +183,38 @@ describe('held postcard face on collectibles surfaces', () => {
       expect.objectContaining({ tokenId: 'harbor-card:1' })
     );
     expect(screen.getByRole('button', { name: 'Open #2' })).toBeTruthy();
+  });
+
+  it('opens a held postcard envelope on the flipped back', () => {
+    render(
+      <CollectiblesHoldingRow
+        item={postcardPeek({ noteMemo: 'Wish you were here' })}
+        isSelf
+        viewerHolds
+      />
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Note for Postcard Note' })
+    );
+    const face = screen.getByTestId('postcard-face');
+    expect(face.getAttribute('data-token')).toBe('postcard-note:1');
+    expect(face.getAttribute('data-resume')).toBe('back');
+    expect(screen.queryByTestId('note-sheet')).toBeNull();
+  });
+
+  it('opens the note sheet from a postcard envelope when the viewer does not hold it', () => {
+    render(
+      <CollectiblesHoldingRow
+        item={postcardPeek({ noteMemo: 'Wish you were here' })}
+        isSelf
+        viewerHolds={false}
+      />
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Note for Postcard Note' })
+    );
+    expect(screen.queryByTestId('postcard-face')).toBeNull();
+    expect(screen.getByTestId('note-sheet')).toBeTruthy();
   });
 
   it('leaves a non-postcard edition without a use pill or face', () => {

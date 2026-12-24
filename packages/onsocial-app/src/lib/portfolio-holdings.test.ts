@@ -16,6 +16,7 @@ import {
   holdingsMatchQuery,
   holdingsMatchSeries,
   sliceLibraryGroups,
+  ownedScarceFromPeek,
   toPortfolioHoldingPeek,
   vaultHeldKindFilters,
   vaultInventoryCreators,
@@ -72,6 +73,8 @@ describe('toPortfolioHoldingPeek', () => {
     expect(peek.href).toBe('/collection/quiet-hours');
     expect(peek.actionLabel).toBe('Read');
     expect(peek.kindLabel).toBe('Writing');
+    expect(peek.ownerId).toBe('alice.near');
+    expect(ownedScarceFromPeek(peek).ownerId).toBe('alice.near');
   });
 
   it('routes audio holdings to the drop; Play stays on the player link', () => {

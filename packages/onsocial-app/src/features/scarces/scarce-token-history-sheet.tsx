@@ -139,6 +139,11 @@ export function ScarceTokenHistorySheet({
         <CollectionActivitySkeleton rows={6} label="Loading history" />
       ) : (
         <OsPageBodyAppear>
+      {phase === 'ready' ? (
+        <p className="profile-support-hint scarce-history-note-hint">
+          Notes are visible to everyone.
+        </p>
+      ) : null}
       {phase === 'error' ? (
         <p className="collection-activity-empty">
           History isn&apos;t available right now.

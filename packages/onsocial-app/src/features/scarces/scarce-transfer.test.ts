@@ -10,7 +10,6 @@ import {
   ownedScarceCanTransfer,
   scarceSendPlanHint,
   scarceSendSuccessMessage,
-  scarceTransferAllowsNote,
   scarceTransferClipSession,
   transferableSendCopies,
 } from '@/features/scarces/scarce-transfer';
@@ -134,38 +133,6 @@ describe('scarceTransferClipSession', () => {
       collectionId: 's:319',
       title: 'Post',
     });
-  });
-});
-
-describe('scarceTransferAllowsNote', () => {
-  it('allows a note on a postcard', () => {
-    expect(scarceTransferAllowsNote(owned({ tokenId: 'card:1' }))).toBe(true);
-    expect(
-      scarceTransferAllowsNote(
-        owned({ tokenId: 'card:1', mediumKind: 'Postcard' })
-      )
-    ).toBe(true);
-  });
-
-  it('leaves the note off other kinds', () => {
-    expect(
-      scarceTransferAllowsNote(
-        owned({ tokenId: 'night-drive:1', mediumKind: 'audio' })
-      )
-    ).toBe(false);
-    expect(
-      scarceTransferAllowsNote(
-        owned({ tokenId: 'night-drive:1', mediumKind: null })
-      )
-    ).toBe(false);
-  });
-
-  it('uses a sibling copy when the opened copy has no medium', () => {
-    expect(
-      scarceTransferAllowsNote(owned({ tokenId: 'card:1', mediumKind: null }), [
-        owned({ tokenId: 'card:1', mediumKind: 'postcard' }),
-      ])
-    ).toBe(true);
   });
 });
 

@@ -41,6 +41,7 @@ import {
   BookmarkFillIcon,
   FeatherFillIcon,
   MessageFillIcon,
+  EmailFillIcon,
   BookTextFillIcon,
   NoteTextFillIcon,
   UserCircleFillIcon,
@@ -102,6 +103,7 @@ describe('fill icons', () => {
     expect(typeof BookmarkFillIcon).toBe('function');
     expect(typeof FeatherFillIcon).toBe('function');
     expect(typeof MessageFillIcon).toBe('function');
+    expect(typeof EmailFillIcon).toBe('function');
     expect(typeof BookTextFillIcon).toBe('function');
     expect(typeof NoteTextFillIcon).toBe('function');
     expect(typeof UserCircleFillIcon).toBe('function');

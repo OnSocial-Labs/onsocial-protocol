@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { osFieldBorderedClassName } from '@onsocial/ui';
 import {
   ProfileAccountSearchPicks,
   profileAccountSearchActive,
@@ -32,7 +33,6 @@ import {
   scarceSendPlanHint,
   scarceSendPlanRecipients,
   scarceSendSuccessMessage,
-  scarceTransferAllowsNote,
   scarceTransferClipSession,
   transferableSendCopies,
   type ScarceSendPlan,
@@ -113,7 +113,7 @@ function planEntries(
   }));
 }
 
-/** Send one or more owned copies. A postcard can carry a note for its recipient. */
+/** Send one or more owned copies. Each copy can carry a note for its recipient. */
 export function ScarceTransferForm({
   item,
   copies = null,
@@ -135,9 +135,6 @@ export function ScarceTransferForm({
   const [activeKey, setActiveKey] = useState(() => rows[0]?.key ?? '');
   // Copies known when this opening starts. Later lookups must not add controls.
   const [pool] = useState(() => transferableSendCopies(item, copies));
-  const [notesAllowed] = useState(() =>
-    scarceTransferAllowsNote(item, transferableSendCopies(item, copies))
-  );
   const [pending, setPending] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [hydratedPlayable, setHydratedPlayable] =
@@ -162,10 +159,8 @@ export function ScarceTransferForm({
       : rows;
   const planResult = buildScarceSendPlan({
     copies: pool,
-    recipients: notesAllowed
-      ? scarceSendPlanRecipients(shownRows)
-      : shownRows.map((row) => ({ accountId: row.accountId })),
-    sharedNote: notesAllowed && shownRows.length <= 1 ? sharedNote : '',
+    recipients: scarceSendPlanRecipients(shownRows),
+    sharedNote: shownRows.length <= 1 ? sharedNote : '',
     ownerId,
   });
   const {
@@ -439,7 +434,6 @@ export function ScarceTransferForm({
             index={index}
             formId={formId}
             many={shownRows.length > 1}
-            notesAllowed={notesAllowed}
             pending={pending}
             ownerId={ownerId}
             labelRef={(node) => {
@@ -490,22 +484,26 @@ export function ScarceTransferForm({
         </p>
       ) : null}
 
-      {notesAllowed && shownRows.length <= 1 ? (
-        <label
-          className="guild-field scarce-transfer-recipient"
-          htmlFor={`${formId}-note`}
-        >
-          <span>Note</span>
-          <textarea
-            id={`${formId}-note`}
-            value={sharedNote}
-            maxLength={SCARCE_SEND_NOTE_MAX}
-            rows={3}
-            disabled={pending}
-            placeholder="Optional"
-            onChange={(event) => setSharedNote(event.target.value)}
-          />
-        </label>
+      {shownRows.length <= 1 ? (
+        <div className="scarce-transfer-note">
+          <label
+            className="guild-field scarce-transfer-recipient"
+            htmlFor={`${formId}-note`}
+          >
+            <span>Note</span>
+            <textarea
+              id={`${formId}-note`}
+              className={osFieldBorderedClassName}
+              value={sharedNote}
+              maxLength={SCARCE_SEND_NOTE_MAX}
+              rows={3}
+              disabled={pending}
+              placeholder="Optional"
+              onChange={(event) => setSharedNote(event.target.value)}
+            />
+          </label>
+          <p className="profile-support-hint">Anyone can see this note.</p>
+        </div>
       ) : null}
 
       {hintParts.length > 0 ? (
@@ -525,7 +523,6 @@ function ScarceSendRecipientRow({
   index,
   formId,
   many,
-  notesAllowed,
   pending,
   ownerId,
   labelRef,
@@ -544,7 +541,6 @@ function ScarceSendRecipientRow({
   index: number;
   formId: string;
   many: boolean;
-  notesAllowed: boolean;
   pending: boolean;
   ownerId: string | null;
   labelRef: (node: HTMLLabelElement | null) => void;
@@ -612,24 +608,28 @@ function ScarceSendRecipientRow({
           {fieldError}
         </p>
       ) : null}
-      {many && notesAllowed ? (
-        <label
-          className="guild-field scarce-transfer-recipient"
-          htmlFor={`${formId}-note-${row.key}`}
-        >
-          <span>Note</span>
-          <textarea
-            id={`${formId}-note-${row.key}`}
-            value={row.note}
-            maxLength={SCARCE_SEND_NOTE_MAX}
-            rows={3}
-            disabled={pending}
-            placeholder="Optional"
-            aria-label={`Note for recipient ${index + 1}`}
-            onChange={(event) => onNoteChange(event.target.value)}
-            onFocus={onFocus}
-          />
-        </label>
+      {many ? (
+        <div className="scarce-transfer-note">
+          <label
+            className="guild-field scarce-transfer-recipient"
+            htmlFor={`${formId}-note-${row.key}`}
+          >
+            <span>Note</span>
+            <textarea
+              id={`${formId}-note-${row.key}`}
+              className={osFieldBorderedClassName}
+              value={row.note}
+              maxLength={SCARCE_SEND_NOTE_MAX}
+              rows={3}
+              disabled={pending}
+              placeholder="Optional"
+              aria-label={`Note for recipient ${index + 1}`}
+              onChange={(event) => onNoteChange(event.target.value)}
+              onFocus={onFocus}
+            />
+          </label>
+          <p className="profile-support-hint">Anyone can see this note.</p>
+        </div>
       ) : null}
       {many ? (
         <button

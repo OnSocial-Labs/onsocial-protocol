@@ -101,6 +101,7 @@ import {
 import { MARKET_PAGE_CLASS, osChromePageClassName } from '@/lib/os-chrome-page';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsRowAction } from '@/lib/os-row-action';
+import { accountIdsEqual } from '@/lib/account-match';
 import { INDEXER_SOFT_RETRY_MS } from '@/lib/indexer-soft-retry';
 import { portfolioCollectiblesPath, portfolioPath } from '@/lib/overlay-routes';
 import {
@@ -720,28 +721,40 @@ export function AppPagePanel({
                     data-feed-window-spacer="top"
                   />
                 ) : null}
-                {heldRows.slice(heldWindow.start, heldWindow.end).map((item) => (
-                  <div
-                    key={item.tokenId}
-                    ref={heldWindow.registerRow(item.tokenId)}
-                    data-catalog-key={item.tokenId}
-                  >
-                    <CollectiblesHoldingRow
-                      item={item}
-                      editionCount={item.editionCount}
-                      hideCreator
-                      onOpenEditions={
-                        item.editionCount > 1
-                          ? () =>
-                              setEditionPick({
-                                title: item.title,
-                                editions: item.editions.map(ownedScarceFromPeek),
-                              })
-                          : undefined
-                      }
-                    />
-                  </div>
-                ))}
+                {heldRows
+                  .slice(heldWindow.start, heldWindow.end)
+                  .map((item) => {
+                    const viewerHolds = Boolean(
+                      viewerAccountId &&
+                        item.ownerId &&
+                        accountIdsEqual(item.ownerId, viewerAccountId)
+                    );
+                    return (
+                      <div
+                        key={item.tokenId}
+                        ref={heldWindow.registerRow(item.tokenId)}
+                        data-catalog-key={item.tokenId}
+                      >
+                        <CollectiblesHoldingRow
+                          item={item}
+                          editionCount={item.editionCount}
+                          viewerHolds={viewerHolds}
+                          isSelf={viewerHolds}
+                          hideCreator
+                          onOpenEditions={
+                            item.editionCount > 1
+                              ? () =>
+                                  setEditionPick({
+                                    title: item.title,
+                                    editions:
+                                      item.editions.map(ownedScarceFromPeek),
+                                  })
+                              : undefined
+                          }
+                        />
+                      </div>
+                    );
+                  })}
                 {heldWindow.windowed && heldWindow.bottomSpacer > 0 ? (
                   <div
                     style={{ height: heldWindow.bottomSpacer }}
@@ -765,7 +778,9 @@ export function AppPagePanel({
                       aria-label={group.label}
                     >
                       {showSectionLabels ? (
-                        <p className="collection-section-label">{group.label}</p>
+                        <p className="collection-section-label">
+                          {group.label}
+                        </p>
                       ) : null}
                       <SeriesShopGroupList
                         drops={group.drops}
