@@ -29,8 +29,6 @@ export interface TokenHistoryEvent {
   id?: string | null;
   extraData?: string | null;
   memo?: string | null;
-  oldOwner?: string | null;
-  senderId?: string | null;
 }
 
 /** Plumbing. A buy already shows the price. These are not the edition's life. */
