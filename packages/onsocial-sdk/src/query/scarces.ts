@@ -21,6 +21,7 @@
 
 import { compareHasuraInt, hasuraIntegerString } from './hasura-numeric.js';
 import type { QueryModule } from './index.js';
+import { GraphQLValidationError } from './_shared.js';
 import { escapeLike } from './raw.js';
 
 /** Name and avatar from `profile_search`, nested on a catalog row. */
@@ -225,7 +226,7 @@ export interface ScarcesCollectionCurrentRow {
   creatorProfile?: ScarcesCatalogProfile | null;
 }
 
-const SCARCES_COLLECTION_CURRENT_FIELDS = `
+const SCARCES_COLLECTION_CURRENT_FIELDS_BASE = `
   collectionId
   creatorId
   appId
@@ -247,7 +248,6 @@ const SCARCES_COLLECTION_CURRENT_FIELDS = `
   renewable
   maxRedeems
   randomAssignment
-  uncancellable
   appCommissionBps
   title
   media
@@ -265,6 +265,36 @@ const SCARCES_COLLECTION_CURRENT_FIELDS = `
   updatedBlockTimestamp
   creatorProfile { name avatar }
 `;
+
+const SCARCES_COLLECTION_CURRENT_FIELDS = `
+  ${SCARCES_COLLECTION_CURRENT_FIELDS_BASE}
+  uncancellable
+`;
+
+/**
+ * Downgrade window after a schema miss before retrying the full catalog query.
+ * Keeps one Hasura metadata gap from doubling every catalog read, and retries
+ * the tracked column after the indexer / Hasura deploy.
+ */
+const UNCANCELLABLE_SCHEMA_FALLBACK_TTL_MS = 5 * 60 * 1000;
+
+function isUncancellableColumnUnavailableError(error: unknown): boolean {
+  if (!(error instanceof GraphQLValidationError)) return false;
+  const hay =
+    `${error.message} ${error.errors.map((e) => e.message ?? '').join(' ')}`.toLowerCase();
+  if (!hay.includes('uncancellable')) return false;
+  return (
+    hay.includes('not found') ||
+    hay.includes('cannot query field') ||
+    hay.includes('unknown field')
+  );
+}
+
+function withCancellableDefault(
+  row: ScarcesCollectionCurrentRow
+): ScarcesCollectionCurrentRow {
+  return { ...row, uncancellable: row.uncancellable === true };
+}
 
 /** Current ownership row from live view `scarces_token_owners`. */
 export interface ScarcesOwnedTokenRow {
@@ -459,7 +489,43 @@ export const SCARCES_OPERATIONS = {
 export { SCARCES_EVENT_TYPES, type ScarcesEventType };
 
 export class ScarcesQuery {
+  private _uncancellableColumnMissingUntil = 0;
+
   constructor(private _q: QueryModule) {}
+
+  /**
+   * Read `scarces_collections_current`. If Hasura has not tracked
+   * `uncancellable` yet, retry without that column and treat rows as
+   * cancellable so catalog screens keep working before the deploy.
+   */
+  private async queryCollectionsCurrentRows(
+    buildQuery: (fields: string) => string,
+    variables?: Record<string, unknown>
+  ): Promise<ScarcesCollectionCurrentRow[]> {
+    const run = async (fields: string) => {
+      const res = await this._q.graphql<{
+        scarcesCollectionsCurrent: ScarcesCollectionCurrentRow[];
+      }>({
+        query: buildQuery(fields),
+        variables,
+      });
+      return (res.data?.scarcesCollectionsCurrent ?? []).map(
+        withCancellableDefault
+      );
+    };
+
+    if (Date.now() < this._uncancellableColumnMissingUntil) {
+      return run(SCARCES_COLLECTION_CURRENT_FIELDS_BASE);
+    }
+    try {
+      return await run(SCARCES_COLLECTION_CURRENT_FIELDS);
+    } catch (error) {
+      if (!isUncancellableColumnUnavailableError(error)) throw error;
+      this._uncancellableColumnMissingUntil =
+        Date.now() + UNCANCELLABLE_SCHEMA_FALLBACK_TTL_MS;
+      return run(SCARCES_COLLECTION_CURRENT_FIELDS_BASE);
+    }
+  }
 
   /**
    * Generic event filter — every other helper in this namespace is a thin
@@ -1023,18 +1089,16 @@ export class ScarcesQuery {
   ): Promise<ScarcesCollectionCurrentRow | null> {
     const id = collectionId.trim();
     if (!id) return null;
-    const res = await this._q.graphql<{
-      scarcesCollectionsCurrent: ScarcesCollectionCurrentRow[];
-    }>({
-      query: `query ScarcesCollectionCurrent($collectionId: String!) {
+    const rows = await this.queryCollectionsCurrentRows(
+      (fields) => `query ScarcesCollectionCurrent($collectionId: String!) {
         scarcesCollectionsCurrent(
           where: { collectionId: {_eq: $collectionId} },
           limit: 1
-        ) { ${SCARCES_COLLECTION_CURRENT_FIELDS} }
+        ) { ${fields} }
       }`,
-      variables: { collectionId: id },
-    });
-    return res.data?.scarcesCollectionsCurrent?.[0] ?? null;
+      { collectionId: id }
+    );
+    return rows[0] ?? null;
   }
 
   /**
@@ -1216,20 +1280,17 @@ export class ScarcesQuery {
             : effectiveOrder === 'closing'
               ? '[{endTime: ASC_NULLS_LAST}, {remaining: ASC_NULLS_LAST}, {createdAt: DESC_NULLS_LAST}]'
               : '[{createdAt: DESC_NULLS_LAST}, {createdBlockTimestamp: DESC}]';
-    const res = await this._q.graphql<{
-      scarcesCollectionsCurrent: ScarcesCollectionCurrentRow[];
-    }>({
-      query: `query ScarcesCollectionsCurrent(${params.join(', ')}) {
+    return this.queryCollectionsCurrentRows(
+      (fields) => `query ScarcesCollectionsCurrent(${params.join(', ')}) {
         scarcesCollectionsCurrent(
           ${whereClause}
           limit: $limit,
           offset: $offset,
           orderBy: ${orderClause}
-        ) { ${SCARCES_COLLECTION_CURRENT_FIELDS} }
+        ) { ${fields} }
       }`,
-      variables,
-    });
-    return res.data?.scarcesCollectionsCurrent ?? [];
+      variables
+    );
   }
 
   /**
@@ -1634,18 +1695,17 @@ export class ScarcesQuery {
     );
     if (ids.length === 0) return [];
 
-    const res = await this._q.graphql<{
-      scarcesCollectionsCurrent: ScarcesCollectionCurrentRow[];
-    }>({
-      query: `query ScarcesCollectionsCurrentByIds($ids: [String!]!, $limit: Int!) {
+    return this.queryCollectionsCurrentRows(
+      (
+        fields
+      ) => `query ScarcesCollectionsCurrentByIds($ids: [String!]!, $limit: Int!) {
         scarcesCollectionsCurrent(
           where: { collectionId: {_in: $ids} },
           limit: $limit
-        ) { ${SCARCES_COLLECTION_CURRENT_FIELDS} }
+        ) { ${fields} }
       }`,
-      variables: { ids, limit: ids.length },
-    });
-    return res.data?.scarcesCollectionsCurrent ?? [];
+      { ids, limit: ids.length }
+    );
   }
 
   /**

@@ -881,21 +881,29 @@ describe('dropCreate summaries', () => {
         renewable: true,
         isTicket: true,
       })
-    ).toEqual(['Transferable', 'Burnable', 'Postponeable', 'Cancellable']);
+    ).toEqual(['Transferable', 'Burnable', 'Postponeable']);
     expect(
       dropRightsFacts({
         transferable: false,
         burnable: false,
         renewable: true,
       })
-    ).toEqual(['Not transferable', 'Not burnable', 'Renewable', 'Cancellable']);
+    ).toEqual(['Not transferable', 'Not burnable', 'Renewable']);
     expect(
       dropRightsFacts({
         transferable: true,
         burnable: null,
         renewable: false,
       })
-    ).toEqual(['Transferable', 'Cancellable']);
+    ).toEqual(['Transferable']);
+    expect(
+      dropRightsFacts({
+        transferable: true,
+        burnable: false,
+        renewable: false,
+        uncancellable: false,
+      })
+    ).toEqual(['Transferable', 'Not burnable']);
     expect(
       dropRightsFacts({
         transferable: true,

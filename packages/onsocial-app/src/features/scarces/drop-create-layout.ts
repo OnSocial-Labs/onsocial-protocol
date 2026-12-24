@@ -945,7 +945,7 @@ export function dropRightsFacts({
     transferable ? 'Transferable' : 'Not transferable',
     burnable === true ? 'Burnable' : burnable === false ? 'Not burnable' : null,
     renewable ? (isTicket ? 'Postponeable' : 'Renewable') : null,
-    uncancellable ? 'Uncancellable' : 'Cancellable',
+    uncancellable ? 'Uncancellable' : null,
   ].filter((part): part is string => part != null);
 }
 
