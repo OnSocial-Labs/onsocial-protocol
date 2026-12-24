@@ -73,6 +73,7 @@ function buildCreateCollectionReq(body: Record<string, unknown>) {
     allowlistPrice,
     transferable,
     burnable,
+    uncancellable,
     mediaCid,
     mediaHash,
     variationsCid,
@@ -125,6 +126,9 @@ function buildCreateCollectionReq(body: Record<string, unknown>) {
         transferable: parseBool(transferable),
       }),
       ...(parseBool(burnable) != null && { burnable: parseBool(burnable) }),
+      ...(parseBool(uncancellable) != null && {
+        uncancellable: parseBool(uncancellable),
+      }),
       ...(mediaCid && { mediaCid }),
       ...(mediaHash && { mediaHash }),
       ...(variationsCid && { variationsCid }),

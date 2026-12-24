@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ScarcesQuery } from './scarces.js';
 import type { QueryModule } from './index.js';
+import { GraphQLValidationError } from './_shared.js';
 
 function makeQuery(
   handler: (req: {
@@ -125,5 +126,85 @@ describe('ScarcesQuery.collectionsCurrent', () => {
     expect(req.variables?.sourcePostPaths).toEqual(['bob.near/post/2']);
     expect(req.query).toContain('sourcePostPath: {_eq: $sourcePostPath}');
     expect(req.query).toContain('sourcePostPath: {_in: $sourcePostPaths}');
+  });
+});
+
+function missingUncancellableError() {
+  const message =
+    "field 'uncancellable' not found in type: 'scarces_collections_current'";
+  return new GraphQLValidationError(message, [{ message }]);
+}
+
+describe('ScarcesQuery catalog uncancellable fallback', () => {
+  it('retries collectionCurrent without uncancellable and treats the row as cancellable', async () => {
+    const { mod, spies } = makeQuery((req) => {
+      if (req.query.includes('uncancellable'))
+        throw missingUncancellableError();
+      return {
+        data: { scarcesCollectionsCurrent: [{ collectionId: 'drop-1' }] },
+      };
+    });
+    const q = new ScarcesQuery(mod);
+    const row = await q.collectionCurrent('drop-1');
+    expect(row?.collectionId).toBe('drop-1');
+    expect(row?.uncancellable).toBe(false);
+    expect(spies.graphql).toHaveBeenCalledTimes(2);
+    expect(spies.graphql.mock.calls[0]![0].query).toContain('uncancellable');
+    expect(spies.graphql.mock.calls[1]![0].query).not.toContain(
+      'uncancellable'
+    );
+  });
+
+  it('retries collectionsCurrent and collectionsCurrentByIds the same way', async () => {
+    const { mod, spies } = makeQuery((req) => {
+      if (req.query.includes('uncancellable'))
+        throw missingUncancellableError();
+      return {
+        data: {
+          scarcesCollectionsCurrent: [
+            { collectionId: 'drop-1' },
+            { collectionId: 'drop-2' },
+          ],
+        },
+      };
+    });
+    const q = new ScarcesQuery(mod);
+    const listed = await q.collectionsCurrent({ includeUnavailable: true });
+    const batched = await q.collectionsCurrentByIds(['drop-1', 'drop-2']);
+    expect(listed.map((row) => row.uncancellable)).toEqual([false, false]);
+    expect(batched.map((row) => row.uncancellable)).toEqual([false, false]);
+    expect(spies.graphql.mock.calls[0]![0].query).toContain('uncancellable');
+    expect(spies.graphql.mock.calls[1]![0].query).not.toContain(
+      'uncancellable'
+    );
+    expect(spies.graphql.mock.calls[2]![0].query).not.toContain(
+      'uncancellable'
+    );
+  });
+
+  it('does not retry an unrelated GraphQL validation error', async () => {
+    const message =
+      "field 'title' not found in type: 'scarces_collections_current'";
+    const { mod, spies } = makeQuery(() => {
+      throw new GraphQLValidationError(message, [{ message }]);
+    });
+    const q = new ScarcesQuery(mod);
+    await expect(q.collectionCurrent('drop-1')).rejects.toThrow(/title/);
+    expect(spies.graphql).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps uncancellable true when Hasura returns the column', async () => {
+    const { mod, spies } = makeQuery(() => ({
+      data: {
+        scarcesCollectionsCurrent: [
+          { collectionId: 'drop-1', uncancellable: true },
+        ],
+      },
+    }));
+    const q = new ScarcesQuery(mod);
+    const row = await q.collectionCurrent('drop-1');
+    expect(row?.uncancellable).toBe(true);
+    expect(spies.graphql).toHaveBeenCalledTimes(1);
+    expect(spies.graphql.mock.calls[0]![0].query).toContain('uncancellable');
   });
 });

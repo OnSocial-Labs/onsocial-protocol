@@ -34,6 +34,7 @@ fn random_config(collection_id: &str, total_supply: u32) -> CollectionConfig {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: true,
+        uncancellable: false,
     }
 }
 
@@ -188,9 +189,9 @@ fn legacy_borsh_defaults_random_assignment_false() {
     let col = contract.collections.get("legacy").unwrap().clone();
 
     let mut bytes = near_sdk::borsh::to_vec(&col).unwrap();
-    // Pre-random_assignment layout: drop trailing redeemers (empty vec = 4) +
-    // random_assignment (1).
-    bytes.truncate(bytes.len() - 5);
+    // Pre-random_assignment layout: drop uncancellable (1) + event_ends_at (1) +
+    // empty redeemers (4) + random_assignment (1).
+    bytes.truncate(bytes.len() - 7);
     0u32.serialize(&mut bytes).unwrap();
 
     #[derive(BorshSerialize, BorshDeserialize)]
@@ -201,6 +202,7 @@ fn legacy_borsh_defaults_random_assignment_false() {
     }
     let loaded = ValueAndIndex::try_from_slice(&bytes).unwrap().value;
     assert!(!loaded.random_assignment);
+    assert!(!loaded.uncancellable);
     assert!(loaded.redeemers.is_empty());
     assert_eq!(loaded.app_commission_bps, col.app_commission_bps);
     assert_eq!(loaded.max_per_purchase, col.max_per_purchase);

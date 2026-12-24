@@ -117,6 +117,11 @@ pub struct LazyCollection {
     #[serde(default)]
     #[borsh(deserialize_with = "crate::deserialize_trailing_option_u64")]
     pub event_ends_at: Option<u64>,
+    /// Creator cannot cancel this drop. Trailing so pre-upgrade records
+    /// deserialize as cancellable (`false`).
+    #[serde(default)]
+    #[borsh(deserialize_with = "crate::deserialize_trailing_bool")]
+    pub uncancellable: bool,
 }
 
 #[near(serializers = [json])]
@@ -154,6 +159,9 @@ pub struct CollectionConfig {
     /// Assign seats randomly instead of sequentially (see `LazyCollection`).
     #[serde(default)]
     pub random_assignment: bool,
+    /// When true, the creator cannot cancel this drop. Omitted → cancellable.
+    #[serde(default)]
+    pub uncancellable: bool,
 }
 
 #[near(serializers = [json])]
@@ -195,4 +203,5 @@ pub struct CollectionStats {
     pub banned: bool,
     pub allowlist_price: Option<U128>,
     pub random_assignment: bool,
+    pub uncancellable: bool,
 }

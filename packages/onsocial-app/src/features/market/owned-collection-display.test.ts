@@ -30,6 +30,7 @@ function catalog(
     renewable: false,
     maxRedeems: null,
     randomAssignment: false,
+    uncancellable: false,
     appCommissionBps: null,
     title: null,
     media: null,

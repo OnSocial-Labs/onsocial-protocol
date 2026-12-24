@@ -1697,6 +1697,7 @@ export function CollectionPagePanel({
                   usdE6={view.usdE6}
                   kind={view.kind}
                   renewable={view.renewable}
+                  uncancellable={view.uncancellable}
                   eventEndsAtMs={view.eventEndsAtMs}
                   eventStartsAtMs={view.eventStartsAtMs}
                   accessEndsAtMs={view.accessEndsAtMs}

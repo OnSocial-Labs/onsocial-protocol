@@ -293,6 +293,8 @@ export class ScarcesCollectionsApi {
       form.append('transferable', String(opts.transferable));
     if (opts.burnable !== undefined)
       form.append('burnable', String(opts.burnable));
+    if (opts.uncancellable !== undefined)
+      form.append('uncancellable', String(opts.uncancellable));
     if (opts.maxRedeems != null)
       form.append('maxRedeems', String(opts.maxRedeems));
     if (opts.metadata) form.append('metadata', JSON.stringify(opts.metadata));

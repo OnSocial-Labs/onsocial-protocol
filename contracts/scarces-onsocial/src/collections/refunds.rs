@@ -22,6 +22,11 @@ impl Contract {
                 "Collection is already cancelled".into(),
             ));
         }
+        if collection.uncancellable {
+            return Err(MarketplaceError::InvalidState(
+                "Collection cannot be cancelled".into(),
+            ));
+        }
 
         let refundable_count = collection
             .minted_count

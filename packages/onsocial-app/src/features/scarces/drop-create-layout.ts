@@ -304,6 +304,7 @@ export function dropCreateLeaveFieldsDirty(opts: {
   maxPerWallet: string;
   transferable: boolean;
   burnable: boolean;
+  uncancellable: boolean;
   renewable: boolean;
   maxRedeemsInput: string;
   template: {
@@ -334,6 +335,7 @@ export function dropCreateLeaveFieldsDirty(opts: {
   if (opts.transferable !== rights.transferable) return true;
   if (opts.renewable !== rights.renewable) return true;
   if (opts.burnable !== DROP_CREATE_DEFAULT_BURNABLE) return true;
+  if (opts.uncancellable !== DROP_CREATE_DEFAULT_UNCANCELLABLE) return true;
   return opts.maxRedeemsInput.trim() !== rights.maxRedeems.trim();
 }
 
@@ -352,7 +354,8 @@ export type DropCreateExtraSheetId =
   | 'renewals'
   | 'checkIns'
   | 'place'
-  | 'burnable';
+  | 'burnable'
+  | 'uncancellable';
 
 /** Short row label — the value on the right is what they picked. */
 export function dropCreateExtraRowLabel(
@@ -382,6 +385,8 @@ export function dropCreateExtraRowLabel(
       return opts.isTicket ? 'Location' : 'Place';
     case 'burnable':
       return 'Burnable';
+    case 'uncancellable':
+      return 'Uncancellable';
   }
 }
 
@@ -447,6 +452,8 @@ export function dropCreateExtraHint(
       return 'Access and sales end on this date.';
     case 'burnable':
       return 'Holders can destroy theirs, with no refund.';
+    case 'uncancellable':
+      return 'Yes means this drop can never be cancelled, so refunds never open.';
   }
 }
 
@@ -915,26 +922,35 @@ export function dropCreateBurnableSummary(burnable: boolean): string {
   return burnable ? 'Yes' : 'No';
 }
 
+/** Uncancellable row — No keeps today's optional cancel and refund. */
+export function dropCreateUncancellableSummary(uncancellable: boolean): string {
+  return uncancellable ? 'Yes' : 'No';
+}
+
 /** Drop-page rights line. Same words as the create rows. */
 export function dropRightsFacts({
   transferable,
   burnable,
   renewable,
+  uncancellable = false,
   isTicket = false,
 }: {
   transferable: boolean;
   burnable?: boolean | null;
   renewable: boolean;
+  uncancellable?: boolean | null;
   isTicket?: boolean;
 }): string[] {
   return [
     transferable ? 'Transferable' : 'Not transferable',
     burnable === true ? 'Burnable' : burnable === false ? 'Not burnable' : null,
     renewable ? (isTicket ? 'Postponeable' : 'Renewable') : null,
+    uncancellable ? 'Uncancellable' : null,
   ].filter((part): part is string => part != null);
 }
 
 export const DROP_CREATE_DEFAULT_BURNABLE = false;
+export const DROP_CREATE_DEFAULT_UNCANCELLABLE = false;
 
 /**
  * `metadata_template.extra` medium stamp.

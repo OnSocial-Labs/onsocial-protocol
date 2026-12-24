@@ -82,6 +82,7 @@ export function CollectionOwnerManageMenu({
   usdE6 = null,
   kind = null,
   renewable = false,
+  uncancellable = false,
   eventEndsAtMs = null,
   eventStartsAtMs = null,
   accessEndsAtMs = null,
@@ -103,6 +104,8 @@ export function CollectionOwnerManageMenu({
   usdE6?: string | null;
   kind?: string | null;
   renewable?: boolean;
+  /** Created uncancellable — hide Cancel drop. Pause, resume, and delete stay. */
+  uncancellable?: boolean;
   eventEndsAtMs?: number | null;
   eventStartsAtMs?: number | null;
   /** Coupons / memberships / custom: the end Extend access moves. */
@@ -149,7 +152,7 @@ export function CollectionOwnerManageMenu({
   const showPause = canPauseDrop(status);
   const showResume = canResumeDrop(status);
   const showDelete = canDeleteDrop(minted, status);
-  const showCancel = canCancelDrop(status);
+  const showCancel = canCancelDrop(status, uncancellable);
   const extendAccess = canExtendAccessEnd({
     kind,
     renewable,

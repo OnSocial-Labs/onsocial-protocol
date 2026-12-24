@@ -321,6 +321,7 @@ CREATE TABLE IF NOT EXISTS scarces_collections_current (
   renewable BOOLEAN,
   max_redeems INTEGER,
   random_assignment BOOLEAN NOT NULL DEFAULT false,
+  uncancellable BOOLEAN NOT NULL DEFAULT false,
   app_commission_bps INTEGER,
   title TEXT,
   media TEXT,
@@ -347,6 +348,9 @@ ALTER TABLE scarces_collections_current
 
 ALTER TABLE scarces_collections_current
   ADD COLUMN IF NOT EXISTS usd_e6 TEXT;
+
+ALTER TABLE scarces_collections_current
+  ADD COLUMN IF NOT EXISTS uncancellable BOOLEAN NOT NULL DEFAULT false;
 
 CREATE INDEX IF NOT EXISTS idx_scarces_collections_current_created
   ON scarces_collections_current(created_at DESC NULLS LAST);

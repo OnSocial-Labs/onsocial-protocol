@@ -23,6 +23,13 @@ describe('drop refund owner gates', () => {
     expect(canCancelDrop('cancelled')).toBe(false);
   });
 
+  it('hides cancel when the drop was created uncancellable', () => {
+    expect(canCancelDrop('live', true)).toBe(false);
+    expect(canCancelDrop('paused', true)).toBe(false);
+    expect(canCancelDrop('live', false)).toBe(true);
+    expect(canDeleteDrop(0, 'live')).toBe(true);
+  });
+
   it('blocks delete once cancelled even with zero minted', () => {
     expect(canDeleteDrop(0, 'live')).toBe(true);
     expect(canDeleteDrop(0, 'cancelled')).toBe(false);

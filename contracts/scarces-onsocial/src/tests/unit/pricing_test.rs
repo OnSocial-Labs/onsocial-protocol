@@ -44,6 +44,7 @@ fn dutch_collection(floor: u128, start_price: u128, start: u64, end: u64) -> Laz
         random_assignment: false,
         redeemers: vec![],
         event_ends_at: None,
+        uncancellable: false,
     }
 }
 
@@ -86,6 +87,7 @@ fn fixed_collection(price: u128) -> LazyCollection {
         random_assignment: false,
         redeemers: vec![],
         event_ends_at: None,
+        uncancellable: false,
     }
 }
 

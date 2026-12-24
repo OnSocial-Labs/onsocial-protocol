@@ -69,6 +69,8 @@ export interface ComposeCreateCollectionRequest {
   transferable?: boolean;
   /** Is token burnable (default false) */
   burnable?: boolean;
+  /** Creator cannot cancel this drop (default false). */
+  uncancellable?: boolean;
   /** Pre-uploaded IPFS CID — when set, gateway skips upload (BYO storage). */
   mediaCid?: string;
   /** Pre-computed media hash to pair with `mediaCid`. */
@@ -497,6 +499,7 @@ export async function buildCreateCollectionAction(
     }),
     ...(req.transferable != null && { transferable: req.transferable }),
     ...(req.burnable != null && { burnable: req.burnable }),
+    ...(req.uncancellable != null && { uncancellable: req.uncancellable }),
     ...(req.randomAssignment && { random_assignment: true }),
   };
 

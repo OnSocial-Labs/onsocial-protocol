@@ -438,6 +438,7 @@ function collectionViewPlaceholder(input: {
     maxRedeems: null,
     isVariations: false,
     randomAssignment: false,
+    uncancellable: false,
     seriesId: null,
     seriesTitle: null,
     eventStartsAtMs: null,

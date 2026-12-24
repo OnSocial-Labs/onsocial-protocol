@@ -53,6 +53,7 @@ fn setup_with_app_collection(col_id: &str) -> Contract {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: true,
     };
     contract
         .execute(make_request(Action::CreateCollection { params: cfg }))
@@ -75,6 +76,7 @@ fn ban_collection_by_owner_happy() {
 
     let col = contract.collections.get("banme").unwrap();
     assert!(col.banned);
+    assert!(col.uncancellable);
 }
 
 #[test]

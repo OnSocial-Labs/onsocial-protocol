@@ -452,6 +452,7 @@ fn list_soulbound_token_fails() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
     testing_env!(context(creator()).build());
@@ -493,6 +494,7 @@ fn list_revoked_token_fails() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
     testing_env!(context(creator()).build());

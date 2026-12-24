@@ -1327,6 +1327,15 @@ fn collections_current_create_upserts_shell() {
         ),
         Some("open")
     );
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_collections_current",
+            "drop-1",
+            "uncancellable"
+        ),
+        Some("false")
+    );
 }
 
 #[test]

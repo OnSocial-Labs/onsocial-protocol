@@ -31,6 +31,7 @@ impl Contract {
             allowlist_price,
             max_per_purchase,
             random_assignment,
+            uncancellable,
         } = params;
 
         if collection_id.is_empty() || collection_id.len() > 64 {
@@ -204,6 +205,7 @@ impl Contract {
             random_assignment,
             redeemers: Vec::new(),
             event_ends_at: None,
+            uncancellable,
         };
 
         let before = self.storage_usage_flushed();
@@ -259,6 +261,7 @@ impl Contract {
             renewable: stored.renewable,
             max_redeems: stored.max_redeems,
             random_assignment: stored.random_assignment,
+            uncancellable: stored.uncancellable,
             minted_count: 0,
             remaining: stored.total_supply,
             app_id: stored.app_id.as_deref(),

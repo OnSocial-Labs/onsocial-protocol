@@ -600,6 +600,7 @@ export class ScarcesFromPostApi {
       collectionId: string;
       transferable?: boolean;
       burnable?: boolean;
+      uncancellable?: boolean;
       startTime?: string;
       endTime?: string;
       series?: { id: string; title?: string };
@@ -656,6 +657,9 @@ export class ScarcesFromPostApi {
           ? { transferable: opts.transferable }
           : {}),
         ...(opts.burnable != null ? { burnable: opts.burnable } : {}),
+        ...(opts.uncancellable != null
+          ? { uncancellable: opts.uncancellable }
+          : {}),
         ...(opts.startTime ? { startTime: opts.startTime } : {}),
         ...(opts.endTime ? { endTime: opts.endTime } : {}),
         ...(seriesMeta ? { metadata: seriesMeta } : {}),

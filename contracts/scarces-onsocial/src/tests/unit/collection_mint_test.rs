@@ -27,6 +27,7 @@ fn mint_config(id: &str, supply: u32, mint_mode: MintMode) -> CollectionConfig {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     }
 }
 

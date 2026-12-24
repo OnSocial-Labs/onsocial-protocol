@@ -354,6 +354,16 @@ describe('toCollectionView cover seat', () => {
     ).toBe(true);
     expect(toCollectionView(variationRecord())?.burnable).toBeNull();
   });
+
+  it('reads uncancellable from the collection record and treats missing as cancellable', () => {
+    expect(
+      toCollectionView(variationRecord({ uncancellable: true }))?.uncancellable
+    ).toBe(true);
+    expect(
+      toCollectionView(variationRecord({ uncancellable: false }))?.uncancellable
+    ).toBe(false);
+    expect(toCollectionView(variationRecord())?.uncancellable).toBe(false);
+  });
 });
 
 const ONE_NEAR = '1000000000000000000000000';

@@ -37,10 +37,12 @@ export function canDeleteDrop(
   return (mintedCount ?? 0) === 0;
 }
 
-/** Cancel + fund refunds — any non-cancelled drop the owner still controls. */
+/** Cancel + optional refunds — hidden when the drop was created uncancellable. */
 export function canCancelDrop(
-  status: CollectionStatus | null | undefined
+  status: CollectionStatus | null | undefined,
+  uncancellable?: boolean | null
 ): boolean {
+  if (uncancellable) return false;
   return status != null && status !== 'cancelled';
 }
 

@@ -604,6 +604,35 @@ describe('buildCreateCollectionAction — traits & random assignment', () => {
     expect(result.action.random_assignment).toBe(true);
   });
 
+  it('sets uncancellable on the action when requested', async () => {
+    const result = await buildCreateCollectionAction(
+      'creator.testnet',
+      {
+        collectionId: 'locked-drop',
+        totalSupply: 10,
+        title: 'Locked',
+        uncancellable: true,
+      },
+      undefined
+    );
+
+    expect(result.action.uncancellable).toBe(true);
+  });
+
+  it('omits uncancellable unless requested', async () => {
+    const result = await buildCreateCollectionAction(
+      'creator.testnet',
+      {
+        collectionId: 'open-drop',
+        totalSupply: 10,
+        title: 'Open',
+      },
+      undefined
+    );
+
+    expect(result.action.uncancellable).toBeUndefined();
+  });
+
   it('omits random_assignment unless requested', async () => {
     const result = await buildCreateCollectionAction(
       'creator.testnet',

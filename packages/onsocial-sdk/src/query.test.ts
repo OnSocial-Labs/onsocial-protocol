@@ -5452,7 +5452,50 @@ describe('QueryModule', () => {
       );
       expect(body.query).toContain('scarcesCollectionsCurrent');
       expect(body.query).toContain('creatorProfile { name avatar }');
+      expect(body.query).toContain('uncancellable');
       expect(body.variables).toEqual({ collectionId: 'drop-1' });
+    });
+
+    it('retries catalog reads without uncancellable when Hasura has not tracked the column', async () => {
+      const { os, fetch } = makeOsWithGraph((body) => {
+        const query = String(body.query ?? '');
+        if (query.includes('uncancellable')) {
+          return {
+            errors: [
+              {
+                message:
+                  "field 'uncancellable' not found in type: 'scarces_collections_current'",
+              },
+            ],
+            data: null,
+          };
+        }
+        return {
+          data: { scarcesCollectionsCurrent: [{ collectionId: 'drop-1' }] },
+        };
+      });
+
+      const row = await os.query.scarces.collectionCurrent('drop-1');
+      expect(row?.collectionId).toBe('drop-1');
+      expect(row?.uncancellable).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const retry = JSON.parse(String(fetch.mock.calls[1][1].body));
+      expect(retry.query).not.toContain('uncancellable');
+      expect(retry.query).toContain('creatorProfile { name avatar }');
+
+      const listed = await os.query.scarces.collectionsCurrent({
+        includeUnavailable: true,
+      });
+      expect(listed[0]?.uncancellable).toBe(false);
+      const listRetry = JSON.parse(String(fetch.mock.calls[2][1].body));
+      expect(listRetry.query).not.toContain('uncancellable');
+
+      const batched = await os.query.scarces.collectionsCurrentByIds([
+        'drop-1',
+      ]);
+      expect(batched[0]?.uncancellable).toBe(false);
+      const batchRetry = JSON.parse(String(fetch.mock.calls[3][1].body));
+      expect(batchRetry.query).not.toContain('uncancellable');
     });
 
     it('collectionsCurrentByIds batches collectionId _in', async () => {

@@ -80,6 +80,8 @@ export interface LazyCollectionRecord {
   max_redeems?: number | null;
   metadata?: string | null;
   random_assignment?: boolean;
+  /** Creator cannot cancel. Missing on pre-upgrade records → cancellable. */
+  uncancellable?: boolean;
   /** Collection postpone end (NEP-177 ms). Later sales still copy the template. */
   event_ends_at?: number | null;
   royalty?: Record<string, number> | null;
@@ -155,6 +157,8 @@ export interface CollectionView {
   variationReferenceTemplate?: string | null;
   /** True when mints draw a random unminted seat instead of the next one. */
   randomAssignment: boolean;
+  /** Creator cannot cancel this drop. Missing catalog rows read as cancellable. */
+  uncancellable: boolean;
   /** Series grouping (from collection metadata `series`), when set. */
   seriesId: string | null;
   seriesTitle: string | null;
@@ -764,6 +768,7 @@ export function toCollectionView(
         : [],
     variationReferenceTemplate: template.variationReferenceTemplate,
     randomAssignment: Boolean(record.random_assignment),
+    uncancellable: record.uncancellable === true,
     seriesId: series?.id ?? null,
     seriesTitle: series?.title ?? null,
     eventStartsAtMs:
@@ -1049,6 +1054,7 @@ export function collectionCurrentRowToView(row: {
   renewable: boolean | null;
   maxRedeems: number | null;
   randomAssignment: boolean;
+  uncancellable?: boolean | null;
   appCommissionBps: number | null;
   title: string | null;
   media: string | null;
@@ -1114,6 +1120,7 @@ export function collectionCurrentRowToView(row: {
     max_redeems: row.maxRedeems,
     metadata: row.metadata,
     random_assignment: row.randomAssignment,
+    uncancellable: row.uncancellable === true,
     royalty,
   });
   if (!view) return null;

@@ -62,6 +62,7 @@ import {
   dropCreateTicketSaleWindow,
   dropCreateTransferableSummary,
   dropCreateBurnableSummary,
+  dropCreateUncancellableSummary,
   dropRightsFacts,
   dropCreateRoyaltyOpen,
   dropCreateScreenTitle,
@@ -364,6 +365,7 @@ describe('drop create draft dirtiness', () => {
       maxPerWallet: '',
       transferable: true,
       burnable: false,
+      uncancellable: false,
       renewable: false,
       maxRedeemsInput: '',
       template: art,
@@ -389,6 +391,9 @@ describe('drop create draft dirtiness', () => {
       true
     );
     expect(dropCreateLeaveFieldsDirty({ ...clean, burnable: true })).toBe(true);
+    expect(dropCreateLeaveFieldsDirty({ ...clean, uncancellable: true })).toBe(
+      true
+    );
     expect(
       dropCreateLeaveFieldsDirty({
         ...clean,
@@ -437,6 +442,7 @@ describe('dropCreateExtraRowLabel', () => {
     expect(dropCreateExtraRowLabel('perWallet')).toBe('Per wallet');
     expect(dropCreateExtraRowLabel('transferable')).toBe('Transferable');
     expect(dropCreateExtraRowLabel('burnable')).toBe('Burnable');
+    expect(dropCreateExtraRowLabel('uncancellable')).toBe('Uncancellable');
     expect(dropCreateExtraRowLabel('renewals')).toBe('Renewable');
     expect(dropCreateExtraRowLabel('renewals', { isTicket: true })).toBe(
       'Postponeable'
@@ -466,6 +472,9 @@ describe('dropCreateExtraHint', () => {
     );
     expect(dropCreateExtraHint('burnable')).toBe(
       'Holders can destroy theirs, with no refund.'
+    );
+    expect(dropCreateExtraHint('uncancellable')).toBe(
+      'Yes means this drop can never be cancelled, so refunds never open.'
     );
     expect(dropCreateExtraHint('series')).toBe(
       'Group later drops under one name.'
@@ -863,6 +872,8 @@ describe('dropCreate summaries', () => {
     expect(dropCreateTransferableSummary(false)).toBe('No');
     expect(dropCreateBurnableSummary(false)).toBe('No');
     expect(dropCreateBurnableSummary(true)).toBe('Yes');
+    expect(dropCreateUncancellableSummary(false)).toBe('No');
+    expect(dropCreateUncancellableSummary(true)).toBe('Yes');
     expect(
       dropRightsFacts({
         transferable: true,
@@ -885,6 +896,22 @@ describe('dropCreate summaries', () => {
         renewable: false,
       })
     ).toEqual(['Transferable']);
+    expect(
+      dropRightsFacts({
+        transferable: true,
+        burnable: false,
+        renewable: false,
+        uncancellable: false,
+      })
+    ).toEqual(['Transferable', 'Not burnable']);
+    expect(
+      dropRightsFacts({
+        transferable: true,
+        burnable: false,
+        renewable: false,
+        uncancellable: true,
+      })
+    ).toEqual(['Transferable', 'Not burnable', 'Uncancellable']);
     expect(
       dropCreateRoyaltySummary({
         percentLabel: '10%',

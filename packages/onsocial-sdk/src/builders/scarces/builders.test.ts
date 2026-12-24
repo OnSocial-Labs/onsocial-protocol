@@ -151,6 +151,7 @@ describe('scarces builders — collections', () => {
         renewable: true,
         transferable: true,
         burnable: false,
+        uncancellable: true,
         maxRedeems: 3,
         expiresAtMs: 1_800_000_000_000,
       })
@@ -173,6 +174,7 @@ describe('scarces builders — collections', () => {
       renewable: true,
       transferable: true,
       burnable: false,
+      uncancellable: true,
       max_redeems: 3,
     });
   });

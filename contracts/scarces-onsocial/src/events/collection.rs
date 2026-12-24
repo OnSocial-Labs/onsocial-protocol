@@ -34,6 +34,7 @@ pub struct CollectionCreated<'a> {
     pub renewable: bool,
     pub max_redeems: Option<u32>,
     pub random_assignment: bool,
+    pub uncancellable: bool,
     pub minted_count: u32,
     pub remaining: u32,
     pub app_id: Option<&'a str>,
@@ -122,6 +123,7 @@ fn collection_created_log(e: &CollectionCreated<'_>, detail: CollectionLogDetail
         .field("renewable", e.renewable)
         .field_opt("max_redeems", e.max_redeems)
         .field("random_assignment", e.random_assignment)
+        .field("uncancellable", e.uncancellable)
         .field("minted_count", e.minted_count)
         .field("remaining", e.remaining)
         .field_opt("app_id", e.app_id)

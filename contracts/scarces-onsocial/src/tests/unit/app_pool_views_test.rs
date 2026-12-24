@@ -210,6 +210,7 @@ fn resolve_base_uri_from_app_metadata() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
 
@@ -241,6 +242,7 @@ fn resolve_base_uri_none_when_no_uri() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
 
