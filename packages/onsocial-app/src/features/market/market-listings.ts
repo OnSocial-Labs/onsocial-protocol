@@ -216,6 +216,10 @@ export interface OwnedScarceItem {
   mintedAtMs?: number | null;
   /** When this holder received the copy (owner-row update). */
   heldAtMs?: number | null;
+  /** Latest personal transfer note from the holdings row. */
+  noteMemo?: string | null;
+  noteSenderId?: string | null;
+  noteSentAtMs?: number | null;
   /** Original post path from token `metadata.extra` when present. */
   sourcePostPath?: string;
   /** Resolved app thread href for `sourcePostPath` (personal or guild). */
@@ -1858,6 +1862,17 @@ async function fetchOwnedScarcesPageFromIndexer(
         : {}),
       ...(indexerTimestampMs(row.updatedBlockTimestamp) > 0
         ? { heldAtMs: indexerTimestampMs(row.updatedBlockTimestamp) }
+        : {}),
+      ...(row.noteMemo?.trim()
+        ? {
+            noteMemo: row.noteMemo.trim(),
+            ...(row.noteSenderId?.trim()
+              ? { noteSenderId: row.noteSenderId.trim() }
+              : {}),
+            ...(indexerTimestampMs(row.noteSentAt) > 0
+              ? { noteSentAtMs: indexerTimestampMs(row.noteSentAt) }
+              : {}),
+          }
         : {}),
       transferable: catalog ? catalog.transferable !== false : true,
       ...(listed?.kind === 'auction' && listed.bidCount != null

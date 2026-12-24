@@ -29231,13 +29231,6 @@ a.os-surface-row,
     min-width: 0;
   }
 
-  .held-edition-label-row {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-
   .held-edition-label {
     min-width: 0;
     font-weight: 600;
@@ -29306,6 +29299,144 @@ a.os-surface-row,
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Two classes so this beats the later single-class `.market-listing-meta--price`. */
+  .market-listing-meta--price.collectibles-holding-fact {
+    display: flex;
+    align-items: center;
+    gap: 0.28rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .collectibles-holding-fact-lead,
+  .collectibles-holding-fact-trail {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .collectibles-holding-fact-lead {
+    flex: 1 1 auto;
+  }
+
+  .collectibles-holding-fact-trail {
+    flex: 0 1 auto;
+  }
+
+  .scarce-note-mark {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: rgb(var(--fg-rgb) / 0.45);
+    cursor: pointer;
+  }
+
+  .scarce-note-mark-icon {
+    display: block;
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+
+  .scarce-note-mark:focus-visible {
+    outline: 2px solid rgb(var(--primary-rgb) / 0.8);
+    outline-offset: 2px;
+  }
+
+  .held-edition-choose-cluster {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .held-edition-choose-cluster .held-edition-choose {
+    flex: 1;
+  }
+
+  .scarce-transfer-note {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .scarce-transfer-note textarea.os-field-bordered {
+    min-height: 5rem;
+    resize: vertical;
+  }
+
+  .scarce-note-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .scarce-note-sheet-text {
+    margin: 0;
+    font-size: var(--os-post-body-size, 1rem);
+    line-height: 1.45;
+    white-space: pre-wrap;
+  }
+
+  .scarce-note-sheet-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    margin: 0;
+    font-size: var(--os-stamp-size, 0.75rem);
+    color: var(--os-surface-muted);
+  }
+
+  .scarce-note-sheet-when {
+    color: var(--os-surface-muted);
+  }
+
+  .scarce-note-sheet-status {
+    margin: 0;
+    color: var(--os-surface-muted);
+  }
+
+  .scarce-note-sheet-history {
+    align-self: flex-start;
+  }
+
+  .scarce-history-note-hint {
+    margin: 0 0 0.55rem;
+  }
+
+  .collection-activity-note {
+    display: block;
+    width: 100%;
+    margin: 0.15rem 0 0.35rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--os-surface-muted);
+    font: inherit;
+    font-size: var(--os-stamp-size, 0.75rem);
+    line-height: 1.35;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .collection-activity-note.is-open {
+    white-space: pre-wrap;
+    overflow: visible;
+    text-overflow: unset;
   }
 
   .collectibles-page .market-section {
@@ -38876,7 +39007,8 @@ a.os-surface-row,
   }
 
   .market-listing-row:has(.market-listing-row-open) .drops-discovery-party,
-  .market-listing-row:has(.market-listing-row-open) .events-guest-count {
+  .market-listing-row:has(.market-listing-row-open) .events-guest-count,
+  .market-listing-row:has(.market-listing-row-open) .scarce-note-mark {
     pointer-events: auto;
   }
 

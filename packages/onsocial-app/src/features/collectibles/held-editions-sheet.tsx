@@ -35,6 +35,9 @@ import {
 import { ScarceTokenHistorySheet } from '@/features/scarces/scarce-token-history-sheet';
 import { ownedScarceCanTransfer } from '@/features/scarces/scarce-transfer';
 import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
+import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
+import { ScarceNoteMark } from '@/features/scarces/scarce-note-mark';
+import { ScarceNoteSheet } from '@/features/scarces/scarce-note-sheet';
 import { OsRowAction } from '@/lib/os-row-action';
 import { heldEditionHref, holdingsActionLabel } from '@/lib/portfolio-holdings';
 import { socialTimeProps } from '@/lib/post-display';
@@ -231,6 +234,7 @@ export function HeldEditionList({
   onShare,
   onHistory,
   onFacts,
+  onOpenNote,
   renderOwnerMenu,
 }: {
   editions: OwnedScarceItem[];
@@ -244,10 +248,18 @@ export function HeldEditionList({
   onShare?: (item: OwnedScarceItem) => void;
   onHistory?: (item: OwnedScarceItem) => void;
   onFacts?: (item: OwnedScarceItem) => void;
+  /** Envelope on a copy whose latest transfer carried a personal note. */
+  onOpenNote?: (item: OwnedScarceItem) => void;
   /** Listed copies swap the row menu for the owner's sale manage menu. */
   renderOwnerMenu?: (item: OwnedScarceItem) => ReactNode;
 }) {
   const { accountId: viewerAccountId } = useAppWallet();
+  const ownerView = editions.some(
+    (item) =>
+      Boolean(viewerAccountId) &&
+      Boolean(item.ownerId) &&
+      accountIdsEqual(item.ownerId!, viewerAccountId!)
+  );
 
   if (editions.length === 0) {
     return <p className="held-edition-empty">Nothing to choose.</p>;
@@ -296,47 +308,55 @@ export function HeldEditionList({
           : '';
         const chooseName = `${chooseVerb} ${label}${chooseState}`;
         const coverFace = showCovers ? <HeldEditionCover src={cover} /> : null;
-        const labels = (
-          <span className="held-edition-label-block">
-            <span className="held-edition-label-row">
-              <span className="held-edition-label">{label}</span>
-              {listedState ? (
-                <span className="os-surface-row-badge held-edition-listed-badge">
-                  {listedState.badge}
-                </span>
-              ) : null}
-            </span>
-            {listedState?.ask ? (
-              <span className="held-edition-listed">{listedState.ask}</span>
-            ) : null}
-          </span>
-        );
+        const showNoteMark =
+          ownerView &&
+          viewerHolds &&
+          Boolean(item.noteMemo?.trim()) &&
+          Boolean(onOpenNote);
         const face = (
           <>
             {coverFace}
-            {labels}
+            <span className="held-edition-label-block">
+              <span className="held-edition-label">{label}</span>
+              {listedState?.ask ? (
+                <span className="held-edition-listed">{listedState.ask}</span>
+              ) : null}
+            </span>
           </>
         );
         return (
           <div key={item.tokenId}>
             {index > 0 ? <Divider variant="item" /> : null}
             <div className="held-edition-row">
-              {canChoose ? (
-                <button
-                  type="button"
-                  className="held-edition-choose"
-                  aria-label={chooseName}
-                  onClick={() =>
-                    (choose === 'send' ? (onChoose ?? onTransfer) : onChoose)?.(
-                      item
-                    )
-                  }
-                >
-                  {face}
-                </button>
-              ) : (
-                <span className="held-edition-choose">{face}</span>
-              )}
+              <div className="held-edition-choose-cluster">
+                {canChoose ? (
+                  <button
+                    type="button"
+                    className="held-edition-choose"
+                    aria-label={chooseName}
+                    onClick={() =>
+                      (choose === 'send'
+                        ? (onChoose ?? onTransfer)
+                        : onChoose)?.(item)
+                    }
+                  >
+                    {face}
+                  </button>
+                ) : (
+                  <span className="held-edition-choose">{face}</span>
+                )}
+                {showNoteMark ? (
+                  <ScarceNoteMark
+                    label={`Note for ${named}`}
+                    onClick={() => onOpenNote?.(item)}
+                  />
+                ) : null}
+                {listedState ? (
+                  <span className="os-surface-row-badge held-edition-listed-badge">
+                    {listedState.badge}
+                  </span>
+                ) : null}
+              </div>
               <div className="held-edition-aside">
                 <div className="drops-discovery-head-trail">
                   {mintedRel && shelfStamp ? (
@@ -407,8 +427,13 @@ export function HeldEditionsSheet({
   renderOwnerMenu?: (item: OwnedScarceItem) => ReactNode;
 }) {
   const { setTxResult } = useAppTransactionFeedback();
+  const { accountId: viewerAccountId } = useAppWallet();
   const [historyItem, setHistoryItem] = useState<OwnedScarceItem | null>(null);
   const [factsItem, setFactsItem] = useState<OwnedScarceItem | null>(null);
+  const [noteItem, setNoteItem] = useState<OwnedScarceItem | null>(null);
+  const [postcardNote, setPostcardNote] = useState<OwnedScarceItem | null>(
+    null
+  );
   const shareEdition = useCallback(
     async (item: OwnedScarceItem) => {
       const path = heldEditionHref(item);
@@ -487,14 +512,69 @@ export function HeldEditionsSheet({
           }}
           onHistory={(item) => {
             setFactsItem(null);
+            setNoteItem(null);
             setHistoryItem(item);
           }}
           onFacts={(item) => {
             setHistoryItem(null);
+            setNoteItem(null);
             setFactsItem(item);
+          }}
+          onOpenNote={(item) => {
+            const viewerHolds = Boolean(
+              viewerAccountId &&
+                item.ownerId &&
+                accountIdsEqual(item.ownerId, viewerAccountId)
+            );
+            const flipToken = heldPostcardFlipToken({
+              mediumKind: item.mediumKind,
+              tokenId: item.tokenId,
+              viewerHolds,
+            });
+            setHistoryItem(null);
+            setFactsItem(null);
+            if (flipToken) {
+              setNoteItem(null);
+              setPostcardNote(item);
+              return;
+            }
+            setPostcardNote(null);
+            setNoteItem(item);
           }}
         />
       </OsHugSheet>
+      <ScarceNoteSheet
+        open={noteItem != null}
+        title={
+          noteItem
+            ? heldEditionLabel(noteItem.tokenId, noteItem.mediumKind)
+            : heading
+        }
+        memo={noteItem?.noteMemo ?? ''}
+        senderId={noteItem?.noteSenderId}
+        sentAtMs={noteItem?.noteSentAtMs}
+        onClose={() => setNoteItem(null)}
+        onHistory={() => {
+          const item = noteItem;
+          setNoteItem(null);
+          if (item) setHistoryItem(item);
+        }}
+      />
+      {postcardNote ? (
+        <HeldPostcardFace
+          open
+          onClose={() => setPostcardNote(null)}
+          resumeFace="back"
+          title={
+            postcardNote.title.trim() ||
+            heldEditionLabel(postcardNote.tokenId, postcardNote.mediumKind)
+          }
+          cover={postcardNote.mediaUrl}
+          collectionId={postcardNote.collectionId}
+          tokenId={postcardNote.tokenId}
+          returnHost="editions"
+        />
+      ) : null}
       <ScarceTokenHistorySheet
         open={historyItem != null}
         onClose={() => setHistoryItem(null)}

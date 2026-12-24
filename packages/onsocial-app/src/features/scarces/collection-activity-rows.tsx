@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { Divider } from '@onsocial/ui';
 import { standingIdentityLabel } from '@onsocial/ui';
@@ -22,6 +23,8 @@ export interface CollectionActivityRow {
   quantity?: number | null;
   /** The price is the same unit for every copy in the batch. */
   uniformBatch?: boolean;
+  /** Personal transfer note. Marketplace and gift memos stay off this field. */
+  note?: string | null;
 }
 
 /**
@@ -35,6 +38,10 @@ export function CollectionActivityRows({
   rows: CollectionActivityRow[];
   profiles: Record<string, PostAuthorProfile>;
 }) {
+  const [openNotes, setOpenNotes] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+
   return (
     <div className="standing-list collection-activity-standing">
       {rows.map((row, index) => {
@@ -43,6 +50,8 @@ export function CollectionActivityRows({
         const actorLabel = actor
           ? standingIdentityLabel(actor, profile?.displayName).label
           : null;
+        const note = row.note?.trim() || '';
+        const noteOpen = Boolean(note) && openNotes.has(row.key);
 
         return (
           <div key={row.key}>
@@ -105,6 +114,23 @@ export function CollectionActivityRows({
                 ) : null}
               </div>
             </div>
+            {note ? (
+              <button
+                type="button"
+                className={`collection-activity-note${noteOpen ? ' is-open' : ''}`}
+                aria-expanded={noteOpen}
+                onClick={() => {
+                  setOpenNotes((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(row.key)) next.delete(row.key);
+                    else next.add(row.key);
+                    return next;
+                  });
+                }}
+              >
+                {note}
+              </button>
+            ) : null}
           </div>
         );
       })}

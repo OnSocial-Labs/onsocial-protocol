@@ -275,6 +275,10 @@ export interface ScarcesOwnedTokenRow {
   appId: string | null;
   mintedBlockTimestamp: string | number | null;
   updatedBlockTimestamp: string | number;
+  /** Latest personal transfer note. Marketplace stamps and gift are omitted. */
+  noteMemo?: string | null;
+  noteSenderId?: string | null;
+  noteSentAt?: string | number | null;
 }
 
 const SCARCES_OWNED_TOKEN_FIELDS = `
@@ -285,6 +289,9 @@ const SCARCES_OWNED_TOKEN_FIELDS = `
   appId
   mintedBlockTimestamp
   updatedBlockTimestamp
+  noteMemo
+  noteSenderId
+  noteSentAt
 `;
 
 /** Open offer row from sink-maintained `scarces_active_offers`. */

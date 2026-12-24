@@ -1153,6 +1153,9 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
       'app_id',
       'minted_block_timestamp',
       'updated_block_timestamp',
+      'note_memo',
+      'note_sender_id',
+      'note_sent_at',
     ],
   },
   {

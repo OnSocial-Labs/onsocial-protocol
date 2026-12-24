@@ -33,6 +33,8 @@ export const PAGE_DRAWER_COLLECTION_PREVIEW_ROWS = 24;
 export interface PortfolioHoldingPeek {
   tokenId: string;
   title: string;
+  /** Current holder. Editions sheets match this to the viewer. */
+  ownerId?: string | null;
   mediaUrl: string | null;
   collectionId: string | null;
   /** Drop creator account when known. */
@@ -60,6 +62,10 @@ export interface PortfolioHoldingPeek {
   mintedAtMs?: number | null;
   /** When this holder received the copy. */
   heldAtMs?: number | null;
+  /** Latest personal transfer note from the holdings row. */
+  noteMemo?: string | null;
+  noteSenderId?: string | null;
+  noteSentAtMs?: number | null;
   /** Resale listing state when this token is on Market. */
   listingKind?: 'fixed' | 'auction' | null;
   listedPriceNear?: string | null;
@@ -156,6 +162,7 @@ export function toPortfolioHoldingPeek(
   return {
     tokenId: item.tokenId,
     title: displayTitleForOwnedHolding(item),
+    ...(item.ownerId?.trim() ? { ownerId: item.ownerId.trim() } : {}),
     mediaUrl: item.mediaUrl ?? null,
     collectionId,
     ...(creatorId ? { creatorId } : {}),
@@ -198,6 +205,17 @@ export function toPortfolioHoldingPeek(
       : {}),
     ...(item.heldAtMs != null && item.heldAtMs > 0
       ? { heldAtMs: item.heldAtMs }
+      : {}),
+    ...(item.noteMemo?.trim()
+      ? {
+          noteMemo: item.noteMemo.trim(),
+          ...(item.noteSenderId?.trim()
+            ? { noteSenderId: item.noteSenderId.trim() }
+            : {}),
+          ...(item.noteSentAtMs != null && item.noteSentAtMs > 0
+            ? { noteSentAtMs: item.noteSentAtMs }
+            : {}),
+        }
       : {}),
   };
 }
@@ -353,7 +371,7 @@ export function ownedScarceFromPeek(
   return {
     tokenId: peek.tokenId,
     title: peek.title,
-    ownerId: '',
+    ownerId: peek.ownerId?.trim() || '',
     listingKind: peek.listingKind ?? null,
     mediaUrl: peek.mediaUrl,
     collectionId: peek.collectionId,
@@ -362,6 +380,17 @@ export function ownedScarceFromPeek(
     ...(peek.sourcePostPath ? { sourcePostPath: peek.sourcePostPath } : {}),
     ...(peek.mintedAtMs != null ? { mintedAtMs: peek.mintedAtMs } : {}),
     ...(peek.heldAtMs != null ? { heldAtMs: peek.heldAtMs } : {}),
+    ...(peek.noteMemo?.trim()
+      ? {
+          noteMemo: peek.noteMemo.trim(),
+          ...(peek.noteSenderId?.trim()
+            ? { noteSenderId: peek.noteSenderId.trim() }
+            : {}),
+          ...(peek.noteSentAtMs != null
+            ? { noteSentAtMs: peek.noteSentAtMs }
+            : {}),
+        }
+      : {}),
     ...(peek.listedPriceNear ? { listedPriceNear: peek.listedPriceNear } : {}),
     ...(peek.listedUsdE6?.trim()
       ? { listedUsdE6: peek.listedUsdE6.trim() }

@@ -153,19 +153,6 @@ export function transferableSendCopies(
   return ordered.slice(0, SCARCE_BATCH_TRANSFER_MAX);
 }
 
-/** Notes belong to postcards, which the recipient can read by flipping the card. */
-export function scarceTransferAllowsNote(
-  item: Pick<OwnedScarceItem, 'mediumKind'>,
-  copies: readonly Pick<OwnedScarceItem, 'mediumKind'>[] = []
-): boolean {
-  const own = item.mediumKind?.trim();
-  const kind =
-    own ||
-    copies.find((copy) => copy.mediumKind?.trim())?.mediumKind?.trim() ||
-    '';
-  return kind.toLowerCase() === 'postcard';
-}
-
 export function cleanScarceSendNote(value: string | undefined): string {
   return (value ?? '').trim().slice(0, SCARCE_SEND_NOTE_MAX);
 }

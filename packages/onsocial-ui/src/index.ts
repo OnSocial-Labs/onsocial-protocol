@@ -119,6 +119,7 @@ export {
   GiftFillIcon,
   HeartFillIcon,
   BookmarkFillIcon,
+  EmailFillIcon,
   MessageFillIcon,
   FocusFillIcon,
   FeatherFillIcon,

@@ -5610,6 +5610,9 @@ describe('QueryModule', () => {
         (fetch.mock.calls[0][1] as RequestInit).body as string
       );
       expect(body.query).toContain('scarcesTokenOwners');
+      expect(body.query).toMatch(/\bnoteMemo\b/);
+      expect(body.query).toMatch(/\bnoteSenderId\b/);
+      expect(body.query).toMatch(/\bnoteSentAt\b/);
       expect(body.query).toMatch(/burned: \{_eq: false\}/);
       expect(body.query).toMatch(
         /orderBy: \[\{updatedBlockTimestamp: DESC\}\]/

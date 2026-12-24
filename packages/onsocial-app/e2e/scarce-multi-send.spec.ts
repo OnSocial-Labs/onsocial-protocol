@@ -9,7 +9,7 @@ import { setE2eGraphVault } from './helpers/e2e-graph';
 import { e2ePaintAccountId } from './helpers/e2e-signers';
 import { gotoApp } from './helpers';
 
-test('multi-copy send accepts a second recipient and leaves the note to postcards', async ({
+test('multi-copy send accepts a second recipient and a note on every kind', async ({
   page,
 }) => {
   const owner = e2ePaintAccountId(COLLECTIBLES_VAULT_OWNER);
@@ -33,14 +33,16 @@ test('multi-copy send accepts a second recipient and leaves the note to postcard
   await expect(sendNow).toBeEnabled();
   await sendNow.click();
   await expect(transfer.getByText('Required', { exact: true })).toBeVisible();
-  await expect(transfer.locator('textarea')).toHaveCount(0);
+  await expect(transfer.locator('textarea')).toHaveCount(1);
+  await expect(transfer.getByText('Anyone can see this note.')).toBeVisible();
   await expect(transfer.getByText('1 of 2 copies')).toBeVisible();
   await transfer.getByRole('button', { name: 'Add recipient' }).click();
   await expect(transfer.getByText('2 of 2 copies')).toBeVisible();
   await expect(
     transfer.getByRole('button', { name: 'Add recipient' })
   ).toHaveCount(0);
-  await expect(transfer.getByLabel('Note for recipient 2')).toHaveCount(0);
+  await expect(transfer.getByLabel('Note for recipient 2')).toHaveCount(1);
+  await expect(transfer.getByText('Anyone can see this note.')).toHaveCount(2);
 
   const fields = transfer.locator('input[id*="-to-"]');
   await fields.nth(0).fill('bob.near');
@@ -133,6 +135,7 @@ test('postcard transfer keeps the note field', async ({ page }) => {
   const note = transfer.locator('textarea');
   await expect(note).toHaveCount(1);
   await expect(note).toBeVisible();
+  await expect(transfer.getByText('Anyone can see this note.')).toBeVisible();
   await note.fill('Wish you were here');
   await expect(note).toHaveValue('Wish you were here');
 
