@@ -214,6 +214,8 @@ export interface OwnedScarceItem {
   listedAtMs?: number | null;
   /** Mint time (ms or indexer ns). Absent when the catalog has no mint clock. */
   mintedAtMs?: number | null;
+  /** When this holder received the copy (owner-row update). */
+  heldAtMs?: number | null;
   /** Original post path from token `metadata.extra` when present. */
   sourcePostPath?: string;
   /** Resolved app thread href for `sourcePostPath` (personal or guild). */
@@ -526,12 +528,27 @@ export function formatMarketRelativeTime(
  * (`Dropped 2d` / `Listed 2d` / `Minted 2d` / `Sold 2d`).
  */
 export function formatMarketVerbStamp(
-  verb: 'Dropped' | 'Listed' | 'Minted' | 'Sold',
+  verb: 'Dropped' | 'Listed' | 'Minted' | 'Sold' | 'Received',
   timestamp: number | string,
   nowMs: number = Date.now()
 ): string {
   const rel = formatMarketRelativeTime(timestamp, nowMs);
   return rel ? `${verb} ${rel}` : '';
+}
+
+/** Shelf clock: mint, or the later receive after a transfer. */
+export function heldShelfStamp(item: {
+  mintedAtMs?: number | null;
+  heldAtMs?: number | null;
+}): { verb: 'Minted' | 'Received'; atMs: number } | null {
+  const minted =
+    item.mintedAtMs != null && item.mintedAtMs > 0 ? item.mintedAtMs : 0;
+  const held = item.heldAtMs != null && item.heldAtMs > 0 ? item.heldAtMs : 0;
+  if (held > 0 && (minted === 0 || held > minted)) {
+    return { verb: 'Received', atMs: held };
+  }
+  if (minted > 0) return { verb: 'Minted', atMs: minted };
+  return null;
 }
 
 /** Sentence form (`5m ago`, `Mar 12, 2026`) for Listed / Ended / Closed. */
@@ -1838,6 +1855,9 @@ async function fetchOwnedScarcesPageFromIndexer(
       ...(listed?.usdE6?.trim() ? { listedUsdE6: listed.usdE6.trim() } : {}),
       ...(indexerTimestampMs(row.mintedBlockTimestamp) > 0
         ? { mintedAtMs: indexerTimestampMs(row.mintedBlockTimestamp) }
+        : {}),
+      ...(indexerTimestampMs(row.updatedBlockTimestamp) > 0
+        ? { heldAtMs: indexerTimestampMs(row.updatedBlockTimestamp) }
         : {}),
       transferable: catalog ? catalog.transferable !== false : true,
       ...(listed?.kind === 'auction' && listed.bidCount != null

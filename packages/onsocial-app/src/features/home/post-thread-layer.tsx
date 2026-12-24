@@ -418,6 +418,11 @@ type PostThreadLayerValue = {
    */
   closeDiscoverArticles: (catalogQuery: string) => void;
   closePostThread: () => void;
+  /**
+   * Profile hop from a media face that sits above a place. Parks the stack
+   * and yields the face. False when no place is open — the caller navigates.
+   */
+  leaveToProfile: (href: string) => boolean;
 };
 
 const PostThreadLayerContext = createContext<PostThreadLayerValue | null>(null);
@@ -434,6 +439,7 @@ const NOOP_LAYER: PostThreadLayerValue = {
   openDiscoverArticles: () => false,
   closeDiscoverArticles: () => {},
   closePostThread: () => {},
+  leaveToProfile: () => false,
 };
 
 /** Mounted place screens, including one that is still closing. */
@@ -953,9 +959,7 @@ function DropLayerSheet({
             <span id={titleId} className="sr-only">
               Drop
             </span>
-            <Suspense
-              fallback={<DropLayerPanelPending onClose={onClose} />}
-            >
+            <Suspense fallback={<DropLayerPanelPending onClose={onClose} />}>
               <CollectionPagePanel
                 key={layer.collectionId}
                 collectionId={layer.collectionId}
@@ -1043,6 +1047,9 @@ function leavePlaceLayer(
   if (!isUnmodifiedPrimaryClick(event)) return;
   const node = event.target;
   if (!(node instanceof Element)) return;
+  // The card is portaled out of this sheet, but the tap still reaches here.
+  // Swallowing it skips the card's own leave, so Back cannot reopen the card.
+  if (node.closest('.held-postcard-face')) return;
   const anchor = node.closest('a');
   if (!(anchor instanceof HTMLAnchorElement)) return;
   if (anchor.target === '_blank') return;
@@ -1062,6 +1069,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   const [routerSearch, setRouterSearch] = useState('');
   const [hopStartSearch, setHopStartSearch] = useState('');
   const hopPopRef = useRef(false);
+  const [hopPopped, setHopPopped] = useState(false);
   const sawProfileHopRef = useRef(false);
   const onRouterSearch = useCallback((search: string) => {
     setRouterSearch((current) => (current === search ? current : search));
@@ -1097,7 +1105,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     closingIdRef.current = closingId;
     underlayPathRef.current = underlayPath;
     profileHopRef.current = profileHop;
-  }, [closingId, profileHop, stack, underlayPath]);
+    hopPopRef.current = hopPopped;
+    sawProfileHopRef.current = sawProfileHop;
+  }, [closingId, hopPopped, profileHop, sawProfileHop, stack, underlayPath]);
 
   // Clear sticky injects from older builds that hid parked trail cover.
   useLayoutEffect(() => {
@@ -1124,17 +1134,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     profileHop,
     search: routerSearch,
     hopStartSearch,
-    popped: hopPopRef.current,
+    popped: hopPopped,
     timedOut: false,
   });
   if (hopPhase.landed && !sawProfileHop) {
-    hopPopRef.current = false;
+    if (hopPopped) setHopPopped(false);
     setSawProfileHop(true);
   }
-  sawProfileHopRef.current = hopPhase.landed || sawProfileHop;
   if (hopClear) {
-    hopPopRef.current = false;
-    profileHopRef.current = null;
+    if (hopPopped) setHopPopped(false);
     setProfileHop(null);
     setSawProfileHop(false);
     setHopStartSearch('');
@@ -1161,6 +1169,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return;
     const onPop = () => {
       hopPopRef.current = true;
+      setHopPopped(true);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -1171,6 +1180,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => {
       if (!profileHopRef.current || sawProfileHopRef.current) return;
       hopPopRef.current = false;
+      setHopPopped(false);
       profileHopRef.current = null;
       setProfileHop(null);
       setSawProfileHop(false);
@@ -1248,7 +1258,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     closingIdRef.current = top.id;
     setClosingId(top.id);
     return true;
-  }, []);
+  }, [setClosingId]);
 
   /*
    * Reply dock for the live sheet. A normal post stays under the constant
@@ -1339,7 +1349,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     }
     setPlaceHistoryTop(null, 0);
     return true;
-  }, [beginCloseTop]);
+  }, [beginCloseTop, setStack]);
 
   const publishClosingHistory = useCallback(
     (canonical: string, depth: number) => {
@@ -1390,7 +1400,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     underlayPathRef.current = null;
     setUnderlayPath(null);
     if (typeof window !== 'undefined') setPlaceHistoryTop(null, 0);
-  }, []);
+  }, [
+    setClosingId,
+    setProfileHop,
+    setSawProfileHop,
+    setStack,
+    setUnderlayPath,
+  ]);
 
   const openPostThread = useCallback(
     ({
@@ -1518,100 +1534,71 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
 
       // Await the panel chunk so a cold hard-refresh tap never mounts a blank sheet.
-      void ensurePostPanelChunk(panelKind).then(
-        () => {
-          const personalPage = parseInAppPostLayerHref(pathname);
-          const guildPage = personalPage
-            ? null
-            : parseGuildPostLayerHref(pathname);
-          const currentPage = personalPage
-            ? {
-                accountId: personalPage.accountId,
-                postId: personalPage.postId,
-                groupId: null as string | null,
-              }
-            : guildPage;
-          if (
-            currentPage &&
-            (currentPage.groupId ?? null) === parsed.groupId &&
-            accountIdsEqual(currentPage.accountId, parsed.accountId) &&
-            currentPage.postId === parsed.postId &&
-            stackRef.current.length === 0
-          ) {
-            return true;
-          }
-
-          const revealed = revealTrailReader(stackRef.current, {
-            kind: 'post',
-            ...parsed,
-          });
-          if (revealed?.at === 'top') {
-            if (topOpenMediaFaceZ() != null) {
-              // Already this post. Step the film aside. Its pause starts the launcher.
-              setMediaFacesYielded(true);
-            } else {
-              requestCloseMediaFaces();
+      void ensurePostPanelChunk(panelKind).then(() => {
+        const personalPage = parseInAppPostLayerHref(pathname);
+        const guildPage = personalPage
+          ? null
+          : parseGuildPostLayerHref(pathname);
+        const currentPage = personalPage
+          ? {
+              accountId: personalPage.accountId,
+              postId: personalPage.postId,
+              groupId: null as string | null,
             }
-            return true;
-          }
-          if (revealed?.at === 'back') {
-            closingIdRef.current = null;
-            setClosingId(null);
-            stackRef.current = revealed.stack;
-            setStack(revealed.stack);
-            // Absorb face claims before align — closing faces must not history.back
-            // while place rewrites the same seat (would skip a screen).
-            absorbMediaFaceHistoryClaims();
+          : guildPage;
+        if (
+          currentPage &&
+          (currentPage.groupId ?? null) === parsed.groupId &&
+          accountIdsEqual(currentPage.accountId, parsed.accountId) &&
+          currentPage.postId === parsed.postId &&
+          stackRef.current.length === 0
+        ) {
+          return true;
+        }
+
+        const revealed = revealTrailReader(stackRef.current, {
+          kind: 'post',
+          ...parsed,
+        });
+        if (revealed?.at === 'top') {
+          if (topOpenMediaFaceZ() != null) {
+            // Already this post. Step the film aside. Its pause starts the launcher.
+            setMediaFacesYielded(true);
+          } else {
             requestCloseMediaFaces();
-            if (typeof window === 'undefined') return true;
-            alignPlaceHistory(revealed.stack.length, canonical);
-            return true;
           }
+          return true;
+        }
+        if (revealed?.at === 'back') {
+          closingIdRef.current = null;
+          setClosingId(null);
+          stackRef.current = revealed.stack;
+          setStack(revealed.stack);
+          // Absorb face claims before align — closing faces must not history.back
+          // while place rewrites the same seat (would skip a screen).
+          absorbMediaFaceHistoryClaims();
+          requestCloseMediaFaces();
+          if (typeof window === 'undefined') return true;
+          alignPlaceHistory(revealed.stack.length, canonical);
+          return true;
+        }
 
-          // One sheet. Replies you open are a trail behind it, at the same
-          // height, so action drawers stay above the icons.
-          // A layer still playing its close is not a parent. Leaving it in the
-          // stack and clearing `closingId` mounts it again under the new post.
-          const liveStack = withoutClosingLayer(
-            stackRef.current,
-            closingIdRef.current
-          );
-          const droppedClosing = liveStack !== stackRef.current;
+        // One sheet. Replies you open are a trail behind it, at the same
+        // height, so action drawers stay above the icons.
+        // A layer still playing its close is not a parent. Leaving it in the
+        // stack and clearing `closingId` mounts it again under the new post.
+        const liveStack = withoutClosingLayer(
+          stackRef.current,
+          closingIdRef.current
+        );
+        const droppedClosing = liveStack !== stackRef.current;
 
-          if (liveStack.length > 0) {
-            const placed = replyOpenedOverMediaFace({
-              trailZ: liveStack[0]?.zIndex ?? SHEET_Z.overlayHost,
-              mediaFaceZ: topOpenMediaFaceZ(),
-              lift: GLASS_SHEET_MEDIA_FACE_LIFT,
-            });
-            const next: PostThreadLayerTarget = {
-              id: `post-layer-${++seqRef.current}`,
-              kind: 'post',
-              accountId: parsed.accountId,
-              postId: parsed.postId,
-              groupId: parsed.groupId,
-              context,
-              root,
-              rootEngagement,
-              seedReplies,
-              zIndex: placed.zIndex,
-              openedAboveMediaFace: placed.openedAboveMediaFace,
-            };
-            const trail = appendTrailEntry(liveStack, next);
-            closingIdRef.current = null;
-            setClosingId(null);
-            stackRef.current = trail;
-            setStack(trail);
-            // The film stays up under this reply. Back returns to it.
-            if (typeof window === 'undefined') return true;
-            if (droppedClosing) {
-              publishClosingHistory(canonical, trail.length);
-              return true;
-            }
-            commitTrailPlaceLayer(liveStack, trail, canonical);
-            return true;
-          }
-
+        if (liveStack.length > 0) {
+          const placed = replyOpenedOverMediaFace({
+            trailZ: liveStack[0]?.zIndex ?? SHEET_Z.overlayHost,
+            mediaFaceZ: topOpenMediaFaceZ(),
+            lift: GLASS_SHEET_MEDIA_FACE_LIFT,
+          });
           const next: PostThreadLayerTarget = {
             id: `post-layer-${++seqRef.current}`,
             kind: 'post',
@@ -1622,29 +1609,56 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             root,
             rootEngagement,
             seedReplies,
-            zIndex: nextStackedLayerZ(liveStack),
-            openedAboveMediaFace: isOsMediaFaceOpen(),
+            zIndex: placed.zIndex,
+            openedAboveMediaFace: placed.openedAboveMediaFace,
           };
-          stampUnderlay();
+          const trail = appendTrailEntry(liveStack, next);
           closingIdRef.current = null;
           setClosingId(null);
-          if (droppedClosing) {
-            const opened = [next];
-            stackRef.current = opened;
-            setStack(opened);
-          } else {
-            setStack((prev) => [...prev, next]);
-          }
-
+          stackRef.current = trail;
+          setStack(trail);
+          // The film stays up under this reply. Back returns to it.
           if (typeof window === 'undefined') return true;
           if (droppedClosing) {
-            publishClosingHistory(canonical, 1);
+            publishClosingHistory(canonical, trail.length);
             return true;
           }
-          commitFirstPlaceLayer(canonical);
+          commitTrailPlaceLayer(liveStack, trail, canonical);
           return true;
         }
-      );
+
+        const next: PostThreadLayerTarget = {
+          id: `post-layer-${++seqRef.current}`,
+          kind: 'post',
+          accountId: parsed.accountId,
+          postId: parsed.postId,
+          groupId: parsed.groupId,
+          context,
+          root,
+          rootEngagement,
+          seedReplies,
+          zIndex: nextStackedLayerZ(liveStack),
+          openedAboveMediaFace: isOsMediaFaceOpen(),
+        };
+        stampUnderlay();
+        closingIdRef.current = null;
+        setClosingId(null);
+        if (droppedClosing) {
+          const opened = [next];
+          stackRef.current = opened;
+          setStack(opened);
+        } else {
+          setStack((prev) => [...prev, next]);
+        }
+
+        if (typeof window === 'undefined') return true;
+        if (droppedClosing) {
+          publishClosingHistory(canonical, 1);
+          return true;
+        }
+        commitFirstPlaceLayer(canonical);
+        return true;
+      });
       return true;
     },
     [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
@@ -1755,7 +1769,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       });
       return true;
     },
-    [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
+    [publishClosingHistory, releaseParkedHop, stampUnderlay]
   );
 
   const openRead = useCallback(
@@ -1866,7 +1880,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       pushPlaceLayer(placeHref);
       return true;
     },
-    [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
+    [publishClosingHistory, releaseParkedHop, stampUnderlay]
   );
 
   const feedReadOpen = useCallback((key: string) => {
@@ -2467,6 +2481,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       });
       if (!leaveIsUnderlay) {
         hopPopRef.current = false;
+        setHopPopped(false);
         setHopStartSearch(routerSearch);
         profileHopRef.current = hop;
         setProfileHop(hop);
@@ -2515,6 +2530,24 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     [pathname, router, routerSearch]
   );
 
+  const hopYieldRef = useRef(false);
+  const leaveToProfile = useCallback(
+    (href: string) => {
+      if (stackRef.current.length === 0) return false;
+      hopYieldRef.current = true;
+      setMediaFacesYielded(true);
+      openProfileFromLayer(href);
+      return true;
+    },
+    [openProfileFromLayer]
+  );
+
+  useEffect(() => {
+    if (onProfileHop || !hopYieldRef.current) return;
+    hopYieldRef.current = false;
+    setMediaFacesYielded(false);
+  }, [onProfileHop]);
+
   const leaveFeedRead = useCallback(
     (href: string) => {
       const path = href.split(/[?#]/)[0] ?? href;
@@ -2524,6 +2557,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Relabeling the Read's own entry leaves a Back that does nothing.
       if (!writing) {
         hopPopRef.current = false;
+        setHopPopped(false);
         setHopStartSearch(routerSearch);
         profileHopRef.current = hop;
         setProfileHop(hop);
@@ -2610,12 +2644,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       openDiscoverArticles,
       closeDiscoverArticles,
       closePostThread,
+      leaveToProfile,
     }),
     [
       closeDiscoverArticles,
       closeFeedRead,
       closePostThread,
       feedReadOpen,
+      leaveToProfile,
       openDiscoverArticles,
       openDrop,
       openFeedRead,

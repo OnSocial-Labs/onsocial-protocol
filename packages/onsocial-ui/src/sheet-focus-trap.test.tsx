@@ -15,6 +15,9 @@ function Sheet({ armed }: { armed: boolean }) {
     <div ref={panelRef}>
       <button type="button">Close</button>
       <button type="button">Opens</button>
+      <div inert>
+        <button type="button">Hidden</button>
+      </div>
     </div>
   );
 }
@@ -51,5 +54,94 @@ describe('useSheetFocusTrap', () => {
     button('Opens').focus();
     act(() => view.render(<Sheet armed />));
     expect(document.activeElement).toBe(button('Opens'));
+  });
+
+  it('waits to move focus in until the sheet root is no longer inert', () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Sale';
+    document.body.appendChild(opener);
+    opener.focus();
+
+    function InertRoot({ inert }: { inert: boolean }) {
+      const panelRef = useRef<HTMLDivElement | null>(null);
+      useSheetFocusTrap(true, panelRef);
+      return (
+        <div inert={inert || undefined}>
+          <div ref={panelRef}>
+            <button type="button">Close</button>
+          </div>
+        </div>
+      );
+    }
+
+    act(() => view.render(<InertRoot inert />));
+    expect(document.activeElement).toBe(opener);
+    act(() => view.render(<InertRoot inert={false} />));
+    return new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        expect(document.activeElement).toBe(button('Close'));
+        opener.remove();
+        resolve();
+      });
+    });
+  });
+
+  it('resumes the covered control even after focus left the sheet', () => {
+    function CoverSheet({
+      armed,
+      covered,
+    }: {
+      armed: boolean;
+      covered: boolean;
+    }) {
+      const panelRef = useRef<HTMLDivElement | null>(null);
+      useSheetFocusTrap(armed, panelRef, covered);
+      return (
+        <div ref={panelRef}>
+          <button type="button">Close</button>
+          <button type="button">Opens</button>
+        </div>
+      );
+    }
+
+    act(() => view.render(<CoverSheet armed covered={false} />));
+    act(() => button('Opens').focus());
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    expect(document.activeElement).toBe(document.body);
+    act(() => view.render(<CoverSheet armed={false} covered />));
+    act(() => view.render(<CoverSheet armed covered={false} />));
+    expect(document.activeElement).toBe(button('Opens'));
+  });
+
+  it('returns focus to the opener after that control was blurred to body', async () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Opens';
+    document.body.appendChild(opener);
+    opener.focus();
+    opener.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    try {
+      act(() => view.render(<Sheet armed />));
+      expect(document.activeElement).toBe(button('Close'));
+      act(() => view.render(<Sheet armed={false} />));
+      await Promise.resolve();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      opener.remove();
+    }
+  });
+
+  it('wraps Tab from the last visible control past an inert side', () => {
+    act(() => view.render(<Sheet armed />));
+    button('Opens').focus();
+    act(() => {
+      button('Opens').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })
+      );
+    });
+    expect(document.activeElement).toBe(button('Close'));
   });
 });

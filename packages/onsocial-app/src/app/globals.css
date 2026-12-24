@@ -46,6 +46,8 @@
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  unicode-range:
+    U+0000-024F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F;
 }
 
 @font-face {
@@ -54,6 +56,8 @@
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+  unicode-range:
+    U+0000-024F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F;
 }
 
 @font-face {
@@ -62,6 +66,8 @@
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  unicode-range:
+    U+0000-024F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F;
 }
 
 @font-face {
@@ -70,6 +76,8 @@
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+  unicode-range:
+    U+0000-024F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F;
 }
 
 /*
@@ -4003,7 +4011,7 @@ a.os-surface-row,
     --os-avatar-feed: 2.5rem;
     /* Person peek hero — between feed and portfolio face (--portfolio-avatar-size). */
     --os-avatar-peek: 3.75rem;
-    /* Postcard 3:2 width — create tile, drop cover, and held flip share it. */
+    /* Postcard 3:2 width — create tile and drop cover share it. The held face fills the column. */
     --os-postcard-width: min(100%, 20rem);
     --os-post-body-size: 1rem;
     --os-post-body-leading: 1.5;
@@ -38531,6 +38539,16 @@ a.os-surface-row,
     box-shadow: none;
   }
 
+  /* One line: picture and name. The small face is 22px; 1.5rem keeps the tap. */
+  .drops-discovery-party--name {
+    align-items: center;
+    min-height: var(--os-chrome-glyph-size, 1.5rem);
+  }
+
+  .drops-discovery-party--name .drops-discovery-party-avatar.profile-avatar {
+    margin-top: 0;
+  }
+
   .drops-discovery-party-stack {
     display: flex;
     min-width: 0;
@@ -45028,92 +45046,112 @@ button.collection-cover-play:focus-visible {
 }
 
 /*
- * Held postcard — 3D flip. overflow on the cover flattens preserve-3d,
- * so the cover lets the turn show and each face clips its own radius.
+ * Held postcard — 3D flip. overflow on the stage flattens preserve-3d,
+ * so the stage lets the turn show and each face clips its own radius.
  * Motion lives under no-preference; reduced motion swaps faces at once.
+ * The flip lives on the postcard face only — vault rows, edition lists,
+ * and the drop cover open that face instead of flipping inline.
+ * The face card fills the column minus the one screen gutter, stays 3:2,
+ * and shrinks when the remaining height is short. Drop cover keeps 20rem.
+ * The quiet well sits on the front picture seat, so a missing cover still
+ * has a plate and the turn does not flash that plate under the card.
  */
-.collection-cover.is-postcard-flip {
-  overflow: visible;
-}
-
-/*
- * Held postcard faces use the drop page's 3:2 postcard so the Back /
- * Front toggle and the transfer note stay readable. The shelf and
- * edition rows stack that card above the settled copy.
- */
-.collectibles-holding-row.is-held-postcard {
+.held-postcard-face.os-media-face--fixed-stage
+  .os-slide-over-content.held-postcard-face-body {
+  display: flex;
   flex-direction: column;
-  align-items: stretch;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  padding: 0;
+  box-sizing: border-box;
 }
 
-.collectibles-holding-row .market-listing-thumb.is-postcard-flip,
-.held-edition-postcard.is-postcard-flip {
+.held-postcard-face.os-media-face--fixed-stage .os-media-face-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  padding: 0 var(--os-screen-body-pad-x, 0.75rem);
+  box-sizing: border-box;
+}
+
+.held-postcard-face-stack {
+  container-type: size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 0.15rem 0 0.35rem;
+}
+
+.held-postcard-face-stage {
   position: relative;
   overflow: visible;
   aspect-ratio: 3 / 2;
-  width: var(--os-postcard-width);
+  width: min(100cqi, calc(100cqb * 1.5));
+  max-width: 100%;
+  max-height: 100%;
   height: auto;
-  flex-shrink: 0;
-}
-
-.collectibles-holding-row .market-listing-thumb.is-postcard-flip {
-  align-self: center;
-  pointer-events: none;
-}
-
-.collectibles-holding-row
-  .market-listing-thumb.is-postcard-flip
-  .postcard-flip-toggle,
-.collectibles-holding-row
-  .market-listing-thumb.is-postcard-flip
-  .postcard-flip-sender {
-  pointer-events: auto;
-}
-
-.held-edition-row:has(.held-edition-postcard) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'postcard postcard'
-    'choose aside';
-  align-items: start;
-}
-
-.held-edition-row:has(.held-edition-postcard) .held-edition-postcard {
-  grid-area: postcard;
-}
-
-.held-edition-row:has(.held-edition-postcard) .held-edition-choose {
-  grid-area: choose;
-}
-
-.held-edition-row:has(.held-edition-postcard) .held-edition-aside {
-  grid-area: aside;
-}
-
-.held-edition-postcard.is-postcard-flip {
+  flex: 0 0 auto;
   border-radius: 0.45rem;
-  background: rgb(var(--fg-rgb) / 0.08);
 }
 
-.held-edition-postcard.is-postcard-flip .held-edition-cover {
+.held-postcard-face-stack:has(.held-postcard-face-nav)
+  .held-postcard-face-stage {
+  width: min(100cqi, calc((100cqb - 3.2rem) * 1.5));
+  max-height: calc(100cqb - 3.2rem);
+}
+
+button.held-postcard-face-art {
+  display: block;
   width: 100%;
   height: 100%;
-  border-radius: inherit;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
 }
 
-.market-listing-row:has(.market-listing-row-open)
-  > .market-listing-thumb.is-postcard-flip {
-  pointer-events: none;
+.held-postcard-face-art img,
+span.held-postcard-face-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.market-listing-row:has(.market-listing-row-open)
-  > .market-listing-thumb.is-postcard-flip
-  .postcard-flip-toggle,
-.market-listing-row:has(.market-listing-row-open)
-  > .market-listing-thumb.is-postcard-flip
-  .postcard-flip-sender {
-  pointer-events: auto;
+span.held-postcard-face-art {
+  display: block;
+}
+
+button.held-postcard-face-art:focus-visible {
+  outline: 2px solid var(--app-on-media-ink);
+  outline-offset: 2px;
+}
+
+.held-postcard-face-nav {
+  flex: 0 0 auto;
+}
+
+.postcard-flip-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--os-gutter, 0.75rem);
+  width: 100%;
+  min-height: 0;
 }
 
 .postcard-flip,
@@ -45165,22 +45203,49 @@ button.collection-cover-play:focus-visible {
   border-radius: inherit;
 }
 
+.postcard-flip-front .postcard-flip-face-clip {
+  background: rgb(var(--fg-rgb) / 0.08);
+}
+
 .postcard-flip-back-sheet {
+  --postcard-paper: #f3eee4;
+  --postcard-ink: #2a241c;
+  /* Paper stays cream in both themes. Identity colors follow that ink. */
+  --os-identity-name: rgb(42 36 28 / 0.96);
+  --os-identity-name-hover: var(--postcard-ink);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--os-gutter, 0.75rem);
   padding: var(--os-gutter, 0.75rem);
-  background: #f3eee4;
-  color: #2a241c;
+  background: var(--postcard-paper);
+  color: var(--postcard-ink);
+}
+
+button.postcard-flip-turn {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+button.postcard-flip-turn:focus-visible {
+  outline: 2px solid var(--postcard-ink);
+  outline-offset: -2px;
 }
 
 .postcard-flip-note {
+  position: relative;
+  z-index: 2;
   margin: 0;
   min-height: 0;
   overflow: auto;
   font-family:
-    var(--font-erica-type), 'Erica Type', 'Erika Type', var(--app-font-sans);
+    var(--font-erica-type), 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Noto Color Emoji', var(--app-font-sans);
   font-size: var(--os-post-body-size, 1rem);
   font-weight: 400;
   line-height: 1.45;
@@ -45189,57 +45254,32 @@ button.collection-cover-play:focus-visible {
 }
 
 .postcard-flip-meta {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.35rem 0.75rem;
   margin: 0;
-  padding-top: 0.55rem;
-  /* Clear the Front button on the card. */
-  padding-right: calc(2.75rem + 0.85rem);
+  padding-top: var(--os-media-copy-gap, 0.55rem);
   border-top: 1px dashed rgb(42 36 28 / 0.28);
   font-size: var(--os-stamp-size, 0.75rem);
   line-height: 1.35;
 }
 
-.postcard-flip-sender {
-  color: inherit;
-  font-weight: 650;
-  text-decoration: none;
-}
-
-.postcard-flip-sender:hover,
-.postcard-flip-sender:focus-visible {
-  text-decoration: underline;
+.postcard-flip-meta .drops-discovery-party:focus-visible {
+  outline: 2px solid var(--postcard-ink);
+  outline-offset: 2px;
 }
 
 .postcard-flip-when {
   color: rgb(42 36 28 / 0.72);
 }
 
-button.postcard-flip-toggle {
-  position: absolute;
-  z-index: 4;
-  right: 0.55rem;
-  bottom: 0.55rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0 0.85rem;
-  border: 0;
-  border-radius: 999px;
-  background: var(--app-scrim-media);
-  color: var(--app-on-media-ink);
-  font: inherit;
-  font-size: var(--os-control-label-compact-size);
-  cursor: pointer;
-}
-
-button.postcard-flip-toggle:focus-visible {
-  outline: 2px solid var(--app-on-media-ink);
-  outline-offset: 2px;
+.postcard-flip-back-sheet .os-empty-action,
+.postcard-flip-back .os-empty-action {
+  position: relative;
+  z-index: 2;
 }
 
 .scarce-clip-cover-expand-icon {

@@ -116,7 +116,17 @@ const ericaType = localFont({
   ],
   variable: '--font-erica-type',
   preload: false,
-  adjustFontFallback: 'Arial',
+  // A metric fallback would sit in --font-erica-type with no unicode-range
+  // and paint emoji before the system face.
+  adjustFontFallback: false,
+  declarations: [
+    {
+      prop: 'unicode-range',
+      // Latin, Latin Extended, punctuation, currency. Emoji stay on the
+      // system face so a seal is a seal, not a missing-glyph blob.
+      value: 'U+0000-024F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F',
+    },
+  ],
 });
 
 export {

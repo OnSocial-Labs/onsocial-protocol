@@ -109,8 +109,8 @@ export function ScarceTransferSheet({
       onClosed={handleSheetClosed}
       verb="Transfer"
       signal="reputation"
-      closeAriaLabel="Close transfer scarce"
-      backdropLabel="Close transfer scarce"
+      closeAriaLabel="Close transfer"
+      backdropLabel="Close transfer"
       keyboardOpen={keyboardOpen}
       moodId={moodId}
       panelStyle={panelStyle}

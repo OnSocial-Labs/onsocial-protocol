@@ -155,6 +155,20 @@ describe('toPortfolioHoldingPeek', () => {
     expect(peek.mintedAtMs).toBe(1_700_000_000_000);
   });
 
+  it('keeps the receive time for a transferred copy', () => {
+    const peek = toPortfolioHoldingPeek({
+      tokenId: 'album:3',
+      title: 'Night Drive',
+      ownerId: 'bob.near',
+      collectionId: 'album',
+      mediumKind: 'audio',
+      listingKind: null,
+      mintedAtMs: 1_700_000_000_000,
+      heldAtMs: 1_800_000_000_000,
+    });
+    expect(peek.heldAtMs).toBe(1_800_000_000_000);
+  });
+
   it('surfaces listed resale state in the peek', () => {
     const peek = toPortfolioHoldingPeek({
       tokenId: 'album:1',
@@ -450,6 +464,7 @@ describe('groupHoldingsForRail', () => {
     const grouped = groupHoldingsForRail([newer, older]);
     expect(grouped).toHaveLength(1);
     expect(grouped[0]?.mintedAtMs).toBe(1_000);
+    expect(grouped[0]?.heldAtMs).toBeUndefined();
   });
 
   it('never merges collectionless tokens', () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   POSTCARD_BLANK_NOTE,
   POSTCARD_DIRECT_NOTE,
+  POSTCARD_LOADING_NOTE,
   POSTCARD_UNAVAILABLE_NOTE,
   postcardBackFromHistory,
   postcardFlipNote,
@@ -97,6 +98,10 @@ describe('postcardBackFromHistory', () => {
     expect(POSTCARD_UNAVAILABLE_NOTE).not.toBe(POSTCARD_DIRECT_NOTE);
   });
 
+  it('does not paint a blank back while the note is unknown', () => {
+    expect(postcardFlipNote(null)).toBe(POSTCARD_LOADING_NOTE);
+  });
+
   it('says when the postcard was collected directly', () => {
     expect(
       postcardBackFromHistory([
@@ -104,6 +109,6 @@ describe('postcardBackFromHistory', () => {
         { operation: 'quick_mint', author: 'maya.near', blockHeight: 1 },
       ])
     ).toEqual({ kind: 'direct' });
-    expect(POSTCARD_DIRECT_NOTE).toMatch(/Collected directly/);
+    expect(POSTCARD_DIRECT_NOTE).toBe('Collected with no note.');
   });
 });

@@ -1,15 +1,25 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { accountIdsEqual } from '@/lib/account-match';
 import { HeldEditionsSheet } from '@/features/collectibles/held-editions-sheet';
+import { heldEditionMark } from '@/features/collectibles/held-editions';
 import { seedCollectionViewFromOwnedPass } from '@/features/market/market-drop-open';
 import {
   collectionIdFromTokenId,
   type OwnedScarceItem,
 } from '@/features/market/market-listings';
 import { useDropPlaceOpen } from '@/features/scarces/drop-place-open';
+import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
+import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
+import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
+import {
+  heldPostcardReturnFaceFor,
+  takeHeldPostcardReturn,
+} from '@/features/scarces/held-postcard-return';
+import { useHeldPostcardReturnRecord } from '@/features/scarces/use-held-postcard-return';
 import { OwnedShowPassSheet } from '@/features/scarces/owned-show-pass-sheet';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
 import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
@@ -46,6 +56,15 @@ export function HeldEditionFollow({
   const { accountId } = useAppWallet();
   const { openRead } = usePostThreadLayer();
   const [pass, setPass] = useState<OwnedScarceItem | null>(null);
+  /** Open postcard copy + the walk of held copies from the edition list. */
+  const [postcardWalk, setPostcardWalk] = useState<{
+    copies: OwnedScarceItem[];
+    index: number;
+  } | null>(null);
+  const [postcardResumeFace, setPostcardResumeFace] = useState<
+    'front' | 'back'
+  >('front');
+  const postcardReturnRecord = useHeldPostcardReturnRecord();
 
   const openOwnedDrop = (item: OwnedScarceItem, href: string) => {
     openDrop({
@@ -92,7 +111,82 @@ export function HeldEditionFollow({
     }
   }, [editions, open]);
 
+  const postcardReturnCopies =
+    open && !postcardWalk
+      ? editions.filter((entry) => {
+          const viewerId = accountId?.trim() || '';
+          return Boolean(
+            heldPostcardFlipToken({
+              mediumKind: entry.mediumKind,
+              tokenId: entry.tokenId,
+              viewerHolds: Boolean(
+                viewerId &&
+                  entry.ownerId &&
+                  accountIdsEqual(entry.ownerId, viewerId)
+              ),
+            })
+          );
+        })
+      : [];
+  const postcardReturnIndex = postcardReturnCopies.findIndex((entry) =>
+    Boolean(
+      heldPostcardReturnFaceFor(postcardReturnRecord, entry.tokenId, 'editions')
+    )
+  );
+  const postcardReturnFace =
+    postcardReturnIndex >= 0
+      ? heldPostcardReturnFaceFor(
+          postcardReturnRecord,
+          postcardReturnCopies[postcardReturnIndex]?.tokenId ?? '',
+          'editions'
+        )
+      : null;
+  if (postcardReturnFace && postcardReturnIndex >= 0 && !postcardWalk) {
+    setPostcardResumeFace(postcardReturnFace);
+    setPostcardWalk({
+      copies: postcardReturnCopies,
+      index: postcardReturnIndex,
+    });
+  }
+  useLayoutEffect(() => {
+    if (!postcardWalk) return;
+    const tokenId =
+      postcardWalk.copies[postcardWalk.index]?.tokenId?.trim() ?? '';
+    if (!tokenId) return;
+    if (!heldPostcardReturnFaceFor(postcardReturnRecord, tokenId, 'editions'))
+      return;
+    takeHeldPostcardReturn(tokenId);
+  }, [postcardWalk, postcardReturnRecord]);
+
   const followUse = (item: OwnedScarceItem) => {
+    const viewerId = accountId?.trim() || '';
+    const viewerHoldsCopy = (entry: OwnedScarceItem) =>
+      Boolean(
+        viewerId && entry.ownerId && accountIdsEqual(entry.ownerId, viewerId)
+      );
+    const flipToken = heldPostcardFlipToken({
+      mediumKind: item.mediumKind,
+      tokenId: item.tokenId,
+      viewerHolds: viewerHoldsCopy(item),
+    });
+    if (flipToken) {
+      void prefetchPostcardBack(flipToken);
+      const copies = editions.filter((entry) =>
+        Boolean(
+          heldPostcardFlipToken({
+            mediumKind: entry.mediumKind,
+            tokenId: entry.tokenId,
+            viewerHolds: viewerHoldsCopy(entry),
+          })
+        )
+      );
+      const index = copies.findIndex((entry) => entry.tokenId === item.tokenId);
+      setPostcardWalk({
+        copies: index >= 0 ? copies : [item],
+        index: Math.max(index, 0),
+      });
+      return;
+    }
     const destination = heldEditionDestination(item);
     if (destination.type === 'pass') {
       const collectionId =
@@ -187,6 +281,46 @@ export function HeldEditionFollow({
             ''
           }
           tokenId={pass.tokenId}
+        />
+      ) : null}
+      {postcardWalk ? (
+        <HeldPostcardFace
+          open
+          onClose={() => {
+            setPostcardWalk(null);
+            setPostcardResumeFace('front');
+          }}
+          resumeFace={postcardResumeFace}
+          title={(() => {
+            const copy = postcardWalk.copies[postcardWalk.index];
+            const mark = copy ? heldEditionMark(copy.tokenId) : null;
+            const name = copy?.title.trim() || title;
+            return mark ? `${name} · ${mark}` : name;
+          })()}
+          cover={postcardWalk.copies[postcardWalk.index]?.mediaUrl}
+          collectionId={postcardWalk.copies[postcardWalk.index]?.collectionId}
+          tokenId={postcardWalk.copies[postcardWalk.index]?.tokenId ?? ''}
+          returnHost="editions"
+          onPrev={
+            postcardWalk.index > 0
+              ? () =>
+                  setPostcardWalk((walk) =>
+                    walk ? { ...walk, index: walk.index - 1 } : walk
+                  )
+              : undefined
+          }
+          onNext={
+            postcardWalk.index < postcardWalk.copies.length - 1
+              ? () =>
+                  setPostcardWalk((walk) =>
+                    walk ? { ...walk, index: walk.index + 1 } : walk
+                  )
+              : undefined
+          }
+          warmTokenIds={[
+            postcardWalk.copies[postcardWalk.index - 1]?.tokenId,
+            postcardWalk.copies[postcardWalk.index + 1]?.tokenId,
+          ].filter((id): id is string => Boolean(id))}
         />
       ) : null}
     </>

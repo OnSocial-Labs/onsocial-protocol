@@ -623,11 +623,31 @@ export class ScarcesQuery {
     collectionId: string,
     opts: { limit?: number; offset?: number } = {}
   ): Promise<ScarcesEventRow[]> {
-    return this.events({
-      collectionId,
-      limit: opts.limit,
-      offset: opts.offset,
+    const id = collectionId.trim();
+    if (!id) return [];
+    const limit = opts.limit ?? 50;
+    const offset = opts.offset ?? 0;
+    // Transfer logs name the token, not the drop. Match both so Activity
+    // can show the same send History already has.
+    const res = await this._q.graphql<{
+      scarcesEvents: ScarcesEventRow[];
+    }>({
+      query: `query ScarcesCollectionActivity($collectionId: String!, $tokenPrefix: String!, $limit: Int!, $offset: Int!) {
+        scarcesEvents(
+          where: { _or: [{ collectionId: { _eq: $collectionId } }, { tokenId: { _like: $tokenPrefix } }] },
+          limit: $limit,
+          offset: $offset,
+          orderBy: [{blockHeight: DESC}]
+        ) { ${SCARCES_EVENT_FIELDS} }
+      }`,
+      variables: {
+        collectionId: id,
+        tokenPrefix: `${id}:%`,
+        limit,
+        offset,
+      },
     });
+    return res.data?.scarcesEvents ?? [];
   }
 
   /**

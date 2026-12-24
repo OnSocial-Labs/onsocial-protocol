@@ -399,6 +399,7 @@ describe('place underlay', () => {
     expect(layer).toContain('pathname !== underlayRoute');
     expect(layer).toContain('underlayRoutePath(underlayPath)');
     expect(layer).toContain('!isOverlayPlacePathname(pathname)');
+    expect(layer).toContain("node.closest('.held-postcard-face')");
     expect(layer).not.toContain('pathname !== underlayPath');
     expect(layer).not.toContain('livePath !== underlayPath');
     expect(layer).not.toContain('dismissShellOntoHref');

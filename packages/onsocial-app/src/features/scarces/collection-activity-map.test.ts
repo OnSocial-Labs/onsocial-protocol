@@ -102,6 +102,11 @@ describe('mapCollectionActivityRows', () => {
     expect(row?.priceNear).toBeNull();
   });
 
+  it('names a drop price change instead of the raw operation', () => {
+    const [row] = mapCollectionActivityRows([{ operation: 'price_update' }]);
+    expect(row?.label).toBe('Price changed');
+  });
+
   it('does not mark uneven batch prices as each', () => {
     const [row] = mapCollectionActivityRows([
       {

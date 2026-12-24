@@ -10,6 +10,7 @@ import {
   portfolioAccountFromHref,
   reduceOsFaceLeaveConsume,
   reduceOsFaceLeaveHop,
+  reduceOsFaceLeaveRememberOrigin,
   type OsFaceLeaveState,
 } from './os-face-leave';
 import {
@@ -148,6 +149,22 @@ describe('os face leave hop', () => {
   it('opens Home from a face opened from Home', () => {
     const next = hop('/@alice.near', hop('/home'));
     expect(peekOsFaceLeaveHref(next)).toBe('/home');
+  });
+
+  it('returns Collectibles after a postcard sender hop from that vault', () => {
+    const onVault = hop(
+      '/@alice.near/collectibles',
+      hop('/collection/night', hop('/home'))
+    );
+    expect(peekOsFaceLeaveHref(onVault)).toBe('/collection/night');
+    const named = reduceOsFaceLeaveRememberOrigin(
+      onVault,
+      '/@alice.near/collectibles'
+    );
+    const onSender = hop('/@maya.near', named);
+    expect(peekOsFaceLeaveHref(onSender)).toBe('/@alice.near/collectibles');
+    const consumed = reduceOsFaceLeaveConsume(onSender);
+    expect(consumed.href).toBe('/@alice.near/collectibles');
   });
 });
 

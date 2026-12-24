@@ -2,13 +2,16 @@ import { indexerTimestampMs } from '@onsocial/sdk';
 import { tokenHistoryLogIndex } from '@/features/scarces/scarce-token-history';
 
 /** Shown when the holder minted or bought the postcard, with no transfer. */
-export const POSTCARD_DIRECT_NOTE = 'Collected directly. No note came with it.';
+export const POSTCARD_DIRECT_NOTE = 'Collected with no note.';
 
 /** Shown when the latest transfer carried no memo. */
 export const POSTCARD_BLANK_NOTE = 'Sent without a note.';
 
 /** Shown when the transfer history could not be loaded. */
 export const POSTCARD_UNAVAILABLE_NOTE = 'Couldn’t load the note.';
+
+/** Shown while the transfer note is still unknown. */
+export const POSTCARD_LOADING_NOTE = 'Loading the note.';
 
 /** One indexer row. Transfer sender and memo also live in `extraData`. */
 export interface PostcardHistoryRow {
@@ -43,7 +46,7 @@ export type PostcardBack =
 export function postcardFlipNote(
   back: PostcardBack | { kind: 'unavailable' } | null
 ): string {
-  if (back == null) return '';
+  if (back == null) return POSTCARD_LOADING_NOTE;
   if (back.kind === 'note') return back.memo;
   if (back.kind === 'blank-transfer') return POSTCARD_BLANK_NOTE;
   if (back.kind === 'unavailable') return POSTCARD_UNAVAILABLE_NOTE;

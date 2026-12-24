@@ -29,11 +29,11 @@ import {
 } from '@/features/collectibles/held-editions';
 import {
   formatMarketVerbStamp,
+  heldShelfStamp,
   type OwnedScarceItem,
 } from '@/features/market/market-listings';
 import { ScarceTokenHistorySheet } from '@/features/scarces/scarce-token-history-sheet';
 import { ownedScarceCanTransfer } from '@/features/scarces/scarce-transfer';
-import { PostcardFlip } from '@/features/scarces/postcard-flip';
 import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
 import { OsRowAction } from '@/lib/os-row-action';
 import { heldEditionHref, holdingsActionLabel } from '@/lib/portfolio-holdings';
@@ -219,7 +219,7 @@ function HeldEditionFactsSheet({
  * Editions of one drop. Face opens the drop (or sends when transferring).
  * The use pill (Show pass / Play / Read) mirrors the vault row.
  * Transfer, Sell, Share, History, and Facts sit in one menu — with icons.
- * Every copy keeps a Minted stamp when known.
+ * Every copy keeps a shelf stamp when known: Minted, or Received after a transfer.
  */
 export function HeldEditionList({
   editions,
@@ -264,26 +264,20 @@ export function HeldEditionList({
         const named = heldEditionLabel(item.tokenId, item.mediumKind);
         const label = heldEditionMark(item.tokenId) ?? named;
         const cover = item.mediaUrl?.trim() || '';
-        const mintedRel =
-          item.mintedAtMs != null && item.mintedAtMs > 0
-            ? formatMarketVerbStamp('Minted', item.mintedAtMs)
-            : '';
+        const shelfStamp = heldShelfStamp(item);
+        const mintedRel = shelfStamp
+          ? formatMarketVerbStamp(shelfStamp.verb, shelfStamp.atMs)
+          : '';
         const listedState = heldEditionListedState(item);
         const canShare = Boolean(onShare) && Boolean(heldEditionHref(item));
         const canChoose = choose === 'send' ? canTransfer : Boolean(onChoose);
         const useLabel = holdingsActionLabel(item.mediumKind);
-        const showUse =
-          choose === 'open' && Boolean(onUse) && useLabel !== 'Open';
-        const chooseVerb = choose === 'send' ? 'Send' : 'Open drop for';
-        const chooseState = listedState
-          ? `, ${listedState.badge === 'Auction' ? 'on auction' : 'listed'}${listedState.ask ? ` at ${listedState.ask}` : ''}`
-          : '';
-        const chooseName = `${chooseVerb} ${label}${chooseState}`;
         const viewerHolds = Boolean(
           viewerAccountId &&
             item.ownerId &&
             accountIdsEqual(item.ownerId, viewerAccountId)
         );
+        /** Held postcard copy — the use pill opens its face with the flip. */
         const heldPostcardToken =
           choose === 'open'
             ? heldPostcardFlipToken({
@@ -292,10 +286,16 @@ export function HeldEditionList({
                 viewerHolds,
               })
             : '';
-        const coverFace =
-          showCovers || heldPostcardToken ? (
-            <HeldEditionCover src={cover} />
-          ) : null;
+        const showUse =
+          choose === 'open' &&
+          Boolean(onUse) &&
+          (useLabel !== 'Open' || Boolean(heldPostcardToken));
+        const chooseVerb = choose === 'send' ? 'Send' : 'Open drop for';
+        const chooseState = listedState
+          ? `, ${listedState.badge === 'Auction' ? 'on auction' : 'listed'}${listedState.ask ? ` at ${listedState.ask}` : ''}`
+          : '';
+        const chooseName = `${chooseVerb} ${label}${chooseState}`;
+        const coverFace = showCovers ? <HeldEditionCover src={cover} /> : null;
         const labels = (
           <span className="held-edition-label-block">
             <span className="held-edition-label-row">
@@ -313,7 +313,7 @@ export function HeldEditionList({
         );
         const face = (
           <>
-            {heldPostcardToken ? null : coverFace}
+            {coverFace}
             {labels}
           </>
         );
@@ -321,15 +321,6 @@ export function HeldEditionList({
           <div key={item.tokenId}>
             {index > 0 ? <Divider variant="item" /> : null}
             <div className="held-edition-row">
-              {heldPostcardToken ? (
-                <div className="held-edition-postcard is-postcard-flip">
-                  <PostcardFlip tokenId={heldPostcardToken}>
-                    {coverFace ?? (
-                      <span className="held-edition-cover" aria-hidden />
-                    )}
-                  </PostcardFlip>
-                </div>
-              ) : null}
               {canChoose ? (
                 <button
                   type="button"
@@ -348,10 +339,10 @@ export function HeldEditionList({
               )}
               <div className="held-edition-aside">
                 <div className="drops-discovery-head-trail">
-                  {mintedRel && item.mintedAtMs != null ? (
+                  {mintedRel && shelfStamp ? (
                     <time
                       className="market-listing-meta-right"
-                      {...socialTimeProps(item.mintedAtMs)}
+                      {...socialTimeProps(shelfStamp.atMs)}
                     >
                       {mintedRel}
                     </time>

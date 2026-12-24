@@ -1,12 +1,6 @@
 /** @vitest-environment jsdom */
 
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CollectiblesHoldingRow } from '@/features/collectibles/collectibles-holding-row';
 import { HeldEditionList } from '@/features/collectibles/held-editions-sheet';
@@ -17,6 +11,10 @@ const HOLDER = 'holder.near';
 
 vi.mock('@/contexts/app-wallet-context', () => ({
   useAppWallet: () => ({ accountId: HOLDER }),
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: () => {}, replace: () => {} }),
 }));
 
 vi.mock('@/features/scarces/drop-place-open', () => ({
@@ -40,6 +38,36 @@ vi.mock('@/features/scarces/show-pass-ahead', () => ({
   prefetchShowPass: async () => {},
 }));
 
+vi.mock('@/features/scarces/postcard-back-ahead', () => ({
+  peekPostcardBack: () => null,
+  prefetchPostcardBack: async () => ({ kind: 'note' }),
+  clearPostcardBackAhead: () => {},
+}));
+
+interface FaceCall {
+  tokenId: string;
+  title: string;
+  onPrev?: () => void;
+  onNext?: () => void;
+  warmTokenIds?: readonly string[];
+}
+const faceCalls: FaceCall[] = [];
+
+vi.mock('@/features/scarces/held-postcard-face', () => ({
+  HeldPostcardFace: (props: FaceCall & { open: boolean }) => {
+    if (props.open && !faceCalls.some((c) => c.tokenId === props.tokenId)) {
+      faceCalls.push(props);
+    }
+    return props.open ? (
+      <div
+        data-testid="postcard-face"
+        data-token={props.tokenId}
+        data-title={props.title}
+      />
+    ) : null;
+  },
+}));
+
 vi.mock('@/components/discovery/discovery-party-stack', () => ({
   DiscoveryPartyStack: () => null,
 }));
@@ -48,21 +76,7 @@ vi.mock('@/lib/create-readonly-onsocial-client', () => ({
   createReadOnlyOnSocialClient: () => ({
     query: {
       scarces: {
-        tokenHistory: async () => [
-          {
-            operation: 'transfer',
-            author: 'maya.near',
-            blockHeight: 12,
-            blockTimestamp: 1_720_000_000_000,
-            id: 'receipt-1-SCARCE_UPDATE-transfer',
-            memo: 'Wish you were here',
-            extraData: JSON.stringify({
-              old_owner_id: 'maya.near',
-              sender_id: 'maya.near',
-              memo: 'Wish you were here',
-            }),
-          },
-        ],
+        tokenHistory: async () => [],
       },
     },
   }),
@@ -70,6 +84,7 @@ vi.mock('@/lib/create-readonly-onsocial-client', () => ({
 
 afterEach(() => {
   cleanup();
+  faceCalls.length = 0;
 });
 
 function postcardPeek(
@@ -105,22 +120,19 @@ function postcardEdition(
   };
 }
 
-describe('held postcard flip on collectibles surfaces', () => {
-  it('flips a lone held shelf postcard to the transfer note', async () => {
+describe('held postcard face on collectibles surfaces', () => {
+  it('opens the face from a lone held shelf postcard — no inline flip', () => {
     render(<CollectiblesHoldingRow item={postcardPeek()} viewerHolds />);
-    const flip = screen.getByRole('button', { name: 'Show postcard back' });
-    fireEvent.click(flip);
-    expect(flip.getAttribute('aria-pressed')).toBe('true');
-    await waitFor(() => {
-      expect(screen.getByText('Wish you were here')).toBeTruthy();
-    });
     expect(
-      screen.getByRole('link', { name: /maya/i }).getAttribute('href')
-    ).toContain('maya.near');
-    expect(screen.getByText(/2024/)).toBeTruthy();
+      screen.queryByRole('button', { name: 'Show postcard back' })
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Postcard Note' }));
+    const face = screen.getByTestId('postcard-face');
+    expect(face.getAttribute('data-token')).toBe('postcard-note:1');
+    expect(face.getAttribute('data-title')).toBe('Postcard Note');
   });
 
-  it('does not mount the flip on a grouped shelf row or a visitor copy', () => {
+  it('keeps a grouped shelf row and a visitor copy on the drop — no face', () => {
     const { rerender } = render(
       <CollectiblesHoldingRow
         item={postcardPeek({ tokenId: 'harbor-card:1', title: 'Harbor Card' })}
@@ -129,19 +141,17 @@ describe('held postcard flip on collectibles surfaces', () => {
         onOpenEditions={() => {}}
       />
     );
-    expect(
-      screen.queryByRole('button', { name: 'Show postcard back' })
-    ).toBeNull();
+    expect(screen.queryByTestId('postcard-face')).toBeNull();
 
     rerender(
       <CollectiblesHoldingRow item={postcardPeek()} viewerHolds={false} />
     );
-    expect(
-      screen.queryByRole('button', { name: 'Show postcard back' })
-    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Postcard Note' }));
+    expect(screen.queryByTestId('postcard-face')).toBeNull();
   });
 
-  it('flips a held postcard copy in the editions list to the transfer note', async () => {
+  it('shows a use pill per held postcard copy in the editions list', () => {
+    const onUse = vi.fn();
     render(
       <HeldEditionList
         editions={[
@@ -150,26 +160,21 @@ describe('held postcard flip on collectibles surfaces', () => {
         ]}
         choose="open"
         onChoose={() => {}}
+        onUse={onUse}
       />
     );
-    const flips = screen.getAllByRole('button', { name: 'Show postcard back' });
-    expect(flips).toHaveLength(2);
-    fireEvent.click(flips[0]!);
-    const flipped = document.querySelector('.postcard-flip[data-face="back"]');
-    expect(flipped).toBeTruthy();
-    await waitFor(() => {
-      expect(flipped?.textContent).toContain('Wish you were here');
-    });
-    expect(flipped?.textContent).toMatch(/2024/);
     expect(
-      flipped?.querySelector('.postcard-flip-sender')?.getAttribute('href')
-    ).toContain('maya.near');
-    expect(
-      screen.getByRole('button', { name: 'Open drop for #1' })
-    ).toBeTruthy();
+      screen.queryByRole('button', { name: 'Show postcard back' })
+    ).toBeNull();
+    expect(document.querySelectorAll('img.held-edition-cover')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Open #1' }));
+    expect(onUse).toHaveBeenCalledWith(
+      expect.objectContaining({ tokenId: 'harbor-card:1' })
+    );
+    expect(screen.getByRole('button', { name: 'Open #2' })).toBeTruthy();
   });
 
-  it('leaves a non-postcard edition cover unflipped', () => {
+  it('leaves a non-postcard edition without a use pill or face', () => {
     render(
       <HeldEditionList
         editions={[
@@ -192,10 +197,13 @@ describe('held postcard flip on collectibles surfaces', () => {
         ]}
         choose="open"
         onChoose={() => {}}
+        onUse={() => {}}
       />
     );
     expect(
       screen.queryByRole('button', { name: 'Show postcard back' })
     ).toBeNull();
+    expect(screen.queryByTestId('postcard-face')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Play/ })).toHaveLength(2);
   });
 });

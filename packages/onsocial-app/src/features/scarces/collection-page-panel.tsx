@@ -121,7 +121,13 @@ import {
   CollectionTracksSkeleton,
 } from '@/features/scarces/collection-page-skeleton';
 import { DropArtOverlay } from '@/features/scarces/drop-artwork-preview';
-import { PostcardFlip } from '@/features/scarces/postcard-flip';
+import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
+import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
+import {
+  heldPostcardReturnFaceFor,
+  takeHeldPostcardReturn,
+} from '@/features/scarces/held-postcard-return';
+import { useHeldPostcardReturnRecord } from '@/features/scarces/use-held-postcard-return';
 import { CollectionFactsSheet } from '@/features/scarces/collection-facts-sheet';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { VariationSetPeek } from '@/features/scarces/variation-set-peek';
@@ -588,6 +594,10 @@ export function CollectionPagePanel({
   };
   const [showPassOpen, setShowPassOpen] = useState(false);
   const [showPassTokenId, setShowPassTokenId] = useState<string | null>(null);
+  const [postcardFaceOpen, setPostcardFaceOpen] = useState(false);
+  const [postcardResumeFace, setPostcardResumeFace] = useState<
+    'front' | 'back'
+  >('front');
   const [doorScansOpen, setDoorScansOpen] = useState(false);
   const [mediaOverlayOpen, setMediaOverlayOpen] = useState(false);
   /** Viewer is creator or door staff for redeem. */
@@ -726,6 +736,16 @@ export function CollectionPagePanel({
       tokenId,
     });
   }, [softFillArmed, collectionId, holdsEdition, ownedPassTokenId, view?.kind]);
+
+  // Warm the transfer note so the held postcard face paints it on open.
+  useEffect(() => {
+    if (!softFillArmed) return;
+    if ((view?.kind ?? '').trim().toLowerCase() !== 'postcard') return;
+    if (holdsEdition !== true) return;
+    const tokenId = faceEditionToken.trim();
+    if (!tokenId) return;
+    void prefetchPostcardBack(tokenId);
+  }, [softFillArmed, view?.kind, holdsEdition, faceEditionToken]);
 
   useEffect(() => {
     if (!softFillArmed) return;
@@ -1237,6 +1257,36 @@ export function CollectionPagePanel({
     ),
     viewerAccountId: paintViewerAccountId,
   });
+  // Stay above the catalog early returns so this hook runs on every render.
+  // Wait until the drop face can mount the card before consuming the return.
+  const postcardReturnRecord = useHeldPostcardReturnRecord();
+  const postcardReturnReady =
+    view != null && !(catalogShell === 'skeleton' && !seededHotOpen);
+  const postcardReturnKind = (view?.kind ?? initial?.kind ?? '')
+    .trim()
+    .toLowerCase();
+  const postcardReturnToken =
+    postcardReturnReady &&
+    postcardReturnKind === 'postcard' &&
+    holdsEdition === true
+      ? faceEditionToken.trim()
+      : '';
+  const postcardReturnFace = heldPostcardReturnFaceFor(
+    postcardReturnRecord,
+    postcardReturnToken,
+    embedded ? 'drop' : 'page'
+  );
+  if (
+    postcardReturnFace &&
+    (!postcardFaceOpen || postcardResumeFace !== postcardReturnFace)
+  ) {
+    setPostcardResumeFace(postcardReturnFace);
+    setPostcardFaceOpen(true);
+  }
+  useLayoutEffect(() => {
+    if (!postcardReturnFace || !postcardReturnToken) return;
+    takeHeldPostcardReturn(postcardReturnToken);
+  }, [postcardReturnFace, postcardReturnToken]);
   const dockFallbackHref = view
     ? collectionDropBackHref({
         useFirst: collectionUseFirst(
@@ -1563,7 +1613,14 @@ export function CollectionPagePanel({
           type="button"
           className="scarce-clip-cover-expand collection-cover-read-expand collection-cover-read-hit"
           aria-label="View full cover"
-          onClick={() => setMediaOverlayOpen(true)}
+          onClick={() => {
+            // Holder: the larger picture is the postcard face with the flip.
+            if (heldPostcardToken) {
+              setPostcardFaceOpen(true);
+            } else {
+              setMediaOverlayOpen(true);
+            }
+          }}
         />
       ) : null}
       {showCoverPlay ? (
@@ -1596,20 +1653,12 @@ export function CollectionPagePanel({
               isTextCardCover ? ' is-card' : ''
             }${
               immersive ? ' is-immersive' : ''
-            }${coverExpand ? ' has-read' : ''}${
-              heldPostcardToken ? ' is-postcard-flip' : ''
-            }`}
+            }${coverExpand ? ' has-read' : ''}`}
             {...(view.cardBg && !coverSrc
               ? { style: { background: view.cardBg } }
               : {})}
           >
-            {heldPostcardToken ? (
-              <PostcardFlip tokenId={heldPostcardToken}>
-                {coverFace}
-              </PostcardFlip>
-            ) : (
-              coverFace
-            )}
+            {coverFace}
           </div>
         </CollectionDropEnter>
 
@@ -1817,6 +1866,13 @@ export function CollectionPagePanel({
                       label={passActionLabel}
                       onOpen={openOwnedPass}
                     />
+                  ) : heldPostcardToken ? (
+                    <OsRowAction
+                      className="collectibles-holding-action"
+                      onClick={() => setPostcardFaceOpen(true)}
+                    >
+                      {passActionLabel}
+                    </OsRowAction>
                   ) : opensWritingReader ? (
                     <OsRowAction
                       className="collectibles-holding-action"
@@ -2407,6 +2463,22 @@ export function CollectionPagePanel({
               whenLabel={aboutEvent.when}
               placeLabel={aboutEvent.place}
               voice={staffVoice}
+            />
+          ) : null}
+
+          {heldPostcardToken ? (
+            <HeldPostcardFace
+              open={postcardFaceOpen}
+              onClose={() => {
+                setPostcardFaceOpen(false);
+                setPostcardResumeFace('front');
+              }}
+              resumeFace={postcardResumeFace}
+              title={view.title}
+              cover={coverSrc}
+              collectionId={view.collectionId}
+              tokenId={heldPostcardToken}
+              returnHost={embedded ? 'drop' : 'page'}
             />
           ) : null}
 
