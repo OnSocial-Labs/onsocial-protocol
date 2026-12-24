@@ -444,17 +444,18 @@ jobs:
           ssh -i ~/.ssh/deploy_key \
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile=~/.ssh/known_hosts \
-            root@${{ env.DEPLOY_HOST }} 'mkdir -p /opt/onsocial/indexer-views'
+            root@${{ env.DEPLOY_HOST }} 'mkdir -p /opt/onsocial/indexer-views/migrations'
           scp -i ~/.ssh/deploy_key \
             indexers/chain-index/core_schema_views.sql \
             indexers/chain-index/leaderboard_schema_views.sql \
             indexers/chain-index/leaderboard_rank_store.sql \
             indexers/chain-index/scarces_schema_views.sql \
             indexers/chain-index/social_spend_schema_views.sql \
-            indexers/chain-index/migrations/20261124_feed_keyset_indexes.sql \
-            indexers/chain-index/migrations/20261125_saves_feed_keyset_index.sql \
-            indexers/chain-index/migrations/20261211_scarces_allowlist.sql \
+            indexers/chain-index/combined_schema.sql \
             "root@${{ env.DEPLOY_HOST }}:/opt/onsocial/indexer-views/"
+          scp -i ~/.ssh/deploy_key \
+            indexers/chain-index/migrations/*.sql \
+            "root@${{ env.DEPLOY_HOST }}:/opt/onsocial/indexer-views/migrations/"
           scp -i ~/.ssh/deploy_key /tmp/deploy_gsm.env \
             "root@${{ env.DEPLOY_HOST }}:/opt/onsocial/deploy_gsm.env"
           ssh -i ~/.ssh/deploy_key \
@@ -581,32 +582,56 @@ jobs:
             # CREATE — IF NOT EXISTS alone would skip a broken index forever.
             echo "Applying feed keyset indexes (CONCURRENTLY)..."
             VIEW_DIR=/opt/onsocial/indexer-views
-            chmod 644 "$VIEW_DIR"/*.sql
-            dc exec -T postgres mkdir -p /tmp/indexer-views </dev/null
+            chmod 644 "$VIEW_DIR"/*.sql "$VIEW_DIR"/migrations/*.sql
+            dc exec -T postgres mkdir -p /tmp/indexer-views/migrations </dev/null
+            apply_sql_file() {
+              local src="$1"
+              local dest="$2"
+              dc cp "$src" "postgres:${dest}" </dev/null
+              dc exec -T postgres \
+                psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+                -f "$dest" </dev/null
+            }
             apply_keyset_indexes() {
               for index_sql in \
                 20261124_feed_keyset_indexes.sql \
                 20261125_saves_feed_keyset_index.sql
               do
                 echo "  $index_sql"
-                dc cp "$VIEW_DIR/$index_sql" "postgres:/tmp/indexer-views/$index_sql" </dev/null
-                dc exec -T postgres \
-                  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
-                  -f "/tmp/indexer-views/$index_sql" </dev/null
+                apply_sql_file \
+                  "$VIEW_DIR/migrations/$index_sql" \
+                  "/tmp/indexer-views/migrations/$index_sql"
               done
             }
             apply_keyset_indexes
             echo "✅ feed keyset indexes ready (pre-views)"
 
-            # Table migrations (idempotent IF NOT EXISTS). Must land before
-            # Hasura sync so new catalog tables are trackable.
-            echo "Applying scarces allowlist migration..."
-            dc cp "$VIEW_DIR/20261211_scarces_allowlist.sql" \
-              "postgres:/tmp/indexer-views/20261211_scarces_allowlist.sql" </dev/null
-            dc exec -T postgres \
-              psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
-              -f "/tmp/indexer-views/20261211_scarces_allowlist.sql" </dev/null
-            echo "✅ scarces_allowlist ready"
+            # Existing DBs skip CREATE TABLE IF NOT EXISTS, so combined_schema
+            # ALTERs and every dated migration must land before the indexer
+            # writes new columns and before Hasura tracks them. Same order as
+            # CI: combined_schema, then migrations/*.sql. Idempotent.
+            echo "Applying combined schema..."
+            apply_sql_file \
+              "$VIEW_DIR/combined_schema.sql" \
+              /tmp/indexer-views/combined_schema.sql
+            echo "✅ combined schema ready"
+
+            echo "Applying indexer table migrations..."
+            shopt -s nullglob
+            migration_files=("$VIEW_DIR"/migrations/*.sql)
+            shopt -u nullglob
+            if [ "${#migration_files[@]}" -eq 0 ]; then
+              echo "❌ no indexer migrations found in $VIEW_DIR/migrations"
+              exit 1
+            fi
+            for migration_path in "${migration_files[@]}"; do
+              migration_sql="$(basename "$migration_path")"
+              echo "  $migration_sql"
+              apply_sql_file \
+                "$migration_path" \
+                "/tmp/indexer-views/migrations/$migration_sql"
+            done
+            echo "✅ indexer table migrations ready"
 
             # One transaction. Core views publish an empty heat stub, and
             # leaderboard_schema_views.sql drops profile_discover before its

@@ -6,11 +6,13 @@ on:
     paths:
       - 'indexers/chain-index/**'
       - '.github/workflows/indexer-ci.yml'
+      - '.github/workflows/deploy-testnet.yml'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'indexers/chain-index/**'
       - '.github/workflows/indexer-ci.yml'
+      - '.github/workflows/deploy-testnet.yml'
 
 defaults:
   run:
