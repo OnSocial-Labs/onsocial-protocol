@@ -729,6 +729,7 @@ export function AppPagePanel({
                     <CollectiblesHoldingRow
                       item={item}
                       editionCount={item.editionCount}
+                      isSelf
                       hideCreator
                       onOpenEditions={
                         item.editionCount > 1

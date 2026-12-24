@@ -622,7 +622,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'scarce-transfer',
     route: 'scarce-transfer-sheet',
     family: 'private',
-    cold: 'Transfer form paints the opened copy, recipient field, postcard note when the item is a postcard, and Transfer button on the tap; no skeleton',
+    cold: 'Transfer form paints the opened copy, recipient field, note, and Transfer button on the tap; no skeleton',
     refreshing:
       'Sibling copies loaded before the drawer opens stay as opened; copies that arrive after opening wait for the next opening',
     appending: 'n/a',

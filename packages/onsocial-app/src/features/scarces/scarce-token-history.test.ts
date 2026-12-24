@@ -81,6 +81,34 @@ describe('mapTokenHistoryRows', () => {
     expect(rows[0]?.timeTitle).toContain('2026');
   });
 
+  it('keeps a personal transfer note and drops marketplace and gift memos', () => {
+    const rows = mapTokenHistoryRows([
+      {
+        operation: 'transfer',
+        author: 'maya.near',
+        blockHeight: 10,
+        memo: 'Wish you were here',
+      },
+      {
+        operation: 'transfer',
+        author: 'shop.near',
+        blockHeight: 20,
+        memo: 'Purchased on OnSocial Marketplace',
+      },
+      {
+        operation: 'transfer',
+        author: 'maya.near',
+        blockHeight: 30,
+        memo: 'gift',
+      },
+    ]);
+    expect(rows.map((row) => row.note)).toEqual([
+      null,
+      null,
+      'Wish you were here',
+    ]);
+  });
+
   it('labels a secondary purchase as Bought and leaves a failed ask out', () => {
     const rows = mapTokenHistoryRows([
       {

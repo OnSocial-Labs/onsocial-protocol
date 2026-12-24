@@ -25,6 +25,10 @@ import {
   quantityMark,
 } from '@/features/scarces/quantity-count-format';
 import { heldEditionRowMark } from '@/features/collectibles/held-editions';
+import { ScarceNoteMark } from '@/features/scarces/scarce-note-mark';
+import { ScarceNoteSheet } from '@/features/scarces/scarce-note-sheet';
+import { ScarceTokenHistorySheet } from '@/features/scarces/scarce-token-history-sheet';
+import { useScarcePersonalNotes } from '@/features/scarces/use-scarce-personal-notes';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
 import { socialTimeProps } from '@/lib/post-display';
@@ -58,6 +62,8 @@ interface CollectiblesHoldingRowProps {
   authorAvatarUrl?: string | null;
   /** Connected viewer holds this copy, so a lone postcard can flip. */
   viewerHolds?: boolean;
+  /** Owner vault only. Visitors never see the note mark. */
+  isSelf?: boolean;
 }
 
 function formatHoldingPrice(priceNear: string): string {
@@ -105,40 +111,58 @@ export function collectiblesFoldedSale(editions: readonly HoldingSalePeek[]): {
  * Collapsed count, seat, and sale state on one meta line — never a second
  * title row. Kind lives on the party lead when the maker face is shown;
  * pass `omitKind` then so the fact line does not repeat it.
+ * `lead` is kind and edition; `trail` is the listing price. The note mark
+ * sits between them.
  */
+export function collectiblesHoldingFactParts(
+  item: Pick<PortfolioHoldingPeek, 'kindLabel' | 'tokenId'> & HoldingSalePeek,
+  editionCount = 1,
+  editions?: readonly HoldingSalePeek[],
+  opts?: { omitKind?: boolean }
+): { lead: string; trail: string } {
+  const kind = opts?.omitKind ? '' : item.kindLabel.trim();
+  const seatOrCount =
+    heldEditionRowMark(item.tokenId, editionCount) ??
+    quantityMark(editionCount) ??
+    '';
+  const lead = [kind, seatOrCount].filter(Boolean).join(' · ');
+  const trailParts: string[] = [];
+  if (editionCount > 1 && editions && editions.length > 1) {
+    const folded = collectiblesFoldedSale(editions);
+    if (folded.listedCount === 0) return { lead, trail: '' };
+    const allListed = folded.listedCount === editionCount;
+    if (allListed && folded.ask) {
+      if (folded.allAuction) trailParts.push('Reserve');
+      trailParts.push(appendEach(folded.ask, editionCount));
+    } else {
+      trailParts.push(
+        folded.listedCount === 1 ? '1 listed' : `${folded.listedCount} listed`
+      );
+    }
+    return { lead, trail: trailParts.filter(Boolean).join(' · ') };
+  }
+  const ask = collectiblesHoldingAsk(item);
+  if (ask) {
+    const amount = appendEach(ask, editionCount);
+    if (item.listingKind === 'auction') trailParts.push('Reserve');
+    trailParts.push(amount);
+  }
+  return { lead, trail: trailParts.filter(Boolean).join(' · ') };
+}
+
 export function collectiblesHoldingFact(
   item: Pick<PortfolioHoldingPeek, 'kindLabel' | 'tokenId'> & HoldingSalePeek,
   editionCount = 1,
   editions?: readonly HoldingSalePeek[],
   opts?: { omitKind?: boolean }
 ): string {
-  const kind = opts?.omitKind ? '' : item.kindLabel.trim();
-  const seatOrCount =
-    heldEditionRowMark(item.tokenId, editionCount) ??
-    quantityMark(editionCount) ??
-    '';
-  const parts = [kind, seatOrCount];
-  if (editionCount > 1 && editions && editions.length > 1) {
-    const folded = collectiblesFoldedSale(editions);
-    if (folded.listedCount === 0) return parts.filter(Boolean).join(' · ');
-    const allListed = folded.listedCount === editionCount;
-    if (allListed && folded.ask) {
-      if (folded.allAuction) parts.push('Reserve');
-      parts.push(appendEach(folded.ask, editionCount));
-    } else {
-      parts.push(
-        folded.listedCount === 1 ? '1 listed' : `${folded.listedCount} listed`
-      );
-    }
-    return parts.filter(Boolean).join(' · ');
-  }
-  const ask = collectiblesHoldingAsk(item);
-  if (ask) {
-    const amount = appendEach(ask, editionCount);
-    if (item.listingKind === 'auction') parts.push('Reserve');
-    parts.push(amount);
-  }
-  return parts.filter(Boolean).join(' · ');
+  const { lead, trail } = collectiblesHoldingFactParts(
+    item,
+    editionCount,
+    editions,
+    opts
+  );
+  return [lead, trail].filter(Boolean).join(' · ');
 }
 
 /** Owned scarce in the Collectibles vault — use-first CTA (Read / Play / …). */
@@ -151,6 +175,7 @@ export function CollectiblesHoldingRow({
   authorDisplayName = null,
   authorAvatarUrl = null,
   viewerHolds = false,
+  isSelf = false,
 }: CollectiblesHoldingRowProps) {
   const { accountId: viewerAccountId } = useAppWallet();
   const { openRead } = usePostThreadLayer();
@@ -171,6 +196,8 @@ export function CollectiblesHoldingRow({
   const [postcardResumeFace, setPostcardResumeFace] = useState<
     'front' | 'back'
   >('front');
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const openDrop = useDropPlaceOpen();
   const showThumb = Boolean(item.mediaUrl) && brokenMediaUrl !== item.mediaUrl;
   // Token fallback — missing collectionId must not fall through to ?pass=1.
@@ -249,9 +276,19 @@ export function CollectiblesHoldingRow({
     Boolean(collectionId) &&
     (readDestination.type === 'reader' || readDestination.type === 'article');
   const showMaker = Boolean(creatorId) && !hideCreator;
-  const fact = collectiblesHoldingFact(item, editionCount, item.editions, {
-    omitKind: showMaker,
-  });
+  const factParts = collectiblesHoldingFactParts(
+    item,
+    editionCount,
+    item.editions,
+    { omitKind: showMaker }
+  );
+  const fact = [factParts.lead, factParts.trail].filter(Boolean).join(' · ');
+  const noteTokenIds =
+    editionCount > 1 && item.editions && item.editions.length > 1
+      ? item.editions.map((edition) => edition.tokenId)
+      : [item.tokenId];
+  const { anyNote } = useScarcePersonalNotes(noteTokenIds, isSelf);
+  const showNoteMark = isSelf && anyNote;
   const partyLead = scarceRowPartyLead({
     mediumKind: item.mediumKind,
     audioFormat: item.audioFormat ?? null,
@@ -329,9 +366,42 @@ export function CollectiblesHoldingRow({
                 lead={partyLead}
               />
             ) : null}
-            {fact ? (
-              <p className="market-listing-meta market-listing-meta--price">
-                <span className="market-listing-own">{fact}</span>
+            {fact || showNoteMark ? (
+              <p className="market-listing-meta market-listing-meta--price collectibles-holding-fact">
+                {factParts.lead ? (
+                  <span className="market-listing-own collectibles-holding-fact-lead">
+                    {factParts.lead}
+                  </span>
+                ) : null}
+                {showNoteMark ? (
+                  <ScarceNoteMark
+                    label={
+                      editionCount > 1
+                        ? `Notes for ${item.title}`
+                        : `Note for ${item.title}`
+                    }
+                    onClick={() => {
+                      if (editionCount > 1 && onOpenEditions) {
+                        onOpenEditions();
+                        return;
+                      }
+                      if (heldPostcardToken) {
+                        setPostcardResumeFace('back');
+                        setPostcardMounted(true);
+                        setPostcardOpen(true);
+                        return;
+                      }
+                      setNoteOpen(true);
+                    }}
+                  />
+                ) : null}
+                {factParts.trail ? (
+                  <span className="market-listing-own collectibles-holding-fact-trail">
+                    {factParts.lead || showNoteMark
+                      ? ` · ${factParts.trail}`
+                      : factParts.trail}
+                  </span>
+                ) : null}
               </p>
             ) : null}
           </div>
@@ -457,6 +527,26 @@ export function CollectiblesHoldingRow({
           tokenId={heldPostcardToken}
           returnHost="shelf"
         />
+      ) : null}
+      {isSelf && editionCount <= 1 ? (
+        <>
+          <ScarceNoteSheet
+            open={noteOpen}
+            tokenId={item.tokenId}
+            title={item.title}
+            onClose={() => setNoteOpen(false)}
+            onHistory={() => {
+              setNoteOpen(false);
+              setHistoryOpen(true);
+            }}
+          />
+          <ScarceTokenHistorySheet
+            open={historyOpen}
+            onClose={() => setHistoryOpen(false)}
+            tokenId={item.tokenId}
+            title={item.title}
+          />
+        </>
       ) : null}
     </div>
   );

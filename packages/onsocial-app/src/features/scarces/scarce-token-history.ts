@@ -1,6 +1,7 @@
 import { indexerTimestampMs } from '@onsocial/sdk';
 import type { CollectionActivityRow } from '@/features/scarces/collection-activity-rows';
 import { formatMarketRelativeTime } from '@/features/market/market-listings';
+import { scarceHistoryPersonalMemo } from '@/features/scarces/scarce-transfer-note';
 import { formatPostTimestamp } from '@/lib/post-display';
 
 const NEAR_DECIMALS = 24;
@@ -27,6 +28,9 @@ export interface TokenHistoryEvent {
   /** Indexer id, `receipt-logIndex-TYPE-operation`, for order inside one block. */
   id?: string | null;
   extraData?: string | null;
+  memo?: string | null;
+  oldOwner?: string | null;
+  senderId?: string | null;
 }
 
 /** Plumbing. A buy already shows the price. These are not the edition's life. */
@@ -392,6 +396,7 @@ export function mapTokenHistoryRows(
         priceNear: historyPrice(row, operation, tokenId),
         quantity,
         uniformBatch: historyBatchUniform(row, quantity),
+        note: scarceHistoryPersonalMemo({ ...row, operation }),
       };
     });
 }
