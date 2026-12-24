@@ -255,7 +255,7 @@ test.describe('collection drop page', () => {
       endedIds: ['postcard-note'],
       postcardTransfer: {
         memo: 'Wish you were here',
-        senderId: 'maya.near',
+        senderId: 'alice.testnet',
         blockTimestamp: 1720000000000,
       },
     });
@@ -303,13 +303,13 @@ test.describe('collection drop page', () => {
     );
     await expect(
       face.locator('.postcard-flip-meta a.drops-discovery-party')
-    ).toHaveAttribute('href', /@maya\.near/);
+    ).toHaveAttribute('href', /@alice\.testnet/);
     await expect(
       face.locator('.postcard-flip-meta .drops-discovery-sub')
     ).toHaveCount(0);
     await expect(
       face.locator('.postcard-flip-meta a.drops-discovery-party')
-    ).toHaveAttribute('aria-label', /@maya\.near/);
+    ).toHaveAttribute('aria-label', /@alice\.testnet/);
     await expect(face.locator('.postcard-flip-when')).toHaveAttribute(
       'dateTime',
       /^2024-07-03/
@@ -323,7 +323,7 @@ test.describe('collection drop page', () => {
     );
     await face.getByRole('button', { name: 'Show postcard back' }).click();
     await face.locator('.postcard-flip-meta a.drops-discovery-party').click();
-    await expect(page).toHaveURL(/@maya\.near/);
+    await expect(page).toHaveURL(/@alice\.testnet/);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/\/collection\/postcard-note/);
     await expect(page.locator('.held-postcard-face')).toBeVisible();

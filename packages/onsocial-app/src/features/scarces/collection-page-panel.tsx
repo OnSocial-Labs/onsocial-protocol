@@ -1273,7 +1273,8 @@ export function CollectionPagePanel({
       : '';
   const postcardReturnFace = heldPostcardReturnFaceFor(
     postcardReturnRecord,
-    postcardReturnToken
+    postcardReturnToken,
+    embedded ? 'drop' : 'page'
   );
   if (
     postcardReturnFace &&
@@ -2477,6 +2478,7 @@ export function CollectionPagePanel({
               cover={coverSrc}
               collectionId={view.collectionId}
               tokenId={heldPostcardToken}
+              returnHost={embedded ? 'drop' : 'page'}
             />
           ) : null}
 

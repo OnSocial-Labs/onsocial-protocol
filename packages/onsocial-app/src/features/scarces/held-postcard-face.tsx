@@ -18,10 +18,11 @@ import {
 import { PostcardFlip } from '@/features/scarces/postcard-flip';
 import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
 import {
+  armHeldPostcardReturn,
   heldPostcardReturnPending,
   rememberHeldPostcardReturn,
-  takeHeldPostcardReturn,
   type HeldPostcardFaceSide,
+  type HeldPostcardReturnHost,
 } from '@/features/scarces/held-postcard-return';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
 import { useMediaFacesYielded } from '@/lib/media-face-session';
@@ -30,6 +31,7 @@ type RememberedOpener = {
   el: HTMLElement;
   aria: string | null;
   text: string;
+  dialogLabel: string | null;
 };
 
 /** Survives the profile hop, which can unmount the card before Back reopens it. */
@@ -46,20 +48,32 @@ function rememberPostcardOpener(tokenId: string) {
     el: active,
     aria: active.getAttribute('aria-label'),
     text: (active.textContent || '').trim(),
+    dialogLabel: active.closest('[role="dialog"]') ? 'dialog' : null,
   });
 }
 
+function openerMatches(saved: RememberedOpener, el: HTMLElement): boolean {
+  if (el.getClientRects().length === 0) return false;
+  if (saved.aria) return el.getAttribute('aria-label') === saved.aria;
+  return Boolean(saved.text) && (el.textContent || '').trim() === saved.text;
+}
+
 function postcardOpenerElement(saved: RememberedOpener): HTMLElement | null {
-  if (saved.el.isConnected) return saved.el;
-  return (
-    [...document.querySelectorAll<HTMLElement>('button, a')].find((el) => {
-      if (el.getClientRects().length === 0) return false;
-      if (saved.aria) return el.getAttribute('aria-label') === saved.aria;
-      return (
-        Boolean(saved.text) && (el.textContent || '').trim() === saved.text
-      );
-    }) ?? null
-  );
+  if (
+    saved.el.isConnected &&
+    saved.el.getClientRects().length > 0 &&
+    (!saved.dialogLabel || saved.el.closest('[role="dialog"]'))
+  ) {
+    return saved.el;
+  }
+  const matches = [
+    ...document.querySelectorAll<HTMLElement>('button, a'),
+  ].filter((el) => openerMatches(saved, el));
+  if (saved.dialogLabel) {
+    const inDialog = matches.find((el) => el.closest('[role="dialog"]'));
+    if (inDialog) return inDialog;
+  }
+  return matches[0] ?? null;
 }
 
 function focusPostcardOpener(tokenId: string) {
@@ -71,9 +85,12 @@ function focusPostcardOpener(tokenId: string) {
 function restorePostcardOpener(tokenId: string) {
   const id = tokenId.trim();
   const saved = rememberedOpeners.get(id);
-  rememberedOpeners.delete(id);
   if (!saved) return;
   postcardOpenerElement(saved)?.focus({ preventScroll: true });
+}
+
+function forgetPostcardOpener(tokenId: string) {
+  rememberedOpeners.delete(tokenId.trim());
 }
 
 /**
@@ -91,6 +108,7 @@ export function HeldPostcardFace({
   collectionId = null,
   tokenId,
   resumeFace = 'front',
+  returnHost = 'shelf',
   onPrev,
   onNext,
   warmTokenIds,
@@ -103,6 +121,8 @@ export function HeldPostcardFace({
   tokenId: string;
   /** Side to show when Back reopens this card after a sender hop. */
   resumeFace?: HeldPostcardFaceSide;
+  /** Host that should reopen this card after the sender hop. */
+  returnHost?: HeldPostcardReturnHost;
   /** Walk held copies without leaving the face. */
   onPrev?: () => void;
   onNext?: () => void;
@@ -126,8 +146,8 @@ export function HeldPostcardFace({
     faceSideRef.current = face;
   }, []);
 
-  // A hop can leave this card mounted. Drop the return key when this screen
-  // is showing again, or the next visit opens the card on its own.
+  // A hop can leave this card mounted. Mark the return once this screen
+  // is left, so Back can reopen the card. The shelf consumes the key.
   useEffect(() => {
     if (!open) {
       seenPathRef.current = null;
@@ -135,8 +155,8 @@ export function HeldPostcardFace({
     }
     const seen = seenPathRef.current;
     seenPathRef.current = pathname;
-    if (seen && seen !== pathname) takeHeldPostcardReturn(tokenId);
-  }, [open, tokenId, pathname]);
+    if (seen && seen !== pathname) armHeldPostcardReturn();
+  }, [open, pathname]);
 
   useEffect(() => {
     if (!open) return;
@@ -188,17 +208,24 @@ export function HeldPostcardFace({
     // the opener after that, or close lands on the drop Back control.
     let frame = 0;
     let cancelled = false;
+    let tries = 0;
     const restoreWhenDropSettles = () => {
       if (cancelled) return;
       if (document.querySelector('.held-postcard-face')) {
         frame = window.requestAnimationFrame(restoreWhenDropSettles);
         return;
       }
-      frame = window.requestAnimationFrame(() => {
-        frame = window.requestAnimationFrame(() => {
-          if (!cancelled) restorePostcardOpener(tokenId);
-        });
-      });
+      // The drop trap can take focus back to Back after the card leaves.
+      // Keep the opener until that settle finishes.
+      restorePostcardOpener(tokenId);
+      tries += 1;
+      const saved = rememberedOpeners.get(tokenId.trim());
+      const opener = saved ? postcardOpenerElement(saved) : null;
+      if (opener && document.activeElement !== opener && tries < 12) {
+        frame = window.requestAnimationFrame(restoreWhenDropSettles);
+        return;
+      }
+      forgetPostcardOpener(tokenId);
     };
     frame = window.requestAnimationFrame(restoreWhenDropSettles);
     return () => {
@@ -259,7 +286,11 @@ export function HeldPostcardFace({
     if (!href) return;
     // The drop may park under the profile, or the page may unmount.
     // Either way Back has to reopen this card on the side that left.
-    const path = rememberHeldPostcardReturn(tokenId, faceSideRef.current);
+    const path = rememberHeldPostcardReturn(
+      tokenId,
+      faceSideRef.current,
+      returnHost
+    );
     if (path) rememberFaceLeaveOrigin(path);
     if (leaveToProfile(href)) {
       event.preventDefault();

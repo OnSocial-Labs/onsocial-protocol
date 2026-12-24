@@ -603,6 +603,54 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
+/** Last control that held focus. Covering a sheet can blur the opener to body. */
+let lastSheetOpener: HTMLElement | null = null;
+/** Last control the person activated. Trap focus on Close must not replace it. */
+let lastSheetPointer: HTMLElement | null = null;
+
+function controlFromEvent(event: Event): HTMLElement | null {
+  const node = event.target;
+  if (!(node instanceof Element)) return null;
+  const control = node.closest('button, a, [href], [tabindex]');
+  return control instanceof HTMLElement && control !== document.body
+    ? control
+    : null;
+}
+
+function rememberSheetOpener(event: Event) {
+  const control = controlFromEvent(event);
+  if (control) lastSheetOpener = control;
+}
+
+function rememberSheetPointer(event: Event) {
+  const control = controlFromEvent(event);
+  if (!control) return;
+  lastSheetPointer = control;
+  lastSheetOpener = control;
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('focusin', rememberSheetOpener, true);
+  document.addEventListener('focus', rememberSheetOpener, true);
+  // A tap can open a sheet without focusing the control first.
+  document.addEventListener('pointerdown', rememberSheetPointer, true);
+  document.addEventListener('click', rememberSheetPointer, true);
+}
+
+function sheetOpenerCandidate(
+  activeElement: HTMLElement | null
+): HTMLElement | null {
+  if (
+    activeElement &&
+    activeElement !== document.body &&
+    activeElement !== document.documentElement
+  ) {
+    return activeElement;
+  }
+  if (lastSheetPointer?.isConnected) return lastSheetPointer;
+  return lastSheetOpener?.isConnected ? lastSheetOpener : activeElement;
+}
+
 /**
  * Open focus, Tab trap, and focus return for the top overlay. Sheets and
  * slide-over screens share it: `[autofocus]`, else the first focusable
@@ -617,157 +665,299 @@ export function useSheetFocusTrap(
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const resumeFocusRef = useRef<HTMLElement | null>(null);
   const coveredRef = useRef(covered);
-  useLayoutEffect(() => {
-    coveredRef.current = covered;
-  }, [covered]);
+  // Render, so trap cleanup sees the cover that just landed.
+  coveredRef.current = covered;
 
-  useEffect(() => {
+  const panelNow = panelRef.current;
+  if (
+    typeof document !== 'undefined' &&
+    enabled &&
+    panelNow &&
+    !resumeFocusRef.current &&
+    !restoreFocusRef.current
+  ) {
+    const activeNow =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    if (!sheetFocusAlreadyInside(activeNow, panelNow)) {
+      const handed = sheetHandoffFocusActive()
+        ? readHandoffRestoreTarget()
+        : null;
+      const opener = decideSheetFocusCapture(
+        handed,
+        sheetOpenerCandidate(activeNow)
+      );
+      restoreFocusRef.current =
+        opener && opener !== document.body ? opener : null;
+    }
+  }
+
+  // Layout, so a sheet records its opener before the next click can cover it.
+  useLayoutEffect(() => {
     if (!enabled) {
       return;
     }
 
-    const panel = panelRef.current;
-    if (!panel) {
-      return;
-    }
+    let cancelled = false;
+    let armFrame = 0;
+    let armedCleanup: (() => void) | null = null;
+    let lastInside: HTMLElement | null = null;
+    let panel: HTMLDivElement | null = null;
 
-    const resume = resumeFocusRef.current;
-    resumeFocusRef.current = null;
-    const resuming = resume != null && panel.contains(resume);
-
-    let initialTarget: HTMLElement = panel;
-    let autoFocusTarget: HTMLElement | undefined;
-    const activeElement =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const keepInside =
-      !resuming && sheetFocusAlreadyInside(activeElement, panel);
-    if (resuming) {
-      initialTarget = resume;
-    } else if (keepInside) {
-      // The opener is not known here; returning focus into this panel on
-      // close would land on a node that is leaving.
-      restoreFocusRef.current = sheetHandoffFocusActive()
-        ? readHandoffRestoreTarget()
-        : null;
-      initialTarget = activeElement!;
-    } else {
-      const handed = sheetHandoffFocusActive()
-        ? readHandoffRestoreTarget()
-        : null;
-      restoreFocusRef.current = decideSheetFocusCapture(handed, activeElement);
-
-      const focusables = getFocusableElements(panel);
-      autoFocusTarget = focusables.find((element) =>
-        element.hasAttribute('autofocus')
-      );
-      // Skip chrome search (and similar) so opening a page sheet does not
-      // land focus in the nav field.
-      const preferredTarget = focusables.find(
-        (element) => !element.closest('[data-sheet-initial-focus-skip]')
-      );
-      initialTarget = autoFocusTarget ?? preferredTarget ?? panel;
-    }
-    if (initialTarget === panel) {
-      panel.tabIndex = -1;
-    }
-    initialTarget.focus({ preventScroll: true });
-
-    let lateFocus: MutationObserver | null = null;
-    const stopLateFocus = () => {
-      lateFocus?.disconnect();
-      lateFocus = null;
-    };
-    if (!autoFocusTarget && !resuming && !keepInside) {
-      lateFocus = new MutationObserver(() => {
-        if (!panel.querySelector('[autofocus]')) return;
-        const late = getFocusableElements(panel).find((element) =>
-          element.hasAttribute('autofocus')
-        );
-        if (!late) return;
-        stopLateFocus();
-        if (
-          canTakeLateSheetFocus({
-            active: document.activeElement,
-            openTarget: initialTarget,
-            panel,
-            body: document.body,
-          })
-        ) {
-          late.focus({ preventScroll: true });
-        }
-      });
-      lateFocus.observe(panel, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['autofocus', 'disabled'],
-      });
-      panel.addEventListener('pointerdown', stopLateFocus);
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') {
+    const start = () => {
+      if (cancelled) return;
+      panel = panelRef.current;
+      if (!panel) {
+        armFrame = window.requestAnimationFrame(start);
         return;
       }
-
-      const items = getFocusableElements(panel);
-      if (items.length === 0) {
-        event.preventDefault();
-        return;
-      }
-
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-
-      if (event.shiftKey) {
-        if (active === first || !panel.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-        return;
-      }
-
-      if (active === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      armTrap(panel);
     };
 
-    panel.addEventListener('keydown', handleKeyDown);
-    return () => {
-      stopLateFocus();
-      panel.removeEventListener('pointerdown', stopLateFocus);
-      panel.removeEventListener('keydown', handleKeyDown);
-      if (panel.tabIndex === -1) {
-        panel.removeAttribute('tabindex');
-      }
-
-      const covered = coveredRef.current;
-      if (covered && panel.isConnected) {
-        const active = document.activeElement;
-        resumeFocusRef.current =
-          active instanceof HTMLElement && panel.contains(active)
-            ? active
+    const armTrap = (panel: HTMLDivElement) => {
+      // Snapshot now. Waiting out inert can miss the opener: the sheet under
+      // this one goes inert and the browser blurs that control to body.
+      if (!resumeFocusRef.current) {
+        const activeNow =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
             : null;
+        if (!sheetFocusAlreadyInside(activeNow, panel)) {
+          const handed = sheetHandoffFocusActive()
+            ? readHandoffRestoreTarget()
+            : null;
+          const opener = decideSheetFocusCapture(
+            handed,
+            sheetOpenerCandidate(activeNow)
+          );
+          restoreFocusRef.current =
+            opener && opener !== document.body ? opener : null;
+        }
       }
-      const decision = decideSheetFocusRelease({
-        handoffActive: sheetHandoffFocusActive(),
-        panelConnected: panel.isConnected,
-        covered,
-        restoreTarget: restoreFocusRef.current,
+
+      const arm = () => {
+        if (cancelled) return;
+        // The sheet root stays inert until it is the top overlay. Focusing
+        // then fails, and the trap would remember the control underneath.
+        if (panel.closest('[inert]')) {
+          armFrame = window.requestAnimationFrame(arm);
+          return;
+        }
+
+        const savedResume = resumeFocusRef.current;
+        resumeFocusRef.current = null;
+        // A nested sheet can close before this trap armed, so the cover never
+        // saved the control inside. The opener is still the cell that was tapped.
+        const pointerInside =
+          lastSheetPointer && panel.contains(lastSheetPointer)
+            ? lastSheetPointer
+            : null;
+        const resume = savedResume ?? pointerInside;
+        const resuming = resume != null && panel.contains(resume);
+
+        let initialTarget: HTMLElement = panel;
+        let autoFocusTarget: HTMLElement | undefined;
+        const activeElement =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        const keepInside =
+          !resuming && sheetFocusAlreadyInside(activeElement, panel);
+        if (resuming) {
+          initialTarget = resume;
+        } else if (keepInside) {
+          // The opener is not known here; returning focus into this panel on
+          // close would land on a node that is leaving.
+          restoreFocusRef.current = sheetHandoffFocusActive()
+            ? readHandoffRestoreTarget()
+            : null;
+          initialTarget = activeElement!;
+        } else {
+          if (!restoreFocusRef.current) {
+            const handed = sheetHandoffFocusActive()
+              ? readHandoffRestoreTarget()
+              : null;
+            const opener = decideSheetFocusCapture(
+              handed,
+              sheetOpenerCandidate(activeElement)
+            );
+            restoreFocusRef.current =
+              opener && opener !== document.body ? opener : null;
+          }
+
+          const focusables = getFocusableElements(panel);
+          autoFocusTarget = focusables.find((element) =>
+            element.hasAttribute('autofocus')
+          );
+          // Skip chrome search (and similar) so opening a page sheet does not
+          // land focus in the nav field.
+          const preferredTarget = focusables.find(
+            (element) => !element.closest('[data-sheet-initial-focus-skip]')
+          );
+          initialTarget = autoFocusTarget ?? preferredTarget ?? panel;
+        }
+        if (initialTarget === panel) {
+          panel.tabIndex = -1;
+        }
+        initialTarget.focus({ preventScroll: true });
+        lastInside =
+          document.activeElement instanceof HTMLElement &&
+          panel.contains(document.activeElement)
+            ? document.activeElement
+            : initialTarget;
+
+        const rememberInside = (event: FocusEvent) => {
+          if (
+            event.target instanceof HTMLElement &&
+            panel.contains(event.target)
+          ) {
+            lastInside = event.target;
+          }
+        };
+        panel.addEventListener('focusin', rememberInside);
+
+        let lateFocus: MutationObserver | null = null;
+        const stopLateFocus = () => {
+          lateFocus?.disconnect();
+          lateFocus = null;
+        };
+        if (!autoFocusTarget && !resuming && !keepInside) {
+          lateFocus = new MutationObserver(() => {
+            if (!panel.querySelector('[autofocus]')) return;
+            const late = getFocusableElements(panel).find((element) =>
+              element.hasAttribute('autofocus')
+            );
+            if (!late) return;
+            stopLateFocus();
+            if (
+              canTakeLateSheetFocus({
+                active: document.activeElement,
+                openTarget: initialTarget,
+                panel,
+                body: document.body,
+              })
+            ) {
+              late.focus({ preventScroll: true });
+            }
+          });
+          lateFocus.observe(panel, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['autofocus', 'disabled'],
+          });
+          panel.addEventListener('pointerdown', stopLateFocus);
+        }
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+          if (event.key !== 'Tab') {
+            return;
+          }
+
+          const items = getFocusableElements(panel);
+          if (items.length === 0) {
+            event.preventDefault();
+            return;
+          }
+
+          const first = items[0];
+          const last = items[items.length - 1];
+          const active = document.activeElement;
+
+          if (event.shiftKey) {
+            if (active === first || !panel.contains(active)) {
+              event.preventDefault();
+              last.focus();
+            }
+            return;
+          }
+
+          if (active === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        };
+
+        panel.addEventListener('keydown', handleKeyDown);
+        armedCleanup = () => {
+          stopLateFocus();
+          panel.removeEventListener('focusin', rememberInside);
+          panel.removeEventListener('pointerdown', stopLateFocus);
+          panel.removeEventListener('keydown', handleKeyDown);
+          if (panel.tabIndex === -1) {
+            panel.removeAttribute('tabindex');
+          }
+
+          const covered = coveredRef.current;
+          if (covered && panel.isConnected) {
+            const active = document.activeElement;
+            const inside =
+              active instanceof HTMLElement && panel.contains(active)
+                ? active
+                : lastInside && panel.contains(lastInside)
+                  ? lastInside
+                  : null;
+            resumeFocusRef.current = inside;
+          }
+          const decision = decideSheetFocusRelease({
+            handoffActive: sheetHandoffFocusActive(),
+            panelConnected: panel.isConnected,
+            covered,
+            restoreTarget: restoreFocusRef.current,
+          });
+          if (decision.stashTarget)
+            stashHandoffRestoreTarget(decision.stashTarget);
+          const restoreTarget = decision.focusTarget;
+          // Layout cleanup runs before React finishes the commit, and that
+          // commit can put focus back on the control the trap had moved to.
+          queueMicrotask(() => {
+            if (
+              !restoreTarget ||
+              !document.contains(restoreTarget) ||
+              typeof restoreTarget.focus !== 'function'
+            ) {
+              return;
+            }
+            const active = document.activeElement;
+            // The sheet underneath may already have resumed the control that
+            // opened this one. Do not pull focus back to a stale capture.
+            if (
+              active instanceof HTMLElement &&
+              active !== document.body &&
+              active !== restoreTarget &&
+              !(panel && panel.contains(active))
+            ) {
+              return;
+            }
+            restoreTarget.focus();
+          });
+        };
+      };
+
+      arm();
+    };
+
+    start();
+    return () => {
+      cancelled = true;
+      if (armFrame) window.cancelAnimationFrame(armFrame);
+      if (armedCleanup) {
+        armedCleanup();
+        return;
+      }
+      // Escape can close the sheet before the trap finishes arming.
+      if (coveredRef.current) return;
+      const restoreTarget = restoreFocusRef.current;
+      queueMicrotask(() => {
+        if (
+          restoreTarget &&
+          document.contains(restoreTarget) &&
+          typeof restoreTarget.focus === 'function'
+        ) {
+          restoreTarget.focus();
+        }
       });
-      if (decision.stashTarget) stashHandoffRestoreTarget(decision.stashTarget);
-      const restoreTarget = decision.focusTarget;
-      if (
-        restoreTarget &&
-        document.contains(restoreTarget) &&
-        typeof restoreTarget.focus === 'function'
-      ) {
-        restoreTarget.focus();
-      }
     };
   }, [enabled, panelRef]);
 }
@@ -1858,11 +2048,6 @@ export function GlassSheet({
   const overlayTop = overlayActive && overlay.top && !parkedPlace;
 
   const trapReady = panelIsOpen && portalTarget != null && !band;
-  useSheetFocusTrap(
-    overlayTop && trapReady,
-    panelRef,
-    overlayActive && !overlay.top && trapReady
-  );
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -1882,6 +2067,13 @@ export function GlassSheet({
     if (root.style.visibility === 'hidden') return;
     root.inert = false;
   }, [band, open, overlayTop, rootClassName]);
+
+  // After inert is cleared, so the trap can arm in this same layout.
+  useSheetFocusTrap(
+    overlayTop && trapReady,
+    panelRef,
+    overlayActive && !overlay.top && trapReady
+  );
 
   useLayoutEffect(() => {
     if (!mounted) {

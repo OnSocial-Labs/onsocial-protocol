@@ -57,9 +57,16 @@ describe('held postcard return', () => {
   });
 
   it('reopens only on the screen that left for the sender', () => {
-    expect(rememberHeldPostcardReturn('postcard-note:1', 'back')).toBe(
+    expect(rememberHeldPostcardReturn('postcard-note:1', 'back', 'shelf')).toBe(
       '/@alice.near/collectibles'
     );
+    expect(
+      heldPostcardReturnFaceFor(
+        readHeldPostcardReturnRecord(),
+        'postcard-note:1',
+        'shelf'
+      )
+    ).toBeNull();
     setPath('/collection/postcard-note');
     expect(takeHeldPostcardReturn('postcard-note:1')).toBeNull();
     setPath('/@alice.near/collectibles');
@@ -68,15 +75,26 @@ describe('held postcard return', () => {
   });
 
   it('reads the saved side without consuming it', () => {
-    rememberHeldPostcardReturn('postcard-note:1', 'back');
+    rememberHeldPostcardReturn('postcard-note:1', 'back', 'drop');
+    setPath('/@maya.near');
+    expect(readHeldPostcardReturnRecord()?.left).toBe(true);
+    setPath('/@alice.near/collectibles');
     const record = readHeldPostcardReturnRecord();
-    expect(heldPostcardReturnFaceFor(record, 'postcard-note:1')).toBe('back');
-    expect(heldPostcardReturnFaceFor(record, 'postcard-note:1')).toBe('back');
+    expect(
+      heldPostcardReturnFaceFor(record, 'postcard-note:1', 'shelf')
+    ).toBeNull();
+    expect(heldPostcardReturnFaceFor(record, 'postcard-note:1', 'drop')).toBe(
+      'back'
+    );
+    expect(heldPostcardReturnFaceFor(record, 'postcard-note:1', 'drop')).toBe(
+      'back'
+    );
     expect(takeHeldPostcardReturn('postcard-note:1')).toEqual({ face: 'back' });
     expect(
       heldPostcardReturnFaceFor(
         readHeldPostcardReturnRecord(),
-        'postcard-note:1'
+        'postcard-note:1',
+        'drop'
       )
     ).toBeNull();
   });

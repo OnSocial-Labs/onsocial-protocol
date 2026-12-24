@@ -199,7 +199,8 @@ export function CollectiblesHoldingRow({
   }, [heldPostcardToken]);
   const postcardReturnFace = heldPostcardReturnFaceFor(
     useHeldPostcardReturnRecord(),
-    heldPostcardToken
+    heldPostcardToken,
+    'shelf'
   );
   if (
     postcardReturnFace &&
@@ -454,6 +455,7 @@ export function CollectiblesHoldingRow({
           cover={item.mediaUrl}
           collectionId={collectionId || null}
           tokenId={heldPostcardToken}
+          returnHost="shelf"
         />
       ) : null}
     </div>

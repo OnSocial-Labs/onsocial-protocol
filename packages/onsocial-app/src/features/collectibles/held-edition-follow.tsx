@@ -129,13 +129,16 @@ export function HeldEditionFollow({
         })
       : [];
   const postcardReturnIndex = postcardReturnCopies.findIndex((entry) =>
-    Boolean(heldPostcardReturnFaceFor(postcardReturnRecord, entry.tokenId))
+    Boolean(
+      heldPostcardReturnFaceFor(postcardReturnRecord, entry.tokenId, 'editions')
+    )
   );
   const postcardReturnFace =
     postcardReturnIndex >= 0
       ? heldPostcardReturnFaceFor(
           postcardReturnRecord,
-          postcardReturnCopies[postcardReturnIndex]?.tokenId ?? ''
+          postcardReturnCopies[postcardReturnIndex]?.tokenId ?? '',
+          'editions'
         )
       : null;
   if (postcardReturnFace && postcardReturnIndex >= 0 && !postcardWalk) {
@@ -150,7 +153,8 @@ export function HeldEditionFollow({
     const tokenId =
       postcardWalk.copies[postcardWalk.index]?.tokenId?.trim() ?? '';
     if (!tokenId) return;
-    if (!heldPostcardReturnFaceFor(postcardReturnRecord, tokenId)) return;
+    if (!heldPostcardReturnFaceFor(postcardReturnRecord, tokenId, 'editions'))
+      return;
     takeHeldPostcardReturn(tokenId);
   }, [postcardWalk, postcardReturnRecord]);
 
@@ -296,6 +300,7 @@ export function HeldEditionFollow({
           cover={postcardWalk.copies[postcardWalk.index]?.mediaUrl}
           collectionId={postcardWalk.copies[postcardWalk.index]?.collectionId}
           tokenId={postcardWalk.copies[postcardWalk.index]?.tokenId ?? ''}
+          returnHost="editions"
           onPrev={
             postcardWalk.index > 0
               ? () =>

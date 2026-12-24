@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
 import { seedE2eWallet } from './helpers/collection-page';
 import { gotoApp } from './helpers';
+import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
 
 const COVER = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200"><rect width="1200" height="1200" fill="#1c4d6e"/><circle cx="600" cy="600" r="210" fill="#f4f4f4"/></svg>'
@@ -159,14 +160,14 @@ async function stubHeldPostcardVault(page: Page): Promise<void> {
                 id: 'receipt-1-SCARCE_UPDATE-transfer',
                 eventType: 'SCARCE_UPDATE',
                 operation: 'transfer',
-                author: 'maya.near',
+                author: 'alice.testnet',
                 blockHeight: 12,
                 blockTimestamp: 1_720_000_000_000,
                 tokenId,
                 memo: 'Wish you were here',
                 extraData: JSON.stringify({
-                  old_owner_id: 'maya.near',
-                  sender_id: 'maya.near',
+                  old_owner_id: 'alice.testnet',
+                  sender_id: 'alice.testnet',
                   token_id: tokenId,
                   memo: 'Wish you were here',
                 }),
@@ -177,6 +178,33 @@ async function stubHeldPostcardVault(page: Page): Promise<void> {
     }
     if (query.includes('ScarcesEvents')) {
       return fulfill({ scarcesEvents: [] });
+    }
+    if (
+      query.includes('ScarcesCollectionCurrent') &&
+      !query.includes('ScarcesCollectionsCurrent')
+    ) {
+      const id = String(variables.collectionId ?? '');
+      const row =
+        id === 'postcard-note' || id === 'night-drive'
+          ? e2eDropCollectionRow(id)
+          : null;
+      return fulfill({
+        scarcesCollectionsCurrent: row ? [row] : [],
+      });
+    }
+    if (query.includes('OwnsCollectionEdition')) {
+      const id = String(variables.collectionId ?? '');
+      const tokenId =
+        id === 'postcard-note'
+          ? 'postcard-note:1'
+          : id === 'harbor-card'
+            ? 'harbor-card:1'
+            : id === 'night-drive'
+              ? 'night-drive:1'
+              : null;
+      return fulfill({
+        scarcesTokenOwners: tokenId ? [{ tokenId }] : [],
+      });
     }
     return route.continue();
   });
@@ -248,6 +276,11 @@ async function expectFaceFlip(face: ReturnType<Page['locator']>) {
   expect(plate.seatBg).not.toBe('transparent');
   await flip.focus();
   await face.page().keyboard.press('Tab');
+  const nextCopy = face.getByRole('button', { name: 'Next copy' });
+  if ((await nextCopy.count()) > 0) {
+    await expect(nextCopy).toBeFocused();
+    await face.page().keyboard.press('Tab');
+  }
   await expect(
     face.getByRole('button', { name: 'Back from postcard' })
   ).toBeFocused();
@@ -265,10 +298,10 @@ async function expectFaceFlip(face: ReturnType<Page['locator']>) {
   const sender = face.locator('.postcard-flip-meta a.drops-discovery-party');
   await face.page().keyboard.press('Tab');
   await expect(sender).toBeFocused();
-  await expect(sender).toHaveAttribute('href', /@maya\.near/);
+  await expect(sender).toHaveAttribute('href', /@alice\.testnet/);
   await expect(sender.locator('.drops-discovery-by')).toBeVisible();
   await expect(sender.locator('.drops-discovery-sub')).toHaveCount(0);
-  await expect(sender).toHaveAttribute('aria-label', /@maya\.near/);
+  await expect(sender).toHaveAttribute('aria-label', /@alice\.testnet/);
   await expect(face.locator('.postcard-flip-when')).toHaveText('Jul 3, 2024');
   await expect(sender.locator('.profile-avatar')).toBeVisible();
   await sender.hover();
@@ -373,7 +406,7 @@ test.describe('held postcard face', () => {
     await expect(face).toBeVisible();
     await face.getByRole('button', { name: 'Show postcard back' }).click();
     await face.locator('.postcard-flip-meta a.drops-discovery-party').click();
-    await expect(page).toHaveURL(/@maya\.near/);
+    await expect(page).toHaveURL(/@alice\.testnet/);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(
       new RegExp(`/@${COLLECTIBLES_VAULT_OWNER}/collectibles`)
@@ -411,14 +444,14 @@ test.describe('held postcard face', () => {
             card instanceof HTMLElement &&
             getComputedStyle(card).visibility !== 'hidden',
         });
-        if (!/^\/@maya\.near$/.test(location.pathname)) {
+        if (!/^\/@alice\.testnet$/.test(location.pathname)) {
           requestAnimationFrame(tick);
         }
       };
       tick();
     });
     await face.locator('.postcard-flip-meta a.drops-discovery-party').click();
-    await expect(page).toHaveURL(/@maya\.near/);
+    await expect(page).toHaveURL(/@alice\.testnet/);
     const flashed = await page.evaluate(() => {
       const hop =
         (
@@ -427,7 +460,7 @@ test.describe('held postcard face', () => {
           }
         ).__postcardHop ?? [];
       return hop.some(
-        (frame) => !/^\/@maya\.near$/.test(frame.path) && !frame.cardUp
+        (frame) => !/^\/@alice\.testnet$/.test(frame.path) && !frame.cardUp
       );
     });
     expect(flashed).toBe(false);

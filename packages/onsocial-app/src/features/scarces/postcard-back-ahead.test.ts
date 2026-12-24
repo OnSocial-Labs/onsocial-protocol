@@ -96,10 +96,10 @@ describe('Postcard back ahead', () => {
     expect(face).not.toContain('View full cover of');
     expect(face).toContain('prefetchPostcardBack');
     expect(face).toContain('rememberHeldPostcardReturn');
-    expect(face).toContain('takeHeldPostcardReturn');
+    expect(face).toContain('armHeldPostcardReturn');
     expect(face).toContain('useRememberOsFaceLeaveOrigin');
     const rememberAt = face.indexOf(
-      'rememberHeldPostcardReturn(tokenId, faceSideRef.current)'
+      'rememberHeldPostcardReturn('
     );
     const leaveAt = face.indexOf('leaveToProfile(href)');
     expect(rememberAt).toBeGreaterThan(-1);

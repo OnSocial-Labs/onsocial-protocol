@@ -257,6 +257,10 @@ export async function stubCollectionPageGraph(
       if (profileDelayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, profileDelayMs));
       }
+      const id =
+        typeof variables.id === 'string' && variables.id.trim()
+          ? variables.id.trim()
+          : 'alice.testnet';
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -264,7 +268,7 @@ export async function stubCollectionPageGraph(
           data: {
             profilesCurrent: [
               {
-                accountId: 'alice.near',
+                accountId: id,
                 field: 'name',
                 value: 'Alice',
                 blockHeight: 1,
