@@ -7,6 +7,16 @@ alwaysApply: true
 
 Read the rule and the component that already own the surface. Ship that pattern. A feature-only class, a second copy of a list, or a padding number invented for one screen is a rejected patch — remove it in the same change, before calling the work done.
 
+## App audit on every build
+
+When a change touches app screens or surfaces, run [app-audit-protocol.mdc](app-audit-protocol.mdc) on each touched screen. Do not paste that protocol here. Read it and follow it.
+
+- **Before writing code.** List the screens and surfaces the change touches. For each, run the protocol the way an explicit `@app-audit-protocol: [screen]` invoke would: read the whole surface and the shared pieces it uses, and judge it against every scoped app rule the protocol lists. Record the findings. Then build the requested change so findings inside the requested scope are handled.
+- **After implementation and tests.** Run the same audit again on the finished change. Fix findings in the changed area before opening the PR. Findings outside the requested scope are not fixed; list each in one line in the PR report with its long-term fix.
+- **PR description.** State which screens were audited and what the audit found and fixed.
+
+An explicit audit request (`@app-audit-protocol: [screen]`, "app audit", "page audit", or "Run app-audit-protocol") stays audit-only with no code until `go`, `build only`, or named R items. That path is unchanged. This file does not turn a build into an audit-only report.
+
 ## Bar
 
 - **One layout.** Compose the component that already paints the settled screen. Do not fork its markup.
