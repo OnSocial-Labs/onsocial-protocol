@@ -29231,13 +29231,6 @@ a.os-surface-row,
     min-width: 0;
   }
 
-  .held-edition-label-row {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-
   .held-edition-label {
     min-width: 0;
     font-weight: 600;
@@ -29308,7 +29301,8 @@ a.os-surface-row,
     white-space: nowrap;
   }
 
-  .collectibles-holding-fact {
+  /* Two classes so this beats the later single-class `.market-listing-meta--price`. */
+  .market-listing-meta--price.collectibles-holding-fact {
     display: flex;
     align-items: center;
     gap: 0.28rem;

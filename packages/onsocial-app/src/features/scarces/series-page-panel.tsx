@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { CATALOG_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import Link from 'next/link';
@@ -427,7 +421,9 @@ export function SeriesPagePanel({
           <>
             <header className="series-hero">
               <div className="series-hero-identity">
-                <span className={`series-hero-logo${logoUrl ? ' has-media' : ''}`}>
+                <span
+                  className={`series-hero-logo${logoUrl ? ' has-media' : ''}`}
+                >
                   {logoUrl ? (
                     <img src={logoUrl} alt="" />
                   ) : (
@@ -455,7 +451,9 @@ export function SeriesPagePanel({
               </div>
 
               {branding?.description ? (
-                <p className="series-hero-description">{branding.description}</p>
+                <p className="series-hero-description">
+                  {branding.description}
+                </p>
               ) : needsBrand ? (
                 <button
                   type="button"
@@ -485,29 +483,40 @@ export function SeriesPagePanel({
                     data-feed-window-spacer="top"
                   />
                 ) : null}
-                {heldRows.slice(heldWindow.start, heldWindow.end).map((item) => (
-                  <div
-                    key={item.tokenId}
-                    ref={heldWindow.registerRow(item.tokenId)}
-                    data-catalog-key={item.tokenId}
-                  >
-                    <CollectiblesHoldingRow
-                      item={item}
-                      editionCount={item.editionCount}
-                      isSelf
-                      hideCreator
-                      onOpenEditions={
-                        item.editionCount > 1
-                          ? () =>
-                              setEditionPick({
-                                title: item.title,
-                                editions: item.editions.map(ownedScarceFromPeek),
-                              })
-                          : undefined
-                      }
-                    />
-                  </div>
-                ))}
+                {heldRows
+                  .slice(heldWindow.start, heldWindow.end)
+                  .map((item) => {
+                    const viewerHolds = Boolean(
+                      accountId &&
+                        item.ownerId &&
+                        accountIdsEqual(item.ownerId, accountId)
+                    );
+                    return (
+                      <div
+                        key={item.tokenId}
+                        ref={heldWindow.registerRow(item.tokenId)}
+                        data-catalog-key={item.tokenId}
+                      >
+                        <CollectiblesHoldingRow
+                          item={item}
+                          editionCount={item.editionCount}
+                          viewerHolds={viewerHolds}
+                          isSelf={viewerHolds}
+                          hideCreator
+                          onOpenEditions={
+                            item.editionCount > 1
+                              ? () =>
+                                  setEditionPick({
+                                    title: item.title,
+                                    editions:
+                                      item.editions.map(ownedScarceFromPeek),
+                                  })
+                              : undefined
+                          }
+                        />
+                      </div>
+                    );
+                  })}
                 {heldWindow.windowed && heldWindow.bottomSpacer > 0 ? (
                   <div
                     style={{ height: heldWindow.bottomSpacer }}
@@ -529,7 +538,9 @@ export function SeriesPagePanel({
                       aria-label={group.label}
                     >
                       {showSectionLabels ? (
-                        <p className="collection-section-label">{group.label}</p>
+                        <p className="collection-section-label">
+                          {group.label}
+                        </p>
                       ) : null}
                       <SeriesShopGroupList drops={group.drops} nowMs={nowMs} />
                     </section>

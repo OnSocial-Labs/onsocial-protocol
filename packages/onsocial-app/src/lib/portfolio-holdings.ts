@@ -33,6 +33,8 @@ export const PAGE_DRAWER_COLLECTION_PREVIEW_ROWS = 24;
 export interface PortfolioHoldingPeek {
   tokenId: string;
   title: string;
+  /** Current holder. Editions sheets match this to the viewer. */
+  ownerId?: string | null;
   mediaUrl: string | null;
   collectionId: string | null;
   /** Drop creator account when known. */
@@ -160,6 +162,7 @@ export function toPortfolioHoldingPeek(
   return {
     tokenId: item.tokenId,
     title: displayTitleForOwnedHolding(item),
+    ...(item.ownerId?.trim() ? { ownerId: item.ownerId.trim() } : {}),
     mediaUrl: item.mediaUrl ?? null,
     collectionId,
     ...(creatorId ? { creatorId } : {}),
@@ -368,7 +371,7 @@ export function ownedScarceFromPeek(
   return {
     tokenId: peek.tokenId,
     title: peek.title,
-    ownerId: '',
+    ownerId: peek.ownerId?.trim() || '',
     listingKind: peek.listingKind ?? null,
     mediaUrl: peek.mediaUrl,
     collectionId: peek.collectionId,

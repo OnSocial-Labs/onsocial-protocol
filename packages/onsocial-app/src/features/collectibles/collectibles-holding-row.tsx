@@ -113,7 +113,7 @@ export function collectiblesFoldedSale(editions: readonly HoldingSalePeek[]): {
  * `lead` is kind and edition; `trail` is the listing price. The note mark
  * sits between them.
  */
-export function collectiblesHoldingFactParts(
+function collectiblesHoldingFactParts(
   item: Pick<PortfolioHoldingPeek, 'kindLabel' | 'tokenId'> & HoldingSalePeek,
   editionCount = 1,
   editions?: readonly HoldingSalePeek[],
