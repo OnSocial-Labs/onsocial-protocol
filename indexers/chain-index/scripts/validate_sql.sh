@@ -143,6 +143,20 @@ echo ">>> Validating indexer SQL with ${POSTGRES_IMAGE}"
         fi
       done
 
+      apply_sql "$db" /work/tests/fixtures/scarces_token_owners_note_check.sql
+      note_rows="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/scarces_token_owners_note_assert.sql)"
+      apply_sql "$db" /work/tests/fixtures/scarces_token_owners_note_cleanup.sql
+      expected_notes="note-drop:1|Wish you were here|maya.near|2000
+note-drop:2|||
+note-drop:3|||
+note-drop:4|||"
+      if [ "$note_rows" != "$expected_notes" ]; then
+        echo "error: unexpected scarces_token_owners note rows in $db" >&2
+        echo "  expected: $expected_notes" >&2
+        echo "  actual:   ${note_rows:-missing}" >&2
+        exit 1
+      fi
+
       apply_sql "$db" /work/tests/fixtures/articles_search_check.sql
       article_rows="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/articles_search_assert.sql)"
       apply_sql "$db" /work/tests/fixtures/articles_search_cleanup.sql

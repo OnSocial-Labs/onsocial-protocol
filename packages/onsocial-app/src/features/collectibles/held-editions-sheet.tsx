@@ -38,7 +38,6 @@ import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
 import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
 import { ScarceNoteMark } from '@/features/scarces/scarce-note-mark';
 import { ScarceNoteSheet } from '@/features/scarces/scarce-note-sheet';
-import { useScarcePersonalNotes } from '@/features/scarces/use-scarce-personal-notes';
 import { OsRowAction } from '@/lib/os-row-action';
 import { heldEditionHref, holdingsActionLabel } from '@/lib/portfolio-holdings';
 import { socialTimeProps } from '@/lib/post-display';
@@ -255,14 +254,12 @@ export function HeldEditionList({
   renderOwnerMenu?: (item: OwnedScarceItem) => ReactNode;
 }) {
   const { accountId: viewerAccountId } = useAppWallet();
-  const noteTokenIds = editions.map((item) => item.tokenId);
   const ownerView = editions.some(
     (item) =>
       Boolean(viewerAccountId) &&
       Boolean(item.ownerId) &&
       accountIdsEqual(item.ownerId!, viewerAccountId!)
   );
-  const { noteFor } = useScarcePersonalNotes(noteTokenIds, ownerView);
 
   if (editions.length === 0) {
     return <p className="held-edition-empty">Nothing to choose.</p>;
@@ -314,7 +311,7 @@ export function HeldEditionList({
         const showNoteMark =
           ownerView &&
           viewerHolds &&
-          Boolean(noteFor(item.tokenId)?.memo) &&
+          Boolean(item.noteMemo?.trim()) &&
           Boolean(onOpenNote);
         const face = (
           <>
@@ -548,12 +545,14 @@ export function HeldEditionsSheet({
       </OsHugSheet>
       <ScarceNoteSheet
         open={noteItem != null}
-        tokenId={noteItem?.tokenId ?? ''}
         title={
           noteItem
             ? heldEditionLabel(noteItem.tokenId, noteItem.mediumKind)
             : heading
         }
+        memo={noteItem?.noteMemo ?? ''}
+        senderId={noteItem?.noteSenderId}
+        sentAtMs={noteItem?.noteSentAtMs}
         onClose={() => setNoteItem(null)}
         onHistory={() => {
           const item = noteItem;

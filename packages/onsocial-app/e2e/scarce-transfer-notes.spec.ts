@@ -31,6 +31,9 @@ async function stubNotedVault(
             appId: null,
             mintedBlockTimestamp: 1,
             updatedBlockTimestamp: 4,
+            noteMemo: NOTE,
+            noteSenderId: 'maya.near',
+            noteSentAt: '1720000000000000000',
           },
         ],
       });

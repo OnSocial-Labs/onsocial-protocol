@@ -160,6 +160,42 @@ collection_apps AS (
     AND operation = 'create'
     AND NULLIF(collection_id, '') IS NOT NULL
   ORDER BY collection_id, block_height DESC, id DESC
+),
+-- Latest SCARCE_UPDATE/transfer per token. Marketplace settlement and gifts
+-- also emit transfer; those memos are not a personal note.
+latest_transfer AS (
+  SELECT DISTINCT ON (token_id)
+    NULLIF(token_id, '')                                        AS token_id,
+    NULLIF(BTRIM(memo), '')                                     AS memo,
+    COALESCE(
+      NULLIF(old_owner, ''),
+      NULLIF(sender_id, ''),
+      NULLIF(author, '')
+    )                                                           AS sender_id,
+    block_timestamp
+  FROM scarces_events
+  WHERE event_type = 'SCARCE_UPDATE'
+    AND operation = 'transfer'
+    AND NULLIF(token_id, '') IS NOT NULL
+  ORDER BY token_id, block_height DESC, id DESC
+),
+personal_note AS (
+  SELECT
+    token_id,
+    CASE
+      WHEN memo IS NULL THEN NULL
+      WHEN LOWER(memo) = 'gift' THEN NULL
+      WHEN memo IN (
+        'Purchased on OnSocial Marketplace',
+        'Offer accepted on OnSocial Marketplace',
+        'Collection offer accepted on OnSocial Marketplace',
+        'Auction settled on OnSocial Marketplace'
+      ) THEN NULL
+      ELSE memo
+    END                                                         AS note_memo,
+    sender_id,
+    block_timestamp
+  FROM latest_transfer
 )
 SELECT
   l.token_id,
@@ -168,10 +204,15 @@ SELECT
   a.collection_id,
   COALESCE(a.app_id, ca.app_id)                                 AS app_id,
   a.minted_block_timestamp,
-  l.updated_block_timestamp
+  l.updated_block_timestamp,
+  n.note_memo,
+  CASE WHEN n.note_memo IS NULL THEN NULL ELSE n.sender_id END  AS note_sender_id,
+  CASE WHEN n.note_memo IS NULL THEN NULL ELSE n.block_timestamp END
+                                                                AS note_sent_at
 FROM latest l
 JOIN attribution a USING (token_id)
-LEFT JOIN collection_apps ca ON ca.collection_id = a.collection_id;
+LEFT JOIN collection_apps ca ON ca.collection_id = a.collection_id
+LEFT JOIN personal_note n ON n.token_id = l.token_id;
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- 2. scarces_app_stats — per-app (hub) rollup

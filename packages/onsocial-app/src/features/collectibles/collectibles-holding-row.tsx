@@ -28,7 +28,6 @@ import { heldEditionRowMark } from '@/features/collectibles/held-editions';
 import { ScarceNoteMark } from '@/features/scarces/scarce-note-mark';
 import { ScarceNoteSheet } from '@/features/scarces/scarce-note-sheet';
 import { ScarceTokenHistorySheet } from '@/features/scarces/scarce-token-history-sheet';
-import { useScarcePersonalNotes } from '@/features/scarces/use-scarce-personal-notes';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
 import { socialTimeProps } from '@/lib/post-display';
@@ -283,12 +282,11 @@ export function CollectiblesHoldingRow({
     { omitKind: showMaker }
   );
   const fact = [factParts.lead, factParts.trail].filter(Boolean).join(' · ');
-  const noteTokenIds =
+  const groupedNotes =
     editionCount > 1 && item.editions && item.editions.length > 1
-      ? item.editions.map((edition) => edition.tokenId)
-      : [item.tokenId];
-  const { anyNote } = useScarcePersonalNotes(noteTokenIds, isSelf);
-  const showNoteMark = isSelf && anyNote;
+      ? item.editions.some((edition) => Boolean(edition.noteMemo?.trim()))
+      : Boolean(item.noteMemo?.trim());
+  const showNoteMark = isSelf && groupedNotes;
   const partyLead = scarceRowPartyLead({
     mediumKind: item.mediumKind,
     audioFormat: item.audioFormat ?? null,
@@ -532,8 +530,10 @@ export function CollectiblesHoldingRow({
         <>
           <ScarceNoteSheet
             open={noteOpen}
-            tokenId={item.tokenId}
             title={item.title}
+            memo={item.noteMemo ?? ''}
+            senderId={item.noteSenderId}
+            sentAtMs={item.noteSentAtMs}
             onClose={() => setNoteOpen(false)}
             onHistory={() => {
               setNoteOpen(false);
