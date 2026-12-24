@@ -55,6 +55,7 @@ fn create_collection(contract: &mut Contract, who: &AccountId, col_id: &str, sup
                 allowlist_price: None,
                 max_per_purchase: None,
                 random_assignment: false,
+                uncancellable: false,
             },
         }))
         .unwrap();
@@ -289,6 +290,7 @@ fn template_app_placeholders_empty_when_no_app() {
                 allowlist_price: None,
                 max_per_purchase: None,
                 random_assignment: false,
+                uncancellable: false,
             },
         }))
         .unwrap();

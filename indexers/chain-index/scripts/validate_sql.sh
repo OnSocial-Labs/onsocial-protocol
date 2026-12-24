@@ -702,7 +702,7 @@ SQLEOF
         fi
       done
 
-      for column_name in medium_kind source_post_path usd_e6; do
+      for column_name in medium_kind source_post_path usd_e6 uncancellable; do
         exists="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
           SELECT EXISTS (
             SELECT 1

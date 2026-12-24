@@ -66,6 +66,7 @@ fn dispatch_create_collection() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     let action = Action::CreateCollection { params };
     let result = contract.dispatch_action(action, &creator()).unwrap();
@@ -219,6 +220,7 @@ fn dispatch_burn_scarce() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), params).unwrap();
     contract
@@ -303,6 +305,7 @@ fn dispatch_pause_and_resume_collection() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), params).unwrap();
 
@@ -751,6 +754,7 @@ fn execute_make_collection_offer_happy() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), params).unwrap();
 

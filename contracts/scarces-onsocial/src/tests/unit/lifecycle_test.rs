@@ -34,6 +34,7 @@ fn setup_with_token(
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
 

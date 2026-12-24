@@ -1095,6 +1095,11 @@ pub(crate) fn apply_collections_current(tables: &mut Tables, e: &ScarcesEvent) {
                 } else {
                     row.set("random_assignment", false);
                 }
+                if let Some(v) = json_bool(&data, "uncancellable") {
+                    row.set("uncancellable", v);
+                } else {
+                    row.set("uncancellable", false);
+                }
                 row.set("paused", false);
                 row.set("cancelled", false);
                 row.set("banned", false);

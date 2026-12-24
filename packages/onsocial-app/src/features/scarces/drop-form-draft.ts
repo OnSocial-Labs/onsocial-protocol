@@ -49,6 +49,8 @@ export type DropFormDraft = {
   transferable: boolean;
   /** Holder can destroy. Product default is false; missing drafts stay false. */
   burnable: boolean;
+  /** Creator cannot cancel. Product default is false; missing drafts stay false. */
+  uncancellable: boolean;
   renewable: boolean;
   maxRedeemsInput: string;
   draftAllowlist: AllowlistEntry[];
@@ -148,6 +150,8 @@ function parseDraft(raw: string | null): DropFormDraft | null {
       !parsed.royaltyShares.every(isRoyaltyShare) ||
       typeof parsed.transferable !== 'boolean' ||
       (parsed.burnable != null && typeof parsed.burnable !== 'boolean') ||
+      (parsed.uncancellable != null &&
+        typeof parsed.uncancellable !== 'boolean') ||
       typeof parsed.renewable !== 'boolean' ||
       typeof parsed.maxRedeemsInput !== 'string' ||
       !Array.isArray(parsed.draftAllowlist) ||
@@ -184,6 +188,7 @@ function parseDraft(raw: string | null): DropFormDraft | null {
     const draft = {
       ...(parsed as DropFormDraft),
       burnable: parsed.burnable === true,
+      uncancellable: parsed.uncancellable === true,
       priceUnit: parsed.priceUnit === 'usd' ? 'usd' : 'near',
       variationSource:
         parsed.variationSource === 'upload' ? 'upload' : 'generate',
@@ -327,6 +332,7 @@ export function dropFormDraftHasContent(
     | 'isCustomRoyalty'
     | 'templateId'
     | 'burnable'
+    | 'uncancellable'
   >
 ): boolean {
   if (draft.title.trim()) return true;
@@ -350,6 +356,7 @@ export function dropFormDraftHasContent(
     return true;
   if (draft.templateId !== 'art') return true;
   if (draft.burnable) return true;
+  if (draft.uncancellable) return true;
   return false;
 }
 

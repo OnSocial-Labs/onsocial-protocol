@@ -171,6 +171,7 @@ fn collection(id: &str, start_price: Option<u128>, royalty_bps: Option<u32>) -> 
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     }
 }
 

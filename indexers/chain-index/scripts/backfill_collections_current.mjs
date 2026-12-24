@@ -64,7 +64,13 @@ function yocto(raw) {
 
 function browseFromTemplate(templateRaw) {
   if (!templateRaw || typeof templateRaw !== 'string') {
-    return { title: null, media: null, description: null, kind: null, extra: null };
+    return {
+      title: null,
+      media: null,
+      description: null,
+      kind: null,
+      extra: null,
+    };
   }
   try {
     const t = JSON.parse(templateRaw);
@@ -89,7 +95,13 @@ function browseFromTemplate(templateRaw) {
       extra: typeof extra === 'string' ? extra : null,
     };
   } catch {
-    return { title: null, media: null, description: null, kind: null, extra: null };
+    return {
+      title: null,
+      media: null,
+      description: null,
+      kind: null,
+      extra: null,
+    };
   }
 }
 
@@ -157,6 +169,7 @@ async function main() {
           Boolean(record.renewable),
           record.max_redeems ?? null,
           Boolean(record.random_assignment),
+          Boolean(record.uncancellable),
           record.app_commission_bps ?? null,
           browse.title,
           browse.media,
@@ -182,13 +195,13 @@ async function main() {
             total_supply, minted_count, remaining, start_time, end_time,
             created_at, mint_mode, max_per_wallet, paused, cancelled, banned,
             transferable, renewable, max_redeems, random_assignment,
-            app_commission_bps, title, media, description, kind, medium_kind,
+            uncancellable, app_commission_bps, title, media, description, kind, medium_kind,
             metadata_template, metadata, extra_json, royalty_json,
             created_block_height, created_block_timestamp,
             updated_block_height, updated_block_timestamp
           ) VALUES (
             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
-            $17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,
+            $17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,
             0, COALESCE($11::bigint, 0::bigint), 0, COALESCE($11::bigint, 0::bigint)
           )
           ON CONFLICT (collection_id) DO UPDATE SET
@@ -211,6 +224,7 @@ async function main() {
             renewable = EXCLUDED.renewable,
             max_redeems = EXCLUDED.max_redeems,
             random_assignment = EXCLUDED.random_assignment,
+            uncancellable = EXCLUDED.uncancellable,
             app_commission_bps = EXCLUDED.app_commission_bps,
             title = EXCLUDED.title,
             media = EXCLUDED.media,

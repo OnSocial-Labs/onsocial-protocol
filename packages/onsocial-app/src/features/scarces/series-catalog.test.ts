@@ -44,6 +44,7 @@ function drop(
     maxRedeems: null,
     isVariations: false,
     randomAssignment: false,
+    uncancellable: false,
     seriesId: 'ink',
     seriesTitle: 'Ink',
     eventStartsAtMs: null,

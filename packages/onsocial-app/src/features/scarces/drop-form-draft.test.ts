@@ -74,6 +74,7 @@ function baseDraft(
     royaltyShares: [],
     transferable: true,
     burnable: false,
+    uncancellable: false,
     renewable: false,
     maxRedeemsInput: '',
     draftAllowlist: [],
@@ -196,6 +197,16 @@ describe('drop-form-draft', () => {
       JSON.stringify({ ...legacy, savedAt: Date.now() })
     );
     expect(loadDropFormDraft('alice.near')?.burnable).toBe(false);
+  });
+
+  it('loads older drafts that omit uncancellable as No', () => {
+    const legacy = baseDraft({ title: 'Legacy lock' });
+    delete (legacy as { uncancellable?: boolean }).uncancellable;
+    window.localStorage.setItem(
+      'onsocial.drop-form-draft.v1',
+      JSON.stringify({ ...legacy, savedAt: Date.now() })
+    );
+    expect(loadDropFormDraft('alice.near')?.uncancellable).toBe(false);
   });
 
   it('clearDropFormDraft removes storage', () => {

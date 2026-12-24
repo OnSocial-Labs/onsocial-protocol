@@ -236,8 +236,10 @@ import {
   dropCreateScreenTitle,
   dropCreateTransferableSummary,
   dropCreateBurnableSummary,
+  dropCreateUncancellableSummary,
   DROP_CREATE_CHECK_INS_LABEL,
   DROP_CREATE_DEFAULT_BURNABLE,
+  DROP_CREATE_DEFAULT_UNCANCELLABLE,
   dropCreateCheckInsCount,
   dropCreateCheckInsSuffix,
   dropCreatePassCheckInsSummary,
@@ -621,6 +623,9 @@ export function CreateDropPanel({
   const [burnable, setBurnable] = useState(
     painted?.burnable ?? DROP_CREATE_DEFAULT_BURNABLE
   );
+  const [uncancellable, setUncancellable] = useState(
+    painted?.uncancellable ?? DROP_CREATE_DEFAULT_UNCANCELLABLE
+  );
   const [renewable, setRenewable] = useState(
     painted?.renewable ?? seed.renewable
   );
@@ -934,6 +939,7 @@ export function CreateDropPanel({
     setRoyaltyShares([]);
     setTransferable(seed.transferable);
     setBurnable(DROP_CREATE_DEFAULT_BURNABLE);
+    setUncancellable(DROP_CREATE_DEFAULT_UNCANCELLABLE);
     setRenewable(seed.renewable);
     setMaxRedeemsInput(seed.maxRedeems);
     setDraftAllowlist([]);
@@ -1170,6 +1176,7 @@ export function CreateDropPanel({
         setRoyaltyShares(screen.royaltyShares);
         setTransferable(screen.transferable);
         setBurnable(screen.burnable);
+        setUncancellable(screen.uncancellable);
         setRenewable(screen.renewable);
         setMaxRedeemsInput(screen.maxRedeemsInput);
         setDraftAllowlist(screen.draftAllowlist);
@@ -1387,6 +1394,7 @@ export function CreateDropPanel({
         royaltyShares,
         transferable,
         burnable,
+        uncancellable,
         renewable,
         maxRedeemsInput,
         draftAllowlist,
@@ -1435,6 +1443,7 @@ export function CreateDropPanel({
     royaltyShares,
     transferable,
     burnable,
+    uncancellable,
     renewable,
     maxRedeemsInput,
     draftAllowlist,
@@ -1507,6 +1516,7 @@ export function CreateDropPanel({
       setTemplateId(next.id);
       setFacets([]);
       setBurnable(DROP_CREATE_DEFAULT_BURNABLE);
+      setUncancellable(DROP_CREATE_DEFAULT_UNCANCELLABLE);
       applyTemplatePresets(next);
       if (next.id === 'ticket') {
         // Event ends stamps expires_at — no separate Access ends field.
@@ -2291,6 +2301,7 @@ export function CreateDropPanel({
       maxPerWallet,
       transferable,
       burnable,
+      uncancellable,
       renewable,
       maxRedeemsInput,
       template,
@@ -2409,6 +2420,10 @@ export function CreateDropPanel({
       {
         label: dropCreateExtraRowLabel('burnable'),
         value: dropCreateBurnableSummary(burnable),
+      },
+      {
+        label: dropCreateExtraRowLabel('uncancellable'),
+        value: dropCreateUncancellableSummary(uncancellable),
       },
       ...(renewalsApply
         ? [
@@ -2531,6 +2546,7 @@ export function CreateDropPanel({
     priceUnit,
     transferable,
     burnable,
+    uncancellable,
     renewable,
     resolvedRoyaltyBps,
     resolvedRoyaltyShares.length,
@@ -3412,6 +3428,7 @@ export function CreateDropPanel({
             ...(isVariations && randomAssign ? { randomAssignment: true } : {}),
             transferable,
             burnable,
+            uncancellable,
             renewable,
             extra: dropCreateExtra({
               kind: template.kind,
@@ -3568,6 +3585,7 @@ export function CreateDropPanel({
     randomAssign,
     transferable,
     burnable,
+    uncancellable,
     template,
     createFacetMedium,
     price,
@@ -3639,6 +3657,7 @@ export function CreateDropPanel({
   );
   const transferableRowValue = dropCreateTransferableSummary(transferable);
   const burnableRowValue = dropCreateBurnableSummary(burnable);
+  const uncancellableRowValue = dropCreateUncancellableSummary(uncancellable);
   const fieldError = (field: DropCreateFieldError['field']) =>
     error?.field === field ? (
       <p
@@ -4858,6 +4877,12 @@ export function CreateDropPanel({
                 disabled={pending}
                 onClick={() => openExtraSheet('burnable')}
               />
+              <DropCreateExtraRow
+                label={dropCreateExtraRowLabel('uncancellable')}
+                value={uncancellableRowValue}
+                disabled={pending}
+                onClick={() => openExtraSheet('uncancellable')}
+              />
               {isCustom ? accessEndsGroup : null}
               {isCustom ? renewalsRow : null}
               <DropCreateExtraRow
@@ -5056,6 +5081,14 @@ export function CreateDropPanel({
             on={burnable}
             disabled={pending}
             onChange={setBurnable}
+          />
+        ) : null}
+        {extraSheet === 'uncancellable' ? (
+          <DropCreateChoice
+            label="Uncancellable"
+            on={uncancellable}
+            disabled={pending}
+            onChange={setUncancellable}
           />
         ) : null}
         {extraSheet === 'place' ? (

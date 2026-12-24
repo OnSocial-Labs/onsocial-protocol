@@ -467,6 +467,9 @@ pub struct LazyCollection {
     /// Postponed door end (ms). Absent until the organiser postpones.
     #[serde(default)]
     pub event_ends_at: Option<u64>,
+    /// Creator cannot cancel. Absent on pre-upgrade views → cancellable.
+    #[serde(default)]
+    pub uncancellable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -584,6 +584,11 @@ export interface CollectionOptions {
   transferable?: boolean;
   /** Holder can destroy. Omitted → false on the contract. */
   burnable?: boolean;
+  /**
+   * Creator cannot cancel this drop. Omitted → cancellable.
+   * Cancelling a cancellable drop still lets the creator choose a refund, including 0.
+   */
+  uncancellable?: boolean;
   /** Max times each token may be redeemed (music / pass-style drops). */
   maxRedeems?: number;
   /**

@@ -245,6 +245,7 @@ describe('indexer-first market listings', () => {
         renewable: false,
         maxRedeems: null,
         randomAssignment: false,
+        uncancellable: false,
         appCommissionBps: null,
         // Thin columns — real face lives in metadataTemplate (production shape).
         title: null,
@@ -282,6 +283,7 @@ describe('indexer-first market listings', () => {
         renewable: false,
         maxRedeems: null,
         randomAssignment: false,
+        uncancellable: false,
         appCommissionBps: null,
         title: null,
         media: null,

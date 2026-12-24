@@ -169,6 +169,7 @@ export function CollectionFactsSheet({
       transferable: view.transferable,
       burnable: view.burnable,
       renewable: view.renewable,
+      uncancellable: view.uncancellable,
       isTicket: view.kind === 'ticket',
     }),
     view.maxRedeems != null && view.maxRedeems > 0

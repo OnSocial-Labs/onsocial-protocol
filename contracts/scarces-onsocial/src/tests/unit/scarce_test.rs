@@ -544,6 +544,7 @@ fn collection_params(id: &str, template: String) -> CollectionConfig {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     }
 }
 

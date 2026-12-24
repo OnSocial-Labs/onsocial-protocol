@@ -128,6 +128,7 @@ function collectionViewFromOfflineAlbum(
     maxRedeems: null,
     isVariations: false,
     randomAssignment: false,
+    uncancellable: false,
     seriesId: album.seriesId?.trim() || null,
     seriesTitle: album.seriesTitle?.trim() || null,
     eventStartsAtMs: null,

@@ -71,6 +71,7 @@ function ticketDraft(
     royaltyShares: [],
     transferable: true,
     burnable: false,
+    uncancellable: false,
     renewable: true,
     maxRedeemsInput: '1',
     draftAllowlist: [],
@@ -1437,6 +1438,9 @@ test.describe('create drop', () => {
     await expect(
       page.getByRole('button', { name: 'Burnable: No' })
     ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Uncancellable: No' })
+    ).toBeVisible();
     await expect(page.getByRole('group', { name: 'Access ends' })).toHaveCount(
       0
     );
@@ -1615,6 +1619,35 @@ test.describe('create drop', () => {
     await destroy.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Burnable: Yes' })
+    ).toBeVisible();
+  });
+
+  test('Uncancellable defaults to No and can be turned on', async ({
+    page,
+  }) => {
+    await openCreateDrop(page);
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+
+    await expect(
+      page.getByRole('button', { name: 'Uncancellable: No' })
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Uncancellable: No' }).click();
+    const lock = page.getByRole('dialog', { name: 'Uncancellable' });
+    await expect(
+      lock.getByText(
+        'Yes means this drop can never be cancelled, so refunds never open.'
+      )
+    ).toBeVisible();
+    await expect(
+      lock.getByRole('radiogroup', { name: 'Uncancellable' })
+    ).toBeVisible();
+    await expect(
+      lock.getByRole('radio', { name: 'No', exact: true })
+    ).toBeChecked();
+    await lock.getByRole('radio', { name: 'Yes', exact: true }).click();
+    await lock.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Uncancellable: Yes' })
     ).toBeVisible();
   });
 

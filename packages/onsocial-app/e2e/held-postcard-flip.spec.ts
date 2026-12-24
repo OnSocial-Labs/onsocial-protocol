@@ -38,6 +38,7 @@ function collectionRow(opts: {
     renewable: false,
     maxRedeems: null,
     randomAssignment: false,
+    uncancellable: false,
     appCommissionBps: null,
     title: opts.title,
     media: null,

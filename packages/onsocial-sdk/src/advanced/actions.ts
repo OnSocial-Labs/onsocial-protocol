@@ -207,6 +207,7 @@ export type ScarcesAction =
       renewable?: boolean;
       transferable?: boolean;
       burnable?: boolean;
+      uncancellable?: boolean;
       revocation_mode?: string;
       max_redeems?: number;
       metadata?: string;

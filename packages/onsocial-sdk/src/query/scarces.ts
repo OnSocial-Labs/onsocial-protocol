@@ -202,6 +202,8 @@ export interface ScarcesCollectionCurrentRow {
   renewable: boolean | null;
   maxRedeems: number | null;
   randomAssignment: boolean;
+  /** Creator cannot cancel. Missing catalog rows read as cancellable. */
+  uncancellable?: boolean | null;
   appCommissionBps: number | null;
   title: string | null;
   media: string | null;
@@ -245,6 +247,7 @@ const SCARCES_COLLECTION_CURRENT_FIELDS = `
   renewable
   maxRedeems
   randomAssignment
+  uncancellable
   appCommissionBps
   title
   media

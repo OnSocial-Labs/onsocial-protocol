@@ -119,6 +119,7 @@ function catalogRow() {
     renewable: false,
     maxRedeems: null,
     randomAssignment: false,
+    uncancellable: false,
     appCommissionBps: null,
     title: 'Held essay',
     media: null,

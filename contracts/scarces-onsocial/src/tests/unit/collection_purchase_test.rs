@@ -29,6 +29,7 @@ fn setup_contract_with_collection(price: u128) -> (Contract, String) {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
     (contract, "col".to_string())
@@ -106,6 +107,7 @@ fn purchase_creator_only_mode_fails() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
     testing_env!(context_with_deposit(buyer(), 100_000).build());
@@ -147,6 +149,7 @@ fn purchase_exceeds_supply_fails() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
     testing_env!(context_with_deposit(buyer(), 1_000_000).build());
@@ -188,6 +191,7 @@ fn purchase_exceeds_per_wallet_limit_fails() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
 
@@ -337,6 +341,7 @@ fn purchase_before_start_without_allowlist_fails() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
 
@@ -379,6 +384,7 @@ fn purchase_before_start_with_allowlist_succeeds() {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
 
@@ -428,6 +434,7 @@ fn purchase_exceeds_max_per_purchase_fails() {
         allowlist_price: None,
         max_per_purchase: Some(2),
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
     testing_env!(context_with_deposit(buyer(), 100_000).build());

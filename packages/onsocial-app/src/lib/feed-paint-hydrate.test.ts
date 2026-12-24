@@ -348,6 +348,7 @@ describe('feed-paint-hydrate', () => {
       renewable: false,
       maxRedeems: null,
       randomAssignment: false,
+      uncancellable: false,
       appCommissionBps: null,
       title: 'Night',
       media: 'ipfs://bafycover',

@@ -62,6 +62,7 @@ fn minimal_collection_config(id: &str) -> CollectionConfig {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     }
 }
 

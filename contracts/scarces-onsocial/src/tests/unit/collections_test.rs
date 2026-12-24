@@ -27,6 +27,7 @@ fn minimal_config(id: &str) -> CollectionConfig {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     }
 }
 
@@ -59,6 +60,7 @@ fn omitted_burnable_defaults_false() {
     .unwrap();
     assert!(!config.options.burnable);
     assert!(config.options.transferable);
+    assert!(!config.uncancellable);
 
     let listing: LazyListing = near_sdk::serde_json::from_str(
         r#"{
@@ -97,6 +99,7 @@ fn create_collection_emits_catalog_shell_fields() {
     assert!(create_log.contains("\"remaining\":10"));
     assert!(create_log.contains("\"mint_mode\":\"open\""));
     assert!(create_log.contains("\"metadata_template\""));
+    assert!(create_log.contains("\"uncancellable\":false"));
 }
 
 #[test]
@@ -405,11 +408,12 @@ fn lazy_collection_borsh_append_defaults_commission_sentinel() {
         random_assignment: false,
         redeemers: vec![],
         event_ends_at: None,
+        uncancellable: false,
     };
 
     let mut bytes = near_sdk::borsh::to_vec(&col).unwrap();
-    // Drop event_ends_at (1) + redeemers (4) + random_assignment (1) + app_commission_bps (2).
-    bytes.truncate(bytes.len() - 8);
+    // Drop uncancellable (1) + event_ends_at (1) + redeemers (4) + random_assignment (1) + app_commission_bps (2).
+    bytes.truncate(bytes.len() - 9);
     // IterableMap appends key_index after the value — include it so trailing
     // helpers leave those 4 bytes alone.
     0u32.serialize(&mut bytes).unwrap();
@@ -427,6 +431,7 @@ fn lazy_collection_borsh_append_defaults_commission_sentinel() {
     assert!(!loaded.random_assignment);
     assert!(loaded.redeemers.is_empty());
     assert_eq!(loaded.event_ends_at, None);
+    assert!(!loaded.uncancellable);
 }
 
 /// IterableMap stores `{ value: LazyCollection, key_index: u32 }`. Pre-redeemers
@@ -473,10 +478,11 @@ fn lazy_collection_pre_redeemers_survives_iterable_map_key_index() {
         random_assignment: false,
         redeemers: vec![],
         event_ends_at: None,
+        uncancellable: false,
     };
     // Pre-redeemers value blob: collection without event end or redeemers + key_index.
     let mut value_bytes = near_sdk::borsh::to_vec(&col).unwrap();
-    value_bytes.truncate(value_bytes.len() - 5); // drop event_ends_at (1) + empty redeemers (4)
+    value_bytes.truncate(value_bytes.len() - 6); // drop uncancellable (1) + event_ends_at (1) + empty redeemers (4)
     let key_index = 0u32;
     key_index.serialize(&mut value_bytes).unwrap();
 
@@ -489,6 +495,7 @@ fn lazy_collection_pre_redeemers_survives_iterable_map_key_index() {
     let wrapped = ValueAndIndex::try_from_slice(&value_bytes).unwrap();
     assert!(wrapped.value.redeemers.is_empty());
     assert_eq!(wrapped.value.event_ends_at, None);
+    assert!(!wrapped.value.uncancellable);
     assert_eq!(wrapped.key_index, 0);
     assert_eq!(wrapped.value.max_per_purchase, 10);
     assert_eq!(wrapped.value.app_commission_bps, 500);
@@ -537,6 +544,7 @@ fn lazy_collection_event_ends_at_is_trailing() {
         random_assignment: false,
         redeemers: vec![creator()],
         event_ends_at: None,
+        uncancellable: false,
     };
 
     #[derive(BorshSerialize, BorshDeserialize)]
@@ -547,10 +555,11 @@ fn lazy_collection_event_ends_at_is_trailing() {
     }
 
     let mut legacy = near_sdk::borsh::to_vec(&col).unwrap();
-    legacy.truncate(legacy.len() - 1); // drop Option::None tag
+    legacy.truncate(legacy.len() - 2); // drop uncancellable (1) + Option::None tag
     7u32.serialize(&mut legacy).unwrap();
     let loaded = ValueAndIndex::try_from_slice(&legacy).unwrap();
     assert_eq!(loaded.value.event_ends_at, None);
+    assert!(!loaded.value.uncancellable);
     assert_eq!(loaded.value.redeemers, vec![creator()]);
     assert_eq!(loaded.key_index, 7);
 
@@ -559,5 +568,74 @@ fn lazy_collection_event_ends_at_is_trailing() {
     3u32.serialize(&mut current).unwrap();
     let postponed = ValueAndIndex::try_from_slice(&current).unwrap();
     assert_eq!(postponed.value.event_ends_at, Some(1_800_000_000_000));
+    assert!(!postponed.value.uncancellable);
     assert_eq!(postponed.key_index, 3);
+}
+
+/// A drop written before `uncancellable` still loads as cancellable.
+#[test]
+fn lazy_collection_pre_uncancellable_defaults_cancellable() {
+    use near_sdk::borsh::{BorshDeserialize, BorshSerialize};
+
+    let col = LazyCollection {
+        creator_id: creator(),
+        collection_id: "legacy-cancel".into(),
+        total_supply: 5,
+        minted_count: 0,
+        metadata_template: "{}".into(),
+        price_near: U128(0),
+        start_price: None,
+        start_time: None,
+        end_time: None,
+        created_at: 1,
+        app_id: None,
+        royalty: None,
+        renewable: false,
+        revocation_mode: collections::RevocationMode::None,
+        max_redeems: None,
+        redeemed_count: 0,
+        fully_redeemed_count: 0,
+        burnable: false,
+        mint_mode: collections::MintMode::Open,
+        max_per_wallet: None,
+        transferable: true,
+        paused: false,
+        cancelled: false,
+        refund_pool: U128(0),
+        refund_per_token: U128(0),
+        refunded_count: 0,
+        refund_deadline: None,
+        total_revenue: U128(0),
+        allowlist_price: None,
+        banned: false,
+        metadata: None,
+        app_metadata: None,
+        max_per_purchase: 10,
+        app_commission_bps: 0,
+        random_assignment: false,
+        redeemers: vec![],
+        event_ends_at: None,
+        uncancellable: true,
+    };
+
+    let mut bytes = near_sdk::borsh::to_vec(&col).unwrap();
+    bytes.truncate(bytes.len() - 1); // drop trailing uncancellable
+    4u32.serialize(&mut bytes).unwrap();
+
+    #[derive(BorshSerialize, BorshDeserialize)]
+    #[borsh(crate = "near_sdk::borsh")]
+    struct ValueAndIndex {
+        value: LazyCollection,
+        key_index: u32,
+    }
+    let loaded = ValueAndIndex::try_from_slice(&bytes).unwrap();
+    assert!(!loaded.value.uncancellable);
+    assert_eq!(loaded.value.event_ends_at, None);
+    assert_eq!(loaded.key_index, 4);
+
+    let mut locked = near_sdk::borsh::to_vec(&col).unwrap();
+    5u32.serialize(&mut locked).unwrap();
+    let round_trip = ValueAndIndex::try_from_slice(&locked).unwrap();
+    assert!(round_trip.value.uncancellable);
+    assert_eq!(round_trip.key_index, 5);
 }

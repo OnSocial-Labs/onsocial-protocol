@@ -30,6 +30,7 @@ fn setup_contract_with_collection(template: &str) -> Contract {
         allowlist_price: None,
         max_per_purchase: None,
         random_assignment: false,
+        uncancellable: false,
     };
     contract.create_collection(&creator(), config).unwrap();
     contract
