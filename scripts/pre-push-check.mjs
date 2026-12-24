@@ -212,7 +212,8 @@ function substreamsSqlChanged(changedFiles) {
     (file) =>
       (file.startsWith('indexers/chain-index/') && file.endsWith('.sql')) ||
       file === 'indexers/chain-index/scripts/validate_sql.sh' ||
-      file.startsWith('indexers/chain-index/tests/fixtures/')
+      file.startsWith('indexers/chain-index/tests/fixtures/') ||
+      file === '.github/workflows/deploy-testnet.yml'
   );
 }
 

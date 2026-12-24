@@ -451,9 +451,9 @@ jobs:
             indexers/chain-index/leaderboard_rank_store.sql \
             indexers/chain-index/scarces_schema_views.sql \
             indexers/chain-index/social_spend_schema_views.sql \
+            indexers/chain-index/combined_schema.sql \
             indexers/chain-index/migrations/20261124_feed_keyset_indexes.sql \
             indexers/chain-index/migrations/20261125_saves_feed_keyset_index.sql \
-            indexers/chain-index/migrations/20261211_scarces_allowlist.sql \
             "root@${{ env.DEPLOY_HOST }}:/opt/onsocial/indexer-views/"
           scp -i ~/.ssh/deploy_key /tmp/deploy_gsm.env \
             "root@${{ env.DEPLOY_HOST }}:/opt/onsocial/deploy_gsm.env"
@@ -575,38 +575,46 @@ jobs:
               exit 1
             fi
 
-            # Keyset indexes first, outside a transaction (CREATE INDEX
-            # CONCURRENTLY cannot run inside the views --single-transaction).
-            # Migrations drop INVALID leftovers from interrupted builds before
-            # CREATE — IF NOT EXISTS alone would skip a broken index forever.
-            echo "Applying feed keyset indexes (CONCURRENTLY)..."
+            # Existing DBs skip CREATE TABLE IF NOT EXISTS. Apply the current
+            # combined schema first so additive ALTERs land before the indexer
+            # writes new columns and before Hasura tracks them. Do not replay
+            # historical migrations: some DROP VIEW posts_feed while live
+            # feed_* functions still depend on it.
+            echo "Applying combined schema..."
             VIEW_DIR=/opt/onsocial/indexer-views
             chmod 644 "$VIEW_DIR"/*.sql
             dc exec -T postgres mkdir -p /tmp/indexer-views </dev/null
+            apply_sql_file() {
+              local src="$1"
+              local dest="$2"
+              dc cp "$src" "postgres:${dest}" </dev/null
+              dc exec -T postgres \
+                psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+                -f "$dest" </dev/null
+            }
+            apply_sql_file \
+              "$VIEW_DIR/combined_schema.sql" \
+              /tmp/indexer-views/combined_schema.sql
+            echo "✅ combined schema ready"
+
+            # Keyset indexes outside a transaction (CREATE INDEX CONCURRENTLY
+            # cannot run inside the views --single-transaction). Migrations
+            # drop INVALID leftovers from interrupted builds before CREATE —
+            # IF NOT EXISTS alone would skip a broken index forever.
+            echo "Applying feed keyset indexes (CONCURRENTLY)..."
             apply_keyset_indexes() {
               for index_sql in \
                 20261124_feed_keyset_indexes.sql \
                 20261125_saves_feed_keyset_index.sql
               do
                 echo "  $index_sql"
-                dc cp "$VIEW_DIR/$index_sql" "postgres:/tmp/indexer-views/$index_sql" </dev/null
-                dc exec -T postgres \
-                  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
-                  -f "/tmp/indexer-views/$index_sql" </dev/null
+                apply_sql_file \
+                  "$VIEW_DIR/$index_sql" \
+                  "/tmp/indexer-views/$index_sql"
               done
             }
             apply_keyset_indexes
             echo "✅ feed keyset indexes ready (pre-views)"
-
-            # Table migrations (idempotent IF NOT EXISTS). Must land before
-            # Hasura sync so new catalog tables are trackable.
-            echo "Applying scarces allowlist migration..."
-            dc cp "$VIEW_DIR/20261211_scarces_allowlist.sql" \
-              "postgres:/tmp/indexer-views/20261211_scarces_allowlist.sql" </dev/null
-            dc exec -T postgres \
-              psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
-              -f "/tmp/indexer-views/20261211_scarces_allowlist.sql" </dev/null
-            echo "✅ scarces_allowlist ready"
 
             # One transaction. Core views publish an empty heat stub, and
             # leaderboard_schema_views.sql drops profile_discover before its

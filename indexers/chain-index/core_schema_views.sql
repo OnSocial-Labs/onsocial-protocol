@@ -71,6 +71,16 @@ CREATE INDEX IF NOT EXISTS idx_data_updates_scarce_track_love
     AND reaction_kind = 'love'
     AND path LIKE '%/scarce/%/track/%';
 
+-- Whole-drop loves (`scarce/{collectionId}`).
+CREATE INDEX IF NOT EXISTS idx_data_updates_scarce_drop_love
+  ON data_updates (
+    target_account,
+    (SUBSTRING(path FROM '/scarce/([^/]+)$'))
+  )
+  WHERE data_type = 'reaction'
+    AND reaction_kind = 'love'
+    AND path ~ '/scarce/[^/]+$';
+
 CREATE INDEX IF NOT EXISTS idx_data_updates_claims_dedup
   ON data_updates(account_id, path, block_height DESC) WHERE data_type = 'claims';
 
