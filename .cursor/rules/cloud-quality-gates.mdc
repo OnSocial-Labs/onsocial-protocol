@@ -9,10 +9,13 @@ alwaysApply: true
 
 For ordinary feature work:
 
-1. Implement on a `cursor/…` branch
-2. Typecheck and run touched tests, then push with `PRE_PUSH_E2E=0` (lint/format/build still run; local Playwright is skipped). Do not use `--no-verify`.
-3. Open / update the PR
-4. Let **GitHub CI + preview deployment** be the review gate. Full GitHub CI, including App CI Playwright, is the merge gate.
+1. When the change touches app screens or surfaces, audit each touched screen before writing code, as [implement-clean.mdc](implement-clean.mdc) says
+2. Implement on a `cursor/…` branch
+3. Typecheck and run touched tests
+4. When the change touches app screens or surfaces, audit the finished change again and fix findings in the changed area, as `implement-clean.mdc` says, before opening the PR
+5. Push with `PRE_PUSH_E2E=0` (lint/format/build still run; local Playwright is skipped). Do not use `--no-verify`.
+6. Open / update the PR
+7. Let **GitHub CI + preview deployment** be the review gate. Full GitHub CI, including App CI Playwright, is the merge gate.
 
 Do **not** run App Playwright locally before every feature PR. Ordinary cloud pushes use `PRE_PUSH_E2E=0 pnpm check:push`.
 

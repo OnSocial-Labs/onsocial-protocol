@@ -1,11 +1,12 @@
 ---
 description: >-
-  On-demand page/feature audit. Invoke with `@app-audit-protocol: [screen]`,
+  Explicit page/feature audit. Invoke with `@app-audit-protocol: [screen]`,
   "app audit", "page audit", or "Run app-audit-protocol". That one line is a
   full audit. Do not skip rules, cleanup, or report sections. Plain-English
-  findings. No code until go, build only, or named R items.
-  Builds that touch app screens also read this file because implement-clean.mdc
-  requires it; that does not make an explicit audit into a code change.
+  findings. On an explicit audit request, no code until go, build only, or
+  named R items. Builds that touch app screens also read this file because
+  implement-clean.mdc requires it; that run uses the same investigation, not
+  audit-only mode, and does not make an explicit audit into a code change.
 alwaysApply: false
 ---
 
@@ -15,7 +16,7 @@ Use this when the user asks for a page or feature audit, and when `implement-cle
 
 **Locked invoke.** `@app-audit-protocol: [screen]` is a complete audit. Example: `@app-audit-protocol: user portfolio page`. The user does not have to add Mode, Output, Focus, entry path, cleanup, or rule names. Fill the defaults yourself: Mode `audit only`, Output `short` unless the ask is timing, flash, a wrong empty, or wrong copy (then `full`), Focus `all`. Infer the entry path and say you inferred it. Do not narrow the job to first paint, one symptom, or one rule because the invoke was short.
 
-**Build-time audit.** `implement-clean.mdc` requires every build that touches app screens to run this protocol on those screens before writing code and again on the finished change before opening the PR. That run uses the same investigation as an explicit invoke. It does not switch the task to audit-only: after the before-code audit, build the requested change and handle findings inside the requested scope; after the finished-change audit, fix findings in the changed area; list out-of-scope findings in the PR as `implement-clean.mdc` says. An explicit audit request in this file still stays audit-only with no code until `go`.
+**Build-time audit.** `implement-clean.mdc` requires every build that touches app screens to run this protocol on those screens before writing code and again on the finished change before opening the PR. That run uses the same investigation as an explicit invoke, not audit-only mode. After the before-code audit, build the requested change and handle findings inside the requested scope. After the finished-change audit, fix findings in the changed area, then open the PR. List out-of-scope findings in the PR as `implement-clean.mdc` says. An explicit audit request in this file still stays audit-only with no code until `go`.
 
 **A short report is not a shallow audit.** The investigation below applies for every `Output` value, every invoke form, and every build-time run. Do not cap how many findings you report, and do not drop a relevant one to keep the report small. Do not skip a standard, a scoped rule, cleanup, handoff, copy table, or page review because the user did not restate them.
 
@@ -97,10 +98,12 @@ Name what you did not open, did not run, and did not measure. Never invent a mea
 
 AUDIT → RECOMMEND → APPROVE → FIX → RE-AUDIT → VERIFY → REPORT
 
+On an explicit audit request, stop at APPROVE until `go`, `build only`, or named R items. A build-time audit does not wait at APPROVE; follow `implement-clean.mdc`.
+
 Number them R1, R2… Each row: the change, who it helps, effort, risk, Build or Backlog, type (`perf`, UX, logic, code, copy), and evidence. Backlog is required work that comes after the Build list. It is not optional and it is not less important. Use Backlog only when that item should not land in the same first pass.
 
 - **audit only** — report only. No code. This is the default for an explicit audit request. A build-time audit required by `implement-clean.mdc` is not audit-only.
-- **fix / both** — same report, then stop until the user approves.
+- **fix / both** — on an explicit audit request, same report, then stop until the user approves. A build-time audit does not stop here.
 - **go** — `go`, `yes`, or `do it` approves the whole Plan: the Build list in the order written, then the Backlog in the order written. Then fix, re-audit, verify, and report. The user does not have to retype the R numbers. After a Plan is on screen, `go` is not ambiguous and it does not stay report-only. Do not ask for the numbers again. Do not leave the backlog behind.
 - **build only** — approves the Build list and leaves the Backlog for the next yes.
 - **Named items** — `Build R2` or `R2 and R5` approves only those, still in the Plan’s order.
@@ -162,7 +165,7 @@ Say go to build the Plan, Build list then Backlog, then re-check.
 6. **Findings** — patterns already in the repo, the loading-matrix row, consistency gaps, and what you did not check.
 7. **Page review** — every block the code can paint, including ones this visit did not show. Each has a verdict.
 8. **Completeness** — required on every audit report, even short output. One line each: rules loaded (name every scoped rule you opened, plus `implement-clean.mdc`); cleanup searched (files named, or type `code` R rows); standards 1–12 all judged; handoff and copy table present; interaction pass present, or `none on this surface`; every copy-table row has keep or remove; page review includes blocks this visit did not show. If any line is missing, the audit is incomplete: finish it before the Plan. Do not ask the user to name the missing block.
-9. **Plan** — Build items in the best order, then Backlog in its own order. End with this line, filled in: `Build in this order: R4, R1. Then backlog: R6, R7. Say go to do both in that order, then re-check. Say build only to stop before the backlog.`
+9. **Plan** — Build items in the best order, then Backlog in its own order. On an explicit audit request, end with this line, filled in: `Build in this order: R4, R1. Then backlog: R6, R7. Say go to do both in that order, then re-check. Say build only to stop before the backlog.` A build-time audit does not wait for that line; follow `implement-clean.mdc`.
 10. **Code** — on an explicit audit request, only after `go`, `build only`, or named R items, and only those items. Then re-audit in this same chat. The user does not paste the protocol again. A build-time audit follows `implement-clean.mdc` instead of this stop.
 11. **Full rule check** — investigation items, one line each. Full output only.
 
