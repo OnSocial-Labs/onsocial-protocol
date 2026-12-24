@@ -40,7 +40,7 @@ Two binaries use this crate and write the same Postgres tables. One of them owns
 - **Node indexer** (`indexers/onsocial-indexer`) reads blocks from the self-hosted NEAR node. Its cursor id is `indexer`.
 - **Neardata reader** (`neardata_reader`, unit file [`onsocial-neardata-reader.service`](onsocial-neardata-reader.service)) fills historical blocks, then exits at its `--end-block`. Its cursor id is `neardata_reader`. That stop height is the first height the node indexer owns. Leave the reader stopped once it reaches that height.
 
-`scripts/ci-apply-indexer-schema.sh` applies the schema files in this directory. SQL in [`migrations/`](migrations/) is for a database that already has an older indexer schema. A fresh database uses the current schema files. Deploy Testnet applies `combined_schema.sql` and every file in `migrations/` before Hasura permission sync.
+`scripts/ci-apply-indexer-schema.sh` applies the schema files in this directory. SQL in [`migrations/`](migrations/) is for a database that already has an older indexer schema. A fresh database uses the current schema files. Deploy Testnet applies `combined_schema.sql` (additive `CREATE TABLE IF NOT EXISTS` and `ALTER ... ADD COLUMN IF NOT EXISTS`) and the concurrent keyset index files before Hasura permission sync. It does not replay historical migrations.
 
 ## Checks
 

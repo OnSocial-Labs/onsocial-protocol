@@ -55,12 +55,13 @@ assert_view_includes_apply_like_deploy() {
 
 assert_view_includes_apply_like_deploy
 
-# Deploy Testnet used to copy a fixed migration whitelist. A new table or
-# column file that never landed on that list left the live DB behind the
-# indexer. Require the workflow to copy and apply combined_schema.sql and
-# every migrations/*.sql before Hasura permission sync.
+# Deploy Testnet must bring an existing DB up with additive schema SQL.
+# Replaying historical migrations can DROP VIEW posts_feed while live
+# feed_* functions still depend on it, and the deploy then never reaches
+# Hasura. Require combined_schema.sql before permission sync, keep the
+# concurrent keyset files, and fail if the workflow applies drop migrations.
 assert_testnet_deploy_applies_indexer_schema() {
-  local repo_root deploy hasura_line schema_line migrate_line
+  local repo_root deploy hasura_line schema_line migration drop_file
   repo_root="$(cd "${SUBSTREAMS_DIR}/../.." && pwd)"
   deploy="${repo_root}/.github/workflows/deploy-testnet.yml"
   if [ ! -f "$deploy" ]; then
@@ -71,28 +72,47 @@ assert_testnet_deploy_applies_indexer_schema() {
     echo "error: Deploy Testnet does not copy combined_schema.sql." >&2
     exit 1
   fi
-  if ! grep -F 'indexers/chain-index/migrations/*.sql' "$deploy" >/dev/null; then
-    echo "error: Deploy Testnet does not copy every indexer migration (migrations/*.sql)." >&2
-    exit 1
-  fi
   if ! grep -F 'apply_sql_file' "$deploy" >/dev/null \
     || ! grep -F '"$VIEW_DIR/combined_schema.sql"' "$deploy" >/dev/null; then
     echo "error: Deploy Testnet does not apply combined_schema.sql." >&2
     exit 1
   fi
-  if ! grep -F '"$VIEW_DIR"/migrations/*.sql' "$deploy" >/dev/null; then
-    echo "error: Deploy Testnet does not apply every file in indexer-views/migrations." >&2
+  if grep -F 'indexers/chain-index/migrations/*.sql' "$deploy" >/dev/null \
+    || grep -F '"$VIEW_DIR"/migrations/*.sql' "$deploy" >/dev/null \
+    || grep -F 'Applying indexer table migrations' "$deploy" >/dev/null; then
+    echo "error: Deploy Testnet must not replay every indexer migration." >&2
     exit 1
   fi
+  for migration in \
+    20261124_feed_keyset_indexes.sql \
+    20261125_saves_feed_keyset_index.sql
+  do
+    if ! grep -F "indexers/chain-index/migrations/${migration}" "$deploy" >/dev/null; then
+      echo "error: Deploy Testnet does not copy ${migration}." >&2
+      exit 1
+    fi
+    if ! grep -F "$migration" "$deploy" >/dev/null; then
+      echo "error: Deploy Testnet does not apply ${migration}." >&2
+      exit 1
+    fi
+  done
+  for drop_file in "${SUBSTREAMS_DIR}"/migrations/*.sql; do
+    [ -f "$drop_file" ] || continue
+    if grep -Eq '^[[:space:]]*DROP[[:space:]]+(VIEW|FUNCTION)\b' "$drop_file"; then
+      if grep -F "$(basename "$drop_file")" "$deploy" >/dev/null; then
+        echo "error: Deploy Testnet applies $(basename "$drop_file"), which drops views or functions." >&2
+        exit 1
+      fi
+    fi
+  done
   hasura_line="$(grep -n 'apply-hasura-permissions.js sync' "$deploy" | head -1 | cut -d: -f1)"
   schema_line="$(grep -n 'Applying combined schema' "$deploy" | head -1 | cut -d: -f1)"
-  migrate_line="$(grep -n 'Applying indexer table migrations' "$deploy" | head -1 | cut -d: -f1)"
-  if [ -z "$hasura_line" ] || [ -z "$schema_line" ] || [ -z "$migrate_line" ]; then
+  if [ -z "$hasura_line" ] || [ -z "$schema_line" ]; then
     echo "error: Deploy Testnet is missing schema apply or Hasura permission sync markers." >&2
     exit 1
   fi
-  if [ "$schema_line" -ge "$hasura_line" ] || [ "$migrate_line" -ge "$hasura_line" ]; then
-    echo "error: Deploy Testnet must apply indexer schema and migrations before Hasura permission sync." >&2
+  if [ "$schema_line" -ge "$hasura_line" ]; then
+    echo "error: Deploy Testnet must apply combined_schema.sql before Hasura permission sync." >&2
     exit 1
   fi
 }
@@ -930,9 +950,10 @@ SQLEOF
     validate_boost_live_weight combined_validate
 
     # Existing testnet DBs keep old CREATE TABLE shapes. Deploy Testnet applies
-    # combined_schema (CREATE TABLE IF NOT EXISTS + ALTER ADD COLUMN) before
-    # migrations — this path catches indexes that reference columns the
-    # existing table does not yet have.
+    # combined_schema (CREATE TABLE IF NOT EXISTS + ALTER ADD COLUMN) and does
+    # not replay historical migrations. This path still applies migrations
+    # after combined_schema so CI covers both the additive schema and the
+    # dated upgrade files.
     echo ">>> Existing-DB upgrade (baseline → combined_schema → migrations)"
     createdb -h /tmp upgrade_validate
     apply_sql upgrade_validate /work/tests/fixtures/upgrade_baseline.sql

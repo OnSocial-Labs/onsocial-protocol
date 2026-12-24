@@ -133,7 +133,7 @@ SELECT
 WHERE false;
 
 -- Pre-unlock_at booster state. combined_schema CREATE TABLE IF NOT EXISTS
--- will not add the column; 20260914_booster_state_unlock_at.sql must.
+-- will not add the column; combined_schema ALTER ADD COLUMN must.
 CREATE TABLE IF NOT EXISTS booster_state (
   account_id TEXT PRIMARY KEY,
   locked_amount TEXT NOT NULL DEFAULT '0',

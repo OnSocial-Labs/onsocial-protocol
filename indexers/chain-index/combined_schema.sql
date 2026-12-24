@@ -327,6 +327,159 @@ CREATE INDEX IF NOT EXISTS idx_posts_current_root
   ON posts_current(root_path)
   WHERE root_path IS NOT NULL AND root_path != '';
 
+-- Thread-root helpers used by feed views. Existing DBs already have these
+-- from 20260828_posts_current_root.sql; CREATE OR REPLACE keeps deploy
+-- additive and does not replay that migration's backfill.
+CREATE OR REPLACE FUNCTION posts_current_own_path(
+  p_account_id text,
+  p_post_id text,
+  p_group_id text
+) RETURNS text
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_group_id IS NOT NULL AND btrim(p_group_id) <> ''
+      THEN p_account_id || '/groups/' || p_group_id || '/content/post/' || p_post_id
+    ELSE p_account_id || '/post/' || p_post_id
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION parse_post_content_path(p_path text)
+RETURNS TABLE(account_id text, post_id text, group_id text)
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT
+    CASE
+      WHEN p_path ~ '^[^/]+/groups/[^/]+/content/post/.+$'
+        THEN split_part(p_path, '/', 1)
+      WHEN p_path ~ '^[^/]+/post/.+$'
+        THEN split_part(p_path, '/', 1)
+      ELSE NULL
+    END,
+    CASE
+      WHEN p_path ~ '^[^/]+/groups/[^/]+/content/post/.+$'
+        THEN substring(p_path from '/content/post/(.+)$')
+      WHEN p_path ~ '^[^/]+/post/.+$'
+        THEN substring(p_path from '^[^/]+/post/(.+)$')
+      ELSE NULL
+    END,
+    CASE
+      WHEN p_path ~ '^[^/]+/groups/[^/]+/content/post/.+$'
+        THEN split_part(p_path, '/', 3)
+      ELSE NULL
+    END;
+$$;
+
+CREATE OR REPLACE FUNCTION posts_current_set_root()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  parent_row posts_current%ROWTYPE;
+  parsed record;
+BEGIN
+  IF NEW.parent_path IS NULL OR btrim(NEW.parent_path) = '' THEN
+    NEW.root_path := posts_current_own_path(
+      NEW.account_id,
+      NEW.post_id,
+      NEW.group_id
+    );
+    NEW.root_author := NEW.account_id;
+    RETURN NEW;
+  END IF;
+
+  SELECT * INTO parsed FROM parse_post_content_path(NEW.parent_path);
+  IF parsed.account_id IS NOT NULL THEN
+    SELECT p.* INTO parent_row
+    FROM posts_current p
+    WHERE p.account_id = parsed.account_id
+      AND p.post_id = parsed.post_id
+      AND (
+        (
+          parsed.group_id IS NULL
+          AND (p.group_id IS NULL OR p.group_id = '')
+        )
+        OR p.group_id = parsed.group_id
+      );
+  END IF;
+
+  IF parent_row.account_id IS NOT NULL THEN
+    IF parent_row.root_path IS NOT NULL AND btrim(parent_row.root_path) <> '' THEN
+      NEW.root_path := parent_row.root_path;
+      NEW.root_author := parent_row.root_author;
+    ELSE
+      NEW.root_path := posts_current_own_path(
+        parent_row.account_id,
+        parent_row.post_id,
+        parent_row.group_id
+      );
+      NEW.root_author := parent_row.account_id;
+    END IF;
+  ELSE
+    NEW.root_path := NEW.parent_path;
+    NEW.root_author := COALESCE(
+      NULLIF(btrim(COALESCE(NEW.parent_author, '')), ''),
+      split_part(NEW.parent_path, '/', 1)
+    );
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_posts_current_set_root ON posts_current;
+CREATE TRIGGER trg_posts_current_set_root
+BEFORE INSERT OR UPDATE OF parent_path, parent_author, account_id, post_id, group_id
+ON posts_current
+FOR EACH ROW
+EXECUTE FUNCTION posts_current_set_root();
+
+CREATE OR REPLACE FUNCTION posts_current_cascade_root()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.root_path IS NULL OR btrim(NEW.root_path) = '' THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE'
+    AND OLD.root_path IS NOT DISTINCT FROM NEW.root_path
+    AND OLD.root_author IS NOT DISTINCT FROM NEW.root_author
+    AND OLD.account_id IS NOT DISTINCT FROM NEW.account_id
+    AND OLD.post_id IS NOT DISTINCT FROM NEW.post_id
+    AND OLD.group_id IS NOT DISTINCT FROM NEW.group_id
+  THEN
+    RETURN NEW;
+  END IF;
+
+  UPDATE posts_current child
+  SET
+    root_path = NEW.root_path,
+    root_author = NEW.root_author
+  WHERE child.parent_path = posts_current_own_path(
+      NEW.account_id,
+      NEW.post_id,
+      NEW.group_id
+    )
+    AND (
+      child.root_path IS DISTINCT FROM NEW.root_path
+      OR child.root_author IS DISTINCT FROM NEW.root_author
+    );
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_posts_current_cascade_root ON posts_current;
+CREATE TRIGGER trg_posts_current_cascade_root
+AFTER INSERT OR UPDATE OF root_path, root_author, account_id, post_id, group_id
+ON posts_current
+FOR EACH ROW
+EXECUTE FUNCTION posts_current_cascade_root();
+
 -- feed_recent / feed_hot chrono keyset (height + content_path). Live deploys
 -- rebuild these with CREATE INDEX CONCURRENTLY outside the views txn.
 CREATE INDEX IF NOT EXISTS idx_posts_current_feed_recent_keyset
@@ -445,6 +598,10 @@ CREATE TABLE IF NOT EXISTS booster_state (
   last_event_block BIGINT NOT NULL DEFAULT 0,
   updated_at BIGINT NOT NULL DEFAULT 0
 );
+
+-- Existing deployments skip CREATE TABLE; add unlock_at without the backfill.
+ALTER TABLE booster_state
+  ADD COLUMN IF NOT EXISTS unlock_at BIGINT NOT NULL DEFAULT 0;
 
 -- Credit purchase history
 CREATE TABLE IF NOT EXISTS boost_credit_purchases (
@@ -690,6 +847,13 @@ CREATE TABLE IF NOT EXISTS scarces_events (
   -- Full JSON catch-all
   extra_data TEXT
 );
+
+-- Existing deployments skip CREATE TABLE; ensure added event columns.
+ALTER TABLE scarces_events
+  ADD COLUMN IF NOT EXISTS usd_e6 TEXT;
+
+ALTER TABLE scarces_events
+  ADD COLUMN IF NOT EXISTS allocations TEXT;
 
 -- Sink-maintained live Market catalog (upsert on list/create, delete on sell/cancel).
 CREATE TABLE IF NOT EXISTS scarces_active_listings (
