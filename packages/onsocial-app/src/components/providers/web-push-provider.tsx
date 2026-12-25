@@ -11,10 +11,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { usePwa } from '@/components/providers/pwa-provider';
@@ -49,6 +51,9 @@ type WebPushContextValue = {
 };
 
 const WebPushContext = createContext<WebPushContextValue | null>(null);
+
+/** Posted by `public/sw.js` when an alert is tapped while the app is open. */
+const PUSH_OPEN_MESSAGE = 'onsocial:push-open';
 
 function readPermission(): PushPermission {
   return webPushSupported() ? Notification.permission : 'unsupported';
@@ -101,7 +106,32 @@ export function WebPushProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     queueMicrotask(() => void refresh());
+    // Alerts can be allowed or blocked in settings while the app is away.
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      setPermission(readPermission());
+      void refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refresh]);
+
+  const router = useRouter();
+  useEffect(() => {
+    if (!webPushSupported()) return;
+    const container = navigator.serviceWorker;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; url?: unknown } | null;
+      if (data?.type !== PUSH_OPEN_MESSAGE || typeof data.url !== 'string') {
+        return;
+      }
+      const target = new URL(data.url, window.location.origin);
+      if (target.origin !== window.location.origin) return;
+      router.push(`${target.pathname}${target.search}${target.hash}`);
+    };
+    container.addEventListener('message', onMessage);
+    return () => container.removeEventListener('message', onMessage);
+  }, [router]);
 
   const authedClient = useCallback(async () => {
     const { client, session, wallet, accountId: id } = await getClient();
@@ -195,17 +225,32 @@ export function WebPushProvider({ children }: { children: ReactNode }) {
   }, [accountId, authedClient]);
 
   // Signed out reads as off without a state write; the next refresh fills it.
-  const value: WebPushContextValue = {
-    configured: signedIn && configured,
-    supported,
-    installRequired: isIos && !isInstalled && !supported,
-    permission,
-    enabled: signedIn && enabled,
-    busy,
-    failed: signedIn && failed,
-    enable,
-    disable,
-  };
+  const value = useMemo<WebPushContextValue>(
+    () => ({
+      configured: signedIn && configured,
+      supported,
+      installRequired: isIos && !isInstalled && !supported,
+      permission,
+      enabled: signedIn && enabled,
+      busy,
+      failed: signedIn && failed,
+      enable,
+      disable,
+    }),
+    [
+      busy,
+      configured,
+      disable,
+      enable,
+      enabled,
+      failed,
+      isInstalled,
+      isIos,
+      permission,
+      signedIn,
+      supported,
+    ]
+  );
 
   return (
     <WebPushContext.Provider value={value}>{children}</WebPushContext.Provider>

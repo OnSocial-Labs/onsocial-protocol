@@ -216,18 +216,19 @@ self.addEventListener('notificationclick', (event) => {
       : '/notifications';
   const targetUrl = new URL(rawUrl, self.location.origin).href;
 
+  // An open app routes in place (`web-push-provider`) instead of reloading.
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .then((clientList) => {
-        for (const client of clientList) {
-          if ('focus' in client) {
-            const navigate =
-              'navigate' in client && typeof client.navigate === 'function'
-                ? client.navigate(targetUrl)
-                : Promise.resolve();
-            return navigate.then(() => client.focus());
-          }
+        const client = clientList.find((entry) => 'focus' in entry);
+        if (client) {
+          return client.focus().then((focused) =>
+            (focused ?? client).postMessage({
+              type: 'onsocial:push-open',
+              url: targetUrl,
+            })
+          );
         }
         if (self.clients.openWindow) {
           return self.clients.openWindow(targetUrl);

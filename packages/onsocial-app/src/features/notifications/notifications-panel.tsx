@@ -60,7 +60,7 @@ import {
   scrollTopToPersist,
 } from '@/lib/list-scroll-restore';
 import { ActivityStandGroupSheet } from '@/features/notifications/activity-stand-group-sheet';
-import { useWebPush } from '@/components/providers/web-push-provider';
+import { ActivityPushFootnote } from '@/features/notifications/activity-push-footnote';
 import {
   NotificationActivityRows,
   NotificationActivitySkeleton,
@@ -79,27 +79,6 @@ import {
 import type { ActivityInboxTab } from '@/lib/notification-display';
 
 const PAGE_SIZE = 40;
-
-/**
- * Asks for alerts where they matter, only until the browser prompt is
- * answered. Off after that lives in the account menu.
- */
-function ActivityPushFootnote() {
-  const { configured, supported, permission, enabled, busy, failed, enable } =
-    useWebPush();
-  if (!configured || !supported || permission !== 'default' || enabled) {
-    return null;
-  }
-  return (
-    <p className="notifications-panel-footnote">
-      {failed ? "Alerts didn't turn on. " : null}
-      <button type="button" disabled={busy} onClick={() => void enable()}>
-        {failed ? 'Try again' : 'Turn on alerts'}
-      </button>
-      {failed ? null : ' for this device.'}
-    </p>
-  );
-}
 
 /**
  * Activity inbox — standard `OsAppScreen` + connected viewer mood.
@@ -130,7 +109,15 @@ export function NotificationsPanel() {
   const [markingAll, setMarkingAll] = useState(false);
   const [tab, setTab] = useState<ActivityInboxTab>('all');
   const [mentionsUnread, setMentionsUnread] = useState(0);
-  const [standGroup, setStandGroup] = useState<Notification[] | null>(null);
+  const [openStandGroup, setOpenStandGroup] = useState<{
+    accountId: string | null;
+    items: Notification[];
+  } | null>(null);
+  // An account switch drops the sheet without an effect write.
+  const standGroup =
+    openStandGroup && openStandGroup.accountId === (accountId ?? null)
+      ? openStandGroup.items
+      : null;
   const accountGenRef = useRef(0);
   const mentionsCountReqRef = useRef(0);
   const accountIdRef = useRef(accountId);
@@ -162,15 +149,18 @@ export function NotificationsPanel() {
   }, [accountId, items, nextCursor, tab]);
 
   useEffect(() => {
+    const node = scrollRootRef.current;
+    const memory = scrollMemoryRef.current;
     return () => {
       // Session restore is All-tab scoped; Mentions rows would paint wrong.
       if (tabRef.current !== 'all') return;
-      const live = scrollRootRef.current?.scrollTop ?? 0;
+      // On unmount the scroller can be gone; the memory holds the line.
+      const live = memory.userAdjusted ? memory.landed : (node?.scrollTop ?? 0);
       writeActivityInboxSession({
         accountId: accountIdRef.current,
         items: itemsRef.current,
         nextCursor: nextCursorRef.current,
-        scrollTop: scrollTopToPersist(scrollMemoryRef.current, live),
+        scrollTop: scrollTopToPersist(memory, live),
       });
     };
   }, []);
@@ -184,7 +174,6 @@ export function NotificationsPanel() {
 
   useEffect(() => {
     accountGenRef.current += 1;
-    setStandGroup(null);
   }, [accountId]);
 
   const isCurrentAccount = useCallback(
@@ -354,7 +343,7 @@ export function NotificationsPanel() {
       setError(null);
       setErrorSource(null);
       setMentionsUnread(0);
-      setStandGroup(null);
+      setOpenStandGroup(null);
       setLoadingInitial(false);
       setLoadingMore(false);
       /* eslint-enable react-hooks/set-state-in-effect */
@@ -398,10 +387,9 @@ export function NotificationsPanel() {
   }, [accountId, activityUnread, hasSocialSession, isConnected, loadInitial]);
 
   useEffect(() => {
-    if (!isConnected || !accountId || !hasSocialSession) {
-      setMentionsUnread(0);
-      return;
-    }
+    // The session-drop sync above zeroes the chip.
+    if (!isConnected || !accountId || !hasSocialSession) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the count lands after the gateway reply
     void loadMentionsUnread();
   }, [
     accountId,
@@ -565,7 +553,7 @@ export function NotificationsPanel() {
         })();
       }
       if (isActivityStandGroup(group)) {
-        setStandGroup(group);
+        setOpenStandGroup({ accountId: accountId ?? null, items: group });
         return;
       }
       if (collect) {
@@ -796,7 +784,7 @@ export function NotificationsPanel() {
       </OsAppScreen>
       <ActivityStandGroupSheet
         items={standGroup}
-        onClose={() => setStandGroup(null)}
+        onClose={() => setOpenStandGroup(null)}
       />
     </>
   );
