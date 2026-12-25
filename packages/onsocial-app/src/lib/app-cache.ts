@@ -14,6 +14,11 @@ export type AppCacheOptions = {
   viewer?: boolean;
 };
 
+export type AppCacheSetOptions = {
+  /** `false` for writes during render: bump `version`, call no listener. */
+  notify?: boolean;
+};
+
 export type AppCache<V> = {
   /** Read and mark as recently used. */
   get(key: string): V | undefined;
@@ -21,7 +26,7 @@ export type AppCache<V> = {
   peek(key: string): V | undefined;
   has(key: string): boolean;
   /** Newer than any load in flight for `key`; that load's result is not written. */
-  set(key: string, value: V): void;
+  set(key: string, value: V, options?: AppCacheSetOptions): void;
   /** Also drops an in-flight load, so its late result is not written. */
   delete(key: string): void;
   clear(): void;
@@ -30,7 +35,18 @@ export type AppCache<V> = {
    * set, deleted, or the cache cleared first. A failure is not stored.
    */
   load(key: string, fetcher: () => Promise<V>): Promise<V>;
+  /**
+   * Cached values plus one `fetcher` call for the keys neither stored nor
+   * loading. Keys already loading join that load. A key the fetcher leaves
+   * out, or a fetch that fails, is not stored and is left out of the result.
+   */
+  loadMany(
+    keys: readonly string[],
+    fetcher: (missing: string[]) => Promise<Record<string, V>>
+  ): Promise<Record<string, V>>;
   subscribe(listener: () => void): () => void;
+  /** Changes on every write, delete, and clear. A store snapshot. */
+  readonly version: number;
   readonly size: number;
 };
 
@@ -44,8 +60,11 @@ export function createAppCache<V>(options: AppCacheOptions): AppCache<V> {
   const entries = new Map<string, Entry<V>>();
   const inflight = new Map<string, Promise<V>>();
   const listeners = new Set<() => void>();
+  let version = 0;
 
-  const notify = () => {
+  const changed = (notify = true) => {
+    version += 1;
+    if (!notify) return;
     for (const listener of listeners) listener();
   };
 
@@ -83,20 +102,20 @@ export function createAppCache<V>(options: AppCacheOptions): AppCache<V> {
     has(key) {
       return live(key) !== undefined;
     },
-    set(key, value) {
+    set(key, value, setOptions) {
       inflight.delete(key);
       write(key, value);
-      notify();
+      changed(setOptions?.notify !== false);
     },
     delete(key) {
       inflight.delete(key);
-      if (entries.delete(key)) notify();
+      if (entries.delete(key)) changed();
     },
     clear() {
       inflight.clear();
       if (entries.size === 0) return;
       entries.clear();
-      notify();
+      changed();
     },
     load(key, fetcher) {
       const pending = inflight.get(key);
@@ -112,7 +131,7 @@ export function createAppCache<V>(options: AppCacheOptions): AppCache<V> {
           if (inflight.get(key) === request) {
             inflight.delete(key);
             write(key, value);
-            notify();
+            changed();
           }
           return value;
         },
@@ -124,11 +143,53 @@ export function createAppCache<V>(options: AppCacheOptions): AppCache<V> {
       inflight.set(key, request);
       return request;
     },
+    async loadMany(keys, fetcher) {
+      const out: Record<string, V> = {};
+      const missing: string[] = [];
+      let startBatch!: (batch: Promise<Record<string, V>>) => void;
+      const batch = new Promise<Record<string, V>>((resolve) => {
+        startBatch = resolve;
+      });
+      const waits: Promise<void>[] = [];
+      for (const key of new Set(keys)) {
+        const entry = live(key);
+        if (entry) {
+          out[key] = cache.get(key) as V;
+          continue;
+        }
+        const keyLoad = cache.load(key, () => {
+          missing.push(key);
+          return batch.then((values) =>
+            Object.hasOwn(values, key)
+              ? values[key]
+              : Promise.reject(new Error(`app-cache: no value for ${key}`))
+          );
+        });
+        waits.push(
+          keyLoad.then(
+            (value) => {
+              out[key] = value;
+            },
+            () => undefined
+          )
+        );
+      }
+      startBatch(
+        missing.length > 0
+          ? Promise.resolve().then(() => fetcher(missing))
+          : Promise.resolve({})
+      );
+      await Promise.all(waits);
+      return out;
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
+    },
+    get version() {
+      return version;
     },
     get size() {
       return entries.size;

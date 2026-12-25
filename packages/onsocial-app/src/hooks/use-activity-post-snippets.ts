@@ -1,14 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import {
   notificationSnippetKey,
   snippetFromPostValue,
 } from '@/lib/notification-display';
 
-const snippetCache = new Map<string, string | null>();
-const batchInFlight = new Map<string, Promise<Record<string, string>>>();
+/** Post lines for the Activity rows read this session. */
+const ACTIVITY_SNIPPET_LIMIT = 500;
+const snippetCache = createAppCache<string | null>({
+  max: ACTIVITY_SNIPPET_LIMIT,
+});
 
 function readCachedSnippets(
   refs: Array<{ author: string; postId: string }>
@@ -16,7 +20,7 @@ function readCachedSnippets(
   const out: Record<string, string> = {};
   for (const ref of refs) {
     const key = notificationSnippetKey(ref.author, ref.postId);
-    const cached = snippetCache.get(key);
+    const cached = snippetCache.peek(key);
     if (cached) out[key] = cached;
   }
   return out;
@@ -30,42 +34,28 @@ async function fetchActivityPostSnippetsBatch(
     if (!ref.author || !ref.postId) continue;
     unique.set(notificationSnippetKey(ref.author, ref.postId), ref);
   }
-  const list = [...unique.values()].sort((a, b) =>
-    notificationSnippetKey(a.author, a.postId).localeCompare(
-      notificationSnippetKey(b.author, b.postId)
-    )
-  );
-  if (list.length === 0) return {};
+  if (unique.size === 0) return {};
 
-  const fromCache = readCachedSnippets(list);
-  const missing = list.filter(
-    (ref) => !snippetCache.has(notificationSnippetKey(ref.author, ref.postId))
-  );
-  if (missing.length === 0) return fromCache;
-
-  const batchKey = missing
-    .map((ref) => notificationSnippetKey(ref.author, ref.postId))
-    .join('\n');
-  const existing = batchInFlight.get(batchKey);
-  if (existing) {
-    const fetched = await existing;
-    return { ...fromCache, ...fetched };
-  }
-
-  const request = (async (): Promise<Record<string, string>> => {
-    const next: Record<string, string> = {};
-    try {
-      const client = createReadOnlyOnSocialClient();
-      const accounts = [...new Set(missing.map((ref) => ref.author))];
-      const postIds = [...new Set(missing.map((ref) => ref.postId))];
-      const res = await client.query.graphql<{
-        postsCurrent: Array<{
-          accountId: string;
-          postId: string;
-          value: string | null;
-        }>;
-      }>({
-        query: `query ActivityPostSnippets($accounts: [String!]!, $postIds: [String!]!, $limit: Int!) {
+  const loaded = await snippetCache.loadMany(
+    [...unique.keys()],
+    async (missingKeys) => {
+      const missing = missingKeys.flatMap((key) => {
+        const ref = unique.get(key);
+        return ref ? [ref] : [];
+      });
+      const next: Record<string, string | null> = {};
+      try {
+        const client = createReadOnlyOnSocialClient();
+        const accounts = [...new Set(missing.map((ref) => ref.author))];
+        const postIds = [...new Set(missing.map((ref) => ref.postId))];
+        const res = await client.query.graphql<{
+          postsCurrent: Array<{
+            accountId: string;
+            postId: string;
+            value: string | null;
+          }>;
+        }>({
+          query: `query ActivityPostSnippets($accounts: [String!]!, $postIds: [String!]!, $limit: Int!) {
           postsCurrent(
             where: {
               _and: [
@@ -76,43 +66,35 @@ async function fetchActivityPostSnippetsBatch(
             limit: $limit
           ) { accountId postId value }
         }`,
-        variables: {
-          accounts,
-          postIds,
-          limit: Math.max(missing.length * 2, 40),
-        },
-      });
-      const byKey = new Map(
-        (res.data?.postsCurrent ?? []).map(
-          (row) =>
-            [
-              notificationSnippetKey(row.accountId, row.postId),
-              row.value,
-            ] as const
-        )
-      );
-      for (const ref of missing) {
-        const key = notificationSnippetKey(ref.author, ref.postId);
-        const snippet = snippetFromPostValue(byKey.get(key) ?? null);
-        snippetCache.set(key, snippet);
-        if (snippet) next[key] = snippet;
-      }
-    } catch {
-      for (const ref of missing) {
-        snippetCache.set(
-          notificationSnippetKey(ref.author, ref.postId),
-          null
+          variables: {
+            accounts,
+            postIds,
+            limit: Math.max(missing.length * 2, 40),
+          },
+        });
+        const byKey = new Map(
+          (res.data?.postsCurrent ?? []).map(
+            (row) =>
+              [
+                notificationSnippetKey(row.accountId, row.postId),
+                row.value,
+              ] as const
+          )
         );
+        for (const key of missingKeys) {
+          next[key] = snippetFromPostValue(byKey.get(key) ?? null);
+        }
+      } catch {
+        for (const key of missingKeys) next[key] = null;
       }
+      return next;
     }
-    return next;
-  })().finally(() => {
-    batchInFlight.delete(batchKey);
-  });
-
-  batchInFlight.set(batchKey, request);
-  const fetched = await request;
-  return { ...fromCache, ...fetched };
+  );
+  const out: Record<string, string> = {};
+  for (const [key, snippet] of Object.entries(loaded)) {
+    if (snippet) out[key] = snippet;
+  }
+  return out;
 }
 
 /** First-line post text keyed by `author\\0postId` for old Activity rows. */

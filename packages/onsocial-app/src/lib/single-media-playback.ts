@@ -11,6 +11,8 @@
  * autoplay in the drawer must not take the clock.
  */
 
+import { createAppCache } from '@/lib/app-cache';
+
 export type SingleMediaIntent = 'passive' | 'explicit' | 'restart';
 
 const HANDOFF_FLOOR_SEC = 0.35;
@@ -382,9 +384,11 @@ type Owner = {
 };
 
 let owner: Owner | null = null;
-const progress = new Map<string, number>();
+/** Media files played this session. */
+const PLAYHEAD_FILE_LIMIT = 200;
+const progress = createAppCache<number>({ max: PLAYHEAD_FILE_LIMIT });
 /** File whose playhead was set by a scrub. A later copy must not jump past it. */
-const rewoundTo = new Map<string, number>();
+const rewoundTo = createAppCache<number>({ max: PLAYHEAD_FILE_LIMIT });
 
 export function resetSingleMediaPlaybackForTests(): void {
   owner = null;

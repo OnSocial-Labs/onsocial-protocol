@@ -132,6 +132,48 @@ describe('createAppCache', () => {
     expect(listener).toHaveBeenCalledTimes(3);
   });
 
+  it('a quiet set moves the version and calls no listener', () => {
+    const cache = createAppCache<number>({ max: 2 });
+    const listener = vi.fn();
+    cache.subscribe(listener);
+    const before = cache.version;
+    cache.set('a', 1, { notify: false });
+    expect(cache.version).not.toBe(before);
+    expect(listener).not.toHaveBeenCalled();
+    expect(cache.peek('a')).toBe(1);
+  });
+
+  it('loadMany fetches only keys neither stored nor loading, once', async () => {
+    const cache = createAppCache<string>({ max: 10 });
+    cache.set('a', 'A');
+    const b = deferred<string>();
+    const bLoad = cache.load('b', () => b.promise);
+    const fetcher = vi.fn(async (missing: string[]) =>
+      Object.fromEntries(missing.map((key) => [key, key.toUpperCase()]))
+    );
+    const many = cache.loadMany(['a', 'b', 'c', 'd', 'c'], fetcher);
+    b.resolve('B');
+    await bLoad;
+    await expect(many).resolves.toEqual({ a: 'A', b: 'B', c: 'C', d: 'D' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(['c', 'd']);
+    expect(cache.peek('d')).toBe('D');
+  });
+
+  it('loadMany leaves out and does not store what the fetch missed', async () => {
+    const cache = createAppCache<string>({ max: 10 });
+    await expect(
+      cache.loadMany(['a', 'b'], async () => ({ a: 'A' }))
+    ).resolves.toEqual({ a: 'A' });
+    expect(cache.has('b')).toBe(false);
+    await expect(
+      cache.loadMany(['c'], async () => {
+        throw new Error('offline');
+      })
+    ).resolves.toEqual({});
+    expect(cache.has('c')).toBe(false);
+  });
+
   it('clears viewer caches on account switch and leaves the rest', () => {
     const viewer = createAppCache<number>({ max: 2, viewer: true });
     const shared = createAppCache<number>({ max: 2 });

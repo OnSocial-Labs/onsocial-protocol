@@ -2,35 +2,24 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { guildDisplayName } from '@/features/guilds/guild-card-display';
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 
-const nameCache = new Map<string, string>();
-const batchInFlight = new Map<string, Promise<Record<string, string>>>();
+/** Guild chips seen in feeds and Activity this session. */
+const GUILD_NAME_LIMIT = 500;
 /*
  * Same external-store contract as the author-profile cache: the version is
  * the useSyncExternalStore snapshot, and seed writes only notify when the
  * caller passes `{ notify: true }` (effects / async hydrate — never render).
  */
-let nameCacheVersion = 0;
-const nameCacheListeners = new Set<() => void>();
+const nameCache = createAppCache<string>({ max: GUILD_NAME_LIMIT });
 
-function notifyNameCacheListeners(): void {
-  for (const listener of nameCacheListeners) listener();
-}
-
-export function subscribeGuildDisplayNames(
-  listener: () => void
-): () => void {
-  nameCacheListeners.add(listener);
-  return () => {
-    nameCacheListeners.delete(listener);
-  };
-}
+export const subscribeGuildDisplayNames = nameCache.subscribe;
 
 function readCachedNames(groupIds: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const groupId of groupIds) {
-    const cached = nameCache.get(groupId);
+    const cached = nameCache.peek(groupId);
     if (cached !== undefined) out[groupId] = cached;
   }
   return out;
@@ -40,20 +29,18 @@ export function seedGuildDisplayNames(
   entries: Record<string, string>,
   options?: { notify?: boolean }
 ): void {
-  let changed = false;
+  const changed: Array<[string, string]> = [];
   for (const [groupId, name] of Object.entries(entries)) {
     if (!groupId) continue;
     const trimmed = name.trim();
     if (!trimmed) continue;
     const label = guildDisplayName(trimmed, groupId);
-    if (nameCache.get(groupId) === label) continue;
-    nameCache.set(groupId, label);
-    changed = true;
+    if (nameCache.peek(groupId) !== label) changed.push([groupId, label]);
   }
-  if (changed) {
-    nameCacheVersion += 1;
-    if (options?.notify) notifyNameCacheListeners();
-  }
+  changed.forEach(([groupId, label], index) => {
+    const last = index === changed.length - 1;
+    nameCache.set(groupId, label, { notify: last && options?.notify === true });
+  });
 }
 
 export function seedGuildDisplayNamesFromFeed(
@@ -74,7 +61,7 @@ export function seedGuildDisplayNamesFromFeed(
 export function peekGuildDisplayName(groupId: string): string | undefined {
   const id = groupId.trim();
   if (!id) return undefined;
-  return nameCache.get(id);
+  return nameCache.peek(id);
 }
 
 /**
@@ -99,43 +86,20 @@ async function fetchGuildDisplayNamesBatch(
   const uniqueIds = Array.from(new Set(groupIds.filter(Boolean))).sort();
   if (uniqueIds.length === 0) return {};
 
-  const fromCache = readCachedNames(uniqueIds);
-  const missing = uniqueIds.filter((id) => !nameCache.has(id));
-  if (missing.length === 0) return fromCache;
-
-  const batchKey = missing.join('\n');
-  const existing = batchInFlight.get(batchKey);
-  if (existing) {
-    const fetched = await existing;
-    return { ...fromCache, ...fetched };
-  }
-
-  const request = (async (): Promise<Record<string, string>> => {
+  return nameCache.loadMany(uniqueIds, async (missing) => {
     const next: Record<string, string> = {};
     try {
       const client = createReadOnlyOnSocialClient();
       const rows = await client.query.groups.byIds(missing);
       const byId = new Map(rows.map((row) => [row.groupId, row] as const));
       for (const id of missing) {
-        const label = guildDisplayName(byId.get(id)?.groupName, id);
-        nameCache.set(id, label);
-        next[id] = label;
+        next[id] = guildDisplayName(byId.get(id)?.groupName, id);
       }
     } catch {
-      for (const id of missing) {
-        const label = guildDisplayName(null, id);
-        nameCache.set(id, label);
-        next[id] = label;
-      }
+      for (const id of missing) next[id] = guildDisplayName(null, id);
     }
     return next;
-  })().finally(() => {
-    batchInFlight.delete(batchKey);
   });
-
-  batchInFlight.set(batchKey, request);
-  const fetched = await request;
-  return { ...fromCache, ...fetched };
 }
 
 /** Display label keyed by groupId for mixed-feed guild chips. */
@@ -150,8 +114,8 @@ export function useGuildDisplayNames(
   // notify and re-render before paint, an untouched cache keeps identity.
   const version = useSyncExternalStore(
     subscribeGuildDisplayNames,
-    () => nameCacheVersion,
-    () => nameCacheVersion
+    () => nameCache.version,
+    () => nameCache.version
   );
   const [fetched, setFetched] = useState<Record<string, string>>({});
   const [fetchedKey, setFetchedKey] = useState('');

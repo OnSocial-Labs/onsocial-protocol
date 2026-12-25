@@ -27,6 +27,7 @@ import {
 } from '@/features/scarces/collection-creator-face';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { accountIdsEqual } from '@/lib/account-match';
+import { createAppCache } from '@/lib/app-cache';
 import { registerCollectiblesForget } from '@/lib/catalog-trade';
 import {
   peekOwnedVaultFaces,
@@ -139,13 +140,14 @@ const EMPTY_HOLDINGS: HoldingsState = {
   failed: false,
 };
 
-type CollectiblesPlaceEntry = {
-  at: number;
-  holdings: HoldingsState;
-};
+/** Each vault list can hold up to `VAULT_OWNED_MAX_TOKENS` items. */
+const COLLECTIBLES_PLACE_LIMIT = 8;
 
 /** Full vault list for this tab. Page-zero peek stays the short Market cache. */
-const collectiblesPlaces = new Map<string, CollectiblesPlaceEntry>();
+const collectiblesPlaces = createAppCache<HoldingsState>({
+  max: COLLECTIBLES_PLACE_LIMIT,
+  ttlMs: CATALOG_PLACE_MEMORY_TTL_MS,
+});
 /** Accounts whose snapshot must not be rewritten until the next successful fetch. */
 const collectiblesVaultDirty = new Set<string>();
 
@@ -170,13 +172,9 @@ function withoutHiddenHoldings(
 function peekCollectiblesPlace(accountId: string): HoldingsState | null {
   const key = collectiblesPlaceKey(accountId);
   if (!key) return null;
-  const hit = collectiblesPlaces.get(key);
+  const hit = collectiblesPlaces.peek(key);
   if (!hit) return null;
-  if (Date.now() - hit.at > CATALOG_PLACE_MEMORY_TTL_MS) {
-    collectiblesPlaces.delete(key);
-    return null;
-  }
-  return withoutHiddenHoldings(accountId, hit.holdings);
+  return withoutHiddenHoldings(accountId, hit);
 }
 
 function writeCollectiblesPlace(
@@ -186,10 +184,7 @@ function writeCollectiblesPlace(
   const key = collectiblesPlaceKey(accountId);
   if (!key || holdings.failed || holdings.items.length === 0) return;
   if (collectiblesVaultDirty.has(key)) return;
-  collectiblesPlaces.set(key, {
-    at: Date.now(),
-    holdings: withoutHiddenHoldings(accountId, holdings),
-  });
+  collectiblesPlaces.set(key, withoutHiddenHoldings(accountId, holdings));
 }
 
 function dropHoldingsTokens(

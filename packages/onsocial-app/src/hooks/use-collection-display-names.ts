@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 
-const nameCache = new Map<string, string>();
-const batchInFlight = new Map<string, Promise<Record<string, string>>>();
+/** Drop titles named in Activity rows this session. */
+const COLLECTION_NAME_LIMIT = 500;
+const nameCache = createAppCache<string>({ max: COLLECTION_NAME_LIMIT });
 
 export function collectionDisplayName(
   title: string | null | undefined,
@@ -16,7 +18,7 @@ export function collectionDisplayName(
 function readCachedNames(collectionIds: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const collectionId of collectionIds) {
-    const cached = nameCache.get(collectionId);
+    const cached = nameCache.peek(collectionId);
     if (cached !== undefined) out[collectionId] = cached;
   }
   return out;
@@ -28,18 +30,7 @@ async function fetchCollectionDisplayNamesBatch(
   const uniqueIds = Array.from(new Set(collectionIds.filter(Boolean))).sort();
   if (uniqueIds.length === 0) return {};
 
-  const fromCache = readCachedNames(uniqueIds);
-  const missing = uniqueIds.filter((id) => !nameCache.has(id));
-  if (missing.length === 0) return fromCache;
-
-  const batchKey = missing.join('\n');
-  const existing = batchInFlight.get(batchKey);
-  if (existing) {
-    const fetched = await existing;
-    return { ...fromCache, ...fetched };
-  }
-
-  const request = (async (): Promise<Record<string, string>> => {
+  return nameCache.loadMany(uniqueIds, async (missing) => {
     const next: Record<string, string> = {};
     try {
       const client = createReadOnlyOnSocialClient();
@@ -48,24 +39,13 @@ async function fetchCollectionDisplayNamesBatch(
         rows.map((row) => [row.collectionId.trim(), row] as const)
       );
       for (const id of missing) {
-        const label = collectionDisplayName(byId.get(id)?.title, id);
-        nameCache.set(id, label);
-        next[id] = label;
+        next[id] = collectionDisplayName(byId.get(id)?.title, id);
       }
     } catch {
-      for (const id of missing) {
-        nameCache.set(id, id);
-        next[id] = id;
-      }
+      for (const id of missing) next[id] = id;
     }
     return next;
-  })().finally(() => {
-    batchInFlight.delete(batchKey);
   });
-
-  batchInFlight.set(batchKey, request);
-  const fetched = await request;
-  return { ...fromCache, ...fetched };
 }
 
 /** Drop title keyed by collectionId for Activity place labels. */

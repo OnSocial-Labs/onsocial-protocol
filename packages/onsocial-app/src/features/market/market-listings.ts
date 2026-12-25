@@ -12,6 +12,7 @@ import {
   formatSocialRelativeTime,
   normalizeSocialTimestamp,
 } from '@onsocial/ui';
+import { createAppCache } from '@/lib/app-cache';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { viewNearContract, yoctoToNear } from '@/lib/app-near-rpc';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
@@ -2262,7 +2263,11 @@ function scarceTokenMetaFromRecord(
 }
 
 const OWNER_TOKEN_META_PAGE = 100;
-const ownerTokenMetaCache = new Map<string, Map<string, ScarceTokenMeta>>();
+/** Each owner can hold up to `VAULT_OWNED_MAX_TOKENS` records. */
+const OWNER_TOKEN_META_OWNER_LIMIT = 8;
+const ownerTokenMetaCache = createAppCache<Map<string, ScarceTokenMeta>>({
+  max: OWNER_TOKEN_META_OWNER_LIMIT,
+});
 
 export function clearOwnerTokenMetaCache(owner?: string): void {
   if (!owner) {
@@ -2305,10 +2310,7 @@ async function loadOwnerTokenMeta(
   const cached =
     ownerTokenMetaCache.get(key) ?? new Map<string, ScarceTokenMeta>();
   const missing = [...needed].filter((id) => !cached.has(id));
-  if (missing.length === 0) {
-    ownerTokenMetaCache.set(key, cached);
-    return cached;
-  }
+  if (missing.length === 0) return cached;
 
   const wanted = new Set(missing);
   let from = 0;
@@ -2423,10 +2425,12 @@ export async function fetchScarceMintedAt(
 }
 
 const LIVE_LISTINGS_TTL_MS = 30_000;
-const liveListingsCache = new Map<
-  string,
-  { at: number; promise: Promise<MarketListingItem[]> }
->();
+/** Creators whose feed cards hydrated in the last half minute. */
+const LIVE_LISTINGS_CREATOR_LIMIT = 50;
+const liveListingsCache = createAppCache<MarketListingItem[]>({
+  max: LIVE_LISTINGS_CREATOR_LIMIT,
+  ttlMs: LIVE_LISTINGS_TTL_MS,
+});
 
 /** Drop creator live-listing cache after cancel / re-list so hydrate is fresh. */
 export function invalidateLiveListingsCache(creatorId?: string): void {
@@ -2443,13 +2447,11 @@ export async function fetchLiveListingsForCreator(
   const key = creatorId.trim().toLowerCase();
   if (!key) return [];
   const hit = liveListingsCache.get(key);
-  if (hit && Date.now() - hit.at < LIVE_LISTINGS_TTL_MS) {
-    return hit.promise;
-  }
+  if (hit) return hit;
 
   // Indexer `scarces_active_listings` — same catalog as Market browse.
   // Never N× get_lazy_listing on feed hydrate; verify at buy/bid time only.
-  const promise = (async (): Promise<MarketListingItem[]> => {
+  return liveListingsCache.load(key, async () => {
     try {
       const client = createReadOnlyOnSocialClient();
       const rows = await client.query.scarces.activeListings({
@@ -2467,15 +2469,7 @@ export async function fetchLiveListingsForCreator(
     } catch {
       return [];
     }
-  })();
-
-  liveListingsCache.set(key, { at: Date.now(), promise });
-  try {
-    return await promise;
-  } catch (error) {
-    liveListingsCache.delete(key);
-    throw error;
-  }
+  });
 }
 
 function accountIdsEqualSafe(a: string, b: string): boolean {
