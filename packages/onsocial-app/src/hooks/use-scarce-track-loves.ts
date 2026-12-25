@@ -5,6 +5,7 @@ import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import type { ScarcePlayableMedia } from '@/features/market/market-listings';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { trackCidFromPlayable } from '@/lib/collectibles-offline';
 import { INDEXER_SOFT_RETRY_MS } from '@/lib/indexer-soft-retry';
@@ -41,10 +42,10 @@ const EMPTY: LoveState = {
 
 /** Album fan face — reopen must not flash empty→pending→filled. */
 const ALBUM_FAN_CACHE_MAX = 48;
-const albumFanCache = new Map<
-  string,
-  { fanCount: number; fanIds: string[] }
->();
+const albumFanCache = createAppCache<{ fanCount: number; fanIds: string[] }>({
+  name: 'album-fans',
+  max: ALBUM_FAN_CACHE_MAX,
+});
 
 function albumFanCacheKey(creatorId: string, collectionId: string): string {
   return `${creatorId}\0${collectionId}`;
@@ -55,7 +56,7 @@ function peekAlbumFanFace(
   collectionId: string
 ): { fanCount: number; fanIds: string[] } | null {
   if (!creatorId || !collectionId) return null;
-  return albumFanCache.get(albumFanCacheKey(creatorId, collectionId)) ?? null;
+  return albumFanCache.peek(albumFanCacheKey(creatorId, collectionId)) ?? null;
 }
 
 function rememberAlbumFanFace(
@@ -64,14 +65,7 @@ function rememberAlbumFanFace(
   face: { fanCount: number; fanIds: string[] }
 ): void {
   if (!creatorId || !collectionId) return;
-  const key = albumFanCacheKey(creatorId, collectionId);
-  albumFanCache.delete(key);
-  albumFanCache.set(key, face);
-  while (albumFanCache.size > ALBUM_FAN_CACHE_MAX) {
-    const oldest = albumFanCache.keys().next().value;
-    if (oldest == null) break;
-    albumFanCache.delete(oldest);
-  }
+  albumFanCache.set(albumFanCacheKey(creatorId, collectionId), face);
 }
 
 export function useScarceTrackLoves(opts: {
@@ -84,7 +78,8 @@ export function useScarceTrackLoves(opts: {
   const { accountId, isConnected, connect } = useAppWallet();
   const { getClient } = useAppOnSocialClient();
   const { setTxResult } = useAppTransactionFeedback();
-  const albumKey = creatorId && collectionId ? `${creatorId}\0${collectionId}` : '';
+  const albumKey =
+    creatorId && collectionId ? `${creatorId}\0${collectionId}` : '';
   const [state, setState] = useState<LoveState>(() => {
     const cached = peekAlbumFanFace(creatorId, collectionId);
     if (!cached) return EMPTY;
@@ -105,7 +100,9 @@ export function useScarceTrackLoves(opts: {
   const ledgerRef = useRef<TrackLoveLedger>(new Map());
   const retryTimersRef = useRef<number[]>([]);
   const loadIdRef = useRef(0);
-  const fansSettledRef = useRef(Boolean(peekAlbumFanFace(creatorId, collectionId)));
+  const fansSettledRef = useRef(
+    Boolean(peekAlbumFanFace(creatorId, collectionId))
+  );
 
   if (boundKey !== albumKey) {
     setBoundKey(albumKey);
@@ -155,10 +152,10 @@ export function useScarceTrackLoves(opts: {
       // facepile GraphQL miss cannot wipe hearts (Promise.all used to).
       const [countResult, viewerResult, fanCountResult] =
         await Promise.allSettled([
-        client.query.graphql<{
-          reactionCounts: Array<{ postPath: string; reactionCount: number }>;
-        }>({
-          query: `query ScarceTrackLoveCounts($owner: String!, $paths: [String!], $kind: String!) {
+          client.query.graphql<{
+            reactionCounts: Array<{ postPath: string; reactionCount: number }>;
+          }>({
+            query: `query ScarceTrackLoveCounts($owner: String!, $paths: [String!], $kind: String!) {
             reactionCounts(where: {
               postOwner: {_eq: $owner},
               postPath: {_in: $paths},
@@ -167,19 +164,19 @@ export function useScarceTrackLoves(opts: {
               postPath reactionCount
             }
           }`,
-          variables: {
-            owner: creatorId,
-            paths: trackCids.map((cid) =>
-              scarceTrackContentPath(collectionId, cid)
-            ),
-            kind: SCARCE_TRACK_LOVE_KIND,
-          },
-        }),
-        accountId
-          ? client.query.graphql<{
-              reactionsCurrent: Array<{ path: string }>;
-            }>({
-              query: `query ViewerScarceTrackLoves($viewer: String!, $owner: String!, $like: String!, $kind: String!) {
+            variables: {
+              owner: creatorId,
+              paths: trackCids.map((cid) =>
+                scarceTrackContentPath(collectionId, cid)
+              ),
+              kind: SCARCE_TRACK_LOVE_KIND,
+            },
+          }),
+          accountId
+            ? client.query.graphql<{
+                reactionsCurrent: Array<{ path: string }>;
+              }>({
+                query: `query ViewerScarceTrackLoves($viewer: String!, $owner: String!, $like: String!, $kind: String!) {
                 reactionsCurrent(where: {
                   accountId: {_eq: $viewer},
                   postOwner: {_eq: $owner},
@@ -188,18 +185,18 @@ export function useScarceTrackLoves(opts: {
                   path: {_like: $like}
                 }) { path }
               }`,
-              variables: {
-                viewer: accountId,
-                owner: creatorId,
-                like,
-                kind: SCARCE_TRACK_LOVE_KIND,
-              },
-            })
-          : Promise.resolve(null),
-        client.query.graphql<{
-          scarceAlbumLoveFans: Array<{ fanCount: number | string }>;
-        }>({
-          query: `query ScarceAlbumFanCount($owner: String!, $collectionId: String!) {
+                variables: {
+                  viewer: accountId,
+                  owner: creatorId,
+                  like,
+                  kind: SCARCE_TRACK_LOVE_KIND,
+                },
+              })
+            : Promise.resolve(null),
+          client.query.graphql<{
+            scarceAlbumLoveFans: Array<{ fanCount: number | string }>;
+          }>({
+            query: `query ScarceAlbumFanCount($owner: String!, $collectionId: String!) {
             scarceAlbumLoveFans(where: {
               postOwner: {_eq: $owner},
               collectionId: {_eq: $collectionId}
@@ -207,11 +204,11 @@ export function useScarceTrackLoves(opts: {
               fanCount
             }
           }`,
-          variables: {
-            owner: creatorId,
-            collectionId,
-          },
-        }),
+            variables: {
+              owner: creatorId,
+              collectionId,
+            },
+          }),
         ]);
       if (countResult.status !== 'fulfilled') {
         throw countResult.reason;
@@ -433,12 +430,9 @@ export function useScarceTrackLoves(opts: {
             { wait: true }
           );
         } else {
-          await client.social.unreact(
-            creatorId,
-            SCARCE_TRACK_LOVE_KIND,
-            path,
-            { wait: true }
-          );
+          await client.social.unreact(creatorId, SCARCE_TRACK_LOVE_KIND, path, {
+            wait: true,
+          });
         }
         clearRetryTimers();
         retryTimersRef.current = INDEXER_SOFT_RETRY_MS.map((delay) =>

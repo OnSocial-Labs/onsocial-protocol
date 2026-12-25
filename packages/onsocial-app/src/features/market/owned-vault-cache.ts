@@ -6,16 +6,22 @@ import {
 import type { CollectionCreatorFace } from '@/features/scarces/collection-creator-face';
 import { rememberOwnedCollectionHold } from '@/features/scarces/owned-collection-hold-cache';
 import { filterHiddenOwnedTokens } from '@/features/market/owned-token-hide';
+import { createAppCache } from '@/lib/app-cache';
 
 const TTL_MS = 30_000;
+/** First pages for the vaults opened in the last half minute. */
+const OWNED_VAULT_PAGE_LIMIT = 20;
 
 type CacheEntry = {
-  at: number;
   page: OwnedScarcesPage;
   faces: Record<string, CollectionCreatorFace>;
 };
 
-const pageZeroByOwner = new Map<string, CacheEntry>();
+const pageZeroByOwner = createAppCache<CacheEntry>({
+  name: 'owned-vault-page',
+  max: OWNED_VAULT_PAGE_LIMIT,
+  ttlMs: TTL_MS,
+});
 
 function ownerKey(accountId: string): string {
   return accountId.trim().toLowerCase();
@@ -25,12 +31,8 @@ function ownerKey(accountId: string): string {
 export function peekOwnedVaultPage(accountId: string): OwnedScarcesPage | null {
   const key = ownerKey(accountId);
   if (!key) return null;
-  const hit = pageZeroByOwner.get(key);
+  const hit = pageZeroByOwner.peek(key);
   if (!hit) return null;
-  if (Date.now() - hit.at > TTL_MS) {
-    pageZeroByOwner.delete(key);
-    return null;
-  }
   return {
     ...hit.page,
     items: filterHiddenOwnedTokens(accountId, hit.page.items),
@@ -43,8 +45,8 @@ export function peekOwnedVaultFaces(
 ): Map<string, CollectionCreatorFace> {
   const key = ownerKey(accountId);
   if (!key) return new Map();
-  const hit = pageZeroByOwner.get(key);
-  if (!hit || Date.now() - hit.at > TTL_MS) return new Map();
+  const hit = pageZeroByOwner.peek(key);
+  if (!hit) return new Map();
   return new Map(Object.entries(hit.faces));
 }
 
@@ -62,14 +64,14 @@ export function putOwnedVaultPage(
   ) {
     return;
   }
-  const prev = pageZeroByOwner.get(key);
+  const prev = pageZeroByOwner.peek(key);
   const nextFaces =
     faces && Object.keys(faces).length > 0 ? faces : (prev?.faces ?? {});
   const visible = {
     ...page,
     items: filterHiddenOwnedTokens(accountId, page.items),
   };
-  pageZeroByOwner.set(key, { at: Date.now(), page: visible, faces: nextFaces });
+  pageZeroByOwner.set(key, { page: visible, faces: nextFaces });
   // Drop face hold outlives the 30s vault page TTL.
   for (const item of visible.items) {
     const collectionId =

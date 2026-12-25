@@ -1,8 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const statsForAccounts = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/create-readonly-onsocial-client', () => ({
+  createReadOnlyOnSocialClient: () => ({
+    query: { profiles: { statsForAccounts } },
+    profiles: { getMany: vi.fn() },
+  }),
+}));
+
 import {
   POST_AUTHOR_PROFILE_CACHE_LIMIT,
+  arePostAuthorProfilesResolved,
   clearPostAuthorProfileCache,
   postAuthorProfileCacheSize,
+  prefetchPostAuthorProfiles,
   seedPostAuthorProfile,
   seedPostAuthorProfilesFromFeed,
   selectPostAuthorProfiles,
@@ -11,6 +23,45 @@ import {
 
 afterEach(() => {
   clearPostAuthorProfileCache();
+  statsForAccounts.mockReset();
+});
+
+describe('post author profile batch fetch', () => {
+  it('shares in-flight authors across overlapping batches and settles misses', async () => {
+    statsForAccounts.mockImplementation(async (ids: string[]) =>
+      ids
+        .filter((id) => id !== 'ghost.testnet')
+        .map((id) => ({ accountId: id, name: id.split('.')[0] }))
+    );
+    const listener = vi.fn();
+    const unsubscribe = subscribePostAuthorProfiles(listener);
+
+    await Promise.all([
+      prefetchPostAuthorProfiles(['ann.testnet', 'ghost.testnet']),
+      prefetchPostAuthorProfiles(['ann.testnet', 'bob.testnet']),
+    ]);
+
+    expect(statsForAccounts).toHaveBeenCalledTimes(2);
+    expect(statsForAccounts.mock.calls[0]?.[0]).toEqual([
+      'ann.testnet',
+      'ghost.testnet',
+    ]);
+    expect(statsForAccounts.mock.calls[1]?.[0]).toEqual(['bob.testnet']);
+    expect(
+      arePostAuthorProfilesResolved([
+        'ann.testnet',
+        'bob.testnet',
+        'ghost.testnet',
+      ])
+    ).toBe(true);
+    expect(
+      selectPostAuthorProfiles(['ann.testnet', 'ghost.testnet'], true)
+    ).toEqual({
+      'ann.testnet': expect.objectContaining({ displayName: 'ann' }),
+    });
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsubscribe();
+  });
 });
 
 describe('post author profile seeding', () => {
@@ -25,10 +76,10 @@ describe('post author profile seeding', () => {
     }
     expect(postAuthorProfileCacheSize()).toBe(limit);
     expect(
-      selectPostAuthorProfiles(['lru-0.testnet'], 1)['lru-0.testnet']
+      selectPostAuthorProfiles(['lru-0.testnet'], true)['lru-0.testnet']
     ).toBeUndefined();
     expect(
-      selectPostAuthorProfiles([`lru-${limit + 4}.testnet`], 1)[
+      selectPostAuthorProfiles([`lru-${limit + 4}.testnet`], true)[
         `lru-${limit + 4}.testnet`
       ]?.displayName
     ).toBe(`L${limit + 4}`);
@@ -73,7 +124,7 @@ describe('post author profile seeding', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it('seeds feed authors and quoted ref authors with notify threading', () => {
+  it('seeds feed authors and quoted ref authors with one notification', () => {
     const listener = vi.fn();
     const unsubscribe = subscribePostAuthorProfiles(listener);
 
@@ -88,7 +139,13 @@ describe('post author profile seeding', () => {
       ],
       { notify: true }
     );
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(
+      selectPostAuthorProfiles(['seed-two.testnet', 'seed-three.testnet'], true)
+    ).toEqual({
+      'seed-two.testnet': expect.objectContaining({ displayName: 'Two' }),
+      'seed-three.testnet': expect.objectContaining({ displayName: 'Three' }),
+    });
 
     unsubscribe();
   });
@@ -100,13 +157,45 @@ describe('post author profile seeding', () => {
       avatarUrl: 'https://cdn.example/warm.png',
     });
 
+    expect(selectPostAuthorProfiles(['warm-author.testnet'], false)).toEqual(
+      {}
+    );
     expect(
-      selectPostAuthorProfiles(['warm-author.testnet'], 0)
-    ).toEqual({});
-    expect(
-      selectPostAuthorProfiles(['warm-author.testnet'], 1)[
+      selectPostAuthorProfiles(['warm-author.testnet'], true)[
         'warm-author.testnet'
       ]?.displayName
     ).toBe('Warm Author');
+  });
+
+  it('lets a saved edit replace an older fetch, cleared fields included', () => {
+    const fetched = {
+      'owner.testnet': {
+        accountId: 'owner.testnet',
+        displayName: 'Old Name',
+        avatarUrl: 'https://cdn.example/old.png',
+        bio: 'Old bio',
+      },
+    };
+    seedPostAuthorProfile(fetched['owner.testnet']);
+    seedPostAuthorProfile(
+      {
+        accountId: 'owner.testnet',
+        displayName: 'New Name',
+        avatarUrl: null,
+        bio: '',
+      },
+      { notify: true, replace: true }
+    );
+
+    const profile = selectPostAuthorProfiles(['owner.testnet'], true, fetched)[
+      'owner.testnet'
+    ];
+    expect(profile).toEqual(
+      expect.objectContaining({
+        displayName: 'New Name',
+        avatarUrl: null,
+        bio: null,
+      })
+    );
   });
 });

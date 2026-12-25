@@ -1,5 +1,5 @@
 import type { DiscoverFaceFilter } from '@onsocial/sdk';
-import { readBoundedMap, writeBoundedMap } from '@/lib/bounded-map';
+import { createAppCache } from '@/lib/app-cache';
 import type { DiscoverProfileSummary } from '@/lib/discover-profiles';
 
 /**
@@ -16,7 +16,10 @@ export interface DiscoverListCacheEntry {
   hasMore: boolean;
 }
 
-const discoverListCache = new Map<string, DiscoverListCacheEntry>();
+const discoverListCache = createAppCache<DiscoverListCacheEntry>({
+  name: 'discover-list',
+  max: DISCOVER_LIST_CACHE_MAX,
+});
 
 export function discoverListCacheKey(
   searchQuery: string,
@@ -34,14 +37,14 @@ export function discoverListCacheKey(
 export function readDiscoverListCache(
   key: string
 ): DiscoverListCacheEntry | undefined {
-  return readBoundedMap(discoverListCache, key);
+  return discoverListCache.get(key);
 }
 
 export function writeDiscoverListCache(
   key: string,
   entry: DiscoverListCacheEntry
 ): void {
-  writeBoundedMap(discoverListCache, key, entry, DISCOVER_LIST_CACHE_MAX);
+  discoverListCache.set(key, entry);
 }
 
 export function clearDiscoverListCacheForTests(): void {

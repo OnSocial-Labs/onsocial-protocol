@@ -1,14 +1,21 @@
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { accountIdsEqual } from '@/lib/account-match';
+import { createAppCache } from '@/lib/app-cache';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
 import type { ProfileListAccount } from '@/lib/profile-list-account';
-import { seedPostAuthorProfile } from '@/hooks/use-post-author-profiles';
+import {
+  peekPostAuthorProfile,
+  seedPostAuthorProfiles,
+  type PostAuthorProfile,
+} from '@/hooks/use-post-author-profiles';
 
 /** Cap settled warm roster reads so fans sheets do not retain every open forever. */
-const SETTLED_MAX = 32;
+const PROFILE_LIST_ACCOUNTS_LIMIT = 32;
 
-const inflight = new Map<string, Promise<ProfileListAccount[]>>();
-const settled = new Map<string, ProfileListAccount[]>();
+const profileListAccounts = createAppCache<ProfileListAccount[]>({
+  name: 'profile-list-accounts',
+  max: PROFILE_LIST_ACCOUNTS_LIMIT,
+});
 
 export function profileListAccountsCacheKey(
   accountIds: readonly string[],
@@ -19,16 +26,6 @@ export function profileListAccountsCacheKey(
   ].sort((a, b) => a.localeCompare(b));
   const viewer = viewerAccountId?.trim() || '';
   return `${viewer}\0${ids.join('\n')}`;
-}
-
-function rememberSettled(key: string, accounts: ProfileListAccount[]): void {
-  settled.delete(key);
-  settled.set(key, accounts);
-  while (settled.size > SETTLED_MAX) {
-    const oldest = settled.keys().next().value;
-    if (oldest == null) break;
-    settled.delete(oldest);
-  }
 }
 
 async function fetchProfileListAccounts(
@@ -103,16 +100,19 @@ async function fetchProfileListAccounts(
     (viewerRes?.data?.viewerOutgoingEndorsements ?? []).map((row) => row.target)
   );
 
-  return ids.map((accountId) => {
+  const seeds: PostAuthorProfile[] = [];
+  const list = ids.map((accountId) => {
     const row = byId.get(accountId);
     const name = row?.name?.trim() || null;
     const avatarUrl = resolveProfileMediaUrl(row?.avatar ?? null);
-    if (name || avatarUrl) {
-      seedPostAuthorProfile({
+    if (row) {
+      seeds.push({
         accountId,
-        displayName: name || accountId,
+        displayName: name ?? '',
         avatarUrl,
-        kind: row?.kind,
+        kind: row.kind,
+        bio: row.bio,
+        industry: row.industry,
       });
     }
     return {
@@ -138,6 +138,24 @@ async function fetchProfileListAccounts(
           : undefined,
     } satisfies ProfileListAccount;
   });
+  seedPostAuthorProfiles(seeds, { notify: true });
+  return list;
+}
+
+/**
+ * A copy of the stored row with the shared profile entity's name, avatar,
+ * bio and kind, so an edit saved after this roster loaded still shows.
+ */
+function withProfileEntity(row: ProfileListAccount): ProfileListAccount {
+  const entity = peekPostAuthorProfile(row.accountId);
+  if (!entity) return { ...row };
+  return {
+    ...row,
+    name: entity.displayName || null,
+    avatarUrl: entity.avatarUrl,
+    bio: entity.bio ?? null,
+    kind: entity.kind ?? row.kind,
+  };
 }
 
 /** Sync hit from a prior warm / open — null when nothing settled yet. */
@@ -146,8 +164,8 @@ export function peekProfileListAccounts(
   viewerAccountId: string | null
 ): ProfileListAccount[] | null {
   const key = profileListAccountsCacheKey(accountIds, viewerAccountId);
-  const hit = settled.get(key);
-  return hit ? hit.map((row) => ({ ...row })) : null;
+  const hit = profileListAccounts.peek(key);
+  return hit ? hit.map(withProfileEntity) : null;
 }
 
 /** pointerdown warm — fans / stands open with people already hydrated. */
@@ -168,25 +186,15 @@ export async function loadProfileListAccounts(
   viewerAccountId: string | null
 ): Promise<ProfileListAccount[]> {
   const key = profileListAccountsCacheKey(accountIds, viewerAccountId);
-  const cached = settled.get(key);
-  if (cached) return cached.map((row) => ({ ...row }));
-  const existing = inflight.get(key);
-  if (existing) return existing.then((rows) => rows.map((row) => ({ ...row })));
-
-  const promise = fetchProfileListAccounts(accountIds, viewerAccountId)
-    .then((accounts) => {
-      rememberSettled(key, accounts);
-      return accounts;
-    })
-    .finally(() => {
-      if (inflight.get(key) === promise) inflight.delete(key);
-    });
-  inflight.set(key, promise);
-  return promise.then((rows) => rows.map((row) => ({ ...row })));
+  const cached = profileListAccounts.get(key);
+  if (cached) return cached.map(withProfileEntity);
+  const rows = await profileListAccounts.load(key, () =>
+    fetchProfileListAccounts(accountIds, viewerAccountId)
+  );
+  return rows.map(withProfileEntity);
 }
 
 /** Test helper — drop warm + in-flight profile roster reads. */
 export function clearProfileListAccountsCache(): void {
-  inflight.clear();
-  settled.clear();
+  profileListAccounts.clear();
 }

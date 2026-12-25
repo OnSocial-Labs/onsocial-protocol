@@ -3,6 +3,8 @@
  * Per-tab only — name / banner / badge for instant revisit chrome.
  */
 
+import { createAppCache } from '@/lib/app-cache';
+
 export interface GuildShellCacheEntry {
   name: string;
   bannerUrl: string | null;
@@ -16,7 +18,10 @@ export interface GuildShellCacheEntry {
 /** Soft cap so a long guild-hopping session stays small. */
 export const GUILD_SHELL_CACHE_MAX = 50;
 
-const guildShellCache = new Map<string, GuildShellCacheEntry>();
+const guildShellCache = createAppCache<GuildShellCacheEntry>({
+  name: 'guild-shell',
+  max: GUILD_SHELL_CACHE_MAX,
+});
 
 export function guildShellCacheKey(groupId: string): string {
   return groupId.trim();
@@ -27,12 +32,7 @@ export function readGuildShellCache(
 ): GuildShellCacheEntry | undefined {
   const key = guildShellCacheKey(groupId);
   if (!key) return undefined;
-  const entry = guildShellCache.get(key);
-  if (!entry) return undefined;
-  // Refresh LRU order.
-  guildShellCache.delete(key);
-  guildShellCache.set(key, entry);
-  return entry;
+  return guildShellCache.get(key);
 }
 
 export function writeGuildShellCache(
@@ -41,17 +41,7 @@ export function writeGuildShellCache(
 ): void {
   const key = guildShellCacheKey(groupId);
   if (!key) return;
-
-  if (guildShellCache.has(key)) {
-    guildShellCache.delete(key);
-  }
   guildShellCache.set(key, entry);
-
-  while (guildShellCache.size > GUILD_SHELL_CACHE_MAX) {
-    const oldest = guildShellCache.keys().next().value;
-    if (oldest === undefined) break;
-    guildShellCache.delete(oldest);
-  }
 }
 
 export function clearGuildShellCacheForTests(): void {

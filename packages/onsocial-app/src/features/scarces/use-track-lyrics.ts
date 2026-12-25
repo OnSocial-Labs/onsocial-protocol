@@ -21,6 +21,7 @@ const ERROR: TrackLyricsState = { status: 'error' };
 const TRACK_LYRICS_CACHE_LIMIT = 50;
 
 const lyricsCache = createAppCache<TrackLyricsState>({
+  name: 'track-lyrics',
   max: TRACK_LYRICS_CACHE_LIMIT,
 });
 

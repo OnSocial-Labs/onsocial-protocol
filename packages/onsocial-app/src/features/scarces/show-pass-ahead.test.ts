@@ -69,8 +69,8 @@ describe('Show pass ahead', () => {
     expect(doorAdmit).toContain('rememberShowPassStatus');
     expect(aheadSrc).toContain('fetchTicketTokenStatus');
     expect(aheadSrc).toContain('fetchCollectionPreferIndexer');
-    expect(aheadSrc).toContain('const MAX = 48');
-    expect(aheadSrc).toContain('rememberLru');
+    expect(aheadSrc).toContain('const SHOW_PASS_AHEAD_LIMIT = 48');
+    expect(aheadSrc).toContain('createAppCache');
   });
 
   it('opens from peek and warms from the holding / drop', () => {

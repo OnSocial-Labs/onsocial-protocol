@@ -4,9 +4,10 @@
  *
  * `undefined` = unknown; `null` = settled not held; string = token id.
  * Also mirrors into an SSR hint cookie so hard refresh keeps use-first /
- * Show pass on frame 1 (in-memory map is empty after reload).
+ * Show pass on frame 1 (in-memory cache is empty after reload).
  */
 
+import { createAppCache } from '@/lib/app-cache';
 import {
   clearDropHoldHintCookie,
   forgetDropHoldHint,
@@ -15,11 +16,18 @@ import {
 
 const HOLD_CACHE_MAX = 64;
 
-const holdByOwnerCollection = new Map<string, string | null>();
-const inflight = new Map<string, Promise<string | null>>();
+const holds = createAppCache<string | null>({
+  name: 'owned-collection-holds',
+  max: HOLD_CACHE_MAX,
+});
 
 function holdKey(accountId: string, collectionId: string): string {
   return `${accountId.trim().toLowerCase()}\0${collectionId.trim()}`;
+}
+
+function accountHoldKeys(accountId: string): string[] {
+  const prefix = `${accountId.toLowerCase()}\0`;
+  return holds.keys().filter((key) => key.startsWith(prefix));
 }
 
 export function peekOwnedCollectionHold(
@@ -29,9 +37,7 @@ export function peekOwnedCollectionHold(
   const account = accountId?.trim();
   const id = collectionId.trim();
   if (!account || !id) return undefined;
-  const key = holdKey(account, id);
-  if (!holdByOwnerCollection.has(key)) return undefined;
-  return holdByOwnerCollection.get(key);
+  return holds.peek(holdKey(account, id));
 }
 
 export function rememberOwnedCollectionHold(
@@ -44,13 +50,7 @@ export function rememberOwnedCollectionHold(
   if (!account || !id) return;
   const key = holdKey(account, id);
   const held = tokenId?.trim() || null;
-  holdByOwnerCollection.delete(key);
-  holdByOwnerCollection.set(key, held);
-  while (holdByOwnerCollection.size > HOLD_CACHE_MAX) {
-    const oldest = holdByOwnerCollection.keys().next().value;
-    if (oldest == null) break;
-    holdByOwnerCollection.delete(oldest);
-  }
+  holds.set(key, held);
   rememberDropHoldHint(account, id, held);
 }
 
@@ -66,8 +66,8 @@ export function clearOwnedCollectionHoldsForTokens(
   );
   if (gone.size === 0) return;
   const prefix = `${account.toLowerCase()}\0`;
-  for (const [key, held] of [...holdByOwnerCollection.entries()]) {
-    if (!key.startsWith(prefix)) continue;
+  for (const key of accountHoldKeys(account)) {
+    const held = holds.peek(key);
     if (typeof held === 'string' && gone.has(held)) {
       clearOwnedCollectionHold(account, key.slice(prefix.length));
     }
@@ -81,25 +81,16 @@ export function clearOwnedCollectionHold(
   const account = accountId?.trim();
   const id = collectionId?.trim();
   if (!account) {
-    holdByOwnerCollection.clear();
-    inflight.clear();
+    holds.clear();
     clearDropHoldHintCookie();
     return;
   }
   if (id) {
-    const key = holdKey(account, id);
-    holdByOwnerCollection.delete(key);
-    inflight.delete(key);
+    holds.delete(holdKey(account, id));
     forgetDropHoldHint(account, id);
     return;
   }
-  const prefix = `${account.toLowerCase()}\0`;
-  for (const key of [...holdByOwnerCollection.keys()]) {
-    if (key.startsWith(prefix)) holdByOwnerCollection.delete(key);
-  }
-  for (const key of [...inflight.keys()]) {
-    if (key.startsWith(prefix)) inflight.delete(key);
-  }
+  for (const key of accountHoldKeys(account)) holds.delete(key);
   forgetDropHoldHint(account);
 }
 
@@ -116,14 +107,12 @@ export function warmOwnedCollectionHold(
   const id = collectionId.trim();
   if (!account || !id) return;
   const key = holdKey(account, id);
-  if (holdByOwnerCollection.has(key) || inflight.has(key)) return;
-  const pending = fetchToken(id, account)
+  if (holds.has(key)) return;
+  void holds
+    .load(key, () => fetchToken(id, account))
     .then((tokenId) => {
-      rememberOwnedCollectionHold(account, id, tokenId);
-      return tokenId;
-    })
-    .finally(() => {
-      inflight.delete(key);
+      if (holds.peek(key) === tokenId) {
+        rememberOwnedCollectionHold(account, id, tokenId);
+      }
     });
-  inflight.set(key, pending);
 }

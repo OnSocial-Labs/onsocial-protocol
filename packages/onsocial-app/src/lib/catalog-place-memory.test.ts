@@ -1,14 +1,13 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import {
+  CATALOG_PLACE_MEMORY_LIMIT,
   CATALOG_PLACE_MEMORY_TTL_MS,
   applyCatalogPlacePersist,
   clearCatalogPlaceMemory,
   mergeCatalogHead,
   notePlaceRow,
   peekPlaceMemory,
-  peekPlaceScroll,
   writePlaceMemory,
-  writePlaceScroll,
 } from './catalog-place-memory';
 
 describe('catalog place memory', () => {
@@ -17,11 +16,21 @@ describe('catalog place memory', () => {
   });
 
   it('remembers a scroll line until the tab memory expires', () => {
-    writePlaceScroll('market|all', 640, 1_000);
-    expect(peekPlaceScroll('market|all', 1_000)).toBe(640);
+    writePlaceMemory('market|all', { top: 640 }, 1_000);
+    expect(peekPlaceMemory('market|all', 1_000)?.top).toBe(640);
     expect(
-      peekPlaceScroll('market|all', 1_000 + CATALOG_PLACE_MEMORY_TTL_MS + 1)
-    ).toBe(0);
+      peekPlaceMemory('market|all', 1_000 + CATALOG_PLACE_MEMORY_TTL_MS + 1)
+    ).toBeNull();
+  });
+
+  it('keeps only the most recent places', () => {
+    for (let i = 0; i <= CATALOG_PLACE_MEMORY_LIMIT; i += 1) {
+      writePlaceMemory(`place-${i}`, { top: i }, 1_000);
+    }
+    expect(peekPlaceMemory('place-0', 1_000)).toBeNull();
+    expect(
+      peekPlaceMemory(`place-${CATALOG_PLACE_MEMORY_LIMIT}`, 1_000)?.top
+    ).toBe(CATALOG_PLACE_MEMORY_LIMIT);
   });
 
   it('stores a passed tap offset when noting a row', () => {

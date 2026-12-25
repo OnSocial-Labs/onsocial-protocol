@@ -3,6 +3,7 @@ import { clearViewerAppCaches } from '@/lib/app-cache';
 import { clearHomeFeedSession } from '@/lib/home-feed-session';
 import { rebindUnscopedComposerThreadDrafts } from '@/lib/composer-thread-draft';
 import { bindWriteDockDraftViewer } from '@/lib/os-write-dock';
+import { clearGlobalPostEngagement } from '@/lib/post-engagement-global';
 import { bindScarceCollectionSavesViewer } from '@/lib/scarce-collection-saves-global';
 import { clearGlobalViewerBlockState } from '@/lib/viewer-block-global';
 import { clearGlobalViewerEndorsement } from '@/lib/viewer-endorsement-global';
@@ -33,6 +34,7 @@ export function resetViewerScopedClientState(input: {
   clearViewerAppCaches();
   clearHomeFeedSession();
   clearActivityInboxSession();
+  clearGlobalPostEngagement();
   clearGlobalViewerMuteState();
   clearGlobalViewerBlockState();
   clearGlobalViewerStanding();

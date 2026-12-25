@@ -1,35 +1,20 @@
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { dedupeDropFanIds } from '@/lib/scarce-drop-love';
 
 const PAGE_SIZE = 80;
 const MAX_PAGES = 5;
 const LOVE_KIND = 'love';
-const SETTLED_MAX = 48;
+/** Drop fan rosters warmed or written through this session. */
+const DROP_FAN_IDS_LIMIT = 48;
 
-const inflight = new Map<string, Promise<string[]>>();
-const settled = new Map<string, string[]>();
-/** Bumps when love writes through so a late warm fetch cannot restore a stale roster. */
-const generations = new Map<string, number>();
+const fanIds = createAppCache<string[]>({
+  name: 'drop-fan-ids',
+  max: DROP_FAN_IDS_LIMIT,
+});
 
 function dropFanIdsCacheKey(creatorId: string, collectionId: string): string {
   return `${creatorId.trim()}\0${collectionId.trim()}`;
-}
-
-function bumpGeneration(key: string): number {
-  const next = (generations.get(key) ?? 0) + 1;
-  generations.set(key, next);
-  return next;
-}
-
-function rememberSettled(key: string, ids: string[]): void {
-  settled.delete(key);
-  settled.set(key, ids);
-  while (settled.size > SETTLED_MAX) {
-    const oldest = settled.keys().next().value;
-    if (oldest == null) break;
-    settled.delete(oldest);
-    generations.delete(oldest);
-  }
 }
 
 /**
@@ -44,10 +29,7 @@ export function rememberDropFanIds(
   const owner = creatorId.trim();
   const id = collectionId.trim();
   if (!owner || !id) return;
-  const key = dropFanIdsCacheKey(owner, id);
-  bumpGeneration(key);
-  inflight.delete(key);
-  rememberSettled(key, [...ids]);
+  fanIds.set(dropFanIdsCacheKey(owner, id), [...ids]);
 }
 
 /**
@@ -103,16 +85,12 @@ export function peekDropFanIds(
   creatorId: string,
   collectionId: string
 ): string[] | null {
-  const key = dropFanIdsCacheKey(creatorId, collectionId);
-  if (!settled.has(key)) return null;
-  return [...(settled.get(key) ?? [])];
+  const ids = fanIds.peek(dropFanIdsCacheKey(creatorId, collectionId));
+  return ids ? [...ids] : null;
 }
 
 /** pointerdown warm — drop fans sheet opens with ids already in flight. */
-export function warmDropFanIds(
-  creatorId: string,
-  collectionId: string
-): void {
+export function warmDropFanIds(creatorId: string, collectionId: string): void {
   void loadDropFanIds(creatorId, collectionId);
 }
 
@@ -172,29 +150,14 @@ export async function loadDropFanIds(
 ): Promise<string[]> {
   const key = dropFanIdsCacheKey(creatorId, collectionId);
   if (!creatorId.trim() || !collectionId.trim()) return [];
-  if (settled.has(key)) return [...(settled.get(key) ?? [])];
-  const existing = inflight.get(key);
-  if (existing) return existing.then((ids) => [...ids]);
-
-  const gen = generations.get(key) ?? 0;
-  const promise = fetchDropFanIds(creatorId, collectionId)
-    .then((ids) => {
-      if ((generations.get(key) ?? 0) !== gen) {
-        return settled.has(key) ? [...(settled.get(key) ?? [])] : ids;
-      }
-      rememberSettled(key, ids);
-      return ids;
-    })
-    .finally(() => {
-      if (inflight.get(key) === promise) inflight.delete(key);
-    });
-  inflight.set(key, promise);
-  return promise.then((ids) => [...ids]);
+  const done = fanIds.peek(key);
+  if (done) return [...done];
+  return fanIds
+    .load(key, () => fetchDropFanIds(creatorId, collectionId))
+    .then((ids) => [...(fanIds.peek(key) ?? ids)]);
 }
 
 /** Test helper — drop warm + in-flight drop-fan id reads. */
 export function clearDropFanIdsCache(): void {
-  inflight.clear();
-  settled.clear();
-  generations.clear();
+  fanIds.clear();
 }

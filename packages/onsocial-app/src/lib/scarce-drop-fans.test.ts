@@ -1,12 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearDropFanIdsCache,
   coalesceDropFanIds,
   dropFanIdsFromReactions,
   isDropListFanPath,
+  loadDropFanIds,
   peekDropFanIds,
   rememberDropFanIds,
 } from '@/lib/scarce-drop-fans';
+
+const { graphql } = vi.hoisted(() => ({ graphql: vi.fn() }));
+
+vi.mock('@/lib/create-readonly-onsocial-client', () => ({
+  createReadOnlyOnSocialClient: () => ({ query: { graphql } }),
+}));
 
 afterEach(() => {
   clearDropFanIdsCache();
@@ -57,5 +64,20 @@ describe('drop list fans', () => {
     expect(peekDropFanIds('bob.near', 'night')).toEqual(['ada.near']);
     expect(coalesceDropFanIds([], ['ada.near'])).toEqual(['ada.near']);
     expect(coalesceDropFanIds(['ada.near'], [])).toEqual([]);
+  });
+
+  it('keeps a write-through roster over a warm read that lands later', async () => {
+    let finish!: (rows: Array<{ accountId: string; path: string }>) => void;
+    graphql.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = (rows) => resolve({ data: { reactionsCurrent: rows } });
+        })
+    );
+    const warm = loadDropFanIds('bob.near', 'night');
+    rememberDropFanIds('bob.near', 'night', ['ada.near']);
+    finish([{ accountId: 'cy.near', path: 'bob.near/scarce/night' }]);
+    await expect(warm).resolves.toEqual(['ada.near']);
+    expect(peekDropFanIds('bob.near', 'night')).toEqual(['ada.near']);
   });
 });

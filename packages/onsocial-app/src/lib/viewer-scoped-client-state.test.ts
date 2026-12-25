@@ -25,6 +25,13 @@ import {
   bindWriteDockDraftViewer,
   writeDockDraftKey,
 } from '@/lib/os-write-dock';
+import {
+  getGlobalPostEngagement,
+  isGlobalReactionPending,
+  publishGlobalPostEngagement,
+  setGlobalReactionPending,
+} from '@/lib/post-engagement-global';
+import { EMPTY_POST_ENGAGEMENT } from '@/lib/post-engagement-model';
 import { getScarceCollectionSavesViewerId } from '@/lib/scarce-collection-saves-global';
 import {
   getGlobalApiMutedIds,
@@ -106,8 +113,12 @@ describe('resetViewerScopedClientState', () => {
   });
 
   it('clears viewer app caches and keeps shared ones', () => {
-    const viewer = createAppCache<number>({ max: 4, viewer: true });
-    const shared = createAppCache<number>({ max: 4 });
+    const viewer = createAppCache<number>({
+      name: 'test',
+      max: 4,
+      viewer: true,
+    });
+    const shared = createAppCache<number>({ name: 'test', max: 4 });
     viewer.set('a.near', 1);
     shared.set('a.near', 1);
 
@@ -118,6 +129,22 @@ describe('resetViewerScopedClientState', () => {
 
     expect(viewer.size).toBe(0);
     expect(shared.peek('a.near')).toBe(1);
+  });
+
+  it('clears post engagement overlays even when no feed is mounted', () => {
+    publishGlobalPostEngagement('a.near/post/1', {
+      ...EMPTY_POST_ENGAGEMENT,
+      viewerReacted: true,
+    });
+    setGlobalReactionPending('a.near/post/1', true);
+
+    resetViewerScopedClientState({
+      previousAccountId: 'a.near',
+      nextAccountId: 'b.near',
+    });
+
+    expect(getGlobalPostEngagement('a.near/post/1')).toBeUndefined();
+    expect(isGlobalReactionPending('a.near/post/1')).toBe(false);
   });
 
   it('clears mute and standing leftovers and rebinds drafts to the next viewer', () => {

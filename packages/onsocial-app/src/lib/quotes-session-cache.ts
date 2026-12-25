@@ -1,6 +1,7 @@
 import type { PostRow } from '@onsocial/sdk';
 import type { PostQuotesPageData } from '@/lib/load-post-quotes-page';
 import type { PostEngagement } from '@/hooks/use-post-engagement';
+import { createAppCache } from '@/lib/app-cache';
 import { postKey } from '@/lib/post-display';
 import {
   readGuildThreadSession,
@@ -22,8 +23,10 @@ export interface QuotesSessionSnapshot extends PostQuotesPageData {
  * list immediately; a dedicated write from the quotes panel keeps reposters
  * for reopen. Cap matches `THREAD_SCREEN_MEMORY.sessionCacheMax`.
  */
-const MAX_ENTRIES = THREAD_SESSION_CACHE_MAX;
-const cache = new Map<string, QuotesSessionSnapshot>();
+const cache = createAppCache<QuotesSessionSnapshot>({
+  name: 'quotes-session',
+  max: THREAD_SESSION_CACHE_MAX,
+});
 
 function contentPath(
   accountId: string,
@@ -44,11 +47,7 @@ export function readQuotesSession(
 ): QuotesSessionSnapshot | null {
   const path = rootPath.trim();
   if (!path) return null;
-  const hit = cache.get(path);
-  if (!hit) return null;
-  cache.delete(path);
-  cache.set(path, hit);
-  return hit;
+  return cache.get(path) ?? null;
 }
 
 export function writeQuotesSession(
@@ -57,13 +56,7 @@ export function writeQuotesSession(
 ): void {
   const path = rootPath.trim();
   if (!path) return;
-  cache.delete(path);
   cache.set(path, { ...data, fetchedAt: Date.now() });
-  while (cache.size > MAX_ENTRIES) {
-    const oldest = cache.keys().next().value;
-    if (oldest == null) break;
-    cache.delete(oldest);
-  }
 }
 
 export function invalidateQuotesSession(rootPath: string): void {

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { usePlaceScroll } from '@/hooks/use-place-scroll';
+import { createAppCache } from '@/lib/app-cache';
 import {
   CATALOG_PLACE_MEMORY_TTL_MS,
   mergeCatalogHead,
@@ -105,14 +106,21 @@ type CatalogCacheEntry = {
   at: number;
 };
 
-/** Survives leaving Drops so a return paints the pages already loaded. */
-const dropsCatalogPages = new Map<string, CatalogCacheEntry>();
+/**
+ * Survives leaving Drops so a return paints the pages already loaded.
+ * Entries keep their own `at`: a strip or reprice rewrite must not extend
+ * the lifetime of the pages it edits.
+ */
+const dropsCatalogPages = createAppCache<CatalogCacheEntry>({
+  name: 'drops-catalog-pages',
+  max: CATALOG_CACHE_MAX_ENTRIES,
+});
 
 function peekFreshDropsCatalog(
   key: string,
   now: number = Date.now()
 ): CatalogCacheEntry | null {
-  const hit = dropsCatalogPages.get(key);
+  const hit = dropsCatalogPages.peek(key);
   if (!hit) return null;
   if (now - hit.at > CATALOG_CACHE_TTL_MS) {
     dropsCatalogPages.delete(key);
@@ -122,7 +130,9 @@ function peekFreshDropsCatalog(
 }
 
 function forgetDropCatalog(collectionId: string): void {
-  for (const [key, entry] of dropsCatalogPages) {
+  for (const key of dropsCatalogPages.keys()) {
+    const entry = dropsCatalogPages.peek(key);
+    if (!entry) continue;
     const items = entry.items.filter(
       (item) => item.collectionId !== collectionId
     );
@@ -133,7 +143,9 @@ function forgetDropCatalog(collectionId: string): void {
 }
 
 function repriceDropCatalog(collectionId: string, priceNear: string): void {
-  for (const [key, entry] of dropsCatalogPages) {
+  for (const key of dropsCatalogPages.keys()) {
+    const entry = dropsCatalogPages.peek(key);
+    if (!entry) continue;
     let changed = false;
     const items = entry.items.map((item) => {
       if (item.collectionId !== collectionId || item.priceNear === priceNear) {
@@ -810,7 +822,7 @@ export function DropsPagePanel({
       key: string,
       patch: (entry: CatalogCacheEntry) => CatalogCacheEntry | null
     ) => {
-      const current = dropsCatalogPages.get(key);
+      const current = dropsCatalogPages.peek(key);
       if (!current) return;
       const next = patch(current);
       if (next) dropsCatalogPages.set(key, next);
@@ -821,19 +833,7 @@ export function DropsPagePanel({
 
   const writeCatalogCache = useCallback(
     (key: string, entry: CatalogCacheEntry) => {
-      const cache = dropsCatalogPages;
-      cache.set(key, entry);
-      if (cache.size <= CATALOG_CACHE_MAX_ENTRIES) return;
-      // Drop oldest by `at` (Map insertion order is not age after patches).
-      let oldestKey: string | null = null;
-      let oldestAt = Number.POSITIVE_INFINITY;
-      for (const [entryKey, value] of cache) {
-        if (value.at < oldestAt) {
-          oldestAt = value.at;
-          oldestKey = entryKey;
-        }
-      }
-      if (oldestKey) cache.delete(oldestKey);
+      dropsCatalogPages.set(key, entry);
     },
     []
   );

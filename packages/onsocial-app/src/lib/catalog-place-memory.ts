@@ -1,5 +1,8 @@
+import { createAppCache } from '@/lib/app-cache';
+
 /** In-tab only. A hard refresh starts from the server again. */
 export const CATALOG_PLACE_MEMORY_TTL_MS = 30 * 60 * 1000;
+export const CATALOG_PLACE_MEMORY_LIMIT = 100;
 
 export type CatalogPlaceMemory = {
   /** Fallback pixel line when the row is not mounted yet. */
@@ -16,7 +19,11 @@ export type CatalogPlaceMemory = {
 
 type ScrollEntry = CatalogPlaceMemory;
 
-const scrollByKey = new Map<string, ScrollEntry>();
+/** Expiry is checked here so callers can pass `now`. */
+const scrollByKey = createAppCache<ScrollEntry>({
+  name: 'catalog-place-memory',
+  max: CATALOG_PLACE_MEMORY_LIMIT,
+});
 
 export function clearCatalogPlaceMemory(): void {
   scrollByKey.clear();
@@ -32,18 +39,13 @@ export function peekPlaceMemory(
 ): CatalogPlaceMemory | null {
   const id = key.trim();
   if (!id) return null;
-  const hit = scrollByKey.get(id);
+  const hit = scrollByKey.peek(id);
   if (!hit) return null;
   if (expired(hit, now)) {
     scrollByKey.delete(id);
     return null;
   }
   return hit;
-}
-
-/** @deprecated Prefer peekPlaceMemory — kept for scrollTop-only callers. */
-export function peekPlaceScroll(key: string, now: number = Date.now()): number {
-  return peekPlaceMemory(key, now)?.top ?? 0;
 }
 
 export function writePlaceMemory(
@@ -76,15 +78,6 @@ export function writePlaceMemory(
         ? prev.anchorTop
         : 0;
   scrollByKey.set(id, { top, anchorKey, anchorTop, at: now });
-}
-
-/** @deprecated Prefer writePlaceMemory. */
-export function writePlaceScroll(
-  key: string,
-  top: number,
-  now: number = Date.now()
-): void {
-  writePlaceMemory(key, { top }, now);
 }
 
 /**

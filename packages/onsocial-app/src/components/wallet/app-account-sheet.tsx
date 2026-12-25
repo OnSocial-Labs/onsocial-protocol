@@ -34,6 +34,7 @@ import {
 } from '@/lib/app-social-session';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { usePlatformStorageSummary } from '@/hooks/use-platform-storage-summary';
+import { seedPostAuthorProfile } from '@/hooks/use-post-author-profiles';
 import { usePortfolioCustomize } from '@/contexts/portfolio-customize-context';
 import {
   usePortfolioProfileSeed,
@@ -307,6 +308,17 @@ export function AppAccountSheet({
         avatarUrl: result.avatarUrl,
         kind: result.kind,
       });
+      seedPostAuthorProfile(
+        {
+          accountId,
+          displayName: result.name,
+          avatarUrl: result.avatarUrl,
+          kind: result.kind,
+          bio: result.bio,
+          industry: result.industry,
+        },
+        { notify: true, replace: true }
+      );
       setStorageRefreshKey((current) => current + 1);
       const routePageAccountId = accountIdFromPath(pathname);
       const ownerPortfolioPage =

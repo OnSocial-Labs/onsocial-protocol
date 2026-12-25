@@ -1,13 +1,16 @@
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { accountIdsEqual } from '@/lib/account-match';
+import { createAppCache } from '@/lib/app-cache';
 
 const DEFAULT_LIKE_KIND = 'like';
 const DEFAULT_LIMIT = 80;
 /** Cap settled warm reads so feed scroll does not retain every post forever. */
-const SETTLED_MAX = 48;
+const POST_LIKE_ACCOUNT_IDS_LIMIT = 48;
 
-const inflight = new Map<string, Promise<string[]>>();
-const settled = new Map<string, string[]>();
+const likeAccountIds = createAppCache<string[]>({
+  name: 'post-like-account-ids',
+  max: POST_LIKE_ACCOUNT_IDS_LIMIT,
+});
 
 /** Suffix of `reactionsCurrent.path` for a personal or guild post like. */
 export function postLikeReactionPathSuffix(
@@ -65,16 +68,6 @@ export function mergeViewerIntoLikeAccountIds(
   return [viewer, ...accountIds];
 }
 
-function rememberSettled(key: string, ids: string[]): void {
-  settled.delete(key);
-  settled.set(key, ids);
-  while (settled.size > SETTLED_MAX) {
-    const oldest = settled.keys().next().value;
-    if (oldest == null) break;
-    settled.delete(oldest);
-  }
-}
-
 async function fetchPostLikeAccountIds(
   postOwner: string,
   postId: string,
@@ -126,7 +119,7 @@ export function peekPostLikeAccountIds(
   opts: { groupId?: string | null; likeCount?: number } = {}
 ): string[] | null {
   const key = postLikeAccountIdsCacheKey(postOwner, postId, opts);
-  const hit = settled.get(key);
+  const hit = likeAccountIds.peek(key);
   return hit ? [...hit] : null;
 }
 
@@ -156,25 +149,15 @@ export async function loadPostLikeAccountIds(
   } = {}
 ): Promise<string[]> {
   const key = postLikeAccountIdsCacheKey(postOwner, postId, opts);
-  const cached = settled.get(key);
+  const cached = likeAccountIds.get(key);
   if (cached) return [...cached];
-  const existing = inflight.get(key);
-  if (existing) return existing.then((ids) => [...ids]);
-
-  const promise = fetchPostLikeAccountIds(postOwner, postId, opts)
-    .then((ids) => {
-      rememberSettled(key, ids);
-      return ids;
-    })
-    .finally(() => {
-      if (inflight.get(key) === promise) inflight.delete(key);
-    });
-  inflight.set(key, promise);
-  return promise.then((ids) => [...ids]);
+  const ids = await likeAccountIds.load(key, () =>
+    fetchPostLikeAccountIds(postOwner, postId, opts)
+  );
+  return [...ids];
 }
 
 /** Test helper — drop warm + in-flight likes reads. */
 export function clearPostLikeAccountIdsCache(): void {
-  inflight.clear();
-  settled.clear();
+  likeAccountIds.clear();
 }

@@ -3,7 +3,7 @@
  */
 
 import type { DaoBranding } from '@/features/protocol/dao-branding';
-import { readBoundedMap, writeBoundedMap } from '@/lib/bounded-map';
+import { createAppCache } from '@/lib/app-cache';
 
 /**
  * One branding record per DAO visited. Same family as the guild shell (50).
@@ -12,7 +12,10 @@ import { readBoundedMap, writeBoundedMap } from '@/lib/bounded-map';
  */
 export const DAO_SHELL_CACHE_MAX = 40;
 
-const cache = new Map<string, DaoBranding | null>();
+const cache = createAppCache<DaoBranding | null>({
+  name: 'dao-shell',
+  max: DAO_SHELL_CACHE_MAX,
+});
 
 export function seedDaoBrandingCache(
   daoAccountId: string,
@@ -20,16 +23,15 @@ export function seedDaoBrandingCache(
 ): void {
   const id = daoAccountId.trim().toLowerCase();
   if (!id) return;
-  writeBoundedMap(cache, id, branding, DAO_SHELL_CACHE_MAX);
+  cache.set(id, branding);
 }
 
 export function readDaoBrandingCache(
   daoAccountId: string
 ): DaoBranding | null | undefined {
   const id = daoAccountId.trim().toLowerCase();
-  if (!id || !cache.has(id)) return undefined;
-  const value = readBoundedMap(cache, id);
-  return value === undefined ? null : value;
+  if (!id) return undefined;
+  return cache.get(id);
 }
 
 export function invalidateDaoBrandingCache(daoAccountId: string): void {

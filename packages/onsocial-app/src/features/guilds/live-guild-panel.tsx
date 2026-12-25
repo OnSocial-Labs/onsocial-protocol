@@ -124,10 +124,10 @@ import {
   type FeedBlockKeyState,
 } from '@/lib/feed-threads';
 import {
+  createGuildFeedHeightSlots,
   guildFeedHeightSlotKey,
   rememberGuildFeedHeightSlot,
   retainFeedWindowHeights,
-  type GuildFeedHeightSlot,
 } from '@/lib/feed-window-height-retain';
 import { useStableFeedBlockKeys } from '@/features/home/use-stable-feed-block-keys';
 import {
@@ -579,11 +579,11 @@ export function LiveGuildPanel({
     setComposerSpaceId(space.id);
   }, [selectedFeedFilterId, config, postableSpaces]);
   const feedBlocks = useMemo(() => coalesceFeedThreads(feedPosts), [feedPosts]);
-  const heightSlotsRef = useRef(new Map<string, GuildFeedHeightSlot>());
+  const [heightSlots] = useState(createGuildFeedHeightSlots);
   const heightSlotKey = guildFeedHeightSlotKey(groupId, selectedFeedFilterId);
   const heightSlot = useMemo(
-    () => rememberGuildFeedHeightSlot(heightSlotsRef.current, heightSlotKey),
-    [heightSlotKey]
+    () => rememberGuildFeedHeightSlot(heightSlots, heightSlotKey),
+    [heightSlots, heightSlotKey]
   );
   const onFeedBlockKeyState = useCallback(
     (state: FeedBlockKeyState[]) => {
@@ -1261,10 +1261,7 @@ export function LiveGuildPanel({
   };
 
   const startReplyRef = useRef<
-    (
-      post: PostRow,
-      opts?: { blockedMessage?: string | null }
-    ) => void
+    (post: PostRow, opts?: { blockedMessage?: string | null }) => void
   >(() => {});
 
   /** Dock enlarge and card expand share one full-composer path. */

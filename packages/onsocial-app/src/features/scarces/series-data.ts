@@ -146,6 +146,7 @@ export async function fetchSeriesBrandingBatch(
 const SERIES_BRANDING_CACHE_LIMIT = 200;
 
 const brandingCache = createAppCache<SeriesBranding | null>({
+  name: 'series-branding',
   max: SERIES_BRANDING_CACHE_LIMIT,
 });
 

@@ -1,4 +1,5 @@
 import type { PostScarceEmbed } from '@onsocial/sdk';
+import { createAppCache } from '@/lib/app-cache';
 
 type Listener = () => void;
 
@@ -13,52 +14,32 @@ export const SCARCE_EMBED_SEED_CACHE_LIMIT = 200;
 /** Optimistic overrides are rarer; keep a smaller LRU. */
 export const SCARCE_EMBED_OVERRIDE_CACHE_LIMIT = 64;
 
-const overrides = new Map<string, PostScarceEmbed>();
+const overrides = createAppCache<PostScarceEmbed>({
+  name: 'scarce-embed-overrides',
+  max: SCARCE_EMBED_OVERRIDE_CACHE_LIMIT,
+});
 /** SSR / page-level activeListings seed — first paint before per-card IO. */
-const ssrSeeds = new Map<string, PostScarceEmbed>();
+const ssrSeeds = createAppCache<PostScarceEmbed>({
+  name: 'scarce-embed-seeds',
+  max: SCARCE_EMBED_SEED_CACHE_LIMIT,
+});
 /** Reads that finished without writing a seed (network miss). */
-const fetchSettledKeys = new Set<string>();
-const listeners = new Set<Listener>();
+const fetchSettledKeys = createAppCache<true>({
+  name: 'scarce-embed-settled',
+  max: SCARCE_EMBED_SEED_CACHE_LIMIT,
+});
 
-function emit() {
-  for (const listener of listeners) listener();
-}
-
-function setLruMapEntry<T>(
-  map: Map<string, T>,
-  key: string,
-  value: T,
-  limit: number
-): void {
-  map.delete(key);
-  map.set(key, value);
-  while (map.size > limit) {
-    const oldest = map.keys().next().value;
-    if (oldest == null) break;
-    map.delete(oldest);
-  }
-}
-
-function touchLruMapEntry<T>(map: Map<string, T>, key: string): T | undefined {
-  if (!map.has(key)) return undefined;
-  const value = map.get(key) as T;
-  map.delete(key);
-  map.set(key, value);
-  return value;
-}
-
-/** Test hook — drop seed + override maps between specs. */
+/** Test hook — drop seed + override caches between specs, without notifying. */
 export function clearScarceEmbedLedger(): void {
-  overrides.clear();
-  ssrSeeds.clear();
-  fetchSettledKeys.clear();
+  overrides.clear({ notify: false });
+  ssrSeeds.clear({ notify: false });
+  fetchSettledKeys.clear({ notify: false });
 }
 
 /** A finished indexer read, including one that found no ask. */
 export function markScarceEmbedFetchSettled(key: string): void {
   if (!key || fetchSettledKeys.has(key) || ssrSeeds.has(key)) return;
-  fetchSettledKeys.add(key);
-  emit();
+  fetchSettledKeys.set(key, true);
 }
 
 /** True after a seed landed or the read failed. Paint alone is not settled. */
@@ -170,22 +151,29 @@ export function seedScarceEmbedsFromSsr(
   options?: { notify?: boolean }
 ): void {
   if (!map) return;
-  let changed = false;
+  const steps: Array<[key: string, next: PostScarceEmbed | null]> = [];
   for (const [key, embed] of Object.entries(map)) {
     if (!key || !embed) continue;
     if (overrides.has(key)) continue;
-    const previous = ssrSeeds.get(key);
+    const previous = ssrSeeds.peek(key);
     // First seed takes indexer truth (incl. usdE6). Later seeds keep the
     // painted ask only while the listing and the ask are unchanged.
     const next = stickScarceCommercePaint(previous, embed);
-    if (previous && scarceSeedPaintEqual(previous, next)) {
-      touchLruMapEntry(ssrSeeds, key);
-      continue;
-    }
-    setLruMapEntry(ssrSeeds, key, next, SCARCE_EMBED_SEED_CACHE_LIMIT);
-    changed = true;
+    steps.push([
+      key,
+      previous && scarceSeedPaintEqual(previous, next) ? null : next,
+    ]);
   }
-  if (changed && options?.notify) emit();
+  const lastWrite = steps.findLastIndex(([, next]) => next !== null);
+  steps.forEach(([key, next], index) => {
+    if (next === null) {
+      ssrSeeds.get(key);
+      return;
+    }
+    ssrSeeds.set(key, next, {
+      notify: index === lastWrite && options?.notify === true,
+    });
+  });
 }
 
 /**
@@ -201,20 +189,16 @@ export function rememberScarceEmbedFetch(
   if (!key) return;
   const previous = ssrSeeds.get(key);
   const next = stickScarceCommercePaint(previous, fetched);
-  if (previous && scarceSeedPaintEqual(previous, next)) {
-    touchLruMapEntry(ssrSeeds, key);
-    return;
-  }
-  setLruMapEntry(ssrSeeds, key, next, SCARCE_EMBED_SEED_CACHE_LIMIT);
-  if (options?.notify !== false) emit();
+  if (previous && scarceSeedPaintEqual(previous, next)) return;
+  ssrSeeds.set(key, next, { notify: options?.notify !== false });
 }
 
 export function getScarceEmbedSeed(key: string): PostScarceEmbed | null {
-  return touchLruMapEntry(ssrSeeds, key) ?? null;
+  return ssrSeeds.get(key) ?? null;
 }
 
 export function getScarceEmbedOverride(key: string): PostScarceEmbed | null {
-  return touchLruMapEntry(overrides, key) ?? null;
+  return overrides.get(key) ?? null;
 }
 
 /** Feed ledger → sheet/session seed so CTA chrome does not remount empty. */
@@ -231,13 +215,11 @@ export function setScarceEmbedOverride(
   key: string,
   embed: PostScarceEmbed
 ): void {
-  setLruMapEntry(overrides, key, embed, SCARCE_EMBED_OVERRIDE_CACHE_LIMIT);
-  emit();
+  overrides.set(key, embed);
 }
 
 export function clearScarceEmbedOverride(key: string): void {
-  if (!overrides.delete(key)) return;
-  emit();
+  overrides.delete(key);
 }
 
 /**
@@ -245,15 +227,15 @@ export function clearScarceEmbedOverride(key: string): void {
  * they are public indexer paint, not the previous viewer's local action.
  */
 export function clearScarceEmbedOverrides(): void {
-  if (overrides.size === 0) return;
   overrides.clear();
-  emit();
 }
 
 export function subscribeScarceEmbedLedger(listener: Listener): () => void {
-  listeners.add(listener);
+  const unsubscribes = [overrides, ssrSeeds, fetchSettledKeys].map((cache) =>
+    cache.subscribe(listener)
+  );
   return () => {
-    listeners.delete(listener);
+    for (const unsubscribe of unsubscribes) unsubscribe();
   };
 }
 
@@ -265,7 +247,7 @@ export function reconcileScarceEmbedFromApi(
   key: string,
   fetched: PostScarceEmbed
 ): boolean {
-  const override = overrides.get(key);
+  const override = overrides.peek(key);
   if (!override) return false;
 
   if (override.status === 'lazy_listing' || override.status === 'listed') {

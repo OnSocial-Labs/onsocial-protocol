@@ -166,6 +166,7 @@ import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-
 import { fetchCollectionsByCreatorPage } from '@/features/scarces/collections-data';
 import { normalizeDropFacetMedium } from '@/features/scarces/drop-facets';
 import { accountIdsEqual } from '@/lib/account-match';
+import { createAppCache } from '@/lib/app-cache';
 import { collectionToProfileStoreDrop } from '@/lib/profile-store-map';
 import { filterDropsNotListed } from '@/lib/profile-store-available';
 import type { ProfileStoreDrop } from '@/lib/profile-store-types';
@@ -195,14 +196,34 @@ const CATALOG_REFRESH_MUTE_MS = 160;
 const CATALOG_CACHE_TTL_MS = CATALOG_PLACE_MEMORY_TTL_MS;
 const CATALOG_CACHE_MAX_ENTRIES = 12;
 
-/** Survives leaving Market so a return paints the pages already loaded. */
-const marketCatalogPages = new Map<string, MarketCatalogCacheEntry>();
+/**
+ * Survives leaving Market so a return paints the pages already loaded.
+ * Entries keep their own `at`: a strip or reprice rewrite must not extend
+ * the lifetime of the pages it edits.
+ */
+const marketCatalogPages = createAppCache<MarketCatalogCacheEntry>({
+  name: 'market-catalog-pages',
+  max: CATALOG_CACHE_MAX_ENTRIES,
+});
+
+function marketCatalogEntries(): Array<[string, MarketCatalogCacheEntry]> {
+  const out: Array<[string, MarketCatalogCacheEntry]> = [];
+  for (const key of marketCatalogPages.keys()) {
+    const entry = peekFreshMarketCatalog(key);
+    if (entry) out.push([key, entry]);
+  }
+  return out;
+}
+
+function writeMarketCatalog(key: string, entry: MarketCatalogCacheEntry): void {
+  marketCatalogPages.set(key, entry);
+}
 
 function peekFreshMarketCatalog(
   key: string,
   now: number = Date.now()
 ): MarketCatalogCacheEntry | null {
-  const hit = marketCatalogPages.get(key);
+  const hit = marketCatalogPages.peek(key);
   if (!hit) return null;
   if (now - hit.at > CATALOG_CACHE_TTL_MS) {
     marketCatalogPages.delete(key);
@@ -215,13 +236,13 @@ function stripMarketCatalog(target: {
   tokenId?: string;
   listingId?: string;
 }): void {
-  for (const [key, entry] of marketCatalogPages) {
+  for (const [key, entry] of marketCatalogEntries()) {
     const items = entry.items.filter(
       (item) => !marketListingMatches(item, target)
     );
     if (items.length === entry.items.length) continue;
     if (items.length === 0) marketCatalogPages.delete(key);
-    else marketCatalogPages.set(key, { ...entry, items });
+    else writeMarketCatalog(key, { ...entry, items });
   }
 }
 
@@ -230,7 +251,7 @@ function repriceMarketCatalog(target: {
   listingId?: string;
   priceNear: string;
 }): void {
-  for (const [key, entry] of marketCatalogPages) {
+  for (const [key, entry] of marketCatalogEntries()) {
     let changed = false;
     const items = entry.items.map((item) => {
       if (
@@ -242,7 +263,7 @@ function repriceMarketCatalog(target: {
       changed = true;
       return { ...item, priceNear: target.priceNear };
     });
-    if (changed) marketCatalogPages.set(key, { ...entry, items });
+    if (changed) writeMarketCatalog(key, { ...entry, items });
   }
 }
 
@@ -594,14 +615,7 @@ function MarketPagePanelInner({
 
   const writeCatalogCache = useCallback(
     (key: string, entry: Omit<MarketCatalogCacheEntry, 'at'>) => {
-      const cache = marketCatalogPages;
-      cache.delete(key);
-      cache.set(key, { ...entry, at: Date.now() });
-      while (cache.size > CATALOG_CACHE_MAX_ENTRIES) {
-        const oldest = cache.keys().next().value;
-        if (oldest == null) break;
-        cache.delete(oldest);
-      }
+      writeMarketCatalog(key, { ...entry, at: Date.now() });
     },
     []
   );

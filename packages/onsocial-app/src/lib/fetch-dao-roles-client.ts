@@ -1,4 +1,4 @@
-import { writeBoundedMap } from '@/lib/bounded-map';
+import { createAppCache } from '@/lib/app-cache';
 import { formatDaoRoleLabel } from '@/lib/page-drawer-meta';
 import type {
   ProtocolDaoCouncilRole,
@@ -27,17 +27,11 @@ const CACHE_VERSION = 'v3';
  */
 export const DAO_ROLES_CLIENT_CACHE_MAX = 200;
 
-type CacheEntry = {
-  at: number;
-  value: DaoRolesClientPayload;
-  inflight?: Promise<DaoRolesClientPayload>;
-};
-
-const cache = new Map<string, CacheEntry>();
-
-function rememberDaoRoles(key: string, entry: CacheEntry): void {
-  writeBoundedMap(cache, key, entry, DAO_ROLES_CLIENT_CACHE_MAX);
-}
+const cache = createAppCache<DaoRolesClientPayload>({
+  name: 'dao-roles',
+  max: DAO_ROLES_CLIENT_CACHE_MAX,
+  ttlMs: CACHE_TTL_MS,
+});
 
 export function clearDaoRolesClientCacheForTests(): void {
   cache.clear();
@@ -67,10 +61,6 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
-function abortError(): DOMException {
-  return new DOMException('The operation was aborted.', 'AbortError');
-}
-
 function parseProposerFlags(value: unknown): ProtocolDaoProposerFlags {
   if (!value || typeof value !== 'object') {
     return EMPTY_PROTOCOL_DAO_PROPOSER_FLAGS;
@@ -87,39 +77,10 @@ function parseCouncilRole(value: unknown): ProtocolDaoCouncilRole | null {
 }
 
 /**
- * Resolve shared inflight without aborting the network request when one
- * consumer unmounts (Strict Mode / virtualized lists). Consumer `signal`
- * only cancels that waiter’s interest.
- */
-function raceWithAbort<T>(
-  promise: Promise<T>,
-  signal?: AbortSignal
-): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(abortError());
-
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      signal.removeEventListener('abort', onAbort);
-      reject(abortError());
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener('abort', onAbort);
-        reject(error);
-      }
-    );
-  });
-}
-
-/**
  * Soft-fill DAO roles for face mark + Joined facts.
  * Dedupes in-flight requests and caches briefly so face + Joined share one hit.
+ * A consumer `signal` only cancels that waiter: the small shared request
+ * finishes so a remount (Strict Mode / virtualized lists) reads it warm.
  */
 export async function fetchDaoRolesClient(
   accountId: string,
@@ -127,76 +88,53 @@ export async function fetchDaoRolesClient(
 ): Promise<DaoRolesClientPayload> {
   const key = cacheKey(accountId);
   if (!normalizeAccountId(accountId)) return emptyPayload(accountId);
-  if (signal?.aborted) throw abortError();
 
-  const now = Date.now();
-  const hit = cache.get(key);
-  if (hit && now - hit.at < CACHE_TTL_MS && !hit.inflight) {
-    return hit.value;
-  }
+  const hit = cache.peek(key);
+  if (hit) return hit;
 
-  let inflight = hit?.inflight;
-  if (!inflight) {
-    // Identity of this request's placeholder. A later cap eviction can
-    // replace it; the settled write and the error delete must not touch
-    // that newer entry.
-    const placeholder: CacheEntry = {
-      at: now,
-      value: hit?.value ?? emptyPayload(accountId),
-    };
-    inflight = (async (): Promise<DaoRolesClientPayload> => {
-      try {
-        // Shared request — never bind a single consumer’s AbortSignal here.
-        const res = await fetch(
-          `/api/profile/dao-roles?accountId=${encodeURIComponent(accountId)}`,
-          { cache: 'no-store' }
-        );
-        if (!res.ok) return emptyPayload(accountId);
-        const body = (await res.json().catch(() => null)) as {
-          daoRoleIds?: string[];
-          daoRoleLabels?: string[];
-          memberships?: {
-            governance?: unknown;
-            treasury?: unknown;
-            proposer?: unknown;
-          };
-        } | null;
-
-        const daoRoleIds = Array.isArray(body?.daoRoleIds)
-          ? body.daoRoleIds.filter((id): id is string => typeof id === 'string')
-          : [];
-        const daoRoleLabels = Array.isArray(body?.daoRoleLabels)
-          ? body.daoRoleLabels.filter(
-              (label): label is string => typeof label === 'string'
-            )
-          : daoRoleIds.map(formatDaoRoleLabel).filter(Boolean);
-
-        const value: DaoRolesClientPayload = {
-          accountId,
-          daoRoleIds,
-          daoRoleLabels,
-          memberships: {
-            governance: parseCouncilRole(body?.memberships?.governance),
-            treasury: parseCouncilRole(body?.memberships?.treasury),
-            proposer: parseProposerFlags(body?.memberships?.proposer),
-          },
+  const load = cache.load(
+    key,
+    async () => {
+      const res = await fetch(
+        `/api/profile/dao-roles?accountId=${encodeURIComponent(accountId)}`,
+        { cache: 'no-store' }
+      );
+      if (!res.ok) return emptyPayload(accountId);
+      const body = (await res.json().catch(() => null)) as {
+        daoRoleIds?: string[];
+        daoRoleLabels?: string[];
+        memberships?: {
+          governance?: unknown;
+          treasury?: unknown;
+          proposer?: unknown;
         };
-        if (cache.get(key) === placeholder) {
-          rememberDaoRoles(key, { at: Date.now(), value });
-        }
-        return value;
-      } catch (error) {
-        if (cache.get(key) === placeholder) cache.delete(key);
-        throw error;
-      }
-    })();
-    placeholder.inflight = inflight;
+      } | null;
 
-    rememberDaoRoles(key, placeholder);
-  }
+      const daoRoleIds = Array.isArray(body?.daoRoleIds)
+        ? body.daoRoleIds.filter((id): id is string => typeof id === 'string')
+        : [];
+      const daoRoleLabels = Array.isArray(body?.daoRoleLabels)
+        ? body.daoRoleLabels.filter(
+            (label): label is string => typeof label === 'string'
+          )
+        : daoRoleIds.map(formatDaoRoleLabel).filter(Boolean);
+
+      return {
+        accountId,
+        daoRoleIds,
+        daoRoleLabels,
+        memberships: {
+          governance: parseCouncilRole(body?.memberships?.governance),
+          treasury: parseCouncilRole(body?.memberships?.treasury),
+          proposer: parseProposerFlags(body?.memberships?.proposer),
+        },
+      };
+    },
+    { signal, finish: true }
+  );
 
   try {
-    return await raceWithAbort(inflight, signal);
+    return await load;
   } catch (error) {
     // Consumer abort must not clear the shared entry or invent empty roles.
     if (isAbortError(error)) throw error;

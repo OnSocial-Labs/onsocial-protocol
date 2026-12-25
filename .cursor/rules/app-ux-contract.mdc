@@ -100,7 +100,8 @@ Owned by `app-loading-contract.mdc` (+ `app-loading-contract.ts`, `app-loading-m
 ## Memory
 
 - Leaving a screen or closing a sheet stops what it started: timers, listeners, observers, subscriptions, media, object URLs, and in-flight requests (abort them).
-- Every seed, session, and module cache is one `createAppCache` (`@/lib/app-cache`): named cap, optional expiry, shared in-flight request, `useSyncExternalStore` subscribe, and viewer-owned caches register to clear on account switch. No hand-rolled settled / inflight / listeners maps, LRU, or uncapped module `Map`. Older hand-rolled caches move onto it when their file is touched; new code never adds one.
+- Every seed, session, and module cache is one `createAppCache` (`@/lib/app-cache`) with a `name` (the dev inspector `window.__onsocialAppCaches()` lists it; expired entries drop when the tab hides) and a `max`. Lists or vaults that vary in size add `weigh` / `maxWeight`. Data that may refresh in the background uses `staleMs` + `read`. Loads pass the screen's `signal`; `finish: true` only for a small read a remount wants warm. Per-row readers subscribe with `useAppCacheKeys`, never to the whole cache. Viewer-owned caches set `viewer: true`: they clear on account switch and keep nothing on the server. No hand-rolled settled / inflight / listeners maps, LRU, or uncapped module `Map`. Older hand-rolled caches move onto it when their file is touched; new code never adds one.
+- Viewer state stores (mute, block, standing, endorsement, post engagement overlays) are not caches: nothing evicts them. They clear in `resetViewerScopedClientState`, never from a component's render.
 - Opening and closing a surface again and again does not grow memory: heap settles back and no detached DOM is left.
 - Taps and scroll leave no long task (over 50ms) on the main thread.
 

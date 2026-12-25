@@ -6,7 +6,7 @@
 import { fetchProtocolDaoTransferAssets } from '@/features/protocol/protocol-dao-context-client';
 import { fetchProtocolFeed } from '@/features/protocol/protocol-feed-client';
 import type { ProtocolFeedResponse } from '@/features/protocol/types';
-import { writeBoundedMap } from '@/lib/bounded-map';
+import { createAppCache } from '@/lib/app-cache';
 import type { ProtocolDaoTransferAsset } from '@/lib/protocol-dao-transfer-assets';
 import { fetchProfileSupportBalanceYocto } from '@/lib/social-spend-profile';
 
@@ -27,30 +27,21 @@ export type DaoWorkspaceTreasurySnapshot = {
   supportYocto: string;
 };
 
-type Timed<T> = { at: number; value: T };
-
-const feedCache = new Map<string, Timed<ProtocolFeedResponse>>();
-const treasuryCache = new Map<string, Timed<DaoWorkspaceTreasurySnapshot>>();
-const inflight = new Map<string, Promise<void>>();
+const feedCache = createAppCache<ProtocolFeedResponse>({
+  name: 'dao-workspace-feed',
+  max: DAO_WORKSPACE_CACHE_MAX,
+  ttlMs: DAO_WORKSPACE_FEED_TTL_MS,
+});
+const treasuryCache = createAppCache<DaoWorkspaceTreasurySnapshot>({
+  name: 'dao-workspace-treasury',
+  max: DAO_WORKSPACE_CACHE_MAX,
+  ttlMs: DAO_WORKSPACE_TREASURY_TTL_MS,
+});
 
 function normalizeDaoId(daoAccountId: string): string | null {
   const id = daoAccountId.trim().toLowerCase();
   if (!ACCOUNT_ID_PATTERN.test(id)) return null;
   return id;
-}
-
-function readTimed<T>(
-  cache: Map<string, Timed<T>>,
-  id: string,
-  ttlMs: number
-): T | null {
-  const hit = cache.get(id);
-  if (!hit) return null;
-  if (Date.now() - hit.at > ttlMs) {
-    cache.delete(id);
-    return null;
-  }
-  return hit.value;
 }
 
 export function writeDaoFeedCache(
@@ -59,12 +50,7 @@ export function writeDaoFeedCache(
 ): void {
   const id = normalizeDaoId(daoAccountId);
   if (!id) return;
-  writeBoundedMap(
-    feedCache,
-    id,
-    { at: Date.now(), value: feed },
-    DAO_WORKSPACE_CACHE_MAX
-  );
+  feedCache.set(id, feed);
 }
 
 export function readDaoFeedCache(
@@ -72,7 +58,7 @@ export function readDaoFeedCache(
 ): ProtocolFeedResponse | null {
   const id = normalizeDaoId(daoAccountId);
   if (!id) return null;
-  return readTimed(feedCache, id, DAO_WORKSPACE_FEED_TTL_MS);
+  return feedCache.peek(id) ?? null;
 }
 
 export function writeDaoTreasuryCache(
@@ -81,12 +67,7 @@ export function writeDaoTreasuryCache(
 ): void {
   const id = normalizeDaoId(daoAccountId);
   if (!id) return;
-  writeBoundedMap(
-    treasuryCache,
-    id,
-    { at: Date.now(), value: snapshot },
-    DAO_WORKSPACE_CACHE_MAX
-  );
+  treasuryCache.set(id, snapshot);
 }
 
 export function readDaoTreasuryCache(
@@ -94,7 +75,7 @@ export function readDaoTreasuryCache(
 ): DaoWorkspaceTreasurySnapshot | null {
   const id = normalizeDaoId(daoAccountId);
   if (!id) return null;
-  return readTimed(treasuryCache, id, DAO_WORKSPACE_TREASURY_TTL_MS);
+  return treasuryCache.peek(id) ?? null;
 }
 
 export function invalidateDaoWorkspaceCache(daoAccountId: string): void {
@@ -102,68 +83,39 @@ export function invalidateDaoWorkspaceCache(daoAccountId: string): void {
   if (!id) return;
   feedCache.delete(id);
   treasuryCache.delete(id);
-  inflight.delete(id);
 }
 
 /** Test helper — drop all entries. */
 export function clearDaoWorkspacePrefetchCaches(): void {
   feedCache.clear();
   treasuryCache.clear();
-  inflight.clear();
 }
 
 /**
  * Fire-and-forget after portfolio face paint. Does not block open.
- * Dedupes concurrent calls per DAO.
+ * Dedupes concurrent calls per DAO. Failures are best-effort and not stored.
  */
 export function prefetchDaoWorkspace(daoAccountId: string): void {
   const id = normalizeDaoId(daoAccountId);
   if (!id) return;
-  if (inflight.has(id)) return;
 
-  const feedFresh = readDaoFeedCache(id);
-  const treasuryFresh = readDaoTreasuryCache(id);
-  if (feedFresh && treasuryFresh) return;
+  if (!feedCache.has(id)) {
+    feedCache
+      .load(id, () => fetchProtocolFeed(id, 'protocol'))
+      .catch(() => undefined);
+  }
 
-  const run = (async () => {
-    const tasks: Promise<void>[] = [];
-
-    if (!feedFresh) {
-      tasks.push(
-        fetchProtocolFeed(id, 'protocol')
-          .then((feed) => {
-            writeDaoFeedCache(id, feed);
-          })
-          .catch(() => {
-            // best-effort
-          })
-      );
-    }
-
-    if (!treasuryFresh) {
-      tasks.push(
-        Promise.all([
+  if (!treasuryCache.has(id)) {
+    treasuryCache
+      .load(id, async () => {
+        const [assets, supportYocto] = await Promise.all([
           fetchProtocolDaoTransferAssets(id),
           fetchProfileSupportBalanceYocto(id, { fresh: true }).catch(() => 0n),
-        ])
-          .then(([assets, supportYocto]) => {
-            writeDaoTreasuryCache(id, {
-              assets,
-              supportYocto: supportYocto.toString(),
-            });
-          })
-          .catch(() => {
-            // best-effort
-          })
-      );
-    }
-
-    await Promise.all(tasks);
-  })().finally(() => {
-    inflight.delete(id);
-  });
-
-  inflight.set(id, run);
+        ]);
+        return { assets, supportYocto: supportYocto.toString() };
+      })
+      .catch(() => undefined);
+  }
 }
 
 /** Schedule prefetch after paint / idle — never blocks first paint. */

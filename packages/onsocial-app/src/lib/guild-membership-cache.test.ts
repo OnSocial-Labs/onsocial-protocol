@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { clearViewerAppCaches } from './app-cache';
 import {
   clearGuildMembershipCacheForTests,
   GUILD_MEMBERSHIP_CACHE_MAX,
@@ -43,9 +44,9 @@ describe('guildMembershipCache', () => {
     }
     const newest = GUILD_MEMBERSHIP_CACHE_MAX + 2;
     expect(readGuildMembershipCache('alice.near', 'g0')).toBeUndefined();
-    expect(
-      readGuildMembershipCache('alice.near', `g${newest}`)?.isMember
-    ).toBe(newest % 2 === 0);
+    expect(readGuildMembershipCache('alice.near', `g${newest}`)?.isMember).toBe(
+      newest % 2 === 0
+    );
   });
 
   it('LRU refreshes on read so hot entries survive', () => {
@@ -60,5 +61,11 @@ describe('guildMembershipCache', () => {
       });
     }
     expect(readGuildMembershipCache('alice.near', 'hot')?.isMember).toBe(true);
+  });
+
+  it('clears on account switch', () => {
+    writeGuildMembershipCache('alice.near', 'dao', entry);
+    clearViewerAppCaches();
+    expect(readGuildMembershipCache('alice.near', 'dao')).toBeUndefined();
   });
 });

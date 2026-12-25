@@ -5,6 +5,7 @@ import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-c
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { accountIdsEqual } from '@/lib/account-match';
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 import { INDEXER_SOFT_RETRY_MS } from '@/lib/indexer-soft-retry';
@@ -39,17 +40,10 @@ const EMPTY: DropLoveState = {
 
 /** Last-good love face — reopen / wallet hydrate must not flash empty→filled. */
 const DROP_LOVE_CACHE_MAX = 48;
-const dropLoveCache = new Map<string, DropLoveState>();
-
-function rememberDropLoveEntry(key: string, state: DropLoveState): void {
-  dropLoveCache.delete(key);
-  dropLoveCache.set(key, state);
-  while (dropLoveCache.size > DROP_LOVE_CACHE_MAX) {
-    const oldest = dropLoveCache.keys().next().value;
-    if (oldest == null) break;
-    dropLoveCache.delete(oldest);
-  }
-}
+const dropLoveCache = createAppCache<DropLoveState>({
+  name: 'drop-loves',
+  max: DROP_LOVE_CACHE_MAX,
+});
 
 function peekStoredWalletAccountId(): string | null {
   if (typeof window === 'undefined') return null;
@@ -84,13 +78,13 @@ function peekDropLoveState(
 ): DropLoveState | null {
   if (!creatorId || !collectionId) return null;
   if (viewerId) {
-    const forViewer = dropLoveCache.get(
+    const forViewer = dropLoveCache.peek(
       dropLoveCacheKey(viewerId, creatorId, collectionId)
     );
     if (forViewer) return forViewer;
   }
   return (
-    dropLoveCache.get(dropLoveFaceCacheKey(creatorId, collectionId)) ?? null
+    dropLoveCache.peek(dropLoveFaceCacheKey(creatorId, collectionId)) ?? null
   );
 }
 
@@ -101,9 +95,9 @@ function rememberDropLoveState(
   state: DropLoveState
 ): void {
   if (!creatorId || !collectionId) return;
-  rememberDropLoveEntry(dropLoveFaceCacheKey(creatorId, collectionId), state);
+  dropLoveCache.set(dropLoveFaceCacheKey(creatorId, collectionId), state);
   if (viewerId) {
-    rememberDropLoveEntry(
+    dropLoveCache.set(
       dropLoveCacheKey(viewerId, creatorId, collectionId),
       state
     );
@@ -179,11 +173,8 @@ export function useScarceDropLoves(opts: {
   const [state, setState] = useState<DropLoveState>(() => {
     if (!active) return EMPTY;
     return (
-      peekDropLoveState(
-        dropLoveViewerId(accountId),
-        creatorId,
-        collectionId
-      ) ?? EMPTY
+      peekDropLoveState(dropLoveViewerId(accountId), creatorId, collectionId) ??
+      EMPTY
     );
   });
   const [fansLoading, setFansLoading] = useState(() => {
@@ -208,22 +199,14 @@ export function useScarceDropLoves(opts: {
   const fansSettledRef = useRef(
     Boolean(
       active &&
-        peekDropLoveState(
-          dropLoveViewerId(accountId),
-          creatorId,
-          collectionId
-        )
+        peekDropLoveState(dropLoveViewerId(accountId), creatorId, collectionId)
     )
   );
 
   if (boundKey !== dropKey) {
     setBoundKey(dropKey);
     const cached = active
-      ? peekDropLoveState(
-          dropLoveViewerId(accountId),
-          creatorId,
-          collectionId
-        )
+      ? peekDropLoveState(dropLoveViewerId(accountId), creatorId, collectionId)
       : null;
     setState(cached ?? EMPTY);
     fansSettledRef.current = Boolean(cached);
@@ -265,11 +248,12 @@ export function useScarceDropLoves(opts: {
     // Wallet still hydrating — never treat missing account as "unloved".
     const viewerLovePending = !accountId && walletLoading;
     try {
-      const [countResult, viewerResult, fanCountResult] = await Promise.allSettled([
-        client.query.graphql<{
-          reactionCounts: Array<{ postPath: string; reactionCount: number }>;
-        }>({
-          query: `query ScarceDropLoveCount($owner: String!, $paths: [String!], $kind: String!) {
+      const [countResult, viewerResult, fanCountResult] =
+        await Promise.allSettled([
+          client.query.graphql<{
+            reactionCounts: Array<{ postPath: string; reactionCount: number }>;
+          }>({
+            query: `query ScarceDropLoveCount($owner: String!, $paths: [String!], $kind: String!) {
             reactionCounts(where: {
               postOwner: {_eq: $owner},
               postPath: {_in: $paths},
@@ -278,17 +262,17 @@ export function useScarceDropLoves(opts: {
               postPath reactionCount
             }
           }`,
-          variables: {
-            owner: creatorId,
-            paths: [path],
-            kind: SCARCE_DROP_LOVE_KIND,
-          },
-        }),
-        accountId
-          ? client.query.graphql<{
-              reactionsCurrent: Array<{ path: string }>;
-            }>({
-              query: `query ViewerScarceDropLove($viewer: String!, $owner: String!, $like: String!, $kind: String!) {
+            variables: {
+              owner: creatorId,
+              paths: [path],
+              kind: SCARCE_DROP_LOVE_KIND,
+            },
+          }),
+          accountId
+            ? client.query.graphql<{
+                reactionsCurrent: Array<{ path: string }>;
+              }>({
+                query: `query ViewerScarceDropLove($viewer: String!, $owner: String!, $like: String!, $kind: String!) {
                 reactionsCurrent(where: {
                   accountId: {_eq: $viewer},
                   postOwner: {_eq: $owner},
@@ -297,18 +281,18 @@ export function useScarceDropLoves(opts: {
                   path: {_like: $like}
                 }) { path }
               }`,
-              variables: {
-                viewer: accountId,
-                owner: creatorId,
-                like,
-                kind: SCARCE_DROP_LOVE_KIND,
-              },
-            })
-          : Promise.resolve(null),
-        client.query.graphql<{
-          scarceDropLoveFans: Array<{ fanCount: number | string }>;
-        }>({
-          query: `query ScarceDropFanCount($owner: String!, $collectionId: String!) {
+                variables: {
+                  viewer: accountId,
+                  owner: creatorId,
+                  like,
+                  kind: SCARCE_DROP_LOVE_KIND,
+                },
+              })
+            : Promise.resolve(null),
+          client.query.graphql<{
+            scarceDropLoveFans: Array<{ fanCount: number | string }>;
+          }>({
+            query: `query ScarceDropFanCount($owner: String!, $collectionId: String!) {
             scarceDropLoveFans(where: {
               postOwner: {_eq: $owner},
               collectionId: {_eq: $collectionId}
@@ -316,12 +300,12 @@ export function useScarceDropLoves(opts: {
               fanCount
             }
           }`,
-          variables: {
-            owner: creatorId,
-            collectionId,
-          },
-        }),
-      ]);
+            variables: {
+              owner: creatorId,
+              collectionId,
+            },
+          }),
+        ]);
       if (countResult.status !== 'fulfilled') {
         throw countResult.reason;
       }
@@ -353,7 +337,9 @@ export function useScarceDropLoves(opts: {
       }
       const loved = resolveLoved(apiLoved);
       const loveCount =
-        loved === apiLoved ? apiCount : Math.max(0, apiCount + (loved ? 1 : -1));
+        loved === apiLoved
+          ? apiCount
+          : Math.max(0, apiCount + (loved ? 1 : -1));
       const indexedFanCount =
         fanRows == null
           ? null
@@ -363,9 +349,7 @@ export function useScarceDropLoves(opts: {
           indexedFanCount,
           reactionCount: apiCount,
           creatorLoved:
-            accountId != null &&
-            accountIdsEqual(accountId, creatorId) &&
-            loved,
+            accountId != null && accountIdsEqual(accountId, creatorId) && loved,
         }),
         creatorId,
         viewerId: accountId,
@@ -531,12 +515,9 @@ export function useScarceDropLoves(opts: {
           { wait: true }
         );
       } else {
-        await client.social.unreact(
-          creatorId,
-          SCARCE_DROP_LOVE_KIND,
-          path,
-          { wait: true }
-        );
+        await client.social.unreact(creatorId, SCARCE_DROP_LOVE_KIND, path, {
+          wait: true,
+        });
       }
       clearRetryTimers();
       for (const delay of INDEXER_SOFT_RETRY_MS) {
@@ -574,7 +555,10 @@ export function useScarceDropLoves(opts: {
       if (!isWalletUserCancellation(error)) {
         setTxResult({
           type: 'error',
-          msg: error instanceof Error ? error.message : txToastError.loveDropFailed,
+          msg:
+            error instanceof Error
+              ? error.message
+              : txToastError.loveDropFailed,
         });
       }
     } finally {

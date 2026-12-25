@@ -55,8 +55,8 @@ describe('Postcard back ahead', () => {
     expect(aheadSrc).toContain('export function peekPostcardBack');
     expect(aheadSrc).toContain('export function prefetchPostcardBack');
     expect(aheadSrc).toContain('export function clearPostcardBackAhead');
-    expect(aheadSrc).toContain('const MAX = 48');
-    expect(aheadSrc).toContain('rememberLru');
+    expect(aheadSrc).toContain('const POSTCARD_BACK_AHEAD_LIMIT = 48');
+    expect(aheadSrc).toContain('createAppCache');
     expect(aheadSrc).toContain('postcardBackFromHistory');
     expect(aheadSrc).toContain('export function retryPostcardBack');
     expect(aheadSrc).not.toMatch(

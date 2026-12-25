@@ -12,7 +12,7 @@ import {
   guildFeedHeightSlotKey,
   rememberGuildFeedHeightSlot,
   retainFeedWindowHeights,
-  type GuildFeedHeightSlot,
+  createGuildFeedHeightSlots,
 } from '@/lib/feed-window-height-retain';
 
 function row(postId: string, extra: Partial<PostRow> = {}): PostRow {
@@ -80,7 +80,7 @@ describe('profile text-section height retain', () => {
 
 describe('guild room height caches', () => {
   it('keeps room A across a switch to B and trims only A', () => {
-    const slots = new Map<string, GuildFeedHeightSlot>();
+    const slots = createGuildFeedHeightSlots();
     const roomA = guildFeedHeightSlotKey('social.guild', 'general');
     const roomB = guildFeedHeightSlotKey('social.guild', 'decisions');
     const keep = row('a-keep');
@@ -108,7 +108,7 @@ describe('guild room height caches', () => {
   });
 
   it('bounds room slots and refreshes the hot room', () => {
-    const slots = new Map<string, GuildFeedHeightSlot>();
+    const slots = createGuildFeedHeightSlots();
     const max = GUILD_FEED_HEIGHT_CACHE_MAX;
     for (let i = 0; i < max + 1; i += 1) {
       rememberGuildFeedHeightSlot(slots, `room-${i}`);
@@ -116,7 +116,7 @@ describe('guild room height caches', () => {
     expect(slots.has('room-0')).toBe(false);
     expect(slots.has(`room-${max}`)).toBe(true);
 
-    const hot = new Map<string, GuildFeedHeightSlot>();
+    const hot = createGuildFeedHeightSlots();
     rememberGuildFeedHeightSlot(hot, 'hot');
     for (let i = 0; i < max; i += 1) {
       rememberGuildFeedHeightSlot(hot, 'hot');
