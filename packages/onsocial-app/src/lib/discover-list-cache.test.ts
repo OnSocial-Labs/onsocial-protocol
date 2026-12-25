@@ -1,11 +1,79 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const fetchDiscoverProfiles = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/discover-profiles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/discover-profiles')>()),
+  fetchDiscoverProfiles,
+}));
+
+import {
+  clearPostAuthorProfileCache,
+  seedPostAuthorProfile,
+} from '@/hooks/use-post-author-profiles';
+import type { DiscoverProfileSummary } from '@/lib/discover-profiles';
 import * as discoverListCacheApi from './discover-list-cache';
 import {
   clearDiscoverListCacheForTests,
   discoverListCacheKey,
+  fetchDiscoverListPage,
   readDiscoverListCache,
   writeDiscoverListCache,
 } from './discover-list-cache';
+
+function discoverRow(name: string): DiscoverProfileSummary {
+  return {
+    accountId: 'me.near',
+    name,
+    bio: null,
+    avatarUrl: null,
+    standingCount: 0,
+    standingWithCount: 0,
+    mutualStandingCount: 0,
+    endorsementsReceivedCount: 0,
+    endorsementsGivenCount: 0,
+    moodId: 'protocol',
+    viewerStanding: false,
+    theyStandWithViewer: false,
+    targetEndorsedViewer: false,
+    viewerEndorsed: false,
+  };
+}
+
+describe('discover rows and the shared profile entity', () => {
+  afterEach(() => {
+    clearDiscoverListCacheForTests();
+    clearPostAuthorProfileCache();
+    fetchDiscoverProfiles.mockReset();
+  });
+
+  it('reads back an edit saved after the page was stored', () => {
+    const key = discoverListCacheKey('', null);
+    writeDiscoverListCache(key, {
+      viewerAccountId: null,
+      profiles: [discoverRow('Old')],
+      hasMore: false,
+    });
+    seedPostAuthorProfile(
+      { accountId: 'me.near', displayName: 'New', avatarUrl: null },
+      { notify: true, replace: true }
+    );
+    expect(readDiscoverListCache(key)?.profiles[0]?.name).toBe('New');
+  });
+
+  it('keeps the saved name over a page the indexer has not caught up with', async () => {
+    seedPostAuthorProfile(
+      { accountId: 'me.near', displayName: 'New', avatarUrl: null },
+      { notify: true, replace: true }
+    );
+    fetchDiscoverProfiles.mockResolvedValue({
+      profiles: [discoverRow('Old')],
+      hasMore: false,
+    });
+    const page = await fetchDiscoverListPage('', null, 0, undefined, {});
+    expect(page.profiles[0]?.name).toBe('New');
+  });
+});
 
 describe('discoverListCacheKey', () => {
   it('includes query and viewer context', () => {

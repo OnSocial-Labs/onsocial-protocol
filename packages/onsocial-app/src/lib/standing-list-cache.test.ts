@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import {
+  clearPostAuthorProfileCache,
+  seedPostAuthorProfile,
+} from '@/hooks/use-post-author-profiles';
 import * as standingListCacheApi from './standing-list-cache';
 import {
   clearStandingListCacheForTests,
@@ -6,6 +10,25 @@ import {
   standingListCacheKey,
   writeStandingListCache,
 } from './standing-list-cache';
+
+describe('standing rows and the shared profile entity', () => {
+  it('reads back an edit saved after the list was stored', () => {
+    clearStandingListCacheForTests();
+    const key = standingListCacheKey('alice.near', 'incoming', '', null);
+    writeStandingListCache(key, {
+      viewerAccountId: null,
+      accounts: [{ accountId: 'me.near', name: 'Old', avatarUrl: null }],
+      listTotal: 1,
+      hasMore: false,
+    });
+    seedPostAuthorProfile(
+      { accountId: 'me.near', displayName: 'New', avatarUrl: null },
+      { notify: true, replace: true }
+    );
+    expect(readStandingListCache(key)?.accounts[0]?.name).toBe('New');
+    clearPostAuthorProfileCache();
+  });
+});
 
 describe('standingListCacheKey', () => {
   it('includes account, kind, search query, and viewer context', () => {

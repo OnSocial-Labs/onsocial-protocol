@@ -1,6 +1,16 @@
 import type { DiscoverFaceFilter } from '@onsocial/sdk';
 import { createAppCache } from '@/lib/app-cache';
-import type { DiscoverProfileSummary } from '@/lib/discover-profiles';
+import {
+  fetchDiscoverProfiles,
+  type DiscoverProfileFilters,
+  type DiscoverProfileSummary,
+  type DiscoverProfilesResponse,
+} from '@/lib/discover-profiles';
+import {
+  seedProfileEntityRows,
+  withProfileEntityRow,
+  withProfileEntityRows,
+} from '@/lib/profile-row-entity';
 
 /**
  * Query × 6 faces × industry × craft. A heavy session is one pass over the
@@ -34,10 +44,14 @@ export function discoverListCacheKey(
   return `discover:${searchQuery || '__all__'}:${viewerKey}:${face}:${industryKey}:${craftKey}`;
 }
 
+/** Rows carry the shared profile entity, so an edit saved since still shows. */
 export function readDiscoverListCache(
   key: string
 ): DiscoverListCacheEntry | undefined {
-  return discoverListCache.get(key);
+  const entry = discoverListCache.get(key);
+  if (!entry) return undefined;
+  const profiles = withProfileEntityRows(entry.profiles, withProfileEntityRow);
+  return profiles === entry.profiles ? entry : { ...entry, profiles };
 }
 
 export function writeDiscoverListCache(
@@ -45,6 +59,28 @@ export function writeDiscoverListCache(
   entry: DiscoverListCacheEntry
 ): void {
   discoverListCache.set(key, entry);
+}
+
+/** A Discover page, written into the shared profile entity and read back over it. */
+export async function fetchDiscoverListPage(
+  query: string,
+  viewerAccountId: string | null,
+  offset: number,
+  signal: AbortSignal | undefined,
+  filters: DiscoverProfileFilters
+): Promise<DiscoverProfilesResponse> {
+  const response = await fetchDiscoverProfiles(
+    query,
+    viewerAccountId,
+    offset,
+    signal,
+    filters
+  );
+  seedProfileEntityRows(response.profiles);
+  return {
+    ...response,
+    profiles: withProfileEntityRows(response.profiles, withProfileEntityRow),
+  };
 }
 
 export function clearDiscoverListCacheForTests(): void {

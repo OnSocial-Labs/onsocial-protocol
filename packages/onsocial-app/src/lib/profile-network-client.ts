@@ -1,5 +1,10 @@
 import { createAppCache } from '@/lib/app-cache';
 import {
+  seedProfileEntityFaces,
+  withProfileEntityFace,
+  withProfileEntityRows,
+} from '@/lib/profile-row-entity';
+import {
   isProfileSearchQuery,
   normalizeProfileSearchQuery,
 } from '@/lib/profile-account-search';
@@ -91,8 +96,10 @@ async function fetchNetworkOrbitFresh(
   }
 
   const body = (await res.json()) as Partial<NetworkOrbitPayload>;
+  const accounts = body.accounts ?? [];
+  seedProfileEntityFaces(accounts);
   return {
-    accounts: body.accounts ?? [],
+    accounts,
     counts: {
       incoming: Number(body.counts?.incoming ?? 0),
       outgoing: Number(body.counts?.outgoing ?? 0),
@@ -103,6 +110,17 @@ async function fetchNetworkOrbitFresh(
     subjectEndorsedCount: Number(body.subjectEndorsedCount ?? 0),
     search: body.search ?? null,
   };
+}
+
+/** Faces carry the shared profile entity, so an edit saved since still shows. */
+function withProfileEntityFaces(
+  result: NetworkOrbitResult
+): NetworkOrbitResult {
+  const accounts = withProfileEntityRows(
+    result.accounts,
+    withProfileEntityFace
+  );
+  return accounts === result.accounts ? result : { ...result, accounts };
 }
 
 /**
@@ -131,13 +149,15 @@ export async function fetchNetworkOrbit(
     if (cached) {
       if (memoryCache.stale(key)) {
         memoryCache.load(key, load).then(
-          (data) => fetchOptions?.onRevalidate?.(data),
+          (data) => fetchOptions?.onRevalidate?.(withProfileEntityFaces(data)),
           () => undefined
         );
       }
-      return cached;
+      return withProfileEntityFaces(cached);
     }
   }
 
-  return memoryCache.load(key, load, { signal: fetchOptions?.signal });
+  return withProfileEntityFaces(
+    await memoryCache.load(key, load, { signal: fetchOptions?.signal })
+  );
 }

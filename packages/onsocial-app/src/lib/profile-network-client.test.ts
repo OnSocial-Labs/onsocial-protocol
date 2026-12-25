@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  clearPostAuthorProfileCache,
+  seedPostAuthorProfile,
+} from '@/hooks/use-post-author-profiles';
 import * as profileNetworkApi from './profile-network-client';
 import { fetchNetworkOrbit } from './profile-network-client';
 
@@ -77,6 +81,48 @@ describe('profile network cache bound', () => {
     expect(fetchMock).toHaveBeenCalledTimes(PROFILE_NETWORK_CACHE_MAX + 1);
     await fetchNetworkOrbit({ accountId: 'q0.near', viewerAccountId: null });
     expect(fetchMock).toHaveBeenCalledTimes(PROFILE_NETWORK_CACHE_MAX + 2);
+  });
+});
+
+describe('orbit faces and the shared profile entity', () => {
+  afterEach(() => {
+    resetNetworkCache();
+    clearPostAuthorProfileCache();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows a name saved after the orbit was cached', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  accountId: 'me.near',
+                  name: 'Old',
+                  avatarUrl: null,
+                  kind: 'mutual',
+                },
+              ],
+              counts: { incoming: 0, outgoing: 0, mutual: 1 },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        )
+      )
+    );
+    const options = { accountId: 'center.near', viewerAccountId: null };
+    await fetchNetworkOrbit(options);
+    seedPostAuthorProfile(
+      { accountId: 'me.near', displayName: 'New', avatarUrl: null },
+      { notify: true, replace: true }
+    );
+    const cached = await fetchNetworkOrbit(options);
+    expect(cached.accounts[0]).toEqual(
+      expect.objectContaining({ name: 'New', kind: 'mutual' })
+    );
   });
 });
 

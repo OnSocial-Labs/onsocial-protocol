@@ -62,7 +62,6 @@ import {
 import {
   applyDiscoverFilterParams,
   discoverProfileToProfileListAccount,
-  fetchDiscoverProfiles,
   parseDiscoverProfileFilters,
   type DiscoverProfileSummary,
   type DiscoverProfilesResponse,
@@ -75,6 +74,7 @@ import { normalizeProfileSearchQuery } from '@/lib/profile-account-search';
 import { isDiscoverListCacheDisplayReady } from '@/lib/profile-list-display';
 import {
   discoverListCacheKey,
+  fetchDiscoverListPage,
   readDiscoverListCache,
   writeDiscoverListCache,
 } from '@/lib/discover-list-cache';
@@ -530,7 +530,7 @@ export function useDiscoverProfiles(
       }
 
       try {
-        const response = await fetchDiscoverProfiles(
+        const response = await fetchDiscoverListPage(
           normalizedQuery,
           viewerKey,
           offset,
@@ -695,7 +695,7 @@ export function useDiscoverProfiles(
       cacheReady || canUseInitialPage ? 0 : normalizedQuery.trim() ? 220 : 250;
 
     const handle = window.setTimeout(() => {
-      void fetchDiscoverProfiles(
+      void fetchDiscoverListPage(
         normalizedQuery,
         viewerKey,
         0,

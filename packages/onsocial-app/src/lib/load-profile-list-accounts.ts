@@ -4,10 +4,13 @@ import { createAppCache } from '@/lib/app-cache';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
 import type { ProfileListAccount } from '@/lib/profile-list-account';
 import {
-  peekPostAuthorProfile,
   seedPostAuthorProfiles,
   type PostAuthorProfile,
 } from '@/hooks/use-post-author-profiles';
+import {
+  withProfileEntityRow,
+  withProfileEntityRows,
+} from '@/lib/profile-row-entity';
 
 /** Cap settled warm roster reads so fans sheets do not retain every open forever. */
 const PROFILE_LIST_ACCOUNTS_LIMIT = 32;
@@ -142,22 +145,6 @@ async function fetchProfileListAccounts(
   return list;
 }
 
-/**
- * A copy of the stored row with the shared profile entity's name, avatar,
- * bio and kind, so an edit saved after this roster loaded still shows.
- */
-function withProfileEntity(row: ProfileListAccount): ProfileListAccount {
-  const entity = peekPostAuthorProfile(row.accountId);
-  if (!entity) return { ...row };
-  return {
-    ...row,
-    name: entity.displayName || null,
-    avatarUrl: entity.avatarUrl,
-    bio: entity.bio ?? null,
-    kind: entity.kind ?? row.kind,
-  };
-}
-
 /** Sync hit from a prior warm / open — null when nothing settled yet. */
 export function peekProfileListAccounts(
   accountIds: readonly string[],
@@ -165,7 +152,7 @@ export function peekProfileListAccounts(
 ): ProfileListAccount[] | null {
   const key = profileListAccountsCacheKey(accountIds, viewerAccountId);
   const hit = profileListAccounts.peek(key);
-  return hit ? hit.map(withProfileEntity) : null;
+  return hit ? withProfileEntityRows(hit, withProfileEntityRow) : null;
 }
 
 /** pointerdown warm — fans / stands open with people already hydrated. */
@@ -187,11 +174,11 @@ export async function loadProfileListAccounts(
 ): Promise<ProfileListAccount[]> {
   const key = profileListAccountsCacheKey(accountIds, viewerAccountId);
   const cached = profileListAccounts.get(key);
-  if (cached) return cached.map(withProfileEntity);
+  if (cached) return withProfileEntityRows(cached, withProfileEntityRow);
   const rows = await profileListAccounts.load(key, () =>
     fetchProfileListAccounts(accountIds, viewerAccountId)
   );
-  return rows.map(withProfileEntity);
+  return withProfileEntityRows(rows, withProfileEntityRow);
 }
 
 /** Test helper — drop warm + in-flight profile roster reads. */
