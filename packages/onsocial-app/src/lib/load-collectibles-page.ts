@@ -9,6 +9,11 @@ import {
   type CollectionCreatorFace,
 } from '@/features/scarces/collection-creator-face';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
+import {
+  E2E_GRAPH_COOKIE,
+  e2eGraphStubsAllowed,
+  parseE2eGraphCookie,
+} from '@/lib/e2e-graph-stubs';
 import type { MarketAudioFormatFilter } from '@/features/market/market-audio-format';
 import {
   parseMarketMediumFilter,
@@ -191,6 +196,18 @@ export function collectiblesSeedParamsKey(
   ].join('|');
 }
 
+/** E2E `vault=unseeded`: the server read fails, so the client owns the vault. */
+async function e2eVaultUnseeded(): Promise<boolean> {
+  if (!e2eGraphStubsAllowed()) return false;
+  try {
+    const { cookies } = await import('next/headers');
+    const value = (await cookies()).get(E2E_GRAPH_COOKIE)?.value;
+    return parseE2eGraphCookie(value).vault === 'unseeded';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Held catalog for an account. Portfolio `/@id/collectibles` always passes the
  * page account; OS `/collectibles` may pass null (disconnected shell) until the
@@ -206,6 +223,9 @@ export const loadCollectiblesPageData = cache(
     const owner = accountId?.trim() || null;
     if (!owner) {
       return { holdings: null, accountId: null, creatorFaces: {} };
+    }
+    if (await e2eVaultUnseeded()) {
+      return { holdings: null, accountId: owner, creatorFaces: {} };
     }
     try {
       let client: ReturnType<typeof createServerOnSocialClient> | undefined;

@@ -447,6 +447,8 @@ test.describe('collectibles shell', () => {
   test('hard refresh of a filtered vault keeps held-kinds chrome', async ({
     page,
   }, testInfo) => {
+    // Without a vault cookie the server paints the owner's live chain vault.
+    await setE2eGraphVault(page, 'default');
     await stubCollectiblesVaultGraph(page);
     await gotoApp(
       page,
@@ -475,6 +477,8 @@ test.describe('collectibles shell', () => {
       });
       await route.abort();
     });
+    // The refresh misses the server seed, so the client paints the skeleton.
+    await setE2eGraphVault(page, 'unseeded');
 
     await page.reload({ waitUntil: 'domcontentloaded' });
 
