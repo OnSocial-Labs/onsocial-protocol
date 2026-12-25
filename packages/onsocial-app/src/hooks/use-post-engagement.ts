@@ -12,7 +12,6 @@ import {
 import { recordViewerAmplifyConfirmed } from '@/lib/home-feed-amplify-epoch';
 import { fillEngagementSeedFromFeedRows } from '@/lib/engagement-row-seed';
 import {
-  clearGlobalPostEngagement,
   foldGlobalPostEngagement,
   getGlobalPostEngagementVersion,
   isGlobalReactionPending,
@@ -848,7 +847,6 @@ export function usePostEngagement(
       clearTimeout(fetchRetryTimerRef.current);
       fetchRetryTimerRef.current = null;
     }
-    clearGlobalPostEngagement();
     pendingReactionKeysRef.current = new Set();
     pendingSaveKeysRef.current = new Set();
     unrepostedKeysRef.current = new Set();
