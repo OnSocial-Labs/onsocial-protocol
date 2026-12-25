@@ -15,6 +15,11 @@
  * ## Session-required surfaces (DMs, push, notifications)
  * Use `getSessionClient()` — returns null session as an error; send users to
  * Keys → App access. Never auto-AddKey from these paths.
+ *
+ * ## Passive gateway reads (Activity badge poll, push status)
+ * Use `getViewerClient()` — the resolved account plus a cached or session-key
+ * JWT. Never touches the wallet: each wallet call boots its sandboxed script,
+ * and a background read must never open a signing prompt.
  */
 
 import { useCallback, useEffect, useRef } from 'react';
@@ -31,6 +36,7 @@ import {
 } from '@/lib/app-social-session-cache';
 import { APP_ACCESS_COPY } from '@/lib/app-access-copy';
 import { createAppOnSocialClient } from '@/lib/create-app-onsocial-client';
+import { resolveSilentViewerToken } from '@/lib/summary-viewer-auth';
 import {
   readE2eAuthSessionEnabled,
   readE2eMockSignerEnabled,
@@ -50,6 +56,12 @@ export type AppOnSocialAuthedClientBundle = AppOnSocialClientBundle & {
 
 export type AppOnSocialSessionClientBundle = AppOnSocialClientBundle & {
   session: Session;
+};
+
+export type AppOnSocialViewerClientBundle = {
+  client: OnSocial;
+  accountId: string;
+  token: string;
 };
 
 export { invalidateAppSocialSessionCache } from '@/lib/app-social-session-cache';
@@ -139,5 +151,16 @@ export function useAppOnSocialClient() {
       return { ...bundle, session: bundle.session };
     }, [getClient]);
 
-  return { getClient, getAuthedClient, getSessionClient };
+  const getViewerClient =
+    useCallback(async (): Promise<AppOnSocialViewerClientBundle | null> => {
+      const id = accountId?.trim();
+      if (!id) return null;
+      const token = await resolveSilentViewerToken(id);
+      if (!token) return null;
+      const client = createAppOnSocialClient(id);
+      client.auth.setToken(token);
+      return { client, accountId: id, token };
+    }, [accountId]);
+
+  return { getClient, getAuthedClient, getSessionClient, getViewerClient };
 }

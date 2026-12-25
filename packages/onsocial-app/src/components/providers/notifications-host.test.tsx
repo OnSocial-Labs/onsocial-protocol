@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const harness = vi.hoisted(() => ({
   getClient: vi.fn(),
+  getViewerClient: vi.fn(),
+  unreadCount: vi.fn(),
   wallet: {
     accountId: 'alice.testnet',
     isConnected: true,
@@ -17,12 +19,10 @@ vi.mock('@/contexts/app-wallet-context', () => ({
 }));
 
 vi.mock('@/hooks/use-app-onsocial-client', () => ({
-  useAppOnSocialClient: () => ({ getClient: harness.getClient }),
-}));
-
-vi.mock('@/lib/app-gateway-auth', () => ({
-  getCachedAppGatewayAuth: () => 'token',
-  ensureAppGatewayAuth: vi.fn(),
+  useAppOnSocialClient: () => ({
+    getClient: harness.getClient,
+    getViewerClient: harness.getViewerClient,
+  }),
 }));
 
 import { NotificationsHost } from '@/components/providers/notifications-host';
@@ -30,14 +30,13 @@ import { NotificationsHost } from '@/components/providers/notifications-host';
 describe('NotificationsHost polling', () => {
   beforeEach(() => {
     harness.getClient.mockReset();
-    harness.getClient.mockResolvedValue({
-      client: {
-        auth: { setToken: () => {} },
-        notifications: { unreadCount: async () => 1 },
-      },
-      session: { accountId: 'alice.testnet' },
-      wallet: {},
+    harness.getViewerClient.mockReset();
+    harness.unreadCount.mockReset();
+    harness.unreadCount.mockResolvedValue(1);
+    harness.getViewerClient.mockResolvedValue({
+      client: { notifications: { unreadCount: harness.unreadCount } },
       accountId: 'alice.testnet',
+      token: 'token',
     });
     harness.wallet.isConnected = true;
     harness.wallet.hasSocialSession = true;
@@ -61,18 +60,35 @@ describe('NotificationsHost polling', () => {
     });
 
     render(<NotificationsHost />);
-    await vi.waitFor(() => expect(harness.getClient).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(harness.getViewerClient).toHaveBeenCalledTimes(1)
+    );
 
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(harness.getClient).toHaveBeenCalledTimes(2);
+    expect(harness.getViewerClient).toHaveBeenCalledTimes(2);
 
     hidden = true;
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(harness.getClient).toHaveBeenCalledTimes(2);
+    expect(harness.getViewerClient).toHaveBeenCalledTimes(2);
 
     hidden = false;
     document.dispatchEvent(new Event('visibilitychange'));
-    await vi.waitFor(() => expect(harness.getClient).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() =>
+      expect(harness.getViewerClient).toHaveBeenCalledTimes(3)
+    );
+  });
+
+  it('never calls the wallet, and skips the read without a silent token', async () => {
+    harness.getViewerClient.mockResolvedValue(null);
+
+    render(<NotificationsHost />);
+    await vi.waitFor(() =>
+      expect(harness.getViewerClient).toHaveBeenCalledTimes(1)
+    );
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(harness.getClient).not.toHaveBeenCalled();
+    expect(harness.unreadCount).not.toHaveBeenCalled();
   });
 });
