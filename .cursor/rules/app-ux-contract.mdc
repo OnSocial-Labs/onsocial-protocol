@@ -97,6 +97,13 @@ Owned by `app-loading-contract.mdc` (+ `app-loading-contract.ts`, `app-loading-m
 - Async load, refresh, and append results commit only if `isCurrentLoadingRequest(loadId)`. Realtime subscribe handlers patch or reload directly without that gate.
 - Lists a user can leave and return to use `useListScrollRestore`. Don't set `history.scrollRestoration`.
 
+## Memory
+
+- Leaving a screen or closing a sheet stops what it started: timers, listeners, observers, subscriptions, media, object URLs, and in-flight requests (abort them).
+- Every seed, session, and module cache is one `createAppCache` (`@/lib/app-cache`): named cap, optional expiry, shared in-flight request, `useSyncExternalStore` subscribe, and viewer-owned caches register to clear on account switch. No hand-rolled settled / inflight / listeners maps, LRU, or uncapped module `Map`. Until `app-cache` lands, write through `writeBoundedMap` / `readBoundedMap` (`@/lib/bounded-map`) and clear viewer-owned caches in `resetViewerScopedClientState`.
+- Opening and closing a surface again and again does not grow memory: heap settles back and no detached DOM is left.
+- Taps and scroll leave no long task (over 50ms) on the main thread.
+
 ## Create drafts
 
 A link that names a kind (`/drops/create?template=…`) opens that kind. Saved work of another kind is not painted; the kind line offers it ("You have an unfinished … drop. Resume") and storage keeps it, pin included, until the creator types. A kind tap alone is not new work. A link to the draft's own kind, or no kind, paints the draft as before.
