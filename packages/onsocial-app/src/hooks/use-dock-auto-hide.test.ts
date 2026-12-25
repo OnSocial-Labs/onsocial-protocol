@@ -80,6 +80,28 @@ describe('dock auto-hide scroll room', () => {
     ).toBe(false);
   });
 
+  it('keeps the tuck when a layout correction nudges scroll up', () => {
+    const room = DOCK_MIN_SCROLL_ROOM_PX + 40;
+    expect(
+      nextDockAutoHidden({
+        scrollTop: 2791,
+        delta: -(DOCK_SHOW_DELTA_PX + 1),
+        scrollRoom: room,
+        hidden: true,
+        correction: true,
+      })
+    ).toBe(true);
+    expect(
+      nextDockAutoHidden({
+        scrollTop: DOCK_TOP_REVEAL_PX,
+        delta: -(DOCK_SHOW_DELTA_PX + 1),
+        scrollRoom: room,
+        hidden: true,
+        correction: true,
+      })
+    ).toBe(false);
+  });
+
   it('lets a flick reveal during the settle cooldown', () => {
     const now = 1_000;
     const cooldownUntil = now + DOCK_TOGGLE_COOLDOWN_MS - 1;

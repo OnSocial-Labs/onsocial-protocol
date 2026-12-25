@@ -136,6 +136,7 @@ import {
 import {
   alignPlaceHistory,
   applyPlaceTrailHistory,
+  occupyingHopBackSteps,
   restorePlaceStackHistory,
   scheduleBuriedPlaceClose,
   schedulePlaceHistoryGo,
@@ -164,6 +165,7 @@ import {
 import {
   absorbMediaFaceHistoryClaims,
   historyHasMediaFace,
+  mediaFaceHistoryClaimCount,
   mediaFaceOwnsBack,
   noteMediaFaceHistoryPop,
 } from '@/lib/media-face-history';
@@ -2509,6 +2511,30 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       };
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
+      const mediaOnTop =
+        typeof window !== 'undefined' && historyHasMediaFace();
+      // A postcard owns the top history entry and strips the place keys, so
+      // the usual place-layer pop would skip and Back would open /collection.
+      const steps = mediaOnTop
+        ? occupyingHopBackSteps({
+            placeDepth: depth,
+            mountedPlaces: stackRef.current.length,
+            mediaOnTop: true,
+            mediaSeats: mediaFaceHistoryClaimCount(),
+          })
+        : 0;
+      if (steps > 0) {
+        schedulePlaceHistoryGo(
+          -steps,
+          () => {
+            setPlaceHistoryTop(null, 0);
+            absorbMediaFaceHistoryClaims();
+            finishLeaveOrPush();
+          },
+          steps
+        );
+        return;
+      }
       // Pop every open place seat, then open the next page. Replacing the
       // only seat copies the underlay, so the Back after that page stays there.
       const popPlaceSeats =

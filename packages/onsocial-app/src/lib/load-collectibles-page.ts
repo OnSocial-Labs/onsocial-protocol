@@ -1,5 +1,7 @@
+import { cache } from 'react';
 import {
   fetchOwnedScarcesPage,
+  VAULT_OWNED_MAX_TOKENS,
   type OwnedScarcesPage,
 } from '@/features/market/market-listings';
 import {
@@ -30,6 +32,11 @@ import {
   parseMarketFacetsParam,
 } from '@/lib/app-routes';
 import { normalizeAccountRoute } from '@/lib/account-route';
+import {
+  collectiblesHeldChromeFromItems,
+  parseCollectiblesCreatorCountCookie,
+  parseCollectiblesHeldKindsCookie,
+} from '@/lib/collectibles-held-kinds';
 import { overlayPath } from '@/lib/overlay-routes';
 import type { CollectiblesLibrarySort } from '@/lib/portfolio-holdings';
 
@@ -192,42 +199,83 @@ export function collectiblesSeedParamsKey(
  * Seed is the first owned page — kind / search filter client-side. Soft-fail
  * → null holdings so the client can retry.
  */
-export async function loadCollectiblesPageData(
-  accountId?: string | null
-): Promise<CollectiblesPageData> {
-  const owner = accountId?.trim() || null;
-  if (!owner) {
-    return { holdings: null, accountId: null, creatorFaces: {} };
-  }
-  try {
-    let client: ReturnType<typeof createServerOnSocialClient> | undefined;
-    try {
-      client = createServerOnSocialClient();
-    } catch {
-      client = undefined;
+export const loadCollectiblesPageData = cache(
+  async function loadCollectiblesPageData(
+    accountId?: string | null
+  ): Promise<CollectiblesPageData> {
+    const owner = accountId?.trim() || null;
+    if (!owner) {
+      return { holdings: null, accountId: null, creatorFaces: {} };
     }
-    const holdings = await fetchOwnedScarcesPage(owner, {
-      pageSize: 24,
-      bypassCache: true,
-      ...(client ? { client } : {}),
-    });
-    const creatorIds = [
-      ...new Set(
-        holdings.items
-          .map((item) => item.creatorId?.trim())
-          .filter((id): id is string => Boolean(id))
-      ),
-    ];
-    const faces =
-      creatorIds.length > 0 && client
-        ? await fetchCollectionCreatorFaces(client, creatorIds)
-        : new Map();
-    return {
-      holdings,
-      accountId: owner,
-      creatorFaces: Object.fromEntries(faces),
-    };
-  } catch {
-    return { holdings: null, accountId: owner, creatorFaces: {} };
+    try {
+      let client: ReturnType<typeof createServerOnSocialClient> | undefined;
+      try {
+        client = createServerOnSocialClient();
+      } catch {
+        client = undefined;
+      }
+      const holdings = await fetchOwnedScarcesPage(owner, {
+        pageSize: 24,
+        maxTokens: VAULT_OWNED_MAX_TOKENS,
+        bypassCache: true,
+        ...(client ? { client } : {}),
+      });
+      const creatorIds = [
+        ...new Set(
+          holdings.items
+            .map((item) => item.creatorId?.trim())
+            .filter((id): id is string => Boolean(id))
+        ),
+      ];
+      const faces =
+        creatorIds.length > 0 && client
+          ? await fetchCollectionCreatorFaces(client, creatorIds)
+          : new Map();
+      return {
+        holdings,
+        accountId: owner,
+        creatorFaces: Object.fromEntries(faces),
+      };
+    } catch {
+      return { holdings: null, accountId: owner, creatorFaces: {} };
+    }
   }
+);
+
+/**
+ * Cookie chrome when this vault is remembered. Otherwise the first owned page
+ * the server already starts — never await that seed on kind / search replace
+ * once the cookie names this account.
+ */
+export async function resolveCollectiblesVaultHeldChrome(
+  accountId: string,
+  heldCookie: string | null | undefined
+): Promise<{
+  heldKinds: MarketMediumFilter[] | null;
+  creatorCount: number | null;
+  seedPromise: Promise<CollectiblesPageData>;
+}> {
+  const seedPromise = loadCollectiblesPageData(accountId);
+  const cookieKinds = parseCollectiblesHeldKindsCookie(heldCookie, accountId);
+  const cookieCount = parseCollectiblesCreatorCountCookie(
+    heldCookie,
+    accountId
+  );
+  if (cookieKinds) {
+    return {
+      heldKinds: cookieKinds,
+      creatorCount: cookieCount,
+      seedPromise,
+    };
+  }
+  const seed = await seedPromise;
+  if (!seed.holdings) {
+    return { heldKinds: null, creatorCount: cookieCount, seedPromise };
+  }
+  const chrome = collectiblesHeldChromeFromItems(seed.holdings.items);
+  return {
+    heldKinds: chrome.heldKinds,
+    creatorCount: chrome.creatorCount,
+    seedPromise,
+  };
 }

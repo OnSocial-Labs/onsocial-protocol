@@ -3,6 +3,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessagesPanel } from './messages-panel';
+import { resetMessagesPanelViewerForTests } from './messages-panel-viewer';
 
 vi.mock('next/link', () => ({
   default: ({
@@ -95,6 +96,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetMessagesPanelViewerForTests();
 });
 
 describe('Messages Sign in names the peer', () => {

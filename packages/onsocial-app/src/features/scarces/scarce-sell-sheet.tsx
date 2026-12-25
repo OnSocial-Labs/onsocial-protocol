@@ -32,7 +32,7 @@ const SELL_FOOTER_SEED: CommerceSheetFooterState = {
   primaryPendingLabel: 'Listing…',
   canSubmit: false,
   pending: false,
-  disabled: true,
+  disabled: false,
 };
 
 /** Owner sheet: list an owned scarce for secondary sale. */
@@ -91,10 +91,10 @@ export function ScarceSellSheet({
       open={sheetOpen}
       onClose={requestClose}
       onClosed={handleSheetClosed}
-      verb="Sell"
+      verb="List for sale"
       signal="reputation"
-      closeAriaLabel="Close sell scarce"
-      backdropLabel="Close sell scarce"
+      closeAriaLabel="Close list for sale"
+      backdropLabel="Close list for sale"
       keyboardOpen={keyboardOpen}
       moodId={moodId}
       panelStyle={panelStyle}

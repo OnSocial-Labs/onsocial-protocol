@@ -169,7 +169,6 @@ export function AccountWalletZone({
 
   const [helpOpen, setHelpOpen] = useState(false);
 
-  const remainingToClaimYocto = rewards?.remainingToClaimYocto ?? 0n;
   const showEmptyHint =
     !rewardsLoading &&
     !balanceLoading &&
@@ -177,20 +176,11 @@ export function AccountWalletZone({
     claimableYocto === 0n &&
     balanceYocto === 0n &&
     !balanceError;
-  const partialClaimHint =
-    !rewardsLoading && !balanceError && claimableYocto > 0n && !canClaim
-      ? remainingToClaimYocto > 0n
-        ? `${formatSocialCompact(remainingToClaimYocto)} more to collect`
-        : `${formatClaimRatioLabel(claimableYocto)} toward Collect`
-      : null;
-
   const hintLine = balanceError
     ? balanceError
-    : partialClaimHint
-      ? partialClaimHint
-      : showEmptyHint
-        ? APP_SOCIAL_EMPTY_HINT
-        : null;
+    : showEmptyHint
+      ? APP_SOCIAL_EMPTY_HINT
+      : null;
 
   return (
     <section
@@ -205,7 +195,7 @@ export function AccountWalletZone({
             className={`account-card-balance-value${showWalletLoading ? ' is-loading' : ''}`}
             aria-hidden={showWalletLoading}
           >
-            {showWalletLoading ? '0' : walletLabel}
+            {walletLabel}
           </span>
           <span className="account-card-balance-unit">SOCIAL</span>
         </p>

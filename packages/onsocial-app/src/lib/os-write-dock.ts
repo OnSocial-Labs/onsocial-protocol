@@ -172,8 +172,17 @@ export function writeDockIsThoughtEnlarge(
   return feedMediumOpen && mode === 'viewer';
 }
 
+let writeDockDraftViewer: string | null = null;
+
+/** Bind compose / DM drafts to the connected viewer. */
+export function bindWriteDockDraftViewer(accountId: string | null): void {
+  writeDockDraftViewer = accountId?.trim().toLowerCase() || null;
+}
+
 export function writeDockDraftKey(kind: 'post' | 'dm', id: string): string {
-  return `${kind}:${id}`;
+  return writeDockDraftViewer
+    ? `${kind}:${id}:${writeDockDraftViewer}`
+    : `${kind}:${id}`;
 }
 
 /**

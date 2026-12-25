@@ -62,7 +62,7 @@ import {
   dropCreateTicketSaleWindow,
   dropCreateTransferableSummary,
   dropCreateBurnableSummary,
-  dropCreateUncancellableSummary,
+  dropCreateCancellableSummary,
   dropRightsFacts,
   dropCreateRoyaltyOpen,
   dropCreateScreenTitle,
@@ -442,7 +442,7 @@ describe('dropCreateExtraRowLabel', () => {
     expect(dropCreateExtraRowLabel('perWallet')).toBe('Per wallet');
     expect(dropCreateExtraRowLabel('transferable')).toBe('Transferable');
     expect(dropCreateExtraRowLabel('burnable')).toBe('Burnable');
-    expect(dropCreateExtraRowLabel('uncancellable')).toBe('Uncancellable');
+    expect(dropCreateExtraRowLabel('uncancellable')).toBe('Cancellable');
     expect(dropCreateExtraRowLabel('renewals')).toBe('Renewable');
     expect(dropCreateExtraRowLabel('renewals', { isTicket: true })).toBe(
       'Postponeable'
@@ -474,13 +474,13 @@ describe('dropCreateExtraHint', () => {
       'Holders can destroy theirs, with no refund.'
     );
     expect(dropCreateExtraHint('uncancellable')).toBe(
-      'Yes means this drop can never be cancelled, so refunds never open.'
+      'No locks cancel. Refunds never open.'
     );
     expect(dropCreateExtraHint('series')).toBe(
       'Group later drops under one name.'
     );
     expect(dropCreateExtraHint('place', { isTicket: true })).toBe(
-      'Where it happens — city, venue, or room.'
+      'Where it happens.'
     );
     expect(dropCreateExtraHint('place', { templateId: 'coupon' })).toBe(
       'Where to redeem.'
@@ -872,8 +872,8 @@ describe('dropCreate summaries', () => {
     expect(dropCreateTransferableSummary(false)).toBe('No');
     expect(dropCreateBurnableSummary(false)).toBe('No');
     expect(dropCreateBurnableSummary(true)).toBe('Yes');
-    expect(dropCreateUncancellableSummary(false)).toBe('No');
-    expect(dropCreateUncancellableSummary(true)).toBe('Yes');
+    expect(dropCreateCancellableSummary(false)).toBe('Yes');
+    expect(dropCreateCancellableSummary(true)).toBe('No');
     expect(
       dropRightsFacts({
         transferable: true,
@@ -911,7 +911,7 @@ describe('dropCreate summaries', () => {
         renewable: false,
         uncancellable: true,
       })
-    ).toEqual(['Transferable', 'Not burnable', 'Uncancellable']);
+    ).toEqual(['Transferable', 'Not burnable', 'Not cancellable']);
     expect(
       dropCreateRoyaltySummary({
         percentLabel: '10%',

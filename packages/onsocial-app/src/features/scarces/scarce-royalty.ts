@@ -23,20 +23,19 @@ export function scarceRoyaltyHint(opts: {
   hubRoyaltyBps?: number;
 }): string {
   const fee = formatRoyaltyPercent(MARKETPLACE_FEE_BPS);
-  const first = `You keep first sales after the ${fee}% marketplace fee.${
-    opts.hubCommission ? ' A hub commission may also apply.' : ''
-  }`;
-  const hub =
+  const hubBit = opts.hubCommission ? ' and hub commission' : '';
+  const hubAdd =
     opts.hubRoyaltyBps && opts.hubRoyaltyBps > 0
-      ? ` The hub adds ${formatRoyaltyPercent(opts.hubRoyaltyBps)}%.`
+      ? ` plus ${formatRoyaltyPercent(opts.hubRoyaltyBps)}% hub`
       : '';
   if (opts.royaltyBps != null && opts.royaltyBps > 0) {
+    const cut = formatRoyaltyPercent(opts.royaltyBps);
     if (opts.isSplit) {
-      return `${first} ${formatRoyaltyPercent(opts.royaltyBps)}% on resales · split ${opts.splitCount} accounts.${hub}`;
+      return `${cut}% on resales · split ${opts.splitCount} accounts${hubAdd} after the ${fee}% fee${hubBit}.`;
     }
-    return `${first} You earn ${formatRoyaltyPercent(opts.royaltyBps)}% on resales.${hub}`;
+    return `You earn ${cut}%${hubAdd} on resales after the ${fee}% fee${hubBit}.`;
   }
-  return `${first} No resale cut.${hub}`;
+  return `No resale cut${hubAdd} after the ${fee}% fee${hubBit}.`;
 }
 
 /**

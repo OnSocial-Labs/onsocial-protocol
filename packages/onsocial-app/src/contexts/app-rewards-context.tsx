@@ -220,6 +220,7 @@ export function AppRewardsProvider({ children }: { children: ReactNode }) {
   }, [accountId, hasSocialSession, refreshRewards]);
 
   useEffect(() => {
+    setOverview(null);
     setCollectPhase('idle');
     setPendingCreditYocto(0n);
     setSheetCreditHint(null);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AmountField, AmountFieldMetaRow } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -31,6 +31,7 @@ import { ScarceProvenanceCopy } from '@/features/scarces/scarce-provenance-copy'
 import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-client';
 import { useMobileFieldFocusScroll } from '@/hooks/use-mobile-field-focus-scroll';
 import { finalizeAmountInput, normalizeAmountInput } from '@/lib/amount-input';
+import { prefersReducedMotion } from '@/lib/app-smooth-scroll';
 import { nearToYocto } from '@/lib/app-near-rpc';
 import { postHrefFromSourcePath } from '@/lib/scarce-creator-earnings';
 import { scarcePriceChangeSeed } from '@/features/scarces/scarce-price';
@@ -106,7 +107,11 @@ export function ScarceSellForm({
   const [buyNowInput, setBuyNowInput] = useState('');
   const [durationNs, setDurationNs] = useState<number>(24 * NS_PER_HOUR);
   const [pending, setPending] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const amountFieldRef = useRef<HTMLInputElement | null>(null);
+  const incrementFieldRef = useRef<HTMLInputElement | null>(null);
+  const buyNowFieldRef = useRef<HTMLInputElement | null>(null);
   const authorFromPost = sourcePostAuthor(item.sourcePostPath);
   const sellerId =
     sellerAccountId?.trim() ||
@@ -170,20 +175,34 @@ export function ScarceSellForm({
     priceUnit === 'usd' ? USD_INPUT_DECIMALS : NEAR_INPUT_DECIMALS;
   const amountPresets = priceUnit === 'usd' ? USD_PRESETS : PRESETS;
 
+  const clearMarksOnEdit = useCallback(() => {
+    setAttempted(false);
+    setFieldError(null);
+  }, []);
+
   const applyAmountInput = useCallback(
     (raw: string) => {
       setAmountInput(normalizeAmountInput(raw, amountDecimals));
+      clearMarksOnEdit();
     },
-    [amountDecimals]
+    [amountDecimals, clearMarksOnEdit]
   );
 
-  const applyIncrementInput = useCallback((raw: string) => {
-    setIncrementInput(normalizeAmountInput(raw, NEAR_INPUT_DECIMALS));
-  }, []);
+  const applyIncrementInput = useCallback(
+    (raw: string) => {
+      setIncrementInput(normalizeAmountInput(raw, NEAR_INPUT_DECIMALS));
+      clearMarksOnEdit();
+    },
+    [clearMarksOnEdit]
+  );
 
-  const applyBuyNowInput = useCallback((raw: string) => {
-    setBuyNowInput(normalizeAmountInput(raw, NEAR_INPUT_DECIMALS));
-  }, []);
+  const applyBuyNowInput = useCallback(
+    (raw: string) => {
+      setBuyNowInput(normalizeAmountInput(raw, NEAR_INPUT_DECIMALS));
+      clearMarksOnEdit();
+    },
+    [clearMarksOnEdit]
+  );
 
   const normalizedAmount = finalizeAmountInput(amountInput, amountDecimals);
   const normalizedIncrement = finalizeAmountInput(
@@ -256,18 +275,51 @@ export function ScarceSellForm({
       primaryPendingLabel: 'Listing…',
       canSubmit,
       pending,
-      disabled: pending || !canSubmit,
+      disabled: pending,
     };
   }, [canSubmit, mode, pending]);
 
   useSyncCommerceSheetFooter(footerState, onFooterStateChange);
 
+  useEffect(() => {
+    if (!attempted) return;
+    if (!(amountError || incrementError || buyNowError || fieldError)) return;
+    const alert = document
+      .getElementById(formId)
+      ?.querySelector('.app-error-text');
+    alert?.scrollIntoView({
+      block: 'nearest',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
+  }, [
+    amountError,
+    attempted,
+    buyNowError,
+    fieldError,
+    formId,
+    incrementError,
+  ]);
+
   async function handleSubmit() {
+    setAttempted(true);
     setFieldError(null);
+    if (!isConnected) return;
 
     const priceNear = finalizeAmountInput(amountInput, amountDecimals);
     if (!priceNear) {
-      setFieldError(mode === 'auction' ? 'Enter a reserve.' : 'Enter a price.');
+      setFieldError('Required');
+      amountFieldRef.current?.focus();
+      return;
+    }
+    if (amountError || incrementError || buyNowError) {
+      if (amountError) amountFieldRef.current?.focus();
+      else if (incrementError) incrementFieldRef.current?.focus();
+      else buyNowFieldRef.current?.focus();
+      return;
+    }
+    if (mode === 'auction' && !normalizedIncrement) {
+      setFieldError('Required');
+      incrementFieldRef.current?.focus();
       return;
     }
     const listingInDollars = mode === 'fixed' && priceUnit === 'usd';
@@ -294,10 +346,7 @@ export function ScarceSellForm({
           incrementInput,
           NEAR_INPUT_DECIMALS
         );
-        if (!minBidIncrementNear) {
-          setFieldError('Enter a minimum bid increment.');
-          return;
-        }
+        if (!minBidIncrementNear) return;
         const buyNowPriceNear = finalizeAmountInput(
           buyNowInput,
           NEAR_INPUT_DECIMALS
@@ -493,11 +542,11 @@ export function ScarceSellForm({
         </div>
       )}
       <AmountField
+        inputRef={amountFieldRef}
         value={amountInput}
         onValueChange={applyAmountInput}
         maxDecimals={amountDecimals}
         onFocus={onAmountFocus}
-        placeholder={priceUnit === 'usd' ? '50' : MIN_PRICE_NEAR}
         aria-label={
           mode === 'auction'
             ? 'Reserve in NEAR'
@@ -505,15 +554,10 @@ export function ScarceSellForm({
               ? 'Price in dollars'
               : 'Price in NEAR'
         }
-        invalid={Boolean(amountError)}
+        invalid={attempted && (Boolean(amountError) || !normalizedAmount)}
         unit={priceUnit === 'usd' ? 'USD' : 'NEAR'}
         disabled={pending}
       />
-      {mode === 'fixed' && priceUnit === 'usd' ? (
-        <p className="profile-support-hint">
-          Buyers pay the NEAR value when they buy.
-        </p>
-      ) : null}
 
       <AmountFieldMetaRow
         presets={amountPresets}
@@ -529,13 +573,16 @@ export function ScarceSellForm({
         <>
           <p className="scarce-mood-picker-label">Min bid step</p>
           <AmountField
+            inputRef={incrementFieldRef}
             value={incrementInput}
             onValueChange={applyIncrementInput}
             maxDecimals={NEAR_INPUT_DECIMALS}
             onFocus={onAmountFocus}
-            placeholder="0.1"
             aria-label="Minimum bid increment in NEAR"
             unit="NEAR"
+            invalid={
+              attempted && (Boolean(incrementError) || !normalizedIncrement)
+            }
             disabled={pending}
           />
           <div
@@ -581,30 +628,24 @@ export function ScarceSellForm({
 
           <p className="scarce-mood-picker-label">Buy now (optional)</p>
           <AmountField
+            inputRef={buyNowFieldRef}
             value={buyNowInput}
             onValueChange={applyBuyNowInput}
             maxDecimals={NEAR_INPUT_DECIMALS}
             onFocus={onAmountFocus}
-            placeholder="Above reserve"
             aria-label="Buy now price in NEAR"
             unit="NEAR"
+            invalid={attempted && Boolean(buyNowError)}
             disabled={pending}
           />
-          <p className="profile-support-hint">
-            {normalizedBuyNow
-              ? `Bid ≥ ${normalizedBuyNow} NEAR wins immediately · `
-              : 'Optional — bid at Buy now wins immediately · '}
-            clock starts on first bid · late bids extend 5m.
-          </p>
         </>
       ) : null}
 
-      {amountError || incrementError || buyNowError || fieldError ? (
+      {attempted &&
+      (amountError || incrementError || buyNowError || fieldError) ? (
         <p className="app-error-text" role="alert">
           {fieldError ?? amountError ?? incrementError ?? buyNowError}
         </p>
-      ) : !isConnected ? (
-        <p className="profile-support-hint">Connect to list this scarce.</p>
       ) : null}
     </form>
   );

@@ -49,7 +49,9 @@ export function getNearAccountInputError(value: string): string {
   }
 
   if (!isNearNamedAccountComplete(normalized)) {
-    return `Use a complete NEAR account (${nearAccountSuffixHint()}).`;
+    return ACTIVE_NEAR_NETWORK === 'mainnet'
+      ? 'Use a full named account.'
+      : 'Use a full testnet account.';
   }
 
   return '';

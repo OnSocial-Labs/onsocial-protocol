@@ -29,6 +29,7 @@ vi.mock('@/lib/create-server-onsocial-client', () => ({
 
 vi.mock('@/features/market/market-listings', () => ({
   fetchOwnedScarcesPage: (...args: unknown[]) => fetchOwned(...args),
+  VAULT_OWNED_MAX_TOKENS: 5000,
 }));
 
 import { loadCollectiblesPageData } from '@/lib/load-collectibles-page';
@@ -54,7 +55,10 @@ describe('collectibles SSR creator faces', () => {
 
     expect(fetchOwned).toHaveBeenCalledWith(
       'alice.near',
-      expect.objectContaining({ client: serverClient })
+      expect.objectContaining({
+        client: serverClient,
+        maxTokens: 5000,
+      })
     );
     expect(getMany).toHaveBeenCalledWith(['alice.near']);
     expect(statsForAccounts).toHaveBeenCalledWith(['alice.near']);

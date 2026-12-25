@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvePortfolioMoodForId } from '@/lib/moods/resolve';
 import { DM_PEER_NEEDS_DEVICE } from './dm-device-gate';
 import { resetDmReadCursorStore } from './dm-read-cursor';
+import { resetMessagesPanelViewerForTests } from './messages-panel-viewer';
 import { OsWriteDock } from '@/components/os/os-write-dock';
 import {
   ComposeLauncherProvider,
@@ -249,6 +250,7 @@ afterEach(() => {
   dm.register.mockReset();
   dm.register.mockResolvedValue(undefined);
   resetDmReadCursorStore();
+  resetMessagesPanelViewerForTests();
 });
 
 describe('MessagesPanel deep links', () => {

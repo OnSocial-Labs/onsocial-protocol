@@ -21,3 +21,13 @@ export function readE2eWalletAccountId(): string | null {
     return null;
   }
 }
+
+/** Drop the Playwright paint seed so Switch / Log out can leave that account. */
+export function clearE2eWalletAccountId(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(E2E_WALLET_ACCOUNT_KEY);
+  } catch {
+    // ignore
+  }
+}

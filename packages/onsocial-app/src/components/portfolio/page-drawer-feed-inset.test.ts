@@ -71,7 +71,7 @@ describe('page drawer feed inset', () => {
       /--os-control-label-sm-size:\s*var\(--os-stamp-size/
     );
     expect(surfaceTokensCss).toMatch(/--os-menu-glyph-size:\s*1\.125rem;/);
-    expect(surfaceTokensCss).toMatch(/--os-menu-hit-size:\s*1\.35rem;/);
+    expect(surfaceTokensCss).toMatch(/--os-menu-hit-size:\s*1\.5rem;/);
     expect(surfaceTokensCss).toMatch(
       /--os-engagement-glyph-size:\s*var\(--os-menu-glyph-size\);/
     );

@@ -130,7 +130,10 @@ import type {
   ProtocolDaoAction,
   ProtocolDaoPolicy,
 } from '@/features/protocol/types';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { emptyCopy } from '@/lib/empty-copy';
 import {
   PROTOCOL_FAMILY_PARAM,
@@ -573,8 +576,7 @@ export function DaoWorkspacePanel({
     sentinelRef: loadMoreSentinelRef,
     enabled: hasMorePainted && loadState === 'ready',
     onIntersect: loadMorePainted,
-    // Same lead as home — paint the next batch before the footer hits the fold.
-    rootMargin: '1400px 0px',
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   const feedEndSummary =

@@ -199,7 +199,7 @@ describe('drop-form-draft', () => {
     expect(loadDropFormDraft('alice.near')?.burnable).toBe(false);
   });
 
-  it('loads older drafts that omit uncancellable as No', () => {
+  it('loads older drafts that omit uncancellable as cancellable', () => {
     const legacy = baseDraft({ title: 'Legacy lock' });
     delete (legacy as { uncancellable?: boolean }).uncancellable;
     window.localStorage.setItem(

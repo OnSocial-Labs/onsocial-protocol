@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { OsHugSheet } from '@onsocial/ui';
-import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { heldEditionMark } from '@/features/collectibles/held-editions';
 import { CollectionActivityRows } from '@/features/scarces/collection-activity-rows';
 import { CollectionActivitySkeleton } from '@/features/scarces/collection-page-skeleton';
@@ -133,18 +132,10 @@ export function ScarceTokenHistorySheet({
       backdropLabel="Close history"
       zIndex={SHEET_Z.overShell}
       panelClassName="collection-activity-sheet-panel os-sheet-cap-standard"
-      bodyClassName="collection-activity-sheet-body"
     >
       {phase === 'loading' ? (
         <CollectionActivitySkeleton rows={6} label="Loading history" />
-      ) : (
-        <OsPageBodyAppear>
-      {phase === 'ready' ? (
-        <p className="profile-support-hint scarce-history-note-hint">
-          Notes are visible to everyone.
-        </p>
-      ) : null}
-      {phase === 'error' ? (
+      ) : phase === 'error' ? (
         <p className="collection-activity-empty">
           History isn&apos;t available right now.
         </p>
@@ -159,8 +150,6 @@ export function ScarceTokenHistorySheet({
         </>
       ) : (
         <p className="collection-activity-empty">No history yet.</p>
-      )}
-        </OsPageBodyAppear>
       )}
     </OsHugSheet>
   );

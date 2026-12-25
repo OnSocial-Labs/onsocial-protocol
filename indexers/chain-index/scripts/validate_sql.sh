@@ -780,7 +780,7 @@ SQLEOF
         fi
       done
 
-      for column_name in medium_kind source_post_path usd_e6 uncancellable; do
+      for column_name in medium_kind source_post_path usd_e6 uncancellable burnable; do
         exists="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
           SELECT EXISTS (
             SELECT 1
@@ -796,7 +796,7 @@ SQLEOF
         fi
       done
 
-      for column_name in source_post_path medium_kind; do
+      for column_name in source_post_path medium_kind title media metadata; do
         exists="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
           SELECT EXISTS (
             SELECT 1

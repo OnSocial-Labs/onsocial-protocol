@@ -116,9 +116,6 @@ test('owner collectibles show the note envelope and open the note sheet', async 
   await sheet.getByRole('button', { name: 'History' }).click();
   const history = page.getByRole('dialog', { name: 'History' });
   await expect(history).toBeVisible();
-  await expect(
-    history.getByText('Notes are visible to everyone.')
-  ).toBeVisible();
   await expect(history.getByRole('button', { name: NOTE })).toBeVisible();
 });
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { isAppScrollCorrection } from '@/lib/app-lenis-registry';
 
 export const DOCK_HIDE_DELTA_PX = 14;
 export const DOCK_SHOW_DELTA_PX = 8;
@@ -92,22 +93,24 @@ export function dockToggleCooling(args: {
 
 /**
  * Next tuck state for one scroll event. Near the top, or on a short page,
- * the chrome stays visible. Otherwise hide on a downward flick and show
- * on an upward one.
+ * the chrome stays visible. A layout correction keeps the current tuck.
+ * Otherwise hide on a downward flick and show on an upward one.
  */
 export function nextDockAutoHidden(args: {
   scrollTop: number;
   delta: number;
   scrollRoom: number;
   hidden: boolean;
+  correction?: boolean;
 }): boolean {
   if (
     !canDockAutoHide(args.scrollRoom) ||
-    args.scrollTop <= DOCK_TOP_REVEAL_PX ||
-    args.delta < -DOCK_SHOW_DELTA_PX
+    args.scrollTop <= DOCK_TOP_REVEAL_PX
   ) {
     return false;
   }
+  if (args.correction) return args.hidden;
+  if (args.delta < -DOCK_SHOW_DELTA_PX) return false;
   if (args.delta > DOCK_HIDE_DELTA_PX) return true;
   return args.hidden;
 }
@@ -233,11 +236,11 @@ export function useDockAutoHide(
       if (last === undefined) return;
       const delta = top - last;
       const room = scrollRoomOf(el);
-      if (
-        !canDockAutoHide(room) ||
-        top <= DOCK_TOP_REVEAL_PX ||
-        delta < -DOCK_SHOW_DELTA_PX
-      ) {
+      if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
+        applyHidden(false);
+      } else if (isAppScrollCorrection(el)) {
+        return;
+      } else if (delta < -DOCK_SHOW_DELTA_PX) {
         applyHidden(false);
       } else if (delta > DOCK_HIDE_DELTA_PX) {
         applyHidden(true);
@@ -297,11 +300,11 @@ export function useDockAutoHide(
 
       const delta = top - last;
       const room = scrollRoomOf(el);
-      if (
-        !canDockAutoHide(room) ||
-        top <= DOCK_TOP_REVEAL_PX ||
-        delta < -DOCK_SHOW_DELTA_PX
-      ) {
+      if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
+        applyHidden(false);
+      } else if (isAppScrollCorrection(el)) {
+        return;
+      } else if (delta < -DOCK_SHOW_DELTA_PX) {
         applyHidden(false);
       } else if (delta > DOCK_HIDE_DELTA_PX) {
         applyHidden(true);

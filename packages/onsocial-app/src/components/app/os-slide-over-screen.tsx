@@ -257,6 +257,21 @@ export function OsSlideOverScreen({
   }, [onPaintedZ, overlay.z, overlayActive]);
   useScrollLock(renderOpen && !parked && !yielded);
 
+  // Dock lift reads the painted face, not the floor. A keep-dock face above
+  // the usual media band (80) would otherwise cover the pill at 90.
+  useLayoutEffect(() => {
+    if (!keepDock || !overlayActive || !overlay.top) return;
+    const value = String(overlay.z);
+    document.body.style.setProperty('--os-keep-dock-face-z', value);
+    return () => {
+      if (
+        document.body.style.getPropertyValue('--os-keep-dock-face-z') === value
+      ) {
+        document.body.style.removeProperty('--os-keep-dock-face-z');
+      }
+    };
+  }, [keepDock, overlay.top, overlay.z, overlayActive]);
+
   useLayoutEffect(() => {
     const root = slideRootRef.current;
     if (!root || !mounted || !renderOpen || parked) return;
@@ -267,6 +282,49 @@ export function OsSlideOverScreen({
     if (root.style.visibility === 'hidden') return;
     root.inert = false;
   }, [mounted, overlay.top, parked, renderOpen, yielded]);
+
+  // aria-modal does not remove the covered page from the tree. Hide the
+  // underlay while this layer is the screen, and leave the dock when this
+  // face keeps it. Overlays above this one stay reachable.
+  useLayoutEffect(() => {
+    const root = slideRootRef.current;
+    const host = root?.parentElement;
+    if (!root || !host || !overlayActive || !overlay.top || !layerOpen) return;
+    const marked: HTMLElement[] = [];
+    const hideCovered = () => {
+      const faceZ = Number(getComputedStyle(root).zIndex);
+      const covered = Array.from(host.children);
+      for (const child of covered) {
+        if (!(child instanceof HTMLElement) || child === root) continue;
+        if (keepDock && child.classList.contains('portfolio-summon-dock')) {
+          continue;
+        }
+        const overlayChild = child.matches(
+          '[data-os-slide-over="true"], .glass-sheet-root, .os-launcher-root'
+        );
+        if (overlayChild) {
+          const childZ = Number(getComputedStyle(child).zIndex);
+          if (
+            Number.isFinite(childZ) &&
+            Number.isFinite(faceZ) &&
+            childZ > faceZ
+          ) {
+            continue;
+          }
+        }
+        if (child.inert) continue;
+        child.inert = true;
+        marked.push(child);
+      }
+    };
+    hideCovered();
+    const observer = new MutationObserver(hideCovered);
+    observer.observe(host, { childList: true });
+    return () => {
+      observer.disconnect();
+      for (const node of marked) node.inert = false;
+    };
+  }, [keepDock, layerOpen, overlay.top, overlay.z, overlayActive]);
 
   useSheetFocusTrap(
     overlayActive && overlay.top && layerOpen && entered,

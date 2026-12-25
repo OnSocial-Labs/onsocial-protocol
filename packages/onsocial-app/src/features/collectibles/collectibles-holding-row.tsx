@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { DiscoveryPartyStack } from '@/components/discovery/discovery-party-stack';
 import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -14,11 +14,7 @@ import { OwnedShowPassSheet } from '@/features/scarces/owned-show-pass-sheet';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
 import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
 import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
-import {
-  heldPostcardReturnFaceFor,
-  takeHeldPostcardReturn,
-} from '@/features/scarces/held-postcard-return';
-import { useHeldPostcardReturnRecord } from '@/features/scarces/use-held-postcard-return';
+import { useHeldPostcardReturnResume } from '@/features/scarces/use-held-postcard-return';
 import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
 import {
   appendEach,
@@ -26,6 +22,10 @@ import {
 } from '@/features/scarces/quantity-count-format';
 import { heldEditionRowMark } from '@/features/collectibles/held-editions';
 import { ScarceNoteMark } from '@/features/scarces/scarce-note-mark';
+import {
+  rememberCollectiblesManageFocus,
+  restoreCollectiblesManageFocus,
+} from '@/features/collectibles/collectibles-manage-focus';
 import { ScarceNoteSheet } from '@/features/scarces/scarce-note-sheet';
 import { ScarceTokenHistorySheet } from '@/features/scarces/scarce-token-history-sheet';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
@@ -113,7 +113,7 @@ export function collectiblesFoldedSale(editions: readonly HoldingSalePeek[]): {
  * `lead` is kind and edition; `trail` is the listing price. The note mark
  * sits between them.
  */
-function collectiblesHoldingFactParts(
+export function collectiblesHoldingFactParts(
   item: Pick<PortfolioHoldingPeek, 'kindLabel' | 'tokenId'> & HoldingSalePeek,
   editionCount = 1,
   editions?: readonly HoldingSalePeek[],
@@ -147,21 +147,6 @@ function collectiblesHoldingFactParts(
     trailParts.push(amount);
   }
   return { lead, trail: trailParts.filter(Boolean).join(' · ') };
-}
-
-export function collectiblesHoldingFact(
-  item: Pick<PortfolioHoldingPeek, 'kindLabel' | 'tokenId'> & HoldingSalePeek,
-  editionCount = 1,
-  editions?: readonly HoldingSalePeek[],
-  opts?: { omitKind?: boolean }
-): string {
-  const { lead, trail } = collectiblesHoldingFactParts(
-    item,
-    editionCount,
-    editions,
-    opts
-  );
-  return [lead, trail].filter(Boolean).join(' · ');
 }
 
 /** Owned scarce in the Collectibles vault — use-first CTA (Read / Play / …). */
@@ -223,23 +208,18 @@ export function CollectiblesHoldingRow({
     if (!heldPostcardToken) return;
     void prefetchPostcardBack(heldPostcardToken);
   }, [heldPostcardToken]);
-  const postcardReturnFace = heldPostcardReturnFaceFor(
-    useHeldPostcardReturnRecord(),
-    heldPostcardToken,
-    'shelf'
+  const postcardReturn = useHeldPostcardReturnResume(
+    'shelf',
+    heldPostcardToken
   );
   if (
-    postcardReturnFace &&
-    (!postcardOpen || postcardResumeFace !== postcardReturnFace)
+    postcardReturn &&
+    (!postcardOpen || postcardResumeFace !== postcardReturn.face)
   ) {
-    setPostcardResumeFace(postcardReturnFace);
+    setPostcardResumeFace(postcardReturn.face);
     setPostcardMounted(true);
     setPostcardOpen(true);
   }
-  useLayoutEffect(() => {
-    if (!heldPostcardToken || !postcardReturnFace) return;
-    takeHeldPostcardReturn(heldPostcardToken);
-  }, [heldPostcardToken, postcardReturnFace]);
   // Browse the drop — never ?pass=1 or the Collectibles player.
   const dropHref = collectionId ? collectionPath(collectionId) : null;
   const opensDropPage = Boolean(dropHref);
@@ -292,6 +272,14 @@ export function CollectiblesHoldingRow({
     audioFormat: item.audioFormat ?? null,
   });
   const rowHref = opensDropPage ? dropHref : item.href;
+  const opensHistory =
+    !onOpenEditions &&
+    !opensDropPage &&
+    !opensPass &&
+    !opensInPlaceRead &&
+    !heldPostcardToken &&
+    !playHref &&
+    !rowHref;
   const thumbFace = showThumb ? (
     <CatalogThumbImage
       src={item.mediaUrl!}
@@ -327,6 +315,16 @@ export function CollectiblesHoldingRow({
           scroll={false}
           className="market-listing-row-open"
           aria-label={item.title}
+        />
+      ) : opensHistory ? (
+        <button
+          type="button"
+          className="market-listing-row-open"
+          aria-label={`History for ${item.title}`}
+          onClick={(event) => {
+            rememberCollectiblesManageFocus(event.currentTarget);
+            setHistoryOpen(true);
+          }}
         />
       ) : null}
       <div
@@ -489,7 +487,7 @@ export function CollectiblesHoldingRow({
               >
                 {item.actionLabel}
               </OsRowAction>
-            ) : (
+            ) : item.href ? (
               <OsRowAction
                 href={item.href}
                 className="collectibles-holding-action"
@@ -497,7 +495,21 @@ export function CollectiblesHoldingRow({
               >
                 {item.actionLabel}
               </OsRowAction>
-            )}
+            ) : opensHistory ? (
+              <OsRowAction
+                className="collectibles-holding-action"
+                aria-label={`History ${item.title}`}
+                onClick={() => {
+                  const active = document.activeElement;
+                  rememberCollectiblesManageFocus(
+                    active instanceof HTMLElement ? active : null
+                  );
+                  setHistoryOpen(true);
+                }}
+              >
+                History
+              </OsRowAction>
+            ) : null}
           </div>
         </div>
       </div>
@@ -517,6 +529,7 @@ export function CollectiblesHoldingRow({
           onClose={() => {
             setPostcardOpen(false);
             setPostcardResumeFace('front');
+            restoreCollectiblesManageFocus();
           }}
           resumeFace={postcardResumeFace}
           title={item.title}
@@ -527,26 +540,32 @@ export function CollectiblesHoldingRow({
         />
       ) : null}
       {isSelf && editionCount <= 1 ? (
-        <>
-          <ScarceNoteSheet
-            open={noteOpen}
-            title={item.title}
-            memo={item.noteMemo ?? ''}
-            senderId={item.noteSenderId}
-            sentAtMs={item.noteSentAtMs}
-            onClose={() => setNoteOpen(false)}
-            onHistory={() => {
-              setNoteOpen(false);
-              setHistoryOpen(true);
-            }}
-          />
-          <ScarceTokenHistorySheet
-            open={historyOpen}
-            onClose={() => setHistoryOpen(false)}
-            tokenId={item.tokenId}
-            title={item.title}
-          />
-        </>
+        <ScarceNoteSheet
+          open={noteOpen}
+          title={item.title}
+          memo={item.noteMemo ?? ''}
+          senderId={item.noteSenderId}
+          sentAtMs={item.noteSentAtMs}
+          onClose={() => {
+            setNoteOpen(false);
+            restoreCollectiblesManageFocus();
+          }}
+          onHistory={() => {
+            setNoteOpen(false);
+            setHistoryOpen(true);
+          }}
+        />
+      ) : null}
+      {(isSelf && editionCount <= 1) || opensHistory ? (
+        <ScarceTokenHistorySheet
+          open={historyOpen}
+          onClose={() => {
+            setHistoryOpen(false);
+            restoreCollectiblesManageFocus();
+          }}
+          tokenId={item.tokenId}
+          title={item.title}
+        />
       ) : null}
     </div>
   );

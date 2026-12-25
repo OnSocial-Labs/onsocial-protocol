@@ -322,6 +322,7 @@ CREATE TABLE IF NOT EXISTS scarces_collections_current (
   max_redeems INTEGER,
   random_assignment BOOLEAN NOT NULL DEFAULT false,
   uncancellable BOOLEAN NOT NULL DEFAULT false,
+  burnable BOOLEAN,
   app_commission_bps INTEGER,
   title TEXT,
   media TEXT,
@@ -352,6 +353,9 @@ ALTER TABLE scarces_collections_current
 ALTER TABLE scarces_collections_current
   ADD COLUMN IF NOT EXISTS uncancellable BOOLEAN NOT NULL DEFAULT false;
 
+ALTER TABLE scarces_collections_current
+  ADD COLUMN IF NOT EXISTS burnable BOOLEAN;
+
 CREATE INDEX IF NOT EXISTS idx_scarces_collections_current_created
   ON scarces_collections_current(created_at DESC NULLS LAST);
 CREATE INDEX IF NOT EXISTS idx_scarces_collections_current_creator
@@ -369,13 +373,23 @@ CREATE INDEX IF NOT EXISTS idx_scarces_collections_current_flags
 CREATE INDEX IF NOT EXISTS idx_scarces_collections_current_updated
   ON scarces_collections_current(updated_block_timestamp DESC);
 
--- One row per quick-minted token. source_post_path and medium_kind stay
--- null when the mint event has no metadata (historical quick_mint logs).
+-- One row per quick-minted token. Face fields stay null when the mint
+-- event has no metadata (historical quick_mint logs).
 CREATE TABLE IF NOT EXISTS scarces_tokens_current (
   token_id TEXT PRIMARY KEY,
   source_post_path TEXT,
-  medium_kind TEXT
+  medium_kind TEXT,
+  title TEXT,
+  media TEXT,
+  metadata TEXT
 );
+
+ALTER TABLE scarces_tokens_current
+  ADD COLUMN IF NOT EXISTS title TEXT;
+ALTER TABLE scarces_tokens_current
+  ADD COLUMN IF NOT EXISTS media TEXT;
+ALTER TABLE scarces_tokens_current
+  ADD COLUMN IF NOT EXISTS metadata TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_scarces_tokens_current_source_post
   ON scarces_tokens_current(source_post_path)

@@ -7,11 +7,13 @@ import {
 describe('protocolNearAccountFieldIssue', () => {
   it('stays quiet while typing or probing', () => {
     expect(protocolNearAccountFieldIssue('idle', 'alice')).toBeNull();
-    expect(protocolNearAccountFieldIssue('checking', 'alice.testnet')).toBeNull();
+    expect(
+      protocolNearAccountFieldIssue('checking', 'alice.testnet')
+    ).toBeNull();
   });
 
   it('reports invalid format after settle', () => {
-    expect(protocolNearAccountFieldIssue('invalid', 'ALICE')).toMatch(/complete/i);
+    expect(protocolNearAccountFieldIssue('invalid', 'ALICE')).toMatch(/full/i);
   });
 
   it('requires on-chain account for add-member by default', () => {
@@ -44,7 +46,9 @@ describe('isProtocolNearAccountFieldReady', () => {
   });
 
   it('blocks submit while idle or checking', () => {
-    expect(isProtocolNearAccountFieldReady('idle', 'alice.testnet')).toBe(false);
+    expect(isProtocolNearAccountFieldReady('idle', 'alice.testnet')).toBe(
+      false
+    );
     expect(isProtocolNearAccountFieldReady('checking', 'alice.testnet')).toBe(
       false
     );

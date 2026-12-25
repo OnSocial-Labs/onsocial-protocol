@@ -34,7 +34,6 @@ test('multi-copy send accepts a second recipient and a note on every kind', asyn
   await sendNow.click();
   await expect(transfer.getByText('Required', { exact: true })).toBeVisible();
   await expect(transfer.locator('textarea')).toHaveCount(1);
-  await expect(transfer.getByText('Anyone can see this note.')).toBeVisible();
   await expect(transfer.getByText('1 of 2 copies')).toBeVisible();
   await transfer.getByRole('button', { name: 'Add recipient' }).click();
   await expect(transfer.getByText('2 of 2 copies')).toBeVisible();
@@ -42,7 +41,6 @@ test('multi-copy send accepts a second recipient and a note on every kind', asyn
     transfer.getByRole('button', { name: 'Add recipient' })
   ).toHaveCount(0);
   await expect(transfer.getByLabel('Note for recipient 2')).toHaveCount(1);
-  await expect(transfer.getByText('Anyone can see this note.')).toHaveCount(2);
 
   const fields = transfer.locator('input[id*="-to-"]');
   await fields.nth(0).fill('bob.near');
@@ -135,7 +133,6 @@ test('postcard transfer keeps the note field', async ({ page }) => {
   const note = transfer.locator('textarea');
   await expect(note).toHaveCount(1);
   await expect(note).toBeVisible();
-  await expect(transfer.getByText('Anyone can see this note.')).toBeVisible();
   await note.fill('Wish you were here');
   await expect(note).toHaveValue('Wish you were here');
 
@@ -145,9 +142,8 @@ test('postcard transfer keeps the note field', async ({ page }) => {
   await expect(transfer.getByLabel('Note for recipient 1')).toHaveValue(
     'Wish you were here'
   );
-  await expect(transfer.getByLabel('Note for recipient 2')).toHaveAttribute(
-    'placeholder',
-    'Optional'
+  await expect(transfer.getByLabel('Note for recipient 2')).not.toHaveAttribute(
+    'placeholder'
   );
   await expect(
     transfer.getByText('Used unless a recipient has their own note.')

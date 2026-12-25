@@ -105,7 +105,8 @@ describe('toPortfolioHoldingPeek', () => {
       listingKind: null,
     });
     expect(peek.kindLabel).toBe('Thought');
-    expect(peek.actionLabel).toBe('Open');
+    expect(peek.actionLabel).toBe('History');
+    expect(peek.href).toBe('');
   });
 
   it('falls back to Collectible for unknown kinds', () => {
@@ -380,8 +381,8 @@ describe('toPortfolioHoldingPeek', () => {
         title: 'Solo',
         ownerId: 'alice.near',
         listingKind: null,
-      }).href
-    ).toBe('/collectibles');
+      })
+    ).toMatchObject({ href: '', actionLabel: 'History' });
   });
 });
 

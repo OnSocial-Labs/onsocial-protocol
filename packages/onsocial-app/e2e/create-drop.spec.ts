@@ -1439,7 +1439,7 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'Burnable: No' })
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Uncancellable: No' })
+      page.getByRole('button', { name: 'Cancellable: Yes' })
     ).toBeVisible();
     await expect(page.getByRole('group', { name: 'Access ends' })).toHaveCount(
       0
@@ -1622,32 +1622,30 @@ test.describe('create drop', () => {
     ).toBeVisible();
   });
 
-  test('Uncancellable defaults to No and can be turned on', async ({
+  test('Cancellable defaults to Yes and can be turned off', async ({
     page,
   }) => {
     await openCreateDrop(page);
     await page.getByRole('button', { name: 'More', exact: true }).click();
 
     await expect(
-      page.getByRole('button', { name: 'Uncancellable: No' })
+      page.getByRole('button', { name: 'Cancellable: Yes' })
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Uncancellable: No' }).click();
-    const lock = page.getByRole('dialog', { name: 'Uncancellable' });
+    await page.getByRole('button', { name: 'Cancellable: Yes' }).click();
+    const lock = page.getByRole('dialog', { name: 'Cancellable' });
     await expect(
-      lock.getByText(
-        'Yes means this drop can never be cancelled, so refunds never open.'
-      )
+      lock.getByText('No locks cancel. Refunds never open.')
     ).toBeVisible();
     await expect(
-      lock.getByRole('radiogroup', { name: 'Uncancellable' })
+      lock.getByRole('radiogroup', { name: 'Cancellable' })
     ).toBeVisible();
     await expect(
-      lock.getByRole('radio', { name: 'No', exact: true })
+      lock.getByRole('radio', { name: 'Yes', exact: true })
     ).toBeChecked();
-    await lock.getByRole('radio', { name: 'Yes', exact: true }).click();
+    await lock.getByRole('radio', { name: 'No', exact: true }).click();
     await lock.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(
-      page.getByRole('button', { name: 'Uncancellable: Yes' })
+      page.getByRole('button', { name: 'Cancellable: No' })
     ).toBeVisible();
   });
 
@@ -2150,7 +2148,7 @@ test.describe('create drop', () => {
     ).toBeVisible();
     await expect(
       royalty.getByText(
-        'You keep first sales after the 2% marketplace fee. You earn 10% on resales.'
+        'You earn 10% on resales after the 2% fee.'
       )
     ).toBeVisible();
     await royalty.getByRole('button', { name: 'Done', exact: true }).click();

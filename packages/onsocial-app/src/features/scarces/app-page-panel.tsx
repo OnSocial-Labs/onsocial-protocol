@@ -27,7 +27,10 @@ import {
 import { useImmersiveTitleHandoff } from '@/hooks/use-immersive-title-handoff';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { useRegisterComposeAction } from '@/contexts/compose-launcher-context';
 import {
   appVolumeNearLabel,
@@ -524,6 +527,7 @@ export function AppPagePanel({
       !dropsLoadMoreFailed &&
       Boolean(app),
     onIntersect: loadMoreDrops,
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   if (notFound && !app) {

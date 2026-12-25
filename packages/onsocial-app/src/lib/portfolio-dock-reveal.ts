@@ -3,6 +3,9 @@ export function portfolioDockCssTuckActive(doc: Document): boolean {
   if (doc.querySelector('.os-launcher-root')) {
     return true;
   }
+  if (doc.querySelector('.hot-connector-popup')) {
+    return true;
+  }
   if (doc.querySelector('.glass-sheet-root:not([data-keep-dock="true"])')) {
     return true;
   }

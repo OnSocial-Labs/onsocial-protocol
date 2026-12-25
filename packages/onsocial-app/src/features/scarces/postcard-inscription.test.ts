@@ -102,6 +102,34 @@ describe('postcardBackFromHistory', () => {
     expect(postcardFlipNote(null)).toBe(POSTCARD_LOADING_NOTE);
   });
 
+  it('treats a shop stamp or gift marker as no personal note', () => {
+    for (const memo of [
+      'Purchased on OnSocial Marketplace',
+      'Offer accepted on OnSocial Marketplace',
+      'Collection offer accepted on OnSocial Marketplace',
+      'Auction settled on OnSocial Marketplace',
+      'gift',
+      'Gift',
+    ]) {
+      const back = postcardBackFromHistory([
+        {
+          ...sent,
+          memo,
+          extraData: JSON.stringify({
+            old_owner_id: 'maya.near',
+            memo,
+          }),
+        },
+      ]);
+      expect(back).toEqual({
+        kind: 'blank-transfer',
+        senderId: 'maya.near',
+        sentAtMs: 1720000000000,
+      });
+      expect(postcardFlipNote(back)).toBe(POSTCARD_BLANK_NOTE);
+    }
+  });
+
   it('says when the postcard was collected directly', () => {
     expect(
       postcardBackFromHistory([

@@ -57,6 +57,8 @@ export type OsMediaFaceShellProps = {
   mast?: ReactNode;
   /** Trailing jacket control — e.g. post ⋯. */
   trailing?: ReactNode;
+  /** Header actions opposite Back when `screenHeader` is on. */
+  actions?: ReactNode;
   /** Reading progress scrubber — omit for photo / art / listen. */
   progress?: ReactNode;
   /** Post engagement / commerce — frosted band above the summon dock. */
@@ -138,6 +140,7 @@ export function OsMediaFaceShell({
   zIndex = 80,
   mast = null,
   trailing = null,
+  actions = null,
   progress = null,
   footer = null,
   aboveFooter = null,
@@ -257,6 +260,7 @@ export function OsMediaFaceShell({
       yielded={yielded}
       mediaPostKey={mediaPostKey}
       faceOwnerId={faceOwnerId}
+      actions={screenHeader ? actions : undefined}
       className={slideClass}
       contentClassName={contentClassName}
       footer={screenFooter}

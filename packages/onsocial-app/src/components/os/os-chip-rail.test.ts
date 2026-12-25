@@ -168,6 +168,48 @@ describe('OsChipRail', () => {
     expect(onValueChange).not.toHaveBeenCalled();
   });
 
+  it('keeps one Tab stop on option rails and Enter selects the focused chip', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    const onValueChange = vi.fn();
+    const view = render(
+      createElement(OsChipRail, {
+        selection: 'option',
+        ariaLabel: 'Jump to creator',
+        value: null,
+        onValueChange,
+        items: [
+          { id: 'ada', label: 'Ada' },
+          { id: 'finn', label: 'Finn' },
+          { id: 'other', label: 'Other' },
+        ],
+      })
+    );
+    const rail = within(view.container);
+    const ada = rail.getByRole('option', { name: 'Ada' });
+    const finn = rail.getByRole('option', { name: 'Finn' });
+    const other = rail.getByRole('option', { name: 'Other' });
+    expect([ada, finn, other].map((chip) => chip.tabIndex)).toEqual([
+      0, -1, -1,
+    ]);
+
+    ada.focus();
+    fireEvent.keyDown(ada, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(finn);
+    fireEvent.keyDown(finn, { key: 'Enter' });
+    expect(onValueChange).toHaveBeenCalledWith('finn');
+    fireEvent.keyDown(finn, { key: 'End' });
+    expect(document.activeElement).toBe(other);
+    fireEvent.keyDown(other, { key: 'Home' });
+    expect(document.activeElement).toBe(ada);
+  });
+
   it('puts the Tab stop on the first tab when nothing is selected', () => {
     const html = renderToStaticMarkup(
       createElement(OsChipRail, {

@@ -54,6 +54,26 @@ export function rememberOwnedCollectionHold(
   rememberDropHoldHint(account, id, held);
 }
 
+/** Drop any remembered hold whose copy just left this wallet. */
+export function clearOwnedCollectionHoldsForTokens(
+  accountId: string,
+  tokenIds: readonly string[]
+): void {
+  const account = accountId.trim();
+  if (!account) return;
+  const gone = new Set(
+    tokenIds.map((id) => id.trim()).filter((id) => id.length > 0)
+  );
+  if (gone.size === 0) return;
+  const prefix = `${account.toLowerCase()}\0`;
+  for (const [key, held] of [...holdByOwnerCollection.entries()]) {
+    if (!key.startsWith(prefix)) continue;
+    if (typeof held === 'string' && gone.has(held)) {
+      clearOwnedCollectionHold(account, key.slice(prefix.length));
+    }
+  }
+}
+
 export function clearOwnedCollectionHold(
   accountId?: string | null,
   collectionId?: string | null

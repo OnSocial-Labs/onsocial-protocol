@@ -32,6 +32,10 @@ import {
   putOwnedVaultPage,
 } from '@/features/market/owned-vault-cache';
 import {
+  filterHiddenOwnedTokens,
+  ownedTokenIsHidden,
+} from '@/features/market/owned-token-hide';
+import {
   catalogProfileFace,
   fetchCollectionCreatorFaces,
 } from '@/features/scarces/collection-creator-face';
@@ -1093,16 +1097,22 @@ export function albumCollectionIdForListing(
 }
 
 async function withResolvedOwnedPostHrefs(
-  items: OwnedScarceItem[]
+  items: OwnedScarceItem[],
+  client?: import('@onsocial/sdk').OnSocial
 ): Promise<OwnedScarceItem[]> {
-  const hrefByPath = await resolvePostThreadHrefsFromSourcePaths(
-    items.map((item) => item.sourcePostPath)
-  );
-  return items.map((item) => {
-    if (item.postHref || !item.sourcePostPath) return item;
-    const postHref = hrefByPath.get(item.sourcePostPath);
-    return postHref ? { ...item, postHref } : item;
-  });
+  try {
+    const hrefByPath = await resolvePostThreadHrefsFromSourcePaths(
+      items.map((item) => item.sourcePostPath),
+      client
+    );
+    return items.map((item) => {
+      if (item.postHref || !item.sourcePostPath) return item;
+      const postHref = hrefByPath.get(item.sourcePostPath);
+      return postHref ? { ...item, postHref } : item;
+    });
+  } catch {
+    return items;
+  }
 }
 
 async function withResolvedSalePostHrefs(
@@ -1483,17 +1493,28 @@ function listedAtField(
   return ms > 0 ? { listedAtMs: ms } : {};
 }
 
+const OWNER_LISTED_PAGE_SIZE = 50;
+
 async function fetchOwnerListedStates(
   owner: string,
   client: import('@onsocial/sdk').OnSocial = createReadOnlyOnSocialClient()
 ): Promise<Map<string, OwnedListedState>> {
   // Indexer active listings first — no get_sales_by_owner_id on the happy path.
   try {
-    const rows = await client.query.scarces.activeListings({
-      sellerId: owner,
-      kinds: ['native', 'auction'],
-      limit: 50,
-    });
+    const rows: ScarcesActiveListingRow[] = [];
+    let offset = 0;
+    for (;;) {
+      const page = await client.query.scarces.activeListings({
+        sellerId: owner,
+        kinds: ['native', 'auction'],
+        limit: OWNER_LISTED_PAGE_SIZE,
+        offset,
+      });
+      rows.push(...page);
+      if (page.length < OWNER_LISTED_PAGE_SIZE) break;
+      offset += page.length;
+      if (offset >= VAULT_OWNED_MAX_TOKENS) break;
+    }
     const listedByToken = new Map<string, OwnedListedState>();
     for (const row of rows) {
       const tokenId = row.tokenId?.trim();
@@ -1535,15 +1556,27 @@ async function fetchOwnerListedStates(
     // Fall through to contract sales enumeration.
   }
 
-  let ownerSales: ContractSaleRecord[] = [];
+  const ownerSales: ContractSaleRecord[] = [];
   try {
-    ownerSales = await viewNearContract<ContractSaleRecord[]>(
-      SCARCES_CONTRACT,
-      'get_sales_by_owner_id',
-      { account_id: owner, from_index: 0, limit: 50 }
-    );
+    let fromIndex = 0;
+    for (;;) {
+      const page = await viewNearContract<ContractSaleRecord[]>(
+        SCARCES_CONTRACT,
+        'get_sales_by_owner_id',
+        {
+          account_id: owner,
+          from_index: fromIndex,
+          limit: OWNER_LISTED_PAGE_SIZE,
+        }
+      );
+      if (!Array.isArray(page) || page.length === 0) break;
+      ownerSales.push(...page);
+      if (page.length < OWNER_LISTED_PAGE_SIZE) break;
+      fromIndex += page.length;
+      if (fromIndex >= VAULT_OWNED_MAX_TOKENS) break;
+    }
   } catch {
-    ownerSales = [];
+    ownerSales.length = 0;
   }
 
   const listedByToken = new Map<string, OwnedListedState>();
@@ -1655,6 +1688,7 @@ export async function fetchOwnedScarceByTokenId(
   if (tokenOwner && tokenOwner.toLowerCase() !== owner.toLowerCase()) {
     return null;
   }
+  if (ownedTokenIsHidden(owner, id)) return null;
 
   const listedByToken = await fetchOwnerListedStates(owner);
   return ownedItemsFromTokens([token], owner, listedByToken)[0] ?? null;
@@ -1875,6 +1909,9 @@ async function fetchOwnedScarcesPageFromIndexer(
           }
         : {}),
       transferable: catalog ? catalog.transferable !== false : true,
+      ...(typeof catalog?.burnable === 'boolean'
+        ? { burnable: catalog.burnable }
+        : {}),
       ...(listed?.kind === 'auction' && listed.bidCount != null
         ? { bidCount: listed.bidCount }
         : {}),
@@ -1891,40 +1928,45 @@ async function fetchOwnedScarcesPageFromIndexer(
   }
 
   // Solo tokens / thin catalog rows — token metadata has the real title/art.
-  // Portfolio tab presence skips this. One nft_token per thin row is for
-  // a visible vault, not a closed page.
-  const thinIndexes = hydrateTokenMeta
+  // Portfolio tab presence skips this. Batch the owner's tokens, then
+  // nft_token only for ids that page missed.
+  let thinIndexes = hydrateTokenMeta
     ? items
         .map((item, index) => (ownedItemNeedsTokenMeta(item) ? index : -1))
         .filter((index) => index >= 0)
     : [];
   if (thinIndexes.length > 0) {
+    const needed = new Set(thinIndexes.map((index) => items[index]!.tokenId));
+    try {
+      const faces = await client.query.scarces.tokensCurrentByIds([...needed]);
+      for (const face of faces) {
+        const index = items.findIndex((item) => item.tokenId === face.tokenId);
+        if (index < 0) continue;
+        const meta = scarceTokenMetaFromIndexerFace(face);
+        if (!meta) continue;
+        items[index] = applyOwnedTokenMeta(items[index]!, meta);
+        if (!ownedItemNeedsTokenMeta(items[index]!))
+          needed.delete(face.tokenId);
+      }
+    } catch {
+      // Catalog miss — chain metadata below.
+    }
+    thinIndexes = items
+      .map((item, index) =>
+        needed.has(item.tokenId) && ownedItemNeedsTokenMeta(item) ? index : -1
+      )
+      .filter((index) => index >= 0);
+  }
+  if (thinIndexes.length > 0) {
+    const needed = new Set(thinIndexes.map((index) => items[index]!.tokenId));
+    const batch = await loadOwnerTokenMeta(owner, needed);
     await Promise.all(
       thinIndexes.map(async (index) => {
         const item = items[index]!;
-        const meta = await fetchScarceTokenMeta(item.tokenId);
+        const meta =
+          batch.get(item.tokenId) ?? (await fetchScarceTokenMeta(item.tokenId));
         if (!meta) return;
-        const nextTitle =
-          meta.title?.trim() && meta.title.trim() !== item.tokenId
-            ? resolveTokenDisplayTitle(meta.title.trim(), item.tokenId)
-            : item.title;
-        items[index] = {
-          ...item,
-          title: nextTitle,
-          ...(meta.description && meta.description !== nextTitle
-            ? { description: meta.description }
-            : {}),
-          mediaUrl: meta.mediaUrl ?? item.mediaUrl,
-          ...(meta.sourcePostPath && !item.sourcePostPath
-            ? { sourcePostPath: meta.sourcePostPath }
-            : {}),
-          ...(meta.playable && !item.playable
-            ? { playable: meta.playable }
-            : {}),
-          ...(meta.playables?.length && !item.playables?.length
-            ? { playables: meta.playables }
-            : {}),
-        };
+        items[index] = applyOwnedTokenMeta(item, meta);
       })
     );
   }
@@ -1949,33 +1991,28 @@ async function fetchOwnedScarcesPageFromRpc(
     hasMore: false,
   };
 
-  let total = 0;
-  try {
-    const supply = await viewNearContract<string | number>(
-      SCARCES_CONTRACT,
-      'nft_supply_for_owner',
-      { account_id: owner }
-    );
-    total = Math.floor(Number(supply));
-  } catch {
-    return empty;
+  const supply = await viewNearContract<string | number>(
+    SCARCES_CONTRACT,
+    'nft_supply_for_owner',
+    { account_id: owner }
+  );
+  const total = Math.floor(Number(supply));
+  if (!Number.isFinite(total)) {
+    throw new Error('Could not load collectibles.');
   }
-  if (!Number.isFinite(total) || total <= fromEnd) return empty;
+  if (total <= fromEnd) return empty;
 
   const take = Math.min(pageSize, total - fromEnd, maxTokens - fromEnd);
   const fromIndex = total - fromEnd - take;
 
-  let tokens: ContractTokenRecord[] = [];
-  try {
-    tokens = await viewNearContract<ContractTokenRecord[]>(
-      SCARCES_CONTRACT,
-      'nft_tokens_for_owner',
-      { account_id: owner, from_index: String(fromIndex), limit: take }
-    );
-  } catch {
-    return empty;
+  const tokens = await viewNearContract<ContractTokenRecord[]>(
+    SCARCES_CONTRACT,
+    'nft_tokens_for_owner',
+    { account_id: owner, from_index: String(fromIndex), limit: take }
+  );
+  if (!Array.isArray(tokens)) {
+    throw new Error('Could not load collectibles.');
   }
-  if (!Array.isArray(tokens)) return empty;
 
   // Oldest→newest within the slice; flip for Market “Yours”.
   tokens.reverse();
@@ -1998,8 +2035,8 @@ export async function fetchOwnedScarcesPage(
     /** Skip shared first-page cache (force refresh). */
     bypassCache?: boolean;
     /**
-     * Inventory ceiling. Market Yours keeps `OWNED_MAX_TOKENS`. Vault search /
-     * filters pass `VAULT_OWNED_MAX_TOKENS` so client-side match can see the
+     * Inventory ceiling. Market Yours keeps `OWNED_MAX_TOKENS`. The vault
+     * passes `VAULT_OWNED_MAX_TOKENS` so paging and search can see the
      * rest of the wallet.
      */
     maxTokens?: number;
@@ -2029,10 +2066,15 @@ export async function fetchOwnedScarcesPage(
   const hydrateTokenMeta = opts.hydrateTokenMeta !== false;
   // A title-only page must not satisfy a later vault read.
   const useSharedCache =
-    hydrateTokenMeta && !collectionFilter && maxTokens === OWNED_MAX_TOKENS;
+    hydrateTokenMeta &&
+    !collectionFilter &&
+    (maxTokens === OWNED_MAX_TOKENS || maxTokens === VAULT_OWNED_MAX_TOKENS);
   if (fromEnd === 0 && !opts.bypassCache && useSharedCache) {
     const cached = peekOwnedVaultPage(owner);
     if (cached) return cached;
+  }
+  if (fromEnd === 0 && opts.bypassCache) {
+    clearOwnerTokenMetaCache(owner);
   }
 
   let page: OwnedScarcesPage | null = null;
@@ -2059,21 +2101,24 @@ export async function fetchOwnedScarcesPage(
     );
   }
 
-  const resolved = await withResolvedOwnedPostHrefs(page.items);
+  const resolved = await withResolvedOwnedPostHrefs(page.items, opts.client);
   page = {
     ...page,
-    items: collectionFilter
-      ? resolved.filter((item) => {
-          const id =
-            item.collectionId?.trim() ||
-            collectionIdFromTokenId(item.tokenId) ||
-            '';
-          return id === collectionFilter;
-        })
-      : resolved,
+    items: filterHiddenOwnedTokens(
+      owner,
+      collectionFilter
+        ? resolved.filter((item) => {
+            const id =
+              item.collectionId?.trim() ||
+              collectionIdFromTokenId(item.tokenId) ||
+              '';
+            return id === collectionFilter;
+          })
+        : resolved
+    ),
   };
 
-  if (fromEnd === 0 && useSharedCache) {
+  if (fromEnd === 0 && useSharedCache && pageSize === OWNED_PAGE_SIZE) {
     putOwnedVaultPage(owner, page);
   }
   return page;
@@ -2105,11 +2150,13 @@ export async function fetchOwnedScarcesAll(
       maxTokens,
       bypassCache: fromEnd === 0 ? opts.bypassCache : true,
     });
+    const advanced = page.nextFromEnd > fromEnd;
     items.push(...page.items);
     nextFromEnd = page.nextFromEnd;
     hasMore = page.hasMore;
     fromEnd = page.nextFromEnd;
-    if (page.items.length === 0) break;
+    if (!advanced) break;
+    if (page.items.length === 0 && !page.hasMore) break;
   }
   return { items, nextFromEnd, hasMore };
 }
@@ -2145,12 +2192,55 @@ export interface ScarceTokenMeta {
   playables?: ScarcePlayableMedia[];
 }
 
-/** Load title / description / media from a minted token. */
-export async function fetchScarceTokenMeta(
-  tokenId: string
-): Promise<ScarceTokenMeta | null> {
-  const token = await fetchTokenRecord(tokenId);
-  if (!token) return null;
+function scarceTokenMetaFromIndexerFace(face: {
+  title?: string | null;
+  media?: string | null;
+  metadata?: string | null;
+  sourcePostPath?: string | null;
+}): ScarceTokenMeta | null {
+  let title = face.title?.trim() || undefined;
+  let media = face.media?.trim() || null;
+  let description: string | undefined;
+  let extraRaw: string | null = null;
+  const metadataRaw = face.metadata?.trim();
+  if (metadataRaw) {
+    try {
+      const meta = JSON.parse(metadataRaw) as Record<string, unknown>;
+      if (!title && typeof meta.title === 'string' && meta.title.trim()) {
+        title = meta.title.trim();
+      }
+      if (typeof meta.description === 'string' && meta.description.trim()) {
+        description = meta.description.trim();
+      }
+      if (!media && typeof meta.media === 'string' && meta.media.trim()) {
+        media = meta.media.trim();
+      }
+      if (typeof meta.extra === 'string') extraRaw = meta.extra;
+    } catch {
+      // Column title/media still apply.
+    }
+  }
+  const mediaUrl = resolveScarceMediaUrl(media);
+  const extra = parseExtra(extraRaw);
+  const sourcePostPath =
+    face.sourcePostPath?.trim() || sourcePostPathFromExtra(extra) || undefined;
+  const playables = playablesFromExtra(extra);
+  if (!title && !mediaUrl && !sourcePostPath && playables.length === 0) {
+    return null;
+  }
+  return {
+    ...(title ? { title } : {}),
+    ...(description && description !== title ? { description } : {}),
+    ...(mediaUrl ? { mediaUrl } : {}),
+    ...(sourcePostPath ? { sourcePostPath } : {}),
+    ...(playables[0] ? { playable: playables[0] } : {}),
+    ...(playables.length > 0 ? { playables } : {}),
+  };
+}
+
+function scarceTokenMetaFromRecord(
+  token: ContractTokenRecord
+): ScarceTokenMeta {
   const title = token.metadata?.title?.trim() || undefined;
   const description = token.metadata?.description?.trim() || undefined;
   const mediaUrl = resolveScarceMediaUrl(token.metadata?.media ?? null);
@@ -2169,6 +2259,94 @@ export async function fetchScarceTokenMeta(
     ...(playable ? { playable } : {}),
     ...(playables.length > 0 ? { playables } : {}),
   };
+}
+
+const OWNER_TOKEN_META_PAGE = 100;
+const ownerTokenMetaCache = new Map<string, Map<string, ScarceTokenMeta>>();
+
+export function clearOwnerTokenMetaCache(owner?: string): void {
+  if (!owner) {
+    ownerTokenMetaCache.clear();
+    return;
+  }
+  ownerTokenMetaCache.delete(owner.trim().toLowerCase());
+}
+
+function applyOwnedTokenMeta(
+  item: OwnedScarceItem,
+  meta: ScarceTokenMeta
+): OwnedScarceItem {
+  const nextTitle =
+    meta.title?.trim() && meta.title.trim() !== item.tokenId
+      ? resolveTokenDisplayTitle(meta.title.trim(), item.tokenId)
+      : item.title;
+  return {
+    ...item,
+    title: nextTitle,
+    ...(meta.description && meta.description !== nextTitle
+      ? { description: meta.description }
+      : {}),
+    mediaUrl: meta.mediaUrl ?? item.mediaUrl,
+    ...(meta.sourcePostPath && !item.sourcePostPath
+      ? { sourcePostPath: meta.sourcePostPath }
+      : {}),
+    ...(meta.playable && !item.playable ? { playable: meta.playable } : {}),
+    ...(meta.playables?.length && !item.playables?.length
+      ? { playables: meta.playables }
+      : {}),
+  };
+}
+
+async function loadOwnerTokenMeta(
+  owner: string,
+  needed: ReadonlySet<string>
+): Promise<Map<string, ScarceTokenMeta>> {
+  const key = owner.trim().toLowerCase();
+  const cached =
+    ownerTokenMetaCache.get(key) ?? new Map<string, ScarceTokenMeta>();
+  const missing = [...needed].filter((id) => !cached.has(id));
+  if (missing.length === 0) {
+    ownerTokenMetaCache.set(key, cached);
+    return cached;
+  }
+
+  const wanted = new Set(missing);
+  let from = 0;
+  try {
+    while (from < VAULT_OWNED_MAX_TOKENS && wanted.size > 0) {
+      const tokens = await viewNearContract<ContractTokenRecord[]>(
+        SCARCES_CONTRACT,
+        'nft_tokens_for_owner',
+        {
+          account_id: owner,
+          from_index: String(from),
+          limit: OWNER_TOKEN_META_PAGE,
+        }
+      );
+      if (!Array.isArray(tokens) || tokens.length === 0) break;
+      for (const token of tokens) {
+        const id = token.token_id?.trim();
+        if (!id) continue;
+        cached.set(id, scarceTokenMetaFromRecord(token));
+        wanted.delete(id);
+      }
+      if (tokens.length < OWNER_TOKEN_META_PAGE) break;
+      from += tokens.length;
+    }
+  } catch {
+    // Missed ids fall back to nft_token below.
+  }
+  ownerTokenMetaCache.set(key, cached);
+  return cached;
+}
+
+/** Load title / description / media from a minted token. */
+export async function fetchScarceTokenMeta(
+  tokenId: string
+): Promise<ScarceTokenMeta | null> {
+  const token = await fetchTokenRecord(tokenId);
+  if (!token) return null;
+  return scarceTokenMetaFromRecord(token);
 }
 
 /**

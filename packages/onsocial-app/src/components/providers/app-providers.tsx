@@ -17,6 +17,7 @@ import {
   RallySheetProvider,
 } from '@/features/rally/rally-sheet-host';
 import { PostThreadLayerProvider } from '@/features/home/post-thread-layer';
+import { HeldPostcardReturnCover } from '@/features/scarces/use-held-postcard-return';
 import {
   BoostSheetDeepLink,
   BoostSheetProvider,
@@ -118,6 +119,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
                                             that died when the drop closed. */}
                                             <CollectiblesNowPlayingProvider>
                                               <PostThreadLayerProvider>
+                                                <HeldPostcardReturnCover />
                                                 <PersonPeekHost>
                                                   <NotificationsHost>
                                                     <WebPushProvider>

@@ -35,7 +35,7 @@
  *   (2.875rem, all viewports); label --os-identity-name-size.
  *   --os-title-size               sheet / screen chrome title (1.05rem)
  *   --os-menu-glyph-size          inline ⋮ glyph (1.125rem — Mage padding offset)
- *   --os-menu-hit-size            inline ⋮ layout box (1.35rem)
+ *   --os-menu-hit-size            inline ⋮ layout box (1.5rem)
  *   --os-engagement-glyph-size    like / react / amplify / share / save / download
  *   --os-chrome-glyph-size        drawer × / nav / media-face / OsIconAction
  *                                 header glyphs (1.5rem). Not search-in-field
@@ -101,7 +101,7 @@
     --os-title-size: 1.05rem;
     /* Inline ⋮ + engagement — Mage viewBox padding. */
     --os-menu-glyph-size: 1.125rem;
-    --os-menu-hit-size: 1.35rem;
+    --os-menu-hit-size: 1.5rem;
     --os-engagement-glyph-size: var(--os-menu-glyph-size);
     /* Drawer × / screen header / media-face trailing glyphs. */
     /* Scales with dock / icon-hit (was 1.25 at 2.75 dock). */

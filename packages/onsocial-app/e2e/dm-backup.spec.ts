@@ -295,7 +295,7 @@ test.describe('DM v1 backup restore and QR transfer', () => {
     ).toBeVisible();
     await page.getByRole('button', { name: /^You, @/ }).click();
     await page
-      .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
+      .getByRole('button', { name: /Account[\s\S]*Profile, log out/ })
       .click();
     await page.getByRole('button', { name: /^Devices/ }).click();
     const devices = page.getByRole('dialog', { name: 'Devices' });

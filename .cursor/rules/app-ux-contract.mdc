@@ -82,6 +82,14 @@ Owned by `app-loading-contract.mdc` (+ `app-loading-contract.ts`, `app-loading-m
 - Async UI (wallet state, counts, chips, banners) reserves its final size up front; swaps never change height.
 - Fonts via `next/font/local` only (`src/fonts/index.ts`; `next/font/google` is ESLint-banned).
 
+## Scroll stability
+
+- A list longer than 12 rows still windows. Windowing stays on.
+- A window swap, a newly measured row, media finishing load, or an append keeps the row the person is reading where it was on screen.
+- Search tuck, the home toolbar, and the summon dock follow that person's scroll: down hides, up shows, near the top shows. A short page never stays hidden.
+- A layout correction is not a scroll. It must not show or hide that chrome.
+- A covered screen's scroll does not tuck the dock on the screen above it.
+
 ## Lists and data
 
 - Lists that can exceed 12 rows use `useFeedWindow` (`FEED_WINDOW_MIN_COUNT = 12`). Stable id keys (`[data-feed-key]`); index keys only for static placeholders.

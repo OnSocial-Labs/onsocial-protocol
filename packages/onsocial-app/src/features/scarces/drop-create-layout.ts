@@ -386,7 +386,7 @@ export function dropCreateExtraRowLabel(
     case 'burnable':
       return 'Burnable';
     case 'uncancellable':
-      return 'Uncancellable';
+      return 'Cancellable';
   }
 }
 
@@ -443,7 +443,7 @@ export function dropCreateExtraHint(
     case 'checkIns':
       return DROP_CREATE_PASS_CHECK_INS_HINT;
     case 'place':
-      if (opts.isTicket) return 'Where it happens — city, venue, or room.';
+      if (opts.isTicket) return 'Where it happens.';
       if (opts.templateId === 'coupon') return 'Where to redeem.';
       if (opts.templateId === 'membership') return 'Where members use it.';
       if (opts.templateId === 'postcard') return "Where it's from.";
@@ -453,7 +453,7 @@ export function dropCreateExtraHint(
     case 'burnable':
       return 'Holders can destroy theirs, with no refund.';
     case 'uncancellable':
-      return 'Yes means this drop can never be cancelled, so refunds never open.';
+      return 'No locks cancel. Refunds never open.';
   }
 }
 
@@ -922,9 +922,9 @@ export function dropCreateBurnableSummary(burnable: boolean): string {
   return burnable ? 'Yes' : 'No';
 }
 
-/** Uncancellable row — No keeps today's optional cancel and refund. */
-export function dropCreateUncancellableSummary(uncancellable: boolean): string {
-  return uncancellable ? 'Yes' : 'No';
+/** Cancellable row — Yes keeps today's optional cancel and refund. */
+export function dropCreateCancellableSummary(uncancellable: boolean): string {
+  return uncancellable ? 'No' : 'Yes';
 }
 
 /** Drop-page rights line. Same words as the create rows. */
@@ -945,7 +945,7 @@ export function dropRightsFacts({
     transferable ? 'Transferable' : 'Not transferable',
     burnable === true ? 'Burnable' : burnable === false ? 'Not burnable' : null,
     renewable ? (isTicket ? 'Postponeable' : 'Renewable') : null,
-    uncancellable ? 'Uncancellable' : null,
+    uncancellable ? 'Not cancellable' : null,
   ].filter((part): part is string => part != null);
 }
 

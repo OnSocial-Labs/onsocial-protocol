@@ -2,17 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ProtocolMotionArrow } from '@onsocial/ui';
-import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { PageDrawerSectionEmpty } from '@/components/portfolio/page-drawer-section-empty';
 import { CollectiblesHoldingRowMenu } from '@/features/collectibles/collectibles-holding-row-menu';
+import { restoreCollectiblesManageFocus } from '@/features/collectibles/collectibles-manage-focus';
 import { CollectiblesLibrarySkeleton } from '@/features/collectibles/collectibles-library-skeleton';
 import { CollectiblesVaultLibrary } from '@/features/collectibles/collectibles-vault-library';
 import { OsRowAction } from '@/lib/os-row-action';
 import {
   fetchOwnedScarcesPage,
+  VAULT_OWNED_MAX_TOKENS,
   type OwnedScarceItem,
 } from '@/features/market/market-listings';
-import { invalidateOwnedVaultCache } from '@/features/market/owned-vault-cache';
+import {
+  refreshOwnedHoldings,
+  sentTransferTokenIds,
+} from '@/lib/owned-holdings-refresh';
 import {
   fetchCollectionCreatorFaces,
   type CollectionCreatorFace,
@@ -103,25 +107,40 @@ export function PageDrawerCollectionList({
     faces: Map<string, CollectionCreatorFace>;
   } | null>(null);
 
-  const refreshOwned = useCallback(() => {
-    void fetchOwnedScarcesPage(pageAccountId, {
-      pageSize: PAGE_DRAWER_COLLECTION_FETCH,
-      bypassCache: true,
-    }).then((page) => {
-      setState({
-        items: page.items.map(toPortfolioHoldingPeek),
-        owned: page.items,
-        hasMore: page.hasMore,
-        status: 'ready',
+  const refreshOwned = useCallback(
+    (goneTokenIds?: readonly string[]) => {
+      if (goneTokenIds?.length) {
+        const gone = new Set(goneTokenIds);
+        setState((current) => ({
+          ...current,
+          items: current.items.filter((item) => !gone.has(item.tokenId)),
+          owned: current.owned.filter((item) => !gone.has(item.tokenId)),
+        }));
+      }
+      if (viewerAccountId) {
+        refreshOwnedHoldings(viewerAccountId, { goneTokenIds });
+      }
+      void fetchOwnedScarcesPage(pageAccountId, {
+        pageSize: PAGE_DRAWER_COLLECTION_FETCH,
+        maxTokens: VAULT_OWNED_MAX_TOKENS,
+        bypassCache: true,
+      }).then((page) => {
+        setState({
+          items: page.items.map(toPortfolioHoldingPeek),
+          owned: page.items,
+          hasMore: page.hasMore,
+          status: 'ready',
+        });
       });
-    });
-    if (viewerAccountId) invalidateOwnedVaultCache(viewerAccountId);
-  }, [pageAccountId, viewerAccountId]);
+    },
+    [pageAccountId, viewerAccountId]
+  );
 
   useEffect(() => {
     let cancelled = false;
     void fetchOwnedScarcesPage(pageAccountId, {
       pageSize: PAGE_DRAWER_COLLECTION_FETCH,
+      maxTokens: VAULT_OWNED_MAX_TOKENS,
     })
       .then((page) => {
         if (cancelled) return;
@@ -217,9 +236,9 @@ export function PageDrawerCollectionList({
         aria-label="Collectibles"
       >
         {loading ? (
-          <CollectiblesLibrarySkeleton />
+          <CollectiblesLibrarySkeleton reserveMenu />
         ) : (
-          <OsPageBodyAppear>
+          <>
             {previewRows > 0 ? (
               <CollectiblesVaultLibrary
                 embedded
@@ -227,11 +246,13 @@ export function PageDrawerCollectionList({
                 ownedByToken={ownedByToken}
                 creatorFaces={creatorFaces}
                 showCreatorHeadings={library.groups.length > 1}
+                countsReady={!previewTruncated && !state.hasMore}
                 renderOwnerMenu={
                   isSelf
-                    ? (owned) => (
+                    ? (owned, openEditions) => (
                         <CollectiblesHoldingRowMenu
                           item={owned}
+                          onOpenEditions={openEditions}
                           onList={() => {
                             setSellItem(owned);
                             setSellOpen(true);
@@ -240,7 +261,8 @@ export function PageDrawerCollectionList({
                             setTransferItem(owned);
                             setTransferOpen(true);
                           }}
-                          onDelisted={refreshOwned}
+                          onDelisted={() => refreshOwned()}
+                          onBurned={() => refreshOwned([owned.tokenId])}
                         />
                       )
                     : undefined
@@ -270,7 +292,7 @@ export function PageDrawerCollectionList({
                 <ProtocolMotionArrow className="os-row-action-arrow" />
               </OsRowAction>
             ) : null}
-          </OsPageBodyAppear>
+          </>
         )}
       </section>
 
@@ -281,12 +303,16 @@ export function PageDrawerCollectionList({
         zIndex={sheetZIndexOverCopyList(editionListOpen)}
         onOpenChange={(open) => {
           setSellOpen(open);
-          if (!open) setSellItem(null);
+          if (!open) {
+            setSellItem(null);
+            restoreCollectiblesManageFocus();
+          }
         }}
         onListed={() => {
           setSellOpen(false);
           setSellItem(null);
           refreshOwned();
+          restoreCollectiblesManageFocus();
         }}
       />
 
@@ -297,9 +323,15 @@ export function PageDrawerCollectionList({
         zIndex={sheetZIndexOverCopyList(editionListOpen)}
         onOpenChange={(open) => {
           setTransferOpen(open);
-          if (!open) setTransferItem(null);
+          if (!open) {
+            setTransferItem(null);
+            restoreCollectiblesManageFocus();
+          }
         }}
         copies={drawerTransferCopies(transferItem)}
+        onConfirmed={(detail) => {
+          refreshOwned(sentTransferTokenIds(detail));
+        }}
         onTransferred={() => {
           refreshOwned();
         }}

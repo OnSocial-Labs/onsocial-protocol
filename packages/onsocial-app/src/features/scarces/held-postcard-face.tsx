@@ -5,6 +5,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type MouseEvent,
 } from 'react';
 import { usePathname } from 'next/navigation';
@@ -26,6 +27,7 @@ import {
 } from '@/features/scarces/held-postcard-return';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
 import { useMediaFacesYielded } from '@/lib/media-face-session';
+import { OsRowAction } from '@/lib/os-row-action';
 
 type RememberedOpener = {
   el: HTMLElement;
@@ -82,13 +84,6 @@ function focusPostcardOpener(tokenId: string) {
   postcardOpenerElement(saved)?.focus({ preventScroll: true });
 }
 
-function restorePostcardOpener(tokenId: string) {
-  const id = tokenId.trim();
-  const saved = rememberedOpeners.get(id);
-  if (!saved) return;
-  postcardOpenerElement(saved)?.focus({ preventScroll: true });
-}
-
 function forgetPostcardOpener(tokenId: string) {
   rememberedOpeners.delete(tokenId.trim());
 }
@@ -97,7 +92,8 @@ function forgetPostcardOpener(tokenId: string) {
  * Held postcard face — the card full size: front art, the transfer note on
  * the flip. The flip lives here only; vault rows, edition lists, and the
  * drop cover open this face instead of flipping inline. Back closes just
- * the face. A tap on the card turns it. Several held copies walk with
+ * the face. The header action pill turns the card, and a tap on the card does too.
+ * Several held copies walk with
  * chevrons or ← → without leaving.
  */
 export function HeldPostcardFace({
@@ -139,12 +135,42 @@ export function HeldPostcardFace({
   // profile route is the screen. Keep the card up until that path lands.
   const profileFaceOnScreen = /^\/@[^/]+$/.test(pathname);
   const seenPathRef = useRef<string | null>(null);
-  const faceSideRef = useRef<HeldPostcardFaceSide>(resumeFace);
   const startFace: HeldPostcardFaceSide = resumeFace;
+  const [flipped, setFlipped] = useState(resumeFace === 'back');
+  const lastFlippedRef = useRef(flipped);
+  const resumeAppliedRef = useRef<string | null>(null);
+  const turnLabel = flipped ? 'Show front' : 'Show back';
+
+  // A closed face can stay mounted on the front. Back reopens the saved side
+  // before paint, and that reopen is not a user turn.
+  useLayoutEffect(() => {
+    if (!open) {
+      resumeAppliedRef.current = null;
+      return;
+    }
+    const key = `${tokenId}:${resumeFace}`;
+    if (resumeAppliedRef.current === key) return;
+    resumeAppliedRef.current = key;
+    const next = resumeFace === 'back';
+    lastFlippedRef.current = next;
+    setFlipped(next);
+  }, [open, resumeFace, tokenId]);
 
   const onFaceChange = useCallback((face: HeldPostcardFaceSide) => {
-    faceSideRef.current = face;
+    setFlipped(face === 'back');
   }, []);
+
+  // The side that held focus becomes inert. Land on the header turn control.
+  // Skip the first paint so open focus stays on Back, or on the sender.
+  useLayoutEffect(() => {
+    if (lastFlippedRef.current === flipped) return;
+    lastFlippedRef.current = flipped;
+    document
+      .querySelector<HTMLButtonElement>(
+        '.held-postcard-face .os-app-screen-actions .os-sheet-action'
+      )
+      ?.focus({ preventScroll: true });
+  }, [flipped]);
 
   // A hop can leave this card mounted. Mark the return once this screen
   // is left, so Back can reopen the card. The shelf consumes the key.
@@ -217,7 +243,7 @@ export function HeldPostcardFace({
       }
       // The drop trap can take focus back to Back after the card leaves.
       // Keep the opener until that settle finishes.
-      restorePostcardOpener(tokenId);
+      focusPostcardOpener(tokenId);
       tries += 1;
       const saved = rememberedOpeners.get(tokenId.trim());
       const opener = saved ? postcardOpenerElement(saved) : null;
@@ -286,12 +312,14 @@ export function HeldPostcardFace({
     if (!href) return;
     // The drop may park under the profile, or the page may unmount.
     // Either way Back has to reopen this card on the side that left.
-    const path = rememberHeldPostcardReturn(
+    // Overlay URLs live in window.location. Profile Back follows the Next
+    // screen, so that vault or drop page is the leave origin.
+    rememberHeldPostcardReturn(
       tokenId,
-      faceSideRef.current,
+      flipped ? 'back' : 'front',
       returnHost
     );
-    if (path) rememberFaceLeaveOrigin(path);
+    if (pathname) rememberFaceLeaveOrigin(pathname);
     if (leaveToProfile(href)) {
       event.preventDefault();
       event.stopPropagation();
@@ -305,13 +333,20 @@ export function HeldPostcardFace({
       title={title}
       closeAriaLabel="Back from postcard"
       zIndex={SCARCE_Z.nestedOverCommerce}
-      keepDock
       screenHeader
       stageLayout="fixed"
       className="held-postcard-face"
       contentClassName="held-postcard-face-body"
       yielded={facesYielded && profileFaceOnScreen}
       mediaPostKey={`held-postcard:${collectionId?.trim() || tokenId.trim()}`}
+      actions={
+        <OsRowAction
+          className="os-header-commit"
+          onClick={() => setFlipped((side) => !side)}
+        >
+          {turnLabel}
+        </OsRowAction>
+      }
     >
       <div
         className="held-postcard-face-stack"
@@ -321,6 +356,7 @@ export function HeldPostcardFace({
           key={`${tokenId}:${startFace}`}
           tokenId={tokenId}
           startFace={startFace}
+          flipped={flipped}
           onFaceChange={onFaceChange}
         >
           {art ? (

@@ -26,7 +26,10 @@ import {
 } from '@/contexts/compose-launcher-context';
 import { OsWriteDockReplyChip } from '@/components/os/os-write-dock';
 import { useReplyWriteDock } from '@/hooks/use-reply-write-dock';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import {
   writeDockDraftKey,
@@ -415,10 +418,7 @@ export function LiveGuildPostPanel({
     }
     const band = replyEngagementBandRef.current;
     if (band == null) return [...pinned, ...replyPosts];
-    return [
-      ...pinned,
-      ...replyPosts.filter((post) => band.has(postKey(post))),
-    ];
+    return [...pinned, ...replyPosts.filter((post) => band.has(postKey(post)))];
   }, [
     ancestorChain,
     conversation.root,
@@ -519,9 +519,7 @@ export function LiveGuildPostPanel({
     hasParent,
     ancestorsReady,
     loadReady:
-      loadState === 'ready' ||
-      loadState === 'missing' ||
-      loadState === 'error',
+      loadState === 'ready' || loadState === 'missing' || loadState === 'error',
     hasRoot: rootReadyForPaint,
     pinKey: conversation.root?.postId ?? '',
     parked,
@@ -1150,7 +1148,8 @@ export function LiveGuildPostPanel({
     blockedMessage: dockBlockedMessage,
     placeholder: WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
     above: writeAbove,
-    onClearReply: nestedDockReply || dockBlockedMessage ? clearDockReply : undefined,
+    onClearReply:
+      nestedDockReply || dockBlockedMessage ? clearDockReply : undefined,
     revision: writeTarget
       ? `${postKey(writeTarget)}:${dockBlockedMessage ? 'blocked' : 'open'}`
       : '',
@@ -1171,11 +1170,7 @@ export function LiveGuildPostPanel({
   );
 
   const replyListRows: ReactNode[] = [];
-  for (
-    let index = replyWindowStart;
-    index < replyWindowEnd;
-    index += 1
-  ) {
+  for (let index = replyWindowStart; index < replyWindowEnd; index += 1) {
     const row = sortedReplyRows[index];
     if (!row) continue;
     if (row.kind === 'more') {
@@ -1301,7 +1296,7 @@ export function LiveGuildPostPanel({
     enabled:
       hasMoreReplies && !loadingMore && !loadMoreError && loadState === 'ready',
     onIntersect: loadMore,
-    rootMargin: '1400px 0px',
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   const focusCitedReply = (bullet: { replyId: string; author: string }) => {
@@ -1349,10 +1344,7 @@ export function LiveGuildPostPanel({
           setCiteNote('error');
           return;
         }
-        if (
-          result.status === 'unreachable' ||
-          result.status === 'missing'
-        ) {
+        if (result.status === 'unreachable' || result.status === 'missing') {
           const href = appendThreadFocusReply(
             postThreadPath({
               accountId: bullet.author,

@@ -19,7 +19,10 @@ import { OsRouteSettle } from '@/components/app/os-route-settle';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useImmersiveTitleHandoff } from '@/hooks/use-immersive-title-handoff';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { CollectiblesHoldingRow } from '@/features/collectibles/collectibles-holding-row';
 import { HeldEditionFollow } from '@/features/collectibles/held-edition-follow';
 import {
@@ -371,6 +374,7 @@ export function SeriesPagePanel({
       !seriesLoadMoreFailed &&
       catalogShell !== 'skeleton',
     onIntersect: loadMoreSeries,
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   return (

@@ -76,6 +76,7 @@ import {
   type DmThreadRow,
 } from '@/features/messages/messages-views';
 import { accountIdsEqual } from '@/lib/account-match';
+import { takeMessagesPanelViewerDrop } from '@/features/messages/messages-panel-viewer';
 import { APP_HOME_PATH, APP_MESSAGES_PATH } from '@/lib/app-routes';
 import {
   pageContentDrawerPanelStyle,
@@ -159,8 +160,21 @@ export function MessagesPanel({
   const { accountId, isLoading, connect } = useAppWallet();
   const getDmClient = useDmGatewayClient();
   const { registerThisDevice } = useDmDevice();
-  const [threadId, setThreadId] = useState<string | null>(initialThreadId);
-  const [peerQuery, setPeerQuery] = useState<string | null>(initialPeerId);
+  // Remount after SeasonParticipationGate reseeds from stale RSC searchParams.
+  // Ignore that seed after a real viewer change, including logout.
+  const dropThreadSeedRef = useRef<boolean | null>(null);
+  /* eslint-disable react-hooks/refs -- remount seed is recorded once */
+  if (dropThreadSeedRef.current === null) {
+    dropThreadSeedRef.current = takeMessagesPanelViewerDrop(accountId ?? null);
+  }
+  const dropThreadSeed = dropThreadSeedRef.current === true;
+  /* eslint-enable react-hooks/refs */
+  const [threadId, setThreadId] = useState<string | null>(
+    dropThreadSeed ? null : initialThreadId
+  );
+  const [peerQuery, setPeerQuery] = useState<string | null>(
+    dropThreadSeed ? null : initialPeerId
+  );
   const [phase, setPhase] = useState<'loading' | 'ready' | 'auth' | 'error'>(
     'loading'
   );
@@ -226,7 +240,9 @@ export function MessagesPanel({
     setQuoteFlashId(null);
     setUnreachablePeers({});
     // First sign-in keeps ?thread= / ?peer=. A real account switch drops them.
-    if (previous) {
+    const droppedThread = takeMessagesPanelViewerDrop(accountId ?? null);
+    if (previous || droppedThread) {
+      dropThreadSeedRef.current = true;
       setThreadId(null);
       setPeerQuery(null);
       openedThread.current = false;
@@ -236,6 +252,17 @@ export function MessagesPanel({
     urlsRef.current = [];
   }
   // eslint-enable react-hooks/refs
+
+  useLayoutEffect(() => {
+    if (!dropThreadSeedRef.current) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('thread') && !url.searchParams.has('peer')) {
+      return;
+    }
+    url.searchParams.delete('thread');
+    url.searchParams.delete('peer');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+  }, [accountId, dropThreadSeed]);
 
   useEffect(() => {
     const urls = urlsRef;

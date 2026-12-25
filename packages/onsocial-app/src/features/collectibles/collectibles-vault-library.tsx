@@ -15,6 +15,7 @@ import { AccountAvatar } from '@/components/profile/account-avatar';
 import { OsChipRail } from '@/components/os/os-chip-rail';
 import { compareHeldEditionTokenIds } from '@/features/collectibles/held-editions';
 import { CollectiblesHoldingRow } from '@/features/collectibles/collectibles-holding-row';
+import { rememberCollectiblesManageFocus } from '@/features/collectibles/collectibles-manage-focus';
 import { HeldEditionFollow } from '@/features/collectibles/held-edition-follow';
 import {
   collectionCreatorNameLine,
@@ -24,6 +25,7 @@ import type { OwnedScarceItem } from '@/features/market/market-listings';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { accountIdsEqual } from '@/lib/account-match';
 import { useFeedWindow } from '@/features/home/use-feed-window';
+import { prefersReducedMotion } from '@/lib/app-smooth-scroll';
 import { CATALOG_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { seriesDisplayTitle } from '@/features/scarces/series-page-view';
 import { seriesPagePath } from '@/lib/app-routes';
@@ -63,9 +65,10 @@ function ownedEditionsForDrop(
 }
 
 function jumpToHeading(headingId: string) {
-  document
-    .getElementById(headingId)
-    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById(headingId)?.scrollIntoView({
+    behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    block: 'start',
+  });
 }
 
 const LEAVING_STRIP_CLASS = 'is-leaving';
@@ -126,6 +129,18 @@ function useAccountStripChrome(
             strip.getBoundingClientRect().top < clipLine + stickTop - 2;
           strip.classList.toggle(LEAVING_STRIP_CLASS, leaving);
         });
+      const jump = page.querySelector<HTMLElement>(
+        '.collectibles-library-jump'
+      );
+      const rail = stack
+        .closest('.os-app-screen')
+        ?.querySelector<HTMLElement>('.collectibles-filter-toolbar');
+      const jumpClear =
+        !jump ||
+        !rail ||
+        jump.getBoundingClientRect().top >=
+          rail.getBoundingClientRect().bottom - 1;
+      page.toggleAttribute('data-jump-clear', jumpClear);
     };
     const scheduleLeaving = () => {
       if (!raf) raf = requestAnimationFrame(measureLeaving);
@@ -154,6 +169,7 @@ function useAccountStripChrome(
       resizeObserver.disconnect();
       chromeObserver.disconnect();
       page.style.removeProperty('--collectibles-strip-slot');
+      page.removeAttribute('data-jump-clear');
     };
   }, [stackRef, disabled, groups]);
 }
@@ -169,7 +185,7 @@ function CreatorHeading({
 }: {
   creatorId: string | null;
   headingId: string;
-  dropCount: number;
+  dropCount: number | null;
   face?: CollectionCreatorFace | null;
   selected: boolean;
   filterable: boolean;
@@ -178,7 +194,7 @@ function CreatorHeading({
   const name = creatorId
     ? collectionCreatorNameLine(creatorId, face?.displayName)
     : 'Other';
-  const accessibleName = `${name}, ${dropCount}`;
+  const accessibleName = dropCount == null ? name : `${name}, ${dropCount}`;
   const inner = (
     <>
       {creatorId ? (
@@ -191,7 +207,9 @@ function CreatorHeading({
         />
       ) : null}
       <span className="collectibles-library-heading-name">{name}</span>
-      <span className="collectibles-library-heading-count">{dropCount}</span>
+      {dropCount == null ? null : (
+        <span className="collectibles-library-heading-count">{dropCount}</span>
+      )}
     </>
   );
   const className = [
@@ -230,14 +248,16 @@ function SeriesHeading({
 }: {
   title: string;
   headingId: string;
-  dropCount: number;
+  dropCount: number | null;
   href?: string;
 }) {
-  const accessibleName = `${title}, ${dropCount}`;
+  const accessibleName = dropCount == null ? title : `${title}, ${dropCount}`;
   const inner = (
     <>
       <span className="collectibles-library-heading-name">{title}</span>
-      <span className="collectibles-library-heading-count">{dropCount}</span>
+      {dropCount == null ? null : (
+        <span className="collectibles-library-heading-count">{dropCount}</span>
+      )}
     </>
   );
   const className = [
@@ -298,6 +318,7 @@ function VaultSeriesList({
           key={item.tokenId}
           ref={registerRow(item.tokenId)}
           data-catalog-key={item.tokenId}
+          data-feed-key={item.tokenId}
         >
           {renderRow(item)}
         </div>
@@ -327,11 +348,15 @@ export function CollectiblesVaultLibrary({
   creatorFaces,
   embedded = false,
   refreshing = false,
+  countsReady = true,
 }: {
   groups: CollectiblesLibraryCreatorGroup[];
   ownedByToken: Map<string, OwnedScarceItem>;
   showCreatorHeadings: boolean;
-  renderOwnerMenu?: (owned: OwnedScarceItem) => ReactNode;
+  renderOwnerMenu?: (
+    owned: OwnedScarceItem,
+    openEditions?: () => void
+  ) => ReactNode;
   /** Transfer / Sell from the edition list, after the holder picks a copy. */
   onTransferEdition?: (item: OwnedScarceItem) => void;
   onSellEdition?: (item: OwnedScarceItem) => void;
@@ -344,6 +369,8 @@ export function CollectiblesVaultLibrary({
   embedded?: boolean;
   /** Keep painted rows visible while the vault revalidates in the background. */
   refreshing?: boolean;
+  /** Heading counts wait until the loaded shelf is the full shelf. */
+  countsReady?: boolean;
 }) {
   const { accountId: viewerAccountId } = useAppWallet();
   const showJump =
@@ -360,6 +387,10 @@ export function CollectiblesVaultLibrary({
     drop: CollectiblesLibraryDrop,
     choose: 'open' | 'send'
   ) => {
+    const active = document.activeElement;
+    rememberCollectiblesManageFocus(
+      active instanceof HTMLElement ? active : null
+    );
     setPickerChoose(choose);
     setPickerDrop(drop);
     onEditionListOpenChange?.(true);
@@ -418,7 +449,9 @@ export function CollectiblesVaultLibrary({
               <CreatorHeading
                 creatorId={creator.creatorId}
                 headingId={creatorHeadingId}
-                dropCount={countLibraryCreatorDrops(creator)}
+                dropCount={
+                  countsReady ? countLibraryCreatorDrops(creator) : null
+                }
                 face={face}
                 selected={selectedCreator === creator.creatorKey}
                 filterable={Boolean(onSelectCreator)}
@@ -448,7 +481,7 @@ export function CollectiblesVaultLibrary({
                         seriesId: series.seriesId ?? series.seriesKey ?? '',
                       })}
                       headingId={seriesHeadingId}
-                      dropCount={series.drops.length}
+                      dropCount={countsReady ? series.drops.length : null}
                       href={
                         creator.creatorId && series.seriesId
                           ? seriesPagePath(creator.creatorId, series.seriesId)
@@ -483,7 +516,12 @@ export function CollectiblesVaultLibrary({
                           authorAvatarUrl={face?.avatarUrl}
                           ownerMenu={
                             owned && renderOwnerMenu
-                              ? renderOwnerMenu(owned)
+                              ? renderOwnerMenu(
+                                  owned,
+                                  grouped
+                                    ? () => openPicker(item, 'open')
+                                    : undefined
+                                )
                               : null
                           }
                         />
@@ -535,7 +573,7 @@ export function CollectiblesVaultLibrary({
   return (
     <section
       className={`market-section collectibles-library${
-        refreshing ? ' collectibles-library--refreshing' : ''
+        refreshing ? ' is-refreshing' : ''
       }`}
       aria-label="Collectibles"
       aria-busy={refreshing || undefined}

@@ -1,4 +1,5 @@
 import { indexerTimestampMs } from '@onsocial/sdk';
+import { scarcePersonalMemo } from '@/features/scarces/scarce-transfer-note';
 import { tokenHistoryLogIndex } from '@/features/scarces/scarce-token-history';
 
 /** Shown when the holder minted or bought the postcard, with no transfer. */
@@ -135,7 +136,7 @@ export function postcardBackFromHistory(
   if (!best) return { kind: 'direct' };
   const sentAt = indexerTimestampMs(best.blockTimestamp);
   const sender = senderOf(best);
-  const memo = memoOf(best);
+  const memo = scarcePersonalMemo(memoOf(best));
   if (!memo) {
     return {
       kind: 'blank-transfer',

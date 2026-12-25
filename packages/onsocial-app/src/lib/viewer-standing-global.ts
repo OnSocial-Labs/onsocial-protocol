@@ -49,6 +49,12 @@ export function subscribeGlobalViewerStandingLedger(
   };
 }
 
+export function clearGlobalViewerStanding(): void {
+  globalLedger.clear();
+  globalPendingTargets.clear();
+  bumpGlobalViewerStandingLedger();
+}
+
 // ---------------------------------------------------------------------------
 // Stand epoch — survives unmount/refresh so feeds can tell their resolved
 // standing sources predate a confirmed stand. Same-tab only, like the feed

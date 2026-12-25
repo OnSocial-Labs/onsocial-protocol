@@ -771,6 +771,24 @@ describe('shouldKeepRestoredHomeFeed', () => {
     expect(peekHomeFeedSession()).toBeNull();
   });
 
+  it('refuses a signed-in snapshot when no wallet is connected', () => {
+    writeHomeFeedSession({
+      sessionKey: 'pulse|hot||alice.near',
+      posts: [row('a.near', '1')],
+      nextOffset: undefined,
+      standingNetworkIds: null,
+      offsetShiftApplied: 0,
+      scrollTop: 0,
+      viewerAccountId: 'alice.near',
+      storage: false,
+    });
+    expect(
+      peekHomeFeedSession(Date.now(), {
+        viewerAccountId: null,
+      })
+    ).toBeNull();
+  });
+
   it('reloads when the snapshot viewer no longer matches', () => {
     expect(
       shouldKeepRestoredHomeFeed({
@@ -842,6 +860,18 @@ describe('shouldKeepPaintedHomeFeedDuringLoad', () => {
         paintedCount: 5,
         paintedViewerAccountId: null,
         viewerAccountId: 'bob.near',
+      })
+    ).toBe(false);
+  });
+
+  it('drops painted rows when the wallet signs out', () => {
+    expect(
+      shouldKeepPaintedHomeFeedDuringLoad({
+        paintedKey: globalHot,
+        sessionKey: globalHot,
+        paintedCount: 5,
+        paintedViewerAccountId: 'alice.near',
+        viewerAccountId: null,
       })
     ).toBe(false);
   });

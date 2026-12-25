@@ -236,7 +236,7 @@ import {
   dropCreateScreenTitle,
   dropCreateTransferableSummary,
   dropCreateBurnableSummary,
-  dropCreateUncancellableSummary,
+  dropCreateCancellableSummary,
   DROP_CREATE_CHECK_INS_LABEL,
   DROP_CREATE_DEFAULT_BURNABLE,
   DROP_CREATE_DEFAULT_UNCANCELLABLE,
@@ -1267,6 +1267,7 @@ export function CreateDropPanel({
       // Wallet account and local storage live outside React; this is the sync.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       clearPins();
+      resetFormFields();
       pinHydratedRef.current = false;
       formHydratedRef.current = false;
       skipFormSaveRef.current = true;
@@ -1527,6 +1528,7 @@ export function CreateDropPanel({
       }
       // Required event and access fields sit on the page. More stays closed.
       setShowAdvanced(false);
+      setDescriptionOpen(dropCreateDescriptionOpen(description));
       setExtraSheet(null);
       setStudioOpen(false);
       if (next.id === 'audio') {
@@ -1549,6 +1551,7 @@ export function CreateDropPanel({
       clearPins,
       clearSingleArtMedia,
       clearUploadSetMedia,
+      description,
     ]
   );
 
@@ -2423,7 +2426,7 @@ export function CreateDropPanel({
       },
       {
         label: dropCreateExtraRowLabel('uncancellable'),
-        value: dropCreateUncancellableSummary(uncancellable),
+        value: dropCreateCancellableSummary(uncancellable),
       },
       ...(renewalsApply
         ? [
@@ -3657,7 +3660,7 @@ export function CreateDropPanel({
   );
   const transferableRowValue = dropCreateTransferableSummary(transferable);
   const burnableRowValue = dropCreateBurnableSummary(burnable);
-  const uncancellableRowValue = dropCreateUncancellableSummary(uncancellable);
+  const uncancellableRowValue = dropCreateCancellableSummary(uncancellable);
   const fieldError = (field: DropCreateFieldError['field']) =>
     error?.field === field ? (
       <p
@@ -5085,10 +5088,10 @@ export function CreateDropPanel({
         ) : null}
         {extraSheet === 'uncancellable' ? (
           <DropCreateChoice
-            label="Uncancellable"
-            on={uncancellable}
+            label="Cancellable"
+            on={!uncancellable}
             disabled={pending}
-            onChange={setUncancellable}
+            onChange={(cancellable) => setUncancellable(!cancellable)}
           />
         ) : null}
         {extraSheet === 'place' ? (
@@ -5100,7 +5103,6 @@ export function CreateDropPanel({
               value={placeDraft}
               disabled={pending}
               maxLength={64}
-              placeholder="City or venue"
               autoComplete="off"
               aria-label={isTicket ? 'Location' : 'Place'}
               onChange={(event) => {

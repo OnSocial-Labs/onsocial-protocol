@@ -1,11 +1,17 @@
 import { clearActivityInboxSession } from '@/lib/activity-inbox-session';
 import { clearHomeFeedSession } from '@/lib/home-feed-session';
+import { rebindUnscopedComposerThreadDrafts } from '@/lib/composer-thread-draft';
+import { bindWriteDockDraftViewer } from '@/lib/os-write-dock';
 import { bindScarceCollectionSavesViewer } from '@/lib/scarce-collection-saves-global';
+import { clearGlobalViewerBlockState } from '@/lib/viewer-block-global';
+import { clearGlobalViewerEndorsement } from '@/lib/viewer-endorsement-global';
+import { clearGlobalViewerMuteState } from '@/lib/viewer-mute-global';
+import { clearGlobalViewerStanding } from '@/lib/viewer-standing-global';
 import { invalidateViewerCommittedMoodCache } from '@/hooks/use-viewer-wallet-mood-vars';
 
 /**
  * Drop in-memory client paint that belongs to the previous connected viewer.
- * Call when the wallet account changes or on disconnect — not on first connect.
+ * Call when the wallet account changes or on disconnect.
  *
  * Scarce collection saves also rebind from `useScarceCollectionSaves` when
  * `accountId` changes; this reset wins on switch/disconnect before that effect.
@@ -19,5 +25,16 @@ export function resetViewerScopedClientState(input: {
   }
   clearHomeFeedSession();
   clearActivityInboxSession();
+  clearGlobalViewerMuteState();
+  clearGlobalViewerBlockState();
+  clearGlobalViewerStanding();
+  clearGlobalViewerEndorsement();
   bindScarceCollectionSavesViewer(input.nextAccountId);
+  bindViewerScopedDrafts(input.nextAccountId);
+}
+
+/** Bind draft keys to this viewer and take any unscoped compose leftover with them. */
+export function bindViewerScopedDrafts(accountId: string | null): void {
+  bindWriteDockDraftViewer(accountId);
+  rebindUnscopedComposerThreadDrafts(accountId);
 }

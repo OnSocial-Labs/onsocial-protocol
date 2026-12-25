@@ -4,6 +4,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import Lenis from 'lenis';
 import {
+  holdAppScrollCorrection,
+  isAppScrollCorrection,
   readAppScrollTop,
   registerAppLenis,
   shiftAppLenisScroll,
@@ -67,6 +69,37 @@ describe('shiftAppLenisScroll', () => {
     expect(root.scrollTop).toBeGreaterThan(animated + 250);
     unregisterAppLenis(root);
     lenis.destroy();
+  });
+
+  it('marks the shift so chrome hide ignores the correction', async () => {
+    const root = scrollRoot();
+    roots.push(root);
+    root.scrollTop = 2800;
+    expect(isAppScrollCorrection(root)).toBe(false);
+    shiftAppLenisScroll(root, -9);
+    expect(root.scrollTop).toBe(2791);
+    expect(isAppScrollCorrection(root)).toBe(true);
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => resolve());
+      });
+    });
+    expect(isAppScrollCorrection(root)).toBe(false);
+  });
+
+  it('holds the mark until a window restore releases it', async () => {
+    const root = scrollRoot();
+    roots.push(root);
+    const release = holdAppScrollCorrection(root);
+    expect(isAppScrollCorrection(root)).toBe(true);
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => resolve());
+      });
+    });
+    expect(isAppScrollCorrection(root)).toBe(true);
+    release();
+    expect(isAppScrollCorrection(root)).toBe(false);
   });
 });
 

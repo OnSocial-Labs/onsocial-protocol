@@ -24,9 +24,10 @@ up to date when adding or changing a page.
   route must not mount a second one (Collectibles / Show pass stay put).
   Hard refresh still paints the final page once.
 - Refresh with painted data → keep rows and set `is-refreshing`.
-- Load more → silent happy path; late/in-flight = footer PulsingDots
-  (OsLoadMore / sentinel). Never append cold skeleton rows mid-list.
-  Failed append → same footer seat with retry (prefer OsLoadMore).
+- Load more → silent happy path on scroll. The next page starts before
+  the footer reaches the fold. Late or still in flight → footer PulsingDots.
+  Never append cold skeleton rows mid-list. No Show more button on a
+  scrolling catalog or feed. Failed append → same footer seat with Retry.
 - Empty or cold error → in-flow state.
 - Error with painted rows → `OsChromeListAlert` / whisper overlay.
 - Intermittent chrome → fixed overlay or `null`; never reserve hidden flow.

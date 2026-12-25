@@ -6,8 +6,7 @@ import {
 
 describe('SOCIAL wallet copy', () => {
   it('tells an empty wallet the same earn and collect rules as How SOCIAL works', () => {
-    expect(APP_SOCIAL_EMPTY_HINT).toMatch(/daily check-in/i);
-    expect(APP_SOCIAL_EMPTY_HINT).toMatch(/Collect at 1/i);
+    expect(APP_SOCIAL_EMPTY_HINT).toBe('Collect at 1 SOCIAL.');
     expect(APP_SOCIAL_HELP_SUMMARY).toMatch(/daily check-in/i);
     expect(APP_SOCIAL_HELP_SUMMARY).toMatch(/collect at 1 SOCIAL/i);
   });

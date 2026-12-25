@@ -6,8 +6,10 @@ import {
   composerThreadDraftIsDirty,
   dropComposerThreadDraftMemory,
   readComposerThreadDraft,
+  rebindUnscopedComposerThreadDrafts,
   writeComposerThreadDraft,
 } from '@/lib/composer-thread-draft';
+import { bindWriteDockDraftViewer } from '@/lib/os-write-dock';
 
 describe('composer thread draft', () => {
   it('uses an isolated new-post key per scope', () => {
@@ -115,6 +117,21 @@ describe('composer thread draft', () => {
     expect(draft[1]?.articleMode).toBe(false);
     expect(draft[1]?.articleTitle).toBe('');
     clearComposerThreadDraft(key);
+  });
+
+  it('rebinds an unscoped personal leftover onto the viewer and drops the shared key', () => {
+    bindWriteDockDraftViewer(null);
+    writeComposerThreadDraft('post:new:personal', [
+      emptyComposerBeat({ text: 'Hi' }),
+    ]);
+    rebindUnscopedComposerThreadDrafts('b.near');
+    expect(readComposerThreadDraft('post:new:personal')).toEqual([]);
+    bindWriteDockDraftViewer('b.near');
+    expect(
+      readComposerThreadDraft(composerNewPostDraftKey()).map((row) => row.text)
+    ).toEqual(['Hi']);
+    clearComposerThreadDraft(composerNewPostDraftKey());
+    bindWriteDockDraftViewer(null);
   });
 
   it('treats any filled beat as dirty', () => {

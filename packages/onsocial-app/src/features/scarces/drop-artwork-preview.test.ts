@@ -21,6 +21,17 @@ const setStripTs = readFileSync(
 const globalsCss = readFileSync(join(here, '../../app/globals.css'), 'utf8');
 
 describe('DropArtOverlay page fill', () => {
+  it('leaves the preview with the leading back control', () => {
+    expect(overlayTs).toContain('SheetBackButton');
+    expect(overlayTs).not.toContain('SheetCloseButton');
+    expect(globalsCss).toMatch(
+      /\.drop-art-page-sheet-panel \.drop-art-overlay-chrome \{[\s\S]*?justify-content: flex-start/
+    );
+    expect(globalsCss).toMatch(
+      /\.drop-art-page-sheet-panel \.glass-sheet-icon-action\.drop-art-overlay-close,[\s\S]*?min-height: var\(--os-app-screen-nav-row-height/
+    );
+  });
+
   it('pins page surface to --bg so Glass/Carbon --mood-bg:transparent cannot leak', () => {
     expect(overlayTs).toContain("background: 'var(--bg)'");
     expect(overlayTs).toContain("['--mood-bg']: 'var(--bg)'");
@@ -90,6 +101,12 @@ describe('drop create ease polish', () => {
     );
     expect(createDropTs).toMatch(
       /if \(templateId === next\.id\) \{\s*if \(!next\.presets\) return;\s*applyTemplatePresets\(next\);[\s\S]*?return;\s*\}\s*\/\/[^\n]*\n\s*if \(!setAside\) clearPins\(\);/
+    );
+    expect(createDropTs).toContain(
+      'setDescriptionOpen(dropCreateDescriptionOpen(description))'
+    );
+    expect(createDropTs).toMatch(
+      /if \(!accountId\) \{[\s\S]*?clearPins\(\);\s*resetFormFields\(\);/
     );
     expect(createDropTs).toContain('setSupplyInput(');
     expect(createDropTs).not.toMatch(

@@ -12,11 +12,7 @@ import {
   type MarketMediumFilter,
 } from '@/features/market/market-medium';
 import { accountIdsEqual } from '@/lib/account-match';
-import {
-  APP_COLLECTIBLES_PATH,
-  collectionPath,
-  collectiblesPlayPath,
-} from '@/lib/app-routes';
+import { collectionPath, collectiblesPlayPath } from '@/lib/app-routes';
 import { listedArticleReaderHref } from '@/features/scarces/drop-writing';
 import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
 import { postHrefFromSourcePath } from '@/lib/scarce-creator-earnings';
@@ -159,6 +155,13 @@ export function toPortfolioHoldingPeek(
     item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId);
   const editionSeat = editionSeatFromTokenId(item.tokenId);
   const creatorId = item.creatorId?.trim() || null;
+  const openHref = holdingsHrefForOwned({
+    tokenId: item.tokenId,
+    collectionId,
+    sourcePostPath: item.sourcePostPath,
+    postHref: item.postHref,
+    mediumKind,
+  });
   return {
     tokenId: item.tokenId,
     title: displayTitleForOwnedHolding(item),
@@ -190,15 +193,8 @@ export function toPortfolioHoldingPeek(
       : item.listedPriceNear?.trim()
         ? { listingKind: null, listedPriceNear: item.listedPriceNear }
         : {}),
-    href:
-      holdingsHrefForOwned({
-        tokenId: item.tokenId,
-        collectionId,
-        sourcePostPath: item.sourcePostPath,
-        postHref: item.postHref,
-        mediumKind,
-      }) ?? APP_COLLECTIBLES_PATH,
-    actionLabel: holdingsActionLabel(mediumKind),
+    href: openHref ?? '',
+    actionLabel: openHref ? holdingsActionLabel(mediumKind) : 'History',
     kindLabel: displayKindLabelForOwned(mediumKind),
     ...(item.mintedAtMs != null && item.mintedAtMs > 0
       ? { mintedAtMs: item.mintedAtMs }
@@ -720,8 +716,8 @@ export function holdingsMatchSeries(
 
 /**
  * Page kind rail — All + kinds actually held, plus the active URL kind so a
- * deep link stays on the rail even when that kind is empty. Full taxonomy
- * stays in Filter. Order matches `MARKET_MEDIUM_FILTERS`.
+ * deep link stays on the rail even when that kind is empty. Vault Filter
+ * Medium uses the same held set. Order matches `MARKET_MEDIUM_FILTERS`.
  */
 export function vaultHeldKindFilters(
   items: ReadonlyArray<{ mediumKind?: string | null }>,

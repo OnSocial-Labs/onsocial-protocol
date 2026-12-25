@@ -475,11 +475,11 @@ test.describe('guild page', () => {
     expect(aligned!.stampMenu).toBeLessThan(1);
     expect(aligned!.nameMenu).toBeLessThan(2);
     expect(aligned!.menuAfterStamp).toBe(true);
-    /* Inline ⋮ — --os-menu-hit-size 1.35rem / --os-menu-glyph-size 1.125rem. */
-    expect(aligned!.menuWidth).toBeGreaterThan(21);
-    expect(aligned!.menuWidth).toBeLessThan(22.5);
-    expect(aligned!.menuHeight).toBeGreaterThan(21);
-    expect(aligned!.menuHeight).toBeLessThan(22.5);
+    /* Inline ⋮ — --os-menu-hit-size 1.5rem / --os-menu-glyph-size 1.125rem. */
+    expect(aligned!.menuWidth).toBeGreaterThan(23.5);
+    expect(aligned!.menuWidth).toBeLessThan(24.5);
+    expect(aligned!.menuHeight).toBeGreaterThan(23.5);
+    expect(aligned!.menuHeight).toBeLessThan(24.5);
     expect(aligned!.iconWidth).toBeGreaterThan(17.5);
     expect(aligned!.iconWidth).toBeLessThan(18.5);
     const addMemberButton = members.getByRole('button', { name: 'Add member' });

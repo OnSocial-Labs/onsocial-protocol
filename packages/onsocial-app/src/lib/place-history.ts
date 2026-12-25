@@ -486,6 +486,27 @@ export function placeHistoryOpForTrail(input: {
 }
 
 /**
+ * Seats to peel before a profile hop. A media face on top hides the place
+ * keys, so place depth alone would leave the overlay URL under the profile
+ * and Back would open that URL as a real page.
+ */
+export function occupyingHopBackSteps(input: {
+  placeDepth: number;
+  mountedPlaces: number;
+  mediaOnTop: boolean;
+  mediaSeats: number;
+}): number {
+  const places =
+    input.placeDepth > 0
+      ? input.placeDepth
+      : input.mediaOnTop
+        ? Math.max(input.mountedPlaces, 0)
+        : 0;
+  const media = input.mediaOnTop ? Math.max(1, input.mediaSeats) : 0;
+  return places + media;
+}
+
+/**
  * After a profile / post hop stepped history to the underlay, push one
  * entry per still-mounted screen so Back peels one screen at a time.
  */

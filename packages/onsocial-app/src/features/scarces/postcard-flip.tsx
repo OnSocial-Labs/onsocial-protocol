@@ -2,8 +2,6 @@
 
 import {
   useEffect,
-  useLayoutEffect,
-  useRef,
   useState,
   type MouseEvent,
   type ReactNode,
@@ -27,30 +25,28 @@ import {
 
 /**
  * Front is the drop cover. Back is the latest transfer note.
- * A tap on the card turns it. The sender stays the shared profile link.
+ * A tap on the card turns it. The header button is the named turn control.
+ * The sender stays the shared profile link.
  */
 export function PostcardFlip({
   tokenId,
   startFace = 'front',
+  flipped: flippedProp,
   onFaceChange,
   children,
 }: {
   tokenId: string;
   startFace?: HeldPostcardFaceSide;
+  /** When set, the header owns the side. */
+  flipped?: boolean;
   onFaceChange?: (face: HeldPostcardFaceSide) => void;
   children: ReactNode;
 }) {
-  const [flipped, setFlipped] = useState(startFace === 'back');
+  const [uncontrolled, setUncontrolled] = useState(startFace === 'back');
+  const flipped = flippedProp ?? uncontrolled;
   const [back, setBack] = useState<PostcardBack | null>(() =>
     peekPostcardBack(tokenId)
   );
-  const frontTurnRef = useRef<HTMLButtonElement>(null);
-  const backTurnRef = useRef<HTMLButtonElement>(null);
-  const lastFlippedRef = useRef(flipped);
-
-  useEffect(() => {
-    onFaceChange?.(flipped ? 'back' : 'front');
-  }, [flipped, onFaceChange]);
 
   useEffect(() => {
     const id = tokenId.trim();
@@ -71,17 +67,10 @@ export function PostcardFlip({
   const sentAtMs = inscribed?.sentAtMs ?? null;
   const sentIso = sentAtMs ? postTimestampIso(sentAtMs) : undefined;
 
-  const turnTo = (next: boolean) => setFlipped(next);
-
-  // The side that held focus becomes inert, which drops focus to the page.
-  // Land on the turn control for the side now showing. Skip the first paint
-  // so open focus stays on Back, or on the sender when Back reopens the card.
-  useLayoutEffect(() => {
-    if (lastFlippedRef.current === flipped) return;
-    lastFlippedRef.current = flipped;
-    const node = flipped ? backTurnRef.current : frontTurnRef.current;
-    node?.focus({ preventScroll: true });
-  }, [flipped]);
+  const turnTo = (next: boolean) => {
+    if (flippedProp === undefined) setUncontrolled(next);
+    onFaceChange?.(next ? 'back' : 'front');
+  };
 
   const turnFromBack = (event: MouseEvent<HTMLDivElement>) => {
     const node = event.target;
@@ -108,16 +97,12 @@ export function PostcardFlip({
                 inert={flipped}
               >
                 <div className="postcard-flip-face-clip">
-                  <button
-                    ref={frontTurnRef}
-                    type="button"
+                  <div
                     className="held-postcard-face-art"
-                    aria-label="Show postcard back"
-                    aria-pressed={flipped}
                     onClick={() => turnTo(true)}
                   >
                     {children}
-                  </button>
+                  </div>
                 </div>
               </div>
               <div
@@ -131,14 +116,6 @@ export function PostcardFlip({
                   className="postcard-flip-face-clip postcard-flip-back-sheet"
                   onClick={turnFromBack}
                 >
-                  <button
-                    ref={backTurnRef}
-                    type="button"
-                    className="postcard-flip-turn"
-                    aria-label="Show postcard front"
-                    aria-pressed={flipped}
-                    onClick={() => turnTo(false)}
-                  />
                   <p className="postcard-flip-note">{note}</p>
                   {back?.kind === 'unavailable' ? (
                     <OsEmptyAction

@@ -22,7 +22,10 @@ import {
 } from '@/contexts/compose-launcher-context';
 import { OsWriteDockReplyChip } from '@/components/os/os-write-dock';
 import { useReplyWriteDock } from '@/hooks/use-reply-write-dock';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import {
   writeDockDraftKey,
@@ -1249,7 +1252,7 @@ export function LivePersonalPostPanel({
     onIntersect: () => {
       loadMoreReplies();
     },
-    rootMargin: '1400px 0px',
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   const canPostInThread = Boolean(isConnected && accountId);

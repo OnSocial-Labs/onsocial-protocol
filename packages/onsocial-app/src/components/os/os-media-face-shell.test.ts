@@ -11,6 +11,7 @@ describe('OsMediaFaceShell opaque open', () => {
   it('paints every media face opaque on frame 1 via the shared shell class', () => {
     expect(shellSource).toMatch(/['"]os-media-face['"]/);
     expect(shellSource).toContain('OsSlideOverScreen');
+    expect(shellSource).toContain('actions={screenHeader ? actions : undefined}');
     expect(globalsCss).toMatch(
       /\.os-slide-over\.os-media-face:not\(\.is-closing\),\s*\.os-slide-over\.feed-article-slide:not\(\.is-closing\)\s*\{[^}]*opacity:\s*1/
     );

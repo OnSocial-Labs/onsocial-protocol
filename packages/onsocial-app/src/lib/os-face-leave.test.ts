@@ -166,6 +166,18 @@ describe('os face leave hop', () => {
     const consumed = reduceOsFaceLeaveConsume(onSender);
     expect(consumed.href).toBe('/@alice.near/collectibles');
   });
+
+  it('returns Collectibles after a postcard sender hop from a drop overlay', () => {
+    // Overlay pushState leaves Next on the vault. Back reopens that vault
+    // so the parked drop can restore.
+    const onVault = hop('/@alice.near/collectibles', hop('/home'));
+    const named = reduceOsFaceLeaveRememberOrigin(
+      onVault,
+      '/@alice.near/collectibles'
+    );
+    const onSender = hop('/@maya.near', named);
+    expect(peekOsFaceLeaveHref(onSender)).toBe('/@alice.near/collectibles');
+  });
 });
 
 describe('os face leave persist', () => {

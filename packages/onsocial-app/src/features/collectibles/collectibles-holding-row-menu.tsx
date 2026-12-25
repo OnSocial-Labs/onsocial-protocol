@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AmountField,
   DirectionUpRightIcon,
+  stashHandoffRestoreTarget,
   DotsVerticalIcon,
   EditPenIcon,
   FireIcon,
@@ -27,19 +28,15 @@ import {
   type OwnedScarceItem,
 } from '@/features/market/market-listings';
 import { finalizeAmountInput, normalizeAmountInput } from '@/lib/amount-input';
-import { heldEditionNoun } from '@/features/collectibles/held-editions';
-import { fetchCollection } from '@/features/scarces/collections-data';
 import {
-  dollarNearEstimateLabel,
-  fetchNearUsdQuote,
-  yoctoForUsd,
-} from '@/features/scarces/dollar-price';
+  fetchCollection,
+  fetchCollectionPreferIndexer,
+} from '@/features/scarces/collections-data';
 import {
   scarcePriceChangeHint,
   scarcePriceChangeReady,
   scarcePriceChangeSeed,
   scarcePriceInputDecimals,
-  usdAmountToE6,
   type ScarcePriceUnit,
 } from '@/features/scarces/scarce-price';
 import { ScarceTokenHistorySheet } from '@/features/scarces/scarce-token-history-sheet';
@@ -59,49 +56,16 @@ import {
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
+import {
+  rememberCollectiblesManageFocus,
+  restoreCollectiblesManageFocus,
+} from '@/features/collectibles/collectibles-manage-focus';
 
-/** Indicative NEAR for a dollar ask. The dollar amount in the field stays put. */
-function DollarAskHint({ amount }: { amount: string }) {
-  const e6 = usdAmountToE6(amount);
-  const [quote, setQuote] = useState<{
-    e6: bigint;
-    label: string | null;
-  } | null>(null);
-
-  useEffect(() => {
-    if (e6 == null) return;
-    const asked = e6;
-    let cancelled = false;
-    void fetchNearUsdQuote()
-      .then((result) => {
-        if (cancelled) return;
-        try {
-          setQuote({
-            e6: asked,
-            label: dollarNearEstimateLabel(
-              yoctoForUsd(asked, result.price, result.expo)
-            ),
-          });
-        } catch {
-          setQuote({ e6: asked, label: null });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setQuote({ e6: asked, label: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [e6]);
-
-  const label = e6 != null && quote?.e6 === e6 ? quote.label : null;
-
-  return (
-    <p className="profile-support-hint">
-      {label ??
-        'Price stays in dollars. You pay the NEAR it is worth right now.'}
-    </p>
-  );
+/** Keep the Manage button as the sheet opener after the menu unmounts. */
+function stashManageFocus(trigger: HTMLButtonElement | null) {
+  if (!trigger) return;
+  stashHandoffRestoreTarget(trigger);
+  rememberCollectiblesManageFocus(trigger);
 }
 
 interface CollectiblesHoldingRowMenuProps {
@@ -109,11 +73,15 @@ interface CollectiblesHoldingRowMenuProps {
   onList: () => void;
   onTransfer?: () => void;
   onDelisted?: () => void;
+  /** Burn confirmed. The copy has left the vault. */
+  onBurned?: () => void;
   /** Hide when this menu is already open on Market. */
   showOpenInMarket?: boolean;
   /** Primary edition listing with no token id. The menu offers Cancel listing. */
   lazyListing?: boolean;
   onCancelListing?: () => void;
+  /** Grouped drop: Manage opens the edition list instead of one copy. */
+  onOpenEditions?: () => void;
 }
 
 /** Owner-only overflow — list, delist, open Market Yours. */
@@ -122,10 +90,13 @@ export function CollectiblesHoldingRowMenu({
   onList,
   onTransfer,
   onDelisted,
+  onBurned,
   showOpenInMarket = true,
   lazyListing = false,
   onCancelListing,
+  onOpenEditions,
 }: CollectiblesHoldingRowMenuProps) {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const { getSigningWallet } = useAppWalletActions();
   const openHeldEditions = useHeldEditionPicker();
   const { setTxResult, trackTransaction } = useAppTransactionFeedback();
@@ -137,7 +108,8 @@ export function CollectiblesHoldingRowMenu({
   );
   const [priceInput, setPriceInput] = useState('');
   const [priceUnit, setPriceUnit] = useState<ScarcePriceUnit>('near');
-  const [priceDirty, setPriceDirty] = useState(false);
+  const [priceAttempted, setPriceAttempted] = useState(false);
+  const priceFieldRef = useRef<HTMLInputElement | null>(null);
   const [fetchedBurnable, setFetchedBurnable] = useState<boolean | null>(null);
   const burnableCollectionId =
     item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
@@ -161,13 +133,17 @@ export function CollectiblesHoldingRowMenu({
     unit: priceUnit,
     currentUsdE6: priceUnit === 'usd' ? item.listedUsdE6 : null,
   });
-  const priceHint = scarcePriceChangeHint({
-    currentPriceNear: item.listedPriceNear,
-    nextPriceNear: priceInput,
-    revealUnchanged: priceDirty,
-    unit: priceUnit,
-    currentUsdE6: priceUnit === 'usd' ? item.listedUsdE6 : null,
-  });
+  const priceHint = !priceAttempted
+    ? null
+    : !priceInput.trim()
+      ? 'Required'
+      : scarcePriceChangeHint({
+          currentPriceNear: item.listedPriceNear,
+          nextPriceNear: priceInput,
+          revealUnchanged: true,
+          unit: priceUnit,
+          currentUsdE6: priceUnit === 'usd' ? item.listedUsdE6 : null,
+        });
 
   const close = useCallback(() => {
     setConfirm(null);
@@ -179,9 +155,17 @@ export function CollectiblesHoldingRowMenu({
     if (!open) return;
     if (!burnableCollectionId || lazyListing) return;
     let cancelled = false;
-    void fetchCollection(burnableCollectionId).then((view) => {
-      if (!cancelled) setFetchedBurnable(view?.burnable === true);
-    });
+    void (async () => {
+      const view = await fetchCollectionPreferIndexer(burnableCollectionId);
+      if (cancelled) return;
+      if (typeof view?.burnable === 'boolean') {
+        setFetchedBurnable(view.burnable);
+        return;
+      }
+      // Catalog without the flag is unknown, not "cannot burn".
+      const chain = await fetchCollection(burnableCollectionId);
+      if (!cancelled) setFetchedBurnable(chain?.burnable === true);
+    })();
     return () => {
       cancelled = true;
     };
@@ -250,12 +234,17 @@ export function CollectiblesHoldingRowMenu({
     });
     setPriceUnit(seed.unit);
     setPriceInput(seed.amount);
-    setPriceDirty(false);
+    setPriceAttempted(false);
     openConfirm('price');
   }, [item.listedPriceNear, item.listedUsdE6, openConfirm]);
 
   const handleChangePrice = useCallback(async () => {
-    if (pending || !priceReady) return;
+    if (pending) return;
+    if (!priceReady) {
+      setPriceAttempted(true);
+      priceFieldRef.current?.focus();
+      return;
+    }
     const nextPrice = finalizeAmountInput(priceInput, priceDecimals);
     if (!nextPrice) return;
     setPending(true);
@@ -330,7 +319,8 @@ export function CollectiblesHoldingRowMenu({
       });
       if (!confirmed) return;
       close();
-      onDelisted?.();
+      if (onBurned) onBurned();
+      else onDelisted?.();
     } catch (cause) {
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
@@ -348,6 +338,7 @@ export function CollectiblesHoldingRowMenu({
     close,
     getSigningWallet,
     item,
+    onBurned,
     onDelisted,
     pending,
     setTxResult,
@@ -360,16 +351,14 @@ export function CollectiblesHoldingRowMenu({
   });
 
   const items = useMemo<ActionDrawerItem[]>(() => {
-    const noun = heldEditionNoun(item.mediumKind).toLowerCase();
     const list: ActionDrawerItem[] = [
       {
         id: 'history',
-        section: 'History',
         label: 'History',
-        description: `This ${noun}'s life`,
         leading: <TimeIcon className="os-action-drawer-icon" aria-hidden />,
         onSelect: () => {
           replaceSheet();
+          stashManageFocus(triggerRef.current);
           setOpen(false);
           setHistoryOpen(true);
         },
@@ -381,18 +370,12 @@ export function CollectiblesHoldingRowMenu({
         id: 'transfer',
         section: 'Manage',
         label: 'Transfer',
-        description: openHeldEditions
-          ? `Choose which ${noun} to send`
-          : listed
-            ? 'Send it on. This comes off sale.'
-            : (item.mediumKind ?? '').trim().toLowerCase() === 'postcard'
-              ? 'Send this card to another account'
-              : 'Send this scarce to another account',
         leading: (
           <DirectionUpRightIcon className="os-action-drawer-icon" aria-hidden />
         ),
         onSelect: () => {
           replaceSheet();
+          stashManageFocus(triggerRef.current);
           close();
           runListedCopyTransfer({
             openPicker: openHeldEditions,
@@ -407,7 +390,6 @@ export function CollectiblesHoldingRowMenu({
         id: 'price',
         section: 'Manage',
         label: 'Change price',
-        description: 'New asking price, same listing',
         leading: <EditPenIcon className="os-action-drawer-icon" aria-hidden />,
         onSelect: openPriceConfirm,
       });
@@ -418,10 +400,10 @@ export function CollectiblesHoldingRowMenu({
         id: 'list',
         section: 'Manage',
         label: 'List for sale',
-        description: 'Secondary listing on Market',
         leading: <TagIcon className="os-action-drawer-icon" aria-hidden />,
         onSelect: () => {
           replaceSheet();
+          stashManageFocus(triggerRef.current);
           close();
           onList();
         },
@@ -431,9 +413,6 @@ export function CollectiblesHoldingRowMenu({
         id: 'delist',
         section: 'Manage',
         label: auction ? 'Cancel auction' : 'Delist',
-        description: auction
-          ? 'Remove this auction listing'
-          : 'Remove from Market',
         destructive: true,
         disabled: pending,
         leading: <TrashIcon className="os-action-drawer-icon" aria-hidden />,
@@ -446,9 +425,6 @@ export function CollectiblesHoldingRowMenu({
         id: 'burn',
         section: 'Manage',
         label: 'Burn',
-        description: listed
-          ? 'Permanent. This comes off sale.'
-          : 'Permanent. The scarce is gone.',
         destructive: true,
         disabled: pending,
         leading: <FireIcon className="os-action-drawer-icon" aria-hidden />,
@@ -461,7 +437,6 @@ export function CollectiblesHoldingRowMenu({
         id: 'market',
         section: 'Manage',
         label: 'Open in Market',
-        description: 'Yours — sell, delist, offers',
         leading: <ShopIcon className="os-action-drawer-icon" aria-hidden />,
         href: APP_MARKET_PATH,
         onSelect: close,
@@ -474,7 +449,6 @@ export function CollectiblesHoldingRowMenu({
           id: 'cancel-lazy',
           section: 'Manage',
           label: 'Cancel listing',
-          description: 'Remove from Market',
           destructive: true,
           disabled: pending,
           leading: <TrashIcon className="os-action-drawer-icon" aria-hidden />,
@@ -513,15 +487,21 @@ export function CollectiblesHoldingRowMenu({
       }`}
     >
       <button
+        ref={triggerRef}
         type="button"
         className={`post-card-menu-trigger${open ? ' is-open' : ''}`}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
+          if (onOpenEditions) {
+            stashManageFocus(triggerRef.current);
+            onOpenEditions();
+            return;
+          }
           setOpen(true);
         }}
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={onOpenEditions ? undefined : open}
         aria-label={`Manage ${title}`}
       >
         <DotsVerticalIcon className="post-card-menu-icon" aria-hidden />
@@ -531,9 +511,9 @@ export function CollectiblesHoldingRowMenu({
         open={open}
         onClose={() => setOpen(false)}
         label={title}
-        copy={lazyListing ? 'Your listing' : 'Your holding'}
+        copy={lazyListing || listed ? 'Your listing' : 'Your holding'}
         listAriaLabel={`Manage ${title}`}
-        closeAriaLabel="Close"
+        closeAriaLabel="Close manage"
         items={items}
       />
       <ActionDrawer
@@ -552,7 +532,15 @@ export function CollectiblesHoldingRowMenu({
               : 'Change price'
         }
         copy={title}
-        closeAriaLabel="Close"
+        closeAriaLabel={
+          confirm === 'burn'
+            ? 'Close burn'
+            : confirm === 'delist'
+              ? auction
+                ? 'Close cancel auction'
+                : 'Close delist'
+              : 'Close change price'
+        }
       >
         {confirm === 'burn' ? (
           <OsActionDrawerConfirm
@@ -584,7 +572,6 @@ export function CollectiblesHoldingRowMenu({
           />
         ) : confirm === 'price' ? (
           <OsActionDrawerConfirm
-            body="This price replaces the current listing."
             confirmLabel="Change price"
             confirmDisabled={!priceReady}
             pending={pending}
@@ -615,14 +602,16 @@ export function CollectiblesHoldingRowMenu({
               </button>
             </div>
             <AmountField
-              inputRef={markSheetInitialField}
+              inputRef={(node) => {
+                priceFieldRef.current = node;
+                markSheetInitialField(node);
+              }}
               value={priceInput}
               onValueChange={(raw) => {
-                setPriceDirty(true);
                 setPriceInput(normalizeAmountInput(raw, priceDecimals));
+                setPriceAttempted(false);
               }}
               maxDecimals={priceDecimals}
-              placeholder={priceUnit === 'usd' ? '1' : '0.01'}
               aria-label={
                 priceUnit === 'usd' ? 'Price in dollars' : 'Price in NEAR'
               }
@@ -630,9 +619,10 @@ export function CollectiblesHoldingRowMenu({
               disabled={pending}
               invalid={Boolean(priceHint)}
             />
-            {priceUnit === 'usd' ? <DollarAskHint amount={priceInput} /> : null}
             {priceHint ? (
-              <p className={osActionDrawerConfirmBodyClassName}>{priceHint}</p>
+              <p className={osActionDrawerConfirmBodyClassName} role="alert">
+                {priceHint}
+              </p>
             ) : null}
           </OsActionDrawerConfirm>
         ) : undefined}
@@ -640,7 +630,10 @@ export function CollectiblesHoldingRowMenu({
       {lazyListing ? null : (
         <ScarceTokenHistorySheet
           open={historyOpen}
-          onClose={() => setHistoryOpen(false)}
+          onClose={() => {
+            setHistoryOpen(false);
+            restoreCollectiblesManageFocus();
+          }}
           tokenId={item.tokenId}
           title={title}
         />

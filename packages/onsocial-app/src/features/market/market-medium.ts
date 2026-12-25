@@ -26,7 +26,7 @@ export const MARKET_MEDIUM_FILTERS: ReadonlyArray<{
   { id: 'all', label: 'All' },
   { id: 'thought', label: 'Thoughts' },
   { id: 'art', label: 'Art' },
-  { id: 'postcard', label: 'Postcard' },
+  { id: 'postcard', label: 'Postcards' },
   { id: 'writing', label: 'Writing' },
   { id: 'audio', label: 'Audio' },
   { id: 'video', label: 'Video' },

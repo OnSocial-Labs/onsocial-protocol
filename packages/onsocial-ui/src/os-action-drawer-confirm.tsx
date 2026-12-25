@@ -22,7 +22,7 @@ export interface OsActionDrawerConfirmProps {
   pendingLabel?: string;
   cancelLabel?: string;
   variant?: OsActionDrawerConfirmVariant;
-  /** When true, primary stays visible but cannot commit. */
+  /** When true, primary stays dim and tappable; the tap marks the field. */
   confirmDisabled?: boolean;
   /** Extra controls between body and primary (toggles, errors). */
   children?: ReactNode;
@@ -65,7 +65,7 @@ export function OsActionDrawerConfirm({
           ready={!confirmDisabled}
           pending={pending}
           pendingLabel={pendingLabel ?? confirmLabel}
-          disabled={pending || confirmDisabled}
+          disabled={pending}
           onClick={onConfirm}
         >
           {confirmLabel}

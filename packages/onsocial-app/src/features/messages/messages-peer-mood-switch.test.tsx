@@ -15,6 +15,7 @@ import type {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { invalidatePageOwnerMoodCache } from '@/hooks/use-page-owner-mood';
 import { MessagesPanel } from './messages-panel';
+import { resetMessagesPanelViewerForTests } from './messages-panel-viewer';
 
 const ALICE = 'alice.testnet';
 const CAROL = 'carol.testnet';
@@ -164,6 +165,7 @@ afterEach(() => {
   cleanup();
   gate.resolvers = {};
   invalidatePageOwnerMoodCache();
+  resetMessagesPanelViewerForTests();
 });
 
 describe('peer mood does not leak across DM threads', () => {

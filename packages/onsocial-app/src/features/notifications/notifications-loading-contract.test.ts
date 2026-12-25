@@ -24,6 +24,13 @@ describe('notifications loading contract', () => {
     expect(source).toContain('APP_ACCESS_COPY.sessionRequired');
     expect(source).not.toContain('Connect your session to load activity.');
     expect(source).toContain('showRestoredInbox');
+    expect(source).toContain('Connect to see activity.');
+    expect(source).not.toContain(
+      'Stands, mentions, sales, and more — connect to see activity.'
+    );
+    expect(source).toMatch(
+      /if \(!isConnected \|\| !accountId \|\| !hasSocialSession\) \{\s*fetchKeyRef\.current = null;\s*accountGenRef\.current \+= 1;[\s\S]*?setItems\(null\);/
+    );
     expect(source).toContain('peekActivityInboxSession');
     expect(source).toContain('readActivityInboxSession');
     expect(source).toMatch(

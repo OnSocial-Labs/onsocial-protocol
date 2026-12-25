@@ -43,7 +43,6 @@ export function ScarceNoteSheet({
       backdropLabel="Close note"
       zIndex={zIndex}
       panelClassName="collection-activity-sheet-panel os-sheet-cap-standard"
-      bodyClassName="collection-activity-sheet-body"
     >
       <div className="scarce-note-sheet">
         {note ? (

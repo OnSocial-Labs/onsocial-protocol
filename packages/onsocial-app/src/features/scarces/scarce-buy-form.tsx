@@ -117,12 +117,12 @@ import {
   settleBuyAsk,
 } from '@/features/scarces/scarce-buy-quote';
 import {
-  forgetCollectiblesPlace,
   forgetDrop,
   forgetMarketListing,
   repriceDrop,
   repriceMarketListing,
 } from '@/lib/catalog-trade';
+import { refreshOwnedHoldings } from '@/lib/owned-holdings-refresh';
 import { useKeyedLoad } from '@/hooks/use-keyed-load';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { useWalletNearBalance } from '@/hooks/use-wallet-near-balance';
@@ -700,7 +700,7 @@ export function ScarceBuyForm({
       });
       if (!confirmed) return;
       forgetMarketListing({ tokenId, listingId });
-      forgetCollectiblesPlace(signer);
+      refreshOwnedHoldings(signer);
       onSuccess?.({
         ...(listingId ? { listingId } : {}),
         ...(tokenId ? { tokenId } : {}),
@@ -1245,7 +1245,9 @@ export function ScarceBuyForm({
 
       // Supply catches up after the drawer closes; the confirmed purchase does not wait on the index.
       void syncSupplyAfterMint().catch(() => undefined);
-      forgetCollectiblesPlace(accountId);
+      refreshOwnedHoldings(accountId, {
+        arrivedTokenIds: tokenId ? [tokenId] : undefined,
+      });
       onSuccess?.({ listingId, tokenId });
     } catch (cause) {
       if (cause instanceof WalletConnectedReviewError) {

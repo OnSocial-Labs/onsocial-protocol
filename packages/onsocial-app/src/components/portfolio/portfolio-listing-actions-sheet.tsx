@@ -66,6 +66,10 @@ import { supportSheetPanelStyle } from '@/lib/moods/resolve';
 import { postHrefFromSourcePath } from '@/lib/scarce-creator-earnings';
 import { fallbackLabel } from '@/lib/profile-display';
 import { SHEET_Z } from '@/lib/sheet-z';
+import {
+  refreshOwnedHoldings,
+  sentTransferTokenIds,
+} from '@/lib/owned-holdings-refresh';
 import { txToastError } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
@@ -889,10 +893,16 @@ export function PortfolioListingActionsSheet({
               finishHandoff();
             }
           }}
-          onConfirmed={() => {
+          onConfirmed={(detail) => {
             completedHandoffRef.current = true;
             const actionId = transferActionId;
             if (actionId) removeAction(actionId);
+            refreshOwnedHoldings(accountId, {
+              goneTokenIds: sentTransferTokenIds(detail),
+            });
+          }}
+          onTransferred={() => {
+            refreshOwnedHoldings(accountId);
           }}
         />
       </>

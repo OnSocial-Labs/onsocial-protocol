@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   beginHistoryBack,
   inFlightPopRepair,
+  occupyingHopBackSteps,
   placeHistoryOpForTrail,
   placeHrefSameSeat,
   reloadedPlaceEntryRepair,
@@ -132,6 +133,52 @@ describe('trail slide rewrites the parked parent seat', () => {
 
     vi.unstubAllGlobals();
     vi.resetModules();
+  });
+});
+
+describe('occupying hop back steps', () => {
+  it('counts the drop seat when no face is on top', () => {
+    expect(
+      occupyingHopBackSteps({
+        placeDepth: 1,
+        mountedPlaces: 1,
+        mediaOnTop: false,
+        mediaSeats: 0,
+      })
+    ).toBe(1);
+  });
+
+  it('adds the postcard seat that hid the drop place keys', () => {
+    expect(
+      occupyingHopBackSteps({
+        placeDepth: 1,
+        mountedPlaces: 1,
+        mediaOnTop: true,
+        mediaSeats: 1,
+      })
+    ).toBe(2);
+  });
+
+  it('still peels a mounted drop when the face wiped place depth', () => {
+    expect(
+      occupyingHopBackSteps({
+        placeDepth: 0,
+        mountedPlaces: 1,
+        mediaOnTop: true,
+        mediaSeats: 1,
+      })
+    ).toBe(2);
+  });
+
+  it('does not pop a mounted stack that no longer owns history', () => {
+    expect(
+      occupyingHopBackSteps({
+        placeDepth: 0,
+        mountedPlaces: 1,
+        mediaOnTop: false,
+        mediaSeats: 0,
+      })
+    ).toBe(0);
   });
 });
 

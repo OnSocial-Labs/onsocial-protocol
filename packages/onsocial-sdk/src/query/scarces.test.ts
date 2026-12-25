@@ -208,3 +208,87 @@ describe('ScarcesQuery catalog uncancellable fallback', () => {
     expect(spies.graphql.mock.calls[0]![0].query).toContain('uncancellable');
   });
 });
+
+function missingBurnableError() {
+  const message =
+    "field 'burnable' not found in type: 'ScarcesCollectionsCurrent'";
+  return new GraphQLValidationError(message, [{ message }]);
+}
+
+describe('ScarcesQuery catalog burnable fallback', () => {
+  it('retries collectionCurrent without burnable and leaves the flag unknown', async () => {
+    const { mod, spies } = makeQuery((req) => {
+      if (req.query.includes('burnable')) throw missingBurnableError();
+      return {
+        data: {
+          scarcesCollectionsCurrent: [
+            { collectionId: 'drop-1', uncancellable: false },
+          ],
+        },
+      };
+    });
+    const q = new ScarcesQuery(mod);
+    const row = await q.collectionCurrent('drop-1');
+    expect(row?.collectionId).toBe('drop-1');
+    expect(row?.burnable).toBeUndefined();
+    expect(spies.graphql.mock.calls[0]![0].query).toContain('burnable');
+    const last = spies.graphql.mock.calls[spies.graphql.mock.calls.length - 1]!;
+    expect(last[0].query).not.toContain('burnable');
+  });
+
+  it('keeps burnable when Hasura returns the column', async () => {
+    const { mod, spies } = makeQuery(() => ({
+      data: {
+        scarcesCollectionsCurrent: [
+          { collectionId: 'drop-1', uncancellable: false, burnable: true },
+        ],
+      },
+    }));
+    const q = new ScarcesQuery(mod);
+    const row = await q.collectionCurrent('drop-1');
+    expect(row?.burnable).toBe(true);
+    expect(spies.graphql.mock.calls[0]![0].query).toContain('burnable');
+  });
+});
+
+describe('ScarcesQuery.tokensCurrentByIds', () => {
+  it('returns an empty list when Hasura has not tracked the token table', async () => {
+    const message =
+      "field 'scarcesTokensCurrent' not found in type: 'query_root'";
+    const { mod } = makeQuery(() => {
+      throw new GraphQLValidationError(message, [{ message }]);
+    });
+    const q = new ScarcesQuery(mod);
+    await expect(q.tokensCurrentByIds(['s:1'])).resolves.toEqual([]);
+  });
+
+  it('reads title and media for the asked token ids', async () => {
+    const { mod, spies } = makeQuery(() => ({
+      data: {
+        scarcesTokensCurrent: [
+          {
+            tokenId: 's:1',
+            title: 'First note',
+            media: 'bafy',
+            metadata: null,
+            sourcePostPath: null,
+            mediumKind: null,
+          },
+        ],
+      },
+    }));
+    const q = new ScarcesQuery(mod);
+    const rows = await q.tokensCurrentByIds(['s:1', 's:1', '']);
+    expect(rows).toEqual([
+      {
+        tokenId: 's:1',
+        title: 'First note',
+        media: 'bafy',
+        metadata: null,
+        sourcePostPath: null,
+        mediumKind: null,
+      },
+    ]);
+    expect(spies.graphql.mock.calls[0]![0].variables).toEqual({ ids: ['s:1'] });
+  });
+});

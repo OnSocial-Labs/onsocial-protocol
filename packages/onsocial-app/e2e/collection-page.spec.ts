@@ -235,9 +235,9 @@ test.describe('collection drop page', () => {
     await expect(
       page.getByRole('button', { name: 'View full cover' })
     ).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Show postcard back' })
-    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show back' })).toHaveCount(
+      0
+    );
     await page.getByRole('button', { name: 'Play audio', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Back from listen' })
@@ -261,9 +261,9 @@ test.describe('collection drop page', () => {
     });
     await gotoApp(page, '/collection/postcard-note');
     await expectCollectionPageSettled(page);
-    await expect(
-      page.getByRole('button', { name: 'Show postcard back' })
-    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show back' })).toHaveCount(
+      0
+    );
     await expect(
       page.getByRole('button', { name: 'Play audio', exact: true })
     ).toBeVisible();
@@ -271,20 +271,21 @@ test.describe('collection drop page', () => {
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     const face = page.locator('.held-postcard-face');
     await expect(face).toBeVisible();
-    const flip = face.getByRole('button', { name: 'Show postcard back' });
+    const flip = face.getByRole('button', { name: 'Show back' });
     await expect(flip).toBeVisible();
-    await expect(flip).toHaveAttribute('aria-pressed', 'false');
+    await expect(flip).not.toHaveAttribute('aria-pressed');
     await expect(face.locator('button.postcard-flip-toggle')).toHaveCount(0);
+    await expect(face.locator('button.postcard-flip-turn')).toHaveCount(0);
     const motion = await face
       .locator('.postcard-flip-inner')
       .evaluate((el) => getComputedStyle(el).transitionDuration);
     expect(motion === '0s' || motion === '0ms').toBe(true);
 
     await flip.click();
-    const front = face.getByRole('button', { name: 'Show postcard front' });
+    const front = face.getByRole('button', { name: 'Show front' });
     await expect(front).toBeVisible();
     await expect(front).toBeFocused();
-    await expect(front).toHaveAttribute('aria-pressed', 'true');
+    await expect(front).not.toHaveAttribute('aria-pressed');
     await expect(face.locator('.postcard-flip')).toHaveAttribute(
       'data-face',
       'back'
@@ -316,17 +317,56 @@ test.describe('collection drop page', () => {
     );
     await expect(face.locator('.postcard-flip-when')).toHaveText('Jul 3, 2024');
     await expect(face.locator('.postcard-flip-when')).not.toContainText('PM');
-    await face.getByRole('button', { name: 'Show postcard front' }).click();
+    await face.getByRole('button', { name: 'Show front' }).click();
     await expect(face.locator('.postcard-flip')).toHaveAttribute(
       'data-face',
       'front'
     );
-    await face.getByRole('button', { name: 'Show postcard back' }).click();
+    await face.getByRole('button', { name: 'Show back' }).click();
     await face.locator('.postcard-flip-meta a.drops-discovery-party').click();
     await expect(page).toHaveURL(/@alice\.testnet/);
+    await page.evaluate(() => {
+      const hop: { path: string; cardUp: boolean; page: boolean }[] = [];
+      (window as Window & { __postcardReturn?: typeof hop }).__postcardReturn =
+        hop;
+      const tick = () => {
+        const card = document.querySelector('.held-postcard-face');
+        const host = document.querySelector('.collection-drop-screen');
+        hop.push({
+          path: location.pathname,
+          cardUp:
+            card instanceof HTMLElement &&
+            getComputedStyle(card).visibility !== 'hidden',
+          page:
+            host instanceof HTMLElement &&
+            getComputedStyle(host).visibility !== 'hidden',
+        });
+        if (!/^\/collection\//.test(location.pathname) || !card) {
+          requestAnimationFrame(tick);
+        }
+      };
+      tick();
+    });
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/\/collection\/postcard-note/);
     await expect(page.locator('.held-postcard-face')).toBeVisible();
+    const pageFlash = await page.evaluate(() => {
+      const hop =
+        (
+          window as Window & {
+            __postcardReturn?: {
+              path: string;
+              cardUp: boolean;
+              page: boolean;
+            }[];
+          }
+        ).__postcardReturn ?? [];
+      return hop.some(
+        (frame) =>
+          /^\/collection\//.test(frame.path) && frame.page && !frame.cardUp
+      );
+    });
+    expect(pageFlash).toBe(false);
     await expect(
       page.locator('.held-postcard-face .postcard-flip')
     ).toHaveAttribute('data-face', 'back');
@@ -355,7 +395,7 @@ test.describe('collection drop page', () => {
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     const face = page.locator('.held-postcard-face');
     await expect(face).toBeVisible();
-    await face.getByRole('button', { name: 'Show postcard back' }).click();
+    await face.getByRole('button', { name: 'Show back' }).click();
     await expect(face.locator('.postcard-flip-note')).toHaveText(
       'Collected with no note.'
     );
@@ -598,9 +638,9 @@ test.describe('collection drop page', () => {
       page.getByRole('link', { name: 'Play', exact: true })
     ).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Read' })).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: 'Show postcard back' })
-    ).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show back' })).toHaveCount(
+      0
+    );
   });
 
   test('Collect sheet speaks one deal, not a mint form', async ({ page }) => {

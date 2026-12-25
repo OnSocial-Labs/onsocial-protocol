@@ -1336,6 +1336,46 @@ fn collections_current_create_upserts_shell() {
         ),
         Some("false")
     );
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_collections_current",
+            "drop-1",
+            "burnable"
+        ),
+        None
+    );
+}
+
+#[test]
+fn collections_current_create_indexes_burnable_when_the_event_has_it() {
+    let mut tables = Tables::new();
+    let event = ScarcesEvent {
+        id: "r-0-COLLECTION_UPDATE-create".into(),
+        block_height: 20,
+        block_timestamp: 200,
+        receipt_id: "r".into(),
+        event_type: "COLLECTION_UPDATE".into(),
+        operation: "create".into(),
+        author: "creator.near".into(),
+        collection_id: "drop-1".into(),
+        creator_id: "creator.near".into(),
+        price: "1000".into(),
+        total_supply: 10,
+        extra_data: r#"{"collection_id":"drop-1","creator_id":"creator.near","total_supply":10,"price_near":"1000","minted_count":0,"remaining":10,"mint_mode":"open","burnable":true,"title":"Shell"}"#.into(),
+        ..Default::default()
+    };
+    apply_collections_current(&mut tables, &event);
+    let changes = tables.to_database_changes();
+    assert_eq!(
+        find_field_for_pk(
+            &changes,
+            "scarces_collections_current",
+            "drop-1",
+            "burnable"
+        ),
+        Some("true")
+    );
 }
 
 #[test]
@@ -1703,6 +1743,10 @@ fn quick_mint_metadata_source_post_and_post_path_share_listing_parser() {
             "source_post_path"
         ),
         Some("alice.near/post/9")
+    );
+    assert_eq!(
+        find_field_for_pk(&changes, "scarces_tokens_current", "s:17", "title"),
+        Some("From post")
     );
     assert_eq!(
         find_field_for_pk(&changes, "scarces_tokens_current", "s:17", "medium_kind"),

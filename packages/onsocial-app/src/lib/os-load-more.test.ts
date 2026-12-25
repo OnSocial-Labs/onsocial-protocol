@@ -18,7 +18,6 @@ describe('os load more', () => {
   it('wires catalog and feed load-more to OsLoadMore', () => {
     const wiring = [
       'features/market/market-page-panel.tsx',
-      'features/collectibles/collectibles-page-panel.tsx',
       'components/portfolio/page-drawer-store.tsx',
       // Personal/guild thread retries via shared reply footer.
       'features/home/thread-reply-load-more-footer.tsx',
@@ -29,18 +28,25 @@ describe('os load more', () => {
     }
   });
 
-  it('pages events and drops by scroll, without a Show more button', () => {
+  it('pages catalog lists by scroll, with the feed lead and no Show more', () => {
     for (const file of [
       'features/events/events-page-panel.tsx',
       'features/drops/drops-page-panel.tsx',
+      'features/collectibles/collectibles-page-panel.tsx',
+      'features/market/market-page-panel.tsx',
     ]) {
       const source = readFileSync(join(appSrc, file), 'utf8');
       expect(source).toContain('useInfiniteScrollSentinel');
-      expect(source).toContain('Couldn’t load more.');
-      expect(source).not.toContain('OsLoadMore');
-      expect(source).not.toContain('>More<');
+      expect(source).toContain('INFINITE_SCROLL_LEAD_MARGIN');
+      expect(source).toContain('PulsingDots');
       expect(source).not.toContain('Show more');
     }
+    const collectibles = readFileSync(
+      join(appSrc, 'features/collectibles/collectibles-page-panel.tsx'),
+      'utf8'
+    );
+    expect(collectibles).not.toContain('OsLoadMore');
+    expect(collectibles).toContain('Couldn’t load more.');
   });
 
   it('pages DAO proposals by scroll without a Load more button', () => {

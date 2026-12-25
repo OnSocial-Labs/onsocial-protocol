@@ -396,7 +396,7 @@ export function AppAccountSheet({
 
           <OsSurfaceRow
             label="Account"
-            description="Profile, alerts, log out"
+            description="Profile, log out"
             onClick={() => setAccountMenuOpen(true)}
             className="account-menu-row"
           />

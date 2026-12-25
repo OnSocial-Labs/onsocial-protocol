@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+
 import {
   DirectionUpRightIcon,
   Divider,
@@ -10,9 +11,14 @@ import {
   replaceSheet,
   ShareIcon,
   SheetFactRow,
+  stashHandoffRestoreTarget,
   TagIcon,
   TimeIcon,
 } from '@onsocial/ui';
+import {
+  rememberCollectiblesManageFocus,
+  restoreCollectiblesManageFocus,
+} from '@/features/collectibles/collectibles-manage-focus';
 import {
   ActionDrawer,
   type ActionDrawerItem,
@@ -36,6 +42,7 @@ import { ScarceTokenHistorySheet } from '@/features/scarces/scarce-token-history
 import { ownedScarceCanTransfer } from '@/features/scarces/scarce-transfer';
 import { heldPostcardFlipToken } from '@/features/scarces/held-postcard-flip';
 import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
+import { useHeldPostcardReturnResume } from '@/features/scarces/use-held-postcard-return';
 import { ScarceNoteMark } from '@/features/scarces/scarce-note-mark';
 import { ScarceNoteSheet } from '@/features/scarces/scarce-note-sheet';
 import { OsRowAction } from '@/lib/os-row-action';
@@ -89,6 +96,7 @@ function HeldEditionMenu({
 }) {
   const menu = menuLabel?.trim() || label;
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const choose = useCallback((action?: () => void) => {
     // The sheet leaves under the pointer, so this tap can land on More and reopen it.
     heldEditionMenuClosedAt = Date.now();
@@ -98,6 +106,11 @@ function HeldEditionMenu({
   const handoff = useCallback(
     (action?: () => void) => {
       replaceSheet();
+      const trigger = triggerRef.current;
+      if (trigger) {
+        stashHandoffRestoreTarget(trigger);
+        rememberCollectiblesManageFocus(trigger);
+      }
       choose(action);
     },
     [choose]
@@ -117,7 +130,7 @@ function HeldEditionMenu({
     if (onSell) {
       list.push({
         id: 'sell',
-        label: 'Sell',
+        label: 'List for sale',
         leading: <TagIcon className="os-action-drawer-icon" aria-hidden />,
         onSelect: () => handoff(onSell),
       });
@@ -159,6 +172,7 @@ function HeldEditionMenu({
   return (
     <div className="held-edition-menu">
       <button
+        ref={triggerRef}
         type="button"
         className={`post-card-menu-trigger${open ? ' is-open' : ''}`}
         aria-haspopup="dialog"
@@ -176,7 +190,7 @@ function HeldEditionMenu({
         onClose={() => setOpen(false)}
         label={menu}
         listAriaLabel={`Actions for ${menu}`}
-        closeAriaLabel="Close"
+        closeAriaLabel="Close more"
         zIndex={SHEET_Z.nested}
         items={items}
       />
@@ -412,6 +426,7 @@ export function HeldEditionsSheet({
   onTransfer,
   onSell,
   renderOwnerMenu,
+  resumeReturn = false,
 }: {
   open: boolean;
   title: string;
@@ -425,6 +440,11 @@ export function HeldEditionsSheet({
   onSell?: (item: OwnedScarceItem) => void;
   /** Listed copies swap the row menu for the owner's sale manage menu. */
   renderOwnerMenu?: (item: OwnedScarceItem) => ReactNode;
+  /**
+   * Play picker has no editions follow. Reopen the postcard here after a
+   * sender Back. The follow already reopens its own walk.
+   */
+  resumeReturn?: boolean;
 }) {
   const { setTxResult } = useAppTransactionFeedback();
   const { accountId: viewerAccountId } = useAppWallet();
@@ -434,6 +454,27 @@ export function HeldEditionsSheet({
   const [postcardNote, setPostcardNote] = useState<OwnedScarceItem | null>(
     null
   );
+  const [postcardResumeFace, setPostcardResumeFace] = useState<
+    'front' | 'back'
+  >('front');
+  const postcardReturn = useHeldPostcardReturnResume(
+    'editions',
+    undefined,
+    open && resumeReturn
+  );
+  const postcardReturnItem = postcardReturn
+    ? (editions.find((entry) => entry.tokenId === postcardReturn.tokenId) ??
+      null)
+    : null;
+  if (
+    postcardReturn &&
+    postcardReturnItem &&
+    (postcardNote?.tokenId !== postcardReturnItem.tokenId ||
+      postcardResumeFace !== postcardReturn.face)
+  ) {
+    setPostcardResumeFace(postcardReturn.face);
+    setPostcardNote(postcardReturnItem);
+  }
   const shareEdition = useCallback(
     async (item: OwnedScarceItem) => {
       const path = heldEditionHref(item);
@@ -463,7 +504,6 @@ export function HeldEditionsSheet({
     : undefined;
   const useEdition = onUse
     ? (item: OwnedScarceItem) => {
-        onClose();
         onUse(item);
       }
     : undefined;
@@ -472,18 +512,16 @@ export function HeldEditionsSheet({
     <>
       <OsHugSheet
         open={open}
-        onClose={onClose}
+        onClose={() => {
+          onClose();
+          restoreCollectiblesManageFocus();
+        }}
         label={sheetTitle}
         copy={heading}
-        closeAriaLabel={
-          choose === 'send' ? 'Close' : `Close ${sheetTitle.toLowerCase()}`
-        }
-        backdropLabel={
-          choose === 'send' ? 'Close' : `Close ${sheetTitle.toLowerCase()}`
-        }
+        closeAriaLabel={`Close ${sheetTitle.toLowerCase()}`}
+        backdropLabel={`Close ${sheetTitle.toLowerCase()}`}
         zIndex={SHEET_Z.list}
-        panelClassName="collection-activity-sheet-panel os-sheet-cap-standard"
-        bodyClassName="collection-activity-sheet-body"
+        panelClassName="collection-activity-sheet-panel os-sheet-cap-standard held-editions-sheet-panel"
       >
         <HeldEditionList
           editions={editions}
@@ -535,6 +573,7 @@ export function HeldEditionsSheet({
             setFactsItem(null);
             if (flipToken) {
               setNoteItem(null);
+              setPostcardResumeFace('front');
               setPostcardNote(item);
               return;
             }
@@ -553,7 +592,10 @@ export function HeldEditionsSheet({
         memo={noteItem?.noteMemo ?? ''}
         senderId={noteItem?.noteSenderId}
         sentAtMs={noteItem?.noteSentAtMs}
-        onClose={() => setNoteItem(null)}
+        onClose={() => {
+          setNoteItem(null);
+          restoreCollectiblesManageFocus();
+        }}
         onHistory={() => {
           const item = noteItem;
           setNoteItem(null);
@@ -563,8 +605,12 @@ export function HeldEditionsSheet({
       {postcardNote ? (
         <HeldPostcardFace
           open
-          onClose={() => setPostcardNote(null)}
-          resumeFace="back"
+          onClose={() => {
+            setPostcardNote(null);
+            setPostcardResumeFace('front');
+            restoreCollectiblesManageFocus();
+          }}
+          resumeFace={postcardResumeFace}
           title={
             postcardNote.title.trim() ||
             heldEditionLabel(postcardNote.tokenId, postcardNote.mediumKind)
@@ -577,7 +623,10 @@ export function HeldEditionsSheet({
       ) : null}
       <ScarceTokenHistorySheet
         open={historyItem != null}
-        onClose={() => setHistoryItem(null)}
+        onClose={() => {
+          setHistoryItem(null);
+          restoreCollectiblesManageFocus();
+        }}
         tokenId={historyItem?.tokenId ?? ''}
         title={
           historyItem

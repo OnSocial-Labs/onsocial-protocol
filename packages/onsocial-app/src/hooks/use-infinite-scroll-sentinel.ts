@@ -2,6 +2,12 @@
 
 import { useEffect, type RefObject } from 'react';
 
+/**
+ * Page-list lead. About 1–1.5 phone viewports, so the next batch starts
+ * before the footer reaches the fold. Short sheets keep a smaller margin.
+ */
+export const INFINITE_SCROLL_LEAD_MARGIN = '1400px 0px';
+
 export function useInfiniteScrollSentinel({
   scrollRootRef,
   root,
@@ -24,7 +30,8 @@ export function useInfiniteScrollSentinel({
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
 
-    const scrollRoot = root !== undefined ? root : (scrollRootRef?.current ?? null);
+    const scrollRoot =
+      root !== undefined ? root : (scrollRootRef?.current ?? null);
 
     const observer = new IntersectionObserver(
       (entries) => {

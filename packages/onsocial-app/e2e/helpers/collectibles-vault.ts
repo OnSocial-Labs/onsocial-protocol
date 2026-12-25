@@ -12,7 +12,7 @@ import {
   expectTabSelected,
   expectTabVisible,
 } from './tabs';
-import { marketFilterTrigger, openMarketFilter } from './market';
+import { marketFilterTrigger } from './market';
 
 const VAULT_OWNER = E2E_VAULT_OWNER;
 
@@ -123,21 +123,4 @@ export async function clickCollectiblesKindAndWaitUrl(
     return;
   }
   await expectTabSelected(page, 'Collectible kind', name);
-}
-
-/** Kind not on the held rail — pick it from Filter so the URL still updates. */
-export async function pickCollectiblesKindFromFilter(
-  page: Page,
-  name: string,
-  kind: string
-): Promise<void> {
-  await openMarketFilter(page);
-  await page
-    .getByRole('listbox', { name: 'Medium' })
-    .getByRole('option', { name })
-    .click();
-  await page.getByRole('button', { name: 'Done' }).click();
-  await page.waitForURL((url) => url.searchParams.get('kind') === kind, {
-    timeout: E2E_CHROME_TIMEOUT_MS,
-  });
 }

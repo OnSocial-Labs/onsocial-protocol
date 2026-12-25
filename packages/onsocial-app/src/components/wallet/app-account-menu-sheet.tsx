@@ -63,7 +63,7 @@ export function AppAccountMenuSheet({
         zIndex={SHEET_Z.facts}
         moodId={pageMoodId ?? undefined}
         panelStyle={panelStyle}
-        panelClassName="account-drawer-panel account-menu-sheet"
+        panelClassName="account-drawer-panel account-menu-sheet os-sheet-cap-standard"
         chrome="plain"
       >
         <div className="account-card">

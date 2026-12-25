@@ -11,6 +11,8 @@ import {
   OsSurfaceRowList,
 } from '@onsocial/ui';
 import { ListLoadError } from '@/components/panels/list-load-error';
+import { AppSocialSessionRequiredError } from '@/hooks/use-app-onsocial-client';
+import { APP_ACCESS_COPY } from '@/lib/app-access-copy';
 import { useDmGatewayClient } from '@/features/messages/dm-gateway-auth';
 import {
   deleteDmDevice,
@@ -206,8 +208,11 @@ export function DmDevicesSheet({
       );
     } catch (error) {
       setError(
-        isDmGatewayAuthError(error)
-          ? 'Sign in to see your devices.'
+        isDmGatewayAuthError(error) ||
+          error instanceof AppSocialSessionRequiredError ||
+          (error instanceof Error &&
+            /Wallet is still loading/i.test(error.message))
+          ? APP_ACCESS_COPY.sessionRequired
           : "Devices didn't load."
       );
     } finally {

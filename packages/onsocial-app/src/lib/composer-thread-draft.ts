@@ -50,9 +50,7 @@ function storageKey(key: string): string {
 function themeFromStored(
   cover: ArticleCoverPin | undefined
 ): ScarceCardThemeOptions {
-  return cover
-    ? articleCoverPinToTheme(cover)
-    : defaultArticleCoverTheme();
+  return cover ? articleCoverPinToTheme(cover) : defaultArticleCoverTheme();
 }
 
 function toStored(beat: ComposerBeat): StoredComposerBeat {
@@ -165,4 +163,47 @@ export function clearComposerThreadDraft(key: string): void {
 export function dropComposerThreadDraftMemory(key: string): void {
   if (!key) return;
   memoryFiles.delete(key);
+}
+
+function listComposerThreadDraftKeys(): string[] {
+  const keys = new Set(storedBeats.keys());
+  if (typeof window !== 'undefined') {
+    try {
+      for (let index = 0; index < window.localStorage.length; index += 1) {
+        const itemKey = window.localStorage.key(index);
+        if (!itemKey?.startsWith(COMPOSER_THREAD_DRAFT_STORAGE_PREFIX))
+          continue;
+        keys.add(itemKey.slice(COMPOSER_THREAD_DRAFT_STORAGE_PREFIX.length));
+      }
+    } catch {
+      // Private mode — process map still holds the draft.
+    }
+  }
+  return [...keys];
+}
+
+function composerDraftKeyIsUnscoped(key: string): boolean {
+  const last = key.split(':').pop() ?? '';
+  return last.length > 0 && !last.includes('.');
+}
+
+/**
+ * After the viewer binds, move a leftover unscoped compose draft onto that
+ * viewer and drop the shared key so the next account cannot read it.
+ */
+export function rebindUnscopedComposerThreadDrafts(
+  viewer: string | null
+): void {
+  const bound = viewer?.trim().toLowerCase() || null;
+  for (const key of listComposerThreadDraftKeys()) {
+    if (!composerDraftKeyIsUnscoped(key)) continue;
+    const draft = readComposerThreadDraft(key);
+    if (bound && draft.length > 0) {
+      const scoped = `${key}:${bound}`;
+      if (readComposerThreadDraft(scoped).length === 0) {
+        writeComposerThreadDraft(scoped, draft);
+      }
+    }
+    clearComposerThreadDraft(key);
+  }
 }

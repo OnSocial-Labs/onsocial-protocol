@@ -85,7 +85,10 @@ function itemKey<TId extends string | null>(
  * Tabs keep one Tab stop; arrows, Home, and End move focus. Enter or Space
  * selects, so moving never swaps the panel under a keyboard user.
  */
-function moveTabFocus(event: KeyboardEvent<HTMLDivElement>): void {
+function moveRailFocus(
+  event: KeyboardEvent<HTMLDivElement>,
+  role: 'tab' | 'option'
+): void {
   const { key } = event;
   if (
     key !== 'ArrowLeft' &&
@@ -95,21 +98,22 @@ function moveTabFocus(event: KeyboardEvent<HTMLDivElement>): void {
   ) {
     return;
   }
-  const tabs = Array.from(
+  const chips = Array.from(
     event.currentTarget.querySelectorAll<HTMLButtonElement>(
-      '[role="tab"]:not(:disabled)'
+      `[role="${role}"]:not(:disabled)`
     )
   );
-  const index = tabs.indexOf(event.target as HTMLButtonElement);
+  const index = chips.indexOf(event.target as HTMLButtonElement);
   if (index < 0) return;
   event.preventDefault();
   const next =
     key === 'Home'
       ? 0
       : key === 'End'
-        ? tabs.length - 1
-        : (index + (key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-  tabs[next]?.focus();
+        ? chips.length - 1
+        : (index + (key === 'ArrowRight' ? 1 : -1) + chips.length) %
+          chips.length;
+  chips[next]?.focus();
 }
 
 function joinClassNames(
@@ -179,7 +183,7 @@ export function OsChipRail<TId extends string | null = string>(
         ? 'listbox'
         : 'tablist';
   const tabStopId =
-    selection === 'single'
+    selection === 'single' || selection === 'option'
       ? items.some((item) => item.id === activeValue)
         ? activeValue
         : items[0]?.id
@@ -194,7 +198,13 @@ export function OsChipRail<TId extends string | null = string>(
       )}
       role={rootRole}
       aria-label={ariaLabel}
-      onKeyDown={selection === 'single' ? moveTabFocus : undefined}
+      onKeyDown={
+        selection === 'single'
+          ? (event) => moveRailFocus(event, 'tab')
+          : selection === 'option'
+            ? (event) => moveRailFocus(event, 'option')
+            : undefined
+      }
     >
       <div
         className={joinClassNames(
@@ -240,9 +250,16 @@ export function OsChipRail<TId extends string | null = string>(
                 type="button"
                 role="option"
                 aria-selected={selected}
+                tabIndex={item.id === tabStopId ? 0 : -1}
                 className={selected ? 'is-active' : undefined}
                 disabled={disabled}
                 onClick={() => {
+                  if (selected) return;
+                  option.onValueChange(item.id);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
                   if (selected) return;
                   option.onValueChange(item.id);
                 }}

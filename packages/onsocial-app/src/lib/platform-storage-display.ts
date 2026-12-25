@@ -182,9 +182,6 @@ export const PLATFORM_STORAGE_LABEL = 'Platform buffer';
 /** Account drawer — compact row label beside the usage bar. */
 export const PLATFORM_STORAGE_MENU_LABEL = 'Storage';
 
-/** Account drawer — action on the storage row (aligned with Collect). */
-export const APP_STORAGE_OPEN_LABEL = 'Open';
-
 /** Short explainer — allowance is a refilling buffer, not a daily usage cap. */
 export const PLATFORM_STORAGE_REFILL_HINT =
   'Refills continuously at the daily rate, up to the buffer cap.';

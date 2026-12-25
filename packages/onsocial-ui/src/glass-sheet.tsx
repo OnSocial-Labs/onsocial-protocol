@@ -583,6 +583,12 @@ export interface GlassSheetProps {
   lockScroll?: boolean;
 }
 
+function sheetControlCanFocus(element: HTMLElement): boolean {
+  if (typeof window === 'undefined') return true;
+  // `display: contents` nodes match the selector list but cannot take focus.
+  return window.getComputedStyle(element).display !== 'contents';
+}
+
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(
     container.querySelectorAll<HTMLElement>(
@@ -599,8 +605,41 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
     (element) =>
       !element.hasAttribute('disabled') &&
       element.getAttribute('aria-hidden') !== 'true' &&
-      !element.closest('[inert], [aria-hidden="true"]')
+      !element.closest('[inert], [aria-hidden="true"]') &&
+      sheetControlCanFocus(element)
   );
+}
+
+function focusSheetOpenTarget(
+  panel: HTMLDivElement,
+  preferred: HTMLElement,
+  focusables: readonly HTMLElement[]
+): HTMLElement {
+  const land = (element: HTMLElement): boolean => {
+    if (element === panel) {
+      panel.tabIndex = -1;
+    }
+    element.focus({ preventScroll: true });
+    return (
+      document.activeElement instanceof HTMLElement &&
+      panel.contains(document.activeElement)
+    );
+  };
+
+  if (land(preferred) && document.activeElement instanceof HTMLElement) {
+    return document.activeElement;
+  }
+  for (const element of focusables) {
+    if (element === preferred) continue;
+    if (land(element) && document.activeElement instanceof HTMLElement) {
+      return document.activeElement;
+    }
+  }
+  land(panel);
+  return document.activeElement instanceof HTMLElement &&
+    panel.contains(document.activeElement)
+    ? document.activeElement
+    : panel;
 }
 
 /** Last control that held focus. Covering a sheet can blur the opener to body. */
@@ -797,15 +836,11 @@ export function useSheetFocusTrap(
           );
           initialTarget = autoFocusTarget ?? preferredTarget ?? panel;
         }
-        if (initialTarget === panel) {
-          panel.tabIndex = -1;
-        }
-        initialTarget.focus({ preventScroll: true });
-        lastInside =
-          document.activeElement instanceof HTMLElement &&
-          panel.contains(document.activeElement)
-            ? document.activeElement
-            : initialTarget;
+        lastInside = focusSheetOpenTarget(
+          panel,
+          initialTarget,
+          getFocusableElements(panel)
+        );
 
         const rememberInside = (event: FocusEvent) => {
           if (

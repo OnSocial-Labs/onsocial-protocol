@@ -3,7 +3,7 @@ import { E2E_CHROME_TIMEOUT_MS } from './navigation';
 
 /** Wallet Account row — label + description for screen readers. */
 export const ACCOUNT_MENU_BUTTON =
-  /Account[\s\S]*Profile, alerts, log out/;
+  /Account[\s\S]*Profile, log out/;
 
 export function walletPanelLocator(page: Page): Locator {
   return page.locator(

@@ -93,11 +93,11 @@ describe('scarceRoyaltyHint', () => {
     expect(
       scarceRoyaltyHint({ royaltyBps: 1000, isSplit: false, splitCount: 1 })
     ).toBe(
-      'You keep first sales after the 2% marketplace fee. You earn 10% on resales.'
+      'You earn 10% on resales after the 2% fee.'
     );
     expect(
       scarceRoyaltyHint({ royaltyBps: 0, isSplit: false, splitCount: 0 })
-    ).toBe('You keep first sales after the 2% marketplace fee. No resale cut.');
+    ).toBe('No resale cut after the 2% fee.');
     expect(
       scarceRoyaltyHint({
         royaltyBps: 1000,
@@ -106,7 +106,7 @@ describe('scarceRoyaltyHint', () => {
         hubCommission: true,
       })
     ).toBe(
-      'You keep first sales after the 2% marketplace fee. A hub commission may also apply. 10% on resales · split 2 accounts.'
+      '10% on resales · split 2 accounts after the 2% fee and hub commission.'
     );
     expect(
       scarceRoyaltyHint({
@@ -115,9 +115,7 @@ describe('scarceRoyaltyHint', () => {
         splitCount: 1,
         hubRoyaltyBps: 500,
       })
-    ).toBe(
-      'You keep first sales after the 2% marketplace fee. You earn 10% on resales. The hub adds 5%.'
-    );
+    ).toBe('You earn 10% plus 5% hub on resales after the 2% fee.');
   });
 });
 

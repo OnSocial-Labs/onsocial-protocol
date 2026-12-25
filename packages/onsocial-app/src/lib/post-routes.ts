@@ -1,5 +1,6 @@
 import { portfolioPath } from '@/lib/overlay-routes';
 import { guildPostPath } from '@/features/guilds/guilds-data';
+import type { OnSocial } from '@onsocial/sdk';
 import {
   fetchIndexedPost,
   fetchIndexedPostsByRefs,
@@ -327,7 +328,8 @@ export async function resolvePostThreadHrefFromSourcePath(
  * Map keys are the original source paths.
  */
 export async function resolvePostThreadHrefsFromSourcePaths(
-  paths: Array<string | undefined>
+  paths: Array<string | undefined>,
+  client?: OnSocial
 ): Promise<Map<string, string>> {
   const parsed = paths
     .map((path) => parseSourcePostPath(path))
@@ -338,7 +340,8 @@ export async function resolvePostThreadHrefsFromSourcePaths(
   if (parsed.length === 0) return new Map();
 
   const rows = await fetchIndexedPostsByRefs(
-    parsed.map(({ author, postId }) => ({ author, postId }))
+    parsed.map(({ author, postId }) => ({ author, postId })),
+    client
   );
   const out = new Map<string, string>();
   for (const item of parsed) {

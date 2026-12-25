@@ -94,12 +94,12 @@ import {
   type MarketSaleItem,
   type OwnedScarceItem,
 } from '@/features/market/market-listings';
+import { peekOwnedVaultPage } from '@/features/market/owned-vault-cache';
 import {
-  invalidateOwnedVaultCache,
-  peekOwnedVaultPage,
-} from '@/features/market/owned-vault-cache';
+  refreshOwnedHoldings,
+  sentTransferTokenIds,
+} from '@/lib/owned-holdings-refresh';
 import {
-  forgetCollectiblesPlace,
   forgetMarketListing,
   marketListingMatches,
   registerDropForget,
@@ -120,7 +120,10 @@ import {
   MarketSaleRow,
   salePartyAccountId,
 } from '@/features/market/market-sale-row';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { CATALOG_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import type { ScarceBidSuccessDetail } from '@/features/scarces/scarce-bid-form';
@@ -325,6 +328,7 @@ function seedMarketListings(seed: MarketPageQuery): ListingsState {
 
 /** Newest-first pages of wallet-owned scarces (RPC, capped). */
 interface OwnedState {
+  accountId: string | null;
   items: OwnedScarceItem[];
   nextFromEnd: number;
   hasMore: boolean;
@@ -332,11 +336,33 @@ interface OwnedState {
 }
 
 const EMPTY_OWNED: OwnedState = {
+  accountId: null,
   items: [],
   nextFromEnd: 0,
   hasMore: false,
   loaded: false,
 };
+
+function ownedVaultMatchesViewer(
+  ownedAccountId: string | null,
+  viewerAccountId: string | null
+): boolean {
+  if (!ownedAccountId || !viewerAccountId) return false;
+  return ownedAccountId.toLowerCase() === viewerAccountId.toLowerCase();
+}
+
+function ownedStateFromPage(
+  accountId: string,
+  page: Pick<OwnedState, 'items' | 'nextFromEnd' | 'hasMore'>
+): OwnedState {
+  return {
+    accountId,
+    items: page.items,
+    nextFromEnd: page.nextFromEnd,
+    hasMore: page.hasMore,
+    loaded: true,
+  };
+}
 
 function filterToKinds(
   filter: MarketListingFilter
@@ -447,12 +473,7 @@ function MarketPagePanelInner({
     if (!viewerAccountId) return EMPTY_OWNED;
     const cached = peekOwnedVaultPage(viewerAccountId);
     if (!cached) return EMPTY_OWNED;
-    return {
-      items: cached.items,
-      nextFromEnd: cached.nextFromEnd,
-      hasMore: cached.hasMore,
-      loaded: true,
-    };
+    return ownedStateFromPage(viewerAccountId, cached);
   });
   const [ownedLoadingMore, setOwnedLoadingMore] = useState(false);
   const [ownedLoadMoreFailed, setOwnedLoadMoreFailed] = useState(false);
@@ -1117,7 +1138,7 @@ function MarketPagePanelInner({
       !loadMoreFailed &&
       !catalogRefreshing,
     onIntersect: loadMoreListings,
-    rootMargin: '240px 0px',
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   // Soft-fill creator faces when SSR/page load missed them (same as Drops).
@@ -1330,11 +1351,12 @@ function MarketPagePanelInner({
     }
     const cached = peekOwnedVaultPage(viewerAccountId);
     if (cached) {
+      setOwnedState(ownedStateFromPage(viewerAccountId, cached));
+    } else {
       setOwnedState({
-        items: cached.items,
-        nextFromEnd: cached.nextFromEnd,
-        hasMore: cached.hasMore,
-        loaded: true,
+        ...EMPTY_OWNED,
+        accountId: viewerAccountId,
+        loaded: false,
       });
     }
     fetchOwnedScarcesPage(viewerAccountId, {
@@ -1342,19 +1364,19 @@ function MarketPagePanelInner({
     }).then(
       (page) => {
         if (cancelled) return;
-        setOwnedState({
-          items: page.items,
-          nextFromEnd: page.nextFromEnd,
-          hasMore: page.hasMore,
-          loaded: true,
-        });
+        setOwnedState(ownedStateFromPage(viewerAccountId, page));
       },
       () => {
         if (!cancelled) {
           setOwnedState((current) =>
+            ownedVaultMatchesViewer(current.accountId, viewerAccountId) &&
             current.items.length > 0
               ? { ...current, loaded: true }
-              : { ...EMPTY_OWNED, loaded: true }
+              : {
+                  ...EMPTY_OWNED,
+                  accountId: viewerAccountId,
+                  loaded: true,
+                }
           );
         }
       }
@@ -1365,19 +1387,30 @@ function MarketPagePanelInner({
   }, [retryKey, viewerAccountId]);
 
   const loadMoreOwned = useCallback(() => {
-    if (!viewerAccountId || !ownedState.hasMore || ownedLoadingMore) return;
+    if (
+      !viewerAccountId ||
+      !ownedVaultMatchesViewer(ownedState.accountId, viewerAccountId) ||
+      !ownedState.hasMore ||
+      ownedLoadingMore
+    ) {
+      return;
+    }
     setOwnedLoadingMore(true);
     setOwnedLoadMoreFailed(false);
     fetchOwnedScarcesPage(viewerAccountId, {
       fromEnd: ownedState.nextFromEnd,
     })
       .then((page) => {
-        setOwnedState((current) => ({
-          ...current,
-          items: [...current.items, ...page.items],
-          nextFromEnd: page.nextFromEnd,
-          hasMore: page.hasMore,
-        }));
+        setOwnedState((current) =>
+          ownedVaultMatchesViewer(current.accountId, viewerAccountId)
+            ? {
+                ...current,
+                items: [...current.items, ...page.items],
+                nextFromEnd: page.nextFromEnd,
+                hasMore: page.hasMore,
+              }
+            : current
+        );
       })
       .catch(() => {
         setOwnedLoadMoreFailed(true);
@@ -1387,6 +1420,7 @@ function MarketPagePanelInner({
       });
   }, [
     ownedLoadingMore,
+    ownedState.accountId,
     ownedState.hasMore,
     ownedState.nextFromEnd,
     viewerAccountId,
@@ -1397,10 +1431,12 @@ function MarketPagePanelInner({
     sentinelRef: ownedSentinelRef,
     enabled:
       Boolean(viewerAccountId) &&
+      ownedVaultMatchesViewer(ownedState.accountId, viewerAccountId) &&
       ownedState.hasMore &&
       !ownedLoadingMore &&
       !ownedLoadMoreFailed,
     onIntersect: loadMoreOwned,
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   useInfiniteScrollSentinel({
@@ -1413,6 +1449,7 @@ function MarketPagePanelInner({
       !creatorDropsLoadMoreFailed &&
       creatorDropsSettled,
     onIntersect: loadMoreCreatorDrops,
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   const status: LoadStatus =
@@ -1424,12 +1461,19 @@ function MarketPagePanelInner({
   const listings = listingsState.items;
   // Yours paints the vault first page only — never drip catalog-listed rows
   // in first (that was the couple-then-rest jump).
-  const owned = ownedState.items;
+  const ownedForViewer =
+    viewerAccountId &&
+    ownedVaultMatchesViewer(ownedState.accountId, viewerAccountId)
+      ? ownedState
+      : viewerAccountId
+        ? { ...EMPTY_OWNED, accountId: viewerAccountId }
+        : { ...EMPTY_OWNED, loaded: true };
+  const owned = ownedForViewer.items;
   const marketTransferCopies = useScarceTransferCopies({
     items: owned,
     ownerAccountId: viewerAccountId,
     supplied: owned,
-    suppliedComplete: ownedState.loaded && !ownedState.hasMore,
+    suppliedComplete: ownedForViewer.loaded && !ownedForViewer.hasMore,
   });
   const catalogListedOwned = useMemo(
     () => ownedListedItemsFromViewerListings(listings, viewerAccountId),
@@ -1503,6 +1547,8 @@ function MarketPagePanelInner({
       return;
     }
     let cancelled = false;
+    setMyOffers([]);
+    setOfferLiveTokenIds(new Set());
     setOfferLiveReady(false);
     void (async () => {
       const mine = await fetchMyOpenTokenOffers(viewerAccountId);
@@ -1776,11 +1822,18 @@ function MarketPagePanelInner({
     [creatorFilter, owned]
   );
 
-  const handlePurchased = useCallback(() => {
-    setBuyListing(null);
-    if (viewerAccountId) invalidateOwnedVaultCache(viewerAccountId);
-    setRetryKey((value) => value + 1);
-  }, [viewerAccountId]);
+  const handlePurchased = useCallback(
+    (detail?: { tokenId?: string }) => {
+      setBuyListing(null);
+      if (viewerAccountId) {
+        refreshOwnedHoldings(viewerAccountId, {
+          arrivedTokenIds: detail?.tokenId ? [detail.tokenId] : undefined,
+        });
+      }
+      setRetryKey((value) => value + 1);
+    },
+    [viewerAccountId]
+  );
 
   const handleBid = useCallback(
     (detail?: ScarceBidSuccessDetail) => {
@@ -1797,6 +1850,9 @@ function MarketPagePanelInner({
           items: current.items.filter((row) => row.tokenId !== detail.tokenId),
         }));
         setOwnedState((current) => {
+          if (!ownedVaultMatchesViewer(current.accountId, viewerAccountId)) {
+            return current;
+          }
           const alreadyOwned = current.items.some(
             (row) => row.tokenId === detail.tokenId
           );
@@ -1839,12 +1895,34 @@ function MarketPagePanelInner({
 
   const handleListed = useCallback(() => {
     setSellItem(null);
-    if (viewerAccountId) {
-      invalidateOwnedVaultCache(viewerAccountId);
-      forgetCollectiblesPlace(viewerAccountId);
-    }
+    if (viewerAccountId) refreshOwnedHoldings(viewerAccountId);
     setRetryKey((value) => value + 1);
   }, [viewerAccountId]);
+
+  const handleTransferred = useCallback(
+    (detail: {
+      tokenId: string;
+      sent?: ReadonlyArray<{ tokenId: string }>;
+    }) => {
+      const tokenIds = sentTransferTokenIds(detail);
+      if (viewerAccountId) {
+        refreshOwnedHoldings(viewerAccountId, { goneTokenIds: tokenIds });
+        setOwnedState((current) =>
+          ownedVaultMatchesViewer(current.accountId, viewerAccountId)
+            ? {
+                ...current,
+                items: current.items.filter(
+                  (row) => !tokenIds.includes(row.tokenId)
+                ),
+              }
+            : current
+        );
+      }
+      setTransferItem(null);
+      setRetryKey((value) => value + 1);
+    },
+    [viewerAccountId]
+  );
 
   const handleCancel = useCallback(
     async (item: MarketListingItem) => {
@@ -1876,7 +1954,7 @@ function MarketPagePanelInner({
           tokenId: item.tokenId,
           listingId: item.listingId,
         });
-        if (viewerAccountId) forgetCollectiblesPlace(viewerAccountId);
+        if (viewerAccountId) refreshOwnedHoldings(viewerAccountId);
         setListingsState((current) => ({
           ...current,
           items: current.items.filter(
@@ -1885,20 +1963,22 @@ function MarketPagePanelInner({
         }));
         setOwnedState((current) => ({
           ...current,
-          items: current.items.map((row) =>
-            item.tokenId && row.tokenId === item.tokenId
-              ? {
-                  ...row,
-                  listingKind: null,
-                  listedPriceNear: null,
-                  listedUsdE6: null,
-                }
-              : row
-          ),
+          items: ownedVaultMatchesViewer(current.accountId, viewerAccountId)
+            ? current.items.map((row) =>
+                item.tokenId && row.tokenId === item.tokenId
+                  ? {
+                      ...row,
+                      listingKind: null,
+                      listedPriceNear: null,
+                      listedUsdE6: null,
+                    }
+                  : row
+              )
+            : current.items,
         }));
 
         invalidateLiveListingsCache(item.creatorId);
-        invalidateOwnedVaultCache(item.creatorId);
+        refreshOwnedHoldings(item.creatorId);
         const coords = sourcePostCoords(item.sourcePostPath);
         if (coords && item.kind === 'lazy') {
           setScarceEmbedOverride(postScarceKey(coords.author, coords.postId), {
@@ -1967,18 +2047,20 @@ function MarketPagePanelInner({
         if (!confirmed) return;
         setOwnedState((current) => ({
           ...current,
-          items: current.items.map((row) =>
-            row.tokenId === item.tokenId
-              ? {
-                  ...row,
-                  listingKind: null,
-                  listedPriceNear: null,
-                  listedUsdE6: null,
-                  bidCount: undefined,
-                  expiresAtNs: undefined,
-                }
-              : row
-          ),
+          items: ownedVaultMatchesViewer(current.accountId, viewerAccountId)
+            ? current.items.map((row) =>
+                row.tokenId === item.tokenId
+                  ? {
+                      ...row,
+                      listingKind: null,
+                      listedPriceNear: null,
+                      listedUsdE6: null,
+                      bidCount: undefined,
+                      expiresAtNs: undefined,
+                    }
+                  : row
+              )
+            : current.items,
         }));
         setRetryKey((value) => value + 1);
       } catch (cause) {
@@ -1994,7 +2076,13 @@ function MarketPagePanelInner({
         setSettleTokenId(null);
       }
     },
-    [getSigningWallet, setTxResult, settleTokenId, trackTransaction]
+    [
+      getSigningWallet,
+      setTxResult,
+      settleTokenId,
+      trackTransaction,
+      viewerAccountId,
+    ]
   );
 
   const showEmptyBrowse =
@@ -2011,7 +2099,7 @@ function MarketPagePanelInner({
     mediumFilter === 'all' &&
     browseListings.length === 0 &&
     owned.length === 0 &&
-    ownedState.loaded;
+    ownedForViewer.loaded;
   const searchDraftSettled =
     !searching || listingQuery.trim() === debouncedQuery;
   const searchFetchPending =
@@ -2079,7 +2167,7 @@ function MarketPagePanelInner({
   const saleFacesReady = arePostAuthorProfilesResolved(salePartyIds);
   const salesSettled = sales !== null;
   const ownedSettled =
-    !walletLoading && (!viewerAccountId || ownedState.loaded);
+    !walletLoading && (!viewerAccountId || ownedForViewer.loaded);
   const browseColdPending = marketBrowseColdPending({
     listingsReady,
     salesSettled,
@@ -2116,7 +2204,7 @@ function MarketPagePanelInner({
   // shove the list after the cold skeleton already left.
   const showOwnedLoadingSeat =
     Boolean(viewerAccountId) &&
-    !ownedState.loaded &&
+    !ownedForViewer.loaded &&
     owned.length === 0 &&
     !searching &&
     !creatorFilter &&
@@ -2699,7 +2787,7 @@ function MarketPagePanelInner({
                       onRetry={loadMoreOwned}
                     />
                   ) : null}
-                  {ownedState.hasMore && !ownedLoadMoreFailed ? (
+                  {ownedForViewer.hasMore && !ownedLoadMoreFailed ? (
                     <div
                       ref={ownedSentinelRef}
                       className="standing-panel-sentinel"
@@ -2947,6 +3035,7 @@ function MarketPagePanelInner({
         onOpenChange={(open) => {
           if (!open) setTransferItem(null);
         }}
+        onConfirmed={handleTransferred}
         onTransferred={handleListed}
       />
 

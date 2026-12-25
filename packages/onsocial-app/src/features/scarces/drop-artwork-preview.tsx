@@ -22,7 +22,7 @@ import {
   OsPageSheet,
   OsSheetAction,
   OsSheetActions,
-  SheetCloseButton,
+  SheetBackButton,
   IpfsImg,
   ipfsImgSrcSet,
 } from '@onsocial/ui';
@@ -133,7 +133,7 @@ export function DropArtOverlay({
       {...(pageFillStyle ? { panelStyle: pageFillStyle } : {})}
       header={
         <div className="drop-art-overlay-chrome">
-          <SheetCloseButton
+          <SheetBackButton
             onClick={onClose}
             ariaLabel={closeAriaLabel}
             className="drop-art-overlay-close"
