@@ -11626,7 +11626,9 @@ a.os-surface-row,
     > .portfolio-summon-dock
     .portfolio-summon,
   body:has(.os-launcher-root) .portfolio-summon-dock .portfolio-summon,
-  body:has(.hot-connector-popup) .portfolio-summon-dock .portfolio-summon,
+  body:has(.hot-connector-popup:not([style*='display: none']))
+    .portfolio-summon-dock
+    .portfolio-summon,
   .page-drawer-media-cover video {
     pointer-events: none;
   }
@@ -16372,7 +16374,8 @@ a.os-surface-row,
     .os-app-screen
     > .portfolio-summon-dock,
   body:has(.os-launcher-root) .portfolio-summon-dock,
-  body:has(.hot-connector-popup) .portfolio-summon-dock {
+  body:has(.hot-connector-popup:not([style*='display: none']))
+    .portfolio-summon-dock {
     transform: translateX(-50%)
       translateY(calc(100% + env(safe-area-inset-bottom)));
     opacity: 0;

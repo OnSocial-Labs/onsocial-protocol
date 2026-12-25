@@ -373,6 +373,21 @@ describe('MessagesPanel deep links', () => {
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
   });
 
+  it('paints a stored ipfs:// avatar through the media CDN', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.lookup = async (id) =>
+      id === BOB ? { name: 'Ada Lovelace', avatar: 'ipfs://bafyada' } : null;
+    renderPanel(<MessagesPanel initialPeerId={BOB} />);
+    const link = await screen.findByRole('link', { name: /Ada Lovelace/ });
+    await waitFor(() => {
+      const src = link.querySelector('img')?.getAttribute('src') ?? '';
+      expect(src).toMatch(/^https:\/\/.+\/ipfs\/bafyada$/);
+    });
+    expect(document.querySelector('img[src^="ipfs:"]')).toBeNull();
+  });
+
   it('filters the inbox, badges people who are not on messages, and marks a thread unread', async () => {
     dm.local = { id: DEVICE_ID } as DmDeviceKeys;
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];

@@ -7,7 +7,9 @@ function asFocusable(node: Element | null): HTMLElement | null {
 }
 
 function pickerRoot(doc: Document): HTMLElement | null {
-  return asFocusable(doc.querySelector('.hot-connector-popup'));
+  return asFocusable(
+    doc.querySelector(".hot-connector-popup:not([style*='display: none'])")
+  );
 }
 
 function firstFocusable(root: HTMLElement): HTMLElement | null {

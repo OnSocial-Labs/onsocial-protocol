@@ -289,6 +289,37 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     body: 'json',
     forwardAuthorization: true,
   },
+  // Web Push opt-in (Settings). Gateway requires the viewer JWT on all five.
+  {
+    method: 'GET',
+    path: 'developer/notifications/push/vapid-public-key',
+    body: 'none',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'GET',
+    path: 'developer/notifications/push/status',
+    body: 'none',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'POST',
+    path: 'developer/notifications/push/subscribe',
+    body: 'json',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'DELETE',
+    path: 'developer/notifications/push/subscribe',
+    body: 'none',
+    forwardAuthorization: true,
+  },
+  {
+    method: 'POST',
+    path: 'developer/notifications/push/enabled',
+    body: 'json',
+    forwardAuthorization: true,
+  },
 
   // Catch me up — service key required. NEAR AI stays on the gateway.
   {

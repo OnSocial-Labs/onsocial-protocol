@@ -26,8 +26,15 @@ describe('portfolioDockCssTuckActive', () => {
   });
 
   it('is true while the wallet picker is open', () => {
-    document.body.innerHTML = '<div class="hot-connector-popup"></div>';
+    document.body.innerHTML =
+      '<div class="hot-connector-popup" style="display: block;"></div>';
     expect(portfolioDockCssTuckActive(document)).toBe(true);
+  });
+
+  it('is false for the hidden popup a background wallet call mounts', () => {
+    document.body.innerHTML =
+      '<div class="hot-connector-popup" style="display: none;"></div>';
+    expect(portfolioDockCssTuckActive(document)).toBe(false);
   });
 });
 

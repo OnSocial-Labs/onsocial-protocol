@@ -62,4 +62,25 @@ describe('OnAPI proxy allowlist', () => {
       )
     ).toBe(true);
   });
+
+  it('forwards every Web Push route the SDK calls with the viewer JWT', () => {
+    const pushRoutes: Array<[string, string]> = [
+      ['GET', 'developer/notifications/push/vapid-public-key'],
+      ['GET', 'developer/notifications/push/status'],
+      ['POST', 'developer/notifications/push/subscribe'],
+      ['DELETE', 'developer/notifications/push/subscribe'],
+      ['POST', 'developer/notifications/push/enabled'],
+    ];
+    for (const [method, path] of pushRoutes) {
+      expect(
+        ALLOWED_PROXY_ROUTES.some(
+          (route) =>
+            route.method === method &&
+            route.path === path &&
+            route.forwardAuthorization === true
+        ),
+        `${method} ${path}`
+      ).toBe(true);
+    }
+  });
 });
