@@ -28,7 +28,8 @@ export const E2E_PROFILE_BANNER_CID =
   'bafkreihnbre4v4i7wpwxsepdmxbm6dy7zhyb5cw7dds6x6jz7fr6lin5ni';
 
 export type E2eGraphCatalog = 'night-roads' | 'empty';
-export type E2eGraphVault = 'default' | 'many-creators' | 'empty';
+/** `unseeded` paints like a failed server chain read; the browser gets the default vault. */
+export type E2eGraphVault = 'default' | 'many-creators' | 'empty' | 'unseeded';
 export type E2eGraphHub = 'catalog' | 'empty' | 'held' | 'staff' | 'approval';
 export type E2eGraphGuild = 'empty' | 'missing' | 'member' | 'banned' | 'owner';
 export type E2eGraphMarket =
@@ -112,7 +113,12 @@ export function parseE2eGraphCookie(
     parsed.catalog = catalog;
   }
   const vault = params.get('vault');
-  if (vault === 'default' || vault === 'many-creators' || vault === 'empty') {
+  if (
+    vault === 'default' ||
+    vault === 'many-creators' ||
+    vault === 'empty' ||
+    vault === 'unseeded'
+  ) {
     parsed.vault = vault;
   }
   const hub = params.get('hub');
@@ -561,7 +567,7 @@ export function e2eVaultCollectionRows(vault: E2eGraphVault) {
 }
 
 export function e2eVaultListingRows(vault: E2eGraphVault) {
-  if (vault !== 'default') return [];
+  if (vault !== 'default' && vault !== 'unseeded') return [];
   return [
     {
       listingKey: 'native:night-drive:3',
