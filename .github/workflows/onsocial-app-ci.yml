@@ -86,6 +86,10 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.61.1-noble
       options: --ipc=host
+    # Container steps default to sh (dash), which has no pipefail.
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
