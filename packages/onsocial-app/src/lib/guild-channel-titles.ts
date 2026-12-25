@@ -9,22 +9,18 @@ import {
   guildSpaceFeedChannel,
   parseGuildStructure,
 } from '@/features/guilds/guild-structure';
-import { readBoundedMap, writeBoundedMap } from '@/lib/bounded-map';
+import { createAppCache } from '@/lib/app-cache';
 
 /**
- * Two keys per room (space id and feed channel). The guild page cache keeps
- * 50 guilds; 50 × 2 rooms × 2 keys = 200. Seeding a guild rewrites its rooms
- * as the newest keys. One guild would have to exceed 100 rooms to evict its
- * own titles mid-seed.
+ * One title map per guild (space ids and feed channels). Same count as the
+ * guild page cache, so a guild whose page is cached keeps its room titles.
  */
-export const GUILD_CHANNEL_TITLE_CACHE_MAX = 200;
+export const GUILD_CHANNEL_TITLE_GUILD_LIMIT = 50;
 
-const titleCache = new Map<string, string>();
-const warmInflight = new Map<string, Promise<void>>();
-
-function cacheKey(groupId: string, channel: string): string {
-  return `${groupId.trim()}\0${channel.trim()}`;
-}
+const titlesByGuild = createAppCache<Record<string, string>>({
+  name: 'guild-channel-titles',
+  max: GUILD_CHANNEL_TITLE_GUILD_LIMIT,
+});
 
 /** Store room titles for a guild (from structure / All feed). */
 export function seedGuildChannelTitles(
@@ -33,17 +29,16 @@ export function seedGuildChannelTitles(
 ): void {
   const guild = groupId.trim();
   if (!guild) return;
+  const next = { ...titlesByGuild.peek(guild) };
+  let changed = false;
   for (const [channel, title] of Object.entries(titles)) {
     const id = channel.trim();
     const label = title.trim();
     if (!id || !label) continue;
-    writeBoundedMap(
-      titleCache,
-      cacheKey(guild, id),
-      label,
-      GUILD_CHANNEL_TITLE_CACHE_MAX
-    );
+    next[id] = label;
+    changed = true;
   }
+  if (changed) titlesByGuild.set(guild, next);
 }
 
 /** Title already known for this guild room — no fetch. */
@@ -54,7 +49,7 @@ export function peekGuildChannelTitle(
   const guild = groupId.trim();
   const id = channel.trim();
   if (!guild || !id) return undefined;
-  return readBoundedMap(titleCache, cacheKey(guild, id));
+  return titlesByGuild.get(guild)?.[id];
 }
 
 /** All cached titles for a guild — merge under live structure maps. */
@@ -63,13 +58,7 @@ export function guildChannelTitlesForGroup(
 ): Record<string, string> {
   const guild = groupId.trim();
   if (!guild) return {};
-  const prefix = `${guild}\0`;
-  const out: Record<string, string> = {};
-  for (const [key, title] of titleCache) {
-    if (!key.startsWith(prefix)) continue;
-    out[key.slice(prefix.length)] = title;
-  }
-  return out;
+  return { ...titlesByGuild.peek(guild) };
 }
 
 /**
@@ -78,31 +67,31 @@ export function guildChannelTitlesForGroup(
  */
 export function warmGuildChannelTitles(groupId: string): void {
   const guild = groupId.trim();
-  if (!guild) return;
-  if (Object.keys(guildChannelTitlesForGroup(guild)).length > 0) return;
-  if (warmInflight.has(guild)) return;
-  const request = (async () => {
-    try {
+  if (!guild || titlesByGuild.has(guild)) return;
+  titlesByGuild
+    .load(guild, async () => {
       const raw = await createReadOnlyOnSocialClient().groups.getConfig(guild);
-      if (!raw) return;
+      if (!raw) throw new Error('guild config missing');
       const structure = parseGuildStructure(raw);
       const titles: Record<string, string> = {};
       for (const space of structure.spaces) {
-        titles[space.id] = space.title;
-        titles[guildSpaceFeedChannel(space)] = space.title;
+        const label = space.title.trim();
+        if (!label) continue;
+        for (const channel of [space.id, guildSpaceFeedChannel(space)]) {
+          const id = channel.trim();
+          if (id) titles[id] = label;
+        }
       }
-      seedGuildChannelTitles(guild, titles);
-    } catch {
-      // Panel load still fills titles; the channel seat stays reserved.
-    } finally {
-      warmInflight.delete(guild);
-    }
-  })();
-  warmInflight.set(guild, request);
+      if (Object.keys(titles).length === 0) {
+        throw new Error('guild has no titled rooms');
+      }
+      return titles;
+    })
+    // Panel load still fills titles; the channel seat stays reserved.
+    .catch(() => undefined);
 }
 
 /** Test helper — drop every cached room title. */
 export function clearGuildChannelTitles(): void {
-  titleCache.clear();
-  warmInflight.clear();
+  titlesByGuild.clear();
 }

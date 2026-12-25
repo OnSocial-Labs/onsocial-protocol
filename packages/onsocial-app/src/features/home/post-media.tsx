@@ -28,6 +28,7 @@ import {
   usePostVideoPlayback,
   type PostVideoPlaybackMode,
 } from '@/hooks/use-post-list-video';
+import { createAppCache } from '@/lib/app-cache';
 import { shiftAppLenisScroll } from '@/lib/app-lenis-registry';
 import type { PostMediaItem } from '@/lib/post-media';
 import {
@@ -141,24 +142,21 @@ export function resolveReservedSeatAspect(
  * Session ratio cache — feed compact tiles learn width/height on decode but
  * keep a fixed 4:3 cover seat. Open / focused / quote singles read the same
  * url → ratio on first paint so a feed tap never flashes 4:3 then snaps.
- * Insertion-ordered Map + cap: oldest urls drop first (long-scroll bound).
+ * Capped: oldest urls drop first (long-scroll bound).
  */
 const FEED_MEDIA_RATIO_CACHE_LIMIT = 200;
-const feedMediaMeasuredRatios = new Map<string, number>();
+const feedMediaMeasuredRatios = createAppCache<number>({
+  name: 'feed-media-ratios',
+  max: FEED_MEDIA_RATIO_CACHE_LIMIT,
+});
 
 export function rememberFeedMediaRatio(url: string, ratio: number): void {
   if (!url || !(ratio > 0) || !Number.isFinite(ratio)) return;
-  if (feedMediaMeasuredRatios.has(url)) feedMediaMeasuredRatios.delete(url);
   feedMediaMeasuredRatios.set(url, ratio);
-  while (feedMediaMeasuredRatios.size > FEED_MEDIA_RATIO_CACHE_LIMIT) {
-    const oldest = feedMediaMeasuredRatios.keys().next().value;
-    if (oldest == null) break;
-    feedMediaMeasuredRatios.delete(oldest);
-  }
 }
 
 export function lookupFeedMediaRatio(url: string): number | null {
-  const ratio = feedMediaMeasuredRatios.get(url);
+  const ratio = feedMediaMeasuredRatios.peek(url);
   return ratio != null && Number.isFinite(ratio) && ratio > 0 ? ratio : null;
 }
 
@@ -184,20 +182,17 @@ export function scrollerOwnsFeedWindow(scroller: ParentNode): boolean {
 
 /**
  * Survives window remount so scroll-back does not re-fade known media.
- * Insertion-ordered Set + cap — same session bound as the ratio LRU.
+ * Same session bound as the ratio LRU.
  */
 const FEED_MEDIA_RESOLVED_SRC_LIMIT = 200;
-const feedMediaResolvedSrcs = new Set<string>();
+const feedMediaResolvedSrcs = createAppCache<true>({
+  name: 'feed-media-resolved-srcs',
+  max: FEED_MEDIA_RESOLVED_SRC_LIMIT,
+});
 
 function rememberFeedMediaResolvedSrc(src: string): void {
   if (!src) return;
-  if (feedMediaResolvedSrcs.has(src)) feedMediaResolvedSrcs.delete(src);
-  feedMediaResolvedSrcs.add(src);
-  while (feedMediaResolvedSrcs.size > FEED_MEDIA_RESOLVED_SRC_LIMIT) {
-    const oldest = feedMediaResolvedSrcs.values().next().value;
-    if (oldest == null) break;
-    feedMediaResolvedSrcs.delete(oldest);
-  }
+  feedMediaResolvedSrcs.set(src, true);
 }
 
 /**

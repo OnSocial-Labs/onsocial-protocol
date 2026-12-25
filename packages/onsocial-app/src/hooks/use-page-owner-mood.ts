@@ -10,6 +10,7 @@ import { createAppCache } from '@/lib/app-cache';
 const PAGE_OWNER_MOOD_CACHE_LIMIT = 100;
 
 const moodCache = createAppCache<ResolvedMood>({
+  name: 'page-owner-mood',
   max: PAGE_OWNER_MOOD_CACHE_LIMIT,
 });
 

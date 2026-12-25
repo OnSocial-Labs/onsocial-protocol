@@ -2263,10 +2263,14 @@ function scarceTokenMetaFromRecord(
 }
 
 const OWNER_TOKEN_META_PAGE = 100;
-/** Each owner can hold up to `VAULT_OWNED_MAX_TOKENS` records. */
 const OWNER_TOKEN_META_OWNER_LIMIT = 8;
+/** Token records across owners; one owner can hold `VAULT_OWNED_MAX_TOKENS`. */
+const OWNER_TOKEN_META_RECORD_BUDGET = 2 * VAULT_OWNED_MAX_TOKENS;
 const ownerTokenMetaCache = createAppCache<Map<string, ScarceTokenMeta>>({
+  name: 'owner-token-meta',
   max: OWNER_TOKEN_META_OWNER_LIMIT,
+  weigh: (records) => records.size,
+  maxWeight: OWNER_TOKEN_META_RECORD_BUDGET,
 });
 
 export function clearOwnerTokenMetaCache(owner?: string): void {
@@ -2428,6 +2432,7 @@ const LIVE_LISTINGS_TTL_MS = 30_000;
 /** Creators whose feed cards hydrated in the last half minute. */
 const LIVE_LISTINGS_CREATOR_LIMIT = 50;
 const liveListingsCache = createAppCache<MarketListingItem[]>({
+  name: 'live-listings',
   max: LIVE_LISTINGS_CREATOR_LIMIT,
   ttlMs: LIVE_LISTINGS_TTL_MS,
 });

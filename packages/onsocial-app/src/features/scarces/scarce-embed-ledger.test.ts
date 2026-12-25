@@ -11,13 +11,16 @@ import {
   clearScarceEmbedOverrides,
   getScarceEmbedOverride,
   getScarceEmbedSeed,
+  markScarceEmbedFetchSettled,
   reconcileScarceEmbedFromApi,
   rememberScarceEmbedFetch,
   resolveScarceEmbed,
+  scarceEmbedFetchSettled,
   scarceEmbedSeedCacheSize,
   seedScarceEmbedsFromSsr,
   setScarceEmbedOverride,
   stickScarceCommercePaint,
+  subscribeScarceEmbedLedger,
 } from '@/features/scarces/scarce-embed-ledger';
 
 const KEY = 'alice.near/post/1';
@@ -57,6 +60,38 @@ describe('scarce-embed-ledger', () => {
         `alice.near/post/lru-${SCARCE_EMBED_SEED_CACHE_LIMIT + 4}`
       )?.listingId
     ).toBe(`ll:${SCARCE_EMBED_SEED_CACHE_LIMIT + 4}`);
+  });
+
+  it('caps settled misses at the seed band', () => {
+    for (let i = 0; i <= SCARCE_EMBED_SEED_CACHE_LIMIT; i += 1) {
+      markScarceEmbedFetchSettled(`alice.near/post/miss-${i}`);
+    }
+    expect(scarceEmbedFetchSettled('alice.near/post/miss-0')).toBe(false);
+    expect(
+      scarceEmbedFetchSettled(
+        `alice.near/post/miss-${SCARCE_EMBED_SEED_CACHE_LIMIT}`
+      )
+    ).toBe(true);
+  });
+
+  it('notifies once per seeded batch, and never for a render seed', () => {
+    let calls = 0;
+    const unsubscribe = subscribeScarceEmbedLedger(() => {
+      calls += 1;
+    });
+    seedScarceEmbedsFromSsr({
+      'alice.near/post/a': embed({ status: 'lazy_listing', listingId: 'a' }),
+    });
+    expect(calls).toBe(0);
+    seedScarceEmbedsFromSsr(
+      {
+        'alice.near/post/b': embed({ status: 'lazy_listing', listingId: 'b' }),
+        'alice.near/post/c': embed({ status: 'lazy_listing', listingId: 'c' }),
+      },
+      { notify: true }
+    );
+    expect(calls).toBe(1);
+    unsubscribe();
   });
 
   it('override wins until reconciled', () => {

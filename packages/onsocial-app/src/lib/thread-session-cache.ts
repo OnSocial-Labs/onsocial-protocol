@@ -1,3 +1,4 @@
+import { createAppCache } from '@/lib/app-cache';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
 
@@ -25,8 +26,11 @@ export type ThreadSessionGeneration = {
   path: number;
 };
 
-function createThreadSessionCache<TData>() {
-  const cache = new Map<string, TData & { fetchedAt: number }>();
+function createThreadSessionCache<TData>(name: string) {
+  const cache = createAppCache<TData & { fetchedAt: number }>({
+    name,
+    max: THREAD_SESSION_CACHE_MAX,
+  });
   /** Bumped by clear so a late write cannot refill the module cache. */
   let cacheGeneration = 0;
   /** Bumped by invalidate so a late write cannot restore that path. */
@@ -48,13 +52,7 @@ function createThreadSessionCache<TData>() {
 
   return {
     read(rootPath: string): (TData & { fetchedAt: number }) | null {
-      const hit = cache.get(rootPath);
-      if (!hit) return null;
-      // Touch — Map iteration order is insertion order, so re-insert on read
-      // to keep genuinely recent threads from being evicted by one-off opens.
-      cache.delete(rootPath);
-      cache.set(rootPath, hit);
-      return hit;
+      return cache.get(rootPath) ?? null;
     },
 
     capture(rootPath: string): ThreadSessionGeneration {
@@ -68,13 +66,7 @@ function createThreadSessionCache<TData>() {
       started?: ThreadSessionGeneration
     ): void {
       if (!isCurrent(rootPath.trim(), started)) return;
-      cache.delete(rootPath);
       cache.set(rootPath, { ...data, fetchedAt: Date.now() });
-      while (cache.size > THREAD_SESSION_CACHE_MAX) {
-        const oldest = cache.keys().next().value;
-        if (oldest == null) break;
-        cache.delete(oldest);
-      }
     },
 
     invalidate(rootPath: string): void {
@@ -92,8 +84,12 @@ function createThreadSessionCache<TData>() {
   };
 }
 
-const personalCache = createThreadSessionCache<PersonalPostPageData>();
-const guildCache = createThreadSessionCache<GuildPostPageData>();
+const personalCache = createThreadSessionCache<PersonalPostPageData>(
+  'thread-session-personal'
+);
+const guildCache = createThreadSessionCache<GuildPostPageData>(
+  'thread-session-guild'
+);
 
 export function readThreadSession(
   rootPath: string

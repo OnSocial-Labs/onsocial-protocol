@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useViewerWalletMoodContext } from '@/contexts/viewer-wallet-mood-context';
+import { createAppCache } from '@/lib/app-cache';
 import { fetchPageConfigFromBrowserProxy } from '@/lib/read-page-config';
 import {
   pageContentDrawerPanelStyle,
@@ -16,48 +17,35 @@ const DISABLED_SNAPSHOT: PortfolioMoodVarsSnapshot = {
   style: undefined,
 };
 
-const committedMoodCache = new Map<string, ResolvedMood>();
-const committedMoodInflight = new Map<string, Promise<ResolvedMood>>();
+/** The connected wallet, plus the one a switch just left. */
+const VIEWER_COMMITTED_MOOD_LIMIT = 4;
+
+const committedMoodCache = createAppCache<ResolvedMood>({
+  name: 'viewer-committed-mood',
+  max: VIEWER_COMMITTED_MOOD_LIMIT,
+  viewer: true,
+});
 
 export function invalidateViewerCommittedMoodCache(accountId?: string) {
-  if (accountId) {
-    committedMoodCache.delete(accountId);
-    committedMoodInflight.delete(accountId);
-    return;
-  }
-
-  committedMoodCache.clear();
-  committedMoodInflight.clear();
+  if (accountId) committedMoodCache.delete(accountId);
+  else committedMoodCache.clear();
 }
 
 /** One chain read shared by every dock caller for this account. */
 function loadViewerCommittedMood(accountId: string): Promise<ResolvedMood> {
-  const cached = committedMoodCache.get(accountId);
+  const cached = committedMoodCache.peek(accountId);
   if (cached) return Promise.resolve(cached);
-  const pending = committedMoodInflight.get(accountId);
-  if (pending) return pending;
-  const request = fetchPageConfigFromBrowserProxy(accountId)
-    .then((config) => resolvePortfolioMood(config))
-    .catch(() => resolvePortfolioMood({}))
-    .then((mood) => {
-      if (committedMoodInflight.get(accountId) === request) {
-        committedMoodCache.set(accountId, mood);
-        committedMoodInflight.delete(accountId);
-      }
-      return mood;
-    });
-  committedMoodInflight.set(accountId, request);
-  return request;
+  return committedMoodCache.load(accountId, () =>
+    fetchPageConfigFromBrowserProxy(accountId)
+      .then((config) => resolvePortfolioMood(config))
+      .catch(() => resolvePortfolioMood({}))
+  );
 }
 
 /** Re-seed after a successful mood save so compose / wallet chrome update live. */
-export function seedViewerCommittedMood(
-  accountId: string,
-  mood: ResolvedMood
-) {
+export function seedViewerCommittedMood(accountId: string, mood: ResolvedMood) {
   if (!accountId) return;
   committedMoodCache.set(accountId, mood);
-  committedMoodInflight.delete(accountId);
 }
 
 function resolvedMoodToPanelStyle(mood: ResolvedMood): CSSProperties {
@@ -89,7 +77,7 @@ function useViewerCommittedMood(
       return;
     }
 
-    const cached = committedMoodCache.get(walletAccountId);
+    const cached = committedMoodCache.peek(walletAccountId);
     if (cached) {
       setMood(cached);
       return;
@@ -115,7 +103,7 @@ function useViewerCommittedMood(
     return DISABLED_SNAPSHOT;
   }
 
-  const cached = committedMoodCache.get(walletAccountId);
+  const cached = committedMoodCache.peek(walletAccountId);
   if (cached) {
     return snapshotFromMood(cached);
   }

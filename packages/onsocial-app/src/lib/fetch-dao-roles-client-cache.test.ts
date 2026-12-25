@@ -79,7 +79,7 @@ describe('fetchDaoRolesClient cache bound', () => {
     expect(fetchMock).toHaveBeenCalledTimes(DAO_ROLES_CLIENT_CACHE_MAX + 2);
   });
 
-  it('keeps the newer inflight when an evicted fetch rejects', async () => {
+  it('shares a fetch past the cap; its failure is not stored and the next call asks again', async () => {
     let rejectFirst: ((error: Error) => void) | undefined;
     let resolveSecond: ((response: Response) => void) | undefined;
     let firstFetches = 0;
@@ -106,16 +106,19 @@ describe('fetchDaoRolesClient cache bound', () => {
     for (let i = 0; i < DAO_ROLES_CLIENT_CACHE_MAX; i += 1) {
       await fetchDaoRolesClient(`pad${i}.near`);
     }
-    const second = fetchDaoRolesClient('first.near');
+    const shared = fetchDaoRolesClient('first.near');
+    expect(firstFetches).toBe(1);
     if (!rejectFirst) throw new Error('first fetch did not start');
     rejectFirst(new Error('first fetch failed'));
-    await first;
+    await expect(first).resolves.toMatchObject({ daoRoleIds: [] });
+    await expect(shared).resolves.toMatchObject({ daoRoleIds: [] });
 
+    const retry = fetchDaoRolesClient('first.near');
     const joined = fetchDaoRolesClient('first.near');
     expect(firstFetches).toBe(2);
     if (!resolveSecond) throw new Error('second fetch did not start');
     resolveSecond(rolesResponse('first.near'));
-    await expect(second).resolves.toMatchObject({
+    await expect(retry).resolves.toMatchObject({
       daoRoleIds: ['first.near'],
     });
     await expect(joined).resolves.toMatchObject({

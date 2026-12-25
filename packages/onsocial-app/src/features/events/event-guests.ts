@@ -1,5 +1,6 @@
 import { SCARCES_EVENT_TYPES } from '@onsocial/sdk';
 import type { EventWindow } from '@/features/events/events-catalog';
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 
 export type EventGuestKind = 'going' | 'in' | 'attended';
@@ -159,7 +160,10 @@ export function eventGuestTallyLine(opts: {
 
 /** Session last-good — reopen paints the last resolved line, then soft-updates. */
 const GUEST_TALLY_MAX = 48;
-const guestTallyLastGood = new Map<string, string>();
+const guestTallyLastGood = createAppCache<string>({
+  name: 'event-guest-tally',
+  max: GUEST_TALLY_MAX,
+});
 
 export function guestTallyCacheKey(
   collectionId: string,
@@ -174,7 +178,7 @@ export function peekGuestTallyLine(
 ): string | null {
   const id = collectionId.trim();
   if (!id) return null;
-  return guestTallyLastGood.get(guestTallyCacheKey(id, kind)) ?? null;
+  return guestTallyLastGood.peek(guestTallyCacheKey(id, kind)) ?? null;
 }
 
 export function rememberGuestTallyLine(
@@ -185,21 +189,16 @@ export function rememberGuestTallyLine(
   const id = collectionId.trim();
   const line = tally.trim();
   if (!id || !line) return;
-  const key = guestTallyCacheKey(id, kind);
-  guestTallyLastGood.delete(key);
-  guestTallyLastGood.set(key, line);
-  while (guestTallyLastGood.size > GUEST_TALLY_MAX) {
-    const oldest = guestTallyLastGood.keys().next().value;
-    if (oldest == null) break;
-    guestTallyLastGood.delete(oldest);
-  }
+  guestTallyLastGood.set(guestTallyCacheKey(id, kind), line);
 }
 
 /**
  * Cold tally before holders resolve: sold only. Do not invent holding from
  * minted (unique holders can differ). Last-good covers reopen.
  */
-export function eventGuestTallyWhileRosterLoads(opts: { sold: number }): string {
+export function eventGuestTallyWhileRosterLoads(opts: {
+  sold: number;
+}): string {
   return eventGuestSoldPrefix(opts.sold);
 }
 

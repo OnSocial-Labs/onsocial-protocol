@@ -1,3 +1,4 @@
+import { createAppCache } from '@/lib/app-cache';
 import { fetchCollectionPreferIndexer } from '@/features/scarces/collections-data';
 import { ticketEventScheduleFacts } from '@/features/scarces/ticket-event-facts';
 import {
@@ -32,26 +33,16 @@ export type ShowPassAhead = {
 };
 
 /** Same band as collection-view-cache — warm recent holdings, not the whole vault. */
-const MAX = 48;
+const SHOW_PASS_AHEAD_LIMIT = 48;
 
-const scheduleSettled = new Map<string, ShowPassScheduleAhead>();
-const scheduleInflight = new Map<
-  string,
-  Promise<ShowPassScheduleAhead | null>
->();
-
-const statusSettled = new Map<string, ShowPassStatusAhead>();
-const statusInflight = new Map<string, Promise<ShowPassStatusAhead>>();
-
-function rememberLru<T>(cache: Map<string, T>, key: string, value: T): void {
-  if (cache.has(key)) cache.delete(key);
-  cache.set(key, value);
-  while (cache.size > MAX) {
-    const oldest = cache.keys().next().value;
-    if (oldest == null) break;
-    cache.delete(oldest);
-  }
-}
+const scheduleAhead = createAppCache<ShowPassScheduleAhead>({
+  name: 'show-pass-schedule',
+  max: SHOW_PASS_AHEAD_LIMIT,
+});
+const statusAhead = createAppCache<ShowPassStatusAhead>({
+  name: 'show-pass-status',
+  max: SHOW_PASS_AHEAD_LIMIT,
+});
 
 /** Schedule already loaded for this drop, if the card finished early. */
 export function peekShowPassSchedule(
@@ -59,7 +50,7 @@ export function peekShowPassSchedule(
 ): ShowPassScheduleAhead | null {
   const id = collectionId.trim();
   if (!id) return null;
-  return scheduleSettled.get(id) ?? null;
+  return scheduleAhead.peek(id) ?? null;
 }
 
 /** Token status already loaded for this edition, if the card finished early. */
@@ -68,7 +59,7 @@ export function peekShowPassStatus(
 ): ShowPassStatusAhead | null {
   const id = tokenId.trim();
   if (!id) return null;
-  return statusSettled.get(id) ?? null;
+  return statusAhead.peek(id) ?? null;
 }
 
 /**
@@ -114,22 +105,20 @@ export function rememberShowPassStatus(
 ): void {
   const id = tokenId.trim();
   if (!id) return;
-  rememberLru(statusSettled, id, { status, statusError });
+  statusAhead.set(id, { status, statusError });
 }
 
 /** Drop a cached status so the next prefetch hits the chain. */
 export function invalidateShowPassStatus(tokenId: string): void {
   const id = tokenId.trim();
   if (!id) return;
-  statusSettled.delete(id);
+  statusAhead.delete(id);
 }
 
-/** Test helper — empty the ahead maps between cases. */
+/** Test helper — empty the ahead caches between cases. */
 export function clearShowPassAhead(): void {
-  scheduleSettled.clear();
-  scheduleInflight.clear();
-  statusSettled.clear();
-  statusInflight.clear();
+  scheduleAhead.clear();
+  statusAhead.clear();
 }
 
 async function loadSchedule(
@@ -137,17 +126,15 @@ async function loadSchedule(
   revalidate: boolean
 ): Promise<ShowPassScheduleAhead | null> {
   if (!revalidate) {
-    const done = scheduleSettled.get(collectionId);
+    const done = scheduleAhead.peek(collectionId);
     if (done) return done;
   }
-  const pending = scheduleInflight.get(collectionId);
-  if (pending) return pending;
-
-  const promise = fetchCollectionPreferIndexer(collectionId)
-    .then((view) => {
-      if (!view) return null;
+  return scheduleAhead
+    .load(collectionId, async () => {
+      const view = await fetchCollectionPreferIndexer(collectionId);
+      if (!view) throw new Error('show-pass-ahead: no drop view');
       const facts = ticketEventScheduleFacts(view, Date.now());
-      const ahead: ShowPassScheduleAhead = {
+      return {
         title: view.title.trim(),
         cover: view.mediaUrl?.trim() || null,
         isVariations: view.isVariations,
@@ -157,15 +144,8 @@ async function loadSchedule(
         place: facts.place,
         kind: view.kind,
       };
-      rememberLru(scheduleSettled, collectionId, ahead);
-      return ahead;
     })
-    .catch(() => null)
-    .finally(() => {
-      scheduleInflight.delete(collectionId);
-    });
-  scheduleInflight.set(collectionId, promise);
-  return promise;
+    .catch(() => null);
 }
 
 async function loadStatus(
@@ -173,32 +153,16 @@ async function loadStatus(
   revalidate: boolean
 ): Promise<ShowPassStatusAhead> {
   if (!revalidate) {
-    const done = statusSettled.get(tokenId);
+    const done = statusAhead.peek(tokenId);
     if (done) return done;
   }
-  const pending = statusInflight.get(tokenId);
-  if (pending) return pending;
-
-  const promise = fetchTicketTokenStatus(tokenId)
-    .then((status) => {
-      const ahead: ShowPassStatusAhead = {
+  return statusAhead.load(tokenId, () =>
+    fetchTicketTokenStatus(tokenId).then(
+      (status) => ({
         status,
         statusError: status ? null : 'Could not load this pass.',
-      };
-      rememberLru(statusSettled, tokenId, ahead);
-      return ahead;
-    })
-    .catch(() => {
-      const ahead: ShowPassStatusAhead = {
-        status: null,
-        statusError: 'Could not load this pass.',
-      };
-      rememberLru(statusSettled, tokenId, ahead);
-      return ahead;
-    })
-    .finally(() => {
-      statusInflight.delete(tokenId);
-    });
-  statusInflight.set(tokenId, promise);
-  return promise;
+      }),
+      () => ({ status: null, statusError: 'Could not load this pass.' })
+    )
+  );
 }

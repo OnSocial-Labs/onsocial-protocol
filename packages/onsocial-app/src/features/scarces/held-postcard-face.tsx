@@ -44,6 +44,7 @@ type RememberedOpener = {
 const POSTCARD_OPENER_LIMIT = 8;
 
 const rememberedOpeners = createAppCache<RememberedOpener>({
+  name: 'postcard-openers',
   max: POSTCARD_OPENER_LIMIT,
 });
 

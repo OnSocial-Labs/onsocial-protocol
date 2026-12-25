@@ -10,7 +10,9 @@ import {
 describe('owned collection hold cache', () => {
   it('seeds last-good token and settled miss for drop face open', async () => {
     clearOwnedCollectionHold();
-    expect(peekOwnedCollectionHold('alice.near', 'night-drive')).toBeUndefined();
+    expect(
+      peekOwnedCollectionHold('alice.near', 'night-drive')
+    ).toBeUndefined();
     rememberOwnedCollectionHold('alice.near', 'night-drive', 'night-drive:3');
     expect(peekOwnedCollectionHold('alice.near', 'night-drive')).toBe(
       'night-drive:3'
@@ -33,6 +35,25 @@ describe('owned collection hold cache', () => {
     expect(peekOwnedCollectionHold('bob.near', 'chapter-one')).toBe(
       'chapter-one:1'
     );
+    clearOwnedCollectionHold();
+  });
+
+  it('does not restore a hold cleared while its warm read was in flight', async () => {
+    clearOwnedCollectionHold();
+    let finish!: (tokenId: string | null) => void;
+    warmOwnedCollectionHold(
+      'cy.near',
+      'late-drop',
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    clearOwnedCollectionHold('cy.near');
+    finish('late-drop:1');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(peekOwnedCollectionHold('cy.near', 'late-drop')).toBeUndefined();
     clearOwnedCollectionHold();
   });
 

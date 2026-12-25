@@ -11,6 +11,7 @@ import {
 /** Post lines for the Activity rows read this session. */
 const ACTIVITY_SNIPPET_LIMIT = 500;
 const snippetCache = createAppCache<string | null>({
+  name: 'activity-post-snippets',
   max: ACTIVITY_SNIPPET_LIMIT,
 });
 

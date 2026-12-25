@@ -1,4 +1,4 @@
-import { readBoundedMap, writeBoundedMap } from '@/lib/bounded-map';
+import { createAppCache } from '@/lib/app-cache';
 import type {
   StanceDetailKind,
   StandingAccountSummary,
@@ -20,7 +20,10 @@ export interface StandingListCacheEntry {
   counts?: { incoming: number; outgoing: number; mutual: number };
 }
 
-const standingListCache = new Map<string, StandingListCacheEntry>();
+const standingListCache = createAppCache<StandingListCacheEntry>({
+  name: 'standing-list',
+  max: STANDING_LIST_CACHE_MAX,
+});
 
 export function standingListCacheKey(
   accountId: string,
@@ -35,14 +38,14 @@ export function standingListCacheKey(
 export function readStandingListCache(
   key: string
 ): StandingListCacheEntry | undefined {
-  return readBoundedMap(standingListCache, key);
+  return standingListCache.get(key);
 }
 
 export function writeStandingListCache(
   key: string,
   entry: StandingListCacheEntry
 ): void {
-  writeBoundedMap(standingListCache, key, entry, STANDING_LIST_CACHE_MAX);
+  standingListCache.set(key, entry);
 }
 
 export function clearStandingListCacheForTests(): void {

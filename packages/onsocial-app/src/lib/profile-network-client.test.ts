@@ -79,3 +79,54 @@ describe('profile network cache bound', () => {
     expect(fetchMock).toHaveBeenCalledTimes(PROFILE_NETWORK_CACHE_MAX + 2);
   });
 });
+
+describe('profile network stale-while-revalidate', () => {
+  afterEach(() => {
+    resetNetworkCache();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('paints the stale orbit at once and refreshes it once in the background', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(() => Promise.resolve(orbitResponse()));
+    vi.stubGlobal('fetch', fetchMock);
+    const options = { accountId: 'swr.near', viewerAccountId: null };
+
+    const first = await fetchNetworkOrbit(options);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await fetchNetworkOrbit(options);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(46_000);
+    const onRevalidate = vi.fn();
+    await expect(fetchNetworkOrbit(options, { onRevalidate })).resolves.toBe(
+      first
+    );
+    await expect(fetchNetworkOrbit(options, { onRevalidate })).resolves.toBe(
+      first
+    );
+    await vi.runAllTimersAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(onRevalidate).toHaveBeenCalledTimes(2);
+  });
+
+  it('aborts a cold fetch once its only caller leaves', async () => {
+    let seen: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo, init?: RequestInit) => {
+        seen = init?.signal ?? undefined;
+        return new Promise<Response>(() => undefined);
+      })
+    );
+    const controller = new AbortController();
+    const pending = fetchNetworkOrbit(
+      { accountId: 'leave.near', viewerAccountId: null },
+      { signal: controller.signal }
+    );
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(seen?.aborted).toBe(true);
+  });
+});

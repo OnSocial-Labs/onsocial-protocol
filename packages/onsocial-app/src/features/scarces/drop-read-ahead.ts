@@ -21,7 +21,10 @@ export type DropReadAhead = {
 /** Each entry can hold a full essay; sized for the cards near one feed window. */
 const DROP_READ_AHEAD_LIMIT = 40;
 
-const readAhead = createAppCache<DropReadAhead>({ max: DROP_READ_AHEAD_LIMIT });
+const readAhead = createAppCache<DropReadAhead>({
+  name: 'drop-read-ahead',
+  max: DROP_READ_AHEAD_LIMIT,
+});
 
 function emptyAhead(): DropReadAhead {
   return {

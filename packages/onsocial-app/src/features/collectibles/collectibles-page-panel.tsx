@@ -140,12 +140,16 @@ const EMPTY_HOLDINGS: HoldingsState = {
   failed: false,
 };
 
-/** Each vault list can hold up to `VAULT_OWNED_MAX_TOKENS` items. */
 const COLLECTIBLES_PLACE_LIMIT = 8;
+/** Items across vault lists; one list can hold `VAULT_OWNED_MAX_TOKENS`. */
+const COLLECTIBLES_PLACE_ITEM_BUDGET = 2 * VAULT_OWNED_MAX_TOKENS;
 
 /** Full vault list for this tab. Page-zero peek stays the short Market cache. */
 const collectiblesPlaces = createAppCache<HoldingsState>({
+  name: 'collectibles-places',
   max: COLLECTIBLES_PLACE_LIMIT,
+  weigh: (holdings) => holdings.owned.length,
+  maxWeight: COLLECTIBLES_PLACE_ITEM_BUDGET,
   ttlMs: CATALOG_PLACE_MEMORY_TTL_MS,
 });
 /** Accounts whose snapshot must not be rewritten until the next successful fetch. */

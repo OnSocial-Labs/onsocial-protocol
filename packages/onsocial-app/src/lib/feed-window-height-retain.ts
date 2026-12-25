@@ -1,5 +1,6 @@
 import type { PostRow } from '@onsocial/sdk';
 import { FeedWindowSizeCache } from '@/features/home/feed-window';
+import { createAppCache, type AppCache } from '@/lib/app-cache';
 import {
   assignStableFeedBlockKeys,
   coalesceFeedThreads,
@@ -26,27 +27,25 @@ export function guildFeedHeightSlotKey(
   return `${groupId}\0${filterId}`;
 }
 
+export function createGuildFeedHeightSlots(): AppCache<GuildFeedHeightSlot> {
+  return createAppCache<GuildFeedHeightSlot>({
+    name: 'guild-feed-height-slots',
+    max: GUILD_FEED_HEIGHT_CACHE_MAX,
+  });
+}
+
 /** LRU slot for one guild room. The cache itself is trimmed by retain. */
 export function rememberGuildFeedHeightSlot(
-  slots: Map<string, GuildFeedHeightSlot>,
+  slots: AppCache<GuildFeedHeightSlot>,
   key: string
 ): GuildFeedHeightSlot {
   const existing = slots.get(key);
-  if (existing) {
-    slots.delete(key);
-    slots.set(key, existing);
-    return existing;
-  }
+  if (existing) return existing;
   const created: GuildFeedHeightSlot = {
     cache: new FeedWindowSizeCache(),
     blockKeys: [],
   };
   slots.set(key, created);
-  while (slots.size > GUILD_FEED_HEIGHT_CACHE_MAX) {
-    const oldest = slots.keys().next().value;
-    if (oldest === undefined) break;
-    slots.delete(oldest);
-  }
   return created;
 }
 

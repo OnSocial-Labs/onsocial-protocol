@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import * as guildChannelTitlesApi from './guild-channel-titles';
 import {
+  GUILD_CHANNEL_TITLE_GUILD_LIMIT,
   clearGuildChannelTitles,
   guildChannelTitlesForGroup,
   peekGuildChannelTitle,
@@ -25,12 +25,9 @@ describe('guild channel titles', () => {
     expect(peekGuildChannelTitle('other.guild', 'general')).toBeUndefined();
   });
 
-  it('evicts the oldest room title past the cap', () => {
-    const published = (
-      guildChannelTitlesApi as { GUILD_CHANNEL_TITLE_CACHE_MAX?: number }
-    ).GUILD_CHANNEL_TITLE_CACHE_MAX;
-    const max = published ?? 200;
-    if (published !== undefined) expect(published).toBe(200);
+  it('evicts the oldest guild titles past the cap', () => {
+    const max = GUILD_CHANNEL_TITLE_GUILD_LIMIT;
+    expect(max).toBe(50);
 
     for (let i = 0; i < max + 1; i += 1) {
       seedGuildChannelTitles(`g${i}.guild`, { room: `Room ${i}` });
@@ -39,11 +36,17 @@ describe('guild channel titles', () => {
     expect(peekGuildChannelTitle(`g${max}.guild`, 'room')).toBe(`Room ${max}`);
   });
 
+  it('merges a later seed into the guild rooms already known', () => {
+    seedGuildChannelTitles('social.guild', { general: 'General' });
+    seedGuildChannelTitles('social.guild', { decisions: 'Decisions' });
+    expect(guildChannelTitlesForGroup('social.guild')).toEqual({
+      general: 'General',
+      decisions: 'Decisions',
+    });
+  });
+
   it('refreshes LRU on peek so a hot title survives', () => {
-    const published = (
-      guildChannelTitlesApi as { GUILD_CHANNEL_TITLE_CACHE_MAX?: number }
-    ).GUILD_CHANNEL_TITLE_CACHE_MAX;
-    const max = published ?? 200;
+    const max = GUILD_CHANNEL_TITLE_GUILD_LIMIT;
     seedGuildChannelTitles('hot.guild', { room: 'Hot' });
     for (let i = 0; i < max; i += 1) {
       expect(peekGuildChannelTitle('hot.guild', 'room')).toBe('Hot');

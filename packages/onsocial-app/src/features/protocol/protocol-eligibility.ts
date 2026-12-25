@@ -1,3 +1,4 @@
+import { createAppCache } from '@/lib/app-cache';
 import {
   GOVERNANCE_DAO_ACCOUNT,
   SOCIAL_TOKEN_CONTRACT,
@@ -186,8 +187,7 @@ function resolveEligibilityRights(
     requiredWeight,
     remainingToThreshold,
     canProposeByWeight:
-      hasMemberProposeRole &&
-      BigInt(delegatedWeight) >= BigInt(requiredWeight),
+      hasMemberProposeRole && BigInt(delegatedWeight) >= BigInt(requiredWeight),
     isGroupMember: isProtocolDaoGroupMember(policy, accountId),
     canAddProposal: viewerCanAddProposalOnPolicy(
       policy,
@@ -209,7 +209,8 @@ function resolveEligibilityRights(
     hasStakeProposePath: stakeKind === 'social',
     foreignStakeTokenLabel:
       stakeKind === 'foreign'
-        ? (foreignStakeTokenLabel ?? defaultForeignStakeTokenLabel(stakeTokenId))
+        ? (foreignStakeTokenLabel ??
+          defaultForeignStakeTokenLabel(stakeTokenId))
         : null,
   };
 }
@@ -244,7 +245,10 @@ async function getFtSymbol(tokenId: string): Promise<string | null> {
 
 async function resolveStakeTokenContext(
   stakingContractId: string | null
-): Promise<{ stakeTokenId: string | null; foreignStakeTokenLabel: string | null }> {
+): Promise<{
+  stakeTokenId: string | null;
+  foreignStakeTokenLabel: string | null;
+}> {
   if (!stakingContractId) {
     return { stakeTokenId: null, foreignStakeTokenLabel: null };
   }
@@ -267,7 +271,8 @@ async function resolveStakeTokenContext(
   const symbol = stakeTokenId ? await getFtSymbol(stakeTokenId) : null;
   return {
     stakeTokenId,
-    foreignStakeTokenLabel: symbol || defaultForeignStakeTokenLabel(stakeTokenId),
+    foreignStakeTokenLabel:
+      symbol || defaultForeignStakeTokenLabel(stakeTokenId),
   };
 }
 
@@ -315,35 +320,28 @@ export async function getProtocolDaoConfig(
 }
 
 const ELIGIBILITY_TTL_MS = 20_000;
-const eligibilityCache = new Map<
-  string,
-  { at: number; value: ProtocolGovernanceEligibility }
->();
-const eligibilityInflight = new Map<
-  string,
-  Promise<ProtocolGovernanceEligibility>
->();
+/** Viewer × DAO snapshots; a session touches a handful of boards. */
+const ELIGIBILITY_CACHE_LIMIT = 50;
+const eligibilityCache = createAppCache<ProtocolGovernanceEligibility>({
+  name: 'protocol-eligibility',
+  max: ELIGIBILITY_CACHE_LIMIT,
+  ttlMs: ELIGIBILITY_TTL_MS,
+});
 
 function eligibilityCacheKey(accountId: string, daoAccountId: string): string {
   return `${accountId.trim().toLowerCase()}::${daoAccountId.trim().toLowerCase()}`;
 }
 
+/** One pair drops that snapshot; anything less specific drops them all. */
 export function invalidateProtocolGovernanceEligibility(
   accountId?: string,
   daoAccountId?: string
 ): void {
-  if (!accountId && !daoAccountId) {
-    eligibilityCache.clear();
+  if (accountId?.trim() && daoAccountId?.trim()) {
+    eligibilityCache.delete(eligibilityCacheKey(accountId, daoAccountId));
     return;
   }
-  const account = accountId?.trim().toLowerCase() ?? '';
-  const dao = daoAccountId?.trim().toLowerCase() ?? '';
-  for (const key of eligibilityCache.keys()) {
-    const [cachedAccount, cachedDao] = key.split('::');
-    if (account && cachedAccount !== account) continue;
-    if (dao && cachedDao !== dao) continue;
-    eligibilityCache.delete(key);
-  }
+  eligibilityCache.clear();
 }
 
 export async function getProtocolGovernanceEligibility(
@@ -356,27 +354,11 @@ export async function getProtocolGovernanceEligibility(
     eligibilityCache.delete(key);
   } else {
     const hit = eligibilityCache.get(key);
-    if (hit && Date.now() - hit.at < ELIGIBILITY_TTL_MS) {
-      return hit.value;
-    }
-    const pending = eligibilityInflight.get(key);
-    if (pending) return pending;
+    if (hit) return hit;
   }
-
-  const task = loadProtocolGovernanceEligibility(accountId, daoAccountId)
-    .then((value) => {
-      if (eligibilityInflight.get(key) === task) {
-        eligibilityCache.set(key, { at: Date.now(), value });
-      }
-      return value;
-    })
-    .finally(() => {
-      if (eligibilityInflight.get(key) === task) {
-        eligibilityInflight.delete(key);
-      }
-    });
-  eligibilityInflight.set(key, task);
-  return task;
+  return eligibilityCache.load(key, () =>
+    loadProtocolGovernanceEligibility(accountId, daoAccountId)
+  );
 }
 
 async function loadProtocolGovernanceEligibility(

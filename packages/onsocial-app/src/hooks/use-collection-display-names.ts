@@ -6,7 +6,10 @@ import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-cli
 
 /** Drop titles named in Activity rows this session. */
 const COLLECTION_NAME_LIMIT = 500;
-const nameCache = createAppCache<string>({ max: COLLECTION_NAME_LIMIT });
+const nameCache = createAppCache<string>({
+  name: 'collection-display-names',
+  max: COLLECTION_NAME_LIMIT,
+});
 
 export function collectionDisplayName(
   title: string | null | undefined,

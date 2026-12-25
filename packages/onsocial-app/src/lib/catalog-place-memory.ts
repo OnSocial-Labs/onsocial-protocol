@@ -21,6 +21,7 @@ type ScrollEntry = CatalogPlaceMemory;
 
 /** Expiry is checked here so callers can pass `now`. */
 const scrollByKey = createAppCache<ScrollEntry>({
+  name: 'catalog-place-memory',
   max: CATALOG_PLACE_MEMORY_LIMIT,
 });
 

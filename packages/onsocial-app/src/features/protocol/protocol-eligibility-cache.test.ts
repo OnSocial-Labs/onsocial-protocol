@@ -64,7 +64,9 @@ describe('getProtocolGovernanceEligibility cache', () => {
     );
     expect(second).toBe(first);
     expect(
-      viewNearContract.mock.calls.filter(([, method]) => method === 'get_policy')
+      viewNearContract.mock.calls.filter(
+        ([, method]) => method === 'get_policy'
+      )
     ).toHaveLength(1);
   });
 
@@ -76,12 +78,17 @@ describe('getProtocolGovernanceEligibility cache', () => {
       fresh: true,
     });
     expect(
-      viewNearContract.mock.calls.filter(([, method]) => method === 'get_policy')
+      viewNearContract.mock.calls.filter(
+        ([, method]) => method === 'get_policy'
+      )
     ).toHaveLength(3);
   });
 
   it('does not drop a different DAO when invalidating one pair', async () => {
-    const gov = await getProtocolGovernanceEligibility('alice.near', 'gov.near');
+    const gov = await getProtocolGovernanceEligibility(
+      'alice.near',
+      'gov.near'
+    );
     const treasury = await getProtocolGovernanceEligibility(
       'alice.near',
       'treasury.near'
@@ -97,5 +104,27 @@ describe('getProtocolGovernanceEligibility cache', () => {
     );
     expect(govAgain).not.toBe(gov);
     expect(treasuryAgain).toBe(treasury);
+  });
+
+  it('shares one load per pair while it is in flight', async () => {
+    const [first, second] = await Promise.all([
+      getProtocolGovernanceEligibility('alice.near', 'gov.near'),
+      getProtocolGovernanceEligibility('alice.near', 'gov.near'),
+    ]);
+    expect(second).toBe(first);
+    expect(
+      viewNearContract.mock.calls.filter(
+        ([, method]) => method === 'get_policy'
+      )
+    ).toHaveLength(1);
+  });
+
+  it('caps the snapshots it keeps', async () => {
+    const first = await getProtocolGovernanceEligibility('a0.near', 'gov.near');
+    for (let i = 1; i <= 50; i += 1) {
+      await getProtocolGovernanceEligibility(`a${i}.near`, 'gov.near');
+    }
+    const again = await getProtocolGovernanceEligibility('a0.near', 'gov.near');
+    expect(again).not.toBe(first);
   });
 });

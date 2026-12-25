@@ -386,9 +386,15 @@ type Owner = {
 let owner: Owner | null = null;
 /** Media files played this session. */
 const PLAYHEAD_FILE_LIMIT = 200;
-const progress = createAppCache<number>({ max: PLAYHEAD_FILE_LIMIT });
+const progress = createAppCache<number>({
+  name: 'media-playhead',
+  max: PLAYHEAD_FILE_LIMIT,
+});
 /** File whose playhead was set by a scrub. A later copy must not jump past it. */
-const rewoundTo = createAppCache<number>({ max: PLAYHEAD_FILE_LIMIT });
+const rewoundTo = createAppCache<number>({
+  name: 'media-rewound-to',
+  max: PLAYHEAD_FILE_LIMIT,
+});
 
 export function resetSingleMediaPlaybackForTests(): void {
   owner = null;

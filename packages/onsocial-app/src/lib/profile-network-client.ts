@@ -1,4 +1,4 @@
-import { writeBoundedMap } from '@/lib/bounded-map';
+import { createAppCache } from '@/lib/app-cache';
 import {
   isProfileSearchQuery,
   normalizeProfileSearchQuery,
@@ -28,28 +28,15 @@ const STALE_MS = 5 * 60_000;
  */
 export const PROFILE_NETWORK_CACHE_MAX = 48;
 
-type CacheEntry = {
-  data: NetworkOrbitResult;
-  fetchedAt: number;
-  revalidatePromise?: Promise<NetworkOrbitResult>;
-};
-
-const memoryCache = new Map<string, CacheEntry>();
-
-function rememberNetwork(key: string, entry: CacheEntry): void {
-  writeBoundedMap(memoryCache, key, entry, PROFILE_NETWORK_CACHE_MAX);
-}
+const memoryCache = createAppCache<NetworkOrbitResult>({
+  name: 'profile-network',
+  max: PROFILE_NETWORK_CACHE_MAX,
+  staleMs: FRESH_MS,
+  ttlMs: STALE_MS,
+});
 
 export function clearProfileNetworkCacheForTests(): void {
   memoryCache.clear();
-}
-
-function isAbortLike(error: unknown, signal?: AbortSignal | null): boolean {
-  if (signal?.aborted) return true;
-  return (
-    (error instanceof DOMException || error instanceof Error) &&
-    error.name === 'AbortError'
-  );
 }
 
 function buildRequestKey(options: {
@@ -120,7 +107,8 @@ async function fetchNetworkOrbitFresh(
 
 /**
  * In-memory stale-while-revalidate for repeat orbit/search requests
- * in-session. The server route is the source of truth on first load.
+ * in-session. The server route is the source of truth on first load. A cold
+ * fetch is shared and aborts only when every caller's signal has.
  */
 export async function fetchNetworkOrbit(
   options: {
@@ -136,38 +124,20 @@ export async function fetchNetworkOrbit(
   }
 ): Promise<NetworkOrbitResult> {
   const key = buildRequestKey(options);
-  const now = Date.now();
+  const load = (signal: AbortSignal) => fetchNetworkOrbitFresh(options, signal);
 
   if (!fetchOptions?.skipMemoryCache) {
-    const cached = memoryCache.get(key);
+    const cached = memoryCache.peek(key);
     if (cached) {
-      const age = now - cached.fetchedAt;
-      if (age < FRESH_MS) {
-        return cached.data;
+      if (memoryCache.stale(key)) {
+        memoryCache.load(key, load).then(
+          (data) => fetchOptions?.onRevalidate?.(data),
+          () => undefined
+        );
       }
-      if (age < STALE_MS) {
-        if (!cached.revalidatePromise) {
-          cached.revalidatePromise = fetchNetworkOrbitFresh(options)
-            .then((data) => {
-              rememberNetwork(key, { data, fetchedAt: Date.now() });
-              fetchOptions?.onRevalidate?.(data);
-              return data;
-            })
-            .catch((error) => {
-              if (isAbortLike(error)) return cached.data;
-              throw error;
-            })
-            .finally(() => {
-              const entry = memoryCache.get(key);
-              if (entry) entry.revalidatePromise = undefined;
-            });
-        }
-        return cached.data;
-      }
+      return cached;
     }
   }
 
-  const data = await fetchNetworkOrbitFresh(options, fetchOptions?.signal);
-  rememberNetwork(key, { data, fetchedAt: now });
-  return data;
+  return memoryCache.load(key, load, { signal: fetchOptions?.signal });
 }

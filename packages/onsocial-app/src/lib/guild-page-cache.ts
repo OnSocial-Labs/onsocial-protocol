@@ -4,6 +4,7 @@
  */
 
 import type { GroupMemberRow, GroupStats, PostRow } from '@onsocial/sdk';
+import { createAppCache } from '@/lib/app-cache';
 import type { GuildConfigSnapshot } from '@/features/guilds/guild-config';
 import type { GuildSpace } from '@/features/guilds/guild-structure';
 import { guildSpaceMatchesPostChannel } from '@/features/guilds/guild-structure';
@@ -32,8 +33,14 @@ export interface GuildFeedCacheEntry {
 export const GUILD_PAGE_CACHE_MAX = 50;
 export const GUILD_FEED_CACHE_MAX = 80;
 
-const pageCache = new Map<string, GuildPageCacheEntry>();
-const feedCache = new Map<string, GuildFeedCacheEntry>();
+const pageCache = createAppCache<GuildPageCacheEntry>({
+  name: 'guild-page',
+  max: GUILD_PAGE_CACHE_MAX,
+});
+const feedCache = createAppCache<GuildFeedCacheEntry>({
+  name: 'guild-feed',
+  max: GUILD_FEED_CACHE_MAX,
+});
 
 export function guildPageCacheKey(groupId: string): string {
   return groupId.trim();
@@ -48,26 +55,12 @@ export function guildFeedCacheKey(
   return id ? `${id}::${filter}` : '';
 }
 
-function touchMap<T>(map: Map<string, T>, key: string, entry: T, max: number) {
-  if (map.has(key)) map.delete(key);
-  map.set(key, entry);
-  while (map.size > max) {
-    const oldest = map.keys().next().value;
-    if (oldest === undefined) break;
-    map.delete(oldest);
-  }
-}
-
 export function readGuildPageCache(
   groupId: string
 ): GuildPageCacheEntry | undefined {
   const key = guildPageCacheKey(groupId);
   if (!key) return undefined;
-  const entry = pageCache.get(key);
-  if (!entry) return undefined;
-  pageCache.delete(key);
-  pageCache.set(key, entry);
-  return entry;
+  return pageCache.get(key);
 }
 
 export function writeGuildPageCache(
@@ -76,7 +69,7 @@ export function writeGuildPageCache(
 ): void {
   const key = guildPageCacheKey(groupId);
   if (!key) return;
-  touchMap(pageCache, key, entry, GUILD_PAGE_CACHE_MAX);
+  pageCache.set(key, entry);
 }
 
 export function readGuildFeedCache(
@@ -85,11 +78,7 @@ export function readGuildFeedCache(
 ): GuildFeedCacheEntry | undefined {
   const key = guildFeedCacheKey(groupId, filterId);
   if (!key) return undefined;
-  const entry = feedCache.get(key);
-  if (!entry) return undefined;
-  feedCache.delete(key);
-  feedCache.set(key, entry);
-  return entry;
+  return feedCache.get(key);
 }
 
 export function writeGuildFeedCache(
@@ -99,7 +88,7 @@ export function writeGuildFeedCache(
 ): void {
   const key = guildFeedCacheKey(groupId, filterId);
   if (!key) return;
-  touchMap(feedCache, key, entry, GUILD_FEED_CACHE_MAX);
+  feedCache.set(key, entry);
 }
 
 export function clearGuildPageCacheForTests(): void {

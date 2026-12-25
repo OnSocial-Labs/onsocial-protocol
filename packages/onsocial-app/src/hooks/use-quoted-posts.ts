@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { GroupPostRef, PostRow } from '@onsocial/sdk';
+import { createAppCache } from '@/lib/app-cache';
 import {
   fetchIndexedGroupPostsByRefs,
   fetchIndexedPostsByRefs,
@@ -18,22 +19,15 @@ const PERSONAL_POST_PATH_PATTERN = /^([^/]+)\/post\/(.+)$/;
 /** Long sessions walk thousands of quoted/parent posts — bound the cache. */
 const QUOTED_POST_CACHE_CAP = 200;
 
-const quotedPostCache = new Map<string, PostRow | null>();
-const quotedPostInFlight = new Map<string, Promise<PostRow | null>>();
+/** `null` is a settled miss. */
+const quotedPostCache = createAppCache<PostRow | null>({
+  name: 'quoted-posts',
+  max: QUOTED_POST_CACHE_CAP,
+});
 
 /** True once a path has finished a resolve attempt (hit or miss). */
 export function hasQuotedPostCacheEntry(refPath: string): boolean {
   return quotedPostCache.has(refPath);
-}
-
-/** LRU write: refresh recency on hit, evict oldest (Map insertion order). */
-function cacheQuotedPost(refPath: string, post: PostRow | null): void {
-  if (quotedPostCache.has(refPath)) quotedPostCache.delete(refPath);
-  quotedPostCache.set(refPath, post);
-  if (quotedPostCache.size > QUOTED_POST_CACHE_CAP) {
-    const oldest = quotedPostCache.keys().next().value;
-    if (oldest !== undefined) quotedPostCache.delete(oldest);
-  }
 }
 
 /** Parse an indexed group content path into a typed post reference. */
@@ -57,50 +51,82 @@ async function fetchQuotedPost(refPath: string): Promise<PostRow | null> {
   const cached = quotedPostCache.get(refPath);
   if (cached !== undefined) return cached;
 
-  const existing = quotedPostInFlight.get(refPath);
-  if (existing) return existing;
-
   const groupRef = parseGroupPostPath(refPath);
   const personalRef = groupRef ? null : parsePersonalPostPath(refPath);
   if (!groupRef && !personalRef) {
-    cacheQuotedPost(refPath, null);
+    quotedPostCache.set(refPath, null);
     return null;
   }
 
   // Same indexed batch helpers as quote insets — one code path, shared cache.
-  const request = (
-    groupRef
-      ? fetchIndexedGroupPostsByRefs([groupRef]).then(
-          (map) =>
-            map.get(
-              indexedGroupPostRefKey(
-                groupRef.author,
-                groupRef.groupId,
-                groupRef.postId
-              )
-            ) ?? null
-        )
-      : fetchIndexedPostsByRefs([personalRef!]).then(
-          (map) =>
-            map.get(
-              indexedPostRefKey(personalRef!.author, personalRef!.postId)
-            ) ?? null
-        )
-  )
-    .then((post) => {
-      cacheQuotedPost(refPath, post);
-      return post;
-    })
-    .catch(() => {
-      // Leave uncached so a later render can retry.
-      return null;
-    })
-    .finally(() => {
-      quotedPostInFlight.delete(refPath);
-    });
+  // A failure stays uncached so a later render can retry.
+  return quotedPostCache
+    .load(refPath, () =>
+      groupRef
+        ? fetchIndexedGroupPostsByRefs([groupRef]).then(
+            (map) =>
+              map.get(
+                indexedGroupPostRefKey(
+                  groupRef.author,
+                  groupRef.groupId,
+                  groupRef.postId
+                )
+              ) ?? null
+          )
+        : fetchIndexedPostsByRefs([personalRef!]).then(
+            (map) =>
+              map.get(
+                indexedPostRefKey(personalRef!.author, personalRef!.postId)
+              ) ?? null
+          )
+    )
+    .catch(() => null);
+}
 
-  quotedPostInFlight.set(refPath, request);
-  return request;
+/*
+ * Personal + group refs each batch into one postsCurrent query. A failed
+ * query settles its paths as misses, unlike the single-path walk above.
+ */
+async function fetchQuotedPostsBatch(
+  paths: string[]
+): Promise<Record<string, PostRow | null>> {
+  const next: Record<string, PostRow | null> = {};
+  const personalMisses = new Map<string, { author: string; postId: string }>();
+  const groupMisses = new Map<string, GroupPostRef>();
+  for (const path of paths) {
+    const groupRef = parseGroupPostPath(path);
+    if (groupRef) {
+      groupMisses.set(path, groupRef);
+      continue;
+    }
+    const personalRef = parsePersonalPostPath(path);
+    if (personalRef) personalMisses.set(path, personalRef);
+    else next[path] = null;
+  }
+
+  const [byRef, byGroup] = await Promise.all([
+    personalMisses.size > 0
+      ? fetchIndexedPostsByRefs([...personalMisses.values()]).catch(
+          () => new Map<string, PostRow>()
+        )
+      : new Map<string, PostRow>(),
+    groupMisses.size > 0
+      ? fetchIndexedGroupPostsByRefs([...groupMisses.values()]).catch(
+          () => new Map<string, PostRow>()
+        )
+      : new Map<string, PostRow>(),
+  ]);
+
+  for (const [path, ref] of personalMisses) {
+    next[path] = byRef.get(indexedPostRefKey(ref.author, ref.postId)) ?? null;
+  }
+  for (const [path, ref] of groupMisses) {
+    next[path] =
+      byGroup.get(
+        indexedGroupPostRefKey(ref.author, ref.groupId, ref.postId)
+      ) ?? null;
+  }
+  return next;
 }
 
 /**
@@ -125,79 +151,16 @@ export function useResolvedGroupPosts(paths: Array<string | undefined>) {
 
     let cancelled = false;
 
-    void (async () => {
-      const entries: [string, PostRow | null][] = [];
-      const misses: string[] = [];
-      for (const path of uniquePaths) {
-        const cached = quotedPostCache.get(path);
-        if (cached !== undefined) entries.push([path, cached]);
-        else misses.push(path);
-      }
-
-      // Personal + group refs each batch into one postsCurrent query.
-      const personalMisses = new Map<
-        string,
-        { author: string; postId: string }
-      >();
-      const groupMisses = new Map<
-        string,
-        { author: string; groupId: string; postId: string }
-      >();
-      for (const path of misses) {
-        const groupRef = parseGroupPostPath(path);
-        if (groupRef) {
-          groupMisses.set(path, groupRef);
-          continue;
+    void quotedPostCache
+      .loadMany(uniquePaths, fetchQuotedPostsBatch)
+      .then((loaded) => {
+        if (cancelled) return;
+        const next: Record<string, PostRow> = {};
+        for (const [path, post] of Object.entries(loaded)) {
+          if (post) next[path] = post;
         }
-        const personalRef = parsePersonalPostPath(path);
-        if (personalRef) {
-          personalMisses.set(path, personalRef);
-        } else {
-          cacheQuotedPost(path, null);
-          entries.push([path, null]);
-        }
-      }
-
-      const personalPromise =
-        personalMisses.size > 0
-          ? fetchIndexedPostsByRefs([...personalMisses.values()]).catch(
-              () => new Map<string, PostRow>()
-            )
-          : Promise.resolve(new Map<string, PostRow>());
-      const groupPromise =
-        groupMisses.size > 0
-          ? fetchIndexedGroupPostsByRefs([...groupMisses.values()]).catch(
-              () => new Map<string, PostRow>()
-            )
-          : Promise.resolve(new Map<string, PostRow>());
-
-      const [byRef, byGroup] = await Promise.all([
-        personalPromise,
-        groupPromise,
-      ]);
-      if (cancelled) return;
-
-      for (const [path, ref] of personalMisses) {
-        const post =
-          byRef.get(indexedPostRefKey(ref.author, ref.postId)) ?? null;
-        cacheQuotedPost(path, post);
-        entries.push([path, post]);
-      }
-      for (const [path, ref] of groupMisses) {
-        const post =
-          byGroup.get(
-            indexedGroupPostRefKey(ref.author, ref.groupId, ref.postId)
-          ) ?? null;
-        cacheQuotedPost(path, post);
-        entries.push([path, post]);
-      }
-
-      const next: Record<string, PostRow> = {};
-      for (const [path, post] of entries) {
-        if (post) next[path] = post;
-      }
-      setResolvedPosts(next);
-    })();
+        setResolvedPosts(next);
+      });
 
     return () => {
       cancelled = true;

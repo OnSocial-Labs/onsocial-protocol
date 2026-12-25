@@ -61,6 +61,7 @@ interface CoinGeckoTokenView {
 /** Fungible tokens shown in wallets and drops this session. */
 const TOKEN_ICON_FALLBACK_LIMIT = 100;
 const tokenIconFallbackCache = createAppCache<string | null>({
+  name: 'token-icon-fallback',
   max: TOKEN_ICON_FALLBACK_LIMIT,
 });
 

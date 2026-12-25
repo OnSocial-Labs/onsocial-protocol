@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ProfileKind, ProfileSearchRow } from '@onsocial/sdk';
+import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
 
@@ -21,71 +23,30 @@ export interface PostAuthorProfile {
  */
 export const POST_AUTHOR_PROFILE_CACHE_LIMIT = 400;
 
-const profileCache = new Map<string, PostAuthorProfile | null>();
-const batchInFlight = new Map<
-  string,
-  Promise<Record<string, PostAuthorProfile>>
->();
-const EMPTY_PROFILE_RECORD: Record<string, PostAuthorProfile> = {};
 /*
- * Bumped on every cache write. `usePostAuthorProfiles` subscribes to it as
- * an external store, so any render still picks up fresh seeds immediately
- * while an unchanged cache returns the same record identity — that identity
- * is what lets memoized feed cards skip re-rendering.
+ * `null` is a confirmed miss. `usePostAuthorProfiles` snapshots the stamps
+ * of its own ids, so a render picks up fresh seeds immediately, a write to
+ * another author does not wake it, and an unchanged id list returns the same
+ * record identity — that identity is what lets memoized feed cards skip
+ * re-rendering.
  */
-let profileCacheVersion = 0;
-const profileCacheListeners = new Set<() => void>();
-
-function notifyProfileCacheListeners(): void {
-  for (const listener of profileCacheListeners) listener();
-}
-
-/** Insert/touch — Map insertion order is the LRU order. */
-function setProfileCacheEntry(
-  accountId: string,
-  value: PostAuthorProfile | null
-): void {
-  profileCache.delete(accountId);
-  profileCache.set(accountId, value);
-  while (profileCache.size > POST_AUTHOR_PROFILE_CACHE_LIMIT) {
-    const oldest = profileCache.keys().next().value;
-    if (oldest == null) break;
-    profileCache.delete(oldest);
-  }
-}
-
-function touchProfileCacheEntry(accountId: string): PostAuthorProfile | null | undefined {
-  if (!profileCache.has(accountId)) return undefined;
-  const value = profileCache.get(accountId) ?? null;
-  profileCache.delete(accountId);
-  profileCache.set(accountId, value);
-  return value;
-}
+const profileCache = createAppCache<PostAuthorProfile | null>({
+  name: 'post-author-profiles',
+  max: POST_AUTHOR_PROFILE_CACHE_LIMIT,
+});
+const EMPTY_PROFILE_RECORD: Record<string, PostAuthorProfile> = {};
 
 /** Test hook — module state must not leak between specs. */
 export function clearPostAuthorProfileCache(): void {
   profileCache.clear();
-  profileCacheVersion += 1;
 }
 
 export function postAuthorProfileCacheSize(): number {
   return profileCache.size;
 }
 
-/**
- * Store subscription for `usePostAuthorProfiles`. Seed writes only notify
- * when the caller passes `{ notify: true }` — render-phase callers must not
- * (emitting would setState in subscribed cards during another component's
- * render; their snapshot reads already pick up the write in the same pass).
- */
-export function subscribePostAuthorProfiles(
-  listener: () => void
-): () => void {
-  profileCacheListeners.add(listener);
-  return () => {
-    profileCacheListeners.delete(listener);
-  };
-}
+/** Any author write. Components use `usePostAuthorProfiles`, which watches only its ids. */
+export const subscribePostAuthorProfiles = profileCache.subscribe;
 
 function toPostAuthorProfile(
   accountId: string,
@@ -116,7 +77,7 @@ function readCachedProfiles(
 ): Record<string, PostAuthorProfile> {
   const out: Record<string, PostAuthorProfile> = {};
   for (const accountId of accountIds) {
-    const cached = touchProfileCacheEntry(accountId);
+    const cached = profileCache.peek(accountId);
     if (cached) out[accountId] = cached;
   }
   return out;
@@ -131,18 +92,16 @@ export function arePostAuthorProfilesResolved(accountIds: string[]): boolean {
 /**
  * Profiles for this render.
  *
- * Generation 0 is the server and hydration snapshot. The cache lives in the
- * JS realm that rendered the page, so a warm server process must not paint a
- * name or avatar the browser does not have yet. An empty client cache is
- * also generation 0, and skipping the read is the same as an empty map.
+ * `fromCache` is false for the server and hydration snapshot, so markup
+ * never paints a name or avatar the browser does not have yet.
  */
 export function selectPostAuthorProfiles(
   accountIds: string[],
-  cacheGeneration: number,
+  fromCache: boolean,
   fetched: Record<string, PostAuthorProfile> = EMPTY_PROFILE_RECORD
 ): Record<string, PostAuthorProfile> {
   if (accountIds.length === 0) return EMPTY_PROFILE_RECORD;
-  if (cacheGeneration === 0) return fetched;
+  if (!fromCache) return fetched;
   return mergeProfileRecords(readCachedProfiles(accountIds), fetched);
 }
 
@@ -158,34 +117,27 @@ function mergeProfileRecords(
       displayName: profile.displayName || previous?.displayName || '',
       avatarUrl: profile.avatarUrl || previous?.avatarUrl || null,
       kind: profile.kind ?? previous?.kind ?? null,
-      bio: profile.bio?.trim()
-        ? profile.bio.trim()
-        : previous?.bio ?? null,
+      bio: profile.bio?.trim() ? profile.bio.trim() : (previous?.bio ?? null),
       industry: profile.industry?.trim()
         ? profile.industry.trim()
-        : previous?.industry ?? null,
+        : (previous?.industry ?? null),
     };
   }
   return out;
 }
 
-export function seedPostAuthorProfile(
-  profile: PostAuthorProfile,
-  options?: { notify?: boolean }
-): void {
+/**
+ * The profile to store, merged over the cached one, or `null` when nothing
+ * would change (the cached object then keeps its identity).
+ */
+function mergeAuthorSeed(profile: PostAuthorProfile): PostAuthorProfile | null {
   const displayName = profile.displayName.trim();
   const avatarUrl = profile.avatarUrl ?? null;
   const bioText = profile.bio?.trim() ?? '';
   const industryText = profile.industry?.trim() ?? '';
-  if (
-    !displayName &&
-    !avatarUrl &&
-    !profile.kind &&
-    !bioText &&
-    !industryText
-  )
-    return;
-  const existing = profileCache.get(profile.accountId);
+  if (!displayName && !avatarUrl && !profile.kind && !bioText && !industryText)
+    return null;
+  const existing = profileCache.peek(profile.accountId);
   // Never downgrade — Hot re-sort / reconcile can reseed name-only rows
   // and would wipe avatars that already loaded.
   const merged: PostAuthorProfile = {
@@ -196,8 +148,6 @@ export function seedPostAuthorProfile(
     bio: bioText || existing?.bio || null,
     industry: industryText || existing?.industry || null,
   };
-  // Keep the cached object when nothing changed so dependent props keep
-  // their identity and subscribers are not woken for a no-op reseed.
   if (
     existing &&
     existing.displayName === merged.displayName &&
@@ -206,40 +156,53 @@ export function seedPostAuthorProfile(
     existing.bio === merged.bio &&
     existing.industry === merged.industry
   ) {
-    // Touch LRU without bumping version — hot authors stay ahead of one-offs.
-    setProfileCacheEntry(profile.accountId, existing);
-    return;
+    // Touch LRU without a write — hot authors stay ahead of one-offs.
+    profileCache.get(profile.accountId);
+    return null;
   }
-  setProfileCacheEntry(profile.accountId, merged);
-  profileCacheVersion += 1;
-  if (options?.notify) notifyProfileCacheListeners();
+  return merged;
+}
+
+export function seedPostAuthorProfile(
+  profile: PostAuthorProfile,
+  options?: { notify?: boolean }
+): void {
+  seedPostAuthorProfiles([profile], options);
 }
 
 export function peekPostAuthorKind(
   accountId: string
 ): ProfileKind | null | undefined {
-  return touchProfileCacheEntry(accountId)?.kind;
+  return profileCache.peek(accountId)?.kind;
 }
 
 export function peekPostAuthorBio(
   accountId: string
 ): string | null | undefined {
-  return touchProfileCacheEntry(accountId)?.bio ?? undefined;
+  return profileCache.peek(accountId)?.bio ?? undefined;
 }
 
 export function peekPostAuthorIndustry(
   accountId: string
 ): string | null | undefined {
-  return touchProfileCacheEntry(accountId)?.industry ?? undefined;
+  return profileCache.peek(accountId)?.industry ?? undefined;
 }
 
+/**
+ * Seed writes only notify when the caller passes `{ notify: true }` —
+ * render-phase callers must not (their snapshot reads already pick up the
+ * write in the same pass). One notification per call, not per profile.
+ */
 export function seedPostAuthorProfiles(
   profiles: PostAuthorProfile[],
   options?: { notify?: boolean }
 ): void {
+  const writes: Record<string, PostAuthorProfile> = {};
   for (const profile of profiles) {
-    seedPostAuthorProfile(profile, options);
+    const merged = mergeAuthorSeed(profile);
+    if (merged) writes[profile.accountId] = merged;
   }
+  profileCache.setMany(writes, { notify: options?.notify === true });
 }
 
 type FeedAuthorSeed = {
@@ -255,13 +218,14 @@ export function seedPostAuthorProfilesFromFeed(
   posts: FeedAuthorSeed[],
   options?: { notify?: boolean }
 ): void {
+  const profiles: PostAuthorProfile[] = [];
   for (const post of posts) {
     const main = toPostAuthorProfile(
       post.accountId,
       post.authorName,
       post.authorAvatar
     );
-    if (main) seedPostAuthorProfile(main, options);
+    if (main) profiles.push(main);
 
     if (post.refAuthor) {
       const quoted = toPostAuthorProfile(
@@ -269,9 +233,10 @@ export function seedPostAuthorProfilesFromFeed(
         post.refAuthorName,
         post.refAuthorAvatar
       );
-      if (quoted) seedPostAuthorProfile(quoted, options);
+      if (quoted) profiles.push(quoted);
     }
   }
+  seedPostAuthorProfiles(profiles, options);
 }
 
 async function fetchPostAuthorProfilesBatch(
@@ -280,80 +245,83 @@ async function fetchPostAuthorProfilesBatch(
   const uniqueIds = Array.from(new Set(accountIds.filter(Boolean))).sort();
   if (uniqueIds.length === 0) return {};
 
-  const fromCache = readCachedProfiles(uniqueIds);
-  const missing = uniqueIds.filter((id) => !profileCache.has(id));
-  if (missing.length === 0) return fromCache;
-
-  const batchKey = missing.join('\n');
-  const existing = batchInFlight.get(batchKey);
-  if (existing) {
-    const fetched = await existing;
-    return { ...fromCache, ...fetched };
+  const loaded = await profileCache.loadMany(
+    uniqueIds,
+    fetchMissingPostAuthorProfiles
+  );
+  const out: Record<string, PostAuthorProfile> = {};
+  for (const [accountId, profile] of Object.entries(loaded)) {
+    if (profile) out[accountId] = profile;
   }
+  return out;
+}
 
-  const request = (async (): Promise<Record<string, PostAuthorProfile>> => {
-    const client = createReadOnlyOnSocialClient();
-    let rows: ProfileSearchRow[];
+/*
+ * One `setMany` per batch: merged profiles over any seed that landed while it
+ * was in flight, and a miss only where nothing was seeded. It retires each
+ * key's pending load and wakes each watching card once.
+ */
+function storeFetchedAuthors(
+  found: Record<string, PostAuthorProfile | null>
+): Record<string, PostAuthorProfile | null> {
+  const writes: Record<string, PostAuthorProfile | null> = {};
+  for (const [accountId, profile] of Object.entries(found)) {
+    if (profile) {
+      const merged = mergeAuthorSeed(profile);
+      if (merged) writes[accountId] = merged;
+    } else if (!profileCache.has(accountId)) {
+      writes[accountId] = null;
+    }
+  }
+  profileCache.setMany(writes);
+  const next: Record<string, PostAuthorProfile | null> = {};
+  for (const accountId of Object.keys(found)) {
+    next[accountId] = profileCache.peek(accountId) ?? null;
+  }
+  return next;
+}
+
+async function fetchMissingPostAuthorProfiles(
+  missing: string[]
+): Promise<Record<string, PostAuthorProfile | null>> {
+  const client = createReadOnlyOnSocialClient();
+  const found: Record<string, PostAuthorProfile | null> = {};
+  let rows: ProfileSearchRow[];
+  try {
+    rows = await client.query.profiles.statsForAccounts(missing);
+  } catch {
+    // Older Graph deployments may not expose profileSearch yet. The raw
+    // profilesCurrent view still provides enough data for post bylines.
+    let profiles: Record<string, { name?: string; avatar?: string }> = {};
     try {
-      rows = await client.query.profiles.statsForAccounts(missing);
+      profiles = await client.profiles.getMany(missing);
     } catch {
-      // Older Graph deployments may not expose profileSearch yet. The raw
-      // profilesCurrent view still provides enough data for post bylines.
-      let profiles: Record<string, { name?: string; avatar?: string }> = {};
-      try {
-        profiles = await client.profiles.getMany(missing);
-      } catch {
-        // Keep the feed usable even when both Graph profile views are stale.
-      }
-      const next: Record<string, PostAuthorProfile> = {};
-      for (const accountId of missing) {
-        const profile = profiles[accountId];
-        const author = profile
-          ? toPostAuthorProfile(accountId, profile.name, profile.avatar)
-          : null;
-        if (author) {
-          seedPostAuthorProfile(author);
-          next[accountId] = author;
-        } else if (!profileCache.has(accountId)) {
-          setProfileCacheEntry(accountId, null);
-          profileCacheVersion += 1;
-        }
-      }
-      return next;
+      // Keep the feed usable even when both Graph profile views are stale.
     }
-    const byId = new Map(rows.map((row) => [row.accountId, row] as const));
-    const next: Record<string, PostAuthorProfile> = {};
-
     for (const accountId of missing) {
-      const row = byId.get(accountId);
-      const profile = row
-        ? toPostAuthorProfile(
-            accountId,
-            row.name,
-            row.avatar,
-            row.kind,
-            row.bio,
-            row.industry
-          )
+      const profile = profiles[accountId];
+      found[accountId] = profile
+        ? toPostAuthorProfile(accountId, profile.name, profile.avatar)
         : null;
-      if (profile) {
-        seedPostAuthorProfile(profile);
-        const merged = touchProfileCacheEntry(accountId);
-        if (merged) next[accountId] = merged;
-      } else if (!profileCache.has(accountId)) {
-        setProfileCacheEntry(accountId, null);
-        profileCacheVersion += 1;
-      }
     }
+    return storeFetchedAuthors(found);
+  }
+  const byId = new Map(rows.map((row) => [row.accountId, row] as const));
 
-    return next;
-  })().finally(() => {
-    batchInFlight.delete(batchKey);
-  });
-
-  batchInFlight.set(batchKey, request);
-  const fetched = await request;
-  return mergeProfileRecords(fromCache, fetched);
+  for (const accountId of missing) {
+    const row = byId.get(accountId);
+    found[accountId] = row
+      ? toPostAuthorProfile(
+          accountId,
+          row.name,
+          row.avatar,
+          row.kind,
+          row.bio,
+          row.industry
+        )
+      : null;
+  }
+  return storeFetchedAuthors(found);
 }
 
 /** Warm the author cache before a reader opens. Joins the feed's batch. */
@@ -362,10 +330,7 @@ export function prefetchPostAuthorProfiles(
 ): Promise<void> {
   const missing = accountIds.filter((id) => id && !profileCache.has(id));
   if (missing.length === 0) return Promise.resolve();
-  const version = profileCacheVersion;
-  return fetchPostAuthorProfilesBatch(accountIds).then(() => {
-    if (profileCacheVersion !== version) notifyProfileCacheListeners();
-  });
+  return fetchPostAuthorProfilesBatch(missing).then(() => undefined);
 }
 
 export function usePostAuthorProfiles(
@@ -396,21 +361,11 @@ export function usePostAuthorProfiles(
     };
   }, [accountIdsKey]);
 
-  /*
-   * Client snapshot is the cache generation, so a same-render seed is visible
-   * immediately and an effect seed re-renders subscribed cards. The server
-   * snapshot stays 0: that generation is not in the HTML. See
-   * selectPostAuthorProfiles.
-   */
-  const version = useSyncExternalStore(
-    subscribePostAuthorProfiles,
-    () => profileCacheVersion,
-    () => 0
-  );
+  const stamps = useAppCacheKeys(profileCache, accountIdsKey);
   return useMemo(() => {
     const ids = accountIdsKey ? accountIdsKey.split('\n') : [];
     const activeFetched =
       fetchedKey === accountIdsKey ? fetched : EMPTY_PROFILE_RECORD;
-    return selectPostAuthorProfiles(ids, version, activeFetched);
-  }, [accountIdsKey, version, fetched, fetchedKey]);
+    return selectPostAuthorProfiles(ids, stamps !== '', activeFetched);
+  }, [accountIdsKey, stamps, fetched, fetchedKey]);
 }

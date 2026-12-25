@@ -1,18 +1,22 @@
 'use client';
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { guildDisplayName } from '@/features/guilds/guild-card-display';
+import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
 import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 
 /** Guild chips seen in feeds and Activity this session. */
 const GUILD_NAME_LIMIT = 500;
 /*
- * Same external-store contract as the author-profile cache: the version is
- * the useSyncExternalStore snapshot, and seed writes only notify when the
- * caller passes `{ notify: true }` (effects / async hydrate — never render).
+ * Same external-store contract as the author-profile cache: the hook
+ * snapshots its own ids' stamps, and seed writes only notify when the caller
+ * passes `{ notify: true }` (effects / async hydrate — never render).
  */
-const nameCache = createAppCache<string>({ max: GUILD_NAME_LIMIT });
+const nameCache = createAppCache<string>({
+  name: 'guild-display-names',
+  max: GUILD_NAME_LIMIT,
+});
 
 export const subscribeGuildDisplayNames = nameCache.subscribe;
 
@@ -29,18 +33,15 @@ export function seedGuildDisplayNames(
   entries: Record<string, string>,
   options?: { notify?: boolean }
 ): void {
-  const changed: Array<[string, string]> = [];
+  const changed: Record<string, string> = {};
   for (const [groupId, name] of Object.entries(entries)) {
     if (!groupId) continue;
     const trimmed = name.trim();
     if (!trimmed) continue;
     const label = guildDisplayName(trimmed, groupId);
-    if (nameCache.peek(groupId) !== label) changed.push([groupId, label]);
+    if (nameCache.peek(groupId) !== label) changed[groupId] = label;
   }
-  changed.forEach(([groupId, label], index) => {
-    const last = index === changed.length - 1;
-    nameCache.set(groupId, label, { notify: last && options?.notify === true });
-  });
+  nameCache.setMany(changed, { notify: options?.notify === true });
 }
 
 export function seedGuildDisplayNamesFromFeed(
@@ -98,6 +99,8 @@ async function fetchGuildDisplayNamesBatch(
     } catch {
       for (const id of missing) next[id] = guildDisplayName(null, id);
     }
+    // One write for the batch: each watching chip wakes once.
+    nameCache.setMany(next);
     return next;
   });
 }
@@ -109,14 +112,9 @@ export function useGuildDisplayNames(
   const groupIdsKey = Array.from(new Set(groupIds.filter(Boolean)))
     .sort()
     .join('\n');
-  const ids = groupIdsKey ? groupIdsKey.split('\n') : [];
-  // Version snapshot: same-render seeds are read in this pass, effect seeds
-  // notify and re-render before paint, an untouched cache keeps identity.
-  const version = useSyncExternalStore(
-    subscribeGuildDisplayNames,
-    () => nameCache.version,
-    () => nameCache.version
-  );
+  // Same-render seeds are read in this pass, effect seeds on these ids
+  // re-render before paint, writes to other guilds do not wake this hook.
+  const stamps = useAppCacheKeys(nameCache, groupIdsKey);
   const [fetched, setFetched] = useState<Record<string, string>>({});
   const [fetchedKey, setFetchedKey] = useState('');
 
@@ -137,9 +135,10 @@ export function useGuildDisplayNames(
   }, [groupIdsKey]);
 
   return useMemo(() => {
-    const fromCache = readCachedNames(ids);
+    const ids = groupIdsKey ? groupIdsKey.split('\n') : [];
     const activeFetched = fetchedKey === groupIdsKey ? fetched : {};
-    return { ...fromCache, ...activeFetched };
+    return { ...readCachedNames(ids), ...activeFetched };
+    // `stamps` re-runs the read when one of these guilds is written.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupIdsKey, version, fetched, fetchedKey]);
+  }, [groupIdsKey, stamps, fetched, fetchedKey]);
 }

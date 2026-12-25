@@ -4,6 +4,7 @@ import {
   type PostRow,
   type ThreadNode,
 } from '@onsocial/sdk';
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { postKey } from '@/lib/post-display';
 import { invalidateQuotesSession } from '@/lib/quotes-session-cache';
@@ -19,7 +20,8 @@ import {
  */
 export const THREAD_REPLY_FIRST_PAGE = 12;
 
-const SETTLED_MAX = 15;
+/** Settled direct-reply first pages kept this session. */
+const THREAD_FIRST_PAGE_LIMIT = 15;
 
 export type ThreadFirstPage = {
   replies: PostRow[];
@@ -247,40 +249,10 @@ export function reposterLoadMoreCursor(
   return { offset: reposters.length };
 }
 
-const inflight = new Map<string, Promise<ThreadFirstPage>>();
-const settled = new Map<string, ThreadFirstPage>();
-/** Bumped by clear so a late settle cannot refill the module cache. */
-let cacheGeneration = 0;
-/** Bumped by invalidate so a late settle cannot restore that path. */
-const pathGenerations = new Map<string, number>();
-const inflightGenerations = new Map<string, { cache: number; path: number }>();
-
-function pathGeneration(path: string): number {
-  return pathGenerations.get(path) ?? 0;
-}
-
-function requestGeneration(path: string): { cache: number; path: number } {
-  return { cache: cacheGeneration, path: pathGeneration(path) };
-}
-
-function isCurrentGeneration(
-  path: string,
-  started: { cache: number; path: number }
-): boolean {
-  return (
-    started.cache === cacheGeneration && started.path === pathGeneration(path)
-  );
-}
-
-function rememberSettled(rootPath: string, page: ThreadFirstPage): void {
-  settled.delete(rootPath);
-  settled.set(rootPath, page);
-  while (settled.size > SETTLED_MAX) {
-    const oldest = settled.keys().next().value;
-    if (oldest == null) break;
-    settled.delete(oldest);
-  }
-}
+const firstPages = createAppCache<ThreadFirstPage>({
+  name: 'thread-first-page',
+  max: THREAD_FIRST_PAGE_LIMIT,
+});
 
 async function fetchThreadFirstPage(
   rootPath: string
@@ -303,34 +275,9 @@ export function startThreadFirstPage(
   rootPath: string
 ): Promise<ThreadFirstPage> {
   const path = rootPath.trim();
-  const cached = settled.get(path);
+  const cached = firstPages.get(path);
   if (cached) return Promise.resolve(cached);
-  const existing = inflight.get(path);
-  const existingGeneration = inflightGenerations.get(path);
-  if (
-    existing &&
-    existingGeneration &&
-    isCurrentGeneration(path, existingGeneration)
-  ) {
-    return existing;
-  }
-  const started = requestGeneration(path);
-  const promise = fetchThreadFirstPage(path)
-    .then((page) => {
-      if (isCurrentGeneration(path, started)) {
-        rememberSettled(path, page);
-      }
-      return page;
-    })
-    .finally(() => {
-      if (inflight.get(path) === promise) {
-        inflight.delete(path);
-        inflightGenerations.delete(path);
-      }
-    });
-  inflight.set(path, promise);
-  inflightGenerations.set(path, started);
-  return promise;
+  return firstPages.load(path, () => fetchThreadFirstPage(path));
 }
 
 /** Personal / guild post sheet chunks (dynamic, ssr: false). */
@@ -415,10 +362,7 @@ export function scheduleThreadIdle(
 export function invalidateThreadFirstPage(rootPath: string): void {
   const path = rootPath.trim();
   if (!path) return;
-  pathGenerations.set(path, pathGeneration(path) + 1);
-  settled.delete(path);
-  inflight.delete(path);
-  inflightGenerations.delete(path);
+  firstPages.delete(path);
 }
 
 /**
@@ -436,9 +380,5 @@ export function invalidateThreadOpenCaches(rootPath: string): void {
 
 /** Test hook — module state must not leak between specs. */
 export function clearThreadFirstPageCache(): void {
-  cacheGeneration += 1;
-  inflight.clear();
-  settled.clear();
-  pathGenerations.clear();
-  inflightGenerations.clear();
+  firstPages.clear();
 }
