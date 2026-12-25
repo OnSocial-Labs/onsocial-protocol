@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { requireAuth, requireTier } from '../middleware/index.js';
+import {
+  rateLimitMiddleware,
+  requireAuth,
+  requireTier,
+} from '../middleware/index.js';
 import {
   createNotificationRule,
   deleteNotificationRule,
@@ -24,13 +28,63 @@ import {
   getVapidPublicKey,
   isWebPushConfigured,
   removePushSubscription,
+  rotatePushSubscription,
   setPushEnabled,
   upsertPushSubscription,
+  type PushError,
 } from '../services/notifications/web-push.js';
 
 export const notificationRouter = Router();
 
-/** All notification routes require auth. */
+function pushErrorStatus(error: PushError): number {
+  if (error.code === 'NOT_CONFIGURED') return 503;
+  if (error.code === 'INVALID_SUBSCRIPTION') return 400;
+  return 404;
+}
+
+function pushKeys(body: unknown): { p256dh: string; auth: string } {
+  const value = (body ?? {}) as {
+    keys?: { p256dh?: unknown; auth?: unknown };
+    p256dh?: unknown;
+    auth?: unknown;
+  };
+  return {
+    p256dh: String(value.keys?.p256dh ?? value.p256dh ?? '').trim(),
+    auth: String(value.keys?.auth ?? value.auth ?? '').trim(),
+  };
+}
+
+/**
+ * Service worker `pushsubscriptionchange`. Registered ahead of `requireAuth`:
+ * the worker has no session, and the old endpoint is the credential.
+ */
+notificationRouter.post(
+  '/notifications/push/rotate',
+  rateLimitMiddleware,
+  async (req: Request, res: Response) => {
+    try {
+      const result = await rotatePushSubscription(
+        String(req.body?.oldEndpoint ?? ''),
+        {
+          endpoint: String(req.body?.endpoint ?? ''),
+          ...pushKeys(req.body),
+        }
+      );
+      if (result !== true) {
+        res
+          .status(pushErrorStatus(result))
+          .json({ error: result.message, code: result.code });
+        return;
+      }
+      res.json({ status: 'ok' });
+    } catch (error) {
+      req.log.error({ error }, 'Failed to rotate push subscription');
+      res.status(500).json({ error: 'Failed to rotate push subscription' });
+    }
+  }
+);
+
+/** All other notification routes require auth. */
 notificationRouter.use('/notifications', requireAuth);
 
 /**
@@ -455,7 +509,9 @@ notificationRouter.get(
   '/notifications/push/status',
   async (req: Request, res: Response) => {
     try {
-      const status = await getPushStatus(req.auth!.accountId);
+      const endpoint =
+        typeof req.query.endpoint === 'string' ? req.query.endpoint : null;
+      const status = await getPushStatus(req.auth!.accountId, endpoint);
       res.json(status);
     } catch (error) {
       req.log.error({ error }, 'Failed to fetch push status');
@@ -468,10 +524,7 @@ notificationRouter.post(
   '/notifications/push/subscribe',
   async (req: Request, res: Response) => {
     const endpoint = String(req.body?.endpoint ?? '').trim();
-    const p256dh = String(
-      req.body?.keys?.p256dh ?? req.body?.p256dh ?? ''
-    ).trim();
-    const auth = String(req.body?.keys?.auth ?? req.body?.auth ?? '').trim();
+    const { p256dh, auth } = pushKeys(req.body);
     const userAgent =
       typeof req.body?.userAgent === 'string'
         ? req.body.userAgent
@@ -487,13 +540,9 @@ notificationRouter.post(
         userAgent,
       });
       if ('code' in result) {
-        const status =
-          result.code === 'NOT_CONFIGURED'
-            ? 503
-            : result.code === 'INVALID_SUBSCRIPTION'
-              ? 400
-              : 404;
-        res.status(status).json({ error: result.message, code: result.code });
+        res
+          .status(pushErrorStatus(result))
+          .json({ error: result.message, code: result.code });
         return;
       }
       res.status(201).json({

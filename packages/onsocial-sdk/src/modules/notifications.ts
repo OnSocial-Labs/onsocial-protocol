@@ -4,6 +4,26 @@
 
 import type { HttpClient } from '../internal/http.js';
 
+/**
+ * Your own money taps. The toast and the wallet or boost sheet already
+ * confirmed them, so Activity and Web Push leave them out.
+ */
+export const SELF_CONFIRMED_NOTIFICATION_TYPES = [
+  'reward_claimed',
+  'boost_locked',
+  'boost_extended',
+  'boost_unlocked',
+  'boost_reward_claimed',
+  'boost_credits_purchased',
+  'boost_storage_deposited',
+] as const;
+
+/** Activity list, count, and mark-all skip mailbox DMs and self-confirmed taps. */
+export const ACTIVITY_EXCLUDE_TYPES = [
+  'dm',
+  ...SELF_CONFIRMED_NOTIFICATION_TYPES,
+] as const;
+
 // ── Types ──────────────────────────────────────────────────────────────────
 
 export interface Notification {
@@ -231,9 +251,15 @@ export class NotificationsModule {
     }
   }
 
-  /** Whether this account has an enabled Web Push subscription. */
-  async getPushStatus(): Promise<PushStatus> {
-    return this.http.get<PushStatus>('/developer/notifications/push/status');
+  /**
+   * Whether this account has an enabled Web Push subscription. Pass this
+   * browser's endpoint to learn whether this device is on.
+   */
+  async getPushStatus(endpoint?: string | null): Promise<PushStatus> {
+    const qs = endpoint ? `?${new URLSearchParams({ endpoint })}` : '';
+    return this.http.get<PushStatus>(
+      `/developer/notifications/push/status${qs}`
+    );
   }
 
   /** Upsert a browser PushSubscription for Activity alerts. */
@@ -279,6 +305,8 @@ export interface PushStatus {
   configured: boolean;
   enabled: boolean;
   subscriptionCount: number;
+  /** The endpoint passed to `getPushStatus` is on for this account. */
+  deviceEnabled: boolean;
 }
 
 export interface SubscribePushParams {

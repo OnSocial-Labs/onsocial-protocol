@@ -360,6 +360,27 @@ describe('NotificationsModule push', () => {
     });
   });
 
+  it('getPushStatus asks about this device when given its endpoint', async () => {
+    const status = {
+      configured: true,
+      enabled: true,
+      subscriptionCount: 2,
+      deviceEnabled: false,
+    };
+    const { http, spies } = makeHttp({
+      get: { '/developer/notifications/push/status': status },
+    });
+    const m = new NotificationsModule(http);
+    expect(await m.getPushStatus('https://push.example/x')).toEqual(status);
+    expect(spies.get.mock.calls[0]![0]).toBe(
+      `/developer/notifications/push/status?endpoint=${encodeURIComponent('https://push.example/x')}`
+    );
+    await m.getPushStatus();
+    expect(spies.get.mock.calls[1]![0]).toBe(
+      '/developer/notifications/push/status'
+    );
+  });
+
   it('unsubscribePush encodes endpoint in the query', async () => {
     const { http, spies } = makeHttp({
       del: {

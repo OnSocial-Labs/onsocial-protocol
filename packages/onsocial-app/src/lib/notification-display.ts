@@ -1,4 +1,8 @@
-import { REACTION_KINDS, type Notification } from '@onsocial/sdk';
+import {
+  ACTIVITY_EXCLUDE_TYPES,
+  REACTION_KINDS,
+  type Notification,
+} from '@onsocial/sdk';
 import { nearExplorerTxHref } from '@/lib/app-config';
 import {
   APP_COLLECTIBLES_PATH,
@@ -20,20 +24,8 @@ import {
 } from '@/lib/overlay-routes';
 import { appendThreadFocusReply, postThreadPath } from '@/lib/post-routes';
 
-/**
- * Activity list/count/mark-all skip mailbox DMs and your own money taps
- * (toast + wallet / boost sheet already confirmed those).
- */
-export const ACTIVITY_EXCLUDE_TYPE = [
-  'dm',
-  'reward_claimed',
-  'boost_locked',
-  'boost_extended',
-  'boost_unlocked',
-  'boost_reward_claimed',
-  'boost_credits_purchased',
-  'boost_storage_deposited',
-].join(',');
+/** `excludeType` for Activity reads. The gateway badges pushes with the same list. */
+export const ACTIVITY_EXCLUDE_TYPE = ACTIVITY_EXCLUDE_TYPES.join(',');
 
 export type ActivityInboxTab = 'all' | 'mentions';
 

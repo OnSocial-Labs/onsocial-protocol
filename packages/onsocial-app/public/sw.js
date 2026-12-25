@@ -123,6 +123,25 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+/** Safari (macOS, and every iPhone or iPad Home Screen app) needs a banner per push. */
+function mustShowEveryPush() {
+  const ua = self.navigator.userAgent;
+  return (
+    /iPhone|iPad|iPod/.test(ua) ||
+    (/Safari\//.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox/.test(ua))
+  );
+}
+
+/** The gateway sends the Activity unread count. DMs leave the badge alone. */
+function writeAppBadge(count) {
+  if (typeof count !== 'number' || !Number.isFinite(count)) {
+    return Promise.resolve();
+  }
+  const nav = self.navigator;
+  const write = count > 0 ? nav.setAppBadge?.(count) : nav.clearAppBadge?.();
+  return Promise.resolve(write).catch(() => undefined);
+}
+
 /** Activity Web Push — payload from gateway `deliverWebPushForNotificationId`. */
 self.addEventListener('push', (event) => {
   let data = {
@@ -165,33 +184,34 @@ self.addEventListener('push', (event) => {
       : 'onsocial-activity';
 
   event.waitUntil(
-    self.clients
-      .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
-        // App already open and focused — dock unread covers awareness; skip OS banner.
-        const hasFocused = clientList.some(
-          (client) => 'focused' in client && client.focused
-        );
-        if (hasFocused) return undefined;
-        const options = {
-          body,
-          tag,
-          icon: '/onsocial_icon_192.png',
-          badge: '/onsocial_icon_192.png',
-          data: { url },
-        };
-        // Activity replaces the same tag quietly. A new DM on that thread alerts.
-        if (data.renotify === true) options.renotify = true;
-        return self.registration.showNotification(title, options);
-      })
+    Promise.all([
+      writeAppBadge(data.badge),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }),
+    ]).then(([, clientList]) => {
+      // App already open and focused — dock unread covers awareness; skip OS banner.
+      // Safari revokes a subscription whose pushes show nothing, so it always shows.
+      const hasFocused = clientList.some(
+        (client) => 'focused' in client && client.focused
+      );
+      if (hasFocused && !mustShowEveryPush()) return undefined;
+      const options = {
+        body,
+        tag,
+        icon: '/onsocial_icon_192.png',
+        badge: '/onsocial_icon_192.png',
+        data: { url },
+      };
+      // Activity replaces the same tag quietly. A new DM on that thread alerts.
+      if (data.renotify === true) options.renotify = true;
+      return self.registration.showNotification(title, options);
+    })
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const rawUrl =
-    event.notification?.data &&
-    typeof event.notification.data.url === 'string'
+    event.notification?.data && typeof event.notification.data.url === 'string'
       ? event.notification.data.url
       : '/notifications';
   const targetUrl = new URL(rawUrl, self.location.origin).href;
@@ -214,5 +234,37 @@ self.addEventListener('notificationclick', (event) => {
         }
         return undefined;
       })
+  );
+});
+
+/**
+ * The browser replaced this device's subscription. Move the gateway row to the
+ * new endpoint so alerts keep coming without the app being open.
+ */
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      const previous = event.oldSubscription;
+      if (!previous?.endpoint) return;
+      const next =
+        event.newSubscription ??
+        (previous.options?.applicationServerKey
+          ? await self.registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: previous.options.applicationServerKey,
+            })
+          : null);
+      const json = next?.toJSON();
+      if (!json?.endpoint || !json.keys) return;
+      await fetch('/api/onapi/developer/notifications/push/rotate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          oldEndpoint: previous.endpoint,
+          endpoint: json.endpoint,
+          keys: json.keys,
+        }),
+      });
+    })().catch(() => undefined)
   );
 });

@@ -79,6 +79,18 @@ describe('NotificationsHost polling', () => {
     );
   });
 
+  it('writes every fresh count to the app icon, clearing it at zero', async () => {
+    const setAppBadge = vi.fn(async () => {});
+    const clearAppBadge = vi.fn(async () => {});
+    Object.assign(navigator, { setAppBadge, clearAppBadge });
+    harness.unreadCount.mockResolvedValueOnce(3).mockResolvedValueOnce(0);
+
+    render(<NotificationsHost />);
+    await vi.waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(3));
+    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.waitFor(() => expect(clearAppBadge).toHaveBeenCalledTimes(1));
+  });
+
   it('never calls the wallet, and skips the read without a silent token', async () => {
     harness.getViewerClient.mockResolvedValue(null);
 

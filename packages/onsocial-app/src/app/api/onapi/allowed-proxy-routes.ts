@@ -320,6 +320,14 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     body: 'json',
     forwardAuthorization: true,
   },
+  // Service worker `pushsubscriptionchange` has no session. The gateway
+  // accepts the old endpoint as proof.
+  {
+    method: 'POST',
+    path: 'developer/notifications/push/rotate',
+    body: 'json',
+    optionalApiKey: true,
+  },
 
   // Catch me up — service key required. NEAR AI stays on the gateway.
   {

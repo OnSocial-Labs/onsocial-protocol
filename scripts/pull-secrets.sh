@@ -151,6 +151,15 @@ if [ "$NEAR_NETWORK" != "mainnet" ]; then
   echo "DM_MEDIA_S3_BUCKET=onsocial-dm-media-testnet"
   echo "DM_MEDIA_S3_ENDPOINT=https://nbg1.your-objectstorage.com"
   echo "DM_MEDIA_S3_REGION=nbg1"
+  # Web Push (Activity alerts). Mainnet is left unset like DM media.
+  value="$(fetch_secret "VAPID_PUBLIC_KEY_TESTNET" || true)"
+  if [ -n "$value" ]; then
+    echo "VAPID_PUBLIC_KEY=$value"
+  fi
+  value="$(fetch_secret "VAPID_PRIVATE_KEY_TESTNET" || true)"
+  if [ -n "$value" ]; then
+    echo "VAPID_PRIVATE_KEY=$value"
+  fi
 fi
 
 for name in "${OPTIONAL_SECRETS[@]}"; do

@@ -6,11 +6,16 @@
  * so worker, DM, and DAO inserts all fan out without sharing TS helpers.
  */
 
+import {
+  ACTIVITY_EXCLUDE_TYPES,
+  SELF_CONFIRMED_NOTIFICATION_TYPES,
+} from '@onsocial/sdk';
 import { Pool } from 'pg';
 import webpush from 'web-push';
 import { config } from '../../config/index.js';
 import { logger } from '../../logger.js';
 import { landedSocialLabel, scarceNearLabel } from './amount-label.js';
+import { getUnreadNotificationCount } from './index.js';
 
 export interface PushSubscriptionRecord {
   id: string;
@@ -35,6 +40,8 @@ export interface PushStatus {
   configured: boolean;
   enabled: boolean;
   subscriptionCount: number;
+  /** Whether the endpoint passed to status is on for this account. */
+  deviceEnabled: boolean;
 }
 
 export interface WebPushPayload {
@@ -60,7 +67,19 @@ type NotificationRow = {
   context: Record<string, unknown> | null;
 };
 
+type StoredNotificationRow = NotificationRow & {
+  owner_account_id: string;
+  app_id: string;
+};
+
+interface PushSubscriptionStatus {
+  enabled: boolean;
+  subscriptionCount: number;
+  deviceEnabled: boolean;
+}
+
 interface PushSubscriptionStore {
+  /** One endpoint belongs to one account. The latest subscribe takes it. */
   upsert(
     ownerAccountId: string,
     input: PushSubscriptionInput
@@ -68,24 +87,44 @@ interface PushSubscriptionStore {
   listEnabled(ownerAccountId: string): Promise<PushSubscriptionRecord[]>;
   setEnabled(ownerAccountId: string, enabled: boolean): Promise<number>;
   remove(ownerAccountId: string, endpoint: string): Promise<boolean>;
-  status(ownerAccountId: string): Promise<{
-    enabled: boolean;
-    subscriptionCount: number;
-  }>;
+  status(
+    ownerAccountId: string,
+    endpoint: string | null
+  ): Promise<PushSubscriptionStatus>;
   removeByEndpoint(endpoint: string): Promise<void>;
+  /** Move a row to the browser's new endpoint. False when the old one is unknown. */
+  rotate(oldEndpoint: string, input: PushSubscriptionInput): Promise<boolean>;
 }
 
 function normalizeAccountId(accountId: string): string {
   return accountId.trim().toLowerCase();
 }
 
-function isValidEndpoint(endpoint: string): boolean {
+/**
+ * Browser push services. The gateway POSTs to whatever endpoint is stored, so
+ * an arbitrary https URL would let a caller aim it at any host.
+ */
+const PUSH_SERVICE_HOSTS = [
+  'fcm.googleapis.com',
+  'android.googleapis.com',
+  'updates.push.services.mozilla.com',
+  'web.push.apple.com',
+];
+const PUSH_SERVICE_HOST_SUFFIXES = ['.push.apple.com', '.notify.windows.com'];
+
+export function isPushServiceEndpoint(endpoint: string): boolean {
+  let url: URL;
   try {
-    const url = new URL(endpoint);
-    return url.protocol === 'https:';
+    url = new URL(endpoint);
   } catch {
     return false;
   }
+  if (url.protocol !== 'https:' || url.port || url.username) return false;
+  const host = url.hostname.toLowerCase();
+  return (
+    PUSH_SERVICE_HOSTS.includes(host) ||
+    PUSH_SERVICE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))
+  );
 }
 
 function isValidKey(value: string): boolean {
@@ -93,15 +132,12 @@ function isValidKey(value: string): boolean {
 }
 
 class MemoryPushStore implements PushSubscriptionStore {
-  private rows = new Map<string, Map<string, PushSubscriptionRecord>>();
+  private rows = new Map<string, PushSubscriptionRecord>();
 
-  private bucket(ownerAccountId: string): Map<string, PushSubscriptionRecord> {
-    let map = this.rows.get(ownerAccountId);
-    if (!map) {
-      map = new Map();
-      this.rows.set(ownerAccountId, map);
-    }
-    return map;
+  private owned(ownerAccountId: string): PushSubscriptionRecord[] {
+    return Array.from(this.rows.values()).filter(
+      (row) => row.ownerAccountId === ownerAccountId
+    );
   }
 
   async upsert(
@@ -109,58 +145,80 @@ class MemoryPushStore implements PushSubscriptionStore {
     input: PushSubscriptionInput
   ): Promise<PushSubscriptionRecord> {
     const now = new Date().toISOString();
-    const existing = this.bucket(ownerAccountId).get(input.endpoint);
+    const existing = this.rows.get(input.endpoint);
     const record: PushSubscriptionRecord = {
       id: existing?.id ?? crypto.randomUUID(),
       ownerAccountId,
       endpoint: input.endpoint,
       p256dh: input.p256dh,
       auth: input.auth,
-      userAgent: input.userAgent ?? null,
+      userAgent: input.userAgent ?? existing?.userAgent ?? null,
       enabled: true,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-    this.bucket(ownerAccountId).set(input.endpoint, record);
+    this.rows.set(input.endpoint, record);
     return record;
   }
 
   async listEnabled(ownerAccountId: string): Promise<PushSubscriptionRecord[]> {
-    return Array.from(this.bucket(ownerAccountId).values()).filter(
-      (row) => row.enabled
-    );
+    return this.owned(ownerAccountId).filter((row) => row.enabled);
   }
 
   async setEnabled(ownerAccountId: string, enabled: boolean): Promise<number> {
-    let updated = 0;
-    for (const row of this.bucket(ownerAccountId).values()) {
+    const rows = this.owned(ownerAccountId);
+    for (const row of rows) {
       row.enabled = enabled;
       row.updatedAt = new Date().toISOString();
-      updated += 1;
     }
-    return updated;
+    return rows.length;
   }
 
   async remove(ownerAccountId: string, endpoint: string): Promise<boolean> {
-    return this.bucket(ownerAccountId).delete(endpoint);
+    if (this.rows.get(endpoint)?.ownerAccountId !== ownerAccountId) {
+      return false;
+    }
+    return this.rows.delete(endpoint);
   }
 
-  async status(ownerAccountId: string): Promise<{
-    enabled: boolean;
-    subscriptionCount: number;
-  }> {
-    const rows = Array.from(this.bucket(ownerAccountId).values());
-    const enabledRows = rows.filter((row) => row.enabled);
+  async status(
+    ownerAccountId: string,
+    endpoint: string | null
+  ): Promise<PushSubscriptionStatus> {
+    const enabledRows = this.owned(ownerAccountId).filter((row) => row.enabled);
     return {
       enabled: enabledRows.length > 0,
       subscriptionCount: enabledRows.length,
+      deviceEnabled: enabledRows.some((row) => row.endpoint === endpoint),
     };
   }
 
   async removeByEndpoint(endpoint: string): Promise<void> {
-    for (const bucket of this.rows.values()) {
-      bucket.delete(endpoint);
+    this.rows.delete(endpoint);
+  }
+
+  async rotate(
+    oldEndpoint: string,
+    input: PushSubscriptionInput
+  ): Promise<boolean> {
+    const old = this.rows.get(oldEndpoint);
+    if (!old) return false;
+    this.rows.delete(oldEndpoint);
+    const current = this.rows.get(input.endpoint);
+    if (current) {
+      current.p256dh = input.p256dh;
+      current.auth = input.auth;
+      current.updatedAt = new Date().toISOString();
+      return true;
     }
+    this.rows.set(input.endpoint, {
+      ...old,
+      endpoint: input.endpoint,
+      p256dh: input.p256dh,
+      auth: input.auth,
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
   }
 }
 
@@ -185,7 +243,8 @@ class PostgresPushStore implements PushSubscriptionStore {
       `INSERT INTO push_subscriptions (
          owner_account_id, endpoint, p256dh, auth, user_agent, enabled
        ) VALUES ($1, $2, $3, $4, $5, TRUE)
-       ON CONFLICT (owner_account_id, endpoint) DO UPDATE SET
+       ON CONFLICT (endpoint) DO UPDATE SET
+         owner_account_id = EXCLUDED.owner_account_id,
          p256dh = EXCLUDED.p256dh,
          auth = EXCLUDED.auth,
          user_agent = COALESCE(EXCLUDED.user_agent, push_subscriptions.user_agent),
@@ -241,17 +300,23 @@ class PostgresPushStore implements PushSubscriptionStore {
     return (result.rowCount ?? 0) > 0;
   }
 
-  async status(ownerAccountId: string): Promise<{
-    enabled: boolean;
-    subscriptionCount: number;
-  }> {
-    const result = await this.pool.query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM push_subscriptions
+  async status(
+    ownerAccountId: string,
+    endpoint: string | null
+  ): Promise<PushSubscriptionStatus> {
+    const result = await this.pool.query<{ count: string; device: boolean }>(
+      `SELECT COUNT(*)::text AS count,
+              COALESCE(BOOL_OR(endpoint = $2), FALSE) AS device
+       FROM push_subscriptions
        WHERE owner_account_id = $1 AND enabled = TRUE`,
-      [ownerAccountId]
+      [ownerAccountId, endpoint]
     );
     const count = Number.parseInt(result.rows[0]?.count ?? '0', 10) || 0;
-    return { enabled: count > 0, subscriptionCount: count };
+    return {
+      enabled: count > 0,
+      subscriptionCount: count,
+      deviceEnabled: result.rows[0]?.device === true,
+    };
   }
 
   async removeByEndpoint(endpoint: string): Promise<void> {
@@ -259,6 +324,29 @@ class PostgresPushStore implements PushSubscriptionStore {
       `DELETE FROM push_subscriptions WHERE endpoint = $1`,
       [endpoint]
     );
+  }
+
+  async rotate(
+    oldEndpoint: string,
+    input: PushSubscriptionInput
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `WITH old AS (
+         DELETE FROM push_subscriptions WHERE endpoint = $1
+         RETURNING owner_account_id, user_agent, enabled, created_at
+       )
+       INSERT INTO push_subscriptions (
+         owner_account_id, endpoint, p256dh, auth, user_agent, enabled, created_at
+       )
+       SELECT owner_account_id, $2, $3, $4, user_agent, enabled, created_at
+       FROM old
+       ON CONFLICT (endpoint) DO UPDATE SET
+         p256dh = EXCLUDED.p256dh,
+         auth = EXCLUDED.auth,
+         updated_at = NOW()`,
+      [oldEndpoint, input.endpoint, input.p256dh, input.auth]
+    );
+    return (result.rowCount ?? 0) > 0;
   }
 }
 
@@ -829,21 +917,59 @@ export async function upsertPushSubscription(
       message: 'Web Push is not configured on this gateway',
     };
   }
+  const subscription = cleanSubscription(input);
+  if (!subscription) return invalidSubscription();
+  return store.upsert(normalizeAccountId(ownerAccountId), subscription);
+}
+
+function cleanSubscription(
+  input: PushSubscriptionInput
+): PushSubscriptionInput | null {
   const endpoint = input.endpoint.trim();
   const p256dh = input.p256dh.trim();
   const auth = input.auth.trim();
-  if (!isValidEndpoint(endpoint) || !isValidKey(p256dh) || !isValidKey(auth)) {
+  if (
+    !isPushServiceEndpoint(endpoint) ||
+    !isValidKey(p256dh) ||
+    !isValidKey(auth)
+  ) {
+    return null;
+  }
+  return { endpoint, p256dh, auth, userAgent: input.userAgent ?? null };
+}
+
+function invalidSubscription(): PushError {
+  return {
+    code: 'INVALID_SUBSCRIPTION',
+    message: 'A push service endpoint, p256dh, and auth are required',
+  };
+}
+
+/**
+ * The browser replaced its subscription (`pushsubscriptionchange`). The
+ * service worker has no session, so knowing the old endpoint is the proof.
+ */
+export async function rotatePushSubscription(
+  oldEndpoint: string,
+  input: PushSubscriptionInput
+): Promise<true | PushError> {
+  if (!isWebPushConfigured()) {
     return {
-      code: 'INVALID_SUBSCRIPTION',
-      message: 'endpoint, p256dh, and auth are required',
+      code: 'NOT_CONFIGURED',
+      message: 'Web Push is not configured on this gateway',
     };
   }
-  return store.upsert(normalizeAccountId(ownerAccountId), {
-    endpoint,
-    p256dh,
-    auth,
-    userAgent: input.userAgent ?? null,
-  });
+  const old = oldEndpoint.trim();
+  const subscription = cleanSubscription(input);
+  if (!subscription || !isPushServiceEndpoint(old)) {
+    return invalidSubscription();
+  }
+  if (old === subscription.endpoint) return true;
+  const rotated = await store.rotate(old, subscription);
+  if (!rotated) {
+    return { code: 'NOT_FOUND', message: 'Subscription not found' };
+  }
+  return true;
 }
 
 export async function removePushSubscription(
@@ -868,22 +994,57 @@ export async function setPushEnabled(
 }
 
 export async function getPushStatus(
-  ownerAccountId: string
+  ownerAccountId: string,
+  endpoint?: string | null
 ): Promise<PushStatus> {
-  const status = await store.status(normalizeAccountId(ownerAccountId));
-  return {
-    configured: isWebPushConfigured(),
-    enabled: status.enabled,
-    subscriptionCount: status.subscriptionCount,
-  };
+  const status = await store.status(
+    normalizeAccountId(ownerAccountId),
+    endpoint?.trim() || null
+  );
+  return { configured: isWebPushConfigured(), ...status };
+}
+
+const SELF_CONFIRMED_TYPES = new Set<string>(SELF_CONFIRMED_NOTIFICATION_TYPES);
+const ACTIVITY_EXCLUDE_TYPE = ACTIVITY_EXCLUDE_TYPES.join(',');
+
+/** Your own money taps. The toast already confirmed them on the device you used. */
+export function shouldPushNotificationType(type: string): boolean {
+  return !SELF_CONFIRMED_TYPES.has(type);
+}
+
+/** A DM reaches a dozing phone right away. Activity can wait for the next wake. */
+export function pushUrgency(type: string): 'high' | 'normal' {
+  return type === 'dm' ? 'high' : 'normal';
+}
+
+/** The app icon mirrors the Activity pip, which leaves DMs to Messages. */
+async function activityBadgeCount(
+  row: StoredNotificationRow
+): Promise<number | null> {
+  if (row.notification_type === 'dm') return null;
+  try {
+    return await getUnreadNotificationCount({
+      ownerAccountId: row.owner_account_id,
+      appId: row.app_id,
+      recipient: row.recipient,
+      excludeType: ACTIVITY_EXCLUDE_TYPE,
+    });
+  } catch (error) {
+    logger.warn(
+      { error, notificationId: row.id },
+      'Web Push badge count failed'
+    );
+    return null;
+  }
 }
 
 async function loadNotification(
   notificationId: string
-): Promise<NotificationRow | null> {
+): Promise<StoredNotificationRow | null> {
   if (!pool) return null;
-  const result = await pool.query<NotificationRow>(
-    `SELECT id, recipient, actor, notification_type, context
+  const result = await pool.query<StoredNotificationRow>(
+    `SELECT id, owner_account_id, app_id, recipient, actor, notification_type,
+            context
      FROM notifications
      WHERE id = $1`,
     [notificationId]
@@ -909,14 +1070,19 @@ export async function deliverWebPushForNotificationId(
   if (!ensureVapid()) return;
 
   const row = await loadNotification(notificationId);
-  if (!row) return;
+  if (!row || !shouldPushNotificationType(row.notification_type)) return;
 
   const subscriptions = await store.listEnabled(
     normalizeAccountId(row.recipient)
   );
   if (subscriptions.length === 0) return;
 
-  const payload = JSON.stringify(buildWebPushPayload(row));
+  const badge = await activityBadgeCount(row);
+  const payload = JSON.stringify({
+    ...buildWebPushPayload(row),
+    ...(badge == null ? {} : { badge }),
+  });
+  const urgency = pushUrgency(row.notification_type);
 
   await Promise.all(
     subscriptions.map(async (subscription) => {
@@ -930,10 +1096,7 @@ export async function deliverWebPushForNotificationId(
             },
           },
           payload,
-          {
-            TTL: 60 * 60 * 12,
-            urgency: 'normal',
-          }
+          { TTL: 60 * 60 * 12, urgency }
         );
       } catch (error) {
         const statusCode =

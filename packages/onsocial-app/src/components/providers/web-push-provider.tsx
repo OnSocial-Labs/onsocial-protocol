@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * Registers Web Push for Activity when the signed-in viewer opts in.
- * Requires production SW + VAPID on the gateway.
+ * Web Push for Activity on this device. The gateway binds each browser
+ * endpoint to one account, and sign-out drops it (`viewer-scoped-client-state`).
+ * Requires the production service worker and VAPID on the gateway.
  */
 
 import {
@@ -16,70 +17,55 @@ import {
 } from 'react';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { usePwa } from '@/components/providers/pwa-provider';
 import {
   ensureAppGatewayAuth,
   getCachedAppGatewayAuth,
 } from '@/lib/app-gateway-auth';
+import {
+  base64UrlToUint8Array,
+  currentPushSubscription,
+  pushSubscriptionKeys,
+  webPushRegistration,
+  webPushSupported,
+} from '@/lib/web-push-device';
 
 type PushPermission = NotificationPermission | 'unsupported';
 
 type WebPushContextValue = {
-  supported: boolean;
-  permission: PushPermission;
-  enabled: boolean;
+  /** The gateway sends push, and this viewer's status has loaded. */
   configured: boolean;
+  supported: boolean;
+  /** iPhone and iPad get Web Push only from the Home Screen app. */
+  installRequired: boolean;
+  permission: PushPermission;
+  /** This device gets alerts for the signed-in account. */
+  enabled: boolean;
   busy: boolean;
-  /** Request permission, subscribe, and enable push. */
+  /** The last turn on or off did not finish. */
+  failed: boolean;
   enable: () => Promise<boolean>;
-  /** Soft-disable server-side (keeps browser subscription until revoked). */
   disable: () => Promise<void>;
-  refresh: () => Promise<void>;
 };
 
 const WebPushContext = createContext<WebPushContextValue | null>(null);
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const raw = globalThis.atob(base64);
-  const output = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i += 1) {
-    output[i] = raw.charCodeAt(i);
-  }
-  return output;
-}
-
-function bufferToBase64Url(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]!);
-  }
-  return globalThis
-    .btoa(binary)
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-}
-
-function pushSupported(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    'serviceWorker' in navigator &&
-    'PushManager' in window &&
-    'Notification' in window
-  );
+function readPermission(): PushPermission {
+  return webPushSupported() ? Notification.permission : 'unsupported';
 }
 
 export function WebPushProvider({ children }: { children: ReactNode }) {
   const { accountId, isConnected, hasSocialSession } = useAppWallet();
   const { getClient, getViewerClient } = useAppOnSocialClient();
+  const { isIos, isInstalled } = usePwa();
   const [supported, setSupported] = useState(false);
   const [permission, setPermission] = useState<PushPermission>('default');
   const [enabled, setEnabled] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const accountRef = useRef(accountId);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     accountRef.current = accountId;
@@ -87,159 +73,138 @@ export function WebPushProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     queueMicrotask(() => {
-      const ok = pushSupported();
-      setSupported(ok);
-      if (!ok) {
-        setPermission('unsupported');
-        return;
-      }
-      setPermission(Notification.permission);
+      setSupported(webPushSupported());
+      setPermission(readPermission());
     });
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!accountId || !isConnected || !hasSocialSession) {
-      setEnabled(false);
-      setConfigured(false);
-      return;
-    }
-    if (!pushSupported()) return;
+  const signedIn = Boolean(accountId && isConnected && hasSocialSession);
 
+  const refresh = useCallback(async () => {
+    if (!signedIn) return;
     try {
       const viewer = await getViewerClient();
       if (!viewer) return;
-      const status = await viewer.client.notifications.getPushStatus();
+      const subscription = await currentPushSubscription();
+      const status = await viewer.client.notifications.getPushStatus(
+        subscription?.endpoint ?? null
+      );
       if (accountRef.current !== accountId) return;
       setConfigured(status.configured);
-      setEnabled(status.enabled);
-      setPermission(pushSupported() ? Notification.permission : 'unsupported');
+      setEnabled(Boolean(subscription) && status.deviceEnabled === true);
+      setPermission(readPermission());
     } catch {
       if (accountRef.current !== accountId) return;
       setEnabled(false);
     }
-  }, [accountId, getViewerClient, hasSocialSession, isConnected]);
+  }, [accountId, getViewerClient, signedIn]);
 
   useEffect(() => {
-    void refresh();
+    queueMicrotask(() => void refresh());
   }, [refresh]);
 
-  const enable = useCallback(async () => {
-    if (!pushSupported() || !accountId || busy) return false;
-    setBusy(true);
-    try {
-      const { client, session, wallet, accountId: id } = await getClient();
-      if (!session) return false;
-      let token = getCachedAppGatewayAuth(id);
-      if (!token) {
-        token = await ensureAppGatewayAuth({
-          accountId: id,
-          wallet,
-          session,
-          allowWalletFallback: true,
-        });
-      }
-      client.auth.setToken(token);
+  const authedClient = useCallback(async () => {
+    const { client, session, wallet, accountId: id } = await getClient();
+    if (!session) return null;
+    const token =
+      getCachedAppGatewayAuth(id) ??
+      (await ensureAppGatewayAuth({
+        accountId: id,
+        wallet,
+        session,
+        allowWalletFallback: true,
+      }));
+    client.auth.setToken(token);
+    return client;
+  }, [getClient]);
 
+  const enable = useCallback(async () => {
+    if (!webPushSupported() || !accountId || busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
+    setFailed(false);
+    let ok = false;
+    let declined = false;
+    try {
+      const client = await authedClient();
+      if (!client) return false;
       const publicKey = await client.notifications.getVapidPublicKey();
       if (!publicKey) {
         setConfigured(false);
         return false;
       }
-      setConfigured(true);
 
       const permissionResult = await Notification.requestPermission();
       setPermission(permissionResult);
-      if (permissionResult !== 'granted') return false;
-
-      const registration = await navigator.serviceWorker.ready;
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(
-            publicKey
-          ) as BufferSource,
-        });
+      if (permissionResult !== 'granted') {
+        declined = true;
+        return false;
       }
 
-      const json = subscription.toJSON();
-      const endpoint = json.endpoint;
-      if (!endpoint) return false;
-
-      const p256dhKey =
-        json.keys?.p256dh ||
-        (subscription.getKey('p256dh')
-          ? bufferToBase64Url(subscription.getKey('p256dh')!)
-          : null);
-      const authKey =
-        json.keys?.auth ||
-        (subscription.getKey('auth')
-          ? bufferToBase64Url(subscription.getKey('auth')!)
-          : null);
-      if (!p256dhKey || !authKey) return false;
+      const registration = await webPushRegistration({ wait: true });
+      if (!registration) return false;
+      const subscription =
+        (await registration.pushManager.getSubscription()) ??
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: base64UrlToUint8Array(
+            publicKey
+          ) as BufferSource,
+        }));
+      const keys = pushSubscriptionKeys(subscription);
+      if (!keys) return false;
 
       await client.notifications.subscribePush({
-        endpoint,
-        p256dh: p256dhKey,
-        auth: authKey,
+        ...keys,
         userAgent: navigator.userAgent,
       });
-      setEnabled(true);
+      if (accountRef.current === accountId) setEnabled(true);
+      ok = true;
       return true;
     } catch {
       return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
+      // Closing or refusing the browser prompt is a choice, not a failure.
+      if (!ok && !declined) setFailed(true);
     }
-  }, [accountId, busy, getClient]);
+  }, [accountId, authedClient]);
 
   const disable = useCallback(async () => {
-    if (!accountId || busy) return;
+    if (!accountId || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
+    setFailed(false);
     try {
-      const { client, session, wallet, accountId: id } = await getClient();
-      if (!session) return;
-      let token = getCachedAppGatewayAuth(id);
-      if (!token) {
-        token = await ensureAppGatewayAuth({
-          accountId: id,
-          wallet,
-          session,
-          allowWalletFallback: true,
-        });
+      const subscription = await currentPushSubscription();
+      if (subscription) {
+        const client = await authedClient();
+        await client?.notifications
+          .unsubscribePush(subscription.endpoint)
+          .catch(() => undefined);
+        await subscription.unsubscribe();
       }
-      client.auth.setToken(token);
-      await client.notifications.setPushEnabled(false);
-
-      if (pushSupported()) {
-        const registration = await navigator.serviceWorker.ready;
-        const subscription = await registration.pushManager.getSubscription();
-        if (subscription) {
-          try {
-            await client.notifications.unsubscribePush(subscription.endpoint);
-          } catch {
-            /* ignore */
-          }
-          await subscription.unsubscribe().catch(() => undefined);
-        }
-      }
-      setEnabled(false);
+      if (accountRef.current === accountId) setEnabled(false);
     } catch {
-      /* ignore */
+      setFailed(true);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
-  }, [accountId, busy, getClient]);
+  }, [accountId, authedClient]);
 
+  // Signed out reads as off without a state write; the next refresh fills it.
   const value: WebPushContextValue = {
+    configured: signedIn && configured,
     supported,
+    installRequired: isIos && !isInstalled && !supported,
     permission,
-    enabled,
-    configured,
+    enabled: signedIn && enabled,
     busy,
+    failed: signedIn && failed,
     enable,
     disable,
-    refresh,
   };
 
   return (

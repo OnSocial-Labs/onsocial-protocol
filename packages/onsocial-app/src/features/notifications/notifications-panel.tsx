@@ -60,6 +60,7 @@ import {
   scrollTopToPersist,
 } from '@/lib/list-scroll-restore';
 import { ActivityStandGroupSheet } from '@/features/notifications/activity-stand-group-sheet';
+import { useWebPush } from '@/components/providers/web-push-provider';
 import {
   NotificationActivityRows,
   NotificationActivitySkeleton,
@@ -78,6 +79,27 @@ import {
 import type { ActivityInboxTab } from '@/lib/notification-display';
 
 const PAGE_SIZE = 40;
+
+/**
+ * Asks for alerts where they matter, only until the browser prompt is
+ * answered. Off after that lives in the account menu.
+ */
+function ActivityPushFootnote() {
+  const { configured, supported, permission, enabled, busy, failed, enable } =
+    useWebPush();
+  if (!configured || !supported || permission !== 'default' || enabled) {
+    return null;
+  }
+  return (
+    <p className="notifications-panel-footnote">
+      {failed ? "Alerts didn't turn on. " : null}
+      <button type="button" disabled={busy} onClick={() => void enable()}>
+        {failed ? 'Try again' : 'Turn on alerts'}
+      </button>
+      {failed ? null : ' for this device.'}
+    </p>
+  );
+}
 
 /**
  * Activity inbox — standard `OsAppScreen` + connected viewer mood.
@@ -675,6 +697,15 @@ export function NotificationsPanel() {
   const showRestoredInbox =
     items != null && (authPending || (isConnected && hasSocialSession));
 
+  const footnotes = (
+    <>
+      <p className="notifications-panel-footnote">
+        Private messages live in <Link href={messagesPath()}>Messages</Link>.
+      </p>
+      <ActivityPushFootnote />
+    </>
+  );
+
   let body: ReactNode;
   if (showRestoredInbox || (isConnected && hasSocialSession && accountId)) {
     body = (
@@ -700,10 +731,7 @@ export function NotificationsPanel() {
                 </OsAppChromePageStatus>
               </OsPageBodyAppear>
             )}
-            <p className="notifications-panel-footnote">
-              Private messages live in{' '}
-              <Link href={messagesPath()}>Messages</Link>.
-            </p>
+            {footnotes}
           </>
         ) : (
           <>
@@ -728,10 +756,7 @@ export function NotificationsPanel() {
                 aria-hidden="true"
               />
             ) : null}
-            <p className="notifications-panel-footnote">
-              Private messages live in{' '}
-              <Link href={messagesPath()}>Messages</Link>.
-            </p>
+            {footnotes}
           </>
         )}
       </>

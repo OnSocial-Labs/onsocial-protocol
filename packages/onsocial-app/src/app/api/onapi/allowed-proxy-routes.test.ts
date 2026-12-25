@@ -83,4 +83,12 @@ describe('OnAPI proxy allowlist', () => {
       ).toBe(true);
     }
   });
+
+  it('lets the service worker rotate its subscription without a viewer JWT', () => {
+    const rotate = ALLOWED_PROXY_ROUTES.find(
+      (route) => route.path === 'developer/notifications/push/rotate'
+    );
+    expect(rotate).toMatchObject({ method: 'POST', body: 'json' });
+    expect(rotate?.forwardAuthorization).toBeUndefined();
+  });
 });
