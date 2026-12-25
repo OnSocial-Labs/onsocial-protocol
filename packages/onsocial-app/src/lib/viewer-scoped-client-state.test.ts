@@ -1,4 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const pushDevice = vi.hoisted(() => ({ unbind: vi.fn(async () => {}) }));
+vi.mock('@/lib/web-push-device', () => ({
+  unbindWebPushDevice: pushDevice.unbind,
+}));
 import {
   peekActivityInboxSession,
   writeActivityInboxSession,
@@ -130,6 +135,29 @@ describe('resetViewerScopedClientState', () => {
     ).toEqual(['Hi']);
     clearComposerThreadDraft(composerNewPostDraftKey());
     bindWriteDockDraftViewer(null);
+  });
+
+  it('drops this browser push seat only when an account leaves', () => {
+    pushDevice.unbind.mockClear();
+    resetViewerScopedClientState({
+      previousAccountId: null,
+      nextAccountId: 'a.near',
+    });
+    resetViewerScopedClientState({
+      previousAccountId: 'a.near',
+      nextAccountId: 'A.near',
+    });
+    expect(pushDevice.unbind).not.toHaveBeenCalled();
+
+    resetViewerScopedClientState({
+      previousAccountId: 'a.near',
+      nextAccountId: 'b.near',
+    });
+    resetViewerScopedClientState({
+      previousAccountId: 'b.near',
+      nextAccountId: null,
+    });
+    expect(pushDevice.unbind).toHaveBeenCalledTimes(2);
   });
 
   afterEach(() => {

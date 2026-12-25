@@ -8,10 +8,12 @@ import { clearGlobalViewerEndorsement } from '@/lib/viewer-endorsement-global';
 import { clearGlobalViewerMuteState } from '@/lib/viewer-mute-global';
 import { clearGlobalViewerStanding } from '@/lib/viewer-standing-global';
 import { invalidateViewerCommittedMoodCache } from '@/hooks/use-viewer-wallet-mood-vars';
+import { unbindWebPushDevice } from '@/lib/web-push-device';
 
 /**
  * Drop in-memory client paint that belongs to the previous connected viewer.
- * Call when the wallet account changes or on disconnect.
+ * Call when the wallet account changes or on disconnect. This browser's push
+ * subscription goes with it, so the old account stops alerting here.
  *
  * Scarce collection saves also rebind from `useScarceCollectionSaves` when
  * `accountId` changes; this reset wins on switch/disconnect before that effect.
@@ -20,8 +22,12 @@ export function resetViewerScopedClientState(input: {
   nextAccountId: string | null;
   previousAccountId?: string | null;
 }): void {
-  if (input.previousAccountId?.trim()) {
-    invalidateViewerCommittedMoodCache(input.previousAccountId);
+  const previous = input.previousAccountId?.trim().toLowerCase();
+  if (previous) {
+    invalidateViewerCommittedMoodCache(input.previousAccountId!);
+    if (previous !== input.nextAccountId?.trim().toLowerCase()) {
+      void unbindWebPushDevice();
+    }
   }
   clearHomeFeedSession();
   clearActivityInboxSession();

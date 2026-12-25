@@ -444,15 +444,29 @@ export function AccountActionList({
   const {
     supported: pushSupported,
     configured: pushConfigured,
+    installRequired: pushInstallRequired,
     enabled: pushEnabled,
     busy: pushBusy,
+    failed: pushFailed,
     permission: pushPermission,
     enable: enablePush,
     disable: disablePush,
   } = useWebPush();
 
   const showPushToggle =
-    pushSupported && pushConfigured && pushPermission !== 'denied';
+    pushConfigured && (pushSupported || pushInstallRequired);
+  const pushBlocked = pushInstallRequired || pushPermission === 'denied';
+  const pushHint = pushInstallRequired
+    ? 'Add OnSocial to your Home Screen first'
+    : pushPermission === 'denied'
+      ? 'Blocked in browser settings'
+      : pushBusy
+        ? 'Updating…'
+        : pushFailed
+          ? "Couldn't update. Try again."
+          : pushEnabled
+            ? 'On for this device'
+            : 'Off for this device';
   const { enabled: passkeyLockEnabled, setEnabled: setPasskeyLockEnabled } =
     useAppPasskeyLockToggle();
   const [passkeyLockBusy, setPasskeyLockBusy] = useState(false);
@@ -519,8 +533,8 @@ export function AccountActionList({
             type="button"
             className="account-action-toggle os-disabled-ink"
             role="switch"
-            aria-checked={pushEnabled}
-            disabled={pushBusy}
+            aria-checked={pushEnabled && !pushBlocked}
+            disabled={pushBusy || pushBlocked}
             onClick={() => {
               if (pushEnabled) {
                 void disablePush();
@@ -531,16 +545,12 @@ export function AccountActionList({
           >
             <span className="account-action-toggle-copy">
               <span className="account-action-toggle-label">Push alerts</span>
-              <span className="account-action-toggle-hint">
-                {pushBusy
-                  ? 'Updating…'
-                  : pushEnabled
-                    ? 'On for this device'
-                    : 'Off for this device'}
-              </span>
+              <span className="account-action-toggle-hint">{pushHint}</span>
             </span>
             <span
-              className={`account-safe-mode-switch${pushEnabled ? ' is-on' : ''}`}
+              className={`account-safe-mode-switch${
+                pushEnabled && !pushBlocked ? ' is-on' : ''
+              }`}
               aria-hidden
             />
           </button>

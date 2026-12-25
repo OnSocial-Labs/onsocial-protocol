@@ -48145,10 +48145,18 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   font-size: var(--os-identity-meta-size, 0.875rem);
 }
 
-.notifications-panel-footnote a {
+.notifications-panel-footnote :is(a, button) {
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 0.15em;
+}
+
+.notifications-panel-footnote button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }
 
 .notifications-load-sentinel,

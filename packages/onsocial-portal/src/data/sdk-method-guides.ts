@@ -598,8 +598,8 @@ const planned = await os.query.raw.byAppJsonContains(
       'os.auth.startOnSocialHandoff/restoreAppSession/refreshAppAccess for app-managed sessions',
       'os.auth.setToken(token) when you already hold a gateway JWT',
       'os.notifications.list/unreadCount/markRead',
-      'os.notifications.subscribePush/unsubscribePush/setPushEnabled',
-      'os.notifications.getVapidPublicKey/getPushStatus for push capability checks',
+      'os.notifications.subscribePush/unsubscribePush(endpoint) to turn push on or off for this browser',
+      "os.notifications.getVapidPublicKey/getPushStatus(endpoint) for push capability and this browser's state",
       'os.notifications.createRule/listRules/deleteRule',
       'os.notifications.sendEvents for app-driven alerts',
       'os.notifications.* — the full notification surface',
@@ -672,6 +672,14 @@ if (vapidKey) {
     p256dh: keys.p256dh,
     auth: keys.auth,
   });
+
+  const { deviceEnabled } = await os.notifications.getPushStatus(
+    subscription.endpoint
+  );
+
+  // Off for this browser only:
+  await os.notifications.unsubscribePush(subscription.endpoint);
+  await subscription.unsubscribe();
 }`,
       },
     ],
@@ -679,6 +687,7 @@ if (vapidKey) {
       'os.auth.login stores the JWT on the client automatically; os.auth.setToken is for tokens you already hold.',
       'os.auth.refresh rotates app refresh tokens after a community handoff without another OS bounce.',
       'Push needs a service worker; subscribePush takes the endpoint plus p256dh/auth keys from the browser subscription.',
+      'Each browser endpoint belongs to one account; subscribing it again moves it to the signed-in account. setPushEnabled pauses every device on the account, so use unsubscribePush for a per-device switch.',
       'DMs and mutes are account-scoped gateway lanes, not contract writes.',
     ],
   },

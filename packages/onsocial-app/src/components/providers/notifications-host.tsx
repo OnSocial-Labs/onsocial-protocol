@@ -23,6 +23,7 @@ import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { ACTIVITY_EXCLUDE_TYPE } from '@/lib/notification-display';
 import { shouldRefreshWhileVisible } from '@/lib/visible-poll';
+import { syncAppBadge } from '@/lib/web-push-device';
 
 const POLL_MS = 20_000;
 /** Mailbox badge owns DMs — keep activity count free of double-count. */
@@ -95,43 +96,50 @@ export function NotificationsHost({ children }: { children?: ReactNode }) {
     }
   }, [accountId]);
 
+  const readUnread = useCallback(async () => {
+    const gen = refreshGenRef.current;
+    if (!accountId || !isConnected || !hasSocialSession) {
+      if (gen === refreshGenRef.current) publishUnread(0);
+      return;
+    }
+    try {
+      const viewer = await getViewerClient();
+      if (!viewer) return;
+      const { client, accountId: id } = viewer;
+      const next = await client.notifications.unreadCount(id, {
+        excludeType: EXCLUDE_TYPE,
+        tzOffsetMinutes: new Date().getTimezoneOffset(),
+      });
+      if (gen !== refreshGenRef.current) return;
+      if (id.trim().toLowerCase() !== accountId.trim().toLowerCase()) return;
+      const count = Number.isFinite(next) ? next : 0;
+      publishUnread(count);
+      // A push can leave the icon ahead of the inbox, so write it every time.
+      syncAppBadge(count);
+    } catch {
+      // Soft poll — ignore transient auth/network errors.
+    }
+  }, [accountId, getViewerClient, hasSocialSession, isConnected]);
+
   const refresh = useCallback(async () => {
     if (refreshFlightRef.current) {
       refreshAgainRef.current = true;
       return refreshFlightRef.current;
     }
+    // A refresh asked for mid-read runs once more after it.
     const run = (async () => {
-      const gen = refreshGenRef.current;
-      if (!accountId || !isConnected || !hasSocialSession) {
-        if (gen === refreshGenRef.current) publishUnread(0);
-        return;
-      }
-      try {
-        const viewer = await getViewerClient();
-        if (!viewer) return;
-        const { client, accountId: id } = viewer;
-        const next = await client.notifications.unreadCount(id, {
-          excludeType: EXCLUDE_TYPE,
-          tzOffsetMinutes: new Date().getTimezoneOffset(),
-        });
-        if (gen !== refreshGenRef.current) return;
-        if (id.trim().toLowerCase() !== accountId.trim().toLowerCase()) return;
-        publishUnread(Number.isFinite(next) ? next : 0);
-      } catch {
-        // Soft poll — ignore transient auth/network errors.
-      }
+      do {
+        refreshAgainRef.current = false;
+        await readUnread();
+      } while (refreshAgainRef.current);
     })();
     refreshFlightRef.current = run;
     try {
       await run;
     } finally {
       if (refreshFlightRef.current === run) refreshFlightRef.current = null;
-      if (refreshAgainRef.current) {
-        refreshAgainRef.current = false;
-        void refresh();
-      }
     }
-  }, [accountId, getViewerClient, hasSocialSession, isConnected]);
+  }, [readUnread]);
 
   useEffect(() => {
     refreshBridge = refresh;

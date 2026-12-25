@@ -445,7 +445,11 @@ export type {
   WebhookEndpoint,
   CreateWebhookParams,
 } from './modules/webhooks.js';
-export { NotificationsModule } from './modules/notifications.js';
+export {
+  ACTIVITY_EXCLUDE_TYPES,
+  NotificationsModule,
+  SELF_CONFIRMED_NOTIFICATION_TYPES,
+} from './modules/notifications.js';
 export type {
   Notification,
   ListNotificationsParams,
