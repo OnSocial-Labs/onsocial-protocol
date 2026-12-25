@@ -26,6 +26,7 @@ import {
   type HeldPostcardReturnHost,
 } from '@/features/scarces/held-postcard-return';
 import { SCARCE_Z } from '@/features/scarces/scarce-overlay-z';
+import { createAppCache } from '@/lib/app-cache';
 import { useMediaFacesYielded } from '@/lib/media-face-session';
 import { OsRowAction } from '@/lib/os-row-action';
 
@@ -36,8 +37,15 @@ type RememberedOpener = {
   dialogLabel: string | null;
 };
 
-/** Survives the profile hop, which can unmount the card before Back reopens it. */
-const rememberedOpeners = new Map<string, RememberedOpener>();
+/**
+ * Survives the profile hop, which can unmount the card before Back reopens it.
+ * Entries hold DOM nodes, so a hop that never returns must not keep them.
+ */
+const POSTCARD_OPENER_LIMIT = 8;
+
+const rememberedOpeners = createAppCache<RememberedOpener>({
+  max: POSTCARD_OPENER_LIMIT,
+});
 
 function rememberPostcardOpener(tokenId: string) {
   const id = tokenId.trim();
@@ -314,11 +322,7 @@ export function HeldPostcardFace({
     // Either way Back has to reopen this card on the side that left.
     // Overlay URLs live in window.location. Profile Back follows the Next
     // screen, so that vault or drop page is the leave origin.
-    rememberHeldPostcardReturn(
-      tokenId,
-      flipped ? 'back' : 'front',
-      returnHost
-    );
+    rememberHeldPostcardReturn(tokenId, flipped ? 'back' : 'front', returnHost);
     if (pathname) rememberFaceLeaveOrigin(pathname);
     if (leaveToProfile(href)) {
       event.preventDefault();

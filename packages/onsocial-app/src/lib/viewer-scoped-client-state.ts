@@ -1,4 +1,5 @@
 import { clearActivityInboxSession } from '@/lib/activity-inbox-session';
+import { clearViewerAppCaches } from '@/lib/app-cache';
 import { clearHomeFeedSession } from '@/lib/home-feed-session';
 import { rebindUnscopedComposerThreadDrafts } from '@/lib/composer-thread-draft';
 import { bindWriteDockDraftViewer } from '@/lib/os-write-dock';
@@ -23,6 +24,7 @@ export function resetViewerScopedClientState(input: {
   if (input.previousAccountId?.trim()) {
     invalidateViewerCommittedMoodCache(input.previousAccountId);
   }
+  clearViewerAppCaches();
   clearHomeFeedSession();
   clearActivityInboxSession();
   clearGlobalViewerMuteState();
