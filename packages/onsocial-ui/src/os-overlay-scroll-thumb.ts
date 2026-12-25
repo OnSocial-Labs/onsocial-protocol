@@ -232,11 +232,6 @@ function hasOverflowingInnerScroller(scroller: HTMLElement): boolean {
   return false;
 }
 
-function hideOverlayScrollThumb(thumb: HTMLElement) {
-  thumb.classList.remove('is-overflow');
-  thumb.style.height = '0px';
-}
-
 /** Page bars stay off buried feeds and parked threads. */
 function scrollerThumbSurface(
   scroller: HTMLElement
@@ -259,32 +254,41 @@ function scrollerThumbSurface(
   return 'page';
 }
 
-function placeOverlayScrollThumb(scroller: HTMLElement, thumb: HTMLElement) {
-  thumb.style.left = 'auto';
-  thumb.style.transform = 'none';
+type OverlayScrollThumbPlacement =
+  | { surface: ThumbSurface; shown: false }
+  | {
+      surface: ThumbSurface;
+      shown: true;
+      zIndex: number;
+      top: number;
+      right: number;
+      height: number;
+    };
+
+type ThumbSurface = 'buried' | 'overlay' | 'page';
+
+/** Reads only. `overlay` is the top covering surface, found once per frame. */
+function measureOverlayScrollThumb(
+  scroller: HTMLElement,
+  overlay: HTMLElement | null
+): OverlayScrollThumbPlacement {
   const surface = scrollerThumbSurface(scroller);
-  thumb.dataset.osThumbFor = surface;
-  if (surface === 'buried') {
-    hideOverlayScrollThumb(thumb);
-    return;
-  }
-  const overlay = topCoveringOverlay(scroller.ownerDocument);
+  const hidden = { surface, shown: false } as const;
+  if (surface === 'buried') return hidden;
   if (
     scrollThumbCoveredByOverlay(
       overlay != null,
       overlay ? overlay.contains(scroller) : false
     )
   ) {
-    hideOverlayScrollThumb(thumb);
-    return;
+    return hidden;
   }
   const overflowY = getComputedStyle(scroller).overflowY;
   if (
     scroller.closest('.glass-sheet-panel--enter') ||
     (overflowY !== 'auto' && overflowY !== 'scroll')
   ) {
-    hideOverlayScrollThumb(thumb);
-    return;
+    return hidden;
   }
   const rect = scroller.getBoundingClientRect();
   const frame = scrollClipFrame(scroller);
@@ -302,8 +306,7 @@ function placeOverlayScrollThumb(scroller: HTMLElement, thumb: HTMLElement) {
       frame.bottom
     )
   ) {
-    hideOverlayScrollThumb(thumb);
-    return;
+    return hidden;
   }
   const local = resolveOverlayScrollThumb(
     scroller.scrollTop,
@@ -311,33 +314,125 @@ function placeOverlayScrollThumb(scroller: HTMLElement, thumb: HTMLElement) {
     scroller.clientHeight,
     rect.top
   );
-  if (!local) {
-    hideOverlayScrollThumb(thumb);
-    return;
-  }
+  if (!local) return hidden;
   if (scrollThumbYieldsToInner(hasOverflowingInnerScroller(scroller))) {
-    hideOverlayScrollThumb(thumb);
-    return;
+    return hidden;
   }
   const sheet = scroller.closest('.glass-sheet-root');
   const sheetZ = sheet
     ? Number.parseInt(getComputedStyle(sheet).zIndex, 10)
     : 0;
   const viewportWidth = scroller.ownerDocument.documentElement.clientWidth;
-  const visibleRight = Math.min(rect.right, frame.right);
-  thumb.style.zIndex = String(
-    Number.isFinite(sheetZ) && sheetZ > 0 ? sheetZ + 1 : 4
-  );
-  thumb.classList.add('is-overflow');
-  thumb.style.top = `${local.top}px`;
-  thumb.style.right = `${resolveOverlayScrollThumbRight(viewportWidth, visibleRight)}px`;
-  thumb.style.height = `${local.height}px`;
+  return {
+    surface,
+    shown: true,
+    zIndex: Number.isFinite(sheetZ) && sheetZ > 0 ? sheetZ + 1 : 4,
+    top: local.top,
+    right: resolveOverlayScrollThumbRight(
+      viewportWidth,
+      Math.min(rect.right, frame.right)
+    ),
+    height: local.height,
+  };
 }
 
-export function syncOverlayScrollThumb(scroller: HTMLElement) {
-  const thumb = scrollerThumbs.get(scroller);
-  if (!thumb) return;
-  placeOverlayScrollThumb(scroller, thumb);
+/** Inline values for a placement. Equal output means no write. */
+function overlayScrollThumbStyle(placement: OverlayScrollThumbPlacement): {
+  overflow: boolean;
+  zIndex: string;
+  top: string;
+  right: string;
+  height: string;
+} {
+  if (!placement.shown) {
+    return { overflow: false, zIndex: '', top: '', right: '', height: '0px' };
+  }
+  return {
+    overflow: true,
+    zIndex: String(placement.zIndex),
+    top: `${placement.top}px`,
+    right: `${placement.right}px`,
+    height: `${placement.height}px`,
+  };
+}
+
+/** Writes only, and only what changed since the last frame. */
+function applyOverlayScrollThumb(
+  thumb: HTMLElement,
+  placement: OverlayScrollThumbPlacement
+) {
+  if (thumb.dataset.osThumbFor !== placement.surface) {
+    thumb.dataset.osThumbFor = placement.surface;
+  }
+  const next = overlayScrollThumbStyle(placement);
+  if (thumb.classList.contains('is-overflow') !== next.overflow) {
+    thumb.classList.toggle('is-overflow', next.overflow);
+  }
+  const style = thumb.style;
+  if (next.zIndex && style.zIndex !== next.zIndex) style.zIndex = next.zIndex;
+  if (next.top && style.top !== next.top) style.top = next.top;
+  if (next.right && style.right !== next.right) style.right = next.right;
+  if (style.height !== next.height) style.height = next.height;
+}
+
+/*
+ * One frame for every thumb: measure all, then write all. A write between
+ * two measurements forces a style recalculation per scroller, every frame.
+ */
+const pendingScrollers = new Set<HTMLElement>();
+/** A scrolled element or the document: its bound scrollers move together. */
+const pendingRoots = new Set<Document | HTMLElement>();
+let thumbFrame = 0;
+
+function collectRootScrollers(root: Document | HTMLElement) {
+  if (root instanceof HTMLElement && scrollerThumbs.has(root)) {
+    pendingScrollers.add(root);
+  }
+  const found = root.querySelectorAll<HTMLElement>(OS_STABLE_SCROLL_SELECTOR);
+  for (let index = 0; index < found.length; index += 1) {
+    const node = found[index];
+    if (scrollerThumbs.has(node)) pendingScrollers.add(node);
+  }
+}
+
+function flushOverlayScrollThumbs() {
+  thumbFrame = 0;
+  for (const root of pendingRoots) collectRootScrollers(root);
+  pendingRoots.clear();
+  const scrollers = [...pendingScrollers];
+  pendingScrollers.clear();
+  const overlays = new Map<Document, HTMLElement | null>();
+  const placements: Array<[HTMLElement, OverlayScrollThumbPlacement]> = [];
+  for (const scroller of scrollers) {
+    const thumb = scrollerThumbs.get(scroller);
+    if (!thumb || !scroller.isConnected) continue;
+    const doc = scroller.ownerDocument;
+    if (!overlays.has(doc)) overlays.set(doc, topCoveringOverlay(doc));
+    placements.push([
+      thumb,
+      measureOverlayScrollThumb(scroller, overlays.get(doc) ?? null),
+    ]);
+  }
+  for (const [thumb, placement] of placements) {
+    applyOverlayScrollThumb(thumb, placement);
+  }
+}
+
+function requestThumbFrame() {
+  if (thumbFrame === 0) {
+    thumbFrame = window.requestAnimationFrame(flushOverlayScrollThumbs);
+  }
+}
+
+function queueOverlayScrollThumb(scroller: HTMLElement) {
+  if (!scrollerThumbs.has(scroller)) return;
+  pendingScrollers.add(scroller);
+  requestThumbFrame();
+}
+
+function queueOverlayScrollRoot(root: Document | HTMLElement) {
+  pendingRoots.add(root);
+  requestThumbFrame();
 }
 
 /** Paint one thumb for a text scroller. No-op when that scroller is already bound. */
@@ -349,6 +444,8 @@ export function bindOverlayScrollThumb(scroller: HTMLElement): () => void {
   const thumb = scroller.ownerDocument.createElement('div');
   thumb.className = 'os-stable-scroll-thumb';
   thumb.setAttribute('aria-hidden', 'true');
+  thumb.style.left = 'auto';
+  thumb.style.transform = 'none';
   host.appendChild(thumb);
   scrollerThumbs.set(scroller, thumb);
   const nestedHost = scroller.parentElement?.closest(
@@ -358,19 +455,13 @@ export function bindOverlayScrollThumb(scroller: HTMLElement): () => void {
     scroller.setAttribute('data-lenis-prevent-wheel', '');
   }
 
-  let frame = 0;
   let scrollingTimer = 0;
 
-  const sync = () => {
-    frame = 0;
-    placeOverlayScrollThumb(scroller, thumb);
-  };
-  const schedule = () => {
-    if (frame !== 0) return;
-    frame = window.requestAnimationFrame(sync);
-  };
+  const schedule = () => queueOverlayScrollThumb(scroller);
   const onScroll = () => {
-    thumb.classList.add('is-active');
+    if (!thumb.classList.contains('is-active')) {
+      thumb.classList.add('is-active');
+    }
     window.clearTimeout(scrollingTimer);
     scrollingTimer = window.setTimeout(() => {
       thumb.classList.remove('is-active');
@@ -465,7 +556,7 @@ export function bindOverlayScrollThumb(scroller: HTMLElement): () => void {
     if (boundScrollers.get(scroller) !== stop) return;
     boundScrollers.delete(scroller);
     scrollerThumbs.delete(scroller);
-    if (frame !== 0) window.cancelAnimationFrame(frame);
+    pendingScrollers.delete(scroller);
     window.clearTimeout(scrollingTimer);
     ro.disconnect();
     mo.disconnect();
@@ -491,15 +582,10 @@ function isStableScroller(node: HTMLElement): boolean {
 export function startOsStableScroll(doc: Document = document): () => void {
   if (!overlayScrollThumbMedia()) return () => {};
 
-  let frame = 0;
-  const scheduleAll = () => {
-    if (frame !== 0) return;
-    frame = window.requestAnimationFrame(() => {
-      frame = 0;
-      doc.querySelectorAll(OS_STABLE_SCROLL_SELECTOR).forEach((node) => {
-        if (node instanceof HTMLElement) syncOverlayScrollThumb(node);
-      });
-    });
+  const scheduleAll = () => queueOverlayScrollRoot(doc);
+  const onScroll = (event: Event) => {
+    const target = event.target;
+    queueOverlayScrollRoot(target instanceof HTMLElement ? target : doc);
   };
 
   const bind = (scroller: HTMLElement) => {
@@ -558,14 +644,14 @@ export function startOsStableScroll(doc: Document = document): () => void {
     attributes: true,
     attributeFilter: ['class'],
   });
-  doc.addEventListener('scroll', scheduleAll, true);
+  doc.addEventListener('scroll', onScroll, true);
   window.addEventListener('resize', scheduleAll);
 
   return () => {
     mo.disconnect();
-    doc.removeEventListener('scroll', scheduleAll, true);
+    doc.removeEventListener('scroll', onScroll, true);
     window.removeEventListener('resize', scheduleAll);
-    if (frame !== 0) window.cancelAnimationFrame(frame);
+    pendingRoots.delete(doc);
     doc.querySelectorAll('.os-stable-scroll').forEach((node) => {
       if (node instanceof HTMLElement) boundScrollers.get(node)?.();
     });
