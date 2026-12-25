@@ -20,7 +20,9 @@ const cta = readFileSync(
 function sheetBlock(source: string, name: string): string {
   const start = source.indexOf(`<${name}`);
   expect(start).toBeGreaterThan(-1);
-  return source.slice(start, start + 500);
+  const end = source.indexOf('/>', start);
+  expect(end).toBeGreaterThan(start);
+  return source.slice(start, end + 2);
 }
 
 describe('article reader commerce', () => {

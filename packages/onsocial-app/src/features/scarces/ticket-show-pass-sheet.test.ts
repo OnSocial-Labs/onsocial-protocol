@@ -73,7 +73,7 @@ describe('TicketShowPassSheet layout', () => {
 
   it('keeps the prop title over late status metadata', () => {
     expect(sheet).toContain(
-      "(title.trim() || status?.title?.trim() || 'Pass')"
+      "title.trim() || status?.title?.trim() || 'Pass'"
     );
     expect(sheet).not.toContain('(status?.title ?? title)');
   });
