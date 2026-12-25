@@ -100,7 +100,7 @@ Owned by `app-loading-contract.mdc` (+ `app-loading-contract.ts`, `app-loading-m
 ## Memory
 
 - Leaving a screen or closing a sheet stops what it started: timers, listeners, observers, subscriptions, media, object URLs, and in-flight requests (abort them).
-- Every seed, session, and module cache is one `createAppCache` (`@/lib/app-cache`): named cap, optional expiry, shared in-flight request, `useSyncExternalStore` subscribe, and viewer-owned caches register to clear on account switch. No hand-rolled settled / inflight / listeners maps, LRU, or uncapped module `Map`. Until `app-cache` lands, write through `writeBoundedMap` / `readBoundedMap` (`@/lib/bounded-map`) and clear viewer-owned caches in `resetViewerScopedClientState`.
+- Every seed, session, and module cache is one `createAppCache` (`@/lib/app-cache`): named cap, optional expiry, shared in-flight request, `useSyncExternalStore` subscribe, and viewer-owned caches register to clear on account switch. No hand-rolled settled / inflight / listeners maps, LRU, or uncapped module `Map`. Older hand-rolled caches move onto it when their file is touched; new code never adds one.
 - Opening and closing a surface again and again does not grow memory: heap settles back and no detached DOM is left.
 - Taps and scroll leave no long task (over 50ms) on the main thread.
 

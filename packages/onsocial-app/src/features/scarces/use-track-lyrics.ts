@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { normalizeTrackLyrics } from '@/features/scarces/drop-audio';
 import { writingContentUrl } from '@/features/scarces/drop-writing';
+import { createAppCache } from '@/lib/app-cache';
 import {
   trackLyricsCid,
   type TrackLyricsSource,
@@ -16,21 +17,12 @@ const NONE: TrackLyricsState = { status: 'none' };
 const LOADING: TrackLyricsState = { status: 'loading' };
 const ERROR: TrackLyricsState = { status: 'error' };
 
-const entries = new Map<string, TrackLyricsState>();
-const inflight = new Map<string, Promise<string>>();
-const listeners = new Set<() => void>();
+/** Each file is capped at 64 KB; a listening session rarely spans more tracks. */
+const TRACK_LYRICS_CACHE_LIMIT = 50;
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function settle(cid: string, state: TrackLyricsState) {
-  entries.set(cid, state);
-  for (const listener of listeners) listener();
-}
+const lyricsCache = createAppCache<TrackLyricsState>({
+  max: TRACK_LYRICS_CACHE_LIMIT,
+});
 
 /** 8,000 characters at up to 4 UTF-8 bytes each, with room to spare. */
 export const LYRICS_FILE_MAX_BYTES = 64 * 1024;
@@ -84,23 +76,26 @@ async function fetchLyricsText(cid: string): Promise<string> {
 
 /** Fetch once per CID per session; a failure may be retried. */
 export function loadTrackLyrics(cid: string): Promise<string> {
-  const held = entries.get(cid);
+  const held = lyricsCache.get(cid);
   if (held?.status === 'ready') return Promise.resolve(held.text);
-  const pending = inflight.get(cid);
-  if (pending) return pending;
-  settle(cid, LOADING);
-  const request = fetchLyricsText(cid)
-    .then((text) => {
-      settle(cid, { status: 'ready', text });
-      return text;
-    })
-    .catch((error: unknown) => {
-      settle(cid, ERROR);
-      throw error;
-    })
-    .finally(() => inflight.delete(cid));
-  inflight.set(cid, request);
-  return request;
+  if (held?.status !== 'loading') lyricsCache.set(cid, LOADING);
+  return lyricsCache
+    .load(cid, async () => ({
+      status: 'ready',
+      text: await fetchLyricsText(cid),
+    }))
+    .then(
+      (state) => {
+        if (state.status !== 'ready') throw new Error('Lyrics unavailable');
+        return state.text;
+      },
+      (error: unknown) => {
+        if (lyricsCache.peek(cid)?.status === 'loading') {
+          lyricsCache.set(cid, ERROR);
+        }
+        throw error;
+      }
+    );
 }
 
 /** Text for a stored track: inline text wins, else the pinned file. */
@@ -123,14 +118,14 @@ export function useTrackLyrics(track: TrackLyricsSource | null | undefined): {
   const inline = track?.lyrics?.trim() ? track.lyrics : '';
   const cid = inline ? undefined : trackLyricsCid(track?.lyricsCid);
   const stored = useSyncExternalStore(
-    subscribe,
-    () => (cid ? (entries.get(cid) ?? LOADING) : NONE),
+    lyricsCache.subscribe,
+    () => (cid ? (lyricsCache.peek(cid) ?? LOADING) : NONE),
     () => (cid ? LOADING : NONE)
   );
 
   useEffect(() => {
     if (!cid) return;
-    const held = entries.get(cid);
+    const held = lyricsCache.peek(cid);
     if (held?.status === 'ready' || held?.status === 'error') return;
     loadTrackLyrics(cid).catch(() => {});
   }, [cid]);

@@ -1,3 +1,4 @@
+import { createAppCache } from '@/lib/app-cache';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
 
 /**
@@ -141,8 +142,12 @@ export async function fetchSeriesBrandingBatch(
   return out;
 }
 
-// Per-session cache so catalog series headings don't refetch on re-render.
-const brandingCache = new Map<string, Promise<SeriesBranding | null>>();
+/** Per-session cap so catalog series headings don't refetch on re-render. */
+const SERIES_BRANDING_CACHE_LIMIT = 200;
+
+const brandingCache = createAppCache<SeriesBranding | null>({
+  max: SERIES_BRANDING_CACHE_LIMIT,
+});
 
 /** Cached read for list surfaces (hub catalog headings). */
 export function fetchSeriesBrandingCached(
@@ -150,12 +155,12 @@ export function fetchSeriesBrandingCached(
   seriesId: string
 ): Promise<SeriesBranding | null> {
   const key = `${creatorId}:${seriesId}`;
-  let pending = brandingCache.get(key);
-  if (!pending) {
-    pending = fetchSeriesBranding(creatorId, seriesId);
-    brandingCache.set(key, pending);
+  if (brandingCache.has(key)) {
+    return Promise.resolve(brandingCache.get(key) ?? null);
   }
-  return pending;
+  return brandingCache.load(key, () =>
+    fetchSeriesBranding(creatorId, seriesId)
+  );
 }
 
 /** Drop the cached entry after the creator saves new branding. */
@@ -175,7 +180,7 @@ export function seedSeriesBrandingCache(
   const creator = creatorId.trim();
   const id = seriesId.trim();
   if (!creator || !id) return;
-  brandingCache.set(`${creator}:${id}`, Promise.resolve(branding));
+  brandingCache.set(`${creator}:${id}`, branding);
 }
 
 /**

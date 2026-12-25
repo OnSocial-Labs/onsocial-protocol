@@ -1,5 +1,6 @@
 import type { PostRow } from '@onsocial/sdk';
 import { prefetchPostAuthorProfiles } from '@/hooks/use-post-author-profiles';
+import { createAppCache } from '@/lib/app-cache';
 import { isArticlePost } from '@/lib/article-post-payload';
 import { fetchPersonalPost } from '@/lib/fetch-personal-post';
 import { fetchCollectionPreferIndexer } from '@/features/scarces/collections-data';
@@ -17,8 +18,10 @@ export type DropReadAhead = {
   bookPdf: ScarceReadableMedia | null;
 };
 
-const settled = new Map<string, DropReadAhead>();
-const inflight = new Map<string, Promise<DropReadAhead>>();
+/** Each entry can hold a full essay; sized for the cards near one feed window. */
+const DROP_READ_AHEAD_LIMIT = 40;
+
+const readAhead = createAppCache<DropReadAhead>({ max: DROP_READ_AHEAD_LIMIT });
 
 function emptyAhead(): DropReadAhead {
   return {
@@ -34,7 +37,7 @@ function emptyAhead(): DropReadAhead {
 export function peekDropRead(collectionId: string): DropReadAhead | null {
   const id = collectionId.trim();
   if (!id) return null;
-  return settled.get(id) ?? null;
+  return readAhead.peek(id) ?? null;
 }
 
 /**
@@ -50,21 +53,10 @@ export function prefetchDropRead(opts: {
 }): Promise<DropReadAhead> {
   const id = opts.collectionId.trim();
   if (!id) return Promise.resolve(emptyAhead());
-  const done = settled.get(id);
+  const done = readAhead.get(id);
   if (done) return Promise.resolve(done);
-  const pending = inflight.get(id);
-  if (pending) return pending;
-
-  const promise = loadDropRead(id, opts.meta ?? null)
-    .then((value) => {
-      settled.set(id, value);
-      return value;
-    })
-    .finally(() => {
-      inflight.delete(id);
-    });
-  inflight.set(id, promise);
-  return promise;
+  const meta = opts.meta ?? null;
+  return readAhead.load(id, () => loadDropRead(id, meta));
 }
 
 async function loadDropRead(

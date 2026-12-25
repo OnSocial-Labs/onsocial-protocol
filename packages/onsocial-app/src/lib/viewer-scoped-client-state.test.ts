@@ -8,6 +8,7 @@ import {
   peekActivityInboxSession,
   writeActivityInboxSession,
 } from '@/lib/activity-inbox-session';
+import { createAppCache } from '@/lib/app-cache';
 import {
   peekHomeFeedSession,
   writeHomeFeedSession,
@@ -102,6 +103,21 @@ describe('resetViewerScopedClientState', () => {
     expect(peekHomeFeedSession()).toBeNull();
     expect(peekActivityInboxSession()).toBeNull();
     expect(getScarceCollectionSavesViewerId()).toBe('b.near');
+  });
+
+  it('clears viewer app caches and keeps shared ones', () => {
+    const viewer = createAppCache<number>({ max: 4, viewer: true });
+    const shared = createAppCache<number>({ max: 4 });
+    viewer.set('a.near', 1);
+    shared.set('a.near', 1);
+
+    resetViewerScopedClientState({
+      previousAccountId: 'a.near',
+      nextAccountId: 'b.near',
+    });
+
+    expect(viewer.size).toBe(0);
+    expect(shared.peek('a.near')).toBe(1);
   });
 
   it('clears mute and standing leftovers and rebinds drafts to the next viewer', () => {
