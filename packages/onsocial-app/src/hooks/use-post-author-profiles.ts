@@ -89,11 +89,20 @@ export function arePostAuthorProfilesResolved(accountIds: string[]): boolean {
   return accountIds.every((accountId) => profileCache.has(accountId));
 }
 
+/** The shared profile entity for one account, without touching recency. */
+export function peekPostAuthorProfile(
+  accountId: string
+): PostAuthorProfile | null | undefined {
+  return profileCache.peek(accountId);
+}
+
 /**
  * Profiles for this render.
  *
  * `fromCache` is false for the server and hydration snapshot, so markup
- * never paints a name or avatar the browser does not have yet.
+ * never paints a name or avatar the browser does not have yet. The cache is
+ * the profile entity: it wins, so a saved edit replaces an older fetch.
+ * `fetched` only fills ids the cache has since evicted.
  */
 export function selectPostAuthorProfiles(
   accountIds: string[],
@@ -102,52 +111,51 @@ export function selectPostAuthorProfiles(
 ): Record<string, PostAuthorProfile> {
   if (accountIds.length === 0) return EMPTY_PROFILE_RECORD;
   if (!fromCache) return fetched;
-  return mergeProfileRecords(readCachedProfiles(accountIds), fetched);
-}
-
-function mergeProfileRecords(
-  base: Record<string, PostAuthorProfile>,
-  overlay: Record<string, PostAuthorProfile>
-): Record<string, PostAuthorProfile> {
-  const out: Record<string, PostAuthorProfile> = { ...base };
-  for (const [accountId, profile] of Object.entries(overlay)) {
-    const previous = out[accountId];
-    out[accountId] = {
-      accountId,
-      displayName: profile.displayName || previous?.displayName || '',
-      avatarUrl: profile.avatarUrl || previous?.avatarUrl || null,
-      kind: profile.kind ?? previous?.kind ?? null,
-      bio: profile.bio?.trim() ? profile.bio.trim() : (previous?.bio ?? null),
-      industry: profile.industry?.trim()
-        ? profile.industry.trim()
-        : (previous?.industry ?? null),
-    };
-  }
-  return out;
+  return { ...fetched, ...readCachedProfiles(accountIds) };
 }
 
 /**
  * The profile to store, merged over the cached one, or `null` when nothing
  * would change (the cached object then keeps its identity).
  */
-function mergeAuthorSeed(profile: PostAuthorProfile): PostAuthorProfile | null {
+function mergeAuthorSeed(
+  profile: PostAuthorProfile,
+  replace = false
+): PostAuthorProfile | null {
   const displayName = profile.displayName.trim();
   const avatarUrl = profile.avatarUrl ?? null;
   const bioText = profile.bio?.trim() ?? '';
   const industryText = profile.industry?.trim() ?? '';
-  if (!displayName && !avatarUrl && !profile.kind && !bioText && !industryText)
+  if (
+    !replace &&
+    !displayName &&
+    !avatarUrl &&
+    !profile.kind &&
+    !bioText &&
+    !industryText
+  )
     return null;
   const existing = profileCache.peek(profile.accountId);
-  // Never downgrade — Hot re-sort / reconcile can reseed name-only rows
-  // and would wipe avatars that already loaded.
-  const merged: PostAuthorProfile = {
-    accountId: profile.accountId,
-    displayName: displayName || existing?.displayName || '',
-    avatarUrl: avatarUrl || existing?.avatarUrl || null,
-    kind: profile.kind ?? existing?.kind ?? null,
-    bio: bioText || existing?.bio || null,
-    industry: industryText || existing?.industry || null,
-  };
+  // Never downgrade a partial seed — Hot re-sort / reconcile can reseed
+  // name-only rows and would wipe avatars that already loaded. A replace is
+  // the owner's own save: a cleared field stays cleared.
+  const merged: PostAuthorProfile = replace
+    ? {
+        accountId: profile.accountId,
+        displayName,
+        avatarUrl,
+        kind: profile.kind ?? null,
+        bio: bioText || null,
+        industry: industryText || null,
+      }
+    : {
+        accountId: profile.accountId,
+        displayName: displayName || existing?.displayName || '',
+        avatarUrl: avatarUrl || existing?.avatarUrl || null,
+        kind: profile.kind ?? existing?.kind ?? null,
+        bio: bioText || existing?.bio || null,
+        industry: industryText || existing?.industry || null,
+      };
   if (
     existing &&
     existing.displayName === merged.displayName &&
@@ -163,9 +171,15 @@ function mergeAuthorSeed(profile: PostAuthorProfile): PostAuthorProfile | null {
   return merged;
 }
 
+type SeedOptions = {
+  notify?: boolean;
+  /** The owner's saved profile: written as given, clearing empty fields. */
+  replace?: boolean;
+};
+
 export function seedPostAuthorProfile(
   profile: PostAuthorProfile,
-  options?: { notify?: boolean }
+  options?: SeedOptions
 ): void {
   seedPostAuthorProfiles([profile], options);
 }
@@ -195,11 +209,11 @@ export function peekPostAuthorIndustry(
  */
 export function seedPostAuthorProfiles(
   profiles: PostAuthorProfile[],
-  options?: { notify?: boolean }
+  options?: SeedOptions
 ): void {
   const writes: Record<string, PostAuthorProfile> = {};
   for (const profile of profiles) {
-    const merged = mergeAuthorSeed(profile);
+    const merged = mergeAuthorSeed(profile, options?.replace === true);
     if (merged) writes[profile.accountId] = merged;
   }
   profileCache.setMany(writes, { notify: options?.notify === true });

@@ -166,4 +166,36 @@ describe('post author profile seeding', () => {
       ]?.displayName
     ).toBe('Warm Author');
   });
+
+  it('lets a saved edit replace an older fetch, cleared fields included', () => {
+    const fetched = {
+      'owner.testnet': {
+        accountId: 'owner.testnet',
+        displayName: 'Old Name',
+        avatarUrl: 'https://cdn.example/old.png',
+        bio: 'Old bio',
+      },
+    };
+    seedPostAuthorProfile(fetched['owner.testnet']);
+    seedPostAuthorProfile(
+      {
+        accountId: 'owner.testnet',
+        displayName: 'New Name',
+        avatarUrl: null,
+        bio: '',
+      },
+      { notify: true, replace: true }
+    );
+
+    const profile = selectPostAuthorProfiles(['owner.testnet'], true, fetched)[
+      'owner.testnet'
+    ];
+    expect(profile).toEqual(
+      expect.objectContaining({
+        displayName: 'New Name',
+        avatarUrl: null,
+        bio: null,
+      })
+    );
+  });
 });
