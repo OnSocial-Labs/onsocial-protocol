@@ -597,6 +597,15 @@ jobs:
               /tmp/indexer-views/combined_schema.sql
             echo "✅ combined schema ready"
 
+            # Older collections reach the indexer without a burn flag. Fill
+            # those rows from the chain; an empty run is one query. A failure
+            # only leaves the menu on its fallback lookup, so it never blocks.
+            echo "Filling empty collection burn flags..."
+            dc exec -T \
+              -e DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
+              gateway node packages/onsocial-gateway/dist/scripts/backfill-collection-burnable.js </dev/null \
+              || echo "⚠ collection burn flag backfill failed (non-fatal)"
+
             # Keyset indexes outside a transaction (CREATE INDEX CONCURRENTLY
             # cannot run inside the views --single-transaction). Migrations
             # drop INVALID leftovers from interrupted builds before CREATE —

@@ -1089,6 +1089,7 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
       'max_redeems',
       'random_assignment',
       'uncancellable',
+      'burnable',
       'app_commission_bps',
       'title',
       'media',
