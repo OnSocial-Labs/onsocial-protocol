@@ -477,6 +477,9 @@ set -euo pipefail
 cd {SRC}
 export PATH="/root/.cargo/bin:$PATH"
 export CARGO_TERM_COLOR=never
+# rust-toolchain.toml pins 1.93 for the rest of the repo. nearcore 2.15.3
+# needs a newer compiler; the node already builds with stable.
+export RUSTUP_TOOLCHAIN=stable
 cargo build {locked_flag}--release --features nearcore
 install -d -m 755 {STAGED_DIR}
 install -m 755 target/release/{BINARY_NAME} {STAGED_DIR}/{BINARY_NAME}-{tag}

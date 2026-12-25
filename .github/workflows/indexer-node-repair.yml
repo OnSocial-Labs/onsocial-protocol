@@ -1,0 +1,186 @@
+name: Indexer Node Repair (Testnet)
+
+# Manual repair for the self-hosted indexer node. The data-host deploy key
+# does not reach this machine. A cloud agent can start this workflow; the
+# node SSH key is read from GSM on the runner and never returned to the agent.
+#
+# Required once: GSM secret hetzner-node-ssh-key, readable by
+# github-ci-deploy, whose public key is installed for root on the node.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "status, schema, restart, rebuild, or upgrade"
+        required: true
+        default: status
+        type: choice
+        options:
+          - status
+          - schema
+          - restart
+          - rebuild
+          - upgrade
+      deploy_host:
+        description: "Optional override for the indexer node host/IP"
+        required: false
+      ssh_secret_name:
+        description: "GSM secret name for the indexer node SSH key"
+        required: true
+        default: "hetzner-node-ssh-key"
+
+env:
+  INDEXER_NODE_HOST: ${{ inputs.deploy_host != '' && inputs.deploy_host || '65.108.107.52' }}
+
+concurrency:
+  group: indexer-node-repair
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  repair:
+    name: ${{ inputs.action }} indexer node
+    runs-on: ubuntu-26.04
+    environment: testnet
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Authenticate to GCP (Workload Identity Federation)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: "projects/87856119115/locations/global/workloadIdentityPools/github-ci/providers/github-oidc"
+          service_account: "github-ci-deploy@onsocial-protocol.iam.gserviceaccount.com"
+
+      - name: Fetch SSH key from Secret Manager
+        id: ssh
+        run: |
+          gcloud secrets versions access latest \
+            --secret="${{ inputs.ssh_secret_name }}" > /tmp/node_key
+          chmod 600 /tmp/node_key
+          while IFS= read -r line; do
+            [ -n "$line" ] && echo "::add-mask::$line"
+          done < /tmp/node_key
+          echo "key<<SSHEOF" >> "$GITHUB_OUTPUT"
+          cat /tmp/node_key >> "$GITHUB_OUTPUT"
+          echo "SSHEOF" >> "$GITHUB_OUTPUT"
+          rm -f /tmp/node_key
+
+      - name: Upload schema
+        if: inputs.action == 'schema' || inputs.action == 'rebuild'
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ env.INDEXER_NODE_HOST }}
+          username: root
+          key: ${{ steps.ssh.outputs.key }}
+          source: "indexers/chain-index/combined_schema.sql"
+          target: /tmp/onsocial-indexer-repair/
+          strip_components: 2
+          overwrite: true
+
+      - name: Run node action
+        uses: appleboy/ssh-action@v1
+        env:
+          ACTION: ${{ inputs.action }}
+          GIT_SHA: ${{ github.sha }}
+        with:
+          host: ${{ env.INDEXER_NODE_HOST }}
+          username: root
+          key: ${{ steps.ssh.outputs.key }}
+          envs: ACTION,GIT_SHA
+          command_timeout: 110m
+          script: |
+            set -euo pipefail
+            SRC=/root/src/onsocial-indexer-build
+            DB_URL_FILE=/etc/onsocial/credentials/onsocial-indexer/db_url
+
+            status() {
+              echo "service=$(systemctl is-active onsocial-indexer.service || true)"
+              if [[ -r "$DB_URL_FILE" ]]; then
+                db_url=$(cat "$DB_URL_FILE")
+                echo -n "cursor="
+                psql "$db_url" -tAc "SELECT block_num FROM cursors WHERE id = 'indexer'" 2>/dev/null || echo "unavailable"
+              fi
+              curl -sS -m 8 -H 'content-type: application/json' \
+                -d '{"jsonrpc":"2.0","id":"1","method":"status","params":[]}' \
+                http://127.0.0.1:3030 \
+                | python3 -c 'import json,sys
+            d=json.load(sys.stdin)
+            s=(d.get("result") or {}).get("sync_info") or {}
+            print("height", s.get("latest_block_height"), "syncing", s.get("syncing"))' \
+                || echo "rpc=down"
+              if [[ -r /var/lib/onsocial/indexer-freshness.json ]]; then
+                python3 -c 'import json; h=json.load(open("/var/lib/onsocial/indexer-freshness.json")); print("freshness", h.get("action"), h.get("reason"), "lag", h.get("lag_blocks"), "needs_human", h.get("needs_human"))'
+              fi
+            }
+
+            apply_schema() {
+              db_url=$(cat "$DB_URL_FILE")
+              psql "$db_url" -v ON_ERROR_STOP=1 -f /tmp/onsocial-indexer-repair/combined_schema.sql >/dev/null
+              echo "schema applied"
+            }
+
+            case "$ACTION" in
+              status)
+                status
+                ;;
+              schema)
+                apply_schema
+                status
+                ;;
+              restart)
+                systemctl reset-failed onsocial-indexer.service
+                systemctl restart onsocial-indexer.service
+                sleep 3
+                status
+                ;;
+              upgrade)
+                /usr/local/sbin/nearcore-upgrade
+                status
+                ;;
+              rebuild)
+                cd "$SRC"
+                git fetch origin
+                git fetch origin "$GIT_SHA" || true
+                git reset --hard
+                git checkout --detach "$GIT_SHA"
+                # The node may already run a newer nearcore than the repo pin.
+                # Keep that rev so a repair rebuild does not downgrade the node.
+                python3 - <<'PY'
+import json, re
+from pathlib import Path
+state = Path("/var/lib/onsocial/nearcore.json")
+rev = None
+if state.exists():
+    rev = json.loads(state.read_text()).get("rev")
+path = Path("indexers/onsocial-indexer/Cargo.toml")
+if rev:
+    text = path.read_text()
+    text = re.sub(r'rev = "2\.[^"]+"', f'rev = "{rev}"', text)
+    path.write_text(text)
+    print(f"nearcore pin kept at {rev}")
+PY
+                cd "$SRC/indexers/onsocial-indexer"
+                export PATH="/root/.cargo/bin:$PATH"
+                export RUSTUP_TOOLCHAIN=stable
+                export CARGO_TERM_COLOR=never
+                export LIBCLANG_PATH="$(llvm-config --libdir)"
+                export LLVM_CONFIG_PATH="$(command -v llvm-config)"
+                cargo build --release --features nearcore
+                install -m 755 target/release/onsocial-indexer /usr/local/bin/onsocial-indexer
+                install -m 755 "$SRC/deployment/indexer/indexer-freshness.py" /usr/local/sbin/indexer-freshness
+                install -m 755 "$SRC/deployment/indexer/nearcore-upgrade.py" /usr/local/sbin/nearcore-upgrade
+                apply_schema
+                systemctl reset-failed onsocial-indexer.service
+                systemctl restart onsocial-indexer.service
+                sleep 3
+                status
+                ;;
+              *)
+                echo "unknown action $ACTION" >&2
+                exit 1
+                ;;
+            esac
