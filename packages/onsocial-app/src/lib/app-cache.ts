@@ -20,13 +20,14 @@ export type AppCache<V> = {
   /** Read without reordering. Safe inside render and store snapshots. */
   peek(key: string): V | undefined;
   has(key: string): boolean;
+  /** Newer than any load in flight for `key`; that load's result is not written. */
   set(key: string, value: V): void;
   /** Also drops an in-flight load, so its late result is not written. */
   delete(key: string): void;
   clear(): void;
   /**
    * Shares one request per key. The result is stored unless the key was
-   * deleted or the cache cleared first. A failure is not stored.
+   * set, deleted, or the cache cleared first. A failure is not stored.
    */
   load(key: string, fetcher: () => Promise<V>): Promise<V>;
   subscribe(listener: () => void): () => void;
@@ -83,6 +84,7 @@ export function createAppCache<V>(options: AppCacheOptions): AppCache<V> {
       return live(key) !== undefined;
     },
     set(key, value) {
+      inflight.delete(key);
       write(key, value);
       notify();
     },

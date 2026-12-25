@@ -105,6 +105,19 @@ describe('createAppCache', () => {
     expect(cache.has('b')).toBe(false);
   });
 
+  it('keeps a newer set over a load that was already in flight', async () => {
+    const cache = createAppCache<string>({ max: 2 });
+    const stale = deferred<string>();
+    const request = cache.load('a', () => stale.promise);
+    cache.set('a', 'seeded');
+    stale.resolve('stale');
+    await expect(request).resolves.toBe('stale');
+    expect(cache.get('a')).toBe('seeded');
+    const fetcher = vi.fn(async () => 'fresh');
+    await cache.load('a', fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('notifies subscribers on change and stops after unsubscribe', async () => {
     const cache = createAppCache<number>({ max: 2 });
     const listener = vi.fn();
