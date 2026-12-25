@@ -535,7 +535,9 @@ export class ScarcesQuery {
         query: buildQuery(fields),
         variables,
       });
-      return (res.data?.scarcesCollectionsCurrent ?? []).map(withCatalogDefaults);
+      return (res.data?.scarcesCollectionsCurrent ?? []).map(
+        withCatalogDefaults
+      );
     };
 
     const fieldsNow = () =>
