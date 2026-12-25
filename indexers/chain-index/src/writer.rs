@@ -267,10 +267,9 @@ async fn apply_change(
     // Always upsert: a Create that hits an existing row (replay from an old
     // cursor) must not crash the writer.
     let sql = format!(
-        "INSERT INTO {table} ({col_list}) VALUES ({}) ON CONFLICT ({}) DO UPDATE SET {}",
+        "INSERT INTO {table} ({col_list}) VALUES ({}) {}",
         placeholders.join(", "),
-        conflict.join(", "),
-        updates.join(", ")
+        conflict_action(&conflict.join(", "), &updates)
     );
     let params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = values
         .iter()
@@ -328,4 +327,115 @@ pub async fn apply_block(
     .context("write cursor")?;
     tx.commit().await.context("commit block")?;
     Ok(applied)
+}
+
+/// Conflict clause for an upsert. Primary-key columns are never updated.
+/// A row that carries only those columns has an empty update list, and
+/// Postgres rejects `DO UPDATE SET` with nothing after `SET`.
+fn conflict_action(conflict: &str, updates: &[String]) -> String {
+    if updates.is_empty() {
+        format!("ON CONFLICT ({conflict}) DO NOTHING")
+    } else {
+        format!(
+            "ON CONFLICT ({conflict}) DO UPDATE SET {}",
+            updates.join(", ")
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::conflict_action;
+
+    #[test]
+    fn pk_only_upsert_does_nothing() {
+        assert_eq!(
+            conflict_action("\"token_id\"", &[]),
+            "ON CONFLICT (\"token_id\") DO NOTHING"
+        );
+    }
+
+    #[test]
+    fn field_upsert_updates_non_key_columns() {
+        let updates = vec!["\"title\" = $2".to_string()];
+        assert_eq!(
+            conflict_action("\"token_id\"", &updates),
+            "ON CONFLICT (\"token_id\") DO UPDATE SET \"title\" = $2"
+        );
+    }
+
+    /// A quick_mint with no face fields writes only `token_id`. Replaying
+    /// that row used to emit `DO UPDATE SET` with an empty assignment list.
+    #[tokio::test]
+    async fn pk_only_quick_mint_upsert_survives_replay() {
+        let Ok(url) = std::env::var("INDEXER_TEST_DATABASE_URL") else {
+            // The dedicated CI script sets the URL and requires this test to run.
+            eprintln!("skipping writer postgres test: INDEXER_TEST_DATABASE_URL is unset");
+            return;
+        };
+        let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+            .await
+            .expect("connect writer test database");
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        let schema = crate::writer::Schema::load(&client)
+            .await
+            .expect("load schema");
+        let changes = pk_only_token_change("s:writer-pk");
+        crate::writer::apply_block(
+            &mut client,
+            &schema,
+            &changes,
+            1,
+            "hash-1",
+            "writer_test",
+            "test",
+        )
+        .await
+        .expect("first pk-only upsert");
+        crate::writer::apply_block(
+            &mut client,
+            &schema,
+            &changes,
+            2,
+            "hash-2",
+            "writer_test",
+            "test",
+        )
+        .await
+        .expect("replay pk-only upsert");
+        let row = client
+            .query_one(
+                "SELECT token_id FROM scarces_tokens_current WHERE token_id = $1",
+                &[&"s:writer-pk"],
+            )
+            .await
+            .expect("pk-only row");
+        assert_eq!(row.get::<_, String>(0), "s:writer-pk");
+        let cursor = crate::writer::read_cursor(&client, "writer_test")
+            .await
+            .expect("read cursor");
+        assert_eq!(cursor, Some(2));
+    }
+
+    fn pk_only_token_change(
+        token_id: &str,
+    ) -> substreams_database_change::pb::database::DatabaseChanges {
+        use substreams_database_change::pb::database::table_change::{Operation, PrimaryKey};
+        use substreams_database_change::pb::database::{DatabaseChanges, Field, TableChange};
+        DatabaseChanges {
+            table_changes: vec![TableChange {
+                table: "scarces_tokens_current".into(),
+                ordinal: 1,
+                operation: Operation::Upsert as i32,
+                fields: vec![Field {
+                    name: "token_id".into(),
+                    new_value: token_id.into(),
+                    old_value: String::new(),
+                }],
+                primary_key: Some(PrimaryKey::Pk(token_id.into())),
+            }],
+        }
+    }
 }

@@ -8,14 +8,14 @@ on:
       # The shared decode path (codec, writer, pipeline) feeds the indexer
       # too — a drift there must run this job.
       - 'indexers/chain-index/**'
-      - 'deployment/indexer/nearcore-upgrade.py'
+      - 'deployment/indexer/**'
       - '.github/workflows/onsocial-indexer.yml'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'indexers/onsocial-indexer/**'
       - 'indexers/chain-index/**'
-      - 'deployment/indexer/nearcore-upgrade.py'
+      - 'deployment/indexer/**'
       - '.github/workflows/onsocial-indexer.yml'
 
 defaults:
@@ -76,6 +76,10 @@ jobs:
       - name: nearcore-upgrade --self-test
         working-directory: ${{ github.workspace }}
         run: python3 deployment/indexer/nearcore-upgrade.py --self-test
+
+      - name: indexer-freshness --self-test
+        working-directory: ${{ github.workspace }}
+        run: python3 deployment/indexer/indexer-freshness.py --self-test
 
       - name: Cargo check (default features)
         run: cargo check --locked --all-targets
