@@ -18,6 +18,55 @@ function nearViewResult(value: unknown) {
   };
 }
 
+/** Propose lists kinds from the feed policy, not the browser `get_policy` stub. */
+const COUNCIL_DAO_POLICY = {
+  proposal_period: String(30n * 24n * 60n * 60n * 1_000_000_000n),
+  proposal_bond: '0',
+  default_vote_policy: {
+    quorum: '0',
+    threshold: [1, 2] as [number, number],
+    weight_kind: 'RoleWeight',
+  },
+  roles: [
+    {
+      name: 'council',
+      kind: { Group: [COLLECTIBLES_VAULT_OWNER] },
+      permissions: [
+        '*:VoteApprove',
+        '*:VoteReject',
+        '*:VoteRemove',
+        '*:AddProposal',
+      ],
+    },
+  ],
+};
+
+/** Feed `daoPolicy` can be null when the backend `get_policy` view fails. */
+async function stubGovernanceFeedPolicy(page: Page) {
+  await page.route('**/api/governance?*', async (route: Route) => {
+    const url = new URL(route.request().url());
+    if (
+      url.pathname !== '/api/governance' ||
+      url.searchParams.get('daoAccountId') !== DAO_ACCOUNT
+    ) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        scope: url.searchParams.get('scope') ?? 'protocol',
+        daoAccountId: DAO_ACCOUNT,
+        syncing: false,
+        daoPolicy: COUNCIL_DAO_POLICY,
+        applications: [],
+      }),
+    });
+  });
+}
+
 async function stubDaoCouncilPropose(page: Page) {
   await page.route('**/api/near/rpc', async (route: Route) => {
     let method = '';
@@ -50,22 +99,7 @@ async function stubDaoCouncilPropose(page: Page) {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(
-          nearViewResult({
-            roles: [
-              {
-                name: 'council',
-                kind: { Group: [COLLECTIBLES_VAULT_OWNER] },
-                permissions: [
-                  '*:VoteApprove',
-                  '*:VoteReject',
-                  '*:VoteRemove',
-                  '*:AddProposal',
-                ],
-              },
-            ],
-          })
-        ),
+        body: JSON.stringify(nearViewResult(COUNCIL_DAO_POLICY)),
       });
       return;
     }
@@ -255,6 +289,7 @@ test.describe('DAO manage shell', () => {
   }) => {
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
     await stubDaoCouncilPropose(page);
+    await stubGovernanceFeedPolicy(page);
     await stubProposeChainReads(page, { boostStatus: 502 });
     await gotoApp(page, daoPath);
     await expect(
