@@ -285,6 +285,7 @@ export interface ConfiguredNearRpcOptions
 interface CircuitState {
   failures: number;
   lastFailure: number;
+  openedAt: number;
   open: boolean;
   openWindowMs: number;
   /** First endpoint to try while the circuit is open. */
@@ -378,6 +379,7 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
   const circuit: CircuitState = {
     failures: 0,
     lastFailure: 0,
+    openedAt: 0,
     open: false,
     openWindowMs: circuitBreakerWindowMs,
     activeIndex: 0,
@@ -385,7 +387,9 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
 
   function isCircuitOpen(): boolean {
     if (!circuit.open) return false;
-    if (Date.now() - circuit.lastFailure > circuit.openWindowMs) {
+    // Measure from the open, not the latest fallback failure. A recovered
+    // primary must be retried even while later providers keep failing.
+    if (Date.now() - circuit.openedAt > circuit.openWindowMs) {
       circuit.open = false;
       circuit.failures = 0;
       circuit.activeIndex = 0;
@@ -395,6 +399,14 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
       return false;
     }
     return true;
+  }
+
+  function openCircuit(nextIndex: number): void {
+    if (!circuit.open) {
+      circuit.open = true;
+      circuit.openedAt = Date.now();
+    }
+    circuit.activeIndex = nextIndex;
   }
 
   function recordFailure(rateLimited = false, failedIndex = 0): void {
@@ -409,8 +421,7 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
     }
     if (circuit.failures >= circuitBreakerThreshold) {
       const opened = !circuit.open;
-      circuit.open = true;
-      circuit.activeIndex = nextIndex;
+      openCircuit(nextIndex);
       if (opened) {
         onLog('warn', 'Circuit breaker opened — routing to fallback', {
           failures: circuit.failures,
@@ -432,7 +443,7 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
   function rememberBackup(index: number): void {
     circuit.activeIndex = index;
     if (circuit.failures >= circuitBreakerThreshold) {
-      circuit.open = true;
+      openCircuit(index);
     }
   }
 
@@ -756,6 +767,7 @@ export function createNearRpc(config: NearRpcConfig): NearRpc {
     resetCircuit(): void {
       circuit.failures = 0;
       circuit.lastFailure = 0;
+      circuit.openedAt = 0;
       circuit.open = false;
       circuit.activeIndex = 0;
       circuit.openWindowMs = circuitBreakerWindowMs;

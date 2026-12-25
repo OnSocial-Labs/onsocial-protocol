@@ -63,6 +63,7 @@ function hangUntilAbort(init?: RequestInit): Promise<Response> {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -153,6 +154,36 @@ describe('read retry and failover', () => {
 
     expect(result.result).toEqual({ amount: '1' });
     expect(urlsOf(fetchMock)).toEqual([endpoints[0].url, endpoints[1].url]);
+  });
+
+  it('retries the primary after the open window even if fallbacks keep failing', async () => {
+    vi.useFakeTimers();
+    let primaryUp = false;
+    const fetchMock = vi.fn(async (url: unknown) => {
+      if (String(url) === endpoints[0].url && primaryUp) return okResult();
+      return new Response('slow down', { status: 429 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const rpc = client({ maxRetries: 0 });
+
+    await rpc.call('status', []).then(
+      () => null,
+      () => null
+    );
+    fetchMock.mockClear();
+    await rpc.call('status', []).then(
+      () => null,
+      () => null
+    );
+    expect(urlsOf(fetchMock)[0]).not.toBe(endpoints[0].url);
+
+    primaryUp = true;
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1);
+    fetchMock.mockClear();
+    const result = await rpc.call('status', []);
+    expect(result.result).toEqual({ amount: '1' });
+    expect(urlsOf(fetchMock)[0]).toBe(endpoints[0].url);
+    vi.useRealTimers();
   });
 
   it('throws the existing read error when every provider fails', async () => {
